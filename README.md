@@ -1,36 +1,54 @@
 # Veyveytool
 
-A desktop workspace for Souls practice. Build with mise and GCC, with the
-[gubtool-fork](https://github.com/0xveya/gubtool-fork) checkout at `../gubtool-fork`.
+A desktop workspace for offline Souls practice. Build with mise and GCC, with
+[gubtool-fork](https://github.com/0xveya/gubtool-fork) at `../gubtool-fork`.
 
 ```nu
-mise run run
-mise run run -- --tab practice
-mise run run -- --tab saves
-mise run run -- --tab runs
+mise run run -- open --game elden-ring --feature travel
 ```
 
-- **Practice** uses Gubtool’s command registry for Dark Souls II, Dark Souls
-  III, Bloodborne via shadPS4, and Elden Ring. Start the game, scan for its
-  process, and attach to enable command controls.
-- **Saves** shares [Bawa](https://github.com/sarowish/bawa) games and profiles.
-  Add any game with a single live save file by giving its absolute path. Close
-  the game before restoring a backup.
-- **Runs** creates a local SQLite database by default. If a database already
-  exists at the standard Ermokie location, or `ERMOKIE_DATA_DIR` points to
-  one, Runs opens that database directly. Use **Open database** for a different
-  Ermokie `app.db`. A split’s backup filename opens the Saves tab with that
-  filename as its filter. Select the matching Bawa game and profile there.
+The Practice header shows the selected game and whether Gubtool is attached.
+Use the game picker and **Scan** to find a running process. Open **Home** to
+pin or reorder features, or use **Pin feature** on a feature page. The first
+nine sidebar pins have **Ctrl+1** through **Ctrl+9** shortcuts. Hold **Ctrl**
+or **Alt** to see available bindings.
 
-Open **Customize sidebar** on Home to reorder or hide tabs. Home keeps all
-tools available. The default tab shortcuts are Alt+1 through Alt+4.
-Change them from the CLI and reopen the app to pick up the new bindings.
+**Ctrl+K** searches features, games, commands, bosses, checkpoints, items, and
+controls. Use **>** for commands and hotkey templates, **@** for games, and
+**#** for the current game's library. Arrow keys or the mouse select a result,
+Enter opens it, and Escape closes the palette. Opening a library result takes
+you to its details before you choose a game action.
+
+Press **/** from the workspace or **Ctrl+F** to focus the current feature's
+search. On pages without local search, these shortcuts open the palette.
+Use **Ctrl+Tab** to switch tabs within a feature and **F6** to switch between
+the list and details in Travel and Items. Drag the divider to resize those
+panes. **Settings** has appearance controls and a shortcut reference.
+
+## Global hotkeys
+
+Build with `mise run build`. Point your desktop shortcut manager at the absolute
+path to the built `veyveytool` binary and pass the command arguments. These
+commands run once and exit without opening a window. To use copied command
+templates as written, install the binary on your PATH with
+`mise exec -- cargo install --path . --locked`.
 
 ```nu
-mise run run -- keybind list
-mise run run -- keybind set practice Alt+P
-mise run run -- keybind reset practice
+veyveytool command list --game elden-ring
+veyveytool command run --game elden-ring no-death toggle
+veyveytool command run --game dark-souls-2 --pid 1234 no-death on
 ```
 
-For a desktop-level shortcut, point your shortcut manager at the built binary
-with a tab flag, for example `veyveytool --tab practice`.
+Use `--pid` if more than one matching instance is running. Replace `VALUE` in
+copied templates with the value shown by the command catalog. Quote arguments
+that contain spaces. Use `veyveytool keybind list` for shortcuts inside the GUI.
+
+## Gubtool tools
+
+Practice supports Dark Souls II, Dark Souls III, Bloodborne via shadPS4, and
+Elden Ring. The native workspace includes the gameplay sections, attach
+options where supported, and process diagnostics. Open **Gubtool terminal
+tools** in the palette or run `veyveytool tui` for the upstream terminal
+interface with its memory editor and other terminal tools.
+
+Saves is an inactive placeholder.

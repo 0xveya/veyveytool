@@ -1,0 +1,849 @@
+mod backend;
+pub use browser::{Resource, resources};
+mod browser;
+mod catalog;
+mod diagnostics;
+mod events;
+mod tab_strip;
+mod target;
+mod utility;
+
+use crate::app::{control_button, shortcut_badge};
+use clap::ValueEnum;
+use gubtool_bindings::{
+    Command, GAMES, Game, attached, bloodborne, darksouls2, darksouls3, eldenring,
+};
+use iced::{
+    Color, Element, Fill, FillPortion, Task,
+    widget::{
+        Space, button, column, container, pick_list, row, rule, scrollable, text, text_input,
+        toggler,
+    },
+};
+use serde::{Deserialize, Serialize};
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, ValueEnum, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum Section {
+    #[default]
+    Player,
+    Target,
+    Travel,
+    Items,
+    Events,
+    Utility,
+    AttachOptions,
+    Diagnostics,
+    Help,
+}
+
+impl Section {
+    pub const ALL: [Self; 9] = [
+        Self::Player,
+        Self::Target,
+        Self::Travel,
+        Self::Items,
+        Self::Events,
+        Self::Utility,
+        Self::AttachOptions,
+        Self::Diagnostics,
+        Self::Help,
+    ];
+
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Player => "Player",
+            Self::Target => "Target",
+            Self::Travel => "Travel",
+            Self::Items => "Items",
+            Self::Events => "Events",
+            Self::Utility => "Utility",
+            Self::AttachOptions => "Attach options",
+            Self::Diagnostics => "Diagnostics",
+            Self::Help => "Help",
+        }
+    }
+
+    pub fn description(self) -> &'static str {
+        match self {
+            Self::Player => "Stats and modifiers",
+            Self::Target => "Inspect the locked-on target",
+            Self::Travel => "Bosses and checkpoints",
+            Self::Items => "Catalog and spawn options",
+            Self::Events => "Flags and event log",
+            Self::Utility => "Menus and game settings",
+            Self::AttachOptions => "Options applied when attaching",
+            Self::Diagnostics => "Process and connection information",
+            Self::Help => "Keyboard shortcuts",
+        }
+    }
+
+    pub fn available(self, game: Game) -> bool {
+        match self {
+            Self::Items => game != Game::Bloodborne,
+            Self::AttachOptions => !catalog::attach_options(game).is_empty(),
+            _ => true,
+        }
+    }
+}
+
+#[derive(Debug, Clone)]
+pub enum Message {
+    FocusSearch(&'static str),
+    Reveal(Resource),
+    FindControl(Section, usize),
+    TogglePin(Section),
+    OpenTerminal,
+    CopyCli(usize),
+    Increment(usize, i32),
+    Game(Game),
+    Section(Section),
+    Scan,
+    Attach(u32),
+    Connected(Result<String, String>),
+    Detach,
+    Filter(String),
+    Input(usize, String),
+    Execute(usize, bool),
+    Browse(browser::Message),
+    Log(events::Action),
+    EventLog(bool),
+    Utility(utility::Action),
+    ActionComplete(Result<(), String>),
+    Covenant(u8),
+    Tick,
+}
+
+#[derive(Clone)]
+struct Process {
+    pid: u32,
+    game: Game,
+    label: String,
+}
+
+pub struct Practice {
+    game: Game,
+    section: Section,
+    processes: Vec<Process>,
+    connecting: bool,
+    connection: Option<String>,
+    busy: bool,
+    filter: String,
+    inputs: Vec<String>,
+    values: Vec<Option<String>>,
+    browser: browser::Browser,
+    events: events::Events,
+    show_event_log: bool,
+    utility: utility::Utility,
+    target: Option<target::Target>,
+    diagnostics: diagnostics::Diagnostics,
+    status: String,
+}
+
+impl Default for Practice {
+    fn default() -> Self {
+        let mut practice = Self {
+            game: Game::EldenRing,
+            section: Section::Player,
+            processes: Vec::new(),
+            connecting: false,
+            connection: None,
+            busy: false,
+            filter: String::new(),
+            inputs: Vec::new(),
+            values: Vec::new(),
+            browser: browser::Browser::default(),
+            events: events::Events::new(Game::EldenRing),
+            show_event_log: false,
+            utility: utility::Utility::new(Game::EldenRing),
+            target: None,
+            diagnostics: diagnostics::Diagnostics::default(),
+            status: String::new(),
+        };
+        practice.open(Section::Player);
+        practice
+    }
+}
+
+impl Practice {
+    pub fn search_input(&self) -> Option<&'static str> {
+        match self.section {
+            Section::Items | Section::Travel => Some(browser::SEARCH),
+            Section::Diagnostics | Section::Help => None,
+            Section::Events if self.show_event_log => None,
+            _ => Some("practice-control-search"),
+        }
+    }
+
+    fn has_browser(&self) -> bool {
+        matches!(self.section, Section::Items | Section::Travel)
+    }
+
+    pub fn cycle_feature_tab(&mut self) -> Task<Message> {
+        match self.section {
+            Section::Items | Section::Travel => {
+                self.update(Message::Browse(browser::Message::CycleLibrary))
+            }
+            Section::Events => self.update(Message::EventLog(!self.show_event_log)),
+            _ => Task::none(),
+        }
+    }
+
+    pub fn cycle_browser_pane(&mut self) -> Task<Message> {
+        if self.has_browser() {
+            self.browser.cycle_pane()
+        } else {
+            Task::none()
+        }
+    }
+
+    pub fn scroll_detail(&self, distance: f32) -> Task<Message> {
+        if self.has_browser() {
+            self.browser.scroll_detail(distance)
+        } else {
+            Task::none()
+        }
+    }
+
+    pub fn control_names(&self) -> impl Iterator<Item = (Section, usize, String)> {
+        Section::ALL
+            .into_iter()
+            .filter(|section| section.available(self.game))
+            .flat_map(|section| {
+                catalog::controls(self.game, section)
+                    .iter()
+                    .enumerate()
+                    .map(move |(index, control)| (section, index, control.to_string()))
+            })
+    }
+
+    pub fn game(&self) -> Game {
+        self.game
+    }
+
+    pub fn section(&self) -> Section {
+        self.section
+    }
+
+    pub fn can_switch_game(&self) -> bool {
+        !self.connecting && !self.is_connected()
+    }
+
+    pub fn processes(&self) -> impl Iterator<Item = (u32, &str)> {
+        self.processes
+            .iter()
+            .filter(move |process| process.game == self.game)
+            .map(|process| (process.pid, process.label.as_str()))
+    }
+
+    pub fn is_connected(&self) -> bool {
+        self.connection.is_some()
+    }
+
+    fn ready(&self) -> bool {
+        self.is_connected() && !self.busy
+    }
+
+    fn editable(&self) -> bool {
+        if self.section == Section::AttachOptions {
+            !self.busy && !self.connecting
+        } else {
+            self.ready()
+        }
+    }
+
+    fn controls(&self) -> &'static [Command] {
+        catalog::controls(self.game, self.section)
+    }
+
+    fn open(&mut self, section: Section) {
+        self.section = section;
+        self.show_event_log = false;
+        self.filter.clear();
+        self.status.clear();
+        self.inputs = vec![String::new(); self.controls().len()];
+        self.values = vec![None; self.controls().len()];
+        self.browser.open(self.game, section);
+        self.refresh_values();
+    }
+
+    pub fn scan(&mut self) {
+        if self.connecting || self.is_connected() {
+            return;
+        }
+        attached::refresh_processes();
+        self.processes = attached::game_processes()
+            .iter()
+            .map(|process| Process {
+                pid: process.pid.as_u32(),
+                game: process.game_version.game(),
+                label: format!("{} · PID {}", process.game_version, process.pid),
+            })
+            .collect();
+    }
+
+    pub fn update(&mut self, message: Message) -> Task<Message> {
+        match message {
+            Message::FocusSearch(input) => {
+                if input == browser::SEARCH {
+                    self.browser.focus_list();
+                }
+                return Task::batch([
+                    iced::widget::operation::snap_to(
+                        "practice-page",
+                        scrollable::RelativeOffset::START,
+                    ),
+                    iced::widget::operation::focus(input),
+                    iced::widget::operation::select_all(input),
+                ]);
+            }
+            Message::Reveal(resource) if resource.section().available(self.game) => {
+                self.open(resource.section());
+                self.browser.reveal(self.game, resource);
+                return Task::batch([
+                    iced::widget::operation::snap_to(
+                        "practice-page",
+                        scrollable::RelativeOffset::START,
+                    ),
+                    iced::widget::operation::snap_to(
+                        browser::LIST,
+                        scrollable::RelativeOffset::START,
+                    ),
+                ]);
+            }
+            Message::FindControl(section, index) if section.available(self.game) => {
+                if let Some(command) = catalog::controls(self.game, section).get(index) {
+                    self.open(section);
+                    self.filter = command.to_string();
+                    return iced::widget::operation::snap_to(
+                        "practice-page",
+                        scrollable::RelativeOffset::START,
+                    );
+                }
+            }
+            Message::Game(game) if !self.is_connected() && !self.connecting => {
+                self.game = game;
+                self.events = events::Events::new(game);
+                self.utility = utility::Utility::new(game);
+                let section = if (game == Game::Bloodborne && self.section == Section::Items)
+                    || (self.section == Section::AttachOptions
+                        && catalog::attach_options(game).is_empty())
+                {
+                    Section::Player
+                } else {
+                    self.section
+                };
+                self.open(section);
+            }
+            Message::Section(section)
+                if self.section != section && section.available(self.game) =>
+            {
+                self.open(section);
+                return iced::widget::operation::snap_to(
+                    "practice-page",
+                    iced::widget::scrollable::RelativeOffset::START,
+                );
+            }
+            Message::Scan => self.scan(),
+            Message::Attach(pid) if !self.connecting && !self.is_connected() => {
+                self.connecting = true;
+                self.status.clear();
+                return Task::perform(backend::connect(self.game, pid), Message::Connected);
+            }
+            Message::Connected(result) => {
+                self.connecting = false;
+                match result {
+                    Ok(label) => self.connection = Some(label),
+                    Err(error) => self.status = error,
+                }
+                self.refresh_values();
+            }
+            Message::Detach if self.ready() => {
+                attached::detach();
+                self.disconnected();
+            }
+            Message::Filter(query) => self.filter = query,
+            Message::Input(index, input) => {
+                if let Some(value) = self.inputs.get_mut(index) {
+                    *value = input;
+                }
+            }
+            Message::Increment(index, amount) if self.editable() => {
+                if let Some(Command::Stat(command)) = self.controls().get(index) {
+                    self.set_status(command.increment(amount));
+                    self.refresh_values();
+                }
+            }
+            Message::CopyCli(index) if self.section != Section::AttachOptions => {
+                if let Some(command) = self.controls().get(index)
+                    && let Some(key) = command.key()
+                    && gubtool_bindings::commands(self.game)
+                        .get_command(key)
+                        .is_some()
+                {
+                    let value = crate::action::template_value(command);
+                    self.status = "Copied CLI command".into();
+                    return iced::clipboard::write(crate::palette::cli(self.game, key, value));
+                }
+            }
+            Message::Execute(index, clear) if self.editable() => {
+                if let Some(command) = self.controls().get(index) {
+                    let result = backend::execute(command, &self.inputs[index], clear);
+                    if result.is_ok() {
+                        self.inputs[index].clear();
+                    }
+                    self.set_status(result);
+                    self.refresh_values();
+                }
+            }
+            Message::Browse(message) => {
+                let reset = matches!(
+                    message,
+                    browser::Message::Page(_)
+                        | browser::Message::Library(_)
+                        | browser::Message::CycleLibrary
+                        | browser::Message::Search(_)
+                );
+                if let Some(action) = self
+                    .browser
+                    .update(self.game, message)
+                    .filter(|_| self.ready())
+                {
+                    self.busy = true;
+                    self.status.clear();
+                    return Task::perform(
+                        async move {
+                            browser::execute(action)
+                                .await
+                                .map_err(|error| format!("{error:#}"))
+                        },
+                        Message::ActionComplete,
+                    );
+                }
+                if reset {
+                    return iced::widget::operation::snap_to(
+                        browser::LIST,
+                        iced::widget::scrollable::RelativeOffset::START,
+                    );
+                }
+            }
+            Message::EventLog(show) => {
+                if self.section != Section::Events {
+                    self.open(Section::Events);
+                }
+                self.show_event_log = show;
+                return iced::widget::operation::snap_to(
+                    "practice-page",
+                    scrollable::RelativeOffset::START,
+                );
+            }
+            Message::Log(action) if self.ready() => {
+                self.status = match self.events.apply(action) {
+                    Ok(message) => message,
+                    Err(error) => format!("{error:#}"),
+                };
+            }
+            Message::Utility(utility::Action::Select(tool, choice)) => {
+                self.utility.select(tool, choice);
+            }
+            Message::Utility(utility::Action::Open(tool, index)) if self.ready() => {
+                let game = self.game;
+                self.busy = true;
+                self.status.clear();
+                return Task::perform(
+                    async move {
+                        utility::open(game, tool, index).map_err(|error| format!("{error:#}"))
+                    },
+                    Message::ActionComplete,
+                );
+            }
+            Message::Covenant(covenant) if self.ready() && self.game == Game::DarkSouls2 => {
+                if let Ok(covenant) = darksouls2::covenant::CovenantKind::try_from(covenant) {
+                    self.set_status(
+                        darksouls2::covenant::Covenant
+                            .set(covenant)
+                            .map_err(Into::into),
+                    );
+                }
+            }
+            Message::ActionComplete(result) => {
+                self.busy = false;
+                self.status = result.err().unwrap_or_else(|| "Done".into());
+            }
+            Message::Tick if self.ready() => {
+                attached::detach_if_invalid();
+                match attached::game() {
+                    Ok(Game::DarkSouls2) => darksouls2::update(),
+                    Ok(Game::DarkSouls3) => darksouls3::update(),
+                    Ok(Game::Bloodborne) => bloodborne::update(),
+                    Ok(Game::EldenRing) => eldenring::update(),
+                    Err(_) => {
+                        self.disconnected();
+                        self.status = "The game process closed.".into();
+                    }
+                }
+                if self.is_connected() {
+                    self.events.poll();
+                    self.refresh_values();
+                }
+            }
+            _ => {}
+        }
+        Task::none()
+    }
+
+    fn disconnected(&mut self) {
+        self.connection = None;
+        self.events = events::Events::new(self.game);
+        self.status.clear();
+        self.values.fill(None);
+        self.target = None;
+        self.scan();
+    }
+
+    fn set_status(&mut self, result: anyhow::Result<()>) {
+        self.status = match result {
+            Ok(()) => "Applied".into(),
+            Err(error) => format!("{error:#}"),
+        };
+    }
+
+    fn refresh_values(&mut self) {
+        if self.editable() {
+            if self.section == Section::Target {
+                self.target = target::read(self.game);
+            } else if self.section == Section::Diagnostics {
+                self.diagnostics.refresh(self.game);
+            }
+            for (value, command) in self
+                .values
+                .iter_mut()
+                .zip(catalog::controls(self.game, self.section))
+            {
+                *value = backend::read_value(command);
+            }
+        }
+    }
+
+    pub fn view<'a>(&'a self, pin: &'a str, show_shortcuts: bool) -> Element<'a, Message> {
+        let (status, status_color) = if self.connecting {
+            ("Attaching…", Color::from_rgb8(230, 190, 127))
+        } else if self.is_connected() {
+            ("Attached", Color::from_rgb8(139, 207, 173))
+        } else {
+            ("Disconnected", Color::from_rgb8(161, 158, 171))
+        };
+        let muted = Color::from_rgb8(171, 169, 182);
+        let game = if self.can_switch_game() {
+            pick_list(GAMES.as_slice(), Some(self.game), Message::Game)
+                .text_size(13)
+                .padding([5, 8])
+                .into()
+        } else {
+            Element::from(text(self.game.to_string()).size(15))
+        };
+        let breadcrumb = row![
+            text("Practice").size(14).color(muted),
+            text("/").size(14).color(muted),
+            game,
+            text("/").size(14).color(muted),
+            text(self.section.label()).size(14).color(muted),
+        ]
+        .spacing(8)
+        .align_y(iced::Center)
+        .wrap();
+        let mut header = row![
+            breadcrumb,
+            Space::new().width(Fill),
+            text(status).size(12).color(status_color),
+        ]
+        .spacing(9)
+        .align_y(iced::Center);
+        if self.can_switch_game() {
+            header = header.push(
+                button(text("Scan").size(13))
+                    .style(control_button)
+                    .on_press(Message::Scan),
+            );
+        } else if self.is_connected() {
+            header = header.push(
+                button("Detach")
+                    .style(control_button)
+                    .on_press_maybe(self.ready().then_some(Message::Detach)),
+            );
+        }
+        let mut view = column![header, rule::horizontal(1)].spacing(12);
+        if let Some(connection) = &self.connection {
+            view = view.push(text(connection).size(13).color(muted));
+        } else if !self.connecting {
+            for (pid, label) in self.processes() {
+                view = view.push(
+                    row![
+                        text(label).width(Fill),
+                        button("Attach").on_press(Message::Attach(pid)),
+                    ]
+                    .align_y(iced::Center),
+                );
+            }
+        }
+        let mut actions = row![
+            text(self.section.label()).size(25).width(Fill),
+            button(text(pin).size(12))
+                .style(control_button)
+                .on_press(Message::TogglePin(self.section)),
+        ]
+        .spacing(8)
+        .align_y(iced::Center);
+        if let Some(input) = self.search_input() {
+            let mut find = row![text("Find").size(12)].spacing(5).align_y(iced::Center);
+            if show_shortcuts {
+                find = find.push(shortcut_badge("Ctrl+F", true));
+            }
+            actions = actions.push(
+                button(find)
+                    .height(28)
+                    .style(control_button)
+                    .on_press(Message::FocusSearch(input)),
+            );
+        }
+        view = view.push(actions);
+        if self.busy {
+            view = view.push(text("Gubtool is working…").size(14));
+        } else if !self.status.is_empty() {
+            view = view.push(text(&self.status).size(14));
+        }
+        if self.has_browser() {
+            return view
+                .push(
+                    self.browser
+                        .view(self.game, self.ready(), show_shortcuts)
+                        .map(Message::Browse),
+                )
+                .height(Fill)
+                .into();
+        }
+        let page = match self.section {
+            Section::Diagnostics => self.diagnostics.view(self.is_connected()),
+            Section::Help => help(),
+            Section::Events => {
+                let tabs = tab_strip::view(
+                    [
+                        ("Flags", !self.show_event_log, Message::EventLog(false)),
+                        ("Event log", self.show_event_log, Message::EventLog(true)),
+                    ],
+                    show_shortcuts,
+                );
+                let pane = if self.show_event_log {
+                    self.events.view(self.ready()).map(Message::Log)
+                } else {
+                    self.control_view()
+                };
+                column![tabs, pane].spacing(12).into()
+            }
+            _ => self.control_view(),
+        };
+        view.push(
+            scrollable(page)
+                .direction(scrollable::Direction::Vertical(
+                    scrollable::Scrollbar::new()
+                        .width(7)
+                        .scroller_width(7)
+                        .spacing(10),
+                ))
+                .height(Fill)
+                .width(Fill)
+                .id("practice-page"),
+        )
+        .into()
+    }
+
+    fn control_view(&self) -> Element<'_, Message> {
+        let mut view = column![].spacing(16);
+        if self.section == Section::Target {
+            view = view.push(target::view(self.target.as_ref(), self.is_connected()));
+        }
+        if self.section == Section::AttachOptions {
+            view = view
+                .push(text("These settings apply when Gubtool attaches to this game.").size(14));
+        }
+        view = view.push(
+            text_input("Filter controls", &self.filter)
+                .id("practice-control-search")
+                .on_input(Message::Filter),
+        );
+        let query = self.filter.trim().to_lowercase();
+        let mut modifiers = Vec::new();
+        let mut actions = Vec::new();
+        let mut stats = Vec::new();
+        for (index, command) in self.controls().iter().enumerate() {
+            let name = command.to_string();
+            let searchable = name.to_lowercase();
+            if !query
+                .split_whitespace()
+                .all(|term| searchable.contains(term))
+            {
+                continue;
+            }
+            let group = match command {
+                Command::Toggle(_) => &mut modifiers,
+                Command::Stat(_) => &mut stats,
+                _ => &mut actions,
+            };
+            group.push(self.control(index, name, command));
+        }
+        let mut right = column![].spacing(18).width(FillPortion(1));
+        let mut has_right = !actions.is_empty() || !stats.is_empty();
+        for (label, controls) in [("Actions and values", actions), ("Stats", stats)] {
+            if !controls.is_empty() {
+                right = right.push(Self::control_group(label, controls));
+            }
+        }
+        if self.section == Section::Player && self.game == Game::DarkSouls2 && query.is_empty() {
+            use darksouls2::covenant::{self, CovenantKind};
+            let choices = (0u8..)
+                .map_while(|key| CovenantKind::try_from(key).ok())
+                .collect::<Vec<_>>();
+            let selected = self
+                .ready()
+                .then(|| covenant::Covenant.get().ok())
+                .flatten();
+            right = right.push(
+                row![
+                    text("Covenant").width(Fill),
+                    if self.ready() {
+                        Element::from(
+                            pick_list(choices, selected, |kind| Message::Covenant(kind as u8))
+                                .placeholder("Choose covenant"),
+                        )
+                    } else {
+                        Element::from(text("—"))
+                    }
+                ]
+                .align_y(iced::Center),
+            );
+            has_right = true;
+        }
+        if self.section == Section::Utility
+            && query.is_empty()
+            && let Some(tools) = self.utility.view(self.ready())
+        {
+            right = right.push(tools.map(Message::Utility));
+            has_right = true;
+        }
+        let has_modifiers = !modifiers.is_empty();
+        let mut layout = row![].spacing(22);
+        if has_modifiers {
+            layout = layout
+                .push(container(Self::control_group("Modifiers", modifiers)).width(FillPortion(1)));
+        }
+        if has_right {
+            layout = layout.push(right);
+        }
+        if has_modifiers || has_right {
+            view = view.push(layout);
+        } else {
+            view = view.push(text("No matching controls.").size(14));
+        }
+        view.into()
+    }
+
+    fn control_group<'a>(
+        label: &'static str,
+        controls: Vec<Element<'a, Message>>,
+    ) -> Element<'a, Message> {
+        column![
+            text(label).size(17),
+            rule::horizontal(1),
+            column(controls).spacing(5)
+        ]
+        .spacing(8)
+        .into()
+    }
+
+    fn control(&self, index: usize, name: String, command: &Command) -> Element<'_, Message> {
+        let run = self.editable().then_some(Message::Execute(index, false));
+        let value = self.values[index].as_deref();
+        let controls: Element<'_, Message> = match command {
+            Command::Unit(_) => button("Run")
+                .style(control_button)
+                .on_press_maybe(run)
+                .into(),
+            Command::Toggle(_) => toggler(value == Some("On"))
+                .size(15)
+                .on_toggle_maybe(
+                    run.filter(|_| value.is_some())
+                        .map(|message| move |_| message.clone()),
+                )
+                .into(),
+            _ => {
+                let field = text_input(
+                    value.unwrap_or(backend::input_label(command)),
+                    &self.inputs[index],
+                )
+                .width(106);
+                let field = if let Some(run) = &run {
+                    field
+                        .on_input(move |input| Message::Input(index, input))
+                        .on_submit(run.clone())
+                } else {
+                    field
+                };
+                let mut controls = row![
+                    field,
+                    button("Set").style(control_button).on_press_maybe(run)
+                ]
+                .spacing(6);
+                if matches!(command, Command::Stat(_)) {
+                    controls = controls
+                        .push(button("−").style(control_button).on_press_maybe(
+                            self.editable().then_some(Message::Increment(index, -1)),
+                        ))
+                        .push(button("+").style(control_button).on_press_maybe(
+                            self.editable().then_some(Message::Increment(index, 1)),
+                        ));
+                }
+                if matches!(command, Command::Option(_)) {
+                    controls =
+                        controls.push(button("Clear").on_press_maybe(
+                            self.editable().then_some(Message::Execute(index, true)),
+                        ));
+                }
+                controls.into()
+            }
+        };
+        let mut line = row![text(name).width(Fill).size(15), controls]
+            .spacing(8)
+            .align_y(iced::Center);
+        if self.section != Section::AttachOptions
+            && command.key().is_some_and(|key| {
+                gubtool_bindings::commands(self.game)
+                    .get_command(key)
+                    .is_some()
+            })
+        {
+            line = line.push(iced::widget::tooltip(
+                button(text("CLI").size(12))
+                    .style(button::text)
+                    .on_press(Message::CopyCli(index)),
+                text("Copy desktop hotkey command"),
+                iced::widget::tooltip::Position::Top,
+            ));
+        }
+        container(line).padding([4, 0]).into()
+    }
+}
+
+fn help() -> Element<'static, Message> {
+    column![
+        row![text("Ctrl+K").width(130), text("Open or close the command palette")],
+        row![text("↑ / ↓").width(130), text("Select a palette result")],
+        row![text("Enter / Esc").width(130), text("Activate a result or dismiss the palette")],
+        row![text("Ctrl+1–9").width(130), text("Jump to a sidebar pin")],
+        row![text("Ctrl+Tab").width(130), text("Switch feature tabs")],
+        row![text("F6").width(130), text("Switch browser panes")],
+        row![text("F12").width(130), text("Find a theme")],
+        rule::horizontal(1),
+        text("Search for a Gubtool command in the palette or use an inline CLI button to copy its desktop hotkey command.").size(14),
+        button("Open Gubtool terminal tools").on_press(Message::OpenTerminal),
+    ].spacing(12).max_width(660).into()
+}

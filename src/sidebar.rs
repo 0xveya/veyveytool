@@ -1,68 +1,76 @@
-use crate::{app::Tab, config};
+use crate::{config, practice::Section};
 use anyhow::Result;
-use clap::ValueEnum;
 use serde::{Deserialize, Serialize};
 
 const FILE: &str = "sidebar.toml";
 
 #[derive(Debug, Clone, Copy)]
 pub enum Edit {
-    Move(Tab, isize),
-    Toggle(Tab),
+    Toggle(Section),
+    Move(Section, isize),
 }
 
-#[derive(Clone, Default, Deserialize, Serialize)]
+#[derive(Clone, Deserialize, Serialize)]
 #[serde(default)]
 pub struct Sidebar {
-    order: Vec<Tab>,
-    hidden: Vec<Tab>,
+    pins: Vec<Section>,
+}
+
+impl Default for Sidebar {
+    fn default() -> Self {
+        Self {
+            pins: [
+                Section::Player,
+                Section::Target,
+                Section::Travel,
+                Section::Items,
+                Section::Events,
+                Section::Utility,
+            ]
+            .into(),
+        }
+    }
 }
 
 impl Sidebar {
     pub fn load() -> Result<Self> {
         let mut sidebar: Self = config::load(FILE)?;
-        let mut tabs = Vec::new();
-        for &tab in sidebar.order.iter().chain(Tab::value_variants()) {
-            if !tabs.contains(&tab) {
-                tabs.push(tab);
+        let mut pins = Vec::new();
+        for pin in sidebar.pins {
+            if !pins.contains(&pin) {
+                pins.push(pin);
             }
         }
-        sidebar.order = tabs;
+        sidebar.pins = pins;
         Ok(sidebar)
     }
 
-    pub fn tabs(&self) -> &[Tab] {
-        if self.order.is_empty() {
-            Tab::value_variants()
-        } else {
-            &self.order
-        }
+    pub fn pins(&self) -> &[Section] {
+        &self.pins
     }
 
-    pub fn visible(&self, tab: Tab) -> bool {
-        tab == Tab::Home || !self.hidden.contains(&tab)
+    pub fn contains(&self, section: Section) -> bool {
+        self.pins.contains(&section)
     }
 
-    pub fn edit(&self, edit: Edit) -> Result<Self> {
+    pub fn edited(&self, edit: Edit) -> Result<Self> {
         let mut sidebar = self.clone();
-        sidebar.order = self.tabs().to_vec();
         match edit {
-            Edit::Move(tab, direction) => {
-                if let Some(index) = sidebar.order.iter().position(|item| *item == tab)
-                    && let Some(target) = index.checked_add_signed(direction)
-                    && target < sidebar.order.len()
-                {
-                    sidebar.order.swap(index, target);
-                }
-            }
-            Edit::Toggle(tab) if tab != Tab::Home => {
-                if self.visible(tab) {
-                    sidebar.hidden.push(tab);
+            Edit::Toggle(section) => {
+                if self.contains(section) {
+                    sidebar.pins.retain(|item| *item != section);
                 } else {
-                    sidebar.hidden.retain(|item| *item != tab);
+                    sidebar.pins.push(section);
                 }
             }
-            Edit::Toggle(_) => {}
+            Edit::Move(section, by) => {
+                if let Some(index) = sidebar.pins.iter().position(|item| *item == section)
+                    && let Some(target) = index.checked_add_signed(by)
+                    && target < sidebar.pins.len()
+                {
+                    sidebar.pins.swap(index, target);
+                }
+            }
         }
         config::save(FILE, &sidebar)?;
         Ok(sidebar)

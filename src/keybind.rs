@@ -30,6 +30,25 @@ pub struct Shortcut {
     key: char,
 }
 
+impl Shortcut {
+    pub fn matches_modifiers(self, held: Modifiers) -> bool {
+        self.modifiers == held
+    }
+
+    pub fn matches(self, key: &Key, modifiers: Modifiers) -> bool {
+        let Key::Character(key) = key else {
+            return false;
+        };
+        self.matches_modifiers(modifiers)
+            && key.len() == 1
+            && key.starts_with(|c: char| c.eq_ignore_ascii_case(&self.key))
+    }
+
+    fn opens_palette(self) -> bool {
+        self.modifiers == Modifiers::CTRL && self.key == 'k'
+    }
+}
+
 impl FromStr for Shortcut {
     type Err = anyhow::Error;
 
@@ -88,7 +107,7 @@ impl fmt::Display for Shortcut {
 #[derive(Default, Serialize, Deserialize)]
 struct Config {
     #[serde(default)]
-    bindings: BTreeMap<Tab, String>,
+    bindings: BTreeMap<String, String>,
 }
 
 pub struct Bindings(Vec<(Tab, Shortcut)>);
@@ -117,13 +136,6 @@ impl Default for Bindings {
                     key: '3',
                 },
             ),
-            (
-                Tab::Runs,
-                Shortcut {
-                    modifiers: Modifiers::ALT,
-                    key: '4',
-                },
-            ),
         ])
     }
 }
@@ -137,7 +149,7 @@ impl Bindings {
         let defaults = Self::default();
         let mut bindings = Vec::new();
         for &tab in Tab::value_variants() {
-            let shortcut = match config.bindings.get(&tab) {
+            let shortcut = match config.bindings.get(tab_id(tab)) {
                 Some(shortcut) => Some(
                     shortcut
                         .parse()
@@ -145,6 +157,9 @@ impl Bindings {
                 ),
                 None => defaults.for_tab(tab),
             };
+            let shortcut = shortcut
+                .filter(|shortcut| !shortcut.opens_palette())
+                .or_else(|| defaults.for_tab(tab));
             if let Some(shortcut) = shortcut {
                 if let Some((taken_by, _)) =
                     bindings.iter().find(|(_, binding)| binding == &shortcut)
@@ -164,19 +179,19 @@ impl Bindings {
             .find_map(|(entry, shortcut)| (*entry == tab).then_some(*shortcut))
     }
 
-    pub fn find(&self, key: Key, modifiers: Modifiers) -> Option<Tab> {
-        let Key::Character(key) = key else {
-            return None;
-        };
-        let mut letters = key.chars();
-        let key = letters.next()?.to_ascii_lowercase();
-        if letters.next().is_some() {
-            return None;
-        }
-        let pressed = Shortcut { key, modifiers };
+    pub fn find(&self, key: &Key, modifiers: Modifiers) -> Option<Tab> {
         self.0
             .iter()
-            .find_map(|(tab, shortcut)| (*shortcut == pressed).then_some(*tab))
+            .find_map(|(tab, shortcut)| shortcut.matches(key, modifiers).then_some(*tab))
+    }
+
+    pub fn pin(&self, index: usize) -> Option<Shortcut> {
+        let key = *b"123456789".get(index)?;
+        let shortcut = Shortcut {
+            modifiers: Modifiers::CTRL,
+            key: char::from(key),
+        };
+        (!self.0.iter().any(|(_, bound)| *bound == shortcut)).then_some(shortcut)
     }
 }
 
@@ -190,16 +205,31 @@ pub fn run(action: Action) -> Result<()> {
             Ok(())
         }
         Action::Set { tab, shortcut } => {
+            ensure!(
+                !shortcut.opens_palette(),
+                "Ctrl+K opens the command palette"
+            );
             let mut config: Config = config::load(FILE)?;
-            config.bindings.insert(tab, shortcut.to_string());
+            config
+                .bindings
+                .insert(tab_id(tab).into(), shortcut.to_string());
             update(&config)
         }
         Action::Reset { tab: Some(tab) } => {
             let mut config: Config = config::load(FILE)?;
-            config.bindings.remove(&tab);
+            config.bindings.remove(tab_id(tab));
             update(&config)
         }
         Action::Reset { tab: None } => update(&Config::default()),
+    }
+}
+
+fn tab_id(tab: Tab) -> &'static str {
+    match tab {
+        Tab::Home => "home",
+        Tab::Practice => "practice",
+        Tab::Saves => "saves",
+        Tab::Settings => "settings",
     }
 }
 
