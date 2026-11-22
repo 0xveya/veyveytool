@@ -1,0 +1,14 @@
+[tools]
+rust = { version = "nightly-2026-11-18", components = ["rustfmt", "clippy"] }
+
+[tasks.run]
+run = "cargo run --locked --"
+
+[tasks.fmt]
+run = "cargo fmt --all"
+
+[tasks.lint]
+run = "cargo clippy --locked --all-targets -- -D warnings"
+
+[tasks.build]
+run = "cargo build --locked"
