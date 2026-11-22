@@ -1,44 +1,77 @@
+use crate::practice::{self, Practice};
 use clap::ValueEnum;
 use iced::{
-    Background, Border, Color, Element, Fill, Theme,
+    Background, Border, Color, Element, Fill, Subscription, Task, Theme,
     widget::{Space, button, column, container, row, rule, scrollable, text},
 };
+use std::time::Duration;
 
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq, ValueEnum)]
 pub enum Tab {
     #[default]
     Home,
+    Practice,
 }
 
 impl Tab {
     pub fn label(self) -> &'static str {
         match self {
             Self::Home => "Home",
+            Self::Practice => "Practice",
         }
     }
 }
 
 struct App {
     tab: Tab,
+    practice: Practice,
 }
 
 #[derive(Clone, Debug)]
 enum Message {
     Navigate(Tab),
+    Practice(practice::Message),
 }
 
 pub fn run(tab: Tab) -> iced::Result {
-    iced::application(move || App { tab }, App::update, App::view)
-        .title("Veyveytool")
-        .window_size((1030.0, 700.0))
-        .theme(|_: &App| theme())
-        .run()
+    iced::application(
+        move || {
+            let mut practice = Practice::default();
+            if tab == Tab::Practice {
+                practice.scan();
+            }
+            App { tab, practice }
+        },
+        App::update,
+        App::view,
+    )
+    .subscription(App::subscription)
+    .title("Veyveytool")
+    .window_size((1030.0, 700.0))
+    .theme(|_: &App| theme())
+    .run()
 }
 
 impl App {
-    fn update(&mut self, message: Message) {
+    fn subscription(&self) -> Subscription<Message> {
+        if self.practice.is_connected() {
+            iced::time::every(Duration::from_millis(175))
+                .map(|_| Message::Practice(practice::Message::Tick))
+        } else {
+            Subscription::none()
+        }
+    }
+
+    fn update(&mut self, message: Message) -> Task<Message> {
         match message {
-            Message::Navigate(tab) => self.tab = tab,
+            Message::Navigate(tab) => {
+                if self.tab != tab && tab == Tab::Practice {
+                    self.practice.scan();
+                }
+                self.tab = tab;
+                Task::none()
+            }
+            Message::Practice(message) => self.practice.update(message).map(Message::Practice),
         }
     }
 
@@ -72,6 +105,7 @@ impl App {
         });
         let page = match self.tab {
             Tab::Home => self.home(),
+            Tab::Practice => self.practice.view().map(Message::Practice),
         };
         let content = column![text(self.tab.label()).size(30), page]
             .spacing(24)
