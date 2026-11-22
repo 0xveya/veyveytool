@@ -11,3 +11,5 @@ iced = { version = "0.14", default-features = false, features = ["tiny-skia", "t
 gubtool-bindings = { path = "../gubtool-fork/gubtool-bindings" }
 bawa = { git = "https://github.com/sarowish/bawa", rev = "fcb760a4ae67e86e92e796e74ab3ba17d080b957" }
 tempfile = "3"
+dirs = "6"
+rusqlite = { version = "0.32", features = ["bundled"] }

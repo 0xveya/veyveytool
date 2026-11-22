@@ -1,5 +1,6 @@
 mod app;
 mod practice;
+mod runs;
 mod saves;
 
 fn main() -> anyhow::Result<()> {

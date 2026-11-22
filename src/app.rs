@@ -1,5 +1,6 @@
 use crate::{
     practice::{self, Practice},
+    runs::{self, Runs},
     saves::{self, Saves},
 };
 use clap::ValueEnum;
@@ -15,6 +16,7 @@ pub enum Tab {
     Home,
     Practice,
     Saves,
+    Runs,
 }
 
 impl Tab {
@@ -23,6 +25,7 @@ impl Tab {
             Self::Home => "Home",
             Self::Practice => "Practice",
             Self::Saves => "Saves",
+            Self::Runs => "Runs",
         }
     }
 }
@@ -31,6 +34,7 @@ struct App {
     tab: Tab,
     practice: Practice,
     saves: Saves,
+    runs: Runs,
 }
 
 #[derive(Clone, Debug)]
@@ -38,6 +42,7 @@ enum Message {
     Navigate(Tab),
     Practice(practice::Message),
     Saves(saves::Message),
+    Runs(runs::Message),
 }
 
 pub fn run(tab: Tab) -> iced::Result {
@@ -47,6 +52,7 @@ pub fn run(tab: Tab) -> iced::Result {
                 tab: Tab::Home,
                 practice: Practice::default(),
                 saves: Saves::default(),
+                runs: Runs::default(),
             };
             let task = app.navigate(tab);
             (app, task)
@@ -76,6 +82,14 @@ impl App {
             Message::Navigate(tab) => self.navigate(tab),
             Message::Practice(message) => self.practice.update(message).map(Message::Practice),
             Message::Saves(message) => self.saves.update(message).map(Message::Saves),
+            Message::Runs(runs::Message::FindSave(name)) => {
+                self.saves.find_backup(name);
+                self.navigate(Tab::Saves)
+            }
+            Message::Runs(message) => {
+                self.runs.update(message);
+                Task::none()
+            }
         }
     }
 
@@ -91,6 +105,10 @@ impl App {
                 Task::none()
             }
             Tab::Saves => self.saves.refresh().map(Message::Saves),
+            Tab::Runs => {
+                self.runs.enter();
+                Task::none()
+            }
         }
     }
 
@@ -126,6 +144,7 @@ impl App {
             Tab::Home => self.home(),
             Tab::Practice => self.practice.view().map(Message::Practice),
             Tab::Saves => self.saves.view().map(Message::Saves),
+            Tab::Runs => self.runs.view().map(Message::Runs),
         };
         let content = column![text(self.tab.label()).size(30), page]
             .spacing(24)

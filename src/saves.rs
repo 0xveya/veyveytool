@@ -67,6 +67,10 @@ pub struct Saves {
 }
 
 impl Saves {
+    pub fn find_backup(&mut self, name: String) {
+        self.filter = name;
+    }
+
     pub fn refresh(&mut self) -> Task<Message> {
         self.update(Message::Refresh)
     }
