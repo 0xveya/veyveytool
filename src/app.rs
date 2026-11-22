@@ -1,4 +1,7 @@
-use crate::practice::{self, Practice};
+use crate::{
+    practice::{self, Practice},
+    saves::{self, Saves},
+};
 use clap::ValueEnum;
 use iced::{
     Background, Border, Color, Element, Fill, Subscription, Task, Theme,
@@ -11,6 +14,7 @@ pub enum Tab {
     #[default]
     Home,
     Practice,
+    Saves,
 }
 
 impl Tab {
@@ -18,6 +22,7 @@ impl Tab {
         match self {
             Self::Home => "Home",
             Self::Practice => "Practice",
+            Self::Saves => "Saves",
         }
     }
 }
@@ -25,22 +30,26 @@ impl Tab {
 struct App {
     tab: Tab,
     practice: Practice,
+    saves: Saves,
 }
 
 #[derive(Clone, Debug)]
 enum Message {
     Navigate(Tab),
     Practice(practice::Message),
+    Saves(saves::Message),
 }
 
 pub fn run(tab: Tab) -> iced::Result {
     iced::application(
         move || {
-            let mut practice = Practice::default();
-            if tab == Tab::Practice {
-                practice.scan();
-            }
-            App { tab, practice }
+            let mut app = App {
+                tab: Tab::Home,
+                practice: Practice::default(),
+                saves: Saves::default(),
+            };
+            let task = app.navigate(tab);
+            (app, task)
         },
         App::update,
         App::view,
@@ -64,14 +73,24 @@ impl App {
 
     fn update(&mut self, message: Message) -> Task<Message> {
         match message {
-            Message::Navigate(tab) => {
-                if self.tab != tab && tab == Tab::Practice {
-                    self.practice.scan();
-                }
-                self.tab = tab;
+            Message::Navigate(tab) => self.navigate(tab),
+            Message::Practice(message) => self.practice.update(message).map(Message::Practice),
+            Message::Saves(message) => self.saves.update(message).map(Message::Saves),
+        }
+    }
+
+    fn navigate(&mut self, tab: Tab) -> Task<Message> {
+        if self.tab == tab {
+            return Task::none();
+        }
+        self.tab = tab;
+        match tab {
+            Tab::Home => Task::none(),
+            Tab::Practice => {
+                self.practice.scan();
                 Task::none()
             }
-            Message::Practice(message) => self.practice.update(message).map(Message::Practice),
+            Tab::Saves => self.saves.refresh().map(Message::Saves),
         }
     }
 
@@ -106,6 +125,7 @@ impl App {
         let page = match self.tab {
             Tab::Home => self.home(),
             Tab::Practice => self.practice.view().map(Message::Practice),
+            Tab::Saves => self.saves.view().map(Message::Saves),
         };
         let content = column![text(self.tab.label()).size(30), page]
             .spacing(24)
