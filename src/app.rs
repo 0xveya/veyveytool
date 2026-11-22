@@ -1,4 +1,5 @@
 use crate::{
+    keybind::Bindings,
     practice::{self, Practice},
     runs::{self, Runs},
     saves::{self, Saves},
@@ -7,6 +8,7 @@ use crate::{
 use clap::ValueEnum;
 use iced::{
     Background, Border, Color, Element, Fill, Subscription, Task, Theme,
+    keyboard::{self, Key, Modifiers},
     widget::{Space, button, column, container, row, rule, scrollable, text},
 };
 use serde::{Deserialize, Serialize};
@@ -14,7 +16,9 @@ use std::time::Duration;
 
 const CONTENT: &str = "tab-content";
 
-#[derive(Clone, Copy, Debug, Default, Eq, PartialEq, ValueEnum, Serialize, Deserialize)]
+#[derive(
+    Clone, Copy, Debug, Default, Eq, PartialEq, Ord, PartialOrd, ValueEnum, Serialize, Deserialize,
+)]
 #[serde(rename_all = "kebab-case")]
 pub enum Tab {
     #[default]
@@ -43,11 +47,14 @@ struct App {
     sidebar: Sidebar,
     editing_sidebar: bool,
     sidebar_error: Option<String>,
+    bindings: Bindings,
+    keybind_error: Option<String>,
 }
 
 #[derive(Clone, Debug)]
 enum Message {
     Navigate(Tab),
+    KeyPressed(Key, Modifiers),
     CustomizeSidebar,
     Sidebar(Edit),
     Practice(practice::Message),
@@ -62,6 +69,10 @@ pub fn run(tab: Tab) -> iced::Result {
                 Ok(sidebar) => (sidebar, None),
                 Err(error) => (Sidebar::default(), Some(format!("{error:#}"))),
             };
+            let (bindings, keybind_error) = match Bindings::load() {
+                Ok(bindings) => (bindings, None),
+                Err(error) => (Bindings::default(), Some(format!("{error:#}"))),
+            };
             let mut app = App {
                 tab: Tab::Home,
                 practice: Practice::default(),
@@ -70,6 +81,8 @@ pub fn run(tab: Tab) -> iced::Result {
                 sidebar,
                 sidebar_error,
                 editing_sidebar: false,
+                bindings,
+                keybind_error,
             };
             let task = app.navigate(tab);
             (app, task)
@@ -86,17 +99,34 @@ pub fn run(tab: Tab) -> iced::Result {
 
 impl App {
     fn subscription(&self) -> Subscription<Message> {
-        if self.practice.is_connected() {
+        let keyboard = iced::event::listen_with(|event, status, _| match (event, status) {
+            (
+                iced::Event::Keyboard(keyboard::Event::KeyPressed {
+                    key,
+                    modifiers,
+                    repeat: false,
+                    ..
+                }),
+                iced::event::Status::Ignored,
+            ) => Some(Message::KeyPressed(key, modifiers)),
+            _ => None,
+        });
+        let practice = if self.practice.is_connected() {
             iced::time::every(Duration::from_millis(175))
                 .map(|_| Message::Practice(practice::Message::Tick))
         } else {
             Subscription::none()
-        }
+        };
+        Subscription::batch([keyboard, practice])
     }
 
     fn update(&mut self, message: Message) -> Task<Message> {
         match message {
             Message::Navigate(tab) => self.navigate(tab),
+            Message::KeyPressed(key, modifiers) => self
+                .bindings
+                .find(key, modifiers)
+                .map_or_else(Task::none, |tab| self.navigate(tab)),
             Message::CustomizeSidebar => {
                 self.editing_sidebar = !self.editing_sidebar;
                 Task::none()
@@ -200,7 +230,11 @@ impl App {
 
     fn tab_button(&self, tab: Tab) -> Element<'_, Message> {
         let active = tab == self.tab;
-        button(text(tab.label()).size(15))
+        let mut label = row![text(tab.label()).size(15), Space::new().width(Fill)];
+        if let Some(shortcut) = self.bindings.for_tab(tab) {
+            label = label.push(text(shortcut.to_string()).size(12));
+        }
+        button(label.align_y(iced::Center))
             .width(Fill)
             .padding([9, 12])
             .style(move |theme, status| {
@@ -257,7 +291,10 @@ impl App {
         if self.editing_sidebar {
             view = view.push(self.sidebar_editor());
         }
-        if let Some(error) = &self.sidebar_error {
+        for error in [&self.sidebar_error, &self.keybind_error]
+            .into_iter()
+            .flatten()
+        {
             view = view.push(text(error).size(14));
         }
         view.into()
