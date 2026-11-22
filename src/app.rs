@@ -2,15 +2,20 @@ use crate::{
     practice::{self, Practice},
     runs::{self, Runs},
     saves::{self, Saves},
+    sidebar::{Edit, Sidebar},
 };
 use clap::ValueEnum;
 use iced::{
     Background, Border, Color, Element, Fill, Subscription, Task, Theme,
     widget::{Space, button, column, container, row, rule, scrollable, text},
 };
+use serde::{Deserialize, Serialize};
 use std::time::Duration;
 
-#[derive(Clone, Copy, Debug, Default, Eq, PartialEq, ValueEnum)]
+const CONTENT: &str = "tab-content";
+
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq, ValueEnum, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
 pub enum Tab {
     #[default]
     Home,
@@ -35,11 +40,16 @@ struct App {
     practice: Practice,
     saves: Saves,
     runs: Runs,
+    sidebar: Sidebar,
+    editing_sidebar: bool,
+    sidebar_error: Option<String>,
 }
 
 #[derive(Clone, Debug)]
 enum Message {
     Navigate(Tab),
+    CustomizeSidebar,
+    Sidebar(Edit),
     Practice(practice::Message),
     Saves(saves::Message),
     Runs(runs::Message),
@@ -48,11 +58,18 @@ enum Message {
 pub fn run(tab: Tab) -> iced::Result {
     iced::application(
         move || {
+            let (sidebar, sidebar_error) = match Sidebar::load() {
+                Ok(sidebar) => (sidebar, None),
+                Err(error) => (Sidebar::default(), Some(format!("{error:#}"))),
+            };
             let mut app = App {
                 tab: Tab::Home,
                 practice: Practice::default(),
                 saves: Saves::default(),
                 runs: Runs::default(),
+                sidebar,
+                sidebar_error,
+                editing_sidebar: false,
             };
             let task = app.navigate(tab);
             (app, task)
@@ -80,6 +97,20 @@ impl App {
     fn update(&mut self, message: Message) -> Task<Message> {
         match message {
             Message::Navigate(tab) => self.navigate(tab),
+            Message::CustomizeSidebar => {
+                self.editing_sidebar = !self.editing_sidebar;
+                Task::none()
+            }
+            Message::Sidebar(edit) => {
+                match self.sidebar.edit(edit) {
+                    Ok(sidebar) => {
+                        self.sidebar = sidebar;
+                        self.sidebar_error = None;
+                    }
+                    Err(error) => self.sidebar_error = Some(format!("{error:#}")),
+                }
+                Task::none()
+            }
             Message::Practice(message) => self.practice.update(message).map(Message::Practice),
             Message::Saves(message) => self.saves.update(message).map(Message::Saves),
             Message::Runs(runs::Message::FindSave(name)) => {
@@ -98,7 +129,7 @@ impl App {
             return Task::none();
         }
         self.tab = tab;
-        match tab {
+        let enter = match tab {
             Tab::Home => Task::none(),
             Tab::Practice => {
                 self.practice.scan();
@@ -109,13 +140,20 @@ impl App {
                 self.runs.enter();
                 Task::none()
             }
-        }
+        };
+        Task::batch([
+            enter,
+            iced::widget::operation::snap_to(CONTENT, scrollable::RelativeOffset::START),
+        ])
     }
 
     fn view(&self) -> Element<'_, Message> {
-        let links = Tab::value_variants()
+        let links = self
+            .sidebar
+            .tabs()
             .iter()
             .copied()
+            .filter(|tab| self.sidebar.visible(*tab))
             .fold(column![].spacing(4), |links, tab| {
                 links.push(self.tab_button(tab))
             });
@@ -152,6 +190,7 @@ impl App {
         row![
             sidebar,
             scrollable(container(content).padding(28).width(Fill))
+                .id(CONTENT)
                 .width(Fill)
                 .height(Fill)
         ]
@@ -183,18 +222,75 @@ impl App {
     }
 
     fn home(&self) -> Element<'_, Message> {
-        let mut links = Tab::value_variants()
+        let tools = self
+            .sidebar
+            .tabs()
             .iter()
             .copied()
-            .filter(|tab| *tab != Tab::Home)
-            .peekable();
-        if links.peek().is_none() {
-            return text("Souls practice tools").into();
+            .filter(|tab| *tab != Tab::Home);
+        let mut menu = column![].spacing(6).max_width(480);
+        for tab in tools {
+            let description = match tab {
+                Tab::Practice => "Connect to a game and run Gubtool commands.",
+                Tab::Saves => "Back up and restore saves with Bawa profiles.",
+                Tab::Runs => "Track hit counts, splits and personal bests.",
+                Tab::Home => continue,
+            };
+            menu = menu.push(
+                button(column![text(tab.label()).size(18), text(description).size(14)].spacing(5))
+                    .style(button::secondary)
+                    .width(Fill)
+                    .padding([12, 14])
+                    .on_press(Message::Navigate(tab)),
+            );
         }
-        column(links.map(|tab| self.tab_button(tab)))
-            .spacing(6)
-            .max_width(360)
-            .into()
+        let mut view = column![
+            menu,
+            button(if self.editing_sidebar {
+                "Done"
+            } else {
+                "Customize sidebar"
+            })
+            .on_press(Message::CustomizeSidebar),
+        ]
+        .spacing(16);
+        if self.editing_sidebar {
+            view = view.push(self.sidebar_editor());
+        }
+        if let Some(error) = &self.sidebar_error {
+            view = view.push(text(error).size(14));
+        }
+        view.into()
+    }
+
+    fn sidebar_editor(&self) -> Element<'_, Message> {
+        let tabs = self.sidebar.tabs();
+        let mut rows = column![].spacing(6).max_width(480);
+        for (index, &tab) in tabs.iter().enumerate() {
+            rows = rows.push(
+                row![
+                    text(tab.label()).width(Fill),
+                    button("Up").on_press_maybe(
+                        (index > 0).then_some(Message::Sidebar(Edit::Move(tab, -1)))
+                    ),
+                    button("Down").on_press_maybe(
+                        (index + 1 < tabs.len()).then_some(Message::Sidebar(Edit::Move(tab, 1)))
+                    ),
+                    button(if self.sidebar.visible(tab) {
+                        "Hide"
+                    } else {
+                        "Show"
+                    })
+                    .width(65)
+                    .on_press_maybe(
+                        (tab != Tab::Home).then_some(Message::Sidebar(Edit::Toggle(tab)))
+                    ),
+                ]
+                .spacing(8)
+                .align_y(iced::Center),
+            );
+        }
+        rows.into()
     }
 }
 

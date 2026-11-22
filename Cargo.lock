@@ -4295,7 +4295,9 @@ dependencies = [
  "gubtool-bindings",
  "iced",
  "rusqlite",
+ "serde",
  "tempfile",
+ "toml",
 ]
 
 [[package]]
