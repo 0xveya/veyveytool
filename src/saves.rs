@@ -260,6 +260,8 @@ impl Saves {
 }
 
 fn apply(action: Action) -> Result<Snapshot> {
+    // Bawa's TUI configuration parses the process arguments on first access.
+    bawa::config::SKIP_CONFIG.call_once(|| {});
     let mut bawa = App::new().context("Open Bawa’s library")?;
     match action {
         Action::Read => {}
