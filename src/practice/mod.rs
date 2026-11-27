@@ -7,7 +7,11 @@ mod events;
 mod layout;
 mod tab_strip;
 mod target;
+pub use browser::Message as BrowserMessage;
+pub use browser::Pane as BrowserPane;
 pub use target::Panel;
+pub use workspace::Action as WorkspaceAction;
+pub use workspace::Pane as ControlPane;
 mod utility;
 mod workspace;
 
@@ -90,6 +94,29 @@ impl Section {
     }
 }
 
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Context {
+    pub game: Game,
+    pub section: Section,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum Pane {
+    Control(ControlPane),
+    Browser(BrowserPane),
+}
+
+impl Pane {
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Control(pane) => pane.label(),
+            Self::Browser(BrowserPane::List) => "List",
+            Self::Browser(BrowserPane::Detail) => "Details",
+            Self::Browser(BrowserPane::Empty) => "Detached",
+        }
+    }
+}
+
 #[derive(Debug, Clone)]
 pub enum Message {
     FocusSearch(&'static str),
@@ -116,7 +143,7 @@ pub enum Message {
     Covenant(u8),
     Tick,
     TargetTick,
-    PopOut(Panel),
+    PopOutPane(Pane),
     Workspace(workspace::Action),
     SaveLayout(u64),
 }
@@ -186,8 +213,121 @@ impl Default for Practice {
 }
 
 impl Practice {
-    pub fn target_panel(&self, panel: Panel) -> Element<'_, Message> {
-        target::panel(self.target.as_ref(), self.is_connected(), panel, true)
+    pub fn context(&self) -> Context {
+        Context {
+            game: self.game,
+            section: self.section,
+        }
+    }
+
+    pub fn for_context(context: Context) -> Self {
+        let mut practice = Self {
+            game: context.game,
+            events: events::Events::new(context.game),
+            utility: utility::Utility::new(context.game),
+            ..Self::default()
+        };
+        practice.open(context.section);
+        practice
+    }
+
+    pub fn sync_processes_from(&mut self, source: &Self) {
+        self.processes.clone_from(&source.processes);
+    }
+
+    pub fn action_status(&self) -> Option<&str> {
+        if self.busy {
+            Some("Working…")
+        } else if self.status.is_empty() {
+            None
+        } else {
+            Some(&self.status)
+        }
+    }
+
+    pub fn connection_state(&self) -> (Option<String>, bool) {
+        (self.connection.clone(), self.connecting)
+    }
+
+    pub fn sync_connection(&mut self, state: (Option<String>, bool)) {
+        self.connection = state.0;
+        self.connecting = state.1;
+        if !self.is_connected() {
+            self.target = None;
+            self.values.fill(None);
+        } else {
+            self.refresh_values();
+        }
+    }
+
+    pub fn pane_view(&self, pane: Pane) -> Element<'_, Message> {
+        match pane {
+            Pane::Control(pane) => self.pane_content(pane),
+            Pane::Browser(pane) => self
+                .browser
+                .pane_view(pane, self.game, self.ready())
+                .map(Message::Browse),
+        }
+    }
+
+    pub fn restore_detached_layout(&mut self, panes: &[Pane]) {
+        let controls = panes
+            .iter()
+            .filter_map(|pane| {
+                if let Pane::Control(pane) = pane {
+                    Some(*pane)
+                } else {
+                    None
+                }
+            })
+            .collect::<Vec<_>>();
+        let browser = panes
+            .iter()
+            .filter_map(|pane| {
+                if let Pane::Browser(pane) = pane {
+                    Some(*pane)
+                } else {
+                    None
+                }
+            })
+            .collect::<Vec<_>>();
+        if self.has_browser() {
+            self.browser.restore_detached_layout(self.game, &browser);
+        } else {
+            self.workspace
+                .restore_detached_layout(self.game, self.section, &controls);
+        }
+    }
+
+    pub fn pane_at(&self, id: pane_grid::Pane, browser: bool) -> Option<Pane> {
+        if browser {
+            self.browser.pane_at(id).map(Pane::Browser)
+        } else {
+            self.workspace
+                .state(self.game, self.section)
+                .get(id)
+                .copied()
+                .map(Pane::Control)
+        }
+    }
+
+    pub fn detach_pane(&mut self, pane: Pane) {
+        match pane {
+            Pane::Control(pane) => self.workspace.detach(self.game, self.section, pane),
+            Pane::Browser(pane) => self.browser.detach(pane),
+        }
+        self.dragging = false;
+        self.drag_epoch += 1;
+        self.layout_revision += 1;
+    }
+
+    pub fn dock_pane(&mut self, pane: Pane) {
+        match pane {
+            Pane::Control(pane) => self.workspace.dock(self.game, self.section, pane),
+            Pane::Browser(pane) => self.browser.dock(pane),
+        }
+        self.drag_epoch += 1;
+        self.layout_revision += 1;
     }
 
     pub fn search_input(&self) -> Option<&'static str> {
@@ -203,7 +343,7 @@ impl Practice {
         matches!(self.section, Section::Items | Section::Travel)
     }
 
-    pub fn cycle_section(&mut self, backwards: bool) -> Task<Message> {
+    pub fn next_section(&self, backwards: bool) -> Section {
         let sections: Vec<_> = Section::ALL
             .into_iter()
             .filter(|section| section.available(self.game))
@@ -217,7 +357,7 @@ impl Practice {
         } else {
             (current + 1) % sections.len()
         };
-        self.update(Message::Section(sections[next]))
+        sections[next]
     }
 
     pub fn cycle_feature_tab(&mut self) -> Task<Message> {
@@ -538,10 +678,7 @@ impl Practice {
                 return self.schedule_layout_save();
             }
             Message::SaveLayout(revision) if revision == self.layout_revision => {
-                let result = self
-                    .workspace
-                    .save()
-                    .and_then(|()| self.browser.save_layout(self.game));
+                let result = self.flush_layouts();
                 if let Err(error) = result {
                     self.status = format!("Save pane layout: {error:#}");
                 }
@@ -582,8 +719,11 @@ impl Practice {
 
     pub fn flush_layouts(&mut self) -> anyhow::Result<()> {
         if self.layout_revision > 0 {
-            self.workspace.save()?;
-            self.browser.save_layout(self.game)?;
+            if self.has_browser() {
+                self.browser.save_layout(self.game)?;
+            } else {
+                self.workspace.save(self.game, self.section)?;
+            }
         }
         Ok(())
     }
@@ -800,9 +940,11 @@ impl Practice {
             self.workspace.state(self.game, self.section),
             |_, pane, _| {
                 let mut title = workspace::title(pane.label());
-                if let workspace::Pane::Target(panel) = pane {
+                if *pane != workspace::Pane::Empty {
                     title = title
-                        .controls(target::pop_out(*panel))
+                        .controls(workspace::pop_out(Message::PopOutPane(Pane::Control(
+                            *pane,
+                        ))))
                         .always_show_controls();
                 }
                 let content = self.pane_content(*pane);
@@ -850,6 +992,11 @@ impl Practice {
     }
 
     fn pane_content(&self, pane: workspace::Pane) -> Element<'_, Message> {
+        if pane == workspace::Pane::Empty {
+            return text("Pane opened in a separate window. Close that window to dock it here.")
+                .size(14)
+                .into();
+        }
         if let workspace::Pane::Target(panel) = pane {
             return target::panel(self.target.as_ref(), self.is_connected(), panel, false);
         }

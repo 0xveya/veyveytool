@@ -1,9 +1,8 @@
 use super::Message;
-use crate::app::control_button;
 use gubtool_bindings::{Game, bloodborne, darksouls2, darksouls3, eldenring};
 use iced::{
     Border, Color, Element, Fill, Theme,
-    widget::{button, column, container, progress_bar, row, text},
+    widget::{column, container, progress_bar, row, text},
 };
 
 #[derive(Default)]
@@ -170,24 +169,6 @@ fn meter<'a>(label: &'static str, gauge: Option<&Gauge>, color: Color) -> Elemen
             }),
     ]
     .spacing(10)
-    .into()
-}
-
-pub fn pop_out(panel: Panel) -> Element<'static, Message> {
-    iced::widget::tooltip(
-        button(
-            iced::widget::svg(iced::widget::svg::Handle::from_memory(include_bytes!(
-                "../../assets/pop-out.svg"
-            )))
-            .width(18)
-            .height(18),
-        )
-        .padding([2, 8])
-        .style(control_button)
-        .on_press(Message::PopOut(panel)),
-        text("Pop out").size(12),
-        iced::widget::tooltip::Position::Bottom,
-    )
     .into()
 }
 

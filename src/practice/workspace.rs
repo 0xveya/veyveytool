@@ -2,11 +2,12 @@ use super::{Panel, Section, catalog};
 use gubtool_bindings::{Command, Game};
 use iced::{
     Color, Theme,
-    widget::{container, pane_grid, row, svg, text, text_input},
+    widget::{button, container, pane_grid, row, svg, text, text_input},
 };
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum Pane {
+    Empty,
     Modifiers,
     Actions,
     Stats,
@@ -17,6 +18,7 @@ pub enum Pane {
 impl Pane {
     pub fn label(self) -> &'static str {
         match self {
+            Self::Empty => "Detached",
             Self::Modifiers => "Modifiers",
             Self::Actions => "Actions and values",
             Self::Stats => "Stats",
@@ -58,14 +60,76 @@ impl Workspace {
         Ok(())
     }
 
-    pub fn save(&mut self) -> anyhow::Result<()> {
-        for (game, section, state) in &self.layouts {
-            self.saved.set(
-                format!("{}-{}", crate::route::game_id(*game), section.label()),
-                state,
-            );
+    pub fn save(&mut self, game: Game, section: Section) -> anyhow::Result<()> {
+        let mut saved: super::layout::Saved<Pane> = crate::config::load("pane-layouts.toml")?;
+        saved.set(
+            format!("{}-{}", crate::route::game_id(game), section.label()),
+            self.state(game, section),
+        );
+        crate::config::save("pane-layouts.toml", &saved)?;
+        self.saved = saved;
+        Ok(())
+    }
+
+    pub fn restore_detached_layout(&mut self, game: Game, section: Section, detached: &[Pane]) {
+        let mut expected: Vec<_> = self
+            .state(game, section)
+            .iter()
+            .map(|(_, pane)| *pane)
+            .filter(|pane| !detached.contains(pane))
+            .collect();
+        if expected.is_empty() {
+            expected.push(Pane::Empty);
         }
-        crate::config::save("pane-layouts.toml", &self.saved)
+        let key = format!("{}-{}", crate::route::game_id(game), section.label());
+        if let Some(layout) = self.saved.find(&key, &expected) {
+            let restored = pane_grid::State::with_configuration(layout.configuration());
+            self.layouts
+                .iter_mut()
+                .find(|(g, s, _)| *g == game && *s == section)
+                .expect("opened workspace")
+                .2 = restored;
+        }
+    }
+
+    pub fn detach(&mut self, game: Game, section: Section, pane: Pane) {
+        let state = &mut self
+            .layouts
+            .iter_mut()
+            .find(|(g, s, _)| *g == game && *s == section)
+            .expect("opened workspace")
+            .2;
+        let id = state
+            .iter()
+            .find(|(_, value)| **value == pane)
+            .map(|(id, _)| *id);
+        if let Some(id) = id
+            && state.close(id).is_none()
+        {
+            *state.get_mut(id).expect("remaining pane") = Pane::Empty;
+        }
+    }
+
+    pub fn dock(&mut self, game: Game, section: Section, pane: Pane) {
+        let state = &mut self
+            .layouts
+            .iter_mut()
+            .find(|(g, s, _)| *g == game && *s == section)
+            .expect("opened workspace")
+            .2;
+        if state.iter().any(|(_, value)| *value == pane) {
+            return;
+        }
+        let empty = state
+            .iter()
+            .find(|(_, value)| **value == Pane::Empty)
+            .map(|(id, _)| *id);
+        if let Some(id) = empty {
+            *state.get_mut(id).expect("empty pane") = pane;
+        } else {
+            let anchor = *state.iter().next().expect("workspace has a pane").0;
+            state.split(pane_grid::Axis::Vertical, anchor, pane);
+        }
     }
 
     pub fn open(&mut self, game: Game, section: Section) {
@@ -192,6 +256,24 @@ pub fn input(theme: &Theme, status: text_input::Status) -> text_input::Style {
     style
 }
 
+pub fn pop_out<M: Clone + 'static>(message: M) -> iced::Element<'static, M> {
+    iced::widget::tooltip(
+        button(
+            svg(svg::Handle::from_memory(include_bytes!(
+                "../../assets/pop-out.svg"
+            )))
+            .width(18)
+            .height(18),
+        )
+        .padding(8)
+        .style(crate::app::control_button)
+        .on_press(message),
+        text("Pop out").size(12),
+        iced::widget::tooltip::Position::Bottom,
+    )
+    .into()
+}
+
 pub fn title<'a, M: 'a>(label: &'static str) -> pane_grid::TitleBar<'a, M> {
     pane_grid::TitleBar::new(
         row![
@@ -245,5 +327,53 @@ mod tests {
         );
         workspace.update(game, Section::Target, Action::Reset);
         assert_eq!(workspace.state(game, Section::Target).iter().count(), 5);
+    }
+}
+
+#[cfg(test)]
+mod detached_tests {
+    use super::*;
+
+    #[test]
+    fn detached_pane_can_return_without_duplicating_other_panes() {
+        let mut workspace = Workspace::default();
+        workspace.open(Game::EldenRing, Section::Target);
+        let pane = Pane::Target(Panel::Poise);
+        workspace.detach(Game::EldenRing, Section::Target, pane);
+        assert_eq!(
+            workspace
+                .state(Game::EldenRing, Section::Target)
+                .iter()
+                .count(),
+            4
+        );
+        workspace.dock(Game::EldenRing, Section::Target, pane);
+        workspace.dock(Game::EldenRing, Section::Target, pane);
+        assert_eq!(
+            workspace
+                .state(Game::EldenRing, Section::Target)
+                .iter()
+                .count(),
+            5
+        );
+    }
+
+    #[test]
+    fn real_target_layout_serializes_with_monitor_panes() {
+        let mut workspace = Workspace::default();
+        workspace.open(Game::EldenRing, Section::Target);
+        let mut saved = super::super::layout::Saved::default();
+        saved.set(
+            "target".into(),
+            workspace.state(Game::EldenRing, Section::Target),
+        );
+        let encoded = toml::to_string_pretty(&saved).unwrap();
+        let restored: super::super::layout::Saved<Pane> = toml::from_str(&encoded).unwrap();
+        let expected = workspace
+            .state(Game::EldenRing, Section::Target)
+            .iter()
+            .map(|(_, pane)| *pane)
+            .collect::<Vec<_>>();
+        assert!(restored.find("target", &expected).is_some());
     }
 }

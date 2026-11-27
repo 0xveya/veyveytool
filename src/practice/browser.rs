@@ -52,6 +52,7 @@ pub enum Message {
     Resize(pane_grid::ResizeEvent),
     Drag(pane_grid::DragEvent),
     ClickPane(pane_grid::Pane),
+    PopOut(Pane),
     Run(Operation),
 }
 
@@ -149,8 +150,9 @@ impl Entry {
     }
 }
 
-#[derive(Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
-enum Pane {
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub enum Pane {
+    Empty,
     List,
     Detail,
 }
@@ -207,6 +209,67 @@ impl Default for Browser {
 }
 
 impl Browser {
+    pub fn restore_detached_layout(&mut self, game: Game, detached: &[Pane]) {
+        let mut expected: Vec<_> = [Pane::List, Pane::Detail]
+            .into_iter()
+            .filter(|pane| !detached.contains(pane))
+            .collect();
+        if expected.is_empty() {
+            expected.push(Pane::Empty);
+        }
+        if let Some(layout) = self
+            .saved
+            .find(&Self::layout_key(game, self.library), &expected)
+        {
+            self.panes = pane_grid::State::with_configuration(layout.configuration());
+        }
+    }
+
+    pub fn pane_at(&self, id: pane_grid::Pane) -> Option<Pane> {
+        self.panes.get(id).copied()
+    }
+
+    pub fn pane_view(&self, pane: Pane, game: Game, ready: bool) -> Element<'_, Message> {
+        match pane {
+            Pane::List => self.list("Search"),
+            Pane::Detail => self.detail(game, ready),
+            Pane::Empty => text("Pane opened in a separate window.").into(),
+        }
+    }
+
+    pub fn detach(&mut self, pane: Pane) {
+        let id = self
+            .panes
+            .iter()
+            .find(|(_, value)| **value == pane)
+            .map(|(id, _)| *id);
+        if let Some(id) = id
+            && self.panes.close(id).is_none()
+        {
+            *self.panes.get_mut(id).expect("remaining browser pane") = Pane::Empty;
+        }
+        self.dragging = false;
+        self.drag_epoch += 1;
+    }
+
+    pub fn dock(&mut self, pane: Pane) {
+        if self.panes.iter().any(|(_, value)| *value == pane) {
+            return;
+        }
+        let empty = self
+            .panes
+            .iter()
+            .find(|(_, value)| **value == Pane::Empty)
+            .map(|(id, _)| *id);
+        if let Some(id) = empty {
+            *self.panes.get_mut(id).expect("empty browser pane") = pane;
+        } else {
+            let anchor = *self.panes.iter().next().expect("browser has a pane").0;
+            self.panes.split(pane_grid::Axis::Vertical, anchor, pane);
+        }
+        self.drag_epoch += 1;
+    }
+
     pub fn cancel_drag(&mut self) -> bool {
         let canceled = self.dragging;
         if canceled {
@@ -234,9 +297,11 @@ impl Browser {
     }
 
     pub fn save_layout(&mut self, game: Game) -> anyhow::Result<()> {
-        self.saved
-            .set(Self::layout_key(game, self.library), &self.panes);
-        crate::config::save("browser-layouts.toml", &self.saved)
+        let mut saved: super::layout::Saved<Pane> = crate::config::load("browser-layouts.toml")?;
+        saved.set(Self::layout_key(game, self.library), &self.panes);
+        crate::config::save("browser-layouts.toml", &saved)?;
+        self.saved = saved;
+        Ok(())
     }
 
     pub fn focus_list(&mut self) {
@@ -249,7 +314,7 @@ impl Browser {
                 self.focused = Pane::Detail;
                 DETAIL
             }
-            Pane::Detail => {
+            Pane::Detail | Pane::Empty => {
                 self.focused = Pane::List;
                 SEARCH
             }
@@ -353,6 +418,7 @@ impl Browser {
 
     pub fn update(&mut self, game: Game, message: Message) -> Option<Action> {
         match message {
+            Message::PopOut(_) => {}
             Message::Library(library) if library != self.library => self.load(game, library),
             Message::Library(_) => {}
             Message::CycleLibrary => {
@@ -452,17 +518,23 @@ impl Browser {
                     .height(Fill)
                     .into(),
                 Pane::Detail => self.detail(game, ready),
+                Pane::Empty => text("Pane opened in a separate window.").size(14).into(),
             })
-            .title_bar(super::workspace::title(match pane {
-                Pane::List => {
-                    if self.library == Library::Items {
-                        "Items"
-                    } else {
-                        "Destinations"
+            .title_bar(
+                super::workspace::title(match pane {
+                    Pane::List => {
+                        if self.library == Library::Items {
+                            "Items"
+                        } else {
+                            "Destinations"
+                        }
                     }
-                }
-                Pane::Detail => "Details",
-            }))
+                    Pane::Detail => "Details",
+                    Pane::Empty => "Detached",
+                })
+                .controls(super::workspace::pop_out(Message::PopOut(*pane)))
+                .always_show_controls(),
+            )
             .style(super::workspace::surface)
         })
         .on_drag(Message::Drag)
@@ -689,5 +761,32 @@ mod tests {
         browser.reveal(Game::EldenRing, resource);
         assert!(browser.matched.contains(&resource.index));
         assert_eq!(browser.selected, Some(resource.index));
+    }
+}
+
+#[cfg(test)]
+mod detached_tests {
+    use super::*;
+
+    #[test]
+    fn list_and_details_share_selection_after_detaching_and_docking() {
+        let mut browser = Browser::default();
+        browser.open(Game::EldenRing, Section::Items);
+        browser.update(Game::EldenRing, Message::Search("longsword".into()));
+        let selected = browser.matched[0];
+        browser.update(Game::EldenRing, Message::Select(selected));
+        browser.detach(Pane::Detail);
+        browser.update(Game::EldenRing, Message::Quantity("3".into()));
+        let action = browser
+            .update(Game::EldenRing, Message::Run(Operation::Spawn))
+            .unwrap();
+        assert_eq!(action.index, selected);
+        assert_eq!(action.quantity, "3");
+        browser.detach(Pane::List);
+        assert!(browser.panes.iter().all(|(_, pane)| *pane == Pane::Empty));
+        browser.dock(Pane::Detail);
+        browser.dock(Pane::List);
+        assert_eq!(browser.panes.iter().count(), 2);
+        assert_eq!(browser.selected, Some(selected));
     }
 }

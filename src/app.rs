@@ -1,3 +1,5 @@
+mod windows;
+
 use crate::{
     appearance::Appearance,
     keybind::{Bindings, Shortcut},
@@ -42,7 +44,12 @@ impl Tab {
 
 struct App {
     main_window: iced::window::Id,
-    panels: Vec<(iced::window::Id, practice::Panel)>,
+    panels: Vec<windows::Detached>,
+    background: Vec<Practice>,
+    dragged: Option<(practice::Context, practice::Pane)>,
+    pointer_outside: bool,
+    main_size: Size,
+    window_revision: u64,
     tab: Tab,
     practice: Practice,
     sidebar: Sidebar,
@@ -60,7 +67,7 @@ enum Message {
     WindowOpened(iced::window::Id),
     CloseWindow(iced::window::Id),
     Action(palette::Action),
-    KeyPressed(Key, Modifiers, iced::event::Status),
+    KeyPressed(iced::window::Id, Key, Modifiers, iced::event::Status),
     ModifiersChanged(Modifiers),
     TogglePalette,
     ChooseGame,
@@ -68,6 +75,13 @@ enum Message {
     EditPins,
     Sidebar(Edit),
     Practice(practice::Message),
+    InContext(practice::Context, practice::Message),
+    Pointer(iced::window::Id, iced::Point),
+    PointerOutside(iced::window::Id, bool),
+    PointerReleased(iced::window::Id),
+    WindowResized(iced::window::Id, Size),
+    WindowMoved(iced::window::Id, iced::Point),
+    SaveWindows(u64),
 }
 
 pub fn run(tab: Tab, game: Option<Game>, section: Option<Section>) -> iced::Result {
@@ -95,6 +109,11 @@ pub fn run(tab: Tab, game: Option<Game>, section: Option<Section>) -> iced::Resu
             let mut app = App {
                 main_window,
                 panels: Vec::new(),
+                background: Vec::new(),
+                dragged: None,
+                pointer_outside: false,
+                main_size: Size::new(1100.0, 720.0),
+                window_revision: 0,
                 tab: Tab::Home,
                 practice: Practice::default(),
                 sidebar,
@@ -116,12 +135,14 @@ pub fn run(tab: Tab, game: Option<Game>, section: Option<Section>) -> iced::Resu
             if app.status.is_none() {
                 app.status = status;
             }
+            let restored = app.restore_windows();
             (
                 app,
-                Task::batch(
-                    game.into_iter()
-                        .chain([open, open_window.map(Message::WindowOpened)]),
-                ),
+                Task::batch(game.into_iter().chain([
+                    open,
+                    open_window.map(Message::WindowOpened),
+                    restored,
+                ])),
             )
         },
         App::update,
@@ -129,8 +150,12 @@ pub fn run(tab: Tab, game: Option<Game>, section: Option<Section>) -> iced::Resu
     )
     .subscription(App::subscription)
     .title(|app: &App, window| {
-        if let Some((_, panel)) = app.panels.iter().find(|(id, _)| *id == window) {
-            return format!("{} · {} · veyveytool", app.practice.game(), panel.label());
+        if let Some(panel) = app.panels.iter().find(|panel| panel.id == window) {
+            return format!(
+                "{} · {} · veyveytool",
+                panel.context.game,
+                panel.pane.label()
+            );
         }
         if app.tab == Tab::Practice {
             format!(
@@ -148,15 +173,33 @@ pub fn run(tab: Tab, game: Option<Game>, section: Option<Section>) -> iced::Resu
 
 impl App {
     fn subscription(&self) -> Subscription<Message> {
-        let keyboard = iced::event::listen_with(|event, status, _| match event {
+        let keyboard = iced::event::listen_with(|event, status, id| match event {
             iced::Event::Keyboard(keyboard::Event::KeyPressed {
                 key,
                 modifiers,
                 repeat: false,
                 ..
-            }) => Some(Message::KeyPressed(key, modifiers, status)),
+            }) => Some(Message::KeyPressed(id, key, modifiers, status)),
             iced::Event::Keyboard(keyboard::Event::ModifiersChanged(modifiers)) => {
                 Some(Message::ModifiersChanged(modifiers))
+            }
+            iced::Event::Mouse(iced::mouse::Event::CursorMoved { position }) => {
+                Some(Message::Pointer(id, position))
+            }
+            iced::Event::Mouse(iced::mouse::Event::CursorLeft) => {
+                Some(Message::PointerOutside(id, true))
+            }
+            iced::Event::Mouse(iced::mouse::Event::CursorEntered) => {
+                Some(Message::PointerOutside(id, false))
+            }
+            iced::Event::Mouse(iced::mouse::Event::ButtonReleased(iced::mouse::Button::Left)) => {
+                Some(Message::PointerReleased(id))
+            }
+            iced::Event::Window(iced::window::Event::Moved(point)) => {
+                Some(Message::WindowMoved(id, point))
+            }
+            iced::Event::Window(iced::window::Event::Resized(size)) => {
+                Some(Message::WindowResized(id, size))
             }
             iced::Event::Window(iced::window::Event::Unfocused) => {
                 Some(Message::ModifiersChanged(Modifiers::empty()))
@@ -190,31 +233,28 @@ impl App {
             Message::WindowOpened(_id) => Task::none(),
             Message::CloseWindow(id) => {
                 if id == self.main_window {
+                    self.save_windows();
                     if let Err(error) = self.practice.flush_layouts() {
                         eprintln!("Save pane layouts: {error:#}");
                     }
+                    for model in &mut self.background {
+                        if let Err(error) = model.flush_layouts() {
+                            eprintln!("Save pane layouts: {error:#}");
+                        }
+                    }
                     iced::exit()
                 } else {
-                    self.panels.retain(|(window, _)| *window != id);
-                    iced::window::close(id)
+                    self.close_detached(id)
                 }
-            }
-            Message::Practice(practice::Message::PopOut(panel)) => {
-                if let Some((id, _)) = self.panels.iter().find(|(_, kind)| *kind == panel) {
-                    return iced::window::gain_focus(*id);
-                }
-                let (id, task) = iced::window::open(iced::window::Settings {
-                    size: Size::new(420.0, 260.0),
-                    min_size: Some(Size::new(320.0, 220.0)),
-                    level: iced::window::Level::AlwaysOnTop,
-                    exit_on_close_request: false,
-                    ..iced::window::Settings::default()
-                });
-                self.panels.push((id, panel));
-                task.map(Message::WindowOpened)
             }
             Message::Action(action) => self.action(action),
-            Message::KeyPressed(key, modifiers, status) => self.key(key, modifiers, status),
+            Message::KeyPressed(id, key, modifiers, status) => {
+                if id == self.main_window || key == Key::Named(Named::Escape) {
+                    self.key(key, modifiers, status)
+                } else {
+                    Task::none()
+                }
+            }
             Message::ModifiersChanged(modifiers) => {
                 self.modifiers = modifiers;
                 Task::none()
@@ -222,7 +262,55 @@ impl App {
             Message::TogglePalette => self.toggle_palette(),
             Message::ChooseGame => self.open_palette("@"),
             Message::Palette(message) => self.update_palette(message),
-            Message::Practice(message) => self.practice.update(message).map(Message::Practice),
+            Message::Practice(message) => self.update_practice(message),
+            Message::InContext(context, message) => self.update_context(context, message),
+            Message::Pointer(id, point) => {
+                if id == self.main_window {
+                    self.pointer_outside = point.x < 0.0
+                        || point.y < 0.0
+                        || point.x >= self.main_size.width
+                        || point.y >= self.main_size.height;
+                }
+                Task::none()
+            }
+            Message::PointerOutside(id, outside) => {
+                if id == self.main_window {
+                    self.pointer_outside = outside;
+                }
+                Task::none()
+            }
+            Message::WindowResized(id, size) => {
+                if id == self.main_window {
+                    self.main_size = size;
+                } else if let Some(window) = self.panels.iter_mut().find(|window| window.id == id) {
+                    window.size = size;
+                    return self.schedule_window_save();
+                }
+                Task::none()
+            }
+            Message::WindowMoved(id, point) => {
+                if let Some(window) = self.panels.iter_mut().find(|window| window.id == id) {
+                    window.position = Some(point);
+                    return self.schedule_window_save();
+                }
+                Task::none()
+            }
+            Message::SaveWindows(revision) => {
+                if revision == self.window_revision {
+                    self.save_windows();
+                }
+                Task::none()
+            }
+            Message::PointerReleased(id) => {
+                if id == self.main_window
+                    && self.pointer_outside
+                    && let Some((context, pane)) = self.dragged.take()
+                {
+                    return self.open_detached(context, pane);
+                }
+                self.dragged = None;
+                Task::none()
+            }
             Message::EditPins => {
                 self.editing_pins = !self.editing_pins;
                 Task::none()
@@ -264,10 +352,14 @@ impl App {
         if self.tab == Tab::Practice && modifiers == Modifiers::CTRL {
             match key.as_ref() {
                 Key::Named(Named::PageUp) => {
-                    return self.practice.cycle_section(true).map(Message::Practice);
+                    return self.update_practice(practice::Message::Section(
+                        self.practice.next_section(true),
+                    ));
                 }
                 Key::Named(Named::PageDown) => {
-                    return self.practice.cycle_section(false).map(Message::Practice);
+                    return self.update_practice(practice::Message::Section(
+                        self.practice.next_section(false),
+                    ));
                 }
                 _ => {}
             }
@@ -280,8 +372,16 @@ impl App {
                 _ => Task::none(),
             };
         }
-        if key == Key::Named(Named::Escape) && self.practice.cancel_drag() {
-            return Task::none();
+        if key == Key::Named(Named::Escape) {
+            self.dragged = None;
+            let canceled = self.practice.cancel_drag();
+            let mut background_canceled = false;
+            for model in &mut self.background {
+                background_canceled |= model.cancel_drag();
+            }
+            if canceled || background_canceled {
+                return Task::none();
+            }
         }
         let local_search = match (key.as_ref(), modifiers) {
             (Key::Character("f" | "F"), Modifiers::CTRL) => true,
@@ -509,16 +609,12 @@ impl App {
                 return iced::clipboard::write(palette::cli(game, name, argument));
             }
         };
-        self.practice.update(message).map(Message::Practice)
+        self.update_practice(message)
     }
 
     fn window_view(&self, window: iced::window::Id) -> Element<'_, Message> {
-        if let Some((_, panel)) = self.panels.iter().find(|(id, _)| *id == window) {
-            return container(self.practice.target_panel(*panel).map(Message::Practice))
-                .padding(12)
-                .width(Fill)
-                .height(Fill)
-                .into();
+        if let Some(panel) = self.panels.iter().find(|panel| panel.id == window) {
+            return self.detached_view(panel);
         }
         self.view()
     }

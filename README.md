@@ -30,8 +30,14 @@ controls. Arrangements are saved per game and section and restored when the app
 reopens. **Reset layout** restores the section default.
 
 The target health, poise tracker, and activity panels have a pop-out icon.
-Their separate windows stay above the main window and keep updating while
-you use other features. Closing the main window closes the monitors too.
+Every pane can also be detached by dragging its header outside the window.
+Press **Escape** to cancel a drag. Detached panes keep their original game and
+feature context while you use other sections. Close a detached window or use
+its dock icon to return it to the workspace.
+
+Pane arrangements and detached windows are restored on restart. Window
+placement depends on the compositor; sizes are saved. Closing the main window
+closes the detached windows too.
 
 **Settings** has appearance controls and a shortcut reference.
 
