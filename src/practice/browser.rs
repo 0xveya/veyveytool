@@ -156,6 +156,8 @@ enum Pane {
 }
 
 pub struct Browser {
+    drag_epoch: u64,
+    dragging: bool,
     saved: super::layout::Saved<Pane>,
     library: Library,
     entries: Vec<Entry>,
@@ -177,6 +179,8 @@ pub struct Browser {
 impl Default for Browser {
     fn default() -> Self {
         Self {
+            drag_epoch: 0,
+            dragging: false,
             saved: super::layout::Saved::default(),
             library: Library::default(),
             entries: Vec::new(),
@@ -203,6 +207,15 @@ impl Default for Browser {
 }
 
 impl Browser {
+    pub fn cancel_drag(&mut self) -> bool {
+        let canceled = self.dragging;
+        if canceled {
+            self.dragging = false;
+            self.drag_epoch += 1;
+        }
+        canceled
+    }
+
     pub fn load_layouts(&mut self) -> anyhow::Result<()> {
         self.saved = crate::config::load("browser-layouts.toml")?;
         Ok(())
@@ -377,9 +390,11 @@ impl Browser {
             }
             Message::Affinity(affinity) => self.affinity = Some(affinity),
             Message::Drag(pane_grid::DragEvent::Dropped { pane, target }) => {
+                self.dragging = false;
                 self.panes.drop(pane, target)
             }
-            Message::Drag(_) => {}
+            Message::Drag(pane_grid::DragEvent::Picked { .. }) => self.dragging = true,
+            Message::Drag(pane_grid::DragEvent::Canceled { .. }) => self.dragging = false,
             Message::Resize(event) => self.panes.resize(event.split, event.ratio.clamp(0.3, 0.7)),
             Message::ClickPane(pane) => {
                 if let Some(&pane) = self.panes.get(pane) {
@@ -454,7 +469,13 @@ impl Browser {
         .spacing(10)
         .on_click(Message::ClickPane)
         .on_resize(8, Message::Resize);
-        column![navigation, panes].spacing(12).height(Fill).into()
+        column![
+            navigation,
+            iced::widget::keyed_column([(self.drag_epoch, Element::from(panes))]).height(Fill)
+        ]
+        .spacing(12)
+        .height(Fill)
+        .into()
     }
 
     fn list(&self, label: &'static str) -> Element<'_, Message> {

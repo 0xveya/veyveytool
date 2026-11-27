@@ -145,6 +145,8 @@ pub struct Practice {
     target: Option<target::Target>,
     workspace: workspace::Workspace,
     layout_revision: u64,
+    drag_epoch: u64,
+    dragging: bool,
     diagnostics: diagnostics::Diagnostics,
     status: String,
 }
@@ -168,6 +170,8 @@ impl Default for Practice {
             target: None,
             workspace: workspace::Workspace::default(),
             layout_revision: 0,
+            drag_epoch: 0,
+            dragging: false,
             diagnostics: diagnostics::Diagnostics::default(),
             status: String::new(),
         };
@@ -519,6 +523,17 @@ impl Practice {
                 self.status = result.err().unwrap_or_else(|| "Done".into());
             }
             Message::Workspace(action) => {
+                match action {
+                    workspace::Action::Drag(pane_grid::DragEvent::Picked { .. }) => {
+                        self.dragging = true;
+                        return Task::none();
+                    }
+                    workspace::Action::Drag(
+                        pane_grid::DragEvent::Dropped { .. }
+                        | pane_grid::DragEvent::Canceled { .. },
+                    ) => self.dragging = false,
+                    _ => {}
+                }
                 self.workspace.update(self.game, self.section, action);
                 return self.schedule_layout_save();
             }
@@ -554,6 +569,15 @@ impl Practice {
             _ => {}
         }
         Task::none()
+    }
+
+    pub fn cancel_drag(&mut self) -> bool {
+        let canceled = self.dragging || self.browser.cancel_drag();
+        if canceled {
+            self.dragging = false;
+            self.drag_epoch += 1;
+        }
+        canceled
     }
 
     pub fn flush_layouts(&mut self) -> anyhow::Result<()> {
@@ -814,7 +838,7 @@ impl Practice {
                     .on_press(Message::Workspace(workspace::Action::Reset)),
             ]
             .spacing(8),
-            panes
+            iced::widget::keyed_column([(self.drag_epoch, Element::from(panes))]).height(Fill)
         ]
         .spacing(10)
         .height(Fill);
@@ -978,4 +1002,44 @@ fn help() -> Element<'static, Message> {
         text("Search for a Gubtool command in the palette or use an inline CLI button to copy its desktop hotkey command.").size(14),
         button("Open Gubtool terminal tools").on_press(Message::OpenTerminal),
     ].spacing(12).max_width(660).into()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn escape_clears_drag_without_changing_layout() {
+        let mut practice = Practice::default();
+        let pane = *practice
+            .workspace
+            .state(practice.game, practice.section)
+            .iter()
+            .next()
+            .unwrap()
+            .0;
+        let before = format!(
+            "{:?}",
+            practice
+                .workspace
+                .state(practice.game, practice.section)
+                .layout()
+        );
+        let _task = practice.update(Message::Workspace(workspace::Action::Drag(
+            pane_grid::DragEvent::Picked { pane },
+        )));
+        assert!(practice.cancel_drag());
+        assert!(!practice.cancel_drag());
+        assert_eq!(
+            before,
+            format!(
+                "{:?}",
+                practice
+                    .workspace
+                    .state(practice.game, practice.section)
+                    .layout()
+            )
+        );
+        assert_eq!(practice.drag_epoch, 1);
+    }
 }

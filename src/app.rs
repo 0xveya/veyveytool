@@ -280,6 +280,9 @@ impl App {
                 _ => Task::none(),
             };
         }
+        if key == Key::Named(Named::Escape) && self.practice.cancel_drag() {
+            return Task::none();
+        }
         let local_search = match (key.as_ref(), modifiers) {
             (Key::Character("f" | "F"), Modifiers::CTRL) => true,
             (Key::Character("/"), mods) if mods.is_empty() => {
