@@ -1,8 +1,8 @@
 use super::{Panel, Section, catalog};
 use gubtool_bindings::{Command, Game};
 use iced::{
-    Color,
-    widget::{container, pane_grid, row, svg, text},
+    Color, Theme,
+    widget::{container, pane_grid, row, svg, text, text_input},
 };
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -131,22 +131,51 @@ impl Workspace {
     }
 }
 
+pub const SURFACE: Color = Color::from_rgb8(19, 18, 22);
+
+pub fn surface(_: &Theme) -> container::Style {
+    container::Style {
+        background: Some(SURFACE.into()),
+        border: iced::Border {
+            radius: 12.0.into(),
+            ..iced::Border::default()
+        },
+        ..container::Style::default()
+    }
+}
+
+pub fn input(theme: &Theme, status: text_input::Status) -> text_input::Style {
+    let mut style = text_input::default(theme, status);
+    style.background = Color::from_rgb8(30, 28, 34).into();
+    style.border = iced::Border {
+        color: match status {
+            text_input::Status::Focused { .. } => theme.palette().primary,
+            text_input::Status::Hovered => Color::from_rgb8(107, 99, 116),
+            _ => Color::TRANSPARENT,
+        },
+        width: 1.0,
+        radius: 8.0.into(),
+    };
+    style.placeholder = Color::from_rgb8(172, 164, 182);
+    style
+}
+
 pub fn title<'a, M: 'a>(label: &'static str) -> pane_grid::TitleBar<'a, M> {
     pane_grid::TitleBar::new(
         row![
             svg(svg::Handle::from_memory(include_bytes!(
                 "../../assets/drag-handle.svg"
             )))
-            .width(18)
-            .height(14),
-            text(label).size(14),
+            .width(14)
+            .height(12),
+            text(label).size(13).color(Color::from_rgb8(208, 201, 214)),
         ]
         .spacing(8)
         .align_y(iced::Center),
     )
-    .padding([6, 10])
+    .padding([12, 16])
     .style(|_| container::Style {
-        background: Some(Color::from_rgb8(28, 26, 32).into()),
+        background: Some(SURFACE.into()),
         ..container::Style::default()
     })
 }

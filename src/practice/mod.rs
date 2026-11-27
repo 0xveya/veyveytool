@@ -733,19 +733,16 @@ impl Practice {
                 let content = self.pane_content(*pane);
                 pane_grid::Content::new(
                     container(scrollable(content).height(Fill))
-                        .padding(10)
+                        .padding(iced::Padding {
+                            top: 4.0,
+                            right: 16.0,
+                            bottom: 16.0,
+                            left: 16.0,
+                        })
                         .height(Fill),
                 )
                 .title_bar(title)
-                .style(|_| container::Style {
-                    background: Some(Color::from_rgb8(17, 16, 20).into()),
-                    border: iced::Border {
-                        color: Color::from_rgb8(48, 44, 53),
-                        width: 1.0,
-                        radius: 5.0.into(),
-                    },
-                    ..container::Style::default()
-                })
+                .style(workspace::surface)
             },
         )
         .spacing(10)
@@ -756,6 +753,9 @@ impl Practice {
         let mut view = column![
             row![
                 text_input("Filter controls", &self.filter)
+                    .style(workspace::input)
+                    .padding([10, 12])
+                    .size(14)
                     .id("practice-control-search")
                     .on_input(Message::Filter),
                 button(text("Reset layout").size(12))
@@ -858,6 +858,9 @@ impl Practice {
                     value.unwrap_or(backend::input_label(command)),
                     &self.inputs[index],
                 )
+                .style(workspace::input)
+                .size(14)
+                .padding([6, 8])
                 .width(106);
                 let field = if let Some(run) = &run {
                     field

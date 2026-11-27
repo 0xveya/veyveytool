@@ -5,10 +5,10 @@ use super::Section;
 use crate::app::list_button;
 use gubtool_bindings::Game;
 use iced::{
-    Border, Color, Element, Fill, Task, Theme,
+    Color, Element, Fill, Task,
     widget::{
-        Space, button, column, combo_box, container, pane_grid, pick_list, row, rule, scrollable,
-        text, text_input,
+        Space, button, column, combo_box, container, pane_grid, pick_list, row, scrollable, text,
+        text_input,
     },
 };
 
@@ -396,13 +396,28 @@ impl Browser {
         );
         let panes = pane_grid::PaneGrid::new(&self.panes, |_, pane, _| {
             pane_grid::Content::new(match pane {
-                Pane::List => row![self.list(label), rule::vertical(1)].spacing(8).into(),
+                Pane::List => container(self.list(label))
+                    .padding(iced::Padding {
+                        top: 4.0,
+                        right: 16.0,
+                        bottom: 16.0,
+                        left: 16.0,
+                    })
+                    .height(Fill)
+                    .into(),
                 Pane::Detail => self.detail(game, ready),
             })
             .title_bar(super::workspace::title(match pane {
-                Pane::List => "List",
+                Pane::List => {
+                    if self.library == Library::Items {
+                        "Items"
+                    } else {
+                        "Destinations"
+                    }
+                }
                 Pane::Detail => "Details",
             }))
+            .style(super::workspace::surface)
         })
         .on_drag(Message::Drag)
         .spacing(10)
@@ -443,6 +458,9 @@ impl Browser {
         .width(Fill);
         let mut list = column![
             text_input(label, &self.query)
+                .style(super::workspace::input)
+                .size(14)
+                .padding([10, 12])
                 .id(SEARCH)
                 .on_input(Message::Search),
         ]
@@ -450,12 +468,17 @@ impl Browser {
         .width(Fill)
         .height(Fill);
         if self.library == Library::Items {
-            list = list.push(combo_box(
-                &self.categories,
-                "Category",
-                self.category.as_ref(),
-                Message::Category,
-            ));
+            list = list.push(
+                combo_box(
+                    &self.categories,
+                    "Category",
+                    self.category.as_ref(),
+                    Message::Category,
+                )
+                .input_style(super::workspace::input)
+                .size(14)
+                .padding([10, 12]),
+            );
         }
         list = list.push(text(format!("{} results", self.matched.len())).size(12));
         if self.matched.is_empty() {
@@ -503,18 +526,11 @@ impl Browser {
         }
         container(scrollable(detail).height(Fill).width(Fill).id(DETAIL))
             .height(Fill)
-            .padding([7, 9])
-            .style(|theme: &Theme| container::Style {
-                border: Border {
-                    color: if matches!(self.focused, Pane::Detail) {
-                        theme.palette().primary
-                    } else {
-                        Color::TRANSPARENT
-                    },
-                    width: 1.0,
-                    radius: 5.0.into(),
-                },
-                ..container::Style::default()
+            .padding(iced::Padding {
+                top: 4.0,
+                right: 16.0,
+                bottom: 16.0,
+                left: 16.0,
             })
             .into()
     }
