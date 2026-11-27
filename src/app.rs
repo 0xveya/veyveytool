@@ -1,4 +1,5 @@
 mod home;
+mod navigation;
 mod settings;
 mod windows;
 
@@ -52,6 +53,7 @@ struct App {
     main_size: Size,
     window_revision: u64,
     tab: Tab,
+    settings_return: Option<navigation::Location>,
     practice: Practice,
     sidebar: Sidebar,
     starfield: Starfield,
@@ -116,6 +118,7 @@ pub fn run(tab: Tab, game: Option<Game>, section: Option<Section>) -> iced::Resu
                 main_size: Size::new(1100.0, 720.0),
                 window_revision: 0,
                 tab: Tab::Home,
+                settings_return: None,
                 practice: Practice::default(),
                 sidebar,
                 starfield: Starfield::default(),
@@ -230,6 +233,15 @@ impl App {
     }
 
     fn update(&mut self, message: Message) -> Task<Message> {
+        let before = self.location();
+        let task = self.update_inner(message);
+        if before.tab != Tab::Settings && self.tab == Tab::Settings {
+            self.settings_return = Some(before);
+        }
+        task
+    }
+
+    fn update_inner(&mut self, message: Message) -> Task<Message> {
         match message {
             Message::WindowOpened(_id) => Task::none(),
             Message::CloseWindow(id) => {
@@ -380,6 +392,12 @@ impl App {
                 Key::Named(Named::ArrowDown) => self.update_palette(palette::Message::Move(1)),
                 _ => Task::none(),
             };
+        }
+        if key == Key::Named(Named::Escape) && self.tab == Tab::Settings {
+            if let Some(location) = self.settings_return.take() {
+                return self.open_location(location);
+            }
+            return self.action(palette::Action::Tab(Tab::Home));
         }
         if key == Key::Named(Named::Escape) {
             self.dragged = None;

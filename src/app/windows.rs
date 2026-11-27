@@ -151,7 +151,7 @@ impl App {
         }
     }
 
-    fn switch_context(&mut self, context: Context) {
+    pub(super) fn switch_context(&mut self, context: Context) {
         if context == self.practice.context() {
             return;
         }
