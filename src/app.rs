@@ -607,7 +607,10 @@ impl App {
             }
             Action::Theme(appearance) => {
                 match appearance.save() {
-                    Ok(()) => self.appearance = appearance,
+                    Ok(()) => {
+                        self.appearance = appearance;
+                        self.starfield.clear();
+                    }
                     Err(error) => self.status = Some(format!("Save appearance: {error:#}")),
                 }
                 return Task::none();
