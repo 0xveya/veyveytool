@@ -2,7 +2,7 @@ use anyhow::{Context, Result};
 use gubtool_bindings::{Game, darksouls2, darksouls3, eldenring};
 use iced::{
     Element, Fill,
-    widget::{button, column, pick_list, row, text},
+    widget::{button, column, combo_box, row, text},
 };
 use std::fmt;
 
@@ -30,7 +30,13 @@ pub enum Action {
 
 #[derive(Default)]
 pub struct Utility {
-    groups: Vec<(Tool, Vec<Choice>, Option<Choice>)>,
+    groups: Vec<Group>,
+}
+
+struct Group {
+    tool: Tool,
+    choices: combo_box::State<Choice>,
+    selected: Option<Choice>,
 }
 
 impl Tool {
@@ -54,7 +60,11 @@ impl Utility {
                 .enumerate()
                 .map(|(index, label)| Choice(index, label))
                 .collect();
-            groups.push((tool, choices, None));
+            groups.push(Group {
+                tool,
+                choices: combo_box::State::new(choices),
+                selected: None,
+            });
         };
         match game {
             Game::DarkSouls2 => {
@@ -81,8 +91,8 @@ impl Utility {
     }
 
     pub fn select(&mut self, tool: Tool, choice: Choice) {
-        if let Some((_, _, selected)) = self.groups.iter_mut().find(|(kind, _, _)| *kind == tool) {
-            *selected = Some(choice);
+        if let Some(group) = self.groups.iter_mut().find(|group| group.tool == tool) {
+            group.selected = Some(choice);
         }
     }
 
@@ -91,14 +101,18 @@ impl Utility {
             return None;
         }
         let mut view = column![text("Menus and shops").size(17)].spacing(8);
-        for (tool, choices, selected) in &self.groups {
+        for Group {
+            tool,
+            choices,
+            selected,
+        } in &self.groups
+        {
             let tool = *tool;
             view = view.push(
                 row![
-                    pick_list(choices.as_slice(), selected.as_ref(), move |choice| {
+                    combo_box(choices, tool.label(), selected.as_ref(), move |choice| {
                         Action::Select(tool, choice)
                     })
-                    .placeholder(tool.label())
                     .width(Fill),
                     button("Open").on_press_maybe(
                         selected
