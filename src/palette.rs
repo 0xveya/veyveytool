@@ -450,7 +450,7 @@ impl Palette {
             .padding([18, 10])
             .into()
         } else {
-            scrollable(rows)
+            crate::scroll::scroll(rows)
                 .direction(scrollable::Direction::Vertical(
                     scrollable::Scrollbar::new()
                         .width(3)

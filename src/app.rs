@@ -681,7 +681,8 @@ impl App {
                 ]
                 .spacing(3),
                 rule::horizontal(1),
-                scrollable(column![text("Practice pins").size(12), pins].spacing(8)).height(Fill),
+                crate::scroll::scroll(column![text("Practice pins").size(12), pins].spacing(8))
+                    .height(Fill),
                 self.tab_link(Tab::Settings),
             ]
             .spacing(11),
@@ -732,7 +733,10 @@ impl App {
         let body: Element<'_, Message> = if self.tab == Tab::Practice {
             content.height(Fill).into()
         } else {
-            scrollable(content).width(Fill).height(Fill).into()
+            crate::scroll::scroll(content)
+                .width(Fill)
+                .height(Fill)
+                .into()
         };
         let workspace = row![sidebar, body].height(Fill);
         if let Some(palette) = &self.palette {

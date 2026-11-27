@@ -416,7 +416,7 @@ impl App {
             if matches!(window.pane, Pane::Browser(practice::BrowserPane::List)) {
                 content
             } else {
-                scrollable(content).height(Fill).into()
+                crate::scroll::scroll(content).height(Fill).into()
             };
         let body = if let Some(status) = model.action_status() {
             column![text(status).size(14), body]

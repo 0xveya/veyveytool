@@ -7,6 +7,7 @@ mod keybind;
 mod palette;
 mod practice;
 mod route;
+mod scroll;
 mod sidebar;
 mod starfield;
 

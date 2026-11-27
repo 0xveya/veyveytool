@@ -957,7 +957,7 @@ impl Practice {
             return view.push(page).height(Fill).into();
         }
         view.push(
-            scrollable(page)
+            crate::scroll::scroll(page)
                 .direction(scrollable::Direction::Vertical(
                     scrollable::Scrollbar::new()
                         .width(7)
@@ -985,7 +985,7 @@ impl Practice {
                 }
                 let content = self.pane_content(*pane);
                 pane_grid::Content::new(
-                    container(scrollable(content).height(Fill))
+                    container(crate::scroll::scroll(content).height(Fill))
                         .padding(iced::Padding {
                             top: 4.0,
                             right: 16.0,

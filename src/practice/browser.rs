@@ -628,7 +628,7 @@ impl Browser {
             list = list.push(text("No matches.").size(14));
         }
         list = list.push(
-            scrollable(entries)
+            crate::scroll::scroll(entries)
                 .height(Fill)
                 .width(Fill)
                 .id(LIST)
@@ -667,15 +667,20 @@ impl Browser {
                 .size(14),
             );
         }
-        container(scrollable(detail).height(Fill).width(Fill).id(DETAIL))
-            .height(Fill)
-            .padding(iced::Padding {
-                top: 4.0,
-                right: 16.0,
-                bottom: 16.0,
-                left: 16.0,
-            })
-            .into()
+        container(
+            crate::scroll::scroll(detail)
+                .height(Fill)
+                .width(Fill)
+                .id(DETAIL),
+        )
+        .height(Fill)
+        .padding(iced::Padding {
+            top: 4.0,
+            right: 16.0,
+            bottom: 16.0,
+            left: 16.0,
+        })
+        .into()
     }
 
     fn item_form(&self, game: Game, index: usize, ready: bool) -> Element<'_, Message> {
