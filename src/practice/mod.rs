@@ -122,6 +122,7 @@ impl Pane {
 #[derive(Debug, Clone)]
 pub enum Message {
     FocusSearch(&'static str),
+    FocusPane(pane_grid::Pane),
     Reveal(Resource),
     FindControl(Section, usize),
     TogglePin(Section),
@@ -179,6 +180,7 @@ pub struct Practice {
     layout_revision: u64,
     drag_epoch: u64,
     dragging: Option<pane_grid::Pane>,
+    focused_pane: Option<pane_grid::Pane>,
     diagnostics: diagnostics::Diagnostics,
     status: String,
 }
@@ -215,6 +217,7 @@ impl Practice {
             layout_revision: 0,
             drag_epoch: 0,
             dragging: None,
+            focused_pane: None,
             diagnostics: diagnostics::Diagnostics::default(),
             status: String::new(),
         };
@@ -382,9 +385,48 @@ impl Practice {
         }
     }
 
+    pub fn cycle_pane(&mut self, backwards: bool) -> Task<Message> {
+        if self.has_browser() {
+            return self.browser.cycle_pane();
+        }
+        if matches!(self.section, Section::Diagnostics | Section::Help)
+            || (self.section == Section::Events && self.show_event_log)
+        {
+            return Task::none();
+        }
+        let state = self.workspace.state(self.game, self.section);
+        let panes: Vec<_> = workspace::pane_order(state)
+            .into_iter()
+            .filter(|id| state.get(*id) != Some(&workspace::Pane::Empty))
+            .collect();
+        if panes.is_empty() {
+            return Task::none();
+        }
+        let index = self
+            .focused_pane
+            .and_then(|id| panes.iter().position(|pane| *pane == id));
+        let next = match index {
+            Some(index) if backwards => (index + panes.len() - 1) % panes.len(),
+            Some(index) => (index + 1) % panes.len(),
+            None if backwards => panes.len() - 1,
+            None => 0,
+        };
+        let pane = panes[next];
+        self.focused_pane = Some(pane);
+        workspace::focus_first(workspace::pane_id(pane))
+    }
+
     pub fn scroll_detail(&self, distance: f32) -> Task<Message> {
         if self.has_browser() {
             self.browser.scroll_detail(distance)
+        } else if let Some(pane) = self.focused_pane {
+            iced::widget::operation::scroll_by(
+                format!("{}-scroll", workspace::pane_id(pane)),
+                scrollable::AbsoluteOffset {
+                    x: 0.0,
+                    y: distance,
+                },
+            )
         } else {
             Task::none()
         }
@@ -446,6 +488,7 @@ impl Practice {
         self.workspace.open(self.game, section);
         self.show_event_log = false;
         self.filter.clear();
+        self.focused_pane = None;
         self.status.clear();
         self.inputs = vec![String::new(); self.controls().len()];
         self.values = vec![None; self.controls().len()];
@@ -487,6 +530,7 @@ impl Practice {
 
     pub fn update(&mut self, message: Message) -> Task<Message> {
         match message {
+            Message::FocusPane(pane) => self.focused_pane = Some(pane),
             Message::FocusSearch(input) => {
                 if input == browser::SEARCH {
                     self.browser.focus_list();
@@ -904,6 +948,12 @@ impl Practice {
         ]
         .spacing(8)
         .align_y(iced::Center);
+        if show_shortcuts
+            && !matches!(self.section, Section::Diagnostics | Section::Help)
+            && !(self.section == Section::Events && self.show_event_log)
+        {
+            actions = actions.push(shortcut_badge("Ctrl+F6 / Ctrl+Shift+F6 · panes", true));
+        }
         if let Some(input) = self.search_input() {
             let mut find = row![text("Find").size(12)].spacing(5).align_y(iced::Center);
             if show_shortcuts {
@@ -986,21 +1036,33 @@ impl Practice {
                 }
                 let content = self.pane_content(*pane);
                 pane_grid::Content::new(
-                    container(crate::scroll::scroll(content).height(Fill))
-                        .padding(iced::Padding {
-                            top: 4.0,
-                            right: 16.0,
-                            bottom: 16.0,
-                            left: 16.0,
-                        })
-                        .height(Fill),
+                    container(
+                        crate::scroll::scroll(content)
+                            .height(Fill)
+                            .id(format!("{}-scroll", workspace::pane_id(id))),
+                    )
+                    .id(workspace::pane_id(id))
+                    .padding(iced::Padding {
+                        top: 4.0,
+                        right: 16.0,
+                        bottom: 16.0,
+                        left: 16.0,
+                    })
+                    .height(Fill),
                 )
                 .title_bar(title)
-                .style(move |theme| workspace::pane_surface(theme, self.dragging == Some(id)))
+                .style(move |theme| {
+                    workspace::focus_surface(
+                        theme,
+                        self.dragging == Some(id),
+                        self.focused_pane == Some(id),
+                    )
+                })
             },
         )
         .spacing(10)
         .style(workspace::drag_style)
+        .on_click(Message::FocusPane)
         .on_drag(|event| Message::Workspace(workspace::Action::Drag(event)))
         .on_resize(8, |event| {
             Message::Workspace(workspace::Action::Resize(event))

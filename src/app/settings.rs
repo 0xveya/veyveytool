@@ -58,6 +58,7 @@ impl App {
                 shortcut("Open a pinned feature", "Ctrl+1–9"),
                 shortcut("Previous / next section", "Ctrl+PgUp / PgDn"),
                 shortcut("Switch feature tabs", "Ctrl+Tab"),
+                shortcut("Next / previous pane", "Ctrl+F6 / Ctrl+Shift+F6"),
                 shortcut("Switch browser panes", "F6"),
                 shortcut("Cancel dragging", "Esc"),
                 shortcut("Help", "F1"),

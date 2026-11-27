@@ -16,6 +16,8 @@ const ROW_HEIGHT: f32 = 44.0;
 pub const SEARCH: &str = "practice-browser-search";
 pub const LIST: &str = "practice-browser-list";
 const DETAIL: &str = "practice-browser-detail";
+const LIST_SCOPE: &str = "practice-browser-list-pane";
+const DETAIL_SCOPE: &str = "practice-browser-detail-pane";
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Library {
@@ -237,7 +239,10 @@ impl Browser {
     pub fn pane_view(&self, pane: Pane, game: Game, ready: bool) -> Element<'_, Message> {
         match pane {
             Pane::List => self.list("Search"),
-            Pane::Detail => self.detail(game, ready),
+            Pane::Detail => container(self.detail(game, ready))
+                .id(DETAIL_SCOPE)
+                .height(Fill)
+                .into(),
             Pane::Empty => text("Pane opened in a separate window.").into(),
         }
     }
@@ -313,18 +318,19 @@ impl Browser {
         self.focused = Pane::List;
     }
 
-    pub fn cycle_pane<M: 'static>(&mut self) -> Task<M> {
-        let focus = match self.focused {
-            Pane::List => {
-                self.focused = Pane::Detail;
-                DETAIL
-            }
-            Pane::Detail | Pane::Empty => {
-                self.focused = Pane::List;
-                SEARCH
-            }
+    pub fn cycle_pane<M: Send + 'static>(&mut self) -> Task<M> {
+        let other = match self.focused {
+            Pane::List => Pane::Detail,
+            Pane::Detail | Pane::Empty => Pane::List,
         };
-        iced::widget::operation::focus(focus)
+        if self.panes.iter().any(|(_, pane)| *pane == other) {
+            self.focused = other;
+        }
+        match self.focused {
+            Pane::List => super::workspace::focus_first(LIST_SCOPE),
+            Pane::Detail => super::workspace::focus_first(DETAIL_SCOPE),
+            Pane::Empty => Task::none(),
+        }
     }
 
     pub fn scroll_detail<M: 'static>(&self, distance: f32) -> Task<M> {
@@ -518,8 +524,9 @@ impl Browser {
             show_shortcuts,
         );
         let panes = pane_grid::PaneGrid::new(&self.panes, |id, pane, _| {
-            pane_grid::Content::new(match pane {
+            let body: Element<'_, Message> = match pane {
                 Pane::List => container(self.list(label))
+                    .id(LIST_SCOPE)
                     .padding(iced::Padding {
                         top: 4.0,
                         right: 16.0,
@@ -528,25 +535,35 @@ impl Browser {
                     })
                     .height(Fill)
                     .into(),
-                Pane::Detail => self.detail(game, ready),
+                Pane::Detail => container(self.detail(game, ready))
+                    .id(DETAIL_SCOPE)
+                    .height(Fill)
+                    .into(),
                 Pane::Empty => text("Pane opened in a separate window.").size(14).into(),
-            })
-            .title_bar(
-                super::workspace::title(match pane {
-                    Pane::List => {
-                        if self.library == Library::Items {
-                            "Items"
-                        } else {
-                            "Destinations"
+            };
+            pane_grid::Content::new(body)
+                .title_bar(
+                    super::workspace::title(match pane {
+                        Pane::List => {
+                            if self.library == Library::Items {
+                                "Items"
+                            } else {
+                                "Destinations"
+                            }
                         }
-                    }
-                    Pane::Detail => "Details",
-                    Pane::Empty => "Detached",
+                        Pane::Detail => "Details",
+                        Pane::Empty => "Detached",
+                    })
+                    .controls(super::workspace::pop_out(Message::PopOut(*pane)))
+                    .always_show_controls(),
+                )
+                .style(move |theme| {
+                    super::workspace::focus_surface(
+                        theme,
+                        self.dragging == Some(id),
+                        self.focused == *pane,
+                    )
                 })
-                .controls(super::workspace::pop_out(Message::PopOut(*pane)))
-                .always_show_controls(),
-            )
-            .style(move |theme| super::workspace::pane_surface(theme, self.dragging == Some(id)))
         })
         .style(super::workspace::drag_style)
         .on_drag(Message::Drag)

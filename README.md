@@ -40,7 +40,8 @@ Pane arrangements and detached windows are restored on restart. Window
 placement depends on the compositor; sizes are saved. Closing the main window
 closes the detached windows too.
 
-**Settings** has appearance controls and a shortcut reference.
+**Ctrl+,** opens Settings, including from a focused input. Settings has appearance controls and a shortcut reference.
+Use **Ctrl+F6** and **Ctrl+Shift+F6** to focus the next or previous Practice pane. Hold **Ctrl** to see the pane shortcut hint. Arrow and page keys scroll the focused pane when an input is not consuming them.
 
 ## Global hotkeys
 

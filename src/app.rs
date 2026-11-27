@@ -417,6 +417,14 @@ impl App {
                 {
                     return self.practice.cycle_feature_tab().map(Message::Practice);
                 }
+                (Key::Named(Named::F6), mods)
+                    if mods == Modifiers::CTRL || mods == (Modifiers::CTRL | Modifiers::SHIFT) =>
+                {
+                    return self
+                        .practice
+                        .cycle_pane(mods.contains(Modifiers::SHIFT))
+                        .map(Message::Practice);
+                }
                 (Key::Named(Named::F6), mods) if mods.is_empty() || mods == Modifiers::SHIFT => {
                     return self.practice.cycle_browser_pane().map(Message::Practice);
                 }
@@ -654,7 +662,7 @@ impl App {
         if self.sidebar.pins().is_empty() {
             pins = pins.push(text("Pin a feature from Home.").size(13));
         }
-        let show_ctrl = self.modifiers == Modifiers::CTRL;
+        let show_ctrl = self.modifiers.contains(Modifiers::CTRL);
         let command_button = button(
             row![
                 text("Command palette").size(13).width(Fill),

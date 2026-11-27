@@ -303,6 +303,40 @@ pub fn pane_surface(theme: &Theme, dragging: bool) -> container::Style {
     style
 }
 
+pub fn focus_surface(theme: &Theme, dragging: bool, focused: bool) -> container::Style {
+    let mut style = pane_surface(theme, dragging);
+    if focused && !dragging {
+        style.border.color = Color {
+            a: 0.6,
+            ..theme.palette().primary
+        };
+        style.border.width = 1.0;
+    }
+    style
+}
+
+pub fn pane_id(pane: pane_grid::Pane) -> String {
+    format!("practice-pane-{pane:?}")
+}
+
+pub fn focus_first<M: Send + 'static>(id: impl Into<iced::widget::Id>) -> iced::Task<M> {
+    use iced::advanced::widget::{operate, operation};
+    operate(operation::focusable::unfocus()).chain(operate(operation::scope(
+        id.into(),
+        operation::focusable::focus_next(),
+    )))
+}
+
+pub fn pane_order<T>(state: &pane_grid::State<T>) -> Vec<pane_grid::Pane> {
+    let mut regions: Vec<_> = state
+        .layout()
+        .pane_regions(0.0, 0.0, iced::Size::new(1000.0, 1000.0))
+        .into_iter()
+        .collect();
+    regions.sort_by(|(_, a), (_, b)| a.x.total_cmp(&b.x).then(a.y.total_cmp(&b.y)));
+    regions.into_iter().map(|(pane, _)| pane).collect()
+}
+
 pub fn input(theme: &Theme, status: text_input::Status) -> text_input::Style {
     let mut style = text_input::default(theme, status);
     style.background = Color::from_rgb8(30, 28, 34).into();
