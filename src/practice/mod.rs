@@ -8,6 +8,7 @@ mod tab_strip;
 mod target;
 pub use target::Panel;
 mod utility;
+mod workspace;
 
 use crate::app::{control_button, shortcut_badge};
 use clap::ValueEnum;
@@ -15,10 +16,10 @@ use gubtool_bindings::{
     Command, GAMES, Game, attached, bloodborne, darksouls2, darksouls3, eldenring,
 };
 use iced::{
-    Color, Element, Fill, FillPortion, Task,
+    Color, Element, Fill, Task,
     widget::{
-        Space, button, column, container, pick_list, row, rule, scrollable, text, text_input,
-        toggler,
+        Space, button, column, container, pane_grid, pick_list, row, rule, scrollable, text,
+        text_input, toggler,
     },
 };
 use serde::{Deserialize, Serialize};
@@ -115,6 +116,7 @@ pub enum Message {
     Tick,
     TargetTick,
     PopOut(Panel),
+    Workspace(workspace::Action),
 }
 
 #[derive(Clone)]
@@ -139,6 +141,7 @@ pub struct Practice {
     show_event_log: bool,
     utility: utility::Utility,
     target: Option<target::Target>,
+    workspace: workspace::Workspace,
     diagnostics: diagnostics::Diagnostics,
     status: String,
 }
@@ -160,6 +163,7 @@ impl Default for Practice {
             show_event_log: false,
             utility: utility::Utility::new(Game::EldenRing),
             target: None,
+            workspace: workspace::Workspace::default(),
             diagnostics: diagnostics::Diagnostics::default(),
             status: String::new(),
         };
@@ -170,7 +174,7 @@ impl Default for Practice {
 
 impl Practice {
     pub fn target_panel(&self, panel: Panel) -> Element<'_, Message> {
-        target::panel(self.target.as_ref(), self.is_connected(), panel, false)
+        target::panel(self.target.as_ref(), self.is_connected(), panel, true)
     }
 
     pub fn search_input(&self) -> Option<&'static str> {
@@ -282,6 +286,7 @@ impl Practice {
 
     fn open(&mut self, section: Section) {
         self.section = section;
+        self.workspace.open(self.game, section);
         self.show_event_log = false;
         self.filter.clear();
         self.status.clear();
@@ -494,6 +499,7 @@ impl Practice {
                 self.busy = false;
                 self.status = result.err().unwrap_or_else(|| "Done".into());
             }
+            Message::Workspace(action) => self.workspace.update(self.game, self.section, action),
             Message::TargetTick if self.ready() => {
                 self.target = target::read(self.game);
             }
@@ -681,6 +687,11 @@ impl Practice {
             }
             _ => self.control_view(),
         };
+        if !matches!(self.section, Section::Diagnostics | Section::Help)
+            && !(self.section == Section::Events && self.show_event_log)
+        {
+            return view.push(page).height(Fill).into();
+        }
         view.push(
             scrollable(page)
                 .direction(scrollable::Direction::Vertical(
@@ -697,47 +708,93 @@ impl Practice {
     }
 
     fn control_view(&self) -> Element<'_, Message> {
-        let mut view = column![].spacing(16);
-        if self.section == Section::Target {
-            view = view.push(target::view(self.target.as_ref(), self.is_connected()));
-        }
+        let panes = pane_grid::PaneGrid::new(
+            self.workspace.state(self.game, self.section),
+            |_, pane, _| {
+                let mut title = workspace::title(pane.label());
+                if let workspace::Pane::Target(panel) = pane {
+                    title = title
+                        .controls(target::pop_out(*panel))
+                        .always_show_controls();
+                }
+                let content = self.pane_content(*pane);
+                pane_grid::Content::new(
+                    container(scrollable(content).height(Fill))
+                        .padding(10)
+                        .height(Fill),
+                )
+                .title_bar(title)
+                .style(|_| container::Style {
+                    background: Some(Color::from_rgb8(17, 16, 20).into()),
+                    border: iced::Border {
+                        color: Color::from_rgb8(48, 44, 53),
+                        width: 1.0,
+                        radius: 5.0.into(),
+                    },
+                    ..container::Style::default()
+                })
+            },
+        )
+        .spacing(10)
+        .on_drag(|event| Message::Workspace(workspace::Action::Drag(event)))
+        .on_resize(8, |event| {
+            Message::Workspace(workspace::Action::Resize(event))
+        });
+        let mut view = column![
+            row![
+                text_input("Filter controls", &self.filter)
+                    .id("practice-control-search")
+                    .on_input(Message::Filter),
+                button(text("Reset layout").size(12))
+                    .style(control_button)
+                    .on_press(Message::Workspace(workspace::Action::Reset)),
+            ]
+            .spacing(8),
+            panes
+        ]
+        .spacing(10)
+        .height(Fill);
         if self.section == Section::AttachOptions {
             view = view
-                .push(text("These settings apply when Gubtool attaches to this game.").size(14));
+                .push(text("These settings apply when Gubtool attaches to this game.").size(13));
         }
-        view = view.push(
-            text_input("Filter controls", &self.filter)
-                .id("practice-control-search")
-                .on_input(Message::Filter),
-        );
+        view.into()
+    }
+
+    fn pane_content(&self, pane: workspace::Pane) -> Element<'_, Message> {
+        if let workspace::Pane::Target(panel) = pane {
+            return target::panel(self.target.as_ref(), self.is_connected(), panel, false);
+        }
+        if pane == workspace::Pane::Tools {
+            return self.utility.view(self.ready()).map_or_else(
+                || text("No menus available.").into(),
+                |tools| tools.map(Message::Utility),
+            );
+        }
         let query = self.filter.trim().to_lowercase();
-        let mut modifiers = Vec::new();
-        let mut actions = Vec::new();
-        let mut stats = Vec::new();
+        let mut controls = column![].spacing(5).width(Fill);
+        let mut count = 0;
         for (index, command) in self.controls().iter().enumerate() {
-            let name = command.to_string();
-            let searchable = name.to_lowercase();
-            if !query
-                .split_whitespace()
-                .all(|term| searchable.contains(term))
-            {
-                continue;
-            }
             let group = match command {
-                Command::Toggle(_) => &mut modifiers,
-                Command::Stat(_) => &mut stats,
-                _ => &mut actions,
+                Command::Toggle(_) => workspace::Pane::Modifiers,
+                Command::Stat(_) => workspace::Pane::Stats,
+                _ => workspace::Pane::Actions,
             };
-            group.push(self.control(index, name, command));
-        }
-        let mut right = column![].spacing(18).width(FillPortion(1));
-        let mut has_right = !actions.is_empty() || !stats.is_empty();
-        for (label, controls) in [("Actions and values", actions), ("Stats", stats)] {
-            if !controls.is_empty() {
-                right = right.push(Self::control_group(label, controls));
+            let name = command.to_string();
+            if group == pane
+                && query
+                    .split_whitespace()
+                    .all(|term| name.to_lowercase().contains(term))
+            {
+                controls = controls.push(self.control(index, name, command));
+                count += 1;
             }
         }
-        if self.section == Section::Player && self.game == Game::DarkSouls2 && query.is_empty() {
+        if pane == workspace::Pane::Stats
+            && self.section == Section::Player
+            && self.game == Game::DarkSouls2
+            && query.is_empty()
+        {
             use darksouls2::covenant::{self, CovenantKind};
             let choices = (0u8..)
                 .map_while(|key| CovenantKind::try_from(key).ok())
@@ -746,7 +803,7 @@ impl Practice {
                 .ready()
                 .then(|| covenant::Covenant.get().ok())
                 .flatten();
-            right = right.push(
+            controls = controls.push(
                 row![
                     text("Covenant").width(Fill),
                     if self.ready() {
@@ -760,43 +817,12 @@ impl Practice {
                 ]
                 .align_y(iced::Center),
             );
-            has_right = true;
+            count += 1;
         }
-        if self.section == Section::Utility
-            && query.is_empty()
-            && let Some(tools) = self.utility.view(self.ready())
-        {
-            right = right.push(tools.map(Message::Utility));
-            has_right = true;
+        if count == 0 {
+            controls = controls.push(text("No matching controls.").size(14));
         }
-        let has_modifiers = !modifiers.is_empty();
-        let mut layout = row![].spacing(22);
-        if has_modifiers {
-            layout = layout
-                .push(container(Self::control_group("Modifiers", modifiers)).width(FillPortion(1)));
-        }
-        if has_right {
-            layout = layout.push(right);
-        }
-        if has_modifiers || has_right {
-            view = view.push(layout);
-        } else {
-            view = view.push(text("No matching controls.").size(14));
-        }
-        view.into()
-    }
-
-    fn control_group<'a>(
-        label: &'static str,
-        controls: Vec<Element<'a, Message>>,
-    ) -> Element<'a, Message> {
-        column![
-            text(label).size(17),
-            rule::horizontal(1),
-            column(controls).spacing(5)
-        ]
-        .spacing(8)
-        .into()
+        controls.into()
     }
 
     fn control(&self, index: usize, name: String, command: &Command) -> Element<'_, Message> {

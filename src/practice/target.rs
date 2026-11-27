@@ -3,7 +3,7 @@ use crate::app::control_button;
 use gubtool_bindings::{Game, bloodborne, darksouls2, darksouls3, eldenring};
 use iced::{
     Border, Color, Element, Fill, Theme,
-    widget::{button, column, container, grid, progress_bar, row, text},
+    widget::{button, column, container, progress_bar, row, text},
 };
 
 #[derive(Default)]
@@ -195,13 +195,12 @@ pub fn panel(
     snapshot: Option<&Target>,
     connected: bool,
     panel: Panel,
-    show_pop_out: bool,
+    show_title: bool,
 ) -> Element<'_, Message> {
-    let mut title = row![text(panel.label()).size(17).width(Fill)].align_y(iced::Center);
-    if show_pop_out {
-        title = title.push(pop_out(panel));
+    let mut content = column![].spacing(14);
+    if show_title {
+        content = content.push(text(panel.label()).size(17));
     }
-    let mut content = column![title].spacing(14);
     content = content.push(
         text(snapshot.map_or(
             if connected {
@@ -279,6 +278,9 @@ pub fn panel(
                 ));
         }
     }
+    if !show_title {
+        return content.into();
+    }
     container(content)
         .padding(16)
         .width(Fill)
@@ -292,15 +294,4 @@ pub fn panel(
             ..container::Style::default()
         })
         .into()
-}
-
-pub fn view(snapshot: Option<&Target>, connected: bool) -> Element<'_, Message> {
-    grid(
-        Panel::ALL
-            .into_iter()
-            .map(|kind| panel(snapshot, connected, kind, true)),
-    )
-    .fluid(290)
-    .spacing(12)
-    .into()
 }

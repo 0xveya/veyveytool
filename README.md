@@ -24,7 +24,16 @@ search. On pages without local search, these shortcuts open the palette.
 Use the visible Practice tabs or **Ctrl+PgUp/PgDn** to switch sections.
 Use **Ctrl+Tab** to switch tabs within a feature and **F6** to switch between
 the list and details in Travel and Items. Drag the divider to resize those
-panes. **Settings** has appearance controls and a shortcut reference.
+panes. Drag the six-dot grip on a pane header to move it beside, above, or
+below another pane. Control groups and target monitors use the same layout
+controls. Arrangements survive section switching during the session; **Reset
+layout** restores the section default.
+
+The target health, poise tracker, and activity panels have a pop-out icon.
+Their separate windows stay above the main window and keep updating while
+you use other features. Closing the main window closes the monitors too.
+
+**Settings** has appearance controls and a shortcut reference.
 
 ## Global hotkeys
 

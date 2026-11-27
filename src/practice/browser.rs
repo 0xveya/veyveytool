@@ -50,6 +50,7 @@ pub enum Message {
     Modifier(Choice),
     Affinity(Choice),
     Resize(pane_grid::ResizeEvent),
+    Drag(pane_grid::DragEvent),
     ClickPane(pane_grid::Pane),
     Run(Operation),
 }
@@ -344,6 +345,10 @@ impl Browser {
                 self.affinity = None;
             }
             Message::Affinity(affinity) => self.affinity = Some(affinity),
+            Message::Drag(pane_grid::DragEvent::Dropped { pane, target }) => {
+                self.panes.drop(pane, target)
+            }
+            Message::Drag(_) => {}
             Message::Resize(event) => self.panes.resize(event.split, event.ratio.clamp(0.3, 0.7)),
             Message::ClickPane(pane) => {
                 if let Some(&pane) = self.panes.get(pane) {
@@ -394,7 +399,12 @@ impl Browser {
                 Pane::List => row![self.list(label), rule::vertical(1)].spacing(8).into(),
                 Pane::Detail => self.detail(game, ready),
             })
+            .title_bar(super::workspace::title(match pane {
+                Pane::List => "List",
+                Pane::Detail => "Details",
+            }))
         })
+        .on_drag(Message::Drag)
         .spacing(10)
         .on_click(Message::ClickPane)
         .on_resize(8, Message::Resize);
@@ -412,17 +422,14 @@ impl Browser {
                 let entry = &self.entries[index];
                 let active = self.selected == Some(index);
                 button(
-                    row![
-                        text(&entry.name)
-                            .size(14)
-                            .wrapping(text::Wrapping::None)
-                            .width(Fill),
+                    column![
+                        text(&entry.name).size(14).wrapping(text::Wrapping::None),
                         text(&entry.detail)
-                            .size(12)
+                            .size(11)
+                            .wrapping(text::Wrapping::None)
                             .color(Color::from_rgb8(180, 177, 188)),
                     ]
-                    .spacing(12)
-                    .align_y(iced::Center),
+                    .spacing(2),
                 )
                 .height(ROW_HEIGHT)
                 .padding([5, 8])

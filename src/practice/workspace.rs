@@ -1,0 +1,188 @@
+use super::{Panel, Section, catalog};
+use gubtool_bindings::{Command, Game};
+use iced::{
+    Color,
+    widget::{container, pane_grid, row, svg, text},
+};
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Pane {
+    Modifiers,
+    Actions,
+    Stats,
+    Tools,
+    Target(Panel),
+}
+
+impl Pane {
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Modifiers => "Modifiers",
+            Self::Actions => "Actions and values",
+            Self::Stats => "Stats",
+            Self::Tools => "Menus and shops",
+            Self::Target(panel) => panel.label(),
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug)]
+pub enum Action {
+    Drag(pane_grid::DragEvent),
+    Resize(pane_grid::ResizeEvent),
+    Reset,
+}
+
+#[derive(Default)]
+pub struct Workspace {
+    layouts: Vec<(Game, Section, pane_grid::State<Pane>)>,
+}
+
+fn columns(panes: &[Pane]) -> pane_grid::Configuration<Pane> {
+    if panes.len() == 1 {
+        pane_grid::Configuration::Pane(panes[0])
+    } else {
+        pane_grid::Configuration::Split {
+            axis: pane_grid::Axis::Vertical,
+            ratio: 1.0 / panes.len() as f32,
+            a: Box::new(pane_grid::Configuration::Pane(panes[0])),
+            b: Box::new(columns(&panes[1..])),
+        }
+    }
+}
+
+impl Workspace {
+    pub fn open(&mut self, game: Game, section: Section) {
+        if self
+            .layouts
+            .iter()
+            .any(|(g, s, _)| *g == game && *s == section)
+        {
+            return;
+        }
+        let commands = catalog::controls(game, section);
+        let mut panes = Vec::new();
+        if commands
+            .iter()
+            .any(|command| matches!(command, Command::Toggle(_)))
+        {
+            panes.push(Pane::Modifiers);
+        }
+        if commands
+            .iter()
+            .any(|command| !matches!(command, Command::Toggle(_) | Command::Stat(_)))
+        {
+            panes.push(Pane::Actions);
+        }
+        if commands
+            .iter()
+            .any(|command| matches!(command, Command::Stat(_)))
+        {
+            panes.push(Pane::Stats);
+        }
+        if section == Section::Utility && game != Game::Bloodborne {
+            panes.push(Pane::Tools);
+        }
+        if panes.is_empty() {
+            panes.push(Pane::Actions);
+        }
+        let config = if section == Section::Target {
+            pane_grid::Configuration::Split {
+                axis: pane_grid::Axis::Horizontal,
+                ratio: 0.38,
+                a: Box::new(columns(&Panel::ALL.map(Pane::Target))),
+                b: Box::new(columns(&panes)),
+            }
+        } else {
+            columns(&panes)
+        };
+        self.layouts
+            .push((game, section, pane_grid::State::with_configuration(config)));
+    }
+
+    pub fn state(&self, game: Game, section: Section) -> &pane_grid::State<Pane> {
+        &self
+            .layouts
+            .iter()
+            .find(|(g, s, _)| *g == game && *s == section)
+            .expect("workspace opened with section")
+            .2
+    }
+
+    pub fn update(&mut self, game: Game, section: Section, action: Action) {
+        if matches!(action, Action::Reset) {
+            self.layouts.retain(|(g, s, _)| *g != game || *s != section);
+            self.open(game, section);
+            return;
+        }
+        if let Some((_, _, state)) = self
+            .layouts
+            .iter_mut()
+            .find(|(g, s, _)| *g == game && *s == section)
+        {
+            match action {
+                Action::Drag(pane_grid::DragEvent::Dropped { pane, target }) => {
+                    state.drop(pane, target)
+                }
+                Action::Resize(event) => state.resize(event.split, event.ratio.clamp(0.15, 0.85)),
+                _ => {}
+            }
+        }
+    }
+}
+
+pub fn title<'a, M: 'a>(label: &'static str) -> pane_grid::TitleBar<'a, M> {
+    pane_grid::TitleBar::new(
+        row![
+            svg(svg::Handle::from_memory(include_bytes!(
+                "../../assets/drag-handle.svg"
+            )))
+            .width(18)
+            .height(14),
+            text(label).size(14),
+        ]
+        .spacing(8)
+        .align_y(iced::Center),
+    )
+    .padding([6, 10])
+    .style(|_| container::Style {
+        background: Some(Color::from_rgb8(28, 26, 32).into()),
+        ..container::Style::default()
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn rearrangement_survives_section_switch_and_can_reset() {
+        let mut workspace = Workspace::default();
+        let game = Game::EldenRing;
+        workspace.open(game, Section::Target);
+        let initial = workspace.state(game, Section::Target).layout().clone();
+        let ids: Vec<_> = workspace
+            .state(game, Section::Target)
+            .iter()
+            .map(|(id, _)| *id)
+            .collect();
+        workspace.update(
+            game,
+            Section::Target,
+            Action::Drag(pane_grid::DragEvent::Dropped {
+                pane: ids[0],
+                target: pane_grid::Target::Pane(ids[1], pane_grid::Region::Center),
+            }),
+        );
+        let changed = format!("{:?}", workspace.state(game, Section::Target).layout());
+        assert_ne!(changed, format!("{initial:?}"));
+        workspace.open(game, Section::Player);
+        workspace.open(game, Section::Target);
+        assert_eq!(
+            changed,
+            format!("{:?}", workspace.state(game, Section::Target).layout())
+        );
+        workspace.update(game, Section::Target, Action::Reset);
+        assert_eq!(workspace.state(game, Section::Target).iter().count(), 5);
+    }
+}
