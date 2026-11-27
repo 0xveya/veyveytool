@@ -25,19 +25,36 @@ impl App {
     }
 }
 
+struct Stop {
+    location: Location,
+    focus: Option<iced::widget::Id>,
+}
+
 #[derive(Default)]
 pub(super) struct History {
-    entries: Vec<Location>,
+    entries: Vec<Stop>,
     cursor: usize,
 }
 
 impl History {
+    pub fn remember(&mut self, focus: Option<iced::widget::Id>) {
+        if let Some(stop) = self.entries.get_mut(self.cursor) {
+            stop.focus = focus;
+        }
+    }
     pub fn record(&mut self, location: Location) {
-        if self.entries.get(self.cursor) == Some(&location) {
+        if self
+            .entries
+            .get(self.cursor)
+            .is_some_and(|stop| stop.location == location)
+        {
             return;
         }
         self.entries.truncate(self.cursor + 1);
-        self.entries.push(location);
+        self.entries.push(Stop {
+            location,
+            focus: None,
+        });
         if self.entries.len() > 128 {
             self.entries.remove(0);
         }
@@ -47,14 +64,31 @@ impl History {
 
 impl App {
     pub(super) fn jump(&mut self, index: usize) -> Task<Message> {
-        let Some(&location) = self.history.entries.get(index) else {
+        let Some(stop) = self.history.entries.get(index) else {
             return Task::none();
         };
+        let location = stop.location;
+        let focus = stop.focus.clone();
         if location.context.game != self.practice.game() && !self.practice.can_switch_game() {
             return Task::none();
         }
         self.history.cursor = index;
-        self.open_location(location)
+        let open = self.open_location(location);
+        self.landing = Some(std::time::Instant::now());
+        if let Some(focus) = focus
+            && location.tab == Tab::Practice
+        {
+            if Practice::focus_label(location.context.game, location.context.section, &focus)
+                .is_some()
+            {
+                self.landing = None;
+            }
+            return Task::batch([
+                open,
+                self.practice.restore_focus(focus).map(Message::Practice),
+            ]);
+        }
+        open
     }
 
     pub(super) fn step_history(&mut self, backwards: bool) -> Task<Message> {
@@ -76,11 +110,19 @@ impl App {
                 .iter()
                 .enumerate()
                 .rev()
-                .map(|(index, location)| {
+                .map(|(index, stop)| {
+                    let location = stop.location;
                     let label = if location.tab == Tab::Practice {
                         format!(
                             "{} · {}",
-                            location.context.section.label(),
+                            stop.focus
+                                .as_ref()
+                                .and_then(|id| Practice::focus_label(
+                                    location.context.game,
+                                    location.context.section,
+                                    id
+                                ))
+                                .unwrap_or_else(|| location.context.section.label().into()),
                             location.context.game
                         )
                     } else {
@@ -96,4 +138,35 @@ impl App {
         ));
         iced::widget::operation::focus(palette::INPUT)
     }
+}
+
+pub(super) fn focused() -> Task<Option<iced::widget::Id>> {
+    use iced::advanced::widget::{
+        Operation,
+        operation::{Focusable, Outcome},
+    };
+    #[derive(Default)]
+    struct Focus(Option<iced::widget::Id>);
+    impl Operation<Option<iced::widget::Id>> for Focus {
+        fn traverse(
+            &mut self,
+            operate: &mut dyn FnMut(&mut dyn Operation<Option<iced::widget::Id>>),
+        ) {
+            operate(self);
+        }
+        fn focusable(
+            &mut self,
+            id: Option<&iced::widget::Id>,
+            _: iced::Rectangle,
+            state: &mut dyn Focusable,
+        ) {
+            if state.is_focused() {
+                self.0 = id.cloned();
+            }
+        }
+        fn finish(&self) -> Outcome<Option<iced::widget::Id>> {
+            Outcome::Some(self.0.clone())
+        }
+    }
+    iced::advanced::widget::operate(Focus::default())
 }

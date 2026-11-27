@@ -55,6 +55,7 @@ struct App {
     tab: Tab,
     settings_return: Option<navigation::Location>,
     history: navigation::History,
+    landing: Option<std::time::Instant>,
     practice: Practice,
     sidebar: Sidebar,
     starfield: Starfield,
@@ -72,6 +73,12 @@ enum Message {
     CloseWindow(iced::window::Id),
     Action(palette::Action),
     KeyPressed(iced::window::Id, Key, Modifiers, iced::event::Status),
+    KeyCaptured(
+        Key,
+        Modifiers,
+        iced::event::Status,
+        Option<iced::widget::Id>,
+    ),
     ModifiersChanged(Modifiers),
     TogglePalette,
     ChooseGame,
@@ -121,6 +128,7 @@ pub fn run(tab: Tab, game: Option<Game>, section: Option<Section>) -> iced::Resu
                 tab: Tab::Home,
                 settings_return: None,
                 history: navigation::History::default(),
+                landing: None,
                 practice: Practice::default(),
                 sidebar,
                 starfield: Starfield::default(),
@@ -265,8 +273,21 @@ impl App {
                 }
             }
             Message::Action(action) => self.action(action),
+            Message::KeyCaptured(key, modifiers, status, focus) => {
+                if self.palette.is_none() {
+                    self.history.remember(focus);
+                }
+                self.key(key, modifiers, status)
+            }
             Message::KeyPressed(id, key, modifiers, status) => {
                 if id == self.main_window || key == Key::Named(Named::Escape) {
+                    if modifiers.intersects(Modifiers::CTRL | Modifiers::ALT)
+                        && self.palette.is_none()
+                    {
+                        return navigation::focused().map(move |focus| {
+                            Message::KeyCaptured(key.clone(), modifiers, status, focus)
+                        });
+                    }
                     self.key(key, modifiers, status)
                 } else {
                     Task::none()
@@ -591,6 +612,12 @@ impl App {
     fn action(&mut self, action: palette::Action) -> Task<Message> {
         use palette::Action;
         self.status = None;
+        if matches!(
+            action,
+            palette::Action::Tab(_) | palette::Action::Feature(_) | palette::Action::Reveal(_)
+        ) {
+            self.landing = Some(std::time::Instant::now());
+        }
         let mut scan = false;
         let message = match action {
             Action::Jump(index) => return self.jump(index),
@@ -795,7 +822,7 @@ impl App {
             .into(),
             Tab::Settings => self.settings(),
         };
-        content = content.push(page);
+        content = content.push(crate::beacon::flash(page, self.landing));
         let content = container(content).padding([14, 20]).width(Fill);
         let body: Element<'_, Message> = if self.tab == Tab::Practice {
             content.height(Fill).into()

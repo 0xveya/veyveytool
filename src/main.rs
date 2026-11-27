@@ -1,6 +1,7 @@
 mod action;
 mod app;
 mod appearance;
+mod beacon;
 mod config;
 mod hotkey;
 mod keybind;

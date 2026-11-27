@@ -181,6 +181,7 @@ pub struct Practice {
     drag_epoch: u64,
     dragging: Option<pane_grid::Pane>,
     focused_pane: Option<pane_grid::Pane>,
+    landing: Option<(usize, std::time::Instant)>,
     diagnostics: diagnostics::Diagnostics,
     status: String,
 }
@@ -218,6 +219,7 @@ impl Practice {
             drag_epoch: 0,
             dragging: None,
             focused_pane: None,
+            landing: None,
             diagnostics: diagnostics::Diagnostics::default(),
             status: String::new(),
         };
@@ -432,6 +434,30 @@ impl Practice {
         }
     }
 
+    pub fn field_id(index: usize) -> iced::widget::Id {
+        format!("practice-field-{index}").into()
+    }
+
+    pub fn focus_label(game: Game, section: Section, id: &iced::widget::Id) -> Option<String> {
+        catalog::controls(game, section)
+            .iter()
+            .enumerate()
+            .find(|(index, _)| Self::field_id(*index) == *id)
+            .map(|(_, command)| command.to_string())
+    }
+
+    pub fn restore_focus(&mut self, id: iced::widget::Id) -> Task<Message> {
+        if let Some(index) = self
+            .controls()
+            .iter()
+            .enumerate()
+            .find_map(|(index, _)| (Self::field_id(index) == id).then_some(index))
+        {
+            self.landing = Some((index, std::time::Instant::now()));
+        }
+        iced::widget::operation::focus(id)
+    }
+
     pub fn control_names(&self) -> impl Iterator<Item = (Section, usize, String)> {
         Section::ALL
             .into_iter()
@@ -562,10 +588,14 @@ impl Practice {
                 if let Some(command) = catalog::controls(self.game, section).get(index) {
                     self.open(section);
                     self.filter = command.to_string();
-                    return iced::widget::operation::snap_to(
-                        "practice-page",
-                        scrollable::RelativeOffset::START,
-                    );
+                    self.landing = Some((index, std::time::Instant::now()));
+                    return Task::batch([
+                        iced::widget::operation::focus(Self::field_id(index)),
+                        iced::widget::operation::snap_to(
+                            "practice-page",
+                            scrollable::RelativeOffset::START,
+                        ),
+                    ]);
                 }
             }
             Message::Game(game) if !self.is_connected() && !self.connecting => {
@@ -1143,7 +1173,12 @@ impl Practice {
                     .split_whitespace()
                     .all(|term| name.to_lowercase().contains(term))
             {
-                controls = controls.push(self.control(index, name, command));
+                controls = controls.push(crate::beacon::flash(
+                    self.control(index, name, command),
+                    self.landing
+                        .filter(|(target, _)| *target == index)
+                        .map(|(_, time)| time),
+                ));
                 count += 1;
             }
         }
@@ -1202,6 +1237,7 @@ impl Practice {
                     value.unwrap_or(backend::input_label(command)),
                     &self.inputs[index],
                 )
+                .id(Self::field_id(index))
                 .style(workspace::input)
                 .size(14)
                 .padding([6, 8])
