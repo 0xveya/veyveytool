@@ -56,6 +56,8 @@ struct App {
     settings_return: Option<navigation::Location>,
     history: navigation::History,
     landing: Option<std::time::Instant>,
+    settings_section: Option<&'static str>,
+    settings_landing: Option<std::time::Instant>,
     practice: Practice,
     sidebar: Sidebar,
     starfield: Starfield,
@@ -129,6 +131,8 @@ pub fn run(tab: Tab, game: Option<Game>, section: Option<Section>) -> iced::Resu
                 settings_return: None,
                 history: navigation::History::default(),
                 landing: None,
+                settings_section: None,
+                settings_landing: None,
                 practice: Practice::default(),
                 sidebar,
                 starfield: Starfield::default(),
@@ -621,6 +625,13 @@ impl App {
         let mut scan = false;
         let message = match action {
             Action::Jump(index) => return self.jump(index),
+            Action::SettingsSection(section) => {
+                self.tab = Tab::Settings;
+                self.settings_section = Some(section);
+                self.settings_landing = Some(std::time::Instant::now());
+                self.landing = None;
+                return navigation::scroll_settings(section);
+            }
             Action::Tab(tab) => {
                 scan = tab == Tab::Practice && self.tab != Tab::Practice;
                 self.tab = tab;
@@ -828,6 +839,7 @@ impl App {
             content.height(Fill).into()
         } else {
             crate::scroll::scroll(content)
+                .id("app-page")
                 .width(Fill)
                 .height(Fill)
                 .into()

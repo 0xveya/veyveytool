@@ -4,6 +4,7 @@ use super::*;
 pub(super) struct Location {
     pub tab: Tab,
     pub context: practice::Context,
+    pub settings_section: Option<&'static str>,
 }
 
 impl App {
@@ -11,6 +12,11 @@ impl App {
         Location {
             tab: self.tab,
             context: self.practice.context(),
+            settings_section: if self.tab == Tab::Settings {
+                self.settings_section
+            } else {
+                None
+            },
         }
     }
 
@@ -21,6 +27,11 @@ impl App {
         self.palette = None;
         self.switch_context(location.context);
         self.tab = location.tab;
+        self.settings_section = location.settings_section;
+        if let Some(section) = location.settings_section {
+            self.settings_landing = Some(std::time::Instant::now());
+            return scroll_settings(section);
+        }
         Task::none()
     }
 }
@@ -38,8 +49,10 @@ pub(super) struct History {
 
 impl History {
     pub fn remember(&mut self, focus: Option<iced::widget::Id>) {
-        if let Some(stop) = self.entries.get_mut(self.cursor) {
-            stop.focus = focus;
+        if let Some(focus) = focus
+            && let Some(stop) = self.entries.get_mut(self.cursor)
+        {
+            stop.focus = Some(focus);
         }
     }
     pub fn record(&mut self, location: Location) {
@@ -126,7 +139,10 @@ impl App {
                             location.context.game
                         )
                     } else {
-                        location.tab.label().into()
+                        location.settings_section.map_or_else(
+                            || location.tab.label().into(),
+                            |section| format!("Settings · {section}"),
+                        )
                     };
                     let detail = if index == self.history.cursor {
                         "Current".into()
@@ -169,4 +185,55 @@ pub(super) fn focused() -> Task<Option<iced::widget::Id>> {
         }
     }
     iced::advanced::widget::operate(Focus::default())
+}
+
+pub(super) fn scroll_settings(section: &'static str) -> Task<Message> {
+    use iced::advanced::widget::{
+        Operation,
+        operation::{Outcome, Scrollable},
+    };
+    struct Find {
+        target: iced::widget::Id,
+        top: f32,
+        y: Option<f32>,
+    }
+    impl Operation<f32> for Find {
+        fn traverse(&mut self, operate: &mut dyn FnMut(&mut dyn Operation<f32>)) {
+            operate(self);
+        }
+        fn container(&mut self, id: Option<&iced::widget::Id>, bounds: iced::Rectangle) {
+            if id == Some(&self.target) {
+                self.y = Some(bounds.y);
+            }
+        }
+        fn scrollable(
+            &mut self,
+            id: Option<&iced::widget::Id>,
+            bounds: iced::Rectangle,
+            _: iced::Rectangle,
+            _: iced::Vector,
+            _: &mut dyn Scrollable,
+        ) {
+            if id == Some(&"app-page".into()) {
+                self.top = bounds.y;
+            }
+        }
+        fn finish(&self) -> Outcome<f32> {
+            Outcome::Some((self.y.unwrap_or(self.top) - self.top - 14.0).max(0.0))
+        }
+    }
+    iced::advanced::widget::operate(Find {
+        target: format!("settings-{section}").into(),
+        top: 0.0,
+        y: None,
+    })
+    .then(|y| {
+        iced::widget::operation::scroll_to(
+            "app-page",
+            scrollable::AbsoluteOffset {
+                x: Some(0.0),
+                y: Some(y),
+            },
+        )
+    })
 }

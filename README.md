@@ -74,3 +74,5 @@ Saves is an inactive placeholder.
 Use **Esc** in Settings to return to the previous page. **Ctrl+O** and **Ctrl+I** move backward and forward through visited pages and Practice features; **Ctrl+Shift+K** fuzzy-searches this session's jump history.
 
 Practice tabs have fixed **Alt+Shift+1–9** shortcuts in their displayed order: Player, Target, Travel, Items, Events, Utility, Attach options, Diagnostics, Help. Hold **Alt+Shift** to show them on the tabs. Sidebar pin shortcuts remain **Ctrl+1–9**.
+
+Jumps briefly flash the destination border. Navigation history remembers the last focused field, so jumping from a Health input to Travel and back restores that input and its draft. **Ctrl+K** also finds individual controls (including HP) and Settings sections; selecting a Settings section scrolls to it.

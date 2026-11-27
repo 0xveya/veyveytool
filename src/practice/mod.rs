@@ -453,6 +453,7 @@ impl Practice {
             .enumerate()
             .find_map(|(index, _)| (Self::field_id(index) == id).then_some(index))
         {
+            self.filter = self.controls()[index].to_string();
             self.landing = Some((index, std::time::Instant::now()));
         }
         iced::widget::operation::focus(id)
@@ -586,7 +587,9 @@ impl Practice {
             }
             Message::FindControl(section, index) if section.available(self.game) => {
                 if let Some(command) = catalog::controls(self.game, section).get(index) {
-                    self.open(section);
+                    if self.section != section {
+                        self.open(section);
+                    }
                     self.filter = command.to_string();
                     self.landing = Some((index, std::time::Instant::now()));
                     return Task::batch([

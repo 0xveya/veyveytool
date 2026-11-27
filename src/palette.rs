@@ -24,6 +24,7 @@ const MAX_RESULTS: usize = 50;
 #[derive(Clone, Copy, Debug)]
 pub enum Action {
     Jump(usize),
+    SettingsSection(&'static str),
     Tab(Tab),
     Feature(Section),
     Game(Game),
@@ -109,6 +110,12 @@ impl Entry {
 
     fn score(&self, query: &str) -> Option<u16> {
         if query.is_empty() {
+            return Some(0);
+        }
+        if query == "hp"
+            && self.title_key.starts_with("health")
+            && matches!(self.action, Action::FindControl(..))
+        {
             return Some(0);
         }
         if self.title_key == query {
@@ -225,6 +232,15 @@ impl Palette {
             Scope::All,
             Tab(app::Tab::Settings),
         );
+        for section in ["Appearance", "Navigation", "Practice"] {
+            add(
+                &format!("Settings · {section}"),
+                "Settings".into(),
+                "Workspace",
+                Scope::All,
+                SettingsSection(section),
+            );
+        }
         if practice.can_switch_game() {
             for game in GAMES {
                 add(
@@ -296,7 +312,11 @@ impl Palette {
         for (section, index, name) in practice.control_names() {
             add(
                 &name,
-                section.label().into(),
+                if name.to_lowercase().starts_with("health") {
+                    format!("{} · HP", section.label())
+                } else {
+                    section.label().into()
+                },
                 "Control",
                 Scope::Library,
                 FindControl(section, index),

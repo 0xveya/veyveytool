@@ -38,6 +38,8 @@ impl App {
         let appearance = section(
             "Appearance",
             column![text("Accent color").size(14), themes].spacing(16),
+            self.settings_landing
+                .filter(|_| self.settings_section == Some("Appearance")),
         );
         let mut navigation = column![
             shortcut("Command palette", "Ctrl+K"),
@@ -52,7 +54,12 @@ impl App {
                 navigation = navigation.push(shortcut(tab.label(), binding.to_string()));
             }
         }
-        let navigation = section("Navigation", navigation);
+        let navigation = section(
+            "Navigation",
+            navigation,
+            self.settings_landing
+                .filter(|_| self.settings_section == Some("Navigation")),
+        );
         let practice = section(
             "Practice",
             column![
@@ -68,6 +75,8 @@ impl App {
                 shortcut("Help", "F1"),
             ]
             .spacing(0),
+            self.settings_landing
+                .filter(|_| self.settings_section == Some("Practice")),
         );
         let left = column![appearance, navigation].spacing(16).width(Fill);
         let sections: Element<'_, Message> = if width >= 850.0 {
@@ -105,17 +114,24 @@ fn shortcut<'a>(label: &'a str, binding: impl Into<String>) -> Element<'a, Messa
     .into()
 }
 
-fn section<'a>(title: &'a str, content: impl Into<Element<'a, Message>>) -> Element<'a, Message> {
-    container(column![text(title).size(18), content.into()].spacing(18))
-        .padding(20)
-        .width(Fill)
-        .style(|_| container::Style {
-            background: Some(Color::from_rgb8(19, 18, 22).into()),
-            border: Border {
-                radius: 12.0.into(),
-                ..Border::default()
-            },
-            ..container::Style::default()
-        })
-        .into()
+fn section<'a>(
+    title: &'static str,
+    content: impl Into<Element<'a, Message>>,
+    started: Option<std::time::Instant>,
+) -> Element<'a, Message> {
+    crate::beacon::flash(
+        container(column![text(title).size(18), content.into()].spacing(18))
+            .id(format!("settings-{title}"))
+            .padding(20)
+            .width(Fill)
+            .style(|_| container::Style {
+                background: Some(Color::from_rgb8(19, 18, 22).into()),
+                border: Border {
+                    radius: 12.0.into(),
+                    ..Border::default()
+                },
+                ..container::Style::default()
+            }),
+        started,
+    )
 }
