@@ -3,6 +3,18 @@ use gubtool_bindings::{
     Command, Game, OptCmd, ValCmd, attached, bloodborne, darksouls2, darksouls3, eldenring,
 };
 
+pub fn scan() -> Vec<super::Process> {
+    attached::refresh_processes();
+    attached::game_processes()
+        .iter()
+        .map(|process| super::Process {
+            pid: process.pid.as_u32(),
+            game: process.game_version.game(),
+            label: format!("{} · PID {}", process.game_version, process.pid),
+        })
+        .collect()
+}
+
 pub async fn connect(game: Game, pid: u32) -> Result<String, String> {
     let result = async {
         {

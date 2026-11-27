@@ -130,6 +130,7 @@ pub enum Message {
     Game(Game),
     Section(Section),
     Scan,
+    Scanned(Result<Vec<Process>, String>),
     Attach(u32),
     Connected(Result<String, String>),
     Detach,
@@ -149,8 +150,8 @@ pub enum Message {
     SaveLayout(u64),
 }
 
-#[derive(Clone)]
-struct Process {
+#[derive(Debug, Clone)]
+pub struct Process {
     pid: u32,
     game: Game,
     label: String,
@@ -160,6 +161,7 @@ pub struct Practice {
     game: Game,
     section: Section,
     processes: Vec<Process>,
+    scanning: bool,
     connecting: bool,
     connection: Option<String>,
     busy: bool,
@@ -181,10 +183,20 @@ pub struct Practice {
 
 impl Default for Practice {
     fn default() -> Self {
-        let mut practice = Self {
+        Self::for_context(Context {
             game: Game::EldenRing,
             section: Section::Player,
+        })
+    }
+}
+
+impl Practice {
+    pub fn for_context(context: Context) -> Self {
+        let mut practice = Self {
+            game: context.game,
+            section: context.section,
             processes: Vec::new(),
+            scanning: false,
             connecting: false,
             connection: None,
             busy: false,
@@ -192,9 +204,9 @@ impl Default for Practice {
             inputs: Vec::new(),
             values: Vec::new(),
             browser: browser::Browser::default(),
-            events: events::Events::new(Game::EldenRing),
+            events: events::Events::new(context.game),
             show_event_log: false,
-            utility: utility::Utility::new(Game::EldenRing),
+            utility: utility::Utility::new(context.game),
             target: None,
             workspace: workspace::Workspace::default(),
             layout_revision: 0,
@@ -205,31 +217,18 @@ impl Default for Practice {
         };
         let workspace_error = practice.workspace.load().err();
         let browser_error = practice.browser.load_layouts().err();
-        practice.open(Section::Player);
+        practice.open(context.section);
         if let Some(error) = workspace_error.or(browser_error) {
             practice.status = format!("Load pane layout: {error:#}");
         }
         practice
     }
-}
 
-impl Practice {
     pub fn context(&self) -> Context {
         Context {
             game: self.game,
             section: self.section,
         }
-    }
-
-    pub fn for_context(context: Context) -> Self {
-        let mut practice = Self {
-            game: context.game,
-            events: events::Events::new(context.game),
-            utility: utility::Utility::new(context.game),
-            ..Self::default()
-        };
-        practice.open(context.section);
-        practice
     }
 
     pub fn sync_processes_from(&mut self, source: &Self) {
@@ -450,19 +449,31 @@ impl Practice {
         self.refresh_values();
     }
 
-    pub fn scan(&mut self) {
-        if self.connecting || self.is_connected() {
-            return;
+    pub fn is_scanning(&self) -> bool {
+        self.scanning
+    }
+
+    pub fn process_snapshot(&self) -> Vec<Process> {
+        self.processes.clone()
+    }
+
+    pub fn set_processes(&mut self, processes: Vec<Process>) {
+        self.processes = processes;
+    }
+
+    pub fn scan(&mut self) -> Task<Message> {
+        if self.connecting || self.is_connected() || self.scanning {
+            return Task::none();
         }
-        attached::refresh_processes();
-        self.processes = attached::game_processes()
-            .iter()
-            .map(|process| Process {
-                pid: process.pid.as_u32(),
-                game: process.game_version.game(),
-                label: format!("{} · PID {}", process.game_version, process.pid),
-            })
-            .collect();
+        self.scanning = true;
+        Task::perform(
+            async {
+                tokio::task::spawn_blocking(backend::scan)
+                    .await
+                    .map_err(|error| format!("Scan failed: {error}"))
+            },
+            Message::Scanned,
+        )
     }
 
     pub fn update(&mut self, message: Message) -> Task<Message> {
@@ -527,7 +538,14 @@ impl Practice {
                     iced::widget::scrollable::RelativeOffset::START,
                 );
             }
-            Message::Scan => self.scan(),
+            Message::Scan => return self.scan(),
+            Message::Scanned(result) => {
+                self.scanning = false;
+                match result {
+                    Ok(processes) => self.processes = processes,
+                    Err(error) => self.status = error,
+                }
+            }
             Message::Attach(pid) if !self.connecting && !self.is_connected() => {
                 self.connecting = true;
                 self.status.clear();
@@ -544,6 +562,7 @@ impl Practice {
             Message::Detach if self.ready() => {
                 attached::detach();
                 self.disconnected();
+                return self.scan();
             }
             Message::Filter(query) => self.filter = query,
             Message::Input(index, input) => {
@@ -698,6 +717,7 @@ impl Practice {
                     Err(_) => {
                         self.disconnected();
                         self.status = "The game process closed.".into();
+                        return self.scan();
                     }
                 }
                 if self.is_connected() {
@@ -748,7 +768,6 @@ impl Practice {
         self.status.clear();
         self.values.fill(None);
         self.target = None;
-        self.scan();
     }
 
     fn set_status(&mut self, result: anyhow::Result<()>) {
@@ -822,9 +841,16 @@ impl Practice {
         .align_y(iced::Center);
         if self.can_switch_game() {
             header = header.push(
-                button(text("Scan").size(13))
-                    .style(control_button)
-                    .on_press(Message::Scan),
+                button(
+                    text(if self.is_scanning() {
+                        "Scanning…"
+                    } else {
+                        "Scan"
+                    })
+                    .size(13),
+                )
+                .style(control_button)
+                .on_press_maybe((!self.is_scanning()).then_some(Message::Scan)),
             );
         } else if self.is_connected() {
             header = header.push(

@@ -532,18 +532,19 @@ impl App {
     fn action(&mut self, action: palette::Action) -> Task<Message> {
         use palette::Action;
         self.status = None;
+        let mut scan = false;
         let message = match action {
             Action::Tab(tab) => {
-                if tab == Tab::Practice && self.tab != Tab::Practice {
-                    self.practice.scan();
-                }
+                scan = tab == Tab::Practice && self.tab != Tab::Practice;
                 self.tab = tab;
-                return Task::none();
+                return if scan {
+                    self.update_practice(practice::Message::Scan)
+                } else {
+                    Task::none()
+                };
             }
             Action::Feature(section) => {
-                if self.tab != Tab::Practice {
-                    self.practice.scan();
-                }
+                scan = self.tab != Tab::Practice;
                 self.tab = Tab::Practice;
                 if !section.available(self.practice.game()) {
                     self.status = Some(format!(
@@ -570,7 +571,7 @@ impl App {
             Action::Game(game) => {
                 if self.practice.can_switch_game() {
                     self.tab = Tab::Practice;
-                    self.practice.scan();
+                    scan = true;
                 }
                 practice::Message::Game(game)
             }
@@ -609,7 +610,12 @@ impl App {
                 return iced::clipboard::write(palette::cli(game, name, argument));
             }
         };
-        self.update_practice(message)
+        let update = self.update_practice(message);
+        if scan {
+            Task::batch([update, self.update_practice(practice::Message::Scan)])
+        } else {
+            update
+        }
     }
 
     fn window_view(&self, window: iced::window::Id) -> Element<'_, Message> {

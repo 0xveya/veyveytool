@@ -277,6 +277,7 @@ impl App {
                 _ => {}
             }
         }
+        let scanned = matches!(message, practice::Message::Scanned(Ok(_)));
         let refresh = matches!(
             message,
             practice::Message::Tick | practice::Message::Connected(_) | practice::Message::Detach
@@ -289,6 +290,20 @@ impl App {
         } else {
             return Task::none();
         };
+        if scanned {
+            let processes = self
+                .model(context)
+                .expect("updated scan")
+                .process_snapshot();
+            if self.practice.context() != context {
+                self.practice.set_processes(processes.clone());
+            }
+            for model in &mut self.background {
+                if model.context() != context {
+                    model.set_processes(processes.clone());
+                }
+            }
+        }
         if refresh {
             let state = self
                 .model(context)

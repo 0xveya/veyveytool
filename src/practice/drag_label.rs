@@ -59,7 +59,8 @@ impl<M, R: Renderer> Widget<M, Theme, R> for DragLabel<'_, M, R> {
     }
 }
 
-#[cfg(test)]
+// Iced provides its null renderer only in debug builds.
+#[cfg(all(test, debug_assertions))]
 mod tests {
     use super::*;
     use iced::{
