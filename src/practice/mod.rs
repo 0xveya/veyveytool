@@ -3,6 +3,7 @@ pub use browser::{Resource, resources};
 mod browser;
 mod catalog;
 mod diagnostics;
+mod drag_label;
 mod events;
 mod layout;
 mod tab_strip;

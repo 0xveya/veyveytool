@@ -274,24 +274,27 @@ pub fn pop_out<M: Clone + 'static>(message: M) -> iced::Element<'static, M> {
     .into()
 }
 
-pub fn title<'a, M: 'a>(label: &'static str) -> pane_grid::TitleBar<'a, M> {
-    pane_grid::TitleBar::new(
-        row![
-            svg(svg::Handle::from_memory(include_bytes!(
-                "../../assets/drag-handle.svg"
-            )))
-            .width(14)
-            .height(12),
-            text(label).size(13).color(Color::from_rgb8(208, 201, 214)),
-        ]
-        .spacing(8)
-        .align_y(iced::Center),
-    )
-    .padding([12, 16])
-    .style(|_| container::Style {
-        background: Some(SURFACE.into()),
-        ..container::Style::default()
-    })
+pub fn title<'a, M: 'a, R>(label: &'static str) -> pane_grid::TitleBar<'a, M, Theme, R>
+where
+    R: iced::advanced::text::Renderer<Font = iced::Font> + iced::advanced::svg::Renderer + 'a,
+{
+    let label = row![
+        svg(svg::Handle::from_memory(include_bytes!(
+            "../../assets/drag-handle.svg"
+        )))
+        .width(14)
+        .height(12),
+        text(label).size(13).color(Color::from_rgb8(208, 201, 214)),
+    ]
+    .spacing(8)
+    .align_y(iced::Center)
+    .into();
+    pane_grid::TitleBar::new(super::drag_label::decorative(label))
+        .padding([12, 16])
+        .style(|_| container::Style {
+            background: Some(SURFACE.into()),
+            ..container::Style::default()
+        })
 }
 
 #[cfg(test)]

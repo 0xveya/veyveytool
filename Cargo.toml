@@ -7,7 +7,7 @@ publish = false
 [dependencies]
 anyhow = "1"
 clap = { version = "4.6", features = ["derive"] }
-iced = { version = "0.14", default-features = false, features = ["svg", "canvas", "tiny-skia", "tokio", "wgpu", "wayland", "x11"] }
+iced = { version = "0.14", default-features = false, features = ["advanced", "svg", "canvas", "tiny-skia", "tokio", "wgpu", "wayland", "x11"] }
 gubtool-bindings = { path = "../gubtool-fork/gubtool-bindings" }
 gubtool-tui = { package = "tui", path = "../gubtool-fork/tui" }
 tokio = { version = "1", features = ["rt-multi-thread", "time", "net"] }
