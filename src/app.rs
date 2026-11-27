@@ -190,6 +190,9 @@ impl App {
             Message::WindowOpened(_id) => Task::none(),
             Message::CloseWindow(id) => {
                 if id == self.main_window {
+                    if let Err(error) = self.practice.flush_layouts() {
+                        eprintln!("Save pane layouts: {error:#}");
+                    }
                     iced::exit()
                 } else {
                     self.panels.retain(|(window, _)| *window != id);

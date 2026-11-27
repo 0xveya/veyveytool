@@ -149,13 +149,14 @@ impl Entry {
     }
 }
 
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 enum Pane {
     List,
     Detail,
 }
 
 pub struct Browser {
+    saved: super::layout::Saved<Pane>,
     library: Library,
     entries: Vec<Entry>,
     query: String,
@@ -176,6 +177,7 @@ pub struct Browser {
 impl Default for Browser {
     fn default() -> Self {
         Self {
+            saved: super::layout::Saved::default(),
             library: Library::default(),
             entries: Vec::new(),
             query: String::new(),
@@ -201,6 +203,29 @@ impl Default for Browser {
 }
 
 impl Browser {
+    pub fn load_layouts(&mut self) -> anyhow::Result<()> {
+        self.saved = crate::config::load("browser-layouts.toml")?;
+        Ok(())
+    }
+
+    fn layout_key(game: Game, library: Library) -> String {
+        format!(
+            "{}-{}",
+            crate::route::game_id(game),
+            if matches!(library, Library::Items | Library::Categories) {
+                "items"
+            } else {
+                "travel"
+            }
+        )
+    }
+
+    pub fn save_layout(&mut self, game: Game) -> anyhow::Result<()> {
+        self.saved
+            .set(Self::layout_key(game, self.library), &self.panes);
+        crate::config::save("browser-layouts.toml", &self.saved)
+    }
+
     pub fn focus_list(&mut self) {
         self.focused = Pane::List;
     }
@@ -237,7 +262,13 @@ impl Browser {
         match section {
             Section::Travel => self.load(game, Library::Checkpoints),
             Section::Items => self.load(game, Library::Items),
-            _ => {}
+            _ => return,
+        }
+        if let Some(layout) = self.saved.find(
+            &Self::layout_key(game, self.library),
+            &[Pane::List, Pane::Detail],
+        ) {
+            self.panes = pane_grid::State::with_configuration(layout.configuration());
         }
     }
 

@@ -26,8 +26,8 @@ Use **Ctrl+Tab** to switch tabs within a feature and **F6** to switch between
 the list and details in Travel and Items. Drag the divider to resize those
 panes. Drag the six-dot grip on a pane header to move it beside, above, or
 below another pane. Control groups and target monitors use the same layout
-controls. Arrangements survive section switching during the session; **Reset
-layout** restores the section default.
+controls. Arrangements are saved per game and section and restored when the app
+reopens. **Reset layout** restores the section default.
 
 The target health, poise tracker, and activity panels have a pop-out icon.
 Their separate windows stay above the main window and keep updating while

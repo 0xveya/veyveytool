@@ -5,7 +5,7 @@ use iced::{
     widget::{container, pane_grid, row, svg, text, text_input},
 };
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum Pane {
     Modifiers,
     Actions,
@@ -35,6 +35,7 @@ pub enum Action {
 
 #[derive(Default)]
 pub struct Workspace {
+    saved: super::layout::Saved<Pane>,
     layouts: Vec<(Game, Section, pane_grid::State<Pane>)>,
 }
 
@@ -52,6 +53,21 @@ fn columns(panes: &[Pane]) -> pane_grid::Configuration<Pane> {
 }
 
 impl Workspace {
+    pub fn load(&mut self) -> anyhow::Result<()> {
+        self.saved = crate::config::load("pane-layouts.toml")?;
+        Ok(())
+    }
+
+    pub fn save(&mut self) -> anyhow::Result<()> {
+        for (game, section, state) in &self.layouts {
+            self.saved.set(
+                format!("{}-{}", crate::route::game_id(*game), section.label()),
+                state,
+            );
+        }
+        crate::config::save("pane-layouts.toml", &self.saved)
+    }
+
     pub fn open(&mut self, game: Game, section: Section) {
         if self
             .layouts
@@ -96,6 +112,20 @@ impl Workspace {
         } else {
             columns(&panes)
         };
+        let expected = if section == Section::Target {
+            Panel::ALL
+                .map(Pane::Target)
+                .into_iter()
+                .chain(panes)
+                .collect::<Vec<_>>()
+        } else {
+            panes
+        };
+        let key = format!("{}-{}", crate::route::game_id(game), section.label());
+        let config = self
+            .saved
+            .find(&key, &expected)
+            .map_or(config, |layout| layout.configuration());
         self.layouts
             .push((game, section, pane_grid::State::with_configuration(config)));
     }
@@ -112,7 +142,9 @@ impl Workspace {
     pub fn update(&mut self, game: Game, section: Section, action: Action) {
         if matches!(action, Action::Reset) {
             self.layouts.retain(|(g, s, _)| *g != game || *s != section);
+            let old = std::mem::take(&mut self.saved);
             self.open(game, section);
+            self.saved = old;
             return;
         }
         if let Some((_, _, state)) = self

@@ -4,6 +4,7 @@ mod browser;
 mod catalog;
 mod diagnostics;
 mod events;
+mod layout;
 mod tab_strip;
 mod target;
 pub use target::Panel;
@@ -117,6 +118,7 @@ pub enum Message {
     TargetTick,
     PopOut(Panel),
     Workspace(workspace::Action),
+    SaveLayout(u64),
 }
 
 #[derive(Clone)]
@@ -142,6 +144,7 @@ pub struct Practice {
     utility: utility::Utility,
     target: Option<target::Target>,
     workspace: workspace::Workspace,
+    layout_revision: u64,
     diagnostics: diagnostics::Diagnostics,
     status: String,
 }
@@ -164,10 +167,16 @@ impl Default for Practice {
             utility: utility::Utility::new(Game::EldenRing),
             target: None,
             workspace: workspace::Workspace::default(),
+            layout_revision: 0,
             diagnostics: diagnostics::Diagnostics::default(),
             status: String::new(),
         };
+        let workspace_error = practice.workspace.load().err();
+        let browser_error = practice.browser.load_layouts().err();
         practice.open(Section::Player);
+        if let Some(error) = workspace_error.or(browser_error) {
+            practice.status = format!("Load pane layout: {error:#}");
+        }
         practice
     }
 }
@@ -426,6 +435,13 @@ impl Practice {
                 }
             }
             Message::Browse(message) => {
+                let save_layout = matches!(
+                    message,
+                    browser::Message::Resize(_)
+                        | browser::Message::Drag(
+                            iced::widget::pane_grid::DragEvent::Dropped { .. }
+                        )
+                );
                 let reset = matches!(
                     message,
                     browser::Message::Category(_)
@@ -448,6 +464,9 @@ impl Practice {
                         },
                         Message::ActionComplete,
                     );
+                }
+                if save_layout {
+                    return self.schedule_layout_save();
                 }
                 if reset {
                     return iced::widget::operation::snap_to(
@@ -499,7 +518,19 @@ impl Practice {
                 self.busy = false;
                 self.status = result.err().unwrap_or_else(|| "Done".into());
             }
-            Message::Workspace(action) => self.workspace.update(self.game, self.section, action),
+            Message::Workspace(action) => {
+                self.workspace.update(self.game, self.section, action);
+                return self.schedule_layout_save();
+            }
+            Message::SaveLayout(revision) if revision == self.layout_revision => {
+                let result = self
+                    .workspace
+                    .save()
+                    .and_then(|()| self.browser.save_layout(self.game));
+                if let Err(error) = result {
+                    self.status = format!("Save pane layout: {error:#}");
+                }
+            }
             Message::TargetTick if self.ready() => {
                 self.target = target::read(self.game);
             }
@@ -523,6 +554,26 @@ impl Practice {
             _ => {}
         }
         Task::none()
+    }
+
+    pub fn flush_layouts(&mut self) -> anyhow::Result<()> {
+        if self.layout_revision > 0 {
+            self.workspace.save()?;
+            self.browser.save_layout(self.game)?;
+        }
+        Ok(())
+    }
+
+    fn schedule_layout_save(&mut self) -> Task<Message> {
+        self.layout_revision += 1;
+        let revision = self.layout_revision;
+        Task::perform(
+            async move {
+                tokio::time::sleep(std::time::Duration::from_millis(300)).await;
+                revision
+            },
+            Message::SaveLayout,
+        )
     }
 
     fn disconnected(&mut self) {
