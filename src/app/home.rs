@@ -19,7 +19,8 @@ impl App {
         let current = self.practice.section();
         let game = self.practice.game();
         let header = row![
-            text("Home").size(27).width(Fill),
+            crate::beacon::heading("Home", 27, self.landing),
+            Space::new().width(Fill),
             button(
                 text(if self.editing_pins {
                     "Done"

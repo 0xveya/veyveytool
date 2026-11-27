@@ -815,6 +815,7 @@ impl App {
                         pin,
                         show_ctrl,
                         self.modifiers == (Modifiers::ALT | Modifiers::SHIFT),
+                        self.landing,
                     )
                     .map(|message| match message {
                         practice::Message::TogglePin(section) => {
@@ -827,14 +828,14 @@ impl App {
                     })
             }
             Tab::Saves => column![
-                text("Saves").size(26),
+                crate::beacon::heading("Saves", 26, self.landing),
                 text("Save management is unavailable in this version.")
             ]
             .spacing(12)
             .into(),
             Tab::Settings => self.settings(),
         };
-        content = content.push(crate::beacon::flash(page, self.landing));
+        content = content.push(page);
         let content = container(content).padding([14, 20]).width(Fill);
         let body: Element<'_, Message> = if self.tab == Tab::Practice {
             content.height(Fill).into()

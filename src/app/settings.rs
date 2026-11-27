@@ -87,7 +87,7 @@ impl App {
             column![left, practice].spacing(16).into()
         };
         column![
-            text("Settings").size(27),
+            crate::beacon::heading("Settings", 27, self.landing),
             sections,
             text("Change navigation shortcuts with veyveytool keybind.")
                 .size(12)

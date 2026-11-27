@@ -883,6 +883,7 @@ impl Practice {
         pin: &'a str,
         show_shortcuts: bool,
         show_features: bool,
+        landing: Option<std::time::Instant>,
     ) -> Element<'a, Message> {
         let (status, status_color) = if self.connecting {
             ("Attaching…", Color::from_rgb8(230, 190, 127))
@@ -988,7 +989,8 @@ impl Practice {
             }
         }
         let mut actions = row![
-            text(self.section.label()).size(25).width(Fill),
+            crate::beacon::heading(self.section.label(), 25, landing),
+            Space::new().width(Fill),
             button(text(pin).size(12))
                 .style(control_button)
                 .on_press(Message::TogglePin(self.section)),

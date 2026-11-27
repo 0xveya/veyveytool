@@ -16,6 +16,13 @@ pub fn flash<'a, M: 'a>(
         started,
     })
 }
+pub fn heading<'a, M: 'a>(label: &'a str, size: u32, started: Option<Instant>) -> Element<'a, M> {
+    flash(
+        iced::widget::container(iced::widget::text(label).size(size)).padding([6, 10]),
+        started,
+    )
+}
+
 struct Beacon<'a, M> {
     content: Element<'a, M>,
     started: Option<Instant>,
