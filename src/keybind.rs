@@ -244,3 +244,14 @@ fn update(config: &Config) -> Result<()> {
     Bindings::resolve(config)?;
     crate::config::save(FILE, config)
 }
+
+pub fn feature(section: crate::practice::Section) -> Shortcut {
+    let index = crate::practice::Section::ALL
+        .iter()
+        .position(|entry| *entry == section)
+        .expect("known feature");
+    Shortcut {
+        modifiers: Modifiers::ALT | Modifiers::SHIFT,
+        key: char::from(b'1' + index as u8),
+    }
+}

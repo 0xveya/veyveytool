@@ -59,6 +59,7 @@ impl App {
                 shortcut("Find in feature", "Ctrl+F"),
                 shortcut("Find from workspace", "/"),
                 shortcut("Open a pinned feature", "Ctrl+1–9"),
+                shortcut("Practice tabs", "Alt+Shift+1–9"),
                 shortcut("Previous / next section", "Ctrl+PgUp / PgDn"),
                 shortcut("Switch feature tabs", "Ctrl+Tab"),
                 shortcut("Next / previous pane", "Ctrl+F6 / Ctrl+Shift+F6"),

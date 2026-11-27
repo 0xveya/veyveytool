@@ -845,7 +845,12 @@ impl Practice {
         }
     }
 
-    pub fn view<'a>(&'a self, pin: &'a str, show_shortcuts: bool) -> Element<'a, Message> {
+    pub fn view<'a>(
+        &'a self,
+        pin: &'a str,
+        show_shortcuts: bool,
+        show_features: bool,
+    ) -> Element<'a, Message> {
         let (status, status_color) = if self.connecting {
             ("Attaching…", Color::from_rgb8(230, 190, 127))
         } else if self.is_connected() {
@@ -916,7 +921,16 @@ impl Practice {
             .into_iter()
             .filter(|section| section.available(self.game))
             .map(|section| {
-                button(text(section.label()).size(14))
+                let mut label = row![text(section.label()).size(14)]
+                    .spacing(6)
+                    .align_y(iced::Center);
+                if show_features {
+                    label = label.push(shortcut_badge(
+                        crate::keybind::feature(section).to_string(),
+                        true,
+                    ));
+                }
+                button(label)
                     .padding([8, 12])
                     .style(move |theme, status| {
                         crate::app::list_button(theme, status, self.section == section)

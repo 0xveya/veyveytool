@@ -350,6 +350,14 @@ impl App {
         {
             return self.search_history();
         }
+        if modifiers == (Modifiers::ALT | Modifiers::SHIFT)
+            && let Some(section) = Section::ALL
+                .into_iter()
+                .find(|section| crate::keybind::feature(*section).matches(&key, modifiers))
+        {
+            self.palette = None;
+            return self.action(palette::Action::Feature(section));
+        }
         if modifiers == Modifiers::CTRL {
             match key.as_ref() {
                 Key::Character("o" | "O") => return self.step_history(true),
@@ -764,7 +772,11 @@ impl App {
                     "Pin feature"
                 };
                 self.practice
-                    .view(pin, show_ctrl)
+                    .view(
+                        pin,
+                        show_ctrl,
+                        self.modifiers == (Modifiers::ALT | Modifiers::SHIFT),
+                    )
                     .map(|message| match message {
                         practice::Message::TogglePin(section) => {
                             Message::Action(palette::Action::TogglePin(section))
