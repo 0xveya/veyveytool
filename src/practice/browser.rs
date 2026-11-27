@@ -2,17 +2,17 @@ mod items;
 mod travel;
 
 use super::Section;
-use crate::app::{control_button, list_button};
+use crate::app::list_button;
 use gubtool_bindings::Game;
 use iced::{
     Border, Color, Element, Fill, Task, Theme,
     widget::{
-        Space, button, column, container, pane_grid, pick_list, row, rule, scrollable, text,
-        text_input,
+        Space, button, column, combo_box, container, pane_grid, pick_list, row, rule, scrollable,
+        text, text_input,
     },
 };
 
-const PAGE_SIZE: usize = 60;
+const ROW_HEIGHT: f32 = 44.0;
 pub const SEARCH: &str = "practice-browser-search";
 pub const LIST: &str = "practice-browser-list";
 const DETAIL: &str = "practice-browser-detail";
@@ -43,7 +43,8 @@ pub enum Message {
     CycleLibrary,
     Search(String),
     Select(usize),
-    Page(usize),
+    Scrolled(scrollable::Viewport),
+    Category(String),
     Quantity(String),
     Upgrade(String),
     Modifier(Choice),
@@ -157,7 +158,11 @@ pub struct Browser {
     library: Library,
     entries: Vec<Entry>,
     query: String,
-    page: usize,
+    offset: f32,
+    viewport_height: f32,
+    matched: Vec<usize>,
+    categories: combo_box::State<String>,
+    category: Option<String>,
     selected: Option<usize>,
     quantity: String,
     upgrade: String,
@@ -173,7 +178,11 @@ impl Default for Browser {
             library: Library::default(),
             entries: Vec::new(),
             query: String::new(),
-            page: 0,
+            offset: 0.0,
+            viewport_height: 900.0,
+            matched: Vec::new(),
+            categories: combo_box::State::new(Vec::new()),
+            category: None,
             selected: None,
             quantity: String::new(),
             upgrade: String::new(),
@@ -236,11 +245,13 @@ impl Browser {
             self.load(game, resource.library);
         }
         if let Some(entry) = self.entries.get(resource.index) {
+            self.category = None;
             self.query.clone_from(&entry.name);
-            self.page = 0;
+            self.offset = 0.0;
             self.selected = Some(resource.index);
             self.modifier = None;
             self.affinity = None;
+            self.filter();
         }
     }
 
@@ -251,11 +262,48 @@ impl Browser {
             Library::Items | Library::Categories => items::entries(game, library),
         };
         self.query.clear();
-        self.page = 0;
+        self.category = None;
+        let mut categories: Vec<_> = self
+            .entries
+            .iter()
+            .map(|entry| entry.detail.clone())
+            .filter(|detail| !detail.is_empty())
+            .collect();
+        categories.sort();
+        categories.dedup();
+        categories.insert(0, "All categories".into());
+        self.categories = combo_box::State::new(categories);
+        self.filter();
+        self.offset = 0.0;
         self.selected = None;
         self.focus_list();
         self.modifier = None;
         self.affinity = None;
+    }
+
+    fn filter(&mut self) {
+        let query = self.query.trim().to_lowercase();
+        self.matched = self
+            .entries
+            .iter()
+            .enumerate()
+            .filter(|(_, entry)| {
+                self.category
+                    .as_ref()
+                    .is_none_or(|category| &entry.detail == category)
+                    && query
+                        .split_whitespace()
+                        .all(|term| entry.search.contains(term))
+            })
+            .map(|(index, _)| index)
+            .collect();
+        self.offset = 0.0;
+        if self
+            .selected
+            .is_some_and(|selected| !self.matched.contains(&selected))
+        {
+            self.selected = None;
+        }
     }
 
     pub fn update(&mut self, game: Game, message: Message) -> Option<Action> {
@@ -273,8 +321,7 @@ impl Browser {
             }
             Message::Search(query) => {
                 self.query = query;
-                self.page = 0;
-                self.selected = None;
+                self.filter();
             }
             Message::Select(index) if Some(index) != self.selected => {
                 self.selected = self.entries.get(index).map(|_| index);
@@ -282,7 +329,14 @@ impl Browser {
                 self.affinity = None;
             }
             Message::Select(_) => {}
-            Message::Page(page) => self.page = page,
+            Message::Scrolled(viewport) => {
+                self.offset = viewport.absolute_offset().y;
+                self.viewport_height = viewport.bounds().height;
+            }
+            Message::Category(category) => {
+                self.category = (category != "All categories").then_some(category);
+                self.filter();
+            }
             Message::Quantity(quantity) => self.quantity = quantity,
             Message::Upgrade(upgrade) => self.upgrade = upgrade,
             Message::Modifier(modifier) => {
@@ -348,77 +402,65 @@ impl Browser {
     }
 
     fn list(&self, label: &'static str) -> Element<'_, Message> {
-        let query = self.query.trim().to_lowercase();
-        let matches = self
-            .entries
-            .iter()
-            .enumerate()
-            .filter(|(_, entry)| {
-                query
-                    .split_whitespace()
-                    .all(|term| entry.search.contains(term))
-            })
-            .collect::<Vec<_>>();
-        let pages = matches.len().div_ceil(PAGE_SIZE);
-        let entries = column(
-            matches
-                .iter()
-                .skip(self.page * PAGE_SIZE)
-                .take(PAGE_SIZE)
-                .map(|&(index, entry)| {
-                    let active = self.selected == Some(index);
-                    let mut label = column![text(&entry.name).size(14)].spacing(3);
-                    if !entry.detail.is_empty() {
-                        label = label.push(text(&entry.detail).size(12));
-                    }
-                    button(label)
-                        .width(Fill)
-                        .style(move |theme, status| list_button(theme, status, active))
-                        .on_press(Message::Select(index))
-                        .into()
-                }),
-        )
-        .spacing(4)
+        let start = (self.offset / ROW_HEIGHT).floor() as usize;
+        let start = start.saturating_sub(3).min(self.matched.len());
+        let end = (start + (self.viewport_height / ROW_HEIGHT).ceil() as usize + 8)
+            .min(self.matched.len());
+        let entries = column![
+            Space::new().height(start as f32 * ROW_HEIGHT),
+            column(self.matched[start..end].iter().map(|&index| {
+                let entry = &self.entries[index];
+                let active = self.selected == Some(index);
+                button(
+                    row![
+                        text(&entry.name)
+                            .size(14)
+                            .wrapping(text::Wrapping::None)
+                            .width(Fill),
+                        text(&entry.detail)
+                            .size(12)
+                            .color(Color::from_rgb8(180, 177, 188)),
+                    ]
+                    .spacing(12)
+                    .align_y(iced::Center),
+                )
+                .height(ROW_HEIGHT)
+                .padding([5, 8])
+                .width(Fill)
+                .style(move |theme, status| list_button(theme, status, active))
+                .on_press(Message::Select(index))
+                .into()
+            })),
+            Space::new().height((self.matched.len() - end) as f32 * ROW_HEIGHT),
+        ]
         .width(Fill);
-
         let mut list = column![
             text_input(label, &self.query)
                 .id(SEARCH)
                 .on_input(Message::Search),
-            scrollable(entries)
-                .direction(scrollable::Direction::Vertical(
-                    scrollable::Scrollbar::new()
-                        .width(6)
-                        .scroller_width(6)
-                        .spacing(5)
-                ))
-                .height(Fill)
-                .id(LIST),
         ]
         .spacing(8)
         .width(Fill)
         .height(Fill);
-        if pages > 1 {
-            list = list.push(
-                row![
-                    button(text("Previous").size(13))
-                        .style(control_button)
-                        .on_press_maybe(self.page.checked_sub(1).map(Message::Page)),
-                    Space::new().width(Fill),
-                    text(format!("{} / {pages}", self.page + 1)).size(13),
-                    Space::new().width(Fill),
-                    button(text("Next").size(13))
-                        .style(control_button)
-                        .on_press_maybe(
-                            (self.page + 1 < pages).then_some(Message::Page(self.page + 1))
-                        ),
-                ]
-                .spacing(4)
-                .align_y(iced::Center),
-            );
-        } else if matches.is_empty() {
+        if self.library == Library::Items {
+            list = list.push(combo_box(
+                &self.categories,
+                "Category",
+                self.category.as_ref(),
+                Message::Category,
+            ));
+        }
+        list = list.push(text(format!("{} results", self.matched.len())).size(12));
+        if self.matched.is_empty() {
             list = list.push(text("No matches.").size(14));
         }
+        list = list.push(
+            scrollable(entries)
+                .height(Fill)
+                .width(Fill)
+                .id(LIST)
+                .on_scroll(Message::Scrolled),
+        );
         list.into()
     }
 
@@ -525,5 +567,52 @@ impl Browser {
             .on_press_maybe(ready.then_some(Message::Run(Operation::Spawn))),
         )
         .into()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn catalog_search_and_category_keep_resource_indices() {
+        let mut browser = Browser::default();
+        browser.open(Game::EldenRing, Section::Items);
+        assert!(browser.matched.len() > 60);
+        browser.update(Game::EldenRing, Message::Search("long sword".into()));
+        assert!(!browser.matched.is_empty());
+        assert!(browser.matched.iter().all(|&index| {
+            let name = browser.entries[index].name.to_lowercase();
+            name.contains("long") && name.contains("sword")
+        }));
+        browser.update(Game::EldenRing, Message::Category("Weapons".into()));
+        assert!(!browser.matched.is_empty());
+        let index = browser.matched[0];
+        browser.update(Game::EldenRing, Message::Select(index));
+        let action = browser
+            .update(Game::EldenRing, Message::Run(Operation::Spawn))
+            .unwrap();
+        assert_eq!(action.index, index);
+        assert_eq!(browser.entries[index].detail, "Weapons");
+        browser.update(Game::EldenRing, Message::Category("Armor".into()));
+        assert!(browser.matched.is_empty());
+        assert!(browser.selected.is_none());
+        browser.update(Game::EldenRing, Message::Category("All categories".into()));
+        assert!(!browser.matched.is_empty());
+    }
+
+    #[test]
+    fn palette_reveal_clears_category_and_finds_exact_item() {
+        let mut browser = Browser::default();
+        browser.open(Game::EldenRing, Section::Items);
+        browser.update(Game::EldenRing, Message::Category("Armor".into()));
+        let resource = resources(Game::EldenRing)
+            .into_iter()
+            .find(|(_, name, _, group)| name == "Longsword" && *group == "Item")
+            .unwrap()
+            .0;
+        browser.reveal(Game::EldenRing, resource);
+        assert!(browser.matched.contains(&resource.index));
+        assert_eq!(browser.selected, Some(resource.index));
     }
 }

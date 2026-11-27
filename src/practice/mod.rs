@@ -416,7 +416,7 @@ impl Practice {
             Message::Browse(message) => {
                 let reset = matches!(
                     message,
-                    browser::Message::Page(_)
+                    browser::Message::Category(_)
                         | browser::Message::Library(_)
                         | browser::Message::CycleLibrary
                         | browser::Message::Search(_)
