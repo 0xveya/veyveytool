@@ -11,7 +11,7 @@ const FILE: &str = "keybinds.toml";
 pub enum Action {
     /// Print the effective tab shortcuts.
     List,
-    /// Bind a tab to a modified ASCII letter or digit, such as Alt+P.
+    /// Bind a tab to a modified ASCII letter, digit or comma, such as Alt+P.
     Set {
         #[arg(value_enum)]
         tab: Tab,
@@ -75,11 +75,11 @@ impl FromStr for Shortcut {
         let mut letters = key.trim().chars();
         let key = letters
             .next()
-            .filter(char::is_ascii_alphanumeric)
-            .context("Use one ASCII letter or digit as the key")?;
+            .filter(|key| key.is_ascii_alphanumeric() || *key == ',')
+            .context("Use one ASCII letter, digit or comma as the key")?;
         ensure!(
             letters.next().is_none(),
-            "Use one ASCII letter or digit as the key"
+            "Use one ASCII letter, digit or comma as the key"
         );
         Ok(Self {
             modifiers: flags,
@@ -134,6 +134,13 @@ impl Default for Bindings {
                 Shortcut {
                     modifiers: Modifiers::ALT,
                     key: '3',
+                },
+            ),
+            (
+                Tab::Settings,
+                Shortcut {
+                    modifiers: Modifiers::CTRL,
+                    key: ',',
                 },
             ),
         ])

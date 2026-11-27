@@ -1,4 +1,5 @@
 mod home;
+mod settings;
 mod windows;
 
 use crate::{
@@ -328,6 +329,14 @@ impl App {
         modifiers: Modifiers,
         status: iced::event::Status,
     ) -> Task<Message> {
+        if self
+            .bindings
+            .for_tab(Tab::Settings)
+            .is_some_and(|binding| binding.matches(&key, modifiers))
+        {
+            self.palette = None;
+            return self.action(palette::Action::Tab(Tab::Settings));
+        }
         if modifiers == Modifiers::CTRL && matches!(key.as_ref(), Key::Character("k" | "K")) {
             return self.toggle_palette();
         }
@@ -792,56 +801,6 @@ impl App {
             .style(move |theme, status| list_button(theme, status, active))
             .on_press(Message::Action(action))
             .into()
-    }
-
-    fn settings(&self) -> Element<'_, Message> {
-        let themes = row(Appearance::ALL.map(|appearance| {
-            button(text(appearance.label()).size(14))
-                .padding([7, 12])
-                .style(move |theme, status| {
-                    list_button(theme, status, self.appearance == appearance)
-                })
-                .on_press(Message::Action(palette::Action::Theme(appearance)))
-                .into()
-        }))
-        .spacing(6);
-        let shortcut = |label, binding| {
-            row![
-                text(label).size(14).width(Fill),
-                shortcut_badge(binding, false)
-            ]
-            .align_y(iced::Center)
-        };
-        let mut shortcuts = column![
-            shortcut("Command palette", "Ctrl+K".into()),
-            shortcut("Find in feature", "Ctrl+F".into()),
-            shortcut("Find from workspace", "/".into()),
-            shortcut("Jump to a Practice pin", "Ctrl+1–9".into()),
-            shortcut("Switch Practice sections", "Ctrl+PgUp / PgDn".into()),
-            shortcut("Switch feature tabs", "Ctrl+Tab".into()),
-            shortcut("Switch browser panes", "F6".into()),
-            shortcut("Help", "F1".into()),
-            shortcut("Theme picker", "F12".into()),
-        ]
-        .spacing(8);
-        for &tab in Tab::value_variants() {
-            if let Some(binding) = self.bindings.for_tab(tab) {
-                shortcuts = shortcuts.push(shortcut(tab.label(), binding.to_string()));
-            }
-        }
-        column![
-            text("Settings").size(25),
-            rule::horizontal(1),
-            text("Appearance").size(17),
-            themes,
-            rule::horizontal(1),
-            text("Keyboard shortcuts").size(17),
-            shortcuts,
-            text("Change tab bindings with veyveytool keybind.").size(12),
-        ]
-        .spacing(12)
-        .max_width(580)
-        .into()
     }
 }
 
