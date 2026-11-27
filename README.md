@@ -1,4 +1,4 @@
-# Veyveytool
+# veyveytool
 
 A desktop workspace for offline Souls practice. Build with mise and GCC, with
 [gubtool-fork](https://github.com/0xveya/gubtool-fork) at `../gubtool-fork`.

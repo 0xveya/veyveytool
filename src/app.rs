@@ -18,7 +18,7 @@ use iced::{
 };
 use std::time::Duration;
 
-const SIDEBAR_WIDTH: f32 = 220.0;
+const SIDEBAR_WIDTH: f32 = 240.0;
 
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq, Ord, PartialOrd, ValueEnum)]
 pub enum Tab {
@@ -130,16 +130,16 @@ pub fn run(tab: Tab, game: Option<Game>, section: Option<Section>) -> iced::Resu
     .subscription(App::subscription)
     .title(|app: &App, window| {
         if let Some((_, panel)) = app.panels.iter().find(|(id, _)| *id == window) {
-            return format!("{} · {} · Veyveytool", app.practice.game(), panel.label());
+            return format!("{} · {} · veyveytool", app.practice.game(), panel.label());
         }
         if app.tab == Tab::Practice {
             format!(
-                "{} · {} · Veyveytool",
+                "{} · {} · veyveytool",
                 app.practice.game(),
                 app.practice.section().label()
             )
         } else {
-            "Veyveytool".into()
+            "veyveytool".into()
         }
     })
     .theme(|app: &App, _| app.appearance.theme())
@@ -540,15 +540,14 @@ impl App {
         let show_ctrl = self.modifiers == Modifiers::CTRL;
         let command_button = button(
             row![
-                text("Command palette").size(13),
-                Space::new().width(Fill),
+                text("Command palette").size(13).width(Fill),
                 shortcut_badge("Ctrl+K", show_ctrl),
             ]
-            .spacing(8)
+            .spacing(12)
             .align_y(iced::Center),
         )
         .width(Fill)
-        .padding([8, 10])
+        .padding([10, 12])
         .style(|theme, status| {
             let mut style = list_button(theme, status, false);
             if style.background.is_none() {
@@ -565,7 +564,7 @@ impl App {
 
         let sidebar_controls = container(
             column![
-                text("Veyveytool").size(17),
+                text("veyveytool").size(17),
                 command_button,
                 column![
                     self.tab_link(Tab::Home),

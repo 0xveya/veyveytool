@@ -567,22 +567,35 @@ impl Practice {
         let muted = Color::from_rgb8(171, 169, 182);
         let game = if self.can_switch_game() {
             pick_list(GAMES.as_slice(), Some(self.game), Message::Game)
-                .text_size(13)
-                .padding([5, 8])
+                .text_size(14)
+                .width(180)
+                .padding([8, 12])
+                .style(|theme, status| {
+                    let mut style = pick_list::default(theme, status);
+                    style.background = Color::from_rgb8(25, 23, 29).into();
+                    style.border = iced::Border {
+                        color: if matches!(
+                            status,
+                            pick_list::Status::Hovered | pick_list::Status::Opened { .. }
+                        ) {
+                            theme.palette().primary
+                        } else {
+                            Color::from_rgb8(65, 59, 72)
+                        },
+                        width: 1.0,
+                        radius: 7.0.into(),
+                    };
+                    style.handle_color = Color::from_rgb8(184, 176, 195);
+                    style
+                })
                 .into()
         } else {
             Element::from(text(self.game.to_string()).size(15))
         };
-        let breadcrumb = row![
-            text("Practice").size(14).color(muted),
-            text("/").size(14).color(muted),
-            game,
-            text("/").size(14).color(muted),
-            text(self.section.label()).size(14).color(muted),
-        ]
-        .spacing(8)
-        .align_y(iced::Center)
-        .wrap();
+        let breadcrumb = row![text("Practice").size(16).color(muted), game,]
+            .spacing(8)
+            .align_y(iced::Center)
+            .wrap();
         let mut header = row![
             breadcrumb,
             Space::new().width(Fill),
