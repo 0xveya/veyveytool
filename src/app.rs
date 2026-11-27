@@ -1,3 +1,4 @@
+mod home;
 mod windows;
 
 use crate::{
@@ -14,8 +15,7 @@ use iced::{
     Background, Border, Color, Element, Fill, Size, Subscription, Task, Theme,
     keyboard::{self, Key, Modifiers, key::Named},
     widget::{
-        Space, button, canvas, column, container, grid, mouse_area, row, rule, scrollable, stack,
-        text,
+        Space, button, canvas, column, container, mouse_area, row, rule, scrollable, stack, text,
     },
 };
 use std::time::Duration;
@@ -838,126 +838,6 @@ impl App {
         .spacing(12)
         .max_width(580)
         .into()
-    }
-
-    fn home(&self) -> Element<'_, Message> {
-        let game = self.practice.game();
-        let mut layout = column![
-            row![
-                text(game.to_string()).size(27).width(Fill),
-                button(text("Switch game").size(13))
-                    .style(control_button)
-                    .on_press_maybe(
-                        self.practice
-                            .can_switch_game()
-                            .then_some(Message::ChooseGame)
-                    )
-            ]
-            .align_y(iced::Center),
-            rule::horizontal(1),
-            row![
-                text(if self.editing_pins {
-                    "Practice pins"
-                } else {
-                    "Practice features"
-                })
-                .size(18)
-                .width(Fill),
-                button(
-                    text(if self.editing_pins {
-                        "Done"
-                    } else {
-                        "Reorder pins"
-                    })
-                    .size(13)
-                )
-                .style(control_button)
-                .on_press(Message::EditPins)
-            ]
-            .align_y(iced::Center),
-        ]
-        .spacing(12)
-        .width(Fill);
-
-        let pin_button = |section| {
-            button(
-                text(if self.sidebar.contains(section) {
-                    "Unpin"
-                } else {
-                    "Pin"
-                })
-                .size(12),
-            )
-            .style(button::text)
-            .padding([7, 9])
-            .on_press(Message::Sidebar(Edit::Toggle(section)))
-        };
-        if self.editing_pins {
-            for (index, &section) in self.sidebar.pins().iter().enumerate() {
-                layout = layout.push(
-                    row![
-                        text(section.label()).size(14).width(Fill),
-                        pin_button(section),
-                        button("↑").style(control_button).on_press_maybe(
-                            (index > 0).then_some(Message::Sidebar(Edit::Move(section, -1))),
-                        ),
-                        button("↓").style(control_button).on_press_maybe(
-                            (index + 1 < self.sidebar.pins().len())
-                                .then_some(Message::Sidebar(Edit::Move(section, 1))),
-                        ),
-                    ]
-                    .spacing(6)
-                    .align_y(iced::Center),
-                );
-            }
-            if self.sidebar.pins().is_empty() {
-                layout = layout.push(text("No pinned features.").size(14));
-            }
-        } else {
-            layout = layout.push(
-                grid(
-                    Section::ALL
-                        .into_iter()
-                        .filter(|section| section.available(game))
-                        .map(|section| {
-                            let open = button(
-                                column![
-                                    text(section.label()).size(15),
-                                    text(section.description())
-                                        .size(12)
-                                        .color(Color::from_rgb8(166, 164, 175)),
-                                ]
-                                .spacing(4),
-                            )
-                            .style(|theme, status| list_button(theme, status, false))
-                            .width(Fill)
-                            .height(Fill)
-                            .padding([8, 10])
-                            .on_press(Message::Action(palette::Action::Feature(section)));
-                            container(row![open, pin_button(section)].align_y(iced::Center))
-                                .height(74)
-                                .width(Fill)
-                                .padding(3)
-                                .style(|_| container::Style {
-                                    background: Some(Background::Color(Color::from_rgb8(
-                                        19, 19, 22,
-                                    ))),
-                                    border: Border {
-                                        color: Color::from_rgb8(40, 40, 46),
-                                        width: 1.0,
-                                        radius: 6.0.into(),
-                                    },
-                                    ..container::Style::default()
-                                })
-                                .into()
-                        }),
-                )
-                .fluid(330)
-                .height(iced::Shrink)
-                .spacing(8),
-            );
-        }
-        layout.into()
     }
 }
 

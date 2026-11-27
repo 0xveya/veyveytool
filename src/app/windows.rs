@@ -277,6 +277,11 @@ impl App {
                 _ => {}
             }
         }
+        let scan_error = if let practice::Message::Scanned(Err(error)) = &message {
+            Some(error.clone())
+        } else {
+            None
+        };
         let scanned = matches!(message, practice::Message::Scanned(Ok(_)));
         let refresh = matches!(
             message,
@@ -290,6 +295,9 @@ impl App {
         } else {
             return Task::none();
         };
+        if let Some(error) = scan_error {
+            self.status = Some(error);
+        }
         if scanned {
             let processes = self
                 .model(context)

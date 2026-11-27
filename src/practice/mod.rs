@@ -162,6 +162,7 @@ pub struct Practice {
     section: Section,
     processes: Vec<Process>,
     scanning: bool,
+    scanned: bool,
     connecting: bool,
     connection: Option<String>,
     busy: bool,
@@ -197,6 +198,7 @@ impl Practice {
             section: context.section,
             processes: Vec::new(),
             scanning: false,
+            scanned: false,
             connecting: false,
             connection: None,
             busy: false,
@@ -233,6 +235,7 @@ impl Practice {
 
     pub fn sync_processes_from(&mut self, source: &Self) {
         self.processes.clone_from(&source.processes);
+        self.scanned = source.scanned;
     }
 
     pub fn action_status(&self) -> Option<&str> {
@@ -459,6 +462,11 @@ impl Practice {
 
     pub fn set_processes(&mut self, processes: Vec<Process>) {
         self.processes = processes;
+        self.scanned = true;
+    }
+
+    pub fn scan_completed(&self) -> bool {
+        self.scanned
     }
 
     pub fn scan(&mut self) -> Task<Message> {
@@ -542,7 +550,7 @@ impl Practice {
             Message::Scanned(result) => {
                 self.scanning = false;
                 match result {
-                    Ok(processes) => self.processes = processes,
+                    Ok(processes) => self.set_processes(processes),
                     Err(error) => self.status = error,
                 }
             }
