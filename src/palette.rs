@@ -23,6 +23,7 @@ const MAX_RESULTS: usize = 50;
 
 #[derive(Clone, Copy, Debug)]
 pub enum Action {
+    Jump(usize),
     Tab(Tab),
     Feature(Section),
     Game(Game),
@@ -161,6 +162,7 @@ fn subsequence(query: &str, title: &str) -> bool {
 }
 
 pub struct Palette {
+    history: bool,
     query: String,
     selected: usize,
     first_visible: usize,
@@ -321,6 +323,7 @@ impl Palette {
             }
         }
         let mut palette = Self {
+            history: false,
             query: String::new(),
             selected: 0,
             first_visible: 0,
@@ -328,6 +331,24 @@ impl Palette {
             matched: Vec::new(),
         };
         palette.set_query(query.into());
+        palette
+    }
+
+    pub fn history(entries: impl IntoIterator<Item = (usize, String, String)>) -> Self {
+        let mut palette = Self {
+            history: true,
+            query: String::new(),
+            selected: 0,
+            first_visible: 0,
+            entries: entries
+                .into_iter()
+                .map(|(index, label, detail)| {
+                    Entry::new(label, detail, "History", Scope::All, Action::Jump(index))
+                })
+                .collect(),
+            matched: Vec::new(),
+        };
+        palette.set_query(String::new());
         palette
     }
 
@@ -441,9 +462,13 @@ impl Palette {
             container(
                 column![
                     text("No matches").size(15),
-                    text("Try a feature, boss, checkpoint, item, or command.")
-                        .size(13)
-                        .color(muted()),
+                    text(if self.history {
+                        "No matching visited pages."
+                    } else {
+                        "Try a feature, boss, checkpoint, item, or command."
+                    })
+                    .size(13)
+                    .color(muted()),
                 ]
                 .spacing(6),
             )
@@ -461,26 +486,42 @@ impl Palette {
                 .height(results_height)
                 .into()
         };
-        let input = text_input("Search commands, bosses, checkpoints, items…", &self.query)
-            .id(INPUT)
-            .size(14)
-            .on_input(Message::Query)
-            .on_submit(Message::RunSelected)
-            .padding([10, 8])
-            .style(|theme, status| {
-                let mut style = text_input::default(theme, status);
-                style.background = Background::Color(Color::from_rgb8(27, 27, 33));
-                style.border = Border {
-                    color: Color::from_rgb8(48, 46, 56),
-                    width: 1.0,
-                    radius: 6.0.into(),
-                };
-                style
-            });
+        let input = text_input(
+            if self.history {
+                "Search navigation history…"
+            } else {
+                "Search commands, bosses, checkpoints, items…"
+            },
+            &self.query,
+        )
+        .id(INPUT)
+        .size(14)
+        .on_input(Message::Query)
+        .on_submit(Message::RunSelected)
+        .padding([10, 8])
+        .style(|theme, status| {
+            let mut style = text_input::default(theme, status);
+            style.background = Background::Color(Color::from_rgb8(27, 27, 33));
+            style.border = Border {
+                color: Color::from_rgb8(48, 46, 56),
+                width: 1.0,
+                radius: 6.0.into(),
+            };
+            style
+        });
+        let scopes: Element<'_, Message> = if self.history {
+            text("Jump history").size(12).into()
+        } else {
+            row![
+                scope_button("> Commands", "> "),
+                scope_button("@ Games", "@ "),
+                scope_button("# Library", "# ")
+            ]
+            .spacing(5)
+            .into()
+        };
         let footer = row![
-            scope_button("> Commands", "> "),
-            scope_button("@ Games", "@ "),
-            scope_button("# Library", "# "),
+            scopes,
             Space::new().width(Fill),
             app::shortcut_badge("↑ ↓", false),
             text("Navigate").size(11).color(muted()),

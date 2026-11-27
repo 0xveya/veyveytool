@@ -54,6 +54,7 @@ struct App {
     window_revision: u64,
     tab: Tab,
     settings_return: Option<navigation::Location>,
+    history: navigation::History,
     practice: Practice,
     sidebar: Sidebar,
     starfield: Starfield,
@@ -119,6 +120,7 @@ pub fn run(tab: Tab, game: Option<Game>, section: Option<Section>) -> iced::Resu
                 window_revision: 0,
                 tab: Tab::Home,
                 settings_return: None,
+                history: navigation::History::default(),
                 practice: Practice::default(),
                 sidebar,
                 starfield: Starfield::default(),
@@ -136,6 +138,7 @@ pub fn run(tab: Tab, game: Option<Game>, section: Option<Section>) -> iced::Resu
             });
             let open = section.map_or(palette::Action::Tab(tab), palette::Action::Feature);
             let open = app.action(open);
+            app.history.record(app.location());
             if app.status.is_none() {
                 app.status = status;
             }
@@ -238,6 +241,7 @@ impl App {
         if before.tab != Tab::Settings && self.tab == Tab::Settings {
             self.settings_return = Some(before);
         }
+        self.history.record(self.location());
         task
     }
 
@@ -341,6 +345,18 @@ impl App {
         modifiers: Modifiers,
         status: iced::event::Status,
     ) -> Task<Message> {
+        if modifiers == (Modifiers::CTRL | Modifiers::SHIFT)
+            && matches!(key.as_ref(), Key::Character("k" | "K"))
+        {
+            return self.search_history();
+        }
+        if modifiers == Modifiers::CTRL {
+            match key.as_ref() {
+                Key::Character("o" | "O") => return self.step_history(true),
+                Key::Character("i" | "I") => return self.step_history(false),
+                _ => {}
+            }
+        }
         if self
             .bindings
             .for_tab(Tab::Settings)
@@ -569,6 +585,7 @@ impl App {
         self.status = None;
         let mut scan = false;
         let message = match action {
+            Action::Jump(index) => return self.jump(index),
             Action::Tab(tab) => {
                 scan = tab == Tab::Practice && self.tab != Tab::Practice;
                 self.tab = tab;

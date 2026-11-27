@@ -41,6 +41,9 @@ impl App {
         );
         let mut navigation = column![
             shortcut("Command palette", "Ctrl+K"),
+            shortcut("Back / forward", "Ctrl+O / Ctrl+I"),
+            shortcut("Search jump history", "Ctrl+Shift+K"),
+            shortcut("Return from Settings", "Esc"),
             shortcut("Theme picker", "F12")
         ]
         .spacing(0);
