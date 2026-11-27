@@ -259,12 +259,8 @@ pub fn drag_style(theme: &Theme) -> pane_grid::Style {
     let accent = theme.palette().primary;
     pane_grid::Style {
         hovered_region: pane_grid::Highlight {
-            background: Color { a: 0.18, ..accent }.into(),
-            border: iced::Border {
-                color: accent,
-                width: 2.0,
-                radius: 10.0.into(),
-            },
+            background: Color::TRANSPARENT.into(),
+            border: iced::Border::default(),
         },
         hovered_split: pane_grid::Line {
             color: accent,
@@ -273,6 +269,21 @@ pub fn drag_style(theme: &Theme) -> pane_grid::Style {
         picked_split: pane_grid::Line {
             color: accent,
             width: 3.0,
+        },
+    }
+}
+
+pub fn drop_highlight(theme: &Theme) -> pane_grid::Highlight {
+    pane_grid::Highlight {
+        background: Color {
+            a: 0.10,
+            ..theme.palette().primary
+        }
+        .into(),
+        border: iced::Border {
+            color: theme.palette().primary,
+            width: 2.0,
+            radius: 10.0.into(),
         },
     }
 }

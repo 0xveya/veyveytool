@@ -562,7 +562,11 @@ impl Browser {
             ]
             .spacing(8)
             .align_y(iced::Center),
-            iced::widget::keyed_column([(self.drag_epoch, Element::from(panes))]).height(Fill)
+            iced::widget::keyed_column([(
+                self.drag_epoch,
+                super::reflow::animated(&self.panes, self.dragging, panes.into(),)
+            )])
+            .height(Fill)
         ]
         .spacing(12)
         .height(Fill)

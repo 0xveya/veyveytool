@@ -6,6 +6,7 @@ mod diagnostics;
 mod drag_label;
 mod events;
 mod layout;
+mod reflow;
 mod tab_strip;
 mod target;
 pub use browser::Message as BrowserMessage;
@@ -1017,7 +1018,15 @@ impl Practice {
                     .on_press(Message::Workspace(workspace::Action::Reset)),
             ]
             .spacing(8),
-            iced::widget::keyed_column([(self.drag_epoch, Element::from(panes))]).height(Fill)
+            iced::widget::keyed_column([(
+                self.drag_epoch,
+                reflow::animated(
+                    self.workspace.state(self.game, self.section),
+                    self.dragging,
+                    panes.into(),
+                )
+            )])
+            .height(Fill)
         ]
         .spacing(10)
         .height(Fill);
