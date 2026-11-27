@@ -21,6 +21,7 @@ you to its details before you choose a game action.
 
 Press **/** from the workspace or **Ctrl+F** to focus the current feature's
 search. On pages without local search, these shortcuts open the palette.
+Use the visible Practice tabs or **Ctrl+PgUp/PgDn** to switch sections.
 Use **Ctrl+Tab** to switch tabs within a feature and **F6** to switch between
 the list and details in Travel and Items. Drag the divider to resize those
 panes. **Settings** has appearance controls and a shortcut reference.

@@ -179,6 +179,23 @@ impl Practice {
         matches!(self.section, Section::Items | Section::Travel)
     }
 
+    pub fn cycle_section(&mut self, backwards: bool) -> Task<Message> {
+        let sections: Vec<_> = Section::ALL
+            .into_iter()
+            .filter(|section| section.available(self.game))
+            .collect();
+        let current = sections
+            .iter()
+            .position(|section| *section == self.section)
+            .unwrap_or(0);
+        let next = if backwards {
+            (current + sections.len() - 1) % sections.len()
+        } else {
+            (current + 1) % sections.len()
+        };
+        self.update(Message::Section(sections[next]))
+    }
+
     pub fn cycle_feature_tab(&mut self) -> Task<Message> {
         match self.section {
             Section::Items | Section::Travel => {
@@ -572,7 +589,21 @@ impl Practice {
                     .on_press_maybe(self.ready().then_some(Message::Detach)),
             );
         }
-        let mut view = column![header, rule::horizontal(1)].spacing(12);
+        let navigation = row(Section::ALL
+            .into_iter()
+            .filter(|section| section.available(self.game))
+            .map(|section| {
+                button(text(section.label()).size(14))
+                    .padding([8, 12])
+                    .style(move |theme, status| {
+                        crate::app::list_button(theme, status, self.section == section)
+                    })
+                    .on_press(Message::Section(section))
+                    .into()
+            }))
+        .spacing(4)
+        .wrap();
+        let mut view = column![header, navigation, rule::horizontal(1)].spacing(12);
         if let Some(connection) = &self.connection {
             view = view.push(text(connection).size(13).color(muted));
         } else if !self.connecting {

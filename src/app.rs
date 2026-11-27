@@ -206,6 +206,17 @@ impl App {
             self.palette = None;
             return self.action(palette::Action::Feature(section));
         }
+        if self.tab == Tab::Practice && modifiers == Modifiers::CTRL {
+            match key.as_ref() {
+                Key::Named(Named::PageUp) => {
+                    return self.practice.cycle_section(true).map(Message::Practice);
+                }
+                Key::Named(Named::PageDown) => {
+                    return self.practice.cycle_section(false).map(Message::Practice);
+                }
+                _ => {}
+            }
+        }
         if self.palette.is_some() {
             return match key.as_ref() {
                 Key::Named(Named::Escape) => self.update_palette(palette::Message::Close),
@@ -632,6 +643,7 @@ impl App {
             shortcut("Find in feature", "Ctrl+F".into()),
             shortcut("Find from workspace", "/".into()),
             shortcut("Jump to a Practice pin", "Ctrl+1–9".into()),
+            shortcut("Switch Practice sections", "Ctrl+PgUp / PgDn".into()),
             shortcut("Switch feature tabs", "Ctrl+Tab".into()),
             shortcut("Switch browser panes", "F6".into()),
             shortcut("Help", "F1".into()),
