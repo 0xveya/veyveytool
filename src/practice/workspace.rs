@@ -41,15 +41,15 @@ pub struct Workspace {
     layouts: Vec<(Game, Section, pane_grid::State<Pane>)>,
 }
 
-fn columns(panes: &[Pane]) -> pane_grid::Configuration<Pane> {
+fn arrange(axis: pane_grid::Axis, panes: &[Pane]) -> pane_grid::Configuration<Pane> {
     if panes.len() == 1 {
         pane_grid::Configuration::Pane(panes[0])
     } else {
         pane_grid::Configuration::Split {
-            axis: pane_grid::Axis::Vertical,
+            axis,
             ratio: 1.0 / panes.len() as f32,
             a: Box::new(pane_grid::Configuration::Pane(panes[0])),
-            b: Box::new(columns(&panes[1..])),
+            b: Box::new(arrange(axis, &panes[1..])),
         }
     }
 }
@@ -166,15 +166,30 @@ impl Workspace {
         if panes.is_empty() {
             panes.push(Pane::Actions);
         }
+        if section == Section::Player {
+            panes.sort_by_key(|pane| match pane {
+                Pane::Modifiers => 0,
+                Pane::Stats => 1,
+                _ => 2,
+            });
+        }
         let config = if section == Section::Target {
+            panes.sort_by_key(|pane| if *pane == Pane::Actions { 0 } else { 1 });
+            let mut controls = arrange(pane_grid::Axis::Vertical, &panes);
+            if let pane_grid::Configuration::Split { ratio, .. } = &mut controls {
+                *ratio = 0.65;
+            }
             pane_grid::Configuration::Split {
-                axis: pane_grid::Axis::Horizontal,
-                ratio: 0.38,
-                a: Box::new(columns(&Panel::ALL.map(Pane::Target))),
-                b: Box::new(columns(&panes)),
+                axis: pane_grid::Axis::Vertical,
+                ratio: 0.34,
+                a: Box::new(arrange(
+                    pane_grid::Axis::Horizontal,
+                    &Panel::ALL.map(Pane::Target),
+                )),
+                b: Box::new(controls),
             }
         } else {
-            columns(&panes)
+            arrange(pane_grid::Axis::Vertical, &panes)
         };
         let expected = if section == Section::Target {
             Panel::ALL
@@ -415,5 +430,31 @@ mod detached_tests {
             .map(|(_, pane)| *pane)
             .collect::<Vec<_>>();
         assert!(restored.find("target", &expected).is_some());
+    }
+}
+
+#[cfg(test)]
+mod column_tests {
+    use super::*;
+
+    #[test]
+    fn target_groups_monitors_left_and_gives_actions_more_width() {
+        let mut workspace = Workspace::default();
+        workspace.open(Game::EldenRing, Section::Target);
+        let state = workspace.state(Game::EldenRing, Section::Target);
+        let regions = state
+            .layout()
+            .pane_regions(10.0, 0.0, iced::Size::new(1200.0, 800.0));
+        let region = |pane| regions[state.iter().find(|(_, value)| **value == pane).unwrap().0];
+        let health = region(Pane::Target(Panel::Overview));
+        let poise = region(Pane::Target(Panel::Poise));
+        let activity = region(Pane::Target(Panel::Activity));
+        let actions = region(Pane::Actions);
+        let modifiers = region(Pane::Modifiers);
+        assert_eq!(health.x, poise.x);
+        assert_eq!(poise.x, activity.x);
+        assert!(health.y < poise.y && poise.y < activity.y);
+        assert!(health.x < actions.x && actions.x < modifiers.x);
+        assert!(actions.width > modifiers.width);
     }
 }

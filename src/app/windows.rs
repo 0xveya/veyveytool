@@ -215,6 +215,7 @@ impl App {
         if matches!(
             message,
             practice::Message::Workspace(practice::WorkspaceAction::Reset)
+                | practice::Message::Browse(practice::BrowserMessage::ResetLayout)
         ) {
             let ids = self
                 .panels

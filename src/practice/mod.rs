@@ -582,7 +582,8 @@ impl Practice {
             Message::Browse(message) => {
                 let save_layout = matches!(
                     message,
-                    browser::Message::Resize(_)
+                    browser::Message::ResetLayout
+                        | browser::Message::Resize(_)
                         | browser::Message::Drag(
                             iced::widget::pane_grid::DragEvent::Dropped { .. }
                         )

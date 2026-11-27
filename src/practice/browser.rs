@@ -2,7 +2,7 @@ mod items;
 mod travel;
 
 use super::Section;
-use crate::app::list_button;
+use crate::app::{control_button, list_button};
 use gubtool_bindings::Game;
 use iced::{
     Color, Element, Fill, Task,
@@ -41,6 +41,7 @@ pub enum Operation {
 pub enum Message {
     Library(Library),
     CycleLibrary,
+    ResetLayout,
     Search(String),
     Select(usize),
     Scrolled(scrollable::Viewport),
@@ -178,6 +179,15 @@ pub struct Browser {
     focused: Pane,
 }
 
+fn default_panes() -> pane_grid::State<Pane> {
+    pane_grid::State::with_configuration(pane_grid::Configuration::Split {
+        axis: pane_grid::Axis::Vertical,
+        ratio: 0.60,
+        a: Box::new(pane_grid::Configuration::Pane(Pane::List)),
+        b: Box::new(pane_grid::Configuration::Pane(Pane::Detail)),
+    })
+}
+
 impl Default for Browser {
     fn default() -> Self {
         Self {
@@ -197,12 +207,7 @@ impl Default for Browser {
             upgrade: String::new(),
             modifier: None,
             affinity: None,
-            panes: pane_grid::State::with_configuration(pane_grid::Configuration::Split {
-                axis: pane_grid::Axis::Vertical,
-                ratio: 0.43,
-                a: Box::new(pane_grid::Configuration::Pane(Pane::List)),
-                b: Box::new(pane_grid::Configuration::Pane(Pane::Detail)),
-            }),
+            panes: default_panes(),
             focused: Pane::List,
         }
     }
@@ -419,6 +424,12 @@ impl Browser {
     pub fn update(&mut self, game: Game, message: Message) -> Option<Action> {
         match message {
             Message::PopOut(_) => {}
+            Message::ResetLayout => {
+                self.panes = default_panes();
+                self.dragging = None;
+                self.drag_epoch += 1;
+                self.focused = Pane::List;
+            }
             Message::Library(library) if library != self.library => self.load(game, library),
             Message::Library(_) => {}
             Message::CycleLibrary => {
@@ -543,7 +554,14 @@ impl Browser {
         .on_click(Message::ClickPane)
         .on_resize(8, Message::Resize);
         column![
-            navigation,
+            row![
+                container(navigation).width(Fill),
+                button(text("Reset layout").size(12))
+                    .style(control_button)
+                    .on_press(Message::ResetLayout),
+            ]
+            .spacing(8)
+            .align_y(iced::Center),
             iced::widget::keyed_column([(self.drag_epoch, Element::from(panes))]).height(Fill)
         ]
         .spacing(12)
