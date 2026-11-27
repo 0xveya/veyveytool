@@ -1220,7 +1220,31 @@ impl Practice {
         controls.into()
     }
 
-    fn control(&self, index: usize, name: String, command: &Command) -> Element<'_, Message> {
+    fn control<'a>(
+        &'a self,
+        index: usize,
+        name: String,
+        command: &'a Command,
+    ) -> Element<'a, Message> {
+        iced::widget::responsive(move |size| {
+            let minimum = match command {
+                Command::Toggle(_) => 240.0,
+                Command::Unit(_) => 280.0,
+                Command::Stat(_) => 430.0,
+                _ => 360.0,
+            };
+            self.control_layout(index, name.clone(), command, size.width < minimum)
+        })
+        .into()
+    }
+
+    fn control_layout(
+        &self,
+        index: usize,
+        name: String,
+        command: &Command,
+        compact: bool,
+    ) -> Element<'_, Message> {
         let run = self.editable().then_some(Message::Execute(index, false));
         let value = self.values[index].as_deref();
         let controls: Element<'_, Message> = match command {
@@ -1244,7 +1268,11 @@ impl Practice {
                 .style(workspace::input)
                 .size(14)
                 .padding([6, 8])
-                .width(106);
+                .width(if compact {
+                    iced::Length::Fill
+                } else {
+                    iced::Length::Fixed(106.0)
+                });
                 let field = if let Some(run) = &run {
                     field
                         .on_input(move |input| Message::Input(index, input))
@@ -1275,9 +1303,13 @@ impl Practice {
                 controls.into()
             }
         };
-        let mut line = row![text(name).width(Fill).size(15), controls]
-            .spacing(8)
-            .align_y(iced::Center);
+        let mut line = if compact {
+            row![controls].width(Fill)
+        } else {
+            row![text(name.clone()).width(Fill).size(15), controls]
+        }
+        .spacing(8)
+        .align_y(iced::Center);
         if self.section != Section::AttachOptions
             && command.key().is_some_and(|key| {
                 gubtool_bindings::commands(self.game)
@@ -1293,7 +1325,15 @@ impl Practice {
                 iced::widget::tooltip::Position::Top,
             ));
         }
-        container(line).padding([4, 0]).into()
+        let body: Element<'_, Message> = if compact {
+            column![text(name).width(Fill).size(15), line]
+                .spacing(8)
+                .width(Fill)
+                .into()
+        } else {
+            line.into()
+        };
+        container(body).padding([8, 10]).width(Fill).into()
     }
 }
 
