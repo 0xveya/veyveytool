@@ -306,11 +306,15 @@ pub fn pane_surface(theme: &Theme, dragging: bool) -> container::Style {
 pub fn focus_surface(theme: &Theme, dragging: bool, focused: bool) -> container::Style {
     let mut style = pane_surface(theme, dragging);
     if focused && !dragging {
-        style.border.color = Color {
-            a: 0.6,
-            ..theme.palette().primary
-        };
-        style.border.width = 1.0;
+        let accent = theme.palette().primary;
+        style.background = Some(
+            Color::from_rgb(
+                SURFACE.r + accent.r * 0.025,
+                SURFACE.g + accent.g * 0.025,
+                SURFACE.b + accent.b * 0.025,
+            )
+            .into(),
+        );
     }
     style
 }
