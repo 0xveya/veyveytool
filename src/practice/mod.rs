@@ -6,6 +6,7 @@ mod diagnostics;
 mod events;
 mod tab_strip;
 mod target;
+pub use target::Panel;
 mod utility;
 
 use crate::app::{control_button, shortcut_badge};
@@ -112,6 +113,8 @@ pub enum Message {
     ActionComplete(Result<(), String>),
     Covenant(u8),
     Tick,
+    TargetTick,
+    PopOut(Panel),
 }
 
 #[derive(Clone)]
@@ -166,6 +169,10 @@ impl Default for Practice {
 }
 
 impl Practice {
+    pub fn target_panel(&self, panel: Panel) -> Element<'_, Message> {
+        target::panel(self.target.as_ref(), self.is_connected(), panel, false)
+    }
+
     pub fn search_input(&self) -> Option<&'static str> {
         match self.section {
             Section::Items | Section::Travel => Some(browser::SEARCH),
@@ -487,6 +494,9 @@ impl Practice {
                 self.busy = false;
                 self.status = result.err().unwrap_or_else(|| "Done".into());
             }
+            Message::TargetTick if self.ready() => {
+                self.target = target::read(self.game);
+            }
             Message::Tick if self.ready() => {
                 attached::detach_if_invalid();
                 match attached::game() {
@@ -527,9 +537,7 @@ impl Practice {
 
     fn refresh_values(&mut self) {
         if self.editable() {
-            if self.section == Section::Target {
-                self.target = target::read(self.game);
-            } else if self.section == Section::Diagnostics {
+            if self.section == Section::Diagnostics {
                 self.diagnostics.refresh(self.game);
             }
             for (value, command) in self

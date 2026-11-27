@@ -41,6 +41,8 @@ impl Tab {
 }
 
 struct App {
+    main_window: iced::window::Id,
+    panels: Vec<(iced::window::Id, practice::Panel)>,
     tab: Tab,
     practice: Practice,
     sidebar: Sidebar,
@@ -55,6 +57,8 @@ struct App {
 
 #[derive(Clone, Debug)]
 enum Message {
+    WindowOpened(iced::window::Id),
+    CloseWindow(iced::window::Id),
     Action(palette::Action),
     KeyPressed(Key, Modifiers, iced::event::Status),
     ModifiersChanged(Modifiers),
@@ -67,7 +71,7 @@ enum Message {
 }
 
 pub fn run(tab: Tab, game: Option<Game>, section: Option<Section>) -> iced::Result {
-    iced::application(
+    iced::daemon(
         move || {
             let mut status = None;
             let sidebar = Sidebar::load().unwrap_or_else(|error| {
@@ -82,7 +86,15 @@ pub fn run(tab: Tab, game: Option<Game>, section: Option<Section>) -> iced::Resu
                 status = Some(format!("Load appearance: {error:#}"));
                 Appearance::default()
             });
+            let (main_window, open_window) = iced::window::open(iced::window::Settings {
+                size: Size::new(1100.0, 720.0),
+                min_size: Some(Size::new(680.0, 440.0)),
+                exit_on_close_request: false,
+                ..iced::window::Settings::default()
+            });
             let mut app = App {
+                main_window,
+                panels: Vec::new(),
                 tab: Tab::Home,
                 practice: Practice::default(),
                 sidebar,
@@ -104,13 +116,22 @@ pub fn run(tab: Tab, game: Option<Game>, section: Option<Section>) -> iced::Resu
             if app.status.is_none() {
                 app.status = status;
             }
-            (app, Task::batch(game.into_iter().chain([open])))
+            (
+                app,
+                Task::batch(
+                    game.into_iter()
+                        .chain([open, open_window.map(Message::WindowOpened)]),
+                ),
+            )
         },
         App::update,
-        App::view,
+        App::window_view,
     )
     .subscription(App::subscription)
-    .title(|app: &App| {
+    .title(|app: &App, window| {
+        if let Some((_, panel)) = app.panels.iter().find(|(id, _)| *id == window) {
+            return format!("{} · {} · Veyveytool", app.practice.game(), panel.label());
+        }
         if app.tab == Tab::Practice {
             format!(
                 "{} · {} · Veyveytool",
@@ -121,12 +142,7 @@ pub fn run(tab: Tab, game: Option<Game>, section: Option<Section>) -> iced::Resu
             "Veyveytool".into()
         }
     })
-    .window(iced::window::Settings {
-        size: Size::new(1100.0, 720.0),
-        min_size: Some(Size::new(680.0, 440.0)),
-        ..iced::window::Settings::default()
-    })
-    .theme(|app: &App| app.appearance.theme())
+    .theme(|app: &App, _| app.appearance.theme())
     .run()
 }
 
@@ -153,11 +169,47 @@ impl App {
         } else {
             Subscription::none()
         };
-        Subscription::batch([keyboard, practice])
+        let target = if self.practice.is_connected()
+            && (self.practice.section() == Section::Target || !self.panels.is_empty())
+        {
+            iced::time::every(Duration::from_millis(100))
+                .map(|_| Message::Practice(practice::Message::TargetTick))
+        } else {
+            Subscription::none()
+        };
+        Subscription::batch([
+            keyboard,
+            practice,
+            target,
+            iced::window::close_requests().map(Message::CloseWindow),
+        ])
     }
 
     fn update(&mut self, message: Message) -> Task<Message> {
         match message {
+            Message::WindowOpened(_id) => Task::none(),
+            Message::CloseWindow(id) => {
+                if id == self.main_window {
+                    iced::exit()
+                } else {
+                    self.panels.retain(|(window, _)| *window != id);
+                    iced::window::close(id)
+                }
+            }
+            Message::Practice(practice::Message::PopOut(panel)) => {
+                if let Some((id, _)) = self.panels.iter().find(|(_, kind)| *kind == panel) {
+                    return iced::window::gain_focus(*id);
+                }
+                let (id, task) = iced::window::open(iced::window::Settings {
+                    size: Size::new(420.0, 260.0),
+                    min_size: Some(Size::new(320.0, 220.0)),
+                    level: iced::window::Level::AlwaysOnTop,
+                    exit_on_close_request: false,
+                    ..iced::window::Settings::default()
+                });
+                self.panels.push((id, panel));
+                task.map(Message::WindowOpened)
+            }
             Message::Action(action) => self.action(action),
             Message::KeyPressed(key, modifiers, status) => self.key(key, modifiers, status),
             Message::ModifiersChanged(modifiers) => {
@@ -452,6 +504,17 @@ impl App {
             }
         };
         self.practice.update(message).map(Message::Practice)
+    }
+
+    fn window_view(&self, window: iced::window::Id) -> Element<'_, Message> {
+        if let Some((_, panel)) = self.panels.iter().find(|(id, _)| *id == window) {
+            return container(self.practice.target_panel(*panel).map(Message::Practice))
+                .padding(12)
+                .width(Fill)
+                .height(Fill)
+                .into();
+        }
+        self.view()
     }
 
     fn view(&self) -> Element<'_, Message> {

@@ -1,8 +1,9 @@
 use super::Message;
+use crate::app::control_button;
 use gubtool_bindings::{Game, bloodborne, darksouls2, darksouls3, eldenring};
 use iced::{
-    Element, Fill,
-    widget::{column, progress_bar, row, text},
+    Border, Color, Element, Fill, Theme,
+    widget::{button, column, container, grid, progress_bar, row, text},
 };
 
 #[derive(Default)]
@@ -126,61 +127,180 @@ pub fn read(game: Game) -> Option<Target> {
     }
 }
 
-pub fn view(snapshot: Option<&Target>, connected: bool) -> Element<'_, Message> {
-    let Some(target) = snapshot else {
-        return text(if connected {
-            "No target locked on."
-        } else {
-            "Attach to view live target data."
-        })
-        .size(14)
-        .into();
-    };
-    let mut meters = column![text(&target.name).size(20)].spacing(7).width(Fill);
-    for (label, gauge) in [
-        ("Health", &target.health),
-        ("Poise", &target.poise),
-        ("Posture", &target.posture),
-    ] {
-        if let Some(Gauge {
-            current,
-            max,
-            fraction_digits,
-        }) = gauge
-        {
-            let digits = *fraction_digits;
-            meters = meters.push(
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Panel {
+    Overview,
+    Poise,
+    Activity,
+}
+
+impl Panel {
+    pub const ALL: [Self; 3] = [Self::Overview, Self::Poise, Self::Activity];
+
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Overview => "Target health",
+            Self::Poise => "Poise tracker",
+            Self::Activity => "Target activity",
+        }
+    }
+}
+
+fn meter<'a>(label: &'static str, gauge: Option<&Gauge>, color: Color) -> Element<'a, Message> {
+    let (current, max, digits) =
+        gauge.map_or((0.0, 1.0, 0), |g| (g.current, g.max, g.fraction_digits));
+    column![
+        row![
+            text(label).size(14).width(Fill),
+            text(if gauge.is_some() {
+                format!("{current:.digits$} / {max:.digits$}")
+            } else {
+                "— / —".into()
+            })
+            .size(18)
+            .font(iced::Font::MONOSPACE),
+        ]
+        .align_y(iced::Center),
+        progress_bar(0.0..=max, current.clamp(0.0, max))
+            .girth(18)
+            .style(move |theme: &Theme| {
+                let mut style = progress_bar::primary(theme);
+                style.bar = color.into();
+                style
+            }),
+    ]
+    .spacing(10)
+    .into()
+}
+
+pub fn pop_out(panel: Panel) -> Element<'static, Message> {
+    iced::widget::tooltip(
+        button(
+            iced::widget::svg(iced::widget::svg::Handle::from_memory(include_bytes!(
+                "../../assets/pop-out.svg"
+            )))
+            .width(18)
+            .height(18),
+        )
+        .padding([2, 8])
+        .style(control_button)
+        .on_press(Message::PopOut(panel)),
+        text("Pop out").size(12),
+        iced::widget::tooltip::Position::Bottom,
+    )
+    .into()
+}
+
+pub fn panel(
+    snapshot: Option<&Target>,
+    connected: bool,
+    panel: Panel,
+    show_pop_out: bool,
+) -> Element<'_, Message> {
+    let mut title = row![text(panel.label()).size(17).width(Fill)].align_y(iced::Center);
+    if show_pop_out {
+        title = title.push(pop_out(panel));
+    }
+    let mut content = column![title].spacing(14);
+    content = content.push(
+        text(snapshot.map_or(
+            if connected {
+                "No target locked on"
+            } else {
+                "Attach to view target data"
+            },
+            |target| target.name.as_str(),
+        ))
+        .size(14),
+    );
+    match panel {
+        Panel::Overview => {
+            let gauge = snapshot.and_then(|target| target.health.as_ref());
+            let fraction = gauge.map_or(1.0, |g| g.current / g.max);
+            let color = if fraction < 0.25 {
+                Color::from_rgb8(235, 96, 104)
+            } else if fraction < 0.5 {
+                Color::from_rgb8(240, 189, 108)
+            } else {
+                Color::from_rgb8(133, 209, 159)
+            };
+            content = content.push(meter("Health", gauge, color));
+        }
+        Panel::Poise => {
+            content = content.push(meter(
+                "Poise",
+                snapshot.and_then(|target| target.poise.as_ref()),
+                Color::from_rgb8(200, 172, 238),
+            ));
+            if let Some(gauge) = snapshot.and_then(|target| target.posture.as_ref()) {
+                content = content.push(meter(
+                    "Posture",
+                    Some(gauge),
+                    Color::from_rgb8(239, 190, 110),
+                ));
+            }
+            content = content.push(
                 row![
-                    text(label).width(72).size(13),
-                    progress_bar(0.0..=*max, current.clamp(0.0, *max)).girth(7),
-                    text(format!("{current:.digits$} / {max:.digits$}"))
-                        .width(110)
-                        .size(13),
+                    text("Reset timer").size(14).width(Fill),
+                    text(
+                        snapshot
+                            .and_then(|target| target.timer)
+                            .filter(|value| value.is_finite())
+                            .map_or_else(|| "—".into(), |value| format!("{value:.2} s"))
+                    )
+                    .size(20)
+                    .font(iced::Font::MONOSPACE),
                 ]
-                .spacing(8)
                 .align_y(iced::Center),
             );
         }
+        Panel::Activity => {
+            let property = |label, value: Option<String>| {
+                row![
+                    text(label).size(14).width(Fill),
+                    text(value.unwrap_or_else(|| "—".into()))
+                        .size(16)
+                        .font(iced::Font::MONOSPACE),
+                ]
+                .align_y(iced::Center)
+            };
+            content = content
+                .push(property(
+                    "Last act",
+                    snapshot.and_then(|t| t.last_act.clone()),
+                ))
+                .push(property(
+                    "Animation",
+                    snapshot.and_then(|t| t.animation.clone()),
+                ))
+                .push(property(
+                    "Distance",
+                    snapshot.and_then(|t| t.distance).map(|v| format!("{v:.2}")),
+                ));
+        }
     }
-    let properties = [
-        target
-            .timer
-            .map(|value| format!("Reset timer  {value:.2} s")),
-        target
-            .last_act
-            .as_ref()
-            .map(|value| format!("Last act  {value}")),
-        target
-            .animation
-            .as_ref()
-            .map(|value| format!("Animation  {value}")),
-        target.distance.map(|value| format!("Distance  {value:.2}")),
-    ];
-    let details = row(properties
-        .into_iter()
-        .flatten()
-        .map(|label| text(label).size(13).into()))
-    .spacing(14)
-    .wrap();
-    meters.push(details).into()
+    container(content)
+        .padding(16)
+        .width(Fill)
+        .style(|_| container::Style {
+            background: Some(Color::from_rgb8(19, 18, 22).into()),
+            border: Border {
+                color: Color::from_rgb8(49, 46, 54),
+                width: 1.0,
+                radius: 6.0.into(),
+            },
+            ..container::Style::default()
+        })
+        .into()
+}
+
+pub fn view(snapshot: Option<&Target>, connected: bool) -> Element<'_, Message> {
+    grid(
+        Panel::ALL
+            .into_iter()
+            .map(|kind| panel(snapshot, connected, kind, true)),
+    )
+    .fluid(290)
+    .spacing(12)
+    .into()
 }
