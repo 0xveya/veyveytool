@@ -150,6 +150,7 @@ pub fn run(tab: Tab, game: Option<Game>, section: Option<Section>) -> iced::Resu
             });
             let open = section.map_or(palette::Action::Tab(tab), palette::Action::Feature);
             let open = app.action(open);
+            app.landing = None;
             app.history.record(app.location());
             if app.status.is_none() {
                 app.status = status;
