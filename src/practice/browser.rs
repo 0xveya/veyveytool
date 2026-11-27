@@ -159,7 +159,7 @@ pub enum Pane {
 
 pub struct Browser {
     drag_epoch: u64,
-    dragging: bool,
+    dragging: Option<pane_grid::Pane>,
     saved: super::layout::Saved<Pane>,
     library: Library,
     entries: Vec<Entry>,
@@ -182,7 +182,7 @@ impl Default for Browser {
     fn default() -> Self {
         Self {
             drag_epoch: 0,
-            dragging: false,
+            dragging: None,
             saved: super::layout::Saved::default(),
             library: Library::default(),
             entries: Vec::new(),
@@ -248,7 +248,7 @@ impl Browser {
         {
             *self.panes.get_mut(id).expect("remaining browser pane") = Pane::Empty;
         }
-        self.dragging = false;
+        self.dragging = None;
         self.drag_epoch += 1;
     }
 
@@ -271,9 +271,9 @@ impl Browser {
     }
 
     pub fn cancel_drag(&mut self) -> bool {
-        let canceled = self.dragging;
+        let canceled = self.dragging.is_some();
         if canceled {
-            self.dragging = false;
+            self.dragging = None;
             self.drag_epoch += 1;
         }
         canceled
@@ -456,11 +456,11 @@ impl Browser {
             }
             Message::Affinity(affinity) => self.affinity = Some(affinity),
             Message::Drag(pane_grid::DragEvent::Dropped { pane, target }) => {
-                self.dragging = false;
+                self.dragging = None;
                 self.panes.drop(pane, target)
             }
-            Message::Drag(pane_grid::DragEvent::Picked { .. }) => self.dragging = true,
-            Message::Drag(pane_grid::DragEvent::Canceled { .. }) => self.dragging = false,
+            Message::Drag(pane_grid::DragEvent::Picked { pane }) => self.dragging = Some(pane),
+            Message::Drag(pane_grid::DragEvent::Canceled { .. }) => self.dragging = None,
             Message::Resize(event) => self.panes.resize(event.split, event.ratio.clamp(0.3, 0.7)),
             Message::ClickPane(pane) => {
                 if let Some(&pane) = self.panes.get(pane) {
@@ -506,7 +506,7 @@ impl Browser {
             }),
             show_shortcuts,
         );
-        let panes = pane_grid::PaneGrid::new(&self.panes, |_, pane, _| {
+        let panes = pane_grid::PaneGrid::new(&self.panes, |id, pane, _| {
             pane_grid::Content::new(match pane {
                 Pane::List => container(self.list(label))
                     .padding(iced::Padding {
@@ -535,8 +535,9 @@ impl Browser {
                 .controls(super::workspace::pop_out(Message::PopOut(*pane)))
                 .always_show_controls(),
             )
-            .style(super::workspace::surface)
+            .style(move |theme| super::workspace::pane_surface(theme, self.dragging == Some(id)))
         })
+        .style(super::workspace::drag_style)
         .on_drag(Message::Drag)
         .spacing(10)
         .on_click(Message::ClickPane)

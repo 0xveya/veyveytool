@@ -240,6 +240,43 @@ pub fn surface(_: &Theme) -> container::Style {
     }
 }
 
+pub fn drag_style(theme: &Theme) -> pane_grid::Style {
+    let accent = theme.palette().primary;
+    pane_grid::Style {
+        hovered_region: pane_grid::Highlight {
+            background: Color { a: 0.18, ..accent }.into(),
+            border: iced::Border {
+                color: accent,
+                width: 2.0,
+                radius: 10.0.into(),
+            },
+        },
+        hovered_split: pane_grid::Line {
+            color: accent,
+            width: 2.0,
+        },
+        picked_split: pane_grid::Line {
+            color: accent,
+            width: 3.0,
+        },
+    }
+}
+
+pub fn pane_surface(theme: &Theme, dragging: bool) -> container::Style {
+    let mut style = surface(theme);
+    if dragging {
+        style.background = Some(Color { a: 0.88, ..SURFACE }.into());
+        style.border.color = theme.palette().primary;
+        style.border.width = 1.0;
+        style.shadow = iced::Shadow {
+            color: Color::from_rgba(0.0, 0.0, 0.0, 0.45),
+            offset: iced::Vector::new(0.0, 6.0),
+            blur_radius: 20.0,
+        };
+    }
+    style
+}
+
 pub fn input(theme: &Theme, status: text_input::Status) -> text_input::Style {
     let mut style = text_input::default(theme, status);
     style.background = Color::from_rgb8(30, 28, 34).into();

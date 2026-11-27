@@ -174,7 +174,7 @@ pub struct Practice {
     workspace: workspace::Workspace,
     layout_revision: u64,
     drag_epoch: u64,
-    dragging: bool,
+    dragging: Option<pane_grid::Pane>,
     diagnostics: diagnostics::Diagnostics,
     status: String,
 }
@@ -199,7 +199,7 @@ impl Default for Practice {
             workspace: workspace::Workspace::default(),
             layout_revision: 0,
             drag_epoch: 0,
-            dragging: false,
+            dragging: None,
             diagnostics: diagnostics::Diagnostics::default(),
             status: String::new(),
         };
@@ -317,7 +317,7 @@ impl Practice {
             Pane::Control(pane) => self.workspace.detach(self.game, self.section, pane),
             Pane::Browser(pane) => self.browser.detach(pane),
         }
-        self.dragging = false;
+        self.dragging = None;
         self.drag_epoch += 1;
         self.layout_revision += 1;
     }
@@ -665,14 +665,14 @@ impl Practice {
             }
             Message::Workspace(action) => {
                 match action {
-                    workspace::Action::Drag(pane_grid::DragEvent::Picked { .. }) => {
-                        self.dragging = true;
+                    workspace::Action::Drag(pane_grid::DragEvent::Picked { pane }) => {
+                        self.dragging = Some(pane);
                         return Task::none();
                     }
                     workspace::Action::Drag(
                         pane_grid::DragEvent::Dropped { .. }
                         | pane_grid::DragEvent::Canceled { .. },
-                    ) => self.dragging = false,
+                    ) => self.dragging = None,
                     _ => {}
                 }
                 self.workspace.update(self.game, self.section, action);
@@ -710,9 +710,9 @@ impl Practice {
     }
 
     pub fn cancel_drag(&mut self) -> bool {
-        let canceled = self.dragging || self.browser.cancel_drag();
+        let canceled = self.dragging.is_some() || self.browser.cancel_drag();
         if canceled {
-            self.dragging = false;
+            self.dragging = None;
             self.drag_epoch += 1;
         }
         canceled
@@ -939,7 +939,7 @@ impl Practice {
     fn control_view(&self) -> Element<'_, Message> {
         let panes = pane_grid::PaneGrid::new(
             self.workspace.state(self.game, self.section),
-            |_, pane, _| {
+            |id, pane, _| {
                 let mut title = workspace::title(pane.label());
                 if *pane != workspace::Pane::Empty {
                     title = title
@@ -960,10 +960,11 @@ impl Practice {
                         .height(Fill),
                 )
                 .title_bar(title)
-                .style(workspace::surface)
+                .style(move |theme| workspace::pane_surface(theme, self.dragging == Some(id)))
             },
         )
         .spacing(10)
+        .style(workspace::drag_style)
         .on_drag(|event| Message::Workspace(workspace::Action::Drag(event)))
         .on_resize(8, |event| {
             Message::Workspace(workspace::Action::Resize(event))
