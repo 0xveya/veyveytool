@@ -1,0 +1,89 @@
+//! Workspace routes shared by the CLI and desktop presentation.
+use clap::ValueEnum;
+use gubtool_bindings::Game;
+use serde::{Deserialize, Serialize};
+
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq, Ord, PartialOrd, ValueEnum)]
+pub enum Tab {
+    #[default]
+    Home,
+    Practice,
+    Saves,
+    Settings,
+}
+
+impl Tab {
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Home => "Home",
+            Self::Practice => "Practice",
+            Self::Saves => "Saves",
+            Self::Settings => "Settings",
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, ValueEnum, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum Section {
+    #[default]
+    Player,
+    Target,
+    Travel,
+    Items,
+    Events,
+    Utility,
+    AttachOptions,
+    Diagnostics,
+    Help,
+}
+
+impl Section {
+    pub const ALL: [Self; 9] = [
+        Self::Player,
+        Self::Target,
+        Self::Travel,
+        Self::Items,
+        Self::Events,
+        Self::Utility,
+        Self::AttachOptions,
+        Self::Diagnostics,
+        Self::Help,
+    ];
+
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Player => "Player",
+            Self::Target => "Target",
+            Self::Travel => "Travel",
+            Self::Items => "Items",
+            Self::Events => "Events",
+            Self::Utility => "Utility",
+            Self::AttachOptions => "Attach options",
+            Self::Diagnostics => "Diagnostics",
+            Self::Help => "Help",
+        }
+    }
+
+    pub fn description(self) -> &'static str {
+        match self {
+            Self::Player => "Stats and modifiers",
+            Self::Target => "Inspect the locked-on target",
+            Self::Travel => "Bosses and checkpoints",
+            Self::Items => "Catalog and spawn options",
+            Self::Events => "Flags and event log",
+            Self::Utility => "Menus and game settings",
+            Self::AttachOptions => "Options applied when attaching",
+            Self::Diagnostics => "Process and connection information",
+            Self::Help => "Keyboard shortcuts",
+        }
+    }
+
+    pub fn available(self, game: Game) -> bool {
+        match self {
+            Self::Items => game != Game::Bloodborne,
+            Self::AttachOptions => !crate::catalog::attach_options(game).is_empty(),
+            _ => true,
+        }
+    }
+}

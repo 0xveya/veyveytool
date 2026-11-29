@@ -1,4 +1,4 @@
-use super::Section;
+use crate::domain::Section;
 use gubtool_bindings::{
     Command, Game, OptCmd, ValCmd, bloodborne, darksouls2, darksouls3, eldenring,
 };

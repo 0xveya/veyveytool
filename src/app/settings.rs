@@ -1,4 +1,5 @@
 use super::*;
+use clap::ValueEnum;
 use iced::widget::{column, responsive};
 
 impl App {

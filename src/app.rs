@@ -11,7 +11,6 @@ use crate::{
     sidebar::{Edit, Sidebar},
     starfield::Starfield,
 };
-use clap::ValueEnum;
 use gubtool_bindings::Game;
 use iced::{
     Background, Border, Color, Element, Fill, Size, Subscription, Task, Theme,
@@ -24,25 +23,7 @@ use std::time::Duration;
 
 const SIDEBAR_WIDTH: f32 = 240.0;
 
-#[derive(Clone, Copy, Debug, Default, Eq, PartialEq, Ord, PartialOrd, ValueEnum)]
-pub enum Tab {
-    #[default]
-    Home,
-    Practice,
-    Saves,
-    Settings,
-}
-
-impl Tab {
-    pub fn label(self) -> &'static str {
-        match self {
-            Self::Home => "Home",
-            Self::Practice => "Practice",
-            Self::Saves => "Saves",
-            Self::Settings => "Settings",
-        }
-    }
-}
+pub use crate::domain::Tab;
 
 struct App {
     main_window: iced::window::Id,
