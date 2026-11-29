@@ -763,9 +763,30 @@ impl Desktop {
         page.child(body).into_any_element()
     }
     fn help_view(&self, cx: &Context<Self>) -> AnyElement {
-        column().flex_1().gap_4().p_4().child(muted("Ctrl+K searches features, games, commands, bosses, checkpoints, items, and individual controls. Use > for commands, @ for games, and # for the game library."))
+        let mut view = column().flex_1().gap_3().p_4();
+        for (shortcut, description) in [
+            ("Ctrl+K", "Open or close the command palette"),
+            ("↑ / ↓", "Select a palette result"),
+            ("Enter / Esc", "Activate a result or dismiss the palette"),
+            ("Ctrl+1–9", "Jump to a sidebar pin"),
+            ("Ctrl+Tab", "Switch feature tabs"),
+            ("F6", "Switch browser panes"),
+            ("Ctrl+F6", "Focus the next pane"),
+            ("F12", "Find a theme"),
+        ] {
+            view = view.child(
+                row()
+                    .gap_4()
+                    .child(label(shortcut).w(px(130.)))
+                    .child(muted(description)),
+            );
+        }
+        view.child(muted("Search features, games, commands, bosses, checkpoints, items, and individual controls. Use > for commands, @ for games, and # for the game library. The keyboard icon beside a control copies its CLI command."))
             .child(muted("Drag a pane header to rearrange it. Drag a divider to resize. Use the pop-out button or drag outside the window to detach a pane. Escape cancels dragging."))
-            .child(self.button("help-settings","Keyboard shortcuts",Action::Go(Destination::Tab(Tab::Settings)),true,cx)).into_any_element()
+            .child(row().flex_wrap().gap_2()
+                .child(self.button("help-terminal", "Open Gubtool terminal tools", Action::Go(Destination::Terminal), true, cx))
+                .child(self.button("help-settings", "All keyboard shortcuts", Action::Go(Destination::Tab(Tab::Settings)), true, cx)))
+            .into_any_element()
     }
     fn diagnostics_view(&self, cx: &Context<Self>) -> AnyElement {
         let mut view = column().flex_1().gap_4().p_4();

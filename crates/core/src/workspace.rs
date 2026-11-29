@@ -166,6 +166,15 @@ impl Feature {
         self.refresh_categories();
         self.refilter();
     }
+    /// Reveal a palette result together with its matching list row.
+    pub fn reveal(&mut self, library: Library, index: usize) {
+        self.set_library(library);
+        if let Some(entry) = self.entries.get(index) {
+            self.filter = entry.name.clone();
+            self.refilter();
+            self.selected = Some(index);
+        }
+    }
     fn refresh_categories(&mut self) {
         self.categories = self
             .entries

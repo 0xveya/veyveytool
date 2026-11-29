@@ -96,6 +96,13 @@ fn navigation_preserves_feature_drafts_and_library_selection() {
     assert!(workspace.step(false));
     assert_eq!(workspace.feature().selected, Some(2));
     assert_eq!(workspace.feature().library, Library::Bosses);
+    workspace.feature_mut().reveal(Library::Bosses, 2);
+    assert!(workspace.feature().matched.contains(&2));
+    assert_eq!(workspace.feature().selected, Some(2));
+    assert_eq!(
+        workspace.feature().filter,
+        workspace.feature().entries[2].name
+    );
 }
 
 #[test]

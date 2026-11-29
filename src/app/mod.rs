@@ -452,8 +452,10 @@ impl Desktop {
                             },
                         });
                         let feature = self.workspace.feature_mut();
-                        feature.set_library(library);
-                        feature.selected = Some(index);
+                        feature.reveal(library, index);
+                        if let Some(scroll) = self.lists.get(&format!("{:?}", self.context())) {
+                            scroll.scroll_to_item(0, ScrollStrategy::Top);
+                        }
                     }
                     Destination::Scan => self.request(Request::Scan),
                     Destination::Detach => self.request(Request::Detach),
