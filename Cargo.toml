@@ -12,7 +12,10 @@ gubtool-bindings = { path = "../gubtool-fork/gubtool-bindings" }
 gubtool-tui = { package = "tui", path = "../gubtool-fork/tui" }
 tokio = { version = "1", features = ["rt-multi-thread", "time", "net"] }
 shared = { path = "../gubtool-fork/shared" }
-tempfile = "3"
-dirs = "6"
 serde = { version = "1", features = ["derive"] }
 toml = "1"
+veyveytool-core = { path = "crates/core" }
+
+[workspace]
+members = ["crates/core"]
+resolver = "3"

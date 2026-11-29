@@ -1,0 +1,21 @@
+//! UI-independent Souls practice APIs.
+//!
+//! Game memory is process-global in Gubtool. Consumers must serialize attachment,
+//! polling and actions, and keep a Tokio runtime active while attached.
+pub mod action;
+pub mod catalog;
+pub mod config;
+pub mod connection;
+pub mod domain;
+pub mod hotkey;
+pub mod library;
+pub mod route;
+pub mod target;
+pub use gubtool_bindings as game;
+pub mod appearance;
+pub mod events;
+pub mod keybind;
+pub mod layout;
+pub mod service;
+pub mod sidebar;
+pub mod utility;

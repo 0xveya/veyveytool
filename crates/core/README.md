@@ -1,0 +1,39 @@
+# veyveytool-core
+
+Reusable APIs for a replacement desktop UI, CLI, or other frontend. This crate
+has no window-system, Iced, or GPUI dependency. The desktop uses the same game
+bindings and command catalog exposed here.
+
+- `catalog`, `action`: feature controls, argument validation, command templates.
+- `library`: real per-game boss, checkpoint, item, and category catalogs; travel,
+  revive, unlock, spawn, infusion, Ash of War, and affinity actions.
+- `connection`, `target`, `events`, `utility`: process discovery, attachment,
+  target inspection, event logging/export, menus, shops, and trades.
+- `appearance`, `sidebar`, `keybind`, `layout`, `config`: portable settings,
+  pin editing, shortcut validation, serializable split layouts, atomic saves.
+- `service`: bounded commands executed serially on a dedicated thread, with
+  Tokio watch snapshots. Frontends can queue actions without blocking rendering.
+- `game`: the full upstream Gubtool API, including features used by terminal tools.
+
+```rust,no_run
+use veyveytool_core::{game::Game, service::{self, Request}};
+
+fn main() -> anyhow::Result<()> {
+    let (client, snapshots) = service::start(Game::EldenRing)?;
+    client.send(Request::Scan)?;
+    // Observe snapshots.changed().await on the frontend's asynchronous executor.
+    // Render snapshots.borrow().clone(); queue attachment only after selection.
+    Ok(())
+}
+```
+
+Gubtool attachment is process-global. Run one `service` per process, and use it
+for all game operations in that process. The service rejects a second instance.
+The lower-level APIs are also public for existing integrations, but their caller
+must serialize access and keep a Tokio runtime active during attachment and
+asynchronous actions. Catalog reads and settings do not require attachment.
+
+Use `mise run check:core`, `mise run lint:core`, and `mise run test:core` from the
+workspace root. A fork can depend on this crate by path or by Git with
+`package = "veyveytool-core"`. The sibling `gubtool-fork` checkout remains
+required, as for the original desktop application.

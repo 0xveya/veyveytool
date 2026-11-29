@@ -2383,9 +2383,9 @@ dependencies = [
 
 [[package]]
 name = "lyon_path"
-version = "1.0.16"
+version = "1.0.19"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "1aeca86bcfd632a15984ba029b539ffb811e0a70bf55e814ef8b0f54f506fdeb"
+checksum = "5c463f9c428b7fc5ec885dcd39ce4aa61e29111d0e33483f6f98c74e89d8621e"
 dependencies = [
  "lyon_geom",
  "num-traits",
@@ -4969,15 +4969,30 @@ version = "0.1.0"
 dependencies = [
  "anyhow",
  "clap",
- "dirs",
  "gubtool-bindings",
  "iced",
+ "serde",
+ "shared",
+ "tokio",
+ "toml",
+ "tui",
+ "veyveytool-core",
+]
+
+[[package]]
+name = "veyveytool-core"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "bitflags 2.13.2",
+ "clap",
+ "dirs",
+ "gubtool-bindings",
  "serde",
  "shared",
  "tempfile",
  "tokio",
  "toml",
- "tui",
 ]
 
 [[package]]

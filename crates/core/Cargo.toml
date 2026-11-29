@@ -1,0 +1,17 @@
+[package]
+name = "veyveytool-core"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+[dependencies]
+bitflags = "2"
+anyhow = "1"
+clap = { version = "4.6", features = ["derive"] }
+gubtool-bindings = { path = "../../../gubtool-fork/gubtool-bindings" }
+shared = { path = "../../../gubtool-fork/shared" }
+tokio = { version = "1", features = ["rt-multi-thread", "time", "net", "sync"] }
+tempfile = "3"
+dirs = "6"
+serde = { version = "1", features = ["derive"] }
+toml = "1"

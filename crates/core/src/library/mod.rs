@@ -1,0 +1,115 @@
+//! Travel and item catalogs and actions, independent of presentation.
+mod items;
+mod travel;
+use gubtool_bindings::Game;
+pub use items::Options;
+pub use travel::{checkpoint_label, status};
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Library {
+    #[default]
+    Checkpoints,
+    Bosses,
+    Items,
+    Categories,
+}
+
+#[derive(Clone, Copy, Debug)]
+pub enum Operation {
+    Warp,
+    Revive,
+    FirstEncounter,
+    Unlock,
+    UnlockAll,
+    Rest,
+    Spawn,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Choice {
+    pub index: usize,
+    pub label: String,
+}
+
+impl std::fmt::Display for Choice {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        self.label.fmt(f)
+    }
+}
+
+impl Choice {
+    fn list(labels: impl IntoIterator<Item = String>) -> Vec<Self> {
+        labels
+            .into_iter()
+            .enumerate()
+            .map(|(index, label)| Self { index, label })
+            .collect()
+    }
+}
+
+#[derive(Clone, Debug)]
+pub struct Action {
+    pub game: Game,
+    pub library: Library,
+    pub index: usize,
+    pub operation: Operation,
+    pub quantity: String,
+    pub upgrade: String,
+    pub modifier: Option<usize>,
+    pub affinity: Option<usize>,
+}
+
+pub async fn execute(action: Action) -> anyhow::Result<()> {
+    anyhow::ensure!(
+        action.index < entries(action.game, action.library).len(),
+        "Choose a valid library entry"
+    );
+    match action.library {
+        Library::Checkpoints | Library::Bosses => travel::execute(&action).await,
+        Library::Items | Library::Categories => items::execute(&action),
+    }
+}
+
+#[derive(Clone, Debug)]
+pub struct Entry {
+    pub name: String,
+    pub detail: String,
+    pub search: String,
+}
+
+impl Entry {
+    fn new(name: impl Into<String>, detail: impl Into<String>) -> Self {
+        let name = name.into();
+        let detail = detail.into();
+        let search = format!("{name} {detail}").to_lowercase();
+        Self {
+            name,
+            detail,
+            search,
+        }
+    }
+}
+
+pub fn entries(game: Game, library: Library) -> Vec<Entry> {
+    match library {
+        Library::Items | Library::Categories => items::entries(game, library),
+        _ => travel::entries(game, library),
+    }
+}
+
+pub use travel::actions as travel_actions;
+
+/// Item options for a valid catalog index.
+pub fn options(
+    game: Game,
+    library: Library,
+    index: usize,
+    modifier: Option<usize>,
+) -> anyhow::Result<Options> {
+    anyhow::ensure!(
+        matches!(library, Library::Items | Library::Categories),
+        "Choose the item library"
+    );
+    anyhow::ensure!(index < entries(game, library).len(), "Choose a valid item");
+    Ok(items::options(game, library, index, modifier))
+}

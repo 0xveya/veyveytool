@@ -12,3 +12,12 @@ run = "cargo clippy --locked --all-targets -- -D warnings"
 
 [tasks.build]
 run = "cargo build --locked"
+
+[tasks."check:core"]
+run = "cargo check --locked -p veyveytool-core"
+
+[tasks."lint:core"]
+run = "cargo clippy --locked -p veyveytool-core --all-targets -- -D warnings"
+
+[tasks."test:core"]
+run = "cargo test --locked -p veyveytool-core"
