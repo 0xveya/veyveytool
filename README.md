@@ -4,8 +4,9 @@ A GPUI desktop workspace for offline Souls practice. The UI-independent APIs liv
 [veyveytool-core](crates/core/README.md), including game actions, catalogs, search,
 workspace state, and persisted settings. A fork can replace the UI while reusing that crate.
 
-Build with mise and GCC, with
-[gubtool-fork](https://github.com/0xveya/gubtool-fork) at `../gubtool-fork`.
+Build with mise and GCC. Cargo fetches the pinned
+[gubtool-fork](https://github.com/0xveya/gubtool-fork) revision over SSH using your
+existing GitHub SSH authentication.
 
 ```nu
 mise run run -- open --game elden-ring --feature travel

@@ -8,12 +8,12 @@ publish = false
 terminal = ["dep:gubtool-tui"]
 
 [dependencies]
-gubtool-tui = { package = "tui", path = "../../../gubtool-fork/tui", optional = true }
+gubtool-tui = { workspace = true, optional = true }
 bitflags = "2"
 anyhow = "1"
 clap = { version = "4.6", features = ["derive"] }
-gubtool-bindings = { path = "../../../gubtool-fork/gubtool-bindings" }
-shared = { path = "../../../gubtool-fork/shared" }
+gubtool-bindings.workspace = true
+shared.workspace = true
 tokio = { version = "1", features = ["rt-multi-thread", "time", "net", "sync"] }
 tempfile = "3"
 dirs = "6"

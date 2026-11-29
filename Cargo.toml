@@ -14,3 +14,8 @@ gpui-kit = "0.11.0"
 [workspace]
 members = ["crates/core"]
 resolver = "3"
+
+[workspace.dependencies]
+gubtool-bindings = { git = "ssh://git@github.com/0xveya/gubtool-fork.git", rev = "88b1cec10b94c144814cd61ddfbec885a69b85dd" }
+gubtool-tui = { package = "tui", git = "ssh://git@github.com/0xveya/gubtool-fork.git", rev = "88b1cec10b94c144814cd61ddfbec885a69b85dd" }
+shared = { git = "ssh://git@github.com/0xveya/gubtool-fork.git", rev = "88b1cec10b94c144814cd61ddfbec885a69b85dd" }

@@ -37,5 +37,5 @@ asynchronous actions. Catalog reads and settings do not require attachment.
 
 Use `mise run check:core`, `mise run lint:core`, and `mise run test:core` from the
 workspace root. A fork can depend on this crate by path with
-`package = "veyveytool-core"`. The sibling `gubtool-fork` checkout remains
-required, as for the original desktop application.
+`package = "veyveytool-core"`. Cargo fetches the pinned Gubtool dependencies
+over SSH; no sibling checkout is required.
