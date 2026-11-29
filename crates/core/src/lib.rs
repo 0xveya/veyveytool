@@ -16,6 +16,8 @@ pub mod appearance;
 pub mod events;
 pub mod keybind;
 pub mod layout;
+pub mod search;
 pub mod service;
 pub mod sidebar;
 pub mod utility;
+pub mod workspace;

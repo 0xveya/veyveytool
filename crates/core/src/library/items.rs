@@ -213,3 +213,22 @@ fn number(text: &str, default: u32) -> Result<u32> {
         Ok(text.parse()?)
     }
 }
+
+pub fn count(game: Game, library: Library) -> usize {
+    macro_rules! count {
+        ($game:ident) => {{
+            use $game::resources::items::{ITEMS, ItemCategory};
+            if library == Library::Categories {
+                ItemCategory::ARRAY.len()
+            } else {
+                ITEMS.len()
+            }
+        }};
+    }
+    match game {
+        Game::DarkSouls2 => count!(ds2),
+        Game::DarkSouls3 => count!(ds3),
+        Game::EldenRing => count!(er),
+        Game::Bloodborne => 0,
+    }
+}

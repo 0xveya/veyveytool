@@ -1,0 +1,990 @@
+mod panes;
+mod views;
+mod widgets;
+
+use gpui::component::{
+    Disableable, Selectable, Sizable, Theme, ThemeMode,
+    button::{Button, ButtonVariants},
+    input::{Input, InputEvent, InputState},
+};
+use gpui::prelude::*;
+use gpui_kit::{self as gpui, *};
+use std::{borrow::Cow, collections::HashMap};
+pub use veyveytool_core::domain::Tab;
+use veyveytool_core::{
+    appearance::Appearance,
+    catalog, config,
+    domain::Section,
+    game::{GAMES, Game},
+    keybind::{Bindings, Modifiers},
+    library::{self, Library},
+    search::{self, Destination},
+    service::{self, Client, Request, Snapshot},
+    sidebar::{Edit as PinEdit, Sidebar},
+    workspace::{Context as FeatureContext, Location, Pane, Workspace},
+};
+
+const BG: u32 = 0x09090b;
+const SURFACE: u32 = 0x111114;
+const BORDER: u32 = 0x2c2c33;
+const TEXT: u32 = 0xf4f1f5;
+const MUTED: u32 = 0xb7b3c0;
+
+struct Assets;
+impl AssetSource for Assets {
+    fn load(&self, path: &str) -> anyhow::Result<Option<Cow<'static, [u8]>>> {
+        if let Some(name) = path.strip_prefix("material/") {
+            let data: &'static [u8] = match name {
+                "home" => include_bytes!("../../assets/icons/home.svg"),
+                "settings" => include_bytes!("../../assets/icons/settings.svg"),
+                "search" => include_bytes!("../../assets/icons/search.svg"),
+                "refresh" => include_bytes!("../../assets/icons/refresh.svg"),
+                "open" => include_bytes!("../../assets/icons/open.svg"),
+                "person" => include_bytes!("../../assets/icons/person.svg"),
+                "target" => include_bytes!("../../assets/icons/target.svg"),
+                "travel" => include_bytes!("../../assets/icons/travel.svg"),
+                "items" => include_bytes!("../../assets/icons/items.svg"),
+                "events" => include_bytes!("../../assets/icons/events.svg"),
+                "tools" => include_bytes!("../../assets/icons/tools.svg"),
+                "saves" => include_bytes!("../../assets/icons/saves.svg"),
+                "pin" => include_bytes!("../../assets/icons/pin.svg"),
+                "close" => include_bytes!("../../assets/icons/close.svg"),
+                "grip" => include_bytes!("../../assets/icons/grip.svg"),
+                _ => return Ok(None),
+            };
+            return Ok(Some(Cow::Borrowed(data)));
+        }
+        gpui::assets::Assets.load(path)
+    }
+    fn list(&self, path: &str) -> anyhow::Result<Vec<SharedString>> {
+        gpui::assets::Assets.list(path)
+    }
+}
+
+#[derive(Clone)]
+enum Action {
+    Go(Destination),
+    Pin(PinEdit),
+    EditPins,
+    GamePicker,
+    Palette(String),
+    ClosePalette,
+    PaletteMove(isize),
+    PaletteRun(usize),
+    History(usize),
+    Scan,
+    Attach(u32),
+    Detach,
+    Control(FeatureContext, usize, bool),
+    Increment(FeatureContext, usize, i32),
+    Library(FeatureContext, Library),
+    Select(FeatureContext, usize),
+    RunLibrary(FeatureContext, library::Operation),
+    Log(veyveytool_core::events::Action),
+    ShowLog(bool),
+    Tool(veyveytool_core::utility::Tool, usize),
+    Covenant(u8),
+    ResetLayout(FeatureContext),
+    PopOut(FeatureContext, Pane),
+    Dock(FeatureContext, Pane),
+}
+#[derive(Clone, Copy, Debug)]
+enum Field {
+    Palette,
+    Filter,
+    Control(usize),
+    Quantity,
+    Upgrade,
+}
+struct InputEntry {
+    state: Entity<InputState>,
+    _subscription: Subscription,
+}
+struct Palette {
+    index: std::sync::Arc<search::Index>,
+    query: String,
+    matched: Vec<usize>,
+    selected: usize,
+    history: bool,
+}
+
+pub(super) struct Desktop {
+    workspace: Workspace,
+    client: Client,
+    snapshot: Snapshot,
+    pending: Option<u64>,
+    pins: Sidebar,
+    bindings: Bindings,
+    appearance: Appearance,
+    status: String,
+    editing_pins: bool,
+    palette: Option<Palette>,
+    inputs: HashMap<String, InputEntry>,
+    selects: HashMap<String, widgets::SelectEntry>,
+    bounds: HashMap<String, std::rc::Rc<std::cell::Cell<Bounds<Pixels>>>>,
+    focus: FocusHandle,
+    tools: HashMap<String, usize>,
+    scrolls: HashMap<String, ScrollHandle>,
+    lists: HashMap<String, UniformListScrollHandle>,
+    detached: Vec<panes::Detached>,
+    drag: Option<panes::Drag>,
+    resize: Option<panes::Resize>,
+}
+
+pub fn run(tab: Tab, game: Option<Game>, section: Option<Section>) -> anyhow::Result<()> {
+    let game = game.unwrap_or(Game::EldenRing);
+    let (client, mut updates) = service::start(game)?;
+    let pins = Sidebar::load()?;
+    let bindings = Bindings::load()?;
+    let appearance = Appearance::load()?;
+    gpui::application().with_assets(Assets).run(move |cx| {
+        gpui::init(cx);
+        Theme::change(ThemeMode::Dark, None, cx);
+        set_theme(appearance, cx);
+        let result = gpui::open_window(
+            WindowOptions {
+                window_bounds: Some(WindowBounds::Windowed(Bounds::centered(
+                    None,
+                    size(px(1100.), px(720.)),
+                    cx,
+                ))),
+                window_min_size: Some(size(px(680.), px(440.))),
+                titlebar: Some(TitlebarOptions {
+                    title: Some("veyveytool".into()),
+                    ..Default::default()
+                }),
+                ..Default::default()
+            },
+            cx,
+            move |window, cx| {
+                cx.new(|cx: &mut Context<Desktop>| {
+                    let mut workspace = Workspace::new(tab, game, section.unwrap_or_default());
+                    let mut status = String::new();
+                    if let Err(error) = workspace.feature_mut().load_layout() {
+                        status = format!("Load layout: {error:#}");
+                    }
+                    let focus = cx.focus_handle();
+                    window.focus(&focus, cx);
+                    cx.spawn(async move |this, cx| {
+                        while updates.changed().await.is_ok() {
+                            let snapshot = updates.borrow_and_update().clone();
+                            if this
+                                .update(cx, |this, cx| {
+                                    if this
+                                        .pending
+                                        .is_some_and(|revision| snapshot.revision > revision)
+                                    {
+                                        this.pending = None;
+                                    }
+                                    if let Some(palette) = &mut this.palette
+                                        && !palette.history
+                                        && let Some(index) = &snapshot.search
+                                        && !std::sync::Arc::ptr_eq(index, &palette.index)
+                                    {
+                                        palette.index = index.clone();
+                                        palette.matched = palette.index.search(&palette.query);
+                                    }
+                                    this.snapshot = snapshot;
+                                    cx.notify();
+                                    cx.refresh_windows();
+                                })
+                                .is_err()
+                            {
+                                break;
+                            }
+                        }
+                    })
+                    .detach();
+                    SelfDesktop::new(workspace, client, pins, bindings, appearance, status, focus)
+                })
+            },
+        );
+        match result {
+            Ok((_, desktop)) => {
+                desktop.update(cx, |desktop, cx| desktop.restore_windows(cx));
+            }
+            Err(error) => {
+                eprintln!("Open workspace: {error:#}");
+                cx.quit();
+            }
+        }
+    });
+    Ok(())
+}
+// Keep the builder independent of GPUI's App name.
+type SelfDesktop = Desktop;
+
+fn set_theme(appearance: Appearance, cx: &mut App) {
+    Theme::update(cx, |theme| {
+        let accent: Hsla = rgb(appearance.accent()).into();
+        let mut tokens = theme.semantic_tokens();
+        tokens.colors.background = rgb(BG).into();
+        tokens.colors.foreground = rgb(TEXT).into();
+        tokens.colors.primary = accent;
+        tokens.colors.primary_foreground = rgb(BG).into();
+        tokens.colors.border = rgb(BORDER).into();
+        tokens.colors.muted_foreground = rgb(MUTED).into();
+        tokens.colors.ring = accent;
+        theme.apply_semantic_tokens(&tokens);
+        theme.colors.button_primary = accent;
+        theme.colors.button_primary_foreground = rgb(BG).into();
+        theme.colors.button_primary_hover = accent.opacity(0.9);
+        theme.colors.button_primary_active = accent.opacity(0.8);
+    });
+}
+
+fn icon(name: &str) -> gpui::component::Icon {
+    gpui::component::Icon::default()
+        .path(format!("material/{name}"))
+        .size(px(18.))
+}
+fn column() -> Div {
+    div().flex().flex_col().min_h_0().min_w_0()
+}
+fn row() -> Div {
+    div().flex().items_center().min_w_0()
+}
+fn label(text: impl Into<SharedString>) -> Div {
+    div().child(text.into())
+}
+fn muted(text: impl Into<SharedString>) -> Div {
+    label(text).text_color(rgb(MUTED)).text_size(px(13.))
+}
+fn section_icon(section: Section) -> &'static str {
+    match section {
+        Section::Player => "person",
+        Section::Target => "target",
+        Section::Travel => "travel",
+        Section::Items => "items",
+        Section::Events => "events",
+        _ => "tools",
+    }
+}
+
+impl Desktop {
+    fn new(
+        workspace: Workspace,
+        client: Client,
+        pins: Sidebar,
+        bindings: Bindings,
+        appearance: Appearance,
+        status: String,
+        focus: FocusHandle,
+    ) -> Self {
+        Self {
+            workspace,
+            client,
+            snapshot: Snapshot::default(),
+            pending: None,
+            pins,
+            bindings,
+            appearance,
+            status,
+            editing_pins: false,
+            palette: None,
+            inputs: HashMap::new(),
+            selects: HashMap::new(),
+            bounds: HashMap::new(),
+            focus,
+            tools: HashMap::new(),
+            scrolls: HashMap::new(),
+            lists: HashMap::new(),
+            detached: Vec::new(),
+            drag: None,
+            resize: None,
+        }
+    }
+    fn request(&mut self, request: Request) {
+        if self.pending.is_some() {
+            return;
+        }
+        match self.client.send(request) {
+            Ok(()) => {
+                self.pending = Some(self.snapshot.revision);
+                self.status.clear();
+            }
+            Err(error) => self.status = error.to_string(),
+        }
+    }
+    fn context(&self) -> FeatureContext {
+        self.workspace.location.context
+    }
+    fn ready(&self) -> bool {
+        self.pending.is_none() && self.snapshot.connection.is_some()
+    }
+    fn go(&mut self, mut location: Location) {
+        if location.context.game != self.context().game {
+            if self.snapshot.connection.is_some() || self.pending.is_some() {
+                self.status = "Detach before switching games".into();
+                return;
+            }
+            self.request(Request::Game(location.context.game));
+        }
+        if !location.context.section.available(location.context.game) {
+            location.context.section = Section::Player;
+        }
+        let existed = self
+            .workspace
+            .features
+            .iter()
+            .any(|f| f.context == location.context);
+        self.workspace.open(location);
+        if !existed && let Err(error) = self.workspace.feature_mut().load_layout() {
+            self.status = format!("Load layout: {error:#}");
+        }
+    }
+    fn action(&mut self, action: Action, window: &mut Window, cx: &mut Context<Self>) {
+        match action {
+            Action::Go(destination) => {
+                let focus_control = matches!(destination, Destination::Control(..));
+                self.palette = None;
+                match destination {
+                    Destination::Tab(tab) => self.go(Location {
+                        tab,
+                        context: self.context(),
+                    }),
+                    Destination::Feature(section) => self.go(Location {
+                        tab: Tab::Practice,
+                        context: FeatureContext {
+                            section,
+                            ..self.context()
+                        },
+                    }),
+                    Destination::Game(game) => self.go(Location {
+                        context: FeatureContext {
+                            game,
+                            ..self.context()
+                        },
+                        ..self.workspace.location
+                    }),
+                    Destination::Control(section, index) => {
+                        self.go(Location {
+                            tab: Tab::Practice,
+                            context: FeatureContext {
+                                section,
+                                ..self.context()
+                            },
+                        });
+                        let feature = self.workspace.feature_mut();
+                        feature.filter =
+                            catalog::controls(feature.context.game, section)[index].to_string();
+                        feature.focused_field = Some(index);
+                        self.focus_field(Field::Control(index), window, cx);
+                    }
+                    Destination::Resource(library, index) => {
+                        let section = if matches!(library, Library::Items | Library::Categories) {
+                            Section::Items
+                        } else {
+                            Section::Travel
+                        };
+                        self.go(Location {
+                            tab: Tab::Practice,
+                            context: FeatureContext {
+                                section,
+                                ..self.context()
+                            },
+                        });
+                        let feature = self.workspace.feature_mut();
+                        feature.set_library(library);
+                        feature.selected = Some(index);
+                    }
+                    Destination::Scan => self.request(Request::Scan),
+                    Destination::Detach => self.request(Request::Detach),
+                    Destination::Terminal => self.terminal(),
+                    Destination::Theme(appearance) => match appearance.save() {
+                        Ok(()) => {
+                            self.appearance = appearance;
+                            set_theme(appearance, cx);
+                        }
+                        Err(error) => self.status = error.to_string(),
+                    },
+                    Destination::Copy(text) => {
+                        cx.write_to_clipboard(ClipboardItem::new_string(text));
+                        self.status = "Copied CLI command".into();
+                    }
+                    Destination::Settings(_) => self.go(Location {
+                        tab: Tab::Settings,
+                        context: self.context(),
+                    }),
+                    Destination::EventLog => {
+                        self.go(Location {
+                            tab: Tab::Practice,
+                            context: FeatureContext {
+                                section: Section::Events,
+                                ..self.context()
+                            },
+                        });
+                        self.workspace.feature_mut().show_event_log = true;
+                    }
+                }
+                if !focus_control {
+                    window.focus(&self.focus, cx);
+                }
+            }
+            Action::Pin(edit) => match self.pins.edited(edit) {
+                Ok(pins) => self.pins = pins,
+                Err(error) => self.status = error.to_string(),
+            },
+            Action::EditPins => self.editing_pins = !self.editing_pins,
+            Action::GamePicker => self.open_palette("@", false, window, cx),
+            Action::Palette(query) => self.open_palette(&query, false, window, cx),
+            Action::ClosePalette => {
+                self.palette = None;
+                window.focus(&self.focus, cx);
+            }
+            Action::PaletteMove(amount) => {
+                if let Some(palette) = &mut self.palette {
+                    palette.selected = palette
+                        .selected
+                        .saturating_add_signed(amount)
+                        .min(palette.matched.len().saturating_sub(1));
+                }
+            }
+            Action::PaletteRun(index) => {
+                let selected = self.palette.as_ref().and_then(|p| {
+                    p.matched.get(index).map(|i| {
+                        (
+                            p.history,
+                            *i,
+                            p.index.entries.get(*i).map(|e| e.destination.clone()),
+                        )
+                    })
+                });
+                if let Some((history, index, destination)) = selected {
+                    if history {
+                        self.action(Action::History(index), window, cx);
+                    } else if let Some(destination) = destination {
+                        self.action(Action::Go(destination), window, cx);
+                    }
+                }
+            }
+            Action::History(index) => {
+                if let Some(location) = self.workspace.history.get(index).copied() {
+                    self.palette = None;
+                    self.workspace.cursor = index;
+                    self.workspace.location = location;
+                }
+            }
+            Action::Scan => self.request(Request::Scan),
+            Action::Attach(pid) => self.request(Request::Attach(pid)),
+            Action::Detach => self.request(Request::Detach),
+            Action::Control(context, index, clear) => {
+                let input = self
+                    .workspace
+                    .ensure(context)
+                    .inputs
+                    .get(index)
+                    .cloned()
+                    .unwrap_or_default();
+                self.request(Request::Control {
+                    section: context.section,
+                    index,
+                    input,
+                    clear,
+                });
+            }
+            Action::Increment(context, index, amount) => self.request(Request::Increment {
+                section: context.section,
+                index,
+                amount,
+            }),
+            Action::Library(context, library) => {
+                self.workspace.ensure(context).set_library(library);
+                if let Some(scroll) = self.lists.get(&format!("{context:?}")) {
+                    scroll.scroll_to_item(0, ScrollStrategy::Top);
+                }
+            }
+            Action::Select(context, index) => {
+                let feature = self.workspace.ensure(context);
+                feature.selected = Some(index);
+                feature.focused =
+                    Some(Pane::Browser(veyveytool_core::workspace::BrowserPane::List));
+                window.focus(&self.focus, cx);
+                feature.modifier = None;
+                feature.affinity = None;
+            }
+            Action::RunLibrary(context, operation) => {
+                let feature = self.workspace.ensure(context);
+                if let Some(index) = feature.selected {
+                    let action = library::Action {
+                        game: context.game,
+                        library: feature.library,
+                        index,
+                        operation,
+                        quantity: feature.quantity.clone(),
+                        upgrade: feature.upgrade.clone(),
+                        modifier: feature.modifier,
+                        affinity: feature.affinity,
+                    };
+                    self.request(Request::Library(action));
+                }
+            }
+            Action::Log(action) => self.request(Request::Event(action)),
+            Action::ShowLog(show) => self.workspace.feature_mut().show_event_log = show,
+            Action::Tool(tool, index) => self.request(Request::Utility(tool, index)),
+            Action::Covenant(index) => self.request(Request::Covenant(index)),
+            Action::ResetLayout(context) => {
+                let feature = self.workspace.ensure(context);
+                feature.layout = Some(feature.default_layout());
+                if let Err(error) = feature.save_layout() {
+                    self.status = error.to_string();
+                }
+            }
+            Action::PopOut(context, pane) => self.pop_out(context, pane, cx),
+            Action::Dock(context, pane) => self.dock(context, pane, cx),
+        }
+        cx.notify();
+        cx.refresh_windows();
+    }
+    fn terminal(&mut self) {
+        let result = std::env::current_exe().and_then(|exe| {
+            std::process::Command::new("x-terminal-emulator")
+                .arg("-e")
+                .arg(exe)
+                .arg("tui")
+                .spawn()
+        });
+        if let Err(error) = result {
+            self.status = format!("Open a terminal and run veyveytool tui: {error}");
+        }
+    }
+    fn open_palette(
+        &mut self,
+        query: &str,
+        history: bool,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let index = self
+            .snapshot
+            .search
+            .clone()
+            .unwrap_or_else(|| std::sync::Arc::new(search::Index::empty()));
+        let matched = if history {
+            (0..self.workspace.history.len()).rev().collect()
+        } else {
+            index.search(query)
+        };
+        self.palette = Some(Palette {
+            index,
+            query: query.into(),
+            matched,
+            selected: 0,
+            history,
+        });
+        self.focus_field(Field::Palette, window, cx);
+    }
+    fn field_key(&self, context: FeatureContext, field: Field, window: &Window) -> String {
+        format!(
+            "{:?}-{:?}-{:?}-{:?}",
+            context.game,
+            context.section,
+            field,
+            window.window_handle().window_id()
+        )
+    }
+    fn input(
+        &mut self,
+        context: FeatureContext,
+        field: Field,
+        value: String,
+        placeholder: &'static str,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Input {
+        let key = self.field_key(context, field, window);
+        if !self.inputs.contains_key(&key) {
+            let state = cx.new(|cx| {
+                let mut state = InputState::new(window, cx).placeholder(placeholder);
+                state.set_value(value.clone(), window, cx);
+                state
+            });
+            let subscription =
+                cx.subscribe_in(&state, window, move |this, state, event, window, cx| {
+                    match event {
+                        InputEvent::Change => {
+                            this.edit(context, field, state.read(cx).value().to_string())
+                        }
+                        InputEvent::PressEnter { .. } => match field {
+                            Field::Palette => {
+                                if let Some(palette) = &this.palette {
+                                    this.action(Action::PaletteRun(palette.selected), window, cx);
+                                }
+                            }
+                            Field::Control(index) => {
+                                this.action(Action::Control(context, index, false), window, cx)
+                            }
+                            _ => {}
+                        },
+                        InputEvent::Focus => {
+                            if let Field::Control(index) = field {
+                                this.workspace.ensure(context).focused_field = Some(index);
+                            }
+                        }
+                        _ => {}
+                    }
+                    cx.notify();
+                });
+            self.inputs.insert(
+                key.clone(),
+                InputEntry {
+                    state,
+                    _subscription: subscription,
+                },
+            );
+        }
+        let state = &self.inputs[&key].state;
+        if state.read(cx).value().as_ref() != value {
+            state.update(cx, |state, cx| state.set_value(value, window, cx));
+        }
+        Input::new(state)
+    }
+    fn focus_field(&mut self, field: Field, window: &mut Window, cx: &mut Context<Self>) {
+        let context = self.context();
+        let value = match field {
+            Field::Palette => self
+                .palette
+                .as_ref()
+                .map(|p| p.query.clone())
+                .unwrap_or_default(),
+            Field::Control(index) => self
+                .workspace
+                .feature()
+                .inputs
+                .get(index)
+                .cloned()
+                .unwrap_or_default(),
+            _ => self.workspace.feature().filter.clone(),
+        };
+        let placeholder = if matches!(field, Field::Palette) {
+            "Search features, games, commands…"
+        } else {
+            "Search"
+        };
+        let _ = self.input(context, field, value, placeholder, window, cx);
+        let key = self.field_key(context, field, window);
+        self.inputs[&key].state.update(cx, |state, cx| {
+            state.focus(window, cx);
+            state.select_all(window, cx);
+        });
+    }
+    fn edit(&mut self, context: FeatureContext, field: Field, value: String) {
+        if matches!(field, Field::Palette) {
+            if let Some(palette) = &mut self.palette {
+                palette.query = value;
+                palette.selected = 0;
+                palette.matched = if palette.history {
+                    self.workspace
+                        .history
+                        .iter()
+                        .enumerate()
+                        .filter(|(_, l)| {
+                            format!("{} {}", l.tab.label(), l.context.section.label())
+                                .to_lowercase()
+                                .contains(&palette.query.to_lowercase())
+                        })
+                        .map(|(i, _)| i)
+                        .rev()
+                        .collect()
+                } else {
+                    palette.index.search(&palette.query)
+                };
+            }
+            return;
+        }
+        let feature = self.workspace.ensure(context);
+        match field {
+            Field::Filter => {
+                feature.filter = value;
+                feature.refilter();
+                if let Some(scroll) = self.lists.get(&format!("{context:?}")) {
+                    scroll.scroll_to_item(0, ScrollStrategy::Top);
+                }
+            }
+            Field::Control(index) => {
+                if let Some(input) = feature.inputs.get_mut(index) {
+                    *input = value;
+                }
+            }
+            Field::Quantity => feature.quantity = value,
+            Field::Upgrade => feature.upgrade = value,
+            _ => {}
+        }
+    }
+    fn button(
+        &self,
+        id: impl Into<SharedString>,
+        text: impl Into<SharedString>,
+        action: Action,
+        enabled: bool,
+        cx: &Context<Self>,
+    ) -> Button {
+        Button::new(id.into())
+            .label(text)
+            .disabled(!enabled)
+            .on_click(
+                cx.listener(move |this, _, window, cx| this.action(action.clone(), window, cx)),
+            )
+    }
+    fn nav(
+        &self,
+        id: impl Into<SharedString>,
+        text: impl Into<SharedString>,
+        glyph: &str,
+        action: Action,
+        selected: bool,
+        cx: &Context<Self>,
+    ) -> impl IntoElement {
+        let text = text.into();
+        Button::new(id.into())
+            .ghost()
+            .selected(selected)
+            .w_full()
+            .accessibility_label(text.clone())
+            .child(row().w_full().gap_3().child(icon(glyph)).child(label(text)))
+            .on_click(
+                cx.listener(move |this, _, window, cx| this.action(action.clone(), window, cx)),
+            )
+    }
+}
+
+impl Desktop {
+    fn key(&mut self, event: &KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) {
+        let key = event.keystroke.key.as_str();
+        let held = event.keystroke.modifiers;
+        let mut modifiers = Modifiers::empty();
+        modifiers.set(Modifiers::CTRL, held.control);
+        modifiers.set(Modifiers::ALT, held.alt);
+        modifiers.set(Modifiers::SHIFT, held.shift);
+        modifiers.set(Modifiers::LOGO, held.platform);
+        let action = if modifiers == Modifiers::CTRL && key == "k" {
+            Some(if self.palette.is_some() {
+                Action::ClosePalette
+            } else {
+                Action::Palette(String::new())
+            })
+        } else if modifiers == (Modifiers::CTRL | Modifiers::SHIFT) && key == "k" {
+            self.open_palette("", true, window, cx);
+            cx.stop_propagation();
+            cx.notify();
+            return;
+        } else if let Some(tab) = self.bindings.find(key, modifiers) {
+            Some(Action::Go(Destination::Tab(tab)))
+        } else if modifiers == Modifiers::CTRL && matches!(key, "o" | "i") {
+            self.palette = None;
+            self.workspace.step(key == "o");
+            if let Some(index) = self.workspace.feature().focused_field {
+                self.focus_field(Field::Control(index), window, cx);
+            }
+            cx.stop_propagation();
+            cx.notify();
+            return;
+        } else if modifiers == Modifiers::CTRL && key == "f" {
+            if self.workspace.location.tab == Tab::Practice {
+                self.focus_field(Field::Filter, window, cx);
+                cx.stop_propagation();
+                return;
+            }
+            Some(Action::Palette(String::new()))
+        } else if let Some(palette) = &self.palette {
+            match key {
+                "escape" => Some(Action::ClosePalette),
+                "up" => Some(Action::PaletteMove(-1)),
+                "down" => Some(Action::PaletteMove(1)),
+                "enter" => Some(Action::PaletteRun(palette.selected)),
+                _ => None,
+            }
+        } else if key == "escape" {
+            if self.drag.take().is_some() || self.resize.take().is_some() {
+                cx.notify();
+                cx.stop_propagation();
+                return;
+            }
+            if self.workspace.location.tab == Tab::Settings {
+                let location = self.workspace.settings_return.take().unwrap_or(Location {
+                    tab: Tab::Home,
+                    context: self.context(),
+                });
+                self.go(location);
+                cx.notify();
+                cx.stop_propagation();
+                return;
+            }
+            None
+        } else if modifiers == (Modifiers::ALT | Modifiers::SHIFT) {
+            Section::ALL
+                .into_iter()
+                .find(|s| veyveytool_core::keybind::feature(*s).matches(key, modifiers))
+                .map(|s| Action::Go(Destination::Feature(s)))
+        } else if modifiers == Modifiers::CTRL && key.len() == 1 {
+            self.pins
+                .pins()
+                .iter()
+                .copied()
+                .enumerate()
+                .find(|(i, s)| {
+                    s.available(self.context().game)
+                        && self
+                            .bindings
+                            .pin(*i)
+                            .is_some_and(|binding| binding.matches(key, modifiers))
+                })
+                .map(|(_, s)| Action::Go(Destination::Feature(s)))
+        } else if self.workspace.location.tab == Tab::Practice
+            && modifiers == Modifiers::CTRL
+            && matches!(key, "pageup" | "pagedown")
+        {
+            let sections: Vec<_> = Section::ALL
+                .into_iter()
+                .filter(|s| s.available(self.context().game))
+                .collect();
+            let current = sections
+                .iter()
+                .position(|s| *s == self.context().section)
+                .unwrap_or(0);
+            let next = if key == "pageup" {
+                (current + sections.len() - 1) % sections.len()
+            } else {
+                (current + 1) % sections.len()
+            };
+            Some(Action::Go(Destination::Feature(sections[next])))
+        } else if self.workspace.location.tab == Tab::Practice
+            && modifiers == Modifiers::CTRL
+            && key == "tab"
+        {
+            let context = self.context();
+            let library = self.workspace.feature().library;
+            let next = match library {
+                Library::Checkpoints => Library::Bosses,
+                Library::Bosses => Library::Checkpoints,
+                Library::Items => Library::Categories,
+                Library::Categories => Library::Items,
+            };
+            Some(Action::Library(context, next))
+        } else if key == "f6" {
+            let panes = self
+                .workspace
+                .feature()
+                .layout
+                .as_ref()
+                .map(|l| l.values())
+                .unwrap_or_default();
+            if !panes.is_empty() {
+                let feature = self.workspace.feature_mut();
+                let current = feature
+                    .focused
+                    .and_then(|p| panes.iter().position(|v| *v == p))
+                    .unwrap_or(0);
+                let next = if held.shift {
+                    (current + panes.len() - 1) % panes.len()
+                } else {
+                    (current + 1) % panes.len()
+                };
+                feature.focused = Some(panes[next]);
+                window.focus(&self.focus, cx);
+                cx.notify();
+                cx.stop_propagation();
+                return;
+            }
+            None
+        } else if key == "f1" {
+            Some(Action::Go(Destination::Feature(Section::Help)))
+        } else if key == "f12" {
+            Some(Action::Palette("theme".into()))
+        } else {
+            None
+        };
+        if let Some(action) = action {
+            self.action(action, window, cx);
+            cx.stop_propagation();
+        }
+    }
+}
+
+impl Render for Desktop {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        window.set_window_title(&if self.workspace.location.tab == Tab::Practice {
+            format!(
+                "{} · {} · veyveytool",
+                self.context().game,
+                self.context().section.label()
+            )
+        } else {
+            "veyveytool".into()
+        });
+        let content = self.main_view(window, cx);
+        let palette = self.palette_view(window, cx);
+        div()
+            .id("workspace")
+            .size_full()
+            .bg(rgb(BG))
+            .text_color(rgb(TEXT))
+            .text_size(px(14.))
+            .font_family("Inter")
+            .track_focus(&self.focus)
+            .capture_key_down(cx.listener(Self::key))
+            .on_key_down(cx.listener(Self::local_key))
+            .child(content)
+            .children(palette)
+    }
+}
+
+impl Desktop {
+    fn local_key(&mut self, event: &KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) {
+        if event.keystroke.modifiers != gpui::Modifiers::default() {
+            return;
+        }
+        let key = event.keystroke.key.as_str();
+        if key == "/" {
+            if self.workspace.location.tab == Tab::Practice
+                && !matches!(self.context().section, Section::Diagnostics | Section::Help)
+            {
+                self.focus_field(Field::Filter, window, cx);
+            } else {
+                self.open_palette("", false, window, cx);
+            }
+            cx.stop_propagation();
+            return;
+        }
+        let amount = match key {
+            "up" => -1,
+            "down" => 1,
+            "pageup" => -6,
+            "pagedown" => 6,
+            _ => return,
+        };
+        if self.workspace.location.tab != Tab::Practice {
+            return;
+        }
+        let context = self.context();
+        let feature = self.workspace.feature_mut();
+        if matches!(
+            feature.focused,
+            Some(Pane::Browser(veyveytool_core::workspace::BrowserPane::List))
+        ) {
+            if !feature.matched.is_empty() {
+                let current = feature
+                    .selected
+                    .and_then(|i| feature.matched.iter().position(|v| *v == i))
+                    .unwrap_or(0);
+                let next = current
+                    .saturating_add_signed(amount)
+                    .min(feature.matched.len() - 1);
+                feature.selected = Some(feature.matched[next]);
+                if let Some(scroll) = self.lists.get(&format!("{context:?}")) {
+                    scroll.scroll_to_item(next, ScrollStrategy::Center);
+                }
+            }
+        } else if let Some(Pane::Control(pane)) = feature.focused
+            && let Some(scroll) = self.scrolls.get(&format!("controls-{context:?}-{pane:?}"))
+        {
+            let offset = scroll.offset();
+            scroll.set_offset(point(
+                offset.x,
+                (offset.y - px(amount as f32 * 40.)).min(px(0.)),
+            ));
+        }
+        cx.stop_propagation();
+        cx.notify();
+    }
+}

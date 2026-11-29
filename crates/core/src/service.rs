@@ -6,6 +6,9 @@ use tokio::sync::{mpsc, watch};
 
 #[derive(Clone, Default)]
 pub struct Snapshot {
+    pub search: Option<std::sync::Arc<crate::search::Index>>,
+    pub player_loaded: bool,
+    pub covenant: Option<u8>,
     pub revision: u64,
     pub game: Option<Game>,
     pub connection: Option<String>,
@@ -88,6 +91,8 @@ pub fn start(game: Game) -> Result<(Client, watch::Receiver<Snapshot>)> {
                     events: events::Events::new(game),
                 };
                 state.snapshot.game = Some(game);
+                state.snapshot.search = Some(std::sync::Arc::new(crate::search::Index::new(game)));
+                state.refresh_values();
                 updates.send_replace(state.snapshot.clone());
                 let mut ticker = tokio::time::interval(std::time::Duration::from_millis(100));
                 ticker.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
@@ -136,6 +141,8 @@ impl State {
                     ..Snapshot::default()
                 };
                 self.events = events::Events::new(game);
+                self.snapshot.search = Some(std::sync::Arc::new(crate::search::Index::new(game)));
+                self.refresh_values();
             }
             Request::Scan => {
                 ensure!(self.snapshot.connection.is_none(), "Detach before scanning");
@@ -221,7 +228,10 @@ impl State {
     fn refresh_values(&mut self) {
         self.snapshot.values = Section::ALL
             .into_iter()
-            .filter(|section| section.available(self.game))
+            .filter(|section| {
+                section.available(self.game)
+                    && (self.snapshot.connection.is_some() || *section == Section::AttachOptions)
+            })
             .map(|section| {
                 (
                     section,
@@ -249,8 +259,19 @@ impl State {
             Game::Bloodborne => bloodborne::update(),
             Game::EldenRing => eldenring::update(),
         }
+        self.snapshot.player_loaded = match self.game {
+            Game::DarkSouls2 => darksouls2::is_player_loaded(),
+            Game::DarkSouls3 => darksouls3::is_player_loaded(),
+            Game::Bloodborne => bloodborne::is_player_loaded(),
+            Game::EldenRing => eldenring::is_player_loaded(),
+        };
         self.refresh_values();
         self.snapshot.target = target::read(self.game);
+        self.snapshot.covenant = if self.game == Game::DarkSouls2 {
+            darksouls2::covenant::Covenant.get().ok().map(|c| c as u8)
+        } else {
+            None
+        };
         self.events.poll();
         self.snapshot.logging = self.events.enabled();
         self.snapshot.duplicates = self.events.logger().is_show_duplicates();
@@ -292,6 +313,15 @@ impl State {
                 .into(),
             ),
             ("Uptime", format!("{:.1} s", attached::uptime())),
+            (
+                "Player loaded",
+                if self.snapshot.player_loaded {
+                    "Yes"
+                } else {
+                    "No"
+                }
+                .into(),
+            ),
         ];
         if let Ok(Some(port)) = attached::port() {
             self.snapshot

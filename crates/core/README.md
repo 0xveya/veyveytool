@@ -1,7 +1,7 @@
 # veyveytool-core
 
 Reusable APIs for a replacement desktop UI, CLI, or other frontend. This crate
-has no window-system, Iced, or GPUI dependency. The desktop uses the same game
+has no Iced or GPUI dependency and does not create windows. The desktop uses the same game
 bindings and command catalog exposed here.
 
 - `catalog`, `action`: feature controls, argument validation, command templates.
@@ -34,6 +34,6 @@ must serialize access and keep a Tokio runtime active during attachment and
 asynchronous actions. Catalog reads and settings do not require attachment.
 
 Use `mise run check:core`, `mise run lint:core`, and `mise run test:core` from the
-workspace root. A fork can depend on this crate by path or by Git with
+workspace root. A fork can depend on this crate by path with
 `package = "veyveytool-core"`. The sibling `gubtool-fork` checkout remains
 required, as for the original desktop application.

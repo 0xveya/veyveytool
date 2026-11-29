@@ -1,23 +1,16 @@
 pub use veyveytool_core::action;
 mod app;
-mod appearance;
-mod beacon;
 pub use veyveytool_core::catalog;
 pub use veyveytool_core::config;
 pub use veyveytool_core::domain;
 pub use veyveytool_core::hotkey;
-mod keybind;
-mod palette;
-mod practice;
 pub use veyveytool_core::route;
-mod scroll;
-mod sidebar;
-mod starfield;
 
 use app::Tab;
 use clap::{Args, Parser, Subcommand};
-use practice::Section;
+use domain::Section;
 use route::GameArg;
+use veyveytool_core::keybind;
 
 #[derive(Parser)]
 #[command(

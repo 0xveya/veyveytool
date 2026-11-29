@@ -61,7 +61,7 @@ pub struct Action {
 
 pub async fn execute(action: Action) -> anyhow::Result<()> {
     anyhow::ensure!(
-        action.index < entries(action.game, action.library).len(),
+        action.index < entry_count(action.game, action.library),
         "Choose a valid library entry"
     );
     match action.library {
@@ -110,6 +110,13 @@ pub fn options(
         matches!(library, Library::Items | Library::Categories),
         "Choose the item library"
     );
-    anyhow::ensure!(index < entries(game, library).len(), "Choose a valid item");
+    anyhow::ensure!(index < entry_count(game, library), "Choose a valid item");
     Ok(items::options(game, library, index, modifier))
+}
+
+pub fn entry_count(game: Game, library: Library) -> usize {
+    match library {
+        Library::Items | Library::Categories => items::count(game, library),
+        _ => travel::entries(game, library).len(),
+    }
 }

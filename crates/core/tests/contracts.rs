@@ -63,3 +63,58 @@ fn worker_rejects_game_actions_without_attachment() {
         }
     });
 }
+
+#[test]
+fn navigation_preserves_feature_drafts_and_library_selection() {
+    use veyveytool_core::{
+        domain::{Section, Tab},
+        workspace::{Context, Location, Workspace},
+    };
+    let player = Context {
+        game: Game::EldenRing,
+        section: Section::Player,
+    };
+    let travel = Context {
+        section: Section::Travel,
+        ..player
+    };
+    let mut workspace = Workspace::new(Tab::Practice, player.game, player.section);
+    workspace.feature_mut().inputs[16] = "777".into();
+    workspace.open(Location {
+        tab: Tab::Practice,
+        context: travel,
+    });
+    workspace.feature_mut().set_library(Library::Bosses);
+    workspace.feature_mut().selected = Some(2);
+    assert!(workspace.step(true));
+    assert_eq!(workspace.feature().inputs[16], "777");
+    assert!(workspace.step(false));
+    assert_eq!(workspace.feature().selected, Some(2));
+    assert_eq!(workspace.feature().library, Library::Bosses);
+}
+
+#[test]
+fn palette_scopes_and_health_alias_use_real_catalogs() {
+    use veyveytool_core::search::{Destination, Index};
+    let index = Index::new(Game::EldenRing);
+    let health = index.search("hp");
+    assert!(!health.is_empty());
+    assert!(matches!(
+        index.entries[health[0]].destination,
+        Destination::Control(..)
+    ));
+    let games = index.search("@ dark souls");
+    assert_eq!(games.len(), 2);
+    assert!(
+        games
+            .iter()
+            .all(|i| matches!(index.entries[*i].destination, Destination::Game(_)))
+    );
+    let bosses = index.search("# malenia");
+    assert!(!bosses.is_empty());
+    assert!(
+        bosses
+            .iter()
+            .all(|i| matches!(index.entries[*i].destination, Destination::Resource(..)))
+    );
+}
