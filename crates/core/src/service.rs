@@ -48,12 +48,29 @@ pub enum Request {
 /// A bounded command queue. Dropping all clients shuts down its worker.
 #[derive(Clone)]
 pub struct Client {
-    sender: mpsc::Sender<Request>,
+    worker: std::sync::Arc<Worker>,
+}
+struct Worker {
+    sender: Option<mpsc::Sender<Request>>,
+    thread: Option<std::thread::JoinHandle<()>>,
+}
+impl Drop for Worker {
+    fn drop(&mut self) {
+        self.sender.take();
+        if let Some(thread) = self.thread.take()
+            && thread.join().is_err()
+        {
+            eprintln!("The game worker terminated unexpectedly");
+        }
+    }
 }
 impl Client {
     /// Queue an operation without waiting on the UI thread.
     pub fn send(&self, request: Request) -> Result<()> {
-        self.sender
+        self.worker
+            .sender
+            .as_ref()
+            .context("The game worker has stopped")?
             .try_send(request)
             .context("The game worker is busy or has stopped")
     }
@@ -80,7 +97,7 @@ pub fn start(game: Game) -> Result<(Client, watch::Receiver<Snapshot>)> {
         .build()?;
     let (sender, mut commands) = mpsc::channel(32);
     let (updates, receiver) = watch::channel(Snapshot::default());
-    std::thread::Builder::new()
+    let thread = std::thread::Builder::new()
         .name("veyveytool-game".into())
         .spawn(move || {
             let _guard = guard;
@@ -97,9 +114,13 @@ pub fn start(game: Game) -> Result<(Client, watch::Receiver<Snapshot>)> {
                 let mut ticker = tokio::time::interval(std::time::Duration::from_millis(100));
                 ticker.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
                 loop {
+                    if commands.is_closed() {
+                        break;
+                    }
                     tokio::select! {
                         request = commands.recv() => {
                             let Some(request) = request else { break; };
+                            if commands.is_closed(){break;}
                             state.snapshot.status = match state.apply(request).await {
                                 Ok(message) => message,
                                 Err(error) => format!("{error:#}"),
@@ -118,7 +139,15 @@ pub fn start(game: Game) -> Result<(Client, watch::Receiver<Snapshot>)> {
             });
         })
         .context("Start game worker")?;
-    Ok((Client { sender }, receiver))
+    Ok((
+        Client {
+            worker: std::sync::Arc::new(Worker {
+                sender: Some(sender),
+                thread: Some(thread),
+            }),
+        },
+        receiver,
+    ))
 }
 
 struct State {

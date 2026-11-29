@@ -21,3 +21,7 @@ pub mod service;
 pub mod sidebar;
 pub mod utility;
 pub mod workspace;
+
+#[cfg(feature = "terminal")]
+pub use gubtool_tui as terminal;
+pub mod tools;

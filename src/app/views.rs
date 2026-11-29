@@ -1,4 +1,5 @@
 use super::*;
+use gpui::component::ElementExt as _;
 
 impl Desktop {
     pub(super) fn main_view(&mut self, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
@@ -76,7 +77,7 @@ impl Desktop {
         ));
         let page = match location.tab {
             Tab::Home => self.home_view(window, cx),
-            Tab::Settings => self.settings_view(cx),
+            Tab::Settings => self.settings_view(window, cx),
             Tab::Saves => column()
                 .gap_3()
                 .p_6()
@@ -188,6 +189,7 @@ impl Desktop {
         } else {
             let mut main = column()
                 .flex_1()
+                .when(!wide, |s| s.w_full())
                 .gap_5()
                 .child(
                     column()
@@ -311,6 +313,7 @@ impl Desktop {
                 );
             }
             let right = column()
+                .when(!wide, |s| s.w_full())
                 .gap_4()
                 .when(wide, |s| s.w(px(280.)).flex_shrink_0())
                 .child(self.connection_view(cx))
@@ -332,6 +335,7 @@ impl Desktop {
             .min_h_0()
             .overflow_y_scroll()
             .track_scroll(&scroll)
+            .vertical_scrollbar(&scroll)
             .child(page)
             .into_any_element()
     }
@@ -367,8 +371,10 @@ impl Desktop {
                 column()
                     .gap_3()
                     .child(
-                        self.button("scan", "Scan", Action::Scan, self.pending.is_none(), cx)
-                            .icon(icon("refresh")),
+                        row().child(
+                            self.button("scan", "Scan", Action::Scan, self.pending.is_none(), cx)
+                                .icon(icon("refresh")),
+                        ),
                     )
                     .child(muted(if self.snapshot.scanned {
                         "Select a running game to attach."
@@ -399,7 +405,39 @@ impl Desktop {
         }
         content.into_any_element()
     }
-    fn settings_view(&self, cx: &Context<Self>) -> AnyElement {
+    fn attach_feedback(&self, cx: &Context<Self>) -> AnyElement {
+        let processes: Vec<_> = self
+            .snapshot
+            .processes
+            .iter()
+            .filter(|p| p.game == self.context().game)
+            .collect();
+        let mut view = row()
+            .flex_wrap()
+            .gap_3()
+            .p_3()
+            .bg(rgb(SURFACE))
+            .border_1()
+            .border_color(rgb(BORDER))
+            .rounded_md();
+        if processes.is_empty() {
+            view = view.child(muted(
+                "No matching process found. Start the game, then scan again.",
+            ));
+        }
+        for process in processes {
+            view = view.child(self.button(
+                format!("process-{}", process.pid),
+                process.label.clone(),
+                Action::Attach(process.pid),
+                self.pending.is_none(),
+                cx,
+            ));
+        }
+        view.into_any_element()
+    }
+    fn settings_view(&mut self, window: &Window, cx: &mut Context<Self>) -> AnyElement {
+        let scroll = self.scrolls.entry("settings".into()).or_default().clone();
         let mut page = column().gap_5().p_6().child(
             label("Settings")
                 .text_size(px(26.))
@@ -418,18 +456,19 @@ impl Desktop {
                 .selected(self.appearance == appearance),
             );
         }
-        page = page.child(
-            column()
-                .gap_4()
-                .bg(rgb(SURFACE))
-                .border_1()
-                .border_color(rgb(BORDER))
-                .rounded_lg()
-                .p_5()
-                .child(label("Appearance").text_size(px(18.)))
-                .child(muted("Accent color"))
-                .child(themes),
-        );
+        let appearance = column()
+            .gap_4()
+            .bg(rgb(SURFACE))
+            .border_1()
+            .border_color(rgb(BORDER))
+            .rounded_lg()
+            .p_5()
+            .id("settings-appearance")
+            .on_prepaint(self.settings_anchor("Appearance", scroll.clone(), cx))
+            .child(label("Appearance").text_size(px(18.)))
+            .child(muted("Accent color"))
+            .child(themes);
+        let mut groups = Vec::new();
         for (heading, shortcuts) in [
             (
                 "Navigation",
@@ -437,7 +476,6 @@ impl Desktop {
                     ("Command palette", "Ctrl+K"),
                     ("Back / forward", "Ctrl+O / Ctrl+I"),
                     ("Search jump history", "Ctrl+Shift+K"),
-                    ("Settings", "Ctrl+,"),
                     ("Return from Settings", "Esc"),
                     ("Theme picker", "F12"),
                 ],
@@ -466,15 +504,58 @@ impl Desktop {
                 .border_color(rgb(BORDER))
                 .child(label(heading).text_size(px(18.)));
             for (name, shortcut) in shortcuts {
-                group = group.child(row().justify_between().child(name).child(muted(shortcut)));
+                group = group.child(
+                    row()
+                        .gap_4()
+                        .child(label(name).flex_1())
+                        .child(muted(shortcut).flex_shrink_0()),
+                );
             }
-            page = page.child(group);
+            if heading == "Navigation" {
+                for tab in [Tab::Home, Tab::Practice, Tab::Saves, Tab::Settings] {
+                    if let Some(shortcut) = self.bindings.for_tab(tab) {
+                        group = group.child(
+                            row()
+                                .gap_4()
+                                .child(label(tab.label()).flex_1())
+                                .child(muted(shortcut.to_string()).flex_shrink_0()),
+                        );
+                    }
+                }
+            }
+            groups.push(
+                group
+                    .id(SharedString::from(format!("settings-{heading}")))
+                    .on_prepaint(self.settings_anchor(heading, scroll.clone(), cx)),
+            );
         }
+        let mut groups = groups.into_iter();
+        let navigation = groups.next().expect("navigation group");
+        let practice = groups.next().expect("practice group");
+        let wide = f32::from(window.viewport_size().width) - 220. - 48. >= 850.;
+        page = page.max_w(px(1168.)).child(
+            div()
+                .flex()
+                .gap_5()
+                .items_start()
+                .when(!wide, |s| s.flex_col())
+                .child(
+                    column()
+                        .flex_1()
+                        .when(!wide, |s| s.w_full())
+                        .gap_4()
+                        .child(appearance)
+                        .child(navigation),
+                )
+                .child(div().flex_1().when(!wide, |s| s.w_full()).child(practice)),
+        );
         div()
             .id("settings-page")
             .flex_1()
             .min_h_0()
             .overflow_y_scroll()
+            .track_scroll(&scroll)
+            .vertical_scrollbar(&scroll)
             .child(page)
             .into_any_element()
     }
@@ -488,7 +569,15 @@ impl Desktop {
             tabs = tabs.child(
                 self.button(
                     format!("tab-{section:?}"),
-                    section.label(),
+                    if self.modifiers.alt && self.modifiers.shift {
+                        format!(
+                            "{}  {}",
+                            section.label(),
+                            veyveytool_core::keybind::feature(section)
+                        )
+                    } else {
+                        section.label().into()
+                    },
                     Action::Go(Destination::Feature(section)),
                     true,
                     cx,
@@ -508,6 +597,7 @@ impl Desktop {
             )
             .disabled(self.snapshot.connection.is_some() || self.pending.is_some());
         let header = row()
+            .flex_wrap()
             .gap_3()
             .justify_between()
             .child(
@@ -547,9 +637,10 @@ impl Desktop {
             .child(header)
             .child(div().id("practice-tabs").overflow_x_scroll().child(tabs));
         if self.snapshot.scanned && self.snapshot.connection.is_none() {
-            page = page.child(self.connection_view(cx));
+            page = page.child(self.attach_feedback(cx));
         }
         let actions = row()
+            .flex_wrap()
             .justify_between()
             .child(
                 row()
@@ -642,20 +733,21 @@ impl Desktop {
                 );
             }
             Section::Events => {
-                page = page.child(
-                    row()
-                        .gap_2()
-                        .child(
-                            self.button("event-flags", "Flags", Action::ShowLog(false), true, cx)
-                                .selected(!self.workspace.feature().show_event_log),
-                        )
-                        .child(
-                            self.button("event-log", "Event log", Action::ShowLog(true), true, cx)
-                                .selected(self.workspace.feature().show_event_log),
-                        )
-                        .child(div().flex_1())
-                        .child(div().w(px(300.)).child(search)),
-                );
+                let mut tabs = row()
+                    .gap_2()
+                    .child(
+                        self.button("event-flags", "Flags", Action::ShowLog(false), true, cx)
+                            .selected(!self.workspace.feature().show_event_log),
+                    )
+                    .child(
+                        self.button("event-log", "Event log", Action::ShowLog(true), true, cx)
+                            .selected(self.workspace.feature().show_event_log),
+                    )
+                    .child(div().flex_1());
+                if !self.workspace.feature().show_event_log {
+                    tabs = tabs.child(div().w(px(300.)).child(search));
+                }
+                page = page.child(tabs);
             }
             Section::Diagnostics | Section::Help => {}
             _ => {
@@ -774,18 +866,7 @@ impl Desktop {
             .map(|(index, entry)| {
                 let (title, detail) = if palette.history {
                     let location = self.workspace.history[*entry];
-                    (
-                        format!(
-                            "{} · {}",
-                            if location.tab == Tab::Practice {
-                                location.context.section.label()
-                            } else {
-                                location.tab.label()
-                            },
-                            location.context.game
-                        ),
-                        "Jump history".to_string(),
-                    )
+                    (location.label(), "Jump history".to_string())
                 } else {
                     let entry = &palette.index.entries[*entry];
                     (entry.label.clone(), entry.detail.clone())
@@ -826,6 +907,7 @@ impl Desktop {
                     })),
             );
         }
+        let palette_scroll = self.scrolls.entry("palette".into()).or_default().clone();
         let weak = cx.entity().downgrade();
         Some(
             div()
@@ -874,6 +956,8 @@ impl Desktop {
                         .child(
                             div()
                                 .id("palette-results")
+                                .track_scroll(&palette_scroll)
+                                .vertical_scrollbar(&palette_scroll)
                                 .flex_1()
                                 .min_h_0()
                                 .overflow_y_scroll()
@@ -895,5 +979,29 @@ impl Desktop {
                 })
                 .into_any_element(),
         )
+    }
+}
+
+impl Desktop {
+    fn settings_anchor(
+        &self,
+        name: &'static str,
+        scroll: ScrollHandle,
+        cx: &Context<Self>,
+    ) -> impl Fn(Bounds<Pixels>, &mut Window, &mut App) + 'static {
+        let entity = cx.weak_entity();
+        move |bounds, _, cx| {
+            let _ = entity.update(cx, |this, cx| {
+                if this.settings_target == Some(name) {
+                    this.settings_target = None;
+                    let offset = scroll.offset();
+                    scroll.set_offset(point(
+                        px(0.),
+                        (offset.y + px(20.) - bounds.origin.y).min(px(0.)),
+                    ));
+                    cx.notify();
+                }
+            });
+        }
     }
 }

@@ -19,6 +19,19 @@ pub struct Location {
     pub tab: Tab,
     pub context: Context,
 }
+impl Location {
+    pub fn label(self) -> String {
+        format!(
+            "{} · {}",
+            if self.tab == Tab::Practice {
+                self.context.section.label()
+            } else {
+                self.tab.label()
+            },
+            self.context.game
+        )
+    }
+}
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize, Serialize)]
 pub enum TargetPanel {
@@ -227,7 +240,18 @@ impl Feature {
         }
     }
     pub fn load_layout(&mut self) -> anyhow::Result<()> {
-        let expected = self.default_layout().values();
+        self.load_layout_with_detached(&[])
+    }
+    pub fn load_layout_with_detached(&mut self, detached: &[Pane]) -> anyhow::Result<()> {
+        let mut default = Some(self.default_layout());
+        for pane in detached {
+            default = default.and_then(|layout| layout.without(*pane));
+        }
+        let Some(default) = default else {
+            self.layout = None;
+            return Ok(());
+        };
+        let expected = default.values();
         self.layout = if matches!(self.context.section, Section::Travel | Section::Items) {
             let saved: Saved<BrowserPane> = config::load("browser-layouts.toml")?;
             saved
@@ -241,7 +265,16 @@ impl Feature {
                             "travel"
                         }
                     ),
-                    &[BrowserPane::List, BrowserPane::Detail],
+                    &expected
+                        .iter()
+                        .filter_map(|pane| {
+                            if let Pane::Browser(p) = pane {
+                                Some(*p)
+                            } else {
+                                None
+                            }
+                        })
+                        .collect::<Vec<_>>(),
                 )
                 .map(|l| map_layout(l, Pane::Browser))
         } else {
@@ -267,7 +300,7 @@ impl Feature {
                 )
                 .map(|l| map_layout(l, Pane::Control))
         }
-        .or_else(|| Some(self.default_layout()));
+        .or(Some(default));
         Ok(())
     }
     pub fn save_layout(&self) -> anyhow::Result<()> {
@@ -420,6 +453,70 @@ impl Workspace {
             true
         } else {
             false
+        }
+    }
+}
+
+/// Native-window placement without toolkit-specific window handles.
+#[derive(Clone, Default, Serialize, Deserialize)]
+pub struct WindowConfig {
+    pub windows: Vec<WindowRecord>,
+}
+#[derive(Clone, Serialize, Deserialize)]
+pub struct WindowRecord {
+    pub game: String,
+    pub section: Section,
+    pub pane: Pane,
+    pub width: f32,
+    pub height: f32,
+    pub position: Option<[f32; 2]>,
+}
+impl WindowRecord {
+    pub fn context(&self) -> Option<Context> {
+        let game = crate::game::GAMES
+            .into_iter()
+            .find(|game| game_id(*game) == self.game)?;
+        self.section.available(game).then_some(Context {
+            game,
+            section: self.section,
+        })
+    }
+    pub fn size(&self) -> [f32; 2] {
+        [
+            if self.width.is_finite() {
+                self.width.clamp(280., 4096.)
+            } else {
+                480.
+            },
+            if self.height.is_finite() {
+                self.height.clamp(220., 2160.)
+            } else {
+                420.
+            },
+        ]
+    }
+}
+impl Feature {
+    pub fn detach(&mut self, pane: Pane) -> bool {
+        let Some(layout) = self.layout.take() else {
+            return false;
+        };
+        let found = layout.values().contains(&pane);
+        self.layout = if found {
+            layout.without(pane)
+        } else {
+            Some(layout)
+        };
+        found
+    }
+    pub fn dock(&mut self, pane: Pane) {
+        if let Some(layout) = &mut self.layout {
+            let panes = layout.values();
+            if !panes.contains(&pane) {
+                layout.split(panes[0], pane, false, false);
+            }
+        } else {
+            self.layout = Some(Layout::Pane { value: pane });
         }
     }
 }

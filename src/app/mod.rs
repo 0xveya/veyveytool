@@ -2,6 +2,7 @@ mod panes;
 mod views;
 mod widgets;
 
+use gpui::component::scroll::ScrollableElement as _;
 use gpui::component::{
     Disableable, Selectable, Sizable, Theme, ThemeMode,
     button::{Button, ButtonVariants},
@@ -50,6 +51,7 @@ impl AssetSource for Assets {
                 "pin" => include_bytes!("../../assets/icons/pin.svg"),
                 "close" => include_bytes!("../../assets/icons/close.svg"),
                 "grip" => include_bytes!("../../assets/icons/grip.svg"),
+                "keyboard" => include_bytes!("../../assets/icons/keyboard.svg"),
                 _ => return Ok(None),
             };
             return Ok(Some(Cow::Borrowed(data)));
@@ -106,6 +108,7 @@ struct Palette {
     matched: Vec<usize>,
     selected: usize,
     history: bool,
+    first_visible: usize,
 }
 
 pub(super) struct Desktop {
@@ -123,20 +126,39 @@ pub(super) struct Desktop {
     selects: HashMap<String, widgets::SelectEntry>,
     bounds: HashMap<String, std::rc::Rc<std::cell::Cell<Bounds<Pixels>>>>,
     focus: FocusHandle,
+    main_window: AnyWindowHandle,
+    focus_request: Option<Field>,
     tools: HashMap<String, usize>,
     scrolls: HashMap<String, ScrollHandle>,
     lists: HashMap<String, UniformListScrollHandle>,
     detached: Vec<panes::Detached>,
     drag: Option<panes::Drag>,
     resize: Option<panes::Resize>,
+    window_revision: u64,
+    modifiers: gpui::Modifiers,
+    pending_control: Option<(FeatureContext, usize)>,
+    settings_target: Option<&'static str>,
 }
 
 pub fn run(tab: Tab, game: Option<Game>, section: Option<Section>) -> anyhow::Result<()> {
     let game = game.unwrap_or(Game::EldenRing);
     let (client, mut updates) = service::start(game)?;
-    let pins = Sidebar::load()?;
-    let bindings = Bindings::load()?;
-    let appearance = Appearance::load()?;
+    let mut errors = Vec::new();
+    let pins = Sidebar::load().unwrap_or_else(|error| {
+        errors.push(format!("Load pins: {error:#}"));
+        Sidebar::default()
+    });
+    let bindings = Bindings::load().unwrap_or_else(|error| {
+        errors.push(format!("Load shortcuts: {error:#}"));
+        Bindings::default()
+    });
+    let appearance = Appearance::load().unwrap_or_else(|error| {
+        errors.push(format!("Load appearance: {error:#}"));
+        Appearance::default()
+    });
+    let initial_status = errors.join("; ");
+    let failure = std::rc::Rc::new(std::cell::RefCell::new(None));
+    let report = failure.clone();
     gpui::application().with_assets(Assets).run(move |cx| {
         gpui::init(cx);
         Theme::change(ThemeMode::Dark, None, cx);
@@ -159,10 +181,18 @@ pub fn run(tab: Tab, game: Option<Game>, section: Option<Section>) -> anyhow::Re
             move |window, cx| {
                 cx.new(|cx: &mut Context<Desktop>| {
                     let mut workspace = Workspace::new(tab, game, section.unwrap_or_default());
-                    let mut status = String::new();
+                    let mut status = initial_status;
                     if let Err(error) = workspace.feature_mut().load_layout() {
                         status = format!("Load layout: {error:#}");
                     }
+                    let close = cx.weak_entity();
+                    window.on_window_should_close(cx, move |_, cx| {
+                        let _ = close.update(cx, |this: &mut Desktop, cx| {
+                            this.flush();
+                            cx.quit();
+                        });
+                        true
+                    });
                     let focus = cx.focus_handle();
                     window.focus(&focus, cx);
                     cx.spawn(async move |this, cx| {
@@ -175,6 +205,13 @@ pub fn run(tab: Tab, game: Option<Game>, section: Option<Section>) -> anyhow::Re
                                         .is_some_and(|revision| snapshot.revision > revision)
                                     {
                                         this.pending = None;
+                                        if let Some((context, index)) = this.pending_control.take()
+                                            && snapshot.status.is_empty()
+                                            && let Some(input) =
+                                                this.workspace.ensure(context).inputs.get_mut(index)
+                                        {
+                                            input.clear();
+                                        }
                                     }
                                     if let Some(palette) = &mut this.palette
                                         && !palette.history
@@ -195,7 +232,15 @@ pub fn run(tab: Tab, game: Option<Game>, section: Option<Section>) -> anyhow::Re
                         }
                     })
                     .detach();
-                    SelfDesktop::new(workspace, client, pins, bindings, appearance, status, focus)
+                    Desktop::new(
+                        workspace,
+                        client,
+                        pins,
+                        bindings,
+                        appearance,
+                        status,
+                        (focus, window.window_handle()),
+                    )
                 })
             },
         );
@@ -204,15 +249,16 @@ pub fn run(tab: Tab, game: Option<Game>, section: Option<Section>) -> anyhow::Re
                 desktop.update(cx, |desktop, cx| desktop.restore_windows(cx));
             }
             Err(error) => {
-                eprintln!("Open workspace: {error:#}");
+                *report.borrow_mut() = Some(error.context("Open workspace"));
                 cx.quit();
             }
         }
     });
+    if let Some(error) = failure.borrow_mut().take() {
+        return Err(error);
+    }
     Ok(())
 }
-// Keep the builder independent of GPUI's App name.
-type SelfDesktop = Desktop;
 
 fn set_theme(appearance: Appearance, cx: &mut App) {
     Theme::update(cx, |theme| {
@@ -245,7 +291,7 @@ fn row() -> Div {
     div().flex().items_center().min_w_0()
 }
 fn label(text: impl Into<SharedString>) -> Div {
-    div().child(text.into())
+    div().min_w_0().child(text.into())
 }
 fn muted(text: impl Into<SharedString>) -> Div {
     label(text).text_color(rgb(MUTED)).text_size(px(13.))
@@ -269,8 +315,9 @@ impl Desktop {
         bindings: Bindings,
         appearance: Appearance,
         status: String,
-        focus: FocusHandle,
+        window_state: (FocusHandle, AnyWindowHandle),
     ) -> Self {
+        let (focus, main_window) = window_state;
         Self {
             workspace,
             client,
@@ -286,12 +333,18 @@ impl Desktop {
             selects: HashMap::new(),
             bounds: HashMap::new(),
             focus,
+            main_window,
+            focus_request: None,
             tools: HashMap::new(),
             scrolls: HashMap::new(),
             lists: HashMap::new(),
             detached: Vec::new(),
             drag: None,
             resize: None,
+            window_revision: 0,
+            modifiers: gpui::Modifiers::default(),
+            pending_control: None,
+            settings_target: None,
         }
     }
     fn request(&mut self, request: Request) {
@@ -336,6 +389,16 @@ impl Desktop {
     fn action(&mut self, action: Action, window: &mut Window, cx: &mut Context<Self>) {
         match action {
             Action::Go(destination) => {
+                let global_navigation = matches!(
+                    destination,
+                    Destination::Tab(_)
+                        | Destination::Feature(_)
+                        | Destination::Game(_)
+                        | Destination::Control(..)
+                        | Destination::Resource(..)
+                        | Destination::Settings(_)
+                        | Destination::EventLog
+                );
                 let focus_control = matches!(destination, Destination::Control(..));
                 self.palette = None;
                 match destination {
@@ -369,7 +432,11 @@ impl Desktop {
                         feature.filter =
                             catalog::controls(feature.context.game, section)[index].to_string();
                         feature.focused_field = Some(index);
-                        self.focus_field(Field::Control(index), window, cx);
+                        if window.window_handle().window_id() == self.main_window.window_id() {
+                            self.focus_field(Field::Control(index), window, cx);
+                        } else {
+                            self.focus_request = Some(Field::Control(index));
+                        }
                     }
                     Destination::Resource(library, index) => {
                         let section = if matches!(library, Library::Items | Library::Categories) {
@@ -402,10 +469,13 @@ impl Desktop {
                         cx.write_to_clipboard(ClipboardItem::new_string(text));
                         self.status = "Copied CLI command".into();
                     }
-                    Destination::Settings(_) => self.go(Location {
-                        tab: Tab::Settings,
-                        context: self.context(),
-                    }),
+                    Destination::Settings(section) => {
+                        self.go(Location {
+                            tab: Tab::Settings,
+                            context: self.context(),
+                        });
+                        self.settings_target = Some(section);
+                    }
                     Destination::EventLog => {
                         self.go(Location {
                             tab: Tab::Practice,
@@ -417,7 +487,16 @@ impl Desktop {
                         self.workspace.feature_mut().show_event_log = true;
                     }
                 }
-                if !focus_control {
+                if global_navigation
+                    && window.window_handle().window_id() != self.main_window.window_id()
+                {
+                    if let Err(error) = self
+                        .main_window
+                        .update(cx, |_, window, _| window.activate_window())
+                    {
+                        self.status = format!("Show workspace: {error:#}");
+                    }
+                } else if !focus_control {
                     window.focus(&self.focus, cx);
                 }
             }
@@ -438,6 +517,14 @@ impl Desktop {
                         .selected
                         .saturating_add_signed(amount)
                         .min(palette.matched.len().saturating_sub(1));
+                    if palette.selected < palette.first_visible {
+                        palette.first_visible = palette.selected;
+                    } else if palette.selected >= palette.first_visible + 6 {
+                        palette.first_visible = palette.selected - 5;
+                    }
+                    if let Some(scroll) = self.scrolls.get("palette") {
+                        scroll.set_offset(point(px(0.), px(-(palette.first_visible as f32) * 48.)));
+                    }
                 }
             }
             Action::PaletteRun(index) => {
@@ -459,10 +546,9 @@ impl Desktop {
                 }
             }
             Action::History(index) => {
-                if let Some(location) = self.workspace.history.get(index).copied() {
-                    self.palette = None;
-                    self.workspace.cursor = index;
-                    self.workspace.location = location;
+                self.open_history(index);
+                if let Some(index) = self.workspace.feature().focused_field {
+                    self.focus_field(Field::Control(index), window, cx);
                 }
             }
             Action::Scan => self.request(Request::Scan),
@@ -476,18 +562,30 @@ impl Desktop {
                     .get(index)
                     .cloned()
                     .unwrap_or_default();
+                if self.snapshot.game != Some(context.game) {
+                    self.status = "Attach to this game first".into();
+                    return;
+                }
+                let free = self.pending.is_none();
                 self.request(Request::Control {
                     section: context.section,
                     index,
                     input,
                     clear,
                 });
+                if free && self.pending.is_some() {
+                    self.pending_control = Some((context, index));
+                }
             }
-            Action::Increment(context, index, amount) => self.request(Request::Increment {
-                section: context.section,
-                index,
-                amount,
-            }),
+            Action::Increment(context, index, amount) => {
+                if self.snapshot.game == Some(context.game) {
+                    self.request(Request::Increment {
+                        section: context.section,
+                        index,
+                        amount,
+                    });
+                }
+            }
             Action::Library(context, library) => {
                 self.workspace.ensure(context).set_library(library);
                 if let Some(scroll) = self.lists.get(&format!("{context:?}")) {
@@ -531,21 +629,18 @@ impl Desktop {
                 }
             }
             Action::PopOut(context, pane) => self.pop_out(context, pane, cx),
-            Action::Dock(context, pane) => self.dock(context, pane, cx),
+            Action::Dock(context, pane) => self.dock(context, pane, window, cx),
         }
         cx.notify();
         cx.refresh_windows();
     }
     fn terminal(&mut self) {
-        let result = std::env::current_exe().and_then(|exe| {
-            std::process::Command::new("x-terminal-emulator")
-                .arg("-e")
-                .arg(exe)
-                .arg("tui")
-                .spawn()
-        });
-        if let Err(error) = result {
-            self.status = format!("Open a terminal and run veyveytool tui: {error}");
+        match std::env::current_exe()
+            .map_err(anyhow::Error::from)
+            .and_then(|binary| veyveytool_core::tools::open_terminal(&binary))
+        {
+            Ok(()) => {}
+            Err(error) => self.status = format!("{error:#}"),
         }
     }
     fn open_palette(
@@ -571,6 +666,7 @@ impl Desktop {
             matched,
             selected: 0,
             history,
+            first_visible: 0,
         });
         self.focus_field(Field::Palette, window, cx);
     }
@@ -656,10 +752,10 @@ impl Desktop {
                 .unwrap_or_default(),
             _ => self.workspace.feature().filter.clone(),
         };
-        let placeholder = if matches!(field, Field::Palette) {
-            "Search features, games, commands…"
-        } else {
-            "Search"
+        let placeholder = match field {
+            Field::Palette => "Search features, games, commands…",
+            Field::Control(_) => "Value",
+            _ => "Search",
         };
         let _ = self.input(context, field, value, placeholder, window, cx);
         let key = self.field_key(context, field, window);
@@ -673,13 +769,17 @@ impl Desktop {
             if let Some(palette) = &mut self.palette {
                 palette.query = value;
                 palette.selected = 0;
+                palette.first_visible = 0;
+                if let Some(scroll) = self.scrolls.get("palette") {
+                    scroll.set_offset(point(px(0.), px(0.)));
+                }
                 palette.matched = if palette.history {
                     self.workspace
                         .history
                         .iter()
                         .enumerate()
                         .filter(|(_, l)| {
-                            format!("{} {}", l.tab.label(), l.context.section.label())
+                            l.label()
                                 .to_lowercase()
                                 .contains(&palette.query.to_lowercase())
                         })
@@ -736,12 +836,40 @@ impl Desktop {
         cx: &Context<Self>,
     ) -> impl IntoElement {
         let text = text.into();
+        let hint = if self.modifiers.control || self.modifiers.alt {
+            match &action {
+                Action::Go(Destination::Tab(tab)) => self.bindings.for_tab(*tab),
+                Action::Go(Destination::Feature(section)) => self
+                    .pins
+                    .pins()
+                    .iter()
+                    .position(|s| s == section)
+                    .and_then(|i| self.bindings.pin(i)),
+                _ => None,
+            }
+            .map(|shortcut| shortcut.to_string())
+        } else {
+            None
+        };
         Button::new(id.into())
             .ghost()
             .selected(selected)
             .w_full()
             .accessibility_label(text.clone())
-            .child(row().w_full().gap_3().child(icon(glyph)).child(label(text)))
+            .child(
+                row()
+                    .w_full()
+                    .gap_3()
+                    .text_color(rgb(if selected {
+                        self.appearance.accent()
+                    } else {
+                        TEXT
+                    }))
+                    .child(icon(glyph))
+                    .child(label(text))
+                    .child(div().flex_1())
+                    .children(hint.map(|hint| muted(hint).text_size(px(11.)))),
+            )
             .on_click(
                 cx.listener(move |this, _, window, cx| this.action(action.clone(), window, cx)),
             )
@@ -750,12 +878,32 @@ impl Desktop {
 
 impl Desktop {
     fn key(&mut self, event: &KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) {
-        let key = event.keystroke.key.as_str();
+        let raw_key = event.keystroke.key.as_str();
         let held = event.keystroke.modifiers;
+        // GPUI folds Shift into punctuation when it normalizes keystrokes.
+        let shifted = match raw_key {
+            "!" => Some("1"),
+            "@" => Some("2"),
+            "#" => Some("3"),
+            "$" => Some("4"),
+            "%" => Some("5"),
+            "^" => Some("6"),
+            "&" => Some("7"),
+            "*" => Some("8"),
+            "(" => Some("9"),
+            ")" => Some("0"),
+            "<" => Some(","),
+            _ => None,
+        };
+        let key = if held.control || held.alt || held.platform {
+            shifted.unwrap_or(raw_key)
+        } else {
+            raw_key
+        };
         let mut modifiers = Modifiers::empty();
         modifiers.set(Modifiers::CTRL, held.control);
         modifiers.set(Modifiers::ALT, held.alt);
-        modifiers.set(Modifiers::SHIFT, held.shift);
+        modifiers.set(Modifiers::SHIFT, held.shift || shifted.is_some());
         modifiers.set(Modifiers::LOGO, held.platform);
         let action = if modifiers == Modifiers::CTRL && key == "k" {
             Some(if self.palette.is_some() {
@@ -772,7 +920,17 @@ impl Desktop {
             Some(Action::Go(Destination::Tab(tab)))
         } else if modifiers == Modifiers::CTRL && matches!(key, "o" | "i") {
             self.palette = None;
-            self.workspace.step(key == "o");
+            let next = if key == "o" {
+                self.workspace.cursor.checked_sub(1)
+            } else {
+                self.workspace
+                    .cursor
+                    .checked_add(1)
+                    .filter(|i| *i < self.workspace.history.len())
+            };
+            if let Some(index) = next {
+                self.open_history(index);
+            }
             if let Some(index) = self.workspace.feature().focused_field {
                 self.focus_field(Field::Control(index), window, cx);
             }
@@ -780,7 +938,7 @@ impl Desktop {
             cx.notify();
             return;
         } else if modifiers == Modifiers::CTRL && key == "f" {
-            if self.workspace.location.tab == Tab::Practice {
+            if self.has_local_search() {
                 self.focus_field(Field::Filter, window, cx);
                 cx.stop_propagation();
                 return;
@@ -814,7 +972,10 @@ impl Desktop {
         } else if modifiers == (Modifiers::ALT | Modifiers::SHIFT) {
             Section::ALL
                 .into_iter()
-                .find(|s| veyveytool_core::keybind::feature(*s).matches(key, modifiers))
+                .find(|s| {
+                    s.available(self.context().game)
+                        && veyveytool_core::keybind::feature(*s).matches(key, modifiers)
+                })
                 .map(|s| Action::Go(Destination::Feature(s)))
         } else if modifiers == Modifiers::CTRL && key.len() == 1 {
             self.pins
@@ -849,19 +1010,26 @@ impl Desktop {
             };
             Some(Action::Go(Destination::Feature(sections[next])))
         } else if self.workspace.location.tab == Tab::Practice
-            && modifiers == Modifiers::CTRL
+            && (modifiers == Modifiers::CTRL || modifiers == (Modifiers::CTRL | Modifiers::SHIFT))
             && key == "tab"
         {
             let context = self.context();
-            let library = self.workspace.feature().library;
-            let next = match library {
-                Library::Checkpoints => Library::Bosses,
-                Library::Bosses => Library::Checkpoints,
-                Library::Items => Library::Categories,
-                Library::Categories => Library::Items,
-            };
-            Some(Action::Library(context, next))
-        } else if key == "f6" {
+            match context.section {
+                Section::Events => Some(Action::ShowLog(!self.workspace.feature().show_event_log)),
+                Section::Travel | Section::Items => {
+                    let next = match self.workspace.feature().library {
+                        Library::Checkpoints => Library::Bosses,
+                        Library::Bosses => Library::Checkpoints,
+                        Library::Items => Library::Categories,
+                        Library::Categories => Library::Items,
+                    };
+                    Some(Action::Library(context, next))
+                }
+                _ => None,
+            }
+        } else if key == "f6"
+            && (held.control || matches!(self.context().section, Section::Travel | Section::Items))
+        {
             let panes = self
                 .workspace
                 .feature()
@@ -913,6 +1081,9 @@ impl Render for Desktop {
             "veyveytool".into()
         });
         let content = self.main_view(window, cx);
+        if let Some(field) = self.focus_request.take() {
+            self.focus_field(field, window, cx);
+        }
         let palette = self.palette_view(window, cx);
         div()
             .id("workspace")
@@ -922,6 +1093,10 @@ impl Render for Desktop {
             .text_size(px(14.))
             .font_family("Inter")
             .track_focus(&self.focus)
+            .on_modifiers_changed(cx.listener(|this, event: &ModifiersChangedEvent, _, cx| {
+                this.modifiers = event.modifiers;
+                cx.notify();
+            }))
             .capture_key_down(cx.listener(Self::key))
             .on_key_down(cx.listener(Self::local_key))
             .child(content)
@@ -936,9 +1111,7 @@ impl Desktop {
         }
         let key = event.keystroke.key.as_str();
         if key == "/" {
-            if self.workspace.location.tab == Tab::Practice
-                && !matches!(self.context().section, Section::Diagnostics | Section::Help)
-            {
+            if self.has_local_search() {
                 self.focus_field(Field::Filter, window, cx);
             } else {
                 self.open_palette("", false, window, cx);
@@ -975,6 +1148,18 @@ impl Desktop {
                     scroll.scroll_to_item(next, ScrollStrategy::Center);
                 }
             }
+        } else if feature.focused
+            == Some(Pane::Browser(
+                veyveytool_core::workspace::BrowserPane::Detail,
+            ))
+        {
+            if let Some(scroll) = self.scrolls.get(&format!("details-{context:?}")) {
+                let offset = scroll.offset();
+                scroll.set_offset(point(
+                    offset.x,
+                    (offset.y - px(amount as f32 * 40.)).min(px(0.)),
+                ));
+            }
         } else if let Some(Pane::Control(pane)) = feature.focused
             && let Some(scroll) = self.scrolls.get(&format!("controls-{context:?}-{pane:?}"))
         {
@@ -986,5 +1171,59 @@ impl Desktop {
         }
         cx.stop_propagation();
         cx.notify();
+    }
+}
+
+impl Desktop {
+    fn flush(&mut self) {
+        for feature in &self.workspace.features {
+            if let Err(error) = feature.save_layout() {
+                self.status = format!("Save layout: {error:#}");
+            }
+        }
+        self.save_windows();
+    }
+}
+
+impl Desktop {
+    fn schedule_window_save(&mut self, cx: &mut Context<Self>) {
+        self.window_revision += 1;
+        let revision = self.window_revision;
+        cx.spawn(async move |this, cx| {
+            cx.background_executor()
+                .timer(std::time::Duration::from_millis(250))
+                .await;
+            let _ = this.update(cx, |this, _| {
+                if this.window_revision == revision {
+                    this.save_windows();
+                }
+            });
+        })
+        .detach();
+    }
+}
+
+impl Desktop {
+    fn has_local_search(&self) -> bool {
+        self.workspace.location.tab == Tab::Practice
+            && !matches!(self.context().section, Section::Diagnostics | Section::Help)
+            && !(self.context().section == Section::Events
+                && self.workspace.feature().show_event_log)
+    }
+
+    fn open_history(&mut self, index: usize) {
+        let Some(location) = self.workspace.history.get(index).copied() else {
+            return;
+        };
+        if location.context.game != self.context().game {
+            if self.snapshot.connection.is_some() || self.pending.is_some() {
+                self.status = "Detach before switching games".into();
+                return;
+            }
+            self.request(Request::Game(location.context.game));
+        }
+        self.workspace.cursor = index;
+        self.workspace.location = location;
+        self.palette = None;
     }
 }

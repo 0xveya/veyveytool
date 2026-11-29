@@ -4,7 +4,7 @@ use std::{cell::Cell, rc::Rc};
 use veyveytool_core::game::Command;
 use veyveytool_core::{
     layout::Layout,
-    workspace::{BrowserPane, ControlPane, TargetPanel},
+    workspace::{BrowserPane, ControlPane, TargetPanel, WindowConfig, WindowRecord},
 };
 use widgets::Selection;
 
@@ -27,23 +27,11 @@ pub(super) struct Detached {
     size: Size<Pixels>,
     position: Option<Point<Pixels>>,
 }
-#[derive(Default, serde::Serialize, serde::Deserialize)]
-struct WindowConfig {
-    windows: Vec<WindowRecord>,
-}
-#[derive(serde::Serialize, serde::Deserialize)]
-struct WindowRecord {
-    game: String,
-    section: Section,
-    pane: Pane,
-    width: f32,
-    height: f32,
-    position: Option<[f32; 2]>,
-}
 struct PaneWindow {
     desktop: Entity<Desktop>,
     context: FeatureContext,
     pane: Pane,
+    _bounds: Subscription,
 }
 impl Render for PaneWindow {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
@@ -54,6 +42,11 @@ impl Render for PaneWindow {
                 .bg(rgb(BG))
                 .text_color(rgb(TEXT))
                 .text_size(px(14.))
+                .track_focus(&desktop.focus)
+                .on_modifiers_changed(cx.listener(|this, event: &ModifiersChangedEvent, _, cx| {
+                    this.modifiers = event.modifiers;
+                    cx.notify();
+                }))
                 .capture_key_down(cx.listener(Desktop::key))
                 .child(content)
                 .children(desktop.palette_view(window, cx))
@@ -68,7 +61,19 @@ impl Desktop {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        let layout = self.workspace.ensure(context).layout.clone();
+        let width = f32::from(window.viewport_size().width);
+        let layout = self
+            .workspace
+            .ensure(context)
+            .layout
+            .as_ref()
+            .map(|layout| {
+                if width < 1000. {
+                    layout.fit_width((width - 260.).max(200.), 200.)
+                } else {
+                    layout.clone()
+                }
+            });
         let content = if let Some(layout) = layout {
             self.split_view(context, layout, Vec::new(), window, cx)
         } else {
@@ -82,8 +87,10 @@ impl Desktop {
             .min_w_0()
             .child(content)
             .on_mouse_move(cx.listener(|this, event: &MouseMoveEvent, _, cx| {
-                this.pointer(event.position);
-                cx.notify();
+                if this.drag.is_some() || this.resize.is_some() {
+                    this.pointer(event.position);
+                    cx.notify();
+                }
             }))
             .on_mouse_up(
                 MouseButton::Left,
@@ -97,17 +104,32 @@ impl Desktop {
                     this.release(event.position, window, cx)
                 }),
             );
+        let area = self
+            .bounds
+            .entry(format!("area-{context:?}"))
+            .or_insert_with(|| Rc::new(Cell::new(Bounds::default())))
+            .clone();
+        let capture = area.clone();
+        root = root.child(
+            canvas(move |bounds, _, _| capture.set(bounds), |_, _, _, _| {})
+                .absolute()
+                .size_full(),
+        );
         if let Some(drag) = &self.drag {
+            let bounds = area.get();
             root = root.child(
-                div()
+                row()
                     .absolute()
-                    .top(px(8.))
-                    .right(px(12.))
+                    .left((drag.position.x - bounds.origin.x + px(14.)).max(px(0.)))
+                    .top((drag.position.y - bounds.origin.y + px(14.)).max(px(0.)))
                     .p_3()
+                    .gap_2()
                     .rounded_md()
+                    .shadow_lg()
                     .bg(rgb(SURFACE))
                     .border_1()
                     .border_color(rgb(self.appearance.accent()))
+                    .child(icon("grip"))
                     .child(drag.pane.label()),
             );
         }
@@ -231,7 +253,16 @@ impl Desktop {
                     .gap_2()
                     .cursor_grab()
                     .child(icon("grip"))
-                    .child(label(pane.label()).font_weight(FontWeight::MEDIUM))
+                    .child(
+                        label(pane.label())
+                            .font_weight(FontWeight::MEDIUM)
+                            .truncate(),
+                    )
+                    .children(
+                        self.modifiers
+                            .control
+                            .then(|| muted("Ctrl+F6").text_size(px(11.))),
+                    )
                     .on_mouse_down(
                         MouseButton::Left,
                         cx.listener(move |this, event: &MouseDownEvent, _, cx| {
@@ -260,6 +291,11 @@ impl Desktop {
                     true,
                     cx,
                 )
+                .accessibility_label(format!(
+                    "{} {}",
+                    if detached { "Dock" } else { "Pop out" },
+                    pane.label()
+                ))
                 .ghost()
                 .icon(icon("open"))
                 .tooltip(if detached {
@@ -281,7 +317,7 @@ impl Desktop {
             .as_ref()
             .and_then(|d| d.target)
             .is_some_and(|(target, _, _)| target == pane);
-        column()
+        let mut view = column()
             .relative()
             .size_full()
             .bg(rgb(BG))
@@ -300,7 +336,41 @@ impl Desktop {
                     .absolute()
                     .size_full(),
             )
-            .into_any_element()
+            .opacity(
+                if self
+                    .drag
+                    .as_ref()
+                    .is_some_and(|d| d.context == context && d.pane == pane)
+                {
+                    0.5
+                } else {
+                    1.
+                },
+            );
+        if let Some((target, horizontal, before)) = self.drag.as_ref().and_then(|d| d.target)
+            && target == pane
+        {
+            view = view.child(
+                div()
+                    .absolute()
+                    .border_2()
+                    .border_color(rgb(self.appearance.accent()))
+                    .bg(rgba((self.appearance.accent() << 8) | 0x18))
+                    .when(horizontal, |s| {
+                        s.w_full()
+                            .h(relative(0.5))
+                            .when(before, |s| s.top_0())
+                            .when(!before, |s| s.bottom_0())
+                    })
+                    .when(!horizontal, |s| {
+                        s.h_full()
+                            .w(relative(0.5))
+                            .when(before, |s| s.left_0())
+                            .when(!before, |s| s.right_0())
+                    }),
+            );
+        }
+        view.into_any_element()
     }
     fn controls_view(
         &mut self,
@@ -343,6 +413,35 @@ impl Desktop {
                 .get(index)
                 .and_then(|v| v.clone())
                 .unwrap_or_default();
+            let copy = if context.section != Section::AttachOptions {
+                command
+                    .key()
+                    .filter(|key| {
+                        veyveytool_core::game::commands(context.game)
+                            .get_command(key)
+                            .is_some()
+                    })
+                    .map(|key| {
+                        self.button(
+                            format!("copy-{index}"),
+                            "",
+                            Action::Go(Destination::Copy(search::cli(
+                                context.game,
+                                key,
+                                veyveytool_core::action::template_value(command),
+                            ))),
+                            true,
+                            cx,
+                        )
+                        .ghost()
+                        .xsmall()
+                        .icon(icon("keyboard"))
+                        .accessibility_label(format!("Copy {name} CLI command"))
+                        .tooltip("Copy CLI command")
+                    })
+            } else {
+                None
+            };
             let mut control = column()
                 .gap_2()
                 .py_3()
@@ -355,6 +454,7 @@ impl Desktop {
                         .justify_between()
                         .gap_2()
                         .child(label(name.clone()).flex_1())
+                        .children(copy)
                         .child(
                             Switch::new(SharedString::from(format!("toggle-{index}")))
                                 .small()
@@ -368,21 +468,25 @@ impl Desktop {
                 );
             } else if matches!(command, Command::Unit(_)) {
                 control = control.child(
-                    self.button(
-                        format!("unit-{index}"),
-                        name.clone(),
-                        Action::Control(context, index, false),
-                        ready,
-                        cx,
-                    )
-                    .justify_start(),
+                    row()
+                        .gap_2()
+                        .child(self.button(
+                            format!("unit-{index}"),
+                            name.clone(),
+                            Action::Control(context, index, false),
+                            ready,
+                            cx,
+                        ))
+                        .child(div().flex_1())
+                        .children(copy),
                 );
             } else {
                 control = control.child(
                     row()
                         .justify_between()
-                        .child(label(name.clone()))
-                        .child(muted(value)),
+                        .child(label(name.clone()).flex_1())
+                        .child(muted(value))
+                        .children(copy),
                 );
                 let input = self
                     .input(
@@ -395,6 +499,7 @@ impl Desktop {
                     )
                     .disabled(!ready);
                 let mut line = row()
+                    .flex_wrap()
                     .gap_2()
                     .child(div().flex_1().min_w(px(55.)).child(input))
                     .child(self.button(
@@ -431,24 +536,6 @@ impl Desktop {
                         ));
                 }
                 control = control.child(line);
-            }
-            if context.section != Section::AttachOptions
-                && let Some(key) = command.key()
-            {
-                control = control.child(
-                    self.button(
-                        format!("copy-{index}"),
-                        "Copy CLI",
-                        Action::Go(Destination::Copy(search::cli(
-                            context.game,
-                            key,
-                            veyveytool_core::action::template_value(command),
-                        ))),
-                        true,
-                        cx,
-                    )
-                    .ghost(),
-                );
             }
             content = content.child(control);
         }
@@ -496,6 +583,7 @@ impl Desktop {
             .min_h_0()
             .overflow_y_scroll()
             .track_scroll(&scroll)
+            .vertical_scrollbar(&scroll)
             .child(content)
             .into_any_element()
     }
@@ -557,6 +645,7 @@ impl Desktop {
                             let entity = entity.clone();
                             div()
                                 .id(("entry", index))
+                                .w_full()
                                 .role(Role::ListBoxOption)
                                 .aria_label(name.clone())
                                 .aria_description(detail.clone())
@@ -591,7 +680,14 @@ impl Desktop {
         .h_full();
         content
             .child(muted(format!("{count} results")))
-            .child(list)
+            .child(
+                div()
+                    .relative()
+                    .flex_1()
+                    .min_h_0()
+                    .child(list)
+                    .vertical_scrollbar(&list_scroll),
+            )
             .into_any_element()
     }
     fn browser_detail(
@@ -708,8 +804,15 @@ impl Desktop {
         if !ready {
             view = view.child(muted("Attach to this game to use its actions."));
         }
+        let scroll = self
+            .scrolls
+            .entry(format!("details-{context:?}"))
+            .or_default()
+            .clone();
         div()
             .id("browser-details")
+            .track_scroll(&scroll)
+            .vertical_scrollbar(&scroll)
             .flex_1()
             .min_h_0()
             .overflow_y_scroll()
@@ -874,6 +977,16 @@ impl Desktop {
         cx.refresh_windows();
     }
     pub(super) fn pop_out(&mut self, context: FeatureContext, pane: Pane, cx: &mut Context<Self>) {
+        self.open_pane(context, pane, (size(px(480.), px(420.)), None), cx);
+    }
+    fn open_pane(
+        &mut self,
+        context: FeatureContext,
+        pane: Pane,
+        placement: (Size<Pixels>, Option<Point<Pixels>>),
+        cx: &mut Context<Self>,
+    ) {
+        let (size, position) = placement;
         if self
             .detached
             .iter()
@@ -883,68 +996,101 @@ impl Desktop {
         }
         let desktop = cx.entity();
         let close = desktop.downgrade();
-        let result = gpui::open_window(
-            WindowOptions {
-                window_bounds: Some(WindowBounds::Windowed(Bounds::centered(
-                    None,
-                    size(px(480.), px(420.)),
+        cx.spawn(async move |parent, cx| {
+            let result = cx.update(|cx| {
+                gpui::open_window(
+                    WindowOptions {
+                        window_bounds: Some(WindowBounds::Windowed(
+                            position
+                                .map(|origin| Bounds { origin, size })
+                                .unwrap_or_else(|| Bounds::centered(None, size, cx)),
+                        )),
+                        window_min_size: Some(gpui::size(px(280.), px(220.))),
+                        titlebar: Some(TitlebarOptions {
+                            title: Some(
+                                format!("{} · {} · veyveytool", context.game, pane.label()).into(),
+                            ),
+                            ..Default::default()
+                        }),
+                        ..Default::default()
+                    },
                     cx,
-                ))),
-                window_min_size: Some(size(px(280.), px(220.))),
-                titlebar: Some(TitlebarOptions {
-                    title: Some(format!("{} · {} · veyveytool", context.game, pane.label()).into()),
-                    ..Default::default()
-                }),
-                ..Default::default()
-            },
-            cx,
-            move |window, cx| {
-                window.on_window_should_close(cx, move |_, cx| {
-                    let _ = close.update(cx, |this, cx| {
-                        this.return_pane(context, pane);
-                        cx.notify();
-                        cx.refresh_windows();
-                    });
-                    true
-                });
-                cx.new(|_| PaneWindow {
-                    desktop,
-                    context,
-                    pane,
-                })
-            },
-        );
-        match result {
-            Ok((handle, _)) => {
-                let f = self.workspace.ensure(context);
-                f.layout = f.layout.take().and_then(|layout| layout.without(pane));
-                self.detached.push(Detached {
-                    context,
-                    pane,
-                    handle,
-                    size: size(px(480.), px(420.)),
-                    position: None,
-                });
-                self.save_windows();
-            }
-            Err(error) => self.status = format!("Open pane: {error:#}"),
-        }
+                    move |window, cx| {
+                        window.on_window_should_close(cx, move |_, cx| {
+                            let _ = close.update(cx, |this, cx| {
+                                this.return_pane(context, pane);
+                                cx.notify();
+                                cx.refresh_windows();
+                            });
+                            true
+                        });
+                        cx.new(|cx| {
+                            let bounds = cx.observe_window_bounds(
+                                window,
+                                |this: &mut PaneWindow, window, cx| {
+                                    this.desktop.update(cx, |desktop, cx| {
+                                        if let Some(detached) =
+                                            desktop.detached.iter_mut().find(|d| {
+                                                d.context == this.context && d.pane == this.pane
+                                            })
+                                        {
+                                            detached.size = window.viewport_size();
+                                            // Native Wayland compositors own absolute placement.
+                                            detached.position = None;
+                                        }
+                                        desktop.schedule_window_save(cx);
+                                        cx.notify();
+                                    });
+                                },
+                            );
+                            PaneWindow {
+                                desktop,
+                                context,
+                                pane,
+                                _bounds: bounds,
+                            }
+                        })
+                    },
+                )
+            });
+            let _ = parent.update(cx, |this, cx| {
+                match result {
+                    Ok((handle, _)) => {
+                        this.workspace.ensure(context).detach(pane);
+                        this.detached.push(Detached {
+                            context,
+                            pane,
+                            handle,
+                            size,
+                            position,
+                        });
+                        this.save_windows();
+                    }
+                    Err(error) => this.status = format!("Open pane: {error:#}"),
+                }
+                cx.notify();
+                cx.refresh_windows();
+            });
+        })
+        .detach();
     }
     fn return_pane(&mut self, context: FeatureContext, pane: Pane) {
         self.detached
             .retain(|d| d.context != context || d.pane != pane);
         let f = self.workspace.ensure(context);
-        if let Some(layout) = &mut f.layout {
-            if !layout.values().contains(&pane) {
-                let target = layout.values()[0];
-                layout.split(target, pane, false, false);
-            }
-        } else {
-            f.layout = Some(Layout::Pane { value: pane });
+        f.dock(pane);
+        if let Err(error) = f.save_layout() {
+            self.status = format!("Save layout: {error:#}");
         }
         self.save_windows();
     }
-    pub(super) fn dock(&mut self, context: FeatureContext, pane: Pane, cx: &mut Context<Self>) {
+    pub(super) fn dock(
+        &mut self,
+        context: FeatureContext,
+        pane: Pane,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         if let Some(handle) = self
             .detached
             .iter()
@@ -952,10 +1098,14 @@ impl Desktop {
             .map(|d| d.handle)
         {
             self.return_pane(context, pane);
-            let _ = handle.update(cx, |_, window, _| window.remove_window());
+            if handle.window_id() == window.window_handle().window_id() {
+                window.remove_window();
+            } else if let Err(error) = handle.update(cx, |_, window, _| window.remove_window()) {
+                self.status = format!("Close pane: {error:#}");
+            }
         }
     }
-    fn save_windows(&mut self) {
+    pub(super) fn save_windows(&mut self) {
         let config = WindowConfig {
             windows: self
                 .detached
@@ -977,18 +1127,36 @@ impl Desktop {
     pub(super) fn restore_windows(&mut self, cx: &mut Context<Self>) {
         match config::load::<WindowConfig>("detached-panes.toml") {
             Ok(config) => {
+                for record in &config.windows {
+                    if let Some(context) = record.context() {
+                        let detached: Vec<_> = config
+                            .windows
+                            .iter()
+                            .filter(|r| r.context() == Some(context))
+                            .map(|r| r.pane)
+                            .collect();
+                        if let Err(error) = self
+                            .workspace
+                            .ensure(context)
+                            .load_layout_with_detached(&detached)
+                        {
+                            self.status = format!("Load layout: {error:#}");
+                        }
+                    }
+                }
                 for record in config.windows {
-                    if let Some(game) = GAMES
-                        .into_iter()
-                        .find(|g| veyveytool_core::route::game_id(*g) == record.game)
-                        && record.section.available(game)
-                    {
-                        self.pop_out(
-                            FeatureContext {
-                                game,
-                                section: record.section,
-                            },
+                    if let Some(context) = record.context() {
+                        let [width, height] = record.size();
+                        self.open_pane(
+                            context,
                             record.pane,
+                            (
+                                size(px(width), px(height)),
+                                record
+                                    .position
+                                    .filter(|p| p.iter().all(|v| v.is_finite()))
+                                    .map(|p| point(px(p[0]), px(p[1]))),
+                            ),
                             cx,
                         );
                     }

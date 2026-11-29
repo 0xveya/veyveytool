@@ -8409,10 +8409,7 @@ dependencies = [
  "anyhow",
  "clap",
  "gpui-kit",
- "gubtool-bindings",
- "serde",
  "tokio",
- "tui",
  "veyveytool-core",
 ]
 
@@ -8430,6 +8427,7 @@ dependencies = [
  "tempfile",
  "tokio",
  "toml 1.2.2+spec-1.1.0",
+ "tui",
 ]
 
 [[package]]

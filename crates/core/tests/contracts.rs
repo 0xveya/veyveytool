@@ -61,6 +61,11 @@ fn worker_rejects_game_actions_without_attachment() {
                 break;
             }
         }
+        assert!(service::start(Game::EldenRing).is_err());
+        drop(client);
+        drop(updates);
+        let restarted = service::start(Game::EldenRing).unwrap();
+        drop(restarted);
     });
 }
 
@@ -117,4 +122,25 @@ fn palette_scopes_and_health_alias_use_real_catalogs() {
             .iter()
             .all(|i| matches!(index.entries[*i].destination, Destination::Resource(..)))
     );
+}
+
+#[test]
+fn detached_panes_and_old_window_records_remain_portable() {
+    use veyveytool_core::{
+        domain::Section,
+        workspace::{BrowserPane, Context, Feature, Pane, WindowConfig},
+    };
+    let mut feature = Feature::new(Context {
+        game: Game::EldenRing,
+        section: Section::Travel,
+    });
+    let detail = Pane::Browser(BrowserPane::Detail);
+    assert!(feature.detach(detail));
+    assert!(!feature.detach(detail));
+    feature.dock(detail);
+    feature.dock(detail);
+    assert_eq!(feature.layout.as_ref().unwrap().values().len(), 2);
+    let config:WindowConfig=toml::from_str("[[windows]]\ngame='elden-ring'\nsection='travel'\nwidth=480.0\nheight=420.0\n[windows.pane]\nBrowser='Detail'\n").unwrap();
+    assert_eq!(config.windows[0].context(), Some(feature.context));
+    assert_eq!(config.windows[0].size(), [480., 420.]);
 }

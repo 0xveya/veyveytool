@@ -1,6 +1,10 @@
 # veyveytool
 
-A desktop workspace for offline Souls practice. Build with mise and GCC, with
+A GPUI desktop workspace for offline Souls practice. The UI-independent APIs live in
+[veyveytool-core](crates/core/README.md), including game actions, catalogs, search,
+workspace state, and persisted settings. A fork can replace the UI while reusing that crate.
+
+Build with mise and GCC, with
 [gubtool-fork](https://github.com/0xveya/gubtool-fork) at `../gubtool-fork`.
 
 ```nu

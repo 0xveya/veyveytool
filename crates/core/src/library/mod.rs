@@ -14,7 +14,7 @@ pub enum Library {
     Categories,
 }
 
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Operation {
     Warp,
     Revive,
@@ -64,6 +64,16 @@ pub async fn execute(action: Action) -> anyhow::Result<()> {
         action.index < entry_count(action.game, action.library),
         "Choose a valid library entry"
     );
+    let valid = match action.library {
+        Library::Items | Library::Categories => action.operation == Operation::Spawn,
+        _ => {
+            action.operation == Operation::Warp
+                || travel::actions(action.game, action.library)
+                    .iter()
+                    .any(|(_, op)| *op == action.operation)
+        }
+    };
+    anyhow::ensure!(valid, "This action is unavailable for the selected library");
     match action.library {
         Library::Checkpoints | Library::Bosses => travel::execute(&action).await,
         Library::Items | Library::Categories => items::execute(&action),

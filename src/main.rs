@@ -106,7 +106,7 @@ fn main() -> anyhow::Result<()> {
                 .enable_all()
                 .build()?;
             let _context = runtime.enter();
-            gubtool_tui::run().map_err(|error| anyhow::anyhow!("{error}"))
+            veyveytool_core::terminal::run().map_err(|error| anyhow::anyhow!("{error}"))
         }
         command => {
             let open = match command {
@@ -121,7 +121,7 @@ fn main() -> anyhow::Result<()> {
                 }
             });
             let game = open.game.map(Into::into);
-            let selected_game = game.unwrap_or(gubtool_bindings::Game::EldenRing);
+            let selected_game = game.unwrap_or(veyveytool_core::game::Game::EldenRing);
             if let Some(feature) = open.feature {
                 anyhow::ensure!(
                     feature.available(selected_game),

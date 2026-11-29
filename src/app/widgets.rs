@@ -104,7 +104,10 @@ impl Desktop {
             entry.selected = selected;
         }
         Picker {
-            select: Select::new(&entry.state).placeholder(placeholder).small(),
+            select: Select::new(&entry.state)
+                .placeholder(placeholder)
+                .accessibility_label(placeholder)
+                .small(),
             disabled: false,
             cleanable: false,
         }

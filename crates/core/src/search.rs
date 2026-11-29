@@ -72,7 +72,7 @@ impl Index {
         for game in GAMES {
             add(
                 game.to_string(),
-                "Game".into(),
+                format!("Game · {}", game_id(game)),
                 Destination::Game(game),
                 '@',
             );

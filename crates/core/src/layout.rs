@@ -16,6 +16,33 @@ pub enum Layout<T> {
 }
 
 impl<T: Copy + PartialEq> Layout<T> {
+    /// Fit columns to a narrow viewport without changing the persisted arrangement.
+    pub fn fit_width(&self, width: f32, min_pane_width: f32) -> Self {
+        match self {
+            Self::Pane { value } => Self::Pane { value: *value },
+            Self::Split {
+                horizontal,
+                ratio,
+                a,
+                b,
+            } => {
+                let horizontal = *horizontal
+                    || width * ratio < min_pane_width
+                    || width * (1. - ratio) < min_pane_width;
+                let (a_width, b_width) = if horizontal {
+                    (width, width)
+                } else {
+                    (width * ratio, width * (1. - ratio))
+                };
+                Self::Split {
+                    horizontal,
+                    ratio: *ratio,
+                    a: Box::new(a.fit_width(a_width, min_pane_width)),
+                    b: Box::new(b.fit_width(b_width, min_pane_width)),
+                }
+            }
+        }
+    }
     pub fn values(&self) -> Vec<T> {
         match self {
             Self::Pane { value } => vec![*value],
