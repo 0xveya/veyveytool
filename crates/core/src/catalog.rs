@@ -1,10 +1,14 @@
 use crate::domain::Section;
 use gubtool_bindings::{
-    Command, Game, OptCmd, ValCmd, bloodborne, darksouls2, darksouls3, eldenring,
+    Command, Game, OptCmd, ValCmd, bloodborne, darksouls1, darksouls2, darksouls3, eldenring,
 };
 
 pub fn controls(game: Game, section: Section) -> &'static [Command] {
     match (game, section) {
+        (Game::DarkSouls1, Section::Player) => darksouls1_controls::PLAYER,
+        (Game::DarkSouls1, Section::Target) => darksouls1_controls::TARGET,
+        (Game::DarkSouls1, Section::Utility) => darksouls1_controls::UTILITY,
+        (Game::DarkSouls1, Section::Events) => darksouls1_controls::EVENTS,
         (Game::DarkSouls2, Section::Player) => darksouls2_controls::PLAYER,
         (Game::DarkSouls2, Section::Target) => darksouls2_controls::TARGET,
         (Game::DarkSouls2, Section::Utility) => darksouls2_controls::UTILITY,
@@ -24,6 +28,114 @@ pub fn controls(game: Game, section: Section) -> &'static [Command] {
         (game, Section::AttachOptions) => attach_options(game),
         (_, Section::Travel | Section::Items | Section::Diagnostics | Section::Help) => &[],
     }
+}
+
+mod darksouls1_controls {
+    use super::{Command, ValCmd, darksouls1};
+    use shared::command::{StatCommand, ValueCommand};
+
+    struct Stat(&'static dyn ValueCommand<u32>);
+    impl std::fmt::Display for Stat {
+        fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+            self.0.fmt(f)
+        }
+    }
+    impl StatCommand for Stat {
+        fn get(&self) -> u32 {
+            self.0.get().unwrap_or_default()
+        }
+        fn set(&self, value: u32) -> anyhow::Result<()> {
+            self.0.set(value)
+        }
+    }
+
+    pub const PLAYER: &[Command] = &[
+        Command::Toggle(&darksouls1::player::NoDeath),
+        Command::Toggle(&darksouls1::player::NoDamage),
+        Command::Toggle(&darksouls1::player::InfiniteStamina),
+        Command::Toggle(&darksouls1::player::InfinitePoise),
+        Command::Toggle(&darksouls1::player::InfiniteConsumables),
+        Command::Toggle(&darksouls1::player::InfiniteArrows),
+        Command::Toggle(&darksouls1::player::InfiniteCasts),
+        Command::Toggle(&darksouls1::player::Hidden),
+        Command::Toggle(&darksouls1::player::Silent),
+        Command::Toggle(&darksouls1::player::OneShot),
+        Command::Toggle(&darksouls1::player::NoGravity),
+        Command::Value(ValCmd::U32(&darksouls1::player::Hp)),
+        Command::Value(ValCmd::U32(&darksouls1::player::MaxHp)),
+        Command::Value(ValCmd::U32(&darksouls1::player::Stamina)),
+        Command::Value(ValCmd::U32(&darksouls1::player::Souls)),
+        Command::Value(ValCmd::U32(&darksouls1::player::Humanity)),
+        Command::Value(ValCmd::F32(&darksouls1::player::AnimationSpeed)),
+        Command::Unit(&darksouls1::player::Heal),
+        Command::Unit(&darksouls1::player::Rtsr),
+        Command::Unit(&darksouls1::player::GiveSouls),
+        Command::Unit(&darksouls1::player::RestoreCasts),
+        Command::Stat(&Stat(&darksouls1::player::Vitality)),
+        Command::Stat(&Stat(&darksouls1::player::Attunement)),
+        Command::Stat(&Stat(&darksouls1::player::Endurance)),
+        Command::Stat(&Stat(&darksouls1::player::Strength)),
+        Command::Stat(&Stat(&darksouls1::player::Dexterity)),
+        Command::Stat(&Stat(&darksouls1::player::Resistance)),
+        Command::Stat(&Stat(&darksouls1::player::Intelligence)),
+        Command::Stat(&Stat(&darksouls1::player::Faith)),
+    ];
+
+    pub const TARGET: &[Command] = &[
+        Command::Value(ValCmd::U32(&darksouls1::target::TargetHp)),
+        Command::Value(ValCmd::U32(&darksouls1::target::TargetMaxHp)),
+        Command::Value(ValCmd::U32(&darksouls1::target::TargetPoison)),
+        Command::Value(ValCmd::U32(&darksouls1::target::TargetToxic)),
+        Command::Value(ValCmd::U32(&darksouls1::target::TargetBleed)),
+        Command::Value(ValCmd::F32(&darksouls1::target::TargetPoise)),
+        Command::Value(ValCmd::F32(&darksouls1::target::TargetPoiseTimer)),
+        Command::Value(ValCmd::F32(&darksouls1::target::TargetSpeed)),
+        Command::Toggle(&darksouls1::target::TargetNoDamage),
+        Command::Toggle(&darksouls1::target::TargetNoDeath),
+        Command::Toggle(&darksouls1::target::TargetNoHit),
+        Command::Toggle(&darksouls1::target::TargetDisableAi),
+        Command::Toggle(&darksouls1::target::SaveTargetHook),
+        Command::Unit(&darksouls1::target::TargetHeal),
+        Command::Unit(&darksouls1::target::TargetKill),
+    ];
+
+    pub const UTILITY: &[Command] = &[
+        Command::Toggle(&darksouls1::player::AllNoDeath),
+        Command::Toggle(&darksouls1::player::AllNoDamage),
+        Command::Toggle(&darksouls1::player::AllNoHit),
+        Command::Toggle(&darksouls1::player::AllNoAttack),
+        Command::Toggle(&darksouls1::player::AllNoMove),
+        Command::Toggle(&darksouls1::player::DisableAi),
+        Command::Toggle(&darksouls1::utility::InfiniteDurability),
+        Command::Toggle(&darksouls1::utility::NoRoll),
+        Command::Toggle(&darksouls1::utility::DeathCam),
+        Command::Toggle(&darksouls1::utility::GuaranteedBkhDrop),
+        Command::Toggle(&darksouls1::utility::FilterOverride),
+        Command::Toggle(&darksouls1::utility::StopFourKings),
+        Command::Toggle(&darksouls1::noclip::NoClip),
+        Command::Toggle(&darksouls1::debug_draw::DrawHitboxes),
+        Command::Toggle(&darksouls1::debug_draw::DrawEvents),
+        Command::Toggle(&darksouls1::debug_draw::DrawSoundView),
+        Command::Value(ValCmd::F32(&darksouls1::noclip::NoClipSpeed)),
+        Command::Value(ValCmd::F32(&darksouls1::utility::Brightness)),
+        Command::Value(ValCmd::U32(&darksouls1::player::NewGame)),
+        Command::Value(ValCmd::U32(&darksouls1::travel::LastBonfire)),
+        Command::Value(ValCmd::U32(&darksouls1::travel::Warp)),
+        Command::Unit(&darksouls1::travel::SavePosition),
+        Command::Unit(&darksouls1::travel::RestorePosition),
+        Command::Unit(&darksouls1::travel::SavePosition2),
+        Command::Unit(&darksouls1::travel::RestorePosition2),
+        Command::Unit(&darksouls1::travel::UnlockBonfireWarps),
+        Command::Unit(&darksouls1::utility::Quitout),
+    ];
+
+    pub const EVENTS: &[Command] = &[
+        Command::Toggle(&darksouls1::event::DisableEvents),
+        Command::Unit(&darksouls1::event::UnlockKalameet),
+        Command::Unit(&darksouls1::event::OpenSensGate),
+        Command::Unit(&darksouls1::event::PlaceLordvessel),
+        Command::Unit(&darksouls1::event::DrainNewLondo),
+    ];
 }
 
 mod darksouls2_controls {
@@ -247,7 +359,7 @@ pub fn attach_options(game: Game) -> &'static [Command] {
         Game::DarkSouls2 => DS2_ATTACH,
         Game::Bloodborne => BB_ATTACH,
         Game::EldenRing => ER_ATTACH,
-        Game::DarkSouls3 => &[],
+        Game::DarkSouls1 | Game::DarkSouls3 => &[],
     }
 }
 

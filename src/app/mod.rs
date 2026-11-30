@@ -489,7 +489,8 @@ impl Desktop {
                                 ..self.context()
                             },
                         });
-                        self.workspace.feature_mut().show_event_log = true;
+                        self.workspace.feature_mut().show_event_log =
+                            veyveytool_core::events::available(self.context().game);
                     }
                 }
                 if global_navigation
@@ -636,7 +637,10 @@ impl Desktop {
                 }
             }
             Action::Log(action) => self.request(Request::Event(action)),
-            Action::ShowLog(show) => self.workspace.feature_mut().show_event_log = show,
+            Action::ShowLog(show) => {
+                self.workspace.feature_mut().show_event_log =
+                    show && veyveytool_core::events::available(self.context().game)
+            }
             Action::Tool(tool, index) => self.request(Request::Utility(tool, index)),
             Action::Covenant(index) => self.request(Request::Covenant(index)),
             Action::ResetLayout(context) => {
@@ -1035,7 +1039,9 @@ impl Desktop {
         {
             let context = self.context();
             match context.section {
-                Section::Events => Some(Action::ShowLog(!self.workspace.feature().show_event_log)),
+                Section::Events if veyveytool_core::events::available(context.game) => {
+                    Some(Action::ShowLog(!self.workspace.feature().show_event_log))
+                }
                 Section::Travel | Section::Items => {
                     let next = match self.workspace.feature().library {
                         Library::Checkpoints => Library::Bosses,

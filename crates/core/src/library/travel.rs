@@ -1,10 +1,11 @@
 use super::{Action, Entry, Library, Operation};
 use anyhow::{Context, Result, bail};
-use gubtool_bindings::{Game, bloodborne, darksouls2, darksouls3, eldenring};
+use gubtool_bindings::{Game, bloodborne, darksouls1, darksouls2, darksouls3, eldenring};
 use shared::command::UnitCommand;
 
 pub fn checkpoint_label(game: Game) -> &'static str {
     match game {
+        Game::DarkSouls1 => "Locations",
         Game::EldenRing => "Graces",
         Game::Bloodborne => "Lamps",
         _ => "Bonfires",
@@ -14,6 +15,9 @@ pub fn checkpoint_label(game: Game) -> &'static str {
 pub fn entries(game: Game, library: Library) -> Vec<Entry> {
     use Library::{Bosses, Checkpoints};
     match (game, library) {
+        (Game::DarkSouls1, Bosses | Checkpoints) => ds1_locations(library)
+            .map(|item| Entry::new(item.name, item.area))
+            .collect(),
         (Game::DarkSouls2, Bosses) => darksouls2::resources::bosses::BOSSES
             .iter()
             .map(|item| Entry::new(item.name, ""))
@@ -70,6 +74,10 @@ pub async fn execute(action: &Action) -> Result<()> {
     use Operation::*;
     let index = action.index;
     match (action.game, action.library) {
+        (Game::DarkSouls1, Bosses | Checkpoints) => ds1_locations(action.library)
+            .nth(index)
+            .context("Choose a destination")?
+            .warp(),
         (Game::DarkSouls2, Bosses) => {
             let boss = darksouls2::resources::bosses::BOSSES
                 .get(index)
@@ -190,4 +198,12 @@ pub fn status(game: Game, library: Library, index: usize) -> Option<String> {
         _ => return None,
     };
     Some(status.into())
+}
+
+fn ds1_locations(
+    library: Library,
+) -> impl Iterator<Item = &'static darksouls1::resources::WarpLocation> {
+    darksouls1::resources::WARP_LOCATIONS
+        .iter()
+        .filter(move |location| (location.area == "Boss") == (library == Library::Bosses))
 }

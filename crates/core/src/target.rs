@@ -1,9 +1,10 @@
-use gubtool_bindings::{Game, bloodborne, darksouls2, darksouls3, eldenring};
+use gubtool_bindings::{Game, bloodborne, darksouls1, darksouls2, darksouls3, eldenring};
 #[derive(Clone, Default)]
 pub struct Target {
     pub name: String,
     pub health: Option<Gauge>,
     pub poise: Option<Gauge>,
+    pub current_poise: Option<f32>,
     pub posture: Option<Gauge>,
     pub timer: Option<f32>,
     pub last_act: Option<String>,
@@ -30,6 +31,24 @@ impl Gauge {
 
 pub fn read(game: Game) -> Option<Target> {
     match game {
+        Game::DarkSouls1 => {
+            use shared::command::ValueCommand;
+            darksouls1::target::pointer().ok()?;
+            Some(Target {
+                name: "Locked target".into(),
+                health: Gauge::new(
+                    darksouls1::target::TargetHp.get().ok()? as f32,
+                    darksouls1::target::TargetMaxHp.get().ok()? as f32,
+                    0,
+                ),
+                current_poise: darksouls1::target::TargetPoise.get().ok(),
+                timer: darksouls1::target::TargetPoiseTimer
+                    .get()
+                    .ok()
+                    .map(|value| value.max(0.0)),
+                ..Target::default()
+            })
+        }
         Game::DarkSouls2 => {
             let mut target = darksouls2::target::target().ok()?;
             let distance = darksouls2::player::player()

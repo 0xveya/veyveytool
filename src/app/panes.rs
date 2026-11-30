@@ -807,6 +807,9 @@ impl Desktop {
         let ready = self.ready() && self.snapshot.game == Some(context.game);
         if matches!(library, Library::Items | Library::Categories) {
             if let Ok(options) = library::options(context.game, library, index, modifier) {
+                if let Some(hint) = options.hint {
+                    view = view.child(muted(hint));
+                }
                 if options.quantity {
                     view = view.child(column().gap_2().child(muted("Quantity")).child(self.input(
                         context,
@@ -969,6 +972,9 @@ impl Desktop {
             TargetPanel::Poise => {
                 if let Some(poise) = &target.poise {
                     view = view.child(meter("Poise", poise, 0xf6c785));
+                }
+                if let Some(poise) = target.current_poise {
+                    view = view.child(muted(format!("Poise  {poise:.1}")));
                 }
                 if let Some(posture) = &target.posture {
                     view = view.child(meter("Posture", posture, 0x9ccef8));

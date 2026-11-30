@@ -359,7 +359,7 @@ dependencies = [
 [[package]]
 name = "assemble"
 version = "0.0.1"
-source = "git+ssh://git@github.com/0xveya/gubtool-fork.git?rev=88b1cec10b94c144814cd61ddfbec885a69b85dd#88b1cec10b94c144814cd61ddfbec885a69b85dd"
+source = "git+ssh://git@github.com/0xveya/gubtool-fork.git?rev=b35d3b2d2e62f254896855bce66a636b0718194f#b35d3b2d2e62f254896855bce66a636b0718194f"
 dependencies = [
  "bincode",
  "object 0.39.1",
@@ -772,7 +772,7 @@ dependencies = [
 [[package]]
 name = "bloodborne"
 version = "0.0.1"
-source = "git+ssh://git@github.com/0xveya/gubtool-fork.git?rev=88b1cec10b94c144814cd61ddfbec885a69b85dd#88b1cec10b94c144814cd61ddfbec885a69b85dd"
+source = "git+ssh://git@github.com/0xveya/gubtool-fork.git?rev=b35d3b2d2e62f254896855bce66a636b0718194f#b35d3b2d2e62f254896855bce66a636b0718194f"
 dependencies = [
  "anyhow",
  "assemble",
@@ -1132,7 +1132,7 @@ dependencies = [
 [[package]]
 name = "config"
 version = "0.0.1"
-source = "git+ssh://git@github.com/0xveya/gubtool-fork.git?rev=88b1cec10b94c144814cd61ddfbec885a69b85dd#88b1cec10b94c144814cd61ddfbec885a69b85dd"
+source = "git+ssh://git@github.com/0xveya/gubtool-fork.git?rev=b35d3b2d2e62f254896855bce66a636b0718194f#b35d3b2d2e62f254896855bce66a636b0718194f"
 dependencies = [
  "anyhow",
  "gubtool-core",
@@ -1460,9 +1460,21 @@ dependencies = [
 ]
 
 [[package]]
+name = "darksouls1"
+version = "0.0.1"
+source = "git+ssh://git@github.com/0xveya/gubtool-fork.git?rev=b35d3b2d2e62f254896855bce66a636b0718194f#b35d3b2d2e62f254896855bce66a636b0718194f"
+dependencies = [
+ "anyhow",
+ "gubtool-core",
+ "linkme",
+ "pelite",
+ "shared",
+]
+
+[[package]]
 name = "darksouls2"
 version = "0.0.1"
-source = "git+ssh://git@github.com/0xveya/gubtool-fork.git?rev=88b1cec10b94c144814cd61ddfbec885a69b85dd#88b1cec10b94c144814cd61ddfbec885a69b85dd"
+source = "git+ssh://git@github.com/0xveya/gubtool-fork.git?rev=b35d3b2d2e62f254896855bce66a636b0718194f#b35d3b2d2e62f254896855bce66a636b0718194f"
 dependencies = [
  "anyhow",
  "assemble",
@@ -1485,7 +1497,7 @@ dependencies = [
 [[package]]
 name = "darksouls3"
 version = "0.0.1"
-source = "git+ssh://git@github.com/0xveya/gubtool-fork.git?rev=88b1cec10b94c144814cd61ddfbec885a69b85dd#88b1cec10b94c144814cd61ddfbec885a69b85dd"
+source = "git+ssh://git@github.com/0xveya/gubtool-fork.git?rev=b35d3b2d2e62f254896855bce66a636b0718194f#b35d3b2d2e62f254896855bce66a636b0718194f"
 dependencies = [
  "anyhow",
  "assemble",
@@ -1742,7 +1754,7 @@ checksum = "0e9c71c2167ca323c882b99918929403426e2373ea17242ff5653e0d5e1058be"
 [[package]]
 name = "eldenring"
 version = "0.0.1"
-source = "git+ssh://git@github.com/0xveya/gubtool-fork.git?rev=88b1cec10b94c144814cd61ddfbec885a69b85dd#88b1cec10b94c144814cd61ddfbec885a69b85dd"
+source = "git+ssh://git@github.com/0xveya/gubtool-fork.git?rev=b35d3b2d2e62f254896855bce66a636b0718194f#b35d3b2d2e62f254896855bce66a636b0718194f"
 dependencies = [
  "anyhow",
  "assemble",
@@ -3430,9 +3442,10 @@ dependencies = [
 [[package]]
 name = "gubtool-bindings"
 version = "0.0.1"
-source = "git+ssh://git@github.com/0xveya/gubtool-fork.git?rev=88b1cec10b94c144814cd61ddfbec885a69b85dd#88b1cec10b94c144814cd61ddfbec885a69b85dd"
+source = "git+ssh://git@github.com/0xveya/gubtool-fork.git?rev=b35d3b2d2e62f254896855bce66a636b0718194f#b35d3b2d2e62f254896855bce66a636b0718194f"
 dependencies = [
  "bloodborne",
+ "darksouls1",
  "darksouls2",
  "darksouls3",
  "eldenring",
@@ -3443,7 +3456,7 @@ dependencies = [
 [[package]]
 name = "gubtool-core"
 version = "0.0.1"
-source = "git+ssh://git@github.com/0xveya/gubtool-fork.git?rev=88b1cec10b94c144814cd61ddfbec885a69b85dd#88b1cec10b94c144814cd61ddfbec885a69b85dd"
+source = "git+ssh://git@github.com/0xveya/gubtool-fork.git?rev=b35d3b2d2e62f254896855bce66a636b0718194f#b35d3b2d2e62f254896855bce66a636b0718194f"
 dependencies = [
  "anyhow",
  "arboard",
@@ -4547,7 +4560,7 @@ checksum = "dae608c151f68243f2b000364e1f7b186d9c29845f7d2d85bd31b9ad77ad552b"
 [[package]]
 name = "macros"
 version = "0.0.1"
-source = "git+ssh://git@github.com/0xveya/gubtool-fork.git?rev=88b1cec10b94c144814cd61ddfbec885a69b85dd#88b1cec10b94c144814cd61ddfbec885a69b85dd"
+source = "git+ssh://git@github.com/0xveya/gubtool-fork.git?rev=b35d3b2d2e62f254896855bce66a636b0718194f#b35d3b2d2e62f254896855bce66a636b0718194f"
 dependencies = [
  "quote",
  "syn 3.0.10",
@@ -7143,7 +7156,7 @@ dependencies = [
 [[package]]
 name = "shared"
 version = "0.0.1"
-source = "git+ssh://git@github.com/0xveya/gubtool-fork.git?rev=88b1cec10b94c144814cd61ddfbec885a69b85dd#88b1cec10b94c144814cd61ddfbec885a69b85dd"
+source = "git+ssh://git@github.com/0xveya/gubtool-fork.git?rev=b35d3b2d2e62f254896855bce66a636b0718194f#b35d3b2d2e62f254896855bce66a636b0718194f"
 dependencies = [
  "anyhow",
  "chrono",
@@ -8142,7 +8155,7 @@ dependencies = [
 [[package]]
 name = "tui"
 version = "0.0.1"
-source = "git+ssh://git@github.com/0xveya/gubtool-fork.git?rev=88b1cec10b94c144814cd61ddfbec885a69b85dd#88b1cec10b94c144814cd61ddfbec885a69b85dd"
+source = "git+ssh://git@github.com/0xveya/gubtool-fork.git?rev=b35d3b2d2e62f254896855bce66a636b0718194f#b35d3b2d2e62f254896855bce66a636b0718194f"
 dependencies = [
  "anyhow",
  "bloodborne",

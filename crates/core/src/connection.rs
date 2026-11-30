@@ -1,6 +1,7 @@
 use anyhow::{Context, Result};
 use gubtool_bindings::{
-    Command, Game, OptCmd, ValCmd, attached, bloodborne, darksouls2, darksouls3, eldenring,
+    Command, Game, OptCmd, ValCmd, attached, bloodborne, darksouls1, darksouls2, darksouls3,
+    eldenring,
 };
 
 pub fn scan() -> Vec<Process> {
@@ -28,6 +29,10 @@ pub async fn connect(game: Game, pid: u32) -> Result<String, String> {
         }
 
         match game {
+            Game::DarkSouls1 => {
+                darksouls1::reset();
+                darksouls1::attach().await?;
+            }
             Game::DarkSouls2 => {
                 darksouls2::reset();
                 darksouls2::attach().await?;

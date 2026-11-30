@@ -46,6 +46,7 @@ pub fn run(game: Game, pid: Option<u32>, name: &str, value: Option<String>) -> R
         .build()?;
     let _context = runtime.enter();
     match game {
+        Game::DarkSouls1 => runtime.block_on(gubtool_bindings::darksouls1::attach())?,
         Game::DarkSouls2 => gubtool_bindings::darksouls2::init(),
         Game::DarkSouls3 => gubtool_bindings::darksouls3::init(),
         Game::Bloodborne => gubtool_bindings::bloodborne::init(),

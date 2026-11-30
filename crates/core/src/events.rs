@@ -16,8 +16,9 @@ pub struct Events {
 }
 
 impl Events {
-    pub fn new(game: Game) -> Self {
+    pub fn new(game: Game) -> Option<Self> {
         let (logger, hook): (Box<dyn EventLogger>, &dyn ToggleCommand) = match game {
+            Game::DarkSouls1 => return None,
             Game::DarkSouls2 => (
                 Box::new(darksouls2::event::Ds2EventLogger::default()),
                 &darksouls2::event::StartEventLogger,
@@ -35,11 +36,11 @@ impl Events {
                 &eldenring::event::StartEventLogger,
             ),
         };
-        Self {
+        Some(Self {
             logger,
             hook,
             enabled: false,
-        }
+        })
     }
 
     pub fn poll(&mut self) {
@@ -66,4 +67,8 @@ impl Events {
     pub fn logger(&self) -> &dyn EventLogger {
         self.logger.as_ref()
     }
+}
+
+pub fn available(game: Game) -> bool {
+    game != Game::DarkSouls1
 }

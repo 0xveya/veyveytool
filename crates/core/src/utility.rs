@@ -1,5 +1,5 @@
 use anyhow::{Context, Result};
-use gubtool_bindings::{Game, darksouls2, darksouls3, eldenring};
+use gubtool_bindings::{Game, darksouls1, darksouls2, darksouls3, eldenring};
 use std::fmt;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -63,6 +63,9 @@ impl Utility {
             });
         };
         match game {
+            Game::DarkSouls1 => {
+                add(Menu, DS1_MENUS.iter().map(ToString::to_string).collect());
+            }
             Game::DarkSouls2 => {
                 add(Menu, menus::MENUS.iter().map(ToString::to_string).collect());
                 add(Shop, menus::SHOPS.iter().map(ToString::to_string).collect());
@@ -97,6 +100,7 @@ pub fn open(game: Game, tool: Tool, index: usize) -> Result<()> {
     use Tool::*;
     use darksouls2::resources::menus;
     match (game, tool) {
+        (Game::DarkSouls1, Menu) => DS1_MENUS.get(index).context("Choose a menu")?.execute(),
         (Game::DarkSouls2, Menu) => {
             darksouls2::menu::open_menu(*menus::MENUS.get(index).context("Choose a menu")?)
         }
@@ -125,3 +129,10 @@ pub fn open(game: Game, tool: Tool, index: usize) -> Result<()> {
         _ => anyhow::bail!("That tool is unavailable for this game"),
     }
 }
+
+const DS1_MENUS: &[&dyn shared::command::UnitCommand] = &[
+    &darksouls1::utility::BottomlessBox,
+    &darksouls1::utility::BonfireMenu,
+    &darksouls1::utility::LevelUpMenu,
+    &darksouls1::utility::FeedMenu,
+];

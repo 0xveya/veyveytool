@@ -724,7 +724,7 @@ impl Desktop {
                         .child(div().w(px(300.)).child(search)),
                 );
             }
-            Section::Events => {
+            Section::Events if veyveytool_core::events::available(context.game) => {
                 let mut tabs = row()
                     .gap_2()
                     .child(

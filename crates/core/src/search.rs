@@ -109,6 +109,9 @@ impl Index {
             ("Gubtool terminal tools", Destination::Terminal),
             ("Event log", Destination::EventLog),
         ] {
+            if matches!(destination, Destination::EventLog) && !crate::events::available(game) {
+                continue;
+            }
             add(label.into(), "Command".into(), destination, '>');
         }
         for appearance in Appearance::ALL {

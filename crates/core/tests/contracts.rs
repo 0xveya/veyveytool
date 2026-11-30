@@ -129,7 +129,7 @@ fn palette_scopes_and_health_alias_use_real_catalogs() {
         Destination::Control(..)
     ));
     let games = index.search("@ dark souls");
-    assert_eq!(games.len(), 2);
+    assert_eq!(games.len(), 3);
     assert!(
         games
             .iter()
@@ -163,4 +163,80 @@ fn detached_panes_and_old_window_records_remain_portable() {
     let config:WindowConfig=toml::from_str("[[windows]]\ngame='elden-ring'\nsection='travel'\nwidth=480.0\nheight=420.0\n[windows.pane]\nBrowser='Detail'\n").unwrap();
     assert_eq!(config.windows[0].context(), Some(feature.context));
     assert_eq!(config.windows[0].size(), [480., 420.]);
+}
+
+#[test]
+fn ds1_exposes_supported_commands_and_portable_routes() {
+    use veyveytool_core::{
+        catalog,
+        domain::Section,
+        game, route,
+        search::{Destination, Index},
+        utility,
+    };
+    let game = Game::DarkSouls1;
+    let controls: Vec<_> = Section::ALL
+        .into_iter()
+        .flat_map(|section| catalog::controls(game, section))
+        .map(ToString::to_string)
+        .collect();
+    let menus = utility::Utility::new(game);
+    for entry in game::commands(game).entries() {
+        let label = entry.command.to_string();
+        assert!(
+            controls.contains(&label)
+                || menus
+                    .groups
+                    .iter()
+                    .any(|group| group.choices.iter().any(|choice| choice.1 == label)),
+            "Missing {}",
+            entry.name
+        );
+    }
+    assert_eq!(route::game_id(game), "dark-souls-1");
+    assert_eq!(Game::from(route::GameArg::DarkSouls1), game);
+    assert!(!Section::AttachOptions.available(game));
+    assert!(veyveytool_core::events::Events::new(game).is_none());
+    let index = Index::new(game);
+    assert!(
+        !index
+            .entries
+            .iter()
+            .any(|entry| matches!(entry.destination, Destination::EventLog))
+    );
+    assert!(!index.search("# firelink").is_empty());
+    assert!(!index.search("> copy save-position").is_empty());
+    assert_eq!(library::entry_count(game, Library::Bosses), 24);
+    assert_eq!(library::entry_count(game, Library::Checkpoints), 52);
+}
+
+#[test]
+fn ds1_item_options_follow_catalog_limits() {
+    let game = Game::DarkSouls1;
+    let items = library::entries(game, Library::Items);
+    let options = |name, modifier| {
+        let index = items.iter().position(|item| item.name == name).unwrap();
+        library::options(game, Library::Items, index, modifier).unwrap()
+    };
+    assert_eq!(items.len(), 684);
+    let sword = options("Longsword", None);
+    assert!(!sword.quantity);
+    assert!(sword.upgrade);
+    assert_eq!(sword.modifiers.len(), 10);
+    assert!(sword.hint.unwrap().contains("+15"));
+    assert!(options("Longsword", Some(2)).hint.unwrap().contains("+5"));
+    let shield = options("Balder Shield", None);
+    assert!(
+        !shield
+            .modifiers
+            .iter()
+            .any(|choice| choice.label == "Chaos")
+    );
+    let special = options("Black Knight Sword", None);
+    assert!(special.upgrade);
+    assert!(special.modifiers.is_empty());
+    let goods = options("Humanity", None);
+    assert!(goods.quantity);
+    assert!(!goods.upgrade);
+    assert!(goods.modifiers.is_empty());
 }

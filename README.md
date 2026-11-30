@@ -68,7 +68,7 @@ that contain spaces. Use `veyveytool keybind list` for shortcuts inside the GUI.
 
 ## Gubtool tools
 
-Practice supports Dark Souls II, Dark Souls III, Bloodborne via shadPS4, and
+Practice supports Dark Souls Remastered, Dark Souls II, Dark Souls III, Bloodborne via shadPS4, and
 Elden Ring. The native workspace includes the gameplay sections, attach
 options where supported, and process diagnostics. Open **Gubtool terminal
 tools** in the palette or run `veyveytool tui` for the upstream terminal
@@ -81,3 +81,11 @@ Use **Esc** in Settings to return to the previous page. **Ctrl+O** and **Ctrl+I*
 Practice tabs have fixed **Alt+Shift+1–9** shortcuts in their displayed order: Player, Target, Travel, Items, Events, Utility, Attach options, Diagnostics, Help. Hold **Alt+Shift** to show them on the tabs. Sidebar pin shortcuts remain **Ctrl+1–9**.
 
 Jumps briefly flash the destination border. Navigation history remembers the last focused field, so jumping from a Health input to Travel and back restores that input and its draft. **Ctrl+K** also finds individual controls (including HP) and Settings sections; selecting a Settings section scrolls to it.
+
+Dark Souls Remastered uses `--game dark-souls-1` (`dsr` is also accepted).
+Its native workspace includes player stats, locked-target health and poise, items
+with validated quantities, upgrades and infusions, boss and area travel, menus,
+event shortcuts, noclip and debug drawing. Utility includes two saved-position
+slots, which last until the next attachment and can restore across maps.
+Noclip uses normal movement, Space to rise and Left Ctrl to descend. DS1 has
+no event logger or upstream TUI screen. Prepare to Die Edition is not supported.

@@ -1,7 +1,9 @@
 //! Serialized game operations on a dedicated thread, with read-only snapshots.
 use crate::{catalog, connection, domain::Section, events, library, target, utility};
 use anyhow::{Context, Result, ensure};
-use gubtool_bindings::{Command, Game, attached, bloodborne, darksouls2, darksouls3, eldenring};
+use gubtool_bindings::{
+    Command, Game, attached, bloodborne, darksouls1, darksouls2, darksouls3, eldenring,
+};
 use tokio::sync::{mpsc, watch};
 
 #[derive(Clone, Default)]
@@ -153,7 +155,7 @@ pub fn start(game: Game) -> Result<(Client, watch::Receiver<Snapshot>)> {
 struct State {
     game: Game,
     snapshot: Snapshot,
-    events: events::Events,
+    events: Option<events::Events>,
 }
 impl State {
     async fn apply(&mut self, request: Request) -> Result<String> {
@@ -234,7 +236,11 @@ impl State {
             }
             Request::Event(action) => {
                 ensure!(self.snapshot.connection.is_some(), "Attach to a game first");
-                return self.events.apply(action);
+                return self
+                    .events
+                    .as_mut()
+                    .context("Event logging is unavailable for this game")?
+                    .apply(action);
             }
             Request::Utility(tool, index) => {
                 ensure!(self.snapshot.connection.is_some(), "Attach to a game first");
@@ -283,12 +289,14 @@ impl State {
             return;
         }
         match self.game {
+            Game::DarkSouls1 => darksouls1::update(),
             Game::DarkSouls2 => darksouls2::update(),
             Game::DarkSouls3 => darksouls3::update(),
             Game::Bloodborne => bloodborne::update(),
             Game::EldenRing => eldenring::update(),
         }
         self.snapshot.player_loaded = match self.game {
+            Game::DarkSouls1 => darksouls1::is_player_loaded(),
             Game::DarkSouls2 => darksouls2::is_player_loaded(),
             Game::DarkSouls3 => darksouls3::is_player_loaded(),
             Game::Bloodborne => bloodborne::is_player_loaded(),
@@ -301,24 +309,25 @@ impl State {
         } else {
             None
         };
-        self.events.poll();
-        self.snapshot.logging = self.events.enabled();
-        self.snapshot.duplicates = self.events.logger().is_show_duplicates();
-        self.snapshot.events = self
-            .events
-            .logger()
-            .entries()
-            .iter()
-            .rev()
-            .take(60)
-            .map(|r| {
-                (
-                    r.time_stamp.format("%H:%M:%S").to_string(),
-                    r.event_id,
-                    r.state,
-                )
-            })
-            .collect();
+        if let Some(events) = &mut self.events {
+            events.poll();
+            self.snapshot.logging = events.enabled();
+            self.snapshot.duplicates = events.logger().is_show_duplicates();
+            self.snapshot.events = events
+                .logger()
+                .entries()
+                .iter()
+                .rev()
+                .take(60)
+                .map(|r| {
+                    (
+                        r.time_stamp.format("%H:%M:%S").to_string(),
+                        r.event_id,
+                        r.state,
+                    )
+                })
+                .collect();
+        }
         self.snapshot.diagnostics = vec![
             ("Process", attached::comm().unwrap_or_default().to_owned()),
             (

@@ -234,12 +234,18 @@ impl Feature {
                 horizontal: false,
                 ratio: 0.34,
                 a: Box::new(arrange(
-                    &[
-                        TargetPanel::Overview,
-                        TargetPanel::Poise,
-                        TargetPanel::Activity,
-                    ]
-                    .map(|p| Pane::Control(Target(p))),
+                    &if self.context.game == Game::DarkSouls1 {
+                        vec![TargetPanel::Overview, TargetPanel::Poise]
+                    } else {
+                        vec![
+                            TargetPanel::Overview,
+                            TargetPanel::Poise,
+                            TargetPanel::Activity,
+                        ]
+                    }
+                    .into_iter()
+                    .map(|p| Pane::Control(Target(p)))
+                    .collect::<Vec<_>>(),
                     true,
                 )),
                 b: Box::new(controls),
