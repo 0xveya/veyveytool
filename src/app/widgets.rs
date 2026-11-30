@@ -1,12 +1,12 @@
 use super::*;
 use gpui::component::{
     IndexPath,
+    menu::{DropdownMenu as _, PopupMenuItem},
     select::{SearchableVec, Select, SelectEvent, SelectState},
 };
 
 #[derive(Clone, Copy, Debug)]
 pub(super) enum Selection {
-    Game,
     Category,
     Modifier,
     Affinity,
@@ -20,22 +20,111 @@ pub(super) struct SelectEntry {
     _subscription: Subscription,
 }
 impl Desktop {
-    pub(super) fn heading(&self, text: &str, size: f32) -> Div {
-        div()
-            .px_2()
-            .py_1()
-            .rounded_md()
-            .border_2()
-            .border_color(
-                self.landing_color(self.context(), None)
-                    .unwrap_or_else(|| rgba(0)),
-            )
-            .child(
-                label(text.to_owned())
-                    .text_size(px(size))
-                    .font_weight(FontWeight::SEMIBOLD),
-            )
+    pub(super) fn game_picker(&self, cx: &Context<Self>) -> AnyElement {
+        let selected = self.context().game;
+        let disabled = self.snapshot.connection.is_some() || self.pending.is_some();
+        let button = Button::new("game-picker")
+            .label(selected.to_string())
+            .accessibility_label(format!("Game: {selected}"))
+            .dropdown_caret(!disabled)
+            .justify_between()
+            .w_full();
+        if disabled {
+            // Keep the game readable while attached; explain instead of dimming.
+            return button
+                .justify_start()
+                .tooltip("Detach to switch games")
+                .on_click(cx.listener(|this, _, _, cx| {
+                    this.status = "Detach before switching games".into();
+                    cx.notify();
+                }))
+                .into_any_element();
+        }
+        let desktop = cx.entity();
+        button
+            .dropdown_menu(move |mut menu, _, _| {
+                for game in GAMES {
+                    let desktop = desktop.clone();
+                    menu = menu.item(
+                        PopupMenuItem::new(game.to_string())
+                            .checked(game == selected)
+                            .on_click(move |_, window, cx| {
+                                desktop.update(cx, |this, cx| {
+                                    this.action(Action::Go(Destination::Game(game)), window, cx);
+                                });
+                            }),
+                    );
+                }
+                menu.min_w(px(208.))
+            })
+            .into_any_element()
     }
+    /// Icon-only ghost button. The tooltip doubles as the accessible name so
+    /// secondary actions stay discoverable without adding text clutter.
+    pub(super) fn icon_button(
+        &self,
+        id: impl Into<SharedString>,
+        glyph: &str,
+        tooltip: impl Into<SharedString>,
+        action: Action,
+        enabled: bool,
+        cx: &Context<Self>,
+    ) -> Button {
+        let tooltip = tooltip.into();
+        self.button(id, "", action, enabled, cx)
+            .ghost()
+            .icon(icon(glyph))
+            .accessibility_label(tooltip.clone())
+            .tooltip(tooltip)
+    }
+}
+
+/// Top strip shared by every page so titles, height and insets never shift
+/// when switching between Home, Practice, Saves and Settings.
+pub(super) fn page_header() -> Div {
+    row()
+        .h(px(HEADER_HEIGHT))
+        .flex_shrink_0()
+        .px_4()
+        .gap_3()
+        .border_b_1()
+        .border_color(rgb(BORDER))
+}
+pub(super) fn page_title(text: impl Into<SharedString>) -> Div {
+    label(text)
+        .text_size(px(16.))
+        .font_weight(FontWeight::SEMIBOLD)
+        .flex_shrink_0()
+}
+/// Small keyboard-shortcut chip.
+pub(super) fn kbd(text: impl Into<SharedString>) -> Div {
+    div()
+        .flex_shrink_0()
+        .px(px(5.))
+        .py(px(1.))
+        .rounded(px(4.))
+        .border_1()
+        .border_color(rgb(BORDER))
+        .text_size(px(11.))
+        .text_color(rgb(MUTED))
+        .child(text.into())
+}
+pub(super) fn card() -> Div {
+    column()
+        .gap_3()
+        .p_4()
+        .bg(rgb(SURFACE))
+        .border_1()
+        .border_color(rgb(BORDER))
+        .rounded_lg()
+}
+pub(super) fn card_title(text: impl Into<SharedString>) -> Div {
+    label(text)
+        .text_size(px(15.))
+        .font_weight(FontWeight::SEMIBOLD)
+}
+
+impl Desktop {
     pub(super) fn select(
         &mut self,
         target: (FeatureContext, Selection),
@@ -46,12 +135,8 @@ impl Desktop {
         cx: &mut Context<Self>,
     ) -> Picker {
         let (context, kind) = target;
-        let key = format!(
-            "{:?}-{:?}-{kind:?}-{:?}",
-            context.game,
-            context.section,
-            window.window_handle().window_id()
-        );
+        let window_id = window.window_handle().window_id();
+        let key = format!("{context:?}-{kind:?}-{window_id:?}");
         let rebuild = self.selects.get(&key).is_none_or(|s| s.choices != choices);
         if rebuild {
             let state = cx.new(|cx| {
@@ -71,11 +156,6 @@ impl Desktop {
                         .as_ref()
                         .and_then(|value| options.iter().position(|o| o == value));
                     match kind {
-                        Selection::Game => {
-                            if let Some(game) = index.and_then(|i| GAMES.get(i).copied()) {
-                                this.action(Action::Go(Destination::Game(game)), window, cx);
-                            }
-                        }
                         Selection::Category => {
                             let f = this.workspace.ensure(context);
                             f.category = value.clone();
@@ -122,8 +202,7 @@ impl Desktop {
         Picker {
             select: Select::new(&entry.state)
                 .placeholder(placeholder)
-                .accessibility_label(placeholder)
-                .small(),
+                .accessibility_label(placeholder),
             disabled: false,
             cleanable: false,
         }

@@ -36,6 +36,9 @@ struct Open {
     /// Jump directly to a practice feature.
     #[arg(long, value_enum)]
     feature: Option<Section>,
+    /// Simulate an attached game so the full UI can be explored without one.
+    #[arg(long)]
+    mock: bool,
 }
 
 #[derive(Subcommand)]
@@ -148,7 +151,7 @@ fn main() -> anyhow::Result<()> {
                     feature.label()
                 );
             }
-            Ok(app::run(tab, game, open.feature)?)
+            Ok(app::run(tab, game, open.feature, open.mock)?)
         }
     }
 }

@@ -1,0 +1,189 @@
+//! Fake "attached" backend for previewing and testing the attached UI without
+//! a running game. Enable with `--mock` or `VEYVEYTOOL_MOCK=1`.
+//!
+//! Control requests are applied to local state instead of game memory; game
+//! switches still go to the real service so search indexes stay correct.
+
+use super::*;
+use std::collections::HashMap;
+use veyveytool_core::{
+    game::{Command, ValCmd},
+    target::{Gauge, ResistanceMeter, Target},
+};
+
+fn key(game: Game, section: Section, index: usize) -> (String, usize) {
+    (format!("{game:?}/{section:?}"), index)
+}
+
+pub(super) struct Mock {
+    attached: bool,
+    values: HashMap<(String, usize), String>,
+}
+
+impl Mock {
+    pub(super) fn new() -> Self {
+        Self {
+            attached: true,
+            values: HashMap::new(),
+        }
+    }
+
+    fn initial(command: &Command, index: usize) -> Option<String> {
+        Some(match command {
+            Command::Toggle(_) => if index % 4 == 1 { "On" } else { "Off" }.into(),
+            Command::Stat(_) => (12 + (index * 7) % 30).to_string(),
+            Command::Value(ValCmd::F32(_)) => "1.0".into(),
+            Command::Value(ValCmd::ActArray(_)) => String::new(),
+            Command::Value(_) => (1500 + index * 250).to_string(),
+            Command::Option(_) => "Off".into(),
+            Command::Unit(_) | Command::Empty(_) => return None,
+        })
+    }
+
+    fn value(
+        &self,
+        game: Game,
+        section: Section,
+        index: usize,
+        command: &Command,
+    ) -> Option<String> {
+        self.values
+            .get(&key(game, section, index))
+            .cloned()
+            .or_else(|| Self::initial(command, index))
+    }
+
+    /// Overlay the fake attachment on top of the real service snapshot.
+    pub(super) fn apply(&self, snapshot: &mut Snapshot, game: Game) {
+        if !self.attached {
+            snapshot.connection = None;
+            snapshot.game = None;
+            return;
+        }
+        snapshot.connection = Some(format!("{game} · mock"));
+        snapshot.game = Some(game);
+        snapshot.pid = Some(4242);
+        snapshot.player_loaded = true;
+        snapshot.ds1_ready = true;
+        snapshot.values = Section::ALL
+            .into_iter()
+            .filter(|s| s.available(game))
+            .map(|section| {
+                let values = catalog::controls(game, section)
+                    .iter()
+                    .enumerate()
+                    .map(|(index, command)| self.value(game, section, index, command))
+                    .collect();
+                (section, values)
+            })
+            .collect();
+        let gauge = |current: f32, max: f32| {
+            Some(Gauge {
+                current,
+                max,
+                fraction_digits: 0,
+            })
+        };
+        snapshot.target = Some(Target {
+            name: "Mock target".into(),
+            health: gauge(4174., 6000.),
+            poise: gauge(38., 90.),
+            posture: (game == Game::EldenRing)
+                .then(|| gauge(120., 300.))
+                .flatten(),
+            resistances: if game == Game::DarkSouls1 {
+                veyveytool_core::ds1_practice::Meter::ALL
+                    .into_iter()
+                    .enumerate()
+                    .map(|(i, kind)| ResistanceMeter {
+                        kind,
+                        gauge: gauge(40. + i as f32 * 15., 200.),
+                        immune: i == 4,
+                    })
+                    .collect()
+            } else {
+                Vec::new()
+            },
+            acts: vec![3000, 3010, 3020],
+            battle_id: Some(1),
+            repeating_act: None,
+            timer: Some(12.4),
+            last_act: Some("3010".into()),
+            animation: Some("Attack 3010".into()),
+            distance: Some(6.2),
+        });
+        if game == Game::DarkSouls1 {
+            snapshot.ds1_soul_level = Some(42);
+        }
+        snapshot.diagnostics = vec![
+            ("Mode", "Mock attachment (no game memory is touched)".into()),
+            ("Process", format!("{game}")),
+            ("PID", "4242".into()),
+        ];
+    }
+
+    /// Handle a request locally. Returns `None` when it must reach the real
+    /// service, otherwise the status message to show.
+    pub(super) fn handle(&mut self, request: &Request, game: Game) -> Option<String> {
+        Some(match request {
+            Request::Game(_) => return None,
+            Request::Scan | Request::Attach(_) => {
+                self.attached = true;
+                "Mock: attached".into()
+            }
+            Request::Detach => {
+                self.attached = false;
+                "Mock: detached".into()
+            }
+            Request::Control {
+                section,
+                index,
+                input,
+                clear,
+            } => {
+                let Some(command) = catalog::controls(game, *section).get(*index) else {
+                    return Some("Mock: unknown control".into());
+                };
+                let key = key(game, *section, *index);
+                let current = self
+                    .value(game, *section, *index, command)
+                    .unwrap_or_default();
+                match command {
+                    Command::Toggle(_) => {
+                        let next = if current == "On" { "Off" } else { "On" };
+                        self.values.insert(key, next.into());
+                        format!("Mock: {command} {next}")
+                    }
+                    Command::Unit(_) | Command::Empty(_) => format!("Mock: ran {command}"),
+                    _ if *clear => {
+                        self.values.insert(key, "Off".into());
+                        format!("Mock: {command} off")
+                    }
+                    _ if input.trim().is_empty() => format!("Mock: enter a value for {command}"),
+                    _ => {
+                        self.values.insert(key, input.trim().into());
+                        format!("Mock: {command} = {}", input.trim())
+                    }
+                }
+            }
+            Request::Increment {
+                section,
+                index,
+                amount,
+            } => {
+                let Some(command) = catalog::controls(game, *section).get(*index) else {
+                    return Some("Mock: unknown control".into());
+                };
+                let current = self
+                    .value(game, *section, *index, command)
+                    .and_then(|v| v.parse::<i64>().ok())
+                    .unwrap_or(0);
+                let next = (current + i64::from(*amount)).max(0);
+                self.values
+                    .insert(key(game, *section, *index), next.to_string());
+                format!("Mock: {command} = {next}")
+            }
+            _ => "Mock: action simulated".into(),
+        })
+    }
+}

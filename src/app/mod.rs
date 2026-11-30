@@ -1,3 +1,4 @@
+mod mock;
 mod panes;
 mod views;
 mod widgets;
@@ -30,6 +31,19 @@ const SURFACE: u32 = 0x111114;
 const BORDER: u32 = 0x2c2c33;
 const TEXT: u32 = 0xf4f1f5;
 const MUTED: u32 = 0xb7b3c0;
+/// Height of every control row so adjacent panes line up.
+const ROW_HEIGHT: f32 = 44.;
+/// Hairline between rows inside a pane.
+const DIVIDER: u32 = 0x1d1c22;
+/// Hover fill for list rows and clickable cards.
+const HOVER: u32 = 0x1a191e;
+const BORDER_STRONG: u32 = 0x45434d;
+/// Height of the top strip on every page and of the sidebar brand row.
+const HEADER_HEIGHT: f32 = 52.;
+/// Fixed width for feature search fields so they never jump between tabs.
+const SEARCH_WIDTH: f32 = 280.;
+/// How long a jumped-to control stays highlighted.
+const LANDING: std::time::Duration = std::time::Duration::from_millis(900);
 
 struct Assets;
 impl AssetSource for Assets {
@@ -52,6 +66,10 @@ impl AssetSource for Assets {
                 "close" => include_bytes!("../../assets/icons/close.svg"),
                 "grip" => include_bytes!("../../assets/icons/grip.svg"),
                 "keyboard" => include_bytes!("../../assets/icons/keyboard.svg"),
+                "terminal" => include_bytes!("../../assets/icons/terminal.svg"),
+                "check" => include_bytes!("../../assets/icons/check.svg"),
+                "arrow-up" => include_bytes!("../../assets/icons/arrow-up.svg"),
+                "arrow-down" => include_bytes!("../../assets/icons/arrow-down.svg"),
                 _ => return Ok(None),
             };
             return Ok(Some(Cow::Borrowed(data)));
@@ -88,7 +106,9 @@ enum Action {
     EditHotkey(usize),
     ConfirmHotkey(bool),
     CancelHotkey,
-    EditAct(u32, u32),
+    EditAct(String, u32),
+    ExportActs(Game),
+    ImportActs,
     ConfirmAct,
     CancelAct,
     ShowLog(bool),
@@ -113,6 +133,7 @@ enum Field {
 }
 struct InputEntry {
     state: Entity<InputState>,
+    placeholder: SharedString,
     _subscription: Subscription,
 }
 struct Palette {
@@ -152,11 +173,19 @@ pub(super) struct Desktop {
     pending_control: Option<(FeatureContext, usize)>,
     settings_target: Option<&'static str>,
     hotkey_edit: Option<(usize, String, bool)>,
-    act_edit: Option<(u32, u32, String)>,
+    act_edit: Option<(String, u32, String)>,
+    acts: veyveytool_core::acts::ActBook,
     landing: Option<(FeatureContext, Option<usize>, std::time::Instant)>,
+    mock: Option<mock::Mock>,
 }
 
-pub fn run(tab: Tab, game: Option<Game>, section: Option<Section>) -> anyhow::Result<()> {
+pub fn run(
+    tab: Tab,
+    game: Option<Game>,
+    section: Option<Section>,
+    mock: bool,
+) -> anyhow::Result<()> {
+    let mock = mock || std::env::var_os("VEYVEYTOOL_MOCK").is_some_and(|v| v != "0");
     let game = game.unwrap_or(Game::EldenRing);
     let (client, mut updates) = service::start(game)?;
     let mut errors = Vec::new();
@@ -171,6 +200,10 @@ pub fn run(tab: Tab, game: Option<Game>, section: Option<Section>) -> anyhow::Re
     let appearance = Appearance::load().unwrap_or_else(|error| {
         errors.push(format!("Load appearance: {error:#}"));
         Appearance::default()
+    });
+    let acts = veyveytool_core::acts::ActBook::load().unwrap_or_else(|error| {
+        errors.push(format!("Load act names: {error:#}"));
+        Default::default()
     });
     let initial_status = errors.join("; ");
     let geometry = (game == Game::DarkSouls1)
@@ -259,6 +292,21 @@ pub fn run(tab: Tab, game: Option<Game>, section: Option<Section>) -> anyhow::Re
                                         palette.matched = palette.index.search(&palette.query);
                                     }
                                     this.snapshot = snapshot;
+                                    // Older DS1 builds kept act names in the
+                                    // practice settings; fold them into the
+                                    // shared act book once.
+                                    if !this.snapshot.ds1_settings.act_names.is_empty()
+                                        && this
+                                            .acts
+                                            .merge_legacy_ds1(&this.snapshot.ds1_settings.act_names)
+                                        && let Err(error) = this.acts.save()
+                                    {
+                                        this.status = format!("Save act names: {error:#}");
+                                    }
+                                    let game = this.context().game;
+                                    if let Some(mock) = &this.mock {
+                                        mock.apply(&mut this.snapshot, game);
+                                    }
                                     cx.notify();
                                     cx.refresh_windows();
                                 })
@@ -269,7 +317,7 @@ pub fn run(tab: Tab, game: Option<Game>, section: Option<Section>) -> anyhow::Re
                         }
                     })
                     .detach();
-                    Desktop::new(
+                    let mut desktop = Desktop::new(
                         workspace,
                         client,
                         pins,
@@ -277,7 +325,16 @@ pub fn run(tab: Tab, game: Option<Game>, section: Option<Section>) -> anyhow::Re
                         appearance,
                         status,
                         (focus, window.window_handle()),
-                    )
+                    );
+                    desktop.acts = acts;
+                    if mock {
+                        let state = mock::Mock::new();
+                        state.apply(&mut desktop.snapshot, game);
+                        desktop.mock = Some(state);
+                        desktop.status =
+                            "Mock mode: simulated attachment, no game memory is touched".into();
+                    }
+                    desktop
                 })
             },
         );
@@ -384,11 +441,33 @@ impl Desktop {
             settings_target: None,
             hotkey_edit: None,
             act_edit: None,
+            acts: Default::default(),
             landing: None,
+            mock: None,
         }
     }
     fn request(&mut self, request: Request) {
         if self.pending.is_some() {
+            return;
+        }
+        let game = self.context().game;
+        if let Some(mock) = &mut self.mock
+            && let Some(status) = mock.handle(&request, game)
+        {
+            if let Request::Control { section, index, .. } = &request
+                && let Some(input) = self
+                    .workspace
+                    .ensure(FeatureContext {
+                        game,
+                        section: *section,
+                    })
+                    .inputs
+                    .get_mut(*index)
+            {
+                input.clear();
+            }
+            mock.apply(&mut self.snapshot, game);
+            self.status = status;
             return;
         }
         match self.client.send(request) {
@@ -553,16 +632,15 @@ impl Desktop {
                 } else if !focus_control {
                     window.focus(&self.focus, cx);
                 }
-                if global_navigation {
-                    self.landing = Some((
-                        self.context(),
-                        if focus_control {
-                            self.workspace.feature().focused_field
-                        } else {
-                            None
-                        },
-                        std::time::Instant::now(),
-                    ));
+                // Only flash when jumping to a specific control; plain tab
+                // navigation is self-evident and the pulse costs a full
+                // re-render every frame while it runs.
+                if focus_control {
+                    self.landing = self
+                        .workspace
+                        .feature()
+                        .focused_field
+                        .map(|field| (self.context(), Some(field), std::time::Instant::now()));
                 }
             }
             Action::Pin(edit) => match self.pins.edited(edit) {
@@ -697,36 +775,62 @@ impl Desktop {
             Action::EventWrite(context, value) => self.event_action(context, Some(value)),
             Action::Log(action) => self.request(Request::Event(action)),
             Action::Ds1Practice(action) => self.request(Request::Ds1Practice(action)),
-            Action::EditAct(battle_id, act) => {
-                self.act_edit = Some((
-                    battle_id,
-                    act,
-                    self.snapshot
-                        .ds1_settings
-                        .act_name(battle_id, act)
-                        .unwrap_or_default()
-                        .into(),
-                ));
+            Action::EditAct(enemy, act) => {
+                let name = self
+                    .act_name(self.context().game, &enemy, act)
+                    .unwrap_or_default()
+                    .to_owned();
+                self.act_edit = Some((enemy, act, name));
                 self.focus_field(Field::ActName, window, cx);
             }
             Action::CancelAct => self.act_edit = None,
             Action::ConfirmAct => {
-                if let Some((battle_id, act, name)) = self.act_edit.clone() {
-                    let mut settings = self.snapshot.ds1_settings.clone();
-                    match settings.name_act(battle_id, act, &name) {
+                if let Some((enemy, act, name)) = self.act_edit.clone() {
+                    let game = self.context().game;
+                    match self
+                        .acts
+                        .set(game, &enemy, act, &name)
+                        .and_then(|()| self.acts.save())
+                    {
                         Ok(()) => {
-                            self.request(Request::Ds1Practice(
-                                veyveytool_core::ds1_practice::Action::NameAct {
-                                    battle_id,
-                                    act,
-                                    name,
-                                },
-                            ));
+                            self.status = if name.trim().is_empty() {
+                                format!("Cleared the name of act {act}")
+                            } else {
+                                format!("Named act {act} “{}”", name.trim())
+                            };
                             self.act_edit = None;
                         }
-                        Err(error) => self.status = error.to_string(),
+                        Err(error) => self.status = format!("{error:#}"),
                     }
                 }
+            }
+            Action::ExportActs(game) => match self.acts.export(game) {
+                Ok(code) => {
+                    let count = self.acts.count(game);
+                    self.status = format!(
+                        "Copied {count} act name{} for {game} · {}",
+                        if count == 1 { "" } else { "s" },
+                        veyveytool_core::share::size_note(&code)
+                    );
+                    cx.write_to_clipboard(ClipboardItem::new_string(code));
+                }
+                Err(error) => self.status = format!("Export act names: {error:#}"),
+            },
+            Action::ImportActs => {
+                let text = cx
+                    .read_from_clipboard()
+                    .and_then(|item| item.text())
+                    .unwrap_or_default();
+                self.status = match self.acts.import(&text) {
+                    Ok((game, added)) => match self.acts.save() {
+                        Ok(()) => format!(
+                            "Imported {added} new act name{} for {game}",
+                            if added == 1 { "" } else { "s" }
+                        ),
+                        Err(error) => format!("Save act names: {error:#}"),
+                    },
+                    Err(error) => format!("Import act names: {error:#}"),
+                };
             }
             Action::EditHotkey(index) => {
                 if let Some((name, _)) = veyveytool_core::hotkey::SHORTCUTS.get(index) {
@@ -889,6 +993,7 @@ impl Desktop {
                 key.clone(),
                 InputEntry {
                     state,
+                    placeholder: placeholder.into(),
                     _subscription: subscription,
                 },
             );
@@ -1259,6 +1364,30 @@ impl Desktop {
                 return;
             }
             None
+        } else if modifiers == (Modifiers::CTRL | Modifiers::SHIFT) && key == "o" {
+            // Pop the focused pane out, or dock it again from its own window.
+            if let Some((context, pane)) = self.detached_in(window) {
+                Some(Action::Dock(context, pane))
+            } else if self.workspace.location.tab == Tab::Practice {
+                let feature = self.workspace.feature();
+                feature
+                    .focused
+                    .filter(|p| {
+                        feature
+                            .layout
+                            .as_ref()
+                            .is_some_and(|l| l.values().contains(p))
+                    })
+                    .or_else(|| {
+                        feature
+                            .layout
+                            .as_ref()
+                            .and_then(|l| l.values().first().copied())
+                    })
+                    .map(|pane| Action::PopOut(self.context(), pane))
+            } else {
+                None
+            }
         } else if key == "f1" {
             Some(Action::Go(Destination::Feature(Section::Help)))
         } else if key == "f12" {
@@ -1277,7 +1406,7 @@ impl Render for Desktop {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         if self
             .landing
-            .is_some_and(|(_, _, started)| started.elapsed().as_millis() < 1400)
+            .is_some_and(|(_, _, started)| started.elapsed() < LANDING)
         {
             window.request_animation_frame();
         }
@@ -1309,6 +1438,38 @@ impl Render for Desktop {
             }))
             .capture_key_down(cx.listener(Self::key))
             .on_key_down(cx.listener(Self::local_key))
+            // Pointer tracking for pane drags and divider resizes lives on the
+            // window root so it keeps working over the sidebar and headers.
+            .on_mouse_move(cx.listener(|this, event: &MouseMoveEvent, _, cx| {
+                if (this.drag.is_some() || this.resize.is_some()) && this.pointer(event.position) {
+                    cx.notify();
+                }
+            }))
+            .on_mouse_up(
+                MouseButton::Left,
+                cx.listener(|this, event: &MouseUpEvent, window, cx| {
+                    this.release(event.position, window, cx)
+                }),
+            )
+            .on_mouse_up_out(
+                MouseButton::Left,
+                cx.listener(|this, event: &MouseUpEvent, window, cx| {
+                    this.release(event.position, window, cx)
+                }),
+            )
+            .when(self.drag.as_ref().is_some_and(|d| d.is_active()), |s| {
+                s.cursor_grabbing()
+            })
+            .when_some(
+                self.resize.as_ref().map(|r| r.horizontal()),
+                |s, horizontal| {
+                    if horizontal {
+                        s.cursor_row_resize()
+                    } else {
+                        s.cursor_col_resize()
+                    }
+                },
+            )
             .child(content)
             .children(palette)
     }
@@ -1441,17 +1602,25 @@ impl Desktop {
         }) {
             self.workspace.feature_mut().filter = command.to_string();
         }
-        self.landing = Some((
-            location.context,
-            stop.focused_field,
-            std::time::Instant::now(),
-        ));
+        self.landing = stop
+            .focused_field
+            .map(|field| (location.context, Some(field), std::time::Instant::now()));
         self.palette = None;
     }
 
+    /// Saved name for an act, from the shared act book (falling back to
+    /// names still stored in older DS1 settings).
+    fn act_name(&self, game: Game, enemy: &str, act: u32) -> Option<&str> {
+        self.acts.name(game, enemy, act).or_else(|| {
+            (game == Game::DarkSouls1)
+                .then(|| enemy.parse().ok())
+                .flatten()
+                .and_then(|battle_id| self.snapshot.ds1_settings.act_name(battle_id, act))
+        })
+    }
     fn landing_color(&self, context: FeatureContext, field: Option<usize>) -> Option<gpui::Rgba> {
         let (target, target_field, started) = self.landing?;
-        let t = started.elapsed().as_secs_f32() / 1.4;
+        let t = started.elapsed().as_secs_f32() / LANDING.as_secs_f32();
         (target == context && target_field == field && t < 1.).then(|| {
             rgb(self.appearance.accent())
                 .opacity((1. - t) * (0.4 + 0.6 * (t * std::f32::consts::TAU).cos().powi(2)))

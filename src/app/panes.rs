@@ -6,7 +6,40 @@ use veyveytool_core::{
     layout::Layout,
     workspace::{BrowserPane, ControlPane, TargetPanel, WindowConfig, WindowRecord},
 };
-use widgets::Selection;
+use widgets::{Selection, kbd};
+
+const PANE_GAP: f32 = 8.;
+/// Smallest size a pane may be resized to, so content never wraps per letter.
+const MIN_PANE_WIDTH: f32 = 240.;
+const MIN_PANE_HEIGHT: f32 = 120.;
+
+/// Minimum extent of a layout subtree along one axis (`vertical` = heights),
+/// keeping its nested split ratios as they are.
+fn min_extent<T>(layout: &Layout<T>, vertical: bool) -> f32 {
+    match layout {
+        Layout::Pane { .. } => {
+            if vertical {
+                MIN_PANE_HEIGHT
+            } else {
+                MIN_PANE_WIDTH
+            }
+        }
+        Layout::Split {
+            horizontal,
+            ratio,
+            a,
+            b,
+        } => {
+            let (a, b) = (min_extent(a, vertical), min_extent(b, vertical));
+            if *horizontal == vertical {
+                let ratio = ratio.clamp(0.05, 0.95);
+                (a / ratio).max((b + PANE_GAP) / (1. - ratio))
+            } else {
+                a.max(b)
+            }
+        }
+    }
+}
 
 pub(super) struct Drag {
     context: FeatureContext,
@@ -25,6 +58,9 @@ pub(super) struct Drag {
 }
 
 impl Drag {
+    pub(super) fn is_active(&self) -> bool {
+        self.active
+    }
     fn progress(&self) -> f32 {
         let t = (self.changed.elapsed().as_secs_f32() / 0.14).min(1.);
         1. - (1. - t).powi(3)
@@ -76,12 +112,14 @@ fn pane_rects(
             let mut second = bounds;
             if *horizontal {
                 first.size.height = bounds.size.height * *ratio;
-                second.origin.y += first.size.height + px(5.);
-                second.size.height = (bounds.size.height - first.size.height - px(5.)).max(px(0.));
+                second.origin.y += first.size.height + px(PANE_GAP);
+                second.size.height =
+                    (bounds.size.height - first.size.height - px(PANE_GAP)).max(px(0.));
             } else {
                 first.size.width = bounds.size.width * *ratio;
-                second.origin.x += first.size.width + px(5.);
-                second.size.width = (bounds.size.width - first.size.width - px(5.)).max(px(0.));
+                second.origin.x += first.size.width + px(PANE_GAP);
+                second.size.width =
+                    (bounds.size.width - first.size.width - px(PANE_GAP)).max(px(0.));
             }
             pane_rects(a, first, output);
             pane_rects(b, second, output);
@@ -93,6 +131,11 @@ pub(super) struct Resize {
     path: Vec<bool>,
     bounds: Bounds<Pixels>,
     horizontal: bool,
+}
+impl Resize {
+    pub(super) fn horizontal(&self) -> bool {
+        self.horizontal
+    }
 }
 pub(super) struct Detached {
     context: FeatureContext,
@@ -129,6 +172,14 @@ impl Render for PaneWindow {
 }
 
 impl Desktop {
+    /// The detached pane shown in `window`, if it is a pane window.
+    pub(super) fn detached_in(&self, window: &Window) -> Option<(FeatureContext, Pane)> {
+        let id = window.window_handle().window_id();
+        self.detached
+            .iter()
+            .find(|d| d.handle.window_id() == id)
+            .map(|d| (d.context, d.pane))
+    }
     pub(super) fn layout_view(
         &mut self,
         context: FeatureContext,
@@ -196,25 +247,7 @@ impl Desktop {
             .flex_1()
             .min_h_0()
             .min_w_0()
-            .child(content)
-            .on_mouse_move(cx.listener(|this, event: &MouseMoveEvent, _, cx| {
-                if this.drag.is_some() || this.resize.is_some() {
-                    this.pointer(event.position);
-                    cx.notify();
-                }
-            }))
-            .on_mouse_up(
-                MouseButton::Left,
-                cx.listener(|this, event: &MouseUpEvent, window, cx| {
-                    this.release(event.position, window, cx)
-                }),
-            )
-            .on_mouse_up_out(
-                MouseButton::Left,
-                cx.listener(|this, event: &MouseUpEvent, window, cx| {
-                    this.release(event.position, window, cx)
-                }),
-            );
+            .child(content);
         let area = self
             .bounds
             .entry(format!("area-{context:?}"))
@@ -229,31 +262,40 @@ impl Desktop {
                 .find(|(pane, _)| *pane == drag.pane)
                 .map(|(_, bounds)| *bounds)
                 .unwrap_or(drag.area);
-            let width = source.size.width.min(px(560.));
-            let height = source.size.height.min(px(400.));
+            // A light header-sized chip follows the pointer; the real pane
+            // stays in the layout preview, so nothing heavy is drawn twice.
+            let width = source.size.width.min(px(280.));
             let offset = drag.origin - source.origin;
             (
                 drag.pane,
                 point(
                     drag.position.x - drag.area.origin.x - offset.x.min(width - px(24.)),
-                    drag.position.y - drag.area.origin.y - offset.y,
+                    drag.position.y - drag.area.origin.y - offset.y.min(px(18.)),
                 ),
                 width,
-                height,
             )
         });
-        if let Some((pane, position, width, height)) = ghost {
-            let content = self.pane_view(context, pane, false, window, cx);
+        if let Some((pane, position, width)) = ghost {
             root = root.child(
-                div()
+                row()
                     .absolute()
                     .left(position.x)
                     .top(position.y)
                     .w(width)
-                    .h(height)
+                    .h(px(36.))
+                    .px_3()
+                    .gap_2()
+                    .bg(rgb(SURFACE))
+                    .border_1()
+                    .border_color(rgb(self.appearance.accent()))
+                    .rounded_md()
                     .shadow_lg()
-                    .opacity(0.92)
-                    .child(content),
+                    .child(icon("grip").text_color(rgb(self.appearance.accent())))
+                    .child(
+                        label(pane.label())
+                            .font_weight(FontWeight::MEDIUM)
+                            .truncate(),
+                    ),
             );
         }
         root.into_any_element()
@@ -290,11 +332,25 @@ impl Desktop {
                 let b = self.split_view(context, *b, b_path, window, cx);
                 let handle = div()
                     .id(SharedString::from(key))
-                    .bg(rgb(BORDER))
-                    .hover(|s| s.bg(rgb(self.appearance.accent())))
-                    .when(horizontal, |s| s.h(px(5.)).w_full().cursor_row_resize())
-                    .when(!horizontal, |s| s.w(px(5.)).h_full().cursor_col_resize())
+                    .flex()
+                    .group("pane-resize")
+                    .items_center()
+                    .justify_center()
+                    .when(horizontal, |s| {
+                        s.h(px(PANE_GAP)).w_full().cursor_row_resize()
+                    })
+                    .when(!horizontal, |s| {
+                        s.w(px(PANE_GAP)).h_full().cursor_col_resize()
+                    })
                     .flex_shrink_0()
+                    .child(
+                        div()
+                            .bg(rgb(BORDER))
+                            .group_hover("pane-resize", |s| s.bg(rgb(self.appearance.accent())))
+                            .rounded_full()
+                            .when(horizontal, |s| s.w(px(32.)).h(px(2.)))
+                            .when(!horizontal, |s| s.h(px(32.)).w(px(2.))),
+                    )
                     .on_mouse_down(
                         MouseButton::Left,
                         cx.listener(move |this, _, _, cx| {
@@ -353,30 +409,46 @@ impl Desktop {
             .clone();
         let capture = bounds.clone();
         let focused = self.workspace.ensure(context).focused == Some(pane);
+        // Compact VS Code-style header: the whole strip is the drag handle,
+        // and the window button only appears while the header is hovered.
         let header = row()
-            .h(px(36.))
+            .id(SharedString::from(format!("header-{key}")))
+            .group("pane-header")
+            .h(px(32.))
             .flex_shrink_0()
-            .px_2()
-            .gap_2()
+            .pl_2()
+            .pr_1()
+            .gap_1()
             .bg(rgb(SURFACE))
             .border_b_1()
             .border_color(rgb(BORDER))
             .child(
                 row()
+                    .id(SharedString::from(format!("handle-{key}")))
                     .flex_1()
-                    .gap_2()
-                    .cursor_grab()
-                    .child(icon("grip"))
+                    .h_full()
+                    .gap_1()
+                    .when(!detached, |s| s.cursor_grab())
+                    .child(icon("grip").size(px(16.)).text_color(rgb(if focused {
+                        self.appearance.accent()
+                    } else {
+                        MUTED
+                    })))
                     .child(
                         label(pane.label())
+                            .text_size(px(13.))
                             .font_weight(FontWeight::MEDIUM)
                             .truncate(),
                     )
-                    .children(
-                        self.modifiers
-                            .control
-                            .then(|| muted("Ctrl+F6").text_size(px(11.))),
-                    )
+                    .children(self.modifiers.control.then(|| kbd("Ctrl F6")))
+                    .when(!detached, |s| {
+                        s.tooltip(|window, cx| {
+                            gpui::component::tooltip::Tooltip::new(
+                                "Drag to rearrange · drop outside the window to pop out",
+                            )
+                            .build(window, cx)
+                        })
+                    })
                     .on_mouse_down(
                         MouseButton::Left,
                         cx.listener(move |this, event: &MouseDownEvent, window, cx| {
@@ -389,29 +461,36 @@ impl Desktop {
                     ),
             )
             .child(
-                self.button(
-                    format!("window-{key}"),
-                    "",
-                    if detached {
-                        Action::Dock(context, pane)
-                    } else {
-                        Action::PopOut(context, pane)
-                    },
-                    true,
-                    cx,
-                )
-                .accessibility_label(format!(
-                    "{} {}",
-                    if detached { "Dock" } else { "Pop out" },
-                    pane.label()
-                ))
-                .ghost()
-                .icon(icon("open"))
-                .tooltip(if detached {
-                    "Dock pane"
-                } else {
-                    "Pop out pane"
-                }),
+                div()
+                    .opacity(0.)
+                    .group_hover("pane-header", |s| s.opacity(1.))
+                    .child(
+                        self.button(
+                            format!("window-{key}"),
+                            "",
+                            if detached {
+                                Action::Dock(context, pane)
+                            } else {
+                                Action::PopOut(context, pane)
+                            },
+                            true,
+                            cx,
+                        )
+                        .accessibility_label(format!(
+                            "{} {}",
+                            if detached { "Dock" } else { "Pop out" },
+                            pane.label()
+                        ))
+                        .ghost()
+                        .xsmall()
+                        .tab_stop(false)
+                        .icon(icon("open").size(px(16.)))
+                        .tooltip(if detached {
+                            "Dock pane · Ctrl+Shift+O"
+                        } else {
+                            "Pop out pane · Ctrl+Shift+O"
+                        }),
+                    ),
             );
         let body = match pane {
             Pane::Browser(BrowserPane::List) => self.browser_list(context, window, cx),
@@ -423,17 +502,14 @@ impl Desktop {
             Pane::Control(kind) => self.controls_view(context, kind, window, cx),
             _ => muted("Pane opened in a separate window.").into_any_element(),
         };
-        let drop_target = self
-            .drag
-            .as_ref()
-            .and_then(|d| d.target)
-            .is_some_and(|(target, _, _)| target == pane);
+        // While dragging, only the outlined "Drop here" slot is accented.
+        let focused = focused && self.drag.as_ref().is_none_or(|d| !d.is_active());
         let view = column()
             .relative()
             .size_full()
             .bg(rgb(BG))
             .border_1()
-            .border_color(rgb(if focused || drop_target {
+            .border_color(rgb(if focused {
                 self.appearance.accent()
             } else {
                 BORDER
@@ -469,7 +545,10 @@ impl Desktop {
             .find(|(s, _)| *s == context.section)
             .map(|(_, v)| v.clone())
             .unwrap_or_default();
-        let mut content = column().gap_1().p_3();
+        let mut content = column().px_3().py_1();
+        let mut rows = Vec::new();
+        // One-shot actions (Die, Rest, Kill…) read best as named buttons.
+        let mut units = Vec::new();
         let mut count = 0;
         for (index, command) in catalog::controls(context.game, context.section)
             .iter()
@@ -490,6 +569,21 @@ impl Desktop {
                 .get(index)
                 .and_then(|v| v.clone())
                 .unwrap_or_default();
+            if matches!(command, Command::Unit(_)) {
+                units.push(
+                    self.button(
+                        format!("unit-{index}"),
+                        name.clone(),
+                        Action::Control(context, index, false),
+                        ready,
+                        cx,
+                    )
+                    .when_some(self.landing_color(context, Some(index)), |s, color| {
+                        s.border_2().border_color(color)
+                    }),
+                );
+                continue;
+            }
             let copy = if context.section != Section::AttachOptions {
                 command
                     .key()
@@ -512,19 +606,35 @@ impl Desktop {
                         )
                         .ghost()
                         .xsmall()
-                        .icon(icon("keyboard"))
+                        .icon(icon("terminal").size(px(16.)))
+                        // Hidden until hover, so keep it out of the Tab order;
+                        // the palette's > commands cover keyboard use.
+                        .tab_stop(false)
                         .accessibility_label(format!("Copy {name} CLI command"))
                         .tooltip("Copy CLI command")
+                    })
+                    // Secondary: only shown while the row is hovered.
+                    .map(|button| {
+                        div()
+                            .flex_shrink_0()
+                            .opacity(0.)
+                            .group_hover("control-row", |s| s.opacity(1.))
+                            .child(button)
                     })
             } else {
                 None
             };
-            let mut control = column()
+            let mut control = div()
+                .group("control-row")
                 .relative()
-                .gap_2()
-                .py_3()
+                .flex_shrink_0()
+                .min_h(px(ROW_HEIGHT))
+                .py(px(6.))
+                .flex()
+                .flex_col()
+                .justify_center()
                 .border_b_1()
-                .border_color(rgb(0x202026));
+                .border_color(rgb(DIVIDER));
             if let Some(color) = self.landing_color(context, Some(index)) {
                 control = control.child(
                     div()
@@ -535,47 +645,28 @@ impl Desktop {
                         .border_color(color),
                 );
             }
+            // Every row reads the same way: name [copy] … control.
+            let title = row()
+                .flex_1()
+                .min_w(px(72.))
+                .gap_2()
+                .child(label(name.clone()).truncate())
+                .children(copy);
             if matches!(command, Command::Toggle(_)) {
                 let action = Action::Control(context, index, false);
                 control = control.child(
-                    row()
-                        .justify_between()
-                        .gap_2()
-                        .child(label(name.clone()).flex_1())
-                        .children(copy)
-                        .child(
-                            Switch::new(SharedString::from(format!("toggle-{index}")))
-                                .small()
-                                .accessibility_label(name.clone())
-                                .checked(value == "On")
-                                .disabled(!ready)
-                                .on_click(cx.listener(move |this, _, window, cx| {
-                                    this.action(action.clone(), window, cx)
-                                })),
-                        ),
-                );
-            } else if matches!(command, Command::Unit(_)) {
-                control = control.child(
-                    row()
-                        .gap_2()
-                        .child(self.button(
-                            format!("unit-{index}"),
-                            name.clone(),
-                            Action::Control(context, index, false),
-                            ready,
-                            cx,
-                        ))
-                        .child(div().flex_1())
-                        .children(copy),
+                    row().gap_2().child(title).child(
+                        Switch::new(SharedString::from(format!("toggle-{index}")))
+                            .small()
+                            .accessibility_label(name.clone())
+                            .checked(value == "On")
+                            .disabled(!ready)
+                            .on_click(cx.listener(move |this, _, window, cx| {
+                                this.action(action.clone(), window, cx)
+                            })),
+                    ),
                 );
             } else {
-                control = control.child(
-                    row()
-                        .justify_between()
-                        .child(label(name.clone()).flex_1())
-                        .child(muted(value))
-                        .children(copy),
-                );
                 let input = self
                     .input(
                         context,
@@ -586,47 +677,113 @@ impl Desktop {
                         cx,
                     )
                     .disabled(!ready);
+                // The live value doubles as the placeholder, so the field shows
+                // what is in game until you type a replacement.
+                let hint: SharedString = if value.is_empty() {
+                    veyveytool_core::connection::input_label(command).into()
+                } else {
+                    value.clone().into()
+                };
+                let key = self.field_key(context, Field::Control(index), window);
+                if let Some(entry) = self.inputs.get_mut(&key)
+                    && entry.placeholder != hint
+                {
+                    entry.placeholder = hint.clone();
+                    entry
+                        .state
+                        .update(cx, |state, cx| state.set_placeholder(hint, window, cx));
+                }
+                let dirty = inputs.get(index).is_some_and(|v| !v.trim().is_empty());
+                let stat = matches!(command, Command::Stat(_));
+                let step =
+                    |this: &Self, id: String, text: &'static str, amount: i32, what: &str| {
+                        this.button(
+                            id,
+                            text,
+                            Action::Increment(context, index, amount),
+                            ready,
+                            cx,
+                        )
+                        .small()
+                        .accessibility_label(format!("{what} {name}"))
+                    };
+                // Enter applies; the Set button only appears once there is a
+                // draft, and keeps its space so nothing shifts while typing.
+                // Enter applies; once there is a draft a check button appears
+                // inside the field, so the row never reserves or shifts space.
+                let input = input.small().when(dirty && ready, |input| {
+                    input.suffix(
+                        self.button(
+                            format!("apply-{index}"),
+                            "",
+                            Action::Control(context, index, false),
+                            true,
+                            cx,
+                        )
+                        .ghost()
+                        .xsmall()
+                        .icon(
+                            icon("check")
+                                .size(px(14.))
+                                .text_color(rgb(self.appearance.accent())),
+                        )
+                        .accessibility_label(format!("Apply {name}"))
+                        .tooltip("Apply · Enter"),
+                    )
+                });
                 let mut line = row()
+                    .ml_auto()
+                    .gap_1()
+                    .when(stat, |s| s.flex_shrink_0())
+                    .when(!stat, |s| s.flex_1().min_w(px(120.)).max_w(px(340.)))
+                    .when(stat, |s| {
+                        s.child(step(self, format!("dec-{index}"), "−", -1, "Decrease"))
+                    })
+                    .child(
+                        div()
+                            .when(stat, |s| s.w(px(72.)))
+                            .when(!stat, |s| s.flex_1().min_w(px(80.)))
+                            .child(input),
+                    )
+                    .when(stat, |s| {
+                        s.child(step(self, format!("inc-{index}"), "+", 1, "Increase"))
+                    });
+                if matches!(command, Command::Option(_)) {
+                    line = line.child(
+                        self.button(
+                            format!("off-{index}"),
+                            "Off",
+                            Action::Control(context, index, true),
+                            ready,
+                            cx,
+                        )
+                        .small(),
+                    );
+                }
+                control = control.child(
+                    row()
+                        .flex_wrap()
+                        .gap_x_3()
+                        .gap_y_1()
+                        .child(title)
+                        .child(line),
+                );
+            }
+            rows.push(control);
+        }
+        if !units.is_empty() {
+            content = content.child(
+                div()
+                    .flex()
                     .flex_wrap()
                     .gap_2()
-                    .child(div().flex_1().min_w(px(55.)).child(input))
-                    .child(self.button(
-                        format!("apply-{index}"),
-                        "Set",
-                        Action::Control(context, index, false),
-                        ready,
-                        cx,
-                    ));
-                if matches!(command, Command::Option(_)) {
-                    line = line.child(self.button(
-                        format!("off-{index}"),
-                        "Off",
-                        Action::Control(context, index, true),
-                        ready,
-                        cx,
-                    ));
-                }
-                if matches!(command, Command::Stat(_)) {
-                    line = line
-                        .child(self.button(
-                            format!("dec-{index}"),
-                            "−",
-                            Action::Increment(context, index, -1),
-                            ready,
-                            cx,
-                        ))
-                        .child(self.button(
-                            format!("inc-{index}"),
-                            "+",
-                            Action::Increment(context, index, 1),
-                            ready,
-                            cx,
-                        ));
-                }
-                control = control.child(line);
-            }
-            content = content.child(control);
+                    .py_3()
+                    .border_b_1()
+                    .border_color(rgb(DIVIDER))
+                    .children(units),
+            );
         }
+        content = content.children(rows);
         if kind == ControlPane::Stats
             && context.section == Section::Player
             && context.game == Game::DarkSouls2
@@ -639,7 +796,7 @@ impl Desktop {
                 .map(|v| v.to_string())
                 .collect();
             content = content.child(
-                column().gap_2().py_3().child(label("Covenant")).child(
+                column().gap_2().py_2().child(label("Covenant")).child(
                     self.select(
                         (context, Selection::Covenant),
                         choices,
@@ -772,6 +929,8 @@ impl Desktop {
             );
         }
         let entity = cx.entity();
+        let selected_bg = rgba((self.appearance.accent() << 8) | 0x24);
+        let accent = rgb(self.appearance.accent());
         let list_scroll = self
             .lists
             .entry(format!("{context:?}"))
@@ -811,19 +970,19 @@ impl Desktop {
                                 .flex_col()
                                 .justify_center()
                                 .rounded_md()
-                                .bg(rgb(if selected == Some(index) {
-                                    0x30232c
-                                } else {
-                                    BG
-                                }))
-                                .hover(|s| s.bg(rgb(0x232127)))
+                                .when(selected == Some(index), |s| s.bg(selected_bg))
+                                .hover(|s| s.bg(rgb(HOVER)))
                                 .cursor_pointer()
                                 .on_click(move |_, window, cx| {
                                     entity.update(cx, |this, cx| {
                                         this.action(Action::Select(context, index), window, cx)
                                     })
                                 })
-                                .child(label(name).truncate())
+                                .child(
+                                    label(name)
+                                        .truncate()
+                                        .when(selected == Some(index), |s| s.text_color(accent)),
+                                )
                                 .child(muted(detail).truncate())
                                 .into_any_element()
                         })
@@ -834,7 +993,7 @@ impl Desktop {
         .track_scroll(&list_scroll)
         .h_full();
         content
-            .child(muted(format!("{count} results")))
+            .child(muted(format!("{count} results")).px_2())
             .child(
                 div()
                     .relative()
@@ -854,9 +1013,9 @@ impl Desktop {
         let feature = self.workspace.ensure(context);
         let Some(index) = feature.selected else {
             return column()
-                .p_5()
-                .gap_3()
-                .child(label("Select an entry").text_size(px(18.)))
+                .p_3()
+                .gap_1()
+                .child(label("Select an entry").font_weight(FontWeight::MEDIUM))
                 .child(muted(
                     "Choose from the list to see details and available actions.",
                 ))
@@ -885,9 +1044,13 @@ impl Desktop {
         let modifier = feature.modifier;
         let affinity = feature.affinity;
         let mut view = column()
-            .p_4()
-            .gap_4()
-            .child(label(name).text_size(px(20.)))
+            .p_3()
+            .gap_3()
+            .child(
+                label(name)
+                    .text_size(px(16.))
+                    .font_weight(FontWeight::SEMIBOLD),
+            )
             .child(muted(detail));
         if let Some(hint) = route_hint {
             view = view.child(muted(hint));
@@ -1033,33 +1196,45 @@ impl Desktop {
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let utility = veyveytool_core::utility::Utility::new(context.game);
-        let mut view = column().gap_4().p_3();
+        let mut view = column().gap_2().px_3().py_1();
         for (group, options) in utility.groups.into_iter().enumerate() {
             let selected = self
                 .tools
                 .get(&format!("{:?}-{group}", context.game))
                 .copied();
             view = view.child(
-                column()
-                    .gap_2()
-                    .child(muted(options.tool.label()))
-                    .child(self.select(
-                        (context, Selection::Tool(group)),
-                        options.choices.into_iter().map(|c| c.1).collect(),
-                        selected,
-                        options.tool.label(),
-                        window,
-                        cx,
-                    ))
-                    .child(self.button(
-                        format!("tool-{group}"),
-                        "Open",
-                        Action::Tool(options.tool, selected.unwrap_or(0)),
-                        self.ready()
-                            && self.snapshot.game == Some(context.game)
-                            && selected.is_some(),
-                        cx,
-                    )),
+                row()
+                    .min_h(px(ROW_HEIGHT))
+                    .flex_wrap()
+                    .gap_x_3()
+                    .gap_y_1()
+                    .border_b_1()
+                    .border_color(rgb(DIVIDER))
+                    .child(label(options.tool.label()).flex_1().min_w(px(64.)))
+                    .child(
+                        row()
+                            .flex_1()
+                            .min_w(px(176.))
+                            .max_w(px(340.))
+                            .gap_1()
+                            .child(div().flex_1().min_w(px(96.)).child(self.select(
+                                (context, Selection::Tool(group)),
+                                options.choices.into_iter().map(|c| c.1).collect(),
+                                selected,
+                                options.tool.label(),
+                                window,
+                                cx,
+                            )))
+                            .child(self.button(
+                                format!("tool-{group}"),
+                                "Open",
+                                Action::Tool(options.tool, selected.unwrap_or(0)),
+                                self.ready()
+                                    && self.snapshot.game == Some(context.game)
+                                    && selected.is_some(),
+                                cx,
+                            )),
+                    ),
             );
         }
         if context.game == Game::DarkSouls1 {
@@ -1068,29 +1243,28 @@ impl Desktop {
             if self.snapshot.ds1_temporal_aa == Some(true) {
                 view = view.child(muted("Temporal AA is enabled in game and can hide debug drawing. Change AA in the game's graphics settings if needed."));
             }
-            view = view.child(label("Practice preferences"));
+            view = view.child(muted("Practice preferences").text_size(px(12.)).pt_3());
             for preference in Preference::ALL
                 .into_iter()
                 .chain(Meter::ALL.map(Preference::Meter))
             {
+                let action = Action::Ds1Practice(Practice::Toggle(preference));
                 view = view.child(
                     row()
+                        .min_h(px(ROW_HEIGHT))
                         .gap_2()
-                        .justify_between()
-                        .child(label(preference.label()))
+                        .border_b_1()
+                        .border_color(rgb(DIVIDER))
+                        .child(label(preference.label()).flex_1())
                         .child(
-                            self.button(
-                                format!("practice-{preference:?}"),
-                                if preference.enabled(&settings) {
-                                    "On"
-                                } else {
-                                    "Off"
-                                },
-                                Action::Ds1Practice(Practice::Toggle(preference)),
-                                self.snapshot.game == Some(context.game),
-                                cx,
-                            )
-                            .selected(preference.enabled(&settings)),
+                            Switch::new(SharedString::from(format!("practice-{preference:?}")))
+                                .small()
+                                .accessibility_label(preference.label())
+                                .checked(preference.enabled(&settings))
+                                .disabled(self.snapshot.game != Some(context.game))
+                                .on_click(cx.listener(move |this, _, window, cx| {
+                                    this.action(action.clone(), window, cx)
+                                })),
                         ),
                 );
             }
@@ -1171,7 +1345,7 @@ impl Desktop {
                 view.into_any_element()
             }
         };
-        let mut view = column().gap_3().p_4();
+        let mut view = column().gap_3().p_3();
         if context.game == Game::DarkSouls1 && panel == TargetPanel::Overview {
             view = view.child(self.button(
                 "target-polling",
@@ -1202,7 +1376,11 @@ impl Desktop {
             None
         };
         let Some(target) = target else {
-            return content(view.child(muted("Lock onto a target to inspect it.")));
+            view = view.child(muted("Lock onto a target to inspect it."));
+            if panel == TargetPanel::Activity {
+                view = view.child(self.act_share(context, cx));
+            }
+            return content(view);
         };
         match panel {
             TargetPanel::Overview => {
@@ -1307,57 +1485,13 @@ impl Desktop {
                         continue;
                     };
                     let act = *act;
-                    if let Some((_, _, draft)) = self
-                        .act_edit
-                        .clone()
-                        .filter(|(enemy, label, _)| *enemy == battle_id && *label == act)
-                    {
-                        view = view.child(
-                            column()
-                                .flex_shrink_0()
-                                .gap_2()
-                                .p_3()
-                                .border_1()
-                                .border_color(rgb(self.appearance.accent()))
-                                .rounded_md()
-                                .child(label(format!("Name Act {act}")))
-                                .child(
-                                    self.input(
-                                        context,
-                                        Field::ActName,
-                                        draft,
-                                        "Act name (empty to reset)",
-                                        window,
-                                        cx,
-                                    )
-                                    .w_full(),
-                                )
-                                .child(
-                                    row()
-                                        .flex_wrap()
-                                        .gap_2()
-                                        .child(self.button(
-                                            format!("save-act-{act}"),
-                                            "Save name",
-                                            Action::ConfirmAct,
-                                            self.pending.is_none(),
-                                            cx,
-                                        ))
-                                        .child(self.button(
-                                            format!("cancel-act-{act}"),
-                                            "Cancel",
-                                            Action::CancelAct,
-                                            true,
-                                            cx,
-                                        )),
-                                ),
-                        );
+                    let enemy = battle_id.to_string();
+                    if let Some(editor) = self.act_editor(context, &enemy, act, window, cx) {
+                        view = view.child(editor);
                         continue;
                     }
                     let title = self
-                        .snapshot
-                        .ds1_settings
-                        .act_name(battle_id, act)
+                        .act_name(context.game, &enemy, act)
                         .map(|name| format!("Act {act} · {name}"))
                         .unwrap_or_else(|| format!("Repeat Act {act}"));
                     view = view.child(
@@ -1368,7 +1502,11 @@ impl Desktop {
                             .on_mouse_down(
                                 MouseButton::Right,
                                 cx.listener(move |this, _, window, cx| {
-                                    this.action(Action::EditAct(battle_id, act), window, cx);
+                                    this.action(
+                                        Action::EditAct(battle_id.to_string(), act),
+                                        window,
+                                        cx,
+                                    );
                                     cx.stop_propagation();
                                 }),
                             )
@@ -1390,21 +1528,176 @@ impl Desktop {
                 }
             }
             TargetPanel::Activity => {
-                view = view
-                    .child(muted(format!(
-                        "Last act  {}",
-                        target.last_act.as_deref().unwrap_or("—")
-                    )))
-                    .child(muted(format!(
-                        "Animation  {}",
-                        target.animation.as_deref().unwrap_or("—")
-                    )));
+                let enemy = veyveytool_core::acts::enemy_key(context.game, &target);
+                let last = target
+                    .last_act
+                    .as_deref()
+                    .and_then(|act| act.trim().parse::<u32>().ok());
+                match last.and_then(|act| self.act_editor(context, &enemy, act, window, cx)) {
+                    Some(editor) => view = view.child(editor),
+                    None => {
+                        let name = last
+                            .and_then(|act| self.act_name(context.game, &enemy, act))
+                            .map(|name| format!(" · {name}"))
+                            .unwrap_or_default();
+                        view = view.child(
+                            row()
+                                .min_h(px(ROW_HEIGHT))
+                                .gap_2()
+                                .border_b_1()
+                                .border_color(rgb(DIVIDER))
+                                .child(muted("Last act").w(px(84.)))
+                                .child(
+                                    label(format!(
+                                        "{}{name}",
+                                        target.last_act.as_deref().unwrap_or("—")
+                                    ))
+                                    .flex_1()
+                                    .truncate(),
+                                )
+                                .children(last.map(|act| {
+                                    self.button(
+                                        "name-last-act",
+                                        "Name",
+                                        Action::EditAct(enemy.clone(), act),
+                                        true,
+                                        cx,
+                                    )
+                                    .small()
+                                    .ghost()
+                                    .tooltip("Name this act; names are saved per enemy")
+                                })),
+                        );
+                    }
+                }
+                view = view.child(
+                    row()
+                        .min_h(px(ROW_HEIGHT))
+                        .gap_2()
+                        .border_b_1()
+                        .border_color(rgb(DIVIDER))
+                        .child(muted("Animation").w(px(84.)))
+                        .child(label(target.animation.clone().unwrap_or("—".into())).truncate()),
+                );
             }
+        }
+        if panel == TargetPanel::Activity {
+            view = view.child(self.act_share(context, cx));
         }
         content(view)
     }
-    fn pointer(&mut self, position: Point<Pixels>) {
+    /// Inline editor for an act name, shown while that act is being named.
+    fn act_editor(
+        &mut self,
+        context: FeatureContext,
+        enemy: &str,
+        act: u32,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Option<AnyElement> {
+        let (_, _, draft) = self
+            .act_edit
+            .clone()
+            .filter(|(e, a, _)| e == enemy && *a == act)?;
+        Some(
+            column()
+                .flex_shrink_0()
+                .gap_2()
+                .p_3()
+                .border_1()
+                .border_color(rgb(self.appearance.accent()))
+                .rounded_md()
+                .child(label(format!("Name act {act}")).font_weight(FontWeight::MEDIUM))
+                .child(
+                    self.input(
+                        context,
+                        Field::ActName,
+                        draft,
+                        "Act name (empty to reset)",
+                        window,
+                        cx,
+                    )
+                    .small()
+                    .w_full(),
+                )
+                .child(
+                    row()
+                        .gap_2()
+                        .child(
+                            self.button(
+                                format!("save-act-{act}"),
+                                "Save",
+                                Action::ConfirmAct,
+                                true,
+                                cx,
+                            )
+                            .small()
+                            .primary(),
+                        )
+                        .child(
+                            self.button(
+                                format!("cancel-act-{act}"),
+                                "Cancel",
+                                Action::CancelAct,
+                                true,
+                                cx,
+                            )
+                            .small()
+                            .ghost(),
+                        ),
+                )
+                .into_any_element(),
+        )
+    }
+    /// Import/export of act names as share codes, so friends can swap them.
+    fn act_share(&self, context: FeatureContext, cx: &Context<Self>) -> AnyElement {
+        let count = self.acts.count(context.game);
+        column()
+            .flex_shrink_0()
+            .gap_2()
+            .pt_2()
+            .child(
+                row()
+                    .gap_2()
+                    .child(muted("Act names").flex_1())
+                    .child(muted(format!("{count} saved")).text_size(px(12.))),
+            )
+            .child(
+                row()
+                    .flex_wrap()
+                    .gap_2()
+                    .child(
+                        self.button(
+                            "export-acts",
+                            "Copy share code",
+                            Action::ExportActs(context.game),
+                            count > 0,
+                            cx,
+                        )
+                        .small()
+                        .tooltip("Copy this game's act names to paste for a friend"),
+                    )
+                    .child(
+                        self.button(
+                            "import-acts",
+                            "Paste from clipboard",
+                            Action::ImportActs,
+                            true,
+                            cx,
+                        )
+                        .small()
+                        .ghost()
+                        .tooltip("Merge act names from a share code; yours are kept"),
+                    ),
+            )
+            .into_any_element()
+    }
+    /// Track the pointer during a drag or resize; returns whether the frame
+    /// needs redrawing.
+    pub(super) fn pointer(&mut self, position: Point<Pixels>) -> bool {
+        let mut changed = false;
         if let Some(resize) = &self.resize {
+            changed = true;
             let ratio = if resize.horizontal {
                 (position.y - resize.bounds.origin.y) / resize.bounds.size.height
             } else {
@@ -1417,8 +1710,25 @@ impl Desktop {
                         node = if *right { b } else { a };
                     }
                 }
-                if let Layout::Split { ratio: current, .. } = node {
-                    *current = ratio.clamp(0.1, 0.9);
+                if let Layout::Split {
+                    ratio: current,
+                    a,
+                    b,
+                    ..
+                } = node
+                {
+                    let total = f32::from(if resize.horizontal {
+                        resize.bounds.size.height
+                    } else {
+                        resize.bounds.size.width
+                    });
+                    let low = min_extent(a, resize.horizontal) / total;
+                    let high = 1. - (min_extent(b, resize.horizontal) + PANE_GAP) / total;
+                    *current = if low <= high {
+                        ratio.clamp(low, high)
+                    } else {
+                        ratio.clamp(0.1, 0.9)
+                    };
                 }
             }
         }
@@ -1427,9 +1737,10 @@ impl Desktop {
             if !drag.active
                 && (position.x - drag.origin.x).abs() + (position.y - drag.origin.y).abs() < px(6.)
             {
-                return;
+                return changed;
             }
             drag.active = true;
+            changed = true;
             let mut target = None;
             for (pane, bounds) in &drag.hitboxes {
                 if *pane == drag.pane || !bounds.contains(&position) {
@@ -1469,6 +1780,7 @@ impl Desktop {
                 drag.target = target;
             }
         }
+        changed
     }
     fn begin_drag(
         &mut self,
@@ -1512,7 +1824,15 @@ impl Desktop {
             narrow: window.viewport_size().width < px(1000.),
         });
     }
-    fn release(&mut self, position: Point<Pixels>, window: &mut Window, cx: &mut Context<Self>) {
+    pub(super) fn release(
+        &mut self,
+        position: Point<Pixels>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if self.drag.is_none() && self.resize.is_none() {
+            return;
+        }
         if let Some(resize) = self.resize.take()
             && let Err(error) = self.workspace.ensure(resize.context).save_layout()
         {

@@ -12,9 +12,17 @@ existing GitHub SSH authentication.
 mise run run -- open --game elden-ring --feature travel
 ```
 
+Add `--mock` (or set `VEYVEYTOOL_MOCK=1`) to explore the attached UI without a
+running game: controls show simulated live values and changes apply to local
+state only. No game memory is touched.
+
+Dev builds optimize dependencies (`[profile.dev.package."*"]`), because GPUI
+layout and painting are too slow unoptimized for smooth dragging. The first
+build after a clean takes longer; incremental builds of this crate stay fast.
+
 The Practice header shows the selected game and whether Gubtool is attached.
 Use the game picker and **Scan** to find a running process. Open **Home** to
-pin or reorder features, or use **Pin feature** on a feature page. The first
+pin or reorder features, or use the pin button in a feature's toolbar. The first
 nine sidebar pins have **Ctrl+1** through **Ctrl+9** shortcuts. Hold **Ctrl**
 or **Alt** to see available bindings.
 
@@ -29,14 +37,22 @@ search. On pages without local search, these shortcuts open the palette.
 Use the visible Practice tabs or **Ctrl+PgUp/PgDn** to switch sections.
 Use **Ctrl+Tab** to switch tabs within a feature and **F6** to switch between
 the list and details in Travel and Items. Drag the divider to resize those
-panes. Drag the six-dot grip or header label to move a pane beside, above,
-or below another pane. The pane follows the pointer, and an outlined slot
-previews its destination. Release to place it. Control groups and target monitors use the same layout
+panes. Drag a pane header to move it beside, above, or below another pane. A small
+chip follows the pointer while the other panes animate into the proposed
+layout around an outlined slot. Release to place it. Control groups and target monitors use the same layout
 controls. Arrangements are saved per game and section and restored when the app
-reopens. **Reset layout** restores the section default.
+reopens. The reset button in the toolbar restores the section default. Panes
+cannot be resized below a readable minimum.
 
-The target health, poise tracker, and activity panels have a pop-out icon.
-Every pane can also be detached by dragging its header outside the window.
+Values show the live game value as the field placeholder. Type a new value and
+press **Enter** (the **Set** button appears once you type); stats also have
+**−**/**+** steppers that apply immediately. One-shot actions such as Die or
+Rest are buttons at the top of the actions pane. Hover a row to reveal the
+terminal button that copies its CLI command.
+
+Hover a pane header to reveal its pop-out button, or press **Ctrl+Shift+O** to
+pop out the focused pane (and to dock it again from its own window). Every pane
+can also be detached by dragging its header outside the window.
 Press **Escape** to cancel a drag. Detached panes keep their original game and
 feature context while you use other sections. Close a detached window or use
 its dock icon to return it to the workspace.
