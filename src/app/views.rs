@@ -872,6 +872,7 @@ impl Desktop {
         let palette = self.palette.as_ref()?;
         let query = palette.query.clone();
         let selected = palette.selected;
+        let history = palette.history;
         let rows: Vec<_> = palette
             .matched
             .iter()
@@ -977,14 +978,22 @@ impl Desktop {
                                 .child(results),
                         )
                         .child(
-                            row()
-                                .justify_between()
+                            column()
+                                .gap_2()
                                 .px_4()
                                 .py_2()
                                 .border_t_1()
                                 .border_color(rgb(BORDER))
-                                .child(muted("↑ ↓  Navigate     Enter  Open"))
-                                .child(muted("Esc  Close")),
+                                .child(
+                                    row()
+                                        .justify_between()
+                                        .child(muted("↑ ↓  Navigate     Enter  Open"))
+                                        .child(muted("Esc  Close")),
+                                )
+                                .when(!history, |footer| footer.child(
+                                    muted("# Library: bosses, checkpoints, items    @ Games    > Commands")
+                                        .text_size(px(12.)),
+                                )),
                         ),
                 )
                 .on_mouse_up(MouseButton::Left, move |_, _, _| {
