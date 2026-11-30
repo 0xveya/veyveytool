@@ -16,6 +16,6 @@ members = ["crates/core"]
 resolver = "3"
 
 [workspace.dependencies]
-gubtool-bindings = { git = "ssh://git@github.com/0xveya/gubtool-fork.git", rev = "4ccfeb12deef142217f8d9a76aced3a0d7f7de9e" }
-gubtool-tui = { package = "tui", git = "ssh://git@github.com/0xveya/gubtool-fork.git", rev = "4ccfeb12deef142217f8d9a76aced3a0d7f7de9e" }
-shared = { git = "ssh://git@github.com/0xveya/gubtool-fork.git", rev = "4ccfeb12deef142217f8d9a76aced3a0d7f7de9e" }
+gubtool-bindings = { git = "ssh://git@github.com/0xveya/gubtool-fork.git", rev = "01dd2557e495fe3c1074d52d4c7efca8bb0201db" }
+gubtool-tui = { package = "tui", git = "ssh://git@github.com/0xveya/gubtool-fork.git", rev = "01dd2557e495fe3c1074d52d4c7efca8bb0201db" }
+shared = { git = "ssh://git@github.com/0xveya/gubtool-fork.git", rev = "01dd2557e495fe3c1074d52d4c7efca8bb0201db" }

@@ -82,13 +82,43 @@ Practice tabs have fixed **Alt+Shift+1–9** shortcuts in their displayed order:
 
 Jumps briefly flash the destination border. Navigation history remembers the last focused field, so jumping from a Health input to Travel and back restores that input and its draft. **Ctrl+K** also finds individual controls (including HP) and Settings sections; selecting a Settings section scrolls to it.
 
-Dark Souls Remastered uses `--game dark-souls-1` (`dsr` is also accepted).
+## Dark Souls Remastered
+
+Use `--game dark-souls-1` (`dsr` is also accepted), or open the player page with:
+
+```nu
+veyveytool open --game dsr --feature player
+```
+
+Keep the game offline, select it in Practice, and use **Scan** to attach. Native
+integration was tested with Steam DSR 1.03.1 under Proton. Older supported layouts
+were not runtime-tested; Disable Events is available only on the verified 1.03.1
+layout. Prepare to Die Edition is not supported. The backend's
+[feature inventory and limits](https://github.com/0xveya/gubtool-fork/blob/main/darksouls1/FEATURE_PARITY.md)
+also describes boss approach and phase constraints; a warp does not complete an
+encounter's prerequisites.
+
 Its native workspace includes player stats, locked-target health and poise, items
 with validated quantities, upgrades and infusions, boss and area travel, menus,
 event shortcuts, noclip and debug drawing. Utility includes two saved-position
 slots, which last until the next attachment and can restore across maps.
 Noclip uses normal movement, Space to rise and Left Ctrl to descend. DS1 includes event logging with duplicate display, flag filtering, exclusion,
-clear and export. It has no upstream TUI screen. Prepare to Die Edition is not supported.
+clear and export. It has no upstream TUI screen.
+
+Utility's openable menus include **Level Up**, **Attunement**, **Weapon Upgrade**,
+**Armor Upgrade**, **Bonfire Menu**, bottomless box and feed, with a separate merchant
+selector. Item spawning has nine categories, quantity/upgrade/infusion validation,
+and serial category spawning with progress and cancellation. Weapons spawn one
+each; other category items use their catalog stack sizes.
+
+Saved-position slots optionally capture HP and stamina. Restore includes those
+values only if **Include HP and stamina in position slots** was enabled both when
+saving and when restoring.
+Heal over time restores 3.3% of maximum HP every 64 ms, rounded down. New-game
+options can grant a selected weapon and set NG to 7 once the new character is
+ready. Selected character flags are reapplied after loading; All No Damage waits
+until the game is ready, travel turns noclip off, and Disable Events clears on
+unload.
 
 DS1 global shortcuts use the resident workspace when it is open. Select the game,
 attach to its process, and copy an action from the command palette. All 23
