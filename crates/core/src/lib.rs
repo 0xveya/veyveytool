@@ -3,6 +3,7 @@
 //! Game memory is process-global in Gubtool. Consumers must serialize attachment,
 //! polling and actions, and keep a Tokio runtime active while attached.
 pub mod action;
+pub mod acts;
 pub mod catalog;
 pub mod config;
 pub mod connection;
@@ -21,6 +22,7 @@ pub mod keybind;
 pub mod layout;
 pub mod search;
 pub mod service;
+pub mod share;
 pub mod sidebar;
 pub mod utility;
 pub mod workspace;

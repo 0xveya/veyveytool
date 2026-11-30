@@ -8442,9 +8442,11 @@ name = "veyveytool-core"
 version = "0.1.0"
 dependencies = [
  "anyhow",
+ "base64",
  "bitflags 2.13.2",
  "clap",
  "dirs 6.0.0",
+ "flate2",
  "gubtool-bindings",
  "serde",
  "serde_json",
