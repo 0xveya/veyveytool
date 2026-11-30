@@ -1,5 +1,5 @@
 use super::*;
-use gpui::component::switch::Switch;
+use gpui::component::{ElementExt as _, switch::Switch};
 use std::{cell::Cell, rc::Rc};
 use veyveytool_core::game::Command;
 use veyveytool_core::{
@@ -13,6 +13,80 @@ pub(super) struct Drag {
     pane: Pane,
     position: Point<Pixels>,
     target: Option<(Pane, bool, bool)>,
+    origin: Point<Pixels>,
+    active: bool,
+    layout: Layout<Pane>,
+    hitboxes: Vec<(Pane, Bounds<Pixels>)>,
+    from: Vec<(Pane, Bounds<Pixels>)>,
+    to: Vec<(Pane, Bounds<Pixels>)>,
+    changed: std::time::Instant,
+    area: Bounds<Pixels>,
+    narrow: bool,
+}
+
+impl Drag {
+    fn progress(&self) -> f32 {
+        let t = (self.changed.elapsed().as_secs_f32() / 0.14).min(1.);
+        1. - (1. - t).powi(3)
+    }
+
+    fn geometry(&self) -> Vec<(Pane, Bounds<Pixels>)> {
+        let t = self.progress();
+        self.to
+            .iter()
+            .map(|(pane, to)| {
+                let from = self
+                    .from
+                    .iter()
+                    .find(|(p, _)| p == pane)
+                    .map(|(_, b)| b)
+                    .unwrap_or(to);
+                (
+                    *pane,
+                    Bounds {
+                        origin: point(
+                            from.origin.x + (to.origin.x - from.origin.x) * t,
+                            from.origin.y + (to.origin.y - from.origin.y) * t,
+                        ),
+                        size: size(
+                            from.size.width + (to.size.width - from.size.width) * t,
+                            from.size.height + (to.size.height - from.size.height) * t,
+                        ),
+                    },
+                )
+            })
+            .collect()
+    }
+}
+
+fn pane_rects(
+    layout: &Layout<Pane>,
+    bounds: Bounds<Pixels>,
+    output: &mut Vec<(Pane, Bounds<Pixels>)>,
+) {
+    match layout {
+        Layout::Pane { value } => output.push((*value, bounds)),
+        Layout::Split {
+            horizontal,
+            ratio,
+            a,
+            b,
+        } => {
+            let mut first = bounds;
+            let mut second = bounds;
+            if *horizontal {
+                first.size.height = bounds.size.height * *ratio;
+                second.origin.y += first.size.height + px(5.);
+                second.size.height = (bounds.size.height - first.size.height - px(5.)).max(px(0.));
+            } else {
+                first.size.width = bounds.size.width * *ratio;
+                second.origin.x += first.size.width + px(5.);
+                second.size.width = (bounds.size.width - first.size.width - px(5.)).max(px(0.));
+            }
+            pane_rects(a, first, output);
+            pane_rects(b, second, output);
+        }
+    }
 }
 pub(super) struct Resize {
     context: FeatureContext,
@@ -74,7 +148,44 @@ impl Desktop {
                     layout.clone()
                 }
             });
-        let content = if let Some(layout) = layout {
+        let preview = self
+            .drag
+            .as_ref()
+            .filter(|drag| drag.context == context && drag.active)
+            .map(|drag| (drag.pane, drag.geometry(), drag.area, drag.progress() < 1.));
+        let content = if let Some((source, geometry, area, animating)) = preview {
+            if animating {
+                window.request_animation_frame();
+            }
+            let mut panes = div().relative().size_full();
+            for (pane, bounds) in geometry {
+                let body = if pane == source {
+                    div()
+                        .size_full()
+                        .rounded_md()
+                        .border_2()
+                        .border_color(rgb(self.appearance.accent()))
+                        .bg(rgba((self.appearance.accent() << 8) | 0x12))
+                        .flex()
+                        .items_center()
+                        .justify_center()
+                        .child(muted("Drop here"))
+                        .into_any_element()
+                } else {
+                    self.pane_view(context, pane, false, window, cx)
+                };
+                panes = panes.child(
+                    div()
+                        .absolute()
+                        .left(bounds.origin.x - area.origin.x)
+                        .top(bounds.origin.y - area.origin.y)
+                        .w(bounds.size.width)
+                        .h(bounds.size.height)
+                        .child(body),
+                );
+            }
+            panes.into_any_element()
+        } else if let Some(layout) = layout {
             self.split_view(context, layout, Vec::new(), window, cx)
         } else {
             muted("Panes opened in separate windows.").into_any_element()
@@ -110,27 +221,39 @@ impl Desktop {
             .or_insert_with(|| Rc::new(Cell::new(Bounds::default())))
             .clone();
         let capture = area.clone();
-        root = root.child(
-            canvas(move |bounds, _, _| capture.set(bounds), |_, _, _, _| {})
-                .absolute()
-                .size_full(),
-        );
-        if let Some(drag) = &self.drag {
-            let bounds = area.get();
+        root = root.on_prepaint(move |bounds, _, _| capture.set(bounds));
+        let ghost = self.drag.as_ref().filter(|drag| drag.active).map(|drag| {
+            let source = drag
+                .hitboxes
+                .iter()
+                .find(|(pane, _)| *pane == drag.pane)
+                .map(|(_, bounds)| *bounds)
+                .unwrap_or(drag.area);
+            let width = source.size.width.min(px(560.));
+            let height = source.size.height.min(px(400.));
+            let offset = drag.origin - source.origin;
+            (
+                drag.pane,
+                point(
+                    drag.position.x - drag.area.origin.x - offset.x.min(width - px(24.)),
+                    drag.position.y - drag.area.origin.y - offset.y,
+                ),
+                width,
+                height,
+            )
+        });
+        if let Some((pane, position, width, height)) = ghost {
+            let content = self.pane_view(context, pane, false, window, cx);
             root = root.child(
-                row()
+                div()
                     .absolute()
-                    .left((drag.position.x - bounds.origin.x + px(14.)).max(px(0.)))
-                    .top((drag.position.y - bounds.origin.y + px(14.)).max(px(0.)))
-                    .p_3()
-                    .gap_2()
-                    .rounded_md()
+                    .left(position.x)
+                    .top(position.y)
+                    .w(width)
+                    .h(height)
                     .shadow_lg()
-                    .bg(rgb(SURFACE))
-                    .border_1()
-                    .border_color(rgb(self.appearance.accent()))
-                    .child(icon("grip"))
-                    .child(drag.pane.label()),
+                    .opacity(0.92)
+                    .child(content),
             );
         }
         root.into_any_element()
@@ -209,16 +332,7 @@ impl Desktop {
                             .overflow_hidden()
                             .child(b),
                     )
-                    .child(
-                        canvas(
-                            move |bounds, _, _| {
-                                capture.set(bounds);
-                            },
-                            |_, _, _, _| {},
-                        )
-                        .absolute()
-                        .size_full(),
-                    )
+                    .on_prepaint(move |bounds, _, _| capture.set(bounds))
                     .into_any_element()
             }
         }
@@ -265,15 +379,10 @@ impl Desktop {
                     )
                     .on_mouse_down(
                         MouseButton::Left,
-                        cx.listener(move |this, event: &MouseDownEvent, _, cx| {
+                        cx.listener(move |this, event: &MouseDownEvent, window, cx| {
                             this.workspace.ensure(context).focused = Some(pane);
                             if !detached {
-                                this.drag = Some(Drag {
-                                    context,
-                                    pane,
-                                    position: event.position,
-                                    target: None,
-                                });
+                                this.begin_drag(context, pane, event.position, window);
                             }
                             cx.notify();
                         }),
@@ -317,7 +426,7 @@ impl Desktop {
             .as_ref()
             .and_then(|d| d.target)
             .is_some_and(|(target, _, _)| target == pane);
-        let mut view = column()
+        let view = column()
             .relative()
             .size_full()
             .bg(rgb(BG))
@@ -331,45 +440,7 @@ impl Desktop {
             .overflow_hidden()
             .child(header)
             .child(body)
-            .child(
-                canvas(move |bounds, _, _| capture.set(bounds), |_, _, _, _| {})
-                    .absolute()
-                    .size_full(),
-            )
-            .opacity(
-                if self
-                    .drag
-                    .as_ref()
-                    .is_some_and(|d| d.context == context && d.pane == pane)
-                {
-                    0.5
-                } else {
-                    1.
-                },
-            );
-        if let Some((target, horizontal, before)) = self.drag.as_ref().and_then(|d| d.target)
-            && target == pane
-        {
-            view = view.child(
-                div()
-                    .absolute()
-                    .border_2()
-                    .border_color(rgb(self.appearance.accent()))
-                    .bg(rgba((self.appearance.accent() << 8) | 0x18))
-                    .when(horizontal, |s| {
-                        s.w_full()
-                            .h(relative(0.5))
-                            .when(before, |s| s.top_0())
-                            .when(!before, |s| s.bottom_0())
-                    })
-                    .when(!horizontal, |s| {
-                        s.h_full()
-                            .w(relative(0.5))
-                            .when(before, |s| s.left_0())
-                            .when(!before, |s| s.right_0())
-                    }),
-            );
-        }
+            .on_prepaint(move |bounds, _, _| capture.set(bounds));
         view.into_any_element()
     }
     fn controls_view(
@@ -941,26 +1012,93 @@ impl Desktop {
         }
         if let Some(drag) = &mut self.drag {
             drag.position = position;
-            drag.target = None;
-            if let Some(layout) = self.workspace.ensure(drag.context).layout.as_ref() {
-                for pane in layout.values() {
-                    if pane == drag.pane {
-                        continue;
-                    }
-                    let key = format!("pane-{:?}-{pane:?}", drag.context);
-                    if let Some(bounds) = self.bounds.get(&key).map(|b| b.get())
-                        && bounds.contains(&position)
-                    {
-                        let x = (position.x - bounds.origin.x) / bounds.size.width;
-                        let y = (position.y - bounds.origin.y) / bounds.size.height;
-                        let horizontal = (y - 0.5).abs() > (x - 0.5).abs();
-                        drag.target =
-                            Some((pane, horizontal, if horizontal { y < 0.5 } else { x < 0.5 }));
-                        break;
-                    }
+            if !drag.active
+                && (position.x - drag.origin.x).abs() + (position.y - drag.origin.y).abs() < px(6.)
+            {
+                return;
+            }
+            drag.active = true;
+            let mut target = None;
+            for (pane, bounds) in &drag.hitboxes {
+                if *pane == drag.pane || !bounds.contains(&position) {
+                    continue;
                 }
+                let x = (position.x - bounds.origin.x) / bounds.size.width;
+                let y = (position.y - bounds.origin.y) / bounds.size.height;
+                let mut horizontal = (y - 0.5).abs() > (x - 0.5).abs();
+                let previous = drag.target.filter(|(previous, _, _)| previous == pane);
+                if let Some((_, axis, _)) = previous
+                    && ((y - 0.5).abs() - (x - 0.5).abs()).abs() < 0.08
+                {
+                    horizontal = axis;
+                }
+                let fraction = if horizontal { y } else { x };
+                let before = previous
+                    .filter(|(_, axis, _)| *axis == horizontal && (fraction - 0.5).abs() < 0.08)
+                    .map(|(_, _, before)| before)
+                    .unwrap_or(fraction < 0.5);
+                target = Some((*pane, horizontal, before));
+                break;
+            }
+            if target != drag.target {
+                drag.from = drag.geometry();
+                drag.to = drag.hitboxes.clone();
+                if let Some((pane, horizontal, before)) = target
+                    && let Some(mut layout) = drag.layout.clone().without(drag.pane)
+                    && layout.split(pane, drag.pane, horizontal, before)
+                {
+                    if drag.narrow {
+                        layout = layout.fit_width(f32::from(drag.area.size.width), 200.);
+                    }
+                    drag.to.clear();
+                    pane_rects(&layout, drag.area, &mut drag.to);
+                }
+                drag.changed = std::time::Instant::now();
+                drag.target = target;
             }
         }
+    }
+    fn begin_drag(
+        &mut self,
+        context: FeatureContext,
+        pane: Pane,
+        position: Point<Pixels>,
+        window: &Window,
+    ) {
+        let Some(layout) = self.workspace.ensure(context).layout.clone() else {
+            return;
+        };
+        let hitboxes: Vec<_> = layout
+            .values()
+            .into_iter()
+            .filter_map(|pane| {
+                self.bounds
+                    .get(&format!("pane-{context:?}-{pane:?}"))
+                    .map(|bounds| (pane, bounds.get()))
+            })
+            .collect();
+        let Some(area) = self
+            .bounds
+            .get(&format!("area-{context:?}"))
+            .map(|bounds| bounds.get())
+        else {
+            return;
+        };
+        self.drag = Some(Drag {
+            context,
+            pane,
+            position,
+            target: None,
+            origin: position,
+            active: false,
+            layout,
+            from: hitboxes.clone(),
+            to: hitboxes.clone(),
+            hitboxes,
+            changed: std::time::Instant::now(),
+            area,
+            narrow: window.viewport_size().width < px(1000.),
+        });
     }
     fn release(&mut self, position: Point<Pixels>, window: &mut Window, cx: &mut Context<Self>) {
         if let Some(resize) = self.resize.take()
@@ -968,7 +1106,7 @@ impl Desktop {
         {
             self.status = error.to_string();
         }
-        if let Some(drag) = self.drag.take() {
+        if let Some(drag) = self.drag.take().filter(|drag| drag.active) {
             if let Some((target, horizontal, before)) = drag.target {
                 let f = self.workspace.ensure(drag.context);
                 if f.move_pane(drag.pane, target, horizontal, before)
