@@ -24,14 +24,14 @@ pub fn entries(game: Game, library: Library) -> Vec<Entry> {
     match game {
         Game::DarkSouls1 => {
             if library == Library::Categories {
-                DS1_CATEGORIES
+                ds1::resources::ItemGroup::ALL
                     .iter()
-                    .map(|(_, label)| Entry::new(*label, ""))
+                    .map(|group| Entry::new(group.name(), ""))
                     .collect()
             } else {
                 ds1::resources::ITEMS
                     .iter()
-                    .map(|item| Entry::new(item.name, ds1_category(item.category)))
+                    .map(|item| Entry::new(item.name, item.group.name()))
                     .collect()
             }
         }
@@ -53,6 +53,9 @@ pub struct Options {
 }
 
 pub fn options(game: Game, library: Library, index: usize, modifier: Option<usize>) -> Options {
+    if library == Library::Categories && game == Game::DarkSouls1 {
+        return Options { hint: Some("One of each weapon, full stacks for other groups. Serial spawning with 10 ms between items; cancel at any time.".into()), ..Options::default() };
+    }
     if library == Library::Categories {
         return Options {
             quantity: true,
@@ -171,22 +174,9 @@ pub fn execute(action: &Action) -> Result<()> {
     match action.game {
         Game::DarkSouls1 => {
             if category {
-                let (category, _) = DS1_CATEGORIES.get(index).context("Choose a category")?;
-                let requests = ds1::resources::ITEMS
-                    .iter()
-                    .filter(|item| item.category == *category)
-                    .map(|item| {
-                        item.spawn_request(
-                            quantity.min(item.stack_size),
-                            upgrade.min(ds1_max_upgrade(item, ds1::item::Infusion::Normal)),
-                            ds1::item::Infusion::Normal,
-                        )
-                    })
-                    .collect::<Result<Vec<_>>>()?;
-                for request in requests {
-                    request.spawn()?;
-                }
-                return Ok(());
+                bail!(
+                    "Start category spawning through the resident game service for progress and cancellation"
+                );
             }
             let item = &ds1::resources::ITEMS[index];
             let infusions = ds1_infusions(item);
@@ -294,7 +284,7 @@ pub fn count(game: Game, library: Library) -> usize {
     match game {
         Game::DarkSouls1 => {
             if library == Library::Categories {
-                DS1_CATEGORIES.len()
+                ds1::resources::ItemGroup::ALL.len()
             } else {
                 ds1::resources::ITEMS.len()
             }
@@ -306,19 +296,25 @@ pub fn count(game: Game, library: Library) -> usize {
     }
 }
 
-const DS1_CATEGORIES: &[(ds1::item::ItemCategory, &str)] = &[
-    (ds1::item::ItemCategory::Weapon, "Weapons"),
-    (ds1::item::ItemCategory::Armor, "Armor"),
-    (ds1::item::ItemCategory::Ring, "Rings"),
-    (ds1::item::ItemCategory::Goods, "Goods"),
-];
-
-fn ds1_category(category: ds1::item::ItemCategory) -> &'static str {
-    DS1_CATEGORIES
+pub fn ds1_category_requests(index: usize) -> Result<Vec<ds1::item::ItemSpawnRequest>> {
+    let group = *ds1::resources::ItemGroup::ALL
+        .get(index)
+        .context("Choose a category")?;
+    ds1::resources::ITEMS
         .iter()
-        .find(|(value, _)| *value == category)
-        .unwrap()
-        .1
+        .filter(|item| item.group == group)
+        .map(|item| {
+            item.spawn_request(
+                if group == ds1::resources::ItemGroup::Weapons {
+                    1
+                } else {
+                    item.stack_size
+                },
+                0,
+                ds1::item::Infusion::Normal,
+            )
+        })
+        .collect()
 }
 
 fn ds1_infusions(item: &ds1::resources::Item) -> Vec<(ds1::item::Infusion, &'static str)> {

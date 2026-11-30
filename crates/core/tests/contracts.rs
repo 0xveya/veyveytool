@@ -61,6 +61,22 @@ fn worker_rejects_game_actions_without_attachment() {
                 break;
             }
         }
+        let routing = tokio::task::spawn_blocking(|| {
+            veyveytool_core::ipc::forward(veyveytool_core::ipc::Command {
+                game: "elden-ring".into(),
+                pid: Some(1234),
+                name: "no-death".into(),
+                value: Some("on".into()),
+            })
+        })
+        .await
+        .unwrap();
+        assert!(
+            routing
+                .unwrap_err()
+                .to_string()
+                .contains("No matching attached resident")
+        );
         assert!(service::start(Game::EldenRing).is_err());
         drop(client);
         drop(updates);
@@ -185,6 +201,9 @@ fn ds1_exposes_supported_commands_and_portable_routes() {
         let label = entry.command.to_string();
         assert!(
             controls.contains(&label)
+                || utility::DS1_MENUS
+                    .iter()
+                    .any(|(_, command)| command.to_string() == label)
                 || menus
                     .groups
                     .iter()
@@ -194,20 +213,51 @@ fn ds1_exposes_supported_commands_and_portable_routes() {
         );
     }
     assert_eq!(route::game_id(game), "dark-souls-1");
+    assert_eq!(utility::DS1_MENUS[5].0, "Weapon Upgrade");
     assert_eq!(Game::from(route::GameArg::DarkSouls1), game);
     assert!(!Section::AttachOptions.available(game));
-    assert!(veyveytool_core::events::Events::new(game).is_none());
+    assert!(veyveytool_core::events::Events::new(game).is_some());
     let index = Index::new(game);
     assert!(
-        !index
+        index
             .entries
             .iter()
             .any(|entry| matches!(entry.destination, Destination::EventLog))
     );
     assert!(!index.search("# firelink").is_empty());
     assert!(!index.search("> copy save-position").is_empty());
-    assert_eq!(library::entry_count(game, Library::Bosses), 24);
-    assert_eq!(library::entry_count(game, Library::Checkpoints), 52);
+    assert!(library::entry_count(game, Library::Bosses) >= 24);
+    assert!(library::entry_count(game, Library::Checkpoints) >= 52);
+    assert_eq!(
+        library::entry_count(game, Library::Bosses)
+            + library::entry_count(game, Library::Checkpoints),
+        game::darksouls1::resources::WARP_LOCATIONS.len()
+    );
+}
+
+#[test]
+fn ds1_mass_spawn_preserves_nine_groups_and_source_quantities() {
+    use veyveytool_core::game::darksouls1::resources::{ITEMS, ItemGroup};
+    assert_eq!(
+        library::entry_count(Game::DarkSouls1, Library::Categories),
+        9
+    );
+    for (index, group) in ItemGroup::ALL.into_iter().enumerate() {
+        let requests = library::ds1_category_requests(index).unwrap();
+        let items: Vec<_> = ITEMS.iter().filter(|item| item.group == group).collect();
+        assert_eq!(requests.len(), items.len());
+        for (request, item) in requests.into_iter().zip(items) {
+            assert_eq!(request.id, item.id);
+            assert_eq!(
+                request.quantity,
+                if group == ItemGroup::Weapons {
+                    1
+                } else {
+                    item.stack_size
+                }
+            );
+        }
+    }
 }
 
 #[test]

@@ -432,7 +432,7 @@ impl Desktop {
         }
         view.into_any_element()
     }
-    fn settings_view(&mut self, window: &Window, cx: &mut Context<Self>) -> AnyElement {
+    fn settings_view(&mut self, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
         let scroll = self.scrolls.entry("settings".into()).or_default().clone();
         let mut page = column().gap_5().p_6().child(self.heading("Settings", 26.));
         let mut themes = row().gap_3();
@@ -541,6 +541,9 @@ impl Desktop {
                 )
                 .child(div().flex_1().when(!wide, |s| s.w_full()).child(practice)),
         );
+        if self.context().game == Game::DarkSouls1 {
+            page = page.child(self.ds1_shortcuts_view(window, cx));
+        }
         div()
             .id("settings-page")
             .flex_1()
@@ -550,6 +553,91 @@ impl Desktop {
             .vertical_scrollbar(&scroll)
             .child(page)
             .into_any_element()
+    }
+    fn ds1_shortcuts_view(&mut self, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
+        use veyveytool_core::{
+            ds1_practice::{Action as Practice, Preference},
+            hotkey::SHORTCUTS,
+        };
+        let context = self.context();
+        let scroll = self.scrolls.entry("settings".into()).or_default().clone();
+        let mut content = column().id("settings-ds1-shortcuts").on_prepaint(self.settings_anchor("DS1 shortcuts", scroll, cx)).gap_3().p_5().rounded_lg().bg(rgb(SURFACE)).border_1().border_color(rgb(BORDER))
+            .child(label("Dark Souls Remastered global shortcuts").text_size(px(18.)))
+            .child(muted("Bindings run only while DSR is foreground and this workspace is attached. Use Ctrl, Alt, Shift, Super and a letter, digit or F1–F24. Empty clears a binding."))
+            .child(self.button("ds1-shortcut-enable", if self.snapshot.ds1_settings.global_hotkeys { "Disable global hotkeys" } else { "Enable global hotkeys" }, Action::Ds1Practice(Practice::Toggle(Preference::GlobalHotkeys)), self.pending.is_none(), cx));
+        for (index, (name, title)) in SHORTCUTS.iter().enumerate() {
+            let mut line = row().gap_3().items_center().child(label(*title).flex_1());
+            if let Some((edit_index, value, conflict)) = self
+                .hotkey_edit
+                .clone()
+                .filter(|(edit_index, _, _)| *edit_index == index)
+            {
+                line = line
+                    .child(
+                        self.input(context, Field::Hotkey, value, "Ctrl+Alt+F1", window, cx)
+                            .w(px(200.)),
+                    )
+                    .child(self.button(
+                        format!("confirm-hotkey-{edit_index}"),
+                        if conflict {
+                            "Replace binding"
+                        } else {
+                            "Confirm"
+                        },
+                        Action::ConfirmHotkey(conflict),
+                        self.pending.is_none(),
+                        cx,
+                    ))
+                    .child(self.button(
+                        format!("cancel-hotkey-{edit_index}"),
+                        "Cancel",
+                        Action::CancelHotkey,
+                        true,
+                        cx,
+                    ));
+            } else {
+                let argument = veyveytool_core::game::commands(Game::DarkSouls1)
+                    .get_command(name)
+                    .and_then(veyveytool_core::action::template_value);
+                line = line
+                    .child(
+                        self.button(
+                            format!("copy-hotkey-{index}"),
+                            "Copy command",
+                            Action::Go(Destination::Copy(search::cli(
+                                Game::DarkSouls1,
+                                name,
+                                argument,
+                            ))),
+                            true,
+                            cx,
+                        )
+                        .ghost(),
+                    )
+                    .child(muted(
+                        self.snapshot
+                            .ds1_settings
+                            .hotkeys
+                            .get(*name)
+                            .cloned()
+                            .unwrap_or_else(|| "Unbound".into()),
+                    ))
+                    .child(self.button(
+                        format!("edit-hotkey-{index}"),
+                        "Edit",
+                        Action::EditHotkey(index),
+                        self.pending.is_none(),
+                        cx,
+                    ));
+            }
+            content = content.child(line);
+        }
+        content = content.child(muted("Apply explicitly installs one managed include in Niri config and keeps a backup. Existing desktop bindings take precedence. Reapply after edits; disabling above takes effect immediately. Other desktops can use exported commands with their shortcut settings."))
+            .child(row().gap_3().flex_wrap()
+                .child(self.button("ds1-export-hotkeys", "Export Niri bindings", Action::Ds1Practice(Practice::ExportHotkeys), self.pending.is_none(), cx))
+                .child(self.button("ds1-apply-hotkeys", "Apply to Niri", Action::Ds1Practice(Practice::ApplyNiri { remove: false }), self.pending.is_none(), cx))
+                .child(self.button("ds1-remove-hotkeys", "Remove Niri include", Action::Ds1Practice(Practice::ApplyNiri { remove: true }), self.pending.is_none(), cx)));
+        content.into_any_element()
     }
     fn practice_view(&mut self, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
         let context = self.context();
@@ -602,7 +690,11 @@ impl Desktop {
                     .gap_2()
                     .child(div().w(px(190.)).child(game_picker))
                     .child(muted(if self.snapshot.connection.is_some() {
-                        "Attached"
+                        if context.game == Game::DarkSouls1 && !self.snapshot.ds1_ready {
+                            "Attached · Loading / menu"
+                        } else {
+                            "Attached"
+                        }
                     } else {
                         "Disconnected"
                     }))
@@ -724,7 +816,7 @@ impl Desktop {
                         .child(div().w(px(300.)).child(search)),
                 );
             }
-            Section::Events if veyveytool_core::events::available(context.game) => {
+            Section::Events => {
                 let mut tabs = row()
                     .gap_2()
                     .child(
@@ -736,9 +828,7 @@ impl Desktop {
                             .selected(self.workspace.feature().show_event_log),
                     )
                     .child(div().flex_1());
-                if !self.workspace.feature().show_event_log {
-                    tabs = tabs.child(div().w(px(300.)).child(search));
-                }
+                tabs = tabs.child(div().w(px(300.)).child(search));
                 page = page.child(tabs);
             }
             Section::Diagnostics | Section::Help => {}
@@ -816,14 +906,14 @@ impl Desktop {
                         "Start logging"
                     },
                     Action::Log(Log::Toggle),
-                    self.ready(),
+                    self.connected(),
                     cx,
                 ))
                 .child(self.button(
                     "log-clear",
                     "Clear",
                     Action::Log(Log::Clear),
-                    self.ready() && !self.snapshot.events.is_empty(),
+                    self.connected() && !self.snapshot.events.is_empty(),
                     cx,
                 ))
                 .child(self.button(
@@ -834,24 +924,48 @@ impl Desktop {
                         "Show duplicates"
                     },
                     Action::Log(Log::Duplicates),
-                    self.ready(),
+                    self.connected(),
                     cx,
                 ))
                 .child(self.button(
                     "log-export",
                     "Export",
                     Action::Log(Log::Export),
-                    self.ready() && !self.snapshot.events.is_empty(),
+                    self.connected() && !self.snapshot.events.is_empty(),
                     cx,
                 )),
         );
-        for (time, flag, state) in &self.snapshot.events {
+        let filter = self.workspace.feature().filter.trim().to_lowercase();
+        for (index, (time, flag, state)) in self
+            .snapshot
+            .events
+            .iter()
+            .enumerate()
+            .filter(|(_, (time, flag, state))| {
+                let text = format!(
+                    "{time} {flag} {}",
+                    if *state { "set true" } else { "clear false" }
+                );
+                filter.split_whitespace().all(|word| text.contains(word))
+            })
+            .take(60)
+        {
             view = view.child(
                 row()
                     .gap_4()
                     .child(label(time.clone()).w(px(100.)))
                     .child(label(flag.to_string()).flex_1())
-                    .child(if *state { "Set" } else { "Clear" }),
+                    .child(if *state { "Set" } else { "Clear" })
+                    .child(
+                        self.button(
+                            format!("exclude-{index}"),
+                            "Exclude flag",
+                            Action::Log(Log::Exclude(*flag)),
+                            self.connected(),
+                            cx,
+                        )
+                        .ghost(),
+                    ),
             );
         }
         if self.snapshot.events.is_empty() {

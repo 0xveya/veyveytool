@@ -109,9 +109,6 @@ impl Index {
             ("Gubtool terminal tools", Destination::Terminal),
             ("Event log", Destination::EventLog),
         ] {
-            if matches!(destination, Destination::EventLog) && !crate::events::available(game) {
-                continue;
-            }
             add(label.into(), "Command".into(), destination, '>');
         }
         for appearance in Appearance::ALL {
@@ -136,6 +133,29 @@ impl Index {
                     format!("Copy {}", entry.name),
                     "CLI hotkey template".into(),
                     Destination::Copy(cli(game, entry.name, action::template_value(entry.command))),
+                    '>',
+                );
+            }
+        }
+        if game == Game::DarkSouls1 {
+            add(
+                "Settings · DS1 shortcuts".into(),
+                "Editable global bindings and Niri registration".into(),
+                Destination::Settings("DS1 shortcuts"),
+                ' ',
+            );
+            for (name, label) in crate::hotkey::SHORTCUTS
+                .iter()
+                .copied()
+                .chain([("heal-over-time-toggle", "Heal over time")])
+            {
+                let argument = crate::game::commands(game)
+                    .get_command(name)
+                    .and_then(action::template_value);
+                add(
+                    format!("Copy {label} shortcut"),
+                    "Resident CLI hotkey template".into(),
+                    Destination::Copy(cli(game, name, argument)),
                     '>',
                 );
             }

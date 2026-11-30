@@ -59,6 +59,16 @@ enum Command {
 
 #[derive(Subcommand)]
 enum GameCommand {
+    /// Run a resident DS1 action only while the game is foreground (Niri).
+    Shortcut {
+        #[arg(long, value_enum)]
+        game: GameArg,
+        #[arg(long)]
+        pid: Option<u32>,
+        name: String,
+        #[arg(allow_negative_numbers = true)]
+        argument: Option<String>,
+    },
     /// List command names and argument forms for a game.
     List {
         #[arg(long, value_enum)]
@@ -80,6 +90,15 @@ enum GameCommand {
 fn main() -> anyhow::Result<()> {
     let cli = Cli::parse();
     match cli.command {
+        Some(Command::GameActions {
+            action:
+                GameCommand::Shortcut {
+                    game,
+                    pid,
+                    name,
+                    argument,
+                },
+        }) => hotkey::shortcut(game.into(), pid, &name, argument),
         Some(Command::Keybind { action }) => keybind::run(action),
         Some(Command::GameActions {
             action: GameCommand::List { game },

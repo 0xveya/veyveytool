@@ -2,6 +2,31 @@ use crate::action::{argument, prepare};
 use anyhow::{Context, Result, ensure};
 use gubtool_bindings::{Game, attached, commands};
 
+/// Compositor dispatch is foreground-only and always uses the resident session.
+pub fn shortcut(game: Game, pid: Option<u32>, name: &str, value: Option<String>) -> Result<()> {
+    ensure!(
+        game == Game::DarkSouls1,
+        "Foreground shortcuts currently support DS1"
+    );
+    ensure!(
+        crate::ds1_practice::Settings::load()?.global_hotkeys,
+        "DS1 global hotkeys are disabled"
+    );
+    if !crate::ds1_hotkeys::foreground_game()? {
+        return Ok(());
+    }
+    ensure!(
+        crate::ipc::forward(crate::ipc::Command {
+            game: crate::route::game_id(game).into(),
+            pid,
+            name: name.into(),
+            value
+        })?,
+        "Open veyveytool and attach to DS1 before using global shortcuts"
+    );
+    Ok(())
+}
+
 pub fn list(game: Game) {
     let mut entries = commands(game).entries().iter().collect::<Vec<_>>();
     entries.sort_unstable_by_key(|entry| entry.name);
@@ -10,9 +35,49 @@ pub fn list(game: Game) {
             println!("{:<36} {:<16} {}", entry.name, argument, entry.command);
         }
     }
+    if game == Game::DarkSouls1 {
+        for (name, label) in SHORTCUTS.iter().copied().chain([
+            ("heal-over-time-toggle", "Heal over time"),
+            ("target-hp-percent", "Target HP percentage"),
+        ]) {
+            if commands(game).get_command(name).is_none() {
+                println!(
+                    "{:<36} {:<16} {}",
+                    name,
+                    if name == "target-hp-percent" {
+                        "0..100"
+                    } else {
+                        ""
+                    },
+                    label
+                );
+            }
+        }
+    }
 }
 
 pub fn run(game: Game, pid: Option<u32>, name: &str, value: Option<String>) -> Result<()> {
+    ensure!(
+        game != Game::DarkSouls1 || crate::ds1_practice::Settings::load()?.global_hotkeys,
+        "DS1 global command hotkeys are disabled in Practice settings"
+    );
+    if crate::ipc::forward(crate::ipc::Command {
+        game: crate::route::game_id(game).into(),
+        pid,
+        name: name.into(),
+        value: value.clone(),
+    })? {
+        return Ok(());
+    }
+    let practice = if game == Game::DarkSouls1 {
+        practice_action(name, value.as_deref())?
+    } else {
+        None
+    };
+    ensure!(
+        practice.is_none() && (game != Game::DarkSouls1 || !requires_resident(name)),
+        "This action needs a resident workspace. Open veyveytool and attach to the game first"
+    );
     let command = commands(game)
         .get_command(name)
         .filter(|command| argument(command).is_some())
@@ -52,5 +117,77 @@ pub fn run(game: Game, pid: Option<u32>, name: &str, value: Option<String>) -> R
         Game::Bloodborne => gubtool_bindings::bloodborne::init(),
         Game::EldenRing => gubtool_bindings::eldenring::init(),
     }
+    ensure!(
+        game != Game::DarkSouls1
+            || name != "all-no-damage"
+            || gubtool_bindings::darksouls1::state::snapshot()?.ready,
+        "Wait for loading/fade-in, or use a resident workspace for deferred All No Damage"
+    );
     operation()
+}
+
+/// SilkySouls' 23 global actions, using the same resident worker as the native UI.
+pub const SHORTCUTS: &[(&str, &str)] = &[
+    ("save-position", "Save position 1"),
+    ("save-position2", "Save position 2"),
+    ("restore-position", "Restore position 1"),
+    ("restore-position2", "Restore position 2"),
+    ("rtsr", "RTSR health"),
+    ("no-death", "No death"),
+    ("one-shot", "One shot"),
+    ("restore-casts", "Restore spell casts"),
+    ("animation-speed-toggle", "Toggle desired animation speed"),
+    ("animation-speed-increase", "Increase animation speed"),
+    ("animation-speed-decrease", "Decrease animation speed"),
+    ("disable-ai", "Disable enemy AI"),
+    ("all-no-death", "All no death"),
+    ("all-no-damage", "All no damage"),
+    ("target-options-toggle", "Enable target options"),
+    ("resistance-overlay-toggle", "Show all resistances"),
+    ("target-no-damage", "Freeze target HP"),
+    ("target-disable-ai", "Disable target AI"),
+    ("target-speed-increase", "Increase target speed"),
+    ("target-speed-decrease", "Decrease target speed"),
+    ("quitout", "Quitout"),
+    ("no-clip", "Noclip"),
+    ("warp-selected", "Warp to selected destination"),
+];
+
+pub fn practice_action(
+    name: &str,
+    value: Option<&str>,
+) -> Result<Option<crate::ds1_practice::Action>> {
+    use crate::ds1_practice::{Action, Preference};
+    let action = match name {
+        "animation-speed-toggle" => Action::ToggleSpeed,
+        "animation-speed-increase" => Action::AdjustSpeed(true),
+        "animation-speed-decrease" => Action::AdjustSpeed(false),
+        "target-speed-increase" => Action::AdjustTargetSpeed(true),
+        "target-speed-decrease" => Action::AdjustTargetSpeed(false),
+        "target-options-toggle" => Action::Toggle(Preference::TargetPolling),
+        "resistance-overlay-toggle" => Action::Toggle(Preference::ResistanceOverlay),
+        "heal-over-time-toggle" => Action::Toggle(Preference::HealOverTime),
+        "warp-selected" => Action::WarpSelected,
+        "target-hp-percent" => {
+            let percent: u32 = value
+                .context("Supply target HP percentage 0..100")?
+                .parse()?;
+            ensure!(percent <= 100, "Target HP percentage must be 0..100");
+            return Ok(Some(Action::TargetHp(percent)));
+        }
+        _ => return Ok(None),
+    };
+    ensure!(value.is_none(), "This resident action takes no argument");
+    Ok(Some(action))
+}
+
+fn requires_resident(name: &str) -> bool {
+    matches!(
+        name,
+        "save-position"
+            | "save-position2"
+            | "restore-position"
+            | "restore-position2"
+            | "heal-enemies-on-hit"
+    )
 }

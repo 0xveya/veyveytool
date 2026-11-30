@@ -82,8 +82,18 @@ enum Action {
     Library(FeatureContext, Library),
     Select(FeatureContext, usize),
     RunLibrary(FeatureContext, library::Operation),
+    CancelSpawn,
     Log(veyveytool_core::events::Action),
+    Ds1Practice(veyveytool_core::ds1_practice::Action),
+    EditHotkey(usize),
+    ConfirmHotkey(bool),
+    CancelHotkey,
+    EditAct(u32, u32),
+    ConfirmAct,
+    CancelAct,
     ShowLog(bool),
+    EventRead(FeatureContext),
+    EventWrite(FeatureContext, bool),
     Tool(veyveytool_core::utility::Tool, usize),
     Covenant(u8),
     ResetLayout(FeatureContext),
@@ -97,6 +107,9 @@ enum Field {
     Control(usize),
     Quantity,
     Upgrade,
+    EventId,
+    Hotkey,
+    ActName,
 }
 struct InputEntry {
     state: Entity<InputState>,
@@ -138,6 +151,8 @@ pub(super) struct Desktop {
     modifiers: gpui::Modifiers,
     pending_control: Option<(FeatureContext, usize)>,
     settings_target: Option<&'static str>,
+    hotkey_edit: Option<(usize, String, bool)>,
+    act_edit: Option<(u32, u32, String)>,
     landing: Option<(FeatureContext, Option<usize>, std::time::Instant)>,
 }
 
@@ -158,19 +173,26 @@ pub fn run(tab: Tab, game: Option<Game>, section: Option<Section>) -> anyhow::Re
         Appearance::default()
     });
     let initial_status = errors.join("; ");
+    let geometry = (game == Game::DarkSouls1)
+        .then(veyveytool_core::ds1_practice::WindowGeometry::load)
+        .transpose()?
+        .unwrap_or_default();
     let failure = std::rc::Rc::new(std::cell::RefCell::new(None));
     let report = failure.clone();
     gpui::application().with_assets(Assets).run(move |cx| {
         gpui::init(cx);
         Theme::change(ThemeMode::Dark, None, cx);
         set_theme(appearance, cx);
+        let (width, height) = geometry.dimensions();
+        let bounds = Bounds::centered(None, size(px(width), px(height)), cx);
         let result = gpui::open_window(
             WindowOptions {
-                window_bounds: Some(WindowBounds::Windowed(Bounds::centered(
-                    None,
-                    size(px(1100.), px(720.)),
-                    cx,
-                ))),
+                app_id: Some("veyveytool".into()),
+                window_bounds: Some(if geometry.maximized {
+                    WindowBounds::Maximized(bounds)
+                } else {
+                    WindowBounds::Windowed(bounds)
+                }),
                 window_min_size: Some(size(px(680.), px(440.))),
                 titlebar: Some(TitlebarOptions {
                     title: Some("veyveytool".into()),
@@ -187,8 +209,22 @@ pub fn run(tab: Tab, game: Option<Game>, section: Option<Section>) -> anyhow::Re
                         status = format!("Load layout: {error:#}");
                     }
                     let close = cx.weak_entity();
-                    window.on_window_should_close(cx, move |_, cx| {
+                    window.on_window_should_close(cx, move |window, cx| {
                         let _ = close.update(cx, |this: &mut Desktop, cx| {
+                            if this.context().game == Game::DarkSouls1 {
+                                let bounds = window.window_bounds();
+                                let size = bounds.get_bounds().size;
+                                if let Err(error) =
+                                    (veyveytool_core::ds1_practice::WindowGeometry {
+                                        width: size.width.into(),
+                                        height: size.height.into(),
+                                        maximized: matches!(bounds, WindowBounds::Maximized(_)),
+                                    })
+                                    .save()
+                                {
+                                    eprintln!("Save DS1 window geometry: {error:#}");
+                                }
+                            }
                             this.flush();
                             cx.quit();
                         });
@@ -346,6 +382,8 @@ impl Desktop {
             modifiers: gpui::Modifiers::default(),
             pending_control: None,
             settings_target: None,
+            hotkey_edit: None,
+            act_edit: None,
             landing: None,
         }
     }
@@ -365,6 +403,10 @@ impl Desktop {
         self.workspace.location.context
     }
     fn ready(&self) -> bool {
+        self.connected()
+            && (self.snapshot.game != Some(Game::DarkSouls1) || self.snapshot.ds1_ready)
+    }
+    fn connected(&self) -> bool {
         self.pending.is_none() && self.snapshot.connection.is_some()
     }
     fn go(&mut self, mut location: Location) {
@@ -456,6 +498,13 @@ impl Desktop {
                         });
                         let feature = self.workspace.feature_mut();
                         feature.reveal(library, index);
+                        if section == Section::Travel {
+                            self.request(Request::SelectDestination {
+                                game: self.context().game,
+                                library,
+                                index,
+                            });
+                        }
                         if let Some(scroll) = self.lists.get(&format!("{:?}", self.context())) {
                             scroll.scroll_to_item(0, ScrollStrategy::Top);
                         }
@@ -489,8 +538,7 @@ impl Desktop {
                                 ..self.context()
                             },
                         });
-                        self.workspace.feature_mut().show_event_log =
-                            veyveytool_core::events::available(self.context().game);
+                        self.workspace.feature_mut().show_event_log = true;
                     }
                 }
                 if global_navigation
@@ -617,9 +665,18 @@ impl Desktop {
                 feature.focused =
                     Some(Pane::Browser(veyveytool_core::workspace::BrowserPane::List));
                 window.focus(&self.focus, cx);
+                let destination = (feature.context.game, feature.library, index);
                 feature.modifier = None;
                 feature.affinity = None;
+                if matches!(destination.1, Library::Bosses | Library::Checkpoints) {
+                    self.request(Request::SelectDestination {
+                        game: destination.0,
+                        library: destination.1,
+                        index: destination.2,
+                    });
+                }
             }
+            Action::CancelSpawn => self.request(Request::CancelSpawn),
             Action::RunLibrary(context, operation) => {
                 let feature = self.workspace.ensure(context);
                 if let Some(index) = feature.selected {
@@ -636,11 +693,90 @@ impl Desktop {
                     self.request(Request::Library(action));
                 }
             }
+            Action::EventRead(context) => self.event_action(context, None),
+            Action::EventWrite(context, value) => self.event_action(context, Some(value)),
             Action::Log(action) => self.request(Request::Event(action)),
-            Action::ShowLog(show) => {
-                self.workspace.feature_mut().show_event_log =
-                    show && veyveytool_core::events::available(self.context().game)
+            Action::Ds1Practice(action) => self.request(Request::Ds1Practice(action)),
+            Action::EditAct(battle_id, act) => {
+                self.act_edit = Some((
+                    battle_id,
+                    act,
+                    self.snapshot
+                        .ds1_settings
+                        .act_name(battle_id, act)
+                        .unwrap_or_default()
+                        .into(),
+                ));
+                self.focus_field(Field::ActName, window, cx);
             }
+            Action::CancelAct => self.act_edit = None,
+            Action::ConfirmAct => {
+                if let Some((battle_id, act, name)) = self.act_edit.clone() {
+                    let mut settings = self.snapshot.ds1_settings.clone();
+                    match settings.name_act(battle_id, act, &name) {
+                        Ok(()) => {
+                            self.request(Request::Ds1Practice(
+                                veyveytool_core::ds1_practice::Action::NameAct {
+                                    battle_id,
+                                    act,
+                                    name,
+                                },
+                            ));
+                            self.act_edit = None;
+                        }
+                        Err(error) => self.status = error.to_string(),
+                    }
+                }
+            }
+            Action::EditHotkey(index) => {
+                if let Some((name, _)) = veyveytool_core::hotkey::SHORTCUTS.get(index) {
+                    self.hotkey_edit = Some((
+                        index,
+                        self.snapshot
+                            .ds1_settings
+                            .hotkeys
+                            .get(*name)
+                            .cloned()
+                            .unwrap_or_default(),
+                        false,
+                    ));
+                    self.focus_field(Field::Hotkey, window, cx);
+                }
+            }
+            Action::CancelHotkey => self.hotkey_edit = None,
+            Action::ConfirmHotkey(replace) => {
+                if let Some((index, value, _)) = self.hotkey_edit.clone() {
+                    let mut bindings = self.snapshot.ds1_settings.hotkeys.clone();
+                    let duplicate = veyveytool_core::ds1_hotkeys::combination(&value)
+                        .ok()
+                        .flatten()
+                        .is_some_and(|combo| {
+                            bindings.iter().any(|(name, binding)| {
+                                name != veyveytool_core::hotkey::SHORTCUTS[index].0
+                                    && *binding == combo
+                            })
+                        });
+                    match veyveytool_core::ds1_hotkeys::set(&mut bindings, index, &value, replace) {
+                        Ok(()) => {
+                            self.request(Request::Ds1Practice(
+                                veyveytool_core::ds1_practice::Action::SetHotkey {
+                                    index,
+                                    combination: value,
+                                    replace,
+                                },
+                            ));
+                            self.hotkey_edit = None;
+                        }
+                        Err(error) => {
+                            self.status = error.to_string();
+                            if let Some((_, _, conflict)) = &mut self.hotkey_edit {
+                                *conflict = duplicate;
+                            }
+                        }
+                    }
+                }
+            }
+            Action::ShowLog(show) => self.workspace.feature_mut().show_event_log = show,
             Action::Tool(tool, index) => self.request(Request::Utility(tool, index)),
             Action::Covenant(index) => self.request(Request::Covenant(index)),
             Action::ResetLayout(context) => {
@@ -732,6 +868,8 @@ impl Desktop {
                             Field::Control(index) => {
                                 this.action(Action::Control(context, index, false), window, cx)
                             }
+                            Field::Hotkey => this.action(Action::ConfirmHotkey(false), window, cx),
+                            Field::ActName => this.action(Action::ConfirmAct, window, cx),
                             _ => {}
                         },
                         InputEvent::Focus => {
@@ -764,6 +902,16 @@ impl Desktop {
     fn focus_field(&mut self, field: Field, window: &mut Window, cx: &mut Context<Self>) {
         let context = self.context();
         let value = match field {
+            Field::ActName => self
+                .act_edit
+                .as_ref()
+                .map(|(_, _, value)| value.clone())
+                .unwrap_or_default(),
+            Field::Hotkey => self
+                .hotkey_edit
+                .as_ref()
+                .map(|(_, value, _)| value.clone())
+                .unwrap_or_default(),
             Field::Palette => self
                 .palette
                 .as_ref()
@@ -779,6 +927,8 @@ impl Desktop {
             _ => self.workspace.feature().filter.clone(),
         };
         let placeholder = match field {
+            Field::ActName => "Act name (empty to reset)",
+            Field::Hotkey => "Ctrl+Alt+F1 (empty to unbind)",
             Field::Palette => "Search features, games, commands…",
             Field::Control(_) => "Value",
             _ => "Search",
@@ -791,6 +941,19 @@ impl Desktop {
         });
     }
     fn edit(&mut self, context: FeatureContext, field: Field, value: String) {
+        if matches!(field, Field::ActName) {
+            if let Some((_, _, draft)) = &mut self.act_edit {
+                *draft = value;
+            }
+            return;
+        }
+        if matches!(field, Field::Hotkey) {
+            if let Some((_, draft, conflict)) = &mut self.hotkey_edit {
+                *draft = value;
+                *conflict = false;
+            }
+            return;
+        }
         if matches!(field, Field::Palette) {
             if let Some(palette) = &mut self.palette {
                 palette.query = value;
@@ -828,11 +991,28 @@ impl Desktop {
                     *input = value;
                 }
             }
+            Field::EventId => feature.event_id = value,
             Field::Quantity => feature.quantity = value,
             Field::Upgrade => feature.upgrade = value,
             _ => {}
         }
     }
+    fn event_action(&mut self, context: FeatureContext, value: Option<bool>) {
+        match self
+            .workspace
+            .ensure(context)
+            .event_id
+            .trim()
+            .parse::<u32>()
+        {
+            Ok(id) => self.request(Request::Ds1Practice(match value {
+                Some(state) => veyveytool_core::ds1_practice::Action::WriteEvent(id, state),
+                None => veyveytool_core::ds1_practice::Action::ReadEvent(id),
+            })),
+            Err(error) => self.status = format!("Invalid event flag ID: {error}"),
+        }
+    }
+
     fn button(
         &self,
         id: impl Into<SharedString>,
@@ -1039,9 +1219,7 @@ impl Desktop {
         {
             let context = self.context();
             match context.section {
-                Section::Events if veyveytool_core::events::available(context.game) => {
-                    Some(Action::ShowLog(!self.workspace.feature().show_event_log))
-                }
+                Section::Events => Some(Action::ShowLog(!self.workspace.feature().show_event_log)),
                 Section::Travel | Section::Items => {
                     let next = match self.workspace.feature().library {
                         Library::Checkpoints => Library::Bosses,

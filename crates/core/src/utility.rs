@@ -64,7 +64,17 @@ impl Utility {
         };
         match game {
             Game::DarkSouls1 => {
-                add(Menu, DS1_MENUS.iter().map(ToString::to_string).collect());
+                add(
+                    Menu,
+                    DS1_MENUS.iter().map(|(name, _)| (*name).into()).collect(),
+                );
+                add(
+                    Shop,
+                    darksouls1::menu::SHOPS
+                        .iter()
+                        .map(|shop| shop.name.into())
+                        .collect(),
+                );
             }
             Game::DarkSouls2 => {
                 add(Menu, menus::MENUS.iter().map(ToString::to_string).collect());
@@ -100,7 +110,11 @@ pub fn open(game: Game, tool: Tool, index: usize) -> Result<()> {
     use Tool::*;
     use darksouls2::resources::menus;
     match (game, tool) {
-        (Game::DarkSouls1, Menu) => DS1_MENUS.get(index).context("Choose a menu")?.execute(),
+        (Game::DarkSouls1, Shop) => darksouls1::menu::SHOPS
+            .get(index)
+            .context("Choose a shop")?
+            .open(),
+        (Game::DarkSouls1, Menu) => DS1_MENUS.get(index).context("Choose a menu")?.1.execute(),
         (Game::DarkSouls2, Menu) => {
             darksouls2::menu::open_menu(*menus::MENUS.get(index).context("Choose a menu")?)
         }
@@ -130,9 +144,12 @@ pub fn open(game: Game, tool: Tool, index: usize) -> Result<()> {
     }
 }
 
-const DS1_MENUS: &[&dyn shared::command::UnitCommand] = &[
-    &darksouls1::utility::BottomlessBox,
-    &darksouls1::utility::BonfireMenu,
-    &darksouls1::utility::LevelUpMenu,
-    &darksouls1::utility::FeedMenu,
+pub const DS1_MENUS: &[(&str, &dyn shared::command::UnitCommand)] = &[
+    ("Bottomless Box", &darksouls1::utility::BottomlessBox),
+    ("Bonfire Menu", &darksouls1::utility::BonfireMenu),
+    ("Level Up", &darksouls1::utility::LevelUpMenu),
+    ("Feed", &darksouls1::utility::FeedMenu),
+    ("Attunement", &darksouls1::menu::AttunementMenu),
+    ("Weapon Upgrade", &darksouls1::menu::UpgradeWeaponMenu),
+    ("Armor Upgrade", &darksouls1::menu::UpgradeArmorMenu),
 ];

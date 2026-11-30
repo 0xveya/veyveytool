@@ -416,7 +416,9 @@ impl Desktop {
         let body = match pane {
             Pane::Browser(BrowserPane::List) => self.browser_list(context, window, cx),
             Pane::Browser(BrowserPane::Detail) => self.browser_detail(context, window, cx),
-            Pane::Control(ControlPane::Target(panel)) => self.target_view(context, panel),
+            Pane::Control(ControlPane::Target(panel)) => {
+                self.target_view(context, panel, window, cx)
+            }
             Pane::Control(ControlPane::Tools) => self.tools_view(context, window, cx),
             Pane::Control(kind) => self.controls_view(context, kind, window, cx),
             _ => muted("Pane opened in a separate window.").into_any_element(),
@@ -454,6 +456,10 @@ impl Desktop {
         let filter = feature.filter.to_lowercase();
         let inputs = feature.inputs.clone();
         let ready = self.pending.is_none()
+            && (context.game != Game::DarkSouls1 || self.snapshot.ds1_ready)
+            && (context.game != Game::DarkSouls1
+                || context.section != Section::Target
+                || self.snapshot.ds1_settings.target_polling && self.snapshot.target.is_some())
             && (context.section == Section::AttachOptions
                 || self.snapshot.connection.is_some() && self.snapshot.game == Some(context.game));
         let values = self
@@ -654,6 +660,73 @@ impl Desktop {
                 "No matching controls."
             }));
         }
+        if context.game == Game::DarkSouls1
+            && context.section == Section::Events
+            && kind == ControlPane::Actions
+        {
+            let event_id = self.workspace.ensure(context).event_id.clone();
+            content = content
+                .child(label("Event flag ID"))
+                .child(self.input(
+                    context,
+                    Field::EventId,
+                    event_id,
+                    "Unsigned event ID",
+                    window,
+                    cx,
+                ))
+                .child(
+                    row()
+                        .flex_wrap()
+                        .gap_2()
+                        .child(self.button(
+                            "event-read",
+                            "Read flag",
+                            Action::EventRead(context),
+                            ready,
+                            cx,
+                        ))
+                        .child(self.button(
+                            "event-set",
+                            "Set ON",
+                            Action::EventWrite(context, true),
+                            ready,
+                            cx,
+                        ))
+                        .child(self.button(
+                            "event-clear",
+                            "Set OFF",
+                            Action::EventWrite(context, false),
+                            ready,
+                            cx,
+                        )),
+                );
+            if let Some((id, value)) = self.snapshot.ds1_event {
+                content = content.child(muted(format!(
+                    "Flag {id}: {}",
+                    if value { "ON" } else { "OFF" }
+                )));
+            }
+        }
+        if context.game == Game::DarkSouls1 && context.section == Section::Player {
+            if kind == ControlPane::Stats
+                && let Some(level) = self.snapshot.ds1_soul_level
+            {
+                content = content.child(muted(format!("Soul level: {level}")));
+            }
+            if kind == ControlPane::Actions
+                && let Some(position) = self.snapshot.ds1_position
+            {
+                content = content.child(muted(format!(
+                    "Position: {:.2}, {:.2}, {:.2} · Angle {:.2} · Map {}",
+                    position.coords[0],
+                    position.coords[1],
+                    position.coords[2],
+                    position.angle,
+                    position.block
+                )));
+            }
+        }
         let scroll = self
             .scrolls
             .entry(format!("controls-{context:?}-{kind:?}"))
@@ -794,6 +867,18 @@ impl Desktop {
         };
         let library = feature.library;
         let name = entry.name.clone();
+        let route_hint = (context.game == Game::DarkSouls1 && feature.library == Library::Bosses).then_some(match name.as_str() {
+            "Asylum Demon" => "Arrives on the upper balcony. Drop into the room and let the encounter begin.",
+            "Sif" => "Arrives on the bridge, about 43 m before the fog. Cross into the arena; the first encounter also needs the sword cutscene trigger.",
+            "Stray Demon" => "Arrives upstairs. The return-state floor collapse and drop into the basement are still required.",
+            "Four Kings" => "Equip Covenant of Artorias before dropping into the Abyss. The shared boss health must be depleted; killing one King is not a full clear.",
+            "Ornstein and Smough" => "Defeat one boss, wait for the super phase, then defeat the remaining active boss.",
+            "Bed of Chaos" => "This is a multipart fight. Break both branches and reach the core; destroying an appendage is not a full clear.",
+            "Seath" => "Enter the Crystal Cave encounter and destroy the immortality crystal before attacking Seath.",
+            "Kalameet" => "Arrives in the valley. Use the Kalameet setup shortcut and enter the grounded-fight trigger.",
+            "Gwyn" => "Enter the fog and defeat Gwyn. After his death, wait for the bonfire, then interact with it to complete the ending.",
+            _ => "Boss warps are approaches. Enter the fog or battle trigger, and wait for the full death sequence before leaving.",
+        });
         let detail = entry.detail.clone();
         let quantity = feature.quantity.clone();
         let upgrade = feature.upgrade.clone();
@@ -804,7 +889,27 @@ impl Desktop {
             .gap_4()
             .child(label(name).text_size(px(20.)))
             .child(muted(detail));
+        if let Some(hint) = route_hint {
+            view = view.child(muted(hint));
+        }
         let ready = self.ready() && self.snapshot.game == Some(context.game);
+        if context.game == Game::DarkSouls1 && library == Library::Categories {
+            let progress = &self.snapshot.spawn_progress;
+            view = view
+                .child(muted(format!(
+                    "Spawned {} / {}{}",
+                    progress.done,
+                    progress.total,
+                    if progress.running { " · running" } else { "" }
+                )))
+                .child(self.button(
+                    "cancel-spawn",
+                    "Cancel spawning",
+                    Action::CancelSpawn,
+                    progress.running,
+                    cx,
+                ));
+        }
         if matches!(library, Library::Items | Library::Categories) {
             if let Ok(options) = library::options(context.game, library, index, modifier) {
                 if let Some(hint) = options.hint {
@@ -852,6 +957,23 @@ impl Desktop {
                             window,
                             cx,
                         )));
+                }
+            }
+            if context.game == Game::DarkSouls1 && library == Library::Items {
+                let item = &veyveytool_core::game::darksouls1::resources::ITEMS[index];
+                if item.group == veyveytool_core::game::darksouls1::resources::ItemGroup::Weapons {
+                    view = view.child(
+                        self.button(
+                            "auto-weapon",
+                            "Spawn this weapon on new game",
+                            Action::Ds1Practice(veyveytool_core::ds1_practice::Action::AutoWeapon(
+                                Some(item.id),
+                            )),
+                            self.snapshot.game == Some(context.game),
+                            cx,
+                        )
+                        .selected(self.snapshot.ds1_settings.auto_weapon == Some(item.id)),
+                    );
                 }
             }
             view = view.child(
@@ -940,6 +1062,76 @@ impl Desktop {
                     )),
             );
         }
+        if context.game == Game::DarkSouls1 {
+            use veyveytool_core::ds1_practice::{Action as Practice, Meter, Preference};
+            let settings = self.snapshot.ds1_settings.clone();
+            if self.snapshot.ds1_temporal_aa == Some(true) {
+                view = view.child(muted("Temporal AA is enabled in game and can hide debug drawing. Change AA in the game's graphics settings if needed."));
+            }
+            view = view.child(label("Practice preferences"));
+            for preference in Preference::ALL
+                .into_iter()
+                .chain(Meter::ALL.map(Preference::Meter))
+            {
+                view = view.child(
+                    row()
+                        .gap_2()
+                        .justify_between()
+                        .child(label(preference.label()))
+                        .child(
+                            self.button(
+                                format!("practice-{preference:?}"),
+                                if preference.enabled(&settings) {
+                                    "On"
+                                } else {
+                                    "Off"
+                                },
+                                Action::Ds1Practice(Practice::Toggle(preference)),
+                                self.snapshot.game == Some(context.game),
+                                cx,
+                            )
+                            .selected(preference.enabled(&settings)),
+                        ),
+                );
+            }
+            view = view
+                .child(muted(
+                    "Healing: 3.3% max HP every 64 ms. Enabled flags are reapplied after load. Apply Niri floating-window preferences from Settings.",
+                ))
+                .child(self.button("ds1-shortcut-settings", "Configure global shortcuts and Niri windows", Action::Go(Destination::Settings("DS1 shortcuts")), true, cx))
+                .child(self.button(
+                    "speed-toggle",
+                    "Toggle desired animation speed",
+                    Action::Ds1Practice(Practice::ToggleSpeed),
+                    self.ready(),
+                    cx,
+                ))
+                .child(
+                    row()
+                        .gap_2()
+                        .child(self.button(
+                            "speed-down",
+                            "Speed −0.25",
+                            Action::Ds1Practice(Practice::AdjustSpeed(false)),
+                            self.ready(),
+                            cx,
+                        ))
+                        .child(self.button(
+                            "speed-up",
+                            "Speed +0.25",
+                            Action::Ds1Practice(Practice::AdjustSpeed(true)),
+                            self.ready(),
+                            cx,
+                        )),
+                )
+                .child(self.button(
+                    "auto-weapon-off",
+                    "Disable new-game weapon spawn",
+                    Action::Ds1Practice(Practice::AutoWeapon(None)),
+                    settings.auto_weapon.is_some(),
+                    cx,
+                ));
+        }
         div()
             .id("tools-scroll")
             .flex_1()
@@ -947,22 +1139,97 @@ impl Desktop {
             .child(view)
             .into_any_element()
     }
-    fn target_view(&self, context: FeatureContext, panel: TargetPanel) -> AnyElement {
+    fn target_view(
+        &mut self,
+        context: FeatureContext,
+        panel: TargetPanel,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let target_scroll = self
+            .scrolls
+            .entry(format!("target-{context:?}-{panel:?}"))
+            .or_default()
+            .clone();
+        let content = |view: Div| {
+            if context.game == Game::DarkSouls1 {
+                div()
+                    .relative()
+                    .flex_1()
+                    .min_h_0()
+                    .child(
+                        div()
+                            .id(SharedString::from(format!("target-{panel:?}")))
+                            .h_full()
+                            .overflow_y_scroll()
+                            .track_scroll(&target_scroll)
+                            .child(view),
+                    )
+                    .vertical_scrollbar(&target_scroll)
+                    .into_any_element()
+            } else {
+                view.into_any_element()
+            }
+        };
         let mut view = column().gap_3().p_4();
+        if context.game == Game::DarkSouls1 && panel == TargetPanel::Overview {
+            view = view.child(self.button(
+                "target-polling",
+                if self.snapshot.ds1_settings.target_polling {
+                    "Disable target options"
+                } else {
+                    "Enable target options"
+                },
+                Action::Ds1Practice(veyveytool_core::ds1_practice::Action::Toggle(
+                    veyveytool_core::ds1_practice::Preference::TargetPolling,
+                )),
+                self.pending.is_none() && self.snapshot.game == Some(context.game),
+                cx,
+            ));
+        }
+        if context.game == Game::DarkSouls1 && panel == TargetPanel::Activity {
+            view = view.child(self.button(
+                "repeat-act-off",
+                "Stop repeating",
+                Action::Ds1Practice(veyveytool_core::ds1_practice::Action::RepeatAct(None)),
+                self.connected() && self.snapshot.game == Some(context.game),
+                cx,
+            ));
+        }
         let target = if self.snapshot.game == Some(context.game) {
-            self.snapshot.target.as_ref()
+            self.snapshot.target.clone()
         } else {
             None
         };
         let Some(target) = target else {
-            return view
-                .child(muted("Lock onto a target to inspect it."))
-                .into_any_element();
+            return content(view.child(muted("Lock onto a target to inspect it.")));
         };
         match panel {
             TargetPanel::Overview => {
                 view = view.child(label(target.name.clone()).text_size(px(17.)));
-                if let Some(health) = &target.health {
+                if context.game == Game::DarkSouls1 {
+                    view = view.child(row().flex_wrap().gap_1().children(
+                        [0, 25, 50, 75, 100].map(|percent| {
+                            self.button(
+                                format!("target-hp-{percent}"),
+                                format!("{percent}%"),
+                                Action::Ds1Practice(
+                                    veyveytool_core::ds1_practice::Action::TargetHp(percent),
+                                ),
+                                self.ready(),
+                                cx,
+                            )
+                        }),
+                    ));
+                }
+                if let Some(health) = &target.health
+                    && (context.game != Game::DarkSouls1
+                        || self
+                            .snapshot
+                            .ds1_settings
+                            .meters
+                            .contains(&veyveytool_core::ds1_practice::Meter::Health))
+                {
                     view = view.child(meter("Health", health, 0xf69ac0));
                 }
                 if let Some(distance) = target.distance {
@@ -970,17 +1237,156 @@ impl Desktop {
                 }
             }
             TargetPanel::Poise => {
-                if let Some(poise) = &target.poise {
+                if let Some(poise) = &target.poise
+                    && (context.game != Game::DarkSouls1
+                        || self
+                            .snapshot
+                            .ds1_settings
+                            .meters
+                            .contains(&veyveytool_core::ds1_practice::Meter::Poise))
+                {
                     view = view.child(meter("Poise", poise, 0xf6c785));
-                }
-                if let Some(poise) = target.current_poise {
-                    view = view.child(muted(format!("Poise  {poise:.1}")));
                 }
                 if let Some(posture) = &target.posture {
                     view = view.child(meter("Posture", posture, 0x9ccef8));
                 }
                 if let Some(timer) = target.timer {
                     view = view.child(muted(format!("Recovery  {timer:.2} s")));
+                }
+            }
+            TargetPanel::Resistances => {
+                if self.snapshot.ds1_settings.resistance_overlay {
+                    if self
+                        .snapshot
+                        .ds1_settings
+                        .meters
+                        .contains(&veyveytool_core::ds1_practice::Meter::Health)
+                        && let Some(health) = &target.health
+                    {
+                        view = view.child(meter("Health", health, 0xf69ac0));
+                    }
+                    if self
+                        .snapshot
+                        .ds1_settings
+                        .meters
+                        .contains(&veyveytool_core::ds1_practice::Meter::Poise)
+                    {
+                        if let Some(poise) = &target.poise {
+                            view = view.child(meter("Poise", poise, 0xf6c785));
+                        }
+                        if let Some(timer) = target.timer {
+                            view = view.child(muted(format!("Recovery  {timer:.2} s")));
+                        }
+                    }
+                    for resistance in &target.resistances {
+                        if !self.snapshot.ds1_settings.meters.contains(&resistance.kind) {
+                            continue;
+                        }
+                        if resistance.immune {
+                            view =
+                                view.child(muted(format!("{}  Immune", resistance.kind.label())));
+                        } else if let Some(gauge) = &resistance.gauge {
+                            view = view.child(meter(resistance.kind.label(), gauge, 0x9ccef8));
+                        }
+                    }
+                } else {
+                    view = view.child(muted("Enable resistance meters in Utility."));
+                }
+            }
+            TargetPanel::Activity if context.game == Game::DarkSouls1 => {
+                view = view.child(muted(if target.acts.is_empty() {
+                    "This target has no exported AI acts."
+                } else {
+                    "Available AI acts"
+                }));
+                if !target.acts.is_empty() {
+                    view = view.child(muted("Left-click to repeat. Right-click to name an Act."));
+                }
+                for act in &target.acts {
+                    let Some(battle_id) = target.battle_id else {
+                        continue;
+                    };
+                    let act = *act;
+                    if let Some((_, _, draft)) = self
+                        .act_edit
+                        .clone()
+                        .filter(|(enemy, label, _)| *enemy == battle_id && *label == act)
+                    {
+                        view = view.child(
+                            column()
+                                .flex_shrink_0()
+                                .gap_2()
+                                .p_3()
+                                .border_1()
+                                .border_color(rgb(self.appearance.accent()))
+                                .rounded_md()
+                                .child(label(format!("Name Act {act}")))
+                                .child(
+                                    self.input(
+                                        context,
+                                        Field::ActName,
+                                        draft,
+                                        "Act name (empty to reset)",
+                                        window,
+                                        cx,
+                                    )
+                                    .w_full(),
+                                )
+                                .child(
+                                    row()
+                                        .flex_wrap()
+                                        .gap_2()
+                                        .child(self.button(
+                                            format!("save-act-{act}"),
+                                            "Save name",
+                                            Action::ConfirmAct,
+                                            self.pending.is_none(),
+                                            cx,
+                                        ))
+                                        .child(self.button(
+                                            format!("cancel-act-{act}"),
+                                            "Cancel",
+                                            Action::CancelAct,
+                                            true,
+                                            cx,
+                                        )),
+                                ),
+                        );
+                        continue;
+                    }
+                    let title = self
+                        .snapshot
+                        .ds1_settings
+                        .act_name(battle_id, act)
+                        .map(|name| format!("Act {act} · {name}"))
+                        .unwrap_or_else(|| format!("Repeat Act {act}"));
+                    view = view.child(
+                        div()
+                            .id(SharedString::from(format!("act-row-{act}")))
+                            .flex_shrink_0()
+                            .w_full()
+                            .on_mouse_down(
+                                MouseButton::Right,
+                                cx.listener(move |this, _, window, cx| {
+                                    this.action(Action::EditAct(battle_id, act), window, cx);
+                                    cx.stop_propagation();
+                                }),
+                            )
+                            .child(
+                                self.button(
+                                    format!("repeat-act-{act}"),
+                                    title,
+                                    Action::Ds1Practice(
+                                        veyveytool_core::ds1_practice::Action::RepeatAct(Some(act)),
+                                    ),
+                                    self.ready(),
+                                    cx,
+                                )
+                                .w_full()
+                                .tooltip("Right-click to name this Act")
+                                .selected(target.repeating_act == Some(act)),
+                            ),
+                    );
                 }
             }
             TargetPanel::Activity => {
@@ -995,7 +1401,7 @@ impl Desktop {
                     )));
             }
         }
-        view.into_any_element()
+        content(view)
     }
     fn pointer(&mut self, position: Point<Pixels>) {
         if let Some(resize) = &self.resize {
@@ -1153,8 +1559,31 @@ impl Desktop {
         let close = desktop.downgrade();
         cx.spawn(async move |parent, cx| {
             let result = cx.update(|cx| {
+                let kind = gpui::WindowKind::Normal;
+                #[cfg(target_os = "linux")]
+                let kind = if context.game == Game::DarkSouls1
+                    && pane == Pane::Control(ControlPane::Target(TargetPanel::Resistances))
+                    && std::env::var_os("WAYLAND_DISPLAY").is_some()
+                    && std::env::var_os("NIRI_SOCKET").is_some()
+                {
+                    use gpui::layer_shell::{
+                        Anchor, KeyboardInteractivity, Layer, LayerShellOptions,
+                    };
+                    gpui::WindowKind::LayerShell(LayerShellOptions {
+                        namespace: "veyveytool-ds1-resistances".into(),
+                        layer: Layer::Overlay,
+                        anchor: Anchor::TOP | Anchor::RIGHT,
+                        margin: Some((px(16.), px(16.), px(0.), px(0.))),
+                        keyboard_interactivity: KeyboardInteractivity::None,
+                        ..Default::default()
+                    })
+                } else {
+                    kind
+                };
                 gpui::open_window(
                     WindowOptions {
+                        kind,
+                        app_id: Some("veyveytool".into()),
                         window_bounds: Some(WindowBounds::Windowed(
                             position
                                 .map(|origin| Bounds { origin, size })

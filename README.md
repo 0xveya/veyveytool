@@ -87,5 +87,54 @@ Its native workspace includes player stats, locked-target health and poise, item
 with validated quantities, upgrades and infusions, boss and area travel, menus,
 event shortcuts, noclip and debug drawing. Utility includes two saved-position
 slots, which last until the next attachment and can restore across maps.
-Noclip uses normal movement, Space to rise and Left Ctrl to descend. DS1 has
-no event logger or upstream TUI screen. Prepare to Die Edition is not supported.
+Noclip uses normal movement, Space to rise and Left Ctrl to descend. DS1 includes event logging with duplicate display, flag filtering, exclusion,
+clear and export. It has no upstream TUI screen. Prepare to Die Edition is not supported.
+
+DS1 global shortcuts use the resident workspace when it is open. Select the game,
+attach to its process, and copy an action from the command palette. All 23
+SilkySouls hotkey actions have templates. Settings also provides editable DS1
+combinations with confirm/cancel, duplicate replacement and persistence. **Apply
+to Niri** explicitly adds one managed include and keeps the original configuration
+as a backup; **Remove Niri include** removes only that include. Existing compositor
+bindings take precedence. Reapply after editing combinations. Export writes
+`~/.config/veyveytool/darksouls1-niri-export.kdl` without changing active bindings.
+Other desktop shortcut managers can use the copyable `command run` templates.
+
+```nu
+veyveytool command run --game dsr save-position
+veyveytool command run --game dsr restore-position
+veyveytool command run --game dsr animation-speed-toggle
+veyveytool command run --game dsr animation-speed-increase
+veyveytool command run --game dsr target-speed-decrease
+veyveytool command run --game dsr warp-selected
+veyveytool command run --game dsr heal-over-time-toggle
+veyveytool command run --game dsr target-hp-percent 25
+```
+
+The resident worker serializes shortcut actions with UI polling. Position slots,
+desired speed, healing, target options, and the currently selected travel point
+share that worker's session. Animation speed steps are 0.25, bounded to 0–10 for
+the player and 0–5 for targets. Utility controls whether global command hotkeys
+are enabled; manual UI controls remain available. Without a resident, stateless
+registered commands can attach once and exit. Stateful actions require an attached
+workspace. `--pid` selects among multiple attached workspaces.
+
+Managed Niri bindings use `command shortcut`, which dispatches only while the
+Steam DSR window is foreground and requires the attached resident. Turning off
+global hotkeys blocks dispatch immediately; manual UI controls continue working.
+The Niri floating preference takes effect with **Apply to Niri**, moving this
+workspace and its popouts above a windowed, tiled game. It does not put windows
+above a fullscreen game or other floating windows. Reapplying with the preference
+off returns this application's windows to the tiled layout. DS1 main-window size
+and maximization, plus detached pane sizes/layouts, persist; Wayland owns absolute
+placement. On Niri, the resistance popout uses a native layer-shell overlay at
+the top-right of the display and includes health, poise, recovery and status
+meters. Dock it using its header button to return it to the workspace.
+In Target activity, left-click an Act to repeat it or right-click to give it a
+name. Names persist per enemy battle goal and Act number; save an empty name to
+restore the default label. Naming an Act does not change its game identifier.
+
+A dead endpoint or lost response never triggers independent attachment or an
+automatic mutation retry. An error reports the endpoint to recover, or asks you
+to inspect the game when a command's outcome is unknown. Endpoints are authenticated
+loopback connections with private descriptors, removed when the workspace closes.

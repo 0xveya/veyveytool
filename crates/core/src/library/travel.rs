@@ -207,3 +207,15 @@ fn ds1_locations(
         .iter()
         .filter(move |location| (location.area == "Boss") == (library == Library::Bosses))
 }
+
+pub fn ds1_warp_waits_for_load(library: Library, index: usize) -> Result<bool> {
+    anyhow::ensure!(
+        matches!(library, Library::Bosses | Library::Checkpoints),
+        "Choose a travel library"
+    );
+    Ok(ds1_locations(library)
+        .nth(index)
+        .context("Choose a destination")?
+        .coords
+        .is_some())
+}

@@ -38,6 +38,7 @@ pub enum TargetPanel {
     Overview,
     Poise,
     Activity,
+    Resistances,
 }
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize, Serialize)]
 pub enum ControlPane {
@@ -69,6 +70,7 @@ impl Pane {
             Self::Control(ControlPane::Target(TargetPanel::Overview)) => "Target health",
             Self::Control(ControlPane::Target(TargetPanel::Poise)) => "Poise tracker",
             Self::Control(ControlPane::Target(TargetPanel::Activity)) => "Target activity",
+            Self::Control(ControlPane::Target(TargetPanel::Resistances)) => "Resistances",
             Self::Browser(BrowserPane::List) => "List",
             Self::Browser(BrowserPane::Detail) => "Details",
             _ => "Detached",
@@ -91,6 +93,7 @@ pub struct Feature {
     pub modifier: Option<usize>,
     pub affinity: Option<usize>,
     pub show_event_log: bool,
+    pub event_id: String,
     pub layout: Option<Layout<Pane>>,
     pub focused: Option<Pane>,
     pub focused_field: Option<usize>,
@@ -122,6 +125,7 @@ impl Feature {
             modifier: None,
             affinity: None,
             show_event_log: false,
+            event_id: String::new(),
             layout: None,
             focused: None,
             focused_field: None,
@@ -235,7 +239,12 @@ impl Feature {
                 ratio: 0.34,
                 a: Box::new(arrange(
                     &if self.context.game == Game::DarkSouls1 {
-                        vec![TargetPanel::Overview, TargetPanel::Poise]
+                        vec![
+                            TargetPanel::Overview,
+                            TargetPanel::Poise,
+                            TargetPanel::Resistances,
+                            TargetPanel::Activity,
+                        ]
                     } else {
                         vec![
                             TargetPanel::Overview,

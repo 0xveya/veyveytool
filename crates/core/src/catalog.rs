@@ -71,6 +71,10 @@ mod darksouls1_controls {
         Command::Unit(&darksouls1::player::Rtsr),
         Command::Unit(&darksouls1::player::GiveSouls),
         Command::Unit(&darksouls1::player::RestoreCasts),
+        Command::Unit(&darksouls1::player::BreakRightHand1),
+        Command::Unit(&darksouls1::player::BreakRightHand2),
+        Command::Unit(&darksouls1::player::BreakLeftHand1),
+        Command::Unit(&darksouls1::player::BreakLeftHand2),
         Command::Stat(&Stat(&darksouls1::player::Vitality)),
         Command::Stat(&Stat(&darksouls1::player::Attunement)),
         Command::Stat(&Stat(&darksouls1::player::Endurance)),
@@ -83,6 +87,7 @@ mod darksouls1_controls {
 
     pub const TARGET: &[Command] = &[
         Command::Value(ValCmd::U32(&darksouls1::target::TargetHp)),
+        Command::Value(ValCmd::U32(&darksouls1::target::RepeatAction)),
         Command::Value(ValCmd::U32(&darksouls1::target::TargetMaxHp)),
         Command::Value(ValCmd::U32(&darksouls1::target::TargetPoison)),
         Command::Value(ValCmd::U32(&darksouls1::target::TargetToxic)),
@@ -109,6 +114,10 @@ mod darksouls1_controls {
         Command::Toggle(&darksouls1::utility::InfiniteDurability),
         Command::Toggle(&darksouls1::utility::NoRoll),
         Command::Toggle(&darksouls1::utility::DeathCam),
+        Command::Toggle(&darksouls1::utility::FastQuitout),
+        Command::Toggle(&darksouls1::practice::NegateEnemyHits),
+        Command::Toggle(&darksouls1::practice::HealEnemiesOnHit),
+        Command::Toggle(&darksouls1::utility::WarpHomePose),
         Command::Toggle(&darksouls1::utility::GuaranteedBkhDrop),
         Command::Toggle(&darksouls1::utility::FilterOverride),
         Command::Toggle(&darksouls1::utility::StopFourKings),
@@ -130,11 +139,17 @@ mod darksouls1_controls {
     ];
 
     pub const EVENTS: &[Command] = &[
+        Command::Toggle(&darksouls1::event::StartEventLogger),
         Command::Toggle(&darksouls1::event::DisableEvents),
         Command::Unit(&darksouls1::event::UnlockKalameet),
         Command::Unit(&darksouls1::event::OpenSensGate),
         Command::Unit(&darksouls1::event::PlaceLordvessel),
         Command::Unit(&darksouls1::event::DrainNewLondo),
+        Command::Unit(&darksouls1::event::GriggsToFirelink),
+        Command::Unit(&darksouls1::event::LoganToFirelink),
+        Command::Unit(&darksouls1::event::LaurentiusToFirelink),
+        Command::Unit(&darksouls1::event::RingQuelaagBell),
+        Command::Unit(&darksouls1::event::RingGargoyleBell),
     ];
 }
 

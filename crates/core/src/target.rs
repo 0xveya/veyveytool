@@ -4,12 +4,22 @@ pub struct Target {
     pub name: String,
     pub health: Option<Gauge>,
     pub poise: Option<Gauge>,
-    pub current_poise: Option<f32>,
+    pub resistances: Vec<ResistanceMeter>,
+    pub acts: Vec<u32>,
+    pub battle_id: Option<u32>,
+    pub repeating_act: Option<u32>,
     pub posture: Option<Gauge>,
     pub timer: Option<f32>,
     pub last_act: Option<String>,
     pub animation: Option<String>,
     pub distance: Option<f32>,
+}
+
+#[derive(Clone)]
+pub struct ResistanceMeter {
+    pub kind: crate::ds1_practice::Meter,
+    pub gauge: Option<Gauge>,
+    pub immune: bool,
 }
 
 #[derive(Clone)]
@@ -34,18 +44,41 @@ pub fn read(game: Game) -> Option<Target> {
         Game::DarkSouls1 => {
             use shared::command::ValueCommand;
             darksouls1::target::pointer().ok()?;
+            let resistances = darksouls1::target::resistances().ok();
             Some(Target {
                 name: "Locked target".into(),
+                battle_id: darksouls1::target::battle_id().ok(),
                 health: Gauge::new(
                     darksouls1::target::TargetHp.get().ok()? as f32,
                     darksouls1::target::TargetMaxHp.get().ok()? as f32,
                     0,
                 ),
-                current_poise: darksouls1::target::TargetPoise.get().ok(),
-                timer: darksouls1::target::TargetPoiseTimer
-                    .get()
+                poise: resistances
+                    .as_ref()
+                    .and_then(|r| Gauge::new(r.poise.current, r.poise.max, 1)),
+                timer: resistances.as_ref().map(|r| r.poise_timer.max(0.0)),
+                resistances: resistances
+                    .map(|r| {
+                        use crate::ds1_practice::Meter;
+                        [
+                            (Meter::Poison, r.poison),
+                            (Meter::Toxic, r.toxic),
+                            (Meter::Bleed, r.bleed),
+                        ]
+                        .into_iter()
+                        .map(|(kind, r)| ResistanceMeter {
+                            kind,
+                            gauge: Gauge::new(r.current, r.max, 0),
+                            immune: r.immune,
+                        })
+                        .collect()
+                    })
+                    .unwrap_or_default(),
+                repeating_act: darksouls1::target::repeating_act()
                     .ok()
-                    .map(|value| value.max(0.0)),
+                    .flatten()
+                    .filter(|act| darksouls1::target::battle_id().ok() == Some(act.battle_id))
+                    .map(|act| act.act),
                 ..Target::default()
             })
         }

@@ -1,0 +1,411 @@
+//! Same-user resident command transport. Mutating requests are sent once only.
+use crate::service::{Request, Snapshot};
+use anyhow::{Context, Result, bail, ensure};
+use serde::{Deserialize, Serialize};
+use std::{
+    fs,
+    io::{Read, Write},
+    net::{SocketAddr, TcpListener, TcpStream},
+    path::PathBuf,
+    sync::{
+        Arc,
+        atomic::{AtomicBool, Ordering},
+        mpsc,
+    },
+    thread,
+    time::{Duration, Instant},
+};
+
+const MAX_FRAME: usize = 8192;
+const IO_TIMEOUT: Duration = Duration::from_secs(2);
+const COMMAND_TIMEOUT: Duration = Duration::from_secs(40);
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Command {
+    pub game: String,
+    pub pid: Option<u32>,
+    pub name: String,
+    pub value: Option<String>,
+}
+
+#[derive(Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Packet {
+    version: u32,
+    token: String,
+    command: Option<Command>,
+}
+
+#[derive(Default, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Reply {
+    error: Option<String>,
+    game: Option<String>,
+    pid: Option<u32>,
+}
+
+#[derive(Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Endpoint {
+    address: SocketAddr,
+    token: String,
+}
+
+fn directory() -> Result<PathBuf> {
+    Ok(dirs::runtime_dir()
+        .or_else(dirs::config_dir)
+        .context("Find resident endpoint directory")?
+        .join("veyveytool")
+        .join("residents"))
+}
+
+fn read_frame(stream: &mut TcpStream, timeout: Duration) -> Result<String> {
+    let deadline = Instant::now() + timeout;
+    fn read_until(stream: &mut TcpStream, mut bytes: &mut [u8], deadline: Instant) -> Result<()> {
+        while !bytes.is_empty() {
+            let remaining = deadline
+                .checked_duration_since(Instant::now())
+                .context("Resident read timed out")?;
+            stream.set_read_timeout(Some(remaining))?;
+            let count = stream.read(bytes).context("Read resident connection")?;
+            ensure!(count != 0, "Resident connection closed");
+            bytes = &mut bytes[count..];
+        }
+        Ok(())
+    }
+    let mut length = [0u8; 4];
+    read_until(stream, &mut length, deadline)?;
+    let length = u32::from_be_bytes(length) as usize;
+    ensure!(
+        length <= MAX_FRAME,
+        "Resident frame exceeds {MAX_FRAME} bytes"
+    );
+    let mut bytes = vec![0; length];
+    read_until(stream, &mut bytes, deadline)?;
+    Ok(String::from_utf8(bytes)?)
+}
+
+fn write_frame(stream: &mut TcpStream, text: &str) -> Result<()> {
+    ensure!(
+        text.len() <= MAX_FRAME,
+        "Resident frame exceeds {MAX_FRAME} bytes"
+    );
+    stream.set_write_timeout(Some(IO_TIMEOUT))?;
+    stream.write_all(&(text.len() as u32).to_be_bytes())?;
+    stream.write_all(text.as_bytes())?;
+    Ok(())
+}
+
+pub struct Server {
+    stop: Arc<AtomicBool>,
+    thread: Option<thread::JoinHandle<()>>,
+    path: PathBuf,
+}
+
+impl Drop for Server {
+    fn drop(&mut self) {
+        self.stop.store(true, Ordering::Release);
+        if let Some(thread) = self.thread.take()
+            && thread.join().is_err()
+        {
+            eprintln!("Resident command listener terminated unexpectedly");
+        }
+        if let Err(error) = fs::remove_file(&self.path)
+            && error.kind() != std::io::ErrorKind::NotFound
+        {
+            eprintln!("Remove resident endpoint {}: {error}", self.path.display());
+        }
+    }
+}
+
+impl Server {
+    pub fn start(
+        sender: tokio::sync::mpsc::Sender<Request>,
+        updates: tokio::sync::watch::Receiver<Snapshot>,
+    ) -> Result<Self> {
+        let directory = directory()?;
+        fs::create_dir_all(&directory)?;
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            fs::set_permissions(&directory, fs::Permissions::from_mode(0o700))?;
+        }
+        let listener = TcpListener::bind((std::net::Ipv4Addr::LOCALHOST, 0))?;
+        listener.set_nonblocking(true)?;
+        let mut file = tempfile::Builder::new()
+            .prefix(".new-")
+            .rand_bytes(32)
+            .tempfile_in(&directory)?;
+        let token = file
+            .path()
+            .file_name()
+            .context("Resident token")?
+            .to_string_lossy()
+            .into_owned();
+        let endpoint = Endpoint {
+            address: listener.local_addr()?,
+            token,
+        };
+        file.write_all(toml::to_string(&endpoint)?.as_bytes())?;
+        file.as_file().sync_all()?;
+        let path = directory.join(format!("resident-{}.toml", std::process::id()));
+        file.persist_noclobber(&path).with_context(|| {
+            format!(
+                "Create {}; remove a stale file after closing its owner",
+                path.display()
+            )
+        })?;
+        let stop = Arc::new(AtomicBool::new(false));
+        let listener_stop = stop.clone();
+        let thread = thread::Builder::new()
+            .name("veyveytool-commands".into())
+            .spawn(move || {
+                while !listener_stop.load(Ordering::Acquire) {
+                    match listener.accept() {
+                        Ok((mut stream, _)) => {
+                            if let Err(error) = serve(
+                                &mut stream,
+                                &endpoint.token,
+                                &sender,
+                                &updates,
+                                &listener_stop,
+                            ) {
+                                let reply = Reply {
+                                    error: Some(format!("{error:#}")),
+                                    ..Reply::default()
+                                };
+                                let _ = toml::to_string(&reply)
+                                    .map(|text| write_frame(&mut stream, &text));
+                            }
+                        }
+                        Err(error) if error.kind() == std::io::ErrorKind::WouldBlock => {
+                            thread::sleep(Duration::from_millis(20))
+                        }
+                        Err(error) => {
+                            eprintln!("Accept resident command: {error}");
+                            break;
+                        }
+                    }
+                }
+            });
+        match thread {
+            Ok(thread) => Ok(Self {
+                stop,
+                thread: Some(thread),
+                path,
+            }),
+            Err(error) => {
+                fs::remove_file(&path)?;
+                Err(error.into())
+            }
+        }
+    }
+}
+
+struct Cancellation(Arc<AtomicBool>);
+impl Drop for Cancellation {
+    fn drop(&mut self) {
+        self.0.store(true, Ordering::Release);
+    }
+}
+
+fn serve(
+    stream: &mut TcpStream,
+    token: &str,
+    sender: &tokio::sync::mpsc::Sender<Request>,
+    updates: &tokio::sync::watch::Receiver<Snapshot>,
+    stop: &AtomicBool,
+) -> Result<()> {
+    let packet: Packet = toml::from_str(&read_frame(stream, IO_TIMEOUT)?)?;
+    ensure!(
+        packet.version == 1 && packet.token == token,
+        "Invalid resident protocol or credentials"
+    );
+    let Some(command) = packet.command else {
+        let snapshot = updates.borrow();
+        let reply = Reply {
+            game: snapshot.game.map(|game| crate::route::game_id(game).into()),
+            pid: snapshot.pid,
+            ..Reply::default()
+        };
+        return write_frame(stream, &toml::to_string(&reply)?);
+    };
+    ensure!(
+        command.name.len() <= 128 && command.value.as_ref().is_none_or(|v| v.len() <= 4096),
+        "Command is too long"
+    );
+    let cancel = Cancellation(Arc::new(AtomicBool::new(false)));
+    let (reply, receiver) = mpsc::sync_channel(1);
+    sender
+        .try_send(Request::External {
+            command,
+            reply,
+            cancelled: cancel.0.clone(),
+            deadline: Instant::now() + IO_TIMEOUT,
+        })
+        .context("Resident command queue is busy or stopped")?;
+    stream.set_nonblocking(true)?;
+    let deadline = Instant::now() + COMMAND_TIMEOUT;
+    let result = loop {
+        ensure!(
+            !stop.load(Ordering::Acquire),
+            "Resident is closing; outcome may be unknown, inspect the game before retrying"
+        );
+        ensure!(
+            Instant::now() < deadline,
+            "Resident command timed out; outcome may be unknown, inspect the game before retrying"
+        );
+        match receiver.recv_timeout(Duration::from_millis(20)) {
+            Ok(result) => break result,
+            Err(mpsc::RecvTimeoutError::Disconnected) => {
+                bail!("Resident worker stopped; outcome may be unknown")
+            }
+            Err(mpsc::RecvTimeoutError::Timeout) => {}
+        }
+        let mut byte = [0u8];
+        match stream.peek(&mut byte) {
+            Ok(0) => bail!("Command client disconnected"),
+            Ok(_) => bail!("Unexpected second command packet"),
+            Err(error) if error.kind() == std::io::ErrorKind::WouldBlock => {}
+            Err(error) => return Err(error.into()),
+        }
+    };
+    stream.set_nonblocking(false)?;
+    write_frame(
+        stream,
+        &toml::to_string(&Reply {
+            error: result.err(),
+            ..Reply::default()
+        })?,
+    )
+}
+
+fn exchange(endpoint: &Endpoint, command: Option<Command>, timeout: Duration) -> Result<Reply> {
+    ensure!(
+        endpoint.address.ip().is_loopback(),
+        "Resident endpoint is not loopback"
+    );
+    let mut stream =
+        TcpStream::connect_timeout(&endpoint.address, IO_TIMEOUT).context("Connect to resident")?;
+    write_frame(
+        &mut stream,
+        &toml::to_string(&Packet {
+            version: 1,
+            token: endpoint.token.clone(),
+            command,
+        })?,
+    )?;
+    toml::from_str(&read_frame(&mut stream, timeout)?).context("Decode resident reply")
+}
+
+/// Discover without mutating; send exactly one command to the matching resident.
+/// A dead or mismatched resident is an error, never a reason to attach independently.
+pub fn forward(command: Command) -> Result<bool> {
+    let directory = directory()?;
+    let entries = match fs::read_dir(&directory) {
+        Ok(entries) => entries,
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(false),
+        Err(error) => return Err(error.into()),
+    };
+    let mut found = Vec::new();
+    let mut any = false;
+    let mut count = 0;
+    for entry in entries {
+        let path = entry?.path();
+        if !path
+            .file_name()
+            .is_some_and(|name| name.to_string_lossy().starts_with("resident-"))
+        {
+            continue;
+        }
+        count += 1;
+        ensure!(
+            count <= 16,
+            "Too many resident workspaces; close unused workspaces"
+        );
+        any = true;
+        ensure!(
+            fs::metadata(&path)?.len() <= MAX_FRAME as u64,
+            "Invalid resident descriptor {}",
+            path.display()
+        );
+        let endpoint: Endpoint = toml::from_str(&fs::read_to_string(&path)?)?;
+        let probe = exchange(&endpoint, None, IO_TIMEOUT).with_context(|| format!("Resident {} is unreachable; no command was sent. Close its owner or remove the stale descriptor", path.display()))?;
+        if probe.game.as_deref() == Some(&command.game)
+            && probe.pid.is_some()
+            && command.pid.is_none_or(|pid| probe.pid == Some(pid))
+        {
+            found.push(endpoint);
+        }
+    }
+    if !any {
+        return Ok(false);
+    }
+    ensure!(
+        !found.is_empty(),
+        "No matching attached resident. Attach the selected game/PID in veyveytool first"
+    );
+    ensure!(
+        found.len() == 1,
+        "Multiple matching residents; supply --pid"
+    );
+    let reply = exchange(&found[0], Some(command), COMMAND_TIMEOUT + IO_TIMEOUT)
+        .context("Resident command response failed; outcome may be unknown. Inspect the game before retrying")?;
+    if let Some(error) = reply.error {
+        bail!("{error}");
+    }
+    Ok(true)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn resident_transport_rejects_bad_credentials_and_cleans_up() {
+        let (sender, mut commands) = tokio::sync::mpsc::channel(1);
+        let (_updates, snapshots) = tokio::sync::watch::channel(Snapshot::default());
+        let server = Server::start(sender, snapshots).unwrap();
+        let path = server.path.clone();
+        let endpoint: Endpoint = toml::from_str(&fs::read_to_string(&path).unwrap()).unwrap();
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            assert_eq!(
+                fs::metadata(&path).unwrap().permissions().mode() & 0o777,
+                0o600
+            );
+        }
+        assert!(exchange(&endpoint, None, IO_TIMEOUT).unwrap().pid.is_none());
+        let invalid = Endpoint {
+            token: "invalid".into(),
+            ..endpoint
+        };
+        let reply = exchange(
+            &invalid,
+            Some(Command {
+                game: "dark-souls-1".into(),
+                pid: None,
+                name: "no-death".into(),
+                value: Some("on".into()),
+            }),
+            IO_TIMEOUT,
+        )
+        .unwrap();
+        assert!(reply.error.unwrap().contains("credentials"));
+        assert!(matches!(
+            commands.try_recv(),
+            Err(tokio::sync::mpsc::error::TryRecvError::Empty)
+        ));
+        let mut stream = TcpStream::connect(invalid.address).unwrap();
+        stream
+            .write_all(&((MAX_FRAME + 1) as u32).to_be_bytes())
+            .unwrap();
+        let reply: Reply = toml::from_str(&read_frame(&mut stream, IO_TIMEOUT).unwrap()).unwrap();
+        assert!(reply.error.unwrap().contains("exceeds"));
+        drop(server);
+        assert!(!path.exists());
+        assert!(TcpStream::connect(invalid.address).is_err());
+    }
+}
