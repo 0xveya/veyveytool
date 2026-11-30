@@ -138,6 +138,7 @@ pub(super) struct Desktop {
     modifiers: gpui::Modifiers,
     pending_control: Option<(FeatureContext, usize)>,
     settings_target: Option<&'static str>,
+    landing: Option<(FeatureContext, Option<usize>, std::time::Instant)>,
 }
 
 pub fn run(tab: Tab, game: Option<Game>, section: Option<Section>) -> anyhow::Result<()> {
@@ -345,6 +346,7 @@ impl Desktop {
             modifiers: gpui::Modifiers::default(),
             pending_control: None,
             settings_target: None,
+            landing: None,
         }
     }
     fn request(&mut self, request: Request) {
@@ -432,6 +434,7 @@ impl Desktop {
                         feature.filter =
                             catalog::controls(feature.context.game, section)[index].to_string();
                         feature.focused_field = Some(index);
+                        self.workspace.history[self.workspace.cursor].focused_field = Some(index);
                         if window.window_handle().window_id() == self.main_window.window_id() {
                             self.focus_field(Field::Control(index), window, cx);
                         } else {
@@ -501,6 +504,17 @@ impl Desktop {
                 } else if !focus_control {
                     window.focus(&self.focus, cx);
                 }
+                if global_navigation {
+                    self.landing = Some((
+                        self.context(),
+                        if focus_control {
+                            self.workspace.feature().focused_field
+                        } else {
+                            None
+                        },
+                        std::time::Instant::now(),
+                    ));
+                }
             }
             Action::Pin(edit) => match self.pins.edited(edit) {
                 Ok(pins) => self.pins = pins,
@@ -551,6 +565,8 @@ impl Desktop {
                 self.open_history(index);
                 if let Some(index) = self.workspace.feature().focused_field {
                     self.focus_field(Field::Control(index), window, cx);
+                } else {
+                    window.focus(&self.focus, cx);
                 }
             }
             Action::Scan => self.request(Request::Scan),
@@ -717,6 +733,10 @@ impl Desktop {
                         InputEvent::Focus => {
                             if let Field::Control(index) = field {
                                 this.workspace.ensure(context).focused_field = Some(index);
+                                if this.context() == context {
+                                    this.workspace.history[this.workspace.cursor].focused_field =
+                                        Some(index);
+                                }
                             }
                         }
                         _ => {}
@@ -780,11 +800,7 @@ impl Desktop {
                         .history
                         .iter()
                         .enumerate()
-                        .filter(|(_, l)| {
-                            l.label()
-                                .to_lowercase()
-                                .contains(&palette.query.to_lowercase())
-                        })
+                        .filter(|(_, l)| search::fuzzy_matches(&l.label(), &palette.query))
                         .map(|(i, _)| i)
                         .rev()
                         .collect()
@@ -935,6 +951,8 @@ impl Desktop {
             }
             if let Some(index) = self.workspace.feature().focused_field {
                 self.focus_field(Field::Control(index), window, cx);
+            } else {
+                window.focus(&self.focus, cx);
             }
             cx.stop_propagation();
             cx.notify();
@@ -1073,6 +1091,12 @@ impl Desktop {
 
 impl Render for Desktop {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        if self
+            .landing
+            .is_some_and(|(_, _, started)| started.elapsed().as_millis() < 1400)
+        {
+            window.request_animation_frame();
+        }
         window.set_window_title(&if self.workspace.location.tab == Tab::Practice {
             format!(
                 "{} · {} · veyveytool",
@@ -1214,9 +1238,10 @@ impl Desktop {
     }
 
     fn open_history(&mut self, index: usize) {
-        let Some(location) = self.workspace.history.get(index).copied() else {
+        let Some(stop) = self.workspace.history.get(index).copied() else {
             return;
         };
+        let location = stop.location;
         if location.context.game != self.context().game {
             if self.snapshot.connection.is_some() || self.pending.is_some() {
                 self.status = "Detach before switching games".into();
@@ -1226,6 +1251,26 @@ impl Desktop {
         }
         self.workspace.cursor = index;
         self.workspace.location = location;
+        self.workspace.feature_mut().focused_field = stop.focused_field;
+        if let Some(command) = stop.focused_field.and_then(|field| {
+            catalog::controls(location.context.game, location.context.section).get(field)
+        }) {
+            self.workspace.feature_mut().filter = command.to_string();
+        }
+        self.landing = Some((
+            location.context,
+            stop.focused_field,
+            std::time::Instant::now(),
+        ));
         self.palette = None;
+    }
+
+    fn landing_color(&self, context: FeatureContext, field: Option<usize>) -> Option<gpui::Rgba> {
+        let (target, target_field, started) = self.landing?;
+        let t = started.elapsed().as_secs_f32() / 1.4;
+        (target == context && target_field == field && t < 1.).then(|| {
+            rgb(self.appearance.accent())
+                .opacity((1. - t) * (0.4 + 0.6 * (t * std::f32::consts::TAU).cos().powi(2)))
+        })
     }
 }

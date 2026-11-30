@@ -81,7 +81,7 @@ impl Desktop {
             Tab::Saves => column()
                 .gap_3()
                 .p_6()
-                .child(label("Saves").text_size(px(26.)))
+                .child(self.heading("Saves", 26.))
                 .child(muted("Save management is not available yet."))
                 .into_any_element(),
             Tab::Practice => self.practice_view(window, cx),
@@ -132,11 +132,7 @@ impl Desktop {
         let mut page = column().gap_5().p_6().child(
             row()
                 .justify_between()
-                .child(
-                    label("Home")
-                        .text_size(px(26.))
-                        .font_weight(FontWeight::SEMIBOLD),
-                )
+                .child(self.heading("Home", 26.))
                 .child(self.button(
                     "edit-pins",
                     if self.editing_pins {
@@ -438,11 +434,7 @@ impl Desktop {
     }
     fn settings_view(&mut self, window: &Window, cx: &mut Context<Self>) -> AnyElement {
         let scroll = self.scrolls.entry("settings".into()).or_default().clone();
-        let mut page = column().gap_5().p_6().child(
-            label("Settings")
-                .text_size(px(26.))
-                .font_weight(FontWeight::SEMIBOLD),
-        );
+        let mut page = column().gap_5().p_6().child(self.heading("Settings", 26.));
         let mut themes = row().gap_3();
         for appearance in Appearance::ALL {
             themes = themes.child(
@@ -645,7 +637,7 @@ impl Desktop {
             .child(
                 row()
                     .gap_3()
-                    .child(label(context.section.label()).text_size(px(18.)))
+                    .child(self.heading(context.section.label(), 18.))
                     .child(muted(context.section.description())),
             )
             .child(

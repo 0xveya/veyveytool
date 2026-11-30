@@ -84,6 +84,7 @@ fn navigation_preserves_feature_drafts_and_library_selection() {
         ..player
     };
     let mut workspace = Workspace::new(Tab::Practice, player.game, player.section);
+    workspace.feature_mut().focused_field = Some(16);
     workspace.feature_mut().inputs[16] = "777".into();
     workspace.open(Location {
         tab: Tab::Practice,
@@ -93,6 +94,18 @@ fn navigation_preserves_feature_drafts_and_library_selection() {
     workspace.feature_mut().selected = Some(2);
     assert!(workspace.step(true));
     assert_eq!(workspace.feature().inputs[16], "777");
+    assert_eq!(workspace.feature().focused_field, Some(16));
+    assert!(workspace.history[0].label().contains(
+        &veyveytool_core::catalog::controls(player.game, player.section)[16].to_string()
+    ));
+    assert!(veyveytool_core::search::fuzzy_matches(
+        "Health · Elden Ring",
+        "elden hlth"
+    ));
+    assert!(!veyveytool_core::search::fuzzy_matches(
+        "Travel · Elden Ring",
+        "health"
+    ));
     assert!(workspace.step(false));
     assert_eq!(workspace.feature().selected, Some(2));
     assert_eq!(workspace.feature().library, Library::Bosses);

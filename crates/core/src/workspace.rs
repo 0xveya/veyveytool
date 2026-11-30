@@ -393,10 +393,29 @@ fn map_layout<A, B>(layout: Layout<A>, map: impl Fn(A) -> B + Copy) -> Layout<B>
     }
 }
 
+#[derive(Clone, Copy, Debug)]
+pub struct Stop {
+    pub location: Location,
+    pub focused_field: Option<usize>,
+}
+impl Stop {
+    pub fn label(self) -> String {
+        if self.location.tab == Tab::Practice
+            && let Some(command) = self.focused_field.and_then(|index| {
+                catalog::controls(self.location.context.game, self.location.context.section)
+                    .get(index)
+            })
+        {
+            return format!("{command} · {}", self.location.context.game);
+        }
+        self.location.label()
+    }
+}
+
 pub struct Workspace {
     pub location: Location,
     pub features: Vec<Feature>,
-    pub history: Vec<Location>,
+    pub history: Vec<Stop>,
     pub cursor: usize,
     pub settings_return: Option<Location>,
 }
@@ -407,7 +426,10 @@ impl Workspace {
         Self {
             location,
             features: vec![Feature::new(context)],
-            history: vec![location],
+            history: vec![Stop {
+                location,
+                focused_field: None,
+            }],
             cursor: 0,
             settings_return: None,
         }
@@ -434,14 +456,24 @@ impl Workspace {
             .expect("feature inserted")
     }
     pub fn open(&mut self, location: Location) {
+        if let Some(stop) = self.history.get_mut(self.cursor) {
+            stop.focused_field = self
+                .features
+                .iter()
+                .find(|f| f.context == self.location.context)
+                .and_then(|f| f.focused_field);
+        }
         if location.tab == Tab::Settings && self.location.tab != Tab::Settings {
             self.settings_return = Some(self.location);
         }
         self.ensure(location.context);
         self.location = location;
-        if self.history.get(self.cursor) != Some(&location) {
+        if self.history.get(self.cursor).map(|stop| stop.location) != Some(location) {
             self.history.truncate(self.cursor + 1);
-            self.history.push(location);
+            self.history.push(Stop {
+                location,
+                focused_field: None,
+            });
             if self.history.len() > 128 {
                 self.history.remove(0);
             }
@@ -458,7 +490,8 @@ impl Workspace {
         };
         if let Some(next) = next {
             self.cursor = next;
-            self.location = self.history[next];
+            self.location = self.history[next].location;
+            self.feature_mut().focused_field = self.history[next].focused_field;
             true
         } else {
             false

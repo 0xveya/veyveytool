@@ -443,10 +443,21 @@ impl Desktop {
                 None
             };
             let mut control = column()
+                .relative()
                 .gap_2()
                 .py_3()
                 .border_b_1()
                 .border_color(rgb(0x202026));
+            if let Some(color) = self.landing_color(context, Some(index)) {
+                control = control.child(
+                    div()
+                        .absolute()
+                        .inset_0()
+                        .border_2()
+                        .rounded_md()
+                        .border_color(color),
+                );
+            }
             if matches!(command, Command::Toggle(_)) {
                 let action = Action::Control(context, index, false);
                 control = control.child(

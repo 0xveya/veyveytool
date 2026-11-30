@@ -201,6 +201,19 @@ pub fn cli(game: Game, name: &str, value: Option<&str>) -> String {
     }
     command
 }
+/// Match jump-history labels with the palette's case-insensitive word/subsequence rules.
+pub fn fuzzy_matches(label: &str, query: &str) -> bool {
+    let label = normalize(label);
+    normalize(query).split_whitespace().all(|word| {
+        label.contains(word)
+            || (word == "hp" && label.contains("health"))
+            || (word.len() >= 3 && {
+                let mut chars = label.chars();
+                word.chars().all(|c| chars.any(|other| c == other))
+            })
+    })
+}
+
 fn normalize(text: &str) -> String {
     text.chars()
         .flat_map(char::to_lowercase)

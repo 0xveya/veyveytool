@@ -20,6 +20,22 @@ pub(super) struct SelectEntry {
     _subscription: Subscription,
 }
 impl Desktop {
+    pub(super) fn heading(&self, text: &str, size: f32) -> Div {
+        div()
+            .px_2()
+            .py_1()
+            .rounded_md()
+            .border_2()
+            .border_color(
+                self.landing_color(self.context(), None)
+                    .unwrap_or_else(|| rgba(0)),
+            )
+            .child(
+                label(text.to_owned())
+                    .text_size(px(size))
+                    .font_weight(FontWeight::SEMIBOLD),
+            )
+    }
     pub(super) fn select(
         &mut self,
         target: (FeatureContext, Selection),
