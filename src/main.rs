@@ -1,3 +1,6 @@
+// A GUI program on Windows: double-clicking the exe must not open a console.
+// CLI subcommands reattach to the terminal they were started from instead.
+#![cfg_attr(windows, windows_subsystem = "windows")]
 pub use veyveytool_core::action;
 mod app;
 pub use veyveytool_core::catalog;
@@ -51,11 +54,31 @@ enum Command {
         #[command(subcommand)]
         action: GameCommand,
     },
+    /// Control a game from scripts and AI agents: every step prints one JSON
+    /// object, e.g. `veyveytool agent warp ds1 "Asylum Demon"`.
+    #[command(after_help = veyveytool_core::agent::HELP)]
+    Agent {
+        /// `batch [FILE|-] [--keep-going]`, `serve <game>`, or one step.
+        #[arg(trailing_var_arg = true, allow_hyphen_values = true, required = true)]
+        step: Vec<String>,
+    },
+    /// Global hotkeys without the window (Windows: a keyboard hook).
+    Hotkeys {
+        #[command(subcommand)]
+        action: HotkeysCommand,
+    },
     /// Configure shortcuts inside the desktop window.
     Keybind {
         #[command(subcommand)]
         action: keybind::Action,
     },
+}
+
+#[derive(Subcommand)]
+enum HotkeysCommand {
+    /// Listen for the hotkeys from Settings until stopped, running each
+    /// command in whichever target game is running.
+    Listen,
 }
 
 #[derive(Subcommand)]
@@ -90,7 +113,84 @@ enum GameCommand {
     },
 }
 
+/// `veyveytool agent ...`: one step, a batch, or a headless worker.
+fn agent(step: Vec<String>) -> anyhow::Result<()> {
+    use veyveytool_core::agent;
+    let fail = |error: anyhow::Error| -> anyhow::Result<()> {
+        println!(
+            "{}",
+            serde_json::json!({ "ok": false, "error": format!("{error:#}") })
+        );
+        std::process::exit(1)
+    };
+    match step.first().map(String::as_str) {
+        Some("batch") => {
+            let keep_going = step.iter().any(|a| a == "--keep-going");
+            let source = step[1..].iter().find(|a| !a.starts_with("--"));
+            let text = match source.map(String::as_str) {
+                None | Some("-") => std::io::read_to_string(std::io::stdin())?,
+                Some(path) => std::fs::read_to_string(path)?,
+            };
+            match agent::batch(&text, keep_going, std::io::stdout()) {
+                Ok(true) => Ok(()),
+                Ok(false) => std::process::exit(1),
+                Err(error) => fail(error),
+            }
+        }
+        Some("serve") => match step
+            .get(1)
+            .ok_or_else(|| anyhow::anyhow!("serve needs a game"))
+            .and_then(|g| veyveytool_core::route::parse_game(g))
+        {
+            Ok(game) => agent::serve(game).or_else(fail),
+            Err(error) => fail(error),
+        },
+        _ => {
+            // Re-quote so the line parses exactly like a batch line.
+            let line = step
+                .iter()
+                .map(|a| {
+                    if a.is_empty()
+                        || a.chars().any(char::is_whitespace)
+                        || a.starts_with(['"', '\''])
+                    {
+                        format!("\"{a}\"")
+                    } else {
+                        a.clone()
+                    }
+                })
+                .collect::<Vec<_>>()
+                .join(" ");
+            let result = agent::parse(&line).and_then(|parsed| {
+                let parsed = parsed.ok_or_else(|| anyhow::anyhow!("Empty step"))?;
+                agent::Session::default().execute(&parsed)
+            });
+            match result {
+                Ok(value) => {
+                    println!("{}", serde_json::json!({ "ok": true, "result": value }));
+                    Ok(())
+                }
+                Err(error) => fail(error),
+            }
+        }
+    }
+}
+
+/// With the Windows GUI subsystem there is no console, so `--help`, errors
+/// and command output would vanish. Attach to the parent terminal when there
+/// is one (a double-click from Explorer has none, so nothing appears).
+#[cfg(windows)]
+fn attach_parent_console() {
+    use windows_sys::Win32::System::Console::{ATTACH_PARENT_PROCESS, AttachConsole};
+    // SAFETY: AttachConsole has no preconditions; failure just means no console.
+    unsafe {
+        AttachConsole(ATTACH_PARENT_PROCESS);
+    }
+}
+
 fn main() -> anyhow::Result<()> {
+    #[cfg(windows)]
+    attach_parent_console();
     let cli = Cli::parse();
     match cli.command {
         Some(Command::GameActions {
@@ -103,6 +203,10 @@ fn main() -> anyhow::Result<()> {
                 },
         }) => hotkey::shortcut(game.into(), pid, &name, argument),
         Some(Command::Keybind { action }) => keybind::run(action),
+        Some(Command::Hotkeys {
+            action: HotkeysCommand::Listen,
+        }) => veyveytool_core::desktop_hotkeys::listen_blocking(),
+        Some(Command::Agent { step }) => agent(step),
         Some(Command::GameActions {
             action: GameCommand::List { game },
         }) => {

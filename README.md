@@ -70,6 +70,38 @@ closes the detached windows too.
 **Ctrl+,** opens Settings, including from a focused input. Settings has appearance controls and a shortcut reference.
 Use **Ctrl+F6** and **Ctrl+Shift+F6** to focus the next or previous Practice pane. Hold **Ctrl** to see the pane shortcut hint. Arrow and page keys scroll the focused pane when an input is not consuming them.
 
+## Map
+
+Practice → **Map** shows every bonfire (lamp, grace), boss, NPC, item, door
+and route of the selected game on one schematic. Drag or two-finger scroll to
+pan; pinch, Ctrl+scroll or the floating buttons zoom around the pointer.
+**Search** filters pins as you type, and the search button opens a fuzzy
+picker that jumps to a place. The toolbar filters categories (or shows only
+one), areas, and marks (**All / Open / Done / Goals**), and toggles routes and
+the walked **Trail**.
+
+Click a pin for its location panel: what the game reports (kills, lit
+bonfires, unlocked graces), a manual **Killed / Collected / Lit** mark, a
+**Goal** switch, notes, connected places and the notes that mention it.
+**Warp here** uses the travel warp for linked places and brings the game window
+forward. While attached, progress fills in by itself (DSR and DS2 bosses, DS2
+bonfires, Bloodborne bosses, Elden Ring bosses and graces), and a **You**
+marker shows roughly where you are; the person button centers on it. Positions
+are estimated from known places in the same native map because the schematic
+maps are hand drawn.
+
+Marks, goals and notes belong to a **map instance**. The instance menu creates
+one per run and edits its run, category, tags and games, so a multi-game run
+keeps separate marks per game. These scopes are the first version of a
+tagging system; stable run and save IDs will slot in once saves and runs
+exist. The canvas and location panel are ordinary panes: add them to custom
+workspaces or pop them out.
+
+In any note (workspace notes or a place's notes) write `[[Name]]` to link a
+place, boss or item; `[[DS2: Majula]]` picks a game. Links turn into chips:
+click one to open the map at that place, or Practice → Items for an item. The
+**+** button in a notes pane inserts a link from a fuzzy picker.
+
 ## Workspaces and layouts
 
 The **Layouts** button in a feature's toolbar saves the current pane
@@ -88,6 +120,13 @@ clipboard, short enough for a Discord message; paste one with the clipboard
 button in the sidebar. **Ctrl+P** opens a fuzzy workspace picker, and Ctrl+K
 finds workspaces too.
 
+The header button next to the name sets the workspace's run, category, tags
+and games (several games make a multi-game run). The **Tiled / Canvas** menu
+switches a workspace to a niri-style canvas: panes become a strip of columns
+that scrolls sideways (two-finger swipe or Shift+scroll), zooms with a pinch or
+Ctrl+scroll, and turns into an overview of pane cards when zoomed far out
+(click a card to jump to it). Drag a column's right edge to resize it.
+
 Sidebar groups (Pinned, Workspaces) collapse from their header and can be
 moved up or down; hover a pinned feature or workspace to reorder it.
 
@@ -101,8 +140,9 @@ clipboard** swap act names with friends; pasted names never overwrite yours.
 ## Global hotkeys
 
 Settings → **Global hotkeys** detects your desktop. **Add hotkey** opens a
-fuzzy picker of commands; each row then takes a key combination and a set of
-game chips. A hotkey defaults to every game that has its command (No Death or
+fuzzy picker of commands and starts recording: press the shortcut you want.
+Click a shortcut later to record a new one (Backspace clears it, Esc cancels).
+Each row also has game chips. A hotkey defaults to every game that has its command (No Death or
 Quitout exist everywhere) and runs in whichever of them is running; games
 without the command are skipped, and nothing happens if none apply.
 **Apply** registers the bindings:
@@ -110,7 +150,11 @@ without the command are skipped, and nothing happens if none apply.
 - niri: a validated `include` prepended to `config.kdl` (your binds win).
 - Hyprland: `~/.config/hypr/veyveytool.conf`, sourced from `hyprland.conf`.
 - GNOME: custom keyboard shortcuts through `gsettings`.
-- Windows: Start menu shortcuts with a shortcut key.
+- Windows: no files are written. Hotkeys are active while veyveytool is open,
+  through a low-level keyboard hook that also works over borderless and
+  exclusive fullscreen games and swallows the keys so the game does not see
+  them. **Pause** turns them off. `veyveytool hotkeys listen` runs them without
+  the window (put it in Startup for always-on hotkeys).
 - KDE Plasma: launchers, then System Settings opens so you can confirm them.
 
 Changed config files keep a one-time backup in the veyveytool config folder,
@@ -140,6 +184,31 @@ running and does nothing when none is.
 Use `--pid` if more than one matching instance is running. Replace `VALUE` in
 copied templates with the value shown by the command catalog. Quote arguments
 that contain spaces. Use `veyveytool keybind list` for shortcuts inside the GUI.
+
+### Agents and scripts
+
+`veyveytool agent` controls a game for scripts and AI agents. Every step prints
+one JSON object and never prompts; a failure prints `{"ok":false,...}` and
+exits with status 1. Steps go through an open veyveytool window attached to
+the game, or attach a headless worker themselves.
+
+```nu
+veyveytool agent status
+veyveytool agent places ds1 --kind boss --query gargoyle
+veyveytool agent warp ds1 "Taurus Demon"     # waits until the player has loaded
+veyveytool agent progress ds2                # kills, lit bonfires
+veyveytool agent key ds2 w 2 shift+w 1 e     # hold keys on a virtual keyboard
+"focus ds1\nwarp ds1 Firelink Shrine\nstate ds1" | veyveytool agent batch
+veyveytool agent serve ds1                   # stay attached for fast calls
+```
+
+It works alongside computer-use tools: `focus` brings the game window forward
+so their mouse clicks land in it, and `key` sends keys through a virtual
+keyboard (uinput on Linux, scancode input on Windows) because games under
+Proton ignore synthetic desktop key events. `agent --help` lists every step.
+
+On Windows the app is a GUI program, so double-clicking it never opens a
+console; run commands from a terminal and their output still appears there.
 
 ## Gubtool tools
 

@@ -1,5 +1,9 @@
+mod canvas;
+mod capture;
+mod map;
 mod mock;
 mod panes;
+mod scope;
 mod views;
 mod widgets;
 
@@ -80,9 +84,19 @@ impl AssetSource for Assets {
                 "image" => include_bytes!("../../assets/icons/image.svg"),
                 "arrow-up" => include_bytes!("../../assets/icons/arrow-up.svg"),
                 "arrow-down" => include_bytes!("../../assets/icons/arrow-down.svg"),
+                "map" => include_bytes!("../../assets/icons/map.svg"),
                 _ => return Ok(None),
             };
             return Ok(Some(Cow::Borrowed(data)));
+        }
+        if let Some(name) = path
+            .strip_prefix("map-icons/")
+            .and_then(|n| n.strip_suffix(".svg"))
+        {
+            return Ok(veyveytool_core::maps::MarkerIcon::ALL
+                .into_iter()
+                .find(|i| map::icon_name(*i) == name)
+                .map(|i| Cow::Borrowed(i.svg().as_bytes())));
         }
         gpui::assets::Assets.load(path)
     }
@@ -113,7 +127,6 @@ enum Action {
     CancelSpawn,
     Log(veyveytool_core::events::Action),
     Ds1Practice(veyveytool_core::ds1_practice::Action),
-    EditHotkey(usize),
     ConfirmHotkey(bool),
     CancelHotkey,
     EditAct(String, u32),
@@ -161,6 +174,15 @@ enum Action {
     SetWorkspaceGame(u64, Option<Game>),
     PopOut(FeatureContext, Pane),
     Dock(FeatureContext, Pane),
+    Map(map::MapAction),
+    PickLink(map::LinkTarget),
+    InsertLink(map::LinkTarget, String),
+    EditScope(map::ScopeTarget),
+    ScopeGame(Game),
+    SaveScope,
+    CancelScope,
+    CanvasMode(u64, bool),
+    CanvasZoom(u64, f32),
 }
 #[derive(Clone, Copy, Debug)]
 enum Field {
@@ -174,9 +196,11 @@ enum Field {
     ActName,
     PresetName,
     WorkspaceName(u64),
-    WorkspaceRun(u64),
-    HotkeyCombo(usize),
     HotkeyValue(usize),
+    ScopeName,
+    ScopeRun,
+    ScopeCategory,
+    ScopeTags,
     ImagePath(u64),
 }
 struct NotesEntry {
@@ -311,6 +335,19 @@ pub(super) struct Desktop {
     landing: Option<(FeatureContext, Option<usize>, std::time::Instant)>,
     mock: Option<mock::Mock>,
     app_icon: std::sync::Arc<Image>,
+    maps: map::MapState,
+    scope_edit: Option<scope::ScopeEdit>,
+    capture: Option<capture::Capture>,
+    canvas_offsets: HashMap<u64, f32>,
+    column_resize: Option<canvas::ColumnResize>,
+    /// Windows: global hotkeys are on (Apply) or paused (Remove).
+    #[cfg_attr(not(windows), allow(dead_code))]
+    hotkeys_active: bool,
+    #[cfg(windows)]
+    hotkey_listener: Option<veyveytool_core::desktop_hotkeys::Listener>,
+    /// Bumped on every listener restart so stale queued presses are dropped.
+    #[cfg_attr(not(windows), allow(dead_code))]
+    hotkey_generation: u64,
 }
 
 pub fn run(
@@ -446,6 +483,8 @@ pub fn run(
                                         this.status = format!("Save act names: {error:#}");
                                     }
                                     this.hotkey_flash();
+                                    this.sync_map_watch();
+                                    this.track_player();
                                     let game = this.context().game;
                                     if let Some(mock) = &this.mock {
                                         mock.apply(&mut this.snapshot, game);
@@ -472,6 +511,7 @@ pub fn run(
                     desktop.acts = acts;
                     desktop.custom = custom;
                     desktop.presets = presets;
+                    desktop.restart_hotkey_listener(cx);
                     if mock {
                         let state = mock::Mock::new();
                         state.apply(&mut desktop.snapshot, game);
@@ -540,6 +580,7 @@ fn section_icon(section: Section) -> &'static str {
         Section::Player => "person",
         Section::Target => "target",
         Section::Travel => "travel",
+        Section::Map => "map",
         Section::Items => "items",
         Section::Events => "events",
         _ => "tools",
@@ -595,13 +636,34 @@ impl Desktop {
             image_edit: None,
             presets: Default::default(),
             preset_name: None,
-            hotkeys: veyveytool_core::desktop_hotkeys::Hotkeys::load().unwrap_or_default(),
+            hotkeys: Default::default(),
             desktop_kind: veyveytool_core::desktop_hotkeys::Desktop::detect(),
             hotkey_seen: None,
             landing: None,
             mock: None,
             app_icon: stored_app_icon().unwrap_or_else(default_app_icon),
+            maps: Default::default(),
+            scope_edit: None,
+            capture: None,
+            canvas_offsets: HashMap::new(),
+            column_resize: None,
+            hotkeys_active: true,
+            #[cfg(windows)]
+            hotkey_listener: None,
+            hotkey_generation: 0,
         }
+        .with_stored_state()
+    }
+    /// Load map notes and hotkeys; unreadable files are set aside, not lost.
+    fn with_stored_state(mut self) -> Self {
+        let (hotkeys, hotkey_error) = veyveytool_core::desktop_hotkeys::Hotkeys::load_or_backup();
+        let (instances, map_error) = veyveytool_core::maps::instances::Instances::load_or_backup();
+        self.hotkeys = hotkeys;
+        self.maps.instances = instances;
+        if let Some(error) = map_error.or(hotkey_error) {
+            self.status = error;
+        }
+        self
     }
     fn request(&mut self, request: Request) {
         if self.pending.is_some() {
@@ -1007,21 +1069,6 @@ impl Desktop {
                     Err(error) => format!("Import act names: {error:#}"),
                 };
             }
-            Action::EditHotkey(index) => {
-                if let Some((name, _)) = veyveytool_core::hotkey::SHORTCUTS.get(index) {
-                    self.hotkey_edit = Some((
-                        index,
-                        self.snapshot
-                            .ds1_settings
-                            .hotkeys
-                            .get(*name)
-                            .cloned()
-                            .unwrap_or_default(),
-                        false,
-                    ));
-                    self.focus_field(Field::Hotkey, window, cx);
-                }
-            }
             Action::CancelHotkey => self.hotkey_edit = None,
             Action::ConfirmHotkey(replace) => {
                 if let Some((index, value, _)) = self.hotkey_edit.clone() {
@@ -1306,7 +1353,9 @@ impl Desktop {
                 if let Err(error) = self.hotkeys.save() {
                     self.status = format!("Save hotkeys: {error:#}");
                 }
-                self.focus_after_menu(Field::HotkeyCombo(index), window, cx);
+                // Start recording right away: the next key press is the shortcut.
+                self.capture = Some(capture::Capture::Global(index));
+                window.focus(&self.focus, cx);
             }
             Action::RemoveHotkey(index) => {
                 if index < self.hotkeys.entries.len() {
@@ -1314,15 +1363,19 @@ impl Desktop {
                     // Field states are keyed by row; rebuild them.
                     self.inputs.retain(|key, _| !key.contains("Hotkey"));
                 }
+                self.capture = None;
                 if let Err(error) = self.hotkeys.save() {
                     self.status = format!("Save hotkeys: {error:#}");
                 }
+                self.restart_hotkey_listener(cx);
             }
             Action::ApplyHotkeys(remove) => {
                 self.status = match self.hotkeys.apply(self.desktop_kind, remove) {
                     Ok(message) => message,
                     Err(error) => format!("{error:#}"),
                 };
+                self.hotkeys_active = !remove;
+                self.restart_hotkey_listener(cx);
             }
             Action::OpenShortcutSettings => {
                 if let Err(error) =
@@ -1362,6 +1415,29 @@ impl Desktop {
                 if let Err(error) = self.hotkeys.save() {
                     self.status = format!("Save hotkeys: {error:#}");
                 }
+            }
+            Action::Map(action) => return self.map_action(action, window, cx),
+            Action::PickLink(target) => self.pick_link(target, window, cx),
+            Action::InsertLink(target, text) => self.insert_link(target, text, window, cx),
+            Action::EditScope(target) => self.begin_scope_edit(target),
+            Action::ScopeGame(game) => self.toggle_scope_game(game),
+            Action::SaveScope => self.save_scope_edit(cx),
+            Action::CancelScope => self.scope_edit = None,
+            Action::CanvasMode(id, on) => {
+                if let Some(workspace) = self.custom.get_mut(id) {
+                    workspace.canvas.enabled = on;
+                }
+                self.schedule_custom_save(cx);
+            }
+            Action::CanvasZoom(id, factor) => {
+                if factor <= 0. {
+                    // Reset to natural size.
+                    let zoom = self.custom.get(id).map_or(1., |w| w.canvas.zoom);
+                    self.canvas_zoom(id, 1. / zoom, None);
+                } else {
+                    self.canvas_zoom(id, factor, None);
+                }
+                self.schedule_custom_save(cx);
             }
             Action::MoveWorkspace(id, by) => {
                 let entries = &mut self.custom.entries;
@@ -1584,7 +1660,7 @@ impl Desktop {
                     match event {
                         InputEvent::Change => {
                             this.edit(context, field, state.read(cx).value().to_string());
-                            if matches!(field, Field::WorkspaceName(_) | Field::WorkspaceRun(_)) {
+                            if matches!(field, Field::WorkspaceName(_)) {
                                 this.schedule_custom_save(cx);
                             }
                         }
@@ -1671,17 +1747,6 @@ impl Desktop {
                 .get(id)
                 .map(|w| w.name.clone())
                 .unwrap_or_default(),
-            Field::WorkspaceRun(id) => self
-                .custom
-                .get(id)
-                .map(|w| w.run.clone())
-                .unwrap_or_default(),
-            Field::HotkeyCombo(index) => self
-                .hotkeys
-                .entries
-                .get(index)
-                .map(|h| h.combo.clone())
-                .unwrap_or_default(),
             Field::HotkeyValue(index) => self
                 .hotkeys
                 .entries
@@ -1695,8 +1760,6 @@ impl Desktop {
             Field::PresetName => "Layout name",
             Field::ImagePath(_) => "Path to a PNG, JPG, GIF or SVG",
             Field::WorkspaceName(_) => "Workspace name",
-            Field::WorkspaceRun(_) => "Run, e.g. Any% Glitchless",
-            Field::HotkeyCombo(_) => "Ctrl+Alt+F1",
             Field::HotkeyValue(_) => "Value",
             Field::Hotkey => "Ctrl+Alt+F1 (empty to unbind)",
             Field::Palette => "Search features, games, commands…",
@@ -1743,19 +1806,20 @@ impl Desktop {
                 }
                 return;
             }
-            Field::WorkspaceRun(id) => {
-                if let Some(workspace) = self.custom.get_mut(id) {
-                    workspace.run = value.trim().chars().take(60).collect();
+            Field::ScopeName | Field::ScopeRun | Field::ScopeCategory | Field::ScopeTags => {
+                if let Some(edit) = &mut self.scope_edit {
+                    match field {
+                        Field::ScopeName => edit.name = value,
+                        Field::ScopeRun => edit.run = value,
+                        Field::ScopeCategory => edit.category = value,
+                        _ => edit.tags = value,
+                    }
                 }
                 return;
             }
-            Field::HotkeyCombo(index) | Field::HotkeyValue(index) => {
+            Field::HotkeyValue(index) => {
                 if let Some(hotkey) = self.hotkeys.entries.get_mut(index) {
-                    if matches!(field, Field::HotkeyCombo(_)) {
-                        hotkey.combo = value.trim().into();
-                    } else {
-                        hotkey.value = (!value.trim().is_empty()).then(|| value.trim().into());
-                    }
+                    hotkey.value = (!value.trim().is_empty()).then(|| value.trim().into());
                 }
                 if let Err(error) = self.hotkeys.save() {
                     self.status = format!("Save hotkeys: {error:#}");
@@ -1895,6 +1959,9 @@ impl Desktop {
 
 impl Desktop {
     fn key(&mut self, event: &KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) {
+        if self.capture_key(event, window, cx) {
+            return;
+        }
         let raw_key = event.keystroke.key.as_str();
         let held = event.keystroke.modifiers;
         // GPUI folds Shift into punctuation when it normalizes keystrokes.
@@ -2152,23 +2219,39 @@ impl Render for Desktop {
             .on_key_down(cx.listener(Self::local_key))
             // Pointer tracking for pane drags and divider resizes lives on the
             // window root so it keeps working over the sidebar and headers.
+            // Clicking anywhere cancels shortcut recording (the field itself
+            // re-arms on click).
+            .on_mouse_down(
+                MouseButton::Left,
+                cx.listener(|this, _, _, cx| {
+                    if this.capture.take().is_some() {
+                        cx.notify();
+                    }
+                }),
+            )
             .on_mouse_move(cx.listener(|this, event: &MouseMoveEvent, _, cx| {
                 if (this.drag.is_some() || this.resize.is_some()) && this.pointer(event.position) {
+                    cx.notify();
+                }
+                if this.canvas_pointer(event.position) {
                     cx.notify();
                 }
             }))
             .on_mouse_up(
                 MouseButton::Left,
                 cx.listener(|this, event: &MouseUpEvent, window, cx| {
+                    this.canvas_release(cx);
                     this.release(event.position, window, cx)
                 }),
             )
             .on_mouse_up_out(
                 MouseButton::Left,
                 cx.listener(|this, event: &MouseUpEvent, window, cx| {
+                    this.canvas_release(cx);
                     this.release(event.position, window, cx)
                 }),
             )
+            .when(self.column_resize.is_some(), |s| s.cursor_col_resize())
             .when(self.drag.as_ref().is_some_and(|d| d.is_active()), |s| {
                 s.cursor_grabbing()
             })

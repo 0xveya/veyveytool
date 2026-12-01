@@ -256,6 +256,9 @@ impl Desktop {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> AnyElement {
+        if self.custom.get(id).is_some_and(|w| w.canvas.enabled) {
+            return self.custom_canvas_view(id, window, cx);
+        }
         let layout = self.custom.get(id).and_then(|w| w.layout.clone());
         self.scope_view(Scope::Custom(id), layout, window, cx)
     }
@@ -379,7 +382,7 @@ impl Desktop {
         root.into_any_element()
     }
     /// One pane of a layout, rendered for its scope.
-    fn leaf_view(
+    pub(super) fn leaf_view(
         &mut self,
         scope: Scope,
         slot: Slot,
@@ -643,6 +646,14 @@ impl Desktop {
             }
             Pane::Control(ControlPane::Tools) => self.tools_view(context, window, cx),
             Pane::Control(kind) => self.controls_view(context, kind, window, cx),
+            Pane::Map(veyveytool_core::workspace::MapPane::Canvas) => div()
+                .flex_1()
+                .min_h_0()
+                .child(self.map_canvas(context, window, cx))
+                .into_any_element(),
+            Pane::Map(veyveytool_core::workspace::MapPane::Detail) => {
+                self.map_detail(context, window, cx)
+            }
             _ => muted("Pane opened in a separate window.").into_any_element(),
         };
         let slot = Slot::pane(context, pane);
@@ -2034,7 +2045,7 @@ impl Desktop {
     }
     /// Free-form notes for a custom workspace; saved shortly after typing.
     fn notes_view(&mut self, id: u64, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
-        use gpui::component::input::{Textarea, TextareaState};
+        use gpui::component::input::TextareaState;
         if !self.notes.contains_key(&id) {
             let text = self
                 .custom
@@ -2053,8 +2064,12 @@ impl Desktop {
                         workspace.notes = value;
                     }
                     this.schedule_custom_save(cx);
+                    let games = this.note_games(id);
+                    this.refresh_note_tokens(state, &games, cx);
                 }
             });
+            let games = self.note_games(id);
+            self.refresh_note_tokens(&state, &games, cx);
             self.notes.insert(
                 id,
                 NotesEntry {
@@ -2065,11 +2080,25 @@ impl Desktop {
         }
         let state = self.notes[&id].state.clone();
         let body = div()
+            .relative()
             .flex_1()
             .min_h_0()
             .px_1()
             .py_2()
-            .child(Textarea::new(&state).h_full().appearance(false))
+            .child(self.note_editor(&state, cx).h_full().appearance(false))
+            .child(
+                div().absolute().top(px(6.)).right(px(6.)).child(
+                    self.icon_button(
+                        format!("notes-link-{id}"),
+                        "add",
+                        "Insert a [[link]] to a place, boss or item",
+                        Action::PickLink(super::map::LinkTarget::Workspace(id)),
+                        true,
+                        cx,
+                    )
+                    .small(),
+                ),
+            )
             .into_any_element();
         self.pane_frame(
             Scope::Custom(id),
@@ -2081,7 +2110,7 @@ impl Desktop {
             cx,
         )
     }
-    fn custom_empty(&self, id: u64, cx: &Context<Self>) -> AnyElement {
+    pub(super) fn custom_empty(&self, id: u64, cx: &Context<Self>) -> AnyElement {
         column()
             .size_full()
             .items_center()
@@ -2108,6 +2137,14 @@ impl Desktop {
                 .mt_2(),
             )
             .into_any_element()
+    }
+    /// Games a workspace's notes can link into.
+    fn note_games(&self, id: u64) -> Vec<veyveytool_core::maps::GameEdition> {
+        let current = self.context().game;
+        self.custom
+            .get(id)
+            .map(|w| super::map::scope_games(&w.scope(), current))
+            .unwrap_or_else(|| super::map::scope_games(&Default::default(), current))
     }
     pub(super) fn pop_out(&mut self, context: FeatureContext, pane: Pane, cx: &mut Context<Self>) {
         self.open_pane(context, pane, (size(px(480.), px(420.)), None), cx);

@@ -766,19 +766,12 @@ impl Desktop {
                             ),
                         )
                     })
-                    .child(
-                        div().w(px(150.)).child(
-                            self.input(
-                                context,
-                                Field::HotkeyCombo(index),
-                                hotkey.combo.clone(),
-                                "Ctrl+Alt+F1",
-                                window,
-                                cx,
-                            )
-                            .small(),
-                        ),
-                    )
+                    .child(self.capture_field(
+                        format!("hotkey-combo-{index}"),
+                        &hotkey.combo,
+                        super::capture::Capture::Global(index),
+                        cx,
+                    ))
                     .child(
                         self.icon_button(
                             format!("hotkey-remove-{index}"),
@@ -801,6 +794,9 @@ impl Desktop {
             }
             veyveytool_core::desktop_hotkeys::Desktop::Other => {
                 "Copy the commands and add them in your desktop's custom shortcut settings."
+            }
+            veyveytool_core::desktop_hotkeys::Desktop::Windows => {
+                "Active while veyveytool is open, including over borderless and exclusive fullscreen games (a low-level keyboard hook swallows the keys so the game does not see them). For hotkeys without the window, run \"veyveytool hotkeys listen\"."
             }
             _ => {
                 "Adds the bindings to your desktop configuration. A backup is kept and Remove undoes it."
@@ -848,7 +844,11 @@ impl Desktop {
                             s.child(
                                 self.button(
                                     "hotkey-apply",
-                                    format!("Apply to {}", desktop.label()),
+                                    if desktop.in_process() {
+                                        "Turn on".to_string()
+                                    } else {
+                                        format!("Apply to {}", desktop.label())
+                                    },
                                     Action::ApplyHotkeys(false),
                                     !self.hotkeys.entries.is_empty(),
                                     cx,
@@ -858,7 +858,11 @@ impl Desktop {
                             .child(
                                 self.button(
                                     "hotkey-remove-all",
-                                    "Remove",
+                                    if desktop.in_process() {
+                                        "Pause"
+                                    } else {
+                                        "Remove"
+                                    },
                                     Action::ApplyHotkeys(true),
                                     true,
                                     cx,
@@ -899,7 +903,7 @@ impl Desktop {
         let scroll = self.scrolls.entry("settings".into()).or_default().clone();
         let mut content = card().id("settings-ds1-shortcuts").on_prepaint(self.settings_anchor("DS1 shortcuts", scroll, cx))
             .child(card_title("Dark Souls Remastered global shortcuts"))
-            .child(muted("Bindings run only while DSR is foreground and this workspace is attached. Use Ctrl, Alt, Shift, Super and a letter, digit or F1–F24. Empty clears a binding."))
+            .child(muted("Bindings run only while DSR is foreground and this workspace is attached. Click a shortcut and press the keys; Backspace clears it."))
             .child(self.button("ds1-shortcut-enable", if self.snapshot.ds1_settings.global_hotkeys { "Disable global hotkeys" } else { "Enable global hotkeys" }, Action::Ds1Practice(Practice::Toggle(Preference::GlobalHotkeys)), self.pending.is_none(), cx));
         for (index, (name, title)) in SHORTCUTS.iter().enumerate() {
             let mut line = row().gap_3().items_center().child(label(*title).flex_1());
@@ -950,21 +954,20 @@ impl Desktop {
                         )
                         .ghost(),
                     )
-                    .child(muted(
-                        self.snapshot
-                            .ds1_settings
-                            .hotkeys
-                            .get(*name)
-                            .cloned()
-                            .unwrap_or_else(|| "Unbound".into()),
-                    ))
-                    .child(self.button(
-                        format!("edit-hotkey-{index}"),
-                        "Edit",
-                        Action::EditHotkey(index),
-                        self.pending.is_none(),
-                        cx,
-                    ));
+                    .child(
+                        self.capture_field(
+                            format!("edit-hotkey-{index}"),
+                            &self
+                                .snapshot
+                                .ds1_settings
+                                .hotkeys
+                                .get(*name)
+                                .cloned()
+                                .unwrap_or_default(),
+                            super::capture::Capture::Ds1(index),
+                            cx,
+                        ),
+                    );
             }
             content = content.child(line);
         }
@@ -1168,6 +1171,12 @@ impl Desktop {
                 );
                 !log
             }
+            Section::Map => {
+                let game = context.game;
+                let map_toolbar = self.map_toolbar(game, cx);
+                toolbar = toolbar.child(search).child(map_toolbar);
+                true
+            }
             Section::Diagnostics | Section::Help => false,
             _ => {
                 toolbar = toolbar.child(search);
@@ -1235,6 +1244,16 @@ impl Desktop {
             );
         }
         page = page.child(toolbar);
+        if let Some(target) = self
+            .scope_edit
+            .as_ref()
+            .map(|e| e.target)
+            .filter(|t| matches!(t, super::map::ScopeTarget::MapInstance(_)))
+            && context.section == Section::Map
+            && let Some(editor) = self.scope_editor(target, window, cx)
+        {
+            page = page.child(editor);
+        }
         let body = match context.section {
             Section::Help => self.help_view(cx),
             Section::Diagnostics => self.diagnostics_view(),
@@ -1729,14 +1748,27 @@ impl Desktop {
                     .appearance(false),
                 ),
             )
-            .child(div().w(px(200.)).child(self.input(
-                self.context(),
-                Field::WorkspaceRun(id),
-                workspace.run.clone(),
-                "Run, e.g. Any% Glitchless",
-                window,
-                cx,
-            )))
+            .child({
+                let scope = workspace.scope();
+                let text = scope.label();
+                self.button(
+                    "custom-scope",
+                    if text.is_empty() {
+                        "Run, category, tags".to_string()
+                    } else {
+                        text
+                    },
+                    Action::EditScope(super::map::ScopeTarget::Workspace(id)),
+                    true,
+                    cx,
+                )
+                .ghost()
+                .small()
+                .when(scope.multi_game(), |b| {
+                    b.icon(icon("dashboard").size(px(14.)))
+                })
+                .tooltip("Which run, category and tags this workspace belongs to")
+            })
             .child({
                 let desktop = desktop.clone();
                 Button::new("custom-game")
@@ -1767,6 +1799,65 @@ impl Desktop {
                     })
             })
             .child(div().flex_1())
+            .child({
+                let desktop = desktop.clone();
+                let canvas = workspace.canvas.enabled;
+                let zoom = workspace.canvas.zoom;
+                Button::new("custom-arrangement")
+                    .ghost()
+                    .small()
+                    .label(if canvas {
+                        format!("Canvas · {:.0}%", zoom * 100.)
+                    } else {
+                        "Tiled".to_string()
+                    })
+                    .dropdown_caret(true)
+                    .tooltip("Arrange panes as tiles or as a scrollable, zoomable canvas")
+                    .dropdown_menu_with_anchor(Anchor::TopRight, move |mut menu, _, _| {
+                        menu = menu
+                            .item(
+                                Desktop::menu_action(
+                                    &desktop,
+                                    "Tiled",
+                                    Action::CanvasMode(id, false),
+                                )
+                                .checked(!canvas),
+                            )
+                            .item(
+                                Desktop::menu_action(
+                                    &desktop,
+                                    "Canvas (scroll sideways, pinch to zoom)",
+                                    Action::CanvasMode(id, true),
+                                )
+                                .checked(canvas),
+                            );
+                        if canvas {
+                            menu = menu
+                                .separator()
+                                .item(Desktop::menu_action(
+                                    &desktop,
+                                    "Zoom in",
+                                    Action::CanvasZoom(id, 1.25),
+                                ))
+                                .item(Desktop::menu_action(
+                                    &desktop,
+                                    "Zoom out",
+                                    Action::CanvasZoom(id, 0.8),
+                                ))
+                                .item(Desktop::menu_action(
+                                    &desktop,
+                                    "Overview",
+                                    Action::CanvasZoom(id, 0.4 / zoom),
+                                ))
+                                .item(Desktop::menu_action(
+                                    &desktop,
+                                    "Actual size",
+                                    Action::CanvasZoom(id, 0.),
+                                ));
+                        }
+                        menu.min_w(px(260.))
+                    })
+            })
             .child(self.icon_button(
                 "custom-find-pane",
                 "search",
@@ -1835,6 +1926,10 @@ impl Desktop {
                             .ghost(),
                     ),
             );
+        }
+        if let Some(editor) = self.scope_editor(super::map::ScopeTarget::Workspace(id), window, cx)
+        {
+            page = page.child(editor);
         }
         page = page.child(self.custom_layout_view(id, window, cx));
         column()
