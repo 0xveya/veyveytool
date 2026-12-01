@@ -934,7 +934,38 @@ impl Desktop {
                 }
             }
             Action::Scan => self.request(Request::Scan),
-            Action::Attach(pid) => self.request(Request::Attach(pid)),
+            Action::Attach(pid) => {
+                if self.mock.is_some() || !cfg!(target_os = "linux") {
+                    self.request(Request::Attach(pid));
+                } else {
+                    // Under Proton the game runs injected bootstrap code only
+                    // while its window is in front: bring it forward, attach,
+                    // then come back here.
+                    let game = self.context().game;
+                    self.status = format!("Attaching to {game}…");
+                    cx.spawn(async move |this, cx| {
+                        cx.background_executor()
+                            .spawn(async move {
+                                let _ = veyveytool_core::agent::focus_game(game);
+                                std::thread::sleep(std::time::Duration::from_millis(250));
+                            })
+                            .await;
+                        let _ = this.update(cx, |this, cx| {
+                            this.request(Request::Attach(pid));
+                            cx.notify();
+                        });
+                        cx.background_executor()
+                            .timer(std::time::Duration::from_secs(4))
+                            .await;
+                        cx.background_executor()
+                            .spawn(async move {
+                                let _ = veyveytool_core::agent::focus_self();
+                            })
+                            .await;
+                    })
+                    .detach();
+                }
+            }
             Action::Detach => self.request(Request::Detach),
             Action::Control(context, index, clear) => {
                 let input = self

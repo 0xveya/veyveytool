@@ -20,8 +20,8 @@ members = ["crates/core", "crates/hotkeys", "crates/workspaces"]
 resolver = "3"
 
 [workspace.dependencies]
-gubtool-bindings = { git = "ssh://git@github.com/0xveya/gubtool-fork.git", rev = "01dd2557e495fe3c1074d52d4c7efca8bb0201db" }
-shared = { git = "ssh://git@github.com/0xveya/gubtool-fork.git", rev = "01dd2557e495fe3c1074d52d4c7efca8bb0201db" }
+gubtool-bindings = { git = "ssh://git@github.com/0xveya/gubtool-fork.git", rev = "0edd36f96851de4aac59babdaf30167bc5322c80" }
+shared = { git = "ssh://git@github.com/0xveya/gubtool-fork.git", rev = "0edd36f96851de4aac59babdaf30167bc5322c80" }
 
 # GPUI layout, text shaping and painting are extremely slow without
 # optimizations; keep our own crates quick to rebuild but optimize dependencies

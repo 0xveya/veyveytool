@@ -214,6 +214,9 @@ impl Local {
             matching.next().is_none(),
             "Several {game} processes are running"
         );
+        // Under Proton the game only runs injected bootstrap code while its
+        // window is in front.
+        let _ = focus(game);
         local.request(Request::Attach(process.pid))?;
         ensure!(
             local.updates.borrow().connection.is_some(),
@@ -420,6 +423,27 @@ pub fn focus_game(game: Game) -> Result<Value> {
     focus(game)
 }
 
+/// Focus this process's own window again (niri), after `focus_game`.
+pub fn focus_self() -> Result<()> {
+    ensure!(
+        std::env::var_os("NIRI_SOCKET").is_some(),
+        "Only supported on niri"
+    );
+    let output = std::process::Command::new("niri")
+        .args(["msg", "--json", "windows"])
+        .output()?;
+    let windows: Vec<Value> = serde_json::from_slice(&output.stdout)?;
+    let id = windows
+        .iter()
+        .find(|w| w["pid"].as_u64() == Some(u64::from(std::process::id())))
+        .and_then(|w| w["id"].as_u64())
+        .context("No window for this process")?;
+    std::process::Command::new("niri")
+        .args(["msg", "action", "focus-window", "--id", &id.to_string()])
+        .status()?;
+    Ok(())
+}
+
 /// Focus the game's window: niri and Hyprland on Linux.
 fn focus(game: Game) -> Result<Value> {
     let pid = connection::scan()
@@ -440,16 +464,29 @@ fn focus(game: Game) -> Result<Value> {
             .output()
             .context("Run niri msg")?;
         let windows: Vec<Value> = serde_json::from_slice(&output.stdout)?;
-        let window = windows
+        // Never pick veyveytool's own windows, whose titles name the game too.
+        let candidates: Vec<&Value> = windows
+            .iter()
+            .filter(|w| w["app_id"].as_str() != Some("veyveytool"))
+            .collect();
+        let titled = |w: &&&Value| {
+            w["title"]
+                .as_str()
+                .is_some_and(|t| t.to_lowercase().starts_with(title_hint))
+        };
+        let window = candidates
             .iter()
             .find(|w| w["pid"].as_u64() == Some(u64::from(pid)))
             .or_else(|| {
-                windows.iter().find(|w| {
-                    w["title"]
-                        .as_str()
-                        .is_some_and(|t| t.to_lowercase().starts_with(title_hint))
+                candidates.iter().find(|w| {
+                    titled(w)
+                        && w["app_id"]
+                            .as_str()
+                            .is_some_and(|a| a.starts_with("steam_app_"))
                 })
             })
+            .or_else(|| candidates.iter().find(titled))
+            .copied()
             .context("No window found for the game")?;
         let id = window["id"].as_u64().context("Window without id")?;
         let status = std::process::Command::new("niri")
