@@ -1,0 +1,28 @@
+# veyveytool-hotkeys
+
+Detect the desktop and register global hotkeys with it, without knowing what
+the hotkeys run.
+
+```rust
+use veyveytool_hotkeys::{Binding, Desktop, apply};
+
+let bindings = vec![Binding {
+    combo: "Ctrl+Alt+F1".into(),
+    label: "No Death".into(),
+    program: "/usr/bin/veyveytool".into(),
+    args: vec!["command".into(), "run".into(), "--game".into(), "elden-ring".into(), "no-death".into(), "toggle".into()],
+}];
+let message = apply(Desktop::detect(), &bindings, false, state_dir)?;
+```
+
+| Desktop | What `apply` does |
+| --- | --- |
+| niri | writes a managed bindings file and prepends a validated `include` |
+| Hyprland | writes `~/.config/hypr/veyveytool.conf` and sources it |
+| GNOME | adds custom keybindings with `gsettings` |
+| Windows | creates Start menu shortcuts with a shortcut key |
+| KDE Plasma | creates launchers and opens the Shortcuts settings |
+
+Edited configs get a one-time backup in `state_dir`; `apply(.., true, ..)`
+removes everything again. `combination` validates and normalizes
+combinations, and `render_combo` converts them to each desktop's syntax.
