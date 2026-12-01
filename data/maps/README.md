@@ -149,9 +149,9 @@ the competing evidence until checked instead of merging by name or proximity.
 Every place and catalog destination has a shared `MarkerIcon`. Souls checkpoints
 use a bonfire, Bloodborne uses a lamp, and Elden Ring uses a grace symbol. Other
 icons distinguish bosses, enemies, NPCs, items, doors, secrets, covenants,
-landmarks, native geometry and map connections. The 13 local SVG assets reuse
-the Lucide icons already bundled with GPUI Kit, with license/provenance under
-`assets/map-icons`. They work offline and are category symbols, not game artwork.
+landmarks, native geometry and map connections. The 13 SVG assets in
+`assets/map-icons` are original filled glyphs sized for map pins. They work
+offline and are category symbols, not game artwork.
 
 The preview starts with the checkpoint category selected. Use **Category** for
 Bonfires/Lamps/Graces, Items, Bosses or the other categories; **Marks** filters

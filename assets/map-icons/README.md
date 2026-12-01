@@ -1,27 +1,25 @@
 # Map marker icons
 
-These SVGs are reused from the Lucide set bundled with `gpui-kit-assets 0.11.0`,
-already used by this project. They are included locally so markers work offline.
-`LICENSE-LUCIDE` contains the upstream ISC and applicable Feather MIT notices.
+Original filled glyphs drawn for veyveytool's map pins (24×24, `currentColor`,
+even-odd holes). They are solid shapes rather than outlines so they stay
+legible at the 8–16 px sizes pins use, on top of a coloured disc. They are
+category symbols, not game artwork.
 
-Semantic filenames map to these upstream icons:
-
-| Marker | Lucide icon |
+| Marker | Glyph |
 | --- | --- |
-| Bonfire | flame-kindling |
-| Lamp | lamp-wall-up |
-| Grace | sparkles |
+| Bonfire | flame over a coiled sword in ash |
+| Lamp | hanging lantern (Bloodborne) |
+| Grace | radiant star (Elden Ring) |
 | Boss | skull |
-| Enemy | swords |
-| NPC / character | user-round |
-| Item | gem |
-| Door | door-open |
-| Secret | eye-off |
-| Covenant | shield |
-| Landmark | map-pin |
-| Geometry | layers |
-| Connection | signpost |
+| Enemy | crossed swords |
+| NPC | bust |
+| Item | cut gem |
+| Door | arched double door |
+| Secret | eye (illusory walls and hidden paths) |
+| Covenant | shield with a star |
+| Landmark | map pin |
+| Geometry | cube |
+| Connection | two-way arrows |
 
-`maps::MarkerIcon` is the shared identity for the data, preview and future desktop
-renderer. The source paths are unchanged; files are renamed for their map role.
-These are category icons, not extracted game artwork.
+`maps::MarkerIcon::svg` embeds these files; the desktop map, location panel and
+note-link chips all render them.
