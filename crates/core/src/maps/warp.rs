@@ -1,0 +1,529 @@
+//! Stable catalog destinations and explicit native-coordinate warp requests.
+//! Execute only through the serialized game service. Catalog coordinates are
+//! sourced from Gubtool; they are not evidence of collision or live calibration.
+use super::GameEdition;
+use crate::library::{self, Library, Operation};
+use anyhow::{Context, Result, ensure};
+use gubtool_bindings::{Game, bloodborne, darksouls1, darksouls2, darksouls3, eldenring};
+use serde::{Deserialize, Serialize};
+
+pub const BACKEND_REVISION: &str = "01dd2557e495fe3c1074d52d4c7efca8bb0201db";
+
+impl GameEdition {
+    pub const ALL: [Self; 5] = [
+        Self::DarkSoulsRemastered,
+        Self::DarkSouls2Scholar,
+        Self::DarkSouls3,
+        Self::Bloodborne,
+        Self::EldenRing,
+    ];
+    pub fn backend(self) -> Game {
+        match self {
+            Self::DarkSoulsRemastered => Game::DarkSouls1,
+            Self::DarkSouls2Scholar => Game::DarkSouls2,
+            Self::DarkSouls3 => Game::DarkSouls3,
+            Self::Bloodborne => Game::Bloodborne,
+            Self::EldenRing => Game::EldenRing,
+        }
+    }
+}
+
+impl From<Game> for GameEdition {
+    fn from(game: Game) -> Self {
+        match game {
+            Game::DarkSouls1 => Self::DarkSoulsRemastered,
+            Game::DarkSouls2 => Self::DarkSouls2Scholar,
+            Game::DarkSouls3 => Self::DarkSouls3,
+            Game::Bloodborne => Self::Bloodborne,
+            Game::EldenRing => Self::EldenRing,
+        }
+    }
+}
+
+#[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
+#[serde(tag = "kind", rename_all = "kebab-case")]
+pub enum NativeFrame {
+    /// A native block ID, in area/block/map/variant order.
+    Map { id: [u8; 4] },
+    /// Coordinates relative to the backend's transition through this checkpoint.
+    Checkpoint { id: u64 },
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(tag = "kind", rename_all = "kebab-case")]
+pub enum Orientation {
+    Yaw { radians: f64 },
+    Quaternion { xyzw: [f64; 4] },
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum DestinationKind {
+    Boss,
+    Checkpoint,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct Destination {
+    pub id: String,
+    pub game: GameEdition,
+    pub name: String,
+    pub kind: DestinationKind,
+    pub frame: NativeFrame,
+    pub coordinates: Option<[f64; 3]>,
+    pub orientation: Option<Orientation>,
+    pub icon: super::MarkerIcon,
+    pub automatic: Option<super::tracking::StatusBinding>,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct NativePlanView {
+    pub frame: NativeFrame,
+    pub projection: super::spatial::PlanView,
+}
+
+impl Destination {
+    /// Click a native XZ view with an explicit landing elevation. Schematic
+    /// views must first be calibrated into this destination's native frame.
+    pub fn point_at(
+        &self,
+        view: &NativePlanView,
+        pixel: [f64; 2],
+        elevation: f64,
+    ) -> Result<WarpTarget> {
+        ensure!(
+            view.frame == self.frame,
+            "Map view belongs to a different native frame"
+        );
+        let target = WarpTarget::Point {
+            anchor_id: self.id.clone(),
+            frame: self.frame.clone(),
+            coordinates: view.projection.point_at(pixel, elevation)?,
+            orientation: self
+                .orientation
+                .clone()
+                .context("Anchor has no native orientation")?,
+        };
+        validate(self.game, &target)?;
+        Ok(target)
+    }
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(tag = "kind", rename_all = "kebab-case")]
+pub enum WarpTarget {
+    Catalog {
+        destination_id: String,
+    },
+    /// Free points require an explicit native frame, elevation and orientation.
+    /// The anchor supplies the map transition, DLC rules and encounter context.
+    Point {
+        anchor_id: String,
+        frame: NativeFrame,
+        coordinates: [f64; 3],
+        orientation: Orientation,
+    },
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct WarpRequest {
+    pub game: GameEdition,
+    pub expected_pid: u32,
+    pub target: WarpTarget,
+}
+
+struct Entry {
+    destination: Destination,
+    library: Library,
+    index: usize,
+    resource: usize,
+}
+
+fn coordinate_key(p: [f32; 3]) -> String {
+    p.map(|x| format!("{:08x}", x.to_bits())).join("-")
+}
+fn checkpoint(id: u64) -> NativeFrame {
+    NativeFrame::Checkpoint { id }
+}
+fn yaw(angle: f32) -> Option<Orientation> {
+    Some(Orientation::Yaw {
+        radians: f64::from(angle),
+    })
+}
+fn coords(p: [f32; 3]) -> Option<[f64; 3]> {
+    Some(p.map(f64::from))
+}
+
+fn entries(game: GameEdition) -> Vec<Entry> {
+    let mut result = Vec::new();
+    let mut add = |library: Library,
+                   index,
+                   resource,
+                   id: String,
+                   name: &str,
+                   frame,
+                   coordinates,
+                   orientation| {
+        result.push(Entry {
+            destination: Destination {
+                id,
+                game,
+                name: name.into(),
+                kind: if library == Library::Bosses {
+                    DestinationKind::Boss
+                } else {
+                    DestinationKind::Checkpoint
+                },
+                frame,
+                coordinates,
+                orientation,
+                icon: super::MarkerIcon::for_place(
+                    game,
+                    if library == Library::Bosses {
+                        "boss"
+                    } else {
+                        "checkpoint"
+                    },
+                ),
+                automatic: None,
+            },
+            library,
+            index,
+            resource,
+        });
+    };
+    match game {
+        GameEdition::DarkSoulsRemastered => {
+            let mut bosses = 0;
+            let mut locations = 0;
+            for (resource, p) in darksouls1::resources::WARP_LOCATIONS.iter().enumerate() {
+                let (library, index) = if p.area == "Boss" {
+                    let n = bosses;
+                    bosses += 1;
+                    (Library::Bosses, n)
+                } else {
+                    let n = locations;
+                    locations += 1;
+                    (Library::Checkpoints, n)
+                };
+                let suffix = p.coords.map_or_else(|| "checkpoint".into(), coordinate_key);
+                add(
+                    library,
+                    index,
+                    resource,
+                    format!("location:{}:{suffix}", p.bonfire),
+                    p.name,
+                    checkpoint(u64::from(p.bonfire)),
+                    p.coords.map(|p| p.map(f64::from)),
+                    p.coords.and(yaw(p.angle)),
+                );
+            }
+        }
+        GameEdition::DarkSouls2Scholar => {
+            for (i, p) in darksouls2::resources::bosses::BOSSES.iter().enumerate() {
+                add(
+                    Library::Bosses,
+                    i,
+                    i,
+                    format!("boss:{}", p.death_flag),
+                    p.name,
+                    NativeFrame::Map {
+                        id: (p.map_id as u32).to_be_bytes(),
+                    },
+                    coords([p.pos[0], p.pos[1], p.pos[2]]),
+                    Some(Orientation::Quaternion {
+                        xyzw: p.quaternion.map(f64::from),
+                    }),
+                );
+            }
+            for (i, p) in darksouls2::resources::bonfires::BONFIRES.iter().enumerate() {
+                add(
+                    Library::Checkpoints,
+                    i,
+                    i,
+                    format!("checkpoint:{}", p.bonfire_id),
+                    p.name,
+                    checkpoint(u64::from(p.bonfire_id)),
+                    None,
+                    None,
+                );
+            }
+        }
+        GameEdition::DarkSouls3 => {
+            for (i, p) in darksouls3::resources::bosses::BOSSES.iter().enumerate() {
+                add(
+                    Library::Bosses,
+                    i,
+                    i,
+                    format!("boss:{}:{}", p.bonfire_id, coordinate_key(p.coords)),
+                    p.name,
+                    checkpoint(u64::from(p.bonfire_id)),
+                    coords(p.coords),
+                    yaw(p.angle),
+                );
+            }
+            for (i, p) in darksouls3::resources::bonfires::BONFIRES.iter().enumerate() {
+                add(
+                    Library::Checkpoints,
+                    i,
+                    i,
+                    format!("checkpoint:{}:{}", p.bonfire_id, p.name),
+                    p.name,
+                    checkpoint(u64::from(p.bonfire_id)),
+                    None,
+                    None,
+                );
+            }
+        }
+        GameEdition::Bloodborne => {
+            for (i, p) in bloodborne::resources::bosses::BOSSES.iter().enumerate() {
+                add(
+                    Library::Bosses,
+                    i,
+                    i,
+                    format!("boss:{}", p.death_flag),
+                    p.name,
+                    checkpoint(u64::from(p.bonfire_id)),
+                    coords(p.coords),
+                    yaw(p.angle),
+                );
+            }
+            for (i, p) in bloodborne::resources::bonfires::BONFIRES.iter().enumerate() {
+                add(
+                    Library::Checkpoints,
+                    i,
+                    i,
+                    format!("checkpoint:{}", p.id),
+                    p.name,
+                    checkpoint(u64::from(p.id)),
+                    None,
+                    None,
+                );
+            }
+        }
+        GameEdition::EldenRing => {
+            for (i, p) in eldenring::resources::bosses::BOSSES.iter().enumerate() {
+                add(
+                    Library::Bosses,
+                    i,
+                    i,
+                    format!(
+                        "boss:{}:{}:{}",
+                        p.block_id,
+                        coordinate_key(p.coords),
+                        p.name
+                    ),
+                    p.name,
+                    NativeFrame::Map {
+                        id: p.block_id.to_be_bytes(),
+                    },
+                    coords(p.coords),
+                    yaw(p.angle),
+                );
+            }
+            for (i, p) in eldenring::resources::graces::GRACES.iter().enumerate() {
+                add(
+                    Library::Checkpoints,
+                    i,
+                    i,
+                    format!("checkpoint:{}", p.grace_entity_id),
+                    p.name,
+                    checkpoint(p.grace_entity_id as u64),
+                    None,
+                    None,
+                );
+            }
+        }
+    }
+    for entry in &mut result {
+        use super::{ProgressState, tracking::StatusBinding};
+        let flag = match (game, entry.library) {
+            (GameEdition::DarkSouls2Scholar, Library::Bosses) => {
+                Some(darksouls2::resources::bosses::BOSSES[entry.resource].death_flag)
+            }
+            (GameEdition::Bloodborne, Library::Bosses) => {
+                Some(bloodborne::resources::bosses::BOSSES[entry.resource].death_flag)
+            }
+            (GameEdition::EldenRing, Library::Bosses) => eldenring::resources::bosses::BOSSES
+                [entry.resource]
+                .flags
+                .first()
+                .map(|f| f.0),
+            _ => None,
+        };
+        entry.destination.automatic = if let Some(flag_id) = flag {
+            Some(StatusBinding::EventFlag {
+                flag_id,
+                when_set: ProgressState::Dead,
+                when_clear: ProgressState::Alive,
+            })
+        } else {
+            match (game, entry.library) {
+                (GameEdition::DarkSouls2Scholar, Library::Checkpoints) => {
+                    Some(StatusBinding::Ds2Bonfire {
+                        bonfire_id: darksouls2::resources::bonfires::BONFIRES[entry.resource]
+                            .bonfire_id,
+                    })
+                }
+                (GameEdition::EldenRing, Library::Checkpoints) => Some(StatusBinding::EventFlag {
+                    flag_id: eldenring::resources::graces::GRACES[entry.resource].flag_id,
+                    when_set: ProgressState::Unlocked,
+                    when_clear: ProgressState::Locked,
+                }),
+                _ => None,
+            }
+        };
+    }
+    result
+}
+
+pub fn destinations(game: GameEdition) -> Vec<Destination> {
+    entries(game).into_iter().map(|e| e.destination).collect()
+}
+
+fn resolve(game: GameEdition, target: &WarpTarget) -> Result<Entry> {
+    let id = match target {
+        WarpTarget::Catalog { destination_id } => destination_id,
+        WarpTarget::Point { anchor_id, .. } => anchor_id,
+    };
+    let mut matching = entries(game)
+        .into_iter()
+        .filter(|e| &e.destination.id == id);
+    let entry = matching.next().context("Unknown map warp destination")?;
+    ensure!(matching.next().is_none(), "Ambiguous map warp destination");
+    if let WarpTarget::Point {
+        frame,
+        coordinates,
+        orientation,
+        ..
+    } = target
+    {
+        ensure!(
+            entry.destination.coordinates.is_some(),
+            "This anchor has no native coordinate frame"
+        );
+        ensure!(
+            &entry.destination.frame == frame,
+            "Point belongs to a different native frame"
+        );
+        ensure!(
+            coordinates
+                .iter()
+                .all(|n| n.is_finite() && n.abs() <= f64::from(f32::MAX)),
+            "Warp coordinates must be finite f32 values"
+        );
+        match (orientation, &entry.destination.orientation) {
+            (Orientation::Yaw { radians }, Some(Orientation::Yaw { .. })) => ensure!(
+                radians.is_finite() && radians.abs() <= f64::from(f32::MAX),
+                "Warp angle must be finite"
+            ),
+            (Orientation::Quaternion { xyzw }, Some(Orientation::Quaternion { .. })) => ensure!(
+                xyzw.iter().all(|n| n.is_finite())
+                    && (xyzw.iter().map(|n| n * n).sum::<f64>() - 1.).abs() < 0.05,
+                "Warp quaternion must be normalized"
+            ),
+            _ => anyhow::bail!("Orientation does not match this game's warp format"),
+        }
+    }
+    Ok(entry)
+}
+
+/// Pure validation. Does not read or write game memory.
+pub fn validate(game: GameEdition, target: &WarpTarget) -> Result<Destination> {
+    Ok(resolve(game, target)?.destination)
+}
+
+pub(crate) fn ds1_waits_for_load(target: &WarpTarget) -> Result<bool> {
+    let entry = resolve(GameEdition::DarkSoulsRemastered, target)?;
+    Ok(matches!(target, WarpTarget::Point { .. })
+        || darksouls1::resources::WARP_LOCATIONS[entry.resource]
+            .coords
+            .is_some())
+}
+
+/// Called only by `service::Request::MapWarp` after attachment/readiness checks.
+pub(crate) async fn execute(game: GameEdition, target: &WarpTarget) -> Result<()> {
+    let entry = resolve(game, target)?;
+    if matches!(target, WarpTarget::Catalog { .. }) {
+        return library::execute(library::Action {
+            game: game.backend(),
+            library: entry.library,
+            index: entry.index,
+            operation: Operation::Warp,
+            quantity: String::new(),
+            upgrade: String::new(),
+            modifier: None,
+            affinity: None,
+        })
+        .await;
+    }
+    let WarpTarget::Point {
+        coordinates,
+        orientation,
+        ..
+    } = target
+    else {
+        unreachable!()
+    };
+    let p = coordinates.map(|n| n as f32);
+    let angle = match orientation {
+        Orientation::Yaw { radians } => *radians as f32,
+        _ => 0.,
+    };
+    match game {
+        GameEdition::DarkSoulsRemastered => darksouls1::travel::warp_with_coords(
+            darksouls1::resources::WARP_LOCATIONS[entry.resource].bonfire,
+            p,
+            angle,
+        ),
+        GameEdition::DarkSouls3 => {
+            let original = darksouls3::resources::bosses::BOSSES[entry.resource];
+            darksouls3::resources::bosses::Boss {
+                coords: p,
+                angle,
+                ..original
+            }
+            .warp()
+            .await
+        }
+        GameEdition::Bloodborne => {
+            let original = &bloodborne::resources::bosses::BOSSES[entry.resource];
+            bloodborne::resources::bosses::Boss {
+                name: original.name,
+                bonfire_id: original.bonfire_id,
+                death_flag: original.death_flag,
+                coords: p,
+                angle,
+            }
+            .warp()
+            .await
+        }
+        GameEdition::DarkSouls2Scholar => {
+            let original = &darksouls2::resources::bosses::BOSSES[entry.resource];
+            let Orientation::Quaternion { xyzw } = orientation else {
+                unreachable!()
+            };
+            darksouls2::resources::bosses::Boss {
+                name: original.name,
+                map_id: original.map_id,
+                pos: [p[0], p[1], p[2], original.pos[3]],
+                quaternion: xyzw.map(|n| n as f32),
+                death_flag: original.death_flag,
+                revive_flags: original.revive_flags,
+                obj_ids: original.obj_ids,
+                bonfire_id: original.bonfire_id,
+            }
+            .warp()
+            .await
+        }
+        GameEdition::EldenRing => {
+            let original = eldenring::resources::bosses::BOSSES[entry.resource];
+            eldenring::utils::player_loaded_check()?;
+            if original.dlc {
+                eldenring::utils::dlc_check()?;
+            }
+            eldenring::travel::warp_to_block_id(original.block_id, p, angle, original.is_night)
+                .await
+        }
+    }
+}

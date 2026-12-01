@@ -15,6 +15,7 @@ pub mod ds1_practice;
 pub mod hotkey;
 pub mod ipc;
 pub mod library;
+pub mod maps;
 pub mod presets;
 pub mod route;
 pub mod target;

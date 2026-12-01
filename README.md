@@ -156,6 +156,9 @@ launchers; later PNG or SVG icon changes update the launcher icon too.
 
 Saves is an inactive placeholder.
 
+[Map data](data/maps/README.md) contains source snapshots, native DSR/DS2 Scholar
+placements, a shared map format and save/run tracking stubs for a future Maps tab.
+
 Use **Esc** in Settings to return to the previous page. **Ctrl+O** and **Ctrl+I** move backward and forward through visited pages and Practice features; **Ctrl+Shift+K** fuzzy-searches this session's jump history.
 
 Practice tabs have fixed **Alt+Shift+1–9** shortcuts in their displayed order: Player, Target, Travel, Items, Events, Utility, Attach options, Diagnostics, Help. Hold **Alt+Shift** to show them on the tabs. Sidebar pin shortcuts remain **Ctrl+1–9**.

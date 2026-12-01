@@ -10,6 +10,7 @@ use tokio::sync::{mpsc, watch};
 pub struct Snapshot {
     pub search: Option<std::sync::Arc<crate::search::Index>>,
     pub player_loaded: bool,
+    pub map: Option<crate::maps::tracking::LiveSnapshot>,
     pub ds1_ready: bool,
     pub pid: Option<u32>,
     pub covenant: Option<u8>,
@@ -63,6 +64,8 @@ pub enum Request {
         amount: i32,
     },
     Library(library::Action),
+    MapWarp(crate::maps::warp::WarpRequest),
+    WatchMap(crate::maps::tracking::WatchRequest),
     Event(events::Action),
     Utility(utility::Tool, usize),
     Covenant(u8),
@@ -146,6 +149,8 @@ pub fn start(game: Game) -> Result<(Client, watch::Receiver<Snapshot>)> {
                     game,
                     ds1_destination: None,
                     spawn_job: None,
+                    map_watches: Vec::new(),
+                    map_last_poll: None,
                     ds1: crate::ds1_practice::Runtime::new(ds1_settings),
                     snapshot: Snapshot::default(),
                     events: events::Events::new(game),
@@ -208,6 +213,8 @@ struct State {
     ds1: crate::ds1_practice::Runtime,
     ds1_destination: Option<(library::Library, usize)>,
     spawn_job: Option<SpawnJob>,
+    map_watches: Vec<crate::maps::tracking::Watch>,
+    map_last_poll: Option<std::time::Instant>,
 }
 impl State {
     async fn apply(&mut self, request: Request) -> Result<String> {
@@ -217,6 +224,8 @@ impl State {
                     self.snapshot.connection.is_none(),
                     "Detach before switching games"
                 );
+                self.map_watches.clear();
+                self.map_last_poll = None;
                 self.game = game;
                 self.snapshot = Snapshot {
                     revision: self.snapshot.revision,
@@ -244,6 +253,9 @@ impl State {
                         .map_err(anyhow::Error::msg)?,
                 );
                 self.snapshot.pid = Some(pid);
+                self.map_watches.clear();
+                self.snapshot.map = None;
+                self.map_last_poll = None;
                 if self.game == Game::DarkSouls1 {
                     shared::command::ToggleCommand::set(
                         &darksouls1::target::SaveTargetHook,
@@ -254,6 +266,9 @@ impl State {
                 self.poll();
             }
             Request::Detach => {
+                self.map_watches.clear();
+                self.map_last_poll = None;
+                self.snapshot.map = None;
                 self.cancel_spawn();
                 attached::detach();
                 self.ds1.reset();
@@ -337,6 +352,52 @@ impl State {
                         return Err(error);
                     }
                 }
+            }
+            Request::MapWarp(request) => {
+                ensure!(
+                    self.snapshot.connection.is_some()
+                        && self.game == request.game.backend()
+                        && self.snapshot.pid == Some(request.expected_pid),
+                    "Attach to the requested game process first"
+                );
+                self.ensure_ready()?;
+                ensure!(
+                    match self.game {
+                        Game::DarkSouls1 => darksouls1::is_player_loaded(),
+                        Game::DarkSouls2 => darksouls2::is_player_loaded(),
+                        Game::DarkSouls3 => darksouls3::is_player_loaded(),
+                        Game::Bloodborne => bloodborne::is_player_loaded(),
+                        Game::EldenRing => eldenring::is_player_loaded(),
+                    },
+                    "Wait for the player to finish loading"
+                );
+                crate::maps::warp::validate(request.game, &request.target)?;
+                self.snapshot.map = None;
+                self.map_last_poll = None;
+                if self.game == Game::DarkSouls1 {
+                    self.ds1
+                        .begin_transition(!crate::maps::warp::ds1_waits_for_load(
+                            &request.target,
+                        )?)?;
+                }
+                if let Err(error) = crate::maps::warp::execute(request.game, &request.target).await
+                {
+                    self.ds1.transition_failed();
+                    return Err(error);
+                }
+            }
+            Request::WatchMap(request) => {
+                ensure!(
+                    self.snapshot.connection.is_some()
+                        && self.game == request.game.backend()
+                        && self.snapshot.pid == Some(request.expected_pid),
+                    "Attach to the requested game process before observing its map"
+                );
+                request.validate()?;
+                self.map_watches = request.watches;
+                self.map_last_poll = None;
+                self.snapshot.map = None;
+                self.poll();
             }
             Request::Event(action) => {
                 ensure!(self.snapshot.connection.is_some(), "Attach to a game first");
@@ -568,6 +629,9 @@ impl State {
     fn poll(&mut self) {
         attached::detach_if_invalid();
         if attached::game().ok() != Some(self.game) {
+            self.map_watches.clear();
+            self.map_last_poll = None;
+            self.snapshot.map = None;
             self.cancel_spawn();
             self.snapshot.connection = None;
             self.snapshot.ds1_ready = false;
@@ -643,6 +707,7 @@ impl State {
                 })
                 .collect();
         }
+        self.poll_map();
         self.snapshot.diagnostics = vec![
             ("Process", attached::comm().unwrap_or_default().to_owned()),
             (
@@ -681,5 +746,32 @@ impl State {
                 .diagnostics
                 .push(("Worker port", port.to_string()));
         }
+    }
+
+    fn poll_map(&mut self) {
+        if !self.snapshot.player_loaded
+            || self.map_watches.is_empty()
+            || (self.game == Game::DarkSouls1 && !self.snapshot.ds1_ready)
+        {
+            self.snapshot.map = None;
+            self.map_last_poll = None;
+            return;
+        }
+        if self
+            .map_last_poll
+            .is_some_and(|time| time.elapsed() < std::time::Duration::from_millis(500))
+        {
+            return;
+        }
+        let Some(pid) = self.snapshot.pid else {
+            self.snapshot.map = None;
+            return;
+        };
+        self.snapshot.map = Some(crate::maps::tracking::observe(
+            self.game.into(),
+            pid,
+            &self.map_watches,
+        ));
+        self.map_last_poll = Some(std::time::Instant::now());
     }
 }

@@ -1,0 +1,309 @@
+{
+  "reference": "https://github.com/JKAnderson/SoulsFormats",
+  "revision": "9c0da6b0",
+  "compared": [
+    "part count",
+    "names",
+    "part types",
+    "positions",
+    "rotations",
+    "scales",
+    "DS1 entity IDs"
+  ],
+  "maps": 46,
+  "parts": 38196,
+  "results": [
+    {
+      "map": "dsr:m10_00_00_00",
+      "parts": 550,
+      "matched": true
+    },
+    {
+      "map": "dsr:m10_01_00_00",
+      "parts": 1179,
+      "matched": true
+    },
+    {
+      "map": "dsr:m10_02_00_00",
+      "parts": 301,
+      "matched": true
+    },
+    {
+      "map": "dsr:m11_00_00_00",
+      "parts": 562,
+      "matched": true
+    },
+    {
+      "map": "dsr:m12_00_00_00",
+      "parts": 598,
+      "matched": true
+    },
+    {
+      "map": "dsr:m12_00_00_01",
+      "parts": 605,
+      "matched": true
+    },
+    {
+      "map": "dsr:m12_01_00_00",
+      "parts": 1034,
+      "matched": true
+    },
+    {
+      "map": "dsr:m13_00_00_00",
+      "parts": 772,
+      "matched": true
+    },
+    {
+      "map": "dsr:m13_01_00_00",
+      "parts": 521,
+      "matched": true
+    },
+    {
+      "map": "dsr:m13_02_00_00",
+      "parts": 660,
+      "matched": true
+    },
+    {
+      "map": "dsr:m14_00_00_00",
+      "parts": 1172,
+      "matched": true
+    },
+    {
+      "map": "dsr:m14_01_00_00",
+      "parts": 988,
+      "matched": true
+    },
+    {
+      "map": "dsr:m15_00_00_00",
+      "parts": 421,
+      "matched": true
+    },
+    {
+      "map": "dsr:m15_01_00_00",
+      "parts": 586,
+      "matched": true
+    },
+    {
+      "map": "dsr:m16_00_00_00",
+      "parts": 437,
+      "matched": true
+    },
+    {
+      "map": "dsr:m17_00_00_00",
+      "parts": 731,
+      "matched": true
+    },
+    {
+      "map": "dsr:m18_00_00_00",
+      "parts": 131,
+      "matched": true
+    },
+    {
+      "map": "dsr:m18_01_00_00",
+      "parts": 324,
+      "matched": true
+    },
+    {
+      "map": "ds2-scholar:m10_02_00_00",
+      "parts": 879,
+      "matched": true
+    },
+    {
+      "map": "ds2-scholar:m10_04_00_00",
+      "parts": 765,
+      "matched": true
+    },
+    {
+      "map": "ds2-scholar:m10_10_00_00",
+      "parts": 1696,
+      "matched": true
+    },
+    {
+      "map": "ds2-scholar:m10_14_00_00",
+      "parts": 1044,
+      "matched": true
+    },
+    {
+      "map": "ds2-scholar:m10_15_00_00",
+      "parts": 874,
+      "matched": true
+    },
+    {
+      "map": "ds2-scholar:m10_16_00_00",
+      "parts": 1897,
+      "matched": true
+    },
+    {
+      "map": "ds2-scholar:m10_17_00_00",
+      "parts": 1221,
+      "matched": true
+    },
+    {
+      "map": "ds2-scholar:m10_18_00_00",
+      "parts": 626,
+      "matched": true
+    },
+    {
+      "map": "ds2-scholar:m10_19_00_00",
+      "parts": 561,
+      "matched": true
+    },
+    {
+      "map": "ds2-scholar:m10_23_00_00",
+      "parts": 1949,
+      "matched": true
+    },
+    {
+      "map": "ds2-scholar:m10_25_00_00",
+      "parts": 1129,
+      "matched": true
+    },
+    {
+      "map": "ds2-scholar:m10_27_00_00",
+      "parts": 1122,
+      "matched": true
+    },
+    {
+      "map": "ds2-scholar:m10_29_00_00",
+      "parts": 240,
+      "matched": true
+    },
+    {
+      "map": "ds2-scholar:m10_30_00_00",
+      "parts": 260,
+      "matched": true
+    },
+    {
+      "map": "ds2-scholar:m10_31_00_00",
+      "parts": 373,
+      "matched": true
+    },
+    {
+      "map": "ds2-scholar:m10_32_00_00",
+      "parts": 1712,
+      "matched": true
+    },
+    {
+      "map": "ds2-scholar:m10_33_00_00",
+      "parts": 909,
+      "matched": true
+    },
+    {
+      "map": "ds2-scholar:m10_34_00_00",
+      "parts": 297,
+      "matched": true
+    },
+    {
+      "map": "ds2-scholar:m20_10_00_00",
+      "parts": 1237,
+      "matched": true
+    },
+    {
+      "map": "ds2-scholar:m20_11_00_00",
+      "parts": 570,
+      "matched": true
+    },
+    {
+      "map": "ds2-scholar:m20_21_00_00",
+      "parts": 1898,
+      "matched": true
+    },
+    {
+      "map": "ds2-scholar:m20_24_00_00",
+      "parts": 1228,
+      "matched": true
+    },
+    {
+      "map": "ds2-scholar:m20_26_00_00",
+      "parts": 485,
+      "matched": true
+    },
+    {
+      "map": "ds2-scholar:m40_03_00_00",
+      "parts": 593,
+      "matched": true
+    },
+    {
+      "map": "ds2-scholar:m50_35_00_00",
+      "parts": 979,
+      "matched": true
+    },
+    {
+      "map": "ds2-scholar:m50_36_00_00",
+      "parts": 1089,
+      "matched": true
+    },
+    {
+      "map": "ds2-scholar:m50_37_00_00",
+      "parts": 866,
+      "matched": true
+    },
+    {
+      "map": "ds2-scholar:m50_38_00_00",
+      "parts": 125,
+      "matched": true
+    }
+  ],
+  "sanitizers": {
+    "cases": 284,
+    "address": "passed",
+    "undefined": "passed",
+    "inputs": "real DSR Firelink and DS2 Scholar Majula, truncations, invalid offsets/counts, NaN and deterministic byte mutations"
+  },
+  "exporter": {
+    "repository": "https://github.com/0xveya/Nuxe",
+    "bookmark": "map-placements",
+    "revision": "7f482e63abc101d4cab7970b32fd4c7ed904596f",
+    "command": "inspect-map"
+  },
+  "observed_on": "2026-12-01",
+  "pack_validation": {
+    "packs": 51,
+    "broken_route_rejected": true,
+    "unknown_floor_rejected": true,
+    "wrong_game_rejected": true,
+    "deterministic_regeneration": true
+  },
+  "map_interactions": {
+    "backend_revision": "01dd2557e495fe3c1074d52d4c7efca8bb0201db",
+    "games": 5,
+    "catalog_targets": 991,
+    "coordinate_targets": 327,
+    "linked_schematic_places": 388,
+    "focused_rust_tests": 10,
+    "html_checks": [
+      "all five games",
+      "named targets",
+      "native point clicks with explicit elevation",
+      "staged target JSON",
+      "session notes",
+      "goal marks",
+      "desktop and mobile layout",
+      "checkpoint and item icon types",
+      "independent goal and completion state",
+      "cross-view canonical marks and notes",
+      "connected route navigation"
+    ],
+    "live_game_warps_tested": false,
+    "marker_icons": 13,
+    "filters": [
+      "category",
+      "manual progress",
+      "name search"
+    ]
+  },
+  "automatic_observations": {
+    "catalog_bindings": 766,
+    "games": [
+      "dark-souls2-scholar",
+      "bloodborne",
+      "elden-ring"
+    ],
+    "scope": "attached process",
+    "maximum_visible_watches": 256,
+    "regular_poll_ms": 500,
+    "live_game_reads_tested": false,
+    "unknown_on_read_failure": true,
+    "save_run_persistence": false
+  }
+}

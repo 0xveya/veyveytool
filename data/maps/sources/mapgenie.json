@@ -1,0 +1,195 @@
+{
+  "observed_on": "2026-12-01",
+  "directory": "https://mapgenie.io/",
+  "supported_games_present": [
+    "elden-ring"
+  ],
+  "supported_games_not_listed": [
+    "dark-souls-1",
+    "dark-souls-2",
+    "dark-souls-3",
+    "bloodborne"
+  ],
+  "reuse": "permission-required",
+  "maps": [
+    {
+      "config": {
+        "circle_locations_interactive": true,
+        "coordinate_grid": null,
+        "glyphs_font_slug": "elden-ring",
+        "glyphs_mtsdf_stacks": [
+          "acumin-bdpro",
+          "gtaartdeco-bold",
+          "gtaartdeco-condensedheavy",
+          "gtaartdeco-regular"
+        ],
+        "glyphs_mtsdf_url": "https://media.mapgenie.io/v2/assets/prod/glyphs-mtsdf/{fontstack}/{range}.pbf",
+        "glyphs_url": "https://media.mapgenie.io/v2/assets/prod/glyphs/{fontstack}/{range}.pbf",
+        "initial_zoom": 13,
+        "overlay": null,
+        "overzoom": false,
+        "start_lat": 0.65676201402282,
+        "start_lng": -0.76234815932221,
+        "tile_sets": [
+          {
+            "background_color": null,
+            "bounds": null,
+            "extension": "jpg",
+            "filter": null,
+            "id": 778,
+            "map_id": 413,
+            "max_zoom": 17,
+            "min_zoom": 9,
+            "name": "Interiors",
+            "order": 1,
+            "path": "elden-ring/the-lands-between/default-v5",
+            "pattern": "elden-ring/the-lands-between/default-v5/{z}/{x}/{y}.jpg",
+            "tiles_max_zoom": 16
+          }
+        ]
+      },
+      "counts": {
+        "coordinateAreas": 0,
+        "groups": 8,
+        "heatmapCategories": 0,
+        "heatmapGroups": 0,
+        "locations": 5709,
+        "maps": 2,
+        "notes": 0,
+        "presets": 1,
+        "proCategoryLocationCounts": 0,
+        "regions": 13,
+        "routeStyles": 0,
+        "routes": 0,
+        "sections": 0,
+        "tags": 0,
+        "tagsById": 0
+      },
+      "icons": {
+        "atlas": {
+          "height": 1216,
+          "sprite": "https://media.mapgenie.io/v2/assets/prod/games/elden-ring/icon-set/build/v1/atlas",
+          "url": "https://media.mapgenie.io/v2/assets/prod/games/elden-ring/icon-set/build/v1/atlas.png",
+          "width": 1218
+        },
+        "version": 1
+      },
+      "keys": [
+        "map",
+        "mapConfig",
+        "groups",
+        "sections",
+        "categories",
+        "sharedNotes",
+        "searchQuery",
+        "maps",
+        "regions",
+        "routes",
+        "routeStyles",
+        "coordinateAreas",
+        "locations",
+        "heatmapGroups",
+        "heatmapCategories",
+        "tags",
+        "tagsById",
+        "distanceToolConfig",
+        "proCategoryLocationCounts",
+        "presets",
+        "styles",
+        "images",
+        "notes",
+        "maxMarkedLocations"
+      ],
+      "locationSample": [
+        "id",
+        "map_id",
+        "region_id",
+        "category_id",
+        "title",
+        "description",
+        "latitude",
+        "longitude",
+        "features",
+        "ign_page_id",
+        "tags",
+        "media",
+        "category"
+      ],
+      "map": {
+        "id": 413,
+        "slug": "the-lands-between",
+        "title": "The Lands Between"
+      },
+      "url": "https://mapgenie.io/elden-ring/maps/the-lands-between"
+    },
+    {
+      "config": {
+        "circle_locations_interactive": true,
+        "coordinate_grid": null,
+        "glyphs_font_slug": "elden-ring",
+        "glyphs_mtsdf_stacks": [
+          "acumin-bdpro",
+          "gtaartdeco-bold",
+          "gtaartdeco-condensedheavy",
+          "gtaartdeco-regular"
+        ],
+        "glyphs_mtsdf_url": "https://media.mapgenie.io/v2/assets/prod/glyphs-mtsdf/{fontstack}/{range}.pbf",
+        "glyphs_url": "https://media.mapgenie.io/v2/assets/prod/glyphs/{fontstack}/{range}.pbf",
+        "initial_zoom": 13,
+        "overlay": null,
+        "overzoom": false,
+        "start_lat": 0.6685143165321,
+        "start_lng": -0.72313106578409,
+        "tile_sets": [
+          {
+            "background_color": null,
+            "bounds": null,
+            "extension": "jpg",
+            "filter": null,
+            "id": 643,
+            "map_id": 638,
+            "max_zoom": 17,
+            "min_zoom": 8,
+            "name": "Default",
+            "order": 0,
+            "path": "elden-ring/the-shadow-lands/asdnlkkveao-v1",
+            "pattern": "elden-ring/the-shadow-lands/asdnlkkveao-v1/{z}/{x}/{y}.jpg",
+            "tiles_max_zoom": 17
+          }
+        ]
+      },
+      "counts": {
+        "coordinateAreas": 0,
+        "groups": 8,
+        "heatmapCategories": 0,
+        "heatmapGroups": 0,
+        "locations": 1869,
+        "maps": 2,
+        "notes": 0,
+        "presets": 1,
+        "proCategoryLocationCounts": 0,
+        "regions": 1,
+        "routeStyles": 0,
+        "routes": 0,
+        "sections": 0,
+        "tags": 0,
+        "tagsById": 0
+      },
+      "icons": {
+        "atlas": {
+          "height": 1216,
+          "sprite": "https://media.mapgenie.io/v2/assets/prod/games/elden-ring/icon-set/build/v1/atlas",
+          "url": "https://media.mapgenie.io/v2/assets/prod/games/elden-ring/icon-set/build/v1/atlas.png",
+          "width": 1218
+        },
+        "version": 1
+      },
+      "map": {
+        "id": 638,
+        "slug": "the-shadow-realm",
+        "title": "Realm of Shadow"
+      },
+      "url": "https://mapgenie.io/elden-ring/maps/the-shadow-realm"
+    }
+  ]
+}

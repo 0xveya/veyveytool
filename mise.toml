@@ -28,3 +28,7 @@ install -Dm644 assets/veyveytool.desktop ~/.local/share/applications/veyveytool.
 
 [tasks."test:core"]
 run = "cargo test --locked -p veyveytool-core"
+
+[tasks."maps:gather"]
+description = "Rebuild map packs from browser snapshots and optional local game files"
+run = "cargo run --locked -p veyveytool-core --example gather_maps --"

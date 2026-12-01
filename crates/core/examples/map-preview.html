@@ -1,0 +1,281 @@
+<style>
+#map-explorer{color:var(--foreground);font-family:var(--font-sans);display:grid;gap:12px}
+#map-explorer .controls,#map-explorer .mode,#map-explorer .actions,#map-explorer .connections{display:flex;flex-wrap:wrap;gap:8px;align-items:end}
+#map-explorer .field{display:grid;gap:4px;flex:1;min-width:140px}
+#map-explorer .map-control{font:inherit;color:var(--foreground);background:var(--secondary);border:1px solid var(--border);border-radius:var(--radius);padding:8px 10px;width:100%;box-sizing:border-box;min-width:0}
+#map-explorer .map-button{font:inherit;color:var(--foreground);background:var(--secondary);border:1px solid var(--border);border-radius:var(--radius);padding:8px 12px;white-space:nowrap;display:inline-flex;align-items:center;gap:6px}
+#map-explorer .map-button[aria-pressed=true],#map-explorer .map-primary{background:var(--primary);color:var(--primary-foreground);border-color:var(--primary)}
+#map-explorer .map-button:disabled{opacity:.45}
+#map-explorer .map-label,#map-explorer .text-small,#map-explorer .summary,#map-explorer .legend{color:var(--muted-foreground)}
+#map-explorer .summary,#map-explorer .selected-row{display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap}
+#map-explorer .map-stage{background:var(--code-background);border-radius:var(--radius);padding:16px;box-sizing:border-box;min-width:0}
+#map-explorer [data-map]{display:block;width:100%;height:390px;touch-action:manipulation;overflow:hidden}
+#map-explorer .outline{fill:color-mix(in srgb,var(--chart-1) 7%,transparent);stroke:var(--border);stroke-width:1.2;vector-effect:non-scaling-stroke}
+#map-explorer .route{fill:none;stroke:var(--muted-foreground);stroke-opacity:.35;stroke-width:1;vector-effect:non-scaling-stroke}
+#map-explorer .route.connected{stroke:var(--foreground);stroke-opacity:.8;stroke-width:1.5}
+#map-explorer .pin-disc{fill:var(--code-background);stroke:var(--border);stroke-width:1.2}
+#map-explorer .pin.selected .pin-disc{stroke:var(--foreground);stroke-width:2}
+#map-explorer .pin.done .marker-icon{opacity:.45}
+#map-explorer .marker-icon{color:var(--foreground);pointer-events:none}
+#map-explorer .pin.checkpoint .marker-icon,#map-explorer .legend .checkpoint .marker-icon{color:var(--warning)}
+#map-explorer .pin.boss .marker-icon,#map-explorer .legend .boss .marker-icon{color:var(--chart-2)}
+#map-explorer .pin.item .marker-icon,#map-explorer .legend .item .marker-icon{color:var(--chart-1)}
+#map-explorer .goal-ring{fill:none;stroke:var(--chart-3);stroke-width:2;stroke-dasharray:3 2}
+#map-explorer .area-label{fill:var(--muted-foreground);font-family:var(--font-sans)}
+#map-explorer .marker-label{fill:var(--foreground);font-family:var(--font-sans)}
+#map-explorer .gridline{stroke:var(--border);stroke-width:.7;vector-effect:non-scaling-stroke}
+#map-explorer .axis-label{fill:var(--muted-foreground);font-family:var(--font-mono)}
+#map-explorer .detail{display:grid;gap:8px}#map-explorer .selected-title{font-weight:500}
+#map-explorer .legend{display:flex;gap:14px;flex-wrap:wrap}#map-explorer .legend span{display:inline-flex;gap:6px;align-items:center}
+#map-explorer .legend-icon{width:20px;height:20px;display:inline-block}
+#map-explorer .output{background:var(--code-background);color:var(--foreground);white-space:pre-wrap;overflow-wrap:anywhere;padding:12px;border-radius:var(--radius);margin:0}
+#map-explorer .note-row{display:grid;grid-template-columns:1fr auto;gap:8px;align-items:start}
+#map-explorer hr{border:0;border-top:1px solid var(--border);width:100%;margin:4px 0}
+#map-explorer [hidden]{display:none!important}
+@media(max-width:480px){#map-explorer [data-map]{height:340px}#map-explorer .note-row{grid-template-columns:1fr}#map-explorer .field{min-width:120px}}
+</style>
+<div id="map-explorer">
+  <div class="controls">
+    <label class="field"><span class="map-label">Game</span><select class="map-control" data-game aria-label="Game"></select></label>
+    <label class="field"><span class="map-label" data-area-label>Area</span><select class="map-control" data-area aria-label="Map area or native anchor"></select></label>
+  </div>
+  <div class="mode">
+    <button class="map-button" data-mode="map" aria-pressed="true">Map & routes</button>
+    <button class="map-button" data-mode="native" aria-pressed="false">Warp coordinates</button>
+    <label class="field" data-height-field hidden><span class="map-label">Landing height · Y</span><input class="map-control" data-height type="number" step="0.1" aria-label="Explicit landing elevation"></label>
+  </div>
+  <div class="controls">
+    <label class="field"><span class="map-label">Category</span><select class="map-control" data-kind aria-label="Filter map category"></select></label>
+    <label class="field"><span class="map-label">Marks</span><select class="map-control" data-progress aria-label="Filter map marks"><option value="all">All marks</option><option value="unmarked">Unmarked</option><option value="completed">Completed</option><option value="goals">Goals</option></select></label>
+    <label class="field"><span class="map-label">Find</span><input class="map-control" data-search type="search" placeholder="Item, boss, checkpoint…" aria-label="Search map locations"></label>
+  </div>
+  <label class="text-small"><input type="checkbox" data-routes checked> Highlight connected routes</label>
+  <div class="summary"><span data-summary></span><span data-coordinate-type></span></div>
+  <div class="map-stage"><svg data-map role="img" aria-label="Interactive map with category icons and connected routes"></svg></div>
+  <div class="legend" data-legend></div>
+  <hr>
+  <div class="detail">
+    <label class="field"><span class="map-label">Location</span><select class="map-control" data-place aria-label="Select a location"></select></label>
+    <div class="selected-row"><div><div class="selected-title" data-title>Select a location</div><div class="text-small" data-coordinates></div></div><button class="map-button map-primary" data-warp disabled>Stage warp</button></div>
+    <div class="text-small" data-auto>Automatic observations: offline preview</div>
+    <div class="connections" data-connections aria-label="Connected locations"></div>
+    <div class="note-row">
+      <label class="field"><span class="map-label">Preview session note</span><textarea class="map-control" rows="2" data-note aria-label="Preview session note" placeholder="Route reminder or next goal"></textarea></label>
+      <div class="actions"><button class="map-button" data-mark="goal">Goal</button><button class="map-button" data-mark="collected">Collected</button><button class="map-button" data-mark="dead">Killed</button><button class="map-button" data-mark="unlocked">Unlocked</button></div>
+    </div>
+    <div class="text-small" aria-live="polite" data-status></div>
+    <pre class="output" data-output hidden></pre>
+  </div>
+</div>
+<script>
+(()=>{
+  const data=__MAP_DATA__;
+  const iconSources=new Map(__MAP_ICONS__);
+  const root=document.getElementById('map-explorer');
+  const q=selector=>root.querySelector(selector);
+  const ns='http://www.w3.org/2000/svg';
+  const svg=q('[data-map]');
+  const saved=globalThis.openai?.widgetState?.modelContent;
+  const labels={'dark-souls-remastered':'Dark Souls Remastered','dark-souls2-scholar':'Dark Souls II Scholar','dark-souls3':'Dark Souls III',bloodborne:'Bloodborne','elden-ring':'Elden Ring'};
+  const categoryLabels={boss:'Bosses',item:'Items',npc:'NPCs',enemy:'Enemies',door:'Doors',secret:'Secrets',covenant:'Covenants',landmark:'Landmarks'};
+  let game=data.find(g=>g.game===saved?.game)||data.find(g=>g.game==='bloodborne');
+  let mode='map',selected=null,draft=null,view=null,currentPlaces=[];
+  const notes=new Map(),marks=new Map();
+  const iconDocuments=new Map([...iconSources].map(([key,text])=>[key,new DOMParser().parseFromString(text,'image/svg+xml').documentElement]));
+
+  function element(tag,attributes,text){
+    const node=document.createElementNS(ns,tag);
+    for(const [key,value]of Object.entries(attributes))node.setAttribute(key,String(value));
+    if(text!==undefined)node.textContent=text;
+    return node;
+  }
+  function iconNode(key,x,y,size){
+    const node=element('svg',{x,y,width:size,height:size,viewBox:'0 0 24 24',fill:'none',stroke:'currentColor','stroke-width':2,'stroke-linecap':'round','stroke-linejoin':'round',class:'marker-icon','aria-hidden':true});
+    const original=iconDocuments.get(key)||iconDocuments.get('landmark');
+    for(const child of original.children)node.append(document.importNode(child,true));
+    return node;
+  }
+  function checkpointLabel(){return game.game==='bloodborne'?'Lamps':game.game==='elden-ring'?'Graces':'Bonfires';}
+  function checkpointIcon(){return game.game==='bloodborne'?'lamp':game.game==='elden-ring'?'grace':'bonfire';}
+  function category(p){return p.kind==='bonfire'||p.kind==='checkpoint'?'checkpoint':p.kind;}
+  function placeKey(p){return `${game.game}:${p?.warp?.destination_id||p?.id||'none'}`;}
+  function key(){return draft?`${game.game}:${draft.anchor_id}:${draft.coordinates.join(',')}`:placeKey(selected);}
+  function mark(p){return marks.get(placeKey(p))||{state:null,goal:false};}
+  function currentMark(){return marks.get(key())||{state:null,goal:false};}
+  const complete=p=>['dead','collected','unlocked'].includes(mark(p).state);
+  function remember(){globalThis.openai?.setWidgetState?.({modelContent:{game:game.game,area:q('[data-area]').value,mode,place:selected?.id||null},privateContent:null})?.catch(()=>{});}
+  function world(p){
+    let result=p.xyz.slice(),space=game.spaces.find(s=>s.id===p.space);
+    const visited=new Set();
+    while(space?.origin&&!visited.has(space.id)){
+      visited.add(space.id);result=result.map((n,i)=>n+space.origin.coordinates[i]);
+      space=game.spaces.find(s=>s.id===space.origin.space_id);
+    }
+    return result;
+  }
+  function endpoint(e){
+    if(e.kind==='place'){const p=game.places.find(p=>p.id===e.place_id);return p?world(p):null;}
+    return world({xyz:e.position.coordinates,space:e.position.space_id});
+  }
+  function allPlaces(){
+    if(mode==='map')return game.places;
+    const anchor=game.destinations.find(d=>d.id===q('[data-area]').value);
+    const frame=JSON.stringify(anchor?.frame);
+    return game.destinations.filter(d=>d.coordinates&&JSON.stringify(d.frame)===frame).map(d=>({id:d.id,name:d.name,kind:d.kind,icon:d.icon,xyz:d.coordinates,space:'native',warp:{kind:'catalog',destination_id:d.id}}));
+  }
+  function candidates(){
+    const area=q('[data-area]').value,kind=q('[data-kind]').value,state=q('[data-progress]').value,search=q('[data-search]').value.trim().toLocaleLowerCase();
+    return allPlaces().filter(p=>(mode!=='map'||area==='world'||p.area===area)&&(kind==='all'||category(p)===kind)&&(!search||p.name.toLocaleLowerCase().includes(search))&&(state==='all'||state==='goals'&&mark(p).goal||state==='completed'&&complete(p)||state==='unmarked'&&!complete(p)));
+  }
+  function fillCategories(){
+    const menu=q('[data-kind]'),previous=menu.value;
+    menu.replaceChildren(new Option('All categories','all'));
+    const counts=new Map();for(const p of allPlaces())counts.set(category(p),(counts.get(category(p))||0)+1);
+    for(const kind of ['checkpoint','boss','item','npc','enemy','door','secret','covenant','landmark'])if(counts.has(kind))menu.add(new Option(`${kind==='checkpoint'?checkpointLabel():categoryLabels[kind]} · ${counts.get(kind)}`,kind));
+    menu.value=[...menu.options].some(o=>o.value===previous)?previous:'all';
+  }
+  function fillAreas(){
+    const menu=q('[data-area]');menu.replaceChildren();
+    if(mode==='map'){
+      menu.add(new Option('World · all areas','world'));
+      for(const area of game.areas)menu.add(new Option(area.name,area.id));
+      menu.value=game.game==='bloodborne'?'central-yharnam':game.areas[0]?.id||'world';
+    }else{
+      for(const d of game.destinations.filter(d=>d.coordinates))menu.add(new Option(d.name,d.id));
+      menu.value=menu.options[0]?.value||'';
+    }
+    q('[data-area-label]').textContent=mode==='map'?'Area':'Native warp anchor';
+    fillCategories();
+  }
+  function nativeHeight(){
+    if(mode==='native')q('[data-height]').value=String(game.destinations.find(d=>d.id===q('[data-area]').value)?.coordinates?.[1]??0);
+  }
+  function resizeView(points){
+    const w=Math.max(svg.getBoundingClientRect().width,240),h=w<480?340:390;
+    const xs=points.map(p=>p[0]),zs=points.map(p=>p[2]);
+    let minx=Math.min(...xs),maxx=Math.max(...xs),minz=Math.min(...zs),maxz=Math.max(...zs);
+    if(!points.length){minx=minz=-50;maxx=maxz=50;}
+    const range=Math.max(maxx-minx,maxz-minz,40);
+    minx-=range*.12;maxx+=range*.12;minz-=range*.12;maxz+=range*.12;
+    const cx=(minx+maxx)/2,cz=(minz+maxz)/2,aspect=w/h;
+    let dx=maxx-minx,dz=maxz-minz;if(dx/dz<aspect)dx=dz*aspect;else dz=dx/aspect;
+    view={w,h,minx:cx-dx/2,maxx:cx+dx/2,minz:cz-dz/2,maxz:cz+dz/2};
+    svg.setAttribute('viewBox',`0 0 ${w} ${h}`);
+  }
+  const project=p=>[(p[0]-view.minx)/(view.maxx-view.minx)*view.w,(view.maxz-p[2])/(view.maxz-view.minz)*view.h];
+  function choose(p){selected=p;draft=null;updateDetail();draw();remember();}
+  function pin(p,point){
+    const [x,y]=project(point),state=mark(p);
+    const node=element('g',{class:`pin ${category(p)} ${selected?.id===p.id?'selected':''} ${complete(p)?'done':''}`,'data-place-id':p.id,'data-icon':p.icon});
+    const target=element('circle',{cx:x,cy:y,r:15,class:'pin-disc cursor-interaction'});
+    target.append(element('title',{},`${p.name} · ${category(p)}`));node.append(target,iconNode(p.icon,x-9,y-9,18));
+    if(state.goal)node.append(element('circle',{cx:x,cy:y,r:18,class:'goal-ring','pointer-events':'none'}));
+    if(complete(p)){const done=element('circle',{cx:x+10,cy:y-11,r:5,fill:'var(--success)','pointer-events':'none'});node.append(done);}
+    node.addEventListener('click',event=>{event.stopPropagation();choose(p);});svg.append(node);
+    if(selected?.id===p.id)svg.append(element('text',{x:Math.max(8,Math.min(view.w-160,x+19)),y:Math.max(18,Math.min(view.h-8,y-18)),class:'marker-label'},p.name));
+  }
+  function legend(){
+    const container=q('[data-legend]');container.replaceChildren();
+    for(const [name,label,kind]of [[checkpointIcon(),checkpointLabel(),'checkpoint'],['boss','Boss','boss'],['item','Item','item']]){
+      const span=document.createElement('span');span.className=kind;
+      const icon=iconNode(name,0,0,20);icon.classList.add('legend-icon');span.append(icon,document.createTextNode(label));container.append(span);
+    }
+    const hint=document.createElement('span');hint.textContent=mode==='native'?'Click to place a point at the chosen Y':'Pick an icon or use the Location list';container.append(hint);
+  }
+  function draw(){
+    svg.replaceChildren();const area=q('[data-area]').value,places=candidates();
+    if(mode==='map'){
+      const shapes=game.areas.filter(a=>area==='world'||a.id===area);
+      resizeView([...shapes.flatMap(a=>a.outline.map(p=>world({xyz:p,space:a.id}))),...places.map(world)]);
+      for(const a of shapes){
+        svg.append(element('polygon',{points:a.outline.map(p=>project(world({xyz:p,space:a.id})).join(',')).join(' '),class:'outline'}));
+        if(area==='world'){const p=project(world({xyz:[0,0,0],space:a.id}));svg.append(element('text',{x:p[0],y:p[1],class:'area-label','font-size':11},a.name));}
+      }
+      for(const route of game.routes){
+        const a=endpoint(route.from),b=endpoint(route.to);if(!a||!b)continue;
+        const connected=selected&&[route.from,route.to].some(e=>e.kind==='place'&&e.place_id===selected.id);
+        if(q('[data-routes]').checked&&selected&&!connected)continue;
+        if(area!=='world'){
+          const touches=[route.from,route.to].some(e=>e.kind==='place'?game.places.find(p=>p.id===e.place_id)?.area===area:e.position.space_id===area);
+          if(!touches)continue;
+        }
+        svg.append(element('polyline',{points:[a,...route.via.map(p=>world({xyz:p.coordinates,space:p.space_id})),b].map(p=>project(p).join(',')).join(' '),class:`route ${connected?'connected':''}`,'stroke-dasharray':route.one_way?'4 3':'none'}));
+      }
+      for(const p of [...places].sort((a,b)=>(a.id===selected?.id?3:category(a)==='checkpoint'?2:a.kind==='boss'?1:0)-(b.id===selected?.id?3:category(b)==='checkpoint'?2:b.kind==='boss'?1:0)))pin(p,world(p));
+      q('[data-coordinate-type]').textContent='Schematic · not to scale';
+    }else{
+      resizeView(allPlaces().map(p=>p.xyz));
+      for(let i=1;i<5;i++){const x=view.w*i/5,y=view.h*i/5;svg.append(element('line',{x1:x,x2:x,y1:0,y2:view.h,class:'gridline'}),element('line',{x1:0,x2:view.w,y1:y,y2:y,class:'gridline'}));}
+      for(const p of places)pin(p,p.xyz);
+      if(draft){const [x,y]=project(draft.coordinates);svg.append(element('circle',{cx:x,cy:y,r:9,fill:'none',stroke:'var(--foreground)','stroke-width':2}));}
+      svg.append(element('text',{x:8,y:view.h-8,class:'axis-label'},`X ${view.minx.toFixed(1)} → ${view.maxx.toFixed(1)} · Z ${view.minz.toFixed(1)} → ${view.maxz.toFixed(1)}`));
+      q('[data-coordinate-type]').textContent='Native coordinates · no collision surface';
+    }
+    currentPlaces=places;
+    const menu=q('[data-place]');menu.replaceChildren(new Option(places.length?'Choose a location':'No matching locations',''));
+    for(const p of places){const state=mark(p);menu.add(new Option(`${state.goal?'Goal · ':''}${complete(p)?state.state+' · ':''}${p.name}`,p.id));}
+    menu.value=selected?.id||'';
+    q('[data-summary]').textContent=`${places.length} shown · ${game.places.length} map locations · ${game.destinations.length} warp targets`;
+    legend();
+  }
+  function connections(){
+    const container=q('[data-connections]');container.replaceChildren();
+    if(!selected||mode!=='map')return;
+    for(const route of game.routes){
+      const from=route.from.kind==='place'&&route.from.place_id===selected.id;
+      const to=route.to.kind==='place'&&route.to.place_id===selected.id;
+      if(!from&&!to)continue;
+      const other=from?route.to:route.from;
+      if(other.kind!=='place')continue;
+      const place=game.places.find(p=>p.id===other.place_id);if(!place)continue;
+      const button=document.createElement('button');button.className='map-button';button.textContent=`${route.one_way?(from?'→':'←'):'↔'} ${place.name}`;button.dataset.connectedPlace=place.id;
+      button.addEventListener('click',()=>{q('[data-area]').value=place.area;q('[data-kind]').value='all';q('[data-progress]').value='all';q('[data-search]').value='';choose(place);});
+      container.append(button);
+    }
+  }
+  function updateDetail(){
+    q('[data-title]').textContent=draft?'Custom native point':selected?.name||'Select a location';
+    const xyz=draft?.coordinates||selected?.xyz;
+    q('[data-coordinates]').textContent=xyz?`${mode==='native'?'Native':'Schematic'} XYZ · ${xyz.map(n=>n.toFixed(2)).join(' / ')}${selected?.floor?' · '+selected.floor:''}`:'';
+    q('[data-warp]').disabled=!(draft||selected?.warp);q('[data-note]').disabled=!selected&&!draft;
+    q('[data-note]').value=notes.get(key())||'';q('[data-output]').hidden=true;
+    const state=currentMark(),kind=selected?category(selected):null;
+    for(const button of root.querySelectorAll('[data-mark]')){
+      const action=button.dataset.mark;button.setAttribute('aria-pressed',String(action==='goal'?state.goal:state.state===action));
+      button.disabled=!selected&&!draft||action==='collected'&&kind!=='item'||action==='dead'&&!['boss','enemy','npc','character'].includes(kind)||action==='unlocked'&&!['checkpoint','door'].includes(kind);
+    }
+    const destination=selected?.warp?.kind==='catalog'?game.destinations.find(d=>d.id===selected.warp.destination_id):null;
+    q('[data-auto]').textContent=destination?.automatic?'Automatic: offline preview · verified backend binding available':selected?'Automatic: unknown · no verified binding for this location':'Automatic observations: offline preview';
+    q('[data-status]').textContent=draft?'Explicit native height and anchor; target is staged locally.':selected?`Manual: ${state.state||'unmarked'}${state.goal?' · goal':''}. Notes and marks stay in this preview session.`:'Choose a location to inspect or mark.';
+    connections();
+  }
+  function filterChanged(){const places=candidates();if(!places.some(p=>p.id===selected?.id)){selected=null;draft=null;}draw();updateDetail();}
+  function resetView(){selected=null;draft=null;fillAreas();nativeHeight();updateDetail();draw();remember();}
+  for(const g of data)q('[data-game]').add(new Option(labels[g.game],g.game));q('[data-game]').value=game.game;
+  q('[data-game]').addEventListener('change',()=>{game=data.find(g=>g.game===q('[data-game]').value);q('[data-search]').value='';q('[data-progress]').value='all';resetView();});
+  q('[data-area]').addEventListener('change',()=>{selected=null;draft=null;fillCategories();nativeHeight();updateDetail();draw();remember();});
+  q('[data-place]').addEventListener('change',()=>{const p=currentPlaces.find(p=>p.id===q('[data-place]').value);if(p)choose(p);});
+  for(const name of ['kind','progress'])q(`[data-${name}]`).addEventListener('change',filterChanged);
+  q('[data-search]').addEventListener('input',filterChanged);q('[data-routes]').addEventListener('change',draw);
+  for(const button of root.querySelectorAll('[data-mode]'))button.addEventListener('click',()=>{
+    mode=button.dataset.mode;for(const b of root.querySelectorAll('[data-mode]'))b.setAttribute('aria-pressed',String(b===button));
+    q('[data-height-field]').hidden=mode!=='native';q('[data-kind]').value='all';q('[data-progress]').value='all';q('[data-search]').value='';resetView();
+  });
+  svg.addEventListener('click',event=>{
+    if(mode!=='native')return;
+    const anchor=game.destinations.find(d=>d.id===q('[data-area]').value),y=Number(q('[data-height]').value);if(!anchor||!q('[data-height]').value||!Number.isFinite(y))return;
+    const box=svg.getBoundingClientRect(),x=(event.clientX-box.left)/box.width*view.w,z=(event.clientY-box.top)/box.height*view.h;
+    selected=null;draft={kind:'point',anchor_id:anchor.id,frame:anchor.frame,coordinates:[view.minx+x/view.w*(view.maxx-view.minx),y,view.maxz-z/view.h*(view.maxz-view.minz)],orientation:anchor.orientation};
+    updateDetail();draw();
+  });
+  q('[data-height]').addEventListener('input',()=>{if(draft&&q('[data-height]').value&&Number.isFinite(Number(q('[data-height]').value))){draft.coordinates[1]=Number(q('[data-height]').value);updateDetail();draw();}});
+  q('[data-warp]').addEventListener('click',()=>{const target=draft||selected?.warp;if(!target)return;q('[data-output]').hidden=false;q('[data-output]').textContent=JSON.stringify({game:game.game,target},null,2);q('[data-status]').textContent='Warp target staged locally. The desktop service supplies the attached PID.';});
+  q('[data-note]').addEventListener('input',()=>{notes.set(key(),q('[data-note]').value);q('[data-status]').textContent='Note kept in this preview session.';});
+  for(const button of root.querySelectorAll('[data-mark]'))button.addEventListener('click',()=>{
+    const state={...currentMark()},action=button.dataset.mark;if(action==='goal')state.goal=!state.goal;else state.state=state.state===action?null:action;
+    marks.set(key(),state);filterChanged();
+  });
+  fillAreas();q('[data-kind]').value='checkpoint';selected=game.places.find(p=>p.area===q('[data-area]').value&&p.kind==='bonfire'&&p.warp)||null;updateDetail();draw();
+  new ResizeObserver(draw).observe(svg);
+})();
+</script>

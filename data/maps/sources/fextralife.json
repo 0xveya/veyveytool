@@ -1,0 +1,158 @@
+{
+  "source": "https://darksouls.wiki.fextralife.com/Maps",
+  "observed_on": "2026-12-01",
+  "game": "dark-souls-1",
+  "edition": "remastered",
+  "reuse": "permission-required",
+  "assets": {
+    "images": [
+      {
+        "height": 350,
+        "link": "https://darksouls.wiki.fextralife.com/File:Northern_AsylumMapV1.png",
+        "title": "Northern Undead Asylum Map",
+        "url": "https://static0.fextralifeimages.com/file/darksouls/thumb/5/54/Northern_AsylumMapV1.png/250px-Northern_AsylumMapV1.png",
+        "width": 250
+      },
+      {
+        "height": 358,
+        "link": "https://darksouls.wiki.fextralife.com/File:FirelinkShrineMap.png",
+        "title": "Firelink Shrine Map",
+        "url": "https://static0.fextralifeimages.com/file/darksouls/thumb/3/3f/FirelinkShrineMap.png/250px-FirelinkShrineMap.png",
+        "width": 250
+      },
+      {
+        "height": 306,
+        "link": "https://darksouls.wiki.fextralife.com/File:Undead_BurgMapV1.png",
+        "title": "Undead Burg (section 1) Map",
+        "url": "https://static0.fextralifeimages.com/file/darksouls/thumb/2/28/Undead_BurgMapV1.png/250px-Undead_BurgMapV1.png",
+        "width": 250
+      },
+      {
+        "height": 264,
+        "link": "https://darksouls.wiki.fextralife.com/File:Undead_Parish_Map.png",
+        "title": "Undead Parish Map",
+        "url": "https://static0.fextralifeimages.com/file/darksouls/thumb/5/56/Undead_Parish_Map.png/250px-Undead_Parish_Map.png",
+        "width": 250
+      },
+      {
+        "height": 264,
+        "link": "https://darksouls.wiki.fextralife.com/File:DepthsMap.png",
+        "title": "DepthsMap",
+        "url": "https://static0.fextralifeimages.com/file/darksouls/thumb/5/57/DepthsMap.png/385px-DepthsMap.png",
+        "width": 385
+      },
+      {
+        "height": 346,
+        "link": "https://darksouls.wiki.fextralife.com/File:Sens_Fortress_Map.png",
+        "title": "Sen's Fortress Map",
+        "url": "https://static0.fextralifeimages.com/file/darksouls/thumb/5/5e/Sen%27s_Fortress.png/350px-Sen%27s_Fortress.png",
+        "width": 350
+      },
+      {
+        "height": 153,
+        "link": "https://darksouls.wiki.fextralife.com/File:NewLondo_map.png",
+        "title": "New Londo Ruins Map",
+        "url": "https://static0.fextralifeimages.com/file/darksouls/thumb/5/5d/NewLondo_map.png/250px-NewLondo_map.png",
+        "width": 250
+      },
+      {
+        "height": 180,
+        "link": "https://darksouls.wiki.fextralife.com/File:Uppernewlondomap.png",
+        "title": "Upper New Londo Ruins",
+        "url": "https://static0.fextralifeimages.com/file/darksouls/thumb/8/88/Uppernewlondomap.png/250px-Uppernewlondomap.png",
+        "width": 250
+      },
+      {
+        "height": 126,
+        "link": "https://darksouls.wiki.fextralife.com/File:9_Blighttown_Swamp.png",
+        "title": "9 Blighttown Swamp",
+        "url": "https://static0.fextralifeimages.com/file/darksouls/thumb/3/3d/9_Blighttown_Swamp.png/389px-9_Blighttown_Swamp.png",
+        "width": 320
+      },
+      {
+        "height": 364,
+        "link": "https://darksouls.wiki.fextralife.com/File:Dark_souls_entire_map_bosses.png",
+        "title": "World Map",
+        "url": "https://static0.fextralifeimages.com/file/darksouls/thumb/a/a9/Dark_souls_entire_map_bosses.png/366px-Dark_souls_entire_map_bosses.png",
+        "width": 366
+      },
+      {
+        "height": 379,
+        "link": "https://darksouls.wiki.fextralife.com/File:Anor_londo_2.png",
+        "title": "anor londo",
+        "url": "https://static0.fextralifeimages.com/file/darksouls/thumb/0/03/Anor_londo_2.png/250px-Anor_londo_2.png",
+        "width": 250
+      }
+    ],
+    "links": [
+      {
+        "text": "",
+        "url": "https://darksouls.wiki.fextralife.com/File:Northern_AsylumMapV1.png"
+      },
+      {
+        "text": "",
+        "url": "https://darksouls.wiki.fextralife.com/File:FirelinkShrineMap.png"
+      },
+      {
+        "text": "",
+        "url": "https://darksouls.wiki.fextralife.com/File:Undead_BurgMapV1.png"
+      },
+      {
+        "text": "",
+        "url": "https://darksouls.wiki.fextralife.com/File:Undead_Parish_Map.png"
+      },
+      {
+        "text": "",
+        "url": "https://darksouls.wiki.fextralife.com/File:DepthsMap.png"
+      },
+      {
+        "text": "",
+        "url": "https://darksouls.wiki.fextralife.com/File:Sens_Fortress_Map.png"
+      },
+      {
+        "text": "",
+        "url": "https://darksouls.wiki.fextralife.com/File:NewLondo_map.png"
+      },
+      {
+        "text": "",
+        "url": "https://darksouls.wiki.fextralife.com/File:Uppernewlondomap.png"
+      },
+      {
+        "text": "",
+        "url": "https://darksouls.wiki.fextralife.com/File:9_Blighttown_Swamp.png"
+      },
+      {
+        "text": "",
+        "url": "https://darksouls.wiki.fextralife.com/File:TDA_Main_Hall.png"
+      },
+      {
+        "text": "",
+        "url": "https://darksouls.wiki.fextralife.com/File:Dark_souls_entire_map_bosses.png"
+      },
+      {
+        "text": "",
+        "url": "https://darksouls.wiki.fextralife.com/File:Anor_londo_2.png"
+      },
+      {
+        "text": "",
+        "url": "https://darksouls.wiki.fextralife.com/File:Painted_world_2.png"
+      },
+      {
+        "text": "Custom License",
+        "url": "https://fextralife.com/wiki-license/"
+      },
+      {
+        "text": "Terms",
+        "url": "https://www.valnetinc.com/en/terms-of-use"
+      },
+      {
+        "text": "Privacy",
+        "url": "https://www.valnetinc.com/en/privacy-policy"
+      },
+      {
+        "text": "Policies",
+        "url": "https://www.valnetinc.com/en/editorial-integrity"
+      }
+    ]
+  }
+}
