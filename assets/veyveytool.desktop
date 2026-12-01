@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=veyveytool
+Comment=Souls practice workspace
+Exec=veyveytool
+Icon=veyveytool
+Terminal=false
+Categories=Game;Utility;
+StartupWMClass=veyveytool

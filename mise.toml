@@ -19,5 +19,12 @@ run = "cargo check --locked -p veyveytool-core"
 [tasks."lint:core"]
 run = "cargo clippy --locked -p veyveytool-core --all-targets -- -D warnings"
 
+[tasks."install:desktop"]
+description = "Install the desktop entry and app icon for the current user"
+run = """
+install -Dm644 assets/app-icon-256.png ~/.local/share/icons/hicolor/256x256/apps/veyveytool.png
+install -Dm644 assets/veyveytool.desktop ~/.local/share/applications/veyveytool.desktop
+"""
+
 [tasks."test:core"]
 run = "cargo test --locked -p veyveytool-core"
