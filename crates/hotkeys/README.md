@@ -20,9 +20,15 @@ let message = apply(Desktop::detect(), &bindings, false, state_dir)?;
 | niri | writes a managed bindings file and prepends a validated `include` |
 | Hyprland | writes `~/.config/hypr/veyveytool.conf` and sources it |
 | GNOME | adds custom keybindings with `gsettings` |
-| Windows | creates Start menu shortcuts with a shortcut key |
+| Windows | nothing to write: call `listen` for an in-process low-level keyboard hook |
 | KDE Plasma | creates launchers and opens the Shortcuts settings |
 
 Edited configs get a one-time backup in `state_dir`; `apply(.., true, ..)`
 removes everything again. `combination` validates and normalizes
 combinations, and `render_combo` converts them to each desktop's syntax.
+
+On Windows, `listen(&combos)` installs one process-wide `WH_KEYBOARD_LL` hook
+(it keeps working over fullscreen games) and returns a channel of fired
+binding indices; calling it again swaps the table, and dropping the returned
+`Listener` disables it. `from_keystroke` turns a toolkit key event into a
+combination for shortcut capture fields.

@@ -24,13 +24,90 @@ const HYPR_LINE: &str = "source = ~/.config/hypr/veyveytool.conf # managed by ve
 const GNOME_PREFIX: &str =
     "/org/gnome/settings-daemon/plugins/media-keys/custom-keybindings/veyveytool";
 
-/// Canonical, bounded combinations accepted by the shortcut editor.
+/// Named keys beyond letters, digits and F1–F24:
+/// (canonical name, xkb keysym, Windows virtual-key name, may be used bare).
+const NAMED_KEYS: &[(&str, &str, &str, bool)] = &[
+    ("Space", "space", "SPACE", false),
+    ("Insert", "Insert", "INSERT", false),
+    ("Delete", "Delete", "DELETE", false),
+    ("Home", "Home", "HOME", false),
+    ("End", "End", "END", false),
+    ("PageUp", "Page_Up", "PRIOR", false),
+    ("PageDown", "Page_Down", "NEXT", false),
+    ("Up", "Up", "UP", false),
+    ("Down", "Down", "DOWN", false),
+    ("Left", "Left", "LEFT", false),
+    ("Right", "Right", "RIGHT", false),
+    ("Pause", "Pause", "PAUSE", true),
+    ("ScrollLock", "Scroll_Lock", "SCROLL", true),
+    ("Num0", "KP_0", "NUMPAD0", true),
+    ("Num1", "KP_1", "NUMPAD1", true),
+    ("Num2", "KP_2", "NUMPAD2", true),
+    ("Num3", "KP_3", "NUMPAD3", true),
+    ("Num4", "KP_4", "NUMPAD4", true),
+    ("Num5", "KP_5", "NUMPAD5", true),
+    ("Num6", "KP_6", "NUMPAD6", true),
+    ("Num7", "KP_7", "NUMPAD7", true),
+    ("Num8", "KP_8", "NUMPAD8", true),
+    ("Num9", "KP_9", "NUMPAD9", true),
+    ("NumAdd", "KP_Add", "ADD", true),
+    ("NumSubtract", "KP_Subtract", "SUBTRACT", true),
+    ("NumMultiply", "KP_Multiply", "MULTIPLY", true),
+    ("NumDivide", "KP_Divide", "DIVIDE", true),
+    ("NumDecimal", "KP_Decimal", "DECIMAL", true),
+    ("Minus", "minus", "OEM_MINUS", false),
+    ("Equal", "equal", "OEM_PLUS", false),
+    ("BracketLeft", "bracketleft", "OEM_4", false),
+    ("BracketRight", "bracketright", "OEM_6", false),
+    ("Semicolon", "semicolon", "OEM_1", false),
+    ("Quote", "apostrophe", "OEM_7", false),
+    ("Comma", "comma", "OEM_COMMA", false),
+    ("Period", "period", "OEM_PERIOD", false),
+    ("Slash", "slash", "OEM_2", false),
+    ("Backslash", "backslash", "OEM_5", false),
+    ("Grave", "grave", "OEM_3", false),
+];
+
+/// Every key name `combination` accepts besides letters, digits and F-keys.
+pub fn named_keys() -> impl Iterator<Item = &'static str> {
+    NAMED_KEYS.iter().map(|(name, ..)| *name)
+}
+
+fn named(key: &str) -> Option<&'static (&'static str, &'static str, &'static str, bool)> {
+    let key = key.to_ascii_lowercase();
+    let alias = match key.as_str() {
+        "pgup" | "prior" => "pageup",
+        "pgdn" | "next" => "pagedown",
+        "ins" => "insert",
+        "del" => "delete",
+        "-" => "minus",
+        "=" => "equal",
+        "[" => "bracketleft",
+        "]" => "bracketright",
+        ";" => "semicolon",
+        "'" => "quote",
+        "," => "comma",
+        "." => "period",
+        "/" => "slash",
+        "\\" => "backslash",
+        "`" => "grave",
+        "kp0" | "numpad0" => "num0",
+        other => other,
+    };
+    NAMED_KEYS
+        .iter()
+        .find(|(name, ..)| name.eq_ignore_ascii_case(alias))
+}
+
+/// Canonical, bounded combinations accepted by the shortcut editor, such as
+/// `Ctrl+Alt+F1`, `Shift+PageUp` or `Num5`.
 pub fn combination(input: &str) -> Result<Option<String>> {
     let input = input.trim();
     if input.is_empty() {
         return Ok(None);
     }
     ensure!(input.len() <= 80, "Shortcut is too long");
+    // "Ctrl++" style input is not supported; use "Ctrl+Equal".
     let parts: Vec<_> = input.split('+').map(str::trim).collect();
     let (key, modifiers) = parts.split_last().context("Enter a key combination")?;
     let mut flags = [false; 4];
@@ -39,24 +116,29 @@ pub fn combination(input: &str) -> Result<Option<String>> {
             "ctrl" | "control" => 0,
             "alt" => 1,
             "shift" => 2,
-            "super" | "win" => 3,
+            "super" | "win" | "mod" | "meta" => 3,
             _ => anyhow::bail!("Use Ctrl, Alt, Shift or Super modifiers"),
         };
         ensure!(!flags[index], "Repeated modifier");
         flags[index] = true;
     }
-    let key = key.to_ascii_uppercase();
-    let function = key
+    let upper = key.to_ascii_uppercase();
+    let function = upper
         .strip_prefix('F')
         .and_then(|n| n.parse::<u8>().ok())
         .is_some_and(|n| (1..=24).contains(&n));
+    let (key, bare) = if function {
+        (upper, true)
+    } else if upper.len() == 1 && upper.bytes().all(|b| b.is_ascii_alphanumeric()) {
+        (upper, false)
+    } else if let Some((name, _, _, bare)) = named(key) {
+        ((*name).to_owned(), *bare)
+    } else {
+        anyhow::bail!("Use a letter, digit, F1–F24 or a named key such as PageUp or Num5")
+    };
     ensure!(
-        function || (key.len() == 1 && key.bytes().all(|b| b.is_ascii_alphanumeric())),
-        "Use a letter, digit or F1–F24"
-    );
-    ensure!(
-        function || flags[0] || flags[1] || flags[3],
-        "Letters and digits need Ctrl, Alt or Super"
+        bare || flags[0] || flags[1] || flags[3],
+        "{key} needs Ctrl, Alt or Super so typing is not captured"
     );
     let mut parts: Vec<&str> = ["Ctrl", "Alt", "Shift", "Super"]
         .into_iter()
@@ -65,6 +147,42 @@ pub fn combination(input: &str) -> Result<Option<String>> {
         .collect();
     parts.push(&key);
     Ok(Some(parts.join("+")))
+}
+
+/// The key part of a canonical combination in xkb keysym spelling.
+fn xkb_key(key: &str) -> String {
+    named(key).map_or_else(|| key.to_owned(), |(_, xkb, ..)| (*xkb).to_owned())
+}
+
+/// A combination from a toolkit key event: `key` is the pressed key's name
+/// (`"a"`, `"f5"`, `"pageup"`, `"-"`), with the held modifiers. Returns
+/// `None` for lone modifier presses so callers keep waiting for a real key.
+pub fn from_keystroke(
+    key: &str,
+    ctrl: bool,
+    alt: bool,
+    shift: bool,
+    super_: bool,
+) -> Option<String> {
+    let key = match key.to_ascii_lowercase().as_str() {
+        "control" | "ctrl" | "alt" | "shift" | "super" | "cmd" | "meta" | "platform" | "fn" => {
+            return None;
+        }
+        other => other.to_owned(),
+    };
+    let mut text = String::new();
+    for (on, name) in [
+        (ctrl, "Ctrl+"),
+        (alt, "Alt+"),
+        (shift, "Shift+"),
+        (super_, "Super+"),
+    ] {
+        if on {
+            text.push_str(name);
+        }
+    }
+    text.push_str(&key);
+    Some(text)
 }
 
 /// One global hotkey: a combination such as `Ctrl+Alt+F1` running a program.
@@ -142,6 +260,12 @@ impl Desktop {
     pub fn automatic(self) -> bool {
         !matches!(self, Self::Kde | Self::Other)
     }
+
+    /// Whether hotkeys are captured by the running process ([`listen`])
+    /// instead of being handed to the desktop.
+    pub fn in_process(self) -> bool {
+        self == Self::Windows
+    }
 }
 
 /// `Ctrl+Alt+F1` in a desktop's own syntax.
@@ -161,11 +285,11 @@ pub fn render_combo(combo: &str, desktop: Desktop) -> Result<String> {
                     }
                 })
                 .collect();
-            parts.push(key.to_string());
+            parts.push(xkb_key(key));
             parts.join("+")
         }
         Desktop::Hyprland => format!(
-            "{}, {key}",
+            "{}, {}",
             modifiers
                 .iter()
                 .map(|m| match *m {
@@ -175,10 +299,11 @@ pub fn render_combo(combo: &str, desktop: Desktop) -> Result<String> {
                     _ => "SUPER",
                 })
                 .collect::<Vec<_>>()
-                .join(" ")
+                .join(" "),
+            xkb_key(key)
         ),
         Desktop::Gnome => format!(
-            "{}{key}",
+            "{}{}",
             modifiers
                 .iter()
                 .map(|m| match *m {
@@ -187,14 +312,23 @@ pub fn render_combo(combo: &str, desktop: Desktop) -> Result<String> {
                     "Shift" => "<Shift>",
                     _ => "<Super>",
                 })
-                .collect::<String>()
+                .collect::<String>(),
+            xkb_key(key)
         ),
         Desktop::Windows => {
-            ensure!(
-                !modifiers.contains(&"Super"),
-                "Windows shortcut keys cannot use the Windows key"
-            );
-            format!("{}+{key}", modifiers.join("+").to_ascii_uppercase())
+            let mut parts: Vec<String> = modifiers
+                .iter()
+                .map(|m| {
+                    if *m == "Super" {
+                        "WIN".into()
+                    } else {
+                        m.to_ascii_uppercase()
+                    }
+                })
+                .collect();
+            parts
+                .push(named(key).map_or_else(|| key.to_string(), |(_, _, vk, _)| (*vk).to_owned()));
+            parts.join("+")
         }
         Desktop::Kde | Desktop::Other => combo.clone(),
     })
@@ -434,39 +568,28 @@ fn apply_gnome(bindings: &[Binding], remove: bool) -> Result<String> {
     })
 }
 
+/// Windows hotkeys are not written anywhere: the running app (or
+/// `hotkeys listen`) registers them with a low-level keyboard hook, which
+/// also fires over borderless and exclusive fullscreen games. Earlier
+/// versions created Start menu shortcuts; remove those so keys do not fire
+/// twice.
 fn apply_windows(bindings: &[Binding], remove: bool) -> Result<String> {
-    let start = dirs::data_dir()
-        .context("Missing AppData directory")?
-        .join("Microsoft/Windows/Start Menu/Programs/veyveytool hotkeys");
-    if start.exists() {
-        fs::remove_dir_all(&start)?;
+    if let Some(data) = dirs::data_dir() {
+        let legacy = data.join("Microsoft/Windows/Start Menu/Programs/veyveytool hotkeys");
+        if legacy.exists() {
+            fs::remove_dir_all(&legacy)?;
+        }
     }
     if remove {
-        return Ok("Removed veyveytool hotkey shortcuts".into());
+        return Ok("Hotkeys are paused; turn them on again with Apply".into());
     }
-    fs::create_dir_all(&start)?;
-    for (index, hotkey) in bindings.iter().enumerate() {
-        let link = start.join(format!("{index:02} {}.lnk", hotkey.label));
-        let script = format!(
-            "$s=(New-Object -ComObject WScript.Shell).CreateShortcut({}); $s.TargetPath={}; $s.Arguments={}; $s.Hotkey={}; $s.WindowStyle=7; $s.Save()",
-            ps(&link.display().to_string()),
-            ps(&hotkey.program.display().to_string()),
-            ps(&hotkey.args.join(" ")),
-            ps(&render_combo(&hotkey.combo, Desktop::Windows)?),
-        );
-        let status = Command::new("powershell")
-            .args(["-NoProfile", "-Command", &script])
-            .status()
-            .context("Run PowerShell")?;
-        ensure!(
-            status.success(),
-            "Could not create the shortcut for {}",
-            hotkey.label
-        );
+    for binding in bindings {
+        render_combo(&binding.combo, Desktop::Windows)
+            .with_context(|| format!("{} ({})", binding.label, binding.combo))?;
     }
     Ok(format!(
-        "Added {} Start menu shortcuts with hotkeys",
-        bindings.len()
+        "{} active while veyveytool is open, including over fullscreen games",
+        count(bindings.len(), "hotkey")
     ))
 }
 
@@ -509,10 +632,6 @@ fn count(n: usize, noun: &str) -> String {
     format!("{n} {noun}{}", if n == 1 { "" } else { "s" })
 }
 
-fn ps(value: &str) -> String {
-    format!("'{}'", value.replace('\'', "''"))
-}
-
 /// Open the desktop's own shortcut settings or configuration file.
 pub fn open_settings(desktop: Desktop) -> Result<()> {
     let config = dirs::config_dir().context("Missing configuration directory")?;
@@ -538,6 +657,275 @@ pub fn open_settings(desktop: Desktop) -> Result<()> {
         .spawn()
         .with_context(|| format!("Open {program}"))?;
     Ok(())
+}
+
+/// Process-wide hotkeys captured with a low-level keyboard hook
+/// (`WH_KEYBOARD_LL`). Unlike `RegisterHotKey`, the hook sees keys before games
+/// that read raw input, so bindings keep working in borderless or exclusive
+/// fullscreen. Matching keys are swallowed so the game does not also see them.
+///
+/// One hook is installed for the life of the process; each call swaps the
+/// table it matches against. Each fired binding sends its index into `combos`
+/// on the returned channel. Dropping the [`Listener`] (or calling `listen`
+/// again) retires the previous table and channel. Duplicate combinations are
+/// allowed; the first one wins.
+#[cfg(windows)]
+pub fn listen(combos: &[String]) -> Result<(Listener, std::sync::mpsc::Receiver<usize>)> {
+    let mut table = Vec::new();
+    for (index, combo) in combos.iter().enumerate() {
+        let rendered = render_combo(combo, Desktop::Windows)?;
+        let mut names: Vec<&str> = rendered.split('+').collect();
+        let key = names.pop().context("Empty combination")?;
+        let mut mods = 0u8;
+        for name in names {
+            mods |= match name {
+                "CTRL" => win::CTRL,
+                "ALT" => win::ALT,
+                "SHIFT" => win::SHIFT,
+                _ => win::WIN,
+            };
+        }
+        let vk = win::vk(key).with_context(|| format!("No Windows key code for {key}"))?;
+        table.push(win::Entry { vk, mods, index });
+    }
+    let (sender, receiver) = std::sync::mpsc::channel();
+    let generation = win::install(table, sender)?;
+    Ok((Listener { generation }, receiver))
+}
+
+/// Keeps a [`listen`] table active; dropping it disables those hotkeys.
+#[cfg(windows)]
+pub struct Listener {
+    generation: u64,
+}
+
+#[cfg(windows)]
+impl Drop for Listener {
+    fn drop(&mut self) {
+        win::retire(self.generation);
+    }
+}
+
+#[cfg(windows)]
+mod win {
+    use anyhow::{Result, bail};
+    use std::sync::{Mutex, OnceLock, mpsc::Sender};
+    use windows_sys::Win32::{
+        Foundation::{LPARAM, LRESULT, WPARAM},
+        System::LibraryLoader::GetModuleHandleW,
+        UI::{
+            Input::KeyboardAndMouse::{
+                GetAsyncKeyState, VK_CONTROL, VK_LWIN, VK_MENU, VK_RWIN, VK_SHIFT,
+            },
+            WindowsAndMessaging::{
+                CallNextHookEx, DispatchMessageW, GetMessageW, HC_ACTION, KBDLLHOOKSTRUCT, MSG,
+                SetWindowsHookExW, TranslateMessage, WH_KEYBOARD_LL, WM_KEYDOWN, WM_KEYUP,
+                WM_SYSKEYDOWN, WM_SYSKEYUP,
+            },
+        },
+    };
+
+    pub const CTRL: u8 = 1;
+    pub const ALT: u8 = 2;
+    pub const SHIFT: u8 = 4;
+    pub const WIN: u8 = 8;
+
+    #[derive(Clone, Copy)]
+    pub struct Entry {
+        pub vk: u32,
+        pub mods: u8,
+        pub index: usize,
+    }
+
+    struct Table {
+        generation: u64,
+        entries: Vec<Entry>,
+        sender: Option<Sender<usize>>,
+        /// Trigger keys currently held after a match: swallow their repeats
+        /// and key-up, and fire only once per press.
+        held: Vec<u32>,
+    }
+
+    fn table() -> &'static Mutex<Table> {
+        static TABLE: OnceLock<Mutex<Table>> = OnceLock::new();
+        TABLE.get_or_init(|| {
+            Mutex::new(Table {
+                generation: 0,
+                entries: Vec::new(),
+                sender: None,
+                held: Vec::new(),
+            })
+        })
+    }
+
+    /// Windows virtual-key code for a name produced by `render_combo`.
+    pub fn vk(name: &str) -> Option<u32> {
+        let bytes = name.as_bytes();
+        if bytes.len() == 1 && bytes[0].is_ascii_alphanumeric() {
+            return Some(u32::from(bytes[0].to_ascii_uppercase()));
+        }
+        if let Some(n) = name.strip_prefix('F').and_then(|n| n.parse::<u32>().ok())
+            && (1..=24).contains(&n)
+        {
+            return Some(0x70 + n - 1);
+        }
+        if let Some(n) = name
+            .strip_prefix("NUMPAD")
+            .and_then(|n| n.parse::<u32>().ok())
+            && n <= 9
+        {
+            return Some(0x60 + n);
+        }
+        Some(match name {
+            "SPACE" => 0x20,
+            "PRIOR" => 0x21,
+            "NEXT" => 0x22,
+            "END" => 0x23,
+            "HOME" => 0x24,
+            "LEFT" => 0x25,
+            "UP" => 0x26,
+            "RIGHT" => 0x27,
+            "DOWN" => 0x28,
+            "INSERT" => 0x2D,
+            "DELETE" => 0x2E,
+            "MULTIPLY" => 0x6A,
+            "ADD" => 0x6B,
+            "SUBTRACT" => 0x6D,
+            "DECIMAL" => 0x6E,
+            "DIVIDE" => 0x6F,
+            "PAUSE" => 0x13,
+            "SCROLL" => 0x91,
+            "OEM_1" => 0xBA,
+            "OEM_PLUS" => 0xBB,
+            "OEM_COMMA" => 0xBC,
+            "OEM_MINUS" => 0xBD,
+            "OEM_PERIOD" => 0xBE,
+            "OEM_2" => 0xBF,
+            "OEM_3" => 0xC0,
+            "OEM_4" => 0xDB,
+            "OEM_5" => 0xDC,
+            "OEM_6" => 0xDD,
+            "OEM_7" => 0xDE,
+            _ => return None,
+        })
+    }
+
+    fn down(vk: u16) -> bool {
+        // SAFETY: GetAsyncKeyState has no preconditions.
+        unsafe { GetAsyncKeyState(i32::from(vk)) as u16 & 0x8000 != 0 }
+    }
+
+    fn modifiers() -> u8 {
+        let mut mods = 0;
+        if down(VK_CONTROL) {
+            mods |= CTRL;
+        }
+        if down(VK_MENU) {
+            mods |= ALT;
+        }
+        if down(VK_SHIFT) {
+            mods |= SHIFT;
+        }
+        if down(VK_LWIN) || down(VK_RWIN) {
+            mods |= WIN;
+        }
+        mods
+    }
+
+    unsafe extern "system" fn hook(code: i32, wparam: WPARAM, lparam: LPARAM) -> LRESULT {
+        if code == HC_ACTION as i32 {
+            // SAFETY: for WH_KEYBOARD_LL with HC_ACTION, lparam points to a
+            // KBDLLHOOKSTRUCT owned by the system for this call.
+            let info = unsafe { &*(lparam as *const KBDLLHOOKSTRUCT) };
+            let message = wparam as u32;
+            let is_down = message == WM_KEYDOWN || message == WM_SYSKEYDOWN;
+            let is_up = message == WM_KEYUP || message == WM_SYSKEYUP;
+            if let Ok(mut table) = table().try_lock() {
+                if is_up && let Some(i) = table.held.iter().position(|v| *v == info.vkCode) {
+                    table.held.remove(i);
+                    return 1;
+                }
+                if is_down {
+                    if table.held.contains(&info.vkCode) {
+                        return 1; // auto-repeat of a matched trigger
+                    }
+                    let mods = modifiers();
+                    if let Some(entry) = table
+                        .entries
+                        .iter()
+                        .find(|e| e.vk == info.vkCode && e.mods == mods)
+                        .copied()
+                    {
+                        if let Some(sender) = &table.sender {
+                            let _ = sender.send(entry.index);
+                        }
+                        table.held.push(info.vkCode);
+                        return 1;
+                    }
+                }
+            }
+        }
+        // SAFETY: forwarding the unmodified arguments to the next hook.
+        unsafe { CallNextHookEx(std::ptr::null_mut(), code, wparam, lparam) }
+    }
+
+    /// Install the hook thread once, then swap in `entries`.
+    pub fn install(entries: Vec<Entry>, sender: Sender<usize>) -> Result<u64> {
+        static STARTED: OnceLock<Result<(), String>> = OnceLock::new();
+        let started = STARTED.get_or_init(|| {
+            let (ready, wait) = std::sync::mpsc::sync_channel(1);
+            std::thread::Builder::new()
+                .name("veyveytool-hotkeys".into())
+                .spawn(move || {
+                    // SAFETY: installs a process-wide low-level hook whose
+                    // callback only touches the table above; the message loop
+                    // below keeps it serviced for the life of the process.
+                    let handle = unsafe {
+                        SetWindowsHookExW(
+                            WH_KEYBOARD_LL,
+                            Some(hook),
+                            GetModuleHandleW(std::ptr::null()),
+                            0,
+                        )
+                    };
+                    let _ = ready.send(!handle.is_null());
+                    let mut msg: MSG = unsafe { std::mem::zeroed() };
+                    // SAFETY: standard message pump for this thread.
+                    while unsafe { GetMessageW(&mut msg, std::ptr::null_mut(), 0, 0) } > 0 {
+                        unsafe {
+                            TranslateMessage(&msg);
+                            DispatchMessageW(&msg);
+                        }
+                    }
+                })
+                .map_err(|e| e.to_string())?;
+            match wait.recv() {
+                Ok(true) => Ok(()),
+                _ => Err("Could not install the keyboard hook".into()),
+            }
+        });
+        if let Err(error) = started {
+            bail!("{error}");
+        }
+        let mut table = table()
+            .lock()
+            .map_err(|_| anyhow::anyhow!("Hotkey table poisoned"))?;
+        table.generation += 1;
+        table.entries = entries;
+        table.sender = Some(sender);
+        table.held.clear();
+        Ok(table.generation)
+    }
+
+    /// Disable the table installed as `generation`, if it is still current.
+    pub fn retire(generation: u64) {
+        if let Ok(mut table) = table().lock()
+            && table.generation == generation
+        {
+            table.entries.clear();
+            table.sender = None;
+        }
+    }
 }
 
 #[cfg(test)]
@@ -566,7 +954,21 @@ mod tests {
             render_combo("Ctrl+Alt+K", Desktop::Windows).unwrap(),
             "CTRL+ALT+K"
         );
-        assert!(render_combo("Super+K", Desktop::Windows).is_err());
+        assert_eq!(render_combo("Super+K", Desktop::Windows).unwrap(), "WIN+K");
+        assert_eq!(
+            render_combo("alt+pgup", Desktop::Niri).unwrap(),
+            "Alt+Page_Up"
+        );
+        assert_eq!(render_combo("Num5", Desktop::Windows).unwrap(), "NUMPAD5");
+        assert_eq!(combination("ctrl+-").unwrap().unwrap(), "Ctrl+Minus");
+        assert!(combination("Minus").is_err());
+        assert!(combination("Up").is_err());
+        assert_eq!(combination("ctrl+up").unwrap().unwrap(), "Ctrl+Up");
+        assert_eq!(
+            from_keystroke("pageup", false, false, true, false).as_deref(),
+            Some("Shift+pageup")
+        );
+        assert!(from_keystroke("shift", false, false, true, false).is_none());
         assert!(render_combo("", Desktop::Niri).is_err());
         assert!(combination("K").is_err());
     }
