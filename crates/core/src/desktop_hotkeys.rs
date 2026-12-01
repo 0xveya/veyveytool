@@ -6,7 +6,9 @@ use anyhow::Result;
 use gubtool_bindings::Game;
 use serde::{Deserialize, Serialize};
 use std::path::Path;
-pub use veyveytool_hotkeys::{Binding, Desktop, open_settings};
+pub use veyveytool_hotkeys::{Binding, Desktop, combination, from_keystroke, open_settings};
+#[cfg(windows)]
+pub use veyveytool_hotkeys::{Listener, listen};
 
 const FILE: &str = "global-hotkeys.toml";
 
@@ -121,6 +123,11 @@ impl Hotkeys {
         config::save(FILE, self)
     }
 
+    /// Load, moving an unreadable file aside instead of overwriting it later.
+    pub fn load_or_backup() -> (Self, Option<String>) {
+        config::load_or_backup(FILE)
+    }
+
     /// Bindings that have a combination, running `program`.
     pub fn bindings(&self, program: &Path) -> Vec<Binding> {
         self.entries
@@ -144,6 +151,46 @@ impl Hotkeys {
         let program = std::env::current_exe()?;
         veyveytool_hotkeys::apply(desktop, &self.bindings(&program), remove, &config::dir()?)
     }
+}
+
+/// Listen for the configured hotkeys in this process until it is stopped
+/// (Windows). Each hotkey runs in whichever of its games is running, through
+/// an open veyveytool window when there is one.
+pub fn listen_blocking() -> Result<()> {
+    #[cfg(windows)]
+    {
+        let hotkeys = Hotkeys::load()?;
+        let entries: Vec<&Hotkey> = hotkeys
+            .entries
+            .iter()
+            .filter(|h| !h.combo.trim().is_empty())
+            .collect();
+        anyhow::ensure!(!entries.is_empty(), "No hotkeys have a key combination yet");
+        let combos: Vec<String> = entries.iter().map(|h| h.combo.clone()).collect();
+        let (_listener, fired) = veyveytool_hotkeys::listen(&combos)?;
+        eprintln!(
+            "Listening for {} hotkeys; press Ctrl+C to stop",
+            combos.len()
+        );
+        for index in fired {
+            let hotkey = entries[index];
+            let games: Vec<Game> = hotkey
+                .targets()
+                .iter()
+                .filter_map(|id| crate::custom::GAMES.into_iter().find(|g| game_id(*g) == id))
+                .collect();
+            if let Err(error) =
+                crate::hotkey::run_any(&games, None, &hotkey.command, hotkey.value.clone())
+            {
+                eprintln!("{} ({}): {error:#}", hotkey.command, hotkey.combo);
+            }
+        }
+        Ok(())
+    }
+    #[cfg(not(windows))]
+    anyhow::bail!(
+        "On Linux, hotkeys are registered with your desktop from Settings → Global hotkeys"
+    )
 }
 
 #[cfg(test)]

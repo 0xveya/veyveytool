@@ -62,6 +62,7 @@ impl Slot {
 
     pub fn label(self) -> String {
         match self.context() {
+            Some((context, pane)) if context.section.label() == pane.label() => pane.label().into(),
             Some((context, pane)) => format!("{} · {}", context.section.label(), pane.label()),
             None if self == Self::Notes => "Notes".into(),
             None => "Unavailable pane".into(),
@@ -71,6 +72,8 @@ impl Slot {
 
 /// A user-built workspace whose panes come from any feature and game.
 pub type CustomWorkspace = veyveytool_workspaces::CustomWorkspace<Slot>;
+/// Canvas-mode settings of a workspace.
+pub type Canvas = veyveytool_workspaces::Canvas<Slot>;
 /// All custom workspaces, stored in `workspaces.toml`.
 pub type Workspaces = veyveytool_workspaces::Workspaces<Slot>;
 

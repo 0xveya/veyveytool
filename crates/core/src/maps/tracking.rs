@@ -2,11 +2,18 @@
 //! remain unknown; automatic evidence never overwrites manual annotations.
 use super::{GameEdition, PlaceRef, ProgressState, warp};
 use anyhow::{Context, Result};
-use gubtool_bindings::{bloodborne, darksouls2, eldenring};
+use gubtool_bindings::{bloodborne, darksouls1, darksouls2, eldenring};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 
 pub const MAX_WATCHES: usize = 256;
+
+/// The player's native position and the map (area, block, ...) it is in.
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+pub struct PlayerPosition {
+    pub coords: [f32; 3],
+    pub map: [u8; 4],
+}
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "kebab-case")]
@@ -110,6 +117,7 @@ fn read(game: GameEdition, binding: &StatusBinding) -> Result<ProgressState> {
             when_clear,
         } => {
             let value = match game {
+                GameEdition::DarkSoulsRemastered => darksouls1::event::get_event(*flag_id),
                 GameEdition::DarkSouls2Scholar => {
                     darksouls2::event::get_event_flag(*flag_id).map_err(anyhow::Error::from)
                 }

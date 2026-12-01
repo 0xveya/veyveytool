@@ -74,6 +74,10 @@ pub struct Destination {
     pub orientation: Option<Orientation>,
     pub icon: super::MarkerIcon,
     pub automatic: Option<super::tracking::StatusBinding>,
+    /// Native map (area, block, region, index) the destination lies in, when
+    /// known; compared with `tracking::PlayerPosition::map`.
+    #[serde(default)]
+    pub map: Option<[u8; 4]>,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -186,6 +190,7 @@ fn entries(game: GameEdition) -> Vec<Entry> {
                     },
                 ),
                 automatic: None,
+                map: None,
             },
             library,
             index,
@@ -336,6 +341,28 @@ fn entries(game: GameEdition) -> Vec<Entry> {
         }
     }
     for entry in &mut result {
+        entry.destination.map = match (game, entry.library) {
+            // DSR bonfire IDs start with the area and block: 1012962 → m10_01.
+            (GameEdition::DarkSoulsRemastered, _) => {
+                let id = darksouls1::resources::WARP_LOCATIONS[entry.resource].bonfire;
+                Some([(id / 100_000) as u8, ((id / 10_000) % 10) as u8, 0, 0])
+            }
+            (GameEdition::DarkSouls2Scholar, Library::Bosses) => Some(
+                (darksouls2::resources::bosses::BOSSES[entry.resource].map_id as u32).to_be_bytes(),
+            ),
+            (GameEdition::DarkSouls2Scholar, _) => Some(
+                (darksouls2::resources::bonfires::BONFIRES[entry.resource].map_id as u32)
+                    .to_be_bytes(),
+            ),
+            (GameEdition::EldenRing, Library::Bosses) => Some(
+                eldenring::resources::bosses::BOSSES[entry.resource]
+                    .block_id
+                    .to_be_bytes(),
+            ),
+            _ => None,
+        };
+    }
+    for entry in &mut result {
         use super::{ProgressState, tracking::StatusBinding};
         let flag = match (game, entry.library) {
             (GameEdition::DarkSouls2Scholar, Library::Bosses) => {
@@ -343,6 +370,13 @@ fn entries(game: GameEdition) -> Vec<Entry> {
             }
             (GameEdition::Bloodborne, Library::Bosses) => {
                 Some(bloodborne::resources::bosses::BOSSES[entry.resource].death_flag)
+            }
+            (GameEdition::DarkSoulsRemastered, Library::Bosses) => {
+                let name = darksouls1::resources::WARP_LOCATIONS[entry.resource].name;
+                DS1_BOSS_FLAGS
+                    .iter()
+                    .find(|(boss, _)| *boss == name)
+                    .map(|(_, flag)| *flag)
             }
             (GameEdition::EldenRing, Library::Bosses) => eldenring::resources::bosses::BOSSES
                 [entry.resource]
@@ -376,6 +410,48 @@ fn entries(game: GameEdition) -> Vec<Entry> {
     }
     result
 }
+
+/// The DS1 destination for a backend warp location `(area, name)`.
+pub(crate) fn ds1_destination_id(area: &str, name: &str) -> Option<String> {
+    let resource = darksouls1::resources::WARP_LOCATIONS
+        .iter()
+        .position(|p| p.area == area && p.name == name)?;
+    entries(GameEdition::DarkSoulsRemastered)
+        .into_iter()
+        .find(|e| e.resource == resource)
+        .map(|e| e.destination.id)
+}
+
+/// DSR boss death flags (the event flags SoulSplitter and the community
+/// autosplitters use), keyed by Gubtool's short boss names.
+const DS1_BOSS_FLAGS: &[(&str, u32)] = &[
+    ("Asylum Demon", 16),
+    ("Sanctuary Guardian", 11210000),
+    ("Artorias", 11210001),
+    ("Bed of Chaos", 10),
+    ("Bell Gargoyles", 3),
+    ("Butterfly", 11200900),
+    ("Capra Demon", 11010902),
+    ("Ceaseless", 11410900),
+    ("Centipede", 11410901),
+    ("Firesage", 11410410),
+    ("Four Kings", 13),
+    ("Gaping Dragon", 2),
+    ("Gwyndolin", 11510900),
+    ("Gwyn", 15),
+    ("Iron Golem", 11),
+    ("Kalameet", 11210004),
+    ("Manus", 11210002),
+    ("Nito", 7),
+    ("Ornstein and Smough", 12),
+    ("Pinwheel", 6),
+    ("Pricilla", 4),
+    ("Quelagg", 9),
+    ("Seath", 14),
+    ("Sif", 5),
+    ("Stray Demon", 11810900),
+    ("Taurus Demon", 11010901),
+];
 
 pub fn destinations(game: GameEdition) -> Vec<Destination> {
     entries(game).into_iter().map(|e| e.destination).collect()
@@ -426,6 +502,74 @@ fn resolve(game: GameEdition, target: &WarpTarget) -> Result<Entry> {
         }
     }
     Ok(entry)
+}
+
+/// A warp target from loose agent/CLI input: a destination ID, a map place
+/// ID, or a name (exact first, then fuzzy; ambiguity is an error).
+pub fn find(game: GameEdition, query: &str) -> Result<WarpTarget> {
+    let query = query.trim();
+    ensure!(!query.is_empty(), "Supply a warp target");
+    let destinations = destinations(game);
+    if destinations.iter().any(|d| d.id == query) {
+        return Ok(WarpTarget::Catalog {
+            destination_id: query.into(),
+        });
+    }
+    let pack = super::library::schematic(game)?;
+    let linked = |place: &super::Place| match &place.warp {
+        Some(target @ WarpTarget::Catalog { .. }) => Some(target.clone()),
+        _ => None,
+    };
+    if let Some(place) = pack.places.iter().find(|p| p.id == query) {
+        return linked(place).context("That map place has no warp destination");
+    }
+    let lower = query.to_lowercase();
+    let mut candidates: Vec<(String, WarpTarget)> = Vec::new();
+    for exact in [true, false] {
+        let hit = |name: &str| {
+            if exact {
+                name.to_lowercase() == lower
+            } else {
+                crate::search::fuzzy_matches(name, query)
+            }
+        };
+        for place in &pack.places {
+            if let Some(target) = linked(place).filter(|_| hit(&place.name)) {
+                candidates.push((place.name.clone(), target));
+            }
+        }
+        for destination in &destinations {
+            if hit(&destination.name) {
+                candidates.push((
+                    destination.name.clone(),
+                    WarpTarget::Catalog {
+                        destination_id: destination.id.clone(),
+                    },
+                ));
+            }
+        }
+        candidates.dedup_by(|a, b| matches!((&a.1, &b.1), (WarpTarget::Catalog { destination_id: x }, WarpTarget::Catalog { destination_id: y }) if x == y));
+        let mut ids: Vec<&WarpTarget> = Vec::new();
+        for (_, target) in &candidates {
+            if !ids.iter().any(|t| matches!((t, target), (WarpTarget::Catalog { destination_id: x }, WarpTarget::Catalog { destination_id: y }) if x == y)) {
+                ids.push(target);
+            }
+        }
+        match ids.len() {
+            0 => continue,
+            1 => return Ok(ids[0].clone()),
+            _ => anyhow::bail!(
+                "{query:?} matches several destinations: {}. Use a destination ID from `agent places`",
+                candidates
+                    .iter()
+                    .map(|(name, _)| name.as_str())
+                    .take(8)
+                    .collect::<Vec<_>>()
+                    .join(", ")
+            ),
+        }
+    }
+    anyhow::bail!("No warp destination matches {query:?}")
 }
 
 /// Pure validation. Does not read or write game memory.

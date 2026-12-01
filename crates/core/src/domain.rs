@@ -30,6 +30,7 @@ pub enum Section {
     Player,
     Target,
     Travel,
+    Map,
     Items,
     Events,
     Utility,
@@ -39,10 +40,11 @@ pub enum Section {
 }
 
 impl Section {
-    pub const ALL: [Self; 9] = [
+    pub const ALL: [Self; 10] = [
         Self::Player,
         Self::Target,
         Self::Travel,
+        Self::Map,
         Self::Items,
         Self::Events,
         Self::Utility,
@@ -56,6 +58,7 @@ impl Section {
             Self::Player => "Player",
             Self::Target => "Target",
             Self::Travel => "Travel",
+            Self::Map => "Map",
             Self::Items => "Items",
             Self::Events => "Events",
             Self::Utility => "Utility",
@@ -70,6 +73,7 @@ impl Section {
             Self::Player => "Stats and modifiers",
             Self::Target => "Inspect the locked-on target",
             Self::Travel => "Bosses and checkpoints",
+            Self::Map => "Bonfires, bosses, items and routes",
             Self::Items => "Catalog and spawn options",
             Self::Events => "Flags and event log",
             Self::Utility => "Menus and game settings",

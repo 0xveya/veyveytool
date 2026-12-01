@@ -334,3 +334,25 @@ fn calibration_round_trips_rotation_scale_and_translation() {
     calibration.verified = true;
     assert_eq!(calibration.apply(&position).unwrap().space_id, "native");
 }
+
+#[test]
+fn bundled_packs_load_and_ds1_links_warps_and_kills() {
+    use veyveytool_core::maps::{GameEdition, library, warp};
+    for game in GameEdition::ALL {
+        library::schematic(game).unwrap();
+    }
+    let game = GameEdition::DarkSoulsRemastered;
+    let ds1 = library::schematic(game).unwrap();
+    let linked = ds1.places.iter().filter(|p| p.warp.is_some()).count();
+    assert!(linked >= 50, "only {linked} DS1 places link to warps");
+    for query in ["Chaos Witch Quelaag", "boss-sif", "asylum demon"] {
+        warp::find(game, query).unwrap();
+    }
+    assert!(warp::find(game, "zzzz").is_err());
+    let bosses: Vec<_> = warp::destinations(game)
+        .into_iter()
+        .filter(|d| d.kind == warp::DestinationKind::Boss)
+        .collect();
+    assert_eq!(bosses.len(), 26);
+    assert!(bosses.iter().all(|d| d.automatic.is_some()));
+}

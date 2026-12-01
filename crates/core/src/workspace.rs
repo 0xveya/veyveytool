@@ -55,10 +55,17 @@ pub enum BrowserPane {
     List,
     Detail,
 }
+/// The two halves of the Map feature; both also work in custom workspaces.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize, Serialize)]
+pub enum MapPane {
+    Canvas,
+    Detail,
+}
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize, Serialize)]
 pub enum Pane {
     Control(ControlPane),
     Browser(BrowserPane),
+    Map(MapPane),
 }
 impl Pane {
     pub fn label(self) -> &'static str {
@@ -73,6 +80,8 @@ impl Pane {
             Self::Control(ControlPane::Target(TargetPanel::Resistances)) => "Resistances",
             Self::Browser(BrowserPane::List) => "List",
             Self::Browser(BrowserPane::Detail) => "Details",
+            Self::Map(MapPane::Canvas) => "Map",
+            Self::Map(MapPane::Detail) => "Location",
             _ => "Detached",
         }
     }
@@ -192,6 +201,14 @@ impl Feature {
     pub fn default_layout(&self) -> Layout<Pane> {
         use ControlPane::*;
         let pane = |value| Layout::Pane { value };
+        if self.context.section == Section::Map {
+            return Layout::Split {
+                horizontal: false,
+                ratio: 0.7,
+                a: Box::new(pane(Pane::Map(MapPane::Canvas))),
+                b: Box::new(pane(Pane::Map(MapPane::Detail))),
+            };
+        }
         if matches!(self.context.section, Section::Travel | Section::Items) {
             return Layout::Split {
                 horizontal: false,

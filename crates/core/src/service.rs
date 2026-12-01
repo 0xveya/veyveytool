@@ -34,6 +34,10 @@ pub struct Snapshot {
     pub diagnostics: Vec<(&'static str, String)>,
     /// The latest command run through a global hotkey: (sequence, name).
     pub hotkey: Option<(u64, String)>,
+    /// Where the player stands in native coordinates, when the game exposes it.
+    pub player: Option<crate::maps::tracking::PlayerPosition>,
+    /// Raw DS2 transform, kept for diagnostics of the position reader.
+    pub ds2_transform: Option<[f32; 16]>,
 }
 
 #[derive(Clone, Default)]
@@ -78,7 +82,8 @@ pub enum Request {
     },
     External {
         command: crate::ipc::Command,
-        reply: std::sync::mpsc::SyncSender<Result<(), String>>,
+        /// `Ok` carries the command's JSON output (empty for plain actions).
+        reply: std::sync::mpsc::SyncSender<Result<String, String>>,
         cancelled: std::sync::Arc<std::sync::atomic::AtomicBool>,
         deadline: std::time::Instant,
     },
@@ -174,10 +179,19 @@ pub fn start(game: Game) -> Result<(Client, watch::Receiver<Snapshot>)> {
                         request = commands.recv() => {
                             let Some(request) = request else { break; };
                             if commands.is_closed(){break;}
-                            state.snapshot.status = match state.apply(request).await {
-                                Ok(message) => message,
-                                Err(error) => format!("{error:#}"),
-                            };
+                            // Agent queries never touch the window's status line;
+                            // background map subscriptions only report errors.
+                            let agent = matches!(
+                                &request,
+                                Request::External { command, .. } if command.name.starts_with('@')
+                            );
+                            let watch = matches!(request, Request::WatchMap(_));
+                            match state.apply(request).await {
+                                Ok(_) if agent || watch => {}
+                                Ok(message) => state.snapshot.status = message,
+                                Err(_) if agent => {}
+                                Err(error) => state.snapshot.status = format!("{error:#}"),
+                            }
                             state.snapshot.revision += 1;
                         }
                         _ = spawn_ticker.tick(), if state.spawn_job.is_some() => { state.spawn_one(); }
@@ -360,31 +374,7 @@ impl State {
                         && self.snapshot.pid == Some(request.expected_pid),
                     "Attach to the requested game process first"
                 );
-                self.ensure_ready()?;
-                ensure!(
-                    match self.game {
-                        Game::DarkSouls1 => darksouls1::is_player_loaded(),
-                        Game::DarkSouls2 => darksouls2::is_player_loaded(),
-                        Game::DarkSouls3 => darksouls3::is_player_loaded(),
-                        Game::Bloodborne => bloodborne::is_player_loaded(),
-                        Game::EldenRing => eldenring::is_player_loaded(),
-                    },
-                    "Wait for the player to finish loading"
-                );
-                crate::maps::warp::validate(request.game, &request.target)?;
-                self.snapshot.map = None;
-                self.map_last_poll = None;
-                if self.game == Game::DarkSouls1 {
-                    self.ds1
-                        .begin_transition(!crate::maps::warp::ds1_waits_for_load(
-                            &request.target,
-                        )?)?;
-                }
-                if let Err(error) = crate::maps::warp::execute(request.game, &request.target).await
-                {
-                    self.ds1.transition_failed();
-                    return Err(error);
-                }
+                self.map_warp(&request.target).await?;
             }
             Request::WatchMap(request) => {
                 ensure!(
@@ -459,8 +449,11 @@ impl State {
                     .map_err(|error| format!("{error:#}"));
                 let _ = reply.send(result.clone());
                 result.map_err(anyhow::Error::msg)?;
-                let sequence = self.snapshot.hotkey.as_ref().map_or(0, |(s, _)| s + 1);
-                self.snapshot.hotkey = Some((sequence, name));
+                // Agent queries ("@state") are not hotkeys and do not flash.
+                if !name.starts_with('@') {
+                    let sequence = self.snapshot.hotkey.as_ref().map_or(0, |(s, _)| s + 1);
+                    self.snapshot.hotkey = Some((sequence, name));
+                }
             }
             Request::Covenant(value) => {
                 ensure!(
@@ -561,12 +554,113 @@ impl State {
         }
     }
 
+    fn player_loaded(&self) -> bool {
+        match self.game {
+            Game::DarkSouls1 => darksouls1::is_player_loaded(),
+            Game::DarkSouls2 => darksouls2::is_player_loaded(),
+            Game::DarkSouls3 => darksouls3::is_player_loaded(),
+            Game::Bloodborne => bloodborne::is_player_loaded(),
+            Game::EldenRing => eldenring::is_player_loaded(),
+        }
+    }
+
+    async fn map_warp(&mut self, target: &crate::maps::warp::WarpTarget) -> Result<()> {
+        self.ensure_ready()?;
+        ensure!(
+            self.player_loaded(),
+            "Wait for the player to finish loading"
+        );
+        crate::maps::warp::validate(self.game.into(), target)?;
+        self.snapshot.map = None;
+        self.map_last_poll = None;
+        if self.game == Game::DarkSouls1 {
+            self.ds1
+                .begin_transition(!crate::maps::warp::ds1_waits_for_load(target)?)?;
+        }
+        if let Err(error) = crate::maps::warp::execute(self.game.into(), target).await {
+            self.ds1.transition_failed();
+            return Err(error);
+        }
+        Ok(())
+    }
+
+    /// Agent commands: `@state`, `@progress` and `@warp <target>`.
+    async fn agent(&mut self, command: &crate::ipc::Command) -> Result<String> {
+        let game: crate::maps::GameEdition = self.game.into();
+        let value = match command.name.as_str() {
+            "@state" => {
+                let loaded = self.player_loaded();
+                serde_json::json!({
+                    "game": crate::route::game_id(self.game),
+                    "pid": self.snapshot.pid,
+                    "attached": self.snapshot.connection.is_some(),
+                    "player_loaded": loaded,
+                    "ready": self.ensure_ready().is_ok(),
+                    "status": self.snapshot.status,
+                    "position": self.snapshot.player,
+                    "ds2_transform": self.snapshot.ds2_transform,
+                    "values": self.snapshot.values.iter().map(|(section, values)| {
+                        let controls = catalog::controls(self.game, *section);
+                        (section.label(), values.iter().zip(controls).filter_map(|(v, c)| {
+                            v.as_ref().map(|v| (c.to_string(), v.clone()))
+                        }).collect::<std::collections::BTreeMap<_, _>>())
+                    }).collect::<std::collections::BTreeMap<_, _>>(),
+                })
+            }
+            "@progress" => {
+                self.ensure_ready()?;
+                ensure!(
+                    self.player_loaded(),
+                    "Wait for the player to finish loading"
+                );
+                let pid = self.snapshot.pid.context("Attach first")?;
+                let destinations: Vec<_> = crate::maps::warp::destinations(game)
+                    .into_iter()
+                    .filter(|d| d.automatic.is_some())
+                    .collect();
+                let watches: Vec<_> = destinations
+                    .iter()
+                    .map(|d| crate::maps::tracking::Watch {
+                        place: crate::maps::PlaceRef {
+                            pack_id: "catalog".into(),
+                            place_id: d.id.clone(),
+                        },
+                        destination_id: d.id.clone(),
+                    })
+                    .collect();
+                let live = crate::maps::tracking::observe(game, pid, &watches);
+                serde_json::json!(
+                    live.observations
+                        .iter()
+                        .zip(&destinations)
+                        .map(|(o, d)| {
+                            serde_json::json!({
+                                "destination": d.id,
+                                "name": d.name,
+                                "kind": d.kind,
+                                "state": o.state,
+                            })
+                        })
+                        .collect::<Vec<_>>()
+                )
+            }
+            "@warp" => {
+                let query = command.value.as_deref().context("Supply a warp target")?;
+                let target = crate::maps::warp::find(game, query)?;
+                self.map_warp(&target).await?;
+                serde_json::json!({ "warped": target })
+            }
+            other => anyhow::bail!("Unknown agent command {other}"),
+        };
+        Ok(value.to_string())
+    }
+
     async fn external(
         &mut self,
         command: crate::ipc::Command,
         cancelled: std::sync::Arc<std::sync::atomic::AtomicBool>,
         deadline: std::time::Instant,
-    ) -> Result<()> {
+    ) -> Result<String> {
         ensure!(
             !cancelled.load(std::sync::atomic::Ordering::Acquire)
                 && std::time::Instant::now() <= deadline,
@@ -580,6 +674,9 @@ impl State {
             command.pid.is_none_or(|pid| self.snapshot.pid == Some(pid)),
             "Resident PID changed before execution"
         );
+        if command.name.starts_with('@') {
+            return self.agent(&command).await;
+        }
         ensure!(
             self.game != Game::DarkSouls1 || self.ds1.settings.global_hotkeys,
             "DS1 global command hotkeys are disabled in Utility"
@@ -588,7 +685,8 @@ impl State {
             && let Some(action) =
                 crate::hotkey::practice_action(&command.name, command.value.as_deref())?
         {
-            return self.practice(action).await;
+            self.practice(action).await?;
+            return Ok(String::new());
         }
         let control = gubtool_bindings::commands(self.game)
             .get_command(&command.name)
@@ -601,7 +699,7 @@ impl State {
             operation()?;
         }
         self.refresh_values();
-        Ok(())
+        Ok(String::new())
     }
 
     fn refresh_values(&mut self) {
@@ -656,6 +754,21 @@ impl State {
             Game::EldenRing => eldenring::is_player_loaded(),
         };
         self.refresh_values();
+        self.snapshot.player = None;
+        self.snapshot.ds2_transform = None;
+        if self.snapshot.player_loaded && self.game == Game::DarkSouls2 {
+            // The first three floats of the player block are the position.
+            if let (Ok(m), Ok(area)) = (
+                darksouls2::player::position(),
+                darksouls2::utility::get_area_id(),
+            ) {
+                self.snapshot.ds2_transform = Some(m);
+                self.snapshot.player = Some(crate::maps::tracking::PlayerPosition {
+                    coords: [m[0], m[1], m[2]],
+                    map: area.to_be_bytes(),
+                });
+            }
+        }
         if self.game == Game::DarkSouls1 {
             self.snapshot.ds1_ready =
                 darksouls1::state::snapshot().is_ok_and(|snapshot| snapshot.ready);
@@ -665,6 +778,14 @@ impl State {
             self.snapshot.ds1_settings = self.ds1.settings.clone();
             self.snapshot.ds1_event = self.ds1.last_event;
             self.snapshot.ds1_position = darksouls1::travel::position().ok();
+            if self.snapshot.player_loaded {
+                self.snapshot.player = self.snapshot.ds1_position.as_ref().map(|p| {
+                    crate::maps::tracking::PlayerPosition {
+                        coords: p.coords,
+                        map: p.block.to_be_bytes(),
+                    }
+                });
+            }
             self.snapshot.ds1_soul_level = darksouls1::player::soul_level().ok();
             self.snapshot.ds1_temporal_aa = darksouls1::utility::has_temporal_anti_aliasing().ok();
         }

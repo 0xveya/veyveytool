@@ -16,7 +16,9 @@ use std::{
     time::{Duration, Instant},
 };
 
+/// Requests (and descriptors) stay small; replies may carry agent JSON.
 const MAX_FRAME: usize = 8192;
+const MAX_REPLY: usize = 1 << 20;
 const IO_TIMEOUT: Duration = Duration::from_secs(2);
 const COMMAND_TIMEOUT: Duration = Duration::from_secs(40);
 
@@ -41,6 +43,8 @@ struct Packet {
 #[serde(deny_unknown_fields)]
 struct Reply {
     error: Option<String>,
+    #[serde(default)]
+    output: Option<String>,
     game: Option<String>,
     pid: Option<u32>,
 }
@@ -61,6 +65,10 @@ fn directory() -> Result<PathBuf> {
 }
 
 fn read_frame(stream: &mut TcpStream, timeout: Duration) -> Result<String> {
+    read_frame_max(stream, timeout, MAX_FRAME)
+}
+
+fn read_frame_max(stream: &mut TcpStream, timeout: Duration, max: usize) -> Result<String> {
     let deadline = Instant::now() + timeout;
     fn read_until(stream: &mut TcpStream, mut bytes: &mut [u8], deadline: Instant) -> Result<()> {
         while !bytes.is_empty() {
@@ -77,10 +85,7 @@ fn read_frame(stream: &mut TcpStream, timeout: Duration) -> Result<String> {
     let mut length = [0u8; 4];
     read_until(stream, &mut length, deadline)?;
     let length = u32::from_be_bytes(length) as usize;
-    ensure!(
-        length <= MAX_FRAME,
-        "Resident frame exceeds {MAX_FRAME} bytes"
-    );
+    ensure!(length <= max, "Resident frame exceeds {max} bytes");
     let mut bytes = vec![0; length];
     read_until(stream, &mut bytes, deadline)?;
     Ok(String::from_utf8(bytes)?)
@@ -88,8 +93,8 @@ fn read_frame(stream: &mut TcpStream, timeout: Duration) -> Result<String> {
 
 fn write_frame(stream: &mut TcpStream, text: &str) -> Result<()> {
     ensure!(
-        text.len() <= MAX_FRAME,
-        "Resident frame exceeds {MAX_FRAME} bytes"
+        text.len() <= MAX_REPLY,
+        "Resident frame exceeds {MAX_REPLY} bytes"
     );
     stream.set_write_timeout(Some(IO_TIMEOUT))?;
     stream.write_all(&(text.len() as u32).to_be_bytes())?;
@@ -272,13 +277,32 @@ fn serve(
         }
     };
     stream.set_nonblocking(false)?;
+    let (output, error) = match result {
+        Ok(output) => (Some(output).filter(|o| !o.is_empty()), None),
+        Err(error) => (None, Some(error)),
+    };
     write_frame(
         stream,
         &toml::to_string(&Reply {
-            error: result.err(),
+            error,
+            output,
             ..Reply::default()
         })?,
     )
+}
+
+/// Whether the owner of `resident-<pid>.toml` has exited, so the descriptor is
+/// stale (left behind by a crash or a kill). Only provable on Linux.
+fn owner_gone(path: &std::path::Path) -> bool {
+    let pid = path
+        .file_stem()
+        .and_then(|s| s.to_str())
+        .and_then(|s| s.strip_prefix("resident-"))
+        .and_then(|s| s.parse::<u32>().ok());
+    cfg!(target_os = "linux")
+        && pid.is_some_and(|pid| {
+            pid != std::process::id() && !PathBuf::from(format!("/proc/{pid}")).exists()
+        })
 }
 
 fn exchange(endpoint: &Endpoint, command: Option<Command>, timeout: Duration) -> Result<Reply> {
@@ -296,16 +320,23 @@ fn exchange(endpoint: &Endpoint, command: Option<Command>, timeout: Duration) ->
             command,
         })?,
     )?;
-    toml::from_str(&read_frame(&mut stream, timeout)?).context("Decode resident reply")
+    toml::from_str(&read_frame_max(&mut stream, timeout, MAX_REPLY)?)
+        .context("Decode resident reply")
 }
 
 /// Discover without mutating; send exactly one command to the matching resident.
 /// A dead or mismatched resident is an error, never a reason to attach independently.
 pub fn forward(command: Command) -> Result<bool> {
+    Ok(forward_output(command)?.is_some())
+}
+
+/// Like [`forward`], returning the command's output (`Some("")` for plain
+/// actions) or `None` when no resident workspace is running.
+pub fn forward_output(command: Command) -> Result<Option<String>> {
     let directory = directory()?;
     let entries = match fs::read_dir(&directory) {
         Ok(entries) => entries,
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(false),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(None),
         Err(error) => return Err(error.into()),
     };
     let mut found = Vec::new();
@@ -317,6 +348,11 @@ pub fn forward(command: Command) -> Result<bool> {
             .file_name()
             .is_some_and(|name| name.to_string_lossy().starts_with("resident-"))
         {
+            continue;
+        }
+        if owner_gone(&path) {
+            // A crashed or killed workspace cannot answer; forget it.
+            let _ = fs::remove_file(&path);
             continue;
         }
         count += 1;
@@ -340,7 +376,7 @@ pub fn forward(command: Command) -> Result<bool> {
         }
     }
     if !any {
-        return Ok(false);
+        return Ok(None);
     }
     ensure!(
         !found.is_empty(),
@@ -355,7 +391,39 @@ pub fn forward(command: Command) -> Result<bool> {
     if let Some(error) = reply.error {
         bail!("{error}");
     }
-    Ok(true)
+    Ok(Some(reply.output.unwrap_or_default()))
+}
+
+/// Games and PIDs of every running resident workspace (attached or not).
+pub fn residents() -> Result<Vec<(Option<String>, Option<u32>)>> {
+    let directory = directory()?;
+    let mut found = Vec::new();
+    let Ok(entries) = fs::read_dir(&directory) else {
+        return Ok(found);
+    };
+    for entry in entries.flatten().take(16) {
+        let path = entry.path();
+        if !path
+            .file_name()
+            .is_some_and(|name| name.to_string_lossy().starts_with("resident-"))
+        {
+            continue;
+        }
+        if owner_gone(&path) {
+            let _ = fs::remove_file(&path);
+            continue;
+        }
+        let Ok(text) = fs::read_to_string(&path) else {
+            continue;
+        };
+        let Ok(endpoint) = toml::from_str::<Endpoint>(&text) else {
+            continue;
+        };
+        if let Ok(probe) = exchange(&endpoint, None, IO_TIMEOUT) {
+            found.push((probe.game, probe.pid));
+        }
+    }
+    Ok(found)
 }
 
 #[cfg(test)]

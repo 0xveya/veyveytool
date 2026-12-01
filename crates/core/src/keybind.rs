@@ -257,6 +257,11 @@ pub fn feature(section: crate::domain::Section) -> Shortcut {
         .expect("known feature");
     Shortcut {
         modifiers: Modifiers::ALT | Modifiers::SHIFT,
-        key: char::from(b'1' + index as u8),
+        // Alt+Shift+1..9, then 0 for the tenth feature.
+        key: if index == 9 {
+            '0'
+        } else {
+            char::from(b'1' + index as u8)
+        },
     }
 }

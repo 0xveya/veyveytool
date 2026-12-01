@@ -1,0 +1,556 @@
+//! Machine-friendly game control for agents, scripts and CUA drivers.
+//!
+//! Every step prints exactly one JSON object, so an agent can parse results
+//! without scraping text, and never prompts. Steps run through a running
+//! veyveytool window attached to the game when there is one; otherwise this
+//! process starts its own headless game worker once and reuses it for the
+//! rest of a batch (it is itself reachable by other agent calls meanwhile).
+//! Nothing here sends keyboard or mouse input: drive the game window with a
+//! computer-use tool, and use `focus` first so that input lands in the game.
+use crate::{
+    connection, ipc,
+    maps::{self, GameEdition},
+    route::{game_id, parse_game},
+    service::{self, Request},
+};
+use anyhow::{Context, Result, bail, ensure};
+use gubtool_bindings::Game;
+use serde_json::{Value, json};
+use std::time::{Duration, Instant};
+
+/// One agent step, as typed on the command line or as a batch line.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Step {
+    /// Running games and veyveytool windows.
+    Status,
+    /// Attachment, loading state and current values of a game.
+    State {
+        game: Game,
+    },
+    /// Run a practice command (see `command list`).
+    Run {
+        game: Game,
+        name: String,
+        value: Option<String>,
+    },
+    /// Warp to a destination ID, map place ID or name.
+    Warp {
+        game: Game,
+        target: String,
+    },
+    /// Automatic progress: boss kills, lit bonfires, unlocked graces.
+    Progress {
+        game: Game,
+    },
+    /// Map places, optionally filtered.
+    Places {
+        game: Game,
+        kind: Option<String>,
+        query: Option<String>,
+        limit: usize,
+    },
+    /// Wait until the game is attached, or attached and loaded in.
+    Wait {
+        game: Game,
+        loaded: bool,
+        timeout: Duration,
+    },
+    /// Bring the game window to the front so computer-use input reaches it.
+    Focus {
+        game: Game,
+    },
+    /// Hold keys on a virtual keyboard the game accepts (focuses it first).
+    Key {
+        game: Game,
+        presses: Vec<crate::input::Press>,
+    },
+    Sleep(Duration),
+}
+
+pub const HELP: &str = "\
+Batch steps, one per line (# starts a comment):
+  status
+  state <game>
+  run <game> <command> [value]      e.g. run ds1 no-death on
+  warp <game> <target>              destination id, place id or name
+  progress <game>
+  places <game> [--kind K] [--query Q] [--limit N]
+  wait <game> attached|loaded [seconds]
+  focus <game>
+  key <game> <key> [seconds] ...    e.g. key ds1 w 2 shift+w 1 e
+  sleep <milliseconds>
+Games: ds1, ds2, ds3, bb, er. Quote arguments with spaces: warp ds1 \"Asylum Demon\"";
+
+/// Split a line like a shell would: whitespace separated, with quotes.
+fn words(line: &str) -> Result<Vec<String>> {
+    let mut words = Vec::new();
+    let mut current = String::new();
+    let mut quote: Option<char> = None;
+    let mut started = false;
+    for c in line.chars() {
+        match (quote, c) {
+            (Some(q), c) if c == q => quote = None,
+            (Some(_), c) => current.push(c),
+            // A quote opens a quoted word only at the start of a word, so
+            // apostrophes inside names ("Sen's Fortress") stay literal.
+            (None, '"' | '\'') if current.is_empty() && !started => {
+                quote = Some(c);
+                started = true;
+            }
+            (None, c) if c.is_whitespace() => {
+                if started || !current.is_empty() {
+                    words.push(std::mem::take(&mut current));
+                    started = false;
+                }
+            }
+            (None, c) => current.push(c),
+        }
+    }
+    ensure!(quote.is_none(), "Unclosed quote");
+    if started || !current.is_empty() {
+        words.push(current);
+    }
+    Ok(words)
+}
+
+/// Parse one batch line; blank lines and comments give `None`.
+pub fn parse(line: &str) -> Result<Option<Step>> {
+    let line = line.trim();
+    if line.is_empty() || line.starts_with('#') {
+        return Ok(None);
+    }
+    let words = words(line)?;
+    let arg = |i: usize, what: &str| -> Result<&str> {
+        words
+            .get(i)
+            .map(String::as_str)
+            .with_context(|| format!("{} needs {what}", words[0]))
+    };
+    let game = || parse_game(arg(1, "a game")?);
+    Ok(Some(match words[0].as_str() {
+        "status" => Step::Status,
+        "state" => Step::State { game: game()? },
+        "run" => Step::Run {
+            game: game()?,
+            name: arg(2, "a command name")?.into(),
+            value: words.get(3).cloned(),
+        },
+        "warp" => Step::Warp {
+            game: game()?,
+            target: words[2..].join(" "),
+        },
+        "progress" => Step::Progress { game: game()? },
+        "places" => {
+            let game = game()?;
+            let mut kind = None;
+            let mut query = None;
+            let mut limit = 50;
+            let mut rest = words.iter().skip(2);
+            while let Some(flag) = rest.next() {
+                let value = rest
+                    .next()
+                    .with_context(|| format!("{flag} needs a value"))?;
+                match flag.as_str() {
+                    "--kind" => kind = Some(value.clone()),
+                    "--query" => query = Some(value.clone()),
+                    "--limit" => limit = value.parse()?,
+                    other => bail!("Unknown places option {other}"),
+                }
+            }
+            Step::Places {
+                game,
+                kind,
+                query,
+                limit,
+            }
+        }
+        "wait" => Step::Wait {
+            game: game()?,
+            loaded: match arg(2, "attached or loaded")? {
+                "loaded" => true,
+                "attached" => false,
+                other => bail!("wait {other}: use attached or loaded"),
+            },
+            timeout: {
+                let seconds = words.get(3).map_or(Ok(60.), |s| s.parse::<f64>())?;
+                ensure!(seconds.is_finite(), "wait needs a number of seconds");
+                Duration::from_secs_f64(seconds.clamp(0., 600.))
+            },
+        },
+        "focus" => Step::Focus { game: game()? },
+        "key" => Step::Key {
+            game: game()?,
+            presses: crate::input::parse(&words[2..])?,
+        },
+        "sleep" => Step::Sleep(Duration::from_millis(
+            arg(1, "milliseconds")?.parse::<u64>()?.min(600_000),
+        )),
+        other => bail!("Unknown step {other:?}\n{HELP}"),
+    }))
+}
+
+/// A headless game worker owned by this process.
+struct Local {
+    game: Game,
+    client: service::Client,
+    updates: tokio::sync::watch::Receiver<service::Snapshot>,
+}
+
+impl Local {
+    fn start(game: Game) -> Result<Self> {
+        let (client, updates) = service::start(game)?;
+        let mut local = Self {
+            game,
+            client,
+            updates,
+        };
+        local.request(Request::Scan)?;
+        let processes = local.updates.borrow().processes.clone();
+        let mut matching = processes.iter().filter(|p| p.game == game);
+        let process = matching
+            .next()
+            .with_context(|| format!("{game} is not running"))?;
+        ensure!(
+            matching.next().is_none(),
+            "Several {game} processes are running"
+        );
+        local.request(Request::Attach(process.pid))?;
+        ensure!(
+            local.updates.borrow().connection.is_some(),
+            "Could not attach: {}",
+            local.updates.borrow().status
+        );
+        Ok(local)
+    }
+
+    /// Send a request and wait until the worker has applied it.
+    fn request(&mut self, request: Request) -> Result<()> {
+        let revision = self.updates.borrow().revision;
+        self.client.send(request)?;
+        let deadline = Instant::now() + Duration::from_secs(40);
+        while self.updates.borrow().revision <= revision {
+            ensure!(Instant::now() < deadline, "The game worker did not respond");
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        Ok(())
+    }
+
+    fn command(&self, name: &str, value: Option<String>) -> Result<String> {
+        let (reply, receiver) = std::sync::mpsc::sync_channel(1);
+        self.client.send(Request::External {
+            command: ipc::Command {
+                game: game_id(self.game).into(),
+                pid: None,
+                name: name.into(),
+                value,
+            },
+            reply,
+            cancelled: Default::default(),
+            deadline: Instant::now() + Duration::from_secs(5),
+        })?;
+        receiver
+            .recv_timeout(Duration::from_secs(45))
+            .context("The game worker did not respond")?
+            .map_err(anyhow::Error::msg)
+    }
+}
+
+/// Runs steps, reusing one local worker per batch when no window is open.
+#[derive(Default)]
+pub struct Session {
+    local: Option<Local>,
+}
+
+impl Session {
+    fn command(&mut self, game: Game, name: &str, value: Option<String>) -> Result<String> {
+        if let Some(local) = &self.local {
+            ensure!(
+                local.game == game,
+                "This batch is attached to {}; run other games in a separate batch",
+                local.game
+            );
+            return local.command(name, value);
+        }
+        let forwarded = ipc::forward_output(ipc::Command {
+            game: game_id(game).into(),
+            pid: None,
+            name: name.into(),
+            value: value.clone(),
+        });
+        match forwarded {
+            Ok(Some(output)) => Ok(output),
+            Ok(None) => {
+                self.local = Some(Local::start(game)?);
+                self.command(game, name, value)
+            }
+            Err(error) => Err(error),
+        }
+    }
+
+    fn state(&mut self, game: Game) -> Result<Value> {
+        Ok(serde_json::from_str(&self.command(game, "@state", None)?)?)
+    }
+
+    /// Run one step and return its JSON result.
+    pub fn execute(&mut self, step: &Step) -> Result<Value> {
+        Ok(match step {
+            Step::Status => {
+                let processes: Vec<Value> = connection::scan()
+                    .iter()
+                    .map(|p| json!({ "game": game_id(p.game), "pid": p.pid, "label": p.label }))
+                    .collect();
+                let windows: Vec<Value> = ipc::residents()?
+                    .into_iter()
+                    .map(|(game, pid)| json!({ "game": game, "attached_pid": pid }))
+                    .collect();
+                json!({ "processes": processes, "veyveytool": windows })
+            }
+            Step::State { game } => self.state(*game)?,
+            Step::Run { game, name, value } => {
+                self.command(*game, name, value.clone())?;
+                json!({ "ran": name, "value": value })
+            }
+            Step::Warp { game, target } => {
+                // DS2 runs warp code only while its window is in front.
+                let _ = focus(*game);
+                // Resolve offline first: a typo never attaches to the game.
+                let resolved = match maps::warp::find((*game).into(), target)? {
+                    maps::warp::WarpTarget::Catalog { destination_id } => destination_id,
+                    maps::warp::WarpTarget::Point { anchor_id, .. } => anchor_id,
+                };
+                let mut result: Value =
+                    serde_json::from_str(&self.command(*game, "@warp", Some(resolved))?)?;
+                // Return once the player stands at the destination, so the
+                // next step (or a computer-use click) sees the new area.
+                let loaded =
+                    |state: &Value| state["player_loaded"] == true && state["ready"] == true;
+                let started = Instant::now();
+                let mut left = false;
+                while started.elapsed() < Duration::from_millis(2500) {
+                    if self.state(*game).is_ok_and(|s| !loaded(&s)) {
+                        left = true;
+                        break;
+                    }
+                    std::thread::sleep(Duration::from_millis(100));
+                }
+                let deadline = Instant::now() + Duration::from_secs(90);
+                while left && Instant::now() < deadline {
+                    if self.state(*game).is_ok_and(|s| loaded(&s)) {
+                        break;
+                    }
+                    std::thread::sleep(Duration::from_millis(250));
+                }
+                result["loaded"] = json!(self.state(*game).is_ok_and(|s| loaded(&s)));
+                result
+            }
+            Step::Progress { game } => {
+                serde_json::from_str(&self.command(*game, "@progress", None)?)?
+            }
+            Step::Places {
+                game,
+                kind,
+                query,
+                limit,
+            } => places(*game, kind.as_deref(), query.as_deref(), *limit)?,
+            Step::Wait {
+                game,
+                loaded,
+                timeout,
+            } => {
+                let deadline = Instant::now() + *timeout;
+                loop {
+                    let state = self.state(*game);
+                    if let Ok(state) = &state
+                        && (!loaded || (state["player_loaded"] == true && state["ready"] == true))
+                    {
+                        break json!({ "waited": if *loaded { "loaded" } else { "attached" } });
+                    }
+                    if Instant::now() >= deadline {
+                        bail!(
+                            "Timed out waiting for {game} to be {}: {}",
+                            if *loaded { "loaded" } else { "attached" },
+                            state.map_or_else(|e| format!("{e:#}"), |s| s.to_string())
+                        );
+                    }
+                    std::thread::sleep(Duration::from_millis(250));
+                }
+            }
+            Step::Focus { game } => focus(*game)?,
+            Step::Key { game, presses } => {
+                let _ = focus(*game);
+                crate::input::send(presses)?;
+                json!({ "pressed": presses.len() })
+            }
+            Step::Sleep(duration) => {
+                std::thread::sleep(*duration);
+                json!({ "slept_ms": duration.as_millis() as u64 })
+            }
+        })
+    }
+}
+
+fn places(game: Game, kind: Option<&str>, query: Option<&str>, limit: usize) -> Result<Value> {
+    let edition: GameEdition = game.into();
+    let pack = maps::library::schematic(edition)?;
+    let found: Vec<Value> = pack
+        .places
+        .iter()
+        .filter(|p| kind.is_none_or(|k| p.kind.eq_ignore_ascii_case(k)))
+        .filter(|p| query.is_none_or(|q| crate::search::fuzzy_matches(&p.name, q)))
+        .take(limit.min(1000))
+        .map(|p| {
+            json!({
+                "id": p.id,
+                "name": p.name,
+                "kind": p.kind,
+                "area": p.area_id,
+                "warp": match &p.warp {
+                    Some(maps::warp::WarpTarget::Catalog { destination_id }) => Some(destination_id),
+                    _ => None,
+                },
+            })
+        })
+        .collect();
+    Ok(json!({ "pack": pack.id, "places": found }))
+}
+
+/// Focus the game's window (niri and Hyprland). Some games (DS2) only run
+/// injected code such as warps while their window is in front.
+pub fn focus_game(game: Game) -> Result<Value> {
+    focus(game)
+}
+
+/// Focus the game's window: niri and Hyprland on Linux.
+fn focus(game: Game) -> Result<Value> {
+    let pid = connection::scan()
+        .into_iter()
+        .find(|p| p.game == game)
+        .map(|p| p.pid)
+        .with_context(|| format!("{game} is not running"))?;
+    let title_hint = match game {
+        Game::DarkSouls1 => "dark souls",
+        Game::DarkSouls2 => "dark souls ii",
+        Game::DarkSouls3 => "dark souls iii",
+        Game::Bloodborne => "bloodborne",
+        Game::EldenRing => "elden ring",
+    };
+    if std::env::var_os("NIRI_SOCKET").is_some() {
+        let output = std::process::Command::new("niri")
+            .args(["msg", "--json", "windows"])
+            .output()
+            .context("Run niri msg")?;
+        let windows: Vec<Value> = serde_json::from_slice(&output.stdout)?;
+        let window = windows
+            .iter()
+            .find(|w| w["pid"].as_u64() == Some(u64::from(pid)))
+            .or_else(|| {
+                windows.iter().find(|w| {
+                    w["title"]
+                        .as_str()
+                        .is_some_and(|t| t.to_lowercase().starts_with(title_hint))
+                })
+            })
+            .context("No window found for the game")?;
+        let id = window["id"].as_u64().context("Window without id")?;
+        let status = std::process::Command::new("niri")
+            .args(["msg", "action", "focus-window", "--id", &id.to_string()])
+            .status()?;
+        ensure!(status.success(), "niri could not focus the window");
+        return Ok(json!({ "focused": id, "pid": pid, "title": window["title"] }));
+    }
+    if std::env::var_os("HYPRLAND_INSTANCE_SIGNATURE").is_some() {
+        let status = std::process::Command::new("hyprctl")
+            .args(["dispatch", "focuswindow", &format!("pid:{pid}")])
+            .status()?;
+        ensure!(status.success(), "Hyprland could not focus the window");
+        return Ok(json!({ "focused": pid }));
+    }
+    bail!("Focusing windows is supported on niri and Hyprland; click the game window instead")
+}
+
+/// Run `text` as a batch, printing one JSON line per step. Returns whether
+/// every step succeeded. Stops at the first failure unless `keep_going`.
+pub fn batch(text: &str, keep_going: bool, mut out: impl std::io::Write) -> Result<bool> {
+    let mut session = Session::default();
+    let mut ok = true;
+    for (index, line) in text.lines().enumerate() {
+        let result = parse(line).and_then(|step| match step {
+            Some(step) => session.execute(&step).map(Some),
+            None => Ok(None),
+        });
+        let record = match result {
+            Ok(None) => continue,
+            Ok(Some(value)) => {
+                json!({ "line": index + 1, "step": line.trim(), "ok": true, "result": value })
+            }
+            Err(error) => {
+                ok = false;
+                json!({ "line": index + 1, "step": line.trim(), "ok": false, "error": format!("{error:#}") })
+            }
+        };
+        writeln!(out, "{record}")?;
+        out.flush()?;
+        if !ok && !keep_going {
+            break;
+        }
+    }
+    Ok(ok)
+}
+
+/// Keep a headless worker attached to `game` until interrupted, so agent
+/// calls from other processes are fast and share one attachment.
+pub fn serve(game: Game) -> Result<()> {
+    let local = Local::start(game)?;
+    println!(
+        "{}",
+        json!({ "serving": game_id(game), "pid": local.updates.borrow().pid })
+    );
+    loop {
+        std::thread::sleep(Duration::from_secs(1));
+        if local.updates.borrow().connection.is_none() {
+            bail!("Detached from {game}");
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn batch_lines_parse_with_quotes_and_comments() {
+        assert_eq!(parse("  # note").unwrap(), None);
+        assert_eq!(
+            parse("warp ds1 \"Asylum Demon\"").unwrap(),
+            Some(Step::Warp {
+                game: Game::DarkSouls1,
+                target: "Asylum Demon".into()
+            })
+        );
+        assert_eq!(
+            parse("run ds2 no-death on").unwrap(),
+            Some(Step::Run {
+                game: Game::DarkSouls2,
+                name: "no-death".into(),
+                value: Some("on".into())
+            })
+        );
+        assert!(matches!(
+            parse("wait er loaded 5").unwrap(),
+            Some(Step::Wait { loaded: true, .. })
+        ));
+        assert!(parse("warp xx a").is_err());
+        assert!(parse("places").is_err());
+        assert!(parse("wait ds1 loaded nan").is_err());
+        assert_eq!(
+            parse("warp ds1 Sen's Fortress").unwrap(),
+            Some(Step::Warp {
+                game: Game::DarkSouls1,
+                target: "Sen's Fortress".into()
+            })
+        );
+        assert!(parse("run ds1 'oops").is_err());
+        let places = places(Game::DarkSouls1, Some("boss"), Some("asylum"), 5).unwrap();
+        assert_eq!(places["places"][0]["id"], "boss-asylum-demon");
+    }
+}

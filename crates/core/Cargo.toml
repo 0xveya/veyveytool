@@ -18,3 +18,9 @@ serde_json = "1"
 veyveytool-hotkeys = { path = "../hotkeys" }
 veyveytool-workspaces = { path = "../workspaces" }
 toml = "1"
+
+[target.'cfg(target_os = "linux")'.dependencies]
+evdev = "0.13"
+
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.61", features = ["Win32_UI_Input_KeyboardAndMouse"] }

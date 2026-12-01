@@ -6,6 +6,9 @@ use anyhow::{Result, ensure};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeSet;
 
+pub mod instances;
+pub mod library;
+pub mod links;
 pub mod spatial;
 pub mod tracking;
 pub mod warp;
@@ -158,7 +161,7 @@ pub struct CoordinateSpace {
     pub origin: Option<Position>,
 }
 
-#[derive(Clone, Copy, Debug, Serialize, Deserialize)]
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
 pub enum Accuracy {
     Schematic,
@@ -166,7 +169,7 @@ pub enum Accuracy {
     Calibrated,
 }
 
-#[derive(Clone, Debug, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Position {
     pub space_id: String,
     pub coordinates: [f64; 3],
@@ -480,7 +483,7 @@ pub enum ProgressState {
     Locked,
 }
 
-#[derive(Clone, Debug, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "kebab-case")]
 pub enum AnnotationTarget {
     Place {

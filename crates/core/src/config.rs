@@ -27,6 +27,31 @@ pub fn load<T: Default + DeserializeOwned>(file: &str) -> Result<T> {
     }
 }
 
+/// Like [`load`], but a file that no longer parses is moved aside (so later
+/// saves cannot overwrite the user's data) and defaults are returned with a
+/// message saying where the old file went.
+pub fn load_or_backup<T: Default + DeserializeOwned>(file: &str) -> (T, Option<String>) {
+    match load(file) {
+        Ok(value) => (value, None),
+        Err(error) => {
+            let note = match path(file) {
+                Ok(original) if original.exists() => {
+                    let stamp = std::time::SystemTime::now()
+                        .duration_since(std::time::UNIX_EPOCH)
+                        .map_or(0, |d| d.as_secs());
+                    let backup = original.with_extension(format!("toml.broken-{stamp}"));
+                    match fs::rename(&original, &backup) {
+                        Ok(()) => format!("{error:#}. Kept the old file as {}", backup.display()),
+                        Err(rename) => format!("{error:#}; could not back it up: {rename}"),
+                    }
+                }
+                _ => format!("{error:#}"),
+            };
+            (T::default(), Some(note))
+        }
+    }
+}
+
 pub fn save<T: Serialize>(file: &str, value: &T) -> Result<()> {
     let path = path(file)?;
     let dir = path.parent().context("Missing configuration directory")?;

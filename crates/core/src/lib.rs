@@ -4,6 +4,7 @@
 //! polling and actions, and keep a Tokio runtime active while attached.
 pub mod action;
 pub mod acts;
+pub mod agent;
 pub mod catalog;
 pub mod config;
 pub mod connection;
@@ -13,6 +14,7 @@ pub mod domain;
 pub mod ds1_hotkeys;
 pub mod ds1_practice;
 pub mod hotkey;
+pub mod input;
 pub mod ipc;
 pub mod library;
 pub mod maps;
@@ -21,7 +23,7 @@ pub mod route;
 pub mod target;
 pub use gubtool_bindings as game;
 /// Toolkit-independent layouts and share codes, re-exported for compatibility.
-pub use veyveytool_workspaces::{layout, share};
+pub use veyveytool_workspaces::{layout, scope, share};
 pub mod appearance;
 pub mod events;
 pub mod keybind;

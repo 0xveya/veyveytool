@@ -26,7 +26,10 @@ pub fn controls(game: Game, section: Section) -> &'static [Command] {
         (Game::EldenRing, Section::Utility) => eldenring_controls::UTILITY,
         (Game::EldenRing, Section::Events) => eldenring_controls::EVENTS,
         (game, Section::AttachOptions) => attach_options(game),
-        (_, Section::Travel | Section::Items | Section::Diagnostics | Section::Help) => &[],
+        (
+            _,
+            Section::Travel | Section::Map | Section::Items | Section::Diagnostics | Section::Help,
+        ) => &[],
     }
 }
 
