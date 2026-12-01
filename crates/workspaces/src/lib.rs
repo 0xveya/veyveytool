@@ -9,10 +9,12 @@
 //! its own slot type and decides where the data is stored.
 
 pub mod layout;
+pub mod scope;
 pub mod share;
 
 use anyhow::{Result, anyhow, ensure};
 use layout::Layout;
+pub use scope::Scope;
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
 
 const KIND: &str = "workspace";
@@ -38,6 +40,99 @@ pub struct CustomWorkspace<S> {
     /// Run or category it is grouped under, e.g. "Any% Glitchless".
     #[serde(default)]
     pub run: String,
+    /// Category within the run, e.g. "All Bosses".
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub category: String,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub tags: Vec<String>,
+    /// Further games for multi-game runs, after `game`.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub games: Vec<String>,
+    /// Reserved for the future run/save subsystem (see [`Scope`]).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub run_id: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub save_id: Option<String>,
+    /// How panes are arranged: tiled splits or a scrollable, zoomable canvas.
+    #[serde(default, skip_serializing_if = "canvas_off")]
+    pub canvas: Canvas<S>,
+}
+
+/// A niri-style strip of pane columns that scrolls sideways and zooms.
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(bound(serialize = "S: Serialize", deserialize = "S: Deserialize<'de>"))]
+pub struct Canvas<S> {
+    #[serde(default)]
+    pub enabled: bool,
+    /// Zoom factor; 1.0 shows panes at their natural size.
+    #[serde(default = "one")]
+    pub zoom: f32,
+    /// Custom column widths in unzoomed pixels; other columns use the default.
+    #[serde(default = "Vec::new")]
+    pub widths: Vec<Column<S>>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Column<S> {
+    pub slot: S,
+    pub width: f32,
+}
+
+fn canvas_off<S>(canvas: &Canvas<S>) -> bool {
+    !canvas.enabled && canvas.widths.is_empty()
+}
+
+fn one() -> f32 {
+    1.
+}
+
+impl<S> Default for Canvas<S> {
+    fn default() -> Self {
+        Self {
+            enabled: false,
+            zoom: 1.,
+            widths: Vec::new(),
+        }
+    }
+}
+
+impl<S: PartialEq + Copy> Canvas<S> {
+    pub const MIN_ZOOM: f32 = 0.25;
+    pub const MAX_ZOOM: f32 = 2.;
+    pub const DEFAULT_WIDTH: f32 = 520.;
+
+    pub fn width(&self, slot: S) -> f32 {
+        self.widths
+            .iter()
+            .find(|c| c.slot == slot)
+            .map_or(Self::DEFAULT_WIDTH, |c| c.width)
+    }
+
+    pub fn set_width(&mut self, slot: S, width: f32) {
+        let width = width.clamp(240., 2400.);
+        match self.widths.iter_mut().find(|c| c.slot == slot) {
+            Some(column) => column.width = width,
+            None => self.widths.push(Column { slot, width }),
+        }
+    }
+
+    pub fn set_zoom(&mut self, zoom: f32) {
+        self.zoom = zoom.clamp(Self::MIN_ZOOM, Self::MAX_ZOOM);
+    }
+}
+
+impl<S: Clone> CustomWorkspace<S> {
+    /// The run/category/tag scope, with `game` first for multi-game runs.
+    pub fn scope(&self) -> Scope {
+        Scope {
+            games: self.game.iter().chain(&self.games).cloned().collect(),
+            run: self.run.clone(),
+            category: self.category.clone(),
+            tags: self.tags.clone(),
+            run_id: self.run_id.clone(),
+            save_id: self.save_id.clone(),
+        }
+    }
 }
 
 fn none<T>() -> Option<T> {
@@ -56,6 +151,12 @@ struct Shared<S> {
     game: Option<String>,
     #[serde(default)]
     run: String,
+    #[serde(default)]
+    category: String,
+    #[serde(default)]
+    tags: Vec<String>,
+    #[serde(default)]
+    games: Vec<String>,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -105,6 +206,12 @@ impl<S: Copy + PartialEq + Serialize + DeserializeOwned> Workspaces<S> {
             layout: None,
             game,
             run: String::new(),
+            category: String::new(),
+            tags: Vec::new(),
+            games: Vec::new(),
+            run_id: None,
+            save_id: None,
+            canvas: Canvas::default(),
         });
         id
     }
@@ -154,6 +261,9 @@ impl<S: Copy + PartialEq + Serialize + DeserializeOwned> Workspaces<S> {
                 layout: workspace.layout.clone(),
                 game: workspace.game.clone(),
                 run: workspace.run.clone(),
+                category: workspace.category.clone(),
+                tags: workspace.tags.clone(),
+                games: workspace.games.clone(),
             },
         )
     }
@@ -186,6 +296,12 @@ impl<S: Copy + PartialEq + Serialize + DeserializeOwned> Workspaces<S> {
             layout,
             game: shared.game,
             run: shared.run.chars().take(60).collect(),
+            category: shared.category.chars().take(60).collect(),
+            tags: scope::parse_tags(&shared.tags.join(",")),
+            games: shared.games.into_iter().take(8).collect(),
+            run_id: None,
+            save_id: None,
+            canvas: Canvas::default(),
         });
         Ok(id)
     }
