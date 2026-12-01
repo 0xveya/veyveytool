@@ -15,47 +15,7 @@ const INCLUDE_BEGIN: &str = "// veyveytool DS1 begin\n";
 const INCLUDE_END: &str = "// veyveytool DS1 end\n";
 
 /// Canonical, bounded combinations accepted by the shortcut editor.
-pub fn combination(input: &str) -> Result<Option<String>> {
-    let input = input.trim();
-    if input.is_empty() {
-        return Ok(None);
-    }
-    ensure!(input.len() <= 80, "Shortcut is too long");
-    let parts: Vec<_> = input.split('+').map(str::trim).collect();
-    let (key, modifiers) = parts.split_last().context("Enter a key combination")?;
-    let mut flags = [false; 4];
-    for modifier in modifiers {
-        let index = match modifier.to_ascii_lowercase().as_str() {
-            "ctrl" | "control" => 0,
-            "alt" => 1,
-            "shift" => 2,
-            "super" | "win" => 3,
-            _ => anyhow::bail!("Use Ctrl, Alt, Shift or Super modifiers"),
-        };
-        ensure!(!flags[index], "Repeated modifier");
-        flags[index] = true;
-    }
-    let key = key.to_ascii_uppercase();
-    let function = key
-        .strip_prefix('F')
-        .and_then(|n| n.parse::<u8>().ok())
-        .is_some_and(|n| (1..=24).contains(&n));
-    ensure!(
-        function || (key.len() == 1 && key.bytes().all(|b| b.is_ascii_alphanumeric())),
-        "Use a letter, digit or F1–F24"
-    );
-    ensure!(
-        function || flags[0] || flags[1] || flags[3],
-        "Letters and digits need Ctrl, Alt or Super"
-    );
-    let mut parts: Vec<&str> = ["Ctrl", "Alt", "Shift", "Super"]
-        .into_iter()
-        .enumerate()
-        .filter_map(|(i, label)| flags[i].then_some(label))
-        .collect();
-    parts.push(&key);
-    Ok(Some(parts.join("+")))
-}
+pub use veyveytool_hotkeys::combination;
 
 pub fn set(
     bindings: &mut BTreeMap<String, String>,

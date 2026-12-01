@@ -56,6 +56,42 @@ pub fn list(game: Game) {
     }
 }
 
+/// Run `name` in whichever of `games` is available: a resident workspace
+/// attached to one of them first, otherwise a running process. Games that do
+/// not have the command are skipped, and when none apply nothing happens.
+pub fn run_any(games: &[Game], pid: Option<u32>, name: &str, value: Option<String>) -> Result<()> {
+    let games: Vec<Game> = games
+        .iter()
+        .copied()
+        .filter(|game| commands(*game).get_command(name).is_some())
+        .collect();
+    for game in &games {
+        if crate::ipc::forward(crate::ipc::Command {
+            game: crate::route::game_id(*game).into(),
+            pid,
+            name: name.into(),
+            value: value.clone(),
+        })
+        .unwrap_or(false)
+        {
+            return Ok(());
+        }
+    }
+    attached::refresh_processes();
+    let running = attached::game_processes()
+        .iter()
+        .filter(|process| process.exists())
+        .map(|process| process.game_version.game())
+        .collect::<Vec<_>>();
+    match games.iter().find(|game| running.contains(game)) {
+        Some(game) => run(*game, pid, name, value),
+        None => {
+            eprintln!("No running game supports {name}; nothing to do");
+            Ok(())
+        }
+    }
+}
+
 pub fn run(game: Game, pid: Option<u32>, name: &str, value: Option<String>) -> Result<()> {
     ensure!(
         game != Game::DarkSouls1 || crate::ds1_practice::Settings::load()?.global_hotkeys,

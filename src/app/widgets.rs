@@ -42,7 +42,7 @@ impl Desktop {
         }
         let desktop = cx.entity();
         button
-            .dropdown_menu(move |mut menu, _, _| {
+            .dropdown_menu_with_anchor(Anchor::TopRight, move |mut menu, _, _| {
                 for game in GAMES {
                     let desktop = desktop.clone();
                     menu = menu.item(
@@ -58,6 +58,18 @@ impl Desktop {
                 menu.min_w(px(208.))
             })
             .into_any_element()
+    }
+    /// A popup menu item that dispatches an app action.
+    pub(super) fn menu_action(
+        desktop: &Entity<Desktop>,
+        text: impl Into<SharedString>,
+        action: Action,
+    ) -> PopupMenuItem {
+        let desktop = desktop.clone();
+        PopupMenuItem::new(text).on_click(move |_, window, cx| {
+            let action = action.clone();
+            desktop.update(cx, |this, cx| this.action(action, window, cx));
+        })
     }
     /// Icon-only ghost button. The tooltip doubles as the accessible name so
     /// secondary actions stay discoverable without adding text clutter.

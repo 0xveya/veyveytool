@@ -1,8 +1,14 @@
 # veyveytool
 
 A GPUI desktop workspace for offline Souls practice. The UI-independent APIs live in
-[veyveytool-core](crates/core/README.md), including game actions, catalogs, search,
-workspace state, and persisted settings. A fork can replace the UI while reusing that crate.
+reusable crates, so a fork can replace the UI:
+
+- [veyveytool-core](crates/core/README.md): game actions, catalogs, search, workspace
+  state, act names, layout presets and persisted settings.
+- [veyveytool-workspaces](crates/workspaces): the pane layout tree, user-built
+  workspaces over any pane type, and compact `vey1:` share codes.
+- [veyveytool-hotkeys](crates/hotkeys): desktop detection and global hotkey
+  registration for niri, Hyprland, KDE Plasma, GNOME and Windows.
 
 Build with mise and GCC. Cargo fetches the pinned
 [gubtool-fork](https://github.com/0xveya/gubtool-fork) revision over SSH using your
@@ -64,7 +70,56 @@ closes the detached windows too.
 **Ctrl+,** opens Settings, including from a focused input. Settings has appearance controls and a shortcut reference.
 Use **Ctrl+F6** and **Ctrl+Shift+F6** to focus the next or previous Practice pane. Hold **Ctrl** to see the pane shortcut hint. Arrow and page keys scroll the focused pane when an input is not consuming them.
 
+## Workspaces and layouts
+
+The **Layouts** button in a feature's toolbar saves the current pane
+arrangement under a name, applies a saved one, resets to the default, and
+copies or pastes a layout share code.
+
+**Workspaces** are your own views built from any panes, from any feature and
+game, plus a free-form **Notes** pane. Create one with **+** in the sidebar,
+add panes from **Add pane** or the search button next to it (a fuzzy picker:
+type `@ds3` or `@elden` to filter by game), and drag headers to arrange them
+like any other pane. Give a workspace a run name (for example
+`Any% Glitchless`) and a game: the sidebar shows workspaces for the current
+game, grouped by run. Change the icon from the header (a built-in icon, a
+pasted image, or an image file). The copy button puts a share code on the
+clipboard, short enough for a Discord message; paste one with the clipboard
+button in the sidebar. **Ctrl+P** opens a fuzzy workspace picker, and Ctrl+K
+finds workspaces too.
+
+Sidebar groups (Pinned, Workspaces) collapse from their header and can be
+moved up or down; hover a pinned feature or workspace to reorder it.
+
+## Act names
+
+Target activity shows the target's last act. Use **Name** to give it a name;
+names are saved per game and enemy for every game (Dark Souls Remastered also
+lists all of a target's acts, as before). **Copy share code** and **Paste from
+clipboard** swap act names with friends; pasted names never overwrite yours.
+
 ## Global hotkeys
+
+Settings → **Global hotkeys** detects your desktop. **Add hotkey** opens a
+fuzzy picker of commands; each row then takes a key combination and a set of
+game chips. A hotkey defaults to every game that has its command (No Death or
+Quitout exist everywhere) and runs in whichever of them is running; games
+without the command are skipped, and nothing happens if none apply.
+**Apply** registers the bindings:
+
+- niri: a validated `include` prepended to `config.kdl` (your binds win).
+- Hyprland: `~/.config/hypr/veyveytool.conf`, sourced from `hyprland.conf`.
+- GNOME: custom keyboard shortcuts through `gsettings`.
+- Windows: Start menu shortcuts with a shortcut key.
+- KDE Plasma: launchers, then System Settings opens so you can confirm them.
+
+Changed config files keep a one-time backup in the veyveytool config folder,
+and **Remove** undoes the change. **Open shortcut settings** opens your
+desktop's own shortcut settings, and the copy button copies plain command
+lines for anything else. With **Flash on use**, the workspace highlights the
+control a hotkey just ran.
+
+### Command line
 
 Build with `mise run build`. Point your desktop shortcut manager at the absolute
 path to the built `veyveytool` binary and pass the command arguments. These
@@ -76,7 +131,11 @@ templates as written, install the binary on your PATH with
 veyveytool command list --game elden-ring
 veyveytool command run --game elden-ring no-death toggle
 veyveytool command run --game dark-souls-2 --pid 1234 no-death on
+veyveytool command run --game dark-souls-3,elden-ring quitout
 ```
+
+A comma-separated `--game` list runs the command in whichever listed game is
+running and does nothing when none is.
 
 Use `--pid` if more than one matching instance is running. Replace `VALUE` in
 copied templates with the value shown by the command catalog. Quote arguments
@@ -86,9 +145,14 @@ that contain spaces. Use `veyveytool keybind list` for shortcuts inside the GUI.
 
 Practice supports Dark Souls Remastered, Dark Souls II, Dark Souls III, Bloodborne via shadPS4, and
 Elden Ring. The native workspace includes the gameplay sections, attach
-options where supported, and process diagnostics. Open **Gubtool terminal
-tools** in the palette or run `veyveytool tui` for the upstream terminal
-interface with its memory editor and other terminal tools.
+options where supported, and process diagnostics.
+
+## App icon
+
+The app ships a temporary icon. Change it in Settings → Appearance → **Change
+icon** (paste an image or choose a PNG, JPG, WebP, GIF or SVG file). Run
+`mise run install:desktop` once to install the desktop entry and icon for
+launchers; later PNG or SVG icon changes update the launcher icon too.
 
 Saves is an inactive placeholder.
 

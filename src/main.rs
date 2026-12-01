@@ -56,8 +56,6 @@ enum Command {
         #[command(subcommand)]
         action: keybind::Action,
     },
-    /// Open the upstream Gubtool terminal UI, including its diagnostic tools.
-    Tui,
 }
 
 #[derive(Subcommand)]
@@ -79,8 +77,10 @@ enum GameCommand {
     },
     /// Apply one action to a running game, then exit.
     Run {
-        #[arg(long, value_enum)]
-        game: GameArg,
+        /// One game, or a comma-separated list to run the command in
+        /// whichever listed game is running (games without it are skipped).
+        #[arg(long, value_enum, value_delimiter = ',', required = true)]
+        game: Vec<GameArg>,
         /// Select a PID when more than one copy of the game is running.
         #[arg(long)]
         pid: Option<u32>,
@@ -117,19 +117,15 @@ fn main() -> anyhow::Result<()> {
                     name,
                     argument,
                 },
-        }) => hotkey::run(game.into(), pid, &name, argument),
-        Some(Command::Tui) => {
-            use std::io::IsTerminal;
-            anyhow::ensure!(
-                std::io::stdin().is_terminal() && std::io::stdout().is_terminal(),
-                "Open 'veyveytool tui' in an interactive terminal"
-            );
-            let runtime = tokio::runtime::Builder::new_multi_thread()
-                .enable_all()
-                .build()?;
-            let _context = runtime.enter();
-            veyveytool_core::terminal::run().map_err(|error| anyhow::anyhow!("{error}"))
-        }
+        }) => match game.as_slice() {
+            [game] => hotkey::run((*game).into(), pid, &name, argument),
+            games => hotkey::run_any(
+                &games.iter().map(|g| (*g).into()).collect::<Vec<_>>(),
+                pid,
+                &name,
+                argument,
+            ),
+        },
         command => {
             let open = match command {
                 Some(Command::Open(open)) => open,

@@ -31,6 +31,8 @@ pub struct Snapshot {
     pub duplicates: bool,
     pub events: Vec<(String, u32, bool)>,
     pub diagnostics: Vec<(&'static str, String)>,
+    /// The latest command run through a global hotkey: (sequence, name).
+    pub hotkey: Option<(u64, String)>,
 }
 
 #[derive(Clone, Default)]
@@ -389,12 +391,15 @@ impl State {
                 cancelled,
                 deadline,
             } => {
+                let name = command.name.clone();
                 let result = self
                     .external(command, cancelled, deadline)
                     .await
                     .map_err(|error| format!("{error:#}"));
                 let _ = reply.send(result.clone());
                 result.map_err(anyhow::Error::msg)?;
+                let sequence = self.snapshot.hotkey.as_ref().map_or(0, |(s, _)| s + 1);
+                self.snapshot.hotkey = Some((sequence, name));
             }
             Request::Covenant(value) => {
                 ensure!(

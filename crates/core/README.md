@@ -10,12 +10,14 @@ bindings and command catalog exposed here.
 - `connection`, `target`, `events`, `utility`: process discovery, attachment,
   target inspection, event logging/export, menus, shops, and trades.
 - `appearance`, `sidebar`, `keybind`, `layout`, `config`: portable settings,
-  pin editing, shortcut validation, serializable split layouts, atomic saves.
+  pin editing, shortcut validation, serializable split layouts (re-exported from `veyveytool-workspaces`), atomic saves.
 - `search`, `workspace`: fuzzy command search, navigation history, drafts, library selection, pane movement, detached pane records, and layout persistence.
 - `service`: bounded commands executed serially on a dedicated thread, with
   Tokio watch snapshots. Frontends can queue actions without blocking rendering.
-- `tools::open_terminal`: launches the existing terminal frontend. Enable `terminal` to call `terminal::run` directly.
-- `game`: the full upstream Gubtool API, including features used by terminal tools.
+- `acts`: act names per game and enemy, with share-code import and export.
+- `presets`, `custom`: named layout presets and custom workspaces (built on `veyveytool-workspaces`).
+- `desktop_hotkeys`: cross-game global hotkeys (built on `veyveytool-hotkeys`).
+- `game`: the full upstream Gubtool API.
 
 ```rust,no_run
 use veyveytool_core::{game::Game, service::{self, Request}};

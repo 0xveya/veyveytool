@@ -1,6 +1,8 @@
 use super::*;
 use gpui::component::ElementExt as _;
+use gpui::component::menu::DropdownMenu as _;
 use gpui::component::switch::Switch;
+use veyveytool_core::sidebar::Group as SidebarGroup;
 use widgets::{card, card_title, kbd, page_header, page_title};
 
 impl Desktop {
@@ -34,23 +36,12 @@ impl Desktop {
                     _ => "saves",
                 },
                 Action::Go(Destination::Tab(tab)),
-                location.tab == tab,
+                location.tab == tab && self.open_custom.is_none(),
                 cx,
             ));
         }
-        nav = nav.child(muted("Pinned").text_size(px(12.)).px_2().pt_4().pb_1());
-        for (index, section) in self.pins.pins().iter().copied().enumerate() {
-            if !section.available(location.context.game) {
-                continue;
-            }
-            nav = nav.child(self.nav(
-                format!("pin-{index}"),
-                section.label(),
-                section_icon(section),
-                Action::Go(Destination::Feature(section)),
-                location.tab == Tab::Practice && location.context.section == section,
-                cx,
-            ));
+        for group in self.pins.groups().to_vec() {
+            nav = nav.child(self.sidebar_group(group, cx));
         }
         let sidebar = column()
             .w(px(if window.viewport_size().width < px(900.) {
@@ -72,10 +63,10 @@ impl Desktop {
                     .border_b_1()
                     .border_color(rgb(BORDER))
                     .child(
-                        div()
-                            .size(px(8.))
-                            .rounded_full()
-                            .bg(rgb(self.appearance.accent())),
+                        img(self.app_icon.clone())
+                            .size(px(22.))
+                            .rounded(px(6.))
+                            .object_fit(ObjectFit::Cover),
                     )
                     .child(label("veyveytool").font_weight(FontWeight::SEMIBOLD)),
             )
@@ -102,7 +93,9 @@ impl Desktop {
                         cx,
                     )),
             );
+        let custom = self.open_custom.filter(|id| self.custom.get(*id).is_some());
         let page = match location.tab {
+            _ if custom.is_some() => self.custom_view(custom.unwrap_or_default(), window, cx),
             Tab::Home => self.home_view(window, cx),
             Tab::Settings => self.settings_view(window, cx),
             Tab::Saves => column()
@@ -267,11 +260,7 @@ impl Desktop {
                                         .text_size(px(22.))
                                         .font_weight(FontWeight::SEMIBOLD),
                                 )
-                                .child(muted(format!(
-                                    "Last opened {} · {}",
-                                    context.section.label(),
-                                    context.section.description()
-                                ))),
+                                .child(muted(context.section.description())),
                         )
                         .child(
                             self.button(
@@ -340,10 +329,8 @@ impl Desktop {
                                 .child(div().flex_1())
                                 .child(
                                     div()
-                                        .when(!pinned, |s| {
-                                            s.opacity(0.)
-                                                .group_hover("feature-card", |s| s.opacity(1.))
-                                        })
+                                        .opacity(0.)
+                                        .group_hover("feature-card", |s| s.opacity(1.))
                                         .child(
                                             self.icon_button(
                                                 format!("toggle-{section:?}"),
@@ -542,7 +529,7 @@ impl Desktop {
                     })),
             );
         }
-        let appearance = card()
+        let mut appearance = card()
             .id("settings-appearance")
             .on_prepaint(self.settings_anchor("Appearance", scroll.clone(), cx))
             .child(card_title("Appearance"))
@@ -551,7 +538,79 @@ impl Desktop {
                     .gap_4()
                     .child(label("Accent color").flex_1())
                     .child(themes),
+            )
+            .child(
+                row()
+                    .gap_2()
+                    .child(
+                        img(self.app_icon.clone())
+                            .size(px(28.))
+                            .rounded(px(6.))
+                            .object_fit(ObjectFit::Cover),
+                    )
+                    .child(label("App icon").flex_1())
+                    .child({
+                        let desktop = cx.entity();
+                        Button::new("app-icon-change")
+                            .small()
+                            .label("Change icon")
+                            .dropdown_caret(true)
+                            .dropdown_menu_with_anchor(Anchor::TopRight, move |menu, _, _| {
+                                menu.item(
+                                    Desktop::menu_action(
+                                        &desktop,
+                                        "Paste image",
+                                        Action::PasteImage(APP_ICON),
+                                    )
+                                    .icon(icon("paste")),
+                                )
+                                .item(
+                                    Desktop::menu_action(
+                                        &desktop,
+                                        "Choose a file…",
+                                        Action::EditImage(APP_ICON),
+                                    )
+                                    .icon(icon("image")),
+                                )
+                                .separator()
+                                .item(Desktop::menu_action(
+                                    &desktop,
+                                    "Reset to default",
+                                    Action::ResetAppIcon,
+                                ))
+                            })
+                    }),
             );
+        if let Some((_, path)) = self.image_edit.clone().filter(|(id, _)| *id == APP_ICON) {
+            appearance = appearance.child(
+                row()
+                    .gap_2()
+                    .child(
+                        div().flex_1().child(
+                            self.input(
+                                self.context(),
+                                Field::ImagePath(APP_ICON),
+                                path,
+                                "Path to a PNG, JPG, WebP, GIF or SVG",
+                                window,
+                                cx,
+                            )
+                            .small(),
+                        ),
+                    )
+                    .child(
+                        self.button(
+                            "app-icon-use",
+                            "Use image",
+                            Action::ConfirmImage(APP_ICON),
+                            true,
+                            cx,
+                        )
+                        .small()
+                        .primary(),
+                    ),
+            );
+        }
         let mut groups = Vec::new();
         for (heading, shortcuts) in [
             (
@@ -629,6 +688,7 @@ impl Desktop {
                 )
                 .child(div().flex_1().when(!wide, |s| s.w_full()).child(practice)),
         );
+        page = page.child(self.hotkeys_view(window, cx));
         if self.context().game == Game::DarkSouls1 {
             page = page.child(self.ds1_shortcuts_view(window, cx));
         }
@@ -644,6 +704,189 @@ impl Desktop {
                     .track_scroll(&scroll)
                     .vertical_scrollbar(&scroll)
                     .child(page),
+            )
+            .into_any_element()
+    }
+    /// Global hotkeys for any game, registered with the detected desktop.
+    fn hotkeys_view(&mut self, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
+        let desktop = self.desktop_kind;
+        let context = self.context();
+        let mut list = column().gap_1();
+        for index in 0..self.hotkeys.entries.len() {
+            let hotkey = self.hotkeys.entries[index].clone();
+            list = list.child(
+                row()
+                    .min_h(px(ROW_HEIGHT))
+                    .gap_2()
+                    .border_b_1()
+                    .border_color(rgb(DIVIDER))
+                    .child(label(hotkey.command.clone()).flex_1().truncate())
+                    .child({
+                        // Which games the hotkey runs in; games without the
+                        // command are disabled and simply skipped.
+                        let available =
+                            veyveytool_core::desktop_hotkeys::games_with(&hotkey.command);
+                        let targets = hotkey.targets();
+                        let mut chips = row().gap_0p5().flex_shrink_0();
+                        for g in veyveytool_core::custom::GAMES {
+                            let id = veyveytool_core::route::game_id(g);
+                            let has = available.iter().any(|a| a == id);
+                            chips = chips.child(
+                                self.button(
+                                    format!("hotkey-{index}-game-{id}"),
+                                    veyveytool_core::custom::game_label(g),
+                                    Action::ToggleHotkeyGame(index, g),
+                                    has,
+                                    cx,
+                                )
+                                .xsmall()
+                                .ghost()
+                                .selected(has && targets.iter().any(|t| t == id))
+                                .tooltip(if has {
+                                    format!("Run in {g}")
+                                } else {
+                                    format!("{g} has no {}", hotkey.command)
+                                }),
+                            );
+                        }
+                        chips
+                    })
+                    .when(hotkey.value.is_some(), |s| {
+                        s.child(
+                            div().w(px(96.)).child(
+                                self.input(
+                                    context,
+                                    Field::HotkeyValue(index),
+                                    hotkey.value.clone().unwrap_or_default(),
+                                    "Value",
+                                    window,
+                                    cx,
+                                )
+                                .small(),
+                            ),
+                        )
+                    })
+                    .child(
+                        div().w(px(150.)).child(
+                            self.input(
+                                context,
+                                Field::HotkeyCombo(index),
+                                hotkey.combo.clone(),
+                                "Ctrl+Alt+F1",
+                                window,
+                                cx,
+                            )
+                            .small(),
+                        ),
+                    )
+                    .child(
+                        self.icon_button(
+                            format!("hotkey-remove-{index}"),
+                            "close",
+                            "Remove hotkey",
+                            Action::RemoveHotkey(index),
+                            true,
+                            cx,
+                        )
+                        .small(),
+                    ),
+            );
+        }
+        if self.hotkeys.entries.is_empty() {
+            list = list.child(muted("No hotkeys yet. Add one to run a command from anywhere, even with the game focused."));
+        }
+        let explain = match desktop {
+            veyveytool_core::desktop_hotkeys::Desktop::Kde => {
+                "Creates launchers and opens KDE's Shortcuts settings so you can confirm each binding."
+            }
+            veyveytool_core::desktop_hotkeys::Desktop::Other => {
+                "Copy the commands and add them in your desktop's custom shortcut settings."
+            }
+            _ => {
+                "Adds the bindings to your desktop configuration. A backup is kept and Remove undoes it."
+            }
+        };
+        card()
+            .id("settings-global-hotkeys")
+            .child(
+                row()
+                    .gap_2()
+                    .child(card_title("Global hotkeys").flex_1())
+                    .child(muted(format!("Detected: {}", desktop.label())).text_size(px(12.))),
+            )
+            .child(muted(explain))
+            .child(list)
+            .child(
+                row()
+                    .flex_wrap()
+                    .gap_2()
+                    .child(
+                        self.button("hotkey-add", "Add hotkey", Action::AddHotkey, true, cx)
+                            .icon(icon("add")),
+                    )
+                    .child(div().flex_1())
+                    .when(!self.hotkeys.entries.is_empty(), |s| {
+                        s.child(
+                            row()
+                                .gap_2()
+                                .child(muted("Flash on use").text_size(px(12.)))
+                                .child(
+                                    Switch::new("hotkey-flash")
+                                        .small()
+                                        .accessibility_label("Flash the control when a hotkey runs")
+                                        .checked(self.hotkeys.flash)
+                                        .on_click(cx.listener(|this, _, window, cx| {
+                                            this.action(Action::ToggleHotkeyFlash, window, cx)
+                                        })),
+                                ),
+                        )
+                    })
+                    .when(
+                        desktop != veyveytool_core::desktop_hotkeys::Desktop::Other
+                            && !self.hotkeys.entries.is_empty(),
+                        |s| {
+                            s.child(
+                                self.button(
+                                    "hotkey-apply",
+                                    format!("Apply to {}", desktop.label()),
+                                    Action::ApplyHotkeys(false),
+                                    !self.hotkeys.entries.is_empty(),
+                                    cx,
+                                )
+                                .primary(),
+                            )
+                            .child(
+                                self.button(
+                                    "hotkey-remove-all",
+                                    "Remove",
+                                    Action::ApplyHotkeys(true),
+                                    true,
+                                    cx,
+                                )
+                                .ghost(),
+                            )
+                            .child(
+                                self.button(
+                                    "hotkey-open-settings",
+                                    "Open shortcut settings",
+                                    Action::OpenShortcutSettings,
+                                    true,
+                                    cx,
+                                )
+                                .ghost(),
+                            )
+                        },
+                    )
+                    .when(!self.hotkeys.entries.is_empty(), |s| {
+                        s.child(self.icon_button(
+                            "hotkey-copy",
+                            "copy",
+                            "Copy commands",
+                            Action::CopyHotkeyCommands,
+                            true,
+                            cx,
+                        ))
+                    }),
             )
             .into_any_element()
     }
@@ -952,20 +1195,49 @@ impl Desktop {
                     s.icon(icon("pin").text_color(rgb(self.appearance.accent())))
                 }),
             )
-            .when(has_layout, |s| {
-                s.child(self.icon_button(
-                    "reset-layout",
-                    "refresh",
-                    "Reset pane layout",
-                    Action::ResetLayout(context),
-                    true,
-                    cx,
-                ))
-            });
+            .when(has_layout, |s| s.child(self.layouts_menu(context, cx)));
+        if has_layout && self.preset_name.is_some() {
+            let draft = self.preset_name.clone().unwrap_or_default();
+            toolbar = toolbar.child(
+                row()
+                    .w_full()
+                    .gap_2()
+                    .child(muted("Save layout as"))
+                    .child(
+                        div().w(px(220.)).child(
+                            self.input(
+                                context,
+                                Field::PresetName,
+                                draft,
+                                "Layout name",
+                                window,
+                                cx,
+                            )
+                            .small(),
+                        ),
+                    )
+                    .child(
+                        self.button(
+                            "preset-save",
+                            "Save",
+                            Action::ConfirmPreset(context),
+                            true,
+                            cx,
+                        )
+                        .small()
+                        .primary(),
+                    )
+                    .child(
+                        self.button("preset-cancel", "Cancel", Action::CancelPreset, true, cx)
+                            .small()
+                            .ghost(),
+                    ),
+            );
+        }
         page = page.child(toolbar);
         let body = match context.section {
             Section::Help => self.help_view(cx),
-            Section::Diagnostics => self.diagnostics_view(cx),
+            Section::Diagnostics => self.diagnostics_view(),
             Section::Events if self.workspace.feature().show_event_log => self.events_view(cx),
             _ => self.layout_view(context, window, cx),
         };
@@ -974,6 +1246,602 @@ impl Desktop {
             .min_h_0()
             .child(header)
             .child(page.child(body))
+            .into_any_element()
+    }
+    /// A sidebar row with move up/down buttons revealed on hover.
+    fn reorderable(
+        &self,
+        key: String,
+        item: AnyElement,
+        up: Action,
+        down: Action,
+        cx: &Context<Self>,
+    ) -> AnyElement {
+        div()
+            .id(SharedString::from(format!("reorder-{key}")))
+            .group("sidebar-item")
+            .relative()
+            .child(item)
+            .child(
+                row()
+                    .absolute()
+                    .top_0()
+                    .right_1()
+                    .h_full()
+                    .gap_0p5()
+                    .opacity(0.)
+                    .group_hover("sidebar-item", |s| s.opacity(1.))
+                    .child(
+                        self.icon_button(format!("{key}-up"), "arrow-up", "Move up", up, true, cx)
+                            .xsmall(),
+                    )
+                    .child(
+                        self.icon_button(
+                            format!("{key}-down"),
+                            "arrow-down",
+                            "Move down",
+                            down,
+                            true,
+                            cx,
+                        )
+                        .xsmall(),
+                    ),
+            )
+            .into_any_element()
+    }
+    /// A collapsible, reorderable sidebar group (T3 Code style).
+    fn sidebar_group(&self, group: SidebarGroup, cx: &Context<Self>) -> AnyElement {
+        let location = self.workspace.location;
+        let game = location.context.game;
+        let collapsed = self.pins.is_collapsed(group);
+        let position = self
+            .pins
+            .groups()
+            .iter()
+            .position(|g| *g == group)
+            .unwrap_or(0);
+        let last = self.pins.groups().len().saturating_sub(1);
+        let workspaces: Vec<_> = self
+            .custom
+            .entries
+            .iter()
+            .filter(|w| w.for_game(game))
+            .collect();
+        let count = match group {
+            SidebarGroup::Pinned => self
+                .pins
+                .pins()
+                .iter()
+                .filter(|s| s.available(game))
+                .count(),
+            SidebarGroup::Workspaces => workspaces.len(),
+        };
+        let key = format!("{group:?}");
+        let header = row()
+            .id(SharedString::from(format!("group-{key}")))
+            .group("sidebar-group")
+            .relative()
+            .h(px(28.))
+            .mt_3()
+            .pl_2()
+            .pr_1()
+            .gap_1()
+            .rounded_md()
+            .cursor_pointer()
+            .hover(|s| s.bg(rgb(HOVER)))
+            .on_click(cx.listener(move |this, _, window, cx| {
+                this.action(Action::Pin(PinEdit::Collapse(group)), window, cx)
+            }))
+            .child(
+                icon(if collapsed { "chevron" } else { "expand" })
+                    .size(px(14.))
+                    .text_color(rgb(MUTED)),
+            )
+            .child(muted(group.label()).text_size(px(12.)))
+            .child(muted(count.to_string()).text_size(px(11.)))
+            .child(div().flex_1())
+            .when(group == SidebarGroup::Workspaces, |s| {
+                s.child(
+                    self.icon_button(
+                        "new-custom",
+                        "add",
+                        "New workspace",
+                        Action::NewCustom,
+                        true,
+                        cx,
+                    )
+                    .xsmall(),
+                )
+            })
+            // Secondary actions overlay the header on hover instead of taking
+            // space from the title.
+            .child(
+                row()
+                    .absolute()
+                    .top_0()
+                    .right(px(if group == SidebarGroup::Workspaces {
+                        26.
+                    } else {
+                        4.
+                    }))
+                    .h_full()
+                    .gap_0p5()
+                    .pl_2()
+                    .bg(rgb(HOVER))
+                    .opacity(0.)
+                    .group_hover("sidebar-group", |s| s.opacity(1.))
+                    .when(group == SidebarGroup::Workspaces, |s| {
+                        s.child(
+                            self.icon_button(
+                                "workspace-picker",
+                                "search",
+                                "Find a workspace · Ctrl+P",
+                                Action::WorkspacePicker,
+                                true,
+                                cx,
+                            )
+                            .xsmall(),
+                        )
+                        .child(
+                            self.icon_button(
+                                "import-custom",
+                                "paste",
+                                "Paste a workspace share code",
+                                Action::ImportCustom,
+                                true,
+                                cx,
+                            )
+                            .xsmall(),
+                        )
+                    })
+                    .when(position > 0, |s| {
+                        s.child(
+                            self.icon_button(
+                                format!("group-up-{key}"),
+                                "arrow-up",
+                                "Move group up",
+                                Action::Pin(PinEdit::MoveGroup(group, -1)),
+                                true,
+                                cx,
+                            )
+                            .xsmall(),
+                        )
+                    })
+                    .when(position < last, |s| {
+                        s.child(
+                            self.icon_button(
+                                format!("group-down-{key}"),
+                                "arrow-down",
+                                "Move group down",
+                                Action::Pin(PinEdit::MoveGroup(group, 1)),
+                                true,
+                                cx,
+                            )
+                            .xsmall(),
+                        )
+                    }),
+            );
+        let mut body = column().gap_1();
+        if !collapsed {
+            match group {
+                SidebarGroup::Pinned => {
+                    for (index, section) in self.pins.pins().iter().copied().enumerate() {
+                        if !section.available(game) {
+                            continue;
+                        }
+                        let item = self.nav(
+                            format!("pin-{index}"),
+                            section.label(),
+                            section_icon(section),
+                            Action::Go(Destination::Feature(section)),
+                            location.tab == Tab::Practice
+                                && location.context.section == section
+                                && self.open_custom.is_none(),
+                            cx,
+                        );
+                        body = body.child(self.reorderable(
+                            format!("pin-{index}"),
+                            item.into_any_element(),
+                            Action::Pin(PinEdit::Move(section, -1)),
+                            Action::Pin(PinEdit::Move(section, 1)),
+                            cx,
+                        ));
+                    }
+                }
+                SidebarGroup::Workspaces => {
+                    let mut sorted = workspaces.clone();
+                    // Group by run but keep the user's order within a run.
+                    sorted.sort_by(|a, b| a.run.cmp(&b.run));
+                    let mut run = None;
+                    for workspace in sorted {
+                        if !workspace.run.is_empty() && run != Some(workspace.run.as_str()) {
+                            body = body.child(
+                                muted(workspace.run.clone())
+                                    .text_size(px(11.))
+                                    .pl(px(36.))
+                                    .pt_1()
+                                    .truncate(),
+                            );
+                        }
+                        run = Some(workspace.run.as_str());
+                        let id = workspace.id;
+                        let selected = self.open_custom == Some(id);
+                        body = body.child(
+                            self.reorderable(
+                                format!("custom-{id}"),
+                                Button::new(SharedString::from(format!("custom-{id}")))
+                                    .ghost()
+                                    .selected(selected)
+                                    .w_full()
+                                    .accessibility_label(workspace.name.clone())
+                                    .child(
+                                        row()
+                                            .w_full()
+                                            .gap_3()
+                                            .text_color(rgb(if selected {
+                                                self.appearance.accent()
+                                            } else {
+                                                TEXT
+                                            }))
+                                            .child(workspace_icon(workspace))
+                                            .child(label(workspace.name.clone()).truncate()),
+                                    )
+                                    .on_click(cx.listener(move |this, _, window, cx| {
+                                        this.action(Action::OpenCustom(id), window, cx)
+                                    }))
+                                    .into_any_element(),
+                                Action::MoveWorkspace(id, -1),
+                                Action::MoveWorkspace(id, 1),
+                                cx,
+                            ),
+                        );
+                    }
+                    if workspaces.is_empty() {
+                        body = body.child(
+                            muted("Build your own view from any panes.")
+                                .text_size(px(12.))
+                                .px_2(),
+                        );
+                    }
+                }
+            }
+        }
+        column().child(header).child(body).into_any_element()
+    }
+    /// Saved layouts for the current feature, plus share and reset actions.
+    fn layouts_menu(&self, context: FeatureContext, cx: &Context<Self>) -> AnyElement {
+        let desktop = cx.entity();
+        let names: Vec<String> = self
+            .presets
+            .for_context(context)
+            .map(|p| p.name.clone())
+            .collect();
+        Button::new("layouts-menu")
+            .ghost()
+            .icon(icon("dashboard"))
+            .tooltip("Layouts")
+            .accessibility_label("Layouts")
+            .dropdown_menu_with_anchor(Anchor::TopRight, move |mut menu, window, cx| {
+                if names.is_empty() {
+                    menu = menu.label("No saved layouts yet");
+                }
+                for name in &names {
+                    menu = menu.item(Desktop::menu_action(
+                        &desktop,
+                        name.clone(),
+                        Action::ApplyPreset(context, name.clone()),
+                    ));
+                }
+                menu = menu
+                    .separator()
+                    .item(Desktop::menu_action(
+                        &desktop,
+                        "Save current layout…",
+                        Action::SavePreset,
+                    ))
+                    .item(Desktop::menu_action(
+                        &desktop,
+                        "Copy layout share code",
+                        Action::ExportLayout(context),
+                    ))
+                    .item(Desktop::menu_action(
+                        &desktop,
+                        "Paste layout from clipboard",
+                        Action::ImportLayout(context),
+                    ))
+                    .item(Desktop::menu_action(
+                        &desktop,
+                        "Reset to default",
+                        Action::ResetLayout(context),
+                    ));
+                if !names.is_empty() {
+                    let desktop = desktop.clone();
+                    let names = names.clone();
+                    menu = menu.separator().submenu(
+                        "Delete layout",
+                        window,
+                        cx,
+                        move |mut menu, _, _| {
+                            for name in &names {
+                                menu = menu.item(Desktop::menu_action(
+                                    &desktop,
+                                    name.clone(),
+                                    Action::DeletePreset(context, name.clone()),
+                                ));
+                            }
+                            menu
+                        },
+                    );
+                }
+                menu
+            })
+            .into_any_element()
+    }
+    fn custom_view(&mut self, id: u64, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
+        use veyveytool_core::{custom::Slot, workspace::Feature};
+        let Some(workspace) = self.custom.get(id).cloned() else {
+            return div().into_any_element();
+        };
+        let desktop = cx.entity();
+        let game = self.context().game;
+        let icon_menu = {
+            let desktop = desktop.clone();
+            let has_image = workspace.image.is_some();
+            Button::new("custom-icon")
+                .ghost()
+                .accessibility_label("Workspace icon")
+                .tooltip("Change icon")
+                .child(workspace_icon(&workspace))
+                .dropdown_menu(move |mut menu, _, _| {
+                    for glyph in WORKSPACE_GLYPHS {
+                        menu = menu.item(
+                            Desktop::menu_action(
+                                &desktop,
+                                glyph_label(glyph),
+                                Action::SetGlyph(id, glyph),
+                            )
+                            .icon(icon(glyph)),
+                        );
+                    }
+                    menu = menu
+                        .separator()
+                        .item(
+                            Desktop::menu_action(&desktop, "Paste image", Action::PasteImage(id))
+                                .icon(icon("paste")),
+                        )
+                        .item(
+                            Desktop::menu_action(
+                                &desktop,
+                                "Use an image file…",
+                                Action::EditImage(id),
+                            )
+                            .icon(icon("image")),
+                        );
+                    if has_image {
+                        menu = menu.item(Desktop::menu_action(
+                            &desktop,
+                            "Remove image",
+                            Action::ClearImage(id),
+                        ));
+                    }
+                    menu
+                })
+        };
+        fn sections(game: Game) -> impl Iterator<Item = Section> {
+            Section::ALL.into_iter().filter(move |s| {
+                s.available(game) && !matches!(s, Section::Help | Section::Diagnostics)
+            })
+        }
+        fn panes(context: FeatureContext) -> Vec<Pane> {
+            Feature::new(context).default_layout().values()
+        }
+        let add_menu = {
+            let desktop = desktop.clone();
+            Button::new("custom-add")
+                .icon(icon("add"))
+                .label("Add pane")
+                .dropdown_menu_with_anchor(Anchor::TopRight, move |mut menu, window, cx| {
+                    for section in sections(game) {
+                        let context = FeatureContext { game, section };
+                        let desktop = desktop.clone();
+                        menu = menu.submenu(section.label(), window, cx, move |mut menu, _, _| {
+                            for pane in panes(context) {
+                                menu = menu.item(Desktop::menu_action(
+                                    &desktop,
+                                    pane.label(),
+                                    Action::AddSlot(id, Slot::pane(context, pane)),
+                                ));
+                            }
+                            menu
+                        });
+                    }
+                    menu = menu.separator().item(Desktop::menu_action(
+                        &desktop,
+                        "Notes",
+                        Action::AddSlot(id, Slot::Notes),
+                    ));
+                    let others: Vec<Game> = veyveytool_core::custom::GAMES
+                        .into_iter()
+                        .filter(|g| *g != game)
+                        .collect();
+                    let desktop = desktop.clone();
+                    menu.separator().submenu(
+                        "Other games",
+                        window,
+                        cx,
+                        move |mut menu, window, cx| {
+                            for other in &others {
+                                let other = *other;
+                                let desktop = desktop.clone();
+                                menu = menu.submenu(
+                                    other.to_string(),
+                                    window,
+                                    cx,
+                                    move |mut menu, window, cx| {
+                                        for section in sections(other) {
+                                            let context = FeatureContext {
+                                                game: other,
+                                                section,
+                                            };
+                                            let desktop = desktop.clone();
+                                            menu = menu.submenu(
+                                                section.label(),
+                                                window,
+                                                cx,
+                                                move |mut menu, _, _| {
+                                                    for pane in panes(context) {
+                                                        menu = menu.item(Desktop::menu_action(
+                                                            &desktop,
+                                                            pane.label(),
+                                                            Action::AddSlot(
+                                                                id,
+                                                                Slot::pane(context, pane),
+                                                            ),
+                                                        ));
+                                                    }
+                                                    menu
+                                                },
+                                            );
+                                        }
+                                        menu
+                                    },
+                                );
+                            }
+                            menu
+                        },
+                    )
+                })
+        };
+        let confirming = self.confirm_delete == Some(id);
+        let header = page_header()
+            .gap_2()
+            .child(icon_menu)
+            .child(
+                div().w(px(260.)).child(
+                    self.input(
+                        self.context(),
+                        Field::WorkspaceName(id),
+                        workspace.name.clone(),
+                        "Workspace name",
+                        window,
+                        cx,
+                    )
+                    .appearance(false),
+                ),
+            )
+            .child(div().w(px(200.)).child(self.input(
+                self.context(),
+                Field::WorkspaceRun(id),
+                workspace.run.clone(),
+                "Run, e.g. Any% Glitchless",
+                window,
+                cx,
+            )))
+            .child({
+                let desktop = desktop.clone();
+                Button::new("custom-game")
+                    .ghost()
+                    .small()
+                    .label(
+                        workspace
+                            .game()
+                            .map(|g| veyveytool_core::custom::game_label(g).to_string())
+                            .unwrap_or_else(|| "Any game".into()),
+                    )
+                    .dropdown_caret(true)
+                    .tooltip("Which game this workspace appears for")
+                    .dropdown_menu(move |mut menu, _, _| {
+                        menu = menu.item(Desktop::menu_action(
+                            &desktop,
+                            "Any game",
+                            Action::SetWorkspaceGame(id, None),
+                        ));
+                        for game in veyveytool_core::custom::GAMES {
+                            menu = menu.item(Desktop::menu_action(
+                                &desktop,
+                                game.to_string(),
+                                Action::SetWorkspaceGame(id, Some(game)),
+                            ));
+                        }
+                        menu
+                    })
+            })
+            .child(div().flex_1())
+            .child(self.icon_button(
+                "custom-find-pane",
+                "search",
+                "Find a pane to add",
+                Action::PanePicker(id),
+                true,
+                cx,
+            ))
+            .child(add_menu)
+            .child(self.icon_button(
+                "custom-share",
+                "copy",
+                "Copy share code (paste it in Discord)",
+                Action::ExportCustom(id),
+                true,
+                cx,
+            ))
+            .child(
+                self.icon_button(
+                    "custom-delete",
+                    "delete",
+                    if confirming {
+                        "Click again to delete"
+                    } else {
+                        "Delete workspace"
+                    },
+                    Action::DeleteCustom(id),
+                    true,
+                    cx,
+                )
+                .when(confirming, |s| s.danger()),
+            );
+        let mut page = column().flex_1().min_h_0().gap_3().p_4();
+        if let Some((_, path)) = self.image_edit.clone().filter(|(edit, _)| *edit == id) {
+            page = page.child(
+                row()
+                    .gap_2()
+                    .child(muted("Icon image"))
+                    .child(
+                        div().w(px(420.)).child(
+                            self.input(
+                                self.context(),
+                                Field::ImagePath(id),
+                                path,
+                                "Path to a PNG, JPG, GIF or SVG",
+                                window,
+                                cx,
+                            )
+                            .small(),
+                        ),
+                    )
+                    .child(
+                        self.button(
+                            "image-save",
+                            "Use image",
+                            Action::ConfirmImage(id),
+                            true,
+                            cx,
+                        )
+                        .small()
+                        .primary(),
+                    )
+                    .child(
+                        self.button("image-cancel", "Cancel", Action::OpenCustom(id), true, cx)
+                            .small()
+                            .ghost(),
+                    ),
+            );
+        }
+        page = page.child(self.custom_layout_view(id, window, cx));
+        column()
+            .flex_1()
+            .min_h_0()
+            .child(header)
+            .child(page)
             .into_any_element()
     }
     fn help_view(&self, cx: &Context<Self>) -> AnyElement {
@@ -1005,7 +1873,6 @@ impl Desktop {
                 row()
                     .flex_wrap()
                     .gap_2()
-                    .child(self.button("help-terminal", "Open Gubtool terminal tools", Action::Go(Destination::Terminal), true, cx).icon(icon("terminal")))
                     .child(self.button("help-settings", "All keyboard shortcuts", Action::Go(Destination::Tab(Tab::Settings)), true, cx).ghost()),
             );
         div()
@@ -1022,7 +1889,7 @@ impl Desktop {
             )
             .into_any_element()
     }
-    fn diagnostics_view(&self, cx: &Context<Self>) -> AnyElement {
+    fn diagnostics_view(&self) -> AnyElement {
         let mut view = card().max_w(px(720.)).child(card_title("Process"));
         if self.snapshot.connection.is_some() {
             for (name, value) in &self.snapshot.diagnostics {
@@ -1037,24 +1904,7 @@ impl Desktop {
         } else {
             view = view.child(muted("Attach to a game to see its process diagnostics."));
         }
-        column()
-            .flex_1()
-            .min_h_0()
-            .child(
-                view.child(
-                    row().child(
-                        self.button(
-                            "terminal",
-                            "Open Gubtool terminal tools",
-                            Action::Go(Destination::Terminal),
-                            true,
-                            cx,
-                        )
-                        .icon(icon("terminal")),
-                    ),
-                ),
-            )
-            .into_any_element()
+        column().flex_1().min_h_0().child(view).into_any_element()
     }
     fn events_view(&self, cx: &Context<Self>) -> AnyElement {
         use veyveytool_core::events::Action as Log;
@@ -1154,11 +2004,22 @@ impl Desktop {
         let query = palette.query.clone();
         let selected = palette.selected;
         let history = palette.history;
-        let rows: Vec<_> = palette
-            .matched
+        let placeholder = palette.placeholder;
+        let only_items = palette.only_items;
+        let picked: Vec<_> = palette
+            .picked
             .iter()
+            .filter_map(|i| palette.items.get(*i))
+            .map(|item| (item.title.clone(), item.detail.clone()))
+            .collect();
+        let offset = picked.len();
+        let mut rows: Vec<(usize, String, String)> = picked
+            .into_iter()
             .enumerate()
-            .map(|(index, entry)| {
+            .map(|(index, (title, detail))| (index, title, detail))
+            .collect();
+        if !only_items {
+            rows.extend(palette.matched.iter().enumerate().map(|(index, entry)| {
                 let (title, detail) = if palette.history {
                     let location = self.workspace.history[*entry];
                     (location.label(), "Jump history".to_string())
@@ -1166,9 +2027,9 @@ impl Desktop {
                     let entry = &palette.index.entries[*entry];
                     (entry.label.clone(), entry.detail.clone())
                 };
-                (index, title, detail)
-            })
-            .collect();
+                (offset + index, title, detail)
+            }));
+        }
         let input = self.input(
             self.context(),
             Field::Palette,
@@ -1177,6 +2038,15 @@ impl Desktop {
             window,
             cx,
         );
+        let key = self.field_key(self.context(), Field::Palette, window);
+        if let Some(entry) = self.inputs.get_mut(&key)
+            && entry.placeholder.as_ref() != placeholder
+        {
+            entry.placeholder = placeholder.into();
+            entry.state.update(cx, |state, cx| {
+                state.set_placeholder(placeholder, window, cx)
+            });
+        }
         let mut results = column().gap_1().p_2();
         if rows.is_empty() {
             results = results.child(muted("No matching results.").p_4());
@@ -1235,18 +2105,7 @@ impl Desktop {
                                 .border_b_1()
                                 .border_color(rgb(BORDER))
                                 .child(icon("search"))
-                                .child(div().flex_1().child(input))
-                                .child(
-                                    self.button(
-                                        "palette-close",
-                                        "",
-                                        Action::ClosePalette,
-                                        true,
-                                        cx,
-                                    )
-                                    .ghost()
-                                    .icon(icon("close")),
-                                ),
+                                .child(div().flex_1().child(input)),
                         )
                         .child(
                             div()
@@ -1276,7 +2135,13 @@ impl Desktop {
                                         .child(kbd("Esc"))
                                         .child(muted("Close").text_size(px(12.))),
                                 )
-                                .when(!history, |footer| footer.child(
+                                .when(only_items, |footer| {
+                                    footer.child(
+                                        muted("@ Filter by game, e.g. @ds3 or @elden")
+                                            .text_size(px(12.)),
+                                    )
+                                })
+                                .when(!history && !only_items, |footer| footer.child(
                                     muted("# Library: bosses, checkpoints, items    @ Games    > Commands")
                                         .text_size(px(12.)),
                                 )),
@@ -1311,5 +2176,42 @@ impl Desktop {
                 }
             });
         }
+    }
+}
+
+const WORKSPACE_GLYPHS: [&str; 9] = [
+    "dashboard",
+    "target",
+    "travel",
+    "items",
+    "person",
+    "events",
+    "tools",
+    "saves",
+    "pin",
+];
+fn glyph_label(glyph: &str) -> &'static str {
+    match glyph {
+        "dashboard" => "Dashboard",
+        "target" => "Target",
+        "travel" => "Travel",
+        "items" => "Items",
+        "person" => "Player",
+        "events" => "Events",
+        "tools" => "Tools",
+        "saves" => "Saves",
+        _ => "Pin",
+    }
+}
+/// Sidebar and header icon for a custom workspace: its image if set,
+/// otherwise its built-in glyph.
+fn workspace_icon(workspace: &veyveytool_core::custom::CustomWorkspace) -> AnyElement {
+    match &workspace.image {
+        Some(path) => img(std::path::PathBuf::from(path))
+            .size(px(18.))
+            .rounded(px(4.))
+            .object_fit(ObjectFit::Cover)
+            .into_any_element(),
+        None => icon(workspace.glyph.as_deref().unwrap_or("dashboard")).into_any_element(),
     }
 }

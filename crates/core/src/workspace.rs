@@ -391,7 +391,7 @@ impl Feature {
         true
     }
 }
-fn map_layout<A, B>(layout: Layout<A>, map: impl Fn(A) -> B + Copy) -> Layout<B> {
+pub fn map_layout<A, B>(layout: Layout<A>, map: impl Fn(A) -> B + Copy) -> Layout<B> {
     match layout {
         Layout::Pane { value } => Layout::Pane { value: map(value) },
         Layout::Split {

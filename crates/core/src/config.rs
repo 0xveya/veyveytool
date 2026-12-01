@@ -10,6 +10,14 @@ fn path(file: &str) -> Result<PathBuf> {
         .join(file))
 }
 
+/// The veyveytool configuration directory, for files such as icon images.
+pub fn dir() -> Result<PathBuf> {
+    Ok(path("")?
+        .parent()
+        .context("Missing configuration directory")?
+        .join("veyveytool"))
+}
+
 pub fn load<T: Default + DeserializeOwned>(file: &str) -> Result<T> {
     let path = path(file)?;
     match fs::read_to_string(&path) {

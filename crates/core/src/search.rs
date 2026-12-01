@@ -18,7 +18,6 @@ pub enum Destination {
     Resource(Library, usize),
     Scan,
     Detach,
-    Terminal,
     Theme(Appearance),
     Copy(String),
     Settings(&'static str),
@@ -106,7 +105,6 @@ impl Index {
         for (label, destination) in [
             ("Scan", Destination::Scan),
             ("Detach", Destination::Detach),
-            ("Gubtool terminal tools", Destination::Terminal),
             ("Event log", Destination::EventLog),
         ] {
             add(label.into(), "Command".into(), destination, '>');

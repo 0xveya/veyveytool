@@ -8,12 +8,35 @@ const FILE: &str = "sidebar.toml";
 pub enum Edit {
     Toggle(Section),
     Move(Section, isize),
+    /// Collapse or expand a sidebar group.
+    Collapse(Group),
+    /// Move a sidebar group up or down.
+    MoveGroup(Group, isize),
+}
+
+/// Reorderable, collapsible groups in the sidebar.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum Group {
+    Pinned,
+    Workspaces,
+}
+impl Group {
+    pub const ALL: [Self; 2] = [Self::Pinned, Self::Workspaces];
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Pinned => "Pinned",
+            Self::Workspaces => "Workspaces",
+        }
+    }
 }
 
 #[derive(Clone, Deserialize, Serialize)]
 #[serde(default)]
 pub struct Sidebar {
     pins: Vec<Section>,
+    groups: Vec<Group>,
+    collapsed: Vec<Group>,
 }
 
 impl Default for Sidebar {
@@ -28,6 +51,8 @@ impl Default for Sidebar {
                 Section::Utility,
             ]
             .into(),
+            groups: Group::ALL.into(),
+            collapsed: Vec::new(),
         }
     }
 }
@@ -42,7 +67,22 @@ impl Sidebar {
             }
         }
         sidebar.pins = pins;
+        let mut groups = Vec::new();
+        for group in sidebar.groups.iter().chain(Group::ALL.iter()) {
+            if !groups.contains(group) {
+                groups.push(*group);
+            }
+        }
+        sidebar.groups = groups;
         Ok(sidebar)
+    }
+
+    pub fn groups(&self) -> &[Group] {
+        &self.groups
+    }
+
+    pub fn is_collapsed(&self, group: Group) -> bool {
+        self.collapsed.contains(&group)
     }
 
     pub fn pins(&self) -> &[Section] {
@@ -69,6 +109,21 @@ impl Sidebar {
                     && target < sidebar.pins.len()
                 {
                     sidebar.pins.swap(index, target);
+                }
+            }
+            Edit::Collapse(group) => {
+                if sidebar.collapsed.contains(&group) {
+                    sidebar.collapsed.retain(|g| *g != group);
+                } else {
+                    sidebar.collapsed.push(group);
+                }
+            }
+            Edit::MoveGroup(group, by) => {
+                if let Some(index) = sidebar.groups.iter().position(|g| *g == group)
+                    && let Some(target) = index.checked_add_signed(by)
+                    && target < sidebar.groups.len()
+                {
+                    sidebar.groups.swap(index, target);
                 }
             }
         }

@@ -3,8 +3,9 @@ use gpui::component::{ElementExt as _, switch::Switch};
 use std::{cell::Cell, rc::Rc};
 use veyveytool_core::game::Command;
 use veyveytool_core::{
+    custom::Slot,
     layout::Layout,
-    workspace::{BrowserPane, ControlPane, TargetPanel, WindowConfig, WindowRecord},
+    workspace::{BrowserPane, ControlPane, TargetPanel, WindowConfig, WindowRecord, map_layout},
 };
 use widgets::{Selection, kbd};
 
@@ -41,17 +42,47 @@ fn min_extent<T>(layout: &Layout<T>, vertical: bool) -> f32 {
     }
 }
 
+/// Which pane layout an interaction applies to: a feature's own layout or a
+/// user-built workspace.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(super) enum Scope {
+    Feature(FeatureContext),
+    Custom(u64),
+}
+impl Scope {
+    fn area_key(self) -> String {
+        match self {
+            Self::Feature(context) => format!("area-{context:?}"),
+            Self::Custom(id) => format!("area-custom-{id}"),
+        }
+    }
+    fn slot_key(self, slot: Slot) -> String {
+        match (self, slot.context()) {
+            (Self::Feature(context), Some((_, pane))) => format!("pane-{context:?}-{pane:?}"),
+            _ => format!("slot-{self:?}-{slot:?}"),
+        }
+    }
+}
+/// Where a pane is rendered, which decides its header behaviour.
+#[derive(Clone, Copy, PartialEq)]
+pub(super) enum Host {
+    Feature,
+    Detached,
+    Custom(u64),
+}
+
 pub(super) struct Drag {
-    context: FeatureContext,
-    pane: Pane,
+    scope: Scope,
+    pane: Slot,
+    label: SharedString,
     position: Point<Pixels>,
-    target: Option<(Pane, bool, bool)>,
+    target: Option<(Slot, bool, bool)>,
     origin: Point<Pixels>,
     active: bool,
-    layout: Layout<Pane>,
-    hitboxes: Vec<(Pane, Bounds<Pixels>)>,
-    from: Vec<(Pane, Bounds<Pixels>)>,
-    to: Vec<(Pane, Bounds<Pixels>)>,
+    layout: Layout<Slot>,
+    hitboxes: Vec<(Slot, Bounds<Pixels>)>,
+    from: Vec<(Slot, Bounds<Pixels>)>,
+    to: Vec<(Slot, Bounds<Pixels>)>,
     changed: std::time::Instant,
     area: Bounds<Pixels>,
     narrow: bool,
@@ -66,7 +97,7 @@ impl Drag {
         1. - (1. - t).powi(3)
     }
 
-    fn geometry(&self) -> Vec<(Pane, Bounds<Pixels>)> {
+    fn geometry(&self) -> Vec<(Slot, Bounds<Pixels>)> {
         let t = self.progress();
         self.to
             .iter()
@@ -95,10 +126,10 @@ impl Drag {
     }
 }
 
-fn pane_rects(
-    layout: &Layout<Pane>,
+fn pane_rects<T: Copy>(
+    layout: &Layout<T>,
     bounds: Bounds<Pixels>,
-    output: &mut Vec<(Pane, Bounds<Pixels>)>,
+    output: &mut Vec<(T, Bounds<Pixels>)>,
 ) {
     match layout {
         Layout::Pane { value } => output.push((*value, bounds)),
@@ -126,8 +157,33 @@ fn pane_rects(
         }
     }
 }
+/// Set the ratio of the split at `path`, keeping both sides above their
+/// minimum size.
+fn set_ratio<T>(layout: &mut Layout<T>, path: &[bool], horizontal: bool, ratio: f32, total: f32) {
+    let mut node = layout;
+    for right in path {
+        if let Layout::Split { a, b, .. } = node {
+            node = if *right { b } else { a };
+        }
+    }
+    if let Layout::Split {
+        ratio: current,
+        a,
+        b,
+        ..
+    } = node
+    {
+        let low = min_extent(a, horizontal) / total;
+        let high = 1. - (min_extent(b, horizontal) + PANE_GAP) / total;
+        *current = if low <= high {
+            ratio.clamp(low, high)
+        } else {
+            ratio.clamp(0.1, 0.9)
+        };
+    }
+}
 pub(super) struct Resize {
-    context: FeatureContext,
+    scope: Scope,
     path: Vec<bool>,
     bounds: Bounds<Pixels>,
     horizontal: bool,
@@ -153,7 +209,7 @@ struct PaneWindow {
 impl Render for PaneWindow {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         self.desktop.update(cx, |desktop, cx| {
-            let content = desktop.pane_view(self.context, self.pane, true, window, cx);
+            let content = desktop.pane_view(self.context, self.pane, Host::Detached, window, cx);
             div()
                 .size_full()
                 .bg(rgb(BG))
@@ -186,31 +242,50 @@ impl Desktop {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        let width = f32::from(window.viewport_size().width);
         let layout = self
             .workspace
             .ensure(context)
             .layout
-            .as_ref()
-            .map(|layout| {
-                if width < 1000. {
-                    layout.fit_width((width - 260.).max(200.), 200.)
-                } else {
-                    layout.clone()
-                }
-            });
+            .clone()
+            .map(|layout| map_layout(layout, |pane| Slot::pane(context, pane)));
+        self.scope_view(Scope::Feature(context), layout, window, cx)
+    }
+    pub(super) fn custom_layout_view(
+        &mut self,
+        id: u64,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let layout = self.custom.get(id).and_then(|w| w.layout.clone());
+        self.scope_view(Scope::Custom(id), layout, window, cx)
+    }
+    fn scope_view(
+        &mut self,
+        scope: Scope,
+        layout: Option<Layout<Slot>>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let width = f32::from(window.viewport_size().width);
+        let layout = layout.map(|layout| {
+            if width < 1000. {
+                layout.fit_width((width - 260.).max(200.), 200.)
+            } else {
+                layout
+            }
+        });
         let preview = self
             .drag
             .as_ref()
-            .filter(|drag| drag.context == context && drag.active)
+            .filter(|drag| drag.scope == scope && drag.active)
             .map(|drag| (drag.pane, drag.geometry(), drag.area, drag.progress() < 1.));
         let content = if let Some((source, geometry, area, animating)) = preview {
             if animating {
                 window.request_animation_frame();
             }
             let mut panes = div().relative().size_full();
-            for (pane, bounds) in geometry {
-                let body = if pane == source {
+            for (slot, bounds) in geometry {
+                let body = if slot == source {
                     div()
                         .size_full()
                         .rounded_md()
@@ -223,7 +298,7 @@ impl Desktop {
                         .child(muted("Drop here"))
                         .into_any_element()
                 } else {
-                    self.pane_view(context, pane, false, window, cx)
+                    self.leaf_view(scope, slot, window, cx)
                 };
                 panes = panes.child(
                     div()
@@ -237,12 +312,15 @@ impl Desktop {
             }
             panes.into_any_element()
         } else if let Some(layout) = layout {
-            self.split_view(context, layout, Vec::new(), window, cx)
+            self.split_view(scope, layout, Vec::new(), window, cx)
         } else {
-            muted("Panes opened in separate windows.").into_any_element()
+            match scope {
+                Scope::Feature(_) => muted("Panes opened in separate windows.").into_any_element(),
+                Scope::Custom(id) => self.custom_empty(id, cx),
+            }
         };
         let mut root = div()
-            .id("pane-workspace")
+            .id(SharedString::from(format!("pane-workspace-{scope:?}")))
             .relative()
             .flex_1()
             .min_h_0()
@@ -250,32 +328,36 @@ impl Desktop {
             .child(content);
         let area = self
             .bounds
-            .entry(format!("area-{context:?}"))
+            .entry(scope.area_key())
             .or_insert_with(|| Rc::new(Cell::new(Bounds::default())))
             .clone();
         let capture = area.clone();
         root = root.on_prepaint(move |bounds, _, _| capture.set(bounds));
-        let ghost = self.drag.as_ref().filter(|drag| drag.active).map(|drag| {
-            let source = drag
-                .hitboxes
-                .iter()
-                .find(|(pane, _)| *pane == drag.pane)
-                .map(|(_, bounds)| *bounds)
-                .unwrap_or(drag.area);
-            // A light header-sized chip follows the pointer; the real pane
-            // stays in the layout preview, so nothing heavy is drawn twice.
-            let width = source.size.width.min(px(280.));
-            let offset = drag.origin - source.origin;
-            (
-                drag.pane,
-                point(
-                    drag.position.x - drag.area.origin.x - offset.x.min(width - px(24.)),
-                    drag.position.y - drag.area.origin.y - offset.y.min(px(18.)),
-                ),
-                width,
-            )
-        });
-        if let Some((pane, position, width)) = ghost {
+        let ghost = self
+            .drag
+            .as_ref()
+            .filter(|drag| drag.active && drag.scope == scope)
+            .map(|drag| {
+                let source = drag
+                    .hitboxes
+                    .iter()
+                    .find(|(slot, _)| *slot == drag.pane)
+                    .map(|(_, bounds)| *bounds)
+                    .unwrap_or(drag.area);
+                // A light header-sized chip follows the pointer; the real pane
+                // stays in the layout preview, so nothing heavy is drawn twice.
+                let width = source.size.width.min(px(280.));
+                let offset = drag.origin - source.origin;
+                (
+                    drag.label.clone(),
+                    point(
+                        drag.position.x - drag.area.origin.x - offset.x.min(width - px(24.)),
+                        drag.position.y - drag.area.origin.y - offset.y.min(px(18.)),
+                    ),
+                    width,
+                )
+            });
+        if let Some((title, position, width)) = ghost {
             root = root.child(
                 row()
                     .absolute()
@@ -291,32 +373,52 @@ impl Desktop {
                     .rounded_md()
                     .shadow_lg()
                     .child(icon("grip").text_color(rgb(self.appearance.accent())))
-                    .child(
-                        label(pane.label())
-                            .font_weight(FontWeight::MEDIUM)
-                            .truncate(),
-                    ),
+                    .child(label(title).font_weight(FontWeight::MEDIUM).truncate()),
             );
         }
         root.into_any_element()
     }
+    /// One pane of a layout, rendered for its scope.
+    fn leaf_view(
+        &mut self,
+        scope: Scope,
+        slot: Slot,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let host = match scope {
+            Scope::Feature(_) => Host::Feature,
+            Scope::Custom(id) => Host::Custom(id),
+        };
+        match (slot.context(), scope) {
+            (Some((context, pane)), _) => self.pane_view(context, pane, host, window, cx),
+            (None, Scope::Custom(id)) if slot == Slot::Notes => self.notes_view(id, window, cx),
+            (None, _) => {
+                let body = column()
+                    .p_3()
+                    .child(muted("This pane is not available for its game."))
+                    .into_any_element();
+                self.pane_frame(scope, slot, "Unavailable pane".into(), None, host, body, cx)
+            }
+        }
+    }
     fn split_view(
         &mut self,
-        context: FeatureContext,
-        layout: Layout<Pane>,
+        scope: Scope,
+        layout: Layout<Slot>,
         path: Vec<bool>,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> AnyElement {
         match layout {
-            Layout::Pane { value } => self.pane_view(context, value, false, window, cx),
+            Layout::Pane { value } => self.leaf_view(scope, value, window, cx),
             Layout::Split {
                 horizontal,
                 ratio,
                 a,
                 b,
             } => {
-                let key = format!("split-{context:?}-{path:?}");
+                let key = format!("split-{scope:?}-{path:?}");
                 let bounds = self
                     .bounds
                     .entry(key.clone())
@@ -328,8 +430,8 @@ impl Desktop {
                 a_path.push(false);
                 let mut b_path = path;
                 b_path.push(true);
-                let a = self.split_view(context, *a, a_path, window, cx);
-                let b = self.split_view(context, *b, b_path, window, cx);
+                let a = self.split_view(scope, *a, a_path, window, cx);
+                let b = self.split_view(scope, *b, b_path, window, cx);
                 let handle = div()
                     .id(SharedString::from(key))
                     .flex()
@@ -355,7 +457,7 @@ impl Desktop {
                         MouseButton::Left,
                         cx.listener(move |this, _, _, cx| {
                             this.resize = Some(Resize {
-                                context,
+                                scope,
                                 path: resize_path.clone(),
                                 bounds: bounds.get(),
                                 horizontal,
@@ -393,24 +495,48 @@ impl Desktop {
             }
         }
     }
-    pub(super) fn pane_view(
+    /// Shared pane chrome: a compact header that doubles as the drag handle,
+    /// with one hover-revealed action (pop out, dock or remove).
+    #[allow(clippy::too_many_arguments)]
+    fn pane_frame(
         &mut self,
-        context: FeatureContext,
-        pane: Pane,
-        detached: bool,
-        window: &mut Window,
+        scope: Scope,
+        slot: Slot,
+        title: SharedString,
+        focus: Option<(FeatureContext, Pane)>,
+        host: Host,
+        body: AnyElement,
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        let key = format!("pane-{context:?}-{pane:?}");
+        let key = scope.slot_key(slot);
         let bounds = self
             .bounds
             .entry(key.clone())
             .or_insert_with(|| Rc::new(Cell::new(Bounds::default())))
             .clone();
         let capture = bounds.clone();
-        let focused = self.workspace.ensure(context).focused == Some(pane);
-        // Compact VS Code-style header: the whole strip is the drag handle,
-        // and the window button only appears while the header is hovered.
+        let focused = focus
+            .is_some_and(|(context, pane)| self.workspace.ensure(context).focused == Some(pane));
+        let draggable = host != Host::Detached;
+        let (action, glyph, tip) = match (host, focus) {
+            (Host::Custom(id), _) => (
+                Some(Action::RemoveSlot(id, slot)),
+                "close",
+                "Remove from workspace",
+            ),
+            (Host::Detached, Some((context, pane))) => (
+                Some(Action::Dock(context, pane)),
+                "open",
+                "Dock pane · Ctrl+Shift+O",
+            ),
+            (Host::Feature, Some((context, pane))) => (
+                Some(Action::PopOut(context, pane)),
+                "open",
+                "Pop out pane · Ctrl+Shift+O",
+            ),
+            _ => (None, "open", ""),
+        };
+        let drag_title = title.clone();
         let header = row()
             .id(SharedString::from(format!("header-{key}")))
             .group("pane-header")
@@ -428,20 +554,20 @@ impl Desktop {
                     .flex_1()
                     .h_full()
                     .gap_1()
-                    .when(!detached, |s| s.cursor_grab())
+                    .when(draggable, |s| s.cursor_grab())
                     .child(icon("grip").size(px(16.)).text_color(rgb(if focused {
                         self.appearance.accent()
                     } else {
                         MUTED
                     })))
                     .child(
-                        label(pane.label())
+                        label(title)
                             .text_size(px(13.))
                             .font_weight(FontWeight::MEDIUM)
                             .truncate(),
                     )
-                    .children(self.modifiers.control.then(|| kbd("Ctrl F6")))
-                    .when(!detached, |s| {
+                    .children((self.modifiers.control && focus.is_some()).then(|| kbd("Ctrl F6")))
+                    .when(host == Host::Feature, |s| {
                         s.tooltip(|window, cx| {
                             gpui::component::tooltip::Tooltip::new(
                                 "Drag to rearrange · drop outside the window to pop out",
@@ -452,59 +578,39 @@ impl Desktop {
                     .on_mouse_down(
                         MouseButton::Left,
                         cx.listener(move |this, event: &MouseDownEvent, window, cx| {
-                            this.workspace.ensure(context).focused = Some(pane);
-                            if !detached {
-                                this.begin_drag(context, pane, event.position, window);
+                            if let Some((context, pane)) = focus {
+                                this.workspace.ensure(context).focused = Some(pane);
+                            }
+                            if draggable {
+                                this.begin_drag(
+                                    scope,
+                                    slot,
+                                    drag_title.clone(),
+                                    event.position,
+                                    window,
+                                );
                             }
                             cx.notify();
                         }),
                     ),
             )
-            .child(
+            .children(action.map(|action| {
                 div()
                     .opacity(0.)
                     .group_hover("pane-header", |s| s.opacity(1.))
                     .child(
-                        self.button(
-                            format!("window-{key}"),
-                            "",
-                            if detached {
-                                Action::Dock(context, pane)
-                            } else {
-                                Action::PopOut(context, pane)
-                            },
-                            true,
-                            cx,
-                        )
-                        .accessibility_label(format!(
-                            "{} {}",
-                            if detached { "Dock" } else { "Pop out" },
-                            pane.label()
-                        ))
-                        .ghost()
-                        .xsmall()
-                        .tab_stop(false)
-                        .icon(icon("open").size(px(16.)))
-                        .tooltip(if detached {
-                            "Dock pane · Ctrl+Shift+O"
-                        } else {
-                            "Pop out pane · Ctrl+Shift+O"
-                        }),
-                    ),
-            );
-        let body = match pane {
-            Pane::Browser(BrowserPane::List) => self.browser_list(context, window, cx),
-            Pane::Browser(BrowserPane::Detail) => self.browser_detail(context, window, cx),
-            Pane::Control(ControlPane::Target(panel)) => {
-                self.target_view(context, panel, window, cx)
-            }
-            Pane::Control(ControlPane::Tools) => self.tools_view(context, window, cx),
-            Pane::Control(kind) => self.controls_view(context, kind, window, cx),
-            _ => muted("Pane opened in a separate window.").into_any_element(),
-        };
+                        self.button(format!("window-{key}"), "", action, true, cx)
+                            .accessibility_label(tip)
+                            .ghost()
+                            .xsmall()
+                            .tab_stop(false)
+                            .icon(icon(glyph).size(px(16.)))
+                            .tooltip(tip),
+                    )
+            }));
         // While dragging, only the outlined "Drop here" slot is accented.
         let focused = focused && self.drag.as_ref().is_none_or(|d| !d.is_active());
-        let view = column()
+        column()
             .relative()
             .size_full()
             .bg(rgb(BG))
@@ -518,8 +624,44 @@ impl Desktop {
             .overflow_hidden()
             .child(header)
             .child(body)
-            .on_prepaint(move |bounds, _, _| capture.set(bounds));
-        view.into_any_element()
+            .on_prepaint(move |bounds, _, _| capture.set(bounds))
+            .into_any_element()
+    }
+    pub(super) fn pane_view(
+        &mut self,
+        context: FeatureContext,
+        pane: Pane,
+        host: Host,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let body = match pane {
+            Pane::Browser(BrowserPane::List) => self.browser_list(context, window, cx),
+            Pane::Browser(BrowserPane::Detail) => self.browser_detail(context, window, cx),
+            Pane::Control(ControlPane::Target(panel)) => {
+                self.target_view(context, panel, window, cx)
+            }
+            Pane::Control(ControlPane::Tools) => self.tools_view(context, window, cx),
+            Pane::Control(kind) => self.controls_view(context, kind, window, cx),
+            _ => muted("Pane opened in a separate window.").into_any_element(),
+        };
+        let slot = Slot::pane(context, pane);
+        let (scope, title): (Scope, SharedString) = match host {
+            Host::Custom(id) => {
+                let title = if context.game == self.context().game {
+                    slot.label()
+                } else {
+                    format!(
+                        "{} · {}",
+                        veyveytool_core::custom::game_label(context.game),
+                        slot.label()
+                    )
+                };
+                (Scope::Custom(id), title.into())
+            }
+            _ => (Scope::Feature(context), pane.label().into()),
+        };
+        self.pane_frame(scope, slot, title, Some((context, pane)), host, body, cx)
     }
     fn controls_view(
         &mut self,
@@ -614,12 +756,18 @@ impl Desktop {
                         .tooltip("Copy CLI command")
                     })
                     // Secondary: only shown while the row is hovered.
+                    // A zero-width anchor keeps the hidden button from taking
+                    // label space; the button floats just after the name.
                     .map(|button| {
-                        div()
-                            .flex_shrink_0()
-                            .opacity(0.)
-                            .group_hover("control-row", |s| s.opacity(1.))
-                            .child(button)
+                        div().relative().w(px(0.)).h(px(0.)).flex_shrink_0().child(
+                            div()
+                                .absolute()
+                                .left(px(-4.))
+                                .top(px(-10.))
+                                .opacity(0.)
+                                .group_hover("control-row", |s| s.opacity(1.))
+                                .child(button),
+                        )
                     })
             } else {
                 None
@@ -696,16 +844,11 @@ impl Desktop {
                 let dirty = inputs.get(index).is_some_and(|v| !v.trim().is_empty());
                 let stat = matches!(command, Command::Stat(_));
                 let step =
-                    |this: &Self, id: String, text: &'static str, amount: i32, what: &str| {
-                        this.button(
-                            id,
-                            text,
-                            Action::Increment(context, index, amount),
-                            ready,
-                            cx,
-                        )
-                        .small()
-                        .accessibility_label(format!("{what} {name}"))
+                    |this: &Self, id: String, glyph: &'static str, amount: i32, what: &str| {
+                        this.button(id, "", Action::Increment(context, index, amount), ready, cx)
+                            .small()
+                            .icon(icon(glyph).size(px(14.)))
+                            .accessibility_label(format!("{what} {name}"))
                     };
                 // Enter applies; the Set button only appears once there is a
                 // draft, and keeps its space so nothing shifts while typing.
@@ -737,7 +880,7 @@ impl Desktop {
                     .when(stat, |s| s.flex_shrink_0())
                     .when(!stat, |s| s.flex_1().min_w(px(120.)).max_w(px(340.)))
                     .when(stat, |s| {
-                        s.child(step(self, format!("dec-{index}"), "−", -1, "Decrease"))
+                        s.child(step(self, format!("dec-{index}"), "remove", -1, "Decrease"))
                     })
                     .child(
                         div()
@@ -746,7 +889,7 @@ impl Desktop {
                             .child(input),
                     )
                     .when(stat, |s| {
-                        s.child(step(self, format!("inc-{index}"), "+", 1, "Increase"))
+                        s.child(step(self, format!("inc-{index}"), "add", 1, "Increase"))
                     });
                 if matches!(command, Command::Option(_)) {
                     line = line.child(
@@ -1666,17 +1809,19 @@ impl Desktop {
                 row()
                     .flex_wrap()
                     .gap_2()
-                    .child(
-                        self.button(
-                            "export-acts",
-                            "Copy share code",
-                            Action::ExportActs(context.game),
-                            count > 0,
-                            cx,
+                    .when(count > 0, |s| {
+                        s.child(
+                            self.button(
+                                "export-acts",
+                                "Copy share code",
+                                Action::ExportActs(context.game),
+                                count > 0,
+                                cx,
+                            )
+                            .small()
+                            .tooltip("Copy this game's act names to paste for a friend"),
                         )
-                        .small()
-                        .tooltip("Copy this game's act names to paste for a friend"),
-                    )
+                    })
                     .child(
                         self.button(
                             "import-acts",
@@ -1698,37 +1843,28 @@ impl Desktop {
         let mut changed = false;
         if let Some(resize) = &self.resize {
             changed = true;
-            let ratio = if resize.horizontal {
-                (position.y - resize.bounds.origin.y) / resize.bounds.size.height
+            let (ratio, total) = if resize.horizontal {
+                (
+                    (position.y - resize.bounds.origin.y) / resize.bounds.size.height,
+                    f32::from(resize.bounds.size.height),
+                )
             } else {
-                (position.x - resize.bounds.origin.x) / resize.bounds.size.width
+                (
+                    (position.x - resize.bounds.origin.x) / resize.bounds.size.width,
+                    f32::from(resize.bounds.size.width),
+                )
             };
-            if let Some(layout) = &mut self.workspace.ensure(resize.context).layout {
-                let mut node = layout;
-                for right in &resize.path {
-                    if let Layout::Split { a, b, .. } = node {
-                        node = if *right { b } else { a };
+            let (path, horizontal) = (resize.path.clone(), resize.horizontal);
+            match resize.scope {
+                Scope::Feature(context) => {
+                    if let Some(layout) = &mut self.workspace.ensure(context).layout {
+                        set_ratio(layout, &path, horizontal, ratio, total);
                     }
                 }
-                if let Layout::Split {
-                    ratio: current,
-                    a,
-                    b,
-                    ..
-                } = node
-                {
-                    let total = f32::from(if resize.horizontal {
-                        resize.bounds.size.height
-                    } else {
-                        resize.bounds.size.width
-                    });
-                    let low = min_extent(a, resize.horizontal) / total;
-                    let high = 1. - (min_extent(b, resize.horizontal) + PANE_GAP) / total;
-                    *current = if low <= high {
-                        ratio.clamp(low, high)
-                    } else {
-                        ratio.clamp(0.1, 0.9)
-                    };
+                Scope::Custom(id) => {
+                    if let Some(layout) = self.custom.get_mut(id).and_then(|w| w.layout.as_mut()) {
+                        set_ratio(layout, &path, horizontal, ratio, total);
+                    }
                 }
             }
         }
@@ -1742,14 +1878,14 @@ impl Desktop {
             drag.active = true;
             changed = true;
             let mut target = None;
-            for (pane, bounds) in &drag.hitboxes {
-                if *pane == drag.pane || !bounds.contains(&position) {
+            for (slot, bounds) in &drag.hitboxes {
+                if *slot == drag.pane || !bounds.contains(&position) {
                     continue;
                 }
                 let x = (position.x - bounds.origin.x) / bounds.size.width;
                 let y = (position.y - bounds.origin.y) / bounds.size.height;
                 let mut horizontal = (y - 0.5).abs() > (x - 0.5).abs();
-                let previous = drag.target.filter(|(previous, _, _)| previous == pane);
+                let previous = drag.target.filter(|(previous, _, _)| previous == slot);
                 if let Some((_, axis, _)) = previous
                     && ((y - 0.5).abs() - (x - 0.5).abs()).abs() < 0.08
                 {
@@ -1760,15 +1896,15 @@ impl Desktop {
                     .filter(|(_, axis, _)| *axis == horizontal && (fraction - 0.5).abs() < 0.08)
                     .map(|(_, _, before)| before)
                     .unwrap_or(fraction < 0.5);
-                target = Some((*pane, horizontal, before));
+                target = Some((*slot, horizontal, before));
                 break;
             }
             if target != drag.target {
                 drag.from = drag.geometry();
                 drag.to = drag.hitboxes.clone();
-                if let Some((pane, horizontal, before)) = target
+                if let Some((slot, horizontal, before)) = target
                     && let Some(mut layout) = drag.layout.clone().without(drag.pane)
-                    && layout.split(pane, drag.pane, horizontal, before)
+                    && layout.split(slot, drag.pane, horizontal, before)
                 {
                     if drag.narrow {
                         layout = layout.fit_width(f32::from(drag.area.size.width), 200.);
@@ -1782,35 +1918,57 @@ impl Desktop {
         }
         changed
     }
+    fn scope_layout(&mut self, scope: Scope) -> Option<Layout<Slot>> {
+        match scope {
+            Scope::Feature(context) => self
+                .workspace
+                .ensure(context)
+                .layout
+                .clone()
+                .map(|layout| map_layout(layout, |pane| Slot::pane(context, pane))),
+            Scope::Custom(id) => self.custom.get(id).and_then(|w| w.layout.clone()),
+        }
+    }
+    fn save_scope(&mut self, scope: Scope) {
+        let result = match scope {
+            Scope::Feature(context) => self.workspace.ensure(context).save_layout(),
+            Scope::Custom(_) => veyveytool_core::custom::save(&self.custom),
+        };
+        if let Err(error) = result {
+            self.status = format!("Save layout: {error:#}");
+        }
+    }
     fn begin_drag(
         &mut self,
-        context: FeatureContext,
-        pane: Pane,
+        scope: Scope,
+        slot: Slot,
+        label: SharedString,
         position: Point<Pixels>,
         window: &Window,
     ) {
-        let Some(layout) = self.workspace.ensure(context).layout.clone() else {
+        let Some(layout) = self.scope_layout(scope) else {
             return;
         };
         let hitboxes: Vec<_> = layout
             .values()
             .into_iter()
-            .filter_map(|pane| {
+            .filter_map(|slot| {
                 self.bounds
-                    .get(&format!("pane-{context:?}-{pane:?}"))
-                    .map(|bounds| (pane, bounds.get()))
+                    .get(&scope.slot_key(slot))
+                    .map(|bounds| (slot, bounds.get()))
             })
             .collect();
         let Some(area) = self
             .bounds
-            .get(&format!("area-{context:?}"))
+            .get(&scope.area_key())
             .map(|bounds| bounds.get())
         else {
             return;
         };
         self.drag = Some(Drag {
-            context,
-            pane,
+            scope,
+            pane: slot,
+            label,
             position,
             target: None,
             origin: position,
@@ -1833,29 +1991,123 @@ impl Desktop {
         if self.drag.is_none() && self.resize.is_none() {
             return;
         }
-        if let Some(resize) = self.resize.take()
-            && let Err(error) = self.workspace.ensure(resize.context).save_layout()
-        {
-            self.status = error.to_string();
+        if let Some(resize) = self.resize.take() {
+            self.save_scope(resize.scope);
         }
         if let Some(drag) = self.drag.take().filter(|drag| drag.active) {
-            if let Some((target, horizontal, before)) = drag.target {
-                let f = self.workspace.ensure(drag.context);
-                if f.move_pane(drag.pane, target, horizontal, before)
-                    && let Err(error) = f.save_layout()
-                {
-                    self.status = error.to_string();
-                }
-            } else if position.x < px(0.)
+            let outside = position.x < px(0.)
                 || position.y < px(0.)
                 || position.x > window.viewport_size().width
-                || position.y > window.viewport_size().height
-            {
-                self.pop_out(drag.context, drag.pane, cx);
+                || position.y > window.viewport_size().height;
+            match (drag.scope, drag.target) {
+                (Scope::Feature(context), Some((target, horizontal, before))) => {
+                    if let (Some((_, source)), Some((_, target))) =
+                        (drag.pane.context(), target.context())
+                        && self
+                            .workspace
+                            .ensure(context)
+                            .move_pane(source, target, horizontal, before)
+                    {
+                        self.save_scope(drag.scope);
+                    }
+                }
+                (Scope::Custom(id), Some((target, horizontal, before))) => {
+                    if let Some(workspace) = self.custom.get_mut(id)
+                        && let Some(mut layout) =
+                            workspace.layout.clone().and_then(|l| l.without(drag.pane))
+                        && layout.split(target, drag.pane, horizontal, before)
+                    {
+                        workspace.layout = Some(layout);
+                        self.save_scope(drag.scope);
+                    }
+                }
+                (Scope::Feature(context), None) if outside => {
+                    if let Some((_, pane)) = drag.pane.context() {
+                        self.pop_out(context, pane, cx);
+                    }
+                }
+                _ => {}
             }
         }
         cx.notify();
         cx.refresh_windows();
+    }
+    /// Free-form notes for a custom workspace; saved shortly after typing.
+    fn notes_view(&mut self, id: u64, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
+        use gpui::component::input::{Textarea, TextareaState};
+        if !self.notes.contains_key(&id) {
+            let text = self
+                .custom
+                .get(id)
+                .map(|w| w.notes.clone())
+                .unwrap_or_default();
+            let state = cx.new(|cx| {
+                let mut state = TextareaState::new(window, cx);
+                state.set_value(text, window, cx);
+                state
+            });
+            let subscription = cx.subscribe_in(&state, window, move |this, state, event, _, cx| {
+                if let InputEvent::Change = event {
+                    let value = state.read(cx).value().to_string();
+                    if let Some(workspace) = this.custom.get_mut(id) {
+                        workspace.notes = value;
+                    }
+                    this.schedule_custom_save(cx);
+                }
+            });
+            self.notes.insert(
+                id,
+                NotesEntry {
+                    state,
+                    _subscription: subscription,
+                },
+            );
+        }
+        let state = self.notes[&id].state.clone();
+        let body = div()
+            .flex_1()
+            .min_h_0()
+            .px_1()
+            .py_2()
+            .child(Textarea::new(&state).h_full().appearance(false))
+            .into_any_element();
+        self.pane_frame(
+            Scope::Custom(id),
+            Slot::Notes,
+            "Notes".into(),
+            None,
+            Host::Custom(id),
+            body,
+            cx,
+        )
+    }
+    fn custom_empty(&self, id: u64, cx: &Context<Self>) -> AnyElement {
+        column()
+            .size_full()
+            .items_center()
+            .justify_center()
+            .gap_2()
+            .rounded_md()
+            .border_1()
+            .border_dashed()
+            .border_color(rgb(BORDER))
+            .child(icon("dashboard").size(px(28.)).text_color(rgb(MUTED)))
+            .child(label("This workspace is empty"))
+            .child(muted(
+                "Add panes from any feature or game, plus a notes pane.",
+            ))
+            .child(
+                self.button(
+                    "custom-empty-notes",
+                    "Add notes",
+                    Action::AddSlot(id, Slot::Notes),
+                    true,
+                    cx,
+                )
+                .small()
+                .mt_2(),
+            )
+            .into_any_element()
     }
     pub(super) fn pop_out(&mut self, context: FeatureContext, pane: Pane, cx: &mut Context<Self>) {
         self.open_pane(context, pane, (size(px(480.), px(420.)), None), cx);

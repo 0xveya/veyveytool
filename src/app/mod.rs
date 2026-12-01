@@ -12,6 +12,7 @@ use gpui::component::{
 use gpui::prelude::*;
 use gpui_kit::{self as gpui, *};
 use std::{borrow::Cow, collections::HashMap};
+use veyveytool_core::custom::WorkspaceGame as _;
 pub use veyveytool_core::domain::Tab;
 use veyveytool_core::{
     appearance::Appearance,
@@ -68,6 +69,15 @@ impl AssetSource for Assets {
                 "keyboard" => include_bytes!("../../assets/icons/keyboard.svg"),
                 "terminal" => include_bytes!("../../assets/icons/terminal.svg"),
                 "check" => include_bytes!("../../assets/icons/check.svg"),
+                "expand" => include_bytes!("../../assets/icons/expand.svg"),
+                "chevron" => include_bytes!("../../assets/icons/chevron.svg"),
+                "remove" => include_bytes!("../../assets/icons/remove.svg"),
+                "dashboard" => include_bytes!("../../assets/icons/dashboard.svg"),
+                "add" => include_bytes!("../../assets/icons/add.svg"),
+                "copy" => include_bytes!("../../assets/icons/copy.svg"),
+                "paste" => include_bytes!("../../assets/icons/paste.svg"),
+                "delete" => include_bytes!("../../assets/icons/delete.svg"),
+                "image" => include_bytes!("../../assets/icons/image.svg"),
                 "arrow-up" => include_bytes!("../../assets/icons/arrow-up.svg"),
                 "arrow-down" => include_bytes!("../../assets/icons/arrow-down.svg"),
                 _ => return Ok(None),
@@ -117,6 +127,38 @@ enum Action {
     Tool(veyveytool_core::utility::Tool, usize),
     Covenant(u8),
     ResetLayout(FeatureContext),
+    ApplyPreset(FeatureContext, String),
+    SavePreset,
+    ConfirmPreset(FeatureContext),
+    CancelPreset,
+    DeletePreset(FeatureContext, String),
+    ExportLayout(FeatureContext),
+    ImportLayout(FeatureContext),
+    OpenCustom(u64),
+    NewCustom,
+    DeleteCustom(u64),
+    AddSlot(u64, veyveytool_core::custom::Slot),
+    RemoveSlot(u64, veyveytool_core::custom::Slot),
+    ExportCustom(u64),
+    ImportCustom,
+    SetGlyph(u64, &'static str),
+    EditImage(u64),
+    ConfirmImage(u64),
+    ClearImage(u64),
+    PasteImage(u64),
+    ResetAppIcon,
+    AddHotkey,
+    NewHotkey(Game, String, Option<String>),
+    RemoveHotkey(usize),
+    ApplyHotkeys(bool),
+    OpenShortcutSettings,
+    CopyHotkeyCommands,
+    ToggleHotkeyGame(usize, Game),
+    ToggleHotkeyFlash,
+    MoveWorkspace(u64, isize),
+    PanePicker(u64),
+    WorkspacePicker,
+    SetWorkspaceGame(u64, Option<Game>),
     PopOut(FeatureContext, Pane),
     Dock(FeatureContext, Pane),
 }
@@ -130,11 +172,31 @@ enum Field {
     EventId,
     Hotkey,
     ActName,
+    PresetName,
+    WorkspaceName(u64),
+    WorkspaceRun(u64),
+    HotkeyCombo(usize),
+    HotkeyValue(usize),
+    ImagePath(u64),
+}
+struct NotesEntry {
+    state: Entity<gpui::component::input::TextareaState>,
+    _subscription: Subscription,
 }
 struct InputEntry {
     state: Entity<InputState>,
     placeholder: SharedString,
     _subscription: Subscription,
+}
+/// A row the palette can offer besides the search index, such as a custom
+/// workspace or a pane to add to one.
+#[derive(Clone)]
+struct PickItem {
+    title: String,
+    detail: String,
+    action: Action,
+    /// Game the row belongs to, for `@game` filtering like Ctrl+K.
+    game: Option<Game>,
 }
 struct Palette {
     index: std::sync::Arc<search::Index>,
@@ -143,6 +205,66 @@ struct Palette {
     selected: usize,
     history: bool,
     first_visible: usize,
+    /// Extra rows shown before index results.
+    items: Vec<PickItem>,
+    picked: Vec<usize>,
+    /// Show only `items` (a focused picker instead of global search).
+    only_items: bool,
+    placeholder: &'static str,
+}
+impl Palette {
+    fn rows(&self) -> usize {
+        self.picked.len()
+            + if self.only_items {
+                0
+            } else {
+                self.matched.len()
+            }
+    }
+    fn pick(&mut self) {
+        // `@game` narrows rows to a game, the same syntax as Ctrl+K.
+        let mut games = Vec::new();
+        let mut words = Vec::new();
+        for word in self.query.split_whitespace() {
+            match word.strip_prefix('@') {
+                Some(game) => games.push(game.to_lowercase()),
+                None => words.push(word),
+            }
+        }
+        let query = words.join(" ");
+        let query = query.as_str();
+        let game_ok = |item: &PickItem| {
+            games.iter().all(|wanted| {
+                item.game.is_some_and(|game| {
+                    let names = format!(
+                        "{} {} {}",
+                        game,
+                        veyveytool_core::custom::game_label(game),
+                        veyveytool_core::route::game_id(game)
+                    )
+                    .to_lowercase();
+                    wanted.is_empty() || search::fuzzy_matches(&names, wanted)
+                })
+            })
+        };
+        self.picked = if self.query.trim().is_empty() && !self.only_items {
+            Vec::new()
+        } else {
+            self.items
+                .iter()
+                .enumerate()
+                .filter(|(_, item)| {
+                    game_ok(item)
+                        && (query.is_empty()
+                            || search::fuzzy_matches(
+                                &format!("{} {}", item.title, item.detail),
+                                query,
+                            ))
+                })
+                .map(|(index, _)| index)
+                .collect()
+        };
+    }
 }
 
 pub(super) struct Desktop {
@@ -175,8 +297,20 @@ pub(super) struct Desktop {
     hotkey_edit: Option<(usize, String, bool)>,
     act_edit: Option<(String, u32, String)>,
     acts: veyveytool_core::acts::ActBook,
+    custom: veyveytool_core::custom::Workspaces,
+    open_custom: Option<u64>,
+    notes: HashMap<u64, NotesEntry>,
+    custom_revision: u64,
+    confirm_delete: Option<u64>,
+    image_edit: Option<(u64, String)>,
+    presets: veyveytool_core::presets::Presets,
+    preset_name: Option<String>,
+    hotkeys: veyveytool_core::desktop_hotkeys::Hotkeys,
+    desktop_kind: veyveytool_core::desktop_hotkeys::Desktop,
+    hotkey_seen: Option<u64>,
     landing: Option<(FeatureContext, Option<usize>, std::time::Instant)>,
     mock: Option<mock::Mock>,
+    app_icon: std::sync::Arc<Image>,
 }
 
 pub fn run(
@@ -203,6 +337,14 @@ pub fn run(
     });
     let acts = veyveytool_core::acts::ActBook::load().unwrap_or_else(|error| {
         errors.push(format!("Load act names: {error:#}"));
+        Default::default()
+    });
+    let custom = veyveytool_core::custom::load().unwrap_or_else(|error| {
+        errors.push(format!("Load workspaces: {error:#}"));
+        Default::default()
+    });
+    let presets = veyveytool_core::presets::Presets::load().unwrap_or_else(|error| {
+        errors.push(format!("Load layouts: {error:#}"));
         Default::default()
     });
     let initial_status = errors.join("; ");
@@ -303,6 +445,7 @@ pub fn run(
                                     {
                                         this.status = format!("Save act names: {error:#}");
                                     }
+                                    this.hotkey_flash();
                                     let game = this.context().game;
                                     if let Some(mock) = &this.mock {
                                         mock.apply(&mut this.snapshot, game);
@@ -327,6 +470,8 @@ pub fn run(
                         (focus, window.window_handle()),
                     );
                     desktop.acts = acts;
+                    desktop.custom = custom;
+                    desktop.presets = presets;
                     if mock {
                         let state = mock::Mock::new();
                         state.apply(&mut desktop.snapshot, game);
@@ -442,8 +587,20 @@ impl Desktop {
             hotkey_edit: None,
             act_edit: None,
             acts: Default::default(),
+            custom: Default::default(),
+            open_custom: None,
+            notes: HashMap::new(),
+            custom_revision: 0,
+            confirm_delete: None,
+            image_edit: None,
+            presets: Default::default(),
+            preset_name: None,
+            hotkeys: veyveytool_core::desktop_hotkeys::Hotkeys::load().unwrap_or_default(),
+            desktop_kind: veyveytool_core::desktop_hotkeys::Desktop::detect(),
+            hotkey_seen: None,
             landing: None,
             mock: None,
+            app_icon: stored_app_icon().unwrap_or_else(default_app_icon),
         }
     }
     fn request(&mut self, request: Request) {
@@ -489,6 +646,7 @@ impl Desktop {
         self.pending.is_none() && self.snapshot.connection.is_some()
     }
     fn go(&mut self, mut location: Location) {
+        self.open_custom = None;
         if location.context.game != self.context().game {
             if self.snapshot.connection.is_some() || self.pending.is_some() {
                 self.status = "Detach before switching games".into();
@@ -590,7 +748,6 @@ impl Desktop {
                     }
                     Destination::Scan => self.request(Request::Scan),
                     Destination::Detach => self.request(Request::Detach),
-                    Destination::Terminal => self.terminal(),
                     Destination::Theme(appearance) => match appearance.save() {
                         Ok(()) => {
                             self.appearance = appearance;
@@ -659,7 +816,7 @@ impl Desktop {
                     palette.selected = palette
                         .selected
                         .saturating_add_signed(amount)
-                        .min(palette.matched.len().saturating_sub(1));
+                        .min(palette.rows().saturating_sub(1));
                     if palette.selected < palette.first_visible {
                         palette.first_visible = palette.selected;
                     } else if palette.selected >= palette.first_visible + 6 {
@@ -671,6 +828,24 @@ impl Desktop {
                 }
             }
             Action::PaletteRun(index) => {
+                let item = self.palette.as_ref().and_then(|p| {
+                    p.picked
+                        .get(index)
+                        .and_then(|i| p.items.get(*i))
+                        .map(|i| i.action.clone())
+                });
+                if let Some(action) = item {
+                    self.palette = None;
+                    window.focus(&self.focus, cx);
+                    self.action(action, window, cx);
+                    return;
+                }
+                let index = index
+                    - self
+                        .palette
+                        .as_ref()
+                        .map(|p| p.picked.len())
+                        .unwrap_or_default();
                 let selected = self.palette.as_ref().and_then(|p| {
                     p.matched.get(index).map(|i| {
                         (
@@ -883,6 +1058,363 @@ impl Desktop {
             Action::ShowLog(show) => self.workspace.feature_mut().show_event_log = show,
             Action::Tool(tool, index) => self.request(Request::Utility(tool, index)),
             Action::Covenant(index) => self.request(Request::Covenant(index)),
+            Action::SavePreset => {
+                self.preset_name = Some(String::new());
+                self.focus_after_menu(Field::PresetName, window, cx);
+            }
+            Action::CancelPreset => self.preset_name = None,
+            Action::ConfirmPreset(context) => {
+                let name = self.preset_name.clone().unwrap_or_default();
+                let layout = self.workspace.ensure(context).layout.clone();
+                self.status = match layout
+                    .ok_or_else(|| anyhow::anyhow!("Dock popped-out panes before saving"))
+                    .and_then(|layout| self.presets.store(context, &name, layout))
+                    .and_then(|()| self.presets.save())
+                {
+                    Ok(()) => {
+                        self.preset_name = None;
+                        format!("Saved layout “{}”", name.trim())
+                    }
+                    Err(error) => format!("{error:#}"),
+                };
+            }
+            Action::ApplyPreset(context, name) => {
+                let feature = self.workspace.ensure(context);
+                let result = match &feature.layout {
+                    Some(current) => self.presets.resolve(context, &name, current),
+                    None => Err(anyhow::anyhow!("Dock popped-out panes first")),
+                };
+                self.status = match result {
+                    Ok(layout) => {
+                        let feature = self.workspace.ensure(context);
+                        feature.layout = Some(layout);
+                        match feature.save_layout() {
+                            Ok(()) => format!("Applied layout “{name}”"),
+                            Err(error) => format!("Save layout: {error:#}"),
+                        }
+                    }
+                    Err(error) => format!("{error:#}"),
+                };
+            }
+            Action::DeletePreset(context, name) => {
+                self.presets.remove(context, &name);
+                self.status = match self.presets.save() {
+                    Ok(()) => format!("Deleted layout “{name}”"),
+                    Err(error) => format!("{error:#}"),
+                };
+            }
+            Action::ExportLayout(context) => {
+                let layout = self.workspace.ensure(context).layout.clone();
+                self.status = match layout.map(|layout| {
+                    veyveytool_core::presets::Presets::export(
+                        context,
+                        &format!("{} layout", context.section.label()),
+                        &layout,
+                    )
+                }) {
+                    Some(Ok(code)) => {
+                        let note = veyveytool_core::share::size_note(&code);
+                        cx.write_to_clipboard(ClipboardItem::new_string(code));
+                        format!("Copied layout share code · {note}")
+                    }
+                    Some(Err(error)) => format!("{error:#}"),
+                    None => "Dock popped-out panes before sharing".into(),
+                };
+            }
+            Action::ImportLayout(context) => {
+                let text = cx
+                    .read_from_clipboard()
+                    .and_then(|item| item.text())
+                    .unwrap_or_default();
+                let current = self.workspace.ensure(context).layout.clone();
+                self.status = match current
+                    .ok_or_else(|| anyhow::anyhow!("Dock popped-out panes first"))
+                    .and_then(|current| self.presets.import(context, &text, &current))
+                    .and_then(|name| self.presets.save().map(|()| name))
+                {
+                    Ok(name) => format!("Imported layout “{name}”; pick it from Layouts"),
+                    Err(error) => format!("Import layout: {error:#}"),
+                };
+            }
+            Action::OpenCustom(id) => {
+                self.palette = None;
+                self.open_custom = Some(id);
+                self.confirm_delete = None;
+                self.image_edit = None;
+            }
+            Action::NewCustom => {
+                let id = self.custom.create(Some(
+                    veyveytool_core::route::game_id(self.context().game).into(),
+                ));
+                self.open_custom = Some(id);
+                self.save_custom();
+                self.focus_field(Field::WorkspaceName(id), window, cx);
+            }
+            Action::DeleteCustom(id) => {
+                if self.confirm_delete == Some(id) {
+                    self.custom.remove(id);
+                    self.notes.remove(&id);
+                    self.open_custom = None;
+                    self.confirm_delete = None;
+                    self.save_custom();
+                    self.status = "Deleted workspace".into();
+                } else {
+                    self.confirm_delete = Some(id);
+                    self.status = "Click delete again to remove this workspace".into();
+                }
+            }
+            Action::AddSlot(id, slot) => {
+                if self.custom.add(id, slot) {
+                    self.save_custom();
+                } else {
+                    self.status = "That pane is already in this workspace".into();
+                }
+            }
+            Action::RemoveSlot(id, slot) => {
+                self.custom.remove_slot(id, slot);
+                self.save_custom();
+            }
+            Action::ExportCustom(id) => {
+                self.status = match self.custom.export(id) {
+                    Ok(code) => {
+                        let note = veyveytool_core::share::size_note(&code);
+                        cx.write_to_clipboard(ClipboardItem::new_string(code));
+                        format!("Copied workspace share code · {note}")
+                    }
+                    Err(error) => format!("{error:#}"),
+                };
+            }
+            Action::ImportCustom => {
+                let text = cx
+                    .read_from_clipboard()
+                    .and_then(|item| item.text())
+                    .unwrap_or_default();
+                match self.custom.import(&text) {
+                    Ok(id) => {
+                        self.open_custom = Some(id);
+                        self.save_custom();
+                        self.status = "Imported workspace".into();
+                    }
+                    Err(error) => self.status = format!("Import workspace: {error:#}"),
+                }
+            }
+            Action::SetGlyph(id, glyph) => {
+                if let Some(workspace) = self.custom.get_mut(id) {
+                    workspace.glyph = Some(glyph.into());
+                    workspace.image = None;
+                }
+                self.save_custom();
+            }
+            Action::EditImage(id) => {
+                let current = self
+                    .custom
+                    .get(id)
+                    .and_then(|w| w.image.clone())
+                    .unwrap_or_default();
+                self.image_edit = Some((id, current));
+                self.focus_after_menu(Field::ImagePath(id), window, cx);
+            }
+            Action::ConfirmImage(id) => {
+                if let Some((_, path)) = self.image_edit.take() {
+                    let path = path.trim().trim_matches('"').to_owned();
+                    let expanded = match path.strip_prefix("~/") {
+                        Some(rest) => std::env::var_os("HOME")
+                            .map(|home| std::path::Path::new(&home).join(rest))
+                            .unwrap_or_else(|| path.clone().into()),
+                        None => path.clone().into(),
+                    };
+                    if path.is_empty() {
+                        self.status = "Enter the path to an image file".into();
+                    } else if !expanded.is_file() {
+                        self.status = format!("No image at {}", expanded.display());
+                        self.image_edit = Some((id, path));
+                    } else {
+                        self.use_image(id, expanded);
+                    }
+                }
+            }
+            Action::PasteImage(id) => {
+                let item = cx.read_from_clipboard();
+                let image = item.as_ref().and_then(|item| {
+                    item.entries().iter().find_map(|entry| match entry {
+                        ClipboardEntry::Image(image) => Some(image.clone()),
+                        _ => None,
+                    })
+                });
+                let text = item.as_ref().and_then(|item| item.text());
+                let saved = match (image, text) {
+                    (Some(image), _) => veyveytool_core::config::dir().and_then(|dir| {
+                        let name = if id == APP_ICON {
+                            "app-icon".into()
+                        } else {
+                            format!("workspace-{id}")
+                        };
+                        let path = dir
+                            .join("icons")
+                            .join(format!("{name}.{}", image.format().extension()));
+                        std::fs::create_dir_all(dir.join("icons"))?;
+                        std::fs::write(&path, image.bytes())?;
+                        Ok(path)
+                    }),
+                    (None, Some(text)) => {
+                        let path = std::path::PathBuf::from(text.trim().trim_matches('"'));
+                        if path.is_file() {
+                            Ok(path)
+                        } else {
+                            Err(anyhow::anyhow!("Copy an image or an image file path first"))
+                        }
+                    }
+                    (None, None) => {
+                        Err(anyhow::anyhow!("Copy an image or an image file path first"))
+                    }
+                };
+                match saved {
+                    Ok(path) => {
+                        self.image_edit = None;
+                        self.use_image(id, path);
+                    }
+                    Err(error) => self.status = format!("{error:#}"),
+                }
+            }
+            Action::AddHotkey => {
+                let game = self.context().game;
+                let items = veyveytool_core::desktop_hotkeys::commands(game)
+                    .into_iter()
+                    .map(|(name, value, description)| PickItem {
+                        title: name.clone(),
+                        detail: format!("{game} · {description}"),
+                        action: Action::NewHotkey(game, name, value),
+                        game: Some(game),
+                    })
+                    .collect();
+                self.open_picker(items, "Pick a command to bind…", window, cx);
+            }
+            Action::NewHotkey(game, command, value) => {
+                // Default to every game that has the command; the row's game
+                // chips narrow it down.
+                let games = veyveytool_core::desktop_hotkeys::games_with(&command);
+                self.hotkeys
+                    .entries
+                    .push(veyveytool_core::desktop_hotkeys::Hotkey {
+                        game: veyveytool_core::route::game_id(game).into(),
+                        games,
+                        command,
+                        value,
+                        combo: String::new(),
+                    });
+                let index = self.hotkeys.entries.len() - 1;
+                if let Err(error) = self.hotkeys.save() {
+                    self.status = format!("Save hotkeys: {error:#}");
+                }
+                self.focus_after_menu(Field::HotkeyCombo(index), window, cx);
+            }
+            Action::RemoveHotkey(index) => {
+                if index < self.hotkeys.entries.len() {
+                    self.hotkeys.entries.remove(index);
+                    // Field states are keyed by row; rebuild them.
+                    self.inputs.retain(|key, _| !key.contains("Hotkey"));
+                }
+                if let Err(error) = self.hotkeys.save() {
+                    self.status = format!("Save hotkeys: {error:#}");
+                }
+            }
+            Action::ApplyHotkeys(remove) => {
+                self.status = match self.hotkeys.apply(self.desktop_kind, remove) {
+                    Ok(message) => message,
+                    Err(error) => format!("{error:#}"),
+                };
+            }
+            Action::OpenShortcutSettings => {
+                if let Err(error) =
+                    veyveytool_core::desktop_hotkeys::open_settings(self.desktop_kind)
+                {
+                    self.status = format!("{error:#}");
+                }
+            }
+            Action::CopyHotkeyCommands => match std::env::current_exe() {
+                Ok(executable) => {
+                    cx.write_to_clipboard(ClipboardItem::new_string(
+                        self.hotkeys.commands_text(&executable),
+                    ));
+                    self.status = "Copied hotkey commands (combination, tab, command)".into();
+                }
+                Err(error) => self.status = format!("{error:#}"),
+            },
+            Action::ToggleHotkeyGame(index, game) => {
+                if let Some(hotkey) = self.hotkeys.entries.get_mut(index) {
+                    let id = veyveytool_core::route::game_id(game).to_owned();
+                    let mut games = hotkey.targets();
+                    if games.contains(&id) {
+                        if games.len() > 1 {
+                            games.retain(|g| *g != id);
+                        }
+                    } else {
+                        games.push(id);
+                    }
+                    hotkey.games = games;
+                }
+                if let Err(error) = self.hotkeys.save() {
+                    self.status = format!("Save hotkeys: {error:#}");
+                }
+            }
+            Action::ToggleHotkeyFlash => {
+                self.hotkeys.flash = !self.hotkeys.flash;
+                if let Err(error) = self.hotkeys.save() {
+                    self.status = format!("Save hotkeys: {error:#}");
+                }
+            }
+            Action::MoveWorkspace(id, by) => {
+                let entries = &mut self.custom.entries;
+                if let Some(index) = entries.iter().position(|w| w.id == id)
+                    && let Some(target) = index.checked_add_signed(by)
+                    && target < entries.len()
+                {
+                    entries.swap(index, target);
+                    self.save_custom();
+                }
+            }
+            Action::ResetAppIcon => {
+                if let Ok(dir) = veyveytool_core::config::dir() {
+                    for entry in std::fs::read_dir(dir.join("icons"))
+                        .into_iter()
+                        .flatten()
+                        .flatten()
+                    {
+                        if entry.file_name().to_string_lossy().starts_with("app-icon.") {
+                            let _ = std::fs::remove_file(entry.path());
+                        }
+                    }
+                }
+                self.app_icon = default_app_icon();
+                self.status = "Restored the default app icon".into();
+            }
+            Action::PanePicker(id) => {
+                let items = self.pane_items(id);
+                self.open_picker(items, "Add a pane to this workspace…", window, cx);
+            }
+            Action::WorkspacePicker => {
+                let mut items = self.workspace_items();
+                items.push(PickItem {
+                    title: "New workspace".into(),
+                    detail: format!("For {}", self.context().game),
+                    action: Action::NewCustom,
+                    game: None,
+                });
+                self.open_picker(items, "Open a workspace…", window, cx);
+            }
+            Action::SetWorkspaceGame(id, game) => {
+                if let Some(workspace) = self.custom.get_mut(id) {
+                    workspace.game = game.map(|g| veyveytool_core::route::game_id(g).into());
+                }
+                self.save_custom();
+            }
+            Action::ClearImage(id) => {
+                self.image_edit = None;
+                if let Some(workspace) = self.custom.get_mut(id) {
+                    workspace.image = None;
+                }
+                self.save_custom();
+            }
             Action::ResetLayout(context) => {
                 let feature = self.workspace.ensure(context);
                 feature.layout = Some(feature.default_layout());
@@ -895,15 +1427,6 @@ impl Desktop {
         }
         cx.notify();
         cx.refresh_windows();
-    }
-    fn terminal(&mut self) {
-        match std::env::current_exe()
-            .map_err(anyhow::Error::from)
-            .and_then(|binary| veyveytool_core::tools::open_terminal(&binary))
-        {
-            Ok(()) => {}
-            Err(error) => self.status = format!("{error:#}"),
-        }
     }
     fn open_palette(
         &mut self,
@@ -922,15 +1445,114 @@ impl Desktop {
         } else {
             index.search(query)
         };
-        self.palette = Some(Palette {
+        let items = if history {
+            Vec::new()
+        } else {
+            self.workspace_items()
+        };
+        let mut palette = Palette {
             index,
             query: query.into(),
             matched,
             selected: 0,
             history,
             first_visible: 0,
-        });
+            items,
+            picked: Vec::new(),
+            only_items: false,
+            placeholder: "Search features, games, commands, workspaces…",
+        };
+        palette.pick();
+        self.palette = Some(palette);
         self.focus_field(Field::Palette, window, cx);
+    }
+    /// Open the palette as a focused fuzzy picker over `items`.
+    fn open_picker(
+        &mut self,
+        items: Vec<PickItem>,
+        placeholder: &'static str,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let mut palette = Palette {
+            index: std::sync::Arc::new(search::Index::empty()),
+            query: String::new(),
+            matched: Vec::new(),
+            selected: 0,
+            history: false,
+            first_visible: 0,
+            items,
+            picked: Vec::new(),
+            only_items: true,
+            placeholder,
+        };
+        palette.pick();
+        self.palette = Some(palette);
+        self.focus_field(Field::Palette, window, cx);
+    }
+    /// Workspaces for the current game first, then the rest.
+    fn workspace_items(&self) -> Vec<PickItem> {
+        let game = self.context().game;
+        let mut items: Vec<_> = self
+            .custom
+            .entries
+            .iter()
+            .map(|w| {
+                let scope = w
+                    .game()
+                    .map(|g| g.to_string())
+                    .unwrap_or_else(|| "Any game".into());
+                PickItem {
+                    title: w.name.clone(),
+                    detail: if w.run.is_empty() {
+                        format!("Workspace · {scope}")
+                    } else {
+                        format!("Workspace · {scope} · {}", w.run)
+                    },
+                    action: Action::OpenCustom(w.id),
+                    game: w.game(),
+                }
+            })
+            .collect();
+        items.sort_by_key(|item| match item.action {
+            Action::OpenCustom(id) => !self.custom.get(id).is_some_and(|w| w.for_game(game)),
+            _ => true,
+        });
+        items
+    }
+    /// Every pane that can be added to a workspace, current game first.
+    fn pane_items(&self, id: u64) -> Vec<PickItem> {
+        use veyveytool_core::{custom::Slot, workspace::Feature};
+        let current = self.context().game;
+        let mut games = vec![current];
+        games.extend(
+            veyveytool_core::custom::GAMES
+                .into_iter()
+                .filter(|g| *g != current),
+        );
+        let mut items = vec![PickItem {
+            title: "Notes".into(),
+            detail: "Free-form text for this workspace".into(),
+            action: Action::AddSlot(id, Slot::Notes),
+            game: None,
+        }];
+        for game in games {
+            for section in Section::ALL
+                .into_iter()
+                .filter(|s| s.available(game) && !matches!(s, Section::Help | Section::Diagnostics))
+            {
+                let context = FeatureContext { game, section };
+                for pane in Feature::new(context).default_layout().values() {
+                    items.push(PickItem {
+                        title: format!("{} · {}", section.label(), pane.label()),
+                        detail: game.to_string(),
+                        action: Action::AddSlot(id, Slot::pane(context, pane)),
+                        game: Some(game),
+                    });
+                }
+            }
+        }
+        items
     }
     fn field_key(&self, context: FeatureContext, field: Field, window: &Window) -> String {
         format!(
@@ -961,7 +1583,10 @@ impl Desktop {
                 cx.subscribe_in(&state, window, move |this, state, event, window, cx| {
                     match event {
                         InputEvent::Change => {
-                            this.edit(context, field, state.read(cx).value().to_string())
+                            this.edit(context, field, state.read(cx).value().to_string());
+                            if matches!(field, Field::WorkspaceName(_) | Field::WorkspaceRun(_)) {
+                                this.schedule_custom_save(cx);
+                            }
                         }
                         InputEvent::PressEnter { .. } => match field {
                             Field::Palette => {
@@ -974,6 +1599,12 @@ impl Desktop {
                             }
                             Field::Hotkey => this.action(Action::ConfirmHotkey(false), window, cx),
                             Field::ActName => this.action(Action::ConfirmAct, window, cx),
+                            Field::PresetName => {
+                                this.action(Action::ConfirmPreset(context), window, cx)
+                            }
+                            Field::ImagePath(id) => {
+                                this.action(Action::ConfirmImage(id), window, cx)
+                            }
                             _ => {}
                         },
                         InputEvent::Focus => {
@@ -1029,10 +1660,44 @@ impl Desktop {
                 .get(index)
                 .cloned()
                 .unwrap_or_default(),
+            Field::PresetName => self.preset_name.clone().unwrap_or_default(),
+            Field::ImagePath(_) => self
+                .image_edit
+                .as_ref()
+                .map(|(_, path)| path.clone())
+                .unwrap_or_default(),
+            Field::WorkspaceName(id) => self
+                .custom
+                .get(id)
+                .map(|w| w.name.clone())
+                .unwrap_or_default(),
+            Field::WorkspaceRun(id) => self
+                .custom
+                .get(id)
+                .map(|w| w.run.clone())
+                .unwrap_or_default(),
+            Field::HotkeyCombo(index) => self
+                .hotkeys
+                .entries
+                .get(index)
+                .map(|h| h.combo.clone())
+                .unwrap_or_default(),
+            Field::HotkeyValue(index) => self
+                .hotkeys
+                .entries
+                .get(index)
+                .and_then(|h| h.value.clone())
+                .unwrap_or_default(),
             _ => self.workspace.feature().filter.clone(),
         };
         let placeholder = match field {
             Field::ActName => "Act name (empty to reset)",
+            Field::PresetName => "Layout name",
+            Field::ImagePath(_) => "Path to a PNG, JPG, GIF or SVG",
+            Field::WorkspaceName(_) => "Workspace name",
+            Field::WorkspaceRun(_) => "Run, e.g. Any% Glitchless",
+            Field::HotkeyCombo(_) => "Ctrl+Alt+F1",
+            Field::HotkeyValue(_) => "Value",
             Field::Hotkey => "Ctrl+Alt+F1 (empty to unbind)",
             Field::Palette => "Search features, games, commands…",
             Field::Control(_) => "Value",
@@ -1059,6 +1724,46 @@ impl Desktop {
             }
             return;
         }
+        match field {
+            Field::PresetName => {
+                if let Some(draft) = &mut self.preset_name {
+                    *draft = value;
+                }
+                return;
+            }
+            Field::ImagePath(_) => {
+                if let Some((_, draft)) = &mut self.image_edit {
+                    *draft = value;
+                }
+                return;
+            }
+            Field::WorkspaceName(id) => {
+                if let Some(workspace) = self.custom.get_mut(id) {
+                    workspace.name = value.chars().take(60).collect();
+                }
+                return;
+            }
+            Field::WorkspaceRun(id) => {
+                if let Some(workspace) = self.custom.get_mut(id) {
+                    workspace.run = value.trim().chars().take(60).collect();
+                }
+                return;
+            }
+            Field::HotkeyCombo(index) | Field::HotkeyValue(index) => {
+                if let Some(hotkey) = self.hotkeys.entries.get_mut(index) {
+                    if matches!(field, Field::HotkeyCombo(_)) {
+                        hotkey.combo = value.trim().into();
+                    } else {
+                        hotkey.value = (!value.trim().is_empty()).then(|| value.trim().into());
+                    }
+                }
+                if let Err(error) = self.hotkeys.save() {
+                    self.status = format!("Save hotkeys: {error:#}");
+                }
+                return;
+            }
+            _ => {}
+        }
         if matches!(field, Field::Palette) {
             if let Some(palette) = &mut self.palette {
                 palette.query = value;
@@ -1067,7 +1772,10 @@ impl Desktop {
                 if let Some(scroll) = self.scrolls.get("palette") {
                     scroll.set_offset(point(px(0.), px(0.)));
                 }
-                palette.matched = if palette.history {
+                palette.pick();
+                palette.matched = if palette.only_items {
+                    Vec::new()
+                } else if palette.history {
                     self.workspace
                         .history
                         .iter()
@@ -1126,8 +1834,10 @@ impl Desktop {
         enabled: bool,
         cx: &Context<Self>,
     ) -> Button {
+        let text = text.into();
+        // An empty label must stay unset so icon buttons render square.
         Button::new(id.into())
-            .label(text)
+            .when(!text.is_empty(), |button| button.label(text))
             .disabled(!enabled)
             .on_click(
                 cx.listener(move |this, _, window, cx| this.action(action.clone(), window, cx)),
@@ -1286,6 +1996,8 @@ impl Desktop {
                         && veyveytool_core::keybind::feature(*s).matches(key, modifiers)
                 })
                 .map(|s| Action::Go(Destination::Feature(s)))
+        } else if modifiers == Modifiers::CTRL && key == "p" {
+            Some(Action::WorkspacePicker)
         } else if modifiers == Modifiers::CTRL && key.len() == 1 {
             self.pins
                 .pins()
@@ -1477,7 +2189,7 @@ impl Render for Desktop {
 
 impl Desktop {
     fn local_key(&mut self, event: &KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) {
-        if event.keystroke.modifiers != gpui::Modifiers::default() {
+        if event.keystroke.modifiers != gpui::Modifiers::default() || self.typing(window, cx) {
             return;
         }
         let key = event.keystroke.key.as_str();
@@ -1557,6 +2269,102 @@ impl Desktop {
 }
 
 impl Desktop {
+    /// Popup menus hand focus back to their trigger when they close, so
+    /// fields opened from a menu are focused a moment later.
+    fn focus_after_menu(&mut self, field: Field, window: &mut Window, cx: &mut Context<Self>) {
+        cx.spawn_in(window, async move |this, cx| {
+            cx.background_executor()
+                .timer(std::time::Duration::from_millis(80))
+                .await;
+            let _ = this.update_in(cx, |this, window, cx| {
+                this.focus_field(field, window, cx);
+                cx.notify();
+            });
+        })
+        .detach();
+    }
+    /// Whether a text field or notes area has keyboard focus, so plain-key
+    /// shortcuts such as "/" and the arrow keys must not fire.
+    fn typing(&self, window: &Window, cx: &App) -> bool {
+        self.inputs
+            .values()
+            .any(|entry| entry.state.read(cx).focus_handle(cx).is_focused(window))
+            || self
+                .notes
+                .values()
+                .any(|entry| entry.state.read(cx).focus_handle(cx).is_focused(window))
+    }
+    /// Apply an image file as a workspace icon or (for `APP_ICON`) as the
+    /// app icon.
+    fn use_image(&mut self, id: u64, path: std::path::PathBuf) {
+        if id == APP_ICON {
+            match load_app_icon(&path) {
+                Ok((image, stored)) => {
+                    self.app_icon = image;
+                    self.status = match install_desktop_icon(&stored) {
+                        Some(note) => format!("Updated the app icon; {note}"),
+                        None => "Updated the app icon".into(),
+                    };
+                }
+                Err(error) => self.status = format!("App icon: {error:#}"),
+            }
+            return;
+        }
+        if let Some(workspace) = self.custom.get_mut(id) {
+            workspace.image = Some(path.to_string_lossy().into_owned());
+        }
+        self.save_custom();
+        self.status = "Updated workspace icon".into();
+    }
+    /// Briefly highlight the control a global hotkey just ran, if enabled.
+    fn hotkey_flash(&mut self) {
+        let Some((sequence, name)) = self.snapshot.hotkey.clone() else {
+            return;
+        };
+        if self.hotkey_seen.replace(sequence) == Some(sequence) {
+            return;
+        }
+        let Some(game) = self.snapshot.game else {
+            return;
+        };
+        let found = Section::ALL.into_iter().find_map(|section| {
+            catalog::controls(game, section)
+                .iter()
+                .position(|command| command.key() == Some(name.as_str()))
+                .map(|index| (section, index))
+        });
+        self.status = format!("Hotkey · {name}");
+        if self.hotkeys.flash
+            && let Some((section, index)) = found
+        {
+            self.landing = Some((
+                FeatureContext { game, section },
+                Some(index),
+                std::time::Instant::now(),
+            ));
+        }
+    }
+    fn save_custom(&mut self) {
+        if let Err(error) = veyveytool_core::custom::save(&self.custom) {
+            self.status = format!("Save workspaces: {error:#}");
+        }
+    }
+    /// Debounced save for typing in workspace names and notes.
+    pub(super) fn schedule_custom_save(&mut self, cx: &mut Context<Self>) {
+        self.custom_revision += 1;
+        let revision = self.custom_revision;
+        cx.spawn(async move |this, cx| {
+            cx.background_executor()
+                .timer(std::time::Duration::from_millis(400))
+                .await;
+            let _ = this.update(cx, |this, _| {
+                if this.custom_revision == revision {
+                    this.save_custom();
+                }
+            });
+        })
+        .detach();
+    }
     fn schedule_window_save(&mut self, cx: &mut Context<Self>) {
         self.window_revision += 1;
         let revision = self.window_revision;
@@ -1626,4 +2434,87 @@ impl Desktop {
                 .opacity((1. - t) * (0.4 + 0.6 * (t * std::f32::consts::TAU).cos().powi(2)))
         })
     }
+}
+
+/// Image-target id that means "the app icon" rather than a workspace.
+const APP_ICON: u64 = u64::MAX;
+
+fn default_app_icon() -> std::sync::Arc<Image> {
+    std::sync::Arc::new(Image::from_bytes(
+        ImageFormat::Png,
+        include_bytes!("../../assets/app-icon-64.png").to_vec(),
+    ))
+}
+
+fn image_format(path: &std::path::Path) -> Option<ImageFormat> {
+    let extension = path.extension()?.to_str()?.to_ascii_lowercase();
+    Some(match extension.as_str() {
+        "png" => ImageFormat::Png,
+        "jpg" | "jpeg" => ImageFormat::Jpeg,
+        "webp" => ImageFormat::Webp,
+        "gif" => ImageFormat::Gif,
+        "svg" => ImageFormat::Svg,
+        "bmp" => ImageFormat::Bmp,
+        _ => return None,
+    })
+}
+
+/// A custom app icon previously chosen in Settings.
+fn stored_app_icon() -> Option<std::sync::Arc<Image>> {
+    let dir = veyveytool_core::config::dir().ok()?.join("icons");
+    std::fs::read_dir(dir).ok()?.flatten().find_map(|entry| {
+        let path = entry.path();
+        let name = path.file_stem()?.to_str()?;
+        (name == "app-icon")
+            .then(|| image_format(&path))
+            .flatten()
+            .and_then(|format| {
+                Some(std::sync::Arc::new(Image::from_bytes(
+                    format,
+                    std::fs::read(&path).ok()?,
+                )))
+            })
+    })
+}
+
+/// Copy `source` into the config directory as the app icon and load it.
+fn load_app_icon(
+    source: &std::path::Path,
+) -> anyhow::Result<(std::sync::Arc<Image>, std::path::PathBuf)> {
+    let format = image_format(source)
+        .ok_or_else(|| anyhow::anyhow!("Use a PNG, JPG, WebP, GIF, SVG or BMP image"))?;
+    let bytes = std::fs::read(source)?;
+    let dir = veyveytool_core::config::dir()?.join("icons");
+    std::fs::create_dir_all(&dir)?;
+    for entry in std::fs::read_dir(&dir)?.flatten() {
+        if entry.file_name().to_string_lossy().starts_with("app-icon.") {
+            let _ = std::fs::remove_file(entry.path());
+        }
+    }
+    let stored = dir.join(format!("app-icon.{}", format.extension()));
+    if stored != source {
+        std::fs::write(&stored, &bytes)?;
+    }
+    Ok((
+        std::sync::Arc::new(Image::from_bytes(format, bytes)),
+        stored,
+    ))
+}
+
+/// Refresh the installed desktop icon when it is a PNG or SVG, so launchers
+/// match the in-app icon. Returns a note for the status bar.
+fn install_desktop_icon(path: &std::path::Path) -> Option<String> {
+    let home = std::path::PathBuf::from(std::env::var_os("HOME")?);
+    let entry = home.join(".local/share/applications/veyveytool.desktop");
+    if !entry.is_file() {
+        return Some("run `mise run install:desktop` to use it in launchers".into());
+    }
+    let target = match image_format(path)? {
+        ImageFormat::Png => home.join(".local/share/icons/hicolor/256x256/apps/veyveytool.png"),
+        ImageFormat::Svg => home.join(".local/share/icons/hicolor/scalable/apps/veyveytool.svg"),
+        _ => return Some("launchers keep the old icon (use a PNG or SVG for those)".into()),
+    };
+    std::fs::create_dir_all(target.parent()?).ok()?;
+    std::fs::copy(path, &target).ok()?;
+    Some("launchers update after their icon cache refreshes".into())
 }

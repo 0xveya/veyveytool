@@ -4,11 +4,7 @@ version = "0.1.0"
 edition = "2024"
 publish = false
 
-[features]
-terminal = ["dep:gubtool-tui"]
-
 [dependencies]
-gubtool-tui = { workspace = true, optional = true }
 bitflags = "2"
 anyhow = "1"
 clap = { version = "4.6", features = ["derive"] }
@@ -19,6 +15,6 @@ tempfile = "3"
 dirs = "6"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
-base64 = "0.22"
-flate2 = "1"
+veyveytool-hotkeys = { path = "../hotkeys" }
+veyveytool-workspaces = { path = "../workspaces" }
 toml = "1"
