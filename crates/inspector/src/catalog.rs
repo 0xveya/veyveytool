@@ -190,11 +190,36 @@ impl Catalog {
         if let Ok(chr) = q.parse::<u32>() {
             return self.enemy(chr);
         }
-        let q = query.to_lowercase();
+        let q = query.trim().to_lowercase();
+        // Exact names beat word starts beat substrings; bosses and shorter
+        // names win ties ("gundyr" -> Iudex Gundyr, not a mention elsewhere).
+        let rank = |name: &str| -> Option<u8> {
+            let n = name.to_lowercase();
+            if n == q {
+                Some(0)
+            } else if n
+                .split(|c: char| !c.is_alphanumeric())
+                .any(|w| w.starts_with(&q))
+            {
+                Some(1)
+            } else if n.contains(&q) {
+                Some(2)
+            } else {
+                None
+            }
+        };
         self.enemies
             .iter()
-            .filter(|e| e.names.iter().any(|n| n.to_lowercase().contains(&q)))
-            .min_by_key(|e| (!e.boss, e.names.iter().map(|n| n.len()).min()))
+            .filter_map(|e| {
+                let best = e
+                    .names
+                    .iter()
+                    .filter_map(|n| rank(n).map(|r| (r, n.len())))
+                    .min()?;
+                Some((best.0, !e.boss, best.1, e))
+            })
+            .min_by_key(|(r, not_boss, len, e)| (*r, *not_boss, *len, e.chr))
+            .map(|(.., e)| e)
     }
 
     pub fn battle_script(&self, battle_id: u32) -> Option<&(String, String)> {

@@ -18,6 +18,8 @@ fn key(game: Game, section: Section, index: usize) -> (String, usize) {
 pub(super) struct Mock {
     attached: bool,
     values: HashMap<(String, usize), String>,
+    /// The act a Practice/Repeat request asked for, shown as repeating.
+    repeating: Option<u32>,
 }
 
 impl Mock {
@@ -25,6 +27,7 @@ impl Mock {
         Self {
             attached: true,
             values: HashMap::new(),
+            repeating: None,
         }
     }
 
@@ -112,7 +115,7 @@ impl Mock {
                 vec![3000, 3010, 3020]
             },
             battle_id: Some(if game == Game::DarkSouls1 { 224000 } else { 1 }),
-            repeating_act: None,
+            repeating_act: self.repeating,
             timer: Some(12.4),
             last_act: Some("3010".into()),
             animation: Some("Attack 3010".into()),
@@ -141,6 +144,13 @@ impl Mock {
             Request::Detach => {
                 self.attached = false;
                 "Mock: detached".into()
+            }
+            Request::Ds1Practice(veyveytool_core::ds1_practice::Action::RepeatAct(act)) => {
+                self.repeating = *act;
+                match act {
+                    Some(a) => format!("Mock: repeating act {a}"),
+                    None => "Mock: stopped repeating".into(),
+                }
             }
             Request::Control {
                 section,
