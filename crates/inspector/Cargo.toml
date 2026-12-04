@@ -3,6 +3,7 @@ name = "veyveytool-inspector"
 version = "0.1.0"
 edition = "2024"
 publish = false
+license = "GPL-3.0-or-later"
 description = "Enemy and boss inspector: AI scripts, flowcharts and animation events read straight from installed FromSoftware games"
 
 [features]

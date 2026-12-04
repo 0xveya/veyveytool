@@ -3,6 +3,7 @@ name = "veyveytool-tae"
 version = "0.1.0"
 edition = "2024"
 publish = false
+license = "GPL-3.0-or-later"
 description = "FromSoftware TAE animation event files (DS1/DSR, DS2, DS3, Sekiro, Elden Ring) with Dark Souls event names"
 
 [dependencies]

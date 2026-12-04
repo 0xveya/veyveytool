@@ -3,6 +3,7 @@ name = "veyveytool-notes"
 version = "0.1.0"
 edition = "2024"
 publish = false
+license = "GPL-3.0-or-later"
 description = "Strategy notes attached to bosses, acts and attacks, with references, images, videos and shareable bundles"
 
 [dependencies]

@@ -3,6 +3,7 @@ name = "veyveytool-formats"
 version = "0.1.0"
 edition = "2024"
 publish = false
+license = "GPL-3.0-or-later"
 description = "FromSoftware container formats: byte reader, DCX compression and BND3/BND4 binders"
 
 [features]

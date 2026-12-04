@@ -3,6 +3,7 @@ name = "veyveytool-luadec"
 version = "0.1.0"
 edition = "2024"
 publish = false
+license = "GPL-3.0-or-later"
 description = "Lua 5.0 bytecode decompiler (Demon's Souls, Dark Souls/DSR AI scripts) with control-flow flowcharts"
 
 [dependencies]

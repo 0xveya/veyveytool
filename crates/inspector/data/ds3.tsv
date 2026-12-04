@@ -1,251 +1,27 @@
-# chr id (four digits)	names; generated from soulsmods/Paramdex NpcParam row names
-1000	Bonfire
-1070	Skeleton
-1071	Overgrown Skeleton
-1072	Skeleton
-1073	Skeleton
-1090	Pus of Man
-1091	Pus of Man
-1092	Pus of Man
-1093	Pus of Man
-1100	Hollow Soldier
-1101	Hollow Soldier
-1102	Hollow Soldier
-1103	Hollow Soldier
-1104	Hollow Soldier
-1105	Large Hollow Soldier
-1106	Large Hollow Soldier
-1107	Large Hollow Soldier
-1130	Rotten Slug
-1170	Carthus Swordsman
-1171	Carthus Swordsman
-1180	Carthus Swordsman
-1181	Carthus Swordsman
-1190	Cathedral Knight
-1191	Cathedral Knight
-1200	Hollow Slave
-1201	Hollow Slave
-1202	Hollow Slave
-1203	Hollow Slave
-1205	Hollow Slave
-1210	Ghru
-1211	Smouldering Ghru
-1220	Infested Corpse
-1221	Infested Corpse
-1230	Cathedral Evangelist
-1231	Cathedral Evangelist
-1232	Cathedral Evangelist
-1233	Cathedral Evangelist
-1240	Peasant Hollow
-1241	Jailer Hollow
-1250	Cathedral Grave Warden
-1251	Cathedral Grave Warden
-1260	Hollow Manservant
-1261	Hollow Manservant
-1280	Lothric Knight
-1281	Lothric Knight
-1282	Lothric Knight
-1283	Overgrown Lothric Knight
-1290	Winged Knight
-1291	Winged Knight
-1294	Winged Knight
-1295	Winged Knight
-1300	Black Knight
-1301	Black Knight
-1306	Black Knight
-1307	Black Knight
-1310	Boreal Outrider Knight|Dark Knight Beast Ojo 1 -- ダークナイトビースト　王城1
-1311	Boreal Outrider Knight
-1312	Boreal Outrider Knight
+# chr id (four digits)	names; boss models of Dark Souls III, written for veyveytool (GPL-3.0)
 1320	Crystal Sage
-1321	Crystal Sage
-1340	Archive Scholar
-1350	Irithyllian Slave
-1360	Lycanthrope
-1361	Lycanthrope
-1370	Lycanthrope Hunter
-1380	Serpent-man Summoner
-1390	Serpent-man
-1391	Giant Serpent-man
-1400	Fire Keeper
-1410	Silver Knight
-1411	Silver Knight
-1430	Undead Cleric 1|Undead Cleric 2|Undead Cleric 3|Undead Cleric 4
-1431	Undead Cleric 1|Undead Cleric 2|Undead Cleric 3|Undead Cleric 4
-1440	Devout of the Deep #1|Devout of the Deep #2|Devout of the Deep #3|Devout of the Deep #4
-1441	Sage Prentice #1|Sage Prentice #2|Sage Prentice #3|Sage Prentice #4
-1442	Lothric Priest
-1443	Lothric Priest
-1445	Large Devout of the Deep #1|Large Devout of the Deep #2
-1446	Sage's Devout
-1450	Ludleth of Courland
-1470	Bonewheel Skeleton
-1471	Bonewheel Skeleton
-1480	Irithyll Knight
-1490	Irithyll Knight
-2020	Undead Dog|Large Undead Dog
-2021	Small Undead Dog
-2022	Undead Dog
-2023	Undead Dog
-2024	Undead Dog
-2030	Pontiff Knight
-2040	Monstrosity of Sin
-2060	Writhing Infested Corpse
-2061	Writhing Infested Corpse
-2070	Wretch
-2080	Pregnant Undead Dog
-2081	Pregnant Undead Dog
 2090	Oceiros, the Consumed King
-2100	Sewer Centipede
-2101	Sewer Centipede
-2102	Sewer Centipede
-2110	Hound-rat
-2111	Hound-rat
-2112	Hound-rat
-2113	Hound-rat
-2120	Mimic
-2121	Mimic|Mimic _ Exorcist Ojo 2 -- ミミック_エクソシスト　王城2
-2122	Mimic
-2123	Mimic|Mimic _ Exorcist Dungeon -- ミミック_エクソシスト　地下牢
-2124	Mimic
-2126	Mimic
-2130	Writhing Rotten Flesh
-2131	Writhing Rotten Flesh
-2132	Smouldering Rotten Flesh
-2140	Basilisk
-2141	Basilisk
-2142	Basilisk
-2150	Crystal Lizard
-2151	Crystal Lizard Town -- 結晶トカゲ　街
-2152	Crystal Lizard Ojo 2 -- 結晶トカゲ　王城2
-2153	Crystal Lizard Ojo 3 -- 結晶トカゲ　王城3
-2154	Crystal Lizard Bridge -- 結晶トカゲ　橋
-2155	Crystal Lizard Anole -- 結晶トカゲ　アノール
-2156	Crystal Lizard Dungeon -- 結晶トカゲ　地下牢
-2157	Crystal Lizard Poison Swamp -- 結晶トカゲ  毒沼
-2158	Crystal Lizard Cathedral Church -- 結晶トカゲ　聖堂教会
-2159	Crystal Lizard Dungeon -- 結晶トカゲ　ダンジョン|Crystal Lizard Base -- 結晶トカゲ　拠点
-2160	Yoel of Londor|Londor Pilgrim|Stone-humped Hag
-2161	Londor Pilgrim
-2170	Company Captain Yorshka
-2180	Grub
-2181	Grub
-2190	Gargoyle
-2191	Gargoyle
-2200	Carthus Sandworm
-2210	Corvian
-2211	Corvian
-2212	Corvian
-2213	Corvian
-2214	Corvian
-2215	Corvian|Dying Corvian
-2230	Jailer|Jailer Handmaid
 2240	Vordt of the Boreal Valley
-2250	Sulyvahn's Beast
-2260	Ballista
-2270	Giant Crab
-2271	Lesser Crab
-2280	Giant Rat
-2281	Giant Rat
-2282	Giant Rat
-2290	Irithyll Dog
-2291	Irithyll Dog
-3020	Giant Slave|Tower Giant
-3021	Massive Giant Slave
-3040	Abyss Watcher
+3040	Abyss Watchers
 3050	Old Demon King
-3060	Demon
-3061	Demon
-3070	Demon Cleric
-3071	Demon Cleric
-3080	Pilgrim Butterfly
-3090	Caged Hollow
-3091	Caged Hollow
-3100	Ravenous Crystal Lizard
-3102	Ravenous Crystal Lizard
-3103	Ravenous Crystal Lizard
-3104	Ravenous Crystal Lizard
-3105	Ravenous Crystal Lizard
-3106	Ravenous Crystal Lizard
-3110	Deep Acursed
-3111	Deep Acursed
-3112	Deep Acursed
-3120	Elder Ghru
 3140	Ancient Wyvern
-3141	Ancient Wyvern
 3160	Dragonslayer Armour
-3170	Darkwraith
-3171	Darkwraith
-3190	Blacksmith Andre
-3200	Shrine Handmaid
-3201	Shrine Handmaid
-3210	Poisonhorn Bug
-3211	Poisonhorn Bug
-3220	Rock Lizard
-3230	Demon Statue
-3250	High Priestess Emma
 5010	Nameless King
 5020	Demon in Pain|Demon from Below
-5030	King of the Storm
-5110	Corrupted Gundyr
+5110	Iudex Gundyr
 5111	Champion Gundyr
-5120	Corrupted Gundyr
 5140	Pontiff Sulyvahn
 5150	Aldrich, Devourer of Gods
 5160	High Lord Wolnir
 5180	Curse-rotted Greatwood
-5200	Stray Demon
-5210	Rosaria, Mother of Rebirth
 5220	Deacons of the Deep
-5221	Fat Deacon
-5222	Tall Deacon
-5223	Deacon
-5225	Fat Deacon
-5226	Tall Deacon
-5227	Deacon
-5240	Irithyll Fire Witch
 5250	Lorian, Elder Prince
 5251	Lothric, Younger Prince
 5260	Yhorm the Giant
 5270	Dancer of the Boreal Valley
 5280	Soul of Cinder
-6000	Farron Follower
 6010	Father Ariandel
 6020	Sister Friede
-6030	Gravetender's Greatwolf
-6040	Wolf
-6050	Skittish Wolf
-6060	Tree Woman
-6070	Corvian Knight
-6080	Corvian Villager
-6081	Corvian Villager
-6090	Giant Fly
-6100	Millwood Knight
-6120	Painting Woman
-6121	Painting Woman
-6130	Great Crab
+6030	Champion's Gravetender
 6200	Slave Knight Gael
-6201	Slave Knight Gael
 6210	Darkeater Midir
-6211	Darkeater Midir
-6230	Murkman
-6231	Crawling Murkman
-6232	Murkman Spirit
-6240	Pilgrim Pulpa
-6250	Pilgrim Angel
-6260	Ringed Knight
-6261	Ringed Knight
-6270	Hollow Vagabond
-6280	Judicator
-6290	Hollow Cleric
-6300	Mad Pilgrim
-6310	Filianore
-6320	Harald Knight
-6330	Big Locust
-6331	Small Locust
-8902	Start Game -- ゲーム開始|Ojo 1 -- 王城１|City of Towers -- 塔の街|Mori 1 (first half) -- 森１（前半）
-8903	Base -- 拠点|End of game -- ゲーム終了
-8909	Enemy character for E3 -- E3用敵キャラ
-8910	ID Book -- ID予約
-9000	Sound character -- 音出し用キャラ
-9501	Black Knight Default -- 黒騎士デフォルト

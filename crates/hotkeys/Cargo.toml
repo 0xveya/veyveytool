@@ -3,6 +3,7 @@ name = "veyveytool-hotkeys"
 version = "0.1.0"
 edition = "2024"
 publish = false
+license = "GPL-3.0-or-later"
 description = "Detect the desktop (niri, Hyprland, KDE, GNOME, Windows) and register global hotkeys with it"
 
 [dependencies]

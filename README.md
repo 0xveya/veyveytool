@@ -437,3 +437,15 @@ A dead endpoint or lost response never triggers independent attachment or an
 automatic mutation retry. An error reports the endpoint to recover, or asks you
 to inspect the game when a command's outcome is unknown. Endpoints are authenticated
 loopback connections with private descriptors, removed when the workspace closes.
+
+## License
+
+veyveytool is free software under the GNU General Public License, version 3 or
+(at your option) any later version; see [`LICENSE`](LICENSE). It links the GPL-3.0
+gubtool fork, and parts of the archive, FLVER and Havok readers follow the
+GPL-3.0 projects Nuxe, SoulsFormats, SoulsAssetPipeline and DSAnimStudio.
+Bundled third-party data keeps its own compatible license: BinderKeys' keys and
+filename lists (Apache-2.0, `crates/unpacker/data/binder-keys`). Enemy names come
+from the gubtool fork (Elden Ring, Dark Souls II) or tables written for this
+project (Dark Souls, Dark Souls III bosses). Dependencies are MIT, Apache-2.0,
+BSD, ISC, Zlib, Unicode, MPL-2.0 or dual-licensed with one of them.
