@@ -70,9 +70,21 @@ fn file_bytes(data: &[u8], offset: u64, size: u64, flags: u8) -> Result<Vec<u8>>
     }
 }
 
+/// Read a split binder: a BHF3 header (e.g. a `.chrtpfbhd` inside a DS1
+/// chrbnd) whose files live in a separate BDT (`.chrtpfbdt`).
+pub fn read_split(header: &[u8], body: &[u8]) -> Result<Vec<BinderFile>> {
+    let header = dcx::decompress(header)?;
+    ensure!(header.starts_with(b"BHF3"), "not a BHF3 header");
+    read_bnd3_from(&header, body, b"BHF3")
+}
+
 fn read_bnd3(data: &[u8]) -> Result<Vec<BinderFile>> {
+    read_bnd3_from(data, data, b"BND3")
+}
+
+fn read_bnd3_from(data: &[u8], body: &[u8], magic: &[u8]) -> Result<Vec<BinderFile>> {
     let mut r = Reader::new(data);
-    r.magic(b"BND3")?;
+    r.magic(magic)?;
     r.skip(8)?; // version
     let bit_big_endian = r.u8_at(0xE)? != 0;
     let format = read_format(r.u8()?, bit_big_endian);
@@ -108,7 +120,7 @@ fn read_bnd3(data: &[u8]) -> Result<Vec<BinderFile>> {
         files.push(BinderFile {
             id,
             name,
-            data: file_bytes(data, offset, compressed_size, flags)?,
+            data: file_bytes(body, offset, compressed_size, flags)?,
         });
     }
     Ok(files)

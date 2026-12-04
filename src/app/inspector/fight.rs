@@ -6,10 +6,13 @@ use super::*;
 use veyveytool_inspector::Situation;
 use veyveytool_inspector::fight::{Band, Odds, Outcome, Step, human};
 
+/// An act, its plan and (when it sets AI memory) the next pick.
+type ActPlan = (u32, Vec<Outcome>, Option<(BTreeMap<i64, f64>, Odds)>);
+
 pub(in crate::app) struct FightResults {
     odds: Odds,
     bands: Vec<Band>,
-    plans: Vec<(u32, Vec<Outcome>, Option<(BTreeMap<i64, f64>, Odds)>)>,
+    plans: Vec<ActPlan>,
     after: Vec<Outcome>,
     memory: Vec<i64>,
 }
@@ -73,10 +76,10 @@ impl Desktop {
         let fight = self.fight_for(title, data, script);
         let sit = self.situation();
         let key = format!("{title:?}/{}/{script}/{sit:?}", data.enemy.chr);
-        if let Some((k, r)) = &self.inspector.fight_cache {
-            if *k == key {
-                return r.clone();
-            }
+        if let Some((k, r)) = &self.inspector.fight_cache
+            && *k == key
+        {
+            return r.clone();
         }
         let odds = fight.odds(&sit);
         let bands = fight.bands(&sit, 20.0, 0.5);
@@ -114,7 +117,22 @@ impl Desktop {
         _window: &mut Window,
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        let fight = self.fight_for(title, data, script_index);
+        let mut fight = self.fight_for(title, data, script_index);
+        let mut script_index = script_index;
+        let mut redirected = None;
+        if !fight.has_activate() {
+            // Battle entry scripts often only hand off to a sub-goal script
+            // (DS3's 511000_battle -> Gunda_battle): show the first with acts.
+            for i in 0..data.scripts.len() {
+                let candidate = self.fight_for(title, data, i);
+                if candidate.has_activate() {
+                    redirected = Some(data.scripts[script_index].file.clone());
+                    fight = candidate;
+                    script_index = i;
+                    break;
+                }
+            }
+        }
         let script = &data.scripts[script_index];
         if !fight.has_activate() {
             return column()
@@ -261,6 +279,15 @@ impl Desktop {
         }
         // Acts with their plans.
         let mut acts = column().gap_1p5().p_2();
+        if let Some(from) = &redirected {
+            acts = acts.child(
+                muted(format!(
+                    "{from} hands off to {}; showing its acts.",
+                    script.file
+                ))
+                .text_size(px(11.)),
+            );
+        }
         acts = acts.child(
             row()
                 .gap_2()

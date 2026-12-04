@@ -20,7 +20,12 @@ viewer3d = ["inspector", "veyveytool-inspector?/viewer3d", "dep:image"]
 # the inspector. Without it only loose installs (Dark Souls Remastered).
 unpacker = ["dep:veyveytool-unpacker", "veyveytool-inspector?/archives"]
 # Pure-Rust Oodle Kraken decompression for Sekiro/Elden Ring files.
-oodle = ["dep:veyveytool-formats", "veyveytool-formats/oodle"]
+oodle = [
+    "dep:veyveytool-formats",
+    "veyveytool-formats/oodle",
+    "veyveytool-formats/zstd",
+    "veyveytool-inspector?/oodle",
+]
 # Compile BinderKeys' archive keys and filename dictionaries into the binary.
 bundled-keys = ["veyveytool-unpacker?/bundled-keys", "veyveytool-inspector?/bundled-keys"]
 

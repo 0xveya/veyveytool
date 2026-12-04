@@ -50,6 +50,9 @@ pub struct Vertex {
 pub struct Mesh {
     /// Material name; `#NN#` prefixes name a model mask group.
     pub material: String,
+    /// Material definition path (`.mtd`, or Elden Ring's `.matxml` whose
+    /// `.matbin` lists the textures).
+    pub mtd: String,
     /// `(type, path)` of the material's textures (`g_Diffuse`, `…_a.tif`).
     pub textures: Vec<(String, String)>,
     pub dynamic: bool,
@@ -150,9 +153,10 @@ impl Flver {
         let mut materials = Vec::with_capacity(materials_n);
         for _ in 0..materials_n {
             let name = text(r.u32_at(at)? as usize);
+            let mtd = text(r.u32_at(at + 4)? as usize);
             let tex_count = r.u32_at(at + 8)? as usize;
             let tex_index = r.u32_at(at + 12)? as usize;
-            materials.push((name, tex_index, tex_count));
+            materials.push((name, mtd, tex_index, tex_count));
             at += 0x20;
         }
         let mut bones = Vec::with_capacity(bones_n);
@@ -412,10 +416,11 @@ impl Flver {
                 }
                 triangles.retain(|t| t.iter().all(|i| (*i as usize) < count));
             }
-            let (material, tex_index, tex_count) =
+            let (material, mtd, tex_index, tex_count) =
                 materials.get(m.material).cloned().unwrap_or_default();
             meshes.push(Mesh {
                 material,
+                mtd,
                 textures: textures
                     .iter()
                     .skip(tex_index)

@@ -16,7 +16,7 @@ fn main() -> anyhow::Result<()> {
     let p = GameParams::from_binder(&data, layout)?;
     let chr: u32 = a[2].parse()?;
     let var = p.behavior_variation(chr);
-    println!("variation {var}");
+    println!("variation {var}, draw mask {:?}", p.draw_mask(chr));
     for j in &a[3..] {
         println!("judge {j}: {:?}", p.behavior(var, j.parse()?));
     }

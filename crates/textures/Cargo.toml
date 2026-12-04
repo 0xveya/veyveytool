@@ -10,3 +10,6 @@ description = "FromSoftware TPF texture packs and their DDS textures decoded to 
 anyhow = "1"
 texture2ddecoder = "0.1"
 veyveytool-formats = { path = "../formats", default-features = false }
+
+[dev-dependencies]
+veyveytool-formats = { path = "../formats" }

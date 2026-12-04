@@ -22,6 +22,8 @@ pub use veyveytool_viewport::HitShape;
 
 pub struct Model {
     pub rig: Rig,
+    /// Mask groups shown by default: NpcParam's display mask, else a guess.
+    pub default_masks: Vec<u8>,
     /// Attack params of the game and this model's behavior variation.
     pub params: Option<(std::sync::Arc<GameParams>, i32)>,
     pub source: String,
@@ -71,6 +73,32 @@ impl Model {
 }
 
 impl Catalog {
+    /// Elden Ring's material definitions (`allmaterial*.matbinbnd.dcx`): matbin base
+    /// name -> albedo texture base name. Read once.
+    pub fn matbins(&self) -> &std::collections::HashMap<String, String> {
+        self.matbins.get_or_init(|| {
+            let mut out = std::collections::HashMap::new();
+            let files = [
+                "/material/allmaterial.matbinbnd.dcx",
+                "/material/allmaterial_dlc01.matbinbnd.dcx",
+                "/material/allmaterial_dlc02.matbinbnd.dcx",
+            ]
+            .iter()
+            .filter_map(|p| self.source().read(p).and_then(binder).ok())
+            .flatten();
+            for f in files {
+                let name = f.file_name().to_lowercase();
+                let Some(base) = name.strip_suffix(".matbin") else {
+                    continue;
+                };
+                if let Some(albedo) = veyveytool_textures::matbin_albedo(&f.data) {
+                    out.insert(base.to_owned(), albedo);
+                }
+            }
+            out
+        })
+    }
+
     /// The game's attack params (DSR GameParam, DS3 Data0.bdt, Elden Ring
     /// regulation.bin), read once.
     pub fn params(&self) -> Option<std::sync::Arc<GameParams>> {
@@ -106,6 +134,29 @@ impl Catalog {
             })
             .clone()
     }
+}
+
+/// TPFs of a model: in its binder, and DS1's split `.chrtpfbhd`/`.chrtpfbdt`.
+fn texture_packs(src: &dyn crate::Source, model: &str, files: &[bnd::BinderFile]) -> Vec<Vec<u8>> {
+    let mut packs: Vec<Vec<u8>> = files
+        .iter()
+        .filter(|f| f.name.to_lowercase().contains(".tpf"))
+        .map(|f| f.data.clone())
+        .collect();
+    if let Some(header) = files
+        .iter()
+        .find(|f| f.name.to_lowercase().ends_with(".chrtpfbhd"))
+        && let Ok(body) = src.read(&format!("/chr/{model}.chrtpfbdt"))
+        && let Ok(split) = bnd::read_split(&header.data, &body)
+    {
+        packs.extend(
+            split
+                .into_iter()
+                .filter(|f| f.name.to_lowercase().contains(".tpf"))
+                .map(|f| f.data),
+        );
+    }
+    packs
 }
 
 impl Catalog {
@@ -145,17 +196,37 @@ impl Catalog {
         let flver = veyveytool_viewport::Flver::parse(&flver_data)?;
         // Textures: packs in the model binder, then the first texture binder.
         let mut dds = std::collections::HashMap::new();
-        let mut packs: Vec<Vec<u8>> = model_files
-            .iter()
-            .filter(|f| f.name.to_lowercase().ends_with(".tpf"))
-            .map(|f| f.data.clone())
-            .collect();
+        let mut packs = texture_packs(src, &name, &model_files);
+        // Models that borrow another model's textures (DSR's Asylum Demon
+        // uses c2239's): load that model's packs too.
+        let mut borrowed: Vec<String> = Vec::new();
+        for mesh in &flver.meshes {
+            for (_, path) in &mesh.textures {
+                let lower = path.to_lowercase().replace('\\', "/");
+                if let Some(rest) = lower.split("/chr/").nth(1) {
+                    let other = rest.split('/').next().unwrap_or("");
+                    if other.len() == 5
+                        && other.starts_with('c')
+                        && other != name
+                        && !borrowed.contains(&other.to_owned())
+                    {
+                        borrowed.push(other.to_owned());
+                    }
+                }
+            }
+        }
+        for other in borrowed {
+            let path = format!("/chr/{other}.chrbnd.dcx");
+            if let Ok(files) = src.read(&path).and_then(binder) {
+                packs.extend(texture_packs(src, &other, &files));
+            }
+        }
         if let Some(path) = texture_binders.iter().find(|p| src.exists(p)) {
             match src.read(path).and_then(binder) {
                 Ok(files) => packs.extend(
                     files
                         .into_iter()
-                        .filter(|f| f.name.to_lowercase().ends_with(".tpf"))
+                        .filter(|f| f.name.to_lowercase().contains(".tpf"))
                         .map(|f| f.data),
                 ),
                 Err(e) => notes.push(format!("Textures: {e:#}")),
@@ -233,7 +304,12 @@ impl Catalog {
             }
         }
         let mut rig = Rig::new(flver, skeleton);
-        if rig.attach_textures(&dds, &name, 512) == 0 && !dds.is_empty() {
+        let hints = if self.title == Title::EldenRing {
+            self.matbins().clone()
+        } else {
+            Default::default()
+        };
+        if rig.attach_textures_with(&dds, &name, 512, &hints) == 0 && !dds.is_empty() {
             notes.push("No textures matched the model's materials.".into());
         }
         let params = self.params().map(|p| {
@@ -243,7 +319,13 @@ impl Catalog {
         if params.is_none() && self.title != Title::DarkSouls2Scholar {
             notes.push("Attack params could not be read; hitboxes are unavailable.".into());
         }
+        let default_masks = params
+            .as_ref()
+            .and_then(|(p, _)| p.draw_mask(chr))
+            .filter(|m| !m.is_empty())
+            .unwrap_or_else(|| rig.default_masks());
         Ok(Model {
+            default_masks,
             params,
             rig,
             source: flver_path,

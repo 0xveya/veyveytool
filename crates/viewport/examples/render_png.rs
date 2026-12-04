@@ -103,7 +103,9 @@ fn main() -> anyhow::Result<()> {
     let overlay = Overlay {
         hitboxes,
         player: Some((3.0, 30.0)),
-        masks: rig.default_masks(),
+        masks: std::env::var("MASKS")
+            .map(|m| m.split(',').map(|x| x.parse().unwrap()).collect())
+            .unwrap_or_else(|_| rig.default_masks()),
         ..Default::default()
     };
     let fracs: Vec<f32> = std::env::var("FRACS")

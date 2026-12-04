@@ -76,6 +76,7 @@ pub(in crate::app) enum View3dAction {
     Skeleton(bool),
     Textures(bool),
     Hitboxes(bool),
+    Effects(bool),
     Rings(bool),
     Mask(u8, bool),
     ResetCamera,
@@ -202,6 +203,7 @@ impl Desktop {
             View3dAction::Skeleton(on) => v.overlay.skeleton = on,
             View3dAction::Textures(on) => v.overlay.textures = on,
             View3dAction::Hitboxes(on) => v.show_hitboxes = on,
+            View3dAction::Effects(on) => v.overlay.effects = on,
             View3dAction::Rings(on) => {
                 v.overlay.rings = if on {
                     vec![2.0, 4.0, 6.0, 8.0]
@@ -249,7 +251,7 @@ impl Desktop {
             }
         };
         if self.inspector.view3d.view_of != Some((title, chr)) {
-            let masks = model.rig.default_masks();
+            let masks = model.default_masks.clone();
             self.inspector.view3d.camera = Camera::fit(model.rig.bounds(&masks));
             self.inspector.view3d.overlay.masks = masks;
             self.inspector.view3d.view_of = Some((title, chr));
@@ -543,6 +545,17 @@ impl Desktop {
                 )
                 .xsmall()
                 .tooltip("Attack hitboxes while they are active, like DSAnimStudio"),
+            )
+            .child(
+                self.chip(
+                    "m3d-effects",
+                    "Effects",
+                    InspectorAction::View3d(View3dAction::Effects(!v.overlay.effects)),
+                    v.overlay.effects,
+                    cx,
+                )
+                .xsmall()
+                .tooltip("Effect meshes such as weapon-art petals and glows"),
             )
             .child(
                 self.chip(

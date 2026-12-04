@@ -80,26 +80,57 @@ impl Rig {
         model: &str,
         max: u32,
     ) -> usize {
+        self.attach_textures_with(dds, model, max, &HashMap::new())
+    }
+
+    /// Like [`Rig::attach_textures`], with albedo names by material
+    /// definition base name first (Elden Ring MATBINs).
+    pub fn attach_textures_with(
+        &mut self,
+        dds: &HashMap<String, Vec<u8>>,
+        model: &str,
+        max: u32,
+        hints: &HashMap<String, String>,
+    ) -> usize {
         let mut decoded: HashMap<String, Option<Arc<Texture>>> = HashMap::new();
         let model = model.to_lowercase();
         let mut count = 0;
+        // Last resort for unnamed materials: the model's body/largest albedo.
+        let fallback = [format!("{model}_body_a"), format!("{model}_a")]
+            .into_iter()
+            .find(|k| dds.contains_key(k) || dds.contains_key(&format!("{k}_l")))
+            .or_else(|| {
+                dds.iter()
+                    .filter(|(k, _)| {
+                        k.starts_with(model.as_str()) && k.ends_with("_a") && !k.contains("arts")
+                    })
+                    .max_by_key(|(_, v)| v.len())
+                    .map(|(k, _)| k.clone())
+            });
         for (i, mesh) in self.flver.meshes.iter().enumerate() {
-            let mut candidates: Vec<String> = mesh
-                .textures
-                .iter()
-                .filter(|(kind, path)| {
-                    let k = kind.to_lowercase();
-                    (k.contains("diffuse") || k.contains("albedo") || k.ends_with("_a"))
-                        && !path.is_empty()
-                })
-                .map(|(_, path)| {
-                    let base = path.rsplit(['\\', '/']).next().unwrap_or(path);
-                    base.rsplit_once('.')
-                        .map(|(b, _)| b)
-                        .unwrap_or(base)
-                        .to_lowercase()
-                })
-                .collect();
+            let mtd = mesh.mtd.rsplit(['\\', '/']).next().unwrap_or(&mesh.mtd);
+            let mtd = mtd
+                .rsplit_once('.')
+                .map(|(b, _)| b)
+                .unwrap_or(mtd)
+                .to_lowercase();
+            let mut candidates: Vec<String> = hints.get(&mtd).cloned().into_iter().collect();
+            candidates.extend(
+                mesh.textures
+                    .iter()
+                    .filter(|(kind, path)| {
+                        let k = kind.to_lowercase();
+                        (k.contains("diffuse") || k.contains("albedo") || k.ends_with("_a"))
+                            && !path.is_empty()
+                    })
+                    .map(|(_, path)| {
+                        let base = path.rsplit(['\\', '/']).next().unwrap_or(path);
+                        base.rsplit_once('.')
+                            .map(|(b, _)| b)
+                            .unwrap_or(base)
+                            .to_lowercase()
+                    }),
+            );
             let mat = mesh.material.to_lowercase();
             let mat = match mat.strip_prefix('#').and_then(|r| r.split_once('#')) {
                 Some((_, rest)) => rest.trim_start_matches('_').to_owned(),
@@ -117,6 +148,16 @@ impl Rig {
             if mat.contains("cloak") || mat.contains("cloth") {
                 candidates.push(format!("{model}_cloth_a"));
             }
+            // A texture named after a word of the material (hair -> hair2_a).
+            for t in tokens.iter().filter(|t| t.len() >= 4) {
+                if let Some(k) = dds
+                    .keys()
+                    .find(|k| k.starts_with(model.as_str()) && k.ends_with("_a") && k.contains(t))
+                {
+                    candidates.push(k.clone());
+                }
+            }
+            candidates.extend(fallback.clone());
             let found = candidates.iter().find_map(|c| {
                 if let Some(t) = decoded.get(c) {
                     return t.clone();
@@ -389,6 +430,8 @@ pub struct Overlay {
     /// Mask groups (`#NN#` materials) to draw; unmasked meshes always draw.
     pub masks: Vec<u8>,
     pub textures: bool,
+    /// Effect meshes (weapon-art petals, auras), hidden by default.
+    pub effects: bool,
     pub background: [u8; 3],
     pub model: [u8; 3],
     pub accent: [u8; 3],
@@ -407,6 +450,7 @@ impl Default for Overlay {
             masks: Vec::new(),
             hitboxes: Vec::new(),
             textures: true,
+            effects: false,
             background: [24, 26, 30],
             model: [170, 180, 196],
             accent: [240, 150, 60],
@@ -603,6 +647,14 @@ impl Target<'_> {
     }
 }
 
+/// Meshes that are effects rather than the body (`c2120_Arts_Petal`).
+pub fn is_effect(material: &str) -> bool {
+    let m = material.to_lowercase();
+    ["arts_", "_arts", "effect", "_fx", "fx_", "aura", "glow"]
+        .iter()
+        .any(|k| m.contains(k))
+}
+
 /// Ground position of the stand-in player (enemies face -Z; their right is -X).
 pub fn player_position(distance: f32, angle_deg: f32) -> Vec3 {
     let a = angle_deg.to_radians();
@@ -782,6 +834,9 @@ impl Renderer {
         }
         for (mesh_index, mesh) in rig.flver.meshes.iter().enumerate() {
             if mesh.mask().is_some_and(|m| !overlay.masks.contains(&m)) {
+                continue;
+            }
+            if !overlay.effects && is_effect(&mesh.material) {
                 continue;
             }
             skinned.clear();

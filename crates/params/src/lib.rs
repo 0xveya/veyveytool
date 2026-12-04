@@ -199,6 +199,35 @@ impl GameParams {
             .unwrap_or(chr as i32)
     }
 
+    /// Model mask groups shown by default (NpcParam modelDispMask bits of
+    /// the model's first row): 16 in DS1, 32 in DS3/ER.
+    pub fn draw_mask(&self, chr: u32) -> Option<Vec<u8>> {
+        let npc = self.npc.as_ref()?;
+        let (div, start) = match self.layout {
+            Layout::Er => (10_000, 4),
+            _ => (100, 0),
+        };
+        let mut ids: Vec<i32> = npc
+            .ids()
+            .iter()
+            .copied()
+            .filter(|id| *id as u32 / div == chr)
+            .collect();
+        ids.sort_unstable();
+        let row = npc.row(*ids.first()?)?;
+        let mut bytes = vec![*row.get(start + 0x146)?, *row.get(start + 0x147)?];
+        if self.layout != Layout::Ds1 {
+            bytes.push(*row.get(start + 0x14A)?);
+            bytes.push(*row.get(start + 0x14B)?);
+        }
+        Some(
+            (0..bytes.len() * 8)
+                .filter(|i| bytes[i / 8] & (1 << (i % 8)) != 0)
+                .map(|i| i as u8)
+                .collect(),
+        )
+    }
+
     /// What an animation's attack/bullet event invokes:
     /// BehaviorParam `200000000 + variation * 1000 + judge` for NPCs.
     pub fn behavior(&self, variation: i32, judge: i32) -> Option<Behavior> {

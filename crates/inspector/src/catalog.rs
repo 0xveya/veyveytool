@@ -106,6 +106,9 @@ pub struct Catalog {
     /// Attack/behavior params, read once when a model first needs them.
     #[cfg(feature = "viewer3d")]
     pub(crate) params: std::sync::OnceLock<Option<std::sync::Arc<veyveytool_params::GameParams>>>,
+    /// Elden Ring material definition -> albedo texture (from MATBINs).
+    #[cfg(feature = "viewer3d")]
+    pub(crate) matbins: std::sync::OnceLock<std::collections::HashMap<String, String>>,
 }
 
 impl Catalog {
@@ -168,6 +171,8 @@ impl Catalog {
             goals,
             #[cfg(feature = "viewer3d")]
             params: Default::default(),
+            #[cfg(feature = "viewer3d")]
+            matbins: Default::default(),
         })
     }
 

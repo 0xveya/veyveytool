@@ -172,3 +172,38 @@ pub fn decode_dds(name: &str, dds: &[u8], max: u32) -> Result<Texture> {
         rgba,
     })
 }
+
+/// The albedo texture of an Elden Ring MATBIN (`MAB\0`): the base name of
+/// its first `...AlbedoMap` sampler with a path. Layout follows SoulsFormats.
+pub fn matbin_albedo(data: &[u8]) -> Option<String> {
+    let r = Reader::new(data);
+    if !data.starts_with(b"MAB\0") {
+        return None;
+    }
+    let params = r.u32_at(0x1C).ok()? as usize;
+    let samplers = r.u32_at(0x20).ok()? as usize;
+    let mut at = 0x38 + params * 0x28;
+    let mut found = None;
+    for _ in 0..samplers.min(64) {
+        let kind = r.utf16_at(r.u64_at(at).ok()? as usize).unwrap_or_default();
+        let path = r
+            .utf16_at(r.u64_at(at + 8).ok()? as usize)
+            .unwrap_or_default();
+        at += 0x30;
+        if kind.contains("AlbedoMap") && !path.is_empty() {
+            let base = path.rsplit(['\\', '/']).next().unwrap_or(&path);
+            let base = base
+                .rsplit_once('.')
+                .map(|(b, _)| b)
+                .unwrap_or(base)
+                .to_lowercase();
+            // Prefer the first albedo; `_1`/`_2` samplers are detail layers.
+            if (found.is_none() || kind.ends_with("AlbedoMap") || kind.ends_with("AlbedoMap_0"))
+                && found.is_none()
+            {
+                found = Some(base);
+            }
+        }
+    }
+    found
+}
