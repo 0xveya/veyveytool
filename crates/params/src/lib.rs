@@ -1,0 +1,258 @@
+//! PARAM tables from a game's parameter binder, and the three fields an
+//! attack hitbox needs: NPC behavior variation (NpcParam), the behavior that
+//! an animation event invokes (BehaviorParam) and the attack's hit spheres
+//! and capsules (AtkParam_Npc).
+//!
+//! - Dark Souls Remastered: `/param/GameParam/GameParam.parambnd.dcx`.
+//! - Dark Souls III: `Data0.bdt`, and Elden Ring: `regulation.bin`, both
+//!   AES-256-CBC encrypted regulations ([`decrypt_regulation`]).
+//!
+//! PARAM layout, regulation keys and field offsets follow SoulsFormats and
+//! DSAnimStudio (GPL-3.0).
+use aes::Aes256;
+use aes::cipher::{BlockDecrypt, KeyInit, generic_array::GenericArray};
+use anyhow::{Context, Result, bail, ensure};
+use std::collections::HashMap;
+use veyveytool_formats::{bnd, dcx};
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Layout {
+    /// Dark Souls / Remastered: 4 hits per attack.
+    Ds1,
+    /// Dark Souls III: 16 hits.
+    Ds3,
+    /// Elden Ring: 16 hits, NpcParam rows start with 4 padding bytes.
+    Er,
+}
+
+pub struct Param {
+    rows: HashMap<i32, usize>,
+    ids: Vec<i32>,
+    size: usize,
+    data: Vec<u8>,
+}
+
+impl Param {
+    pub fn parse(data: Vec<u8>) -> Result<Self> {
+        ensure!(data.len() > 0x40, "PARAM too short");
+        ensure!(data[0x2C] == 0, "big-endian PARAMs are not supported");
+        let f2d = data[0x2D];
+        let long = f2d & 0x04 != 0;
+        let int_data = f2d & 0x01 != 0 && f2d & 0x02 != 0;
+        let count = u16::from_le_bytes([data[0x0A], data[0x0B]]) as usize;
+        let mut at = if long || int_data { 0x40 } else { 0x30 };
+        let mut rows = HashMap::with_capacity(count);
+        let mut ids = Vec::with_capacity(count);
+        let mut offsets = Vec::with_capacity(count);
+        for _ in 0..count {
+            let id = i32::from_le_bytes(data[at..at + 4].try_into()?);
+            let offset = if long {
+                let o = u64::from_le_bytes(data[at + 8..at + 16].try_into()?) as usize;
+                at += 24;
+                o
+            } else {
+                let o = u32::from_le_bytes(data[at + 4..at + 8].try_into()?) as usize;
+                at += 12;
+                o
+            };
+            rows.insert(id, offset);
+            ids.push(id);
+            offsets.push(offset);
+        }
+        let size = match offsets.as_slice() {
+            [a, b, ..] => b.saturating_sub(*a),
+            [a] => data.len().saturating_sub(*a),
+            [] => 0,
+        };
+        Ok(Self {
+            rows,
+            ids,
+            size,
+            data,
+        })
+    }
+
+    pub fn ids(&self) -> &[i32] {
+        &self.ids
+    }
+
+    pub fn row(&self, id: i32) -> Option<&[u8]> {
+        let at = *self.rows.get(&id)?;
+        self.data.get(at..at + self.size)
+    }
+}
+
+fn f32_at(row: &[u8], at: usize) -> Option<f32> {
+    Some(f32::from_le_bytes(row.get(at..at + 4)?.try_into().ok()?))
+}
+fn i32_at(row: &[u8], at: usize) -> Option<i32> {
+    Some(i32::from_le_bytes(row.get(at..at + 4)?.try_into().ok()?))
+}
+fn i16_at(row: &[u8], at: usize) -> Option<i16> {
+    Some(i16::from_le_bytes(row.get(at..at + 2)?.try_into().ok()?))
+}
+
+const DS3_KEY: &[u8; 32] = b"ds3#jn/8_7(rsY9pg55GFN7VFL#+3n/)";
+const ER_KEY: [u8; 32] = [
+    0x99, 0xBF, 0xFC, 0x36, 0x6A, 0x6B, 0xC8, 0xC6, 0xF5, 0x82, 0x7D, 0x09, 0x36, 0x02, 0xD6, 0x76,
+    0xC4, 0x28, 0x92, 0xA0, 0x1C, 0x20, 0x7F, 0xB0, 0x24, 0xD3, 0xAF, 0x4E, 0x49, 0x3F, 0xEF, 0x99,
+];
+
+/// Decrypt a regulation (IV in the first 16 bytes, AES-256-CBC, no padding)
+/// and undo its DCX compression.
+pub fn decrypt_regulation(data: &[u8], layout: Layout) -> Result<Vec<u8>> {
+    let key = match layout {
+        Layout::Ds3 => DS3_KEY,
+        Layout::Er => &ER_KEY,
+        Layout::Ds1 => bail!("Dark Souls has no encrypted regulation"),
+    };
+    ensure!(
+        data.len() > 32 && data.len() % 16 == 0,
+        "regulation size is not a multiple of 16"
+    );
+    let cipher = Aes256::new(GenericArray::from_slice(key));
+    let mut prev: [u8; 16] = data[..16].try_into()?;
+    let mut out = Vec::with_capacity(data.len() - 16);
+    for chunk in data[16..].as_chunks::<16>().0 {
+        let mut block = GenericArray::clone_from_slice(chunk);
+        cipher.decrypt_block(&mut block);
+        for (b, p) in block.iter_mut().zip(prev) {
+            *b ^= p;
+        }
+        out.extend_from_slice(&block);
+        prev = *chunk;
+    }
+    if out.starts_with(b"DCX") {
+        out = dcx::decompress(&out)?;
+    }
+    Ok(out)
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Hit {
+    pub radius: f32,
+    /// Dummy poly reference ids (`% 1000`); `dmy2 < 0` means a sphere,
+    /// otherwise a capsule between the two.
+    pub dmy1: i16,
+    pub dmy2: i16,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub enum Behavior {
+    Attack { atk: i32, hits: Vec<Hit> },
+    Bullet(i32),
+    Other(u8, i32),
+}
+
+pub struct GameParams {
+    pub layout: Layout,
+    atk: Param,
+    behavior: Param,
+    npc: Option<Param>,
+}
+
+impl GameParams {
+    /// From the parameter binder (`.parambnd` or a decrypted regulation).
+    pub fn from_binder(data: &[u8], layout: Layout) -> Result<Self> {
+        let data = if data.starts_with(b"DCX") {
+            dcx::decompress(data)?
+        } else {
+            data.to_vec()
+        };
+        let files = bnd::read(&data)?;
+        let find = |name: &str| -> Option<Param> {
+            let f = files.iter().find(|f| {
+                let n = f.file_name().to_lowercase();
+                n == name || n.trim_end_matches(".param") == name.trim_end_matches(".param")
+            })?;
+            Param::parse(f.data.clone()).ok()
+        };
+        Ok(Self {
+            layout,
+            atk: find("atkparam_npc.param").context("no AtkParam_Npc in the parameters")?,
+            behavior: find("behaviorparam.param").context("no BehaviorParam in the parameters")?,
+            npc: find("npcparam.param"),
+        })
+    }
+
+    /// The behavior variation of a model's first NpcParam row (falls back
+    /// to the model id, which most enemies use).
+    pub fn behavior_variation(&self, chr: u32) -> i32 {
+        let Some(npc) = &self.npc else {
+            return chr as i32;
+        };
+        let (div, at) = match self.layout {
+            Layout::Er => (10_000, 4),
+            _ => (100, 0),
+        };
+        let mut ids: Vec<i32> = npc
+            .ids()
+            .iter()
+            .copied()
+            .filter(|id| *id as u32 / div == chr)
+            .collect();
+        ids.sort_unstable();
+        ids.first()
+            .and_then(|id| npc.row(*id))
+            .and_then(|row| i32_at(row, at))
+            .filter(|v| *v > 0)
+            .unwrap_or(chr as i32)
+    }
+
+    /// What an animation's attack/bullet event invokes:
+    /// BehaviorParam `200000000 + variation * 1000 + judge` for NPCs.
+    pub fn behavior(&self, variation: i32, judge: i32) -> Option<Behavior> {
+        let id = 200_000_000 + variation * 1000 + judge;
+        let row = self
+            .behavior
+            .row(id)
+            // Variants often reuse the base variation's behaviors.
+            .or_else(|| {
+                self.behavior
+                    .row(200_000_000 + (variation / 100 * 100) * 1000 + judge)
+            })?;
+        let ref_type = *row.get(9)?;
+        let ref_id = i32_at(row, 12)?;
+        Some(match ref_type {
+            0 => Behavior::Attack {
+                atk: ref_id,
+                hits: self.hits(ref_id),
+            },
+            1 => Behavior::Bullet(ref_id),
+            other => Behavior::Other(other, ref_id),
+        })
+    }
+
+    /// Hit spheres/capsules of an AtkParam_Npc row.
+    pub fn hits(&self, atk: i32) -> Vec<Hit> {
+        let Some(row) = self.atk.row(atk) else {
+            return Vec::new();
+        };
+        let mut out = Vec::new();
+        let mut push = |radius: Option<f32>, d1: Option<i16>, d2: Option<i16>| {
+            if let (Some(radius), Some(dmy1), Some(dmy2)) = (radius, d1, d2)
+                && radius > 0.0
+                && dmy1 >= 0
+            {
+                out.push(Hit { radius, dmy1, dmy2 });
+            }
+        };
+        for i in 0..4 {
+            push(
+                f32_at(row, i * 4),
+                i16_at(row, 0x2C + i * 2),
+                i16_at(row, 0x34 + i * 2),
+            );
+        }
+        if self.layout != Layout::Ds1 {
+            for i in 0..12 {
+                push(
+                    f32_at(row, 0x108 + i * 4),
+                    i16_at(row, 0x138 + i * 2),
+                    i16_at(row, 0x150 + i * 2),
+                );
+            }
+        }
+        out
+    }
+}

@@ -1,0 +1,16 @@
+[package]
+name = "veyveytool-params"
+version = "0.1.0"
+edition = "2024"
+publish = false
+license = "GPL-3.0-or-later"
+description = "FromSoftware PARAM tables and encrypted regulations (DSR GameParam, DS3 Data0.bdt, Elden Ring regulation.bin) with the fields attack hitboxes need"
+
+[dependencies]
+aes = "0.8"
+anyhow = "1"
+veyveytool-formats = { path = "../formats", default-features = false }
+
+[features]
+default = ["oodle"]
+oodle = ["veyveytool-formats/oodle", "veyveytool-formats/zstd"]
