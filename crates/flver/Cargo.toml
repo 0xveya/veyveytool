@@ -1,0 +1,12 @@
+[package]
+name = "veyveytool-flver"
+version = "0.1.0"
+edition = "2024"
+publish = false
+license = "GPL-3.0-or-later"
+description = "FromSoftware FLVER2 models (DS1, DS2, DS3, Sekiro, Elden Ring): bones, dummy polys and skinned triangle meshes"
+
+[dependencies]
+anyhow = "1"
+glam = "0.33"
+veyveytool-formats = { path = "../formats", default-features = false }
