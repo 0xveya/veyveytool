@@ -1744,7 +1744,11 @@ impl Desktop {
                 .into_any_element();
         };
         let length = anim.active_length(flavor).max(0.1);
-        self.tick_playback(length, window);
+        // Without event times (Dark Souls II) the 3D view's clip length
+        // drives playback.
+        if length > 0.2 {
+            self.tick_playback(length, window);
+        }
         let playhead = self.inspector.playhead;
         let frame = (playhead * 30.).round() as u32;
         // Category lanes.

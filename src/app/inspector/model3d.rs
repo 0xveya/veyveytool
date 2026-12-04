@@ -275,6 +275,8 @@ impl Desktop {
             .as_ref()
             .and_then(|t| selected.and_then(|id| t.animations.iter().find(|a| a.id == id)))
             .map(|a| a.active_length(t_flavor(&data)))
+            // Dark Souls II TAEs carry no event times yet: use the clip.
+            .filter(|l| *l > 0.2)
             .or(anim.as_ref().map(|a| a.duration))
             .unwrap_or(1.0)
             .max(0.1);
