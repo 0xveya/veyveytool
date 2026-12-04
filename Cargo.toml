@@ -23,6 +23,7 @@ members = [
     "crates/formats",
     "crates/unpacker",
     "crates/tae",
+    "crates/luadec",
 ]
 resolver = "3"
 

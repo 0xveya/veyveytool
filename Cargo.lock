@@ -7893,6 +7893,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "veyveytool-luadec"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "serde",
+ "veyveytool-formats",
+]
+
+[[package]]
 name = "veyveytool-tae"
 version = "0.1.0"
 dependencies = [
