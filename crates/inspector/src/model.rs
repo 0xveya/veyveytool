@@ -247,6 +247,61 @@ fn texture_packs(src: &dyn crate::Source, model: &str, files: &[bnd::BinderFile]
     packs
 }
 
+/// Textures named in `wanted` from the maps' split archives
+/// (`/map/mNN/mNN_000N.tpfbhd` + `.tpfbdt`): headers are searched by name
+/// first, so only archives that have them are read.
+fn map_textures(src: &dyn crate::Source, wanted: &[String]) -> Vec<(String, Vec<u8>)> {
+    let utf16 = |s: &str| -> Vec<u8> { s.encode_utf16().flat_map(u16::to_le_bytes).collect() };
+    let needles: Vec<Vec<u8>> = wanted.iter().map(|w| utf16(w)).collect();
+    let mut out: Vec<(String, Vec<u8>)> = Vec::new();
+    for header_path in src
+        .list("/map/")
+        .into_iter()
+        .filter(|p| p.ends_with(".tpfbhd"))
+    {
+        if out.len() >= wanted.len() {
+            break;
+        }
+        let Ok(header) = src.read(&header_path) else {
+            continue;
+        };
+        let lower: Vec<u8> = header.iter().map(u8::to_ascii_lowercase).collect();
+        if !needles
+            .iter()
+            .any(|n| lower.windows(n.len()).any(|w| w == n.as_slice()))
+        {
+            continue;
+        }
+        let body_path = header_path.replace(".tpfbhd", ".tpfbdt");
+        let Ok(body) = src.read(&body_path) else {
+            continue;
+        };
+        let Ok(files) = bnd::read_split(&header, &body) else {
+            continue;
+        };
+        for f in files {
+            let entry = f.name.to_lowercase();
+            if !wanted.iter().any(|w| entry.contains(w.as_str())) {
+                continue;
+            }
+            let data = if f.data.starts_with(b"DCX") {
+                veyveytool_formats::dcx::decompress(&f.data).unwrap_or_default()
+            } else {
+                f.data
+            };
+            if let Ok(list) = veyveytool_textures::tpf(&data) {
+                for (n, bytes) in list {
+                    let n = n.to_lowercase();
+                    if wanted.contains(&n) && !out.iter().any(|(k, _)| *k == n) {
+                        out.push((n, bytes));
+                    }
+                }
+            }
+        }
+    }
+    out
+}
+
 impl Catalog {
     /// Load the model of `c{chr}` with its skeleton and animation index.
     pub fn model(&self, chr: u32) -> Result<Model> {
@@ -348,6 +403,32 @@ impl Catalog {
                     }
                 }
                 Err(e) => notes.push(format!("Textures: {e:#}")),
+            }
+        }
+        // Albedos named after a map object (DS3's Ancient Wyvern uses
+        // `o302595_c3140_a`) live in the maps' split texture archives.
+        let missing: Vec<String> = flver
+            .meshes
+            .iter()
+            .filter_map(|m| {
+                let (_, path) = m.textures.iter().find(|(k, _)| {
+                    let k = k.to_lowercase();
+                    k.contains("diffuse") || k.contains("albedo")
+                })?;
+                let base = path
+                    .rsplit(['\\', '/'])
+                    .next()?
+                    .split('.')
+                    .next()?
+                    .to_lowercase();
+                (base.starts_with('o') && !dds.contains_key(&base)).then_some(base)
+            })
+            .collect::<std::collections::BTreeSet<_>>()
+            .into_iter()
+            .collect();
+        if !missing.is_empty() {
+            for (n, bytes) in map_textures(src, &missing) {
+                dds.entry(n).or_insert(bytes);
             }
         }
         let mut skeleton = None;

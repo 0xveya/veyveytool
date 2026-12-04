@@ -175,6 +175,30 @@ pub fn decode_dds(name: &str, dds: &[u8], max: u32) -> Result<Texture> {
 
 /// The albedo texture of an Elden Ring MATBIN (`MAB\0`): the base name of
 /// its first `...AlbedoMap` sampler with a path. Layout follows SoulsFormats.
+/// Every sampler of a MATBIN: `(kind, texture path)`.
+pub fn matbin_samplers(data: &[u8]) -> Vec<(String, String)> {
+    let r = Reader::new(data);
+    let mut out = Vec::new();
+    if !data.starts_with(b"MAB\0") {
+        return out;
+    }
+    let (Ok(params), Ok(samplers)) = (r.u32_at(0x1C), r.u32_at(0x20)) else {
+        return out;
+    };
+    let mut at = 0x38 + params as usize * 0x28;
+    for _ in 0..(samplers as usize).min(64) {
+        let (Ok(k), Ok(p)) = (r.u64_at(at), r.u64_at(at + 8)) else {
+            break;
+        };
+        out.push((
+            r.utf16_at(k as usize).unwrap_or_default(),
+            r.utf16_at(p as usize).unwrap_or_default(),
+        ));
+        at += 0x30;
+    }
+    out
+}
+
 pub fn matbin_albedo(data: &[u8]) -> Option<String> {
     let r = Reader::new(data);
     if !data.starts_with(b"MAB\0") {

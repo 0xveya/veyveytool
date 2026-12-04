@@ -664,7 +664,7 @@ impl Target<'_> {
     /// A textured triangle: perspective-correct UVs, alpha-tested texels
     /// scaled by the flat shading factor `k`.
     #[allow(clippy::too_many_arguments)]
-    fn textured(&mut self, p: [Vec4; 3], uv: [[f32; 2]; 3], tex: &Texture, k: f32) {
+    fn textured(&mut self, p: [Vec4; 3], uv: [[f32; 2]; 3], tex: &Texture, k: f32, cutout: bool) {
         let [a, b, c] = p;
         let area = (b.x - a.x) * (c.y - a.y) - (b.y - a.y) * (c.x - a.x);
         if area.abs() < 1e-6 {
@@ -699,7 +699,7 @@ impl Target<'_> {
                 let u = (w0 * ua + w1 * ub + w2 * uc) / iw;
                 let v = (w0 * va + w1 * vb + w2 * vc) / iw;
                 let t = tex.sample(u, v);
-                if t[3] < 96 {
+                if cutout && t[3] < 96 {
                     continue;
                 }
                 self.put(x as usize, y as usize, z, shade([t[0], t[1], t[2]], k));
@@ -764,6 +764,19 @@ impl Target<'_> {
 }
 
 /// Meshes that are effects rather than the body (`c2120_Arts_Petal`).
+/// Whether a material uses its albedo alpha as a cut-out (hair, fur, cloth
+/// edges, 1-bit alpha). Elsewhere the alpha channel is a mask for something
+/// else (Elden Ring's detail blends), and testing it punches holes.
+pub fn is_cutout(material: &str, mtd: &str) -> bool {
+    let m = format!("{material} {mtd}").to_lowercase();
+    [
+        "alp", "1bit", "hair", "fur", "edge", "cloth", "leaf", "lace", "fringe", "feather", "rope",
+        "mane", "twoside", "2side", "_a]", "[a", "snow", "decal", "dirt", "moss",
+    ]
+    .iter()
+    .any(|k| m.contains(k))
+}
+
 pub fn is_effect(material: &str) -> bool {
     let m = material.to_lowercase();
     ["arts_", "_arts", "effect", "_fx", "fx_", "aura", "glow"]
@@ -978,6 +991,7 @@ impl Renderer {
             }));
             let projected: Vec<Option<Vec4>> =
                 skinned.iter().map(|p| t.project4(&vp, *p)).collect();
+            let cutout = is_cutout(&mesh.material, &mesh.mtd);
             let texture = rig
                 .textures
                 .get(mesh_index)
@@ -1003,6 +1017,7 @@ impl Renderer {
                         ],
                         tex,
                         shade_k * 1.3,
+                        cutout,
                     ),
                     None => t.triangle(a.xyz(), b.xyz(), c.xyz(), shade(overlay.model, shade_k)),
                 }
