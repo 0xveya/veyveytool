@@ -9,6 +9,13 @@ The fight as a player sees it, from a decompiled battle script:
 - `bands`, `plan`, `after_plan`, `follow_up`: odds by distance, what each act
   does (approach, attacks, combo odds), what runs after an act and which act
   follows when AI memory changes.
+- `tree`: the whole fight as a move tree (states, HP phases, sides,
+  distance ranges, acts with weights, what follows each act), built by
+  sweeping HP, angle and distance and merging situations that pick the same
+  acts. Openers are skipped through the memory they set; phases kept as
+  special effects become states.
 - `flowchart`: any function rewritten in plain English for the flowchart.
 
-Example: `fight <script.lua>`.
+Reads Common_Battle_Activate tables and older scripts that roll and call
+their act functions directly (Dark Souls' Gwyn). Examples:
+`fight <script.lua>`, `tree <luabnd> [file filter]`.

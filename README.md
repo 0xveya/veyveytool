@@ -33,7 +33,11 @@ reusable crates, so a fork can replace the UI:
 - [veyveytool-viewport](crates/viewport): the CPU renderer behind the 3D
   model pane (skinning, textures, hitboxes, stand-in player, Blender camera).
 - [veyveytool-params](crates/params): PARAM tables and encrypted regulations
-  with NPC behaviors, attack hitboxes and display masks.
+  with NPC behaviors, attack hitboxes, bullets and display masks.
+- [veyveytool-morpheme](crates/morpheme): Dark Souls II morpheme rigs and
+  compressed animation clips, played like Havok animations.
+- [veyveytool-esd](crates/esd): ezstate (ESD) state machines, Dark Souls II's
+  enemy AI, as state flowcharts.
 
 Build with mise and GCC. Cargo fetches the pinned
 [gubtool-fork](https://github.com/0xveya/gubtool-fork) revision over SSH using your
@@ -180,12 +184,20 @@ Steam libraries are found on Linux, Windows and macOS.
   by distance ("0–1.5 m: Act 08 30% · …"). **▶ Play** plays an act's attack
   chain in the timeline and 3D view. Queries the overview cannot know
   (special effects, interrupts) are listed as assumptions you can toggle.
-- **Flowchart**: any function (Activate, Act01…, Interrupt) as boxes with
+- **Flowchart**: the whole fight as a move tree, like a hand-made boss chart:
+  Neutral, then its state (special-effect phases such as Radagon's), its HP
+  phase, where you are around it and how far, then the acts it picks with
+  their weights. **▶** plays an act's attacks in the timeline and 3D view;
+  clicking an act shows its attacks, cooldown and the acts that follow it
+  (highlighted in green in the tree). Openers are shown first and the tree
+  is built for the memory they leave.
+- **Function**: any function (Activate, Act01…, Interrupt) as boxes with
   yes/no branches in plain English ("you are 8 m or farther?", "Act 7 weight
   80"); **Lua flowchart** and **Pseudo-Lua** show the decompiled code
   (DS1, DS3 and Elden Ring AI is Lua 5.0). Sub-goals in other scripts (DS3's
   `Gunda_battle.lua`) are followed. Attack lines are orange; click one to
-  open its timeline.
+  open its timeline. Dark Souls II AI is ezstate, not Lua: each state group
+  shows as a state flowchart (function and command ids are unnamed).
 - **Acts**: each `ActNN` with the attacks it queues. **Name** uses the same act
   names as Target activity, **Practice** makes the DSR target repeat the act
   (with nothing targeted it focuses the game and locks on by itself: Q, or a
@@ -195,11 +207,14 @@ Steam libraries are found on Linux, Windows and macOS.
   its attacks and an AI button that opens it here.
 - **3D model**: the enemy's textured model posed by the selected animation
   at the timeline's playhead, with root motion, so lunges really travel (and
-  an act's attack chain keeps travelling from attack to attack). **Hitboxes**
-  shows attack hit spheres and capsules while they are active, like
-  DSAnimStudio (TAE attack events → BehaviorParam → AtkParam_Npc on the
-  model's dummy polys; DSR GameParam, DS3 `Data0.bdt` and Elden Ring
-  `regulation.bin` are read directly). A stand-in player shows where you
+  an act's attack chain keeps travelling from attack to attack). **Follow**
+  (on by default) keeps the camera on the body while attacks carry it
+  around, leaps included. **Hitboxes** shows attack hit spheres and capsules
+  while they are active, like DSAnimStudio (TAE attack events →
+  BehaviorParam → AtkParam_Npc on the model's dummy polys; DSR GameParam,
+  DS3 `Data0.bdt` and Elden Ring `regulation.bin` are read directly), plus
+  projectiles in amber (BulletParam, from their spawn dummy along its
+  direction while they fly) and common behaviors in violet. A stand-in player shows where you
   stand; distance rings and the enemy's front cone help judge spacing.
   Navigation follows Blender: middle- (or left-) drag orbits, Shift+drag
   pans, Ctrl+drag zooms, the wheel zooms (Ctrl/Shift+wheel pan), numpad (or
@@ -208,8 +223,8 @@ Steam libraries are found on Linux, Windows and macOS.
   Home or `.` frames the model, and Shift+right-click (or Shift+left-drag)
   moves the player like Blender's 3D cursor. Bones, textures, rings and
   model mask groups (`#NN#` materials: weapons, alternate forms, cloaks)
-  toggle in the toolbar. Dark Souls II models show in their bind pose (its
-  animations are morpheme).
+  toggle in the toolbar. Dark Souls II models play their morpheme
+  animations (no hitboxes yet: its params differ).
 - **Attack timeline**: the animation's events on lanes (hitbox, projectile,
   invincibility, hyper armor, parry, cancel windows, movement) with frame
   numbers, playback and frame stepping.
@@ -224,7 +239,8 @@ Steam libraries are found on Linux, Windows and macOS.
   config folder.
 
 Jump straight to an enemy with
-`veyveytool open --game dark-souls-1 --feature inspector --enemy capra`.
+`veyveytool open --game dark-souls-1 --feature inspector --enemy capra`
+(`--enemy c2240@3000` also plays animation 3000).
 
 ```nu
 veyveytool inspect dsr                      # bosses, model ids, battle ids
@@ -233,6 +249,9 @@ veyveytool inspect dsr c2240 --source       # pseudo-Lua for every function
 veyveytool inspect dsr c2240 --animation 3004   # event frames of one attack
 veyveytool inspect ds3 gundyr --json
 veyveytool inspect er --check               # load every boss: AI, fight, model, textures, hitboxes
+veyveytool inspect er radagon --tree        # the fight tree the Flowchart shows
+veyveytool inspect er c2120 --render 3038   # contact sheet: 8 moments with hitboxes, follow camera
+veyveytool inspect ds2 --extract /ezstate/ai333000.esd   # copy a file out of the archives
 veyveytool notes export --game dsr notes.json
 veyveytool notes import notes.json
 ```
@@ -514,7 +533,7 @@ Code ported or adapted (GPL-3.0 unless noted):
 | [fromsoftware-rs](https://github.com/vswarte/fromsoftware-rs) (no license declared) | Class layout reconstructions referenced by the gubtool fork |
 | [Nuxe](https://github.com/JKAnderson/Nuxe) and the [nuxe fork](https://github.com/0xveya/Nuxe) | `crates/unpacker` is a Rust port |
 | [SoulsFormats](https://github.com/JKAnderson/SoulsFormats) | BND/DCX, FLVER2, TPF, PARAM, MATBIN layouts and regulation keys |
-| [SoulsAssetPipeline](https://github.com/Meowmaritus/SoulsAssetPipeline) | Havok tagfile/packfile readers and spline decompression (`crates/havok`) |
+| [SoulsAssetPipeline](https://github.com/Meowmaritus/SoulsAssetPipeline) | Havok tagfile/packfile readers and spline decompression (`crates/havok`), morpheme NMB/NSA readers (`crates/morpheme`), the ESD layout (`crates/esd`) |
 | [DSAnimStudio](https://github.com/Meowmaritus/DSAnimStudio) | TAE event meanings, skinning and dummy poly rules, the hitbox pipeline and param offsets |
 | [SoulSplitter](https://github.com/FrankvdStam/SoulSplitter) | DSR boss death flags (cross-checked) |
 
