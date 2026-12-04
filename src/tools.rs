@@ -465,11 +465,23 @@ fn render_sheet(
     let mut r = Renderer::new(w, h);
     // Moments with hitboxes first (middle of each attack window, just after
     // each bullet spawns), then evenly spread ones.
+    let flavor = data
+        .tae
+        .as_ref()
+        .map(|t| t.flavor)
+        .unwrap_or(veyveytool_inspector::Flavor::Ds3);
     let mut times: Vec<f32> = events
         .iter()
-        .filter(|e| matches!(e.kind, 1 | 2 | 5))
+        .filter(|e| {
+            matches!(
+                veyveytool_inspector::describe(e, flavor).1,
+                veyveytool_inspector::Category::Hitbox | veyveytool_inspector::Category::Projectile
+            )
+        })
         .map(|e| {
-            if e.kind == 2 {
+            if veyveytool_inspector::describe(e, flavor).1
+                == veyveytool_inspector::Category::Projectile
+            {
                 e.start + 0.15
             } else {
                 (e.start + e.end.min(anim.duration)) / 2.0

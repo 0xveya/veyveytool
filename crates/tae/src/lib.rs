@@ -9,8 +9,11 @@ use veyveytool_formats::reader::Reader;
 pub enum Flavor {
     /// DeS, DS1 and DSR (32-bit offsets, version 0x1000B).
     Ds1,
-    /// DS2 SotFS, BB, DS3 (64-bit, 0x1000C).
+    /// BB, DS3 (64-bit, 0x1000C).
     Ds3,
+    /// DS2 SotFS: the DS3 layout with its own event ids (set by the reader
+    /// that knows the game; the file itself looks like DS3's).
+    Ds2,
     /// Sekiro, Elden Ring (64-bit, 0x1000D).
     Sekiro,
 }
@@ -224,6 +227,19 @@ pub fn ds1_event(event: &Event) -> (String, Category) {
 /// bullets, effects, sounds, turn speed) are shared by every game; DS3,
 /// Sekiro and Elden Ring add poise, aiming and root-motion events.
 pub fn describe(event: &Event, flavor: Flavor) -> (String, Category) {
+    if flavor == Flavor::Ds2 {
+        // DSAnimStudio's SotFS template names only a few ids; 2200 lines up
+        // with the impact of every swing checked but is not confirmed.
+        return match event.kind {
+            2200 => ("Attack window (unconfirmed)".into(), Category::Hitbox),
+            2202 => (
+                format!("Bullet {}", event.param_i32(0).unwrap_or(-1)),
+                Category::Projectile,
+            ),
+            280100 => ("Turn rate".into(), Category::Movement),
+            other => (format!("Event {other}"), Category::Other),
+        };
+    }
     if flavor != Flavor::Ds1 {
         let modern = match event.kind {
             131 | 132 => Some(("Sound".to_owned(), Category::Sound)),

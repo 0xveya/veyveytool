@@ -2602,6 +2602,7 @@ fn flavor_label(flavor: Flavor) -> &'static str {
     match flavor {
         Flavor::Ds1 => "DS1",
         Flavor::Ds3 => "DS3",
+        Flavor::Ds2 => "DS2",
         Flavor::Sekiro => "Sekiro/ER",
     }
 }

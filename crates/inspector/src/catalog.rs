@@ -360,7 +360,9 @@ impl Catalog {
                     && !name.contains("_s")
                 {
                     let data = self.source.read(&path)?;
-                    return Ok(Some((veyveytool_tae::parse(&data)?, path)));
+                    let mut tae = veyveytool_tae::parse(&data)?;
+                    tae.flavor = veyveytool_tae::Flavor::Ds2;
+                    return Ok(Some((tae, path)));
                 }
             }
             return Ok(None);
