@@ -61,11 +61,20 @@ pub enum MapPane {
     Canvas,
     Detail,
 }
+/// Panes of the boss/enemy inspector.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize, Serialize)]
+pub enum InspectorPane {
+    Enemies,
+    Ai,
+    Animations,
+    Notes,
+}
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize, Serialize)]
 pub enum Pane {
     Control(ControlPane),
     Browser(BrowserPane),
     Map(MapPane),
+    Inspector(InspectorPane),
 }
 impl Pane {
     pub fn label(self) -> &'static str {
@@ -82,6 +91,10 @@ impl Pane {
             Self::Browser(BrowserPane::Detail) => "Details",
             Self::Map(MapPane::Canvas) => "Map",
             Self::Map(MapPane::Detail) => "Location",
+            Self::Inspector(InspectorPane::Enemies) => "Bosses and enemies",
+            Self::Inspector(InspectorPane::Ai) => "AI flowchart",
+            Self::Inspector(InspectorPane::Animations) => "Attack timeline",
+            Self::Inspector(InspectorPane::Notes) => "Strategy notes",
             _ => "Detached",
         }
     }
@@ -201,6 +214,24 @@ impl Feature {
     pub fn default_layout(&self) -> Layout<Pane> {
         use ControlPane::*;
         let pane = |value| Layout::Pane { value };
+        if self.context.section == Section::Inspector {
+            return Layout::Split {
+                horizontal: false,
+                ratio: 0.2,
+                a: Box::new(pane(Pane::Inspector(InspectorPane::Enemies))),
+                b: Box::new(Layout::Split {
+                    horizontal: true,
+                    ratio: 0.58,
+                    a: Box::new(pane(Pane::Inspector(InspectorPane::Ai))),
+                    b: Box::new(Layout::Split {
+                        horizontal: false,
+                        ratio: 0.6,
+                        a: Box::new(pane(Pane::Inspector(InspectorPane::Animations))),
+                        b: Box::new(pane(Pane::Inspector(InspectorPane::Notes))),
+                    }),
+                }),
+            };
+        }
         if self.context.section == Section::Map {
             return Layout::Split {
                 horizontal: false,

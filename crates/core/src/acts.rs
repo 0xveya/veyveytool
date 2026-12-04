@@ -37,6 +37,27 @@ pub fn enemy_key(game: Game, target: &crate::target::Target) -> String {
     }
 }
 
+/// Act-name key for an enemy model when no target is locked on, matching
+/// [`enemy_key`]: the battle id in Dark Souls Remastered, otherwise the name
+/// the target view shows for that model (gubtool's chr name table).
+pub fn model_key(game: Game, battle_id: Option<u32>, chr: u32) -> Option<String> {
+    use gubtool_bindings::{darksouls2, eldenring};
+    let name = match game {
+        Game::DarkSouls1 => return battle_id.map(|id| id.to_string()),
+        Game::DarkSouls2 => darksouls2::resources::chr_names::CHR_NAMES
+            .get(&(chr as i32))
+            .copied(),
+        // gubtool keeps its DS3 table private; callers fall back to their own name.
+        Game::EldenRing => eldenring::resources::chr_names::CHR_NAMES
+            .get(&(chr as i32))
+            .copied(),
+        _ => None,
+    };
+    name.map(str::trim)
+        .filter(|n| !n.is_empty())
+        .map(str::to_owned)
+}
+
 fn game_from_id(id: &str) -> Option<Game> {
     [
         Game::DarkSouls1,

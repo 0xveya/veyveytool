@@ -28,7 +28,12 @@ pub fn controls(game: Game, section: Section) -> &'static [Command] {
         (game, Section::AttachOptions) => attach_options(game),
         (
             _,
-            Section::Travel | Section::Map | Section::Items | Section::Diagnostics | Section::Help,
+            Section::Travel
+            | Section::Map
+            | Section::Inspector
+            | Section::Items
+            | Section::Diagnostics
+            | Section::Help,
         ) => &[],
     }
 }
