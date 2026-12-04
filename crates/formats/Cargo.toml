@@ -1,0 +1,17 @@
+[package]
+name = "veyveytool-formats"
+version = "0.1.0"
+edition = "2024"
+publish = false
+description = "FromSoftware container formats: byte reader, DCX compression and BND3/BND4 binders"
+
+[features]
+default = ["oodle"]
+# Pure-Rust Kraken (Oodle) decompression for Sekiro/Elden Ring DCX_KRAK files.
+oodle = ["dep:oozextract"]
+
+[dependencies]
+anyhow = "1"
+flate2 = "1"
+encoding_rs = "0.8"
+oozextract = { version = "0.5", optional = true }
