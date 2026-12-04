@@ -1,14 +1,11 @@
-//! **Experimental, not used by the app yet.** The rig, bind pose (verified
-//! against the FLVER), clip ids/names, unchanging channels and animated
-//! translations decode correctly; animated rotations (8-bit means plus
-//! quantized tangent-of-quarter-angle deltas) are not right yet, so Dark
-//! Souls II models stay in their bind pose in the 3D view.
-//!
 //! Dark Souls II animations: NaturalMotion morpheme networks (`.nmb`, for
 //! the rig and its animation-channel map) and compressed clips (`.nsa`),
 //! returned as `veyveytool-havok` skeletons and animations so the 3D view
 //! plays them like the other games. Layouts follow the morpheme readers in
-//! SoulsAssetPipeline's SoulsFormats fork (GPL-3.0).
+//! SoulsAssetPipeline's SoulsFormats fork (GPL-3.0), with what they leave
+//! out worked out against the game's clips: animated rotations are an 8-bit
+//! mean rotation times a quantized delta, and each frame of rotation samples
+//! is padded to 4 bytes.
 #![allow(clippy::needless_range_loop)]
 use anyhow::{Context, Result, ensure};
 use glam::{Quat, Vec3, Vec4};
@@ -223,20 +220,33 @@ fn translation(r: &R, p: usize, f: Factor) -> Result<Vec3> {
     Ok(v * f.extent + f.min)
 }
 
-fn rotation(r: &R, p: usize, f: Factor) -> Result<Quat> {
-    rotation_around(r, p, f, Vec3::ZERO)
+/// A quantized tangent-of-quarter-angle vector: three u16.
+fn sample_tqa(r: &R, p: usize, f: Factor) -> Result<Vec3> {
+    let v = Vec3::new(r.u16(p)? as f32, r.u16(p + 2)? as f32, r.u16(p + 4)? as f32);
+    Ok(v * f.extent + f.min)
 }
 
-/// A tangent-of-quarter-angle sample, plus a per-channel mean for animated
-/// channels.
-fn rotation_around(r: &R, p: usize, f: Factor, mean: Vec3) -> Result<Quat> {
-    let v = Vec3::new(r.u16(p)? as f32, r.u16(p + 2)? as f32, r.u16(p + 4)? as f32) * f.extent
-        + f.min
-        + mean;
-    // Tangent-of-quarter-angle encoding.
+fn rotation(r: &R, p: usize, f: Factor) -> Result<Quat> {
+    Ok(tqa(sample_tqa(r, p, f)?))
+}
+
+fn tqa(v: Vec3) -> Quat {
     let m = v.length_squared();
     let s = 2.0 / (m + 1.0);
-    Ok(Quat::from_xyzw(s * v.x, s * v.y, s * v.z, (1.0 - m) / (1.0 + m)).normalize())
+    Quat::from_xyzw(s * v.x, s * v.y, s * v.z, (1.0 - m) / (1.0 + m)).normalize()
+}
+
+/// Rig bones with unchanging and with animated rotations in a clip.
+pub fn rotation_channels(data: &[u8], net: &Network) -> Result<(Vec<usize>, Vec<usize>)> {
+    let r = R { d: data };
+    let static_r = indices(&r, r.u64(0x48)? as usize)?;
+    let dynamic_r = indices(&r, r.u64(r.u64(0x58)? as usize)? as usize)?;
+    let map = |list: Vec<u16>| -> Vec<usize> {
+        list.into_iter()
+            .filter_map(|c| net.channels.get(c as usize).map(|b| *b as usize))
+            .collect()
+    };
+    Ok((map(static_r), map(dynamic_r)))
 }
 
 fn indices(r: &R, p: usize) -> Result<Vec<u16>> {
@@ -311,18 +321,20 @@ pub fn animation(data: &[u8], net: &Network) -> Result<Animation> {
         // Per channel: an 8-bit mean per axis (against the header's mean
         // range) and the index of the factor set for the per-frame delta.
         let means = factor(&r, 0x60)?;
+        // Byte `k` (0-2 mean xyz, 3-5 factor set xyz) of channel `i`'s info.
+        let at = |info: usize, i: usize, k: usize| info + i * 6 + k;
         let mean = |info: usize, i: usize| -> Vec3 {
-            let b = |k: usize| data.get(info + i * 6 + k).copied().unwrap_or(0) as f32;
+            let b = |k: usize| data.get(at(info, i, k)).copied().unwrap_or(0) as f32;
             Vec3::new(b(0), b(1), b(2)) * means.extent + means.min
         };
         // Rotation means are 8-bit over [-1, 1] (tangent-of-quarter-angle).
         let rotation_mean = |info: usize, i: usize| -> Vec3 {
-            let b = |k: usize| data.get(info + i * 6 + k).copied().unwrap_or(128) as f32;
+            let b = |k: usize| data.get(at(info, i, k)).copied().unwrap_or(128) as f32;
             Vec3::new(b(0), b(1), b(2)) / 255.0 * 2.0 - Vec3::ONE
         };
         let pick = |list: &[Factor], info: usize, i: usize| -> Result<Factor> {
             let idx = |k: usize| -> Result<usize> {
-                Ok(*data.get(info + i * 6 + 3 + k).context("factor index")? as usize)
+                Ok(*data.get(at(info, i, 3 + k)).context("factor index")? as usize)
             };
             let get = |k: usize| {
                 list.get(idx(k).unwrap_or(0)).copied().unwrap_or(Factor {
@@ -350,12 +362,12 @@ pub fn animation(data: &[u8], net: &Network) -> Result<Animation> {
                 }
                 for i in 0..rn.min(dynamic_r.len()) {
                     if let Some(b) = bone_of(dynamic_r[i]) {
-                        pose[b].rotation = rotation_around(
-                            &r,
-                            r_frames + (f * rn + i) * 6,
-                            pick(&r_factors, r_info, i)?,
-                            rotation_mean(r_info, i),
-                        )?;
+                        // Each frame's samples are padded to 4 bytes.
+                        let p = r_frames + f * (rn * 6).next_multiple_of(4) + i * 6;
+                        // The 8-bit mean rotation, then the per-frame delta
+                        // on top of it (both tangent-of-quarter-angle).
+                        let delta = sample_tqa(&r, p, pick(&r_factors, r_info, i)?)?;
+                        pose[b].rotation = (tqa(rotation_mean(r_info, i)) * tqa(delta)).normalize();
                     }
                 }
                 transforms.extend(pose);
