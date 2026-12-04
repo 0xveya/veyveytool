@@ -8,6 +8,9 @@
 use super::*;
 use std::cell::RefCell;
 use std::rc::Rc;
+/// Most pixels the CPU renderer draws per frame (about 1280×720).
+const PIXEL_BUDGET: f32 = 1280.0 * 720.0;
+
 use veyveytool_inspector::model::{Animation, Camera, Model, Overlay, Renderer, root_motion};
 
 pub(in crate::app) struct View3d {
@@ -333,8 +336,15 @@ impl Desktop {
             move |bounds, _, window, _| {
                 *painted.borrow_mut() = bounds;
                 let scale = window.scale_factor();
-                let w = (f32::from(bounds.size.width) * scale).min(1600.) as usize;
-                let h = (f32::from(bounds.size.height) * scale).min(1200.) as usize;
+                // A pixel budget keeps big (zoomed, Ctrl+Space) views as quick
+                // as small ones; the GPU scales the frame up to the pane.
+                let (fw, fh) = (
+                    f32::from(bounds.size.width) * scale,
+                    f32::from(bounds.size.height) * scale,
+                );
+                let shrink = (PIXEL_BUDGET / (fw * fh).max(1.0)).sqrt().min(1.0);
+                let w = (fw * shrink) as usize;
+                let h = (fh * shrink) as usize;
                 if w < 16 || h < 16 {
                     return;
                 }
@@ -350,7 +360,14 @@ impl Desktop {
                 } else {
                     camera
                 };
+                let started = std::time::Instant::now();
                 r.draw(&paint_model.rig, &bones, root, &camera, &overlay);
+                if std::env::var_os("VEYVEYTOOL_3D_TIMING").is_some() {
+                    eprintln!(
+                        "3d frame {w}x{h} {:.1} ms",
+                        started.elapsed().as_secs_f64() * 1e3
+                    );
+                }
                 let Some(buffer) =
                     image::RgbaImage::from_raw(r.width as u32, r.height as u32, r.color.clone())
                 else {

@@ -156,6 +156,13 @@ that scrolls sideways (two-finger swipe or Shift+scroll), zooms with a pinch or
 Ctrl+scroll, and turns into an overview of pane cards when zoomed far out
 (click a card to jump to it). Drag a column's right edge to resize it.
 
+**Ctrl+B** (or the button next to the app name) collapses the whole sidebar
+to an icon rail with tooltips, and back; the choice is remembered.
+**Ctrl+Space** shows the pane under the pointer alone, filling the
+workspace (the button in each pane header does the same); press it again to
+restore the layout. The 3D view keeps a pixel budget, so a fullscreen model
+draws as fast as a small one.
+
 Sidebar groups (Pinned, Workspaces) collapse from their header and can be
 moved up or down; hover a pinned feature or workspace to reorder it.
 

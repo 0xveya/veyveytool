@@ -88,6 +88,10 @@ impl AssetSource for Assets {
                 "arrow-down" => include_bytes!("../../assets/icons/arrow-down.svg"),
                 "map" => include_bytes!("../../assets/icons/map.svg"),
                 "flow" => include_bytes!("../../assets/icons/flow.svg"),
+                "sidebar-close" => include_bytes!("../../assets/icons/sidebar-close.svg"),
+                "fullscreen" => include_bytes!("../../assets/icons/fullscreen.svg"),
+                "fullscreen-exit" => include_bytes!("../../assets/icons/fullscreen-exit.svg"),
+                "sidebar-open" => include_bytes!("../../assets/icons/sidebar-open.svg"),
                 _ => return Ok(None),
             };
             return Ok(Some(Cow::Borrowed(data)));
@@ -113,6 +117,8 @@ enum Action {
     Go(Destination),
     Pin(PinEdit),
     EditPins,
+    /// Show one pane alone in its workspace, or the whole layout again.
+    ZoomPane(Option<(panes::Scope, veyveytool_core::custom::Slot)>),
     GamePicker,
     Palette(String),
     ClosePalette,
@@ -329,6 +335,13 @@ pub(super) struct Desktop {
     acts: veyveytool_core::acts::ActBook,
     custom: veyveytool_core::custom::Workspaces,
     open_custom: Option<u64>,
+    /// When the last zoom toggle happened (timing log, `VEYVEYTOOL_3D_TIMING`).
+    zoom_timer: std::rc::Rc<std::cell::Cell<Option<std::time::Instant>>>,
+    /// The pane shown alone in its workspace (Ctrl+Space).
+    zoomed: Option<(panes::Scope, veyveytool_core::custom::Slot)>,
+    /// The pane under the pointer, updated without re-rendering.
+    hovered_pane:
+        std::rc::Rc<std::cell::Cell<Option<(panes::Scope, veyveytool_core::custom::Slot)>>>,
     notes: HashMap<u64, NotesEntry>,
     custom_revision: u64,
     confirm_delete: Option<u64>,
@@ -646,6 +659,9 @@ impl Desktop {
             acts: Default::default(),
             custom: Default::default(),
             open_custom: None,
+            zoomed: None,
+            hovered_pane: std::rc::Rc::new(std::cell::Cell::new(None)),
+            zoom_timer: std::rc::Rc::new(std::cell::Cell::new(None)),
             notes: HashMap::new(),
             custom_revision: 0,
             confirm_delete: None,
@@ -885,6 +901,13 @@ impl Desktop {
                 Err(error) => self.status = error.to_string(),
             },
             Action::EditPins => self.editing_pins = !self.editing_pins,
+            Action::ZoomPane(target) => {
+                if std::env::var_os("VEYVEYTOOL_3D_TIMING").is_some() {
+                    eprintln!("zoom {target:?}");
+                    self.zoom_timer.set(Some(std::time::Instant::now()));
+                }
+                self.zoomed = target;
+            }
             Action::GamePicker => self.open_palette("@", false, window, cx),
             Action::Palette(query) => self.open_palette(&query, false, window, cx),
             Action::ClosePalette => {
@@ -1984,6 +2007,33 @@ impl Desktop {
         } else {
             None
         };
+        if self.pins.is_rail() {
+            let color = if selected {
+                self.appearance.accent()
+            } else {
+                TEXT
+            };
+            let tip = match &hint {
+                Some(h) => format!("{text} · {h}"),
+                None => text.to_string(),
+            };
+            return Button::new(id.into())
+                .ghost()
+                .selected(selected)
+                .w_full()
+                .accessibility_label(text.clone())
+                .tooltip(tip)
+                .child(
+                    row()
+                        .w_full()
+                        .justify_center()
+                        .text_color(rgb(color))
+                        .child(icon(glyph)),
+                )
+                .on_click(
+                    cx.listener(move |this, _, window, cx| this.action(action.clone(), window, cx)),
+                );
+        }
         Button::new(id.into())
             .ghost()
             .selected(selected)
@@ -2041,7 +2091,25 @@ impl Desktop {
         modifiers.set(Modifiers::ALT, held.alt);
         modifiers.set(Modifiers::SHIFT, held.shift || shifted.is_some());
         modifiers.set(Modifiers::LOGO, held.platform);
-        let action = if modifiers == Modifiers::CTRL && key == "k" {
+        let action = if modifiers == Modifiers::CTRL && key == "space" {
+            // Zoom the pane under the pointer (else the focused one); again
+            // to restore the layout.
+            Some(Action::ZoomPane(if self.zoomed.is_some() {
+                None
+            } else {
+                self.hovered_pane.get().or_else(|| {
+                    let context = self.workspace.location.context;
+                    self.workspace.ensure(context).focused.map(|pane| {
+                        (
+                            panes::Scope::Feature(context),
+                            veyveytool_core::custom::Slot::pane(context, pane),
+                        )
+                    })
+                })
+            }))
+        } else if modifiers == Modifiers::CTRL && key == "b" {
+            Some(Action::Pin(PinEdit::ToggleRail))
+        } else if modifiers == Modifiers::CTRL && key == "k" {
             Some(if self.palette.is_some() {
                 Action::ClosePalette
             } else {

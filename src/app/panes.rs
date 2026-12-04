@@ -297,7 +297,13 @@ impl Desktop {
             .as_ref()
             .filter(|drag| drag.scope == scope && drag.active)
             .map(|drag| (drag.pane, drag.geometry(), drag.area, drag.progress() < 1.));
-        let content = if let Some((source, geometry, area, animating)) = preview {
+        // Ctrl+Space: one pane alone (cheap to draw, so it toggles instantly).
+        let zoomed = self.zoomed.filter(|(s, slot)| {
+            *s == scope && layout.as_ref().is_some_and(|l| l.values().contains(slot))
+        });
+        let content = if let Some((_, slot)) = zoomed {
+            self.leaf_view(scope, slot, window, cx)
+        } else if let Some((source, geometry, area, animating)) = preview {
             if animating {
                 window.request_animation_frame();
             }
@@ -350,7 +356,16 @@ impl Desktop {
             .or_insert_with(|| Rc::new(Cell::new(Bounds::default())))
             .clone();
         let capture = area.clone();
-        root = root.on_prepaint(move |bounds, _, _| capture.set(bounds));
+        let timer = self.zoom_timer.clone();
+        root = root.on_prepaint(move |bounds, _, _| {
+            capture.set(bounds);
+            if let Some(started) = timer.take() {
+                eprintln!(
+                    "zoom laid out in {:.1} ms",
+                    started.elapsed().as_secs_f64() * 1e3
+                );
+            }
+        });
         let ghost = self
             .drag
             .as_ref()
@@ -612,6 +627,40 @@ impl Desktop {
                         }),
                     ),
             )
+            .child({
+                let zoomed = self.zoomed == Some((scope, slot));
+                let tip = if zoomed {
+                    "Restore layout · Ctrl+Space"
+                } else {
+                    "Fullscreen pane · Ctrl+Space"
+                };
+                div()
+                    .when(!zoomed, |d| {
+                        d.opacity(0.).group_hover("pane-header", |s| s.opacity(1.))
+                    })
+                    .child(
+                        self.button(
+                            format!("zoom-{key}"),
+                            "",
+                            Action::ZoomPane((!zoomed).then_some((scope, slot))),
+                            true,
+                            cx,
+                        )
+                        .accessibility_label(tip)
+                        .ghost()
+                        .xsmall()
+                        .tab_stop(false)
+                        .icon(
+                            icon(if zoomed {
+                                "fullscreen-exit"
+                            } else {
+                                "fullscreen"
+                            })
+                            .size(px(16.)),
+                        )
+                        .tooltip(tip),
+                    )
+            })
             .children(action.map(|action| {
                 div()
                     .opacity(0.)
@@ -628,7 +677,13 @@ impl Desktop {
             }));
         // While dragging, only the outlined "Drop here" slot is accented.
         let focused = focused && self.drag.as_ref().is_none_or(|d| !d.is_active());
+        let hovered = self.hovered_pane.clone();
         column()
+            .on_mouse_move(move |_, _, _| {
+                if hovered.get() != Some((scope, slot)) {
+                    hovered.set(Some((scope, slot)));
+                }
+            })
             .relative()
             .size_full()
             .bg(rgb(BG))

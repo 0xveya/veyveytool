@@ -30,8 +30,12 @@ fn steps_text(steps: &[Step]) -> String {
     if steps.is_empty() {
         return "Nothing (stays put)".into();
     }
-    steps
-        .iter()
+    let shown: Vec<&Step> = steps.iter().filter(|s| !s.is_bookkeeping()).collect();
+    if shown.is_empty() {
+        return "Nothing (stays put)".into();
+    }
+    shown
+        .into_iter()
         .map(Step::describe)
         .collect::<Vec<_>>()
         .join(" → ")
