@@ -73,6 +73,9 @@ pub(super) struct InspectorState {
     flags: BTreeMap<String, bool>,
     /// Animations still to play after the current one.
     sequence: std::collections::VecDeque<u64>,
+    /// Animations of the current chain already played (their root motion
+    /// carries over in the 3D view).
+    chain: Vec<u64>,
     fights: HashMap<(Title, u32, usize), Arc<veyveytool_inspector::Fight>>,
     fight_cache: Option<(String, Arc<fight::FightResults>)>,
     /// Degrees clockwise from the enemy's front (180 = behind).
@@ -109,6 +112,7 @@ impl Default for InspectorState {
             memory: BTreeMap::new(),
             flags: BTreeMap::new(),
             sequence: Default::default(),
+            chain: Vec::new(),
             fights: HashMap::new(),
             fight_cache: None,
             angle: 0.0,
@@ -332,6 +336,9 @@ impl Desktop {
             let t = from + started.elapsed().as_secs_f32();
             if t > length {
                 if let Some(next) = self.inspector.sequence.pop_front() {
+                    if let Some(done) = self.inspector.animation {
+                        self.inspector.chain.push(done);
+                    }
                     self.inspector.animation = Some(next);
                     self.inspector.playhead = 0.;
                     self.inspector.playing = Some((std::time::Instant::now(), 0.));
@@ -393,6 +400,7 @@ impl Desktop {
                     self.inspector.playhead = 0.;
                     self.inspector.playing = Some((std::time::Instant::now(), 0.));
                     self.inspector.sequence = list;
+                    self.inspector.chain.clear();
                 }
             }
             A::BossHp(hp) => self.inspector.boss_hp = hp.clamp(0.0, 1.0),
@@ -404,6 +412,7 @@ impl Desktop {
             }
             A::Animation(id) => {
                 self.inspector.sequence.clear();
+                self.inspector.chain.clear();
                 self.inspector.animation = Some(id);
                 self.inspector.playhead = 0.;
                 self.inspector.playing = Some((std::time::Instant::now(), 0.));

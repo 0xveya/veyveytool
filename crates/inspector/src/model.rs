@@ -7,8 +7,9 @@ use crate::{Catalog, Title};
 use anyhow::{Context, Result};
 use std::collections::BTreeMap;
 use veyveytool_formats::bnd;
+pub use veyveytool_viewport::glam::{Mat4, Vec3};
 pub use veyveytool_viewport::{
-    Animation, Camera, Overlay, Renderer, Rig, player_polar, player_position, root_motion,
+    Animation, Camera, Overlay, Renderer, Rig, View, player_polar, player_position, root_motion,
 };
 
 struct AnimFile {
@@ -16,8 +17,13 @@ struct AnimFile {
     compendium: Option<usize>,
 }
 
+pub use veyveytool_params::{Behavior, GameParams, Hit};
+pub use veyveytool_viewport::HitShape;
+
 pub struct Model {
     pub rig: Rig,
+    /// Attack params of the game and this model's behavior variation.
+    pub params: Option<(std::sync::Arc<GameParams>, i32)>,
     pub source: String,
     files: BTreeMap<u64, AnimFile>,
     compendiums: Vec<Vec<u8>>,
@@ -55,6 +61,50 @@ impl Model {
             .and_then(|c| self.compendiums.get(c))
             .map(Vec::as_slice);
         Ok(veyveytool_havok::parse(&file.data, comp)?.animation)
+    }
+
+    /// What an animation event's behavior judge id invokes (attack hits).
+    pub fn behavior(&self, judge: i32) -> Option<Behavior> {
+        let (params, variation) = self.params.as_ref()?;
+        params.behavior(*variation, judge)
+    }
+}
+
+impl Catalog {
+    /// The game's attack params (DSR GameParam, DS3 Data0.bdt, Elden Ring
+    /// regulation.bin), read once.
+    pub fn params(&self) -> Option<std::sync::Arc<GameParams>> {
+        use veyveytool_params::{Layout, decrypt_regulation};
+        self.params
+            .get_or_init(|| {
+                let load = || -> Result<GameParams> {
+                    match self.title {
+                        Title::DarkSoulsRemastered | Title::DarkSoulsPtde => {
+                            let data = self
+                                .source()
+                                .read("/param/GameParam/GameParam.parambnd.dcx")?;
+                            GameParams::from_binder(&data, Layout::Ds1)
+                        }
+                        Title::DarkSouls3 => {
+                            let raw = std::fs::read(self.dir.join("Data0.bdt"))?;
+                            GameParams::from_binder(
+                                &decrypt_regulation(&raw, Layout::Ds3)?,
+                                Layout::Ds3,
+                            )
+                        }
+                        Title::EldenRing => {
+                            let raw = std::fs::read(self.dir.join("regulation.bin"))?;
+                            GameParams::from_binder(
+                                &decrypt_regulation(&raw, Layout::Er)?,
+                                Layout::Er,
+                            )
+                        }
+                        _ => anyhow::bail!("no attack params for {}", self.title.label()),
+                    }
+                };
+                load().ok().map(std::sync::Arc::new)
+            })
+            .clone()
     }
 }
 
@@ -186,7 +236,15 @@ impl Catalog {
         if rig.attach_textures(&dds, &name, 512) == 0 && !dds.is_empty() {
             notes.push("No textures matched the model's materials.".into());
         }
+        let params = self.params().map(|p| {
+            let variation = p.behavior_variation(chr);
+            (p, variation)
+        });
+        if params.is_none() && self.title != Title::DarkSouls2Scholar {
+            notes.push("Attack params could not be read; hitboxes are unavailable.".into());
+        }
         Ok(Model {
+            params,
             rig,
             source: flver_path,
             files,

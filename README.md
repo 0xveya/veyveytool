@@ -179,12 +179,22 @@ Steam libraries are found on Linux, Windows and macOS.
   the act, **Note** starts a note on it. In Target activity each DSR act shows
   its attacks and an AI button that opens it here.
 - **3D model**: the enemy's textured model posed by the selected animation
-  at the timeline's playhead, with root motion, so lunges really travel.
-  Drag to orbit, right-drag to pan, scroll to zoom, Shift-drag on the ground
-  to move the stand-in player (or use −/+ and Front/Right/Behind/Left).
-  Distance rings, the enemy's front cone, bones and model mask groups
-  (`#NN#` materials: weapons, alternate forms, cloaks) toggle in the toolbar.
-  Dark Souls II models show in their bind pose (its animations are morpheme).
+  at the timeline's playhead, with root motion, so lunges really travel (and
+  an act's attack chain keeps travelling from attack to attack). **Hitboxes**
+  shows attack hit spheres and capsules while they are active, like
+  DSAnimStudio (TAE attack events → BehaviorParam → AtkParam_Npc on the
+  model's dummy polys; DSR GameParam, DS3 `Data0.bdt` and Elden Ring
+  `regulation.bin` are read directly). A stand-in player shows where you
+  stand; distance rings and the enemy's front cone help judge spacing.
+  Navigation follows Blender: middle- (or left-) drag orbits, Shift+drag
+  pans, Ctrl+drag zooms, the wheel zooms (Ctrl/Shift+wheel pan), numpad (or
+  digit row) 1/3/7 front/right/top with Ctrl for the opposite side, 5
+  toggles orthographic, 0 looks from the stand-in player, 4/6/8/2 orbit,
+  Home or `.` frames the model, and Shift+right-click (or Shift+left-drag)
+  moves the player like Blender's 3D cursor. Bones, textures, rings and
+  model mask groups (`#NN#` materials: weapons, alternate forms, cloaks)
+  toggle in the toolbar. Dark Souls II models show in their bind pose (its
+  animations are morpheme).
 - **Attack timeline**: the animation's events on lanes (hitbox, projectile,
   invincibility, hyper armor, parry, cancel windows, movement) with frame
   numbers, playback and frame stepping.

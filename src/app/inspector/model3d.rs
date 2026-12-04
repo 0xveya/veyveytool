@@ -1,6 +1,8 @@
 //! The "3D model" pane: the selected enemy's FLVER model posed by the
 //! selected animation at the timeline's playhead, rendered on the CPU by
-//! `veyveytool-viewport`. Drag to orbit, right-drag to pan, scroll to zoom.
+//! `veyveytool-viewport`, with Blender's navigation: middle- (or left-) drag
+//! orbits, Shift pans, Ctrl zooms, the wheel zooms, numpad views, and
+//! Shift+right-click places the stand-in player like the 3D cursor.
 //! Distance rings and a player marker at the "You stand at" distance (shared
 //! with the fight overview) show whether an attack reaches you.
 use super::*;
@@ -16,7 +18,9 @@ pub(in crate::app) struct View3d {
     camera: Camera,
     view_of: Option<(Title, u32)>,
     pub(super) overlay: Overlay,
-    drag: Option<(Point<Pixels>, MouseButton)>,
+    drag: Option<(Point<Pixels>, Drag)>,
+    focus: Option<FocusHandle>,
+    show_hitboxes: bool,
     height: f32,
     /// Where the viewport was last painted (window coordinates).
     bounds: Rc<RefCell<Bounds<Pixels>>>,
@@ -36,9 +40,34 @@ impl Default for View3d {
                 ..Overlay::default()
             },
             drag: None,
+            focus: None,
+            show_hitboxes: true,
             height: 400.,
             bounds: Rc::new(RefCell::new(Bounds::default())),
         }
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Drag {
+    Navigate,
+    Place,
+}
+
+impl View3d {
+    fn focus_in(&mut self, window: &mut Window, cx: &mut App) {
+        if let Some(f) = &self.focus {
+            window.focus(f, cx);
+        }
+    }
+
+    /// Frame the model (Blender's Home / numpad period).
+    fn frame(&mut self, model: &Model) {
+        let fit = Camera::fit(model.rig.bounds(&self.overlay.masks));
+        self.camera = Camera {
+            ortho: self.camera.ortho,
+            ..fit
+        };
     }
 }
 
@@ -46,6 +75,7 @@ impl Default for View3d {
 pub(in crate::app) enum View3dAction {
     Skeleton(bool),
     Textures(bool),
+    Hitboxes(bool),
     Rings(bool),
     Mask(u8, bool),
     ResetCamera,
@@ -98,6 +128,57 @@ impl Desktop {
             .clone()
     }
 
+    /// Blender's numpad keys (the digit row works too): 1/3/7 front, right,
+    /// top (Ctrl for the opposite side), 5 perspective/ortho, 0 the view from
+    /// the stand-in player, 4/6/8/2 orbit, +/- zoom, Home and . frame.
+    fn view3d_key(&mut self, key: &str, ctrl: bool) -> bool {
+        use veyveytool_inspector::model::View;
+        let model = self.inspector.view3d.view_of.and_then(|k| {
+            match self.inspector.view3d.models.get(&k) {
+                Some(Load::Ready(m)) => Some(m.clone()),
+                _ => None,
+            }
+        });
+        let stand = self.inspector.stand;
+        let angle = self.inspector.angle;
+        let v = &mut self.inspector.view3d;
+        let step = 15f32.to_radians();
+        match key.trim_start_matches("numpad") {
+            "1" => v
+                .camera
+                .set_view(if ctrl { View::Back } else { View::Front }),
+            "3" => v
+                .camera
+                .set_view(if ctrl { View::Left } else { View::Right }),
+            "7" => v
+                .camera
+                .set_view(if ctrl { View::Bottom } else { View::Top }),
+            "5" => v.camera.ortho = !v.camera.ortho,
+            "4" => v.camera.yaw += step,
+            "6" => v.camera.yaw -= step,
+            "8" => v.camera.orbit(0.0, step.to_degrees() * 1.745),
+            "2" => v.camera.orbit(0.0, -step.to_degrees() * 1.745),
+            "+" | "=" | "plus" => v.camera.zoom(1.0),
+            "-" | "minus" => v.camera.zoom(-1.0),
+            "0" => {
+                let feet = veyveytool_inspector::model::player_position(stand, angle);
+                let height = model
+                    .map(|m| m.rig.bounds(&v.overlay.masks).1.y)
+                    .unwrap_or(2.0);
+                v.camera.look_from(
+                    feet + veyveytool_inspector::model::Vec3::Y * 1.6,
+                    veyveytool_inspector::model::Vec3::Y * (height * 0.5),
+                );
+            }
+            "home" | "." | "period" | "decimal" => match model {
+                Some(m) => v.frame(&m),
+                None => return false,
+            },
+            _ => return false,
+        }
+        true
+    }
+
     /// Move the stand-in player to the ground point under the cursor.
     fn place_player(&mut self, at: Point<Pixels>) {
         let v = &self.inspector.view3d;
@@ -120,6 +201,7 @@ impl Desktop {
         match action {
             View3dAction::Skeleton(on) => v.overlay.skeleton = on,
             View3dAction::Textures(on) => v.overlay.textures = on,
+            View3dAction::Hitboxes(on) => v.show_hitboxes = on,
             View3dAction::Rings(on) => {
                 v.overlay.rings = if on {
                     vec![2.0, 4.0, 6.0, 8.0]
@@ -196,9 +278,41 @@ impl Desktop {
             Some(a) if selected.is_some() => self.inspector.playhead.min(a.duration),
             _ => 0.0,
         };
+        // Attack hitboxes active at the playhead (TAE AttackBehavior events
+        // -> BehaviorParam -> AtkParam_Npc hits on dummy polys).
+        let mut hitboxes = Vec::new();
+        let mut hit_label = None;
+        if self.inspector.view3d.show_hitboxes {
+            let events = data
+                .tae
+                .as_ref()
+                .and_then(|t| anim_id.and_then(|id| t.animations.iter().find(|a| a.id == id)))
+                .map(|a| a.events.clone())
+                .unwrap_or_default();
+            for e in events
+                .iter()
+                .filter(|e| e.kind == 1 && e.start <= time && time <= e.end)
+            {
+                let Some(judge) = e.param_i32(2) else {
+                    continue;
+                };
+                if let Some(veyveytool_inspector::model::Behavior::Attack { atk, hits }) =
+                    model.behavior(judge)
+                {
+                    hit_label = Some(format!("hit · AtkParam {atk}"));
+                    hitboxes.extend(hits.iter().map(|h| veyveytool_inspector::model::HitShape {
+                        radius: h.radius,
+                        dmy1: h.dmy1,
+                        dmy2: h.dmy2,
+                        color: [255, 64, 64],
+                    }));
+                }
+            }
+        }
         let stand = self.inspector.stand;
         let angle = self.inspector.angle;
         let v = &mut self.inspector.view3d;
+        v.overlay.hitboxes = hitboxes;
         v.overlay.player = Some((stand, angle));
         v.overlay.background = hex3(SURFACE);
         v.overlay.line = hex3(0x3a3f4a);
@@ -208,6 +322,14 @@ impl Desktop {
         let painted = v.bounds.clone();
         let camera = v.camera;
         let overlay = v.overlay.clone();
+        // Root motion of the chain's earlier attacks, so combos travel.
+        let chain = self.inspector.chain.clone();
+        let mut chain_root = veyveytool_inspector::model::Mat4::IDENTITY;
+        for id in chain {
+            if let Some(a) = self.animation_3d(title, chr, &model, id) {
+                chain_root *= root_motion(Some(&a), a.duration);
+            }
+        }
         let paint_model = model.clone();
         let paint_anim = anim.clone();
         let viewport = canvas(
@@ -223,7 +345,7 @@ impl Desktop {
                 let mut r = renderer.borrow_mut();
                 r.resize(w, h);
                 let bones = paint_model.rig.bones_at(paint_anim.as_deref(), time);
-                let root = root_motion(paint_anim.as_deref(), time);
+                let root = chain_root * root_motion(paint_anim.as_deref(), time);
                 r.draw(&paint_model.rig, &bones, root, &camera, &overlay);
                 let Some(buffer) =
                     image::RgbaImage::from_raw(r.width as u32, r.height as u32, r.color.clone())
@@ -239,6 +361,12 @@ impl Desktop {
             },
         )
         .size_full();
+        let focus = self
+            .inspector
+            .view3d
+            .focus
+            .get_or_insert_with(|| cx.focus_handle())
+            .clone();
         let surface = div()
             .id(SharedString::from(format!("model3d-{title:?}")))
             .flex_1()
@@ -246,26 +374,47 @@ impl Desktop {
             .relative()
             .cursor_grab()
             .child(viewport)
+            .track_focus(&focus)
             .on_mouse_down(
                 MouseButton::Left,
-                cx.listener(|this, e: &MouseDownEvent, _, cx| {
-                    if e.modifiers.shift {
+                cx.listener(|this, e: &MouseDownEvent, window, cx| {
+                    this.inspector.view3d.focus_in(window, cx);
+                    let kind = if e.modifiers.shift && !e.modifiers.alt {
                         this.place_player(e.position);
-                        this.inspector.view3d.drag = Some((e.position, MouseButton::Middle));
                         cx.notify();
-                        return;
-                    }
-                    this.inspector.view3d.drag = Some((e.position, MouseButton::Left));
+                        Drag::Place
+                    } else {
+                        // Plain or Alt+drag orbits (Blender's emulate-3-button mouse).
+                        Drag::Navigate
+                    };
+                    this.inspector.view3d.drag = Some((e.position, kind));
+                }),
+            )
+            .on_mouse_down(
+                MouseButton::Middle,
+                cx.listener(|this, e: &MouseDownEvent, window, cx| {
+                    this.inspector.view3d.focus_in(window, cx);
+                    this.inspector.view3d.drag = Some((e.position, Drag::Navigate));
                 }),
             )
             .on_mouse_down(
                 MouseButton::Right,
-                cx.listener(|this, e: &MouseDownEvent, _, _| {
-                    this.inspector.view3d.drag = Some((e.position, MouseButton::Right));
+                cx.listener(|this, e: &MouseDownEvent, window, cx| {
+                    this.inspector.view3d.focus_in(window, cx);
+                    // Shift+right-click places the player, like Blender's 3D cursor.
+                    if e.modifiers.shift {
+                        this.place_player(e.position);
+                        this.inspector.view3d.drag = Some((e.position, Drag::Place));
+                        cx.notify();
+                    }
                 }),
             )
             .on_mouse_up(
                 MouseButton::Left,
+                cx.listener(|this, _: &MouseUpEvent, _, _| this.inspector.view3d.drag = None),
+            )
+            .on_mouse_up(
+                MouseButton::Middle,
                 cx.listener(|this, _: &MouseUpEvent, _, _| this.inspector.view3d.drag = None),
             )
             .on_mouse_up(
@@ -274,7 +423,7 @@ impl Desktop {
             )
             .on_mouse_move(cx.listener(|this, e: &MouseMoveEvent, _, cx| {
                 let v = &mut this.inspector.view3d;
-                let Some((from, button)) = v.drag else {
+                let Some((from, kind)) = v.drag else {
                     return;
                 };
                 if e.pressed_button.is_none() {
@@ -283,23 +432,37 @@ impl Desktop {
                 }
                 let dx = f32::from(e.position.x - from.x);
                 let dy = f32::from(e.position.y - from.y);
-                match button {
-                    MouseButton::Right => v.camera.pan(dx, dy, v.height),
-                    MouseButton::Middle => {
-                        v.drag = Some((e.position, button));
+                v.drag = Some((e.position, kind));
+                match kind {
+                    Drag::Place => {
                         this.place_player(e.position);
-                        cx.notify();
-                        return;
                     }
-                    _ => v.camera.orbit(dx, dy),
+                    // Blender: drag orbits, Shift pans, Ctrl zooms.
+                    Drag::Navigate if e.modifiers.shift => v.camera.pan(dx, dy, v.height),
+                    Drag::Navigate if e.modifiers.control => v.camera.zoom(-dy / 20.),
+                    Drag::Navigate => v.camera.orbit(dx, dy),
                 }
-                v.drag = Some((e.position, button));
                 cx.notify();
             }))
             .on_scroll(cx.listener(|this, e: &ScrollEvent, _, cx| {
-                let dy = f32::from(e.delta.pixel_delta(px(16.)).y);
-                this.inspector.view3d.camera.zoom(dy / 40.);
+                let d = e.delta.pixel_delta(px(16.));
+                let (dx, dy) = (f32::from(d.x), f32::from(d.y));
+                let v = &mut this.inspector.view3d;
+                // Blender: wheel zooms, Ctrl+wheel pans sideways, Shift+wheel up/down.
+                if e.modifiers.control {
+                    v.camera.pan(dy, 0.0, v.height);
+                } else if e.modifiers.shift {
+                    v.camera.pan(dx, dy, v.height);
+                } else {
+                    v.camera.zoom(dy / 40.);
+                }
                 cx.notify();
+            }))
+            .on_key_down(cx.listener(move |this, e: &KeyDownEvent, _, cx| {
+                if this.view3d_key(&e.keystroke.key, e.keystroke.modifiers.control) {
+                    cx.stop_propagation();
+                    cx.notify();
+                }
             }));
         let v = &self.inspector.view3d;
         let masks = model.rig.masks();
@@ -320,6 +483,7 @@ impl Desktop {
                 .text_size(px(11.))
                 .px_1(),
             )
+            .children(hit_label.map(|t| muted(t).text_size(px(11.)).text_color(rgb(NO))))
             .child(
                 self.chip(
                     "m3d-stand-less",
@@ -368,6 +532,17 @@ impl Desktop {
                     )
                     .xsmall()
                 }),
+            )
+            .child(
+                self.chip(
+                    "m3d-hitboxes",
+                    "Hitboxes",
+                    InspectorAction::View3d(View3dAction::Hitboxes(!v.show_hitboxes)),
+                    v.show_hitboxes,
+                    cx,
+                )
+                .xsmall()
+                .tooltip("Attack hitboxes while they are active, like DSAnimStudio"),
             )
             .child(
                 self.chip(

@@ -103,6 +103,9 @@ pub struct Catalog {
     scripts: BTreeMap<u32, (String, String)>,
     /// `GOAL_*` constant -> the file that registers it (sub-goals).
     goals: BTreeMap<String, (String, String)>,
+    /// Attack/behavior params, read once when a model first needs them.
+    #[cfg(feature = "viewer3d")]
+    pub(crate) params: std::sync::OnceLock<Option<std::sync::Arc<veyveytool_params::GameParams>>>,
 }
 
 impl Catalog {
@@ -163,6 +166,8 @@ impl Catalog {
             enemies,
             scripts,
             goals,
+            #[cfg(feature = "viewer3d")]
+            params: Default::default(),
         })
     }
 

@@ -7911,6 +7911,7 @@ dependencies = [
  "encoding_rs",
  "flate2",
  "oozextract",
+ "ruzstd",
 ]
 
 [[package]]
@@ -7942,6 +7943,7 @@ dependencies = [
  "veyveytool-formats",
  "veyveytool-havok",
  "veyveytool-luadec",
+ "veyveytool-params",
  "veyveytool-tae",
  "veyveytool-textures",
  "veyveytool-unpacker",
@@ -7966,6 +7968,15 @@ dependencies = [
  "serde",
  "serde_json",
  "tempfile",
+]
+
+[[package]]
+name = "veyveytool-params"
+version = "0.1.0"
+dependencies = [
+ "aes",
+ "anyhow",
+ "veyveytool-formats",
 ]
 
 [[package]]

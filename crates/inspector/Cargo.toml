@@ -12,10 +12,10 @@ default = ["archives", "oodle", "bundled-keys", "viewer3d"]
 # Without it only loose installs such as Dark Souls Remastered are read.
 archives = ["dep:veyveytool-unpacker"]
 # Oodle Kraken for Sekiro/Elden Ring files and BinderKeys data in the binary.
-oodle = ["veyveytool-formats/oodle"]
+oodle = ["veyveytool-formats/oodle", "veyveytool-formats/zstd", "veyveytool-params?/oodle"]
 bundled-keys = ["veyveytool-unpacker?/bundled-keys"]
 # 3D models posed by their Havok animations (FLVER + HKX).
-viewer3d = ["dep:veyveytool-viewport", "dep:veyveytool-havok", "dep:veyveytool-textures"]
+viewer3d = ["dep:veyveytool-viewport", "dep:veyveytool-havok", "dep:veyveytool-textures", "dep:veyveytool-params"]
 
 [dependencies]
 anyhow = "1"
@@ -29,3 +29,4 @@ veyveytool-unpacker = { path = "../unpacker", optional = true, default-features 
 veyveytool-viewport = { path = "../viewport", optional = true }
 veyveytool-havok = { path = "../havok", optional = true }
 veyveytool-textures = { path = "../textures", optional = true }
+veyveytool-params = { path = "../params", optional = true, default-features = false }
