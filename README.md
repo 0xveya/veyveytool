@@ -159,11 +159,21 @@ Steam libraries are found on Linux, Windows and macOS.
 
 - **Bosses and enemies**: every character model, bosses first, with names and
   battle script ids. The toolbar search filters by name or `c2240`.
-- **AI flowchart**: the boss's battle scripts decompiled (DS1, DS3 and Elden Ring
-  AI is Lua 5.0). Pick a function (Activate, Act01…, Interrupt) to see its
-  control flow as boxes with yes/no branches, or switch to **Pseudo-Lua**.
-  Sub-goals in other scripts (DS3's `Gunda_battle.lua`) are followed. Attack
-  lines are orange; click one to open its timeline.
+- **Fight** (default AI view): what the boss does where you stand. Set your
+  distance and side (in front, right, behind, left; also Shift-drag in the 3D
+  view) and its HP, and see the acts it picks with their odds, what each act
+  does ("Closes to 3.5 m, running beyond 5.5 m → Combo attack 3000 → Combo
+  finisher 3001", with combo odds), which act follows when an act sets AI
+  memory (openers, phases), what it does after each act, and the act table
+  by distance ("0–1.5 m: Act 08 30% · …"). **▶ Play** plays an act's attack
+  chain in the timeline and 3D view. Queries the overview cannot know
+  (special effects, interrupts) are listed as assumptions you can toggle.
+- **Flowchart**: any function (Activate, Act01…, Interrupt) as boxes with
+  yes/no branches in plain English ("you are 8 m or farther?", "Act 7 weight
+  80"); **Lua flowchart** and **Pseudo-Lua** show the decompiled code
+  (DS1, DS3 and Elden Ring AI is Lua 5.0). Sub-goals in other scripts (DS3's
+  `Gunda_battle.lua`) are followed. Attack lines are orange; click one to
+  open its timeline.
 - **Acts**: each `ActNN` with the attacks it queues. **Name** uses the same act
   names as Target activity, **Practice** makes the locked-on DSR target repeat
   the act, **Note** starts a note on it. In Target activity each DSR act shows

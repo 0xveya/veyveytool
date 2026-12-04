@@ -16,6 +16,7 @@ mod title;
 pub use catalog::{Act, Catalog, Enemy, EnemyData, Script, act_number};
 pub use source::Source;
 pub use title::{Title, steam_libraries};
+pub use veyveytool_fight::{self as fight, Fight, Situation};
 pub use veyveytool_luadec::{self as luadec, Attack, FunctionView, Graph};
 pub use veyveytool_tae::{self as tae, describe};
 pub use veyveytool_tae::{Animation, Category, Event, Flavor, Tae};

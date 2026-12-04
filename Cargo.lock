@@ -7887,6 +7887,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "veyveytool-fight"
+version = "0.1.0"
+dependencies = [
+ "serde",
+ "veyveytool-luadec",
+]
+
+[[package]]
 name = "veyveytool-flver"
 version = "0.1.0"
 dependencies = [
@@ -7930,6 +7938,7 @@ dependencies = [
  "anyhow",
  "dirs 6.0.0",
  "serde",
+ "veyveytool-fight",
  "veyveytool-formats",
  "veyveytool-havok",
  "veyveytool-luadec",

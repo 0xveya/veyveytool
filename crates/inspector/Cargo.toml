@@ -23,6 +23,7 @@ dirs = "6"
 serde = { version = "1", features = ["derive"] }
 veyveytool-formats = { path = "../formats", default-features = false }
 veyveytool-luadec = { path = "../luadec" }
+veyveytool-fight = { path = "../fight" }
 veyveytool-tae = { path = "../tae" }
 veyveytool-unpacker = { path = "../unpacker", optional = true, default-features = false }
 veyveytool-viewport = { path = "../viewport", optional = true }

@@ -2,6 +2,7 @@
 //! as a flowchart or pseudo-Lua, its attacks as event timelines, and keep
 //! strategy notes on the boss, its acts and attacks. Acts link to the act
 //! names and the act-repeat practice of the Target view.
+mod fight;
 #[cfg(feature = "viewer3d")]
 mod model3d;
 use super::widgets::card_title;
@@ -48,7 +49,7 @@ pub(super) struct InspectorState {
     data: HashMap<(Title, u32), Load<Arc<EnemyData>>>,
     script: usize,
     function: Option<usize>,
-    source_view: bool,
+    ai_mode: AiMode,
     animation: Option<u64>,
     attacks_only: bool,
     bosses_only: bool,
@@ -67,6 +68,13 @@ pub(super) struct InspectorState {
     pub(super) pending: Option<String>,
     /// Where the player stands for the fight overview and the 3D view (m).
     stand: f32,
+    boss_hp: f32,
+    memory: BTreeMap<i64, f64>,
+    flags: BTreeMap<String, bool>,
+    /// Animations still to play after the current one.
+    sequence: std::collections::VecDeque<u64>,
+    fights: HashMap<(Title, u32, usize), Arc<veyveytool_inspector::Fight>>,
+    fight_cache: Option<(String, Arc<fight::FightResults>)>,
     /// Degrees clockwise from the enemy's front (180 = behind).
     angle: f32,
     #[cfg(feature = "viewer3d")]
@@ -81,7 +89,7 @@ impl Default for InspectorState {
             data: HashMap::new(),
             script: 0,
             function: None,
-            source_view: false,
+            ai_mode: AiMode::Fight,
             animation: None,
             attacks_only: true,
             bosses_only: true,
@@ -97,6 +105,12 @@ impl Default for InspectorState {
             time_draft: String::new(),
             pending: None,
             stand: 3.0,
+            boss_hp: 1.0,
+            memory: BTreeMap::new(),
+            flags: BTreeMap::new(),
+            sequence: Default::default(),
+            fights: HashMap::new(),
+            fight_cache: None,
             angle: 0.0,
             #[cfg(feature = "viewer3d")]
             view3d: View3d::default(),
@@ -117,13 +131,26 @@ impl InspectorState {
     }
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum AiMode {
+    Fight,
+    Flow,
+    Raw,
+    Source,
+}
+
 #[derive(Clone, Debug)]
 pub(super) enum InspectorAction {
     Select(Title, u32),
     BossesOnly(bool),
     Script(usize),
     Function(usize),
-    SourceView(bool),
+    AiMode(AiMode),
+    /// Play these animations one after another (an act's attack chain).
+    PlaySequence(Vec<u64>),
+    BossHp(f32),
+    Memory(i64, f64),
+    Flag(String, bool),
     Animation(u64),
     AttacksOnly(bool),
     Play,
@@ -303,6 +330,15 @@ impl Desktop {
     fn tick_playback(&mut self, length: f32, window: &mut Window) {
         if let Some((started, from)) = self.inspector.playing {
             let t = from + started.elapsed().as_secs_f32();
+            if t > length {
+                if let Some(next) = self.inspector.sequence.pop_front() {
+                    self.inspector.animation = Some(next);
+                    self.inspector.playhead = 0.;
+                    self.inspector.playing = Some((std::time::Instant::now(), 0.));
+                    window.request_animation_frame();
+                    return;
+                }
+            }
             self.inspector.playhead = if t > length + 0.4 {
                 self.inspector.playing = Some((std::time::Instant::now(), 0.));
                 0.
@@ -343,9 +379,31 @@ impl Desktop {
                 self.inspector.script = index;
                 self.inspector.function = None;
             }
-            A::Function(index) => self.inspector.function = Some(index),
-            A::SourceView(on) => self.inspector.source_view = on,
+            A::Function(index) => {
+                self.inspector.function = Some(index);
+                if self.inspector.ai_mode == AiMode::Fight {
+                    self.inspector.ai_mode = AiMode::Flow;
+                }
+            }
+            A::AiMode(mode) => self.inspector.ai_mode = mode,
+            A::PlaySequence(list) => {
+                let mut list: std::collections::VecDeque<u64> = list.into();
+                if let Some(first) = list.pop_front() {
+                    self.inspector.animation = Some(first);
+                    self.inspector.playhead = 0.;
+                    self.inspector.playing = Some((std::time::Instant::now(), 0.));
+                    self.inspector.sequence = list;
+                }
+            }
+            A::BossHp(hp) => self.inspector.boss_hp = hp.clamp(0.0, 1.0),
+            A::Memory(i, v) => {
+                self.inspector.memory.insert(i, v);
+            }
+            A::Flag(key, on) => {
+                self.inspector.flags.insert(key, on);
+            }
             A::Animation(id) => {
+                self.inspector.sequence.clear();
                 self.inspector.animation = Some(id);
                 self.inspector.playhead = 0.;
                 self.inspector.playing = Some((std::time::Instant::now(), 0.));
@@ -923,22 +981,24 @@ impl Desktop {
                 cx,
             ));
         }
-        header = header
-            .child(div().flex_1())
-            .child(self.chip(
-                "ai-flow",
-                "Flowchart",
-                InspectorAction::SourceView(false),
-                !self.inspector.source_view,
-                cx,
-            ))
-            .child(self.chip(
-                "ai-source",
-                "Pseudo-Lua",
-                InspectorAction::SourceView(true),
-                self.inspector.source_view,
-                cx,
-            ));
+        header = header.child(div().flex_1()).children(
+            [
+                (AiMode::Fight, "Fight", "What it does where you stand"),
+                (AiMode::Flow, "Flowchart", "The function in plain English"),
+                (AiMode::Raw, "Lua flowchart", "The decompiled control flow"),
+                (AiMode::Source, "Pseudo-Lua", "The decompiled source"),
+            ]
+            .map(|(mode, text, tip)| {
+                self.chip(
+                    format!("ai-mode-{mode:?}"),
+                    text,
+                    InspectorAction::AiMode(mode),
+                    self.inspector.ai_mode == mode,
+                    cx,
+                )
+                .tooltip(tip)
+            }),
+        );
         if let Some(error) = &script.error {
             return column()
                 .size_full()
@@ -982,10 +1042,15 @@ impl Desktop {
             );
         }
         let function = &script.functions[function_index];
-        let body = if self.inspector.source_view {
-            self.source_view(function, title)
-        } else {
-            self.flowchart(function, title, cx)
+        let body = match self.inspector.ai_mode {
+            AiMode::Source => self.source_view(function, title),
+            AiMode::Raw => self.flowchart(function, title, cx),
+            AiMode::Flow => {
+                let fight = self.fight_for(title, &data, script_index);
+                let plain = fight.flowchart(function);
+                self.flowchart(&plain, title, cx)
+            }
+            AiMode::Fight => self.fight_view(context, title, &data, script_index, window, cx),
         };
         let acts = self.acts_view(
             context,

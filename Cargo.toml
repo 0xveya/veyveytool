@@ -55,6 +55,7 @@ members = [
     "crates/flver",
     "crates/viewport",
     "crates/textures",
+    "crates/fight",
 ]
 resolver = "3"
 
