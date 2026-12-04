@@ -68,6 +68,8 @@ pub enum InspectorPane {
     Ai,
     Animations,
     Notes,
+    /// The enemy's model posed by the selected animation.
+    Model,
 }
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize, Serialize)]
 pub enum Pane {
@@ -95,6 +97,7 @@ impl Pane {
             Self::Inspector(InspectorPane::Ai) => "AI flowchart",
             Self::Inspector(InspectorPane::Animations) => "Attack timeline",
             Self::Inspector(InspectorPane::Notes) => "Strategy notes",
+            Self::Inspector(InspectorPane::Model) => "3D model",
             _ => "Detached",
         }
     }
@@ -225,9 +228,14 @@ impl Feature {
                     a: Box::new(pane(Pane::Inspector(InspectorPane::Ai))),
                     b: Box::new(Layout::Split {
                         horizontal: false,
-                        ratio: 0.6,
-                        a: Box::new(pane(Pane::Inspector(InspectorPane::Animations))),
-                        b: Box::new(pane(Pane::Inspector(InspectorPane::Notes))),
+                        ratio: 0.34,
+                        a: Box::new(pane(Pane::Inspector(InspectorPane::Model))),
+                        b: Box::new(Layout::Split {
+                            horizontal: false,
+                            ratio: 0.62,
+                            a: Box::new(pane(Pane::Inspector(InspectorPane::Animations))),
+                            b: Box::new(pane(Pane::Inspector(InspectorPane::Notes))),
+                        }),
                     }),
                 }),
             };

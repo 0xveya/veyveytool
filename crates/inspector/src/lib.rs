@@ -8,6 +8,8 @@
 //!   target view (enemy key = battle id, act = NN).
 //! - Animations: the character's TAE events via `veyveytool-tae`.
 mod catalog;
+#[cfg(feature = "viewer3d")]
+pub mod model;
 pub mod source;
 mod title;
 

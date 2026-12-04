@@ -7,13 +7,15 @@ license = "GPL-3.0-or-later"
 description = "Enemy and boss inspector: AI scripts, flowcharts and animation events read straight from installed FromSoftware games"
 
 [features]
-default = ["archives", "oodle", "bundled-keys"]
+default = ["archives", "oodle", "bundled-keys", "viewer3d"]
 # Read archived games (DS2, DS3, Sekiro, Elden Ring) through the unpacker.
 # Without it only loose installs such as Dark Souls Remastered are read.
 archives = ["dep:veyveytool-unpacker"]
 # Oodle Kraken for Sekiro/Elden Ring files and BinderKeys data in the binary.
 oodle = ["veyveytool-formats/oodle"]
 bundled-keys = ["veyveytool-unpacker?/bundled-keys"]
+# 3D models posed by their Havok animations (FLVER + HKX).
+viewer3d = ["dep:veyveytool-viewport", "dep:veyveytool-havok", "dep:veyveytool-textures"]
 
 [dependencies]
 anyhow = "1"
@@ -23,3 +25,6 @@ veyveytool-formats = { path = "../formats", default-features = false }
 veyveytool-luadec = { path = "../luadec" }
 veyveytool-tae = { path = "../tae" }
 veyveytool-unpacker = { path = "../unpacker", optional = true, default-features = false }
+veyveytool-viewport = { path = "../viewport", optional = true }
+veyveytool-havok = { path = "../havok", optional = true }
+veyveytool-textures = { path = "../textures", optional = true }

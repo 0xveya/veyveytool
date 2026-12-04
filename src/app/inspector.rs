@@ -2,8 +2,12 @@
 //! as a flowchart or pseudo-Lua, its attacks as event timelines, and keep
 //! strategy notes on the boss, its acts and attacks. Acts link to the act
 //! names and the act-repeat practice of the Target view.
+#[cfg(feature = "viewer3d")]
+mod model3d;
 use super::widgets::card_title;
 use super::*;
+#[cfg(feature = "viewer3d")]
+use model3d::{View3d, View3dAction};
 use std::collections::BTreeMap;
 use std::sync::Arc;
 use veyveytool_core::workspace::InspectorPane;
@@ -61,6 +65,12 @@ pub(super) struct InspectorState {
     time_draft: String,
     /// Enemy requested on the command line, applied once the catalog loads.
     pub(super) pending: Option<String>,
+    /// Where the player stands for the fight overview and the 3D view (m).
+    stand: f32,
+    /// Degrees clockwise from the enemy's front (180 = behind).
+    angle: f32,
+    #[cfg(feature = "viewer3d")]
+    view3d: View3d,
 }
 
 impl Default for InspectorState {
@@ -86,6 +96,10 @@ impl Default for InspectorState {
             video_draft: String::new(),
             time_draft: String::new(),
             pending: None,
+            stand: 3.0,
+            angle: 0.0,
+            #[cfg(feature = "viewer3d")]
+            view3d: View3d::default(),
         }
     }
 }
@@ -115,6 +129,11 @@ pub(super) enum InspectorAction {
     Play,
     Pause,
     Seek(f32),
+    /// Player distance for the fight overview and the 3D view.
+    Stand(f32),
+    StandAngle(f32),
+    #[cfg(feature = "viewer3d")]
+    View3d(View3dAction),
     /// From the Target view: show this battle script, optionally at an act.
     OpenBattle(u32, Option<u32>),
     Reload(Title),
@@ -280,6 +299,20 @@ impl Desktop {
         Some(ids.join("/"))
     }
 
+    /// Advance the shared playhead (timeline and 3D view), looping.
+    fn tick_playback(&mut self, length: f32, window: &mut Window) {
+        if let Some((started, from)) = self.inspector.playing {
+            let t = from + started.elapsed().as_secs_f32();
+            self.inspector.playhead = if t > length + 0.4 {
+                self.inspector.playing = Some((std::time::Instant::now(), 0.));
+                0.
+            } else {
+                t.min(length)
+            };
+            window.request_animation_frame();
+        }
+    }
+
     fn current(&self, title: Title) -> Option<Arc<EnemyData>> {
         let chr = self.inspector.selected.get(&title)?;
         match self.inspector.data.get(&(title, *chr))? {
@@ -322,6 +355,10 @@ impl Desktop {
                 self.inspector.playing = Some((std::time::Instant::now(), self.inspector.playhead));
             }
             A::Pause => self.inspector.playing = None,
+            A::Stand(d) => self.inspector.stand = d.clamp(0.0, 30.0),
+            A::StandAngle(a) => self.inspector.angle = a.rem_euclid(360.0),
+            #[cfg(feature = "viewer3d")]
+            A::View3d(action) => self.view3d_action(action),
             A::Seek(t) => {
                 self.inspector.playhead = t.max(0.);
                 if self.inspector.playing.is_some() {
@@ -638,6 +675,13 @@ impl Desktop {
             InspectorPane::Ai => self.ai_view(context, title, window, cx),
             InspectorPane::Animations => self.timeline_view(title, window, cx),
             InspectorPane::Notes => self.strategy_notes_view(title, window, cx),
+            #[cfg(feature = "viewer3d")]
+            InspectorPane::Model => self.model_view(title, window, cx),
+            #[cfg(not(feature = "viewer3d"))]
+            InspectorPane::Model => column()
+                .p_4()
+                .child(muted("Built without the viewer3d feature."))
+                .into_any_element(),
         }
     }
 
@@ -1571,17 +1615,7 @@ impl Desktop {
                 .into_any_element();
         };
         let length = anim.active_length(flavor).max(0.1);
-        // Advance playback.
-        if let Some((started, from)) = self.inspector.playing {
-            let t = from + started.elapsed().as_secs_f32();
-            self.inspector.playhead = if t > length + 0.4 {
-                self.inspector.playing = Some((std::time::Instant::now(), 0.));
-                0.
-            } else {
-                t.min(length)
-            };
-            window.request_animation_frame();
-        }
+        self.tick_playback(length, window);
         let playhead = self.inspector.playhead;
         let frame = (playhead * 30.).round() as u32;
         // Category lanes.

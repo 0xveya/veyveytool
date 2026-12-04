@@ -168,6 +168,13 @@ Steam libraries are found on Linux, Windows and macOS.
   names as Target activity, **Practice** makes the locked-on DSR target repeat
   the act, **Note** starts a note on it. In Target activity each DSR act shows
   its attacks and an AI button that opens it here.
+- **3D model**: the enemy's textured model posed by the selected animation
+  at the timeline's playhead, with root motion, so lunges really travel.
+  Drag to orbit, right-drag to pan, scroll to zoom, Shift-drag on the ground
+  to move the stand-in player (or use −/+ and Front/Right/Behind/Left).
+  Distance rings, the enemy's front cone, bones and model mask groups
+  (`#NN#` materials: weapons, alternate forms, cloaks) toggle in the toolbar.
+  Dark Souls II models show in their bind pose (its animations are morpheme).
 - **Attack timeline**: the animation's events on lanes (hitbox, projectile,
   invincibility, hyper armor, parry, cancel windows, movement) with frame
   numbers, playback and frame stepping.
