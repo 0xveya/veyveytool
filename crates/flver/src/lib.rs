@@ -348,7 +348,9 @@ impl Flver {
                     }
                 }
             }
-            let per_mesh = version <= 0x2000D;
+            // Vertex bone indices index the mesh's bone table up to Dark
+            // Souls II (0x20010); later versions index the skeleton.
+            let per_mesh = version <= 0x20010;
             for (v, w) in verts.iter_mut().zip(&normal_w) {
                 if !has_indices {
                     v.bones = [*w as u16, 0, 0, 0];
