@@ -64,6 +64,10 @@ pub enum Step {
         game: Game,
         presses: Vec<crate::input::Press>,
     },
+    /// Press buttons on a virtual gamepad the game reads directly.
+    Pad {
+        presses: Vec<crate::input::PadPress>,
+    },
     Sleep(Duration),
 }
 
@@ -79,6 +83,9 @@ Batch steps, one per line (# starts a comment):
   wait <game> attached|loaded [seconds]
   focus <game>
   key <game> <key> [seconds] ...    e.g. key ds1 w 2 shift+w 1 e
+  pad <button> [seconds] ...        virtual gamepad (Linux), e.g. pad rs ls-up 2 a
+                                    (a b x y lb rb lt rt back start ls rs up down
+                                    left right ls-up/down/left/right rs-…)
   sleep <milliseconds>
 Games: ds1, ds2, ds3, bb, er. Quote arguments with spaces: warp ds1 \"Asylum Demon\"";
 
@@ -182,6 +189,9 @@ pub fn parse(line: &str) -> Result<Option<Step>> {
         "key" => Step::Key {
             game: game()?,
             presses: crate::input::parse(&words[2..])?,
+        },
+        "pad" => Step::Pad {
+            presses: crate::input::parse_pad(&words[1..])?,
         },
         "sleep" => Step::Sleep(Duration::from_millis(
             arg(1, "milliseconds")?.parse::<u64>()?.min(600_000),
@@ -391,6 +401,10 @@ impl Session {
                 crate::input::send(presses)?;
                 json!({ "pressed": presses.len() })
             }
+            Step::Pad { presses } => {
+                crate::input::send_pad(presses)?;
+                json!({ "pressed": presses.len() })
+            }
             Step::Sleep(duration) => {
                 std::thread::sleep(*duration);
                 json!({ "slept_ms": duration.as_millis() as u64 })
@@ -432,9 +446,16 @@ pub fn focus_game(game: Game) -> Result<Value> {
 
 /// Focus this process's own window again (niri), after `focus_game`.
 pub fn focus_self() -> Result<()> {
+    if std::env::var_os("SWAYSOCK").is_some() && std::env::var_os("NIRI_SOCKET").is_none() {
+        let status = std::process::Command::new("swaymsg")
+            .arg(format!("[pid={}] focus", std::process::id()))
+            .status()?;
+        ensure!(status.success(), "sway could not focus this window");
+        return Ok(());
+    }
     ensure!(
         std::env::var_os("NIRI_SOCKET").is_some(),
-        "Only supported on niri"
+        "Only supported on niri and sway"
     );
     let output = std::process::Command::new("niri")
         .args(["msg", "--json", "windows"])
@@ -502,6 +523,16 @@ fn focus(game: Game) -> Result<Value> {
         ensure!(status.success(), "niri could not focus the window");
         return Ok(json!({ "focused": id, "pid": pid, "title": window["title"] }));
     }
+    if std::env::var_os("SWAYSOCK").is_some() {
+        // Xwayland games have no pid in sway's tree: match Steam's window
+        // class and the title instead.
+        let criteria = format!("[class=\"^steam_app_\" title=\"(?i)^{title_hint}\"] focus");
+        let status = std::process::Command::new("swaymsg")
+            .arg(&criteria)
+            .status()?;
+        ensure!(status.success(), "sway could not focus the game window");
+        return Ok(json!({ "focused": pid }));
+    }
     if std::env::var_os("HYPRLAND_INSTANCE_SIGNATURE").is_some() {
         let status = std::process::Command::new("hyprctl")
             .args(["dispatch", "focuswindow", &format!("pid:{pid}")])
@@ -509,7 +540,7 @@ fn focus(game: Game) -> Result<Value> {
         ensure!(status.success(), "Hyprland could not focus the window");
         return Ok(json!({ "focused": pid }));
     }
-    bail!("Focusing windows is supported on niri and Hyprland; click the game window instead")
+    bail!("Focusing windows is supported on niri, sway and Hyprland; click the game window instead")
 }
 
 /// Run `text` as a batch, printing one JSON line per step. Returns whether

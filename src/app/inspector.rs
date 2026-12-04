@@ -334,17 +334,17 @@ impl Desktop {
     fn tick_playback(&mut self, length: f32, window: &mut Window) {
         if let Some((started, from)) = self.inspector.playing {
             let t = from + started.elapsed().as_secs_f32();
-            if t > length {
-                if let Some(next) = self.inspector.sequence.pop_front() {
-                    if let Some(done) = self.inspector.animation {
-                        self.inspector.chain.push(done);
-                    }
-                    self.inspector.animation = Some(next);
-                    self.inspector.playhead = 0.;
-                    self.inspector.playing = Some((std::time::Instant::now(), 0.));
-                    window.request_animation_frame();
-                    return;
+            if t > length
+                && let Some(next) = self.inspector.sequence.pop_front()
+            {
+                if let Some(done) = self.inspector.animation {
+                    self.inspector.chain.push(done);
                 }
+                self.inspector.animation = Some(next);
+                self.inspector.playhead = 0.;
+                self.inspector.playing = Some((std::time::Instant::now(), 0.));
+                window.request_animation_frame();
+                return;
             }
             self.inspector.playhead = if t > length + 0.4 {
                 self.inspector.playing = Some((std::time::Instant::now(), 0.));
@@ -1489,14 +1489,16 @@ impl Desktop {
                                                 number,
                                             )),
                                         ),
-                                        practice_ok && self.ready(),
+                                        attached && self.ready(),
                                         cx,
                                     )
                                     .xsmall()
                                     .tooltip(if practice_ok {
-                                        "Make the locked-on target repeat this act"
+                                        "Make the target repeat this act"
+                                    } else if attached {
+                                        "Locks onto the nearest enemy if none is targeted, then repeats this act"
                                     } else {
-                                        "Attach to DSR and lock onto this enemy to repeat this act"
+                                        "Attach to DSR to repeat this act"
                                     }),
                                 )
                             })

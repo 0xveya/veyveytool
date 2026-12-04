@@ -592,6 +592,9 @@ impl State {
             }
             result
         } else {
+            if matches!(action, crate::ds1_practice::Action::RepeatAct(Some(_))) {
+                self.ds1.ensure_target()?;
+            }
             self.ds1.apply(action)
         }
     }

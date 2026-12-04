@@ -220,3 +220,182 @@ mod tests {
         assert!(parse(&["nope".to_string()]).is_err());
     }
 }
+
+/// Buttons and stick directions of the virtual gamepad (Xbox 360 layout).
+const PAD: &[&str] = &[
+    "a", "b", "x", "y", "lb", "rb", "lt", "rt", "back", "start", "guide", "ls", "rs", "up", "down",
+    "left", "right", "ls-up", "ls-down", "ls-left", "ls-right", "rs-up", "rs-down", "rs-left",
+    "rs-right",
+];
+
+/// One gamepad step: buttons/directions held together for a duration.
+#[derive(Clone, Debug, PartialEq)]
+pub struct PadPress {
+    pub buttons: Vec<&'static str>,
+    pub hold: Duration,
+}
+
+/// Parse `rs 0.1 ls-up 2 a` into gamepad presses (default hold 0.12 s).
+pub fn parse_pad(words: &[String]) -> Result<Vec<PadPress>> {
+    let mut out = Vec::new();
+    let mut iter = words.iter().peekable();
+    while let Some(word) = iter.next() {
+        let buttons =
+            word.split('+')
+                .map(|b| {
+                    let lower = b.to_lowercase();
+                    PAD.iter().find(|p| **p == lower).copied().with_context(|| {
+                        format!("Unknown pad button {b:?} (one of {})", PAD.join(" "))
+                    })
+                })
+                .collect::<Result<Vec<_>>>()?;
+        let hold = match iter.peek().and_then(|s| s.parse::<f64>().ok()) {
+            Some(s) => {
+                iter.next();
+                s
+            }
+            None => 0.12,
+        };
+        ensure!((0.0..=30.0).contains(&hold), "Hold for at most 30 seconds");
+        out.push(PadPress {
+            buttons,
+            hold: Duration::from_secs_f64(hold),
+        });
+    }
+    ensure!(!out.is_empty(), "Name at least one pad button, e.g. rs");
+    Ok(out)
+}
+
+/// A virtual gamepad with the Xbox 360 button layout (uinput). Wine/Proton and Steam read it
+/// straight from `/dev/input`, so it reaches the game even where the
+/// compositor ignores virtual keyboards (headless agent desktops) and
+/// without focusing the game. It stays plugged in for the process lifetime.
+#[cfg(target_os = "linux")]
+mod pad {
+    use super::*;
+    use evdev::{
+        AbsInfo, AbsoluteAxisCode, AttributeSet, BusType, EventType, InputEvent, InputId, KeyCode,
+        UinputAbsSetup, uinput::VirtualDevice,
+    };
+    use std::sync::{Mutex, OnceLock};
+
+    static DEVICE: OnceLock<Mutex<VirtualDevice>> = OnceLock::new();
+
+    fn device() -> Result<&'static Mutex<VirtualDevice>> {
+        if let Some(d) = DEVICE.get() {
+            return Ok(d);
+        }
+        let mut keys = AttributeSet::<KeyCode>::new();
+        for k in [
+            KeyCode::BTN_SOUTH,
+            KeyCode::BTN_EAST,
+            KeyCode::BTN_NORTH,
+            KeyCode::BTN_WEST,
+            KeyCode::BTN_TL,
+            KeyCode::BTN_TR,
+            KeyCode::BTN_SELECT,
+            KeyCode::BTN_START,
+            KeyCode::BTN_MODE,
+            KeyCode::BTN_THUMBL,
+            KeyCode::BTN_THUMBR,
+        ] {
+            keys.insert(k);
+        }
+        let stick = AbsInfo::new(0, -32768, 32767, 16, 128, 0);
+        let trigger = AbsInfo::new(0, 0, 255, 0, 0, 0);
+        let hat = AbsInfo::new(0, -1, 1, 0, 0, 0);
+        let mut builder = VirtualDevice::builder()
+            .context("Open /dev/uinput (join the uinput or input group)")?
+            // A neutral open-source id (pid.codes): Steam Input leaves it to
+            // the game (it only forwards to focused windows), while SDL/Wine
+            // map its standard evdev gamepad layout like an Xbox pad.
+            .name("veyveytool virtual gamepad")
+            .input_id(InputId::new(BusType::BUS_USB, 0x1209, 0x5656, 0x0100))
+            .with_keys(&keys)?;
+        for (code, info) in [
+            (AbsoluteAxisCode::ABS_X, stick),
+            (AbsoluteAxisCode::ABS_Y, stick),
+            (AbsoluteAxisCode::ABS_RX, stick),
+            (AbsoluteAxisCode::ABS_RY, stick),
+            (AbsoluteAxisCode::ABS_Z, trigger),
+            (AbsoluteAxisCode::ABS_RZ, trigger),
+            (AbsoluteAxisCode::ABS_HAT0X, hat),
+            (AbsoluteAxisCode::ABS_HAT0Y, hat),
+        ] {
+            builder = builder.with_absolute_axis(&UinputAbsSetup::new(code, info))?;
+        }
+        let device = builder.build()?;
+        // Give Wine/SDL time to notice the hot-plugged controller.
+        std::thread::sleep(Duration::from_millis(4000));
+        Ok(DEVICE.get_or_init(|| Mutex::new(device)))
+    }
+
+    fn events(button: &str, down: bool) -> Vec<InputEvent> {
+        let key = |code: KeyCode| InputEvent::new(EventType::KEY.0, code.0, down as i32);
+        let abs = |code: AbsoluteAxisCode, v: i32| {
+            InputEvent::new(EventType::ABSOLUTE.0, code.0, if down { v } else { 0 })
+        };
+        vec![match button {
+            "a" => key(KeyCode::BTN_SOUTH),
+            "b" => key(KeyCode::BTN_EAST),
+            "x" => key(KeyCode::BTN_NORTH),
+            "y" => key(KeyCode::BTN_WEST),
+            "lb" => key(KeyCode::BTN_TL),
+            "rb" => key(KeyCode::BTN_TR),
+            "back" => key(KeyCode::BTN_SELECT),
+            "start" => key(KeyCode::BTN_START),
+            "guide" => key(KeyCode::BTN_MODE),
+            "ls" => key(KeyCode::BTN_THUMBL),
+            "rs" => key(KeyCode::BTN_THUMBR),
+            "lt" => abs(AbsoluteAxisCode::ABS_Z, 255),
+            "rt" => abs(AbsoluteAxisCode::ABS_RZ, 255),
+            "up" => abs(AbsoluteAxisCode::ABS_HAT0Y, -1),
+            "down" => abs(AbsoluteAxisCode::ABS_HAT0Y, 1),
+            "left" => abs(AbsoluteAxisCode::ABS_HAT0X, -1),
+            "right" => abs(AbsoluteAxisCode::ABS_HAT0X, 1),
+            "ls-up" => abs(AbsoluteAxisCode::ABS_Y, -32767),
+            "ls-down" => abs(AbsoluteAxisCode::ABS_Y, 32767),
+            "ls-left" => abs(AbsoluteAxisCode::ABS_X, -32767),
+            "ls-right" => abs(AbsoluteAxisCode::ABS_X, 32767),
+            "rs-up" => abs(AbsoluteAxisCode::ABS_RY, -32767),
+            "rs-down" => abs(AbsoluteAxisCode::ABS_RY, 32767),
+            "rs-left" => abs(AbsoluteAxisCode::ABS_RX, -32767),
+            _ => abs(AbsoluteAxisCode::ABS_RX, 32767),
+        }]
+    }
+
+    pub fn send(presses: &[PadPress]) -> Result<()> {
+        let device = device()?;
+        let mut device = device
+            .lock()
+            .map_err(|_| anyhow::anyhow!("gamepad lock poisoned"))?;
+        for press in presses {
+            let down: Vec<InputEvent> =
+                press.buttons.iter().flat_map(|b| events(b, true)).collect();
+            device.emit(&down)?;
+            std::thread::sleep(press.hold);
+            let up: Vec<InputEvent> = press
+                .buttons
+                .iter()
+                .flat_map(|b| events(b, false))
+                .collect();
+            device.emit(&up)?;
+            std::thread::sleep(Duration::from_millis(80));
+        }
+        Ok(())
+    }
+}
+
+/// Press buttons on the virtual gamepad (Linux only; Windows needs a
+/// driver such as ViGEm, so use keys there).
+pub fn send_pad(presses: &[PadPress]) -> Result<()> {
+    #[cfg(target_os = "linux")]
+    {
+        pad::send(presses)
+    }
+    #[cfg(not(target_os = "linux"))]
+    {
+        let _ = presses;
+        anyhow::bail!("The virtual gamepad is Linux-only; use keyboard input on this platform")
+    }
+}

@@ -89,6 +89,10 @@ pub struct Settings {
     pub resistance_overlay: bool,
     pub visible_dark_areas: bool,
     pub always_on_top: bool,
+    /// Practice locks on with a virtual gamepad (right stick click) instead
+    /// of the keyboard (Q, after focusing the game).
+    #[serde(default)]
+    pub gamepad_lock_on: bool,
     pub hotkeys: std::collections::BTreeMap<String, String>,
     pub act_names: std::collections::BTreeMap<String, String>,
     pub meters: BTreeSet<Meter>,
@@ -107,6 +111,7 @@ impl Default for Settings {
             resistance_overlay: false,
             visible_dark_areas: false,
             always_on_top: false,
+            gamepad_lock_on: false,
             hotkeys: Default::default(),
             act_names: Default::default(),
             meters: Meter::ALL.into(),
@@ -208,11 +213,12 @@ pub enum Preference {
     ResistanceOverlay,
     VisibleDarkAreas,
     AlwaysOnTop,
+    GamepadLockOn,
     Meter(Meter),
 }
 
 impl Preference {
-    pub const ALL: [Self; 8] = [
+    pub const ALL: [Self; 9] = [
         Self::HealOverTime,
         Self::AutoNewGameSeven,
         Self::IncludeVitals,
@@ -221,6 +227,7 @@ impl Preference {
         Self::ResistanceOverlay,
         Self::VisibleDarkAreas,
         Self::AlwaysOnTop,
+        Self::GamepadLockOn,
     ];
 
     pub fn label(self) -> &'static str {
@@ -233,6 +240,7 @@ impl Preference {
             Self::ResistanceOverlay => "Show resistance overlay",
             Self::VisibleDarkAreas => "Visible dark areas preset",
             Self::AlwaysOnTop => "Float above a windowed game (Niri)",
+            Self::GamepadLockOn => "Practice locks on with a virtual gamepad (Linux)",
             Self::Meter(meter) => meter.label(),
         }
     }
@@ -247,6 +255,7 @@ impl Preference {
             Self::ResistanceOverlay => settings.resistance_overlay,
             Self::VisibleDarkAreas => settings.visible_dark_areas,
             Self::AlwaysOnTop => settings.always_on_top,
+            Self::GamepadLockOn => settings.gamepad_lock_on,
             Self::Meter(meter) => settings.meters.contains(&meter),
         }
     }
@@ -261,6 +270,7 @@ impl Preference {
             Self::ResistanceOverlay => settings.resistance_overlay = !settings.resistance_overlay,
             Self::VisibleDarkAreas => settings.visible_dark_areas = !settings.visible_dark_areas,
             Self::AlwaysOnTop => settings.always_on_top = !settings.always_on_top,
+            Self::GamepadLockOn => settings.gamepad_lock_on = !settings.gamepad_lock_on,
             Self::Meter(meter) => {
                 if !settings.meters.remove(&meter) {
                     settings.meters.insert(meter);
@@ -343,6 +353,42 @@ impl Runtime {
         self.pending_transition = None;
         self.last_event = None;
         self.notice = None;
+    }
+
+    /// Practice needs a captured target. Without one, press lock-on (Q on
+    /// the keyboard after focusing the game, or the virtual gamepad's right
+    /// stick) and wait for the target hook to capture the enemy.
+    pub fn ensure_target(&mut self) -> Result<()> {
+        use gubtool_bindings::darksouls1::target;
+        if target::pointer().is_ok() {
+            return Ok(());
+        }
+        if !self.settings.target_polling {
+            self.set_target_polling(true)?;
+        }
+        // Games ignore input while unfocused: bring the game forward first.
+        let _ = crate::agent::focus_game(gubtool_bindings::Game::DarkSouls1);
+        std::thread::sleep(std::time::Duration::from_millis(250));
+        if self.settings.gamepad_lock_on {
+            crate::input::send_pad(&crate::input::parse_pad(&["rs".to_owned()])?)?;
+        } else {
+            crate::input::send(&crate::input::parse(&["q".to_owned()])?)?;
+        }
+        let mut locked = false;
+        for _ in 0..25 {
+            if target::pointer().is_ok() {
+                locked = true;
+                break;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(100));
+        }
+        let _ = crate::agent::focus_self();
+        if locked {
+            return Ok(());
+        }
+        anyhow::bail!(
+            "Nothing was locked on: stand near the enemy and press Practice again, or lock on yourself"
+        )
     }
 
     pub fn apply(&mut self, action: Action) -> Result<()> {
