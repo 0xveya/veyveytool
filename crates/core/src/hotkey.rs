@@ -28,6 +28,17 @@ pub fn shortcut(game: Game, pid: Option<u32>, name: &str, value: Option<String>)
 }
 
 pub fn list(game: Game) {
+    println!(
+        "{:<36} {:<16} Spawn {} on new game{}",
+        crate::startup_spawn::COMMAND,
+        crate::startup_spawn::ARGUMENT,
+        crate::startup_spawn::a_noun(game),
+        if crate::startup_spawn::supported(game) {
+            ""
+        } else {
+            " (off only: no new-game signal yet)"
+        }
+    );
     let mut entries = commands(game).entries().iter().collect::<Vec<_>>();
     entries.sort_unstable_by_key(|entry| entry.name);
     for entry in entries {
@@ -60,6 +71,25 @@ pub fn list(game: Game) {
 /// attached to one of them first, otherwise a running process. Games that do
 /// not have the command are skipped, and when none apply nothing happens.
 pub fn run_any(games: &[Game], pid: Option<u32>, name: &str, value: Option<String>) -> Result<()> {
+    if name == crate::startup_spawn::COMMAND {
+        // A settings change for every listed game. Turning off works for all
+        // of them; turning on skips games that cannot detect a new game.
+        let change = crate::startup_spawn::Change::parse(value.as_deref())?;
+        let off = matches!(
+            change,
+            crate::startup_spawn::Change::Enabled(false) | crate::startup_spawn::Change::Clear
+        );
+        let games: Vec<Game> = games
+            .iter()
+            .copied()
+            .filter(|game| off || crate::startup_spawn::supported(*game))
+            .collect();
+        ensure!(!games.is_empty(), "None of these games has a startup spawn");
+        for game in games {
+            crate::startup_spawn::run_cli(game, value.as_deref())?;
+        }
+        return Ok(());
+    }
     let games: Vec<Game> = games
         .iter()
         .copied()
@@ -93,6 +123,11 @@ pub fn run_any(games: &[Game], pid: Option<u32>, name: &str, value: Option<Strin
 }
 
 pub fn run(game: Game, pid: Option<u32>, name: &str, value: Option<String>) -> Result<()> {
+    if name == crate::startup_spawn::COMMAND {
+        // Only edits settings, so it works without the game, the window or
+        // global hotkeys, which is also how to turn a stuck spawn off.
+        return crate::startup_spawn::run_cli(game, value.as_deref());
+    }
     ensure!(
         game != Game::DarkSouls1 || crate::ds1_practice::Settings::load()?.global_hotkeys,
         "DS1 global command hotkeys are disabled in Practice settings"

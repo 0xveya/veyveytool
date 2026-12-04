@@ -10,9 +10,24 @@ use veyveytool_core::{
 use widgets::{Selection, kbd};
 
 const PANE_GAP: f32 = 8.;
+
 /// Smallest size a pane may be resized to, so content never wraps per letter.
 const MIN_PANE_WIDTH: f32 = 240.;
 const MIN_PANE_HEIGHT: f32 = 120.;
+
+/// The startup spawn item id of an Items entry, when the game can spawn it on
+/// new game.
+fn startup_item(game: Game, library: Library, index: usize) -> Option<u32> {
+    use veyveytool_core::game::darksouls1::resources::ITEMS;
+    if library != Library::Items || !veyveytool_core::startup_spawn::supported(game) {
+        return None;
+    }
+    let id = match game {
+        Game::DarkSouls1 => ITEMS.get(index)?.id,
+        _ => return None,
+    };
+    veyveytool_core::startup_spawn::item_name(game, id).map(|_| id)
+}
 
 /// Minimum extent of a layout subtree along one axis (`vertical` = heights),
 /// keeping its nested split ratios as they are.
@@ -1276,22 +1291,35 @@ impl Desktop {
                         )));
                 }
             }
-            if context.game == Game::DarkSouls1 && library == Library::Items {
-                let item = &veyveytool_core::game::darksouls1::resources::ITEMS[index];
-                if item.group == veyveytool_core::game::darksouls1::resources::ItemGroup::Weapons {
-                    view = view.child(
-                        self.button(
-                            "auto-weapon",
-                            "Spawn this weapon on new game",
-                            Action::Ds1Practice(veyveytool_core::ds1_practice::Action::AutoWeapon(
-                                Some(item.id),
-                            )),
-                            self.snapshot.game == Some(context.game),
-                            cx,
-                        )
-                        .selected(self.snapshot.ds1_settings.auto_weapon == Some(item.id)),
-                    );
-                }
+            if let Some(id) = startup_item(context.game, library, index) {
+                use veyveytool_core::startup_spawn::{Change, noun};
+                let entry = self.snapshot.startup_spawn.get(context.game);
+                let checked = entry.active() == Some(id);
+                let text = format!("Spawn this {} on new game", noun(context.game));
+                // Unchecking switches the spawn off; checking picks this item.
+                let action = Action::StartupSpawn(
+                    context.game,
+                    if checked {
+                        Change::Enabled(false)
+                    } else {
+                        Change::Item(id)
+                    },
+                );
+                view = view.child(
+                    row()
+                        .min_h(px(ROW_HEIGHT))
+                        .gap_2()
+                        .child(label(text.clone()).flex_1())
+                        .child(
+                            Switch::new("startup-spawn-item")
+                                .small()
+                                .accessibility_label(text)
+                                .checked(checked)
+                                .on_click(cx.listener(move |this, _, window, cx| {
+                                    this.action(action.clone(), window, cx)
+                                })),
+                        ),
+                );
             }
             view = view.child(
                 self.button(
@@ -1343,6 +1371,86 @@ impl Desktop {
             .child(view)
             .into_any_element()
     }
+    /// The startup spawn switch for one game: the label names the chosen
+    /// item, the hover button copies the CLI command, and the switch is the
+    /// one place that turns the spawn on or off.
+    pub(super) fn startup_spawn_row(&self, game: Game, cx: &mut Context<Self>) -> Div {
+        use veyveytool_core::startup_spawn::{self as startup, Change};
+        let entry = self.snapshot.startup_spawn.get(game);
+        let noun = startup::a_noun(game);
+        let reason = startup::unsupported_reason(game);
+        let text = match entry.item.and_then(|id| startup::item_name(game, id)) {
+            Some(name) => format!("Spawn {name} on new game"),
+            None => format!("Spawn {noun} on new game"),
+        };
+        let hint = match (&reason, entry.item) {
+            (Some(reason), _) => Some(reason.clone()),
+            (None, None) => Some(format!(
+                "Choose {noun} in Items, then switch on its new-game spawn"
+            )),
+            (None, Some(_)) => None,
+        };
+        // A spawn that is on can always be switched off, even where it could
+        // no longer fire; switching on needs an item and a new-game signal.
+        let can_toggle = entry.enabled || (reason.is_none() && entry.item.is_some());
+        let action = Action::StartupSpawn(game, Change::Enabled(!entry.enabled));
+        let copy = self
+            .button(
+                format!(
+                    "startup-spawn-copy-{}",
+                    veyveytool_core::route::game_id(game)
+                ),
+                "",
+                Action::Go(Destination::Copy(search::cli(
+                    game,
+                    startup::COMMAND,
+                    Some(if entry.enabled { "off" } else { "on" }),
+                ))),
+                true,
+                cx,
+            )
+            .ghost()
+            .xsmall()
+            .icon(icon("terminal").size(px(16.)))
+            .tab_stop(false)
+            .accessibility_label(format!("Copy {text} CLI command"))
+            .tooltip("Copy CLI command");
+        let switch = Switch::new(SharedString::from(format!(
+            "startup-spawn-{}",
+            veyveytool_core::route::game_id(game)
+        )))
+        .small()
+        .accessibility_label(text.clone())
+        .checked(entry.enabled)
+        .disabled(!can_toggle)
+        .on_click(cx.listener(move |this, _, window, cx| this.action(action.clone(), window, cx)));
+        column()
+            .group("control-row")
+            .min_h(px(ROW_HEIGHT))
+            .py(px(6.))
+            .justify_center()
+            .border_b_1()
+            .border_color(rgb(DIVIDER))
+            .child(
+                row()
+                    .gap_2()
+                    .child(
+                        row()
+                            .flex_1()
+                            .min_w(px(72.))
+                            .gap_2()
+                            .child(label(text).truncate())
+                            .child(
+                                div()
+                                    .opacity(0.)
+                                    .group_hover("control-row", |s| s.opacity(1.))
+                                    .child(copy),
+                            ),
+                    )
+                    .child(switch),
+            )
+            .when_some(hint, |s, hint| s.child(muted(hint).text_size(px(12.))))
+    }
     fn tools_view(
         &mut self,
         context: FeatureContext,
@@ -1391,6 +1499,8 @@ impl Desktop {
                     ),
             );
         }
+        view = view.child(muted("Startup spawn").text_size(px(12.)).pt_3());
+        view = view.child(self.startup_spawn_row(context.game, cx));
         if context.game == Game::DarkSouls1 {
             use veyveytool_core::ds1_practice::{Action as Practice, Meter, Preference};
             let settings = self.snapshot.ds1_settings.clone();
@@ -1451,14 +1561,7 @@ impl Desktop {
                             self.ready(),
                             cx,
                         )),
-                )
-                .child(self.button(
-                    "auto-weapon-off",
-                    "Disable new-game weapon spawn",
-                    Action::Ds1Practice(Practice::AutoWeapon(None)),
-                    settings.auto_weapon.is_some(),
-                    cx,
-                ));
+                );
         }
         div()
             .id("tools-scroll")

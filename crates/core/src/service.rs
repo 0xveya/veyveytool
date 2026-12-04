@@ -23,6 +23,8 @@ pub struct Snapshot {
     pub values: Vec<(Section, Vec<Option<String>>)>,
     pub target: Option<target::Target>,
     pub ds1_settings: crate::ds1_practice::Settings,
+    /// Every game's startup spawn, as saved on disk.
+    pub startup_spawn: crate::startup_spawn::Settings,
     pub spawn_progress: SpawnProgress,
     pub ds1_event: Option<(u32, bool)>,
     pub ds1_position: Option<darksouls1::travel::Position>,
@@ -74,6 +76,8 @@ pub enum Request {
     Utility(utility::Tool, usize),
     Covenant(u8),
     Ds1Practice(crate::ds1_practice::Action),
+    /// Change a game's startup spawn. A settings change: no attachment needed.
+    StartupSpawn(Game, crate::startup_spawn::Change),
     CancelSpawn,
     SelectDestination {
         game: Game,
@@ -139,6 +143,7 @@ pub fn start(game: Game) -> Result<(Client, watch::Receiver<Snapshot>)> {
     }
     let guard = Guard;
     let ds1_settings = crate::ds1_practice::Settings::load()?;
+    let startup_spawn = crate::startup_spawn::Settings::load()?;
     let runtime = tokio::runtime::Builder::new_current_thread()
         .enable_all()
         .build()?;
@@ -159,9 +164,11 @@ pub fn start(game: Game) -> Result<(Client, watch::Receiver<Snapshot>)> {
                     ds1: crate::ds1_practice::Runtime::new(ds1_settings),
                     snapshot: Snapshot::default(),
                     events: events::Events::new(game),
+                    startup_spawn_modified: crate::startup_spawn::Settings::modified(),
                 };
                 state.snapshot.game = Some(game);
                 state.snapshot.ds1_settings = state.ds1.settings.clone();
+                state.snapshot.startup_spawn = startup_spawn;
                 state.snapshot.search = Some(std::sync::Arc::new(crate::search::Index::new(game)));
                 state.refresh_values();
                 updates.send_replace(state.snapshot.clone());
@@ -171,6 +178,8 @@ pub fn start(game: Game) -> Result<(Client, watch::Receiver<Snapshot>)> {
                 let mut ds1_ticker = tokio::time::interval(crate::ds1_practice::HEAL_INTERVAL);
                 ds1_ticker.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
                 ticker.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
+                let mut settings_ticker = tokio::time::interval(std::time::Duration::from_secs(1));
+                settings_ticker.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
                 loop {
                     if commands.is_closed() {
                         break;
@@ -199,6 +208,7 @@ pub fn start(game: Game) -> Result<(Client, watch::Receiver<Snapshot>)> {
                             state.poll();
                         }
                         _ = ds1_ticker.tick(), if state.snapshot.connection.is_some() && state.game == Game::DarkSouls1 => { state.poll(); }
+                        _ = settings_ticker.tick() => { state.reload_startup_spawn(); }
                     }
                     updates.send_replace(state.snapshot.clone());
                 }
@@ -229,6 +239,7 @@ struct State {
     spawn_job: Option<SpawnJob>,
     map_watches: Vec<crate::maps::tracking::Watch>,
     map_last_poll: Option<std::time::Instant>,
+    startup_spawn_modified: Option<std::time::SystemTime>,
 }
 impl State {
     async fn apply(&mut self, request: Request) -> Result<String> {
@@ -247,6 +258,7 @@ impl State {
                     ..Snapshot::default()
                 };
                 self.snapshot.ds1_settings = self.ds1.settings.clone();
+                self.snapshot.startup_spawn = crate::startup_spawn::Settings::load()?;
                 self.events = events::Events::new(game);
                 self.snapshot.search = Some(std::sync::Arc::new(crate::search::Index::new(game)));
                 self.refresh_values();
@@ -405,6 +417,9 @@ impl State {
             Request::CancelSpawn => {
                 self.cancel_spawn();
             }
+            Request::StartupSpawn(game, change) => {
+                return self.startup_spawn(game, change);
+            }
             Request::Ds1Practice(action) => {
                 ensure!(
                     self.game == Game::DarkSouls1,
@@ -467,6 +482,33 @@ impl State {
             }
         }
         Ok(String::new())
+    }
+
+    fn startup_spawn(
+        &mut self,
+        game: Game,
+        change: crate::startup_spawn::Change,
+    ) -> Result<String> {
+        let settings = crate::startup_spawn::update(game, change)?;
+        let message = crate::startup_spawn::describe(game, settings.get(game));
+        self.snapshot.startup_spawn = settings;
+        self.startup_spawn_modified = crate::startup_spawn::Settings::modified();
+        Ok(message)
+    }
+
+    /// Pick up startup spawn changes made outside this worker (the CLI or
+    /// another window), so the checkbox never shows a stale state.
+    fn reload_startup_spawn(&mut self) {
+        let modified = crate::startup_spawn::Settings::modified();
+        if modified == self.startup_spawn_modified {
+            return;
+        }
+        // Report a broken file once, not on every tick.
+        self.startup_spawn_modified = modified;
+        match crate::startup_spawn::Settings::load() {
+            Ok(settings) => self.snapshot.startup_spawn = settings,
+            Err(error) => self.snapshot.status = format!("{error:#}"),
+        }
     }
 
     fn cancel_spawn(&mut self) {
@@ -676,6 +718,10 @@ impl State {
         );
         if command.name.starts_with('@') {
             return self.agent(&command).await;
+        }
+        if command.name == crate::startup_spawn::COMMAND {
+            let change = crate::startup_spawn::Change::parse(command.value.as_deref())?;
+            return self.startup_spawn(self.game, change);
         }
         ensure!(
             self.game != Game::DarkSouls1 || self.ds1.settings.global_hotkeys,

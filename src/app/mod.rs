@@ -127,6 +127,7 @@ enum Action {
     CancelSpawn,
     Log(veyveytool_core::events::Action),
     Ds1Practice(veyveytool_core::ds1_practice::Action),
+    StartupSpawn(Game, veyveytool_core::startup_spawn::Change),
     ConfirmHotkey(bool),
     CancelHotkey,
     EditAct(String, u32),
@@ -1043,6 +1044,7 @@ impl Desktop {
             Action::EventWrite(context, value) => self.event_action(context, Some(value)),
             Action::Log(action) => self.request(Request::Event(action)),
             Action::Ds1Practice(action) => self.request(Request::Ds1Practice(action)),
+            Action::StartupSpawn(game, change) => self.request(Request::StartupSpawn(game, change)),
             Action::EditAct(enemy, act) => {
                 let name = self
                     .act_name(self.context().game, &enemy, act)

@@ -30,5 +30,6 @@ pub mod keybind;
 pub mod search;
 pub mod service;
 pub mod sidebar;
+pub mod startup_spawn;
 pub mod utility;
 pub mod workspace;

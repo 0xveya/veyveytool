@@ -126,7 +126,8 @@ impl Mock {
     /// service, otherwise the status message to show.
     pub(super) fn handle(&mut self, request: &Request, game: Game) -> Option<String> {
         Some(match request {
-            Request::Game(_) => return None,
+            // Settings changes touch no game memory, so they persist as usual.
+            Request::Game(_) | Request::StartupSpawn(..) => return None,
             Request::Scan | Request::Attach(_) => {
                 self.attached = true;
                 "Mock: attached".into()

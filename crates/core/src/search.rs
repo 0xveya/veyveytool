@@ -117,12 +117,20 @@ impl Index {
                 '>',
             );
         }
-        for section in ["Appearance", "Navigation", "Practice"] {
+        for section in ["Appearance", "Navigation", "Practice", "Startup spawn"] {
             add(
                 format!("Settings · {section}"),
                 "Settings".into(),
                 Destination::Settings(section),
                 ' ',
+            );
+        }
+        for value in ["off", "on"] {
+            add(
+                format!("Copy {} {value}", crate::startup_spawn::COMMAND),
+                "CLI hotkey template".into(),
+                Destination::Copy(cli(game, crate::startup_spawn::COMMAND, Some(value))),
+                '>',
             );
         }
         for entry in crate::game::commands(game).entries() {

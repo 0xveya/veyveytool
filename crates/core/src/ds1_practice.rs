@@ -78,7 +78,11 @@ impl Meter {
 pub struct Settings {
     pub heal_over_time: bool,
     pub auto_new_game_seven: bool,
-    pub auto_weapon: Option<u32>,
+    /// Older builds kept the new-game weapon here, with no way to switch it
+    /// off besides clearing it. It now lives in [`crate::startup_spawn`];
+    /// [`Settings::load`] moves it there and saving drops it from this file.
+    #[serde(rename = "auto_weapon", skip_serializing)]
+    legacy_auto_weapon: Option<u32>,
     pub include_vitals: bool,
     pub target_polling: bool,
     pub global_hotkeys: bool,
@@ -96,7 +100,7 @@ impl Default for Settings {
         Self {
             heal_over_time: false,
             auto_new_game_seven: false,
-            auto_weapon: None,
+            legacy_auto_weapon: None,
             include_vitals: false,
             target_polling: true,
             global_hotkeys: true,
@@ -134,7 +138,12 @@ impl Settings {
     }
 
     pub fn load() -> Result<Self> {
-        config::load(FILE)
+        let mut settings: Self = config::load(FILE)?;
+        if let Some(item) = settings.legacy_auto_weapon.take() {
+            crate::startup_spawn::migrate_legacy(gubtool_bindings::Game::DarkSouls1, item)?;
+            settings.save()?;
+        }
+        Ok(settings)
     }
 
     pub fn save(&self) -> Result<()> {
@@ -273,7 +282,6 @@ impl Preference {
 #[derive(Clone, Debug)]
 pub enum Action {
     Toggle(Preference),
-    AutoWeapon(Option<u32>),
     ToggleSpeed,
     AdjustSpeed(bool),
     RepeatAct(Option<u32>),
@@ -400,19 +408,6 @@ impl Runtime {
                 if matches!(preference, Preference::VisibleDarkAreas) {
                     self.pending_visible = Some(self.settings.visible_dark_areas);
                 }
-            }
-            Action::AutoWeapon(id) => {
-                anyhow::ensure!(
-                    id.is_none_or(|id| ds1::resources::ITEMS
-                        .iter()
-                        .any(|item| item.id == id
-                            && item.group == ds1::resources::ItemGroup::Weapons)),
-                    "Choose a weapon"
-                );
-                let mut settings = self.settings.clone();
-                settings.auto_weapon = id;
-                settings.save()?;
-                self.settings = settings;
             }
             Action::WarpSelected => anyhow::bail!("Choose a destination in Travel first"),
             Action::TargetHp(percent) => {
@@ -665,15 +660,13 @@ impl Runtime {
             if self.settings.auto_new_game_seven {
                 ds1::player::NewGame.set(7)?;
             }
-            if let Some(id) = self.settings.auto_weapon {
-                let item = ds1::resources::ITEMS
-                    .iter()
-                    .find(|item| item.id == id && item.group == ds1::resources::ItemGroup::Weapons)
-                    .ok_or_else(|| {
-                        anyhow::anyhow!("Auto-spawn weapon is no longer in the catalog")
-                    })?;
-                item.spawn_request(1, 0, ds1::item::Infusion::Normal)?
-                    .spawn()?;
+            // Read the file now rather than keeping a copy: unchecking the
+            // spawn anywhere (window, CLI, another veyveytool) must stop it.
+            if let Some(id) = crate::startup_spawn::Settings::load()?
+                .get(Game::DarkSouls1)
+                .active()
+            {
+                crate::startup_spawn::spawn(Game::DarkSouls1, id)?;
             }
         }
         if snapshot.loaded && ds1::practice::HealEnemiesOnHit.is()? {
@@ -706,6 +699,16 @@ mod tests {
         assert_eq!(restored.act_name(410000, 1), None);
         assert_eq!(restored.act_name(254000, 1), Some("Hollow attack"));
         assert!(restored.name_act(410000, 1, "line\nbreak").is_err());
+    }
+
+    #[test]
+    fn legacy_auto_weapon_is_read_but_never_written_back() {
+        let settings: Settings = toml::from_str("auto_weapon = 1234").unwrap();
+        assert_eq!(settings.legacy_auto_weapon, Some(1234));
+        // Saving after the move to startup-spawn.toml drops the old key, so a
+        // stale copy of this file cannot bring a disabled spawn back.
+        let saved = toml::to_string(&settings).unwrap();
+        assert!(!saved.contains("auto_weapon"), "{saved}");
     }
 
     #[test]

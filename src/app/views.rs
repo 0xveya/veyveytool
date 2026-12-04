@@ -689,6 +689,7 @@ impl Desktop {
                 .child(div().flex_1().when(!wide, |s| s.w_full()).child(practice)),
         );
         page = page.child(self.hotkeys_view(window, cx));
+        page = page.child(self.startup_spawn_view(scroll.clone(), cx));
         if self.context().game == Game::DarkSouls1 {
             page = page.child(self.ds1_shortcuts_view(window, cx));
         }
@@ -706,6 +707,33 @@ impl Desktop {
                     .child(page),
             )
             .into_any_element()
+    }
+    /// Every game's new-game item spawn in one place, whichever game is
+    /// selected, so a spawn can always be found and switched off.
+    fn startup_spawn_view(&mut self, scroll: ScrollHandle, cx: &mut Context<Self>) -> AnyElement {
+        let mut content = card()
+            .id("settings-startup-spawn")
+            .on_prepaint(self.settings_anchor("Startup spawn", scroll, cx))
+            .child(card_title("Startup spawn"))
+            .child(muted(
+                "Spawns the chosen item once when a new character first loads. The switch is saved and applies until you turn it off, including after restarting veyveytool or the game. Choose the item in Practice → Items.",
+            ));
+        for game in veyveytool_core::custom::GAMES {
+            content = content.child(
+                row()
+                    .gap_3()
+                    .items_start()
+                    .child(
+                        div()
+                            .w(px(44.))
+                            .pt(px(10.))
+                            .flex_shrink_0()
+                            .child(muted(veyveytool_core::custom::game_label(game))),
+                    )
+                    .child(div().flex_1().child(self.startup_spawn_row(game, cx))),
+            );
+        }
+        content.into_any_element()
     }
     /// Global hotkeys for any game, registered with the detected desktop.
     fn hotkeys_view(&mut self, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {

@@ -18,6 +18,11 @@ pub fn dir() -> Result<PathBuf> {
         .join("veyveytool"))
 }
 
+/// When `file` last changed, or `None` if it does not exist.
+pub fn modified(file: &str) -> Option<std::time::SystemTime> {
+    fs::metadata(path(file).ok()?).ok()?.modified().ok()
+}
+
 pub fn load<T: Default + DeserializeOwned>(file: &str) -> Result<T> {
     let path = path(file)?;
     match fs::read_to_string(&path) {

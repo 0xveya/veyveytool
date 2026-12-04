@@ -210,6 +210,31 @@ Proton ignore synthetic desktop key events. `agent --help` lists every step.
 On Windows the app is a GUI program, so double-clicking it never opens a
 console; run commands from a terminal and their output still appears there.
 
+## Startup spawn
+
+A startup spawn gives a new character an item once, when the character first
+loads. Choose the item in Practice → Items and switch on **Spawn this weapon
+on new game**. The switch is saved and stays on across restarts of
+veyveytool and the game, until you turn it off. Turning it off keeps the item,
+so switching back on is one click. Every game has the switch in Settings →
+**Startup spawn** and in Practice → Utility. Hover a row for its CLI command:
+
+```nu
+veyveytool command run --game dsr startup-spawn off
+veyveytool command run --game dsr startup-spawn on      # the last chosen item
+veyveytool command run --game dsr startup-spawn 350000  # Zweihander: choose an item and turn it on
+veyveytool command run --game dsr,ds2,ds3,er startup-spawn off
+```
+
+This command only edits `~/.config/veyveytool/startup-spawn.toml`, so it works
+without the game or the window, and an open window picks up the change within a
+second. The game worker reads the file again on every new game. Only Dark
+Souls Remastered tells veyveytool when a new game starts (an in-game time under
+five seconds at load), so the spawn only fires there for now. Other games
+show the switch disabled and can always be turned off. Older builds saved the
+DSR weapon as `auto_weapon` in `darksouls1-practice.toml`, with no switch; it
+is moved to the new file once, switched on as before.
+
 ## Gubtool tools
 
 Practice supports Dark Souls Remastered, Dark Souls II, Dark Souls III, Bloodborne via shadPS4, and
@@ -267,8 +292,8 @@ Saved-position slots optionally capture HP and stamina. Restore includes those
 values only if **Include HP and stamina in position slots** was enabled both when
 saving and when restoring.
 Heal over time restores 3.3% of maximum HP every 64 ms, rounded down. New-game
-options can grant a selected weapon and set NG to 7 once the new character is
-ready. Selected character flags are reapplied after loading; All No Damage waits
+options can grant a selected weapon (see [Startup spawn](#startup-spawn)) and
+set NG to 7 once the new character is ready. Selected character flags are reapplied after loading; All No Damage waits
 until the game is ready, travel turns noclip off, and Disable Events clears on
 unload.
 

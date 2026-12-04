@@ -72,6 +72,7 @@ Batch steps, one per line (# starts a comment):
   status
   state <game>
   run <game> <command> [value]      e.g. run ds1 no-death on
+                                    run ds1 startup-spawn off  (new-game item spawn)
   warp <game> <target>              destination id, place id or name
   progress <game>
   places <game> [--kind K] [--query Q] [--limit N]
@@ -309,6 +310,12 @@ impl Session {
                 json!({ "processes": processes, "veyveytool": windows })
             }
             Step::State { game } => self.state(*game)?,
+            // A settings change: no game or window needed.
+            Step::Run { game, name, value } if name == crate::startup_spawn::COMMAND => {
+                let change = crate::startup_spawn::Change::parse(value.as_deref())?;
+                let entry = crate::startup_spawn::update(*game, change)?.get(*game);
+                json!({ "ran": name, "value": value, "enabled": entry.enabled, "item": entry.item })
+            }
             Step::Run { game, name, value } => {
                 self.command(*game, name, value.clone())?;
                 json!({ "ran": name, "value": value })
