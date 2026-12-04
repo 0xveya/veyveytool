@@ -1,0 +1,755 @@
+//! A small CPU renderer for enemy models: FLVER meshes skinned by Havok
+//! animation poses, drawn flat-shaded with a depth buffer into a BGRA buffer
+//! (the format GPUI images use), plus a ground grid, distance rings around
+//! the enemy's start position, a player marker and an optional skeleton.
+//!
+//! Coordinates are the games' (Y up, left-handed, enemies face -Z); the view
+//! mirrors Z so the model is not drawn mirrored.
+#![allow(clippy::needless_range_loop, clippy::chunks_exact_to_as_chunks)]
+use glam::{Mat4, Vec3, Vec4, Vec4Swizzles};
+use std::collections::HashMap;
+use std::sync::Arc;
+pub use veyveytool_flver::Flver;
+use veyveytool_flver::world_matrices;
+pub use veyveytool_havok::{Animation, Skeleton};
+pub use veyveytool_textures::Texture;
+
+pub struct Rig {
+    pub flver: Flver,
+    pub skeleton: Option<Skeleton>,
+    /// FLVER bone -> Havok bone with the same name.
+    map: Vec<Option<usize>>,
+    inv_bind: Vec<Mat4>,
+    parents: Vec<i16>,
+    /// Albedo texture per mesh.
+    pub textures: Vec<Option<Arc<Texture>>>,
+}
+
+impl Rig {
+    /// Mask groups used by the model's meshes, sorted.
+    pub fn masks(&self) -> Vec<u8> {
+        let mut m: Vec<u8> = self.flver.meshes.iter().filter_map(|m| m.mask()).collect();
+        m.sort_unstable();
+        m.dedup();
+        m
+    }
+
+    /// Default mask groups: weapons on, alternate forms, cloaks and damage off.
+    pub fn default_masks(&self) -> Vec<u8> {
+        let mut out = Vec::new();
+        for mesh in &self.flver.meshes {
+            let Some(m) = mesh.mask() else { continue };
+            let name = mesh.material.to_lowercase();
+            if name.contains("weapon") && !out.contains(&m) {
+                out.push(m);
+            }
+        }
+        out
+    }
+
+    pub fn new(flver: Flver, skeleton: Option<Skeleton>) -> Self {
+        let map = flver
+            .bones
+            .iter()
+            .map(|b| skeleton.as_ref().and_then(|s| s.find(&b.name)))
+            .collect();
+        let inv_bind = flver.bind_pose().iter().map(|m| m.inverse()).collect();
+        let parents = flver.bones.iter().map(|b| b.parent).collect();
+        let textures = vec![None; flver.meshes.len()];
+        Self {
+            flver,
+            skeleton,
+            map,
+            inv_bind,
+            parents,
+            textures,
+        }
+    }
+
+    /// Attach albedo textures from TPF contents (`name -> dds bytes`):
+    /// the material's diffuse texture, or `<model>_<material>_a` (Elden
+    /// Ring materials list their textures in separate matbin files).
+    /// Returns how many meshes got a texture.
+    pub fn attach_textures(
+        &mut self,
+        dds: &HashMap<String, Vec<u8>>,
+        model: &str,
+        max: u32,
+    ) -> usize {
+        let mut decoded: HashMap<String, Option<Arc<Texture>>> = HashMap::new();
+        let model = model.to_lowercase();
+        let mut count = 0;
+        for (i, mesh) in self.flver.meshes.iter().enumerate() {
+            let mut candidates: Vec<String> = mesh
+                .textures
+                .iter()
+                .filter(|(kind, path)| {
+                    let k = kind.to_lowercase();
+                    (k.contains("diffuse") || k.contains("albedo") || k.ends_with("_a"))
+                        && !path.is_empty()
+                })
+                .map(|(_, path)| {
+                    let base = path.rsplit(['\\', '/']).next().unwrap_or(path);
+                    base.rsplit_once('.')
+                        .map(|(b, _)| b)
+                        .unwrap_or(base)
+                        .to_lowercase()
+                })
+                .collect();
+            let mat = mesh.material.to_lowercase();
+            let mat = match mat.strip_prefix('#').and_then(|r| r.split_once('#')) {
+                Some((_, rest)) => rest.trim_start_matches('_').to_owned(),
+                None => mat,
+            };
+            let mat = mat
+                .strip_prefix(&format!("{model}_"))
+                .unwrap_or(&mat)
+                .to_owned();
+            // `BD_Cloth` -> c2100_bd_cloth_a, then c2100_bd_a.
+            let tokens: Vec<&str> = mat.split('_').filter(|t| !t.is_empty()).collect();
+            for n in (1..=tokens.len()).rev() {
+                candidates.push(format!("{model}_{}_a", tokens[..n].join("_")));
+            }
+            if mat.contains("cloak") || mat.contains("cloth") {
+                candidates.push(format!("{model}_cloth_a"));
+            }
+            let found = candidates.iter().find_map(|c| {
+                if let Some(t) = decoded.get(c) {
+                    return t.clone();
+                }
+                let tex = dds
+                    .get(c)
+                    .or_else(|| dds.get(&format!("{c}_l")))
+                    .and_then(|bytes| veyveytool_textures::decode_dds(c, bytes, max).ok())
+                    .map(Arc::new);
+                decoded.insert(c.clone(), tex.clone());
+                tex
+            });
+            if found.is_some() {
+                count += 1;
+            }
+            self.textures[i] = found;
+        }
+        count
+    }
+
+    /// How many FLVER bones an animation can drive.
+    pub fn mapped_bones(&self) -> usize {
+        self.map.iter().filter(|m| m.is_some()).count()
+    }
+
+    /// Model-space matrices of the FLVER bones at `time` (bind pose without
+    /// an animation). Root motion is not included.
+    pub fn bones_at(&self, anim: Option<&Animation>, time: f32) -> Vec<Mat4> {
+        let hk = match (anim, &self.skeleton) {
+            (Some(a), Some(s)) => Some(s.world(&a.pose(s, time))),
+            (None, Some(s)) => {
+                Some(s.world(&s.bones.iter().map(|b| b.reference).collect::<Vec<_>>()))
+            }
+            _ => None,
+        };
+        let Some(hk) = hk else {
+            return self.flver.bind_pose();
+        };
+        // Bones the skeleton drives take its matrices; the rest follow their
+        // FLVER parent with their own local transform.
+        let fixed: Vec<Option<Mat4>> = self
+            .map
+            .iter()
+            .map(|m| m.and_then(|i| hk.get(i).copied()))
+            .collect();
+        let parents: Vec<i16> = self
+            .parents
+            .iter()
+            .enumerate()
+            .map(|(i, p)| if fixed[i].is_some() { -1 } else { *p })
+            .collect();
+        world_matrices(&parents, |i| {
+            fixed[i].unwrap_or_else(|| self.flver.bones[i].local())
+        })
+    }
+
+    pub fn skin(&self, bones: &[Mat4]) -> Vec<Mat4> {
+        bones
+            .iter()
+            .zip(&self.inv_bind)
+            .map(|(m, inv)| *m * *inv)
+            .collect()
+    }
+
+    /// Bind-pose bounds of the meshes drawn with these mask groups.
+    pub fn bounds(&self, masks: &[u8]) -> (Vec3, Vec3) {
+        let mut lo = Vec3::splat(f32::MAX);
+        let mut hi = Vec3::splat(f32::MIN);
+        for m in &self.flver.meshes {
+            if m.mask().is_some_and(|k| !masks.contains(&k)) {
+                continue;
+            }
+            for v in &m.vertices {
+                lo = lo.min(v.position);
+                hi = hi.max(v.position);
+            }
+        }
+        if lo.x > hi.x {
+            return self.flver.bounds;
+        }
+        (lo, hi)
+    }
+}
+
+/// Root motion of an animation at `time` as a model transform.
+pub fn root_motion(anim: Option<&Animation>, time: f32) -> Mat4 {
+    match anim.and_then(|a| a.root_motion.as_ref()) {
+        Some(r) => {
+            let s = r.at(time);
+            Mat4::from_translation(s.xyz()) * Mat4::from_rotation_y(s.w)
+        }
+        None => Mat4::IDENTITY,
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Camera {
+    pub yaw: f32,
+    pub pitch: f32,
+    pub distance: f32,
+    pub target: Vec3,
+    pub fov: f32,
+}
+
+impl Camera {
+    /// A three-quarter view that fits a model of these bounds.
+    pub fn fit(bounds: (Vec3, Vec3)) -> Self {
+        let (lo, hi) = bounds;
+        let height = (hi.y - lo.y).clamp(1.0, 40.0);
+        // From the side, between the enemy and a player a few meters in
+        // front of it (the view's +Z), so lunges stay in frame.
+        Self {
+            yaw: 1.9,
+            pitch: 0.32,
+            distance: (height * 2.6).clamp(8.0, 60.0),
+            target: Vec3::new(0.0, height * 0.4, 2.5),
+            fov: 0.8,
+        }
+    }
+
+    pub fn eye(&self) -> Vec3 {
+        let (sy, cy) = self.yaw.sin_cos();
+        let (sp, cp) = self.pitch.sin_cos();
+        self.target + Vec3::new(sy * cp, sp, cy * cp) * self.distance
+    }
+
+    #[allow(deprecated)]
+    pub fn view_proj(&self, aspect: f32) -> Mat4 {
+        let view = Mat4::look_at_rh(self.eye(), self.target, Vec3::Y);
+        let proj = Mat4::perspective_rh(self.fov, aspect.max(0.1), 0.05, 500.0);
+        proj * view * Mat4::from_scale(Vec3::new(1.0, 1.0, -1.0))
+    }
+
+    /// The game-space ground point (y = 0) under a screen position.
+    pub fn ground_point(&self, x: f32, y: f32, width: f32, height: f32) -> Option<Vec3> {
+        let inv = self.view_proj(width / height).inverse();
+        let nx = x / width * 2.0 - 1.0;
+        let ny = 1.0 - y / height * 2.0;
+        let near = inv.project_point3(Vec3::new(nx, ny, 0.0));
+        let far = inv.project_point3(Vec3::new(nx, ny, 1.0));
+        let dir = far - near;
+        if dir.y.abs() < 1e-6 {
+            return None;
+        }
+        let t = -near.y / dir.y;
+        (t > 0.0).then(|| near + dir * t)
+    }
+
+    pub fn orbit(&mut self, dx: f32, dy: f32) {
+        self.yaw -= dx * 0.01;
+        self.pitch = (self.pitch + dy * 0.01).clamp(-1.4, 1.4);
+    }
+
+    pub fn zoom(&mut self, steps: f32) {
+        self.distance = (self.distance * (1.0 - steps * 0.1)).clamp(0.5, 300.0);
+    }
+
+    /// Move the target in the view plane by screen pixels.
+    pub fn pan(&mut self, dx: f32, dy: f32, height: f32) {
+        let eye = self.eye();
+        let forward = (self.target - eye).normalize_or_zero();
+        let right = forward.cross(Vec3::Y).normalize_or_zero();
+        let up = right.cross(forward);
+        let scale = self.distance * (self.fov * 0.5).tan() * 2.0 / height.max(1.0);
+        // The view mirrors Z, so world X/Z offsets flip in Z.
+        let delta = (-right * dx + up * dy) * scale;
+        self.target += Vec3::new(delta.x, delta.y, -delta.z);
+    }
+}
+
+#[derive(Clone, Debug)]
+pub struct Overlay {
+    /// Distance rings (meters) around the enemy's start position.
+    pub rings: Vec<f32>,
+    /// The stand-in player: distance (m) from the enemy's start and angle
+    /// (degrees clockwise from the enemy's front, 180 = behind).
+    pub player: Option<(f32, f32)>,
+    /// Show the enemy's 90° front cone on the ground.
+    pub front_cone: bool,
+    pub skeleton: bool,
+    pub dummies: bool,
+    pub grid: bool,
+    /// Mask groups (`#NN#` materials) to draw; unmasked meshes always draw.
+    pub masks: Vec<u8>,
+    pub textures: bool,
+    pub background: [u8; 3],
+    pub model: [u8; 3],
+    pub accent: [u8; 3],
+    pub line: [u8; 3],
+}
+
+impl Default for Overlay {
+    fn default() -> Self {
+        Self {
+            rings: vec![2.0, 4.0, 6.0, 8.0],
+            player: None,
+            front_cone: true,
+            skeleton: false,
+            dummies: false,
+            grid: true,
+            masks: Vec::new(),
+            textures: true,
+            background: [24, 26, 30],
+            model: [170, 180, 196],
+            accent: [240, 150, 60],
+            line: [70, 76, 86],
+        }
+    }
+}
+
+pub struct Renderer {
+    pub width: usize,
+    pub height: usize,
+    /// BGRA, row-major.
+    pub color: Vec<u8>,
+    depth: Vec<f32>,
+    skinned: Vec<Vec3>,
+}
+
+struct Target<'a> {
+    w: usize,
+    h: usize,
+    color: &'a mut [u8],
+    depth: &'a mut [f32],
+}
+
+impl Target<'_> {
+    fn project(&self, vp: &Mat4, p: Vec3) -> Option<Vec3> {
+        self.project4(vp, p).map(|v| v.xyz())
+    }
+
+    /// Screen x, y, depth and 1/w (for perspective-correct texturing).
+    fn project4(&self, vp: &Mat4, p: Vec3) -> Option<Vec4> {
+        let c = *vp * Vec4::new(p.x, p.y, p.z, 1.0);
+        if c.w <= 0.05 {
+            return None;
+        }
+        let n = c.xyz() / c.w;
+        Some(Vec4::new(
+            (n.x * 0.5 + 0.5) * self.w as f32,
+            (0.5 - n.y * 0.5) * self.h as f32,
+            n.z,
+            1.0 / c.w,
+        ))
+    }
+
+    fn put(&mut self, x: usize, y: usize, z: f32, rgb: [u8; 3]) {
+        let i = y * self.w + x;
+        if z < self.depth[i] {
+            self.depth[i] = z;
+            let c = &mut self.color[i * 4..i * 4 + 4];
+            c[0] = rgb[2];
+            c[1] = rgb[1];
+            c[2] = rgb[0];
+            c[3] = 255;
+        }
+    }
+
+    fn triangle(&mut self, a: Vec3, b: Vec3, c: Vec3, rgb: [u8; 3]) {
+        let area = (b.x - a.x) * (c.y - a.y) - (b.y - a.y) * (c.x - a.x);
+        if area.abs() < 1e-6 {
+            return;
+        }
+        let minx = a.x.min(b.x).min(c.x).floor().max(0.0) as i64;
+        let maxx = a.x.max(b.x).max(c.x).ceil().min(self.w as f32 - 1.0) as i64;
+        let miny = a.y.min(b.y).min(c.y).floor().max(0.0) as i64;
+        let maxy = a.y.max(b.y).max(c.y).ceil().min(self.h as f32 - 1.0) as i64;
+        if minx > maxx || miny > maxy {
+            return;
+        }
+        let inv = 1.0 / area;
+        for y in miny..=maxy {
+            let py = y as f32 + 0.5;
+            for x in minx..=maxx {
+                let px = x as f32 + 0.5;
+                let w0 = ((b.x - px) * (c.y - py) - (b.y - py) * (c.x - px)) * inv;
+                let w1 = ((c.x - px) * (a.y - py) - (c.y - py) * (a.x - px)) * inv;
+                let w2 = 1.0 - w0 - w1;
+                if w0 < 0.0 || w1 < 0.0 || w2 < 0.0 {
+                    continue;
+                }
+                let z = w0 * a.z + w1 * b.z + w2 * c.z;
+                self.put(x as usize, y as usize, z, rgb);
+            }
+        }
+    }
+
+    /// A textured triangle: perspective-correct UVs, alpha-tested texels
+    /// scaled by the flat shading factor `k`.
+    #[allow(clippy::too_many_arguments)]
+    fn textured(&mut self, p: [Vec4; 3], uv: [[f32; 2]; 3], tex: &Texture, k: f32) {
+        let [a, b, c] = p;
+        let area = (b.x - a.x) * (c.y - a.y) - (b.y - a.y) * (c.x - a.x);
+        if area.abs() < 1e-6 {
+            return;
+        }
+        let minx = a.x.min(b.x).min(c.x).floor().max(0.0) as i64;
+        let maxx = a.x.max(b.x).max(c.x).ceil().min(self.w as f32 - 1.0) as i64;
+        let miny = a.y.min(b.y).min(c.y).floor().max(0.0) as i64;
+        let maxy = a.y.max(b.y).max(c.y).ceil().min(self.h as f32 - 1.0) as i64;
+        if minx > maxx || miny > maxy {
+            return;
+        }
+        let inv = 1.0 / area;
+        let (ua, ub, uc) = (uv[0][0] * a.w, uv[1][0] * b.w, uv[2][0] * c.w);
+        let (va, vb, vc) = (uv[0][1] * a.w, uv[1][1] * b.w, uv[2][1] * c.w);
+        for y in miny..=maxy {
+            let py = y as f32 + 0.5;
+            for x in minx..=maxx {
+                let px = x as f32 + 0.5;
+                let w0 = ((b.x - px) * (c.y - py) - (b.y - py) * (c.x - px)) * inv;
+                let w1 = ((c.x - px) * (a.y - py) - (c.y - py) * (a.x - px)) * inv;
+                let w2 = 1.0 - w0 - w1;
+                if w0 < 0.0 || w1 < 0.0 || w2 < 0.0 {
+                    continue;
+                }
+                let z = w0 * a.z + w1 * b.z + w2 * c.z;
+                let i = y as usize * self.w + x as usize;
+                if z >= self.depth[i] {
+                    continue;
+                }
+                let iw = w0 * a.w + w1 * b.w + w2 * c.w;
+                let u = (w0 * ua + w1 * ub + w2 * uc) / iw;
+                let v = (w0 * va + w1 * vb + w2 * vc) / iw;
+                let t = tex.sample(u, v);
+                if t[3] < 96 {
+                    continue;
+                }
+                self.put(x as usize, y as usize, z, shade([t[0], t[1], t[2]], k));
+            }
+        }
+    }
+
+    fn line(&mut self, vp: &Mat4, p: Vec3, q: Vec3, rgb: [u8; 3], bias: f32) {
+        let (Some(a), Some(b)) = (self.project(vp, p), self.project(vp, q)) else {
+            return;
+        };
+        let steps = (b.x - a.x).abs().max((b.y - a.y).abs()).ceil().min(4000.0) as usize + 1;
+        for s in 0..=steps {
+            let t = s as f32 / steps as f32;
+            let x = a.x + (b.x - a.x) * t;
+            let y = a.y + (b.y - a.y) * t;
+            if x < 0.0 || y < 0.0 || x >= self.w as f32 || y >= self.h as f32 {
+                continue;
+            }
+            let z = a.z + (b.z - a.z) * t - bias;
+            self.put(x as usize, y as usize, z, rgb);
+        }
+    }
+
+    fn circle(&mut self, vp: &Mat4, center: Vec3, radius: f32, rgb: [u8; 3]) {
+        let n = 96;
+        for i in 0..n {
+            let a0 = i as f32 / n as f32 * std::f32::consts::TAU;
+            let a1 = (i + 1) as f32 / n as f32 * std::f32::consts::TAU;
+            let p = center + Vec3::new(a0.cos(), 0.0, a0.sin()) * radius;
+            let q = center + Vec3::new(a1.cos(), 0.0, a1.sin()) * radius;
+            self.line(vp, p, q, rgb, 0.0005);
+        }
+    }
+}
+
+/// Ground position of the stand-in player (enemies face -Z; their right is -X).
+pub fn player_position(distance: f32, angle_deg: f32) -> Vec3 {
+    let a = angle_deg.to_radians();
+    Vec3::new(-a.sin() * distance, 0.0, -a.cos() * distance)
+}
+
+/// Distance and angle of a ground point, the inverse of [`player_position`].
+pub fn player_polar(p: Vec3) -> (f32, f32) {
+    let d = Vec3::new(p.x, 0.0, p.z).length();
+    let mut a = (-p.x).atan2(-p.z).to_degrees();
+    if a < 0.0 {
+        a += 360.0;
+    }
+    (d, a)
+}
+
+/// A 1.75 m low-poly mannequin standing at `feet`, facing `facing`.
+fn mannequin(feet: Vec3, facing: Vec3) -> Vec<(Vec3, Vec3, Vec3)> {
+    let fwd = Vec3::new(facing.x, 0.0, facing.z).normalize_or(Vec3::Z);
+    let right = Vec3::Y.cross(fwd).normalize_or(Vec3::X);
+    let mut tris = Vec::new();
+    let mut boxy = |center: Vec3, half: Vec3| {
+        let corner = |sx: f32, sy: f32, sz: f32| {
+            feet + right * (center.x + sx * half.x)
+                + Vec3::Y * (center.y + sy * half.y)
+                + fwd * (center.z + sz * half.z)
+        };
+        let faces = [
+            [(-1., -1., 1.), (1., -1., 1.), (1., 1., 1.), (-1., 1., 1.)],
+            [
+                (1., -1., -1.),
+                (-1., -1., -1.),
+                (-1., 1., -1.),
+                (1., 1., -1.),
+            ],
+            [
+                (-1., -1., -1.),
+                (-1., -1., 1.),
+                (-1., 1., 1.),
+                (-1., 1., -1.),
+            ],
+            [(1., -1., 1.), (1., -1., -1.), (1., 1., -1.), (1., 1., 1.)],
+            [(-1., 1., 1.), (1., 1., 1.), (1., 1., -1.), (-1., 1., -1.)],
+            [
+                (-1., -1., -1.),
+                (1., -1., -1.),
+                (1., -1., 1.),
+                (-1., -1., 1.),
+            ],
+        ];
+        for f in faces {
+            let q: Vec<Vec3> = f.iter().map(|(x, y, z)| corner(*x, *y, *z)).collect();
+            tris.push((q[0], q[1], q[2]));
+            tris.push((q[0], q[2], q[3]));
+        }
+    };
+    boxy(Vec3::new(-0.11, 0.45, 0.0), Vec3::new(0.08, 0.45, 0.09)); // legs
+    boxy(Vec3::new(0.11, 0.45, 0.0), Vec3::new(0.08, 0.45, 0.09));
+    boxy(Vec3::new(0.0, 1.22, 0.0), Vec3::new(0.22, 0.32, 0.12)); // torso
+    boxy(Vec3::new(0.0, 1.66, 0.0), Vec3::new(0.1, 0.11, 0.1)); // head
+    boxy(Vec3::new(-0.3, 1.2, 0.08), Vec3::new(0.06, 0.3, 0.07)); // arms
+    boxy(Vec3::new(0.3, 1.2, 0.08), Vec3::new(0.06, 0.3, 0.07));
+    boxy(Vec3::new(-0.3, 0.92, 0.45), Vec3::new(0.03, 0.03, 0.4)); // sword
+    tris
+}
+
+fn shade(rgb: [u8; 3], k: f32) -> [u8; 3] {
+    rgb.map(|c| (c as f32 * k).clamp(0.0, 255.0) as u8)
+}
+
+impl Renderer {
+    pub fn new(width: usize, height: usize) -> Self {
+        let mut r = Self {
+            width: 0,
+            height: 0,
+            color: Vec::new(),
+            depth: Vec::new(),
+            skinned: Vec::new(),
+        };
+        r.resize(width, height);
+        r
+    }
+
+    pub fn resize(&mut self, width: usize, height: usize) {
+        let (w, h) = (width.clamp(16, 4096), height.clamp(16, 4096));
+        if (w, h) != (self.width, self.height) {
+            self.width = w;
+            self.height = h;
+            self.color = vec![0; w * h * 4];
+            self.depth = vec![f32::INFINITY; w * h];
+        }
+    }
+
+    /// Draw `rig` posed by `bones` (from [`Rig::bones_at`]) moved by `root`.
+    pub fn draw(
+        &mut self,
+        rig: &Rig,
+        bones: &[Mat4],
+        root: Mat4,
+        camera: &Camera,
+        overlay: &Overlay,
+    ) {
+        let bg = overlay.background;
+        for px in self.color.chunks_exact_mut(4) {
+            px.copy_from_slice(&[bg[2], bg[1], bg[0], 255]);
+        }
+        self.depth.fill(f32::INFINITY);
+        let vp = camera.view_proj(self.width as f32 / self.height as f32);
+        let skin = rig.skin(bones);
+        let light = (camera.eye() - camera.target).normalize_or_zero() * Vec3::new(1.0, 1.0, -1.0);
+        let light = (light + Vec3::new(0.3, 0.8, 0.2)).normalize_or_zero();
+        let mut skinned = std::mem::take(&mut self.skinned);
+        let mut t = Target {
+            w: self.width,
+            h: self.height,
+            color: &mut self.color,
+            depth: &mut self.depth,
+        };
+        if overlay.grid {
+            for i in -10..=10 {
+                let f = i as f32;
+                let rgb = if i == 0 {
+                    shade(overlay.line, 1.4)
+                } else {
+                    overlay.line
+                };
+                t.line(
+                    &vp,
+                    Vec3::new(f, 0.0, -10.0),
+                    Vec3::new(f, 0.0, 10.0),
+                    rgb,
+                    0.0,
+                );
+                t.line(
+                    &vp,
+                    Vec3::new(-10.0, 0.0, f),
+                    Vec3::new(10.0, 0.0, f),
+                    rgb,
+                    0.0,
+                );
+            }
+        }
+        for r in &overlay.rings {
+            t.circle(&vp, Vec3::ZERO, *r, shade(overlay.line, 1.8));
+        }
+        if overlay.front_cone {
+            let reach = overlay.rings.last().copied().unwrap_or(6.0);
+            for a in [-45.0f32, 45.0] {
+                t.line(
+                    &vp,
+                    Vec3::ZERO,
+                    player_position(reach, a),
+                    shade(overlay.line, 2.2),
+                    0.0005,
+                );
+            }
+        }
+        if let Some((d, angle)) = overlay.player {
+            let feet = player_position(d, angle);
+            t.line(&vp, Vec3::ZERO, feet, shade(overlay.accent, 0.6), 0.0005);
+            t.circle(&vp, feet, 0.45, overlay.accent);
+            let facing = (Vec3::ZERO - feet).normalize_or(Vec3::Z);
+            for (a, b, c) in mannequin(feet, facing) {
+                let (Some(pa), Some(pb), Some(pc)) =
+                    (t.project(&vp, a), t.project(&vp, b), t.project(&vp, c))
+                else {
+                    continue;
+                };
+                let n = (b - a).cross(c - a).normalize_or_zero();
+                t.triangle(
+                    pa,
+                    pb,
+                    pc,
+                    shade(overlay.accent, 0.45 + 0.55 * n.dot(light).abs()),
+                );
+            }
+        }
+        for (mesh_index, mesh) in rig.flver.meshes.iter().enumerate() {
+            if mesh.mask().is_some_and(|m| !overlay.masks.contains(&m)) {
+                continue;
+            }
+            skinned.clear();
+            skinned.extend(mesh.vertices.iter().map(|v| {
+                let p = Vec4::new(v.position.x, v.position.y, v.position.z, 1.0);
+                let mut acc = Vec4::ZERO;
+                let mut total = 0.0;
+                for k in 0..4 {
+                    let w = v.weights[k];
+                    if w > 0.0
+                        && let Some(m) = skin.get(v.bones[k] as usize)
+                    {
+                        acc += *m * p * w;
+                        total += w;
+                    }
+                }
+                let local = if total > 0.0 {
+                    acc.xyz() / total
+                } else {
+                    v.position
+                };
+                (root * local.extend(1.0)).xyz()
+            }));
+            let projected: Vec<Option<Vec4>> =
+                skinned.iter().map(|p| t.project4(&vp, *p)).collect();
+            let texture = rig
+                .textures
+                .get(mesh_index)
+                .cloned()
+                .flatten()
+                .filter(|_| overlay.textures);
+            for tri in &mesh.triangles {
+                let [i, j, k] = tri.map(|i| i as usize);
+                let (Some(a), Some(b), Some(c)) = (projected[i], projected[j], projected[k]) else {
+                    continue;
+                };
+                let n = (skinned[j] - skinned[i])
+                    .cross(skinned[k] - skinned[i])
+                    .normalize_or_zero();
+                let shade_k = 0.35 + 0.65 * n.dot(light).abs();
+                match &texture {
+                    Some(tex) => t.textured(
+                        [a, b, c],
+                        [
+                            mesh.vertices[i].uv,
+                            mesh.vertices[j].uv,
+                            mesh.vertices[k].uv,
+                        ],
+                        tex,
+                        shade_k * 1.3,
+                    ),
+                    None => t.triangle(a.xyz(), b.xyz(), c.xyz(), shade(overlay.model, shade_k)),
+                }
+            }
+        }
+        if overlay.skeleton {
+            for (i, b) in rig.flver.bones.iter().enumerate() {
+                if let Some(p) = usize::try_from(b.parent).ok().filter(|p| *p < bones.len()) {
+                    let a = (root * bones[i].w_axis).xyz();
+                    let c = (root * bones[p].w_axis).xyz();
+                    t.line(&vp, a, c, overlay.accent, 1.0);
+                }
+            }
+        }
+        if overlay.dummies {
+            for d in &rig.flver.dummies {
+                let bone = usize::try_from(d.attach_bone)
+                    .ok()
+                    .and_then(|b| bones.get(b));
+                let parent = usize::try_from(d.parent_bone)
+                    .ok()
+                    .and_then(|b| rig.inv_bind.get(b).zip(bones.get(b)));
+                let local = match parent {
+                    Some((inv, m)) => (*m * *inv * d.position.extend(1.0)).xyz(),
+                    None => match bone {
+                        Some(m) => (*m * d.position.extend(1.0)).xyz(),
+                        None => d.position,
+                    },
+                };
+                let p = (root * local.extend(1.0)).xyz();
+                t.line(
+                    &vp,
+                    p - Vec3::X * 0.05,
+                    p + Vec3::X * 0.05,
+                    [90, 200, 255],
+                    1.0,
+                );
+                t.line(
+                    &vp,
+                    p - Vec3::Y * 0.05,
+                    p + Vec3::Y * 0.05,
+                    [90, 200, 255],
+                    1.0,
+                );
+            }
+        }
+        self.skinned = skinned;
+    }
+}

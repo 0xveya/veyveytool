@@ -1,0 +1,19 @@
+[package]
+name = "veyveytool-viewport"
+version = "0.1.0"
+edition = "2024"
+publish = false
+license = "GPL-3.0-or-later"
+description = "Software-rendered 3D view of a FLVER model posed by Havok animations: skinning, root motion, orbit camera, grid and distance rings"
+
+[dependencies]
+glam = "0.33"
+veyveytool-flver = { path = "../flver" }
+veyveytool-havok = { path = "../havok" }
+veyveytool-textures = { path = "../textures" }
+
+[dev-dependencies]
+anyhow = "1"
+image = { version = "0.25", default-features = false, features = ["png"] }
+veyveytool-formats = { path = "../formats" }
+veyveytool-textures = { path = "../textures" }

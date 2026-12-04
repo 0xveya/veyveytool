@@ -7194,6 +7194,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "texture2ddecoder"
+version = "0.1.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "427ae8ec7f2f0fdd3146b77cfa44bea880caf066f7e55398a8467afe2645c832"
+dependencies = [
+ "paste",
+]
+
+[[package]]
 name = "thiserror"
 version = "1.0.69"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -7845,6 +7854,7 @@ dependencies = [
  "anyhow",
  "clap",
  "gpui-kit",
+ "image",
  "serde_json",
  "tokio",
  "veyveytool-core",
@@ -7877,6 +7887,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "veyveytool-flver"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "glam",
+ "veyveytool-formats",
+]
+
+[[package]]
 name = "veyveytool-formats"
 version = "0.1.0"
 dependencies = [
@@ -7884,6 +7903,14 @@ dependencies = [
  "encoding_rs",
  "flate2",
  "oozextract",
+]
+
+[[package]]
+name = "veyveytool-havok"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "glam",
 ]
 
 [[package]]
@@ -7904,9 +7931,12 @@ dependencies = [
  "dirs 6.0.0",
  "serde",
  "veyveytool-formats",
+ "veyveytool-havok",
  "veyveytool-luadec",
  "veyveytool-tae",
+ "veyveytool-textures",
  "veyveytool-unpacker",
+ "veyveytool-viewport",
 ]
 
 [[package]]
@@ -7939,6 +7969,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "veyveytool-textures"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "texture2ddecoder",
+ "veyveytool-formats",
+]
+
+[[package]]
 name = "veyveytool-unpacker"
 version = "0.1.0"
 dependencies = [
@@ -7952,6 +7991,19 @@ dependencies = [
  "serde_json",
  "tempfile",
  "veyveytool-formats",
+]
+
+[[package]]
+name = "veyveytool-viewport"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "glam",
+ "image",
+ "veyveytool-flver",
+ "veyveytool-formats",
+ "veyveytool-havok",
+ "veyveytool-textures",
 ]
 
 [[package]]
