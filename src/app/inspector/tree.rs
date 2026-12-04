@@ -5,7 +5,7 @@
 //! can follow it, which are highlighted in the tree.
 use super::*;
 use veyveytool_inspector::Situation;
-use veyveytool_inspector::fight::{Outcome, Step, Tree};
+use veyveytool_inspector::fight::{Outcome, Step, Tree, human};
 
 /// Tree line color and the width of a level's label box.
 const LINE: u32 = 0x3a3842;
@@ -34,7 +34,7 @@ fn visible(outcome: &Outcome) -> Vec<&Step> {
     outcome
         .steps
         .iter()
-        .filter(|s| !matches!(s, Step::SetFlag { .. }))
+        .filter(|s| !s.is_bookkeeping())
         .collect()
 }
 
@@ -96,6 +96,121 @@ fn level_box(title: String, sub: Option<String>, color: u32) -> AnyElement {
 }
 
 impl Desktop {
+    /// The follow-ups of one watched effect, by distance, with the
+    /// follow-ups' own follow-ups nested under them.
+    fn combo_view(
+        &self,
+        tree: &Tree,
+        effect: i64,
+        within: Option<&[usize]>,
+        depth: usize,
+        path: &mut Vec<i64>,
+        id: String,
+        cx: &Context<Self>,
+    ) -> AnyElement {
+        let mut out = column().gap_1().when(depth > 0, |c| {
+            c.ml(px(10.)).pl_2().border_l_1().border_color(rgb(LINE))
+        });
+        if path.contains(&effect) || depth > 3 {
+            return out
+                .child(muted("(repeats)").text_size(px(10.5)))
+                .into_any_element();
+        }
+        path.push(effect);
+        // Nested chains only show the states their parent applies to.
+        let shown = tree.combos.iter().filter(|c| {
+            c.effect == effect && within.is_none_or(|w| c.states.iter().any(|s| w.contains(s)))
+        });
+        for (ci, combo) in shown.enumerate() {
+            if tree.states.len() > 1 && within.is_none() {
+                let states = combo
+                    .states
+                    .iter()
+                    .map(|i| tree.states[*i].label())
+                    .collect::<Vec<_>>()
+                    .join(" / ");
+                out = out.child(
+                    div()
+                        .text_size(px(10.5))
+                        .text_color(rgb(ATTACK))
+                        .child(states),
+                );
+            }
+            for (ri, range) in combo.ranges.iter().enumerate() {
+                let mut chips = row().gap_1().flex_wrap().items_center();
+                for (oi, outcome) in range.outcomes.iter().enumerate() {
+                    let chain = anims(outcome);
+                    if chain.is_empty() {
+                        chips = chips.child(
+                            muted(format!("nothing {}", percent(outcome.chance)))
+                                .text_size(px(11.)),
+                        );
+                    } else {
+                        let text = format!(
+                            "▶ {} {}",
+                            chain
+                                .iter()
+                                .map(u64::to_string)
+                                .collect::<Vec<_>>()
+                                .join("→"),
+                            percent(outcome.chance)
+                        );
+                        chips = chips.child(
+                            self.chip(
+                                format!("{id}-{ci}-{ri}-{oi}"),
+                                text,
+                                InspectorAction::PlaySequence(chain),
+                                false,
+                                cx,
+                            )
+                            .xsmall(),
+                        );
+                    }
+                }
+                out = out.child(
+                    row()
+                        .gap_2()
+                        .items_start()
+                        .child(
+                            div()
+                                .flex_shrink_0()
+                                .w(px(92.))
+                                .mt(px(3.))
+                                .text_size(px(11.))
+                                .text_color(rgb(TEXT))
+                                .child(range.label()),
+                        )
+                        .child(chips.flex_1().min_w_0()),
+                );
+                // Chains: what the follow-ups watch for next.
+                let mut next: Vec<i64> = Vec::new();
+                for o in &range.outcomes {
+                    for s in &o.steps {
+                        if let Step::Observe(e) = s
+                            && !next.contains(e)
+                            && tree.combos.iter().any(|c| c.effect == *e)
+                        {
+                            next.push(*e);
+                        }
+                    }
+                }
+                for e in next {
+                    out = out.child(self.combo_view(
+                        tree,
+                        e,
+                        Some(&combo.states),
+                        depth + 1,
+                        path,
+                        format!("{id}-{ci}-{ri}-{e}"),
+                        cx,
+                    ));
+                }
+            }
+        }
+        path.pop();
+        out.into_any_element()
+    }
+
     /// The fight tree, built in the background (a second for big scripts).
     fn tree_for(
         &mut self,
@@ -369,8 +484,7 @@ impl Desktop {
 
         // The selected act: what it does, its cooldown and what follows.
         let mut detail = column()
-            .flex_shrink_0()
-            .w(px(300.))
+            .w_full()
             .gap_1p5()
             .p_2()
             .border_l_1()
@@ -521,6 +635,28 @@ impl Desktop {
                         .text_size(px(11.)),
                     );
                 }
+                if !node.observes.is_empty() {
+                    detail = detail.child(card_title("Combo follow-ups").text_size(px(13.)).mt_1());
+                    detail = detail.child(
+                        muted(
+                            "What its attacks chain into, by distance (the Interrupt \
+                             function, when the attack sets its watched effect). ▶ plays one.",
+                        )
+                        .text_size(px(11.)),
+                    );
+                    for effect in &node.observes {
+                        let mut path = Vec::new();
+                        detail = detail.child(self.combo_view(
+                            &tree,
+                            *effect,
+                            None,
+                            0,
+                            &mut path,
+                            format!("combo-{act}"),
+                            cx,
+                        ));
+                    }
+                }
                 detail = detail.child(card_title("Then").text_size(px(13.)).mt_1());
                 if node.next.is_empty() {
                     detail = detail.child(
@@ -630,6 +766,41 @@ impl Desktop {
                                             .text_color(rgb(YES)),
                                     ),
                             )
+                            .when(!tree.assumptions.is_empty(), |c| {
+                                let mut chips = row()
+                                    .gap_1()
+                                    .flex_wrap()
+                                    .items_center()
+                                    .child(muted("Assume").text_size(px(11.)));
+                                for raw in &tree.assumptions {
+                                    let on = self
+                                        .inspector
+                                        .flags
+                                        .get(raw)
+                                        .copied()
+                                        .unwrap_or(raw.starts_with("IsFinishTimer"));
+                                    let text =
+                                        human::query(&veyveytool_inspector::fight::expr::expr(
+                                            &format!("ai:{raw}"),
+                                        ))
+                                        .filter(|t| !t.is_empty())
+                                        .unwrap_or_else(|| raw.clone());
+                                    chips = chips.child(
+                                        self.chip(
+                                            format!("tree-flag-{raw}"),
+                                            text,
+                                            InspectorAction::Flag(raw.clone(), !on),
+                                            on,
+                                            cx,
+                                        )
+                                        .xsmall()
+                                        .tooltip(
+                                            "Toggle and the tree is rebuilt with the other answer",
+                                        ),
+                                    );
+                                }
+                                c.child(chips)
+                            })
                             .children(opener)
                             .child(chart),
                     ),
@@ -640,9 +811,13 @@ impl Desktop {
                         .id(SharedString::from(format!(
                             "inspector-tree-detail-{title:?}"
                         )))
+                        .flex_shrink_0()
+                        .w(px(320.))
                         .h_full()
+                        .min_h_0()
                         .overflow_y_scroll()
                         .track_scroll(&detail_scroll)
+                        .vertical_scrollbar(&detail_scroll)
                         .child(detail),
                 )
             })

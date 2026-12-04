@@ -189,8 +189,12 @@ Steam libraries are found on Linux, Windows and macOS.
   phase, where you are around it and how far, then the acts it picks with
   their weights. **▶** plays an act's attacks in the timeline and 3D view;
   clicking an act shows its attacks, cooldown and the acts that follow it
-  (highlighted in green in the tree). Openers are shown first and the tree
-  is built for the memory they leave.
+  (highlighted in green in the tree), including combo follow-ups the
+  Interrupt function picks when an attack sets its watched effect ("under
+  3 m: 3001 70% · 3003 30%", chained and playable). Openers are shown first
+  and the tree is built for the memory they leave; HP and distance cut-offs
+  are exact (Radagon's 70% / 40%), and assumed timers can be toggled.
+  Checked against ElaDiDu's hand-made Radagon chart.
 - **Function**: any function (Activate, Act01…, Interrupt) as boxes with
   yes/no branches in plain English ("you are 8 m or farther?", "Act 7 weight
   80"); **Lua flowchart** and **Pseudo-Lua** show the decompiled code

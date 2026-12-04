@@ -13,7 +13,10 @@ The fight as a player sees it, from a decompiled battle script:
   distance ranges, acts with weights, what follows each act), built by
   sweeping HP, angle and distance and merging situations that pick the same
   acts. Openers are skipped through the memory they set; phases kept as
-  special effects become states.
+  special effects become states; HP and distance cut-offs are bisected to
+  the script's exact values.
+- `combo`: Interrupt follow-ups when an act's watched effect appears (the
+  tree lists them per state, by distance, chained).
 - `flowchart`: any function rewritten in plain English for the flowchart.
 
 Reads Common_Battle_Activate tables and older scripts that roll and call
