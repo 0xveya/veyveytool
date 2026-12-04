@@ -228,7 +228,10 @@ Steam libraries are found on Linux, Windows and macOS.
   moves the player like Blender's 3D cursor. Bones, textures, rings and
   model mask groups (`#NN#` materials: weapons, alternate forms, cloaks)
   toggle in the toolbar. Dark Souls II models play their morpheme
-  animations (no hitboxes yet: its params differ).
+  animations; their timeline shows the attack window (event 2200, lines up
+  with each swing but is not confirmed) and turn rate, without hitboxes
+  (its params differ). Models whose textures belong to a map object (DS3's
+  Ancient Wyvern) find them in the maps' split texture archives.
 - **Attack timeline**: the animation's events on lanes (hitbox, projectile,
   invincibility, hyper armor, parry, cancel windows, movement) with frame
   numbers, playback and frame stepping.
