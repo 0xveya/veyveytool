@@ -26,6 +26,21 @@ install -Dm644 assets/app-icon-256.png ~/.local/share/icons/hicolor/256x256/apps
 install -Dm644 assets/veyveytool.desktop ~/.local/share/applications/veyveytool.desktop
 """
 
+[tasks."check:features"]
+description = "Check the app with each optional feature set"
+run = """
+cargo check --locked --no-default-features
+cargo check --locked --no-default-features --features inspector
+cargo check --locked --no-default-features --features unpacker
+cargo check --locked --no-default-features --features inspector,unpacker
+cargo check --locked --no-default-features --features inspector,unpacker,oodle
+cargo check --locked
+"""
+
+[tasks."test:souls"]
+description = "Test the archive, format, decompiler, TAE, inspector and notes crates"
+run = "cargo test --locked -p veyveytool-formats -p veyveytool-unpacker -p veyveytool-tae -p veyveytool-luadec -p veyveytool-inspector -p veyveytool-notes"
+
 [tasks."test:core"]
 run = "cargo test --locked -p veyveytool-core"
 

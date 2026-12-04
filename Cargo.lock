@@ -7848,6 +7848,10 @@ dependencies = [
  "serde_json",
  "tokio",
  "veyveytool-core",
+ "veyveytool-formats",
+ "veyveytool-inspector",
+ "veyveytool-notes",
+ "veyveytool-unpacker",
  "windows-sys 0.61.2",
 ]
 
