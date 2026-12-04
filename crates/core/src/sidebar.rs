@@ -12,6 +12,8 @@ pub enum Edit {
     Collapse(Group),
     /// Move a sidebar group up or down.
     MoveGroup(Group, isize),
+    /// Collapse the whole sidebar to an icon rail, or expand it again.
+    ToggleRail,
 }
 
 /// Reorderable, collapsible groups in the sidebar.
@@ -37,6 +39,8 @@ pub struct Sidebar {
     pins: Vec<Section>,
     groups: Vec<Group>,
     collapsed: Vec<Group>,
+    /// The sidebar is collapsed to icons only.
+    rail: bool,
 }
 
 impl Default for Sidebar {
@@ -53,6 +57,7 @@ impl Default for Sidebar {
             .into(),
             groups: Group::ALL.into(),
             collapsed: Vec::new(),
+            rail: false,
         }
     }
 }
@@ -83,6 +88,11 @@ impl Sidebar {
 
     pub fn is_collapsed(&self, group: Group) -> bool {
         self.collapsed.contains(&group)
+    }
+
+    /// Whether the sidebar is collapsed to an icon rail.
+    pub fn is_rail(&self) -> bool {
+        self.rail
     }
 
     pub fn pins(&self) -> &[Section] {
@@ -118,6 +128,7 @@ impl Sidebar {
                     sidebar.collapsed.push(group);
                 }
             }
+            Edit::ToggleRail => sidebar.rail = !sidebar.rail,
             Edit::MoveGroup(group, by) => {
                 if let Some(index) = sidebar.groups.iter().position(|g| *g == group)
                     && let Some(target) = index.checked_add_signed(by)

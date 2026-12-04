@@ -8,7 +8,19 @@ use widgets::{card, card_title, kbd, page_header, page_title};
 impl Desktop {
     pub(super) fn main_view(&mut self, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
         let location = self.workspace.location;
-        let mut nav = column().gap_1().child(
+        let rail = self.pins.is_rail();
+        let palette = if rail {
+            self.icon_button(
+                "palette",
+                "search",
+                "Search anything · Ctrl+K",
+                Action::Palette(String::new()),
+                true,
+                cx,
+            )
+            .w_full()
+            .into_any_element()
+        } else {
             Button::new("palette")
                 .w_full()
                 .accessibility_label("Search anything")
@@ -23,8 +35,10 @@ impl Desktop {
                 )
                 .on_click(cx.listener(|this, _, window, cx| {
                     this.action(Action::Palette(String::new()), window, cx)
-                })),
-        );
+                }))
+                .into_any_element()
+        };
+        let mut nav = column().gap_1().child(palette);
         nav = nav.child(div().h_2());
         for tab in [Tab::Home, Tab::Practice, Tab::Saves] {
             nav = nav.child(self.nav(
@@ -43,33 +57,59 @@ impl Desktop {
         for group in self.pins.groups().to_vec() {
             nav = nav.child(self.sidebar_group(group, cx));
         }
+        let toggle = self
+            .icon_button(
+                "sidebar-toggle",
+                if rail {
+                    "sidebar-open"
+                } else {
+                    "sidebar-close"
+                },
+                if rail {
+                    "Expand sidebar · Ctrl+B"
+                } else {
+                    "Collapse sidebar · Ctrl+B"
+                },
+                Action::Pin(PinEdit::ToggleRail),
+                true,
+                cx,
+            )
+            .small();
+        let brand = if rail {
+            row()
+                .h(px(HEADER_HEIGHT))
+                .flex_shrink_0()
+                .justify_center()
+                .border_b_1()
+                .border_color(rgb(BORDER))
+                .child(toggle)
+        } else {
+            row()
+                .h(px(HEADER_HEIGHT))
+                .flex_shrink_0()
+                .pl_4()
+                .pr_2()
+                .gap_2()
+                .border_b_1()
+                .border_color(rgb(BORDER))
+                .child(
+                    img(self.app_icon.clone())
+                        .size(px(22.))
+                        .rounded(px(6.))
+                        .object_fit(ObjectFit::Cover),
+                )
+                .child(label("veyveytool").font_weight(FontWeight::SEMIBOLD))
+                .child(div().flex_1())
+                .child(toggle)
+        };
         let sidebar = column()
-            .w(px(if window.viewport_size().width < px(900.) {
-                196.
-            } else {
-                216.
-            }))
+            .w(px(self.sidebar_width(window)))
             .h_full()
             .flex_shrink_0()
             .bg(rgb(SURFACE))
             .border_r_1()
             .border_color(rgb(BORDER))
-            .child(
-                row()
-                    .h(px(HEADER_HEIGHT))
-                    .flex_shrink_0()
-                    .px_4()
-                    .gap_2()
-                    .border_b_1()
-                    .border_color(rgb(BORDER))
-                    .child(
-                        img(self.app_icon.clone())
-                            .size(px(22.))
-                            .rounded(px(6.))
-                            .object_fit(ObjectFit::Cover),
-                    )
-                    .child(label("veyveytool").font_weight(FontWeight::SEMIBOLD)),
-            )
+            .child(brand)
             .child(
                 div()
                     .id("sidebar-scroll")
@@ -153,13 +193,20 @@ impl Desktop {
             )
             .into_any_element()
     }
-    fn home_view(&mut self, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
-        let context = self.context();
-        let sidebar = if window.viewport_size().width < px(900.) {
+    /// Sidebar width: an icon rail when collapsed.
+    pub(super) fn sidebar_width(&self, window: &Window) -> f32 {
+        if self.pins.is_rail() {
+            56.
+        } else if window.viewport_size().width < px(900.) {
             196.
         } else {
             216.
-        };
+        }
+    }
+
+    fn home_view(&mut self, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
+        let context = self.context();
+        let sidebar = self.sidebar_width(window);
         let available = f32::from(window.viewport_size().width) - sidebar - 32.;
         let wide = available >= 820.;
         let main_width = if wide { available - 296. } else { available };
@@ -617,6 +664,7 @@ impl Desktop {
                 "Navigation",
                 vec![
                     ("Command palette", "Ctrl+K"),
+                    ("Collapse / expand sidebar", "Ctrl+B"),
                     ("Back / forward", "Ctrl+O / Ctrl+I"),
                     ("Search jump history", "Ctrl+Shift+K"),
                     ("Return from Settings", "Esc"),
@@ -634,6 +682,7 @@ impl Desktop {
                     ("Next / previous pane", "Ctrl+F6 / Ctrl+Shift+F6"),
                     ("Browser panes", "F6"),
                     ("Pop out / dock pane", "Ctrl+Shift+O"),
+                    ("Fullscreen pane (under the pointer)", "Ctrl+Space"),
                     ("Cancel dragging", "Esc"),
                     ("Help", "F1"),
                 ],
@@ -671,7 +720,8 @@ impl Desktop {
         let mut groups = groups.into_iter();
         let navigation = groups.next().expect("navigation group");
         let practice = groups.next().expect("practice group");
-        let wide = f32::from(window.viewport_size().width) - 216. - 32. >= 820.;
+        let wide =
+            f32::from(window.viewport_size().width) - self.sidebar_width(window) - 32. >= 820.;
         page = page.max_w(px(1120.)).child(
             div()
                 .flex()
@@ -1468,8 +1518,9 @@ impl Desktop {
                         )
                     }),
             );
+        let rail = self.pins.is_rail();
         let mut body = column().gap_1();
-        if !collapsed {
+        if !collapsed || rail {
             match group {
                 SidebarGroup::Pinned => {
                     for (index, section) in self.pins.pins().iter().copied().enumerate() {
@@ -1486,13 +1537,17 @@ impl Desktop {
                                 && self.open_custom.is_none(),
                             cx,
                         );
-                        body = body.child(self.reorderable(
-                            format!("pin-{index}"),
-                            item.into_any_element(),
-                            Action::Pin(PinEdit::Move(section, -1)),
-                            Action::Pin(PinEdit::Move(section, 1)),
-                            cx,
-                        ));
+                        body = body.child(if rail {
+                            item.into_any_element()
+                        } else {
+                            self.reorderable(
+                                format!("pin-{index}"),
+                                item.into_any_element(),
+                                Action::Pin(PinEdit::Move(section, -1)),
+                                Action::Pin(PinEdit::Move(section, 1)),
+                                cx,
+                            )
+                        });
                     }
                 }
                 SidebarGroup::Workspaces => {
@@ -1501,6 +1556,33 @@ impl Desktop {
                     sorted.sort_by(|a, b| a.run.cmp(&b.run));
                     let mut run = None;
                     for workspace in sorted {
+                        if rail {
+                            let id = workspace.id;
+                            let selected = self.open_custom == Some(id);
+                            body = body.child(
+                                Button::new(SharedString::from(format!("custom-{id}")))
+                                    .ghost()
+                                    .selected(selected)
+                                    .w_full()
+                                    .accessibility_label(workspace.name.clone())
+                                    .tooltip(workspace.name.clone())
+                                    .child(
+                                        row()
+                                            .w_full()
+                                            .justify_center()
+                                            .text_color(rgb(if selected {
+                                                self.appearance.accent()
+                                            } else {
+                                                TEXT
+                                            }))
+                                            .child(workspace_icon(workspace)),
+                                    )
+                                    .on_click(cx.listener(move |this, _, window, cx| {
+                                        this.action(Action::OpenCustom(id), window, cx)
+                                    })),
+                            );
+                            continue;
+                        }
                         if !workspace.run.is_empty() && run != Some(workspace.run.as_str()) {
                             body = body.child(
                                 muted(workspace.run.clone())
@@ -1543,7 +1625,7 @@ impl Desktop {
                             ),
                         );
                     }
-                    if workspaces.is_empty() {
+                    if workspaces.is_empty() && !rail {
                         body = body.child(
                             muted("Build your own view from any panes.")
                                 .text_size(px(12.))
@@ -1552,6 +1634,13 @@ impl Desktop {
                     }
                 }
             }
+        }
+        if self.pins.is_rail() {
+            return column()
+                .gap_1()
+                .child(div().mt_2().mb_1().mx_2().h(px(1.)).bg(rgb(BORDER)))
+                .child(body)
+                .into_any_element();
         }
         column().child(header).child(body).into_any_element()
     }
@@ -1978,6 +2067,11 @@ impl Desktop {
             ("F6", "Switch browser panes"),
             ("Ctrl+F6", "Focus the next pane"),
             ("Ctrl+Shift+O", "Pop out or dock the focused pane"),
+            (
+                "Ctrl+Space",
+                "Fullscreen the pane under the pointer, again to restore",
+            ),
+            ("Ctrl+B", "Collapse the sidebar to icons, or expand it"),
             ("F12", "Find a theme"),
         ] {
             shortcuts = shortcuts.child(
