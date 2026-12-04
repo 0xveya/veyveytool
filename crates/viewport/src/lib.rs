@@ -23,6 +23,9 @@ pub struct Rig {
     inv_bind: Vec<Mat4>,
     bind: Vec<Mat4>,
     parents: Vec<i16>,
+    /// Twist bones the skeleton does not drive -> the FLVER bone they
+    /// follow (`LThighTwist` -> `L_Thigh`).
+    twists: Vec<Option<usize>>,
     /// Albedo texture per mesh.
     pub textures: Vec<Option<Arc<Texture>>>,
 }
@@ -50,7 +53,7 @@ impl Rig {
     }
 
     pub fn new(flver: Flver, skeleton: Option<Skeleton>) -> Self {
-        let map = flver
+        let map: Vec<Option<usize>> = flver
             .bones
             .iter()
             .map(|b| skeleton.as_ref().and_then(|s| s.find(&b.name)))
@@ -59,6 +62,7 @@ impl Rig {
         let inv_bind = bind.iter().map(|m| m.inverse()).collect();
         let parents = flver.bones.iter().map(|b| b.parent).collect();
         let textures = vec![None; flver.meshes.len()];
+        let twists = twist_drivers(&flver, &map);
         Self {
             flver,
             skeleton,
@@ -66,6 +70,7 @@ impl Rig {
             inv_bind,
             bind,
             parents,
+            twists,
             textures,
         }
     }
@@ -300,9 +305,18 @@ impl Rig {
             .enumerate()
             .map(|(i, p)| if fixed[i].is_some() { -1 } else { *p })
             .collect();
-        world_matrices(&parents, |i| {
+        let mut world = world_matrices(&parents, |i| {
             fixed[i].unwrap_or_else(|| self.flver.bones[i].local())
-        })
+        });
+        // Twist bones ride along with the limb they twist (Dark Souls II
+        // rigs leave them out; parented to the spine they would stretch
+        // thighs and arms).
+        for (i, driver) in self.twists.iter().enumerate() {
+            if let Some(d) = *driver {
+                world[i] = world[d] * self.inv_bind[d] * self.bind[i];
+            }
+        }
+        world
     }
 
     pub fn skin(&self, bones: &[Mat4]) -> Vec<Mat4> {
@@ -334,6 +348,34 @@ impl Rig {
 }
 
 /// Root motion of an animation at `time` as a model transform.
+/// For FLVER twist bones without a skeleton bone, the limb bone they
+/// follow: the name without "Twist", compared without `_` and with
+/// `Up`/`Fore` matching `Upper`/`Forearm`.
+fn twist_drivers(flver: &Flver, map: &[Option<usize>]) -> Vec<Option<usize>> {
+    let key = |n: &str| {
+        n.to_lowercase()
+            .replace('_', "")
+            .replace("upperarm", "uparm")
+            .replace("forearm", "fore")
+    };
+    flver
+        .bones
+        .iter()
+        .enumerate()
+        .map(|(i, b)| {
+            if map[i].is_some() || !b.name.to_lowercase().contains("twist") {
+                return None;
+            }
+            let want = key(&b.name).replace("twist", "");
+            flver
+                .bones
+                .iter()
+                .position(|o| o.name != b.name && key(&o.name) == want)
+                .filter(|d| map[*d].is_some())
+        })
+        .collect()
+}
+
 pub fn root_motion(anim: Option<&Animation>, time: f32) -> Mat4 {
     match anim.and_then(|a| a.root_motion.as_ref()) {
         Some(r) => {

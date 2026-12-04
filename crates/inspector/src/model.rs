@@ -1,8 +1,8 @@
 //! The enemy's 3D model and its animations, read on demand: the FLVER from
 //! the chrbnd, the Havok skeleton and per-animation HKX files from the anibnd
 //! (Elden Ring splits animations into `_divNN` binders, each with its own
-//! type compendium). Dark Souls II uses morpheme animations, so it gets the
-//! model in its bind pose only.
+//! type compendium). Dark Souls II uses morpheme: the rig from the network
+//! (`.nmb`) and compressed clips (`.nsa`) from `/morpheme4/chr/`.
 use crate::{Catalog, Title};
 use anyhow::{Context, Result};
 use std::collections::BTreeMap;
@@ -29,6 +29,8 @@ pub struct Model {
     pub source: String,
     files: BTreeMap<u64, AnimFile>,
     compendiums: Vec<Vec<u8>>,
+    /// Dark Souls II: the morpheme rig its clips decode against.
+    morpheme: Option<veyveytool_morpheme::Network>,
     pub notes: Vec<String>,
 }
 
@@ -58,6 +60,9 @@ impl Model {
         let Some(file) = self.files.get(&id) else {
             return Ok(None);
         };
+        if let Some(net) = &self.morpheme {
+            return Ok(Some(veyveytool_morpheme::animation(&file.data, net)?));
+        }
         let comp = file
             .compendium
             .and_then(|c| self.compendiums.get(c))
@@ -348,11 +353,35 @@ impl Catalog {
         let mut skeleton = None;
         let mut files = BTreeMap::new();
         let mut compendiums = Vec::new();
+        let mut morpheme = None;
         if self.title == Title::DarkSouls2Scholar {
-            notes.push(
-                "Dark Souls II animations are morpheme files; the model is shown in its bind pose."
-                    .into(),
-            );
+            let path = format!("/morpheme4/chr/{name}.anibnd.dcx");
+            match src.read(&path).and_then(binder) {
+                Ok(entries) => {
+                    match entries
+                        .iter()
+                        .find(|f| f.name.to_lowercase().ends_with(".nmb"))
+                    {
+                        Some(nmb) => match veyveytool_morpheme::network(&nmb.data) {
+                            Ok(net) => {
+                                skeleton = Some(net.skeleton.clone());
+                                morpheme = Some(net);
+                            }
+                            Err(e) => notes.push(format!("Morpheme rig: {e:#}")),
+                        },
+                        None => notes.push(format!("{path} has no morpheme network.")),
+                    }
+                    for f in entries {
+                        if let Some((id, _)) = veyveytool_morpheme::clip_id(&f.name) {
+                            files.entry(id).or_insert(AnimFile {
+                                data: f.data,
+                                compendium: None,
+                            });
+                        }
+                    }
+                }
+                Err(e) => notes.push(format!("{path}: {e:#}")),
+            }
         } else {
             let mut binders = vec![format!("/chr/{name}.anibnd.dcx")];
             binders.extend(
@@ -432,6 +461,7 @@ impl Catalog {
             source: flver_path,
             files,
             compendiums,
+            morpheme,
             notes,
         })
     }

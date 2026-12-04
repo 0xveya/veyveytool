@@ -7944,6 +7944,7 @@ dependencies = [
  "veyveytool-formats",
  "veyveytool-havok",
  "veyveytool-luadec",
+ "veyveytool-morpheme",
  "veyveytool-params",
  "veyveytool-tae",
  "veyveytool-textures",
