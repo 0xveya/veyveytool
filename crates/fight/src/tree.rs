@@ -42,6 +42,11 @@ pub struct Tree {
     pub states: Vec<State>,
     /// An act it opens the fight with (picked first, then never again).
     pub opener: Option<u32>,
+    /// Interrupt follow-ups (combos) per state and watched effect.
+    pub combos: Vec<Combo>,
+    /// Queries answered with a default (timers, special effects): toggle
+    /// them in [`Situation::flags`].
+    pub assumptions: Vec<String>,
     /// What each act does, and what it leads to.
     pub acts: BTreeMap<u32, ActNode>,
     /// What it does after every act (spacing, steps).
@@ -77,7 +82,8 @@ impl State {
 
 #[derive(Clone, Debug, Serialize)]
 pub struct Phase {
-    /// HP range, 0–1: `hp_from..hp_to` (the top phase includes 1).
+    /// HP range, 0–1: above `hp_from`, up to and including `hp_to` (the
+    /// lowest phase starts at 0).
     pub hp_from: f32,
     pub hp_to: f32,
     pub sides: Vec<Side>,
@@ -109,6 +115,72 @@ pub struct ActNode {
     /// AI memory the act sets, and the acts picked next because of it.
     pub sets: BTreeMap<i64, f64>,
     pub next: Vec<(u32, f64)>,
+    /// Effects its attacks watch for: the Interrupt follow-ups in
+    /// [`Tree::combos`].
+    pub observes: Vec<i64>,
+}
+
+/// What follows when a watched effect appears, in one state, by distance.
+#[derive(Clone, Debug, Serialize)]
+pub struct Combo {
+    /// The [`Tree::states`] it applies to (identical tables are merged).
+    pub states: Vec<usize>,
+    pub effect: i64,
+    pub ranges: Vec<ComboRange>,
+}
+
+#[derive(Clone, Debug, Serialize)]
+pub struct ComboRange {
+    pub from: f32,
+    pub to: Option<f32>,
+    /// Weighted follow-ups (empty steps: nothing follows).
+    pub outcomes: Vec<Outcome>,
+}
+
+impl ComboRange {
+    pub fn label(&self) -> String {
+        Range {
+            from: self.from,
+            to: self.to,
+            acts: Vec::new(),
+            none: 0.0,
+        }
+        .label()
+    }
+}
+
+/// The point between `lo` (where `before` holds) and `hi` (where it does
+/// not) where it stops holding, to a hundredth.
+fn boundary(mut lo: f32, mut hi: f32, before: impl Fn(f32) -> bool) -> f32 {
+    for _ in 0..10 {
+        let mid = (lo + hi) / 2.0;
+        if before(mid) {
+            lo = mid;
+        } else {
+            hi = mid;
+        }
+    }
+    // `<= 10` holds at 10 itself: report 10, not 10.01.
+    let r = (lo * 100.0).round() / 100.0;
+    if (r - lo.round()).abs() < 0.02 {
+        lo.round()
+    } else {
+        r
+    }
+}
+
+fn observed(outcomes: &[Outcome]) -> Vec<i64> {
+    let mut out = Vec::new();
+    for o in outcomes {
+        for s in &o.steps {
+            if let Step::Observe(e) = s
+                && !out.contains(e)
+            {
+                out.push(*e);
+            }
+        }
+    }
+    out
 }
 
 impl Side {
@@ -176,15 +248,22 @@ impl Range {
 
 impl Phase {
     pub fn label(&self) -> String {
-        let pct = |v: f32| (v * 100.0).round();
+        let pct = |v: f32| {
+            let p = v * 100.0;
+            if (p - p.round()).abs() < 0.05 {
+                format!("{:.0}%", p.round())
+            } else {
+                format!("{p:.1}%")
+            }
+        };
         if self.hp_from <= 0.0 && self.hp_to >= 1.0 {
             "Whole fight".into()
         } else if self.hp_to >= 1.0 {
-            format!("HP {:.0}% or more", pct(self.hp_from))
+            format!("HP above {}", pct(self.hp_from))
         } else if self.hp_from <= 0.0 {
-            format!("HP below {:.0}%", pct(self.hp_to))
+            format!("HP {} or less", pct(self.hp_to))
         } else {
-            format!("HP {:.0}–{:.0}%", pct(self.hp_from), pct(self.hp_to))
+            format!("HP above {}, up to {}", pct(self.hp_from), pct(self.hp_to))
         }
     }
 }
@@ -225,8 +304,30 @@ impl Fight {
                     last.to = Some(d + step);
                 }
             } else {
+                // Where exactly the pick changes (`< 3` and `<= 10` both
+                // read right), for the final, fine-grained ranges.
+                let mut from = d;
+                if step <= 0.5
+                    && let Some(prev) = keys.last()
+                {
+                    let picks_at = |x: f32| -> Picks {
+                        self.odds(&Situation {
+                            distance: x,
+                            ..sit.clone()
+                        })
+                        .acts
+                        .iter()
+                        .map(|a| (a.act, (a.chance * 100.0).round() as u32))
+                        .filter(|(_, c)| *c > 0)
+                        .collect()
+                    };
+                    from = boundary(d - step, d, |x| close(&picks_at(x), prev));
+                    if let Some(last) = out.last_mut() {
+                        last.to = Some(from);
+                    }
+                }
                 out.push(Range {
-                    from: d,
+                    from,
                     to: Some(d + step),
                     acts: odds
                         .acts
@@ -259,10 +360,8 @@ impl Fight {
             .iter()
             .flat_map(|d| [0.0f32, 90.0, 180.0, 270.0].map(|a| (*d, a)))
             .collect();
-        let mut phase_hps: Vec<(f32, f32, Vec<Picks>)> = Vec::new();
-        for i in (1..=20).rev() {
-            let hp = i as f32 * 0.05;
-            let sig: Vec<Picks> = probes
+        let signature = |hp: f32, incomplete: &mut bool| -> Vec<Picks> {
+            probes
                 .iter()
                 .map(|(d, a)| {
                     let (p, _, inc) = self.picks(&Situation {
@@ -274,24 +373,41 @@ impl Fight {
                     *incomplete |= inc;
                     p
                 })
-                .collect();
-            match phase_hps.last_mut() {
+                .collect()
+        };
+        // Groups of 5% HP steps that pick the same: (lowest, highest, picks).
+        let mut groups: Vec<(f32, f32, Vec<Picks>)> = Vec::new();
+        for i in (1..=20).rev() {
+            let hp = i as f32 * 0.05;
+            let sig = signature(hp, incomplete);
+            match groups.last_mut() {
                 Some(last) if close_all(&last.2, &sig) => last.0 = hp,
-                _ => phase_hps.push((hp, hp, sig)),
+                _ => groups.push((hp, hp, sig)),
             }
         }
-        // (lowest HP sampled, highest HP sampled) -> HP ranges that meet.
-        if let Some(last) = phase_hps.last_mut() {
-            last.0 = 0.0;
+        // The exact HP where each change happens, by bisection between the
+        // samples (scripts compare `GetHpRate() <= 0.7`: the change point
+        // belongs to the lower phase).
+        let mut cuts = Vec::new();
+        for w in groups.windows(2) {
+            let (upper, lower) = (&w[0], &w[1]);
+            let (mut lo, mut hi) = (lower.1, upper.0);
+            for _ in 0..12 {
+                let mid = (lo + hi) / 2.0;
+                if close_all(&signature(mid, incomplete), &upper.2) {
+                    hi = mid;
+                } else {
+                    lo = mid;
+                }
+            }
+            cuts.push((lo * 1000.0).round() / 1000.0);
         }
         let mut phases = Vec::new();
-        for (index, (hp_from, probe, _)) in phase_hps.iter().enumerate() {
+        for (index, (_, probe, _)) in groups.iter().enumerate() {
             let hp = *probe;
-            let hp_to = if index == 0 {
-                1.0
-            } else {
-                phase_hps[index - 1].0
-            };
+            let hp_to = if index == 0 { 1.0 } else { cuts[index - 1] };
+            let hp_from = cuts.get(index).copied().unwrap_or(0.0);
+            let hp_from = &hp_from;
             // Sides: 30° steps with the same picks by distance.
             let angles: Vec<f32> = (0..12).map(|i| i as f32 * 30.0).collect();
             let sigs: Vec<Vec<Picks>> = angles
@@ -444,6 +560,7 @@ impl Fight {
             }
         }
         let mut states = Vec::new();
+        let mut state_sits: Vec<Situation> = Vec::new();
         if only(&phases).len() <= 1 {
             let mut keys: Vec<String> = Vec::new();
             for (d, a) in Self::probes() {
@@ -481,6 +598,7 @@ impl Fight {
                     continue;
                 }
                 let state = self.phases_of(&sit, &mut seen, &mut incomplete);
+                state_sits.push(sit.clone());
                 states.push(State {
                     when: Some((key, on)),
                     phases: state,
@@ -491,6 +609,7 @@ impl Fight {
             }
         }
         if states.is_empty() || !only(&phases).is_empty() {
+            state_sits.push(base.clone());
             states.push(State { when: None, phases });
         }
         let after_sit = base.clone();
@@ -527,6 +646,7 @@ impl Fight {
                 } else {
                     Default::default()
                 };
+                let observes = observed(&plan);
                 (
                     act,
                     ActNode {
@@ -534,13 +654,143 @@ impl Fight {
                         cooldown,
                         sets,
                         next,
+                        observes,
                     },
                 )
             })
-            .collect();
+            .collect::<BTreeMap<u32, ActNode>>();
+        // Combo follow-ups: every watched effect, chained, in every state.
+        let mut combos = Vec::new();
+        for (index, sit) in state_sits.iter().enumerate() {
+            let mut queue: Vec<i64> = acts.values().flat_map(|n| n.observes.clone()).collect();
+            let mut done: Vec<i64> = Vec::new();
+            while let Some(effect) = queue.pop() {
+                if done.contains(&effect) || done.len() > 40 {
+                    continue;
+                }
+                done.push(effect);
+                let mut ranges: Vec<ComboRange> = Vec::new();
+                let mut keys: Vec<Vec<(Vec<u32>, u32)>> = Vec::new();
+                let mut d = 0.0f32;
+                while d <= 15.0 + 1e-3 {
+                    let outcomes = self.combo(
+                        effect,
+                        &Situation {
+                            distance: d,
+                            ..sit.clone()
+                        },
+                    );
+                    let key: Vec<(Vec<u32>, u32)> = outcomes
+                        .iter()
+                        .map(|o| {
+                            (
+                                o.steps.iter().filter_map(Step::animation).collect(),
+                                (o.chance * 100.0).round() as u32,
+                            )
+                        })
+                        .collect();
+                    if keys.last() == Some(&key) {
+                        if let Some(last) = ranges.last_mut() {
+                            last.to = Some(d + 0.5);
+                        }
+                    } else {
+                        queue.extend(observed(&outcomes));
+                        let mut from = d;
+                        if let Some(prev) = keys.last() {
+                            let key_at = |x: f32| -> Vec<(Vec<u32>, u32)> {
+                                self.combo(
+                                    effect,
+                                    &Situation {
+                                        distance: x,
+                                        ..sit.clone()
+                                    },
+                                )
+                                .iter()
+                                .map(|o| {
+                                    (
+                                        o.steps.iter().filter_map(Step::animation).collect(),
+                                        (o.chance * 100.0).round() as u32,
+                                    )
+                                })
+                                .collect()
+                            };
+                            from = boundary(d - 0.5, d, |x| key_at(x) == *prev);
+                            if let Some(last) = ranges.last_mut() {
+                                last.to = Some(from);
+                            }
+                        }
+                        ranges.push(ComboRange {
+                            from,
+                            to: Some(d + 0.5),
+                            outcomes,
+                        });
+                        keys.push(key);
+                    }
+                    d += 0.5;
+                }
+                if let Some(last) = ranges.last_mut() {
+                    last.to = None;
+                }
+                let any = ranges.iter().any(|r| {
+                    r.outcomes
+                        .iter()
+                        .any(|o| o.steps.iter().any(|s| s.animation().is_some()))
+                });
+                let same = |a: &[ComboRange], b: &[ComboRange]| {
+                    a.len() == b.len()
+                        && a.iter().zip(b).all(|(x, y)| {
+                            x.from == y.from
+                                && x.to == y.to
+                                && x.outcomes.len() == y.outcomes.len()
+                                && x.outcomes.iter().zip(&y.outcomes).all(|(p, q)| {
+                                    p.steps == q.steps && (p.chance - q.chance).abs() < 0.005
+                                })
+                        })
+                };
+                if any {
+                    match combos
+                        .iter_mut()
+                        .find(|c: &&mut Combo| c.effect == effect && same(&c.ranges, &ranges))
+                    {
+                        Some(c) => c.states.push(index),
+                        None => combos.push(Combo {
+                            states: vec![index],
+                            effect,
+                            ranges,
+                        }),
+                    }
+                }
+            }
+        }
+        // Defaults the overview assumed (timers such as Radagon's flying
+        // attacks), for toggles.
+        let mut assumptions: Vec<String> = Vec::new();
+        for sit in &state_sits {
+            for (d, a) in Self::probes() {
+                for k in self
+                    .odds(&Situation {
+                        distance: d,
+                        angle: a,
+                        ..sit.clone()
+                    })
+                    .assumptions
+                {
+                    if !assumptions.contains(&k)
+                        && !states
+                            .iter()
+                            .any(|s| s.when.as_ref().is_some_and(|w| w.0 == k))
+                        && k.starts_with("IsFinishTimer")
+                    {
+                        assumptions.push(k);
+                    }
+                }
+            }
+        }
         Tree {
             states,
             opener,
+            combos,
+            assumptions,
             acts,
             after: self.after_plan(&after_sit),
             incomplete,

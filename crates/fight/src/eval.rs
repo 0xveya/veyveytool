@@ -431,6 +431,12 @@ impl Interp<'_> {
                 Val::Nil
             }
             "IsFinishTimer" => Val::Bool(self.flag(call_text(), true)),
+            "AddObserveSpecialEffectAttribute" if args.first().is_some_and(is_self) => {
+                if let Some(n) = self.num_arg(args, 1, path) {
+                    path.steps.push(Step::Observe(n as i64));
+                }
+                Val::Nil
+            }
             "IsTargetGuard" => Val::Bool(sit.guarding),
             "GetEventRequest" | "GetExcelParam" | "GetTimer" => Val::Num(0.0),
             "GetMapHitRadius" => Val::Num(0.6),

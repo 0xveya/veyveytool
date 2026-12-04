@@ -17,7 +17,7 @@ pub mod expr;
 pub mod human;
 mod tree;
 
-pub use tree::{ActNode, Phase, Range, Side, State, Tree};
+pub use tree::{ActNode, Combo, ComboRange, Phase, Range, Side, State, Tree};
 
 use eval::{Interp, Val};
 use serde::Serialize;
@@ -76,7 +76,17 @@ pub enum Step {
         index: i64,
         value: f64,
     },
+    /// Watches for a special effect on itself (set by the animation); when
+    /// it appears, the Interrupt function picks a follow-up.
+    Observe(i64),
     Call(String),
+}
+
+impl Step {
+    /// Bookkeeping a player does not see (memory writes, effect watches).
+    pub fn is_bookkeeping(&self) -> bool {
+        matches!(self, Step::SetFlag { .. } | Step::Observe(_))
+    }
 }
 
 impl Step {
@@ -164,6 +174,7 @@ impl Step {
             Step::SetFlag { index, value } => {
                 format!("Remembers #{index} = {}", expr::num(*value))
             }
+            Step::Observe(effect) => format!("Watches for effect {effect} (combo follow-up)"),
             Step::Call(name) => format!("Runs {name}"),
         }
     }
@@ -485,6 +496,29 @@ impl Fight {
 
     /// The after-act function (`…_ActAfter_AdjustSpace`) that runs once an
     /// act finishes: spacing, steps and strafes before the next pick.
+    /// The goal's Interrupt function (follow-ups when watched effects
+    /// appear, guard breaks, parries).
+    pub fn interrupt(&self) -> Option<&FunctionView> {
+        self.functions.iter().find(|f| {
+            f.depth > 0 && (f.name.ends_with("Interrupt") || f.name.ends_with("Interupt"))
+        })
+    }
+
+    /// What follows when an act's watched effect `effect` appears: the
+    /// Interrupt function run with that effect on the boss, as weighted
+    /// step sequences (empty steps: no follow-up).
+    pub fn combo(&self, effect: i64, sit: &Situation) -> Vec<Outcome> {
+        let Some(f) = self.interrupt() else {
+            return Vec::new();
+        };
+        let mut sit = sit.clone();
+        sit.flags
+            .insert("IsInterupt(INTERUPT_ActivateSpecialEffect)".into(), true);
+        sit.flags
+            .insert(format!("HasSpecialEffectId(TARGET_SELF, {effect})"), true);
+        self.outcomes(&f.graph, &sit)
+    }
+
     pub fn after(&self) -> Option<&FunctionView> {
         self.after
             .as_ref()

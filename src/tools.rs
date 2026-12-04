@@ -289,9 +289,7 @@ pub fn inspect(args: Inspect) -> Result<()> {
                     .map(|o| {
                         o.steps
                             .iter()
-                            .filter(|s| {
-                                !matches!(s, veyveytool_inspector::fight::Step::SetFlag { .. })
-                            })
+                            .filter(|s| !s.is_bookkeeping())
                             .map(|s| s.describe())
                             .collect::<Vec<_>>()
                             .join(" → ")
@@ -311,6 +309,52 @@ pub fn inspect(args: Inspect) -> Result<()> {
                         format!("  then {}", next.join(" · "))
                     }
                 );
+                if !node.observes.is_empty() {
+                    println!("      watches {:?}", node.observes);
+                }
+            }
+            for combo in &tree.combos {
+                println!(
+                    "  Combo after effect {} ({}):",
+                    combo.effect,
+                    combo
+                        .states
+                        .iter()
+                        .map(|i| tree.states[*i].label())
+                        .collect::<Vec<_>>()
+                        .join(" / ")
+                );
+                for range in &combo.ranges {
+                    let list: Vec<String> = range
+                        .outcomes
+                        .iter()
+                        .map(|o| {
+                            let anims: Vec<String> = o
+                                .steps
+                                .iter()
+                                .filter_map(|s| match s {
+                                    veyveytool_inspector::fight::Step::Observe(e) => {
+                                        Some(format!("[watch {e}]"))
+                                    }
+                                    s => s.animation().map(|a| a.to_string()),
+                                })
+                                .collect();
+                            format!(
+                                "{} {:.0}%",
+                                if anims.is_empty() {
+                                    "nothing".to_owned()
+                                } else {
+                                    anims.join(" ")
+                                },
+                                o.chance * 100.0
+                            )
+                        })
+                        .collect();
+                    println!("    {:<22} {}", range.label(), list.join(" · "));
+                }
+            }
+            if !tree.assumptions.is_empty() {
+                println!("  assumes {:?}", tree.assumptions);
             }
         }
         return Ok(());
