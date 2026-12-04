@@ -246,12 +246,23 @@ impl Desktop {
                 match result {
                     Ok(catalog) => {
                         let catalog = Arc::new(catalog);
-                        if let Some(query) = this.inspector.pending.take() {
+                        if let Some(pending) = this.inspector.pending.take() {
+                            // `c5320@3003`: the enemy, then an animation to play.
+                            let (query, animation) = match pending.split_once('@') {
+                                Some((q, a)) => (q.to_owned(), a.parse::<u64>().ok()),
+                                None => (pending, None),
+                            };
                             match catalog.find(&query) {
                                 Some(enemy) => {
                                     let chr = enemy.chr;
                                     this.inspector.catalogs.insert(title, Load::Ready(catalog));
                                     this.select_enemy(title, chr, cx);
+                                    if let Some(id) = animation {
+                                        this.inspector.animation = Some(id);
+                                        this.inspector.playhead = 0.;
+                                        this.inspector.playing =
+                                            Some((std::time::Instant::now(), 0.));
+                                    }
                                     cx.notify();
                                     return;
                                 }

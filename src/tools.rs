@@ -32,6 +32,14 @@ pub struct Inspect {
     /// battle script, as the app's flowchart shows it.
     #[arg(long)]
     pub tree: bool,
+    /// Render this animation to a PNG contact sheet (8 moments, textures,
+    /// hitboxes, follow camera) at `--out` (default `c<chr>-a<anim>.png`).
+    #[cfg(feature = "viewer3d")]
+    #[arg(long)]
+    pub render: Option<u64>,
+    #[cfg(feature = "viewer3d")]
+    #[arg(long)]
+    pub out: Option<PathBuf>,
 }
 
 #[derive(Subcommand)]
@@ -209,6 +217,16 @@ pub fn inspect(args: Inspect) -> Result<()> {
         return Ok(());
     }
     println!("{} · {}", catalog.title.label(), data.enemy.label());
+    #[cfg(feature = "viewer3d")]
+    if let Some(id) = args.render {
+        let out = args
+            .out
+            .clone()
+            .unwrap_or_else(|| format!("c{:04}-a{id}.png", data.enemy.chr).into());
+        render_sheet(&catalog, &data, id, &out)?;
+        println!("wrote {}", out.display());
+        return Ok(());
+    }
     if args.tree {
         for script in &data.scripts {
             let fight = veyveytool_inspector::Fight::new(&script.functions);
@@ -347,6 +365,95 @@ pub fn inspect(args: Inspect) -> Result<()> {
             }
         }
     }
+    Ok(())
+}
+
+/// Eight moments of an animation side by side, as the 3D view draws them.
+#[cfg(feature = "viewer3d")]
+fn render_sheet(
+    catalog: &Catalog,
+    data: &veyveytool_inspector::EnemyData,
+    id: u64,
+    out: &std::path::Path,
+) -> Result<()> {
+    use veyveytool_inspector::model::{Camera, Overlay, Renderer, root_motion};
+    let model = catalog.model(data.enemy.chr)?;
+    let anim = model
+        .animation(id)?
+        .with_context(|| format!("no animation {id}"))?;
+    let events = data
+        .tae
+        .as_ref()
+        .and_then(|t| t.animations.iter().find(|a| a.id == id))
+        .map(|a| a.events.clone())
+        .unwrap_or_default();
+    let masks = model.default_masks.clone();
+    let bounds = model.rig.bounds(&masks);
+    println!(
+        "  {} meshes, {} textured, bounds {:?}",
+        model.rig.flver.meshes.len(),
+        model.rig.textures.iter().filter(|t| t.is_some()).count(),
+        bounds
+    );
+    let camera = Camera::fit(bounds);
+    let rest = model.rig.rest_focus(Some(&anim));
+    let (w, h) = (480usize, 360usize);
+    let mut sheet = vec![0u8; w * 4 * h * 2 * 4];
+    let mut r = Renderer::new(w, h);
+    // Moments with hitboxes first (middle of each attack window, just after
+    // each bullet spawns), then evenly spread ones.
+    let mut times: Vec<f32> = events
+        .iter()
+        .filter(|e| matches!(e.kind, 1 | 2 | 5))
+        .map(|e| {
+            if e.kind == 2 {
+                e.start + 0.15
+            } else {
+                (e.start + e.end.min(anim.duration)) / 2.0
+            }
+        })
+        .filter(|t| *t <= anim.duration)
+        .collect();
+    times.dedup_by(|a, b| (*a - *b).abs() < 0.1);
+    times.truncate(5);
+    let mut i = 0;
+    while times.len() < 8 {
+        times.push(anim.duration * i as f32 / 7.0);
+        i += 1;
+    }
+    times.sort_by(f32::total_cmp);
+    for (i, time) in times.into_iter().enumerate() {
+        let (hitboxes, labels) = model.active_hits(&events, time);
+        let overlay = Overlay {
+            player: Some((3.0, 0.0)),
+            rings: vec![2.0, 4.0, 6.0],
+            masks: masks.clone(),
+            hitboxes,
+            ..Overlay::default()
+        };
+        let bones = model.rig.bones_at(Some(&anim), time);
+        let root = root_motion(Some(&anim), time);
+        let focus = model.rig.focus(&bones, root);
+        let cam = camera.following(focus - rest);
+        r.draw(&model.rig, &bones, root, &cam, &overlay);
+        println!("  t={time:.2}s {}", labels.join(", "));
+        let (cx, cy) = (i % 4, i / 4);
+        for y in 0..h {
+            for x in 0..w {
+                let s = (y * w + x) * 4;
+                let d = ((cy * h + y) * w * 4 + cx * w + x) * 4;
+                let px = &r.color[s..s + 4];
+                sheet[d..d + 4].copy_from_slice(&[px[2], px[1], px[0], 255]);
+            }
+        }
+    }
+    image::save_buffer(
+        out,
+        &sheet,
+        (w * 4) as u32,
+        (h * 2) as u32,
+        image::ColorType::Rgba8,
+    )?;
     Ok(())
 }
 

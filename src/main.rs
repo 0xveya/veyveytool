@@ -44,7 +44,8 @@ struct Open {
     /// Simulate an attached game so the full UI can be explored without one.
     #[arg(long)]
     mock: bool,
-    /// Open "Bosses & AI" on this enemy (model id like c2240 or a name).
+    /// Open "Bosses & AI" on this enemy (model id like c2240 or a name);
+    /// `c2240@3000` also plays animation 3000.
     #[cfg(feature = "inspector")]
     #[arg(long)]
     enemy: Option<String>,
