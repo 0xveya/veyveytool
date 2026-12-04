@@ -1,0 +1,17 @@
+[package]
+name = "veyveytool-morpheme"
+version = "0.1.0"
+edition = "2024"
+publish = false
+license = "GPL-3.0-or-later"
+description = "Dark Souls II morpheme animations: the NMB rig and NSA clips, as Havok-style skeletons and animations"
+
+[dependencies]
+anyhow = "1"
+glam = "0.33"
+veyveytool-havok = { path = "../havok" }
+
+[dev-dependencies]
+veyveytool-formats = { path = "../formats" }
+veyveytool-viewport = { path = "../viewport" }
+image = { version = "0.25", default-features = false, features = ["png"] }

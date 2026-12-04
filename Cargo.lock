@@ -7960,6 +7960,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "veyveytool-morpheme"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "glam",
+ "image",
+ "veyveytool-formats",
+ "veyveytool-havok",
+ "veyveytool-viewport",
+]
+
+[[package]]
 name = "veyveytool-notes"
 version = "0.1.0"
 dependencies = [
