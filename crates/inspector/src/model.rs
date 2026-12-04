@@ -363,6 +363,19 @@ impl Catalog {
             if let Ok(files) = src.read(&path).and_then(binder) {
                 packs.extend(texture_packs(src, &other, &files));
             }
+            // Texture-only models (DS3's c5019 for the Nameless King).
+            for suffix in ["", "_h", "_l"] {
+                let path = format!("/chr/{other}{suffix}.texbnd.dcx");
+                if let Ok(files) = src.read(&path).and_then(binder) {
+                    packs.extend(
+                        files
+                            .into_iter()
+                            .filter(|f| f.name.to_lowercase().contains(".tpf"))
+                            .map(|f| f.data),
+                    );
+                    break;
+                }
+            }
         }
         // Variants (c2031) often use their base model's (c2030) textures.
         let mut texture_binders = texture_binders;

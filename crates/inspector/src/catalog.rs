@@ -80,6 +80,22 @@ impl EnemyData {
                     }
                 }
             }
+            // Scripts that queue attacks inline in their battle Activate
+            // (Dark Souls' Sif) have no act functions: count those attacks
+            // under act 0.
+            if script.acts.iter().all(|a| a.attacks.is_empty()) {
+                for f in &script.functions {
+                    if !f.name.ends_with("Activate") {
+                        continue;
+                    }
+                    for attack in &f.attacks {
+                        let users = out.entry(attack.animation).or_default();
+                        if !users.contains(&(script.battle_id, 0)) {
+                            users.push((script.battle_id, 0));
+                        }
+                    }
+                }
+            }
         }
         out
     }
