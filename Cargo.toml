@@ -21,6 +21,7 @@ members = [
     "crates/hotkeys",
     "crates/workspaces",
     "crates/formats",
+    "crates/unpacker",
 ]
 resolver = "3"
 

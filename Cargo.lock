@@ -7893,6 +7893,22 @@ dependencies = [
 ]
 
 [[package]]
+name = "veyveytool-unpacker"
+version = "0.1.0"
+dependencies = [
+ "aes",
+ "anyhow",
+ "base64",
+ "clap",
+ "flate2",
+ "num-bigint",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "veyveytool-formats",
+]
+
+[[package]]
 name = "veyveytool-workspaces"
 version = "0.1.0"
 dependencies = [
