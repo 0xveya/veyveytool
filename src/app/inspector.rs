@@ -1,0 +1,2440 @@
+//! "Bosses & AI": pick a boss or enemy of an installed game and read its AI
+//! as a flowchart or pseudo-Lua, its attacks as event timelines, and keep
+//! strategy notes on the boss, its acts and attacks. Acts link to the act
+//! names and the act-repeat practice of the Target view.
+use super::widgets::card_title;
+use super::*;
+use std::collections::BTreeMap;
+use std::sync::Arc;
+use veyveytool_core::workspace::InspectorPane;
+use veyveytool_inspector::luadec::{Exit, FunctionView};
+use veyveytool_inspector::{Catalog, Category, EnemyData, Flavor, Title};
+use veyveytool_notes::{Media, NoteBook, ReferenceKind, Target as NoteTarget};
+
+/// Flowchart node width and the gaps between nodes.
+const NODE_W: f32 = 320.;
+const GAP_X: f32 = 56.;
+const GAP_Y: f32 = 46.;
+const LINE_H: f32 = 17.;
+const MAX_LINES: usize = 12;
+const ATTACK: u32 = 0xf0a04b;
+const YES: u32 = 0x56d364;
+const NO: u32 = 0xf85149;
+const DECISION: u32 = 0xe0c35c;
+
+pub(super) fn title_of(game: Game) -> Option<Title> {
+    match game {
+        Game::DarkSouls1 => Some(Title::DarkSoulsRemastered),
+        Game::DarkSouls2 => Some(Title::DarkSouls2Scholar),
+        Game::DarkSouls3 => Some(Title::DarkSouls3),
+        Game::EldenRing => Some(Title::EldenRing),
+        _ => None,
+    }
+}
+
+pub(super) enum Load<T> {
+    Loading,
+    Ready(T),
+    Failed(String),
+}
+
+pub(super) struct InspectorState {
+    catalogs: HashMap<Title, Load<Arc<Catalog>>>,
+    selected: HashMap<Title, u32>,
+    data: HashMap<(Title, u32), Load<Arc<EnemyData>>>,
+    script: usize,
+    function: Option<usize>,
+    source_view: bool,
+    animation: Option<u64>,
+    attacks_only: bool,
+    bosses_only: bool,
+    /// When playback started and the playhead time at that moment.
+    playing: Option<(std::time::Instant, f32)>,
+    playhead: f32,
+    pub(super) notes: NoteBook,
+    notes_loaded: bool,
+    note: Option<u64>,
+    body: HashMap<u64, NotesEntry>,
+    inputs: HashMap<String, InputEntry>,
+    image_draft: String,
+    video_draft: String,
+    time_draft: String,
+    /// Enemy requested on the command line, applied once the catalog loads.
+    pub(super) pending: Option<String>,
+}
+
+impl Default for InspectorState {
+    fn default() -> Self {
+        Self {
+            catalogs: HashMap::new(),
+            selected: HashMap::new(),
+            data: HashMap::new(),
+            script: 0,
+            function: None,
+            source_view: false,
+            animation: None,
+            attacks_only: true,
+            bosses_only: true,
+            playing: None,
+            playhead: 0.,
+            notes: NoteBook::default(),
+            notes_loaded: false,
+            note: None,
+            body: HashMap::new(),
+            inputs: HashMap::new(),
+            image_draft: String::new(),
+            video_draft: String::new(),
+            time_draft: String::new(),
+            pending: None,
+        }
+    }
+}
+
+impl InspectorState {
+    /// Whether a note field has keyboard focus (plain-key shortcuts must not fire).
+    pub(super) fn typing(&self, window: &Window, cx: &App) -> bool {
+        self.inputs
+            .values()
+            .any(|e| e.state.read(cx).focus_handle(cx).is_focused(window))
+            || self
+                .body
+                .values()
+                .any(|e| e.state.read(cx).focus_handle(cx).is_focused(window))
+    }
+}
+
+#[derive(Clone, Debug)]
+pub(super) enum InspectorAction {
+    Select(Title, u32),
+    BossesOnly(bool),
+    Script(usize),
+    Function(usize),
+    SourceView(bool),
+    Animation(u64),
+    AttacksOnly(bool),
+    Play,
+    Pause,
+    Seek(f32),
+    /// From the Target view: show this battle script, optionally at an act.
+    OpenBattle(u32, Option<u32>),
+    Reload(Title),
+    NewNote(Vec<NoteTarget>),
+    OpenNote(u64),
+    CloseNote,
+    DeleteNote(u64),
+    Attach(u64, NoteTarget),
+    Detach(u64, usize),
+    AddImage(u64),
+    PasteImage(u64),
+    AddVideo(u64),
+    RemoveMedia(u64, usize),
+    OpenMedia(u64, usize, Option<u32>),
+    InsertReference(u64, String),
+    ExportNotes(Title, Option<u32>),
+    ImportNotes,
+}
+
+#[derive(Clone, Copy)]
+enum Draft {
+    Title(u64),
+    Image,
+    Video,
+    Time,
+}
+
+impl Desktop {
+    fn inspector_title(&self, context: FeatureContext) -> Option<Title> {
+        title_of(context.game)
+    }
+
+    fn ensure_notes(&mut self) {
+        if self.inspector.notes_loaded {
+            return;
+        }
+        self.inspector.notes_loaded = true;
+        match crate::tools::load_notes() {
+            Ok(book) => self.inspector.notes = book,
+            Err(error) => self.status = format!("Load strategy notes: {error:#}"),
+        }
+    }
+
+    fn save_notes(&mut self) {
+        if let Err(error) = crate::tools::save_notes(&self.inspector.notes) {
+            self.status = format!("Save strategy notes: {error:#}");
+        }
+    }
+
+    pub(super) fn ensure_catalog(&mut self, title: Title, cx: &mut Context<Self>) {
+        if self.inspector.catalogs.contains_key(&title) {
+            return;
+        }
+        self.inspector.catalogs.insert(title, Load::Loading);
+        cx.spawn(async move |this, cx| {
+            let result = cx
+                .background_executor()
+                .spawn(async move {
+                    let dir = Title::installed()
+                        .into_iter()
+                        .find(|(t, _)| *t == title)
+                        .map(|(_, dir)| dir)
+                        .ok_or_else(|| {
+                            anyhow::anyhow!("{} was not found in any Steam library", title.label())
+                        })?;
+                    Catalog::open_as(title, &dir)
+                })
+                .await;
+            let _ = this.update(cx, |this, cx| {
+                match result {
+                    Ok(catalog) => {
+                        let catalog = Arc::new(catalog);
+                        if let Some(query) = this.inspector.pending.take() {
+                            match catalog.find(&query) {
+                                Some(enemy) => {
+                                    let chr = enemy.chr;
+                                    this.inspector.catalogs.insert(title, Load::Ready(catalog));
+                                    this.select_enemy(title, chr, cx);
+                                    cx.notify();
+                                    return;
+                                }
+                                None => this.status = format!("No enemy matches {query:?}"),
+                            }
+                        }
+                        this.inspector.catalogs.insert(title, Load::Ready(catalog));
+                    }
+                    Err(error) => {
+                        this.inspector
+                            .catalogs
+                            .insert(title, Load::Failed(format!("{error:#}")));
+                    }
+                }
+                cx.notify();
+            });
+        })
+        .detach();
+    }
+
+    fn select_enemy(&mut self, title: Title, chr: u32, cx: &mut Context<Self>) {
+        self.inspector.selected.insert(title, chr);
+        self.inspector.script = 0;
+        self.inspector.function = None;
+        self.inspector.animation = None;
+        self.inspector.playing = None;
+        self.inspector.playhead = 0.;
+        self.inspector.note = None;
+        self.ensure_enemy(title, chr, cx);
+    }
+
+    pub(super) fn ensure_enemy(&mut self, title: Title, chr: u32, cx: &mut Context<Self>) {
+        if self.inspector.data.contains_key(&(title, chr)) {
+            return;
+        }
+        let Some(Load::Ready(catalog)) = self.inspector.catalogs.get(&title) else {
+            self.ensure_catalog(title, cx);
+            return;
+        };
+        let catalog = catalog.clone();
+        self.inspector.data.insert((title, chr), Load::Loading);
+        cx.spawn(async move |this, cx| {
+            let result = cx
+                .background_executor()
+                .spawn(async move { catalog.load(chr) })
+                .await;
+            let _ = this.update(cx, |this, cx| {
+                this.inspector.data.insert(
+                    (title, chr),
+                    match result {
+                        Ok(data) => Load::Ready(Arc::new(data)),
+                        Err(error) => Load::Failed(format!("{error:#}")),
+                    },
+                );
+                cx.notify();
+            });
+        })
+        .detach();
+    }
+
+    /// "3000/3001" for an act of a battle script, loading it in the
+    /// background the first time (used by the Target view's act list).
+    pub(super) fn inspector_attacks(
+        &mut self,
+        battle_id: u32,
+        act: u32,
+        cx: &mut Context<Self>,
+    ) -> Option<String> {
+        let title = Title::DarkSoulsRemastered;
+        let chr = battle_id / 100;
+        self.ensure_catalog(title, cx);
+        self.ensure_enemy(title, chr, cx);
+        let Some(Load::Ready(data)) = self.inspector.data.get(&(title, chr)) else {
+            return None;
+        };
+        let script = data.scripts.iter().find(|s| s.battle_id == battle_id)?;
+        let act = script.acts.iter().find(|a| a.number == act)?;
+        let mut ids: Vec<String> = Vec::new();
+        for attack in act.attacks.iter().filter(|a| a.animation >= 1000) {
+            let id = attack.animation.to_string();
+            if !ids.contains(&id) {
+                ids.push(id);
+            }
+        }
+        Some(ids.join("/"))
+    }
+
+    fn current(&self, title: Title) -> Option<Arc<EnemyData>> {
+        let chr = self.inspector.selected.get(&title)?;
+        match self.inspector.data.get(&(title, *chr))? {
+            Load::Ready(data) => Some(data.clone()),
+            _ => None,
+        }
+    }
+
+    /// Act-name key of the selected enemy, as the Target view uses it.
+    fn act_key(&self, game: Game, data: &EnemyData, battle_id: u32) -> String {
+        veyveytool_core::acts::model_key(game, Some(battle_id), data.enemy.chr)
+            .or_else(|| data.enemy.names.first().cloned())
+            .unwrap_or_else(|| data.enemy.model())
+    }
+
+    pub(super) fn inspector_action(
+        &mut self,
+        action: InspectorAction,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        use InspectorAction as A;
+        let title = self.inspector_title(self.context());
+        match action {
+            A::Select(title, chr) => self.select_enemy(title, chr, cx),
+            A::BossesOnly(on) => self.inspector.bosses_only = on,
+            A::Script(index) => {
+                self.inspector.script = index;
+                self.inspector.function = None;
+            }
+            A::Function(index) => self.inspector.function = Some(index),
+            A::SourceView(on) => self.inspector.source_view = on,
+            A::Animation(id) => {
+                self.inspector.animation = Some(id);
+                self.inspector.playhead = 0.;
+                self.inspector.playing = Some((std::time::Instant::now(), 0.));
+            }
+            A::AttacksOnly(on) => self.inspector.attacks_only = on,
+            A::Play => {
+                self.inspector.playing = Some((std::time::Instant::now(), self.inspector.playhead));
+            }
+            A::Pause => self.inspector.playing = None,
+            A::Seek(t) => {
+                self.inspector.playhead = t.max(0.);
+                if self.inspector.playing.is_some() {
+                    self.inspector.playing =
+                        Some((std::time::Instant::now(), self.inspector.playhead));
+                }
+            }
+            A::OpenBattle(battle_id, act) => {
+                let context = self.context();
+                if let Some(title) = self.inspector_title(context) {
+                    self.action(
+                        Action::Go(Destination::Feature(Section::Inspector)),
+                        window,
+                        cx,
+                    );
+                    let chr = battle_id / 100;
+                    if self.inspector.selected.get(&title) != Some(&chr) {
+                        self.select_enemy(title, chr, cx);
+                    }
+                    if let Some(data) = self.current(title)
+                        && let Some(script) =
+                            data.scripts.iter().position(|s| s.battle_id == battle_id)
+                    {
+                        self.inspector.script = script;
+                        self.inspector.function = act.and_then(|act| {
+                            data.scripts[script]
+                                .acts
+                                .iter()
+                                .find(|a| a.number == act)
+                                .map(|a| a.function)
+                        });
+                    }
+                }
+            }
+            A::Reload(title) => {
+                self.inspector.catalogs.remove(&title);
+                self.inspector.data.retain(|(t, _), _| *t != title);
+                self.ensure_catalog(title, cx);
+            }
+            A::NewNote(targets) => {
+                self.ensure_notes();
+                let Some(title) = title else { return };
+                let name = self
+                    .current(title)
+                    .map(|d| d.enemy.names.first().cloned().unwrap_or(d.enemy.model()))
+                    .unwrap_or_default();
+                let heading = match targets
+                    .iter()
+                    .find(|t| matches!(t, NoteTarget::Attack { .. }))
+                {
+                    Some(NoteTarget::Attack { animation, .. }) => {
+                        format!("{name}: attack {animation}")
+                    }
+                    _ => format!("{name} strategy"),
+                };
+                let id = self
+                    .inspector
+                    .notes
+                    .create(title.short(), &heading, targets);
+                self.inspector.note = Some(id);
+                self.save_notes();
+            }
+            A::OpenNote(id) => self.inspector.note = Some(id),
+            A::CloseNote => self.inspector.note = None,
+            A::DeleteNote(id) => {
+                self.inspector.notes.remove(id);
+                self.inspector.body.remove(&id);
+                if self.inspector.note == Some(id) {
+                    self.inspector.note = None;
+                }
+                self.status = "Deleted the note".into();
+                self.save_notes();
+            }
+            A::Attach(id, target) => {
+                self.inspector.notes.edit(id, |n| {
+                    if !n.targets.contains(&target) {
+                        n.targets.push(target);
+                    }
+                });
+                self.save_notes();
+            }
+            A::Detach(id, index) => {
+                self.inspector.notes.edit(id, |n| {
+                    if index < n.targets.len() {
+                        n.targets.remove(index);
+                    }
+                });
+                self.save_notes();
+            }
+            A::AddImage(id) => {
+                let path = self.inspector.image_draft.trim().to_owned();
+                if path.is_empty() || !std::path::Path::new(&path).exists() {
+                    self.status =
+                        "Enter the path of an existing image, or copy one and use Paste".into();
+                } else {
+                    self.inspector.notes.edit(id, |n| {
+                        n.media.push(Media::Image {
+                            path,
+                            caption: String::new(),
+                        })
+                    });
+                    self.inspector.image_draft.clear();
+                    self.inspector.inputs.remove("image");
+                    self.save_notes();
+                }
+            }
+            A::PasteImage(id) => {
+                let item = cx.read_from_clipboard();
+                let image = item.as_ref().and_then(|item| {
+                    item.entries().iter().find_map(|entry| match entry {
+                        ClipboardEntry::Image(image) => Some(image.clone()),
+                        _ => None,
+                    })
+                });
+                let saved = match image {
+                    Some(image) => crate::tools::notes_path().and_then(|(_, media)| {
+                        std::fs::create_dir_all(&media)?;
+                        let ext = match image.format {
+                            ImageFormat::Png => "png",
+                            ImageFormat::Jpeg => "jpg",
+                            ImageFormat::Gif => "gif",
+                            ImageFormat::Webp => "webp",
+                            _ => "img",
+                        };
+                        let name = format!("note-{id}-{}.{ext}", self.inspector.notes.next_id());
+                        std::fs::write(media.join(&name), &image.bytes)?;
+                        Ok(name)
+                    }),
+                    None => match item.and_then(|i| i.text()) {
+                        Some(text) if std::path::Path::new(text.trim()).exists() => {
+                            Ok(text.trim().to_owned())
+                        }
+                        _ => Err(anyhow::anyhow!("The clipboard holds no image")),
+                    },
+                };
+                match saved {
+                    Ok(path) => {
+                        self.inspector.notes.edit(id, |n| {
+                            n.media.push(Media::Image {
+                                path,
+                                caption: String::new(),
+                            })
+                        });
+                        self.status = "Added the image".into();
+                        self.save_notes();
+                    }
+                    Err(error) => self.status = format!("{error:#}"),
+                }
+            }
+            A::AddVideo(id) => {
+                let source = self.inspector.video_draft.trim().to_owned();
+                let start =
+                    veyveytool_notes::parse_timestamp(&self.inspector.time_draft).unwrap_or(0);
+                if source.is_empty() {
+                    self.status = "Paste a video URL or file path first".into();
+                } else {
+                    self.inspector.notes.edit(id, |n| {
+                        n.media.push(Media::Video {
+                            source,
+                            start,
+                            caption: String::new(),
+                        })
+                    });
+                    self.inspector.video_draft.clear();
+                    self.inspector.time_draft.clear();
+                    self.inspector.inputs.remove("video");
+                    self.inspector.inputs.remove("time");
+                    self.save_notes();
+                }
+            }
+            A::RemoveMedia(id, index) => {
+                self.inspector.notes.edit(id, |n| {
+                    if index < n.media.len() {
+                        n.media.remove(index);
+                    }
+                });
+                self.save_notes();
+            }
+            A::OpenMedia(id, index, at) => {
+                let media = self
+                    .inspector
+                    .notes
+                    .get(id)
+                    .and_then(|n| n.media.get(index).cloned());
+                match media {
+                    Some(Media::Video { source, start, .. }) if !source.starts_with("http") => {
+                        let seconds = at.unwrap_or(start);
+                        let mpv = std::process::Command::new("mpv")
+                            .arg(format!("--start={seconds}"))
+                            .arg(&source)
+                            .spawn();
+                        if mpv.is_err() {
+                            cx.open_url(&format!("file://{source}"));
+                        }
+                    }
+                    Some(media @ Media::Video { .. }) => {
+                        if let Some(url) = media.video_url(at) {
+                            cx.open_url(&url);
+                        }
+                    }
+                    Some(Media::Image { path, .. }) => {
+                        let real = crate::tools::notes_path()
+                            .map(|(_, dir)| veyveytool_notes::resolve(&dir, &path))
+                            .unwrap_or_else(|_| path.clone().into());
+                        cx.open_url(&format!("file://{}", real.display()));
+                    }
+                    None => {}
+                }
+            }
+            A::InsertReference(id, text) => {
+                self.inspector.notes.edit(id, |n| {
+                    if !n.body.is_empty() && !n.body.ends_with([' ', '\n']) {
+                        n.body.push(' ');
+                    }
+                    n.body.push_str(&text);
+                });
+                if let (Some(entry), Some(note)) =
+                    (self.inspector.body.get(&id), self.inspector.notes.get(id))
+                {
+                    let body = note.body.clone();
+                    entry
+                        .state
+                        .update(cx, |state, cx| state.set_value(body, window, cx));
+                }
+                self.save_notes();
+            }
+            A::ExportNotes(title, chr) => {
+                let ids: Vec<u64> = self
+                    .inspector
+                    .notes
+                    .notes
+                    .iter()
+                    .filter(|n| n.game == title.short() && chr.is_none_or(|c| n.about_boss(c)))
+                    .map(|n| n.id)
+                    .collect();
+                let result = crate::tools::notes_path().and_then(|(file, media)| {
+                    anyhow::ensure!(!ids.is_empty(), "No notes to export");
+                    let bundle = self.inspector.notes.export(&ids, &media)?;
+                    let dir = file
+                        .parent()
+                        .unwrap_or(std::path::Path::new("."))
+                        .join("exports");
+                    std::fs::create_dir_all(&dir)?;
+                    let name = match chr {
+                        Some(c) => format!("notes-{}-c{c:04}.json", title.short()),
+                        None => format!("notes-{}.json", title.short()),
+                    };
+                    let path = dir.join(name);
+                    std::fs::write(&path, bundle.to_json()?)?;
+                    Ok((path, bundle.notes.len(), bundle.files.len()))
+                });
+                match result {
+                    Ok((path, notes, images)) => {
+                        cx.write_to_clipboard(ClipboardItem::new_string(
+                            path.display().to_string(),
+                        ));
+                        self.status = format!(
+                            "Exported {notes} notes and {images} images to {} (path copied)",
+                            path.display()
+                        );
+                    }
+                    Err(error) => self.status = format!("Export notes: {error:#}"),
+                }
+            }
+            A::ImportNotes => {
+                self.ensure_notes();
+                let text = cx
+                    .read_from_clipboard()
+                    .and_then(|i| i.text())
+                    .unwrap_or_default();
+                let text = text.trim().to_owned();
+                let result = (|| -> anyhow::Result<usize> {
+                    let json = if text.starts_with('{') {
+                        text.clone()
+                    } else {
+                        std::fs::read_to_string(&text).map_err(|_| {
+                            anyhow::anyhow!("Copy a notes bundle file path or its JSON first")
+                        })?
+                    };
+                    let bundle = veyveytool_notes::Bundle::from_json(&json)?;
+                    let (_, media) = crate::tools::notes_path()?;
+                    self.inspector.notes.import(bundle, &media)
+                })();
+                match result {
+                    Ok(changed) => {
+                        self.inspector.body.clear();
+                        self.save_notes();
+                        self.status = format!("Imported {changed} notes");
+                    }
+                    Err(error) => self.status = format!("Import notes: {error:#}"),
+                }
+            }
+        }
+        cx.notify();
+    }
+
+    pub(super) fn inspector_pane(
+        &mut self,
+        context: FeatureContext,
+        pane: InspectorPane,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let Some(title) = self.inspector_title(context) else {
+            return column()
+                .p_4()
+                .child(muted("This game has no inspector support."))
+                .into_any_element();
+        };
+        self.ensure_notes();
+        self.ensure_catalog(title, cx);
+        match pane {
+            InspectorPane::Enemies => self.enemies_view(context, title, cx),
+            InspectorPane::Ai => self.ai_view(context, title, window, cx),
+            InspectorPane::Animations => self.timeline_view(title, window, cx),
+            InspectorPane::Notes => self.strategy_notes_view(title, window, cx),
+        }
+    }
+
+    fn chip(
+        &self,
+        id: impl Into<SharedString>,
+        text: impl Into<SharedString>,
+        action: InspectorAction,
+        selected: bool,
+        cx: &Context<Self>,
+    ) -> Button {
+        self.button(id, text, Action::Inspector(action), true, cx)
+            .small()
+            .ghost()
+            .selected(selected)
+    }
+
+    fn enemies_view(
+        &mut self,
+        context: FeatureContext,
+        title: Title,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let catalog = match self.inspector.catalogs.get(&title) {
+            Some(Load::Ready(catalog)) => catalog.clone(),
+            Some(Load::Failed(error)) => {
+                return column()
+                    .p_3()
+                    .gap_2()
+                    .child(muted(error.clone()))
+                    .child(
+                        self.button(
+                            "inspector-reload",
+                            "Retry",
+                            Action::Inspector(InspectorAction::Reload(title)),
+                            true,
+                            cx,
+                        )
+                        .small(),
+                    )
+                    .into_any_element();
+            }
+            _ => {
+                return column()
+                    .p_3()
+                    .child(muted(format!("Reading {}…", title.label())))
+                    .into_any_element();
+            }
+        };
+        let filter = self.workspace.ensure(context).filter.to_lowercase();
+        let selected = self.inspector.selected.get(&title).copied();
+        let bosses_only = self.inspector.bosses_only;
+        let mut list = column();
+        let mut shown = 0;
+        for enemy in &catalog.enemies {
+            if bosses_only && !enemy.boss && filter.is_empty() {
+                continue;
+            }
+            let text = format!("{} {}", enemy.model(), enemy.names.join(" ")).to_lowercase();
+            if !filter.is_empty() && !search::fuzzy_matches(&text, &filter) {
+                continue;
+            }
+            shown += 1;
+            let chr = enemy.chr;
+            let is_selected = selected == Some(chr);
+            let notes = self.inspector.notes.for_boss(title.short(), chr).len();
+            let name = enemy
+                .names
+                .first()
+                .cloned()
+                .unwrap_or_else(|| enemy.model());
+            list = list.child(
+                div()
+                    .id(SharedString::from(format!("enemy-{chr}")))
+                    .flex_shrink_0()
+                    .px_3()
+                    .py_1p5()
+                    .border_b_1()
+                    .border_color(rgb(DIVIDER))
+                    .when(is_selected, |s| {
+                        s.bg(rgb(HOVER))
+                            .border_l_2()
+                            .border_color(rgb(self.appearance.accent()))
+                    })
+                    .hover(|s| s.bg(rgb(HOVER)))
+                    .cursor_pointer()
+                    .on_click(cx.listener(move |this, _, window, cx| {
+                        this.inspector_action(InspectorAction::Select(title, chr), window, cx)
+                    }))
+                    .child(
+                        row()
+                            .gap_2()
+                            .child(label(name).flex_1().truncate().text_size(px(13.)))
+                            .when(enemy.boss, |r| {
+                                r.child(muted("boss").text_size(px(11.)).text_color(rgb(0xe5534b)))
+                            })
+                            .when(notes > 0, |r| {
+                                r.child(muted(format!("{notes} ✎")).text_size(px(11.)))
+                            }),
+                    )
+                    .child(
+                        muted(format!(
+                            "{}{}",
+                            enemy.model(),
+                            if enemy.battle_ids.is_empty() {
+                                String::new()
+                            } else {
+                                format!(
+                                    " · AI {}",
+                                    enemy
+                                        .battle_ids
+                                        .iter()
+                                        .map(u32::to_string)
+                                        .collect::<Vec<_>>()
+                                        .join(", ")
+                                )
+                            }
+                        ))
+                        .text_size(px(11.)),
+                    ),
+            );
+        }
+        let scroll = self
+            .scrolls
+            .entry(format!("inspector-enemies-{title:?}"))
+            .or_default()
+            .clone();
+        column()
+            .size_full()
+            .child(
+                row()
+                    .flex_shrink_0()
+                    .gap_1()
+                    .p_2()
+                    .border_b_1()
+                    .border_color(rgb(DIVIDER))
+                    .child(self.chip(
+                        "bosses-only",
+                        "Bosses",
+                        InspectorAction::BossesOnly(true),
+                        bosses_only,
+                        cx,
+                    ))
+                    .child(self.chip(
+                        "all-enemies",
+                        "All",
+                        InspectorAction::BossesOnly(false),
+                        !bosses_only,
+                        cx,
+                    ))
+                    .child(div().flex_1())
+                    .child(muted(format!("{shown}")).text_size(px(11.))),
+            )
+            .child(
+                div()
+                    .id(SharedString::from(format!(
+                        "inspector-enemy-list-{title:?}"
+                    )))
+                    .flex_1()
+                    .min_h_0()
+                    .overflow_y_scroll()
+                    .track_scroll(&scroll)
+                    .vertical_scrollbar(&scroll)
+                    .child(list),
+            )
+            .into_any_element()
+    }
+
+    fn placeholder(&self, title: Title) -> Option<AnyElement> {
+        let chr = match self.inspector.selected.get(&title) {
+            Some(chr) => *chr,
+            None => {
+                return Some(
+                    column()
+                        .p_4()
+                        .child(muted("Pick a boss or enemy on the left."))
+                        .into_any_element(),
+                );
+            }
+        };
+        match self.inspector.data.get(&(title, chr)) {
+            Some(Load::Ready(_)) => None,
+            Some(Load::Failed(error)) => Some(
+                column()
+                    .p_4()
+                    .child(muted(error.clone()))
+                    .into_any_element(),
+            ),
+            _ => Some(
+                column()
+                    .p_4()
+                    .child(muted(format!("Loading c{chr:04}…")))
+                    .into_any_element(),
+            ),
+        }
+    }
+
+    fn ai_view(
+        &mut self,
+        context: FeatureContext,
+        title: Title,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        if let Some(placeholder) = self.placeholder(title) {
+            return placeholder;
+        }
+        let Some(data) = self.current(title) else {
+            return div().into_any_element();
+        };
+        if data.scripts.is_empty() {
+            let mut view = column().p_4().gap_2().child(card_title(data.enemy.label()));
+            for note in &data.notes {
+                view = view.child(muted(note.clone()));
+            }
+            return view.into_any_element();
+        }
+        let script_index = self.inspector.script.min(data.scripts.len() - 1);
+        let script = &data.scripts[script_index];
+        let function_index = self
+            .inspector
+            .function
+            .filter(|f| *f < script.functions.len())
+            .or_else(|| script.activate())
+            .unwrap_or(0);
+        let mut header = row()
+            .flex_shrink_0()
+            .gap_1()
+            .p_2()
+            .flex_wrap()
+            .border_b_1()
+            .border_color(rgb(DIVIDER));
+        for (i, s) in data.scripts.iter().enumerate() {
+            header = header.child(self.chip(
+                format!("script-{i}"),
+                s.file.trim_end_matches(".lua").to_owned(),
+                InspectorAction::Script(i),
+                i == script_index,
+                cx,
+            ));
+        }
+        header = header
+            .child(div().flex_1())
+            .child(self.chip(
+                "ai-flow",
+                "Flowchart",
+                InspectorAction::SourceView(false),
+                !self.inspector.source_view,
+                cx,
+            ))
+            .child(self.chip(
+                "ai-source",
+                "Pseudo-Lua",
+                InspectorAction::SourceView(true),
+                self.inspector.source_view,
+                cx,
+            ));
+        if let Some(error) = &script.error {
+            return column()
+                .size_full()
+                .child(header)
+                .child(column().p_4().child(muted(error.clone())))
+                .into_any_element();
+        }
+        // Functions: acts first (they are what the player sees), then the rest.
+        let mut functions = row()
+            .flex_shrink_0()
+            .gap_1()
+            .px_2()
+            .py_1()
+            .flex_wrap()
+            .border_b_1()
+            .border_color(rgb(DIVIDER));
+        for (i, f) in script.functions.iter().enumerate() {
+            if f.depth == 0 {
+                continue;
+            }
+            let short = f
+                .name
+                .rsplit(['_', '.'])
+                .next()
+                .unwrap_or(&f.name)
+                .to_owned();
+            let label_text = if f.attacks.is_empty() {
+                short
+            } else {
+                format!("{short} · {}", f.attacks.len())
+            };
+            functions = functions.child(
+                self.chip(
+                    format!("fn-{i}"),
+                    label_text,
+                    InspectorAction::Function(i),
+                    i == function_index,
+                    cx,
+                )
+                .tooltip(f.name.clone()),
+            );
+        }
+        let function = &script.functions[function_index];
+        let body = if self.inspector.source_view {
+            self.source_view(function, title)
+        } else {
+            self.flowchart(function, title, cx)
+        };
+        let acts = self.acts_view(
+            context,
+            title,
+            &data,
+            script_index,
+            function_index,
+            window,
+            cx,
+        );
+        column()
+            .size_full()
+            .child(header)
+            .child(functions)
+            .child(
+                row()
+                    .flex_1()
+                    .min_h_0()
+                    .child(div().flex_1().min_w_0().h_full().child(body))
+                    .child(
+                        div()
+                            .w(px(300.))
+                            .h_full()
+                            .flex_shrink_0()
+                            .border_l_1()
+                            .border_color(rgb(DIVIDER))
+                            .child(acts),
+                    ),
+            )
+            .into_any_element()
+    }
+
+    fn source_view(&mut self, function: &FunctionView, title: Title) -> AnyElement {
+        let text = function.source();
+        let mut lines = column().p_3();
+        for (i, line) in text.lines().enumerate() {
+            let attack = line.contains("AddSubGoal") && line.chars().any(|c| c.is_ascii_digit());
+            lines = lines.child(
+                row()
+                    .gap_3()
+                    .child(muted(format!("{:>4}", i + 1)).text_size(px(11.)).w(px(32.)))
+                    .child(
+                        div()
+                            .text_size(px(12.))
+                            .font_family("monospace")
+                            .text_color(rgb(if attack { ATTACK } else { TEXT }))
+                            .child(line.replace('\t', "    ")),
+                    ),
+            );
+        }
+        let scroll = self
+            .scrolls
+            .entry(format!("inspector-source-{title:?}"))
+            .or_default()
+            .clone();
+        div()
+            .id(SharedString::from(format!("inspector-source-{title:?}")))
+            .size_full()
+            .overflow_y_scroll()
+            .track_scroll(&scroll)
+            .vertical_scrollbar(&scroll)
+            .child(lines)
+            .into_any_element()
+    }
+
+    fn flowchart(
+        &mut self,
+        function: &FunctionView,
+        title: Title,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let graph = &function.graph;
+        let reachable = graph.reachable();
+        let layout: Vec<(usize, usize)> = graph
+            .layout()
+            .into_iter()
+            .enumerate()
+            .map(|(id, place)| if reachable[id] { place } else { (0, 0) })
+            .collect();
+        // Node heights from their content, then row heights.
+        let lines_of = |id: usize| -> Vec<(String, Option<u32>)> {
+            let block = &graph.blocks[id];
+            let mut lines: Vec<(String, Option<u32>)> = block
+                .stmts
+                .iter()
+                .map(|s| (s.text.clone(), s.attacks.first().map(|a| a.animation)))
+                .collect();
+            if lines.len() > MAX_LINES {
+                let extra = lines.len() - MAX_LINES + 1;
+                lines.truncate(MAX_LINES - 1);
+                lines.push((format!("… {extra} more lines (Pseudo-Lua shows all)"), None));
+            }
+            lines
+        };
+        let mut heights = vec![0f32; graph.blocks.len()];
+        for (id, block) in graph.blocks.iter().enumerate() {
+            let extra = match block.exit {
+                Exit::Branch { .. } => 1.6,
+                Exit::Return => 1.,
+                Exit::Goto(_) => 0.,
+            };
+            heights[id] = 26. + (lines_of(id).len() as f32 + extra).max(1.) * LINE_H;
+        }
+        let rows = layout.iter().map(|(_, r)| *r).max().unwrap_or(0) + 1;
+        let cols = layout.iter().map(|(c, _)| *c).max().unwrap_or(0) + 1;
+        let mut row_h = vec![0f32; rows];
+        for (id, (_, r)) in layout.iter().enumerate() {
+            row_h[*r] = row_h[*r].max(heights[id]);
+        }
+        let mut row_y = vec![24f32; rows];
+        for r in 1..rows {
+            row_y[r] = row_y[r - 1] + row_h[r - 1] + GAP_Y;
+        }
+        let rects: Vec<(f32, f32, f32, f32)> = layout
+            .iter()
+            .enumerate()
+            .map(|(id, (c, r))| {
+                (
+                    24. + *c as f32 * (NODE_W + GAP_X),
+                    row_y[*r],
+                    NODE_W,
+                    heights[id],
+                )
+            })
+            .collect();
+        let width = 24. + cols as f32 * (NODE_W + GAP_X) + 60.;
+        let height = row_y[rows - 1] + row_h[rows - 1] + 40.;
+        let edges: Vec<(usize, usize, &'static str, bool)> = graph
+            .edges()
+            .into_iter()
+            .filter(|e| reachable[e.from])
+            .map(|e| (e.from, e.to, e.label, e.back))
+            .collect();
+        let accent = self.appearance.accent();
+        let paint_rects = rects.clone();
+        let paint_edges = edges.clone();
+        let lines_canvas = canvas(
+            move |bounds, _, _| bounds,
+            move |bounds, _, window, _| {
+                let o = bounds.origin;
+                let at = |x: f32, y: f32| point(o.x + px(x), o.y + px(y));
+                for (from, to, label, back) in &paint_edges {
+                    let (fx, fy, fw, fh) = paint_rects[*from];
+                    let (tx, ty, tw, _) = paint_rects[*to];
+                    let color = match *label {
+                        "yes" => YES,
+                        "no" => NO,
+                        _ => 0x6e7681,
+                    };
+                    let mut line = PathBuilder::stroke(px(1.6));
+                    if *back {
+                        line = line.dash_array(&[px(4.), px(3.)]);
+                        let right = fx.max(tx) + fw.max(tw) + 18.;
+                        line.move_to(at(fx + fw, fy + fh / 2.));
+                        line.line_to(at(right, fy + fh / 2.));
+                        line.line_to(at(right, ty + 12.));
+                        line.line_to(at(tx + tw, ty + 12.));
+                    } else {
+                        let start = (
+                            fx + fw / 2.
+                                + if *label == "no" {
+                                    40.
+                                } else if *label == "yes" {
+                                    -40.
+                                } else {
+                                    0.
+                                },
+                            fy + fh,
+                        );
+                        let end = (tx + tw / 2., ty);
+                        let mid = start.1 + (GAP_Y / 2.).min((end.1 - start.1) / 2.);
+                        line.move_to(at(start.0, start.1));
+                        line.line_to(at(start.0, mid));
+                        line.line_to(at(end.0, mid));
+                        line.line_to(at(end.0, end.1));
+                    }
+                    if let Ok(path) = line.build() {
+                        window.paint_path(path, rgb(color));
+                    }
+                    // Arrow head.
+                    let (ax, ay) = if *back {
+                        (tx + tw, ty + 12.)
+                    } else {
+                        (tx + tw / 2., ty)
+                    };
+                    let mut head = PathBuilder::fill();
+                    if *back {
+                        head.move_to(at(ax, ay));
+                        head.line_to(at(ax + 7., ay - 4.));
+                        head.line_to(at(ax + 7., ay + 4.));
+                    } else {
+                        head.move_to(at(ax, ay));
+                        head.line_to(at(ax - 4., ay - 7.));
+                        head.line_to(at(ax + 4., ay - 7.));
+                    }
+                    head.close();
+                    if let Ok(path) = head.build() {
+                        window.paint_path(path, rgb(color));
+                    }
+                }
+            },
+        )
+        .absolute()
+        .top_0()
+        .left_0()
+        .w(px(width))
+        .h(px(height));
+        let mut surface = div()
+            .relative()
+            .w(px(width))
+            .h(px(height))
+            .child(lines_canvas);
+        for (id, block) in graph.blocks.iter().enumerate() {
+            if !reachable[id] {
+                continue;
+            }
+            let (x, y, w, h) = rects[id];
+            let (border, kind) = match &block.exit {
+                Exit::Branch { .. } => (DECISION, "decision"),
+                Exit::Return => (BORDER_STRONG, "end"),
+                Exit::Goto(_) => (BORDER, "step"),
+            };
+            let mut node = column()
+                .absolute()
+                .left(px(x))
+                .top(px(y))
+                .w(px(w))
+                .h(px(h))
+                .px_2()
+                .py_1()
+                .bg(rgb(SURFACE))
+                .border_1()
+                .border_color(rgb(border))
+                .rounded_md()
+                .overflow_hidden()
+                .child(muted(format!("{kind} {id}")).text_size(px(10.)));
+            for (i, (text, attack)) in lines_of(id).into_iter().enumerate() {
+                let line = div()
+                    .h(px(LINE_H))
+                    .text_size(px(11.5))
+                    .font_family("monospace")
+                    .truncate()
+                    .child(text.clone());
+                node = node.child(match attack {
+                    Some(animation) => line
+                        .id(SharedString::from(format!("flow-attack-{id}-{i}")))
+                        .text_color(rgb(ATTACK))
+                        .cursor_pointer()
+                        .hover(|s| s.bg(rgb(HOVER)))
+                        .on_click(cx.listener(move |this, _, window, cx| {
+                            this.inspector_action(
+                                InspectorAction::Animation(u64::from(animation)),
+                                window,
+                                cx,
+                            )
+                        }))
+                        .into_any_element(),
+                    None => line.text_color(rgb(TEXT)).into_any_element(),
+                });
+            }
+            match &block.exit {
+                Exit::Branch { cond, .. } => {
+                    node = node.child(
+                        div()
+                            .mt_1()
+                            .text_size(px(11.5))
+                            .font_family("monospace")
+                            .text_color(rgb(DECISION))
+                            .truncate()
+                            .child(format!("if {cond} ?")),
+                    );
+                }
+                Exit::Return if block.stmts.iter().all(|s| !s.text.starts_with("return")) => {
+                    node = node.child(muted("end").text_size(px(11.)));
+                }
+                _ => {}
+            }
+            surface = surface.child(node);
+        }
+        // Yes/no labels next to each decision's outgoing edges.
+        for (from, _, label, back) in &edges {
+            if label.is_empty() || *back {
+                continue;
+            }
+            let (x, y, w, h) = rects[*from];
+            let dx = if *label == "no" { 46. } else { -66. };
+            surface = surface.child(
+                div()
+                    .absolute()
+                    .left(px(x + w / 2. + dx))
+                    .top(px(y + h + 2.))
+                    .text_size(px(10.))
+                    .text_color(rgb(if *label == "yes" { YES } else { NO }))
+                    .child(*label),
+            );
+        }
+        let _ = accent;
+        div()
+            .id(SharedString::from(format!("inspector-flow-{title:?}")))
+            .size_full()
+            .bg(rgb(0x0c0c0f))
+            .overflow_scrollbar()
+            .child(surface)
+            .into_any_element()
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn acts_view(
+        &mut self,
+        context: FeatureContext,
+        title: Title,
+        data: &EnemyData,
+        script_index: usize,
+        function_index: usize,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let script = &data.scripts[script_index];
+        let game = context.game;
+        let key = self.act_key(game, data, script.battle_id);
+        let attached = self.snapshot.game == Some(Game::DarkSouls1) && game == Game::DarkSouls1;
+        let target_battle = self.snapshot.target.as_ref().and_then(|t| t.battle_id);
+        let mut view = column().p_2().gap_1().child(
+            column()
+                .gap_0p5()
+                .child(card_title(format!("Acts · battle {}", script.battle_id)).text_size(px(13.)))
+                .child(muted(format!("Act names: {key}")).text_size(px(11.))),
+        );
+        if script.acts.is_empty() {
+            view = view.child(muted("This script defines no ActNN functions."));
+        }
+        for act in &script.acts {
+            let number = act.number;
+            if let Some(editor) = self.act_editor(context, &key, number, window, cx) {
+                view = view.child(editor);
+                continue;
+            }
+            let name = self.act_name(game, &key, number).map(str::to_owned);
+            let selected = act.function == function_index;
+            let function = act.function;
+            let notes = self
+                .inspector
+                .notes
+                .about(
+                    title.short(),
+                    &NoteTarget::Act {
+                        battle_id: script.battle_id,
+                        act: number,
+                    },
+                )
+                .count();
+            let mut attacks = row().gap_1().flex_wrap();
+            let mut seen = Vec::new();
+            for attack in act.attacks.iter().filter(|a| a.animation >= 1000) {
+                let animation = attack.animation;
+                if seen.contains(&animation) {
+                    continue;
+                }
+                seen.push(animation);
+                attacks = attacks.child(
+                    self.chip(
+                        format!("act-{number}-attack-{animation}"),
+                        animation.to_string(),
+                        InspectorAction::Animation(u64::from(animation)),
+                        self.inspector.animation == Some(u64::from(animation)),
+                        cx,
+                    )
+                    .xsmall()
+                    .tooltip(format!("{} · show its timeline", attack.goal)),
+                );
+            }
+            let practice_ok = attached && target_battle == Some(script.battle_id);
+            let battle_id = script.battle_id;
+            view = view.child(
+                column()
+                    .flex_shrink_0()
+                    .p_1p5()
+                    .gap_1()
+                    .rounded_md()
+                    .border_1()
+                    .border_color(rgb(if selected {
+                        self.appearance.accent()
+                    } else {
+                        DIVIDER
+                    }))
+                    .child(
+                        div()
+                            .id(SharedString::from(format!("act-open-{number}")))
+                            .cursor_pointer()
+                            .on_click(cx.listener(move |this, _, window, cx| {
+                                this.inspector_action(
+                                    InspectorAction::Function(function),
+                                    window,
+                                    cx,
+                                )
+                            }))
+                            .child(
+                                row()
+                                    .gap_1()
+                                    .child(
+                                        label(format!("Act {number:02}"))
+                                            .text_size(px(13.))
+                                            .font_weight(FontWeight::MEDIUM),
+                                    )
+                                    .child(
+                                        muted(name.unwrap_or_else(|| "unnamed".into()))
+                                            .text_size(px(12.))
+                                            .truncate()
+                                            .flex_1(),
+                                    )
+                                    .when(notes > 0, |r| {
+                                        r.child(muted(format!("{notes} ✎")).text_size(px(11.)))
+                                    }),
+                            ),
+                    )
+                    .child(attacks)
+                    .child(
+                        row()
+                            .gap_1()
+                            .when(game == Game::DarkSouls1, |r| {
+                                r.child(
+                                    self.button(
+                                        format!("act-practice-{number}"),
+                                        "Practice",
+                                        Action::Ds1Practice(
+                                            veyveytool_core::ds1_practice::Action::RepeatAct(Some(
+                                                number,
+                                            )),
+                                        ),
+                                        practice_ok && self.ready(),
+                                        cx,
+                                    )
+                                    .xsmall()
+                                    .tooltip(if practice_ok {
+                                        "Make the locked-on target repeat this act"
+                                    } else {
+                                        "Attach to DSR and lock onto this enemy to repeat this act"
+                                    }),
+                                )
+                            })
+                            .child(
+                                self.button(
+                                    format!("act-name-{number}"),
+                                    "Name",
+                                    Action::EditAct(key.clone(), number),
+                                    true,
+                                    cx,
+                                )
+                                .xsmall()
+                                .ghost()
+                                .tooltip("Name this act (shared with the Target view)"),
+                            )
+                            .child(
+                                self.button(
+                                    format!("act-note-{number}"),
+                                    "Note",
+                                    Action::Inspector(InspectorAction::NewNote(vec![
+                                        NoteTarget::Boss {
+                                            chr: data.enemy.chr,
+                                        },
+                                        NoteTarget::Act {
+                                            battle_id,
+                                            act: number,
+                                        },
+                                    ])),
+                                    true,
+                                    cx,
+                                )
+                                .xsmall()
+                                .ghost(),
+                            ),
+                    ),
+            );
+        }
+        let scroll = self
+            .scrolls
+            .entry(format!("inspector-acts-{title:?}"))
+            .or_default()
+            .clone();
+        div()
+            .id(SharedString::from(format!("inspector-acts-{title:?}")))
+            .size_full()
+            .overflow_y_scroll()
+            .track_scroll(&scroll)
+            .vertical_scrollbar(&scroll)
+            .child(view)
+            .into_any_element()
+    }
+
+    fn timeline_view(
+        &mut self,
+        title: Title,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        if let Some(placeholder) = self.placeholder(title) {
+            return placeholder;
+        }
+        let Some(data) = self.current(title) else {
+            return div().into_any_element();
+        };
+        let Some(tae) = data.tae.as_ref() else {
+            return column()
+                .p_4()
+                .children(data.notes.iter().map(|n| muted(n.clone())))
+                .into_any_element();
+        };
+        let attacks = data.attacks();
+        let flavor = tae.flavor;
+        // Animation list.
+        let mut list = column();
+        for anim in &tae.animations {
+            let used = attacks.get(&(anim.id as u32));
+            if self.inspector.attacks_only && used.is_none() && !attacks.is_empty() {
+                continue;
+            }
+            let id = anim.id;
+            let selected = self.inspector.animation == Some(id);
+            let notes = self
+                .inspector
+                .notes
+                .about(
+                    title.short(),
+                    &NoteTarget::Attack {
+                        chr: data.enemy.chr,
+                        animation: id as u32,
+                    },
+                )
+                .count();
+            list = list.child(
+                div()
+                    .id(SharedString::from(format!("anim-{id}")))
+                    .flex_shrink_0()
+                    .px_2()
+                    .py_1()
+                    .border_b_1()
+                    .border_color(rgb(DIVIDER))
+                    .cursor_pointer()
+                    .when(selected, |s| s.bg(rgb(HOVER)))
+                    .hover(|s| s.bg(rgb(HOVER)))
+                    .on_click(cx.listener(move |this, _, window, cx| {
+                        this.inspector_action(InspectorAction::Animation(id), window, cx)
+                    }))
+                    .child(
+                        row()
+                            .gap_1()
+                            .child(label(anim.name(flavor)).text_size(px(12.)).flex_1())
+                            .when(notes > 0, |r| {
+                                r.child(muted(format!("{notes} ✎")).text_size(px(11.)))
+                            })
+                            .child(
+                                muted(format!("{:.1}s", anim.active_length(flavor)))
+                                    .text_size(px(11.)),
+                            ),
+                    )
+                    .children(used.map(|acts| {
+                        muted(format!(
+                            "acts {}",
+                            acts.iter()
+                                .map(|(_, a)| a.to_string())
+                                .collect::<Vec<_>>()
+                                .join(", ")
+                        ))
+                        .text_size(px(10.))
+                        .text_color(rgb(ATTACK))
+                    })),
+            );
+        }
+        let list_scroll = self
+            .scrolls
+            .entry(format!("inspector-anims-{title:?}"))
+            .or_default()
+            .clone();
+        let list = column()
+            .w(px(190.))
+            .h_full()
+            .flex_shrink_0()
+            .border_r_1()
+            .border_color(rgb(DIVIDER))
+            .child(
+                row()
+                    .flex_shrink_0()
+                    .gap_1()
+                    .p_1()
+                    .child(
+                        self.chip(
+                            "anims-attacks",
+                            "AI attacks",
+                            InspectorAction::AttacksOnly(true),
+                            self.inspector.attacks_only,
+                            cx,
+                        )
+                        .xsmall(),
+                    )
+                    .child(
+                        self.chip(
+                            "anims-all",
+                            "All",
+                            InspectorAction::AttacksOnly(false),
+                            !self.inspector.attacks_only,
+                            cx,
+                        )
+                        .xsmall(),
+                    ),
+            )
+            .child(
+                div()
+                    .id(SharedString::from(format!("inspector-anim-list-{title:?}")))
+                    .flex_1()
+                    .min_h_0()
+                    .overflow_y_scroll()
+                    .track_scroll(&list_scroll)
+                    .vertical_scrollbar(&list_scroll)
+                    .child(list),
+            );
+        let anim = self
+            .inspector
+            .animation
+            .and_then(|id| tae.animations.iter().find(|a| a.id == id));
+        let Some(anim) = anim else {
+            return row()
+                .size_full()
+                .child(list)
+                .child(column().p_4().child(muted(
+                    "Pick an animation, or an attack in the flowchart or act list.",
+                )))
+                .into_any_element();
+        };
+        let length = anim.active_length(flavor).max(0.1);
+        // Advance playback.
+        if let Some((started, from)) = self.inspector.playing {
+            let t = from + started.elapsed().as_secs_f32();
+            self.inspector.playhead = if t > length + 0.4 {
+                self.inspector.playing = Some((std::time::Instant::now(), 0.));
+                0.
+            } else {
+                t.min(length)
+            };
+            window.request_animation_frame();
+        }
+        let playhead = self.inspector.playhead;
+        let frame = (playhead * 30.).round() as u32;
+        // Category lanes.
+        let mut lanes: BTreeMap<Category, Vec<(f32, f32, String, bool)>> = BTreeMap::new();
+        for event in &anim.events {
+            let (label_text, category) = veyveytool_inspector::describe(event, flavor);
+            if matches!(category, Category::Sound | Category::Effect) {
+                continue;
+            }
+            let end = if event.end > 1000. {
+                length
+            } else {
+                event.end.min(length)
+            };
+            let active = event.start <= playhead && playhead <= end;
+            lanes
+                .entry(category)
+                .or_default()
+                .push((event.start, end, label_text, active));
+        }
+        let mut timeline = column().gap_1().p_2();
+        // Ruler with frame ticks every 10 frames.
+        let total_frames = (length * 30.).ceil() as u32;
+        let mut ruler = div().relative().h(px(16.)).w_full();
+        for f in (0..=total_frames).step_by(10) {
+            ruler = ruler.child(
+                div()
+                    .absolute()
+                    .left(relative(f as f32 / 30. / length))
+                    .text_size(px(9.))
+                    .text_color(rgb(MUTED))
+                    .child(format!("{f}")),
+            );
+        }
+        timeline = timeline.child(
+            row()
+                .child(div().w(px(110.)))
+                .child(div().flex_1().child(ruler)),
+        );
+        for (category, events) in &lanes {
+            let color = category_color(*category);
+            let mut lane = div()
+                .relative()
+                .h(px(22.))
+                .w_full()
+                .bg(rgb(0x121216))
+                .rounded_sm();
+            for (start, end, text, active) in events {
+                let width = ((end - start) / length).max(0.006);
+                lane = lane.child(
+                    div()
+                        .absolute()
+                        .top(px(2.))
+                        .h(px(18.))
+                        .left(relative(start / length))
+                        .w(relative(width))
+                        .bg(rgba((color << 8) | if *active { 0xff } else { 0x90 }))
+                        .rounded_sm()
+                        .overflow_hidden()
+                        .px_1()
+                        .text_size(px(9.5))
+                        .text_color(rgb(0x0b0b0e))
+                        .child(text.clone()),
+                );
+            }
+            lane = lane.child(
+                div()
+                    .absolute()
+                    .top_0()
+                    .h_full()
+                    .w(px(2.))
+                    .left(relative(playhead / length))
+                    .bg(rgb(TEXT)),
+            );
+            timeline = timeline.child(
+                row()
+                    .gap_2()
+                    .child(
+                        label(category.label())
+                            .w(px(110.))
+                            .text_size(px(11.))
+                            .text_color(rgb(color)),
+                    )
+                    .child(div().flex_1().child(lane)),
+            );
+        }
+        let used = attacks.get(&(anim.id as u32)).cloned().unwrap_or_default();
+        let chr = data.enemy.chr;
+        let animation = anim.id as u32;
+        let playing = self.inspector.playing.is_some();
+        let header = row()
+            .flex_shrink_0()
+            .gap_2()
+            .p_2()
+            .border_b_1()
+            .border_color(rgb(DIVIDER))
+            .child(card_title(anim.name(flavor)).text_size(px(14.)))
+            .child(
+                muted(format!("frame {frame}/{total_frames} · {playhead:.2}s")).text_size(px(12.)),
+            )
+            .child(div().flex_1())
+            .child(self.chip(
+                "anim-play",
+                if playing { "Pause" } else { "Play" },
+                if playing {
+                    InspectorAction::Pause
+                } else {
+                    InspectorAction::Play
+                },
+                playing,
+                cx,
+            ))
+            .child(
+                self.chip(
+                    "anim-back",
+                    "−1f",
+                    InspectorAction::Seek(playhead - 1. / 30.),
+                    false,
+                    cx,
+                )
+                .xsmall(),
+            )
+            .child(
+                self.chip(
+                    "anim-fwd",
+                    "+1f",
+                    InspectorAction::Seek(playhead + 1. / 30.),
+                    false,
+                    cx,
+                )
+                .xsmall(),
+            )
+            .child(
+                self.button(
+                    "anim-note",
+                    "Note this attack",
+                    Action::Inspector(InspectorAction::NewNote(vec![
+                        NoteTarget::Boss { chr },
+                        NoteTarget::Attack { chr, animation },
+                    ])),
+                    true,
+                    cx,
+                )
+                .xsmall(),
+            );
+        // Event table: hit windows and i-frames in frames.
+        let mut table = column().px_2().pb_2();
+        for event in &anim.events {
+            let (text, category) = veyveytool_inspector::describe(event, flavor);
+            if matches!(
+                category,
+                Category::Sound | Category::Effect | Category::Other
+            ) {
+                continue;
+            }
+            let end = if event.end > 1000. {
+                "∞".to_owned()
+            } else {
+                format!("{}", (event.end * 30.).round())
+            };
+            table = table.child(
+                row()
+                    .gap_2()
+                    .child(
+                        muted(format!("f{}–{end}", (event.start * 30.).round()))
+                            .w(px(72.))
+                            .text_size(px(11.)),
+                    )
+                    .child(
+                        div()
+                            .w(px(8.))
+                            .h(px(8.))
+                            .rounded_full()
+                            .bg(rgb(category_color(category))),
+                    )
+                    .child(label(text).text_size(px(11.))),
+            );
+        }
+        let used_text = if used.is_empty() {
+            "Not queued directly by the AI scripts".to_owned()
+        } else {
+            format!(
+                "Used by {}",
+                used.iter()
+                    .map(|(b, a)| format!("battle {b} act {a}"))
+                    .collect::<Vec<_>>()
+                    .join(", ")
+            )
+        };
+        let scroll = self
+            .scrolls
+            .entry(format!("inspector-timeline-{title:?}"))
+            .or_default()
+            .clone();
+        row()
+            .size_full()
+            .child(list)
+            .child(
+                column().flex_1().min_w_0().h_full().child(header).child(
+                    div()
+                        .id(SharedString::from(format!(
+                            "inspector-timeline-body-{title:?}"
+                        )))
+                        .flex_1()
+                        .min_h_0()
+                        .overflow_y_scroll()
+                        .track_scroll(&scroll)
+                        .vertical_scrollbar(&scroll)
+                        .child(timeline)
+                        .child(
+                            muted(used_text)
+                                .px_2()
+                                .pb_1()
+                                .text_size(px(11.))
+                                .text_color(rgb(ATTACK)),
+                        )
+                        .child(table),
+                ),
+            )
+            .into_any_element()
+    }
+
+    fn draft_input(
+        &mut self,
+        draft: Draft,
+        value: String,
+        placeholder: &'static str,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Input {
+        let key = match draft {
+            Draft::Title(id) => format!("title-{id}"),
+            Draft::Image => "image".into(),
+            Draft::Video => "video".into(),
+            Draft::Time => "time".into(),
+        };
+        if !self.inspector.inputs.contains_key(&key) {
+            let state = cx.new(|cx| {
+                let mut state = InputState::new(window, cx).placeholder(placeholder);
+                state.set_value(value.clone(), window, cx);
+                state
+            });
+            let subscription = cx.subscribe_in(&state, window, move |this, state, event, _, cx| {
+                if let InputEvent::Change = event {
+                    let value = state.read(cx).value().to_string();
+                    match draft {
+                        Draft::Title(id) => {
+                            this.inspector
+                                .notes
+                                .edit(id, |n| n.title = value.chars().take(120).collect());
+                            this.save_notes();
+                        }
+                        Draft::Image => this.inspector.image_draft = value,
+                        Draft::Video => this.inspector.video_draft = value,
+                        Draft::Time => this.inspector.time_draft = value,
+                    }
+                    cx.notify();
+                }
+            });
+            self.inspector.inputs.insert(
+                key.clone(),
+                InputEntry {
+                    state,
+                    placeholder: placeholder.into(),
+                    _subscription: subscription,
+                },
+            );
+        }
+        Input::new(&self.inspector.inputs[&key].state)
+    }
+
+    fn body_editor(&mut self, id: u64, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
+        if !self.inspector.body.contains_key(&id) {
+            let text = self
+                .inspector
+                .notes
+                .get(id)
+                .map(|n| n.body.clone())
+                .unwrap_or_default();
+            let state = cx.new(|cx| {
+                let mut state = gpui::component::input::TextareaState::new(window, cx).placeholder(
+                    "Strategy… link attacks with [[attack:3000]], acts with [[act:224000:1]], media with [[video:1@1:23]]",
+                );
+                state.set_value(text, window, cx);
+                state
+            });
+            let subscription = cx.subscribe_in(&state, window, move |this, state, event, _, cx| {
+                if let InputEvent::Change = event {
+                    let value = state.read(cx).value().to_string();
+                    this.inspector.notes.edit(id, |n| n.body = value);
+                    this.save_notes();
+                    this.refresh_reference_tokens(state, cx);
+                }
+            });
+            self.refresh_reference_tokens(&state, cx);
+            self.inspector.body.insert(
+                id,
+                NotesEntry {
+                    state,
+                    _subscription: subscription,
+                },
+            );
+        }
+        let state = self.inspector.body[&id].state.clone();
+        let desktop = cx.entity().downgrade();
+        gpui::component::input::Textarea::new(&state)
+            .token(|token, _, _| {
+                gpui::component::input::InputToken::new(token).text_color(rgb(ATTACK))
+            })
+            .on_token_click(move |event, window, cx| {
+                let token = event.token().id().to_string();
+                if let Some(desktop) = desktop.upgrade() {
+                    desktop.update(cx, |this, cx| this.open_reference(id, &token, window, cx));
+                }
+            })
+            .h(px(150.))
+            .into_any_element()
+    }
+
+    fn refresh_reference_tokens(
+        &mut self,
+        state: &Entity<gpui::component::input::TextareaState>,
+        cx: &mut Context<Self>,
+    ) {
+        use gpui::base::input::{InlineToken, InputContent};
+        let text = state.read(cx).value().to_string();
+        let mut content = InputContent::new(text.clone());
+        for (i, reference) in veyveytool_notes::references(&text).into_iter().enumerate() {
+            let token =
+                InlineToken::new(format!("ref:{i}"), text[reference.span.clone()].to_owned())
+                    .with_label(reference.label());
+            if let Ok(next) = content.clone().with_token(reference.span.clone(), token) {
+                content = next;
+            }
+        }
+        state.update(cx, |state, cx| {
+            let _ = state.set_tokens(content, cx);
+        });
+    }
+
+    /// Follow a `[[...]]` link: attacks open their timeline, media open.
+    fn open_reference(
+        &mut self,
+        id: u64,
+        token: &str,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(note) = self.inspector.notes.get(id).cloned() else {
+            return;
+        };
+        let Some(index) = token
+            .strip_prefix("ref:")
+            .and_then(|i| i.parse::<usize>().ok())
+        else {
+            return;
+        };
+        let Some(reference) = note.references().into_iter().nth(index) else {
+            return;
+        };
+        let title = self.inspector_title(self.context());
+        match reference.kind {
+            ReferenceKind::Attack { chr, animation } => {
+                if let (Some(title), Some(chr)) = (title, chr)
+                    && self.inspector.selected.get(&title) != Some(&chr)
+                {
+                    self.select_enemy(title, chr, cx);
+                }
+                self.inspector_action(InspectorAction::Animation(u64::from(animation)), window, cx);
+            }
+            ReferenceKind::Act { battle_id, act } => self.inspector_action(
+                InspectorAction::OpenBattle(battle_id, Some(act)),
+                window,
+                cx,
+            ),
+            ReferenceKind::Boss { chr } => {
+                if let Some(title) = title {
+                    self.select_enemy(title, chr, cx);
+                }
+            }
+            ReferenceKind::Image { index } | ReferenceKind::Video { index, at: None } => self
+                .inspector_action(
+                    InspectorAction::OpenMedia(id, index.saturating_sub(1), None),
+                    window,
+                    cx,
+                ),
+            ReferenceKind::Video { index, at } => self.inspector_action(
+                InspectorAction::OpenMedia(id, index.saturating_sub(1), at),
+                window,
+                cx,
+            ),
+        }
+        cx.notify();
+    }
+
+    fn strategy_notes_view(
+        &mut self,
+        title: Title,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        if let Some(placeholder) = self.placeholder(title) {
+            return placeholder;
+        }
+        let Some(data) = self.current(title) else {
+            return div().into_any_element();
+        };
+        let chr = data.enemy.chr;
+        let selected_attack = self.inspector.animation.map(|a| NoteTarget::Attack {
+            chr,
+            animation: a as u32,
+        });
+        let header = row()
+            .flex_shrink_0()
+            .gap_1()
+            .p_2()
+            .border_b_1()
+            .border_color(rgb(DIVIDER))
+            .child(
+                card_title(
+                    data.enemy
+                        .names
+                        .first()
+                        .cloned()
+                        .unwrap_or(data.enemy.model()),
+                )
+                .text_size(px(13.))
+                .flex_1()
+                .truncate(),
+            )
+            .child(
+                self.button(
+                    "note-new",
+                    "New",
+                    Action::Inspector(InspectorAction::NewNote(
+                        std::iter::once(NoteTarget::Boss { chr })
+                            .chain(selected_attack.clone())
+                            .collect(),
+                    )),
+                    true,
+                    cx,
+                )
+                .xsmall()
+                .primary()
+                .tooltip("New note on this boss (and the selected attack)"),
+            )
+            .child(
+                self.icon_button(
+                    "notes-export",
+                    "copy",
+                    "Export this boss's notes (path copied)",
+                    Action::Inspector(InspectorAction::ExportNotes(title, Some(chr))),
+                    true,
+                    cx,
+                )
+                .xsmall(),
+            )
+            .child(
+                self.icon_button(
+                    "notes-import",
+                    "paste",
+                    "Import a notes bundle (copy its path or JSON first)",
+                    Action::Inspector(InspectorAction::ImportNotes),
+                    true,
+                    cx,
+                )
+                .xsmall(),
+            );
+        let body = match self
+            .inspector
+            .note
+            .filter(|id| self.inspector.notes.get(*id).is_some())
+        {
+            Some(id) => self.note_detail(id, title, &data, window, cx),
+            None => {
+                let mut list = column().p_2().gap_1();
+                let notes: Vec<veyveytool_notes::Note> = self
+                    .inspector
+                    .notes
+                    .for_boss(title.short(), chr)
+                    .into_iter()
+                    .cloned()
+                    .collect();
+                if notes.is_empty() {
+                    list = list.child(muted("No notes yet. New starts one for this boss; Note on an act or attack attaches it there."));
+                }
+                for note in notes {
+                    let id = note.id;
+                    let about_selected = selected_attack.as_ref().is_some_and(|t| note.is_about(t));
+                    list = list.child(
+                        div()
+                            .id(SharedString::from(format!("note-{id}")))
+                            .flex_shrink_0()
+                            .p_2()
+                            .rounded_md()
+                            .border_1()
+                            .border_color(rgb(if about_selected { ATTACK } else { DIVIDER }))
+                            .cursor_pointer()
+                            .hover(|s| s.bg(rgb(HOVER)))
+                            .on_click(cx.listener(move |this, _, window, cx| {
+                                this.inspector_action(InspectorAction::OpenNote(id), window, cx)
+                            }))
+                            .child(
+                                label(note.title.clone())
+                                    .text_size(px(13.))
+                                    .font_weight(FontWeight::MEDIUM),
+                            )
+                            .child(
+                                muted(
+                                    note.targets
+                                        .iter()
+                                        .map(|t| match t {
+                                            NoteTarget::Boss { .. } => "boss".to_owned(),
+                                            NoteTarget::Attack { animation, .. } => {
+                                                format!("attack {animation}")
+                                            }
+                                            NoteTarget::Act { act, .. } => format!("act {act}"),
+                                        })
+                                        .chain(
+                                            (!note.media.is_empty())
+                                                .then(|| format!("{} media", note.media.len())),
+                                        )
+                                        .collect::<Vec<_>>()
+                                        .join(" · "),
+                                )
+                                .text_size(px(11.)),
+                            )
+                            .children(
+                                note.body
+                                    .lines()
+                                    .next()
+                                    .filter(|l| !l.is_empty())
+                                    .map(|l| muted(l.to_owned()).text_size(px(12.)).truncate()),
+                            ),
+                    );
+                }
+                list.into_any_element()
+            }
+        };
+        let scroll = self
+            .scrolls
+            .entry(format!("inspector-notes-{title:?}"))
+            .or_default()
+            .clone();
+        column()
+            .size_full()
+            .child(header)
+            .child(
+                div()
+                    .id(SharedString::from(format!(
+                        "inspector-notes-body-{title:?}"
+                    )))
+                    .flex_1()
+                    .min_h_0()
+                    .overflow_y_scroll()
+                    .track_scroll(&scroll)
+                    .vertical_scrollbar(&scroll)
+                    .child(body),
+            )
+            .into_any_element()
+    }
+
+    fn note_detail(
+        &mut self,
+        id: u64,
+        title: Title,
+        data: &EnemyData,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let Some(note) = self.inspector.notes.get(id).cloned() else {
+            return div().into_any_element();
+        };
+        let chr = data.enemy.chr;
+        let title_input = self
+            .draft_input(Draft::Title(id), note.title.clone(), "Title", window, cx)
+            .small();
+        let mut view = column().p_2().gap_2().child(
+            row()
+                .gap_1()
+                .child(
+                    self.icon_button(
+                        "note-back",
+                        "arrow-up",
+                        "Back to the list",
+                        Action::Inspector(InspectorAction::CloseNote),
+                        true,
+                        cx,
+                    )
+                    .xsmall(),
+                )
+                .child(div().flex_1().child(title_input))
+                .child(
+                    self.icon_button(
+                        format!("note-delete-{id}"),
+                        "delete",
+                        "Delete this note",
+                        Action::Inspector(InspectorAction::DeleteNote(id)),
+                        true,
+                        cx,
+                    )
+                    .xsmall(),
+                ),
+        );
+        // Attached targets.
+        let mut targets = row().gap_1().flex_wrap();
+        for (i, target) in note.targets.iter().enumerate() {
+            let text = match target {
+                NoteTarget::Boss { chr } => data
+                    .enemy
+                    .names
+                    .first()
+                    .cloned()
+                    .filter(|_| *chr == data.enemy.chr)
+                    .unwrap_or(format!("c{chr:04}")),
+                NoteTarget::Attack { animation, .. } => format!("attack {animation}"),
+                NoteTarget::Act { act, battle_id } => format!("act {act} ({battle_id})"),
+            };
+            let open = match target {
+                NoteTarget::Attack { animation, .. } => {
+                    Some(InspectorAction::Animation(u64::from(*animation)))
+                }
+                NoteTarget::Act { battle_id, act } => {
+                    Some(InspectorAction::OpenBattle(*battle_id, Some(*act)))
+                }
+                NoteTarget::Boss { .. } => None,
+            };
+            targets = targets.child(
+                row()
+                    .gap_0p5()
+                    .child(match open {
+                        Some(action) => self
+                            .chip(format!("note-target-{i}"), text, action, false, cx)
+                            .xsmall()
+                            .into_any_element(),
+                        None => muted(text).text_size(px(11.)).px_1().into_any_element(),
+                    })
+                    .child(
+                        self.icon_button(
+                            format!("note-detach-{i}"),
+                            "close",
+                            "Detach",
+                            Action::Inspector(InspectorAction::Detach(id, i)),
+                            true,
+                            cx,
+                        )
+                        .xsmall(),
+                    ),
+            );
+        }
+        if let Some(animation) = self.inspector.animation {
+            let target = NoteTarget::Attack {
+                chr,
+                animation: animation as u32,
+            };
+            if !note.targets.contains(&target) {
+                targets = targets.child(
+                    self.chip(
+                        "note-attach-attack",
+                        format!("+ attack {animation}"),
+                        InspectorAction::Attach(id, target),
+                        false,
+                        cx,
+                    )
+                    .xsmall(),
+                );
+            }
+            targets = targets.child(
+                self.chip(
+                    "note-ref-attack",
+                    format!("insert [[attack:{animation}]]"),
+                    InspectorAction::InsertReference(id, format!("[[attack:{animation}]]")),
+                    false,
+                    cx,
+                )
+                .xsmall(),
+            );
+        }
+        view = view.child(targets);
+        view = view.child(self.body_editor(id, window, cx));
+        // Media.
+        let media_dir = crate::tools::notes_path().map(|(_, d)| d).ok();
+        for (index, media) in note.media.iter().enumerate() {
+            let n = index + 1;
+            match media {
+                Media::Image { path, caption } => {
+                    let real = media_dir
+                        .as_ref()
+                        .map(|d| veyveytool_notes::resolve(d, path))
+                        .unwrap_or_else(|| path.into());
+                    view = view.child(
+                        column()
+                            .gap_1()
+                            .child(
+                                row()
+                                    .gap_1()
+                                    .child(
+                                        muted(format!("[[image:{n}]] {caption}"))
+                                            .text_size(px(11.))
+                                            .flex_1(),
+                                    )
+                                    .child(
+                                        self.icon_button(
+                                            format!("media-open-{index}"),
+                                            "open",
+                                            "Open",
+                                            Action::Inspector(InspectorAction::OpenMedia(
+                                                id, index, None,
+                                            )),
+                                            true,
+                                            cx,
+                                        )
+                                        .xsmall(),
+                                    )
+                                    .child(
+                                        self.icon_button(
+                                            format!("media-remove-{index}"),
+                                            "close",
+                                            "Remove",
+                                            Action::Inspector(InspectorAction::RemoveMedia(
+                                                id, index,
+                                            )),
+                                            true,
+                                            cx,
+                                        )
+                                        .xsmall(),
+                                    ),
+                            )
+                            .child(img(real).max_h(px(180.)).max_w_full().rounded_md()),
+                    );
+                }
+                Media::Video { source, start, .. } => {
+                    view = view.child(
+                        row()
+                            .gap_1()
+                            .child(muted(format!("[[video:{n}]]")).text_size(px(11.)))
+                            .child(label(source.clone()).text_size(px(11.)).truncate().flex_1())
+                            .child(
+                                self.button(
+                                    format!("media-play-{index}"),
+                                    if *start > 0 {
+                                        format!("▶ {}", veyveytool_notes::timestamp(*start))
+                                    } else {
+                                        "▶".into()
+                                    },
+                                    Action::Inspector(InspectorAction::OpenMedia(id, index, None)),
+                                    true,
+                                    cx,
+                                )
+                                .xsmall(),
+                            )
+                            .child(
+                                self.icon_button(
+                                    format!("media-remove-{index}"),
+                                    "close",
+                                    "Remove",
+                                    Action::Inspector(InspectorAction::RemoveMedia(id, index)),
+                                    true,
+                                    cx,
+                                )
+                                .xsmall(),
+                            ),
+                    );
+                }
+            }
+        }
+        let image = self.inspector.image_draft.clone();
+        let video = self.inspector.video_draft.clone();
+        let time = self.inspector.time_draft.clone();
+        view = view
+            .child(
+                row()
+                    .gap_1()
+                    .child(
+                        div().flex_1().child(
+                            self.draft_input(Draft::Image, image, "Image file path", window, cx)
+                                .xsmall(),
+                        ),
+                    )
+                    .child(
+                        self.button(
+                            "note-add-image",
+                            "Add image",
+                            Action::Inspector(InspectorAction::AddImage(id)),
+                            true,
+                            cx,
+                        )
+                        .xsmall(),
+                    )
+                    .child(
+                        self.icon_button(
+                            "note-paste-image",
+                            "paste",
+                            "Paste an image from the clipboard",
+                            Action::Inspector(InspectorAction::PasteImage(id)),
+                            true,
+                            cx,
+                        )
+                        .xsmall(),
+                    ),
+            )
+            .child(
+                row()
+                    .gap_1()
+                    .child(
+                        div().flex_1().child(
+                            self.draft_input(Draft::Video, video, "Video URL or file", window, cx)
+                                .xsmall(),
+                        ),
+                    )
+                    .child(
+                        div().w(px(64.)).child(
+                            self.draft_input(Draft::Time, time, "1:23", window, cx)
+                                .xsmall(),
+                        ),
+                    )
+                    .child(
+                        self.button(
+                            "note-add-video",
+                            "Add video",
+                            Action::Inspector(InspectorAction::AddVideo(id)),
+                            true,
+                            cx,
+                        )
+                        .xsmall(),
+                    ),
+            );
+        let _ = title;
+        view.into_any_element()
+    }
+}
+
+fn category_color(category: Category) -> u32 {
+    match category {
+        Category::Hitbox => 0xf85149,
+        Category::Projectile => 0xf0883e,
+        Category::Invincible => 0x56d364,
+        Category::SuperArmor => 0xb083f0,
+        Category::Parry => 0x6cb6ff,
+        Category::Cancel => 0xe0c35c,
+        Category::Movement => 0x8b949e,
+        Category::Effect => 0x56d4bc,
+        Category::Sound => 0x6e7681,
+        Category::Other => 0x9a96a3,
+    }
+}
+
+/// Unused flavors keep the match exhaustive when new games are added.
+#[allow(dead_code)]
+fn flavor_label(flavor: Flavor) -> &'static str {
+    match flavor {
+        Flavor::Ds1 => "DS1",
+        Flavor::Ds3 => "DS3",
+        Flavor::Sekiro => "Sekiro/ER",
+    }
+}

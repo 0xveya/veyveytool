@@ -1,5 +1,7 @@
 mod canvas;
 mod capture;
+#[cfg(feature = "inspector")]
+mod inspector;
 mod map;
 mod mock;
 mod panes;
@@ -85,6 +87,7 @@ impl AssetSource for Assets {
                 "arrow-up" => include_bytes!("../../assets/icons/arrow-up.svg"),
                 "arrow-down" => include_bytes!("../../assets/icons/arrow-down.svg"),
                 "map" => include_bytes!("../../assets/icons/map.svg"),
+                "flow" => include_bytes!("../../assets/icons/flow.svg"),
                 _ => return Ok(None),
             };
             return Ok(Some(Cow::Borrowed(data)));
@@ -184,6 +187,8 @@ enum Action {
     CancelScope,
     CanvasMode(u64, bool),
     CanvasZoom(u64, f32),
+    #[cfg(feature = "inspector")]
+    Inspector(inspector::InspectorAction),
 }
 #[derive(Clone, Copy, Debug)]
 enum Field {
@@ -337,6 +342,8 @@ pub(super) struct Desktop {
     mock: Option<mock::Mock>,
     app_icon: std::sync::Arc<Image>,
     maps: map::MapState,
+    #[cfg(feature = "inspector")]
+    inspector: inspector::InspectorState,
     scope_edit: Option<scope::ScopeEdit>,
     capture: Option<capture::Capture>,
     canvas_offsets: HashMap<u64, f32>,
@@ -356,6 +363,7 @@ pub fn run(
     game: Option<Game>,
     section: Option<Section>,
     mock: bool,
+    enemy: Option<String>,
 ) -> anyhow::Result<()> {
     let mock = mock || std::env::var_os("VEYVEYTOOL_MOCK").is_some_and(|v| v != "0");
     let game = game.unwrap_or(Game::EldenRing);
@@ -510,6 +518,12 @@ pub fn run(
                         (focus, window.window_handle()),
                     );
                     desktop.acts = acts;
+                    #[cfg(feature = "inspector")]
+                    {
+                        desktop.inspector.pending = enemy.clone();
+                    }
+                    #[cfg(not(feature = "inspector"))]
+                    let _ = &enemy;
                     desktop.custom = custom;
                     desktop.presets = presets;
                     desktop.restart_hotkey_listener(cx);
@@ -582,6 +596,7 @@ fn section_icon(section: Section) -> &'static str {
         Section::Target => "target",
         Section::Travel => "travel",
         Section::Map => "map",
+        Section::Inspector => "flow",
         Section::Items => "items",
         Section::Events => "events",
         _ => "tools",
@@ -644,6 +659,8 @@ impl Desktop {
             mock: None,
             app_icon: stored_app_icon().unwrap_or_else(default_app_icon),
             maps: Default::default(),
+            #[cfg(feature = "inspector")]
+            inspector: Default::default(),
             scope_edit: None,
             capture: None,
             canvas_offsets: HashMap::new(),
@@ -968,6 +985,8 @@ impl Desktop {
                 }
             }
             Action::Detach => self.request(Request::Detach),
+            #[cfg(feature = "inspector")]
+            Action::Inspector(action) => self.inspector_action(action, window, cx),
             Action::Control(context, index, clear) => {
                 let input = self
                     .workspace
@@ -2408,7 +2427,17 @@ impl Desktop {
             || self
                 .notes
                 .values()
+                .chain(self.maps.notes.values())
                 .any(|entry| entry.state.read(cx).focus_handle(cx).is_focused(window))
+            || self.inspector_typing(window, cx)
+    }
+    #[cfg(feature = "inspector")]
+    fn inspector_typing(&self, window: &Window, cx: &App) -> bool {
+        self.inspector.typing(window, cx)
+    }
+    #[cfg(not(feature = "inspector"))]
+    fn inspector_typing(&self, _: &Window, _: &App) -> bool {
+        false
     }
     /// Apply an image file as a workspace icon or (for `APP_ICON`) as the
     /// app icon.

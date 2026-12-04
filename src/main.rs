@@ -3,6 +3,8 @@
 #![cfg_attr(windows, windows_subsystem = "windows")]
 pub use veyveytool_core::action;
 mod app;
+#[cfg(feature = "inspector")]
+mod tools;
 pub use veyveytool_core::catalog;
 pub use veyveytool_core::config;
 pub use veyveytool_core::domain;
@@ -42,6 +44,10 @@ struct Open {
     /// Simulate an attached game so the full UI can be explored without one.
     #[arg(long)]
     mock: bool,
+    /// Open "Bosses & AI" on this enemy (model id like c2240 or a name).
+    #[cfg(feature = "inspector")]
+    #[arg(long)]
+    enemy: Option<String>,
 }
 
 #[derive(Subcommand)]
@@ -71,6 +77,23 @@ enum Command {
     Keybind {
         #[command(subcommand)]
         action: keybind::Action,
+    },
+    /// Inspect, list and extract FromSoftware BDT archives (a cross-platform
+    /// Rust port of nuxe), e.g. `veyveytool unpack extract <game-dir> /chr/c2240.anibnd.dcx -o out`.
+    #[cfg(feature = "unpacker")]
+    Unpack {
+        #[command(subcommand)]
+        action: veyveytool_unpacker::cli::Action,
+    },
+    /// Boss and enemy AI (decompiled), acts, attacks and animation events read
+    /// straight from an installed game, e.g. `veyveytool inspect dsr c2240`.
+    #[cfg(feature = "inspector")]
+    Inspect(tools::Inspect),
+    /// Export, import or list strategy notes.
+    #[cfg(feature = "inspector")]
+    Notes {
+        #[command(subcommand)]
+        action: tools::NotesAction,
     },
 }
 
@@ -207,6 +230,14 @@ fn main() -> anyhow::Result<()> {
             action: HotkeysCommand::Listen,
         }) => veyveytool_core::desktop_hotkeys::listen_blocking(),
         Some(Command::Agent { step }) => agent(step),
+        #[cfg(feature = "unpacker")]
+        Some(Command::Unpack { action }) => {
+            veyveytool_unpacker::cli::run(veyveytool_unpacker::cli::Command { action })
+        }
+        #[cfg(feature = "inspector")]
+        Some(Command::Inspect(args)) => tools::inspect(args),
+        #[cfg(feature = "inspector")]
+        Some(Command::Notes { action }) => tools::notes(action),
         Some(Command::GameActions {
             action: GameCommand::List { game },
         }) => {
@@ -251,7 +282,11 @@ fn main() -> anyhow::Result<()> {
                     feature.label()
                 );
             }
-            Ok(app::run(tab, game, open.feature, open.mock)?)
+            #[cfg(feature = "inspector")]
+            let enemy = open.enemy.clone();
+            #[cfg(not(feature = "inspector"))]
+            let enemy: Option<String> = None;
+            Ok(app::run(tab, game, open.feature, open.mock, enemy)?)
         }
     }
 }

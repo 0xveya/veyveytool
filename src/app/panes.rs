@@ -669,6 +669,10 @@ impl Desktop {
             Pane::Map(veyveytool_core::workspace::MapPane::Detail) => {
                 self.map_detail(context, window, cx)
             }
+            #[cfg(feature = "inspector")]
+            Pane::Inspector(kind) => self.inspector_pane(context, kind, window, cx),
+            #[cfg(not(feature = "inspector"))]
+            Pane::Inspector(_) => muted("Built without the inspector feature.").into_any_element(),
             _ => muted("Pane opened in a separate window.").into_any_element(),
         };
         let slot = Slot::pane(context, pane);
@@ -1751,11 +1755,35 @@ impl Desktop {
                         .act_name(context.game, &enemy, act)
                         .map(|name| format!("Act {act} · {name}"))
                         .unwrap_or_else(|| format!("Repeat Act {act}"));
-                    view = view.child(
-                        div()
+                    #[cfg(feature = "inspector")]
+                    let title = match self.inspector_attacks(battle_id, act, cx) {
+                        Some(attacks) if !attacks.is_empty() => format!("{title} · {attacks}"),
+                        _ => title,
+                    };
+                    #[cfg(feature = "inspector")]
+                    let ai_link = self
+                        .icon_button(
+                            format!("act-ai-{act}"),
+                            "flow",
+                            "Open this act's AI, attacks and notes in Bosses & AI",
+                            Action::Inspector(super::inspector::InspectorAction::OpenBattle(
+                                battle_id,
+                                Some(act),
+                            )),
+                            true,
+                            cx,
+                        )
+                        .small();
+                    view =
+                        view.child(
+                            row()
+                                .w_full()
+                                .flex_shrink_0()
+                                .gap_1()
+                                .child({
+                                    div()
                             .id(SharedString::from(format!("act-row-{act}")))
-                            .flex_shrink_0()
-                            .w_full()
+                            .flex_1()
                             .on_mouse_down(
                                 MouseButton::Right,
                                 cx.listener(move |this, _, window, cx| {
@@ -1780,8 +1808,19 @@ impl Desktop {
                                 .w_full()
                                 .tooltip("Right-click to name this Act")
                                 .selected(target.repeating_act == Some(act)),
-                            ),
-                    );
+                            )
+                                })
+                                .children({
+                                    #[cfg(feature = "inspector")]
+                                    {
+                                        Some(ai_link)
+                                    }
+                                    #[cfg(not(feature = "inspector"))]
+                                    {
+                                        None::<Button>
+                                    }
+                                }),
+                        );
                 }
             }
             TargetPanel::Activity => {
@@ -1844,7 +1883,7 @@ impl Desktop {
         content(view)
     }
     /// Inline editor for an act name, shown while that act is being named.
-    fn act_editor(
+    pub(super) fn act_editor(
         &mut self,
         context: FeatureContext,
         enemy: &str,

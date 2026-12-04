@@ -9,6 +9,19 @@ reusable crates, so a fork can replace the UI:
   workspaces over any pane type, and compact `vey1:` share codes.
 - [veyveytool-hotkeys](crates/hotkeys): desktop detection and global hotkey
   registration for niri, Hyprland, KDE Plasma, GNOME and Windows.
+- [veyveytool-formats](crates/formats): DCX (deflate and pure-Rust Oodle
+  Kraken) and BND3/BND4 binders.
+- [veyveytool-unpacker](crates/unpacker): a cross-platform Rust port of
+  [nuxe](https://github.com/0xveya/Nuxe) for BHD5/BDT archives (RSA headers,
+  AES payloads, BinderKeys dictionaries, selective unpacking).
+- [veyveytool-luadec](crates/luadec): a Lua 5.0 decompiler for DS1/DSR, DS3 and
+  Elden Ring AI scripts, with control-flow graphs for flowcharts.
+- [veyveytool-tae](crates/tae): TAE animation events (hitboxes, i-frames,
+  cancel windows) for DS1 through Elden Ring.
+- [veyveytool-inspector](crates/inspector): installed-game discovery and the
+  boss/enemy catalog: AI scripts, acts, attacks and animations per model.
+- [veyveytool-notes](crates/notes): strategy notes with `[[attack:3000]]`
+  references, images, videos and shareable bundles.
 
 Build with mise and GCC. Cargo fetches the pinned
 [gubtool-fork](https://github.com/0xveya/gubtool-fork) revision over SSH using your
@@ -136,6 +149,85 @@ Target activity shows the target's last act. Use **Name** to give it a name;
 names are saved per game and enemy for every game (Dark Souls Remastered also
 lists all of a target's acts, as before). **Copy share code** and **Paste from
 clipboard** swap act names with friends; pasted names never overwrite yours.
+
+## Bosses & AI
+
+**Bosses & AI** (Practice) reads an installed game directly, without unpacking
+it: Dark Souls Remastered from its loose files, Dark Souls II SotFS, Dark Souls
+III and Elden Ring through single-file reads from their encrypted archives.
+Steam libraries are found on Linux, Windows and macOS.
+
+- **Bosses and enemies**: every character model, bosses first, with names and
+  battle script ids. The toolbar search filters by name or `c2240`.
+- **AI flowchart**: the boss's battle scripts decompiled (DS1, DS3 and Elden Ring
+  AI is Lua 5.0). Pick a function (Activate, Act01…, Interrupt) to see its
+  control flow as boxes with yes/no branches, or switch to **Pseudo-Lua**.
+  Sub-goals in other scripts (DS3's `Gunda_battle.lua`) are followed. Attack
+  lines are orange; click one to open its timeline.
+- **Acts**: each `ActNN` with the attacks it queues. **Name** uses the same act
+  names as Target activity, **Practice** makes the locked-on DSR target repeat
+  the act, **Note** starts a note on it. In Target activity each DSR act shows
+  its attacks and an AI button that opens it here.
+- **Attack timeline**: the animation's events on lanes (hitbox, projectile,
+  invincibility, hyper armor, parry, cancel windows, movement) with frame
+  numbers, playback and frame stepping.
+- **Strategy notes**: notes on a boss, act or attack. Link with
+  `[[attack:3000]]`, `[[attack:c2240:3000]]`, `[[act:224000:1]]`,
+  `[[boss:c2240]]`, `[[image:1]]` and `[[video:1@1:23]]`; links are clickable and
+  count as attachments. Add images (path, or paste from the clipboard) and
+  videos (URL or file, with a start time; local files open in mpv when
+  available). The copy button exports a JSON bundle with images embedded and
+  copies its path; the paste button imports a bundle path or JSON from the
+  clipboard. Notes live in `strategy-notes.json` and `notes-media/` in the
+  config folder.
+
+Jump straight to an enemy with
+`veyveytool open --game dark-souls-1 --feature inspector --enemy capra`.
+
+```nu
+veyveytool inspect dsr                      # bosses, model ids, battle ids
+veyveytool inspect er margit                # acts and the attacks they queue
+veyveytool inspect dsr c2240 --source       # pseudo-Lua for every function
+veyveytool inspect dsr c2240 --animation 3004   # event frames of one attack
+veyveytool inspect ds3 gundyr --json
+veyveytool notes export --game dsr notes.json
+veyveytool notes import notes.json
+```
+
+## Unpacking archives
+
+`veyveytool unpack` is a cross-platform Rust port of nuxe. It reads DS1 PTDE,
+DS2/SotFS, DS3, Sekiro and Elden Ring archives with BinderKeys' keys and
+filename dictionaries (bundled; `--keys DIR` uses a BinderKeys checkout). DS2
+prefers the `.pem` files it ships. Outputs keep their real paths; unknown
+entries go to `_unknown/`.
+
+```nu
+veyveytool unpack inspect "<game dir>"                    # archives, coverage
+veyveytool unpack list "<game dir>" -f "/chr/c2130*"      # names, hashes, sizes
+veyveytool unpack extract "<game dir>" /chr/c2130.anibnd.dcx -o out --decompress
+veyveytool unpack unpack "<game dir>" -o out -f "/script/*"   # selective
+veyveytool unpack unpack "<game dir>" -o out --archive Data1 --jobs 8
+```
+
+Extraction is parallel, writes through temporary files, never writes outside
+the output folder or into the game, and refuses to overwrite without
+`--replace`. DS3's `Data0` has no public key and is reported as skipped.
+
+## Build features
+
+Everything new is behind Cargo features (all on by default):
+
+| Feature | What it adds |
+|---|---|
+| `inspector` | Bosses & AI, `veyveytool inspect`, `veyveytool notes` |
+| `unpacker` | `veyveytool unpack` and archived games in the inspector (without it only DSR's loose files) |
+| `oodle` | pure-Rust Oodle Kraken for Sekiro/Elden Ring files |
+| `bundled-keys` | BinderKeys keys and dictionaries in the binary (~1 MB) |
+
+`cargo build --no-default-features --features inspector` builds a DSR-only
+inspector without archive support; `mise run check:features` checks every
+combination.
 
 ## Global hotkeys
 
