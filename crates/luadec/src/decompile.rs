@@ -308,6 +308,45 @@ impl<'a> Ctx<'a> {
         }
     }
 
+    /// Whether register `reg` is read after `pc` before anything writes it
+    /// (a linear scan: good enough to keep values conditions consume).
+    fn read_later(&self, reg: usize, pc: usize) -> bool {
+        let rk = |x: usize| x < MAXSTACK && x == reg;
+        for ins in self.ins.iter().skip(pc + 1) {
+            let (a, b, c) = (ins.a, ins.b, ins.c);
+            let (reads, writes) = match ins.op {
+                Op::Move | Op::Unm | Op::Not => (b == reg, a == reg),
+                Op::LoadK
+                | Op::LoadBool
+                | Op::GetUpval
+                | Op::GetGlobal
+                | Op::NewTable
+                | Op::Closure => (false, a == reg),
+                Op::LoadNil => (false, (a..=b).contains(&reg)),
+                Op::GetTable => (b == reg || rk(c), a == reg),
+                Op::SetGlobal | Op::SetUpval => (a == reg, false),
+                Op::SetTable => (a == reg || rk(b) || rk(c), false),
+                Op::SelfOp => (b == reg, a == reg || a + 1 == reg),
+                Op::Add | Op::Sub | Op::Mul | Op::Div | Op::Pow => (rk(b) || rk(c), a == reg),
+                Op::Concat => ((b..=c).contains(&reg), a == reg),
+                Op::Eq | Op::Lt | Op::Le => (rk(b) || rk(c), false),
+                Op::Test => (b == reg, false),
+                Op::Call | Op::TailCall => (reg >= a && (b == 0 || reg < a + b), reg >= a),
+                Op::Return => (reg >= a && (b == 0 || reg + 1 < a + b), false),
+                Op::ForLoop => ((a..=a + 2).contains(&reg), (a..=a + 2).contains(&reg)),
+                Op::SetList | Op::SetListO => (reg >= a, false),
+                _ => (false, false),
+            };
+            if reads {
+                return true;
+            }
+            if writes {
+                return false;
+            }
+        }
+        false
+    }
+
     fn graph(&self) -> (Graph, HashMap<usize, String>) {
         let n = self.ins.len();
         let mut leaders = BTreeSet::from([0usize]);
@@ -475,6 +514,31 @@ impl Sim<'_, '_> {
                 val,
                 used: false,
                 call,
+            },
+        );
+    }
+
+    /// A call result a condition reads that later code reads again
+    /// (`if GetDist() <= 10 then if 3 <= R3`): name it first, so both see
+    /// one value.
+    fn bind_live(&mut self, reg: usize, pc: usize) {
+        if reg >= MAXSTACK || self.ctx.local_at(reg, pc).is_some() {
+            return;
+        }
+        let Some(slot) = self.regs.get(&reg) else {
+            return;
+        };
+        if !slot.call || !self.ctx.read_later(reg, pc) {
+            return;
+        }
+        let text = self.render(&slot.val.clone()).0;
+        self.emit(format!("R{reg} = {text}"));
+        self.regs.insert(
+            reg,
+            Slot {
+                val: Val::Expr(format!("R{reg}"), ATOM),
+                used: true,
+                call: false,
             },
         );
     }
@@ -703,6 +767,8 @@ impl Sim<'_, '_> {
                     return self.finish(Exit::Goto(block_of(target.min(n.saturating_sub(1)))));
                 }
                 Op::Eq | Op::Lt | Op::Le => {
+                    self.bind_live(b, pc);
+                    self.bind_live(c, pc);
                     let l = paren(self.rk(b, pc), CMP + 1);
                     let r = paren(self.rk(c, pc), CMP + 1);
                     let sym = match (ins.op, a != 0) {
@@ -716,6 +782,7 @@ impl Sim<'_, '_> {
                     return self.branch(format!("{l} {sym} {r}"), pc, block_of, n);
                 }
                 Op::Test => {
+                    self.bind_live(b, pc);
                     let v = self.read(b, pc);
                     let cond = if c == 0 {
                         v.0
