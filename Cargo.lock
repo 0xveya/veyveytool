@@ -7915,6 +7915,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "veyveytool-notes"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "base64",
+ "serde",
+ "serde_json",
+ "tempfile",
+]
+
+[[package]]
 name = "veyveytool-tae"
 version = "0.1.0"
 dependencies = [

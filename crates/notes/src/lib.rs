@@ -1,0 +1,606 @@
+//! Strategy notes for bosses and their attacks.
+//!
+//! A [`Note`] belongs to one game and is attached to any number of
+//! [`Target`]s: a boss (model id), one of its attacks (animation id) or an AI
+//! act. Its text can reference attacks, acts, bosses and its own media with
+//! `[[...]]` links (see [`Reference`]), and it can carry images and videos
+//! with timestamps. Notes travel as JSON [`Bundle`]s with images embedded.
+use anyhow::{Context, Result, bail, ensure};
+use base64::Engine as _;
+use serde::{Deserialize, Serialize};
+use std::path::{Path, PathBuf};
+
+/// What a note is about.
+#[derive(Clone, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
+#[serde(tag = "kind", rename_all = "kebab-case")]
+pub enum Target {
+    /// A boss or enemy by model id (`c2240` = 2240).
+    Boss { chr: u32 },
+    /// One attack: the animation the AI plays (`a00_3000` = 3000).
+    Attack { chr: u32, animation: u32 },
+    /// An AI act (battle id and act number, as in the target view).
+    Act { battle_id: u32, act: u32 },
+}
+
+impl Target {
+    pub fn chr(&self) -> Option<u32> {
+        match self {
+            Self::Boss { chr } | Self::Attack { chr, .. } => Some(*chr),
+            Self::Act { battle_id, .. } => Some(battle_id / 100),
+        }
+    }
+
+    pub fn label(&self) -> String {
+        match self {
+            Self::Boss { chr } => format!("c{chr:04}"),
+            Self::Attack { chr, animation } => format!("c{chr:04} attack {animation}"),
+            Self::Act { battle_id, act } => format!("{battle_id} act {act}"),
+        }
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(tag = "kind", rename_all = "kebab-case")]
+pub enum Media {
+    /// An image on disk (absolute, or relative to the media folder).
+    Image {
+        path: String,
+        #[serde(default, skip_serializing_if = "String::is_empty")]
+        caption: String,
+    },
+    /// A video URL or file, optionally starting at a timestamp.
+    Video {
+        source: String,
+        #[serde(default)]
+        start: u32,
+        #[serde(default, skip_serializing_if = "String::is_empty")]
+        caption: String,
+    },
+}
+
+impl Media {
+    pub fn caption(&self) -> &str {
+        match self {
+            Self::Image { caption, .. } | Self::Video { caption, .. } => caption,
+        }
+    }
+
+    /// Where to open a video at its start time: YouTube/Twitch URLs get a
+    /// `t=` parameter; files are returned as-is (players take `--start`).
+    pub fn video_url(&self, at: Option<u32>) -> Option<String> {
+        let Self::Video { source, start, .. } = self else {
+            return None;
+        };
+        let seconds = at.unwrap_or(*start);
+        if seconds == 0 || !source.starts_with("http") {
+            return Some(source.clone());
+        }
+        let joiner = if source.contains('?') { '&' } else { '?' };
+        if source.contains("twitch.tv") {
+            let (h, m, s) = (seconds / 3600, seconds / 60 % 60, seconds % 60);
+            return Some(format!("{source}{joiner}t={h}h{m}m{s}s"));
+        }
+        Some(format!("{source}{joiner}t={seconds}"))
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Note {
+    pub id: u64,
+    /// Game short id (`dsr`, `ds2`, `ds3`, `er`, ...).
+    pub game: String,
+    pub title: String,
+    #[serde(default)]
+    pub body: String,
+    #[serde(default)]
+    pub targets: Vec<Target>,
+    #[serde(default)]
+    pub media: Vec<Media>,
+    #[serde(default)]
+    pub tags: Vec<String>,
+    /// Unix seconds.
+    #[serde(default)]
+    pub updated: u64,
+}
+
+impl Note {
+    pub fn references(&self) -> Vec<Reference> {
+        references(&self.body)
+    }
+
+    pub fn is_about(&self, target: &Target) -> bool {
+        self.targets.contains(target)
+            || self
+                .references()
+                .iter()
+                .any(|r| r.target(self.boss()).as_ref() == Some(target))
+    }
+
+    /// The boss this note is mainly about, if any.
+    pub fn boss(&self) -> Option<u32> {
+        self.targets.iter().find_map(Target::chr)
+    }
+
+    /// Whether the note is attached to or mentions this boss at all.
+    pub fn about_boss(&self, chr: u32) -> bool {
+        self.targets.iter().any(|t| t.chr() == Some(chr))
+            || self
+                .references()
+                .iter()
+                .any(|r| r.target(self.boss()).and_then(|t| t.chr()) == Some(chr))
+    }
+}
+
+/// A `[[...]]` link in a note body.
+///
+/// - `[[attack:3000]]` (this note's boss) or `[[attack:c2240:3000]]`
+/// - `[[act:224000:1]]`, `[[boss:c2240]]`
+/// - `[[image:1]]`, `[[video:1]]`, `[[video:1@1:23]]` (media are 1-based)
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Reference {
+    /// Byte range of the whole `[[...]]` in the body.
+    pub span: std::ops::Range<usize>,
+    pub kind: ReferenceKind,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum ReferenceKind {
+    Attack { chr: Option<u32>, animation: u32 },
+    Act { battle_id: u32, act: u32 },
+    Boss { chr: u32 },
+    Image { index: usize },
+    Video { index: usize, at: Option<u32> },
+}
+
+impl Reference {
+    /// The target this link points at, resolving `[[attack:N]]` against the
+    /// note's boss.
+    pub fn target(&self, boss: Option<u32>) -> Option<Target> {
+        match &self.kind {
+            ReferenceKind::Attack { chr, animation } => Some(Target::Attack {
+                chr: chr.or(boss)?,
+                animation: *animation,
+            }),
+            ReferenceKind::Act { battle_id, act } => Some(Target::Act {
+                battle_id: *battle_id,
+                act: *act,
+            }),
+            ReferenceKind::Boss { chr } => Some(Target::Boss { chr: *chr }),
+            _ => None,
+        }
+    }
+
+    pub fn label(&self) -> String {
+        match &self.kind {
+            ReferenceKind::Attack {
+                chr: Some(chr),
+                animation,
+            } => format!("c{chr:04} · {animation}"),
+            ReferenceKind::Attack { animation, .. } => format!("attack {animation}"),
+            ReferenceKind::Act { act, .. } => format!("act {act}"),
+            ReferenceKind::Boss { chr } => format!("c{chr:04}"),
+            ReferenceKind::Image { index } => format!("image {index}"),
+            ReferenceKind::Video {
+                index,
+                at: Some(at),
+            } => format!("video {index} @ {}", timestamp(*at)),
+            ReferenceKind::Video { index, .. } => format!("video {index}"),
+        }
+    }
+}
+
+fn chr(text: &str) -> Option<u32> {
+    text.trim().trim_start_matches(['c', 'C']).parse().ok()
+}
+
+/// `83`, `1:23` or `1:02:03` -> seconds.
+pub fn parse_timestamp(text: &str) -> Option<u32> {
+    text.trim()
+        .split(':')
+        .try_fold(0u32, |acc, part| Some(acc * 60 + part.parse::<u32>().ok()?))
+}
+
+pub fn timestamp(seconds: u32) -> String {
+    if seconds >= 3600 {
+        format!(
+            "{}:{:02}:{:02}",
+            seconds / 3600,
+            seconds / 60 % 60,
+            seconds % 60
+        )
+    } else {
+        format!("{}:{:02}", seconds / 60, seconds % 60)
+    }
+}
+
+pub fn references(body: &str) -> Vec<Reference> {
+    let mut out = Vec::new();
+    let mut from = 0;
+    while let Some(open) = body[from..].find("[[").map(|i| i + from) {
+        let Some(close) = body[open..].find("]]").map(|i| i + open) else {
+            break;
+        };
+        let inner = &body[open + 2..close];
+        let parts: Vec<&str> = inner.split(':').collect();
+        let kind = match parts.as_slice() {
+            ["attack", anim] => anim
+                .trim()
+                .parse()
+                .ok()
+                .map(|animation| ReferenceKind::Attack {
+                    chr: None,
+                    animation,
+                }),
+            ["attack", c, anim] => {
+                anim.trim()
+                    .parse()
+                    .ok()
+                    .map(|animation| ReferenceKind::Attack {
+                        chr: chr(c),
+                        animation,
+                    })
+            }
+            ["act", battle, act] => battle
+                .trim()
+                .parse()
+                .ok()
+                .zip(act.trim().parse().ok())
+                .map(|(battle_id, act)| ReferenceKind::Act { battle_id, act }),
+            ["boss", c] => chr(c).map(|chr| ReferenceKind::Boss { chr }),
+            ["image", i] => i
+                .trim()
+                .parse()
+                .ok()
+                .map(|index| ReferenceKind::Image { index }),
+            ["video", rest @ ..] => {
+                let rest = rest.join(":");
+                let (index, at) = match rest.split_once('@') {
+                    Some((i, t)) => (i.trim().parse().ok(), parse_timestamp(t)),
+                    None => (rest.trim().parse().ok(), None),
+                };
+                index.map(|index| ReferenceKind::Video { index, at })
+            }
+            _ => None,
+        };
+        if let Some(kind) = kind {
+            out.push(Reference {
+                span: open..close + 2,
+                kind,
+            });
+        }
+        from = close + 2;
+    }
+    out
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct NoteBook {
+    #[serde(default)]
+    pub notes: Vec<Note>,
+}
+
+impl NoteBook {
+    pub fn next_id(&self) -> u64 {
+        let now = now();
+        let max = self.notes.iter().map(|n| n.id).max().unwrap_or(0);
+        now.max(max + 1)
+    }
+
+    pub fn create(&mut self, game: &str, title: &str, targets: Vec<Target>) -> u64 {
+        let id = self.next_id();
+        self.notes.push(Note {
+            id,
+            game: game.to_owned(),
+            title: title.to_owned(),
+            body: String::new(),
+            targets,
+            media: Vec::new(),
+            tags: Vec::new(),
+            updated: now(),
+        });
+        id
+    }
+
+    pub fn get(&self, id: u64) -> Option<&Note> {
+        self.notes.iter().find(|n| n.id == id)
+    }
+
+    pub fn edit(&mut self, id: u64, change: impl FnOnce(&mut Note)) -> bool {
+        match self.notes.iter_mut().find(|n| n.id == id) {
+            Some(note) => {
+                change(note);
+                note.updated = now();
+                true
+            }
+            None => false,
+        }
+    }
+
+    pub fn remove(&mut self, id: u64) -> Option<Note> {
+        let index = self.notes.iter().position(|n| n.id == id)?;
+        Some(self.notes.remove(index))
+    }
+
+    /// Notes of `game` attached to or mentioning `target`, newest first.
+    pub fn about<'a>(
+        &'a self,
+        game: &'a str,
+        target: &'a Target,
+    ) -> impl Iterator<Item = &'a Note> + 'a {
+        let mut notes: Vec<&Note> = self
+            .notes
+            .iter()
+            .filter(move |n| n.game == game && n.is_about(target))
+            .collect();
+        notes.sort_by_key(|n| std::cmp::Reverse(n.updated));
+        notes.into_iter()
+    }
+
+    /// Notes of `game` touching boss `chr` in any way, newest first.
+    pub fn for_boss(&self, game: &str, chr: u32) -> Vec<&Note> {
+        let mut notes: Vec<&Note> = self
+            .notes
+            .iter()
+            .filter(|n| n.game == game && n.about_boss(chr))
+            .collect();
+        notes.sort_by_key(|n| std::cmp::Reverse(n.updated));
+        notes
+    }
+
+    /// Bundle `ids` (all notes when empty) with their images embedded.
+    pub fn export(&self, ids: &[u64], media_dir: &Path) -> Result<Bundle> {
+        let notes: Vec<Note> = self
+            .notes
+            .iter()
+            .filter(|n| ids.is_empty() || ids.contains(&n.id))
+            .cloned()
+            .collect();
+        let mut files = Vec::new();
+        for note in &notes {
+            for media in &note.media {
+                if let Media::Image { path, .. } = media {
+                    let real = resolve(media_dir, path);
+                    if files.iter().any(|f: &EmbeddedFile| f.path == *path) {
+                        continue;
+                    }
+                    match std::fs::read(&real) {
+                        Ok(bytes) if bytes.len() <= MAX_EMBED => files.push(EmbeddedFile {
+                            path: path.clone(),
+                            data: base64::engine::general_purpose::STANDARD.encode(bytes),
+                        }),
+                        _ => {}
+                    }
+                }
+            }
+        }
+        Ok(Bundle {
+            format: BUNDLE_FORMAT.into(),
+            version: 1,
+            notes,
+            files,
+        })
+    }
+
+    /// Merge a bundle. Images are written into `media_dir`; notes whose id
+    /// already exists are kept if unchanged, replaced if the import is newer,
+    /// and otherwise added as a copy. Returns how many notes were added or
+    /// updated.
+    pub fn import(&mut self, bundle: Bundle, media_dir: &Path) -> Result<usize> {
+        ensure!(
+            bundle.format == BUNDLE_FORMAT,
+            "not a veyveytool notes bundle"
+        );
+        ensure!(
+            bundle.version <= 1,
+            "bundle version {} is newer than this build",
+            bundle.version
+        );
+        let mut renamed = std::collections::HashMap::new();
+        if !bundle.files.is_empty() {
+            std::fs::create_dir_all(media_dir)
+                .with_context(|| format!("create {}", media_dir.display()))?;
+        }
+        for file in &bundle.files {
+            let bytes = base64::engine::general_purpose::STANDARD
+                .decode(&file.data)
+                .context("decode embedded image")?;
+            let name = Path::new(&file.path)
+                .file_name()
+                .and_then(|n| n.to_str())
+                .filter(|n| !n.is_empty() && !n.starts_with('.'))
+                .unwrap_or("image.png");
+            let mut target = media_dir.join(name);
+            let mut n = 1;
+            while target.exists()
+                && std::fs::read(&target).ok().as_deref() != Some(bytes.as_slice())
+            {
+                target = media_dir.join(format!("{n}-{name}"));
+                n += 1;
+            }
+            std::fs::write(&target, &bytes)
+                .with_context(|| format!("write {}", target.display()))?;
+            renamed.insert(
+                file.path.clone(),
+                target
+                    .file_name()
+                    .unwrap_or_default()
+                    .to_string_lossy()
+                    .into_owned(),
+            );
+        }
+        let mut changed = 0;
+        for mut note in bundle.notes {
+            for media in &mut note.media {
+                if let Media::Image { path, .. } = media
+                    && let Some(local) = renamed.get(path)
+                {
+                    *path = local.clone();
+                }
+            }
+            match self.notes.iter_mut().find(|n| n.id == note.id) {
+                Some(existing) if *existing == note => {}
+                Some(existing) if note.updated > existing.updated => {
+                    *existing = note;
+                    changed += 1;
+                }
+                Some(_) => {
+                    note.id = self.next_id();
+                    note.title = format!("{} (imported)", note.title);
+                    self.notes.push(note);
+                    changed += 1;
+                }
+                None => {
+                    self.notes.push(note);
+                    changed += 1;
+                }
+            }
+        }
+        Ok(changed)
+    }
+}
+
+const BUNDLE_FORMAT: &str = "veyveytool-notes";
+const MAX_EMBED: usize = 8 * 1024 * 1024;
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct Bundle {
+    pub format: String,
+    pub version: u32,
+    pub notes: Vec<Note>,
+    #[serde(default)]
+    pub files: Vec<EmbeddedFile>,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct EmbeddedFile {
+    pub path: String,
+    /// Base64 of the file bytes.
+    pub data: String,
+}
+
+impl Bundle {
+    pub fn to_json(&self) -> Result<String> {
+        Ok(serde_json::to_string_pretty(self)?)
+    }
+    pub fn from_json(text: &str) -> Result<Self> {
+        let bundle: Self = serde_json::from_str(text).context("read notes bundle")?;
+        if bundle.format != BUNDLE_FORMAT {
+            bail!("not a veyveytool notes bundle");
+        }
+        Ok(bundle)
+    }
+}
+
+/// An image path relative to the media folder, or absolute.
+pub fn resolve(media_dir: &Path, path: &str) -> PathBuf {
+    let p = Path::new(path);
+    if p.is_absolute() {
+        p.to_path_buf()
+    } else {
+        media_dir.join(p)
+    }
+}
+
+fn now() -> u64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |d| d.as_secs())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn parses_references() {
+        let refs = references(
+            "Roll [[attack:3000]] late, then [[video:1@1:23]]; see [[act:224000:1]] and [[boss:c2240]] [[nope]]",
+        );
+        assert_eq!(refs.len(), 4);
+        assert_eq!(
+            refs[0].kind,
+            ReferenceKind::Attack {
+                chr: None,
+                animation: 3000
+            }
+        );
+        assert_eq!(
+            refs[1].kind,
+            ReferenceKind::Video {
+                index: 1,
+                at: Some(83)
+            }
+        );
+        assert_eq!(
+            refs[0].target(Some(2240)),
+            Some(Target::Attack {
+                chr: 2240,
+                animation: 3000
+            })
+        );
+        assert_eq!(refs[3].kind, ReferenceKind::Boss { chr: 2240 });
+        assert_eq!(
+            &"Roll [[attack:3000]]"[refs[0].span.clone()],
+            "[[attack:3000]]"
+        );
+    }
+
+    #[test]
+    fn notes_find_targets_through_references() {
+        let mut book = NoteBook::default();
+        let id = book.create("dsr", "Capra", vec![Target::Boss { chr: 2240 }]);
+        book.edit(id, |n| {
+            n.body = "Jump slam [[attack:3004]] is delayed".into()
+        });
+        let attack = Target::Attack {
+            chr: 2240,
+            animation: 3004,
+        };
+        assert_eq!(book.about("dsr", &attack).count(), 1);
+        assert_eq!(book.for_boss("dsr", 2240).len(), 1);
+        assert_eq!(book.about("ds3", &attack).count(), 0);
+    }
+
+    #[test]
+    fn bundles_round_trip_with_images() {
+        let src = tempfile::tempdir().unwrap();
+        let dst = tempfile::tempdir().unwrap();
+        std::fs::write(src.path().join("roll.png"), b"\x89PNG fake").unwrap();
+        let mut book = NoteBook::default();
+        let id = book.create("dsr", "Capra", vec![Target::Boss { chr: 2240 }]);
+        book.edit(id, |n| {
+            n.media.push(Media::Image {
+                path: "roll.png".into(),
+                caption: "dodge left".into(),
+            });
+            n.media.push(Media::Video {
+                source: "https://youtu.be/x".into(),
+                start: 83,
+                caption: String::new(),
+            });
+        });
+        let json = book.export(&[], src.path()).unwrap().to_json().unwrap();
+        let mut other = NoteBook::default();
+        assert_eq!(
+            other
+                .import(Bundle::from_json(&json).unwrap(), dst.path())
+                .unwrap(),
+            1
+        );
+        assert_eq!(
+            std::fs::read(dst.path().join("roll.png")).unwrap(),
+            b"\x89PNG fake"
+        );
+        assert_eq!(
+            other.notes[0].media[1].video_url(None).unwrap(),
+            "https://youtu.be/x?t=83"
+        );
+        // Importing the same bundle again changes nothing.
+        assert_eq!(
+            other
+                .import(Bundle::from_json(&json).unwrap(), dst.path())
+                .unwrap(),
+            0
+        );
+    }
+}

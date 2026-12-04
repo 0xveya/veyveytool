@@ -25,6 +25,7 @@ members = [
     "crates/tae",
     "crates/luadec",
     "crates/inspector",
+    "crates/notes",
 ]
 resolver = "3"
 
