@@ -9,3 +9,6 @@ description = "Fight overview from decompiled FromSoftware battle AI: act odds f
 [dependencies]
 serde = { version = "1", features = ["derive"] }
 veyveytool-luadec = { path = "../luadec" }
+
+[dev-dependencies]
+veyveytool-formats = { path = "../formats" }

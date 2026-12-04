@@ -15,6 +15,9 @@
 mod eval;
 pub mod expr;
 pub mod human;
+mod tree;
+
+pub use tree::{ActNode, Phase, Range, Side, State, Tree};
 
 use eval::{Interp, Val};
 use serde::Serialize;
@@ -243,18 +246,33 @@ impl Fight {
             }
         }
         let calls_battle = |f: &FunctionView| {
-            f.graph
-                .blocks
-                .iter()
-                .flat_map(|b| &b.stmts)
-                .any(|s| s.text.contains("Battle_Activate("))
+            // The main chunk only defines functions named `…Battle_Activate`.
+            f.depth > 0
+                && f.graph
+                    .blocks
+                    .iter()
+                    .flat_map(|b| &b.stmts)
+                    .any(|s| s.text.contains("Battle_Activate("))
         };
+        // Older scripts (Dark Souls' Gwyn, Gaping Dragon) roll and call
+        // their act functions directly instead.
+        let calls_acts = |f: &FunctionView| {
+            f.graph.blocks.iter().flat_map(|b| &b.stmts).any(|s| {
+                let call = s.text.split('(').next().unwrap_or("").trim();
+                act_number(call).is_some() && !call.contains(':')
+            })
+        };
+        let is_activate =
+            |f: &FunctionView| f.name.ends_with("_Activate") || f.name.ends_with(".Activate");
         let activate = functions
             .iter()
-            .position(|f| {
-                (f.name.ends_with("_Activate") || f.name.ends_with(".Activate")) && calls_battle(f)
-            })
-            .or_else(|| functions.iter().position(calls_battle));
+            .position(|f| is_activate(f) && calls_battle(f))
+            .or_else(|| functions.iter().position(calls_battle))
+            .or_else(|| {
+                functions
+                    .iter()
+                    .position(|f| is_activate(f) && calls_acts(f))
+            });
         let weights = activate.and_then(|a| {
             functions[a]
                 .graph

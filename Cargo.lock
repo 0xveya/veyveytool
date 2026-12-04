@@ -7891,6 +7891,7 @@ name = "veyveytool-fight"
 version = "0.1.0"
 dependencies = [
  "serde",
+ "veyveytool-formats",
  "veyveytool-luadec",
 ]
 

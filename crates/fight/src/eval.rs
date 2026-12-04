@@ -531,6 +531,15 @@ impl Interp<'_> {
                 path.battle = Some(battle);
                 Val::Nil
             }
+            // A direct call to an act function: this path picks that act.
+            n if crate::act_number(n).is_some() && !n.contains(':') && !n.contains('.') => {
+                let act = crate::act_number(n).unwrap_or(0);
+                let mut battle = Battle::default();
+                battle.weights.insert(act, 1.0);
+                battle.funcs.insert(act, n.to_owned());
+                path.battle = Some(battle);
+                Val::Nil
+            }
             "Approach_Act" | "Approach_and_Attack_Act" | "Approach_Act_Flex" => {
                 let stop = self.num_arg(args, 2, path);
                 let run = match name.as_str() {
