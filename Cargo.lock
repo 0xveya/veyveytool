@@ -7893,6 +7893,19 @@ dependencies = [
 ]
 
 [[package]]
+name = "veyveytool-inspector"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "dirs 6.0.0",
+ "serde",
+ "veyveytool-formats",
+ "veyveytool-luadec",
+ "veyveytool-tae",
+ "veyveytool-unpacker",
+]
+
+[[package]]
 name = "veyveytool-luadec"
 version = "0.1.0"
 dependencies = [

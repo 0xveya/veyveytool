@@ -1,0 +1,19 @@
+//! Select a boss or enemy in an installed game and see its AI and animations
+//! without unpacking the game: files are read loose (DSR) or as single
+//! entries from the encrypted archives (feature `archives`).
+//!
+//! - AI: battle scripts are found by battle id, decompiled with
+//!   `veyveytool-luadec` (Lua 5.0 games) into flowcharts and pseudo-Lua, and
+//!   their `ActNN` functions become [`Act`]s keyed like act names in the
+//!   target view (enemy key = battle id, act = NN).
+//! - Animations: the character's TAE events via `veyveytool-tae`.
+mod catalog;
+pub mod source;
+mod title;
+
+pub use catalog::{Act, Catalog, Enemy, EnemyData, Script, act_number};
+pub use source::Source;
+pub use title::{Title, steam_libraries};
+pub use veyveytool_luadec::{self as luadec, Attack, FunctionView, Graph};
+pub use veyveytool_tae::{self as tae, describe};
+pub use veyveytool_tae::{Animation, Category, Event, Flavor, Tae};

@@ -24,6 +24,7 @@ members = [
     "crates/unpacker",
     "crates/tae",
     "crates/luadec",
+    "crates/inspector",
 ]
 resolver = "3"
 
