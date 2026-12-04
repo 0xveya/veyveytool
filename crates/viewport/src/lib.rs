@@ -231,6 +231,14 @@ impl Rig {
         }
     }
 
+    /// Where the body starts an animation (its first frame, no root
+    /// motion): the follow camera's reference. Not the skeleton's
+    /// reference pose, which some models keep somewhere else entirely
+    /// (Dark Souls III's Ancient Wyvern).
+    pub fn rest_focus(&self, anim: Option<&Animation>) -> Vec3 {
+        self.focus(&self.bones_at(anim, 0.0), Mat4::IDENTITY)
+    }
+
     /// Positions and forward directions of the dummy polys with id `id`.
     pub fn dummy_frames(&self, bones: &[Mat4], id: i16) -> Vec<(Vec3, Vec3)> {
         let skin = |b: i16| {
@@ -420,7 +428,9 @@ impl Camera {
     /// of the enemy's start (follow mode).
     pub fn following(&self, focus: Vec3) -> Self {
         let mut c = *self;
-        c.target += Vec3::new(focus.x, 0.0, -focus.z);
+        // Jumps and leaps lift the view too; the bob of a walk does not.
+        let up = focus.y.signum() * (focus.y.abs() - 0.5).max(0.0);
+        c.target += Vec3::new(focus.x, up, -focus.z);
         c
     }
 

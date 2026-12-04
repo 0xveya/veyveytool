@@ -342,9 +342,7 @@ impl Desktop {
                 let root = chain_root * root_motion(paint_anim.as_deref(), time);
                 let camera = if follow {
                     // Track the body's movement relative to its rest position.
-                    let rest = paint_model
-                        .rig
-                        .focus(&paint_model.rig.bones_at(None, 0.0), glam_identity());
+                    let rest = paint_model.rig.rest_focus(paint_anim.as_deref());
                     let now = paint_model.rig.focus(&bones, root);
                     camera.following(now - rest)
                 } else {
@@ -625,10 +623,6 @@ impl Desktop {
             )
             .into_any_element()
     }
-}
-
-fn glam_identity() -> veyveytool_inspector::model::Mat4 {
-    veyveytool_inspector::model::Mat4::IDENTITY
 }
 
 fn hex3(c: u32) -> [u8; 3] {

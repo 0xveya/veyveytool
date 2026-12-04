@@ -91,7 +91,16 @@ impl Model {
             color,
             launch,
         };
-        for e in events.iter().filter(|e| e.start <= time && time <= e.end) {
+        // Bullets spawn on a frame or two; keep them in view while in flight.
+        const FLIGHT: f32 = 0.6;
+        let end = |e: &veyveytool_tae::Event| {
+            if e.kind == 2 {
+                e.end.max(e.start + FLIGHT)
+            } else {
+                e.end
+            }
+        };
+        for e in events.iter().filter(|e| e.start <= time && time <= end(e)) {
             let (judge, common) = match e.kind {
                 1 => (e.param_i32(2), false),
                 2 => (e.param_i32(2), false),
@@ -128,7 +137,8 @@ impl Model {
                             dmy1: spawn,
                             dmy2: -1,
                             color: [255, 176, 32],
-                            launch: 3.0,
+                            // The line grows as it flies off the spawn point.
+                            launch: 1.0 + 12.0 * (time - e.start).max(0.0),
                         });
                     }
                     // Hits that name their own dummy polys (explosions on the body).
