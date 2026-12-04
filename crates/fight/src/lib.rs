@@ -175,6 +175,9 @@ impl Step {
                 format!("Remembers #{index} = {}", expr::num(*value))
             }
             Step::Observe(effect) => format!("Watches for effect {effect} (combo follow-up)"),
+            Step::Call(name) if name.contains("ActAfter") || name.contains("GetWellSpace") => {
+                "Repositions (after-act spacing)".to_owned()
+            }
             Step::Call(name) => format!("Runs {name}"),
         }
     }
@@ -275,6 +278,17 @@ impl Fight {
         };
         let is_activate =
             |f: &FunctionView| f.name.ends_with("_Activate") || f.name.ends_with(".Activate");
+        // Oldest style (Dark Souls' Sif): `ActNNPer` weights and the attacks
+        // inline in Activate.
+        let picks_inline = |f: &FunctionView| {
+            f.graph.blocks.iter().any(|b| match &b.exit {
+                Exit::Branch { cond, .. } => {
+                    let c = cond.trim_end();
+                    c.ends_with("Per") && c.contains("Act")
+                }
+                _ => false,
+            })
+        };
         let activate = functions
             .iter()
             .position(|f| is_activate(f) && calls_battle(f))
@@ -283,6 +297,11 @@ impl Fight {
                 functions
                     .iter()
                     .position(|f| is_activate(f) && calls_acts(f))
+            })
+            .or_else(|| {
+                functions
+                    .iter()
+                    .position(|f| is_activate(f) && picks_inline(f))
             });
         let weights = activate.and_then(|a| {
             functions[a]
@@ -367,9 +386,20 @@ impl Fight {
         let mut total = 0.0;
         for p in &run.paths {
             total += p.weight;
-            let Some(b) = &p.battle else {
-                none += p.weight;
-                continue;
+            let inline;
+            let b = match (&p.battle, p.inline_act) {
+                (Some(b), _) => b,
+                (None, Some((act, _))) => {
+                    inline = eval::Battle {
+                        weights: [(act, 1.0)].into(),
+                        ..Default::default()
+                    };
+                    &inline
+                }
+                (None, None) => {
+                    none += p.weight;
+                    continue;
+                }
             };
             let sum: f64 = b.weights.values().filter(|w| **w > 0.0).sum();
             if sum <= 0.0 {
@@ -474,6 +504,29 @@ impl Fight {
     pub fn plan(&self, act: u32, sit: &Situation) -> Vec<Outcome> {
         if let Some(f) = self.act_function(act) {
             return self.outcomes(&f.graph, sit);
+        }
+        // Inline picks: the Activate paths that took this act.
+        let run = self.run_activate(sit);
+        let mine: Vec<&eval::Path> = run
+            .paths
+            .iter()
+            .filter(|p| p.battle.is_none() && p.inline_act.map(|a| a.0) == Some(act))
+            .collect();
+        if !mine.is_empty() {
+            let total: f64 = mine.iter().map(|p| p.weight).sum();
+            let mut grouped: Vec<Outcome> = Vec::new();
+            for p in mine {
+                let chance = p.weight / total.max(1e-12);
+                match grouped.iter_mut().find(|o| o.steps == p.steps) {
+                    Some(o) => o.chance += chance,
+                    None => grouped.push(Outcome {
+                        chance,
+                        steps: p.steps.clone(),
+                    }),
+                }
+            }
+            grouped.sort_by(|a, b| b.chance.total_cmp(&a.chance));
+            return grouped;
         }
         if let Some(d) = self.defaults.get(&act) {
             let stop = d.first().and_then(Val::num);

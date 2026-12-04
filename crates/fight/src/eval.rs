@@ -67,6 +67,10 @@ pub struct Path {
     pub steps: Vec<Step>,
     visits: HashMap<usize, u8>,
     pub battle: Option<Battle>,
+    /// Scripts that pick acts inline (`if fate <= Act01Per + Act02Per then
+    /// <attacks>`): the act this path took, and whether it was only the
+    /// final `else`.
+    pub inline_act: Option<(u32, bool)>,
     cooldowns: BTreeMap<String, String>,
     pub done: bool,
 }
@@ -124,6 +128,7 @@ impl Interp<'_> {
             steps: Vec::new(),
             visits: HashMap::new(),
             battle: None,
+            inline_act: None,
             cooldowns: BTreeMap::new(),
             done: false,
         }];
@@ -168,7 +173,19 @@ impl Interp<'_> {
                 }
                 Exit::Branch { cond, yes, no } => {
                     let e = expr::expr(cond);
+                    let inline = Self::inline_act(cond);
                     for (p, mut forked) in self.branch(&e, path) {
+                        if let Some(act) = inline {
+                            match (forked.1, forked.0.inline_act) {
+                                (true, None | Some((_, false))) => {
+                                    forked.0.inline_act = Some((act, true))
+                                }
+                                (false, None | Some((_, false))) => {
+                                    forked.0.inline_act = Some((act + 1, false))
+                                }
+                                _ => {}
+                            }
+                        }
                         if p > 0.0 {
                             forked.0.block = if forked.1 { *yes } else { *no };
                             forked.0.weight *= p;
@@ -183,6 +200,29 @@ impl Interp<'_> {
             assumptions: std::mem::take(&mut self.assumptions),
             incomplete,
         }
+    }
+
+    /// `fate2 <= Act01Per + Act02Per` -> 2: the act an inline pick chain
+    /// selects when this condition holds.
+    fn inline_act(cond: &str) -> Option<u32> {
+        let c = cond.trim().trim_end_matches(')').trim_end();
+        if !c.contains("<=") && !c.contains('<') {
+            return None;
+        }
+        let tail = c.strip_suffix("Per")?;
+        let digits: String = tail
+            .chars()
+            .rev()
+            .take_while(|ch| ch.is_ascii_digit())
+            .collect::<Vec<_>>()
+            .into_iter()
+            .rev()
+            .collect();
+        let before = &tail[..tail.len() - digits.len()];
+        if digits.is_empty() || !before.ends_with("Act") {
+            return None;
+        }
+        digits.parse().ok()
     }
 
     /// Fork `path` on `cond`: `(probability, (path, taken))` for each outcome.
@@ -546,7 +586,10 @@ impl Interp<'_> {
                 path.battle = Some(battle);
                 Val::Nil
             }
-            "Approach_Act" | "Approach_and_Attack_Act" | "Approach_Act_Flex" => {
+            "Approach_Act"
+            | "BusyApproach_Act"
+            | "Approach_and_Attack_Act"
+            | "Approach_Act_Flex" => {
                 let stop = self.num_arg(args, 2, path);
                 let run = match name.as_str() {
                     "Approach_Act_Flex" => self.num_arg(args, 4, path),

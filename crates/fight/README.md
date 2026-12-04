@@ -19,6 +19,7 @@ The fight as a player sees it, from a decompiled battle script:
   tree lists them per state, by distance, chained).
 - `flowchart`: any function rewritten in plain English for the flowchart.
 
-Reads Common_Battle_Activate tables and older scripts that roll and call
-their act functions directly (Dark Souls' Gwyn). Examples:
+Reads Common_Battle_Activate tables, older scripts that roll and call
+their act functions directly (Dark Souls' Gwyn) and the oldest, which pick
+acts inline (`if fate <= Act01Per + Act02Per then <attacks>`, Sif). Examples:
 `fight <script.lua>`, `tree <luabnd> [file filter]`.
