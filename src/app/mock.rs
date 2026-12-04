@@ -104,8 +104,14 @@ impl Mock {
             } else {
                 Vec::new()
             },
-            acts: vec![3000, 3010, 3020],
-            battle_id: Some(1),
+            // DSR: Capra Demon's battle script and act numbers, so the act
+            // list links to real AI in Bosses & AI.
+            acts: if game == Game::DarkSouls1 {
+                vec![1, 2, 4, 7, 8]
+            } else {
+                vec![3000, 3010, 3020]
+            },
+            battle_id: Some(if game == Game::DarkSouls1 { 224000 } else { 1 }),
             repeating_act: None,
             timer: Some(12.4),
             last_act: Some("3010".into()),
