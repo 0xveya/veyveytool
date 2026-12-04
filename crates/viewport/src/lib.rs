@@ -282,11 +282,10 @@ impl Rig {
     /// Model-space matrices of the FLVER bones at `time` (bind pose without
     /// an animation). Root motion is not included.
     pub fn bones_at(&self, anim: Option<&Animation>, time: f32) -> Vec<Mat4> {
+        // The bind pose is the model's own: some skeletons keep their
+        // reference pose elsewhere (Dark Souls III's Ancient Wyvern).
         let hk = match (anim, &self.skeleton) {
             (Some(a), Some(s)) => Some(s.world(&a.pose(s, time))),
-            (None, Some(s)) => {
-                Some(s.world(&s.bones.iter().map(|b| b.reference).collect::<Vec<_>>()))
-            }
             _ => None,
         };
         let Some(hk) = hk else {
@@ -415,12 +414,17 @@ impl Camera {
     pub fn fit(bounds: (Vec3, Vec3)) -> Self {
         let (lo, hi) = bounds;
         let height = (hi.y - lo.y).clamp(1.0, 40.0);
+        // Wide models (wingspans) frame by their width too.
+        let span = height
+            .max((hi.x - lo.x) * 0.35)
+            .max((hi.z - lo.z) * 0.35)
+            .min(60.0);
         // From the side, between the enemy and a player a few meters in
         // front of it (the view's +Z), so lunges stay in frame.
         Self {
             yaw: 1.9,
             pitch: 0.32,
-            distance: (height * 2.6).clamp(8.0, 60.0),
+            distance: (span * 2.6).clamp(8.0, 90.0),
             target: Vec3::new(0.0, height * 0.4, 2.5),
             fov: 0.8,
             ortho: false,
