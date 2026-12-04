@@ -32,12 +32,15 @@ pub struct Inspect {
     /// battle script, as the app's flowchart shows it.
     #[arg(long)]
     pub tree: bool,
+    /// Copy one game file out of the archives (`/morpheme4/chr/c3330.anibnd.dcx`)
+    /// to `--out` or the current folder; a path ending in `/` lists files.
+    #[arg(long)]
+    pub extract: Option<String>,
     /// Render this animation to a PNG contact sheet (8 moments, textures,
     /// hitboxes, follow camera) at `--out` (default `c<chr>-a<anim>.png`).
     #[cfg(feature = "viewer3d")]
     #[arg(long)]
     pub render: Option<u64>,
-    #[cfg(feature = "viewer3d")]
     #[arg(long)]
     pub out: Option<PathBuf>,
 }
@@ -167,6 +170,22 @@ fn check_enemy(catalog: &Catalog, enemy: &veyveytool_inspector::Enemy) -> (Strin
 
 pub fn inspect(args: Inspect) -> Result<()> {
     let catalog = catalog(&args.game)?;
+    if let Some(path) = &args.extract {
+        if path.ends_with('/') {
+            for p in catalog.source().list(path) {
+                println!("{p}");
+            }
+            return Ok(());
+        }
+        let bytes = catalog.source().read(path)?;
+        let out = args
+            .out
+            .clone()
+            .unwrap_or_else(|| path.rsplit('/').next().unwrap_or("extracted").into());
+        std::fs::write(&out, &bytes)?;
+        println!("wrote {} ({} bytes)", out.display(), bytes.len());
+        return Ok(());
+    }
     if args.check {
         let list: Vec<_> = catalog
             .enemies

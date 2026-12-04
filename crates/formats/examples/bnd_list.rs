@@ -3,7 +3,13 @@ fn main() -> anyhow::Result<()> {
     let mut args = std::env::args().skip(1);
     let path = args.next().expect("usage: bnd_list <file> [name]");
     let want = args.next();
-    for file in veyveytool_formats::bnd::read(&std::fs::read(&path)?)? {
+    let raw = std::fs::read(&path)?;
+    let raw = if raw.starts_with(b"DCX") {
+        veyveytool_formats::dcx::decompress(&raw)?
+    } else {
+        raw
+    };
+    for file in veyveytool_formats::bnd::read(&raw)? {
         match &want {
             Some(w) if file.name.contains(w.as_str()) => {
                 std::fs::write(file.file_name(), &file.data)?;
