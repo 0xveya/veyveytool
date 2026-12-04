@@ -1,0 +1,11 @@
+[package]
+name = "veyveytool-havok"
+version = "0.1.0"
+edition = "2024"
+publish = false
+license = "GPL-3.0-or-later"
+description = "Havok skeletons and animations from FromSoftware HKX files: tagfiles (DSR, Elden Ring, with compendiums), packfiles (DS1, DS3) and spline-compressed tracks"
+
+[dependencies]
+anyhow = "1"
+glam = "0.33"
