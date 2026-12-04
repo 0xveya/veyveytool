@@ -1,0 +1,681 @@
+//! A probabilistic interpreter over a decompiled function's control-flow
+//! graph. Branches fork the path with the probability their condition holds
+//! for a [`Situation`]: sensors (distance, angle, HP) are read from it,
+//! random rolls become variables whose ranges each branch narrows (so
+//! `if roll <= 20 … elseif roll <= 50` gives exactly 20% / 30%), and unknown
+//! queries (special effects, interrupts) use the situation's flags.
+use crate::expr::{self, Bin, Expr, Stmt};
+use crate::{Situation, Step};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
+use veyveytool_luadec::{Exit, Graph};
+
+#[derive(Clone, Debug, PartialEq)]
+pub enum Val {
+    Nil,
+    Num(f64),
+    Bool(bool),
+    Str(String),
+    Table(BTreeMap<String, Val>),
+    Func(String),
+    /// A random roll (index into the path's ranges).
+    Rand(usize),
+    Unknown(String),
+}
+
+impl Val {
+    pub fn num(&self) -> Option<f64> {
+        match self {
+            Val::Num(n) => Some(*n),
+            Val::Bool(b) => Some(*b as u8 as f64),
+            _ => None,
+        }
+    }
+    fn truthy(&self) -> bool {
+        !matches!(self, Val::Nil | Val::Bool(false))
+    }
+}
+
+fn key(v: &Val) -> String {
+    match v {
+        Val::Num(n) => expr::num(*n),
+        Val::Str(s) => s.clone(),
+        Val::Bool(b) => b.to_string(),
+        Val::Func(f) => f.clone(),
+        other => format!("{other:?}"),
+    }
+}
+
+/// `Common_Battle_Activate`'s arguments: act weights, act functions, the
+/// after-act function and default attack parameters.
+#[derive(Clone, Debug, Default)]
+pub struct Battle {
+    pub weights: BTreeMap<u32, f64>,
+    pub notes: BTreeMap<u32, Vec<String>>,
+    pub funcs: BTreeMap<u32, String>,
+    pub after: Option<String>,
+    pub defaults: BTreeMap<u32, Vec<Val>>,
+}
+
+#[derive(Clone, Debug)]
+pub struct Path {
+    block: usize,
+    pub weight: f64,
+    pub env: HashMap<String, Val>,
+    ranges: Vec<(f64, f64, bool)>,
+    numbers: BTreeMap<i64, f64>,
+    strings: BTreeMap<String, f64>,
+    pub steps: Vec<Step>,
+    visits: HashMap<usize, u8>,
+    pub battle: Option<Battle>,
+    cooldowns: BTreeMap<String, String>,
+    pub done: bool,
+}
+
+pub struct Run {
+    pub paths: Vec<Path>,
+    pub assumptions: BTreeSet<String>,
+    pub incomplete: bool,
+}
+
+pub struct Interp<'a> {
+    pub sit: &'a Situation,
+    pub assumptions: BTreeSet<String>,
+}
+
+const MAX_PATHS: usize = 6000;
+
+fn dir_center(name: &str) -> Option<f32> {
+    Some(match name {
+        "AI_DIR_TYPE_F" => 0.0,
+        "AI_DIR_TYPE_R" => 90.0,
+        "AI_DIR_TYPE_B" => 180.0,
+        "AI_DIR_TYPE_L" => 270.0,
+        "AI_DIR_TYPE_FR" => 45.0,
+        "AI_DIR_TYPE_BR" => 135.0,
+        "AI_DIR_TYPE_BL" => 225.0,
+        "AI_DIR_TYPE_FL" => 315.0,
+        _ => return None,
+    })
+}
+
+fn is_player(e: &Expr) -> bool {
+    matches!(e, Expr::Name(n) if n.starts_with("TARGET_ENE"))
+}
+
+fn is_self(e: &Expr) -> bool {
+    matches!(e, Expr::Name(n) if n == "TARGET_SELF")
+}
+
+impl Interp<'_> {
+    pub fn run(&mut self, graph: &Graph, env: HashMap<String, Val>) -> Run {
+        let index: HashMap<usize, usize> = graph
+            .blocks
+            .iter()
+            .enumerate()
+            .map(|(i, b)| (b.id, i))
+            .collect();
+        let mut stack = vec![Path {
+            block: graph.blocks.first().map(|b| b.id).unwrap_or(0),
+            weight: 1.0,
+            env,
+            ranges: Vec::new(),
+            numbers: self.sit.numbers.clone(),
+            strings: BTreeMap::new(),
+            steps: Vec::new(),
+            visits: HashMap::new(),
+            battle: None,
+            cooldowns: BTreeMap::new(),
+            done: false,
+        }];
+        let mut finished = Vec::new();
+        let mut incomplete = false;
+        while let Some(mut path) = stack.pop() {
+            if path.weight < 1e-7 {
+                continue;
+            }
+            if finished.len() + stack.len() > MAX_PATHS {
+                incomplete = true;
+                finished.push(path);
+                continue;
+            }
+            let Some(&bi) = index.get(&path.block) else {
+                finished.push(path);
+                continue;
+            };
+            let visits = path.visits.entry(bi).or_insert(0);
+            *visits += 1;
+            if *visits > 3 {
+                incomplete = true;
+                finished.push(path);
+                continue;
+            }
+            let block = &graph.blocks[bi];
+            for s in &block.stmts {
+                self.exec(&expr::stmt(&s.text), &mut path);
+                if path.done || path.battle.is_some() {
+                    break;
+                }
+            }
+            if path.done || path.battle.is_some() {
+                finished.push(path);
+                continue;
+            }
+            match &block.exit {
+                Exit::Return => finished.push(path),
+                Exit::Goto(b) => {
+                    path.block = *b;
+                    stack.push(path);
+                }
+                Exit::Branch { cond, yes, no } => {
+                    let e = expr::expr(cond);
+                    for (p, mut forked) in self.branch(&e, path) {
+                        if p > 0.0 {
+                            forked.0.block = if forked.1 { *yes } else { *no };
+                            forked.0.weight *= p;
+                            stack.push(forked.0);
+                        }
+                    }
+                }
+            }
+        }
+        Run {
+            paths: finished,
+            assumptions: std::mem::take(&mut self.assumptions),
+            incomplete,
+        }
+    }
+
+    /// Fork `path` on `cond`: `(probability, (path, taken))` for each outcome.
+    fn branch(&mut self, cond: &Expr, path: Path) -> Vec<(f64, (Path, bool))> {
+        // A single comparison against a roll narrows that roll's range.
+        if let Expr::Bin(op, a, b) = cond
+            && matches!(op, Bin::Lt | Bin::Le | Bin::Gt | Bin::Ge)
+        {
+            let mut p = path.clone();
+            let va = self.eval(a, &mut p);
+            let vb = self.eval(b, &mut p);
+            let (var, c, op) = match (&va, &vb) {
+                (Val::Rand(v), x) => (Some(*v), x.num(), *op),
+                (x, Val::Rand(v)) => (Some(*v), x.num(), flip(*op)),
+                _ => (None, None, *op),
+            };
+            if let (Some(var), Some(c)) = (var, c) {
+                let (lo, hi, int) = p.ranges[var];
+                let (t, f) = split(lo, hi, int, op, c);
+                let size = |r: Option<(f64, f64)>| match r {
+                    Some((a, b)) if int => (b - a + 1.0).max(0.0),
+                    Some((a, b)) => (b - a).max(0.0),
+                    None => 0.0,
+                };
+                let total = if int { hi - lo + 1.0 } else { hi - lo };
+                let pt = if total > 0.0 {
+                    size(t) / total
+                } else if t.is_some() {
+                    1.0
+                } else {
+                    0.0
+                };
+                let mut out = Vec::new();
+                if let Some(r) = t {
+                    let mut yes = p.clone();
+                    yes.ranges[var] = (r.0, r.1, int);
+                    out.push((pt, (yes, true)));
+                }
+                if let Some(r) = f {
+                    let mut no = p;
+                    no.ranges[var] = (r.0, r.1, int);
+                    out.push((1.0 - pt, (no, false)));
+                }
+                return out;
+            }
+        }
+        let mut p = path;
+        let prob = self.prob(cond, &mut p);
+        let no = p.clone();
+        vec![(prob, (p, true)), (1.0 - prob, (no, false))]
+    }
+
+    /// Probability that `cond` holds (rolls assumed independent).
+    fn prob(&mut self, cond: &Expr, path: &mut Path) -> f64 {
+        match cond {
+            Expr::Not(e) => 1.0 - self.prob(e, path),
+            Expr::Bin(Bin::And, a, b) => self.prob(a, path) * self.prob(b, path),
+            Expr::Bin(Bin::Or, a, b) => {
+                let pa = self.prob(a, path);
+                let pb = self.prob(b, path);
+                pa + pb - pa * pb
+            }
+            Expr::Bin(op @ (Bin::Lt | Bin::Le | Bin::Gt | Bin::Ge | Bin::Eq | Bin::Ne), a, b) => {
+                let va = self.eval(a, path);
+                let vb = self.eval(b, path);
+                let roll = |v: usize, c: f64, op: Bin, path: &Path| {
+                    let (lo, hi, int) = path.ranges[v];
+                    let (t, _) = split(lo, hi, int, op, c);
+                    let total = if int { hi - lo + 1.0 } else { hi - lo };
+                    match t {
+                        Some((a, b)) if total > 0.0 => {
+                            (if int { b - a + 1.0 } else { b - a }).max(0.0) / total
+                        }
+                        Some(_) => 1.0,
+                        None => 0.0,
+                    }
+                };
+                match (&va, &vb) {
+                    (Val::Rand(v), x) if x.num().is_some() => roll(*v, x.num().unwrap(), *op, path),
+                    (x, Val::Rand(v)) if x.num().is_some() => {
+                        roll(*v, x.num().unwrap(), flip(*op), path)
+                    }
+                    _ => compare(*op, &va, &vb) as u8 as f64,
+                }
+            }
+            other => self.eval(other, path).truthy() as u8 as f64,
+        }
+    }
+
+    fn flag(&mut self, key: String, default: bool) -> bool {
+        let value = self.sit.flags.get(&key).copied().unwrap_or(default);
+        self.assumptions.insert(key);
+        value
+    }
+
+    pub fn eval(&mut self, e: &Expr, path: &mut Path) -> Val {
+        match e {
+            Expr::Nil => Val::Nil,
+            Expr::Bool(b) => Val::Bool(*b),
+            Expr::Num(n) => Val::Num(*n),
+            Expr::Str(s) => Val::Str(s.clone()),
+            Expr::Name(n) => path
+                .env
+                .get(n)
+                .cloned()
+                .unwrap_or_else(|| Val::Unknown(n.clone())),
+            Expr::Index(t, k) => {
+                let kv = self.eval(k, path);
+                match self.eval(t, path) {
+                    Val::Table(map) => map.get(&key(&kv)).cloned().unwrap_or(Val::Nil),
+                    _ => Val::Unknown(e.text()),
+                }
+            }
+            Expr::Table(fields) => {
+                let mut map = BTreeMap::new();
+                let mut n = 1.0;
+                for (k, v) in fields {
+                    let v = self.eval(v, path);
+                    let k = match k {
+                        Some(k) => key(&self.eval(k, path)),
+                        None => {
+                            let k = expr::num(n);
+                            n += 1.0;
+                            k
+                        }
+                    };
+                    map.insert(k, v);
+                }
+                Val::Table(map)
+            }
+            Expr::Not(x) => Val::Bool(!self.eval(x, path).truthy()),
+            Expr::Neg(x) => match self.eval(x, path).num() {
+                Some(n) => Val::Num(-n),
+                None => Val::Unknown(e.text()),
+            },
+            Expr::Len(_) => Val::Num(0.0),
+            Expr::Bin(op, a, b) => {
+                let va = self.eval(a, path);
+                match op {
+                    Bin::And if !va.truthy() => return va,
+                    Bin::Or if va.truthy() => return va,
+                    _ => {}
+                }
+                let vb = self.eval(b, path);
+                match op {
+                    Bin::And | Bin::Or => vb,
+                    Bin::Lt | Bin::Le | Bin::Gt | Bin::Ge | Bin::Eq | Bin::Ne => {
+                        // A roll compared outside a branch: take its midpoint.
+                        let fix = |v: &Val, path: &Path| match v {
+                            Val::Rand(i) => Val::Num((path.ranges[*i].0 + path.ranges[*i].1) / 2.0),
+                            v => v.clone(),
+                        };
+                        Val::Bool(compare(*op, &fix(&va, path), &fix(&vb, path)))
+                    }
+                    Bin::Concat => Val::Str(format!("{}{}", key(&va), key(&vb))),
+                    arith => match (va.num(), vb.num()) {
+                        (Some(x), Some(y)) => Val::Num(match arith {
+                            Bin::Add => x + y,
+                            Bin::Sub => x - y,
+                            Bin::Mul => x * y,
+                            Bin::Div => x / y,
+                            Bin::Mod => x.rem_euclid(y),
+                            _ => x.powf(y),
+                        }),
+                        _ => Val::Unknown(e.text()),
+                    },
+                }
+            }
+            Expr::Method(_, name, args) => self.method(e, name, args, path),
+            Expr::Call(f, args) => self.call(e, f, args, path),
+            Expr::Opaque(t) => Val::Unknown(t.clone()),
+        }
+    }
+
+    fn num_arg(&mut self, args: &[Expr], i: usize, path: &mut Path) -> Option<f64> {
+        let a = args.get(i)?;
+        self.eval(a, path).num()
+    }
+
+    fn method(&mut self, whole: &Expr, name: &str, args: &[Expr], path: &mut Path) -> Val {
+        let sit = self.sit;
+        let call_text = || {
+            let t = whole.text();
+            t.split_once(':').map(|(_, r)| r.to_owned()).unwrap_or(t)
+        };
+        match name {
+            "GetDist" | "GetDistXZ" if args.first().is_some_and(is_player) => {
+                Val::Num(sit.distance as f64)
+            }
+            "GetDistY" | "GetDistYSigned" => Val::Num(0.0),
+            "GetRandam_Int" | "GetRandam_Float" => {
+                let lo = self.num_arg(args, 0, path).unwrap_or(1.0);
+                let hi = self.num_arg(args, 1, path).unwrap_or(100.0);
+                path.ranges
+                    .push((lo.min(hi), hi.max(lo), name == "GetRandam_Int"));
+                Val::Rand(path.ranges.len() - 1)
+            }
+            "GetHpRate" if args.first().is_some_and(is_self) => Val::Num(sit.hp as f64),
+            "GetHpRate" if args.first().is_some_and(is_player) => Val::Num(sit.player_hp as f64),
+            "IsInsideTarget" | "IsInsideTargetEx" | "IsInsideTargetCustom" => {
+                // (target, dir, angle[, dist]) or (self, target, dir, angle, …, dist)
+                let start = if name == "IsInsideTarget" { 0 } else { 1 };
+                if !args.get(start).is_some_and(is_player) {
+                    return Val::Unknown(call_text());
+                }
+                let Some(Expr::Name(dir)) = args.get(start + 1) else {
+                    return Val::Unknown(call_text());
+                };
+                let Some(center) = dir_center(dir) else {
+                    return Val::Unknown(call_text());
+                };
+                let width = self.num_arg(args, start + 2, path).unwrap_or(90.0) as f32;
+                let dist = match name {
+                    "IsInsideTarget" => self.num_arg(args, start + 3, path),
+                    _ => self
+                        .num_arg(args, args.len() - 1, path)
+                        .filter(|_| args.len() > start + 3),
+                };
+                let mut diff = (sit.angle - center).rem_euclid(360.0);
+                if diff > 180.0 {
+                    diff = 360.0 - diff;
+                }
+                let inside = diff <= width / 2.0 && dist.is_none_or(|d| sit.distance as f64 <= d);
+                Val::Bool(inside)
+            }
+            "GetNumber" => {
+                let i = self.num_arg(args, 0, path).unwrap_or(0.0) as i64;
+                Val::Num(path.numbers.get(&i).copied().unwrap_or(0.0))
+            }
+            "SetNumber" => {
+                let i = self.num_arg(args, 0, path).unwrap_or(0.0) as i64;
+                let v = self.num_arg(args, 1, path).unwrap_or(0.0);
+                path.numbers.insert(i, v);
+                path.steps.push(Step::SetFlag { index: i, value: v });
+                Val::Nil
+            }
+            "GetStringIndexedNumber" => match args.first() {
+                Some(Expr::Str(s)) => Val::Num(path.strings.get(s).copied().unwrap_or(0.0)),
+                _ => Val::Num(0.0),
+            },
+            "SetStringIndexedNumber" => {
+                if let Some(Expr::Str(s)) = args.first() {
+                    let v = self.num_arg(args, 1, path).unwrap_or(0.0);
+                    path.strings.insert(s.clone(), v);
+                }
+                Val::Nil
+            }
+            "IsFinishTimer" => Val::Bool(self.flag(call_text(), true)),
+            "IsTargetGuard" => Val::Bool(sit.guarding),
+            "GetEventRequest" | "GetExcelParam" | "GetTimer" => Val::Num(0.0),
+            "GetMapHitRadius" => Val::Num(0.6),
+            "IsRiding" => Val::Bool(false),
+            "HasSpecialEffectId"
+            | "HasSpecialEffectAttribute"
+            | "IsInterupt"
+            | "IsBothHandMode"
+            | "IsActiveGoal"
+            | "IsTargetOutOfRangeInterruptSlot"
+            | "IsOptimalAttackRangeH"
+            | "CheckDoesExistPath"
+            | "IsVisibleTarget"
+            | "IsSearchTarget" => Val::Bool(self.flag(call_text(), false)),
+            "AddSubGoal" | "AddTopGoal" | "AddFrontGoal" => {
+                let goal = match args.first() {
+                    Some(Expr::Name(g)) => g.clone(),
+                    Some(other) => other.text(),
+                    None => String::new(),
+                };
+                let anim = self.num_arg(args, 2, path);
+                let rest: Vec<Val> = args.iter().skip(3).map(|a| self.eval(a, path)).collect();
+                path.steps.push(Step::from_goal(&goal, anim, &rest));
+                Val::Nil
+            }
+            _ => Val::Unknown(call_text()),
+        }
+    }
+
+    fn call(&mut self, whole: &Expr, f: &Expr, args: &[Expr], path: &mut Path) -> Val {
+        let name = match f {
+            Expr::Name(n) => n.clone(),
+            other => other.text(),
+        };
+        let arg = |i: usize, path: &mut Path, me: &mut Self| -> Val {
+            args.get(i).map(|a| me.eval(a, path)).unwrap_or(Val::Nil)
+        };
+        match name.as_str() {
+            "REGIST_FUNC" => match args.get(2) {
+                Some(Expr::Name(n)) => Val::Func(n.clone()),
+                Some(Expr::Index(_, k)) => match &**k {
+                    Expr::Str(s) => Val::Func(s.clone()),
+                    _ => Val::Func(args[2].text()),
+                },
+                Some(other) => Val::Func(other.text()),
+                None => Val::Nil,
+            },
+            "SetCoolTime" => {
+                let anim = self.num_arg(args, 2, path).unwrap_or(0.0);
+                let secs = self.num_arg(args, 3, path).unwrap_or(0.0);
+                let weight = arg(4, path, self);
+                if let Some(Expr::Index(_, k)) = args.get(4) {
+                    let k = key(&self.eval(k, path));
+                    path.cooldowns.insert(
+                        k,
+                        format!("not within {}s after {}", expr::num(secs), expr::num(anim)),
+                    );
+                }
+                weight
+            }
+            n if n.ends_with("Battle_Activate") && args.len() >= 4 => {
+                let w = arg(2, path, self);
+                let f = arg(3, path, self);
+                let after = arg(4, path, self);
+                let d = arg(5, path, self);
+                let mut battle = Battle::default();
+                if let Val::Table(m) = w {
+                    for (k, v) in m {
+                        if let (Ok(n), Some(x)) = (k.parse::<f64>(), v.num()) {
+                            battle.weights.insert(n as u32, x);
+                        }
+                    }
+                }
+                if let Val::Table(m) = f {
+                    for (k, v) in m {
+                        if let (Ok(n), Val::Func(name)) = (k.parse::<f64>(), v) {
+                            battle.funcs.insert(n as u32, name);
+                        }
+                    }
+                }
+                if let Val::Func(a) = after {
+                    battle.after = Some(a);
+                }
+                if let Val::Table(m) = d {
+                    for (k, v) in m {
+                        if let (Ok(n), Val::Table(fields)) = (k.parse::<f64>(), v) {
+                            battle
+                                .defaults
+                                .insert(n as u32, fields.into_values().collect());
+                        }
+                    }
+                }
+                for (k, note) in &path.cooldowns {
+                    if let Ok(n) = k.parse::<f64>() {
+                        battle.notes.entry(n as u32).or_default().push(note.clone());
+                    }
+                }
+                path.battle = Some(battle);
+                Val::Nil
+            }
+            "Approach_Act" | "Approach_and_Attack_Act" | "Approach_Act_Flex" => {
+                let stop = self.num_arg(args, 2, path);
+                let run = match name.as_str() {
+                    "Approach_Act_Flex" => self.num_arg(args, 4, path),
+                    _ => self.num_arg(args, 3, path),
+                };
+                let guard = match name.as_str() {
+                    "Approach_Act_Flex" => self.num_arg(args, 6, path),
+                    _ => self.num_arg(args, 4, path),
+                };
+                path.steps.push(Step::Approach {
+                    stop,
+                    run_from: run,
+                    guard,
+                });
+                if name == "Approach_and_Attack_Act"
+                    && let Some(anim) = self.num_arg(args, 5, path)
+                {
+                    path.steps.push(Step::Attack {
+                        anim: anim as u32,
+                        goal: "Attack".into(),
+                    });
+                }
+                Val::Nil
+            }
+            "InsideRange" | "InsideDir" => {
+                // (ai, goal, center angle (clockwise), width[, min dist, max dist])
+                let center = self.num_arg(args, 2, path).unwrap_or(0.0) as f32;
+                let width = self.num_arg(args, 3, path).unwrap_or(90.0) as f32;
+                let min = self.num_arg(args, 4, path).unwrap_or(-1.0);
+                let max = self.num_arg(args, 5, path).unwrap_or(-1.0);
+                let mut diff = (self.sit.angle - center).rem_euclid(360.0);
+                if diff > 180.0 {
+                    diff = 360.0 - diff;
+                }
+                let d = self.sit.distance as f64;
+                Val::Bool(diff <= width / 2.0 && (min < 0.0 || d >= min) && (max < 0.0 || d <= max))
+            }
+            "Common_Clear_Param" | "Init_Pseudo_Global" => Val::Nil,
+            _ => {
+                if name.contains("_Act") || name.ends_with("Act") {
+                    path.steps.push(Step::Call(name.clone()));
+                }
+                Val::Unknown(whole.text())
+            }
+        }
+    }
+
+    fn exec(&mut self, s: &Stmt, path: &mut Path) {
+        match s {
+            Stmt::Assign(targets, values) => {
+                let vals: Vec<Val> = values.iter().map(|v| self.eval(v, path)).collect();
+                for (i, t) in targets.iter().enumerate() {
+                    let v = vals.get(i).cloned().unwrap_or(Val::Nil);
+                    match t {
+                        Expr::Name(n) => {
+                            path.env.insert(n.clone(), v);
+                        }
+                        Expr::Index(tab, k) => {
+                            let kv = key(&self.eval(k, path));
+                            if let Expr::Name(tn) = &**tab {
+                                let entry = path
+                                    .env
+                                    .entry(tn.clone())
+                                    .or_insert_with(|| Val::Table(BTreeMap::new()));
+                                if !matches!(entry, Val::Table(_)) {
+                                    *entry = Val::Table(BTreeMap::new());
+                                }
+                                if let Val::Table(m) = entry {
+                                    m.insert(kv, v);
+                                }
+                            }
+                        }
+                        _ => {}
+                    }
+                }
+            }
+            Stmt::Call(e) => {
+                self.eval(e, path);
+            }
+            Stmt::Return(_) => path.done = true,
+            Stmt::Other(_) => {}
+        }
+    }
+}
+
+fn flip(op: Bin) -> Bin {
+    match op {
+        Bin::Lt => Bin::Gt,
+        Bin::Le => Bin::Ge,
+        Bin::Gt => Bin::Lt,
+        Bin::Ge => Bin::Le,
+        o => o,
+    }
+}
+
+/// Split a roll range on `roll op c`: (true range, false range).
+#[allow(clippy::type_complexity)]
+fn split(lo: f64, hi: f64, int: bool, op: Bin, c: f64) -> (Option<(f64, f64)>, Option<(f64, f64)>) {
+    let step = if int { 1.0 } else { 0.0 };
+    let clamp = |a: f64, b: f64| {
+        (a <= b)
+            .then_some((a.max(lo), b.min(hi)))
+            .filter(|(a, b)| a <= b)
+    };
+    match op {
+        Bin::Le => {
+            let c = if int { c.floor() } else { c };
+            (clamp(lo, c), clamp(c + step, hi))
+        }
+        Bin::Lt => {
+            let c = if int { c.ceil() - 1.0 } else { c };
+            (clamp(lo, c), clamp(c + step, hi))
+        }
+        Bin::Ge => {
+            let c = if int { c.ceil() } else { c };
+            (clamp(c, hi), clamp(lo, c - step))
+        }
+        Bin::Gt => {
+            let c = if int { c.floor() + 1.0 } else { c };
+            (clamp(c, hi), clamp(lo, c - step))
+        }
+        _ => (Some((lo, hi)), Some((lo, hi))),
+    }
+}
+
+fn compare(op: Bin, a: &Val, b: &Val) -> bool {
+    match (a.num(), b.num()) {
+        (Some(x), Some(y)) => match op {
+            Bin::Lt => x < y,
+            Bin::Le => x <= y,
+            Bin::Gt => x > y,
+            Bin::Ge => x >= y,
+            Bin::Eq => x == y,
+            _ => x != y,
+        },
+        _ => match op {
+            Bin::Eq => {
+                a == b || (matches!(a, Val::Unknown(_)) && matches!(b, Val::Nil | Val::Bool(false)))
+            }
+            Bin::Ne => {
+                a != b
+                    && !(matches!(a, Val::Unknown(_)) && matches!(b, Val::Nil | Val::Bool(false)))
+            }
+            _ => false,
+        },
+    }
+}

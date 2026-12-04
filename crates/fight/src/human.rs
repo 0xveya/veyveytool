@@ -1,0 +1,371 @@
+//! Plain-English conditions and statements for the fight flowchart.
+use crate::expr::{self, Bin, Expr, Stmt};
+use std::collections::HashMap;
+
+/// Names bound to a sensor or roll anywhere in the function
+/// (`targetDist = ai:GetDist(TARGET_ENE_0)`), substituted into conditions.
+pub type Bindings = HashMap<String, Expr>;
+
+pub fn bindings(texts: impl Iterator<Item = String>) -> Bindings {
+    let mut out = Bindings::new();
+    for t in texts {
+        if let Stmt::Assign(targets, values) = expr::stmt(&t) {
+            for (target, value) in targets.iter().zip(values) {
+                if let Expr::Name(n) = target
+                    && matches!(value, Expr::Method(..) | Expr::Call(..))
+                {
+                    out.entry(n.clone()).or_insert(value);
+                }
+            }
+        }
+    }
+    out
+}
+
+fn resolve<'a>(e: &'a Expr, b: &'a Bindings) -> &'a Expr {
+    match e {
+        Expr::Name(n) => b.get(n).unwrap_or(e),
+        _ => e,
+    }
+}
+
+fn target(e: Option<&Expr>) -> &'static str {
+    match e {
+        Some(Expr::Name(n)) if n == "TARGET_SELF" => "it",
+        Some(Expr::Name(n)) if n.starts_with("TARGET_ENE") => "you",
+        _ => "its target",
+    }
+}
+
+fn dir(e: Option<&Expr>) -> String {
+    match e {
+        Some(Expr::Name(n)) => match n.as_str() {
+            "AI_DIR_TYPE_F" => "front".into(),
+            "AI_DIR_TYPE_B" => "back".into(),
+            "AI_DIR_TYPE_L" => "left".into(),
+            "AI_DIR_TYPE_R" => "right".into(),
+            "AI_DIR_TYPE_FR" => "front-right".into(),
+            "AI_DIR_TYPE_FL" => "front-left".into(),
+            "AI_DIR_TYPE_BR" => "back-right".into(),
+            "AI_DIR_TYPE_BL" => "back-left".into(),
+            other => other.trim_start_matches("AI_DIR_TYPE_").to_lowercase(),
+        },
+        Some(other) => other.text(),
+        None => "?".into(),
+    }
+}
+
+fn n(e: Option<&Expr>) -> String {
+    match e {
+        Some(Expr::Num(x)) => expr::num(*x),
+        Some(other) => other.text(),
+        None => "?".into(),
+    }
+}
+
+/// Words for an AI query such as `ai:GetDist(TARGET_ENE_0)`.
+pub fn query(e: &Expr) -> Option<String> {
+    let Expr::Method(_, name, a) = e else {
+        return None;
+    };
+    Some(match name.as_str() {
+        "GetDist" | "GetDistXZ" => "your distance".into(),
+        "GetDistY" | "GetDistYSigned" => "your height difference".into(),
+        "GetHpRate" if target(a.first()) == "it" => "its HP".into(),
+        "GetHpRate" => "your HP".into(),
+        "GetRandam_Int" | "GetRandam_Float" => format!("a roll {}–{}", n(a.first()), n(a.get(1))),
+        "InsideRange" | "InsideDir" => String::new(),
+        "IsInsideTarget" => match a.get(3) {
+            Some(d) => format!(
+                "you are in its {} {}° within {} m",
+                dir(a.get(1)),
+                n(a.get(2)),
+                n(Some(d))
+            ),
+            None => format!("you are in its {} {}°", dir(a.get(1)), n(a.get(2))),
+        },
+        "IsInsideTargetEx" | "IsInsideTargetCustom" => format!(
+            "you are in its {} {}° within {} m",
+            dir(a.get(2)),
+            n(a.get(3)),
+            n(a.last())
+        ),
+        "HasSpecialEffectId" => format!(
+            "{} {} special effect {}",
+            target(a.first()),
+            if target(a.first()) == "you" {
+                "have"
+            } else {
+                "has"
+            },
+            n(a.get(1))
+        ),
+        "HasSpecialEffectAttribute" => {
+            format!("{} has effect attribute {}", target(a.first()), n(a.get(1)))
+        }
+        "GetNumber" => format!("AI memory #{}", n(a.first())),
+        "GetStringIndexedNumber" => match a.first() {
+            Some(Expr::Str(s)) => format!("AI value \"{s}\""),
+            other => format!("AI value {}", n(other)),
+        },
+        "IsFinishTimer" => format!("timer #{} has run out", n(a.first())),
+        "GetTimer" => format!("timer #{}", n(a.first())),
+        "IsTargetGuard" => "you are guarding".into(),
+        "IsBothHandMode" => "you are two-handing".into(),
+        "IsInterupt" => match a.first() {
+            Some(Expr::Name(i)) => interrupt(i),
+            other => format!("interrupt {}", n(other)),
+        },
+        "GetEventRequest" => "an event request".into(),
+        "GetMapHitRadius" => "its body radius".into(),
+        "IsRiding" => "you are on Torrent".into(),
+        "GetNpcThinkParamID" => "its AI variant".into(),
+        "IsVisibleTarget" => "it can see you".into(),
+        "CheckDoesExistPath" => "it has a path to you".into(),
+        "GetExcelParam" => match a.first() {
+            Some(Expr::Name(p)) => format!(
+                "AI param {}",
+                p.trim_start_matches("AI_EXCEL_THINK_PARAM_TYPE__")
+            ),
+            other => format!("AI param {}", n(other)),
+        },
+        other => split_camel(other),
+    })
+}
+
+pub fn interrupt(name: &str) -> String {
+    let s = name.trim_start_matches("INTERUPT_");
+    match s {
+        "FindAttack" => "you start an attack".into(),
+        "UseItem" => "you use an item".into(),
+        "Shoot" => "you shoot".into(),
+        "Damaged" => "it gets hit".into(),
+        "GuardBreak" => "its guard is broken".into(),
+        "MissSwing" => "your swing misses".into(),
+        "SuccessGuard" => "it blocks your attack".into(),
+        "ShootImpact" => "a shot lands near it".into(),
+        "Inside_ObserveArea" => "you step into its watch area".into(),
+        "ParryTiming" => "you could be parried".into(),
+        "TargetOutOfRange" => "you get out of range".into(),
+        "ActivateSpecialEffect" => "a watched special effect starts".into(),
+        "GuardFinish" => "you lower your guard".into(),
+        "LoseSightTarget" => "it loses sight of you".into(),
+        other => split_camel(other).to_lowercase(),
+    }
+}
+
+fn split_camel(s: &str) -> String {
+    let mut out = String::new();
+    for (i, c) in s.chars().enumerate() {
+        if c == '_' {
+            out.push(' ');
+            continue;
+        }
+        if i > 0 && c.is_ascii_uppercase() && !out.ends_with(' ') {
+            out.push(' ');
+        }
+        out.push(c);
+    }
+    out
+}
+
+/// A condition as a question ("you are within 4 m?").
+pub fn condition(e: &Expr, b: &Bindings) -> String {
+    match e {
+        Expr::Not(x) => match &**x {
+            Expr::Not(inner) => condition(inner, b),
+            Expr::Bin(Bin::Eq, l, r) if matches!(**r, Expr::Bool(false)) => condition(l, b),
+            Expr::Bin(Bin::Eq, l, r) if matches!(**r, Expr::Bool(true)) => {
+                format!("not ({})", condition(l, b))
+            }
+            _ => format!("not ({})", condition(x, b)),
+        },
+        Expr::Bin(Bin::And, x, y) => format!("{} and {}", condition(x, b), condition(y, b)),
+        Expr::Bin(Bin::Or, x, y) => format!("{} or {}", condition(x, b), condition(y, b)),
+        Expr::Bin(op @ (Bin::Eq | Bin::Ne), x, y) if matches!(**y, Expr::Bool(_)) => {
+            let Expr::Bool(v) = **y else { unreachable!() };
+            let positive = v == (*op == Bin::Eq);
+            let inner = condition(x, b);
+            if positive {
+                inner
+            } else {
+                format!("not ({inner})")
+            }
+        }
+        Expr::Bin(op @ (Bin::Lt | Bin::Le | Bin::Gt | Bin::Ge | Bin::Eq | Bin::Ne), x, y) => {
+            let (x, y, op) = match (resolve(x, b), resolve(y, b)) {
+                (l @ Expr::Num(_), r) => (r, l, flip(*op)),
+                (l, r) => (l, r, *op),
+            };
+            let value = match y {
+                Expr::Num(v) => expr::num(*v),
+                other => term(other, b),
+            };
+            let subject = term(x, b);
+            if let Expr::Method(_, m, a) = x {
+                if m == "GetRandam_Int"
+                    && let (Some(Expr::Num(lo)), Some(Expr::Num(hi)), Expr::Num(c)) =
+                        (a.first(), a.get(1), y)
+                {
+                    let total = hi - lo + 1.0;
+                    let hit = match op {
+                        Bin::Le => c - lo + 1.0,
+                        Bin::Lt => c - lo,
+                        Bin::Ge => hi - c + 1.0,
+                        Bin::Gt => hi - c,
+                        _ => 1.0,
+                    }
+                    .clamp(0.0, total);
+                    return format!("{}% chance", expr::num((hit / total * 100.0).round()));
+                }
+                if m == "GetDist" || m == "GetDistXZ" {
+                    return match op {
+                        Bin::Lt => format!("you are closer than {value} m"),
+                        Bin::Le => format!("you are within {value} m"),
+                        Bin::Gt => format!("you are farther than {value} m"),
+                        Bin::Ge => format!("you are {value} m or farther"),
+                        _ => format!("{subject} {} {value}", op.text()),
+                    };
+                }
+                if m == "GetHpRate" {
+                    let pct = match y {
+                        Expr::Num(v) => format!("{}%", expr::num(v * 100.0)),
+                        other => other.text(),
+                    };
+                    return format!("{subject} {} {pct}", sym(op));
+                }
+            }
+            format!("{subject} {} {value}", sym(op))
+        }
+        Expr::Call(f, a) if matches!(&**f, Expr::Name(n) if n == "InsideRange" || n == "InsideDir") =>
+        {
+            let side = |deg: f64| match deg.rem_euclid(360.0) {
+                d if d < 22.5 || d >= 337.5 => "front",
+                d if d < 67.5 => "front-right",
+                d if d < 112.5 => "right",
+                d if d < 157.5 => "back-right",
+                d if d < 202.5 => "back",
+                d if d < 247.5 => "back-left",
+                d if d < 292.5 => "left",
+                _ => "front-left",
+            };
+            let num = |e: Option<&Expr>| match e {
+                Some(Expr::Num(x)) => Some(*x),
+                Some(Expr::Neg(x)) => match &**x {
+                    Expr::Num(x) => Some(-x),
+                    _ => None,
+                },
+                _ => None,
+            };
+            match (num(a.get(2)), num(a.get(3))) {
+                (Some(c), Some(w)) => {
+                    let (c, w) = (&c, &w);
+                    let max = a
+                        .get(5)
+                        .map(|m| format!(" within {} m", term(m, b)))
+                        .unwrap_or_default();
+                    format!("you are in its {} {}°{max}", side(*c), expr::num(*w))
+                }
+                _ => e.text(),
+            }
+        }
+        other => term(resolve(other, b), b),
+    }
+}
+
+fn sym(op: Bin) -> &'static str {
+    match op {
+        Bin::Lt => "<",
+        Bin::Le => "≤",
+        Bin::Gt => ">",
+        Bin::Ge => "≥",
+        Bin::Eq => "is",
+        Bin::Ne => "is not",
+        _ => op.text(),
+    }
+}
+
+fn flip(op: Bin) -> Bin {
+    match op {
+        Bin::Lt => Bin::Gt,
+        Bin::Le => Bin::Ge,
+        Bin::Gt => Bin::Lt,
+        Bin::Ge => Bin::Le,
+        o => o,
+    }
+}
+
+fn term(e: &Expr, b: &Bindings) -> String {
+    let e = resolve(e, b);
+    query(e).unwrap_or_else(|| e.text())
+}
+
+/// A statement as a flowchart line, or `None` when it is bookkeeping.
+pub fn statement(text: &str, weights: Option<&str>, b: &Bindings) -> Option<String> {
+    match expr::stmt(text) {
+        Stmt::Assign(targets, values) => {
+            let (t, v) = (targets.first()?, values.first()?);
+            if let (Expr::Index(tab, k), Some(w)) = (t, weights)
+                && matches!(&**tab, Expr::Name(n) if n == w)
+            {
+                return Some(match v {
+                    Expr::Call(f, a) if matches!(&**f, Expr::Name(n) if n == "SetCoolTime") => {
+                        format!(
+                            "Act {} not within {}s after {}",
+                            k.text(),
+                            n(a.get(3)),
+                            n(a.get(2))
+                        )
+                    }
+                    Expr::Num(x) if *x <= 0.0 => return None,
+                    Expr::Num(x) => format!("Act {} weight {}", k.text(), expr::num(*x)),
+                    other => format!("Act {} weight {}", k.text(), term(other, b)),
+                });
+            }
+            if let Expr::Method(_, m, a) = v
+                && m == "SetNumber"
+            {
+                return Some(format!("Remember #{} = {}", n(a.first()), n(a.get(1))));
+            }
+            None
+        }
+        Stmt::Call(Expr::Method(_, m, a)) => match m.as_str() {
+            "AddSubGoal" | "AddTopGoal" => {
+                let goal = match a.first() {
+                    Some(Expr::Name(g)) => g.clone(),
+                    _ => String::new(),
+                };
+                let anim = match a.get(2) {
+                    Some(Expr::Num(x)) => Some(*x),
+                    _ => None,
+                };
+                Some(crate::Step::from_goal(&goal, anim, &[]).describe())
+            }
+            "SetNumber" => Some(format!("Remember #{} = {}", n(a.first()), n(a.get(1)))),
+            "SetTimer" => Some(format!("Start timer #{} ({}s)", n(a.first()), n(a.get(1)))),
+            "Replanning" => Some("Re-plan".into()),
+            _ => None,
+        },
+        Stmt::Call(Expr::Call(f, a)) => {
+            let name = match &*f {
+                Expr::Name(n) => n.clone(),
+                other => other.text(),
+            };
+            match name.as_str() {
+                "Approach_Act" | "Approach_and_Attack_Act" => {
+                    let mut s =
+                        format!("Close to {} m (runs beyond {} m)", n(a.get(2)), n(a.get(3)));
+                    if name == "Approach_and_Attack_Act" {
+                        s.push_str(&format!(", then attack {}", n(a.get(5))));
+                    }
+                    Some(s)
+                }
+                "Approach_Act_Flex" => Some(format!("Close to {} m", term(a.get(2)?, b))),
+                n if n.ends_with("Battle_Activate") => Some("Pick an act by weight".into()),
+                n if n.contains("_Act") => Some(format!("Run {n}")),
+                _ => None,
+            }
+        }
+        _ => None,
+    }
+}

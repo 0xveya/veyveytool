@@ -1,0 +1,683 @@
+//! The fight as a player sees it, from a boss's decompiled battle script:
+//!
+//! - [`Fight::odds`]: which acts the boss picks, and how often, when you
+//!   stand at a distance and angle (and its HP), by running its `Activate`
+//!   function with probabilities instead of a random roll.
+//! - [`Fight::bands`]: the same over distance, as "0–2 m: …, 2–4 m: …".
+//! - [`Fight::plan`]: what an act does (approach, attacks, combos with
+//!   their odds) and what follows it (the after-act function, AI memory it
+//!   sets for the next pick).
+//! - [`Fight::flowchart`]: any function's graph rewritten in plain English
+//!   for the inspector's flowchart.
+//!
+//! Works on Dark Souls (Remastered), Dark Souls III and Elden Ring scripts
+//! decompiled by `veyveytool-luadec`.
+mod eval;
+pub mod expr;
+pub mod human;
+
+use eval::{Interp, Val};
+use serde::Serialize;
+use std::collections::{BTreeMap, HashMap};
+use veyveytool_luadec::{Block, Exit, FunctionView, Graph, Stmt as LuaStmt};
+
+/// Where the player is and what the AI can see.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Situation {
+    /// Meters from the boss.
+    pub distance: f32,
+    /// Degrees clockwise from the boss's front (180 = behind it).
+    pub angle: f32,
+    /// Boss HP, 0–1.
+    pub hp: f32,
+    pub player_hp: f32,
+    pub guarding: bool,
+    /// AI memory (`GetNumber`) at the start of the pick.
+    pub numbers: BTreeMap<i64, f64>,
+    /// Answers for queries the overview cannot know (special effects,
+    /// interrupts, timers), keyed by the call text.
+    pub flags: BTreeMap<String, bool>,
+}
+
+impl Default for Situation {
+    fn default() -> Self {
+        Self {
+            distance: 3.0,
+            angle: 0.0,
+            hp: 1.0,
+            player_hp: 1.0,
+            guarding: false,
+            numbers: BTreeMap::new(),
+            flags: BTreeMap::new(),
+        }
+    }
+}
+
+/// One thing an act makes the boss do.
+#[derive(Clone, Debug, PartialEq, Serialize)]
+pub enum Step {
+    Approach {
+        stop: Option<f64>,
+        run_from: Option<f64>,
+        guard: Option<f64>,
+    },
+    Attack {
+        anim: u32,
+        goal: String,
+    },
+    Move {
+        goal: String,
+        anim: Option<u32>,
+    },
+    SetFlag {
+        index: i64,
+        value: f64,
+    },
+    Call(String),
+}
+
+impl Step {
+    pub fn from_goal(goal: &str, anim: Option<f64>, _rest: &[Val]) -> Self {
+        let short = goal
+            .trim_start_matches("GOAL_COMMON_")
+            .trim_start_matches("GOAL_");
+        let anim_id = anim.filter(|a| *a >= 0.0).map(|a| a as u32);
+        if (short.contains("Attack") || short.contains("Combo"))
+            && let Some(anim) = anim_id
+        {
+            return Step::Attack {
+                anim,
+                goal: short.to_owned(),
+            };
+        }
+        Step::Move {
+            goal: short.to_owned(),
+            anim: anim_id.filter(|a| *a > 0),
+        }
+    }
+
+    /// The animation this step plays, if any.
+    pub fn animation(&self) -> Option<u32> {
+        match self {
+            Step::Attack { anim, .. } => Some(*anim),
+            Step::Move { anim, .. } => *anim,
+            _ => None,
+        }
+    }
+
+    pub fn describe(&self) -> String {
+        match self {
+            Step::Approach {
+                stop,
+                run_from,
+                guard,
+            } => {
+                let mut s = match stop {
+                    Some(d) => format!("Closes to {} m", expr::num(*d)),
+                    None => "Closes in".to_owned(),
+                };
+                match run_from {
+                    Some(r) if *r < 100.0 && stop.is_none_or(|s| *r > s) => {
+                        s.push_str(&format!(", running beyond {} m", expr::num(*r)))
+                    }
+                    _ => {}
+                }
+                if let Some(g) = guard.filter(|g| *g > 0.0) {
+                    s.push_str(&format!(" ({}% guarding)", expr::num(g)));
+                }
+                s
+            }
+            Step::Attack { anim, goal } => {
+                let kind = if goal.contains("ComboFinal") {
+                    "Combo finisher"
+                } else if goal.contains("ComboRepeat") {
+                    "Combo repeat"
+                } else if goal.contains("Combo") {
+                    "Combo attack"
+                } else {
+                    "Attack"
+                };
+                format!("{kind} {anim}")
+            }
+            Step::Move { goal, anim } => {
+                let what = match goal.as_str() {
+                    g if g.contains("SpinStep") || g.contains("StepSafety") => "Steps/rolls",
+                    g if g.contains("SidewayMove") => "Strafes",
+                    g if g.contains("LeaveTarget") => "Backs off",
+                    g if g.contains("ApproachTarget") => "Walks up",
+                    g if g.contains("Wait") => "Waits",
+                    g if g.contains("Guard") => "Guards",
+                    g if g.contains("Turn") => "Turns to you",
+                    g if g.contains("EndureAttack") => "Endure attack",
+                    g => {
+                        return format!("{g}{}", anim.map(|a| format!(" {a}")).unwrap_or_default());
+                    }
+                };
+                match anim {
+                    Some(a) => format!("{what} ({a})"),
+                    None => what.to_owned(),
+                }
+            }
+            Step::SetFlag { index, value } => {
+                format!("Remembers #{index} = {}", expr::num(*value))
+            }
+            Step::Call(name) => format!("Runs {name}"),
+        }
+    }
+}
+
+#[derive(Clone, Debug, Serialize)]
+pub struct ActOdds {
+    pub act: u32,
+    /// 0–1.
+    pub chance: f64,
+    pub notes: Vec<String>,
+}
+
+#[derive(Clone, Debug, Default, Serialize)]
+pub struct Odds {
+    pub acts: Vec<ActOdds>,
+    /// Chance that no act is picked (the AI waits or falls through).
+    pub none: f64,
+    /// Queries answered with a default (toggle them in [`Situation::flags`]).
+    pub assumptions: Vec<String>,
+    pub incomplete: bool,
+}
+
+#[derive(Clone, Debug, Serialize)]
+pub struct Band {
+    pub from: f32,
+    pub to: f32,
+    pub acts: Vec<(u32, f64)>,
+}
+
+#[derive(Clone, Debug, Serialize)]
+pub struct Outcome {
+    pub chance: f64,
+    pub steps: Vec<Step>,
+}
+
+pub struct Fight {
+    functions: Vec<FunctionView>,
+    globals: HashMap<String, Val>,
+    activate: Option<usize>,
+    weights: Option<String>,
+    act_funcs: BTreeMap<u32, String>,
+    defaults: BTreeMap<u32, Vec<Val>>,
+    after: Option<String>,
+}
+
+fn find(functions: &[FunctionView], name: &str) -> Option<usize> {
+    functions.iter().position(|f| f.name == name).or_else(|| {
+        functions.iter().position(|f| {
+            f.name.ends_with(&format!(".{name}")) || f.name.ends_with(&format!("_{name}"))
+        })
+    })
+}
+
+/// `Nata224000_Act01` / `Goal.Act01` -> 1.
+pub fn act_number(function: &str) -> Option<u32> {
+    let at = function.rfind("Act")?;
+    if at > 0 && !matches!(function.as_bytes()[at - 1], b'_' | b'.') {
+        return None;
+    }
+    function[at + 3..].parse().ok()
+}
+
+impl Fight {
+    pub fn new(functions: &[FunctionView]) -> Self {
+        let functions = functions.to_vec();
+        let mut globals = HashMap::new();
+        let sit = Situation::default();
+        if let Some(main) = functions.iter().find(|f| f.depth == 0) {
+            let mut i = Interp {
+                sit: &sit,
+                assumptions: Default::default(),
+            };
+            if let Some(p) = i.run(&main.graph, HashMap::new()).paths.into_iter().next() {
+                globals = p
+                    .env
+                    .into_iter()
+                    .filter(|(_, v)| matches!(v, Val::Num(_) | Val::Str(_) | Val::Bool(_)))
+                    .collect();
+            }
+        }
+        let calls_battle = |f: &FunctionView| {
+            f.graph
+                .blocks
+                .iter()
+                .flat_map(|b| &b.stmts)
+                .any(|s| s.text.contains("Battle_Activate("))
+        };
+        let activate = functions
+            .iter()
+            .position(|f| {
+                (f.name.ends_with("_Activate") || f.name.ends_with(".Activate")) && calls_battle(f)
+            })
+            .or_else(|| functions.iter().position(calls_battle));
+        let weights = activate.and_then(|a| {
+            functions[a]
+                .graph
+                .blocks
+                .iter()
+                .flat_map(|b| &b.stmts)
+                .find_map(|s| {
+                    let at = s.text.find("Battle_Activate(")?;
+                    let e = expr::expr(
+                        &s.text[s.text[..at]
+                            .rfind(|c: char| !c.is_alphanumeric() && c != '_')
+                            .map_or(0, |i| i + 1)..],
+                    );
+                    match e {
+                        expr::Expr::Call(_, args) => match args.get(2) {
+                            Some(expr::Expr::Name(n)) => Some(n.clone()),
+                            _ => None,
+                        },
+                        _ => None,
+                    }
+                })
+        });
+        let mut fight = Self {
+            functions,
+            globals,
+            activate,
+            weights,
+            act_funcs: BTreeMap::new(),
+            defaults: BTreeMap::new(),
+            after: None,
+        };
+        // Act functions and defaults rarely depend on the situation: take
+        // them from a few representative runs.
+        for d in [1.0, 4.0, 10.0] {
+            let sit = Situation {
+                distance: d,
+                ..Situation::default()
+            };
+            for p in fight.run_activate(&sit).paths {
+                if let Some(b) = p.battle {
+                    fight.act_funcs.extend(b.funcs);
+                    fight.defaults.extend(b.defaults);
+                    if b.after.is_some() {
+                        fight.after = b.after;
+                    }
+                }
+            }
+        }
+        fight
+    }
+
+    /// Whether the script has an act-picking `Activate` this can read.
+    pub fn has_activate(&self) -> bool {
+        self.activate.is_some()
+    }
+
+    pub fn activate(&self) -> Option<&FunctionView> {
+        self.activate.map(|i| &self.functions[i])
+    }
+
+    fn run_activate(&self, sit: &Situation) -> eval::Run {
+        let mut i = Interp {
+            sit,
+            assumptions: Default::default(),
+        };
+        match self.activate {
+            Some(a) => i.run(&self.functions[a].graph, self.globals.clone()),
+            None => eval::Run {
+                paths: Vec::new(),
+                assumptions: Default::default(),
+                incomplete: false,
+            },
+        }
+    }
+
+    pub fn odds(&self, sit: &Situation) -> Odds {
+        let run = self.run_activate(sit);
+        let mut acc: BTreeMap<u32, f64> = BTreeMap::new();
+        let mut notes: BTreeMap<u32, Vec<String>> = BTreeMap::new();
+        let mut none = 0.0;
+        let mut total = 0.0;
+        for p in &run.paths {
+            total += p.weight;
+            let Some(b) = &p.battle else {
+                none += p.weight;
+                continue;
+            };
+            let sum: f64 = b.weights.values().filter(|w| **w > 0.0).sum();
+            if sum <= 0.0 {
+                none += p.weight;
+                continue;
+            }
+            for (act, w) in &b.weights {
+                if *w > 0.0 {
+                    *acc.entry(*act).or_default() += p.weight * w / sum;
+                    if let Some(n) = b.notes.get(act) {
+                        let list = notes.entry(*act).or_default();
+                        for note in n {
+                            if !list.contains(note) {
+                                list.push(note.clone());
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        let total = if total > 0.0 { total } else { 1.0 };
+        let mut acts: Vec<ActOdds> = acc
+            .into_iter()
+            .map(|(act, c)| ActOdds {
+                act,
+                chance: c / total,
+                notes: notes.remove(&act).unwrap_or_default(),
+            })
+            .collect();
+        acts.sort_by(|a, b| b.chance.total_cmp(&a.chance).then(a.act.cmp(&b.act)));
+        Odds {
+            acts,
+            none: none / total,
+            assumptions: run.assumptions.into_iter().collect(),
+            incomplete: run.incomplete,
+        }
+    }
+
+    /// Act odds over distance (`step` meters), merged into bands with the
+    /// same top acts (rounded to whole percents).
+    pub fn bands(&self, sit: &Situation, max: f32, step: f32) -> Vec<Band> {
+        let mut out: Vec<Band> = Vec::new();
+        let mut d = 0.0;
+        while d <= max + 1e-3 {
+            let odds = self.odds(&Situation {
+                distance: d,
+                ..sit.clone()
+            });
+            let acts: Vec<(u32, f64)> = odds
+                .acts
+                .iter()
+                .filter(|a| a.chance >= 0.005)
+                .map(|a| (a.act, (a.chance * 100.0).round() / 100.0))
+                .collect();
+            match out.last_mut() {
+                Some(last) if last.acts == acts => last.to = d,
+                _ => out.push(Band {
+                    from: d,
+                    to: d,
+                    acts,
+                }),
+            }
+            d += step;
+        }
+        out
+    }
+
+    /// The function an act runs (`None` for a default approach-and-attack).
+    pub fn act_function(&self, act: u32) -> Option<&FunctionView> {
+        let name = self.act_funcs.get(&act);
+        name.and_then(|n| find(&self.functions, n))
+            .or_else(|| {
+                self.functions
+                    .iter()
+                    .position(|f| f.depth > 0 && act_number(&f.name) == Some(act))
+            })
+            .map(|i| &self.functions[i])
+    }
+
+    fn outcomes(&self, graph: &Graph, sit: &Situation) -> Vec<Outcome> {
+        let mut i = Interp {
+            sit,
+            assumptions: Default::default(),
+        };
+        let run = i.run(graph, self.globals.clone());
+        let mut grouped: Vec<Outcome> = Vec::new();
+        for p in run.paths {
+            if let Some(o) = grouped.iter_mut().find(|o| o.steps == p.steps) {
+                o.chance += p.weight;
+            } else {
+                grouped.push(Outcome {
+                    chance: p.weight,
+                    steps: p.steps,
+                });
+            }
+        }
+        grouped.sort_by(|a, b| b.chance.total_cmp(&a.chance));
+        grouped
+    }
+
+    /// What act `act` does where you stand, as weighted step sequences.
+    pub fn plan(&self, act: u32, sit: &Situation) -> Vec<Outcome> {
+        if let Some(f) = self.act_function(act) {
+            return self.outcomes(&f.graph, sit);
+        }
+        if let Some(d) = self.defaults.get(&act) {
+            let stop = d.first().and_then(Val::num);
+            let anim = d.get(2).and_then(Val::num);
+            let mut steps = vec![Step::Approach {
+                stop,
+                run_from: stop.map(|s| s + 2.0),
+                guard: None,
+            }];
+            if let Some(a) = anim {
+                steps.push(Step::Attack {
+                    anim: a as u32,
+                    goal: "Attack".into(),
+                });
+            }
+            return vec![Outcome { chance: 1.0, steps }];
+        }
+        Vec::new()
+    }
+
+    /// The after-act function (`…_ActAfter_AdjustSpace`) that runs once an
+    /// act finishes: spacing, steps and strafes before the next pick.
+    pub fn after(&self) -> Option<&FunctionView> {
+        self.after
+            .as_ref()
+            .and_then(|n| find(&self.functions, n))
+            .map(|i| &self.functions[i])
+    }
+
+    pub fn after_plan(&self, sit: &Situation) -> Vec<Outcome> {
+        self.after()
+            .map(|f| self.outcomes(&f.graph, sit))
+            .unwrap_or_default()
+    }
+
+    /// The next pick after `act` runs: AI memory it sets (`SetNumber`, in its
+    /// most likely outcome and the after-act function) carried into
+    /// another `Activate` run where you stand.
+    pub fn follow_up(&self, act: u32, sit: &Situation) -> (BTreeMap<i64, f64>, Odds) {
+        let mut numbers = sit.numbers.clone();
+        let mut set = BTreeMap::new();
+        let plans = [self.plan(act, sit), self.after_plan(sit)];
+        for plan in plans {
+            if let Some(o) = plan.first() {
+                for step in &o.steps {
+                    if let Step::SetFlag { index, value } = step {
+                        numbers.insert(*index, *value);
+                        set.insert(*index, *value);
+                    }
+                }
+            }
+        }
+        let odds = self.odds(&Situation {
+            numbers,
+            ..sit.clone()
+        });
+        (set, odds)
+    }
+
+    /// Acts whose pick depends on AI memory an act sets: `(act, memory index)`.
+    pub fn memory_reads(&self) -> Vec<i64> {
+        let Some(a) = self.activate() else {
+            return Vec::new();
+        };
+        let mut out = Vec::new();
+        for b in &a.graph.blocks {
+            let texts = b
+                .stmts
+                .iter()
+                .map(|s| s.text.as_str())
+                .chain(match &b.exit {
+                    Exit::Branch { cond, .. } => Some(cond.as_str()),
+                    _ => None,
+                });
+            for t in texts {
+                let mut rest = t;
+                while let Some(at) = rest.find("GetNumber(") {
+                    rest = &rest[at + 10..];
+                    if let Some(n) = rest
+                        .split(')')
+                        .next()
+                        .and_then(|n| n.trim().parse::<i64>().ok())
+                        && !out.contains(&n)
+                    {
+                        out.push(n);
+                    }
+                }
+            }
+        }
+        out
+    }
+
+    /// A function's flowchart in plain English: conditions as questions,
+    /// act weights, approaches and attacks; bookkeeping lines dropped and
+    /// empty pass-through boxes removed.
+    pub fn flowchart(&self, function: &FunctionView) -> FunctionView {
+        let b = human::bindings(
+            function
+                .graph
+                .blocks
+                .iter()
+                .flat_map(|b| b.stmts.iter().map(|s| s.text.clone())),
+        );
+        let weights = self.weights.as_deref();
+        let n = function.graph.blocks.len();
+        let pos: HashMap<usize, usize> = function
+            .graph
+            .blocks
+            .iter()
+            .enumerate()
+            .map(|(i, b)| (b.id, i))
+            .collect();
+        let mut stmts: Vec<Vec<LuaStmt>> = Vec::with_capacity(n);
+        for block in &function.graph.blocks {
+            stmts.push(
+                block
+                    .stmts
+                    .iter()
+                    .filter_map(|s| {
+                        human::statement(&s.text, weights, &b).map(|text| LuaStmt {
+                            text,
+                            attacks: s.attacks.clone(),
+                        })
+                    })
+                    .collect(),
+            );
+        }
+        // Follow empty boxes that only jump on, or branch to one place.
+        let mut next: HashMap<usize, usize> = HashMap::new();
+        for _ in 0..4 {
+            for (i, block) in function.graph.blocks.iter().enumerate() {
+                if !stmts[i].is_empty() {
+                    continue;
+                }
+                let resolve = |id: usize, next: &HashMap<usize, usize>| {
+                    let mut id = id;
+                    for _ in 0..n {
+                        match next.get(&id) {
+                            Some(t) if *t != id => id = *t,
+                            _ => break,
+                        }
+                    }
+                    id
+                };
+                let target = match &block.exit {
+                    Exit::Goto(t) => Some(resolve(*t, &next)),
+                    Exit::Branch { yes, no, .. } if resolve(*yes, &next) == resolve(*no, &next) => {
+                        Some(resolve(*yes, &next))
+                    }
+                    _ => None,
+                };
+                if let Some(t) = target.filter(|t| *t != block.id) {
+                    next.insert(block.id, t);
+                }
+            }
+        }
+        let forward = |mut id: usize| {
+            for _ in 0..n {
+                match next.get(&id) {
+                    Some(t) if *t != id => id = *t,
+                    _ => break,
+                }
+            }
+            id
+        };
+        let entry = function
+            .graph
+            .blocks
+            .first()
+            .map(|b| forward(b.id))
+            .unwrap_or(0);
+        // Keep blocks reachable from the entry, renumbered densely.
+        let mut keep: Vec<usize> = Vec::new();
+        let mut stack = vec![entry];
+        while let Some(id) = stack.pop() {
+            if keep.contains(&id) {
+                continue;
+            }
+            let Some(&i) = pos.get(&id) else { continue };
+            keep.push(id);
+            match &function.graph.blocks[i].exit {
+                Exit::Goto(t) => stack.push(forward(*t)),
+                Exit::Branch { yes, no, .. } => {
+                    stack.push(forward(*no));
+                    stack.push(forward(*yes));
+                }
+                Exit::Return => {}
+            }
+        }
+        keep.sort_by_key(|id| if *id == entry { 0 } else { id + 1 });
+        let renum: HashMap<usize, usize> =
+            keep.iter().enumerate().map(|(k, id)| (*id, k)).collect();
+        let blocks = keep
+            .iter()
+            .map(|id| {
+                let i = pos[id];
+                let src = &function.graph.blocks[i];
+                let exit = match &src.exit {
+                    Exit::Return => Exit::Return,
+                    Exit::Goto(t) => Exit::Goto(renum.get(&forward(*t)).copied().unwrap_or(0)),
+                    Exit::Branch { cond, yes, no } => Exit::Branch {
+                        cond: format!("{}?", human::condition(&expr::expr(cond), &b)),
+                        yes: renum.get(&forward(*yes)).copied().unwrap_or(0),
+                        no: renum.get(&forward(*no)).copied().unwrap_or(0),
+                    },
+                };
+                Block {
+                    id: renum[id],
+                    start: src.start,
+                    end: src.end,
+                    stmts: stmts[i].clone(),
+                    exit,
+                }
+            })
+            .collect();
+        FunctionView {
+            name: function.name.clone(),
+            params: function.params.clone(),
+            line: function.line,
+            depth: function.depth,
+            graph: Graph { blocks },
+            attacks: function.attacks.clone(),
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn roll_ranges() {
+        assert_eq!(act_number("Nata224000_Act01"), Some(1));
+        assert_eq!(act_number("Goal.Act12"), Some(12));
+    }
+}

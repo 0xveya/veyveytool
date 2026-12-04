@@ -1,0 +1,11 @@
+[package]
+name = "veyveytool-fight"
+version = "0.1.0"
+edition = "2024"
+publish = false
+license = "GPL-3.0-or-later"
+description = "Fight overview from decompiled FromSoftware battle AI: act odds for where you stand, distance bands, act plans and a human-readable decision flowchart"
+
+[dependencies]
+serde = { version = "1", features = ["derive"] }
+veyveytool-luadec = { path = "../luadec" }
