@@ -6,6 +6,7 @@
 //! Coordinates are the games' (Y up, left-handed, enemies face -Z); the view
 //! mirrors Z so the model is not drawn mirrored.
 #![allow(clippy::needless_range_loop, clippy::chunks_exact_to_as_chunks)]
+pub use glam;
 use glam::{Mat4, Vec3, Vec4, Vec4Swizzles};
 use std::collections::HashMap;
 use std::sync::Arc;
@@ -20,6 +21,7 @@ pub struct Rig {
     /// FLVER bone -> Havok bone with the same name.
     map: Vec<Option<usize>>,
     inv_bind: Vec<Mat4>,
+    bind: Vec<Mat4>,
     parents: Vec<i16>,
     /// Albedo texture per mesh.
     pub textures: Vec<Option<Arc<Texture>>>,
@@ -53,7 +55,8 @@ impl Rig {
             .iter()
             .map(|b| skeleton.as_ref().and_then(|s| s.find(&b.name)))
             .collect();
-        let inv_bind = flver.bind_pose().iter().map(|m| m.inverse()).collect();
+        let bind = flver.bind_pose();
+        let inv_bind = bind.iter().map(|m| m.inverse()).collect();
         let parents = flver.bones.iter().map(|b| b.parent).collect();
         let textures = vec![None; flver.meshes.len()];
         Self {
@@ -61,6 +64,7 @@ impl Rig {
             skeleton,
             map,
             inv_bind,
+            bind,
             parents,
             textures,
         }
@@ -131,6 +135,35 @@ impl Rig {
             self.textures[i] = found;
         }
         count
+    }
+
+    /// Model-space positions of the dummy polys with reference id `id`
+    /// (hitbox and effect anchors): placed in their parent bone's bind
+    /// space and carried by their attach bone's animation.
+    pub fn dummies(&self, bones: &[Mat4], id: i16) -> Vec<Vec3> {
+        let skin = |b: i16| {
+            usize::try_from(b)
+                .ok()
+                .and_then(|i| bones.get(i).zip(self.inv_bind.get(i)))
+                .map(|(m, inv)| *m * *inv)
+        };
+        self.flver
+            .dummies
+            .iter()
+            .filter(|d| d.reference_id == id)
+            .map(|d| {
+                let parent = usize::try_from(d.parent_bone)
+                    .ok()
+                    .and_then(|i| self.bind.get(i))
+                    .copied()
+                    .unwrap_or(Mat4::IDENTITY);
+                let rest = parent * d.position.extend(1.0);
+                let follow = skin(d.attach_bone)
+                    .or_else(|| skin(d.parent_bone))
+                    .unwrap_or(Mat4::IDENTITY);
+                (follow * rest).xyz()
+            })
+            .collect()
     }
 
     /// How many FLVER bones an animation can drive.
@@ -215,6 +248,21 @@ pub struct Camera {
     pub distance: f32,
     pub target: Vec3,
     pub fov: f32,
+    /// Orthographic projection (Blender's numpad 5).
+    pub ortho: bool,
+}
+
+/// Blender-style preset views (numpad 1/3/7 and Ctrl for the opposite side).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum View {
+    /// Facing the enemy's front.
+    Front,
+    Back,
+    /// The enemy's right side.
+    Right,
+    Left,
+    Top,
+    Bottom,
 }
 
 impl Camera {
@@ -230,6 +278,7 @@ impl Camera {
             distance: (height * 2.6).clamp(8.0, 60.0),
             target: Vec3::new(0.0, height * 0.4, 2.5),
             fov: 0.8,
+            ortho: false,
         }
     }
 
@@ -241,8 +290,19 @@ impl Camera {
 
     #[allow(deprecated)]
     pub fn view_proj(&self, aspect: f32) -> Mat4 {
-        let view = Mat4::look_at_rh(self.eye(), self.target, Vec3::Y);
-        let proj = Mat4::perspective_rh(self.fov, aspect.max(0.1), 0.05, 500.0);
+        let up = if self.pitch.abs() > 1.5 {
+            Vec3::new(-self.yaw.sin(), 0.0, -self.yaw.cos()) * self.pitch.signum()
+        } else {
+            Vec3::Y
+        };
+        let view = Mat4::look_at_rh(self.eye(), self.target, up);
+        let proj = if self.ortho {
+            let h = self.distance * (self.fov * 0.5).tan();
+            let w = h * aspect.max(0.1);
+            Mat4::orthographic_rh(-w, w, -h, h, -500.0, 500.0)
+        } else {
+            Mat4::perspective_rh(self.fov, aspect.max(0.1), 0.05, 500.0)
+        };
         proj * view * Mat4::from_scale(Vec3::new(1.0, 1.0, -1.0))
     }
 
@@ -263,7 +323,35 @@ impl Camera {
 
     pub fn orbit(&mut self, dx: f32, dy: f32) {
         self.yaw -= dx * 0.01;
-        self.pitch = (self.pitch + dy * 0.01).clamp(-1.4, 1.4);
+        self.pitch = (self.pitch + dy * 0.01).clamp(-1.56, 1.56);
+    }
+
+    /// Snap to a preset view around the current target.
+    pub fn set_view(&mut self, view: View) {
+        use std::f32::consts::{FRAC_PI_2, PI};
+        let (yaw, pitch) = match view {
+            View::Front => (0.0, 0.0),
+            View::Back => (PI, 0.0),
+            View::Right => (-FRAC_PI_2, 0.0),
+            View::Left => (FRAC_PI_2, 0.0),
+            View::Top => (0.0, 1.56),
+            View::Bottom => (0.0, -1.56),
+        };
+        self.yaw = yaw;
+        self.pitch = pitch;
+    }
+
+    /// Look from a game-space eye position at a game-space point (e.g. from
+    /// the stand-in player's head at the enemy).
+    pub fn look_from(&mut self, eye: Vec3, at: Vec3) {
+        let flip = Vec3::new(1.0, 1.0, -1.0);
+        let (eye, at) = (eye * flip, at * flip);
+        let d = eye - at;
+        self.distance = d.length().max(0.5);
+        self.target = at;
+        self.yaw = d.x.atan2(d.z);
+        self.pitch = (d.y / self.distance).clamp(-1.0, 1.0).asin();
+        self.ortho = false;
     }
 
     pub fn zoom(&mut self, steps: f32) {
@@ -295,6 +383,9 @@ pub struct Overlay {
     pub skeleton: bool,
     pub dummies: bool,
     pub grid: bool,
+    /// Active attack hitboxes (DSAnimStudio-style): spheres or capsules
+    /// between dummy polys.
+    pub hitboxes: Vec<HitShape>,
     /// Mask groups (`#NN#` materials) to draw; unmasked meshes always draw.
     pub masks: Vec<u8>,
     pub textures: bool,
@@ -314,6 +405,7 @@ impl Default for Overlay {
             dummies: false,
             grid: true,
             masks: Vec::new(),
+            hitboxes: Vec::new(),
             textures: true,
             background: [24, 26, 30],
             model: [170, 180, 196],
@@ -321,6 +413,15 @@ impl Default for Overlay {
             line: [70, 76, 86],
         }
     }
+}
+
+/// One hit of an attack: a sphere at `dmy1` or a capsule to `dmy2`.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct HitShape {
+    pub radius: f32,
+    pub dmy1: i16,
+    pub dmy2: i16,
+    pub color: [u8; 3],
 }
 
 pub struct Renderer {
@@ -460,6 +561,33 @@ impl Target<'_> {
             }
             let z = a.z + (b.z - a.z) * t - bias;
             self.put(x as usize, y as usize, z, rgb);
+        }
+    }
+
+    /// A wire sphere: three great circles, drawn over the model.
+    fn sphere(&mut self, vp: &Mat4, c: Vec3, r: f32, rgb: [u8; 3]) {
+        let n = 32;
+        for axis in 0..3 {
+            for i in 0..n {
+                let a0 = i as f32 / n as f32 * std::f32::consts::TAU;
+                let a1 = (i + 1) as f32 / n as f32 * std::f32::consts::TAU;
+                let at = |a: f32| match axis {
+                    0 => c + Vec3::new(a.cos(), a.sin(), 0.0) * r,
+                    1 => c + Vec3::new(a.cos(), 0.0, a.sin()) * r,
+                    _ => c + Vec3::new(0.0, a.cos(), a.sin()) * r,
+                };
+                self.line(vp, at(a0), at(a1), rgb, 1.0);
+            }
+        }
+    }
+
+    /// The four side lines of a capsule between two sphere centers.
+    fn capsule_sides(&mut self, vp: &Mat4, p: Vec3, q: Vec3, r: f32, rgb: [u8; 3]) {
+        let axis = (q - p).normalize_or(Vec3::Y);
+        let side = axis.any_orthonormal_vector();
+        let other = axis.cross(side);
+        for o in [side, -side, other, -other] {
+            self.line(vp, p + o * r, q + o * r, rgb, 1.0);
         }
     }
 
@@ -720,34 +848,44 @@ impl Renderer {
         }
         if overlay.dummies {
             for d in &rig.flver.dummies {
-                let bone = usize::try_from(d.attach_bone)
-                    .ok()
-                    .and_then(|b| bones.get(b));
-                let parent = usize::try_from(d.parent_bone)
-                    .ok()
-                    .and_then(|b| rig.inv_bind.get(b).zip(bones.get(b)));
-                let local = match parent {
-                    Some((inv, m)) => (*m * *inv * d.position.extend(1.0)).xyz(),
-                    None => match bone {
-                        Some(m) => (*m * d.position.extend(1.0)).xyz(),
-                        None => d.position,
-                    },
-                };
-                let p = (root * local.extend(1.0)).xyz();
-                t.line(
-                    &vp,
-                    p - Vec3::X * 0.05,
-                    p + Vec3::X * 0.05,
-                    [90, 200, 255],
-                    1.0,
-                );
-                t.line(
-                    &vp,
-                    p - Vec3::Y * 0.05,
-                    p + Vec3::Y * 0.05,
-                    [90, 200, 255],
-                    1.0,
-                );
+                for p in rig.dummies(bones, d.reference_id) {
+                    let p = (root * p.extend(1.0)).xyz();
+                    t.line(
+                        &vp,
+                        p - Vec3::X * 0.05,
+                        p + Vec3::X * 0.05,
+                        [90, 200, 255],
+                        1.0,
+                    );
+                    t.line(
+                        &vp,
+                        p - Vec3::Y * 0.05,
+                        p + Vec3::Y * 0.05,
+                        [90, 200, 255],
+                        1.0,
+                    );
+                }
+            }
+        }
+        for hit in &overlay.hitboxes {
+            let place = |id: i16| -> Vec<Vec3> {
+                rig.dummies(bones, id % 1000)
+                    .into_iter()
+                    .map(|p| (root * p.extend(1.0)).xyz())
+                    .collect()
+            };
+            let a = place(hit.dmy1);
+            let b = if hit.dmy2 >= 0 {
+                place(hit.dmy2)
+            } else {
+                Vec::new()
+            };
+            for (i, p) in a.iter().enumerate() {
+                t.sphere(&vp, *p, hit.radius, hit.color);
+                if let Some(q) = b.get(i).or(b.first()) {
+                    t.sphere(&vp, *q, hit.radius, hit.color);
+                    t.capsule_sides(&vp, *p, *q, hit.radius, hit.color);
+                }
             }
         }
         self.skinned = skinned;

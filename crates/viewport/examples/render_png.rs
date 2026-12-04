@@ -88,12 +88,28 @@ fn main() -> anyhow::Result<()> {
     );
     let mut camera = Camera::fit(rig.bounds(&rig.default_masks()));
     let mut r = Renderer::new(640, 480);
+    let hitboxes: Vec<HitShape> = std::env::var("HIT")
+        .ok()
+        .map(|h| {
+            let v: Vec<f32> = h.split(',').map(|x| x.parse().unwrap()).collect();
+            vec![HitShape {
+                radius: v[0],
+                dmy1: v[1] as i16,
+                dmy2: v[2] as i16,
+                color: [255, 60, 60],
+            }]
+        })
+        .unwrap_or_default();
     let overlay = Overlay {
+        hitboxes,
         player: Some((3.0, 30.0)),
         masks: rig.default_masks(),
         ..Default::default()
     };
-    for (i, frac) in [0.0f32, 0.3, 0.5, 0.75, -1.0].iter().enumerate() {
+    let fracs: Vec<f32> = std::env::var("FRACS")
+        .map(|f| f.split(',').map(|x| x.parse().unwrap()).collect())
+        .unwrap_or(vec![0.0, 0.3, 0.5, 0.75, -1.0]);
+    for (i, frac) in fracs.iter().enumerate() {
         let (anim_ref, t) = if *frac < 0.0 {
             (None, 0.0)
         } else {
