@@ -149,6 +149,7 @@ pub struct GameParams {
     atk: Param,
     behavior: Param,
     npc: Option<Param>,
+    bullet: Option<Param>,
 }
 
 impl GameParams {
@@ -172,6 +173,7 @@ impl GameParams {
             atk: find("atkparam_npc.param").context("no AtkParam_Npc in the parameters")?,
             behavior: find("behaviorparam.param").context("no BehaviorParam in the parameters")?,
             npc: find("npcparam.param"),
+            bullet: find("bulletparam.param"),
         })
     }
 
@@ -250,6 +252,55 @@ impl GameParams {
             1 => Behavior::Bullet(ref_id),
             other => Behavior::Other(other, ref_id),
         })
+    }
+
+    /// The AtkParam_Npc row a bullet hits with (BulletParam's first field)
+    /// and its hits; bullet hits usually have no dummy polys of their own.
+    pub fn bullet_hits(&self, bullet: i32) -> (Option<i32>, Vec<Hit>) {
+        let Some(row) = self.bullet.as_ref().and_then(|b| b.row(bullet)) else {
+            return (None, Vec::new());
+        };
+        let atk = i32_at(row, 0).filter(|a| *a > 0);
+        let hits = atk.map(|a| self.hits_any(a)).unwrap_or_default();
+        (atk, hits)
+    }
+
+    /// Hits of an AtkParam_Npc row including those without dummy polys.
+    fn hits_any(&self, atk: i32) -> Vec<Hit> {
+        let Some(row) = self.atk.row(atk) else {
+            return Vec::new();
+        };
+        let n = if self.layout == Layout::Ds1 { 4 } else { 16 };
+        (0..n)
+            .filter_map(|i| {
+                let (r, d1, d2) = if i < 4 {
+                    (
+                        f32_at(row, i * 4)?,
+                        i16_at(row, 0x2C + i * 2)?,
+                        i16_at(row, 0x34 + i * 2)?,
+                    )
+                } else {
+                    let j = i - 4;
+                    (
+                        f32_at(row, 0x108 + j * 4)?,
+                        i16_at(row, 0x138 + j * 2)?,
+                        i16_at(row, 0x150 + j * 2)?,
+                    )
+                };
+                (r > 0.0).then_some(Hit {
+                    radius: r,
+                    dmy1: d1,
+                    dmy2: d2,
+                })
+            })
+            .collect()
+    }
+
+    /// A common behavior (TAE event 5): the variation's row, else the
+    /// shared one (variation 0).
+    pub fn common_behavior(&self, variation: i32, judge: i32) -> Option<Behavior> {
+        self.behavior(variation, judge)
+            .or_else(|| self.behavior(0, judge))
     }
 
     /// Hit spheres/capsules of an AtkParam_Npc row.

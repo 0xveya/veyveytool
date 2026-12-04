@@ -97,6 +97,7 @@ fn main() -> anyhow::Result<()> {
                 dmy1: v[1] as i16,
                 dmy2: v[2] as i16,
                 color: [255, 60, 60],
+                launch: 0.0,
             }]
         })
         .unwrap_or_default();

@@ -21,6 +21,8 @@ pub(in crate::app) struct View3d {
     drag: Option<(Point<Pixels>, Drag)>,
     focus: Option<FocusHandle>,
     show_hitboxes: bool,
+    /// Keep the enemy in frame while attacks move it.
+    follow: bool,
     height: f32,
     /// Where the viewport was last painted (window coordinates).
     bounds: Rc<RefCell<Bounds<Pixels>>>,
@@ -42,6 +44,7 @@ impl Default for View3d {
             drag: None,
             focus: None,
             show_hitboxes: true,
+            follow: true,
             height: 400.,
             bounds: Rc::new(RefCell::new(Bounds::default())),
         }
@@ -77,6 +80,7 @@ pub(in crate::app) enum View3dAction {
     Textures(bool),
     Hitboxes(bool),
     Effects(bool),
+    Follow(bool),
     Rings(bool),
     Mask(u8, bool),
     ResetCamera,
@@ -204,6 +208,7 @@ impl Desktop {
             View3dAction::Textures(on) => v.overlay.textures = on,
             View3dAction::Hitboxes(on) => v.show_hitboxes = on,
             View3dAction::Effects(on) => v.overlay.effects = on,
+            View3dAction::Follow(on) => v.follow = on,
             View3dAction::Rings(on) => {
                 v.overlay.rings = if on {
                     vec![2.0, 4.0, 6.0, 8.0]
@@ -280,8 +285,8 @@ impl Desktop {
             Some(a) if selected.is_some() => self.inspector.playhead.min(a.duration),
             _ => 0.0,
         };
-        // Attack hitboxes active at the playhead (TAE AttackBehavior events
-        // -> BehaviorParam -> AtkParam_Npc hits on dummy polys).
+        // Hitboxes active at the playhead: attacks, projectiles and common
+        // behaviors (TAE events -> BehaviorParam -> AtkParam / BulletParam).
         let mut hitboxes = Vec::new();
         let mut hit_label = None;
         if self.inspector.view3d.show_hitboxes {
@@ -291,24 +296,10 @@ impl Desktop {
                 .and_then(|t| anim_id.and_then(|id| t.animations.iter().find(|a| a.id == id)))
                 .map(|a| a.events.clone())
                 .unwrap_or_default();
-            for e in events
-                .iter()
-                .filter(|e| e.kind == 1 && e.start <= time && time <= e.end)
-            {
-                let Some(judge) = e.param_i32(2) else {
-                    continue;
-                };
-                if let Some(veyveytool_inspector::model::Behavior::Attack { atk, hits }) =
-                    model.behavior(judge)
-                {
-                    hit_label = Some(format!("hit · AtkParam {atk}"));
-                    hitboxes.extend(hits.iter().map(|h| veyveytool_inspector::model::HitShape {
-                        radius: h.radius,
-                        dmy1: h.dmy1,
-                        dmy2: h.dmy2,
-                        color: [255, 64, 64],
-                    }));
-                }
+            let (shapes, labels) = model.active_hits(&events, time);
+            hitboxes = shapes;
+            if !labels.is_empty() {
+                hit_label = Some(labels.join(" · "));
             }
         }
         let stand = self.inspector.stand;
@@ -323,6 +314,7 @@ impl Desktop {
         let last = v.last_image.clone();
         let painted = v.bounds.clone();
         let camera = v.camera;
+        let follow = v.follow;
         let overlay = v.overlay.clone();
         // Root motion of the chain's earlier attacks, so combos travel.
         let chain = self.inspector.chain.clone();
@@ -348,6 +340,14 @@ impl Desktop {
                 r.resize(w, h);
                 let bones = paint_model.rig.bones_at(paint_anim.as_deref(), time);
                 let root = chain_root * root_motion(paint_anim.as_deref(), time);
+                let camera = if follow {
+                    // Track the body's movement relative to its rest position.
+                    let rest = paint_model.rig.focus(&paint_model.rig.bones_at(None, 0.0), glam_identity());
+                    let now = paint_model.rig.focus(&bones, root);
+                    camera.following(now - rest)
+                } else {
+                    camera
+                };
                 r.draw(&paint_model.rig, &bones, root, &camera, &overlay);
                 let Some(buffer) =
                     image::RgbaImage::from_raw(r.width as u32, r.height as u32, r.color.clone())
@@ -548,6 +548,17 @@ impl Desktop {
             )
             .child(
                 self.chip(
+                    "m3d-follow",
+                    "Follow",
+                    InspectorAction::View3d(View3dAction::Follow(!v.follow)),
+                    v.follow,
+                    cx,
+                )
+                .xsmall()
+                .tooltip("Keep the enemy in frame while its attacks move it"),
+            )
+            .child(
+                self.chip(
                     "m3d-effects",
                     "Effects",
                     InspectorAction::View3d(View3dAction::Effects(!v.overlay.effects)),
@@ -612,6 +623,10 @@ impl Desktop {
             )
             .into_any_element()
     }
+}
+
+fn glam_identity() -> veyveytool_inspector::model::Mat4 {
+    veyveytool_inspector::model::Mat4::IDENTITY
 }
 
 fn hex3(c: u32) -> [u8; 3] {

@@ -70,6 +70,79 @@ impl Model {
         let (params, variation) = self.params.as_ref()?;
         params.behavior(*variation, judge)
     }
+
+    /// Hit shapes of every behavior event active at `time`: attacks (red),
+    /// projectiles at their spawn dummy with their launch direction (amber),
+    /// common behaviors (violet). Also returns a short label.
+    pub fn active_hits(
+        &self,
+        events: &[veyveytool_tae::Event],
+        time: f32,
+    ) -> (Vec<HitShape>, Vec<String>) {
+        let mut shapes = Vec::new();
+        let mut labels = Vec::new();
+        let Some((params, variation)) = self.params.as_ref() else {
+            return (shapes, labels);
+        };
+        let shape = |h: &Hit, color, launch| HitShape {
+            radius: h.radius,
+            dmy1: h.dmy1,
+            dmy2: h.dmy2,
+            color,
+            launch,
+        };
+        for e in events.iter().filter(|e| e.start <= time && time <= e.end) {
+            let (judge, common) = match e.kind {
+                1 => (e.param_i32(2), false),
+                2 => (e.param_i32(2), false),
+                5 => (e.param_i32(1), true),
+                _ => continue,
+            };
+            let Some(judge) = judge else { continue };
+            let behavior = if common {
+                params.common_behavior(*variation, judge)
+            } else {
+                params.behavior(*variation, judge)
+            };
+            match behavior {
+                Some(Behavior::Attack { atk, hits }) => {
+                    let color = if common {
+                        [190, 110, 255]
+                    } else {
+                        [255, 64, 64]
+                    };
+                    labels.push(format!("hit {atk}"));
+                    shapes.extend(hits.iter().map(|h| shape(h, color, 0.0)));
+                }
+                Some(Behavior::Bullet(bullet)) => {
+                    let spawn = e.param_i32(0).unwrap_or(-1) as i16;
+                    let (atk, hits) = params.bullet_hits(bullet);
+                    labels.push(format!(
+                        "bullet {bullet}{}",
+                        atk.map(|a| format!(" → {a}")).unwrap_or_default()
+                    ));
+                    let radius = hits.iter().map(|h| h.radius).fold(0.3f32, f32::max);
+                    if spawn >= 0 {
+                        shapes.push(HitShape {
+                            radius,
+                            dmy1: spawn,
+                            dmy2: -1,
+                            color: [255, 176, 32],
+                            launch: 3.0,
+                        });
+                    }
+                    // Hits that name their own dummy polys (explosions on the body).
+                    shapes.extend(
+                        hits.iter()
+                            .filter(|h| h.dmy1 > 0)
+                            .map(|h| shape(h, [255, 176, 32], 0.0)),
+                    );
+                }
+                _ => {}
+            }
+        }
+        (shapes, labels)
+    }
 }
 
 impl Catalog {

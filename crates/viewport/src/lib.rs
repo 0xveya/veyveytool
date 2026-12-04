@@ -207,6 +207,60 @@ impl Rig {
             .collect()
     }
 
+    /// Where the body is in the world (pelvis/hips/spine bone, else the
+    /// root), so a follow camera can keep the enemy in frame while attacks
+    /// carry it around.
+    pub fn focus(&self, bones: &[Mat4], root: Mat4) -> Vec3 {
+        let pick = ["pelvis", "hips", "spine", "root", "master"]
+            .iter()
+            .find_map(|want| {
+                self.flver
+                    .bones
+                    .iter()
+                    .position(|b| b.name.to_lowercase() == *want)
+                    .or_else(|| {
+                        self.flver
+                            .bones
+                            .iter()
+                            .position(|b| b.name.to_lowercase().contains(want))
+                    })
+            });
+        match pick.and_then(|i| bones.get(i)) {
+            Some(m) => (root * m.w_axis).xyz(),
+            None => root.w_axis.xyz(),
+        }
+    }
+
+    /// Positions and forward directions of the dummy polys with id `id`.
+    pub fn dummy_frames(&self, bones: &[Mat4], id: i16) -> Vec<(Vec3, Vec3)> {
+        let skin = |b: i16| {
+            usize::try_from(b)
+                .ok()
+                .and_then(|i| bones.get(i).zip(self.inv_bind.get(i)))
+                .map(|(m, inv)| *m * *inv)
+        };
+        self.flver
+            .dummies
+            .iter()
+            .filter(|d| d.reference_id == id)
+            .map(|d| {
+                let parent = usize::try_from(d.parent_bone)
+                    .ok()
+                    .and_then(|i| self.bind.get(i))
+                    .copied()
+                    .unwrap_or(Mat4::IDENTITY);
+                let follow = skin(d.attach_bone)
+                    .or_else(|| skin(d.parent_bone))
+                    .unwrap_or(Mat4::IDENTITY);
+                let m = follow * parent;
+                (
+                    (m * d.position.extend(1.0)).xyz(),
+                    m.transform_vector3(d.forward).normalize_or(Vec3::NEG_Z),
+                )
+            })
+            .collect()
+    }
+
     /// How many FLVER bones an animation can drive.
     pub fn mapped_bones(&self) -> usize {
         self.map.iter().filter(|m| m.is_some()).count()
@@ -362,6 +416,14 @@ impl Camera {
         (t > 0.0).then(|| near + dir * t)
     }
 
+    /// This camera shifted so it looks at a game-space ground point instead
+    /// of the enemy's start (follow mode).
+    pub fn following(&self, focus: Vec3) -> Self {
+        let mut c = *self;
+        c.target += Vec3::new(focus.x, 0.0, -focus.z);
+        c
+    }
+
     pub fn orbit(&mut self, dx: f32, dy: f32) {
         self.yaw -= dx * 0.01;
         self.pitch = (self.pitch + dy * 0.01).clamp(-1.56, 1.56);
@@ -466,6 +528,8 @@ pub struct HitShape {
     pub dmy1: i16,
     pub dmy2: i16,
     pub color: [u8; 3],
+    /// A projectile: also draw its launch direction (this many meters).
+    pub launch: f32,
 }
 
 pub struct Renderer {
@@ -935,6 +999,14 @@ impl Renderer {
             } else {
                 Vec::new()
             };
+            if hit.launch > 0.0 {
+                for (p, dir) in rig.dummy_frames(bones, hit.dmy1 % 1000) {
+                    let p = (root * p.extend(1.0)).xyz();
+                    let dir = root.transform_vector3(dir).normalize_or(Vec3::NEG_Z);
+                    t.line(&vp, p, p + dir * hit.launch, hit.color, 1.0);
+                    t.sphere(&vp, p + dir * hit.launch, hit.radius * 0.5, hit.color);
+                }
+            }
             for (i, p) in a.iter().enumerate() {
                 t.sphere(&vp, *p, hit.radius, hit.color);
                 if let Some(q) = b.get(i).or(b.first()) {
