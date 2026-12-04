@@ -7,8 +7,9 @@ Container formats shared by the other crates:
 - `dcx`: DCX/DCP decompression — DFLT (zlib), KRAK (Oodle Kraken via the
   pure-Rust `oozextract`, feature `oodle`) and ZSTD (current Elden Ring
   regulation, via `ruzstd`, feature `zstd`).
-- `bnd`: BND3 and BND4 binders, plus split BHF3/BDT binders (DS1's
-  `.chrtpfbhd`/`.chrtpfbdt`).
+- `bnd`: BND3 and BND4 binders, plus split BHF3/BDT and BHF4/BDT binders
+  (DS1's `.chrtpfbhd`/`.chrtpfbdt`, DS3+ map `.tpfbhd`/`.tpfbdt`).
 
-Examples: `bnd_list <binder> [name]`, `split_list <binder> <bdt>`.
+Examples: `bnd_list <binder> [name]` (DCX too), `split_list <binder> <bdt>`,
+`split_names <bhd> <bdt> [filter]`.
 Layouts follow SoulsFormats (GPL-3.0).

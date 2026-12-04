@@ -74,7 +74,11 @@ fn file_bytes(data: &[u8], offset: u64, size: u64, flags: u8) -> Result<Vec<u8>>
 /// chrbnd) whose files live in a separate BDT (`.chrtpfbdt`).
 pub fn read_split(header: &[u8], body: &[u8]) -> Result<Vec<BinderFile>> {
     let header = dcx::decompress(header)?;
-    ensure!(header.starts_with(b"BHF3"), "not a BHF3 header");
+    if header.starts_with(b"BHF4") {
+        // DS3+ split archives (map textures): the BND4 layout, data in the BDT.
+        return read_bnd4_from(&header, body, b"BHF4");
+    }
+    ensure!(header.starts_with(b"BHF3"), "not a BHF3/BHF4 header");
     read_bnd3_from(&header, body, b"BHF3")
 }
 
@@ -127,8 +131,12 @@ fn read_bnd3_from(data: &[u8], body: &[u8], magic: &[u8]) -> Result<Vec<BinderFi
 }
 
 fn read_bnd4(data: &[u8]) -> Result<Vec<BinderFile>> {
+    read_bnd4_from(data, data, b"BND4")
+}
+
+fn read_bnd4_from(data: &[u8], body: &[u8], magic: &[u8]) -> Result<Vec<BinderFile>> {
     let mut r = Reader::new(data);
-    r.magic(b"BND4")?;
+    r.magic(magic)?;
     r.skip(5)?;
     let big_endian = r.u8()? != 0;
     let bit_big_endian = r.u8()? == 0;
@@ -175,7 +183,7 @@ fn read_bnd4(data: &[u8]) -> Result<Vec<BinderFile>> {
         files.push(BinderFile {
             id,
             name,
-            data: file_bytes(data, offset, compressed_size, flags)?,
+            data: file_bytes(body, offset, compressed_size, flags)?,
         });
     }
     Ok(files)
