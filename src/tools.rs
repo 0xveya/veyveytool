@@ -23,6 +23,11 @@ pub struct Inspect {
     /// Machine-readable output.
     #[arg(long)]
     pub json: bool,
+    /// Load every boss (or every model with --all) like the app does: AI,
+    /// fight odds, 3D model, textures, an attack animation and its
+    /// hitboxes; print one line each and a summary.
+    #[arg(long)]
+    pub check: bool,
 }
 
 #[derive(Subcommand)]
@@ -53,8 +58,124 @@ pub fn catalog(game: &str) -> Result<Catalog> {
     Catalog::open_as(title, &dir)
 }
 
+/// One boss through every loader; returns the line and whether it failed.
+fn check_enemy(catalog: &Catalog, enemy: &veyveytool_inspector::Enemy) -> (String, bool) {
+    let mut parts = vec![format!("{:<36}", enemy.label())];
+    let mut failed = false;
+    let data = match catalog.load(enemy.chr) {
+        Ok(d) => d,
+        Err(e) => return (format!("{} load error: {e:#}", parts[0]), true),
+    };
+    let errors = data.scripts.iter().filter(|s| s.error.is_some()).count();
+    failed |= errors > 0;
+    parts.push(format!(
+        "scripts {} ({} errors)",
+        data.scripts.len(),
+        errors
+    ));
+    let fights: Vec<_> = data
+        .scripts
+        .iter()
+        .map(|s| veyveytool_inspector::Fight::new(&s.functions))
+        .filter(|f| f.has_activate())
+        .collect();
+    let odds = fights
+        .first()
+        .map(|f| {
+            f.odds(&veyveytool_inspector::Situation::default())
+                .acts
+                .len()
+        })
+        .unwrap_or(0);
+    parts.push(format!("fight acts@3m {odds}"));
+    #[cfg(feature = "viewer3d")]
+    match catalog.model(enemy.chr) {
+        Ok(model) => {
+            let textured = model.rig.textures.iter().filter(|t| t.is_some()).count();
+            let anims = model.animation_ids().count();
+            parts.push(format!(
+                "model {}/{} textured, {} anims",
+                textured,
+                model.rig.flver.meshes.len(),
+                anims
+            ));
+            // The first AI attack with a playable animation and its hits.
+            let attacks = data.attacks();
+            let anim = attacks
+                .keys()
+                .map(|a| u64::from(*a))
+                .find(|a| model.has_animation(*a));
+            if let Some(id) = anim {
+                match model.animation(id) {
+                    Ok(Some(a)) => {
+                        let hits = data
+                            .tae
+                            .as_ref()
+                            .and_then(|t| t.animations.iter().find(|x| x.id == id))
+                            .map(|x| {
+                                x.events
+                                    .iter()
+                                    .filter(|e| e.kind == 1)
+                                    .filter_map(|e| e.param_i32(2))
+                                    .filter_map(|j| model.behavior(j))
+                                    .map(|b| match b {
+                                        veyveytool_inspector::model::Behavior::Attack {
+                                            hits,
+                                            ..
+                                        } => hits.len(),
+                                        _ => 0,
+                                    })
+                                    .sum::<usize>()
+                            })
+                            .unwrap_or(0);
+                        parts.push(format!("a{id} {:.1}s, {hits} hits", a.duration));
+                    }
+                    Ok(None) => parts.push(format!("a{id} empty")),
+                    Err(e) => {
+                        failed = true;
+                        parts.push(format!("a{id} error: {e:#}"));
+                    }
+                }
+            }
+        }
+        Err(e) => {
+            // Human-type enemies are assembled from equipment parts and
+            // have no chrbnd of their own.
+            let parts_built = format!("{e:#}").contains("not found");
+            failed |= catalog.title != Title::DarkSouls2Scholar && !parts_built;
+            parts.push(if parts_built {
+                "no model binder (built from equipment parts)".to_owned()
+            } else {
+                format!("model error: {e:#}")
+            });
+        }
+    }
+    (parts.join(" · "), failed)
+}
+
 pub fn inspect(args: Inspect) -> Result<()> {
     let catalog = catalog(&args.game)?;
+    if args.check {
+        let list: Vec<_> = catalog
+            .enemies
+            .iter()
+            .filter(|e| args.all || e.boss)
+            .cloned()
+            .collect();
+        let mut failures = 0;
+        for enemy in &list {
+            let (line, failed) = check_enemy(&catalog, enemy);
+            failures += failed as usize;
+            println!("{}{line}", if failed { "FAIL " } else { "ok   " });
+        }
+        println!(
+            "{}: {} checked, {failures} failed",
+            catalog.title.label(),
+            list.len()
+        );
+        anyhow::ensure!(failures == 0, "{failures} enemies failed");
+        return Ok(());
+    }
     let Some(query) = args.enemy else {
         if args.json {
             println!("{}", serde_json::to_string_pretty(&catalog.enemies)?);

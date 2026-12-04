@@ -502,6 +502,14 @@ fn names(title: Title) -> BTreeMap<u32, Vec<String>> {
 }
 
 fn is_boss(title: Title, name: &str) -> bool {
+    // Rank-and-file named after a boss ("Godrick Soldier", "Messmer Foot
+    // Soldier") are not bosses.
+    if ["Soldier", "Horse", "Lordsworn", "Godrick Knight"]
+        .iter()
+        .any(|w| name.contains(w))
+    {
+        return false;
+    }
     let bosses: &[&str] = match title {
         Title::DarkSoulsRemastered | Title::DarkSoulsPtde => &[
             "Asylum Demon",

@@ -221,6 +221,16 @@ impl Catalog {
                 packs.extend(texture_packs(src, &other, &files));
             }
         }
+        // Variants (c2031) often use their base model's (c2030) textures.
+        let mut texture_binders = texture_binders;
+        if chr % 10 != 0 && self.title != Title::DarkSouls2Scholar {
+            let base = format!("c{:04}", chr - chr % 10);
+            texture_binders.extend([
+                format!("/chr/{base}.texbnd.dcx"),
+                format!("/chr/{base}_h.texbnd.dcx"),
+                format!("/chr/{base}_l.texbnd.dcx"),
+            ]);
+        }
         if let Some(path) = texture_binders.iter().find(|p| src.exists(p)) {
             match src.read(path).and_then(binder) {
                 Ok(files) => packs.extend(
@@ -238,6 +248,14 @@ impl Catalog {
                     for (n, bytes) in list {
                         let n = n.to_lowercase();
                         let n = n.strip_suffix("_l").map(str::to_owned).unwrap_or(n);
+                        // A base model's textures also answer to the variant's name.
+                        if chr % 10 != 0 {
+                            let base = format!("c{:04}", chr - chr % 10);
+                            if let Some(rest) = n.strip_prefix(&base) {
+                                dds.entry(format!("{name}{rest}"))
+                                    .or_insert_with(|| bytes.clone());
+                            }
+                        }
                         dds.entry(n).or_insert(bytes);
                     }
                 }
