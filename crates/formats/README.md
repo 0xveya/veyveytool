@@ -1,0 +1,14 @@
+# veyveytool-formats
+
+Container formats shared by the other crates:
+
+- `reader`: a bounds-checked little/big-endian byte reader with UTF-16 and
+  Shift-JIS strings.
+- `dcx`: DCX/DCP decompression — DFLT (zlib), KRAK (Oodle Kraken via the
+  pure-Rust `oozextract`, feature `oodle`) and ZSTD (current Elden Ring
+  regulation, via `ruzstd`, feature `zstd`).
+- `bnd`: BND3 and BND4 binders, plus split BHF3/BDT binders (DS1's
+  `.chrtpfbhd`/`.chrtpfbdt`).
+
+Examples: `bnd_list <binder> [name]`, `split_list <binder> <bdt>`.
+Layouts follow SoulsFormats (GPL-3.0).

@@ -1,0 +1,18 @@
+# veyveytool-inspector
+
+The data side of **Bosses & AI**: pick a boss or enemy of an installed game
+and read its AI, animations and model straight from the game files (loose for
+DSR, single-file archive reads for the rest via `veyveytool-unpacker`).
+
+- `Title`: supported games and Steam library discovery (Linux, Windows, macOS).
+- `Catalog`: enemies with names and battle script ids; `load` decompiles the
+  battle scripts (following sub-goal scripts) and reads the TAE.
+- `model` (feature `viewer3d`): FLVER model, textures (TPFs, DS1 split
+  binders, Elden Ring MATBINs), Havok skeleton, animation index, attack params
+  and NpcParam display masks.
+- Name tables: `data/ds2s.tsv` and `data/er.tsv` from the gubtool fork
+  (GPL-3.0); `data/ds1r.tsv` and `data/ds3.tsv` are boss tables written for
+  this project.
+
+Example: `inspect <game dir> [enemy]` (`DUMP=1` for pseudo-Lua), `model <game
+dir> <chr>`. The CLI equivalent is `veyveytool inspect … [--check]`.

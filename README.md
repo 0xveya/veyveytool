@@ -9,8 +9,8 @@ reusable crates, so a fork can replace the UI:
   workspaces over any pane type, and compact `vey1:` share codes.
 - [veyveytool-hotkeys](crates/hotkeys): desktop detection and global hotkey
   registration for niri, Hyprland, KDE Plasma, GNOME and Windows.
-- [veyveytool-formats](crates/formats): DCX (deflate and pure-Rust Oodle
-  Kraken) and BND3/BND4 binders.
+- [veyveytool-formats](crates/formats): DCX (deflate, pure-Rust Oodle Kraken
+  and Zstandard), BND3/BND4 and split BHF3/BDT binders.
 - [veyveytool-unpacker](crates/unpacker): a cross-platform Rust port of
   [nuxe](https://github.com/0xveya/Nuxe) for BHD5/BDT archives (RSA headers,
   AES payloads, BinderKeys dictionaries, selective unpacking).
@@ -22,6 +22,18 @@ reusable crates, so a fork can replace the UI:
   boss/enemy catalog: AI scripts, acts, attacks and animations per model.
 - [veyveytool-notes](crates/notes): strategy notes with `[[attack:3000]]`
   references, images, videos and shareable bundles.
+- [veyveytool-fight](crates/fight): act odds by distance, angle and HP, act
+  plans, follow-ups and plain-English flowcharts from decompiled AI.
+- [veyveytool-havok](crates/havok): Havok skeletons and animations (tagfiles
+  with compendiums, packfiles, spline compression, root motion).
+- [veyveytool-flver](crates/flver): FLVER2 models with skin weights, UVs,
+  dummy polys and mask groups.
+- [veyveytool-textures](crates/textures): TPF packs, DDS (BC1–BC7) decoding
+  and Elden Ring MATBIN albedo lookup.
+- [veyveytool-viewport](crates/viewport): the CPU renderer behind the 3D
+  model pane (skinning, textures, hitboxes, stand-in player, Blender camera).
+- [veyveytool-params](crates/params): PARAM tables and encrypted regulations
+  with NPC behaviors, attack hitboxes and display masks.
 
 Build with mise and GCC. Cargo fetches the pinned
 [gubtool-fork](https://github.com/0xveya/gubtool-fork) revision over SSH using your
@@ -175,8 +187,11 @@ Steam libraries are found on Linux, Windows and macOS.
   `Gunda_battle.lua`) are followed. Attack lines are orange; click one to
   open its timeline.
 - **Acts**: each `ActNN` with the attacks it queues. **Name** uses the same act
-  names as Target activity, **Practice** makes the locked-on DSR target repeat
-  the act, **Note** starts a note on it. In Target activity each DSR act shows
+  names as Target activity, **Practice** makes the DSR target repeat the act
+  (with nothing targeted it focuses the game and locks on by itself: Q, or a
+  virtual gamepad's right stick with the "Practice locks on with a virtual
+  gamepad" preference, which also works where the compositor ignores virtual
+  keyboards), **Note** starts a note on it. In Target activity each DSR act shows
   its attacks and an AI button that opens it here.
 - **3D model**: the enemy's textured model posed by the selected animation
   at the timeline's playhead, with root motion, so lunges really travel (and
@@ -217,6 +232,7 @@ veyveytool inspect er margit                # acts and the attacks they queue
 veyveytool inspect dsr c2240 --source       # pseudo-Lua for every function
 veyveytool inspect dsr c2240 --animation 3004   # event frames of one attack
 veyveytool inspect ds3 gundyr --json
+veyveytool inspect er --check               # load every boss: AI, fight, model, textures, hitboxes
 veyveytool notes export --game dsr notes.json
 veyveytool notes import notes.json
 ```
@@ -249,7 +265,8 @@ Everything new is behind Cargo features (all on by default):
 |---|---|
 | `inspector` | Bosses & AI, `veyveytool inspect`, `veyveytool notes` |
 | `unpacker` | `veyveytool unpack` and archived games in the inspector (without it only DSR's loose files) |
-| `oodle` | pure-Rust Oodle Kraken for Sekiro/Elden Ring files |
+| `viewer3d` | the 3D model pane: models, textures, animations, hitboxes |
+| `oodle` | pure-Rust Oodle Kraken and Zstandard for Sekiro/Elden Ring files and regulation |
 | `bundled-keys` | BinderKeys keys and dictionaries in the binary (~1 MB) |
 
 `cargo build --no-default-features --features inspector` builds a DSR-only
@@ -317,6 +334,7 @@ veyveytool agent places ds1 --kind boss --query gargoyle
 veyveytool agent warp ds1 "Taurus Demon"     # waits until the player has loaded
 veyveytool agent progress ds2                # kills, lit bonfires
 veyveytool agent key ds2 w 2 shift+w 1 e     # hold keys on a virtual keyboard
+veyveytool agent pad rs ls-up 2 a            # virtual gamepad (Linux; reaches Proton games directly)
 "focus ds1\nwarp ds1 Firelink Shrine\nstate ds1" | veyveytool agent batch
 veyveytool agent serve ds1                   # stay attached for fast calls
 ```
@@ -468,11 +486,50 @@ loopback connections with private descriptors, removed when the workspace closes
 ## License
 
 veyveytool is free software under the GNU General Public License, version 3 or
-(at your option) any later version; see [`LICENSE`](LICENSE). It links the GPL-3.0
-gubtool fork, and parts of the archive, FLVER and Havok readers follow the
-GPL-3.0 projects Nuxe, SoulsFormats, SoulsAssetPipeline and DSAnimStudio.
+(at your option) any later version; see [`LICENSE`](LICENSE). It links the
+GPL-3.0 gubtool fork, and several readers port GPL-3.0 code (see Credits).
 Bundled third-party data keeps its own compatible license: BinderKeys' keys and
-filename lists (Apache-2.0, `crates/unpacker/data/binder-keys`). Enemy names come
-from the gubtool fork (Elden Ring, Dark Souls II) or tables written for this
-project (Dark Souls, Dark Souls III bosses). Dependencies are MIT, Apache-2.0,
-BSD, ISC, Zlib, Unicode, MPL-2.0 or dual-licensed with one of them.
+filename lists (Apache-2.0, `crates/unpacker/data/binder-keys`). Enemy names
+come from the gubtool fork (Elden Ring, Dark Souls II) or tables written for
+this project (Dark Souls, Dark Souls III bosses); Paramdex's unlicensed row
+names were removed. Rust dependencies are MIT, Apache-2.0, BSD, ISC, Zlib,
+Unicode, MPL-2.0 or dual-licensed with one of them.
+
+**Not yet cleared:** the map packs in `data/maps` (Map tab) were captured from
+[DS Map](https://dsmap.link/), which publishes no license, with localized
+names from Fandom wikis (CC BY-SA 3.0, not GPL-compatible). They are research
+data, not covered by this project's license, and need replacing with native
+game data (the DS1/DS2 MSB placements already extracted are) before the
+binary is redistributed.
+
+## Credits
+
+Code ported or adapted (GPL-3.0 unless noted):
+
+| Project | Used for |
+|---|---|
+| [gubtool](https://github.com/scolopendraa/gubtool) via [gubtool-fork](https://github.com/0xveya/gubtool-fork) | Game memory bindings, practice commands, travel catalogs, Dark Souls II and Elden Ring enemy names (`crates/core`, `crates/inspector/data`) |
+| [SilkySouls](https://github.com/borgCode/SilkySouls) (MIT, Shilkey/borgCode) | DSR practice tools in the gubtool fork: act repetition hooks, the 23 global hotkey actions |
+| [DSR-Gadget](https://github.com/JKAnderson/DSR-Gadget) | DSR memory layout references (gubtool fork) |
+| [fromsoftware-rs](https://github.com/vswarte/fromsoftware-rs) (no license declared) | Class layout reconstructions referenced by the gubtool fork |
+| [Nuxe](https://github.com/JKAnderson/Nuxe) and the [nuxe fork](https://github.com/0xveya/Nuxe) | `crates/unpacker` is a Rust port |
+| [SoulsFormats](https://github.com/JKAnderson/SoulsFormats) | BND/DCX, FLVER2, TPF, PARAM, MATBIN layouts and regulation keys |
+| [SoulsAssetPipeline](https://github.com/Meowmaritus/SoulsAssetPipeline) | Havok tagfile/packfile readers and spline decompression (`crates/havok`) |
+| [DSAnimStudio](https://github.com/Meowmaritus/DSAnimStudio) | TAE event meanings, skinning and dummy poly rules, the hitbox pipeline and param offsets |
+| [SoulSplitter](https://github.com/FrankvdStam/SoulSplitter) | DSR boss death flags (cross-checked) |
+
+References and data:
+
+| Project | Used for |
+|---|---|
+| [BinderKeys](https://github.com/JKAnderson/BinderKeys) (Apache-2.0) | Archive keys and filename dictionaries (bundled), originally from UXM |
+| [DSLuaDecompiler](https://github.com/ElaDiDu/DSLuaDecompiler) (MIT) | Reference for the Lua 5.0 decompiler (no code copied) |
+| [TarnishedTool](https://github.com/borgCode/TarnishedTool) (MIT) | UI reference for panels such as the poise tracker |
+| [bawa](https://github.com/sarowish/bawa) (MIT) | Save profile layout for the Saves tab |
+| [DS Map](https://dsmap.link/), Fandom wikis, [noclip.website](https://noclip.website/) | Map schematics, place names and coordinate spot checks (see License) |
+| [MapGenie](https://mapgenie.io/), [Fextralife](https://darksouls.wiki.fextralife.com/Maps) | Referenced only; no markers or images bundled |
+| [Smithbox](https://github.com/vawser/Smithbox) | Independent spot checks of map data (no code copied) |
+| [texture2ddecoder](https://crates.io/crates/texture2ddecoder), [oozextract](https://crates.io/crates/oozextract), [ruzstd](https://crates.io/crates/ruzstd) | BCn textures, Oodle Kraken, Zstandard (MIT/Apache-2.0) |
+
+FromSoftware owns the games and their data; veyveytool reads installed copies
+and ships no game files.

@@ -34,12 +34,14 @@ cargo check --locked --no-default-features --features inspector
 cargo check --locked --no-default-features --features unpacker
 cargo check --locked --no-default-features --features inspector,unpacker
 cargo check --locked --no-default-features --features inspector,unpacker,oodle
+cargo check --locked --no-default-features --features viewer3d
+cargo check --locked --no-default-features --features viewer3d,unpacker,oodle
 cargo check --locked
 """
 
 [tasks."test:souls"]
 description = "Test the archive, format, decompiler, TAE, inspector and notes crates"
-run = "cargo test --locked -p veyveytool-formats -p veyveytool-unpacker -p veyveytool-tae -p veyveytool-luadec -p veyveytool-inspector -p veyveytool-notes"
+run = "cargo test --locked -p veyveytool-formats -p veyveytool-unpacker -p veyveytool-tae -p veyveytool-luadec -p veyveytool-inspector -p veyveytool-notes -p veyveytool-fight -p veyveytool-havok -p veyveytool-flver -p veyveytool-textures -p veyveytool-viewport -p veyveytool-params"
 
 [tasks."test:core"]
 run = "cargo test --locked -p veyveytool-core"
