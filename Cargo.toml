@@ -63,6 +63,7 @@ members = [
     "crates/fight",
     "crates/params",
     "crates/morpheme",
+    "crates/esd",
 ]
 resolver = "3"
 

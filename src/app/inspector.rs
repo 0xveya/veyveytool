@@ -1081,8 +1081,30 @@ impl Desktop {
             );
         }
         let function = &script.functions[function_index];
+        // Dark Souls II's ezstate AI has no acts to weigh: every mode but
+        // the source shows its state flowchart.
+        let esd = script.file.ends_with(".esd");
         let body = match self.inspector.ai_mode {
             AiMode::Source => self.source_view(function, title),
+            _ if esd => column()
+                .size_full()
+                .child(
+                    muted(
+                        "Dark Souls II AI is an ezstate state machine: each box is a state \
+                         (its commands), arrows are the conditions that move it on. Function \
+                         and command ids are unnamed.",
+                    )
+                    .text_size(px(11.))
+                    .px_2()
+                    .py_1(),
+                )
+                .child(
+                    div()
+                        .flex_1()
+                        .min_h_0()
+                        .child(self.flowchart(function, title, cx)),
+                )
+                .into_any_element(),
             AiMode::Raw => self.flowchart(function, title, cx),
             AiMode::Flow => {
                 let fight = self.fight_for(title, &data, script_index);

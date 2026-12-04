@@ -289,7 +289,44 @@ impl Catalog {
                 scripts.push(decompile(battle_id, binder, file, &data));
             }
         }
-        if enemy.battle_ids.is_empty() {
+        // Dark Souls II: ezstate AI per model (`/ezstate/ai333000.esd`, variants
+        // `ai333010.esd`), one flowchart per state group.
+        if self.title == Title::DarkSouls2Scholar {
+            for path in self.source.list(&format!("/ezstate/ai{chr:04}")) {
+                if !path.ends_with(".esd") {
+                    continue;
+                }
+                let file = path.rsplit('/').next().unwrap_or(&path).to_owned();
+                let id = file
+                    .trim_start_matches("ai")
+                    .trim_end_matches(".esd")
+                    .parse()
+                    .unwrap_or(0);
+                let parsed = self
+                    .source
+                    .read(&path)
+                    .and_then(|d| veyveytool_esd::parse(&d));
+                scripts.push(match parsed {
+                    Ok(esd) => Script {
+                        battle_id: id,
+                        binder: path.clone(),
+                        file,
+                        functions: veyveytool_esd::functions(&esd, &|_| false),
+                        acts: Vec::new(),
+                        error: None,
+                    },
+                    Err(e) => Script {
+                        battle_id: id,
+                        binder: path.clone(),
+                        file,
+                        functions: Vec::new(),
+                        acts: Vec::new(),
+                        error: Some(format!("{e:#}")),
+                    },
+                });
+            }
+        }
+        if enemy.battle_ids.is_empty() && scripts.is_empty() {
             notes.push("No battle script uses this model id.".into());
         }
         let (tae, animations_from) = match self.animations(chr) {
