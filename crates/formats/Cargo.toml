@@ -7,12 +7,15 @@ license = "GPL-3.0-or-later"
 description = "FromSoftware container formats: byte reader, DCX compression and BND3/BND4 binders"
 
 [features]
-default = ["oodle"]
+default = ["oodle", "zstd"]
 # Pure-Rust Kraken (Oodle) decompression for Sekiro/Elden Ring DCX_KRAK files.
 oodle = ["dep:oozextract"]
+# Pure-Rust Zstandard for DCX_ZSTD (current Elden Ring regulation.bin).
+zstd = ["dep:ruzstd"]
 
 [dependencies]
 anyhow = "1"
 flate2 = "1"
 encoding_rs = "0.8"
 oozextract = { version = "0.5", optional = true }
+ruzstd = { version = "0.8", optional = true }

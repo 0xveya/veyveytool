@@ -43,7 +43,7 @@ pub fn decompress(data: &[u8]) -> Result<Vec<u8>> {
         "DFLT" => inflate(payload, uncompressed),
         "EDGE" => bail!("DCX EDGE (PS3) compression is not supported"),
         "KRAK" => kraken(payload, uncompressed),
-        "ZSTD" => bail!("DCX ZSTD compression is not supported yet"),
+        "ZSTD" => zstd(payload, uncompressed),
         other => bail!("unknown DCX compression {other:?}"),
     }
 }
@@ -61,6 +61,21 @@ fn inflate(payload: &[u8], expected: usize) -> Result<Vec<u8>> {
             .context("inflate DCX payload")?;
     }
     Ok(out)
+}
+
+#[cfg(feature = "zstd")]
+fn zstd(payload: &[u8], expected: usize) -> Result<Vec<u8>> {
+    let mut out = Vec::with_capacity(expected);
+    ruzstd::decoding::StreamingDecoder::new(payload)
+        .map_err(|e| anyhow::anyhow!("zstd: {e}"))?
+        .read_to_end(&mut out)
+        .context("zstd DCX payload")?;
+    Ok(out)
+}
+
+#[cfg(not(feature = "zstd"))]
+fn zstd(_payload: &[u8], _expected: usize) -> Result<Vec<u8>> {
+    bail!("DCX ZSTD support was compiled out; rebuild with the `zstd` feature")
 }
 
 #[cfg(feature = "oodle")]
