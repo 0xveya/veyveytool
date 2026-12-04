@@ -28,6 +28,10 @@ pub struct Inspect {
     /// hitboxes; print one line each and a summary.
     #[arg(long)]
     pub check: bool,
+    /// Print the fight tree (phases, sides, distances, acts) of every
+    /// battle script, as the app's flowchart shows it.
+    #[arg(long)]
+    pub tree: bool,
 }
 
 #[derive(Subcommand)]
@@ -205,6 +209,75 @@ pub fn inspect(args: Inspect) -> Result<()> {
         return Ok(());
     }
     println!("{} · {}", catalog.title.label(), data.enemy.label());
+    if args.tree {
+        for script in &data.scripts {
+            let fight = veyveytool_inspector::Fight::new(&script.functions);
+            if !fight.has_activate() {
+                continue;
+            }
+            let started = std::time::Instant::now();
+            let tree = fight.tree(&veyveytool_inspector::Situation::default());
+            println!(
+                "\n{} ({:.2}s{})",
+                script.file,
+                started.elapsed().as_secs_f64(),
+                if tree.incomplete { ", incomplete" } else { "" }
+            );
+            if let Some(act) = tree.opener {
+                println!("Opens with Act {act:02}");
+            }
+            for state in &tree.states {
+                if tree.states.len() > 1 {
+                    println!("{}", state.label());
+                }
+                for phase in &state.phases {
+                    println!("{}", phase.label());
+                    for side in &phase.sides {
+                        println!("  {} ({})", side.label(), side.degrees());
+                        for range in &side.ranges {
+                            let acts: Vec<String> = range
+                                .acts
+                                .iter()
+                                .map(|(a, c)| format!("Act {a:02} {:.0}%", c * 100.0))
+                                .collect();
+                            println!("    {:<22} {}", range.label(), acts.join(" · "));
+                        }
+                    }
+                }
+            }
+            for (act, node) in &tree.acts {
+                let steps = node
+                    .plan
+                    .first()
+                    .map(|o| {
+                        o.steps
+                            .iter()
+                            .filter(|s| {
+                                !matches!(s, veyveytool_inspector::fight::Step::SetFlag { .. })
+                            })
+                            .map(|s| s.describe())
+                            .collect::<Vec<_>>()
+                            .join(" → ")
+                    })
+                    .unwrap_or_default();
+                let next: Vec<String> = node
+                    .next
+                    .iter()
+                    .take(4)
+                    .map(|(a, c)| format!("Act {a:02} {:.0}%", c * 100.0))
+                    .collect();
+                println!(
+                    "  Act {act:02}: {steps}{}",
+                    if next.is_empty() {
+                        String::new()
+                    } else {
+                        format!("  then {}", next.join(" · "))
+                    }
+                );
+            }
+        }
+        return Ok(());
+    }
     for note in &data.notes {
         println!("  note: {note}");
     }

@@ -342,7 +342,9 @@ impl Desktop {
                 let root = chain_root * root_motion(paint_anim.as_deref(), time);
                 let camera = if follow {
                     // Track the body's movement relative to its rest position.
-                    let rest = paint_model.rig.focus(&paint_model.rig.bones_at(None, 0.0), glam_identity());
+                    let rest = paint_model
+                        .rig
+                        .focus(&paint_model.rig.bones_at(None, 0.0), glam_identity());
                     let now = paint_model.rig.focus(&bones, root);
                     camera.following(now - rest)
                 } else {

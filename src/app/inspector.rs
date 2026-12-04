@@ -5,6 +5,7 @@
 mod fight;
 #[cfg(feature = "viewer3d")]
 mod model3d;
+mod tree;
 use super::widgets::card_title;
 use super::*;
 #[cfg(feature = "viewer3d")]
@@ -78,6 +79,9 @@ pub(super) struct InspectorState {
     chain: Vec<u64>,
     fights: HashMap<(Title, u32, usize), Arc<veyveytool_inspector::Fight>>,
     fight_cache: Option<(String, Arc<fight::FightResults>)>,
+    tree_cache: Option<(String, Option<Arc<veyveytool_inspector::fight::Tree>>)>,
+    /// The act selected in the fight tree.
+    tree_focus: Option<u32>,
     /// Degrees clockwise from the enemy's front (180 = behind).
     angle: f32,
     #[cfg(feature = "viewer3d")]
@@ -115,6 +119,8 @@ impl Default for InspectorState {
             chain: Vec::new(),
             fights: HashMap::new(),
             fight_cache: None,
+            tree_cache: None,
+            tree_focus: None,
             angle: 0.0,
             #[cfg(feature = "viewer3d")]
             view3d: View3d::default(),
@@ -138,6 +144,7 @@ impl InspectorState {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum AiMode {
     Fight,
+    Tree,
     Flow,
     Raw,
     Source,
@@ -152,6 +159,8 @@ pub(super) enum InspectorAction {
     AiMode(AiMode),
     /// Play these animations one after another (an act's attack chain).
     PlaySequence(Vec<u64>),
+    /// Select an act in the fight tree (its follow-ups light up).
+    FocusAct(Option<u32>),
     BossHp(f32),
     Memory(i64, f64),
     Flag(String, bool),
@@ -388,7 +397,7 @@ impl Desktop {
             }
             A::Function(index) => {
                 self.inspector.function = Some(index);
-                if self.inspector.ai_mode == AiMode::Fight {
+                if matches!(self.inspector.ai_mode, AiMode::Fight | AiMode::Tree) {
                     self.inspector.ai_mode = AiMode::Flow;
                 }
             }
@@ -403,6 +412,7 @@ impl Desktop {
                     self.inspector.chain.clear();
                 }
             }
+            A::FocusAct(act) => self.inspector.tree_focus = act,
             A::BossHp(hp) => self.inspector.boss_hp = hp.clamp(0.0, 1.0),
             A::Memory(i, v) => {
                 self.inspector.memory.insert(i, v);
@@ -993,7 +1003,16 @@ impl Desktop {
         header = header.child(div().flex_1()).children(
             [
                 (AiMode::Fight, "Fight", "What it does where you stand"),
-                (AiMode::Flow, "Flowchart", "The function in plain English"),
+                (
+                    AiMode::Tree,
+                    "Flowchart",
+                    "The whole fight as a move tree, click ▶ to play",
+                ),
+                (
+                    AiMode::Flow,
+                    "Function",
+                    "The selected function in plain English",
+                ),
                 (AiMode::Raw, "Lua flowchart", "The decompiled control flow"),
                 (AiMode::Source, "Pseudo-Lua", "The decompiled source"),
             ]
@@ -1060,6 +1079,7 @@ impl Desktop {
                 self.flowchart(&plain, title, cx)
             }
             AiMode::Fight => self.fight_view(context, title, &data, script_index, window, cx),
+            AiMode::Tree => self.tree_view(context, title, &data, script_index, cx),
         };
         let acts = self.acts_view(
             context,
