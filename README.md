@@ -368,6 +368,8 @@ veyveytool agent warp ds1 "Taurus Demon"     # waits until the player has loaded
 veyveytool agent progress ds2                # kills, lit bonfires
 veyveytool agent key ds2 w 2 shift+w 1 e     # hold keys on a virtual keyboard
 veyveytool agent pad rs ls-up 2 a            # virtual gamepad (Linux; reaches Proton games directly)
+veyveytool agent flag ds1 3 off              # DS1 event flag: clear Bell Gargoyles' kill to respawn them
+veyveytool agent item ds1 "Homeward Bone" 5  # DS1 item spawn by catalog name or id
 "focus ds1\nwarp ds1 Firelink Shrine\nstate ds1" | veyveytool agent batch
 veyveytool agent serve ds1                   # stay attached for fast calls
 ```
@@ -376,6 +378,7 @@ It works alongside computer-use tools: `focus` brings the game window forward
 so their mouse clicks land in it, and `key` sends keys through a virtual
 keyboard (uinput on Linux, scancode input on Windows) because games under
 Proton ignore synthetic desktop key events. `agent --help` lists every step.
+For DS1, `state` also reports the player's facing `angle` (radians, 0 faces -Z).
 
 On Windows the app is a GUI program, so double-clicking it never opens a
 console; run commands from a terminal and their output still appears there.

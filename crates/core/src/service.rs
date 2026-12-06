@@ -629,7 +629,8 @@ impl State {
         Ok(())
     }
 
-    /// Agent commands: `@state`, `@progress` and `@warp <target>`.
+    /// Agent commands: `@state`, `@progress`, `@warp <target>`, `@flag <id> [on|off]`
+    /// and `@item <quantity> <name or id>`.
     async fn agent(&mut self, command: &crate::ipc::Command) -> Result<String> {
         let game: crate::maps::GameEdition = self.game.into();
         let value = match command.name.as_str() {
@@ -643,6 +644,7 @@ impl State {
                     "ready": self.ensure_ready().is_ok(),
                     "status": self.snapshot.status,
                     "position": self.snapshot.player,
+                    "angle": self.snapshot.ds1_position.as_ref().map(|p| p.angle),
                     "ds2_transform": self.snapshot.ds2_transform,
                     "values": self.snapshot.values.iter().map(|(section, values)| {
                         let controls = catalog::controls(self.game, *section);
@@ -694,6 +696,44 @@ impl State {
                 let target = crate::maps::warp::find(game, query)?;
                 self.map_warp(&target).await?;
                 serde_json::json!({ "warped": target })
+            }
+            "@flag" => {
+                ensure!(
+                    self.game == Game::DarkSouls1,
+                    "Event flags are supported for DS1 only"
+                );
+                self.ensure_ready()?;
+                let value = command.value.as_deref().context("Supply a flag id")?;
+                let mut words = value.split_whitespace();
+                let id: u32 = words.next().context("Supply a flag id")?.parse()?;
+                if let Some(state) = words.next() {
+                    darksouls1::event::set_event(id, state == "on")?;
+                }
+                serde_json::json!({ "flag": id, "set": darksouls1::event::get_event(id)? })
+            }
+            "@item" => {
+                ensure!(
+                    self.game == Game::DarkSouls1,
+                    "Item spawning from the agent is supported for DS1 only"
+                );
+                self.ensure_ready()?;
+                ensure!(
+                    self.player_loaded(),
+                    "Wait for the player to finish loading"
+                );
+                let value = command.value.as_deref().context("Supply an item")?;
+                let (quantity, query) = value.split_once(' ').context("Supply an item")?;
+                let quantity: u32 = quantity.parse()?;
+                let items = darksouls1::resources::ITEMS;
+                let item = query
+                    .parse::<u32>()
+                    .ok()
+                    .and_then(|id| items.iter().find(|i| i.id == id))
+                    .or_else(|| items.iter().find(|i| i.name.eq_ignore_ascii_case(query)))
+                    .with_context(|| format!("No DS1 item named {query:?}"))?;
+                item.spawn_request(quantity, 0, darksouls1::item::Infusion::Normal)?
+                    .spawn()?;
+                serde_json::json!({ "spawned": item.name, "id": item.id, "quantity": quantity })
             }
             other => anyhow::bail!("Unknown agent command {other}"),
         };

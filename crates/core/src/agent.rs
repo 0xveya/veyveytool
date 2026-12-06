@@ -38,6 +38,18 @@ pub enum Step {
         game: Game,
         target: String,
     },
+    /// Read or set a DS1 event flag (e.g. clear a boss kill to respawn it).
+    Flag {
+        game: Game,
+        id: u32,
+        value: Option<bool>,
+    },
+    /// Spawn an item by catalog name or id (DS1).
+    Item {
+        game: Game,
+        item: String,
+        quantity: u32,
+    },
     /// Automatic progress: boss kills, lit bonfires, unlocked graces.
     Progress {
         game: Game,
@@ -78,6 +90,9 @@ Batch steps, one per line (# starts a comment):
   run <game> <command> [value]      e.g. run ds1 no-death on
                                     run ds1 startup-spawn off  (new-game item spawn)
   warp <game> <target>              destination id, place id or name
+  flag <game> <id> [on|off]         read or set an event flag (ds1),
+                                    e.g. flag ds1 3 off  (respawn Bell Gargoyles)
+  item <game> <name or id> [count]  spawn an item (ds1), e.g. item ds1 \"Homeward Bone\" 5
   progress <game>
   places <game> [--kind K] [--query Q] [--limit N]
   wait <game> attached|loaded [seconds]
@@ -147,6 +162,33 @@ pub fn parse(line: &str) -> Result<Option<Step>> {
             game: game()?,
             target: words[2..].join(" "),
         },
+        "flag" => Step::Flag {
+            game: game()?,
+            id: arg(2, "a flag id")?.parse()?,
+            value: match words.get(3).map(String::as_str) {
+                None => None,
+                Some("on" | "1" | "true") => Some(true),
+                Some("off" | "0" | "false") => Some(false),
+                Some(other) => bail!("flag value {other}: use on or off"),
+            },
+        },
+        "item" => {
+            let game = game()?;
+            let mut rest: Vec<String> = words[2..].to_vec();
+            let quantity = match rest.last().map(|w| w.parse::<u32>()) {
+                Some(Ok(n)) if rest.len() > 1 => {
+                    rest.pop();
+                    n
+                }
+                _ => 1,
+            };
+            ensure!(!rest.is_empty(), "item needs an item name or id");
+            Step::Item {
+                game,
+                item: rest.join(" "),
+                quantity,
+            }
+        }
         "progress" => Step::Progress { game: game()? },
         "places" => {
             let game = game()?;
@@ -363,6 +405,22 @@ impl Session {
                 result["loaded"] = json!(self.state(*game).is_ok_and(|s| loaded(&s)));
                 result
             }
+            Step::Flag { game, id, value } => {
+                let arg = match value {
+                    Some(v) => format!("{id} {}", if *v { "on" } else { "off" }),
+                    None => id.to_string(),
+                };
+                serde_json::from_str(&self.command(*game, "@flag", Some(arg))?)?
+            }
+            Step::Item {
+                game,
+                item,
+                quantity,
+            } => serde_json::from_str(&self.command(
+                *game,
+                "@item",
+                Some(format!("{quantity} {item}")),
+            )?)?,
             Step::Progress { game } => {
                 serde_json::from_str(&self.command(*game, "@progress", None)?)?
             }
@@ -627,5 +685,53 @@ mod tests {
         assert!(parse("run ds1 'oops").is_err());
         let places = places(Game::DarkSouls1, Some("boss"), Some("asylum"), 5).unwrap();
         assert_eq!(places["places"][0]["id"], "boss-asylum-demon");
+    }
+
+    #[test]
+    fn flag_and_item_steps_parse() {
+        assert_eq!(
+            parse("flag ds1 16").unwrap(),
+            Some(Step::Flag {
+                game: Game::DarkSouls1,
+                id: 16,
+                value: None
+            })
+        );
+        assert_eq!(
+            parse("flag ds1 11210000 off").unwrap(),
+            Some(Step::Flag {
+                game: Game::DarkSouls1,
+                id: 11210000,
+                value: Some(false)
+            })
+        );
+        assert!(parse("flag ds1 3 maybe").is_err());
+        assert!(parse("flag ds1").is_err());
+        assert_eq!(
+            parse("item ds1 \"Homeward Bone\" 5").unwrap(),
+            Some(Step::Item {
+                game: Game::DarkSouls1,
+                item: "Homeward Bone".into(),
+                quantity: 5
+            })
+        );
+        assert_eq!(
+            parse("item ds1 Covenant of Artorias").unwrap(),
+            Some(Step::Item {
+                game: Game::DarkSouls1,
+                item: "Covenant of Artorias".into(),
+                quantity: 1
+            })
+        );
+        // A lone number is the item id, not a count.
+        assert_eq!(
+            parse("item ds1 330").unwrap(),
+            Some(Step::Item {
+                game: Game::DarkSouls1,
+                item: "330".into(),
+                quantity: 1
+            })
+        );
+        assert!(parse("item ds1").is_err());
     }
 }
