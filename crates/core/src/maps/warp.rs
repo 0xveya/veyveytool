@@ -7,7 +7,7 @@ use anyhow::{Context, Result, ensure};
 use gubtool_bindings::{Game, bloodborne, darksouls1, darksouls2, darksouls3, eldenring};
 use serde::{Deserialize, Serialize};
 
-pub const BACKEND_REVISION: &str = "0edd36f96851de4aac59babdaf30167bc5322c80";
+pub const BACKEND_REVISION: &str = "8414387592e60bb41edc453d1d499b1cc6f70aa7";
 
 impl GameEdition {
     pub const ALL: [Self; 5] = [

@@ -253,7 +253,7 @@ dependencies = [
  "objc2-foundation 0.3.2",
  "parking_lot",
  "percent-encoding",
- "windows-sys 0.61.2",
+ "windows-sys 0.52.0",
  "wl-clipboard-rs",
  "x11rb",
 ]
@@ -341,7 +341,7 @@ dependencies = [
 [[package]]
 name = "assemble"
 version = "0.0.1"
-source = "git+ssh://git@github.com/0xveya/gubtool-fork.git?rev=0edd36f96851de4aac59babdaf30167bc5322c80#0edd36f96851de4aac59babdaf30167bc5322c80"
+source = "git+ssh://git@github.com/0xveya/gubtool-fork.git?rev=8414387592e60bb41edc453d1d499b1cc6f70aa7#8414387592e60bb41edc453d1d499b1cc6f70aa7"
 dependencies = [
  "bincode",
  "object 0.39.1",
@@ -751,7 +751,7 @@ dependencies = [
 [[package]]
 name = "bloodborne"
 version = "0.0.1"
-source = "git+ssh://git@github.com/0xveya/gubtool-fork.git?rev=0edd36f96851de4aac59babdaf30167bc5322c80#0edd36f96851de4aac59babdaf30167bc5322c80"
+source = "git+ssh://git@github.com/0xveya/gubtool-fork.git?rev=8414387592e60bb41edc453d1d499b1cc6f70aa7#8414387592e60bb41edc453d1d499b1cc6f70aa7"
 dependencies = [
  "anyhow",
  "assemble",
@@ -1055,7 +1055,7 @@ dependencies = [
 [[package]]
 name = "config"
 version = "0.0.1"
-source = "git+ssh://git@github.com/0xveya/gubtool-fork.git?rev=0edd36f96851de4aac59babdaf30167bc5322c80#0edd36f96851de4aac59babdaf30167bc5322c80"
+source = "git+ssh://git@github.com/0xveya/gubtool-fork.git?rev=8414387592e60bb41edc453d1d499b1cc6f70aa7#8414387592e60bb41edc453d1d499b1cc6f70aa7"
 dependencies = [
  "anyhow",
  "gubtool-core",
@@ -1342,7 +1342,7 @@ dependencies = [
 [[package]]
 name = "darksouls1"
 version = "0.0.1"
-source = "git+ssh://git@github.com/0xveya/gubtool-fork.git?rev=0edd36f96851de4aac59babdaf30167bc5322c80#0edd36f96851de4aac59babdaf30167bc5322c80"
+source = "git+ssh://git@github.com/0xveya/gubtool-fork.git?rev=8414387592e60bb41edc453d1d499b1cc6f70aa7#8414387592e60bb41edc453d1d499b1cc6f70aa7"
 dependencies = [
  "anyhow",
  "gubtool-core",
@@ -1354,7 +1354,7 @@ dependencies = [
 [[package]]
 name = "darksouls2"
 version = "0.0.1"
-source = "git+ssh://git@github.com/0xveya/gubtool-fork.git?rev=0edd36f96851de4aac59babdaf30167bc5322c80#0edd36f96851de4aac59babdaf30167bc5322c80"
+source = "git+ssh://git@github.com/0xveya/gubtool-fork.git?rev=8414387592e60bb41edc453d1d499b1cc6f70aa7#8414387592e60bb41edc453d1d499b1cc6f70aa7"
 dependencies = [
  "anyhow",
  "assemble",
@@ -1377,7 +1377,7 @@ dependencies = [
 [[package]]
 name = "darksouls3"
 version = "0.0.1"
-source = "git+ssh://git@github.com/0xveya/gubtool-fork.git?rev=0edd36f96851de4aac59babdaf30167bc5322c80#0edd36f96851de4aac59babdaf30167bc5322c80"
+source = "git+ssh://git@github.com/0xveya/gubtool-fork.git?rev=8414387592e60bb41edc453d1d499b1cc6f70aa7#8414387592e60bb41edc453d1d499b1cc6f70aa7"
 dependencies = [
  "anyhow",
  "assemble",
@@ -1594,7 +1594,7 @@ checksum = "0e9c71c2167ca323c882b99918929403426e2373ea17242ff5653e0d5e1058be"
 [[package]]
 name = "eldenring"
 version = "0.0.1"
-source = "git+ssh://git@github.com/0xveya/gubtool-fork.git?rev=0edd36f96851de4aac59babdaf30167bc5322c80#0edd36f96851de4aac59babdaf30167bc5322c80"
+source = "git+ssh://git@github.com/0xveya/gubtool-fork.git?rev=8414387592e60bb41edc453d1d499b1cc6f70aa7#8414387592e60bb41edc453d1d499b1cc6f70aa7"
 dependencies = [
  "anyhow",
  "assemble",
@@ -1764,7 +1764,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "e35d6e78f4cebb90e51d543db8fe41528851d6deeef6ef21ebd4bfdc1e784776"
 dependencies = [
  "libc",
- "windows-sys 0.61.2",
+ "windows-sys 0.52.0",
 ]
 
 [[package]]
@@ -2316,7 +2316,7 @@ dependencies = [
  "log",
  "presser",
  "thiserror 2.0.21",
- "windows 0.62.2",
+ "windows 0.57.0",
 ]
 
 [[package]]
@@ -3289,7 +3289,7 @@ dependencies = [
 [[package]]
 name = "gubtool-bindings"
 version = "0.0.1"
-source = "git+ssh://git@github.com/0xveya/gubtool-fork.git?rev=0edd36f96851de4aac59babdaf30167bc5322c80#0edd36f96851de4aac59babdaf30167bc5322c80"
+source = "git+ssh://git@github.com/0xveya/gubtool-fork.git?rev=8414387592e60bb41edc453d1d499b1cc6f70aa7#8414387592e60bb41edc453d1d499b1cc6f70aa7"
 dependencies = [
  "bloodborne",
  "darksouls1",
@@ -3303,7 +3303,7 @@ dependencies = [
 [[package]]
 name = "gubtool-core"
 version = "0.0.1"
-source = "git+ssh://git@github.com/0xveya/gubtool-fork.git?rev=0edd36f96851de4aac59babdaf30167bc5322c80#0edd36f96851de4aac59babdaf30167bc5322c80"
+source = "git+ssh://git@github.com/0xveya/gubtool-fork.git?rev=8414387592e60bb41edc453d1d499b1cc6f70aa7#8414387592e60bb41edc453d1d499b1cc6f70aa7"
 dependencies = [
  "anyhow",
  "arboard",
@@ -3591,7 +3591,7 @@ dependencies = [
  "js-sys",
  "log",
  "wasm-bindgen",
- "windows-core 0.62.2",
+ "windows-core 0.57.0",
 ]
 
 [[package]]
@@ -4326,7 +4326,7 @@ checksum = "dae608c151f68243f2b000364e1f7b186d9c29845f7d2d85bd31b9ad77ad552b"
 [[package]]
 name = "macros"
 version = "0.0.1"
-source = "git+ssh://git@github.com/0xveya/gubtool-fork.git?rev=0edd36f96851de4aac59babdaf30167bc5322c80#0edd36f96851de4aac59babdaf30167bc5322c80"
+source = "git+ssh://git@github.com/0xveya/gubtool-fork.git?rev=8414387592e60bb41edc453d1d499b1cc6f70aa7#8414387592e60bb41edc453d1d499b1cc6f70aa7"
 dependencies = [
  "quote",
  "syn 3.0.10",
@@ -5303,7 +5303,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "7d8fae84b431384b68627d0f9b3b1245fcf9f46f6c0e3dc902e9dce64edd1967"
 dependencies = [
  "libc",
- "windows-sys 0.61.2",
+ "windows-sys 0.48.0",
 ]
 
 [[package]]
@@ -5770,7 +5770,7 @@ dependencies = [
  "once_cell",
  "socket2",
  "tracing",
- "windows-sys 0.61.2",
+ "windows-sys 0.52.0",
 ]
 
 [[package]]
@@ -6295,7 +6295,7 @@ dependencies = [
  "errno",
  "libc",
  "linux-raw-sys",
- "windows-sys 0.61.2",
+ "windows-sys 0.52.0",
 ]
 
 [[package]]
@@ -6690,7 +6690,7 @@ dependencies = [
 [[package]]
 name = "shared"
 version = "0.0.1"
-source = "git+ssh://git@github.com/0xveya/gubtool-fork.git?rev=0edd36f96851de4aac59babdaf30167bc5322c80#0edd36f96851de4aac59babdaf30167bc5322c80"
+source = "git+ssh://git@github.com/0xveya/gubtool-fork.git?rev=8414387592e60bb41edc453d1d499b1cc6f70aa7#8414387592e60bb41edc453d1d499b1cc6f70aa7"
 dependencies = [
  "anyhow",
  "chrono",
@@ -7138,7 +7138,7 @@ dependencies = [
  "getrandom 0.4.3",
  "once_cell",
  "rustix",
- "windows-sys 0.61.2",
+ "windows-sys 0.52.0",
 ]
 
 [[package]]
@@ -8551,7 +8551,7 @@ version = "0.1.11"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "c2a7b1c03c876122aa43f3020e6c3c3ee5c05081c9a00739faf7503aeba10d22"
 dependencies = [
- "windows-sys 0.61.2",
+ "windows-sys 0.48.0",
 ]
 
 [[package]]
