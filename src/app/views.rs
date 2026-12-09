@@ -2236,8 +2236,13 @@ impl Desktop {
             .gap_4()
             .p_4()
             .when(!wide, |style| style.flex_col());
+        // Plain sections, no card outlines.
         for (heading, shortcuts) in self.shortcut_groups() {
-            let mut group = card().flex_1().min_w_0().child(card_title(heading));
+            let mut group = column()
+                .flex_1()
+                .min_w_0()
+                .gap_1()
+                .child(card_title(heading).pb_1());
             for (description, shortcut) in shortcuts {
                 group = group.child(
                     row()
@@ -2258,21 +2263,44 @@ impl Desktop {
             .into_any_element()
     }
     fn diagnostics_view(&self) -> AnyElement {
-        let mut view = card().max_w(px(720.)).child(card_title("Process"));
+        let line = |name: &str, value: String| {
+            row()
+                .min_h(px(28.))
+                .gap_4()
+                .child(muted(name.to_owned()).w(px(140.)).flex_shrink_0())
+                .child(label(value))
+        };
+        let mut process = column().gap_1().child(card_title("Process").pb_1());
         if self.snapshot.connection.is_some() {
             for (name, value) in &self.snapshot.diagnostics {
-                view = view.child(
-                    row()
-                        .min_h(px(28.))
-                        .gap_4()
-                        .child(muted(*name).w(px(140.)).flex_shrink_0())
-                        .child(label(value.clone())),
-                );
+                process = process.child(line(name, value.clone()));
             }
         } else {
-            view = view.child(muted("Not attached"));
+            process = process.child(muted("Not attached"));
         }
-        column().flex_1().min_h_0().child(view).into_any_element()
+        let build = super::updates::provenance();
+        let build = column()
+            .gap_1()
+            .child(card_title("Build").pb_1())
+            .child(line(
+                "Commit",
+                if build.dirty {
+                    format!("{} · with local changes", build.short())
+                } else {
+                    build.short().to_owned()
+                },
+            ))
+            .child(line("Branch", build.branch.clone()))
+            .child(line("Remote", build.remote.clone()));
+        column()
+            .flex_1()
+            .min_h_0()
+            .max_w(px(720.))
+            .gap_6()
+            .p_1()
+            .child(process)
+            .child(build)
+            .into_any_element()
     }
     fn events_view(&self, cx: &Context<Self>) -> AnyElement {
         use veyveytool_core::events::Action as Log;
