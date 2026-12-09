@@ -267,7 +267,7 @@ impl Catalog {
             .with_context(|| format!("encounter {id} not found"))?;
         let chr = enemy.chr;
         let mut notes = self.diagnostics.clone();
-        let mut scripts = Vec::new();
+        let mut scripts = Vec::with_capacity(enemy.battle_ids.len());
         let mut binders: BTreeMap<String, Vec<veyveytool_formats::bnd::BinderFile>> =
             BTreeMap::new();
         for battle_id in &enemy.battle_ids {

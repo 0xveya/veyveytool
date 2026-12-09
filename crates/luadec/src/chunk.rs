@@ -103,6 +103,17 @@ fn count(r: &mut Reader) -> Result<usize> {
     Ok(n as usize)
 }
 
+/// Up-front capacity for `n` records of at least `min_size` bytes each: the
+/// count, but never more than the remaining bytes could hold, and at most
+/// [`MAX_RESERVE`] so reservations held while nested functions parse stay small.
+fn capacity(r: &Reader, n: usize, min_size: usize) -> usize {
+    n.min(r.len().saturating_sub(r.pos()) / min_size.max(1))
+        .min(MAX_RESERVE)
+}
+
+/// Largest up-front reservation per list; longer lists grow as they parse.
+const MAX_RESERVE: usize = 4096;
+
 fn function(r: &mut Reader, layout: &Layout) -> Result<Function> {
     let source = string(r, layout)?.unwrap_or_default();
     let line = r.i32()?;
@@ -112,19 +123,22 @@ fn function(r: &mut Reader, layout: &Layout) -> Result<Function> {
     let max_stack = r.u8()?;
     let lines = count(r)?;
     r.skip(lines * 4)?;
-    let mut locals = Vec::new();
-    for _ in 0..count(r)? {
+    let n = count(r)?;
+    let mut locals = Vec::with_capacity(capacity(r, n, 12));
+    for _ in 0..n {
         let name = string(r, layout)?.unwrap_or_default();
         let start = r.i32()? as usize;
         let end = r.i32()? as usize;
         locals.push(Local { name, start, end });
     }
-    let mut upvalues = Vec::new();
-    for _ in 0..count(r)? {
+    let n = count(r)?;
+    let mut upvalues = Vec::with_capacity(capacity(r, n, 4));
+    for _ in 0..n {
         upvalues.push(string(r, layout)?.unwrap_or_default());
     }
-    let mut constants = Vec::new();
-    for _ in 0..count(r)? {
+    let n = count(r)?;
+    let mut constants = Vec::with_capacity(capacity(r, n, 1));
+    for _ in 0..n {
         constants.push(match r.u8()? {
             0 => Constant::Nil,
             1 => Constant::Bool(r.u8()? != 0),
@@ -133,12 +147,15 @@ fn function(r: &mut Reader, layout: &Layout) -> Result<Function> {
             other => anyhow::bail!("unknown constant type {other}"),
         });
     }
+    // Grown as parsed: nested functions would each reserve against the same
+    // remaining bytes while their parents' reservations are still alive.
     let mut functions = Vec::new();
     for _ in 0..count(r)? {
         functions.push(function(r, layout)?);
     }
-    let mut code = Vec::new();
-    for _ in 0..count(r)? {
+    let n = count(r)?;
+    let mut code = Vec::with_capacity(capacity(r, n, 4));
+    for _ in 0..n {
         code.push(r.u32()?);
     }
     Ok(Function {

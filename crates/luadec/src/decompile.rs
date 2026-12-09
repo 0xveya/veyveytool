@@ -370,7 +370,7 @@ impl<'a> Ctx<'a> {
         let block_of = |pc: usize| starts.partition_point(|s| *s <= pc).saturating_sub(1);
         let mut names = HashMap::new();
         let mut values = HashMap::new();
-        let mut blocks = Vec::new();
+        let mut blocks = Vec::with_capacity(starts.len());
         for (id, &start) in starts.iter().enumerate() {
             let end = starts.get(id + 1).copied().unwrap_or(n);
             let mut sim = Sim {

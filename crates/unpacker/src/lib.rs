@@ -427,7 +427,7 @@ impl GameFiles {
     }
 
     pub fn open_as(game: GameKind, dir: &Path, keys: &KeySource) -> Result<Self> {
-        let mut archives = Vec::new();
+        let mut archives = Vec::with_capacity(game.archives().len());
         let mut errors = Vec::new();
         for bhd in game.archives() {
             if resolve_ci(dir, bhd).is_none() {

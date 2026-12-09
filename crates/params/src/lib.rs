@@ -342,13 +342,18 @@ impl GameParams {
             .collect();
         ids.sort_unstable();
         let row = npc.row(*ids.first()?)?;
-        let mut bytes = vec![*row.get(start + 0x146)?, *row.get(start + 0x147)?];
+        // Two mask bytes in Dark Souls, four later.
+        let mut bytes = [0u8; 4];
+        let mut len = 2;
+        bytes[0] = *row.get(start + 0x146)?;
+        bytes[1] = *row.get(start + 0x147)?;
         if self.layout != Layout::Ds1 {
-            bytes.push(*row.get(start + 0x14A)?);
-            bytes.push(*row.get(start + 0x14B)?);
+            bytes[2] = *row.get(start + 0x14A)?;
+            bytes[3] = *row.get(start + 0x14B)?;
+            len = 4;
         }
         Some(
-            (0..bytes.len() * 8)
+            (0..len * 8)
                 .filter(|i| bytes[i / 8] & (1 << (i % 8)) != 0)
                 .map(|i| i as u8)
                 .collect(),

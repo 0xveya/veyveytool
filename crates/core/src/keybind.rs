@@ -159,7 +159,7 @@ impl Bindings {
 
     fn resolve(config: &Config) -> Result<Self> {
         let defaults = Self::default();
-        let mut bindings = Vec::new();
+        let mut bindings = Vec::with_capacity(Tab::value_variants().len());
         for &tab in Tab::value_variants() {
             let shortcut = match config.bindings.get(tab_id(tab)) {
                 Some(shortcut) => Some(

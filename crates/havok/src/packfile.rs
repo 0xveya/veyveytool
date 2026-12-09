@@ -35,7 +35,7 @@ impl<'a> Packfile<'a> {
             0x40
         };
         let header_len = if version >= 0x0B { 0x40 } else { 0x30 };
-        let mut sections = Vec::new();
+        let mut sections = Vec::with_capacity(3);
         for _ in 0..3 {
             ensure!(at + 0x30 <= file.len(), "truncated section header");
             let name_end = file[at..at + 19].iter().position(|b| *b == 0).unwrap_or(19);

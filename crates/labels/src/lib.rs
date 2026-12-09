@@ -219,7 +219,8 @@ impl Book {
     /// Apply function-local names within named declarations and assigned function expressions.
     pub fn render_lua_scoped(&self, root: &Scope, text: &str, functions: &[Scope]) -> Rendered {
         let spans = function_spans(text, functions);
-        let mut cuts = vec![0, text.len()];
+        let mut cuts = Vec::with_capacity(2 + spans.len() * 2);
+        cuts.extend([0, text.len()]);
         for (range, _) in &spans {
             cuts.extend([range.start, range.end]);
         }

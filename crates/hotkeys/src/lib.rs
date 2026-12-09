@@ -671,7 +671,7 @@ pub fn open_settings(desktop: Desktop) -> Result<()> {
 /// allowed; the first one wins.
 #[cfg(windows)]
 pub fn listen(combos: &[String]) -> Result<(Listener, std::sync::mpsc::Receiver<usize>)> {
-    let mut table = Vec::new();
+    let mut table = Vec::with_capacity(combos.len());
     for (index, combo) in combos.iter().enumerate() {
         let rendered = render_combo(combo, Desktop::Windows)?;
         let mut names: Vec<&str> = rendered.split('+').collect();
