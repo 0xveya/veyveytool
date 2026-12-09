@@ -51,6 +51,7 @@ pub(super) enum Load<T> {
 }
 
 pub(super) struct InspectorState {
+    generation: u64,
     catalogs: HashMap<Title, Load<Arc<Catalog>>>,
     selected: HashMap<Title, u32>,
     data: HashMap<(Title, u32), Load<Arc<EnemyData>>>,
@@ -106,6 +107,7 @@ pub(super) struct InspectorState {
 impl Default for InspectorState {
     fn default() -> Self {
         Self {
+            generation: 0,
             catalogs: HashMap::new(),
             selected: HashMap::new(),
             data: HashMap::new(),
@@ -266,6 +268,7 @@ impl Desktop {
             return;
         }
         self.inspector.catalogs.insert(title, Load::Loading);
+        let generation = self.inspector.generation;
         cx.spawn(async move |this, cx| {
             let result = cx
                 .background_executor()
@@ -281,6 +284,9 @@ impl Desktop {
                 })
                 .await;
             let _ = this.update(cx, |this, cx| {
+                if this.inspector.generation != generation {
+                    return;
+                }
                 match result {
                     Ok(catalog) => {
                         let catalog = Arc::new(catalog);
@@ -292,7 +298,7 @@ impl Desktop {
                             };
                             match catalog.find(&query) {
                                 Some(enemy) => {
-                                    let chr = enemy.chr;
+                                    let chr = enemy.id;
                                     this.inspector.catalogs.insert(title, Load::Ready(catalog));
                                     this.select_enemy(title, chr, cx);
                                     if let Some(id) = animation {
@@ -321,8 +327,42 @@ impl Desktop {
         .detach();
     }
 
+    fn encounter_for_battle(&self, title: Title, battle: u32) -> Option<u32> {
+        if let Some(data) = self.current(title)
+            && data.enemy.battle_ids.contains(&battle)
+        {
+            return Some(data.enemy.id);
+        }
+        let Some(Load::Ready(catalog)) = self.inspector.catalogs.get(&title) else {
+            return None;
+        };
+        catalog
+            .enemies
+            .iter()
+            .find(|enemy| enemy.battle_ids.contains(&battle))
+            .map(|enemy| enemy.id)
+    }
+
+    fn select_model(&mut self, title: Title, chr: u32, cx: &mut Context<Self>) {
+        let id = match self.inspector.catalogs.get(&title) {
+            Some(Load::Ready(catalog)) => catalog.enemy(chr).map(|enemy| enemy.id),
+            _ => None,
+        };
+        if let Some(id) = id {
+            self.select_enemy(title, id, cx);
+        }
+    }
+
     fn select_enemy(&mut self, title: Title, chr: u32, cx: &mut Context<Self>) {
         self.inspector.selected.insert(title, chr);
+        self.inspector.sequence.clear();
+        self.inspector.chain.clear();
+        self.inspector.flow_geometry.clear();
+        self.inspector.graph_views.clear();
+        self.inspector.tree_geometry.clear();
+        self.inspector.tree_cache = None;
+        self.inspector.fight_cache = None;
+        self.inspector.fights.clear();
         self.inspector.script = 0;
         self.inspector.function = None;
         self.inspector.tree_focus = None;
@@ -343,12 +383,16 @@ impl Desktop {
         };
         let catalog = catalog.clone();
         self.inspector.data.insert((title, chr), Load::Loading);
+        let generation = self.inspector.generation;
         cx.spawn(async move |this, cx| {
             let result = cx
                 .background_executor()
-                .spawn(async move { catalog.load(chr) })
+                .spawn(async move { catalog.load_encounter(chr) })
                 .await;
             let _ = this.update(cx, |this, cx| {
+                if this.inspector.generation != generation {
+                    return;
+                }
                 this.inspector.data.insert(
                     (title, chr),
                     match result {
@@ -371,8 +415,8 @@ impl Desktop {
         cx: &mut Context<Self>,
     ) -> Option<String> {
         let title = Title::DarkSoulsRemastered;
-        let chr = battle_id / 100;
         self.ensure_catalog(title, cx);
+        let chr = self.encounter_for_battle(title, battle_id)?;
         self.ensure_enemy(title, chr, cx);
         let Some(Load::Ready(data)) = self.inspector.data.get(&(title, chr)) else {
             return None;
@@ -425,9 +469,11 @@ impl Desktop {
 
     /// Act-name key of the selected enemy, as the Target view uses it.
     fn act_key(&self, game: Game, data: &EnemyData, battle_id: u32) -> String {
-        veyveytool_core::acts::model_key(game, Some(battle_id), data.enemy.chr)
-            .or_else(|| data.enemy.names.first().cloned())
-            .unwrap_or_else(|| data.enemy.model())
+        if game == Game::DarkSouls1 {
+            battle_id.to_string()
+        } else {
+            data.enemy.key()
+        }
     }
 
     fn attack_label(&self, game: Game, data: &EnemyData, animation: u64) -> String {
@@ -598,7 +644,9 @@ impl Desktop {
                         window,
                         cx,
                     );
-                    let chr = battle_id / 100;
+                    let Some(chr) = self.encounter_for_battle(title, battle_id) else {
+                        return;
+                    };
                     if self.inspector.selected.get(&title) != Some(&chr) {
                         self.select_enemy(title, chr, cx);
                     }
@@ -618,6 +666,11 @@ impl Desktop {
                 }
             }
             A::Reload(title) => {
+                self.inspector.generation += 1;
+                #[cfg(feature = "viewer3d")]
+                {
+                    self.inspector.view3d = View3d::default();
+                }
                 self.inspector
                     .flow_geometry
                     .retain(|key, _| key.title != title);
@@ -631,7 +684,14 @@ impl Desktop {
                 self.inspector.data.retain(|(t, _), _| *t != title);
                 self.ensure_catalog(title, cx);
             }
-            A::NewNote(targets) => {
+            A::NewNote(mut targets) => {
+                if let Some(data) = title.and_then(|title| self.current(title)) {
+                    targets.retain(|target| !matches!(target, NoteTarget::Boss { .. }));
+                    targets.push(NoteTarget::Encounter {
+                        chr: data.enemy.chr,
+                        key: data.enemy.key(),
+                    });
+                }
                 self.ensure_notes();
                 let Some(title) = title else { return };
                 let name = self
@@ -974,23 +1034,20 @@ impl Desktop {
         let bosses_only = self.inspector.bosses_only;
         let mut list = column();
         let mut shown = 0;
-        for enemy in &catalog.enemies {
+        for hit in catalog.search(&filter) {
+            let enemy = hit.enemy;
             if bosses_only && !enemy.boss && filter.is_empty() {
                 continue;
             }
-            let text = format!("{} {}", enemy.model(), enemy.names.join(" ")).to_lowercase();
-            if !filter.is_empty() && !search::fuzzy_matches(&text, &filter) {
-                continue;
-            }
             shown += 1;
-            let chr = enemy.chr;
+            let chr = enemy.id;
             let is_selected = selected == Some(chr);
-            let notes = self.inspector.notes.for_boss(title.short(), chr).len();
-            let name = enemy
-                .names
-                .first()
-                .cloned()
-                .unwrap_or_else(|| enemy.model());
+            let notes = self
+                .inspector
+                .notes
+                .for_encounter(title.short(), enemy.chr, &enemy.key())
+                .len();
+            let name = hit.name;
             list = list.child(
                 div()
                     .id(SharedString::from(format!("enemy-{chr}")))
@@ -1022,8 +1079,12 @@ impl Desktop {
                     )
                     .child(
                         muted(format!(
-                            "{}{}",
+                            "{}{}{}",
                             enemy.model(),
+                            enemy
+                                .npc_param
+                                .map(|npc| format!(" · NPC {npc}"))
+                                .unwrap_or_default(),
                             if enemy.battle_ids.is_empty() {
                                 String::new()
                             } else {
@@ -1119,7 +1180,7 @@ impl Desktop {
             _ => Some(
                 column()
                     .p_4()
-                    .child(muted(format!("Loading c{chr:04}…")))
+                    .child(muted("Loading encounter…"))
                     .into_any_element(),
             ),
         }
@@ -1836,6 +1897,7 @@ impl Desktop {
                         act: number,
                     },
                 )
+                .filter(|note| note.in_encounter(&data.enemy.key()))
                 .count();
             let mut attacks = row().gap_1().flex_wrap();
             let mut seen = Vec::new();
@@ -2047,6 +2109,7 @@ impl Desktop {
                         animation: id as u32,
                     },
                 )
+                .filter(|note| note.in_encounter(&data.enemy.key()))
                 .count();
             list = list.child(
                 div()
@@ -2584,9 +2647,9 @@ impl Desktop {
         match reference.kind {
             ReferenceKind::Attack { chr, animation } => {
                 if let (Some(title), Some(chr)) = (title, chr)
-                    && self.inspector.selected.get(&title) != Some(&chr)
+                    && self.current(title).is_none_or(|data| data.enemy.chr != chr)
                 {
-                    self.select_enemy(title, chr, cx);
+                    self.select_model(title, chr, cx);
                 }
                 self.inspector_action(InspectorAction::Animation(u64::from(animation)), window, cx);
             }
@@ -2597,7 +2660,7 @@ impl Desktop {
             ),
             ReferenceKind::Boss { chr } => {
                 if let Some(title) = title {
-                    self.select_enemy(title, chr, cx);
+                    self.select_model(title, chr, cx);
                 }
             }
             ReferenceKind::Image { index } | ReferenceKind::Video { index, at: None } => self
@@ -2699,7 +2762,7 @@ impl Desktop {
                 let notes: Vec<veyveytool_notes::Note> = self
                     .inspector
                     .notes
-                    .for_boss(title.short(), chr)
+                    .for_encounter(title.short(), chr, &data.enemy.key())
                     .into_iter()
                     .cloned()
                     .collect();
@@ -2733,6 +2796,7 @@ impl Desktop {
                                         .iter()
                                         .map(|t| match t {
                                             NoteTarget::Boss { .. } => "boss".to_owned(),
+                                            NoteTarget::Encounter { .. } => "encounter".to_owned(),
                                             NoteTarget::Attack { animation, .. } => {
                                                 format!("attack {animation}")
                                             }
@@ -2828,6 +2892,7 @@ impl Desktop {
         let mut targets = row().gap_1().flex_wrap();
         for (i, target) in note.targets.iter().enumerate() {
             let text = match target {
+                NoteTarget::Encounter { .. } => data.enemy.name(),
                 NoteTarget::Boss { chr } => data
                     .enemy
                     .names
@@ -2845,7 +2910,7 @@ impl Desktop {
                 NoteTarget::Act { battle_id, act } => {
                     Some(InspectorAction::OpenBattle(*battle_id, Some(*act)))
                 }
-                NoteTarget::Boss { .. } => None,
+                NoteTarget::Boss { .. } | NoteTarget::Encounter { .. } => None,
             };
             targets = targets.child(
                 row()

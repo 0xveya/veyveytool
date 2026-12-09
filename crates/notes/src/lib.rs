@@ -14,6 +14,8 @@ use std::path::{Path, PathBuf};
 #[derive(Clone, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "kebab-case")]
 pub enum Target {
+    /// A concrete NPC/AI binding, independent of shared model assets.
+    Encounter { chr: u32, key: String },
     /// A boss or enemy by model id (`c2240` = 2240).
     Boss { chr: u32 },
     /// One attack: the animation the AI plays (`a00_3000` = 3000).
@@ -25,13 +27,16 @@ pub enum Target {
 impl Target {
     pub fn chr(&self) -> Option<u32> {
         match self {
-            Self::Boss { chr } | Self::Attack { chr, .. } => Some(*chr),
+            Self::Boss { chr } | Self::Attack { chr, .. } | Self::Encounter { chr, .. } => {
+                Some(*chr)
+            }
             Self::Act { battle_id, .. } => Some(battle_id / 100),
         }
     }
 
     pub fn label(&self) -> String {
         match self {
+            Self::Encounter { key, .. } => key.clone(),
             Self::Boss { chr } => format!("c{chr:04}"),
             Self::Attack { chr, animation } => format!("c{chr:04} attack {animation}"),
             Self::Act { battle_id, act } => format!("{battle_id} act {act}"),
@@ -114,6 +119,17 @@ impl Note {
                 .references()
                 .iter()
                 .any(|r| r.target(self.boss()).as_ref() == Some(target))
+    }
+
+    /// Legacy model notes are shared; explicit encounter notes stay with their binding.
+    pub fn in_encounter(&self, key: &str) -> bool {
+        !self
+            .targets
+            .iter()
+            .any(|target| matches!(target, Target::Encounter { .. }))
+            || self.targets.iter().any(
+                |target| matches!(target, Target::Encounter { key: found, .. } if found == key),
+            )
     }
 
     /// The boss this note is mainly about, if any.
@@ -336,6 +352,17 @@ impl NoteBook {
         notes.into_iter()
     }
 
+    /// Notes scoped to one encounter. Legacy model-scoped notes remain available via `for_boss`.
+    pub fn for_encounter(&self, game: &str, chr: u32, key: &str) -> Vec<&Note> {
+        let mut notes: Vec<_> = self
+            .notes
+            .iter()
+            .filter(|note| note.game == game && note.about_boss(chr) && note.in_encounter(key))
+            .collect();
+        notes.sort_by_key(|note| std::cmp::Reverse(note.updated));
+        notes
+    }
+
     /// Notes of `game` touching boss `chr` in any way, newest first.
     pub fn for_boss(&self, game: &str, chr: u32) -> Vec<&Note> {
         let mut notes: Vec<&Note> = self
@@ -510,6 +537,30 @@ fn now() -> u64 {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn encounter_notes_do_not_leak_between_shared_models() {
+        let mut book = NoteBook::default();
+        let first = Target::Encounter {
+            chr: 2130,
+            key: "margit".into(),
+        };
+        let second = Target::Encounter {
+            chr: 2130,
+            key: "morgott".into(),
+        };
+        let first_id = book.create("er", "Margit", vec![first]);
+        let second_id = book.create("er", "Morgott", vec![second]);
+        let legacy_id = book.create("er", "Model note", vec![Target::Boss { chr: 2130 }]);
+        let ids: Vec<_> = book
+            .for_encounter("er", 2130, "margit")
+            .iter()
+            .map(|note| note.id)
+            .collect();
+        assert!(ids.contains(&first_id));
+        assert!(ids.contains(&legacy_id));
+        assert!(!ids.contains(&second_id));
+    }
 
     #[test]
     fn parses_references() {

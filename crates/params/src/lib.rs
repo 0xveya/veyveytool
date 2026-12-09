@@ -30,6 +30,7 @@ pub struct Param {
     ids: Vec<i32>,
     size: usize,
     data: Vec<u8>,
+    names: HashMap<i32, String>,
 }
 
 impl Param {
@@ -44,8 +45,41 @@ impl Param {
         let mut rows = HashMap::with_capacity(count);
         let mut ids = Vec::with_capacity(count);
         let mut offsets = Vec::with_capacity(count);
+        let mut names = HashMap::new();
+        let width = if long { 24 } else { 12 };
+        ensure!(
+            count <= data.len().saturating_sub(at) / width,
+            "truncated PARAM row table"
+        );
         for _ in 0..count {
             let id = i32::from_le_bytes(data[at..at + 4].try_into()?);
+            let name_at = if long {
+                u64::from_le_bytes(data[at + 16..at + 24].try_into()?) as usize
+            } else {
+                u32::from_le_bytes(data[at + 8..at + 12].try_into()?) as usize
+            };
+            if name_at > 0
+                && let Some(bytes) = data.get(name_at..)
+            {
+                let name = if data[0x2E] != 0 {
+                    let words: Vec<u16> = bytes
+                        .as_chunks::<2>()
+                        .0
+                        .iter()
+                        .map(|w| u16::from_le_bytes([w[0], w[1]]))
+                        .take_while(|w| *w != 0)
+                        .collect();
+                    String::from_utf16_lossy(&words)
+                } else {
+                    String::from_utf8_lossy(
+                        &bytes[..bytes.iter().position(|b| *b == 0).unwrap_or(bytes.len())],
+                    )
+                    .into_owned()
+                };
+                if !name.trim().is_empty() {
+                    names.insert(id, name);
+                }
+            }
             let offset = if long {
                 let o = u64::from_le_bytes(data[at + 8..at + 16].try_into()?) as usize;
                 at += 24;
@@ -69,6 +103,7 @@ impl Param {
             ids,
             size,
             data,
+            names,
         })
     }
 
@@ -144,12 +179,21 @@ pub enum Behavior {
     Other(u8, i32),
 }
 
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct NpcBinding {
+    pub row: i32,
+    pub variation: i32,
+    pub think: Option<i32>,
+    pub name: Option<String>,
+}
+
 pub struct GameParams {
     pub layout: Layout,
     atk: Param,
     behavior: Param,
     npc: Option<Param>,
     bullet: Option<Param>,
+    think: Option<Param>,
 }
 
 impl GameParams {
@@ -174,7 +218,43 @@ impl GameParams {
             behavior: find("behaviorparam.param").context("no BehaviorParam in the parameters")?,
             npc: find("npcparam.param"),
             bullet: find("bulletparam.param"),
+            think: find("npcthinkparam.param"),
         })
+    }
+
+    /// NPC rows, including their explicit combat binding. A model may have many.
+    pub fn npcs(&self) -> impl Iterator<Item = NpcBinding> + '_ {
+        self.npc
+            .iter()
+            .flat_map(|npc| npc.ids().iter().filter_map(|id| self.npc(*id)))
+    }
+
+    pub fn npc(&self, id: i32) -> Option<NpcBinding> {
+        let npc = self.npc.as_ref()?;
+        let row = npc.row(id)?;
+        let start = if self.layout == Layout::Er { 4 } else { 0 };
+        Some(NpcBinding {
+            row: id,
+            variation: i32_at(row, start)?,
+            // Later games repurposed this field; MSB supplies the think id.
+            think: (self.layout == Layout::Ds1)
+                .then(|| i32_at(row, 4))
+                .flatten()
+                .filter(|id| *id >= 0),
+            name: npc.names.get(&id).cloned(),
+        })
+    }
+
+    pub fn battle_id(&self, think: i32) -> Option<u32> {
+        let start = if self.layout == Layout::Er { 4 } else { 0 };
+        let row = self.think.as_ref()?.row(think)?;
+        u32::try_from(i32_at(row, start + 4)?)
+            .ok()
+            .filter(|id| *id > 0)
+    }
+
+    pub fn npc_variation(&self, row: i32) -> Option<i32> {
+        self.npc(row).map(|npc| npc.variation)
     }
 
     /// The behavior variation of a model's first NpcParam row (falls back

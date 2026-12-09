@@ -18,7 +18,7 @@ fn main() -> anyhow::Result<()> {
         };
         let bosses: Vec<_> = catalog.enemies.iter().filter(|e| e.boss).collect();
         println!(
-            "== {} ({}): {} models, {} bosses, opened in {:.2}s",
+            "== {} ({}): {} encounters, {} bosses, opened in {:.2}s",
             title.label(),
             dir.display(),
             catalog.enemies.len(),
@@ -32,7 +32,7 @@ fn main() -> anyhow::Result<()> {
         };
         for enemy in wanted {
             let t = std::time::Instant::now();
-            match catalog.load(enemy.chr) {
+            match catalog.load_encounter(enemy.id) {
                 Ok(data) => {
                     if std::env::var_os("DUMP").is_some() {
                         for script in &data.scripts {

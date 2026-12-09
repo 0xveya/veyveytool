@@ -102,12 +102,16 @@ impl Desktop {
             .view3d
             .models
             .insert((title, chr), Load::Loading);
+        let generation = self.inspector.generation;
         cx.spawn(async move |this, cx| {
             let result = cx
                 .background_executor()
                 .spawn(async move { catalog.model(chr) })
                 .await;
             let _ = this.update(cx, |this, cx| {
+                if this.inspector.generation != generation {
+                    return;
+                }
                 this.inspector.view3d.models.insert(
                     (title, chr),
                     match result {
@@ -301,7 +305,8 @@ impl Desktop {
                 .and_then(|t| anim_id.and_then(|id| t.animations.iter().find(|a| a.id == id)))
                 .map(|a| a.events.clone())
                 .unwrap_or_default();
-            let (shapes, labels) = model.active_hits(&events, time);
+            let (shapes, labels) =
+                model.active_hits_for(&events, time, data.enemy.behavior_variation);
             hitboxes = shapes;
             if !labels.is_empty() {
                 hit_label = Some(labels.join(" · "));

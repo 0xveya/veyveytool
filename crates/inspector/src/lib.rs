@@ -8,12 +8,14 @@
 //!   target view (enemy key = battle id, act = NN).
 //! - Animations: the character's TAE events via `veyveytool-tae`.
 mod catalog;
+mod encounters;
 #[cfg(feature = "viewer3d")]
 pub mod model;
+mod params;
 pub mod source;
 mod title;
 
-pub use catalog::{Act, Catalog, Enemy, EnemyData, Script, act_number};
+pub use catalog::{Act, Catalog, Enemy, EnemyData, Script, SearchMatch, act_number};
 pub use source::Source;
 pub use title::{Title, steam_libraries};
 pub use veyveytool_fight::{self as fight, Fight, Situation};

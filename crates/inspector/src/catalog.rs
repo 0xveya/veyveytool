@@ -8,15 +8,36 @@ use veyveytool_tae::Tae;
 
 #[derive(Clone, Debug, serde::Serialize)]
 pub struct Enemy {
+    /// Catalog-local encounter identity. Never used as a model/cache key.
+    pub id: u32,
+    pub npc_param: Option<i32>,
+    pub think_param: Option<i32>,
+    pub behavior_variation: Option<i32>,
     /// Model id, e.g. 2240 for `c2240`.
     pub chr: u32,
     pub names: Vec<String>,
     pub boss: bool,
-    /// Battle scripts whose id starts with the model id (Lua 5.0 games).
+    /// Battle scripts bound by the encounter's think parameters.
     pub battle_ids: Vec<u32>,
 }
 
 impl Enemy {
+    /// Portable identity for notes and authored act names, independent of list order.
+    pub fn key(&self) -> String {
+        match (self.npc_param, self.think_param) {
+            (Some(npc), Some(think)) => format!(
+                "{}:npc{npc}:think{think}:{}",
+                self.model(),
+                self.names.join("|")
+            ),
+            _ => format!("{}:{}", self.model(), self.names.join("|")),
+        }
+    }
+
+    pub fn name(&self) -> String {
+        self.names.first().cloned().unwrap_or_else(|| self.model())
+    }
+
     pub fn model(&self) -> String {
         format!("c{:04}", self.chr)
     }
@@ -115,13 +136,15 @@ pub struct Catalog {
     pub dir: PathBuf,
     source: Box<dyn Source>,
     pub enemies: Vec<Enemy>,
+    pub diagnostics: Vec<String>,
     /// battle id -> (binder path, file name)
     scripts: BTreeMap<u32, (String, String)>,
     /// `GOAL_*` constant -> the file that registers it (sub-goals).
     goals: BTreeMap<String, (String, String)>,
     /// Attack/behavior params, read once when a model first needs them.
-    #[cfg(feature = "viewer3d")]
-    pub(crate) params: std::sync::OnceLock<Option<std::sync::Arc<veyveytool_params::GameParams>>>,
+    pub(crate) params: std::sync::OnceLock<
+        std::result::Result<std::sync::Arc<veyveytool_params::GameParams>, String>,
+    >,
     /// Elden Ring material definition -> albedo texture (from MATBINs).
     #[cfg(feature = "viewer3d")]
     pub(crate) matbins: std::sync::OnceLock<std::collections::HashMap<String, String>>,
@@ -137,59 +160,43 @@ impl Catalog {
     pub fn open_as(title: Title, dir: &Path) -> Result<Self> {
         let source = source::open(title, dir)?;
         let (scripts, goals) = index_scripts(&*source);
-        let names = names(title);
-        let mut models = BTreeSet::new();
-        for path in source
-            .list("/chr/")
-            .into_iter()
-            .chain(source.list("/timeact/chr/"))
-        {
-            if let Some(chr) = model_of(&path, title) {
-                models.insert(chr);
-            }
-        }
-        let enemies = models
-            .into_iter()
-            .filter(|chr| *chr >= 1000)
-            .map(|chr| {
-                let mut list: Vec<String> = names.get(&chr).cloned().unwrap_or_default();
-                // Variants (c5111) often share the base model's files.
-                if chr % 10 == 0 {
-                    for variant in chr + 1..chr + 10 {
-                        if let Some(extra) = names.get(&variant) {
-                            for name in extra {
-                                if !list.contains(name) && list.len() < 4 {
-                                    list.push(name.clone());
-                                }
-                            }
-                        }
-                    }
-                }
-                let battle_ids = scripts
-                    .keys()
-                    .copied()
-                    .filter(|id| id / 100 == chr)
-                    .collect();
-                Enemy {
-                    chr,
-                    boss: list.iter().any(|n| is_boss(title, n)),
-                    names: list,
-                    battle_ids,
-                }
-            })
-            .collect();
-        Ok(Self {
+        let mut catalog = Self {
             title,
             dir: dir.to_path_buf(),
             source,
-            enemies,
+            enemies: Vec::new(),
+            diagnostics: Vec::new(),
             scripts,
             goals,
-            #[cfg(feature = "viewer3d")]
             params: Default::default(),
             #[cfg(feature = "viewer3d")]
             matbins: Default::default(),
-        })
+        };
+        let (placements, mut diagnostics) = crate::encounters::placements(&*catalog.source, title);
+        let params = catalog.params();
+        if params.is_none()
+            && matches!(
+                title,
+                Title::DarkSoulsRemastered
+                    | Title::DarkSoulsPtde
+                    | Title::DarkSouls3
+                    | Title::EldenRing
+            )
+        {
+            diagnostics.push(format!(
+                "NPC/AI bindings unavailable: {}",
+                catalog.params_error().unwrap_or("parameters not available")
+            ));
+        }
+        catalog.enemies = encounters(
+            title,
+            &*catalog.source,
+            &catalog.scripts,
+            params.as_deref(),
+            &placements,
+        );
+        catalog.diagnostics = diagnostics;
+        Ok(catalog)
     }
 
     pub fn source(&self) -> &dyn Source {
@@ -200,42 +207,18 @@ impl Catalog {
         self.enemies.iter().find(|e| e.chr == chr)
     }
 
-    /// Find an enemy by model (`c2240`, `2240`) or name.
+    pub fn encounter(&self, id: u32) -> Option<&Enemy> {
+        self.enemies.iter().find(|enemy| enemy.id == id)
+    }
+
+    /// Search rows use the same name for ranking, display and selection.
+    pub fn search(&self, query: &str) -> Vec<SearchMatch<'_>> {
+        search(&self.enemies, query)
+    }
+
+    /// Find an encounter by model (`c2240`, `2240`) or ranked name.
     pub fn find(&self, query: &str) -> Option<&Enemy> {
-        let q = query.trim().trim_start_matches(['c', 'C']);
-        if let Ok(chr) = q.parse::<u32>() {
-            return self.enemy(chr);
-        }
-        let q = query.trim().to_lowercase();
-        // Exact names beat word starts beat substrings; bosses and shorter
-        // names win ties ("gundyr" -> Iudex Gundyr, not a mention elsewhere).
-        let rank = |name: &str| -> Option<u8> {
-            let n = name.to_lowercase();
-            if n == q {
-                Some(0)
-            } else if n
-                .split(|c: char| !c.is_alphanumeric())
-                .any(|w| w.starts_with(&q))
-            {
-                Some(1)
-            } else if n.contains(&q) {
-                Some(2)
-            } else {
-                None
-            }
-        };
-        self.enemies
-            .iter()
-            .filter_map(|e| {
-                let best = e
-                    .names
-                    .iter()
-                    .filter_map(|n| rank(n).map(|r| (r, n.len())))
-                    .min()?;
-                Some((best.0, !e.boss, best.1, e))
-            })
-            .min_by_key(|(r, not_boss, len, e)| (*r, *not_boss, *len, e.chr))
-            .map(|(.., e)| e)
+        self.search(query).first().map(|hit| hit.enemy)
     }
 
     pub fn battle_script(&self, battle_id: u32) -> Option<&(String, String)> {
@@ -246,9 +229,17 @@ impl Catalog {
     pub fn load(&self, chr: u32) -> Result<EnemyData> {
         let enemy = self
             .enemy(chr)
-            .cloned()
             .with_context(|| format!("c{chr:04} not found"))?;
-        let mut notes = Vec::new();
+        self.load_encounter(enemy.id)
+    }
+
+    pub fn load_encounter(&self, id: u32) -> Result<EnemyData> {
+        let enemy = self
+            .encounter(id)
+            .cloned()
+            .with_context(|| format!("encounter {id} not found"))?;
+        let chr = enemy.chr;
+        let mut notes = self.diagnostics.clone();
         let mut scripts = Vec::new();
         let mut binders: BTreeMap<String, Vec<veyveytool_formats::bnd::BinderFile>> =
             BTreeMap::new();
@@ -343,7 +334,7 @@ impl Catalog {
             }
         }
         if enemy.battle_ids.is_empty() && scripts.is_empty() {
-            notes.push("No battle script uses this model id.".into());
+            notes.push("No battle script found for this encounter binding.".into());
         }
         let (tae, animations_from) = match self.animations(chr) {
             Ok(Some((tae, path))) => (Some(tae), Some(path)),
@@ -751,5 +742,366 @@ mod tests {
         let names = names(Title::DarkSoulsRemastered);
         assert_eq!(names[&2240], vec!["Capra Demon".to_owned()]);
         assert!(is_boss(Title::DarkSoulsRemastered, "Capra Demon"));
+    }
+}
+
+#[derive(Debug)]
+pub struct SearchMatch<'a> {
+    pub enemy: &'a Enemy,
+    pub name: String,
+    pub rank: u8,
+}
+
+fn match_rank(name: &str, query: &str) -> Option<u8> {
+    let name = name.to_lowercase();
+    if query.is_empty() || name == query {
+        Some(0)
+    } else if name.starts_with(query) {
+        Some(1)
+    } else if name
+        .split(|c: char| !c.is_alphanumeric())
+        .any(|word| word.starts_with(query))
+    {
+        Some(2)
+    } else if name.contains(query) {
+        Some(3)
+    } else {
+        let mut chars = query.chars();
+        let mut next = chars.next();
+        for c in name.chars() {
+            if next == Some(c) {
+                next = chars.next();
+            }
+        }
+        next.is_none().then_some(4)
+    }
+}
+
+fn search<'a>(enemies: &'a [Enemy], query: &str) -> Vec<SearchMatch<'a>> {
+    let query = query.trim().to_lowercase();
+    let mut hits: Vec<_> = enemies
+        .iter()
+        .filter_map(|enemy| {
+            let model = enemy.model();
+            let (rank, _, name) = enemy
+                .names
+                .iter()
+                .chain(std::iter::once(&model))
+                .filter_map(|name| match_rank(name, &query).map(|rank| (rank, name.len(), name)))
+                .min_by_key(|(rank, len, _)| (*rank, *len))?;
+            Some(SearchMatch {
+                enemy,
+                name: if name == &model {
+                    enemy.name()
+                } else {
+                    name.clone()
+                },
+                rank,
+            })
+        })
+        .collect();
+    if query.is_empty() {
+        hits.sort_by_key(|hit| (!hit.enemy.boss, hit.name.to_lowercase(), hit.enemy.id));
+        return hits;
+    }
+    hits.sort_by_key(|hit| {
+        (
+            hit.rank,
+            !hit.enemy.boss,
+            hit.name.len(),
+            hit.name.clone(),
+            hit.enemy.id,
+        )
+    });
+    hits
+}
+
+fn encounters(
+    title: Title,
+    source: &dyn Source,
+    scripts: &BTreeMap<u32, Located>,
+    params: Option<&veyveytool_params::GameParams>,
+    placements: &BTreeSet<crate::encounters::Placement>,
+) -> Vec<Enemy> {
+    let names = names(title);
+    let models: BTreeSet<_> = source
+        .list("/chr/")
+        .into_iter()
+        .chain(source.list("/timeact/chr/"))
+        .filter_map(|path| model_of(&path, title))
+        .filter(|chr| *chr >= 1000)
+        .collect();
+    let mut enemies = Vec::new();
+    for chr in models.iter().copied() {
+        let mut bound: Vec<_> = placements
+            .iter()
+            .filter(|p| p.chr == chr && p.think > 0)
+            .copied()
+            .collect();
+        if bound.is_empty()
+            && let Some(params) = params
+        {
+            let div = if title == Title::EldenRing {
+                10_000
+            } else {
+                100
+            };
+            bound.extend(
+                params
+                    .npcs()
+                    .filter(|npc| npc.row >= 0 && npc.row as u32 / div == chr)
+                    .filter_map(|npc| {
+                        Some(crate::encounters::Placement {
+                            chr,
+                            npc: npc.row,
+                            think: npc.think.filter(|think| *think > 0)?,
+                        })
+                    }),
+            );
+        }
+        let base_names = names
+            .get(&chr)
+            .or_else(|| names.get(&(chr / 10 * 10)))
+            .cloned()
+            .or_else(|| {
+                // A shared base may be unnamed while a sibling variant has the display label.
+                (chr % 10 == 0)
+                    .then(|| (chr + 1..chr + 10).find_map(|id| names.get(&id).cloned()))
+                    .flatten()
+            })
+            .unwrap_or_default();
+        let bindings: Vec<_> = if bound.is_empty() {
+            vec![None]
+        } else {
+            bound.into_iter().map(Some).collect()
+        };
+        for binding in bindings {
+            let npc = binding.and_then(|b| params?.npc(b.npc));
+            let variant_name = binding.and_then(|binding| {
+                let divisor = if title == Title::EldenRing {
+                    10_000
+                } else {
+                    100
+                };
+                names.get(&(binding.npc as u32 / divisor)).cloned()
+            });
+            let named = npc
+                .as_ref()
+                .and_then(|npc| npc.name.clone())
+                .filter(|name| name.is_ascii());
+            // NpcParam has no English labels in retail ER. Only this model's ambiguous names need an override.
+            let named = if title == Title::EldenRing && chr == 2130 {
+                binding.map(|b| {
+                    if b.npc % 10_000 < 500 {
+                        "Margit, the Fell Omen"
+                    } else {
+                        "Morgott, the Omen King"
+                    }
+                    .to_owned()
+                })
+            } else {
+                named
+            };
+            let labels = named
+                .map(|name| vec![name])
+                .or(variant_name)
+                .unwrap_or_else(|| base_names.clone());
+            let battle_ids: Vec<u32> = if let Some(binding) = binding {
+                params
+                    .and_then(|p| p.battle_id(binding.think))
+                    .into_iter()
+                    .collect()
+            } else {
+                scripts
+                    .keys()
+                    .copied()
+                    .filter(|id| id / 100 == chr)
+                    .collect()
+            };
+            // Aliases are independent rows even when no placement data is available.
+            for name in if labels.is_empty() {
+                vec![format!("c{chr:04}")]
+            } else {
+                labels
+            } {
+                enemies.push(Enemy {
+                    id: 0,
+                    chr,
+                    boss: is_boss(title, &name),
+                    names: vec![name],
+                    npc_param: binding.map(|b| b.npc),
+                    think_param: binding.map(|b| b.think),
+                    behavior_variation: npc.as_ref().map(|n| n.variation),
+                    battle_ids: battle_ids.clone(),
+                });
+            }
+        }
+    }
+    enemies.sort_by_key(Enemy::key);
+    enemies.dedup_by(|a, b| a.key() == b.key());
+    for (index, enemy) in enemies.iter_mut().enumerate() {
+        enemy.id = index as u32 + 1;
+    }
+    enemies
+}
+
+#[cfg(test)]
+mod encounter_tests {
+    use super::*;
+    use crate::encounters::Placement;
+
+    struct Files;
+    impl Source for Files {
+        fn read(&self, _: &str) -> Result<Vec<u8>> {
+            anyhow::bail!("no fixture file")
+        }
+        fn list(&self, prefix: &str) -> Vec<String> {
+            if prefix == "/chr/" {
+                vec![
+                    "/chr/c2130.chrbnd.dcx".into(),
+                    "/chr/c2120.chrbnd.dcx".into(),
+                ]
+            } else {
+                Vec::new()
+            }
+        }
+        fn exists(&self, _: &str) -> bool {
+            false
+        }
+    }
+
+    fn param(rows: &[(i32, Vec<u8>)]) -> Vec<u8> {
+        let size = rows.first().map_or(16, |(_, bytes)| bytes.len());
+        let start = 0x30 + rows.len() * 12;
+        let mut bytes = vec![0; (start + rows.len() * size).max(0x41)];
+        bytes[10..12].copy_from_slice(&(rows.len() as u16).to_le_bytes());
+        for (index, (id, row)) in rows.iter().enumerate() {
+            let at = 0x30 + index * 12;
+            bytes[at..at + 4].copy_from_slice(&id.to_le_bytes());
+            bytes[at + 4..at + 8].copy_from_slice(&((start + index * size) as u32).to_le_bytes());
+            bytes[start + index * size..start + (index + 1) * size].copy_from_slice(row);
+        }
+        bytes
+    }
+
+    fn params() -> veyveytool_params::GameParams {
+        let row = |field: usize, value: i32| {
+            let mut bytes = vec![0; 16];
+            bytes[field..field + 4].copy_from_slice(&value.to_le_bytes());
+            bytes
+        };
+        let files = [
+            (
+                "NpcParam.param",
+                param(&[(21300014, row(4, 2130)), (21300534, row(4, 2135))]),
+            ),
+            (
+                "NpcThinkParam.param",
+                param(&[(213000, row(8, 213000)), (213010, row(8, 213001))]),
+            ),
+            ("AtkParam_Npc.param", param(&[])),
+            ("BehaviorParam.param", param(&[])),
+        ];
+        // Minimal named BND3, exercising the real PARAM/think readers.
+        let mut binder = vec![0; 0x20 + files.len() * 20];
+        binder[..4].copy_from_slice(b"BND3");
+        binder[12] = 0x06;
+        binder[14] = 1;
+        binder[16..20].copy_from_slice(&(files.len() as i32).to_le_bytes());
+        for (index, (name, data)) in files.into_iter().enumerate() {
+            let header = 0x20 + index * 20;
+            let name_at = binder.len() as u32;
+            binder.extend_from_slice(name.as_bytes());
+            binder.push(0);
+            let data_at = binder.len() as u32;
+            binder.extend_from_slice(&data);
+            binder[header + 4..header + 8].copy_from_slice(&(data.len() as u32).to_le_bytes());
+            binder[header + 8..header + 12].copy_from_slice(&data_at.to_le_bytes());
+            binder[header + 16..header + 20].copy_from_slice(&name_at.to_le_bytes());
+        }
+        veyveytool_params::GameParams::from_binder(&binder, veyveytool_params::Layout::Er).unwrap()
+    }
+
+    #[test]
+    fn shared_er_model_keeps_names_scripts_and_combat_bindings_separate() {
+        let params = params();
+        let placements = BTreeSet::from([
+            Placement {
+                chr: 2130,
+                npc: 21300014,
+                think: 0,
+            },
+            Placement {
+                chr: 2130,
+                npc: 21300014,
+                think: 213000,
+            },
+            Placement {
+                chr: 2130,
+                npc: 21300534,
+                think: 213010,
+            },
+        ]);
+        let rows = encounters(
+            Title::EldenRing,
+            &Files,
+            &BTreeMap::new(),
+            Some(&params),
+            &placements,
+        );
+        assert_eq!(rows.iter().filter(|row| row.chr == 2130).count(), 2);
+        let hits = search(&rows, "margit");
+        assert_eq!(hits.len(), 1);
+        let margit = hits[0].enemy;
+        assert_eq!(hits[0].name, "Margit, the Fell Omen");
+        let morgott = search(&rows, "morgott")[0].enemy;
+        assert_eq!(margit.chr, morgott.chr);
+        assert_ne!(margit.id, morgott.id);
+        assert_ne!(margit.key(), morgott.key());
+        assert_eq!(margit.npc_param, Some(21300014));
+        assert_eq!(margit.battle_ids, [213000]);
+        assert_eq!(morgott.battle_ids, [213001]);
+        assert_eq!(margit.behavior_variation, Some(2130));
+        assert_eq!(morgott.behavior_variation, Some(2135));
+        assert_eq!(params.npc_variation(21300534), Some(2135));
+    }
+
+    #[test]
+    fn ranking_and_display_share_the_matched_name() {
+        let names = [
+            "Margit",
+            "Margit, the Fell Omen",
+            "The Margit encounter",
+            "Demargit",
+            "M a r g i t",
+        ];
+        let rows: Vec<_> = names
+            .into_iter()
+            .enumerate()
+            .map(|(index, name)| Enemy {
+                id: index as u32,
+                chr: 2130,
+                names: vec![name.into()],
+                boss: true,
+                npc_param: None,
+                think_param: None,
+                behavior_variation: None,
+                battle_ids: Vec::new(),
+            })
+            .collect();
+        let hits = search(&rows, "margit");
+        assert_eq!(
+            hits.iter().map(|hit| hit.rank).collect::<Vec<_>>(),
+            [0, 1, 2, 3, 4]
+        );
+        assert_eq!(
+            hits.iter().map(|hit| hit.name.as_str()).collect::<Vec<_>>(),
+            names
+        );
+        let aliases = [Enemy {
+            names: vec!["Malenia".into(), "Margit".into()],
+            ..rows[0].clone()
+        }];
+        assert_eq!(search(&aliases, "margit")[0].name, "Margit");
     }
 }

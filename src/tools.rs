@@ -77,7 +77,7 @@ pub fn catalog(game: &str) -> Result<Catalog> {
 fn check_enemy(catalog: &Catalog, enemy: &veyveytool_inspector::Enemy) -> (String, bool) {
     let mut parts = vec![format!("{:<36}", enemy.label())];
     let mut failed = false;
-    let data = match catalog.load(enemy.chr) {
+    let data = match catalog.load_encounter(enemy.id) {
         Ok(d) => d,
         Err(e) => return (format!("{} load error: {e:#}", parts[0]), true),
     };
@@ -132,7 +132,13 @@ fn check_enemy(catalog: &Catalog, enemy: &veyveytool_inspector::Enemy) -> (Strin
                                     .iter()
                                     .filter(|e| e.kind == 1)
                                     .filter_map(|e| e.param_i32(2))
-                                    .filter_map(|j| model.behavior(j))
+                                    .filter_map(|j| {
+                                        model
+                                            .params
+                                            .as_ref()?
+                                            .0
+                                            .behavior(data.enemy.behavior_variation?, j)
+                                    })
                                     .map(|b| match b {
                                         veyveytool_inspector::model::Behavior::Attack {
                                             hits,
@@ -230,7 +236,7 @@ pub fn inspect(args: Inspect) -> Result<()> {
     let enemy = catalog
         .find(&query)
         .with_context(|| format!("no enemy matches {query:?}"))?;
-    let data = catalog.load(enemy.chr)?;
+    let data = catalog.load_encounter(enemy.id)?;
     if args.json {
         println!("{}", serde_json::to_string_pretty(&data)?);
         return Ok(());
@@ -497,7 +503,8 @@ fn render_sheet(
     }
     times.sort_by(f32::total_cmp);
     for (i, time) in times.into_iter().enumerate() {
-        let (hitboxes, labels) = model.active_hits(&events, time);
+        let (hitboxes, labels) =
+            model.active_hits_for(&events, time, data.enemy.behavior_variation);
         let overlay = Overlay {
             player: Some((3.0, 0.0)),
             rings: vec![2.0, 4.0, 6.0],

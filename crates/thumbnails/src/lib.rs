@@ -521,6 +521,10 @@ mod tests {
         };
         let mut data = EnemyData {
             enemy: Enemy {
+                id: 1,
+                npc_param: None,
+                think_param: None,
+                behavior_variation: None,
                 chr: 2230,
                 names: Vec::new(),
                 boss: true,

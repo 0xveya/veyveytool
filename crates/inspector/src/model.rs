@@ -84,9 +84,27 @@ impl Model {
         events: &[veyveytool_tae::Event],
         time: f32,
     ) -> (Vec<HitShape>, Vec<String>) {
+        self.active_hits_for(
+            events,
+            time,
+            self.params.as_ref().map(|(_, variation)| *variation),
+        )
+    }
+
+    /// Use the selected encounter's combat binding with the shared model assets.
+    pub fn active_hits_for(
+        &self,
+        events: &[veyveytool_tae::Event],
+        time: f32,
+        variation: Option<i32>,
+    ) -> (Vec<HitShape>, Vec<String>) {
         let mut shapes = Vec::new();
         let mut labels = Vec::new();
-        let Some((params, variation)) = self.params.as_ref() else {
+        let Some((params, _)) = self.params.as_ref() else {
+            return (shapes, labels);
+        };
+        let Some(variation) = variation else {
+            labels.push("Encounter behavior binding unavailable".into());
             return (shapes, labels);
         };
         let shape = |h: &Hit, color, launch| HitShape {
@@ -114,9 +132,9 @@ impl Model {
             };
             let Some(judge) = judge else { continue };
             let behavior = if common {
-                params.common_behavior(*variation, judge)
+                params.common_behavior(variation, judge)
             } else {
-                params.behavior(*variation, judge)
+                params.behavior(variation, judge)
             };
             match behavior {
                 Some(Behavior::Attack { atk, hits }) => {
@@ -185,42 +203,6 @@ impl Catalog {
             }
             out
         })
-    }
-
-    /// The game's attack params (DSR GameParam, DS3 Data0.bdt, Elden Ring
-    /// regulation.bin), read once.
-    pub fn params(&self) -> Option<std::sync::Arc<GameParams>> {
-        use veyveytool_params::{Layout, decrypt_regulation};
-        self.params
-            .get_or_init(|| {
-                let load = || -> Result<GameParams> {
-                    match self.title {
-                        Title::DarkSoulsRemastered | Title::DarkSoulsPtde => {
-                            let data = self
-                                .source()
-                                .read("/param/GameParam/GameParam.parambnd.dcx")?;
-                            GameParams::from_binder(&data, Layout::Ds1)
-                        }
-                        Title::DarkSouls3 => {
-                            let raw = std::fs::read(self.dir.join("Data0.bdt"))?;
-                            GameParams::from_binder(
-                                &decrypt_regulation(&raw, Layout::Ds3)?,
-                                Layout::Ds3,
-                            )
-                        }
-                        Title::EldenRing => {
-                            let raw = std::fs::read(self.dir.join("regulation.bin"))?;
-                            GameParams::from_binder(
-                                &decrypt_regulation(&raw, Layout::Er)?,
-                                Layout::Er,
-                            )
-                        }
-                        _ => anyhow::bail!("no attack params for {}", self.title.label()),
-                    }
-                };
-                load().ok().map(std::sync::Arc::new)
-            })
-            .clone()
     }
 }
 
