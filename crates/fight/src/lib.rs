@@ -218,6 +218,9 @@ pub struct Odds {
     pub incomplete: bool,
 }
 
+/// Upper bound on distance samples taken by [`Fight::bands`].
+pub const MAX_BAND_SAMPLES: usize = 4096;
+
 #[derive(Clone, Debug, Serialize)]
 pub struct Band {
     pub from: f32,
@@ -457,10 +460,19 @@ impl Fight {
 
     /// Act odds over distance (`step` meters), merged into bands with the
     /// same top acts (rounded to whole percents).
+    ///
+    /// Distance bands from 0 to `max` sampled every `step` metres. Returns nothing for a
+    /// non-finite or negative range or a non-positive step; at most [`MAX_BAND_SAMPLES`].
     pub fn bands(&self, sit: &Situation, max: f32, step: f32) -> Vec<Band> {
         let mut out: Vec<Band> = Vec::new();
-        let mut d = 0.0;
-        while d <= max + 1e-3 {
+        if !(max.is_finite() && max >= 0.0 && step.is_finite() && step > 0.0) {
+            return out;
+        }
+        let steps = ((max + 1e-3) / step)
+            .floor()
+            .min((MAX_BAND_SAMPLES - 1) as f32);
+        for i in 0..=steps as usize {
+            let d = i as f32 * step;
             let odds = self.odds(&Situation {
                 distance: d,
                 ..sit.clone()
@@ -479,7 +491,6 @@ impl Fight {
                     acts,
                 }),
             }
-            d += step;
         }
         out
     }
@@ -815,6 +826,20 @@ mod tests {
             Step::from_goal("GOAL_COMMON_AttackTunableSpin", Some(3021.), &[]).preview_label(),
             "Attack"
         );
+    }
+
+    #[test]
+    fn bands_reject_bad_steps_and_cap_samples() {
+        let fight = Fight::new(&[]);
+        let sit = Situation::default();
+        assert!(fight.bands(&sit, 10.0, 0.0).is_empty());
+        assert!(fight.bands(&sit, 10.0, -1.0).is_empty());
+        assert!(fight.bands(&sit, f32::INFINITY, 1.0).is_empty());
+        assert!(fight.bands(&sit, 10.0, f32::NAN).is_empty());
+        // A step so small the sample count overflows usize is capped, not a panic.
+        let bands = fight.bands(&sit, 1e30, f32::MIN_POSITIVE);
+        assert_eq!(bands.len(), 1);
+        assert_eq!(fight.bands(&sit, 2.0, 0.5)[0].to, 2.0);
     }
 
     #[test]
