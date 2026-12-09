@@ -62,7 +62,6 @@ impl Desktop {
                     w.category = scope.category;
                     w.tags = scope.tags;
                 }
-                self.custom_revision += 1;
                 self.schedule_custom_save(cx);
             }
             ScopeTarget::MapInstance(id) => {

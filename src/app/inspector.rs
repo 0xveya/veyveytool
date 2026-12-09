@@ -72,7 +72,7 @@ pub(super) struct InspectorState {
     pub(super) notes: NoteBook,
     notes_loaded: bool,
     /// The notes file exists but could not be read: never overwrite it.
-    notes_failed: bool,
+    pub(super) notes_failed: bool,
     note: Option<u64>,
     body: HashMap<u64, NotesEntry>,
     inputs: HashMap<String, InputEntry>,
@@ -293,19 +293,6 @@ impl Desktop {
                 self.inspector.notes_failed = true;
                 self.set_status(format!("Load strategy notes: {error:#}"), true);
             }
-        }
-    }
-
-    fn save_notes(&mut self) {
-        if self.inspector.notes_failed {
-            self.set_status(
-                "Strategy notes file could not be read, so changes are not saved (fix or move it, then restart)".into(),
-                true,
-            );
-            return;
-        }
-        if let Err(error) = crate::tools::save_notes(&self.inspector.notes) {
-            self.set_status(format!("Save strategy notes: {error:#}"), true);
         }
     }
 
@@ -877,7 +864,7 @@ impl Desktop {
                     .notes
                     .create(title.short(), &heading, targets);
                 self.inspector.note = Some(id);
-                self.save_notes();
+                self.save_now(super::saver::SaveTarget::StrategyNotes, cx);
             }
             A::OpenNote(id) => self.inspector.note = Some(id),
             A::CloseNote => self.inspector.note = None,
@@ -888,7 +875,7 @@ impl Desktop {
                     self.inspector.note = None;
                 }
                 self.status = "Deleted the note".into();
-                self.save_notes();
+                self.save_now(super::saver::SaveTarget::StrategyNotes, cx);
             }
             A::Attach(id, target) => {
                 self.inspector.notes.edit(id, |n| {
@@ -896,7 +883,7 @@ impl Desktop {
                         n.targets.push(target);
                     }
                 });
-                self.save_notes();
+                self.save_now(super::saver::SaveTarget::StrategyNotes, cx);
             }
             A::Detach(id, index) => {
                 self.inspector.notes.edit(id, |n| {
@@ -904,7 +891,7 @@ impl Desktop {
                         n.targets.remove(index);
                     }
                 });
-                self.save_notes();
+                self.save_now(super::saver::SaveTarget::StrategyNotes, cx);
             }
             A::AddImage(id) => {
                 let path = self.inspector.image_draft.trim().to_owned();
@@ -920,7 +907,7 @@ impl Desktop {
                     });
                     self.inspector.image_draft.clear();
                     self.inspector.inputs.remove("image");
-                    self.save_notes();
+                    self.save_now(super::saver::SaveTarget::StrategyNotes, cx);
                 }
             }
             A::PasteImage(id) => {
@@ -961,7 +948,7 @@ impl Desktop {
                             })
                         });
                         self.status = "Added the image".into();
-                        self.save_notes();
+                        self.save_now(super::saver::SaveTarget::StrategyNotes, cx);
                     }
                     Err(error) => self.set_status(format!("{error:#}"), true),
                 }
@@ -984,7 +971,7 @@ impl Desktop {
                     self.inspector.time_draft.clear();
                     self.inspector.inputs.remove("video");
                     self.inspector.inputs.remove("time");
-                    self.save_notes();
+                    self.save_now(super::saver::SaveTarget::StrategyNotes, cx);
                 }
             }
             A::RemoveMedia(id, index) => {
@@ -993,7 +980,7 @@ impl Desktop {
                         n.media.remove(index);
                     }
                 });
-                self.save_notes();
+                self.save_now(super::saver::SaveTarget::StrategyNotes, cx);
             }
             A::OpenMedia(id, index, at) => {
                 let media = self
@@ -1041,7 +1028,7 @@ impl Desktop {
                         .state
                         .update(cx, |state, cx| state.set_value(body, window, cx));
                 }
-                self.save_notes();
+                self.save_now(super::saver::SaveTarget::StrategyNotes, cx);
             }
             A::ExportNotes(title, chr) => {
                 let ids: Vec<u64> = self
@@ -1112,7 +1099,7 @@ impl Desktop {
                 match result {
                     Ok((changed, labels)) => {
                         self.inspector.body.clear();
-                        self.save_notes();
+                        self.save_now(super::saver::SaveTarget::StrategyNotes, cx);
                         self.save_labels(cx);
                         self.inspector.lua.clear();
                         self.inspector.flow_geometry.clear();
@@ -2689,7 +2676,7 @@ impl Desktop {
                             this.inspector
                                 .notes
                                 .edit(id, |n| n.title = value.chars().take(120).collect());
-                            this.save_notes();
+                            this.schedule_save(super::saver::SaveTarget::StrategyNotes, cx);
                         }
                         Draft::Image => this.inspector.image_draft = value,
                         Draft::Video => this.inspector.video_draft = value,
@@ -2720,7 +2707,7 @@ impl Desktop {
                 .unwrap_or_default();
             let state = cx.new(|cx| {
                 let mut state = gpui::component::input::TextareaState::new(window, cx).placeholder(
-                    "Strategy… link attacks with [[attack:3000]], acts with [[act:224000:1]], media with [[video:1@1:23]]",
+                    "Strategy in Markdown… link attacks with [[attack:3000]], acts with [[act:224000:1]], media with [[video:1@1:23]]",
                 );
                 state.set_value(text, window, cx);
                 state
@@ -2729,7 +2716,7 @@ impl Desktop {
                 if let InputEvent::Change = event {
                     let value = state.read(cx).value().to_string();
                     this.inspector.notes.edit(id, |n| n.body = value);
-                    this.save_notes();
+                    this.schedule_save(super::saver::SaveTarget::StrategyNotes, cx);
                     this.refresh_reference_tokens(state, cx);
                 }
             });
@@ -2743,8 +2730,46 @@ impl Desktop {
             );
         }
         let state = self.inspector.body[&id].state.clone();
+        let key = format!("strategy-{id}");
+        let preview = self.note_previews.contains(&key);
+        let toggle = row()
+            .gap_1()
+            .child(div().flex_1())
+            .children(self.save_indicator(super::saver::SaveTarget::StrategyNotes))
+            .child(
+                self.button(
+                    format!("note-preview-{id}"),
+                    if preview { "Edit" } else { "Preview" },
+                    Action::ToggleNotePreview(key),
+                    true,
+                    cx,
+                )
+                .ghost()
+                .xsmall(),
+            );
+        if preview {
+            let text = state.read(cx).value().to_string();
+            let markdown = super::saver::markdown_with_links(&text, |inner| {
+                veyveytool_notes::references(&format!("[[{inner}]]"))
+                    .first()
+                    .map(|r| r.label())
+            });
+            return column()
+                .gap_1()
+                .child(toggle)
+                .child(if text.trim().is_empty() {
+                    muted("Nothing written yet").into_any_element()
+                } else {
+                    gpui::component::text::TextView::markdown(
+                        SharedString::from(format!("note-md-{id}")),
+                        markdown,
+                    )
+                    .into_any_element()
+                })
+                .into_any_element();
+        }
         let desktop = cx.entity().downgrade();
-        gpui::component::input::Textarea::new(&state)
+        let editor = gpui::component::input::Textarea::new(&state)
             .token(|token, _, _| {
                 gpui::component::input::InputToken::new(token).text_color(rgb(ATTACK))
             })
@@ -2754,7 +2779,11 @@ impl Desktop {
                     desktop.update(cx, |this, cx| this.open_reference(id, &token, window, cx));
                 }
             })
-            .h(px(150.))
+            .h(px(150.));
+        column()
+            .gap_1()
+            .child(toggle)
+            .child(editor)
             .into_any_element()
     }
 

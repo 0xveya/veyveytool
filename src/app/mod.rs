@@ -5,6 +5,7 @@ mod inspector;
 mod map;
 mod mock;
 mod panes;
+mod saver;
 mod scope;
 mod views;
 mod widgets;
@@ -164,6 +165,8 @@ enum Action {
     OpenCustom(u64),
     /// Open a workspace with its name selected for typing.
     RenameCustom(u64),
+    /// Switch a note editor between editing and its Markdown preview.
+    ToggleNotePreview(String),
     NewCustom,
     DeleteCustom(u64),
     AddSlot(u64, veyveytool_core::custom::Slot),
@@ -354,7 +357,13 @@ pub(super) struct Desktop {
     hovered_pane:
         std::rc::Rc<std::cell::Cell<Option<(panes::Scope, veyveytool_core::custom::Slot)>>>,
     notes: HashMap<u64, NotesEntry>,
-    custom_revision: u64,
+    savers: std::collections::HashMap<saver::SaveTarget, saver::Saver>,
+    /// Note editors showing their Markdown preview (keys like "workspace-3").
+    note_previews: std::collections::HashSet<String>,
+    /// The window asked to close and waits for pending saves before quitting.
+    quitting: bool,
+    /// A close request already warned about changes that failed to save.
+    discard_on_close: bool,
     confirm_delete: Option<u64>,
     image_edit: Option<(u64, String)>,
     presets: veyveytool_core::presets::Presets,
@@ -457,7 +466,7 @@ pub fn run(
                     }
                     let close = cx.weak_entity();
                     window.on_window_should_close(cx, move |window, cx| {
-                        let _ = close.update(cx, |this: &mut Desktop, cx| {
+                        let _ = close.update(cx, |this: &mut Desktop, _cx| {
                             if this.context().game == Game::DarkSouls1 {
                                 let bounds = window.window_bounds();
                                 let size = bounds.get_bounds().size;
@@ -473,9 +482,11 @@ pub fn run(
                                 }
                             }
                             this.flush();
-                            cx.quit();
                         });
-                        true
+                        // Waits for pending note and workspace saves; quits when they land.
+                        close
+                            .update(cx, |this: &mut Desktop, cx| this.close_requested(cx))
+                            .unwrap_or(true)
                     });
                     let focus = cx.focus_handle();
                     window.focus(&focus, cx);
@@ -699,7 +710,10 @@ impl Desktop {
             hovered_pane: std::rc::Rc::new(std::cell::Cell::new(None)),
             zoom_timer: std::rc::Rc::new(std::cell::Cell::new(None)),
             notes: HashMap::new(),
-            custom_revision: 0,
+            savers: Default::default(),
+            note_previews: Default::default(),
+            quitting: false,
+            discard_on_close: false,
             confirm_delete: None,
             image_edit: None,
             presets: Default::default(),
@@ -1342,6 +1356,11 @@ impl Desktop {
                 self.confirm_delete = None;
                 self.image_edit = None;
             }
+            Action::ToggleNotePreview(key) => {
+                if !self.note_previews.remove(&key) {
+                    self.note_previews.insert(key);
+                }
+            }
             Action::RenameCustom(id) => {
                 self.action(Action::OpenCustom(id), window, cx);
                 self.focus_field(Field::WorkspaceName(id), window, cx);
@@ -1351,7 +1370,7 @@ impl Desktop {
                     veyveytool_core::route::game_id(self.context().game).into(),
                 ));
                 self.open_custom = Some(id);
-                self.save_custom();
+                self.save_now(saver::SaveTarget::Workspaces, cx);
                 self.focus_field(Field::WorkspaceName(id), window, cx);
             }
             Action::DeleteCustom(id) => {
@@ -1364,7 +1383,7 @@ impl Desktop {
                     self.notes.remove(&id);
                     self.open_custom = None;
                     self.confirm_delete = None;
-                    self.save_custom();
+                    self.save_now(saver::SaveTarget::Workspaces, cx);
                     self.status = "Deleted workspace".into();
                 } else {
                     self.confirm_delete = Some(id);
@@ -1373,14 +1392,14 @@ impl Desktop {
             }
             Action::AddSlot(id, slot) => {
                 if self.custom.add(id, slot) {
-                    self.save_custom();
+                    self.save_now(saver::SaveTarget::Workspaces, cx);
                 } else {
                     self.status = "That pane is already in this workspace".into();
                 }
             }
             Action::RemoveSlot(id, slot) => {
                 self.custom.remove_slot(id, slot);
-                self.save_custom();
+                self.save_now(saver::SaveTarget::Workspaces, cx);
             }
             Action::ExportCustom(id) => {
                 let (message, error) = match self.custom.export(id) {
@@ -1401,7 +1420,7 @@ impl Desktop {
                 match self.custom.import(&text) {
                     Ok(id) => {
                         self.open_custom = Some(id);
-                        self.save_custom();
+                        self.save_now(saver::SaveTarget::Workspaces, cx);
                         self.status = "Imported workspace".into();
                     }
                     Err(error) => self.set_status(format!("Import workspace: {error:#}"), true),
@@ -1412,7 +1431,7 @@ impl Desktop {
                     workspace.glyph = Some(glyph.into());
                     workspace.image = None;
                 }
-                self.save_custom();
+                self.save_now(saver::SaveTarget::Workspaces, cx);
             }
             Action::EditImage(id) => {
                 let current = self
@@ -1438,7 +1457,7 @@ impl Desktop {
                         self.set_status(format!("No image at {}", expanded.display()), true);
                         self.image_edit = Some((id, path));
                     } else {
-                        self.use_image(id, expanded);
+                        self.use_image(id, expanded, cx);
                     }
                 }
             }
@@ -1480,7 +1499,7 @@ impl Desktop {
                 match saved {
                     Ok(path) => {
                         self.image_edit = None;
-                        self.use_image(id, path);
+                        self.use_image(id, path, cx);
                     }
                     Err(error) => self.set_status(format!("{error:#}"), true),
                 }
@@ -1612,7 +1631,7 @@ impl Desktop {
                     && target < entries.len()
                 {
                     entries.swap(index, target);
-                    self.save_custom();
+                    self.save_now(saver::SaveTarget::Workspaces, cx);
                 }
             }
             Action::ResetAppIcon => {
@@ -1648,14 +1667,14 @@ impl Desktop {
                 if let Some(workspace) = self.custom.get_mut(id) {
                     workspace.game = game.map(|g| veyveytool_core::route::game_id(g).into());
                 }
-                self.save_custom();
+                self.save_now(saver::SaveTarget::Workspaces, cx);
             }
             Action::ClearImage(id) => {
                 self.image_edit = None;
                 if let Some(workspace) = self.custom.get_mut(id) {
                     workspace.image = None;
                 }
-                self.save_custom();
+                self.save_now(saver::SaveTarget::Workspaces, cx);
             }
             Action::ResetLayout(context) => {
                 let feature = self.workspace.ensure(context);
@@ -2634,7 +2653,7 @@ impl Desktop {
     }
     /// Apply an image file as a workspace icon or (for `APP_ICON`) as the
     /// app icon.
-    fn use_image(&mut self, id: u64, path: std::path::PathBuf) {
+    fn use_image(&mut self, id: u64, path: std::path::PathBuf, cx: &mut Context<Self>) {
         if id == APP_ICON {
             match load_app_icon(&path) {
                 Ok((image, stored)) => {
@@ -2651,7 +2670,7 @@ impl Desktop {
         if let Some(workspace) = self.custom.get_mut(id) {
             workspace.image = Some(path.to_string_lossy().into_owned());
         }
-        self.save_custom();
+        self.save_now(saver::SaveTarget::Workspaces, cx);
         self.status = "Updated workspace icon".into();
     }
     /// Briefly highlight the control a global hotkey just ran, if enabled.
@@ -2682,26 +2701,9 @@ impl Desktop {
             ));
         }
     }
-    fn save_custom(&mut self) {
-        if let Err(error) = veyveytool_core::custom::save(&self.custom) {
-            self.set_status(format!("Save workspaces: {error:#}"), true);
-        }
-    }
     /// Debounced save for typing in workspace names and notes.
     pub(super) fn schedule_custom_save(&mut self, cx: &mut Context<Self>) {
-        self.custom_revision += 1;
-        let revision = self.custom_revision;
-        cx.spawn(async move |this, cx| {
-            cx.background_executor()
-                .timer(std::time::Duration::from_millis(400))
-                .await;
-            let _ = this.update(cx, |this, _| {
-                if this.custom_revision == revision {
-                    this.save_custom();
-                }
-            });
-        })
-        .detach();
+        self.schedule_save(saver::SaveTarget::Workspaces, cx);
     }
     fn schedule_window_save(&mut self, cx: &mut Context<Self>) {
         self.window_revision += 1;

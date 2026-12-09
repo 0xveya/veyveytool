@@ -2193,13 +2193,15 @@ impl Desktop {
             Scope::Custom(id) => self.custom.get(id).and_then(|w| w.layout.clone()),
         }
     }
-    fn save_scope(&mut self, scope: Scope) {
-        let result = match scope {
-            Scope::Feature(context) => self.workspace.ensure(context).save_layout(),
-            Scope::Custom(_) => veyveytool_core::custom::save(&self.custom),
-        };
-        if let Err(error) = result {
-            self.set_status(format!("Save layout: {error:#}"), true);
+    fn save_scope(&mut self, scope: Scope, cx: &mut Context<Self>) {
+        match scope {
+            Scope::Feature(context) => {
+                if let Err(error) = self.workspace.ensure(context).save_layout() {
+                    self.set_status(format!("Save layout: {error:#}"), true);
+                }
+            }
+            // Same file as notes and names: only the serialized writer touches it.
+            Scope::Custom(_) => self.save_now(super::saver::SaveTarget::Workspaces, cx),
         }
     }
     fn begin_drag(
@@ -2256,7 +2258,7 @@ impl Desktop {
             return;
         }
         if let Some(resize) = self.resize.take() {
-            self.save_scope(resize.scope);
+            self.save_scope(resize.scope, cx);
         }
         if let Some(drag) = self.drag.take().filter(|drag| drag.active) {
             let outside = position.x < px(0.)
@@ -2272,7 +2274,7 @@ impl Desktop {
                             .ensure(context)
                             .move_pane(source, target, horizontal, before)
                     {
-                        self.save_scope(drag.scope);
+                        self.save_scope(drag.scope, cx);
                     }
                 }
                 (Scope::Custom(id), Some((target, horizontal, before))) => {
@@ -2282,7 +2284,7 @@ impl Desktop {
                         && layout.split(target, drag.pane, horizontal, before)
                     {
                         workspace.layout = Some(layout);
-                        self.save_scope(drag.scope);
+                        self.save_scope(drag.scope, cx);
                     }
                 }
                 (Scope::Feature(context), None) if outside => {
@@ -2306,7 +2308,8 @@ impl Desktop {
                 .map(|w| w.notes.clone())
                 .unwrap_or_default();
             let state = cx.new(|cx| {
-                let mut state = TextareaState::new(window, cx);
+                let mut state = TextareaState::new(window, cx)
+                    .placeholder("Notes · Markdown · [[links]] to places, bosses and items");
                 state.set_value(text, window, cx);
                 state
             });
@@ -2332,25 +2335,86 @@ impl Desktop {
             );
         }
         let state = self.notes[&id].state.clone();
+        let key = format!("workspace-{id}");
+        let preview = self.note_previews.contains(&key);
+        let content = if preview {
+            let text = state.read(cx).value().to_string();
+            let games = self.note_games(id);
+            let names: std::collections::HashMap<String, String> = self
+                .resolve_links(&games, &text)
+                .into_iter()
+                .map(|(range, target)| {
+                    let inner = text[range].trim_start_matches("[[").trim_end_matches("]]");
+                    (inner.to_owned(), target.name().to_owned())
+                })
+                .collect();
+            let scroll = self
+                .scrolls
+                .entry(format!("notes-preview-{id}"))
+                .or_default()
+                .clone();
+            div()
+                .id(SharedString::from(format!("notes-preview-{id}")))
+                .size_full()
+                .px_2()
+                .pr(px(64.))
+                .overflow_y_scroll()
+                .track_scroll(&scroll)
+                .vertical_scrollbar(&scroll)
+                .child(if text.trim().is_empty() {
+                    muted("Nothing written yet").into_any_element()
+                } else {
+                    gpui::component::text::TextView::markdown(
+                        SharedString::from(format!("notes-md-{id}")),
+                        super::saver::markdown_with_links(&text, |inner| names.get(inner).cloned()),
+                    )
+                    .into_any_element()
+                })
+                .into_any_element()
+        } else {
+            self.note_editor(&state, cx)
+                .h_full()
+                .appearance(false)
+                .into_any_element()
+        };
         let body = div()
             .relative()
             .flex_1()
             .min_h_0()
             .px_1()
             .py_2()
-            .child(self.note_editor(&state, cx).h_full().appearance(false))
+            .child(content)
             .child(
-                div().absolute().top(px(6.)).right(px(6.)).child(
-                    self.icon_button(
-                        format!("notes-link-{id}"),
-                        "add",
-                        "Insert a [[link]] to a place, boss or item",
-                        Action::PickLink(super::map::LinkTarget::Workspace(id)),
-                        true,
-                        cx,
+                row()
+                    .absolute()
+                    .top(px(6.))
+                    .right(px(6.))
+                    .gap_1()
+                    .children(self.save_indicator(super::saver::SaveTarget::Workspaces))
+                    .child(
+                        self.button(
+                            format!("notes-preview-toggle-{id}"),
+                            if preview { "Edit" } else { "Preview" },
+                            Action::ToggleNotePreview(key),
+                            true,
+                            cx,
+                        )
+                        .ghost()
+                        .small(),
                     )
-                    .small(),
-                ),
+                    .when(!preview, |row| {
+                        row.child(
+                            self.icon_button(
+                                format!("notes-link-{id}"),
+                                "add",
+                                "Insert a [[link]] to a place, boss or item",
+                                Action::PickLink(super::map::LinkTarget::Workspace(id)),
+                                true,
+                                cx,
+                            )
+                            .small(),
+                        )
+                    }),
             )
             .into_any_element();
         self.pane_frame(

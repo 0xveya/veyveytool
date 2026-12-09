@@ -1,0 +1,282 @@
+//! Background saves for user data edited by typing (workspaces, strategy notes).
+//!
+//! Each target has one writer at a time: edits bump a revision, a short debounce
+//! coalesces typing, the data is snapshotted on the UI thread (a cheap clone) and
+//! written on the background executor. A save that finishes while newer edits
+//! are waiting starts the next one, so saves never overlap or run out of order.
+use super::*;
+
+const DEBOUNCE: std::time::Duration = std::time::Duration::from_millis(400);
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub(super) enum SaveTarget {
+    Workspaces,
+    #[cfg(feature = "inspector")]
+    StrategyNotes,
+}
+
+#[derive(Default)]
+pub(super) struct Saver {
+    revision: u64,
+    saved: u64,
+    in_flight: bool,
+    failed: Option<String>,
+}
+
+/// What a save indicator shows.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(super) enum SaveState {
+    /// Nothing edited this session.
+    Idle,
+    Saving,
+    Saved,
+    Failed(String),
+}
+
+impl Saver {
+    pub(super) fn state(&self) -> SaveState {
+        if let Some(error) = &self.failed {
+            SaveState::Failed(error.clone())
+        } else if self.revision == 0 {
+            SaveState::Idle
+        } else if self.saved < self.revision {
+            SaveState::Saving
+        } else {
+            SaveState::Saved
+        }
+    }
+}
+
+impl Desktop {
+    fn saver(&mut self, target: SaveTarget) -> &mut Saver {
+        self.savers.entry(target).or_default()
+    }
+
+    pub(super) fn save_state(&self, target: SaveTarget) -> SaveState {
+        self.savers
+            .get(&target)
+            .map(Saver::state)
+            .unwrap_or(SaveState::Idle)
+    }
+
+    /// Save after typing pauses.
+    pub(super) fn schedule_save(&mut self, target: SaveTarget, cx: &mut Context<Self>) {
+        // New edits need a new warning before a close may discard anything.
+        self.discard_on_close = false;
+        let saver = self.saver(target);
+        saver.revision += 1;
+        let revision = saver.revision;
+        cx.spawn(async move |this, cx| {
+            cx.background_executor().timer(DEBOUNCE).await;
+            let _ = this.update(cx, |this, cx| {
+                if this.saver(target).revision == revision {
+                    this.start_save(target, cx);
+                }
+            });
+        })
+        .detach();
+        cx.notify();
+    }
+
+    /// Save now (structural edits such as adding a pane or deleting a note).
+    pub(super) fn save_now(&mut self, target: SaveTarget, cx: &mut Context<Self>) {
+        self.discard_on_close = false;
+        self.saver(target).revision += 1;
+        self.start_save(target, cx);
+    }
+
+    fn start_save(&mut self, target: SaveTarget, cx: &mut Context<Self>) {
+        let saver = self.saver(target);
+        if saver.in_flight || saver.saved == saver.revision {
+            return;
+        }
+        saver.in_flight = true;
+        let revision = saver.revision;
+        let write: Box<dyn FnOnce() -> anyhow::Result<()> + Send> = match target {
+            SaveTarget::Workspaces => {
+                let workspaces = self.custom.clone();
+                Box::new(move || veyveytool_core::custom::save(&workspaces))
+            }
+            #[cfg(feature = "inspector")]
+            SaveTarget::StrategyNotes => {
+                if self.inspector.notes_failed {
+                    let saver = self.saver(target);
+                    saver.in_flight = false;
+                    saver.failed =
+                        Some("The notes file could not be read, so changes are not saved".into());
+                    self.set_status(
+                        "Strategy notes file could not be read, so changes are not saved (fix or move it, then restart)".into(),
+                        true,
+                    );
+                    return;
+                }
+                let notes = self.inspector.notes.clone();
+                Box::new(move || crate::tools::save_notes(&notes))
+            }
+        };
+        cx.spawn(async move |this, cx| {
+            let result = cx.background_executor().spawn(async move { write() }).await;
+            let _ = this.update(cx, |this, cx| {
+                let saver = this.saver(target);
+                saver.in_flight = false;
+                match result {
+                    Ok(()) => {
+                        saver.saved = saver.saved.max(revision);
+                        saver.failed = None;
+                        if !this.savers.values().any(|s| s.failed.is_some()) {
+                            this.discard_on_close = false;
+                        }
+                    }
+                    Err(error) => {
+                        let message = format!("{error:#}");
+                        saver.failed = Some(message.clone());
+                        let what = match target {
+                            SaveTarget::Workspaces => "workspaces",
+                            #[cfg(feature = "inspector")]
+                            SaveTarget::StrategyNotes => "strategy notes",
+                        };
+                        let close_hint = if this.discard_on_close {
+                            ". Close again to discard these changes"
+                        } else {
+                            ""
+                        };
+                        this.set_status(format!("Save {what}: {message}{close_hint}"), true);
+                    }
+                }
+                // Edits made while this save ran.
+                if this.saver(target).revision > revision
+                    && !(this.quitting && this.discard_on_close)
+                {
+                    this.start_save(target, cx);
+                }
+                if this.quitting && this.discard_on_close {
+                    if !this.savers.values().any(|s| s.in_flight) {
+                        cx.quit();
+                    }
+                } else if this.quitting {
+                    if this.savers.values().any(|s| s.failed.is_some()) {
+                        // Stay open so the error can be read and the edit isn't lost.
+                        this.quitting = false;
+                    } else if !this.pending() {
+                        cx.quit();
+                    }
+                }
+                cx.notify();
+            });
+        })
+        .detach();
+    }
+
+    fn pending(&self) -> bool {
+        self.savers
+            .values()
+            .any(|s| s.in_flight || (s.saved < s.revision && s.failed.is_none()))
+    }
+
+    /// The main window wants to close: true closes now; false keeps it open
+    /// until pending saves land (then quits), or shows why they failed.
+    pub(super) fn close_requested(&mut self, cx: &mut Context<Self>) -> bool {
+        if self.discard_on_close {
+            // Confirmed: no more retries; only let a write already running finish.
+            if self.savers.values().any(|s| s.in_flight) {
+                self.quitting = true;
+                return false;
+            }
+            cx.quit();
+            return true;
+        }
+        let unsaved: Vec<String> = self
+            .savers
+            .values()
+            .filter(|s| s.saved < s.revision)
+            .filter_map(|s| s.failed.clone())
+            .collect();
+        let targets: Vec<SaveTarget> = self.savers.keys().copied().collect();
+        for target in targets {
+            // Start debounced saves (and retry failed ones) instead of waiting.
+            self.start_save(target, cx);
+        }
+        if !unsaved.is_empty() {
+            // A second close request discards them.
+            self.discard_on_close = true;
+            self.set_status(
+                format!(
+                    "Not saved: {}. Close again to discard these changes",
+                    unsaved.join("; ")
+                ),
+                true,
+            );
+            return false;
+        }
+        if self.pending() {
+            self.quitting = true;
+            self.status = "Saving before closing…".into();
+            cx.notify();
+            return false;
+        }
+        cx.quit();
+        true
+    }
+
+    /// A small "Saving…" / "Saved" / "Not saved" label for a pane header.
+    pub(super) fn save_indicator(&self, target: SaveTarget) -> Option<AnyElement> {
+        let (text, color, tip) = match self.save_state(target) {
+            SaveState::Idle => return None,
+            SaveState::Saving => ("Saving…", MUTED, None),
+            SaveState::Saved => ("Saved", MUTED, None),
+            SaveState::Failed(error) => ("Not saved", 0xf85149, Some(error)),
+        };
+        let label = div()
+            .id(SharedString::from(format!("save-state-{target:?}")))
+            .flex_shrink_0()
+            .text_size(px(11.))
+            .text_color(rgb(color))
+            .child(text);
+        Some(
+            match tip {
+                Some(tip) => label.tooltip(move |window, cx| {
+                    gpui::component::tooltip::Tooltip::new(tip.clone()).build(window, cx)
+                }),
+                None => label,
+            }
+            .into_any_element(),
+        )
+    }
+}
+
+/// Note text as Markdown for the preview: each `[[link]]` shows as `label(inner)`
+/// (or its inner text) in code style.
+pub(super) fn markdown_with_links(text: &str, label: impl Fn(&str) -> Option<String>) -> String {
+    let mut out = String::with_capacity(text.len());
+    let mut rest = text;
+    while let Some(open) = rest.find("[[") {
+        let Some(close) = rest[open + 2..].find("]]") else {
+            break;
+        };
+        let inner = &rest[open + 2..open + 2 + close];
+        out.push_str(&rest[..open]);
+        out.push('`');
+        out.push_str(
+            &label(inner)
+                .unwrap_or_else(|| inner.to_owned())
+                .replace('`', "'"),
+        );
+        out.push('`');
+        rest = &rest[open + 2 + close + 2..];
+    }
+    out.push_str(rest);
+    out
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn links_become_code_spans() {
+        let text = "Dodge **left** at [[attack:3000]] then [[act:1]].";
+        assert_eq!(
+            super::markdown_with_links(text, |inner| (inner == "act:1").then(|| "Act 1".into())),
+            "Dodge **left** at `attack:3000` then `Act 1`."
+        );
+        assert_eq!(super::markdown_with_links("[[open", |_| None), "[[open");
+    }
+}
