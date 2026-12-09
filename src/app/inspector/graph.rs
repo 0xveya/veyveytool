@@ -33,6 +33,8 @@ pub(super) struct FlowGeometry {
     lines: Vec<Vec<(String, Option<u32>)>>,
     expanded: std::collections::BTreeSet<usize>,
     raw: bool,
+    pub code: Vec<Vec<lua::Line>>,
+    pub conditions: Vec<lua::Line>,
 }
 
 impl FlowGeometry {
@@ -40,22 +42,23 @@ impl FlowGeometry {
         &self.lines[id]
     }
 
-    pub fn toggle(&self, id: usize) -> Self {
+    pub fn toggle(&self, id: usize, cx: &App) -> Self {
         let mut expanded = self.expanded.clone();
         if !expanded.remove(&id) {
             expanded.insert(id);
         }
-        Self::build(self.function.clone(), self.raw, expanded)
+        Self::build(self.function.clone(), self.raw, expanded, cx)
     }
 
-    pub fn new(function: FunctionView, raw: bool) -> Self {
-        Self::build(function, raw, Default::default())
+    pub fn new(function: FunctionView, raw: bool, cx: &App) -> Self {
+        Self::build(function, raw, Default::default(), cx)
     }
 
     fn build(
         function: FunctionView,
         raw: bool,
         expanded: std::collections::BTreeSet<usize>,
+        cx: &App,
     ) -> Self {
         let graph = &function.graph;
         let reachable = graph.reachable();
@@ -118,6 +121,20 @@ impl FlowGeometry {
                 lines
             })
             .collect();
+        let texts: Vec<String> = lines
+            .iter()
+            .flat_map(|lines| lines.iter().map(|(text, _)| text.clone()))
+            .chain(graph.blocks.iter().map(|block| match &block.exit {
+                Exit::Branch { cond, .. } => format!("if {}", cond.trim().trim_end_matches('?')),
+                _ => String::new(),
+            }))
+            .collect();
+        let mut highlighted = lua::highlight(&texts, cx).into_iter();
+        let code = lines
+            .iter()
+            .map(|lines| highlighted.by_ref().take(lines.len()).collect())
+            .collect();
+        let conditions = highlighted.collect();
         let mut heights = vec![0f32; graph.blocks.len()];
         for (id, block) in graph.blocks.iter().enumerate() {
             let extra = match block.exit {
@@ -170,6 +187,8 @@ impl FlowGeometry {
             .collect();
         Self {
             function,
+            code,
+            conditions,
             titles,
             lines,
             expanded,

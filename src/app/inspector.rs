@@ -4,6 +4,7 @@
 //! names and the act-repeat practice of the Target view.
 mod fight;
 mod graph;
+mod lua;
 #[cfg(feature = "viewer3d")]
 mod model3d;
 #[cfg(feature = "viewer3d")]
@@ -92,6 +93,7 @@ pub(super) struct InspectorState {
     graph_keys: bool,
     flow_geometry: HashMap<graph::Key, Arc<graph::FlowGeometry>>,
     tree_geometry: HashMap<String, Arc<tree::Geometry>>,
+    lua: HashMap<String, lua::Document>,
     /// Degrees clockwise from the enemy's front (180 = behind).
     angle: f32,
     #[cfg(feature = "viewer3d")]
@@ -138,6 +140,7 @@ impl Default for InspectorState {
             graph_keys: false,
             flow_geometry: HashMap::new(),
             tree_geometry: HashMap::new(),
+            lua: HashMap::new(),
             angle: 0.0,
             #[cfg(feature = "viewer3d")]
             view3d: View3d::default(),
@@ -167,6 +170,7 @@ pub(super) enum AiMode {
     Flow,
     Raw,
     Source,
+    Lua,
 }
 
 #[derive(Clone, Debug)]
@@ -176,6 +180,8 @@ pub(super) enum InspectorAction {
     Script(usize),
     Function(usize),
     AiMode(AiMode),
+    CopyLua(String),
+    SaveLua(String, u32),
     FitGraph(String),
     ExpandNode(graph::Key, usize),
     /// Play these animations one after another (an act's attack chain).
@@ -497,6 +503,39 @@ impl Desktop {
                 }
             }
             A::AiMode(mode) => self.inspector.ai_mode = mode,
+            A::CopyLua(key) => {
+                if let Some(document) = self.inspector.lua.get(&key) {
+                    cx.write_to_clipboard(ClipboardItem::new_string(document.text.to_string()));
+                    self.set_status("Copied the reconstructed Lua script".into(), false);
+                }
+            }
+            A::SaveLua(key, battle) => {
+                if let Some(document) = self.inspector.lua.get(&key) {
+                    let result = (|| -> anyhow::Result<std::path::PathBuf> {
+                        use std::io::Write as _;
+                        let home = std::env::var_os("HOME")
+                            .ok_or_else(|| anyhow::anyhow!("Home directory is unavailable"))?;
+                        let downloads = std::path::PathBuf::from(home).join("Downloads");
+                        std::fs::create_dir_all(&downloads)?;
+                        let stamp = std::time::SystemTime::now()
+                            .duration_since(std::time::UNIX_EPOCH)?
+                            .as_millis();
+                        let path = downloads.join(format!("{battle}-battle-{stamp}.lua"));
+                        let mut file = std::fs::OpenOptions::new()
+                            .write(true)
+                            .create_new(true)
+                            .open(&path)?;
+                        file.write_all(document.text.as_bytes())?;
+                        Ok(path)
+                    })();
+                    match result {
+                        Ok(path) => {
+                            self.set_status(format!("Saved Lua to {}", path.display()), false)
+                        }
+                        Err(error) => self.set_status(format!("Save Lua: {error:#}"), true),
+                    }
+                }
+            }
             A::FitGraph(key) => {
                 if let Some(view) = self.inspector.graph_views.get_mut(&key) {
                     view.fit();
@@ -504,7 +543,7 @@ impl Desktop {
             }
             A::ExpandNode(key, node) => {
                 if let Some(geometry) = self.inspector.flow_geometry.get_mut(&key) {
-                    *geometry = Arc::new(geometry.toggle(node));
+                    *geometry = Arc::new(geometry.toggle(node, cx));
                 }
             }
             A::PlaySequence(list) => {
@@ -1173,18 +1212,23 @@ impl Desktop {
                         text,
                         InspectorAction::AiMode(mode),
                         self.inspector.ai_mode == mode
-                            || (mode == AiMode::Raw && self.inspector.ai_mode == AiMode::Source),
+                            || (mode == AiMode::Raw
+                                && matches!(self.inspector.ai_mode, AiMode::Source | AiMode::Lua)),
                         cx,
                     )
                     .tooltip(tip)
                 }),
             );
-        if matches!(self.inspector.ai_mode, AiMode::Raw | AiMode::Source) {
+        if matches!(
+            self.inspector.ai_mode,
+            AiMode::Raw | AiMode::Source | AiMode::Lua
+        ) {
             header = header.child(
                 row().gap_1().children(
                     [
                         (AiMode::Raw, "Lua flowchart"),
                         (AiMode::Source, "Pseudo-Lua"),
+                        (AiMode::Lua, "Raw Lua"),
                     ]
                     .map(|(mode, text)| {
                         self.chip(
@@ -1195,6 +1239,7 @@ impl Desktop {
                             cx,
                         )
                         .xsmall()
+                        .tooltip(if mode == AiMode::Lua { "Whole script reconstructed from bytecode. Original comments and local names are unavailable; output may contain pseudo-Lua." } else { "Decompiled function" })
                     }),
                 ),
             );
@@ -1246,7 +1291,10 @@ impl Desktop {
         // the source shows its state flowchart.
         let esd = script.file.ends_with(".esd");
         let body = match self.inspector.ai_mode {
-            AiMode::Source => self.source_view(function, title),
+            AiMode::Source => {
+                self.lua_view(title, &data, script_index, Some(function_index), window, cx)
+            }
+            AiMode::Lua => self.lua_view(title, &data, script_index, None, window, cx),
             _ if esd => column()
                 .size_full()
                 .child(div().flex_1().min_h_0().child(self.flowchart(
@@ -1291,49 +1339,18 @@ impl Desktop {
                     .flex_1()
                     .min_h_0()
                     .child(div().flex_1().min_w_0().h_full().child(body))
-                    .child(
-                        div()
-                            .w(px(300.))
-                            .h_full()
-                            .flex_shrink_0()
-                            .border_l_1()
-                            .border_color(rgb(DIVIDER))
-                            .child(acts),
-                    ),
+                    .when(self.inspector.ai_mode != AiMode::Lua, |r| {
+                        r.child(
+                            div()
+                                .w(px(300.))
+                                .h_full()
+                                .flex_shrink_0()
+                                .border_l_1()
+                                .border_color(rgb(DIVIDER))
+                                .child(acts),
+                        )
+                    }),
             )
-            .into_any_element()
-    }
-
-    fn source_view(&mut self, function: &FunctionView, title: Title) -> AnyElement {
-        let text = function.source();
-        let mut lines = column().p_3();
-        for (i, line) in text.lines().enumerate() {
-            let attack = line.contains("AddSubGoal") && line.chars().any(|c| c.is_ascii_digit());
-            lines = lines.child(
-                row()
-                    .gap_3()
-                    .child(muted(format!("{:>4}", i + 1)).text_size(px(11.)).w(px(32.)))
-                    .child(
-                        div()
-                            .text_size(px(12.))
-                            .font_family("monospace")
-                            .text_color(rgb(if attack { ATTACK } else { TEXT }))
-                            .child(line.replace('\t', "    ")),
-                    ),
-            );
-        }
-        let scroll = self
-            .scrolls
-            .entry(format!("inspector-source-{title:?}"))
-            .or_default()
-            .clone();
-        div()
-            .id(SharedString::from(format!("inspector-source-{title:?}")))
-            .size_full()
-            .overflow_y_scroll()
-            .track_scroll(&scroll)
-            .vertical_scrollbar(&scroll)
-            .child(lines)
             .into_any_element()
     }
 
@@ -1366,7 +1383,11 @@ impl Desktop {
             } else {
                 function.clone()
             };
-            let geometry = Arc::new(graph::FlowGeometry::new(function, key.mode != AiMode::Flow));
+            let geometry = Arc::new(graph::FlowGeometry::new(
+                function,
+                key.mode != AiMode::Flow,
+                cx,
+            ));
             self.inspector
                 .flow_geometry
                 .insert(key.clone(), geometry.clone());
@@ -1563,11 +1584,17 @@ impl Desktop {
                     .flex()
                     .items_center()
                     .gap(px(4. * scale))
-                    .child(div().truncate().child(if plain {
-                        self.behavior_line(title, script_index, text, *attack)
+                    .child(if plain {
+                        div()
+                            .truncate()
+                            .child(self.behavior_line(title, script_index, text, *attack))
+                            .into_any_element()
                     } else {
-                        text.clone()
-                    }))
+                        div()
+                            .truncate()
+                            .child(geometry.code[id][i].element())
+                            .into_any_element()
+                    })
                     .children(attack.filter(|_| plain).map(|id| {
                         muted(format!("a{id}"))
                             .text_size(px(10. * scale))
@@ -1609,7 +1636,7 @@ impl Desktop {
                 });
             }
             match &block.exit {
-                Exit::Branch { cond, .. } if !plain => {
+                Exit::Branch { .. } if !plain => {
                     node = node.child(
                         div()
                             .mt(px(4. * scale))
@@ -1617,10 +1644,7 @@ impl Desktop {
                             .font_family("monospace")
                             .text_color(rgb(DECISION))
                             .truncate()
-                            .child(format!(
-                                "if {}?",
-                                cond.trim().trim_end_matches('?').trim_end()
-                            )),
+                            .child(geometry.conditions[id].element()),
                     );
                 }
                 Exit::Return if block.stmts.iter().all(|s| !s.text.starts_with("return")) => {
