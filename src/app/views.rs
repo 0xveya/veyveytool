@@ -925,7 +925,8 @@ impl Desktop {
                                             window,
                                             cx,
                                         )
-                                        .small(),
+                                        .small()
+                                        .text_center(),
                                     ),
                                 )
                             })
