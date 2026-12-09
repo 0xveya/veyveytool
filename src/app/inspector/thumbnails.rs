@@ -152,18 +152,54 @@ impl Desktop {
         animation: Option<u64>,
         large: bool,
     ) -> Stateful<Div> {
+        self.thumbnail(
+            title,
+            data,
+            &animation.into_iter().collect::<Vec<_>>(),
+            large,
+            "◇",
+        )
+    }
+
+    pub(super) fn act_preview(
+        &self,
+        title: Title,
+        data: &EnemyData,
+        animations: &[u64],
+        fallback: &str,
+    ) -> Stateful<Div> {
+        self.thumbnail(title, data, animations, false, fallback)
+    }
+
+    fn thumbnail(
+        &self,
+        title: Title,
+        data: &EnemyData,
+        animations: &[u64],
+        large: bool,
+        fallback: &str,
+    ) -> Stateful<Div> {
         let worker = self.inspector.thumbnails.worker.clone();
         let catalog = match self.inspector.catalogs.get(&title) {
             Some(Load::Ready(catalog)) => Some(catalog.clone()),
             _ => None,
         };
-        let key = catalog.as_ref().zip(animation).map(|(catalog, animation)| {
-            Key::new(
-                catalog,
-                data.enemy.chr,
-                animation,
-                representative(data, animation),
-            )
+        let key = catalog.as_ref().and_then(|catalog| {
+            animations
+                .iter()
+                .map(|animation| {
+                    Key::new(
+                        catalog,
+                        data.enemy.chr,
+                        *animation,
+                        representative(data, *animation),
+                    )
+                })
+                .find(|key| {
+                    worker
+                        .as_ref()
+                        .is_none_or(|worker| !matches!(worker.status(key), Status::Failed))
+                })
         });
         let failed = key.as_ref().is_none_or(|key| {
             worker
@@ -282,9 +318,11 @@ impl Desktop {
                         .flex()
                         .items_center()
                         .justify_center()
-                        .text_size(px(14.))
+                        .px_2()
+                        .text_center()
+                        .text_size(px(12.))
                         .text_color(rgb(MUTED))
-                        .child("◇"),
+                        .child(fallback.to_owned()),
                 )
             })
     }

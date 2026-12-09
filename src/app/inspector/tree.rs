@@ -220,6 +220,8 @@ impl Desktop {
                                 id: format!("{id}-{ci}-{ri}-{oi}"),
                                 label: format!("a{animation}"),
                                 probability: Some(percent(outcome.chance)),
+                                preview: chain.clone(),
+                                fallback: tiles::fallback(std::slice::from_ref(outcome)),
                                 chain: chain.clone(),
                                 ambiguous: false,
                                 play: None,
@@ -412,6 +414,27 @@ impl Desktop {
                     .and_then(|n| n.plan.first())
                     .map(anims)
                     .unwrap_or_default();
+                let plans = tree
+                    .acts
+                    .get(&act)
+                    .map(|node| node.plan.as_slice())
+                    .unwrap_or_default();
+                let mut preview: Vec<u64> = plans
+                    .iter()
+                    .flat_map(|outcome| &outcome.steps)
+                    .filter_map(Step::animation)
+                    .map(u64::from)
+                    .collect();
+                if let Some(source) = script.acts.iter().find(|source| source.number == act) {
+                    preview.extend(
+                        source
+                            .attacks
+                            .iter()
+                            .map(|attack| u64::from(attack.animation)),
+                    );
+                }
+                let mut seen = std::collections::BTreeSet::new();
+                preview.retain(|animation| seen.insert(*animation));
                 this.act_tile(
                     title,
                     data,
@@ -419,6 +442,8 @@ impl Desktop {
                         id: format!("tree-act-{id}"),
                         label: format!("Act {act}"),
                         probability: Some(percent(chance)),
+                        preview,
+                        fallback: tiles::fallback(plans),
                         chain,
                         play: None,
                         ambiguous: tree.acts.get(&act).is_some_and(|node| node.plan.len() > 1),

@@ -2129,24 +2129,61 @@ impl Desktop {
                 .map(|attack| u64::from(attack.animation))
                 .into_iter()
                 .collect();
-            view = view.child(self.act_tile(
-                title,
-                data,
-                tiles::Tile {
-                    id: format!("act-list-{number}"),
-                    label: format!("Act {number}"),
-                    probability: None,
-                    ambiguous: true,
-                    play: Some(InspectorAction::PlayAct(number)),
-                    chain,
-                    selected: act.function == function_index,
-                    follows: false,
-                    select: InspectorAction::Function(act.function),
-                    name: Some((key.clone(), number)),
-                    scale: 1.,
-                },
-                cx,
-            ));
+            let fallback = act
+                .attacks
+                .first()
+                .map(|attack| {
+                    veyveytool_inspector::fight::Step::from_goal(
+                        &attack.goal,
+                        Some(f64::from(attack.animation)),
+                        &[],
+                    )
+                    .preview_label()
+                })
+                .or_else(|| {
+                    script.functions[act.function]
+                        .graph
+                        .blocks
+                        .iter()
+                        .flat_map(|block| &block.stmts)
+                        .filter(|stmt| {
+                            stmt.text.contains(":AddSubGoal(") || stmt.text.contains(":AddTopGoal(")
+                        })
+                        .find_map(|stmt| {
+                            veyveytool_inspector::fight::human::statement(
+                                &stmt.text,
+                                None,
+                                &Default::default(),
+                            )
+                        })
+                })
+                .unwrap_or_else(|| "Wait".into());
+            view = view.child(
+                self.act_tile(
+                    title,
+                    data,
+                    tiles::Tile {
+                        id: format!("act-list-{number}"),
+                        label: format!("Act {number}"),
+                        probability: None,
+                        preview: act
+                            .attacks
+                            .iter()
+                            .map(|attack| u64::from(attack.animation))
+                            .collect(),
+                        fallback,
+                        ambiguous: true,
+                        play: Some(InspectorAction::PlayAct(number)),
+                        chain,
+                        selected: act.function == function_index,
+                        follows: false,
+                        select: InspectorAction::Function(act.function),
+                        name: Some((key.clone(), number)),
+                        scale: 1.,
+                    },
+                    cx,
+                ),
+            );
         }
         if script.acts.is_empty() {
             view = view.child(muted("This script defines no ActNN functions."));

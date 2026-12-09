@@ -9,6 +9,8 @@ pub(super) struct Tile {
     pub label: String,
     pub probability: Option<String>,
     pub chain: Vec<u64>,
+    pub preview: Vec<u64>,
+    pub fallback: String,
     pub ambiguous: bool,
     pub play: Option<InspectorAction>,
     pub selected: bool,
@@ -16,6 +18,15 @@ pub(super) struct Tile {
     pub select: InspectorAction,
     pub name: Option<(String, u32)>,
     pub scale: f32,
+}
+
+pub(super) fn fallback(outcomes: &[veyveytool_inspector::fight::Outcome]) -> String {
+    outcomes
+        .iter()
+        .flat_map(|outcome| &outcome.steps)
+        .find(|step| !step.is_bookkeeping())
+        .map(veyveytool_inspector::fight::Step::preview_label)
+        .unwrap_or_else(|| "Wait".into())
 }
 
 impl Desktop {
@@ -27,7 +38,7 @@ impl Desktop {
         cx: &Context<Self>,
     ) -> AnyElement {
         let scale = tile.scale;
-        let animation = tile.chain.first().copied();
+        let animation = tile.preview.first().copied();
         let tooltip = animation
             .map(|animation| {
                 format!(
@@ -35,7 +46,7 @@ impl Desktop {
                     self.attack_label(self.context().game, data, animation)
                 )
             })
-            .unwrap_or_default();
+            .unwrap_or_else(|| tile.fallback.clone());
         let tooltip = match &tile.name {
             Some((key, act)) => format!(
                 "{}\n{tooltip}",
@@ -62,12 +73,18 @@ impl Desktop {
         let name = tile.name;
         #[cfg(feature = "viewer3d")]
         let preview = self
-            .act_thumbnail(title, data, animation, false)
+            .act_preview(title, data, &tile.preview, &tile.fallback)
             .size_full();
         #[cfg(not(feature = "viewer3d"))]
         let preview = {
             let _ = title;
-            div().id("tile-preview").size_full()
+            div()
+                .id("tile-preview")
+                .size_full()
+                .flex()
+                .items_center()
+                .justify_center()
+                .child(muted(tile.fallback.clone()).text_size(px(12.)))
         };
         let preview = preview
             .tooltip(move |window, cx| {

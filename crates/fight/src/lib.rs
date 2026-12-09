@@ -118,6 +118,23 @@ impl Step {
         }
     }
 
+    /// Short action name for a preview whose animation is unavailable.
+    pub fn preview_label(&self) -> String {
+        match self {
+            Step::Move { goal, .. } => Step::Move {
+                goal: goal.clone(),
+                anim: None,
+            }
+            .describe(),
+            Step::Attack { .. } => self
+                .describe()
+                .rsplit_once(' ')
+                .map(|(label, _)| label.to_owned())
+                .unwrap_or_default(),
+            _ => self.describe(),
+        }
+    }
+
     pub fn describe(&self) -> String {
         match self {
             Step::Approach {
@@ -779,6 +796,26 @@ impl Fight {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn preview_labels_describe_moves_without_requiring_an_animation() {
+        assert_eq!(
+            Step::from_goal("GOAL_COMMON_SidewayMove", None, &[]).preview_label(),
+            "Strafes"
+        );
+        assert_eq!(
+            Step::from_goal("GOAL_COMMON_SpinStep", Some(701.), &[]).preview_label(),
+            "Steps/rolls"
+        );
+        assert_eq!(
+            Step::from_goal("GOAL_COMMON_Wait", None, &[]).preview_label(),
+            "Waits"
+        );
+        assert_eq!(
+            Step::from_goal("GOAL_COMMON_AttackTunableSpin", Some(3021.), &[]).preview_label(),
+            "Attack"
+        );
+    }
 
     #[test]
     fn roll_ranges() {
