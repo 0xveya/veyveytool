@@ -3,6 +3,7 @@
 //! strategy notes on the boss, its acts and attacks. Acts link to the act
 //! names and the act-repeat practice of the Target view.
 mod fight;
+mod graph;
 #[cfg(feature = "viewer3d")]
 mod model3d;
 #[cfg(feature = "viewer3d")]
@@ -87,6 +88,9 @@ pub(super) struct InspectorState {
     tree_cache: Option<(String, Option<Arc<veyveytool_inspector::fight::Tree>>)>,
     /// The act selected in the fight tree.
     tree_focus: Option<u32>,
+    graph_views: HashMap<String, graph::View>,
+    flow_geometry: HashMap<graph::Key, Arc<graph::FlowGeometry>>,
+    tree_geometry: HashMap<String, Arc<tree::Geometry>>,
     /// Degrees clockwise from the enemy's front (180 = behind).
     angle: f32,
     #[cfg(feature = "viewer3d")]
@@ -129,6 +133,9 @@ impl Default for InspectorState {
             fight_cache: None,
             tree_cache: None,
             tree_focus: None,
+            graph_views: HashMap::new(),
+            flow_geometry: HashMap::new(),
+            tree_geometry: HashMap::new(),
             angle: 0.0,
             #[cfg(feature = "viewer3d")]
             view3d: View3d::default(),
@@ -151,7 +158,7 @@ impl InspectorState {
     }
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub(super) enum AiMode {
     Fight,
     Tree,
@@ -167,6 +174,7 @@ pub(super) enum InspectorAction {
     Script(usize),
     Function(usize),
     AiMode(AiMode),
+    FitGraph(String),
     /// Play these animations one after another (an act's attack chain).
     PlaySequence(Vec<u64>),
     /// Select an act in the fight tree (its follow-ups light up).
@@ -433,6 +441,11 @@ impl Desktop {
                 }
             }
             A::AiMode(mode) => self.inspector.ai_mode = mode,
+            A::FitGraph(key) => {
+                if let Some(view) = self.inspector.graph_views.get_mut(&key) {
+                    view.fit();
+                }
+            }
             A::PlaySequence(list) => {
                 let mut list: std::collections::VecDeque<u64> = list.into();
                 if let Some(first) = list.pop_front() {
@@ -502,6 +515,14 @@ impl Desktop {
                 }
             }
             A::Reload(title) => {
+                self.inspector
+                    .flow_geometry
+                    .retain(|key, _| key.title != title);
+                self.inspector.graph_views.clear();
+                self.inspector.tree_geometry.clear();
+                self.inspector.tree_cache = None;
+                self.inspector.fight_cache = None;
+                self.inspector.fights.retain(|(t, _, _), _| *t != title);
                 self.inspector.catalogs.remove(&title);
                 self.inspector.data.retain(|(t, _), _| *t != title);
                 self.ensure_catalog(title, cx);
@@ -1118,21 +1139,23 @@ impl Desktop {
                     .px_2()
                     .py_1(),
                 )
-                .child(
-                    div()
-                        .flex_1()
-                        .min_h_0()
-                        .child(self.flowchart(function, title, cx)),
-                )
+                .child(div().flex_1().min_h_0().child(self.flowchart(
+                    function,
+                    title,
+                    script_index,
+                    function_index,
+                    window,
+                    cx,
+                )))
                 .into_any_element(),
-            AiMode::Raw => self.flowchart(function, title, cx),
+            AiMode::Raw => {
+                self.flowchart(function, title, script_index, function_index, window, cx)
+            }
             AiMode::Flow => {
-                let fight = self.fight_for(title, &data, script_index);
-                let plain = fight.flowchart(function);
-                self.flowchart(&plain, title, cx)
+                self.flowchart(function, title, script_index, function_index, window, cx)
             }
             AiMode::Fight => self.fight_view(context, title, &data, script_index, window, cx),
-            AiMode::Tree => self.tree_view(context, title, &data, script_index, cx),
+            AiMode::Tree => self.tree_view(context, title, &data, script_index, window, cx),
         };
         let acts = self.acts_view(
             context,
@@ -1198,93 +1221,63 @@ impl Desktop {
             .into_any_element()
     }
 
+    #[allow(clippy::too_many_arguments)]
     fn flowchart(
         &mut self,
         function: &FunctionView,
         title: Title,
+        script_index: usize,
+        function_index: usize,
+        window: &mut Window,
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        let graph = &function.graph;
-        let reachable = graph.reachable();
-        let layout: Vec<(usize, usize)> = graph
-            .layout()
-            .into_iter()
-            .enumerate()
-            .map(|(id, place)| if reachable[id] { place } else { (0, 0) })
-            .collect();
-        // Node heights from their content, then row heights.
-        let lines_of = |id: usize| -> Vec<(String, Option<u32>)> {
-            let block = &graph.blocks[id];
-            let mut lines: Vec<(String, Option<u32>)> = block
-                .stmts
-                .iter()
-                .map(|s| (s.text.clone(), s.attacks.first().map(|a| a.animation)))
-                .collect();
-            if lines.len() > MAX_LINES {
-                let extra = lines.len() - MAX_LINES + 1;
-                lines.truncate(MAX_LINES - 1);
-                lines.push((format!("… {extra} more lines (Pseudo-Lua shows all)"), None));
-            }
-            lines
+        let key = graph::Key {
+            title,
+            enemy: self.inspector.selected[&title],
+            script: script_index,
+            function: function_index,
+            mode: self.inspector.ai_mode,
         };
-        let mut heights = vec![0f32; graph.blocks.len()];
-        for (id, block) in graph.blocks.iter().enumerate() {
-            let extra = match block.exit {
-                Exit::Branch { .. } => 1.6,
-                Exit::Return => 1.,
-                Exit::Goto(_) => 0.,
+        let geometry = if let Some(geometry) = self.inspector.flow_geometry.get(&key) {
+            geometry.clone()
+        } else {
+            let function = if key.mode == AiMode::Flow {
+                let data = self.current(title).expect("selected enemy data");
+                self.fight_for(title, &data, script_index)
+                    .flowchart(function)
+            } else {
+                function.clone()
             };
-            heights[id] = 26. + (lines_of(id).len() as f32 + extra).max(1.) * LINE_H;
-        }
-        let rows = layout.iter().map(|(_, r)| *r).max().unwrap_or(0) + 1;
-        let cols = layout.iter().map(|(c, _)| *c).max().unwrap_or(0) + 1;
-        let mut row_h = vec![0f32; rows];
-        for (id, (_, r)) in layout.iter().enumerate() {
-            row_h[*r] = row_h[*r].max(heights[id]);
-        }
-        let mut row_y = vec![24f32; rows];
-        for r in 1..rows {
-            row_y[r] = row_y[r - 1] + row_h[r - 1] + GAP_Y;
-        }
-        let rects: Vec<(f32, f32, f32, f32)> = layout
-            .iter()
-            .enumerate()
-            .map(|(id, (c, r))| {
-                (
-                    24. + *c as f32 * (NODE_W + GAP_X),
-                    row_y[*r],
-                    NODE_W,
-                    heights[id],
-                )
-            })
-            .collect();
-        let width = 24. + cols as f32 * (NODE_W + GAP_X) + 60.;
-        let height = row_y[rows - 1] + row_h[rows - 1] + 40.;
-        let edges: Vec<(usize, usize, &'static str, bool)> = graph
-            .edges()
-            .into_iter()
-            .filter(|e| reachable[e.from])
-            .map(|e| (e.from, e.to, e.label, e.back))
-            .collect();
-        let accent = self.appearance.accent();
-        let paint_rects = rects.clone();
-        let paint_edges = edges.clone();
+            let geometry = Arc::new(graph::FlowGeometry::new(function));
+            self.inspector
+                .flow_geometry
+                .insert(key.clone(), geometry.clone());
+            geometry
+        };
+        let view_key = format!("{key:?}/{:?}", window.window_handle().window_id());
+        let (scale, offset) = self.graph_camera(&view_key, geometry.size, cx);
+        let graph = &geometry.function.graph;
+        let rects = &geometry.rects;
+        let edges = &geometry.edges;
+        let lines_of = |id| geometry.lines(id);
+        let [width, height] = geometry.size;
+        let paint_geometry = geometry.clone();
         let lines_canvas = canvas(
             move |bounds, _, _| bounds,
             move |bounds, _, window, _| {
                 let o = bounds.origin;
-                let at = |x: f32, y: f32| point(o.x + px(x), o.y + px(y));
-                for (from, to, label, back) in &paint_edges {
-                    let (fx, fy, fw, fh) = paint_rects[*from];
-                    let (tx, ty, tw, _) = paint_rects[*to];
+                let at = |x: f32, y: f32| point(o.x + px(x * scale), o.y + px(y * scale));
+                for (from, to, label, back) in &paint_geometry.edges {
+                    let (fx, fy, fw, fh) = paint_geometry.rects[*from];
+                    let (tx, ty, tw, _) = paint_geometry.rects[*to];
                     let color = match *label {
                         "yes" => YES,
                         "no" => NO,
                         _ => 0x6e7681,
                     };
-                    let mut line = PathBuilder::stroke(px(1.6));
+                    let mut line = PathBuilder::stroke(px(1.6 * scale));
                     if *back {
-                        line = line.dash_array(&[px(4.), px(3.)]);
+                        line = line.dash_array(&[px(4. * scale), px(3. * scale)]);
                         let right = fx.max(tx) + fw.max(tw) + 18.;
                         line.move_to(at(fx + fw, fy + fh / 2.));
                         line.line_to(at(right, fy + fh / 2.));
@@ -1338,15 +1331,15 @@ impl Desktop {
         .absolute()
         .top_0()
         .left_0()
-        .w(px(width))
-        .h(px(height));
+        .w(px(width * scale))
+        .h(px(height * scale));
         let mut surface = div()
             .relative()
-            .w(px(width))
-            .h(px(height))
+            .w(px(width * scale))
+            .h(px(height * scale))
             .child(lines_canvas);
         for (id, block) in graph.blocks.iter().enumerate() {
-            if !reachable[id] {
+            if !geometry.reachable[id] {
                 continue;
             }
             let (x, y, w, h) = rects[id];
@@ -1356,23 +1349,24 @@ impl Desktop {
                 Exit::Goto(_) => (BORDER, "step"),
             };
             let mut node = column()
+                .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
                 .absolute()
-                .left(px(x))
-                .top(px(y))
-                .w(px(w))
-                .h(px(h))
-                .px_2()
-                .py_1()
+                .left(px(x * scale))
+                .top(px(y * scale))
+                .w(px(w * scale))
+                .h(px(h * scale))
+                .px(px(8. * scale))
+                .py(px(4. * scale))
                 .bg(rgb(SURFACE))
-                .border_1()
+                .border(px(scale))
                 .border_color(rgb(border))
-                .rounded_md()
+                .rounded(px(6. * scale))
                 .overflow_hidden()
-                .child(muted(format!("{kind} {id}")).text_size(px(10.)));
+                .child(muted(format!("{kind} {id}")).text_size(px(10. * scale)));
             for (i, (text, attack)) in lines_of(id).into_iter().enumerate() {
                 let line = div()
-                    .h(px(LINE_H))
-                    .text_size(px(11.5))
+                    .h(px(LINE_H * scale))
+                    .text_size(px(11.5 * scale))
                     .font_family("monospace")
                     .truncate()
                     .child(text.clone());
@@ -1397,8 +1391,8 @@ impl Desktop {
                 Exit::Branch { cond, .. } => {
                     node = node.child(
                         div()
-                            .mt_1()
-                            .text_size(px(11.5))
+                            .mt(px(4. * scale))
+                            .text_size(px(11.5 * scale))
                             .font_family("monospace")
                             .text_color(rgb(DECISION))
                             .truncate()
@@ -1406,14 +1400,14 @@ impl Desktop {
                     );
                 }
                 Exit::Return if block.stmts.iter().all(|s| !s.text.starts_with("return")) => {
-                    node = node.child(muted("end").text_size(px(11.)));
+                    node = node.child(muted("end").text_size(px(11. * scale)));
                 }
                 _ => {}
             }
             surface = surface.child(node);
         }
         // Yes/no labels next to each decision's outgoing edges.
-        for (from, _, label, back) in &edges {
+        for (from, _, label, back) in edges {
             if label.is_empty() || *back {
                 continue;
             }
@@ -1422,21 +1416,20 @@ impl Desktop {
             surface = surface.child(
                 div()
                     .absolute()
-                    .left(px(x + w / 2. + dx))
-                    .top(px(y + h + 2.))
-                    .text_size(px(10.))
+                    .left(px((x + w / 2. + dx) * scale))
+                    .top(px((y + h + 2.) * scale))
+                    .text_size(px(10. * scale))
                     .text_color(rgb(if *label == "yes" { YES } else { NO }))
                     .child(*label),
             );
         }
-        let _ = accent;
-        div()
-            .id(SharedString::from(format!("inspector-flow-{title:?}")))
-            .size_full()
-            .bg(rgb(0x0c0c0f))
-            .overflow_scrollbar()
-            .child(surface)
-            .into_any_element()
+        self.graph_surface(
+            view_key,
+            geometry.size,
+            offset,
+            surface.into_any_element(),
+            cx,
+        )
     }
 
     #[allow(clippy::too_many_arguments)]

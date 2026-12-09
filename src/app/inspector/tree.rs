@@ -9,7 +9,6 @@ use veyveytool_inspector::fight::{Outcome, Step, Tree, human};
 
 /// Tree line color and the width of a level's label box.
 const LINE: u32 = 0x3a3842;
-const RANGE_W: f32 = 112.;
 
 fn percent(p: f64) -> String {
     let v = p * 100.0;
@@ -38,61 +37,82 @@ fn visible(outcome: &Outcome) -> Vec<&Step> {
         .collect()
 }
 
-/// One level of the tree: its label, then its children indented under a
-/// vertical line, each with a short connector.
-fn branch(label: AnyElement, children: Vec<AnyElement>) -> Div {
-    let mut list = column()
-        .ml(px(10.))
-        .pt_1()
-        .gap_1()
-        .border_l_2()
-        .border_color(rgb(LINE));
-    for child in children {
-        list = list.child(
-            row()
-                .items_start()
-                .child(
-                    div()
-                        .flex_shrink_0()
-                        .mt(px(11.))
-                        .w(px(12.))
-                        .h(px(2.))
-                        .bg(rgb(LINE)),
-                )
-                .child(div().flex_1().min_w_0().child(child)),
-        );
-    }
-    column().child(label).child(list)
+pub(super) struct Geometry {
+    labels: Vec<(graph::Rect, String, Option<String>, u32)>,
+    picks: Vec<(graph::Rect, u32, f64)>,
+    lines: Vec<([f32; 2], [f32; 2])>,
+    size: [f32; 2],
 }
 
-fn level_box(title: String, sub: Option<String>, color: u32) -> AnyElement {
-    row()
-        .gap_2()
-        .items_center()
-        .child(
-            div()
-                .flex_shrink_0()
-                .px_2()
-                .py_0p5()
-                .rounded_md()
-                .border_1()
-                .border_color(rgb(color))
-                .bg(rgb(SURFACE))
-                .text_size(px(12.))
-                .font_weight(FontWeight::MEDIUM)
-                .text_color(rgb(TEXT))
-                .child(title),
-        )
-        .when_some(sub, |c, sub| {
-            c.child(
-                div()
-                    .text_size(px(10.5))
-                    .text_color(rgb(MUTED))
-                    .truncate()
-                    .child(sub),
-            )
-        })
-        .into_any_element()
+impl Geometry {
+    fn new(tree: &Tree) -> Self {
+        let mut out = Self {
+            labels: Vec::new(),
+            picks: Vec::new(),
+            lines: Vec::new(),
+            size: [1160., 0.],
+        };
+        let mut y = 24.;
+        if let Some(act) = tree.opener {
+            out.labels.push((
+                (24., y, 180., 44.),
+                "Opener".into(),
+                Some("Picked once".into()),
+                BORDER_STRONG,
+            ));
+            out.picks.push(((664., y, 280., 44.), act, 1.));
+            out.lines.push(([204., y + 22.], [664., y + 22.]));
+            y += 72.;
+        }
+        for state in &tree.states {
+            if tree.states.len() > 1 {
+                out.labels
+                    .push(((24., y, 600., 44.), state.label(), None, ATTACK));
+                y += 60.;
+            }
+            for phase in &state.phases {
+                let phase_y = y;
+                out.labels
+                    .push(((24., y, 180., 44.), phase.label(), None, BORDER_STRONG));
+                for side in &phase.sides {
+                    let side_y = y;
+                    out.labels.push((
+                        (236., y, 200., 44.),
+                        side.label(),
+                        Some(side.degrees()),
+                        DECISION,
+                    ));
+                    out.lines.push(([204., phase_y + 22.], [236., y + 22.]));
+                    for range in &side.ranges {
+                        out.labels
+                            .push(((468., y, 164., 44.), range.label(), None, BORDER));
+                        out.lines.push(([436., side_y + 22.], [468., y + 22.]));
+                        let range_y = y;
+                        for (act, chance) in &range.acts {
+                            out.picks.push(((664., y, 280., 44.), *act, *chance));
+                            out.lines.push(([632., range_y + 22.], [664., y + 22.]));
+                            y += 54.;
+                        }
+                        if range.acts.is_empty() || range.none > 0.01 {
+                            out.labels.push((
+                                (664., y, 280., 44.),
+                                "Waits or repositions".into(),
+                                Some(percent(range.none)),
+                                MUTED,
+                            ));
+                            out.lines.push(([632., range_y + 22.], [664., y + 22.]));
+                            y += 54.;
+                        }
+                        y += 14.;
+                    }
+                    y += 18.;
+                }
+                y += 24.;
+            }
+        }
+        out.size = [968., y + 12.];
+        out
+    }
 }
 
 impl Desktop {
@@ -250,12 +270,14 @@ impl Desktop {
         None
     }
 
+    #[allow(clippy::too_many_arguments)]
     pub(super) fn tree_view(
         &mut self,
         context: FeatureContext,
         title: Title,
         data: &EnemyData,
         script_index: usize,
+        window: &mut Window,
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let mut script_index = script_index;
@@ -284,6 +306,24 @@ impl Desktop {
                 .child(muted("Building the fight tree…"))
                 .into_any_element();
         };
+        let geometry_key = self
+            .inspector
+            .tree_cache
+            .as_ref()
+            .expect("loaded tree")
+            .0
+            .clone();
+        let geometry = self
+            .inspector
+            .tree_geometry
+            .entry(geometry_key.clone())
+            .or_insert_with(|| Arc::new(Geometry::new(&tree)))
+            .clone();
+        let view_key = format!(
+            "tree/{geometry_key}/{:?}",
+            window.window_handle().window_id()
+        );
+        let (scale, offset) = self.graph_camera(&view_key, geometry.size, cx);
         let game = context.game;
         let script = &data.scripts[script_index];
         let key = self.act_key(game, data, script.battle_id);
@@ -311,7 +351,12 @@ impl Desktop {
             })
         };
         // An act as a pill: weight, name or first attack, ▶.
-        let pill = |this: &Self, id: String, act: u32, chance: f64, cx: &Context<Self>| {
+        let pill = |this: &Self,
+                    id: String,
+                    act: u32,
+                    chance: f64,
+                    scale: f32,
+                    cx: &Context<Self>| {
             let selected = focus == Some(act);
             let follow = follows.contains(&act);
             let border = if selected {
@@ -335,23 +380,24 @@ impl Desktop {
             row()
                 .flex_shrink_0()
                 .items_center()
-                .pr_0p5()
-                .min_h(px(40.))
-                .rounded_md()
-                .border_1()
+                .pr(px(2. * scale))
+                .h(px(44. * scale))
+                .rounded(px(6. * scale))
+                .border(px(scale))
                 .border_color(rgb(border))
                 .bg(rgb(if selected { HOVER } else { SURFACE }))
                 .child(
                     row()
                         .id(SharedString::from(format!("tree-act-{id}")))
-                        .gap_1()
+                        .gap(px(4. * scale))
                         .items_center()
                         .h_full()
-                        .pl_1p5()
-                        .pr_1()
-                        .rounded_md()
+                        .pl(px(6. * scale))
+                        .pr(px(4. * scale))
+                        .rounded(px(6. * scale))
                         .cursor_pointer()
                         .hover(|s| s.bg(rgb(HOVER)))
+                        .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
                         .on_click(cx.listener(move |this, _, window, cx| {
                             this.inspector_action(
                                 InspectorAction::FocusAct(if selected { None } else { Some(act) }),
@@ -362,7 +408,11 @@ impl Desktop {
                         .children({
                             #[cfg(feature = "viewer3d")]
                             {
-                                Some(this.act_thumbnail(title, data, chain.first().copied(), false))
+                                Some(
+                                    this.act_thumbnail(title, data, chain.first().copied(), false)
+                                        .w(px(52. * scale))
+                                        .h(px(36. * scale)),
+                                )
                             }
                             #[cfg(not(feature = "viewer3d"))]
                             {
@@ -371,23 +421,23 @@ impl Desktop {
                         })
                         .child(
                             div()
-                                .text_size(px(12.))
+                                .text_size(px(12. * scale))
                                 .font_weight(FontWeight::MEDIUM)
                                 .text_color(rgb(TEXT))
                                 .child(format!("Act {act:02}")),
                         )
                         .child(
                             div()
-                                .text_size(px(12.))
+                                .text_size(px(12. * scale))
                                 .text_color(rgb(accent))
                                 .child(percent(chance)),
                         )
                         .when(!what.is_empty(), |r| {
                             r.child(
                                 div()
-                                    .max_w(px(150.))
+                                    .max_w(px(150. * scale))
                                     .truncate()
-                                    .text_size(px(11.))
+                                    .text_size(px(11. * scale))
                                     .text_color(rgb(MUTED))
                                     .child(what),
                             )
@@ -403,95 +453,81 @@ impl Desktop {
                             cx,
                         )
                         .xsmall()
+                        .h(px(26. * scale))
+                        .w(px(26. * scale))
+                        .text_size(px(11. * scale))
                         .tooltip("Play this act's attacks in the timeline and 3D view"),
                     )
                 })
         };
 
-        let mut states = Vec::new();
-        for (t, state) in tree.states.iter().enumerate() {
-            let mut phases = Vec::new();
-            for (p, phase) in state.phases.iter().enumerate() {
-                let mut sides = Vec::new();
-                for (s, side) in phase.sides.iter().enumerate() {
-                    let mut ranges = Vec::new();
-                    for (r, range) in side.ranges.iter().enumerate() {
-                        let mut acts = row().gap_1().flex_wrap();
-                        for (act, chance) in &range.acts {
-                            acts = acts.child(pill(
-                                self,
-                                format!("{t}-{p}-{s}-{r}-{act}"),
-                                *act,
-                                *chance,
-                                cx,
-                            ));
-                        }
-                        if range.acts.is_empty() {
-                            acts = acts
-                                .child(muted("No act: it waits or repositions").text_size(px(11.)));
-                        } else if range.none > 0.01 {
-                            acts = acts.child(
-                                muted(format!("Nothing {}", percent(range.none)))
-                                    .text_size(px(11.)),
-                            );
-                        }
-                        ranges.push(
-                            row()
-                                .items_start()
-                                .gap_2()
-                                .child(
-                                    div()
-                                        .flex_shrink_0()
-                                        .w(px(RANGE_W))
-                                        .mt(px(4.))
-                                        .text_size(px(11.5))
-                                        .text_color(rgb(TEXT))
-                                        .child(range.label()),
-                                )
-                                .child(acts.flex_1().min_w_0())
-                                .into_any_element(),
-                        );
-                    }
-                    sides.push(
-                        branch(
-                            level_box(side.label(), Some(side.degrees()), DECISION),
-                            ranges,
+        let paint_geometry = geometry.clone();
+        let connectors = canvas(
+            move |bounds, _, _| bounds,
+            move |bounds, _, window, _| {
+                for (from, to) in &paint_geometry.lines {
+                    let at = |p: [f32; 2]| {
+                        point(
+                            bounds.origin.x + px(p[0] * scale),
+                            bounds.origin.y + px(p[1] * scale),
                         )
-                        .into_any_element(),
-                    );
-                }
-                phases
-                    .push(branch(level_box(phase.label(), None, accent), sides).into_any_element());
-            }
-            if tree.states.len() > 1 {
-                states.push(
-                    branch(level_box(state.label(), None, ATTACK), phases).into_any_element(),
-                );
-            } else {
-                states.extend(phases);
-            }
-        }
-        let chart = branch(
-            level_box(
-                "Neutral".into(),
-                Some(match tree.opener {
-                    Some(_) => {
-                        "After its opener, it picks an act each time the last one ends".into()
+                    };
+                    let mut line = PathBuilder::stroke(px(scale));
+                    let mid = [(from[0] + to[0]) / 2., from[1]];
+                    line.move_to(at(*from));
+                    line.line_to(at(mid));
+                    line.line_to(at([mid[0], to[1]]));
+                    line.line_to(at(*to));
+                    if let Ok(path) = line.build() {
+                        window.paint_path(path, rgb(LINE));
                     }
-                    None => "It picks an act each time the last one ends".into(),
-                }),
-                BORDER_STRONG,
-            ),
-            states,
+                }
+            },
+        )
+        .absolute()
+        .inset_0();
+        let mut chart = div()
+            .relative()
+            .w(px(geometry.size[0] * scale))
+            .h(px(geometry.size[1] * scale))
+            .child(connectors);
+        for ((x, y, w, h), title, sub, color) in &geometry.labels {
+            chart = chart.child(
+                column()
+                    .absolute()
+                    .left(px(x * scale))
+                    .top(px(y * scale))
+                    .w(px(w * scale))
+                    .h(px(h * scale))
+                    .justify_center()
+                    .gap(px(2. * scale))
+                    .text_size(px(12. * scale))
+                    .text_color(rgb(if *color == DECISION { DECISION } else { TEXT }))
+                    .child(title.clone())
+                    .children(
+                        sub.as_ref()
+                            .map(|text| muted(text.clone()).text_size(px(10.5 * scale))),
+                    ),
+            );
+        }
+        for (i, ((x, y, w, h), act, chance)) in geometry.picks.iter().enumerate() {
+            chart = chart.child(
+                div()
+                    .absolute()
+                    .left(px(x * scale))
+                    .top(px(y * scale))
+                    .w(px(w * scale))
+                    .h(px(h * scale))
+                    .child(pill(self, format!("pick-{i}"), *act, *chance, scale, cx)),
+            );
+        }
+        let chart = self.graph_surface(
+            view_key,
+            geometry.size,
+            offset,
+            chart.into_any_element(),
+            cx,
         );
-        let opener = tree.opener.map(|act| {
-            row()
-                .gap_2()
-                .items_center()
-                .child(level_box("Opener".into(), None, BORDER_STRONG))
-                .child(pill(self, format!("opener-{act}"), act, 1.0, cx))
-                .child(muted("its first move, picked once").text_size(px(11.)))
-        });
 
         // The selected act: what it does, its cooldown and what follows.
         let mut detail = column()
@@ -718,7 +754,7 @@ impl Desktop {
                     );
                     let mut next = row().gap_1().flex_wrap();
                     for (a, c) in node.next.iter().take(8) {
-                        next = next.child(pill(self, format!("next-{act}-{a}"), *a, *c, cx));
+                        next = next.child(pill(self, format!("next-{act}-{a}"), *a, *c, 1., cx));
                     }
                     detail = detail.child(next);
                 }
@@ -751,11 +787,6 @@ impl Desktop {
             }
         }
 
-        let scroll = self
-            .scrolls
-            .entry(format!("inspector-tree-{title:?}"))
-            .or_default()
-            .clone();
         let detail_scroll = self
             .scrolls
             .entry(format!("inspector-tree-detail-{title:?}"))
@@ -764,89 +795,52 @@ impl Desktop {
         row()
             .size_full()
             .child(
-                div()
-                    .id(SharedString::from(format!("inspector-tree-body-{title:?}")))
+                column()
                     .flex_1()
                     .min_w_0()
                     .h_full()
-                    .overflow_y_scroll()
-                    .track_scroll(&scroll)
-                    .vertical_scrollbar(&scroll)
                     .child(
-                        column()
-                            .p_3()
-                            .gap_2()
-                            .child(
-                                muted(format!(
-                                    "{}: what it picks by its HP, where you are and how far. \
-                                     Click an act for its attacks and follow-ups, ▶ to play.{}",
-                                    script.file.trim_end_matches(".lua"),
-                                    if tree.incomplete {
-                                        " Some branches were cut off (loops or too many paths)."
-                                    } else {
-                                        ""
-                                    }
-                                ))
-                                .text_size(px(11.5)),
-                            )
-                            .child(
-                                row()
-                                    .gap_3()
-                                    .flex_wrap()
-                                    .child(
-                                        label("Yellow: where you are around it")
-                                            .text_size(px(11.))
-                                            .text_color(rgb(DECISION)),
-                                    )
-                                    .child(
-                                        label("Outlined: the selected act")
-                                            .text_size(px(11.))
-                                            .text_color(rgb(accent)),
-                                    )
-                                    .child(
-                                        label("Green: can follow it")
-                                            .text_size(px(11.))
-                                            .text_color(rgb(YES)),
-                                    ),
-                            )
-                            .when(!tree.assumptions.is_empty(), |c| {
-                                let mut chips = row()
-                                    .gap_1()
-                                    .flex_wrap()
-                                    .items_center()
-                                    .child(muted("Assume").text_size(px(11.)));
-                                for raw in &tree.assumptions {
-                                    let on = self
-                                        .inspector
-                                        .flags
-                                        .get(raw)
-                                        .copied()
-                                        .unwrap_or(raw.starts_with("IsFinishTimer"));
-                                    let text =
-                                        human::query(&veyveytool_inspector::fight::expr::expr(
-                                            &format!("ai:{raw}"),
-                                        ))
-                                        .filter(|t| !t.is_empty())
-                                        .unwrap_or_else(|| raw.clone());
-                                    chips = chips.child(
-                                        self.chip(
-                                            format!("tree-flag-{raw}"),
-                                            text,
-                                            InspectorAction::Flag(raw.clone(), !on),
-                                            on,
-                                            cx,
-                                        )
-                                        .xsmall()
-                                        .tooltip(
-                                            "Toggle and the tree is rebuilt with the other answer",
-                                        ),
-                                    );
-                                }
-                                c.child(chips)
-                            })
-                            .children(opener)
-                            .child(chart),
-                    ),
+                        muted(if tree.incomplete {
+                            "Click an act for attacks and follow-ups. Some branches are incomplete."
+                        } else {
+                            "Click an act for attacks and follow-ups; ▶ plays it."
+                        })
+                        .text_size(px(11.))
+                        .px_2()
+                        .py_1(),
+                    )
+                    .when(!tree.assumptions.is_empty(), |c| {
+                        let mut assumptions = row()
+                            .gap_1()
+                            .flex_wrap()
+                            .px_2()
+                            .child(muted("Assume").text_size(px(11.)));
+                        for raw in &tree.assumptions {
+                            let on = self
+                                .inspector
+                                .flags
+                                .get(raw)
+                                .copied()
+                                .unwrap_or(raw.starts_with("IsFinishTimer"));
+                            let text = human::query(&veyveytool_inspector::fight::expr::expr(
+                                &format!("ai:{raw}"),
+                            ))
+                            .filter(|t| !t.is_empty())
+                            .unwrap_or_else(|| raw.clone());
+                            assumptions = assumptions.child(
+                                self.chip(
+                                    format!("tree-flag-{raw}"),
+                                    text,
+                                    InspectorAction::Flag(raw.clone(), !on),
+                                    on,
+                                    cx,
+                                )
+                                .xsmall(),
+                            );
+                        }
+                        c.child(assumptions)
+                    })
+                    .child(div().flex_1().min_h_0().child(chart)),
             )
             .when(focus.is_some(), |r| {
                 r.child(
