@@ -347,7 +347,7 @@ impl Desktop {
                         .items_center()
                         .children({
                             #[cfg(feature = "viewer3d")]
-                            { Some(self.act_thumbnail(title, data, plan.first().and_then(|o| o.steps.iter().find_map(Step::animation)).map(u64::from), false).w(px(72.)).h(px(72.))) }
+                            { Some(self.act_thumbnail(title, data, plan.first().and_then(|o| o.steps.iter().find_map(|s| match s { Step::Attack { anim, .. } => Some(*anim), _ => None })).map(u64::from), false).w(px(72.)).h(px(72.))) }
                             #[cfg(not(feature = "viewer3d"))]
                             { None::<Div> }
                         })

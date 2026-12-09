@@ -424,6 +424,17 @@ impl Desktop {
                 .and_then(|n| n.plan.first())
                 .map(anims)
                 .unwrap_or_default();
+            let attack = tree
+                .acts
+                .get(&act)
+                .and_then(|n| n.plan.first())
+                .and_then(|o| {
+                    o.steps.iter().find_map(|s| match s {
+                        Step::Attack { anim, .. } => Some(u64::from(*anim)),
+                        _ => None,
+                    })
+                })
+                .or_else(|| chain.first().copied());
             // The play button sits beside the clickable part, not inside it,
             // so playing does not also select the act.
             row()
@@ -465,7 +476,7 @@ impl Desktop {
                             #[cfg(feature = "viewer3d")]
                             {
                                 Some(
-                                    this.act_thumbnail(title, data, chain.first().copied(), false)
+                                    this.act_thumbnail(title, data, attack, false)
                                         .w(px(72. * scale))
                                         .h(px(72. * scale)),
                                 )
@@ -486,9 +497,9 @@ impl Desktop {
                                     .tooltip(|window, cx| gpui::component::tooltip::Tooltip::new(
                                         "Probability of picking this act under these conditions; distance is in metres")
                                         .build(window, cx)))
-                                .children(chain.first().map(|animation| column()
+                                .children(attack.map(|animation| column()
                                     .child(div().text_size(px(11. * scale)).text_color(rgb(ATTACK))
-                                        .child(this.attack_label(game, data, *animation)))
+                                        .child(this.attack_label(game, data, animation)))
                                     .child(muted(format!("a{animation}")).text_size(px(10. * scale))))),
                         )
                 )
@@ -563,6 +574,10 @@ impl Desktop {
                     .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
                     .child(
                         div()
+                            .w_full()
+                            .h_full()
+                            .flex()
+                            .items_center()
                             .flex_shrink_0()
                             .px(px(8. * scale))
                             .py(px(5. * scale))
@@ -622,39 +637,6 @@ impl Desktop {
                     )
                     .xsmall(),
                 );
-                #[cfg(feature = "viewer3d")]
-                {
-                    let chain = node.plan.first().map(anims).unwrap_or_default();
-                    let preview = self.act_thumbnail(title, data, chain.first().copied(), true);
-                    detail = detail.child(
-                        preview
-                            .id(SharedString::from(format!("tree-preview-{act}")))
-                            .when(!chain.is_empty(), |d| {
-                                d.cursor_pointer()
-                                    .on_click(cx.listener(move |this, _, window, cx| {
-                                        this.inspector_action(
-                                            InspectorAction::PlaySequence(chain.clone()),
-                                            window,
-                                            cx,
-                                        )
-                                    }))
-                                    .child(
-                                        div()
-                                            .absolute()
-                                            .inset_0()
-                                            .flex()
-                                            .items_center()
-                                            .justify_center()
-                                            .child(
-                                                div()
-                                                    .text_size(px(28.))
-                                                    .text_color(rgb(TEXT))
-                                                    .child("▶"),
-                                            ),
-                                    )
-                            }),
-                    );
-                }
                 detail = detail.child(
                     row()
                         .gap_2()
@@ -699,6 +681,44 @@ impl Desktop {
                             )
                         }),
                 );
+                if !node.observes.is_empty() {
+                    detail = detail.child(card_title("Combo follow-ups").text_size(px(13.)).mt_1());
+                    for effect in &node.observes {
+                        let mut path = Vec::new();
+                        detail = detail.child(self.combo_view(
+                            &tree,
+                            (title, data),
+                            *effect,
+                            None,
+                            &mut path,
+                            format!("combo-{act}"),
+                            cx,
+                        ));
+                    }
+                }
+                detail = detail.child(card_title("Then").text_size(px(13.)).mt_1());
+                if node.next.is_empty() {
+                    detail = detail.child(muted("Returns to neutral").text_size(px(11.5)));
+                } else {
+                    let sets = node
+                        .sets
+                        .iter()
+                        .map(|(k, v)| format!("#{k} = {v}"))
+                        .collect::<Vec<_>>()
+                        .join(", ");
+                    detail = detail.child(muted(format!("AI memory: {sets}")).text_size(px(11.5)));
+                    let mut next = column().gap_1().ml_1().border_l_1().border_color(rgb(LINE));
+                    for (a, c) in node.next.iter().take(8) {
+                        next = next.child(
+                            row()
+                                .items_center()
+                                .child(div().w(px(10.)).h(px(1.)).bg(rgb(LINE)))
+                                .child(pill(self, format!("next-{act}-{a}"), *a, *c, 1., cx)),
+                        );
+                    }
+                    detail = detail.child(next);
+                }
+                detail = detail.child(card_title("Attacks").text_size(px(13.)).mt_1());
                 for (i, outcome) in node.plan.iter().take(6).enumerate() {
                     let chain = anims(outcome);
                     let mut steps = column().gap_0p5();
@@ -809,43 +829,6 @@ impl Desktop {
                         ))
                         .text_size(px(11.)),
                     );
-                }
-                if !node.observes.is_empty() {
-                    detail = detail.child(card_title("Combo follow-ups").text_size(px(13.)).mt_1());
-                    for effect in &node.observes {
-                        let mut path = Vec::new();
-                        detail = detail.child(self.combo_view(
-                            &tree,
-                            (title, data),
-                            *effect,
-                            None,
-                            &mut path,
-                            format!("combo-{act}"),
-                            cx,
-                        ));
-                    }
-                }
-                detail = detail.child(card_title("Then").text_size(px(13.)).mt_1());
-                if node.next.is_empty() {
-                    detail = detail.child(
-                        muted("It picks again from the tree where you stand.").text_size(px(11.5)),
-                    );
-                } else {
-                    let sets = node
-                        .sets
-                        .iter()
-                        .map(|(k, v)| format!("#{k} = {v}"))
-                        .collect::<Vec<_>>()
-                        .join(", ");
-                    detail = detail.child(
-                        muted(format!("It remembers {sets}, so the next pick changes:"))
-                            .text_size(px(11.5)),
-                    );
-                    let mut next = row().gap_1().flex_wrap();
-                    for (a, c) in node.next.iter().take(8) {
-                        next = next.child(pill(self, format!("next-{act}-{a}"), *a, *c, 1., cx));
-                    }
-                    detail = detail.child(next);
                 }
                 if !tree.after.is_empty() {
                     let text = tree

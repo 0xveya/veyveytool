@@ -193,26 +193,16 @@ impl Side {
             .iter()
             .map(|(from, to)| {
                 let mid = (from + (to - from) / 2.0).rem_euclid(360.0);
-                if to - from >= 90.0 {
-                    match mid as i32 {
-                        0..=44 | 316..=360 => "Front",
-                        45..=134 => "Right",
-                        135..=225 => "Behind",
-                        _ => "Left",
-                    }
-                } else {
-                    // Narrow sides: eight compass sectors.
-                    [
-                        "Front",
-                        "Front-right",
-                        "Right",
-                        "Behind-right",
-                        "Behind",
-                        "Behind-left",
-                        "Left",
-                        "Front-left",
-                    ][(((mid + 22.5) / 45.0) as usize) % 8]
-                }
+                [
+                    "Front",
+                    "Front-right",
+                    "Right",
+                    "Behind-right",
+                    "Behind",
+                    "Behind-left",
+                    "Left",
+                    "Front-left",
+                ][(((mid + 22.5) / 45.0) as usize) % 8]
             })
             .collect();
         let mut text = names.join(" or ");
@@ -260,7 +250,9 @@ impl Phase {
                 format!("{p:.1}%")
             }
         };
-        if self.hp_from <= 0.0 && self.hp_to >= 1.0 {
+        if self.hp_from >= 1.0 {
+            "HP = 100%".into()
+        } else if self.hp_from <= 0.0 && self.hp_to >= 1.0 {
             "Whole fight".into()
         } else if self.hp_to >= 1.0 {
             format!("HP > {}", pct(self.hp_from))
