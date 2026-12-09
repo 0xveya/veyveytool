@@ -1,0 +1,20 @@
+[package]
+name = "veyveytool-ipc"
+version = "0.1.0"
+edition = "2024"
+publish = false
+license = "GPL-3.0-or-later"
+description = "Same-user local IPC: Unix-domain sockets on Unix, named pipes on Windows, with length-prefixed frames, size limits, deadlines, bounded concurrent connections and endpoint cleanup"
+
+[dependencies]
+anyhow = "1"
+interprocess = { version = "2", features = ["tokio"] }
+serde = { version = "1", features = ["derive"] }
+tokio = { version = "1", features = ["rt", "rt-multi-thread", "time", "io-util", "net", "macros"] }
+
+[target.'cfg(windows)'.dependencies]
+widestring = "1"
+windows-sys = { version = "0.61", features = ["Win32_System_Pipes"] }
+
+[dev-dependencies]
+tempfile = "3"

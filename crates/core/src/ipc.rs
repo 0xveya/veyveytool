@@ -1,26 +1,35 @@
-//! Same-user resident command transport. Mutating requests are sent once only.
+//! Same-user resident command transport over `veyveytool-ipc` (Unix-domain
+//! sockets / Windows named pipes). Mutating requests are sent once only.
 use crate::service::{Request, Snapshot};
 use anyhow::{Context, Result, bail, ensure};
 use serde::{Deserialize, Serialize};
 use std::{
     fs,
-    io::{Read, Write},
-    net::{SocketAddr, TcpListener, TcpStream},
+    io::Write,
     path::PathBuf,
     sync::{
         Arc,
         atomic::{AtomicBool, Ordering},
         mpsc,
     },
-    thread,
     time::{Duration, Instant},
 };
+use veyveytool_ipc::{Address, Connection, Limits};
 
 /// Requests (and descriptors) stay small; replies may carry agent JSON.
 const MAX_FRAME: usize = 8192;
 const MAX_REPLY: usize = 1 << 20;
 const IO_TIMEOUT: Duration = Duration::from_secs(2);
 const COMMAND_TIMEOUT: Duration = Duration::from_secs(40);
+/// Connections handled at once: a long command never blocks status probes.
+const MAX_CONNECTIONS: usize = 4;
+
+fn limits() -> Limits {
+    Limits {
+        max_frame: MAX_FRAME,
+        io_timeout: IO_TIMEOUT,
+    }
+}
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -52,7 +61,7 @@ struct Reply {
 #[derive(Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 struct Endpoint {
-    address: SocketAddr,
+    address: Address,
     token: String,
 }
 
@@ -64,58 +73,26 @@ fn directory() -> Result<PathBuf> {
         .join("residents"))
 }
 
-fn read_frame(stream: &mut TcpStream, timeout: Duration) -> Result<String> {
-    read_frame_max(stream, timeout, MAX_FRAME)
+fn read_text(connection: &mut Connection) -> Result<String> {
+    Ok(String::from_utf8(connection.read_frame()?)?)
 }
 
-fn read_frame_max(stream: &mut TcpStream, timeout: Duration, max: usize) -> Result<String> {
-    let deadline = Instant::now() + timeout;
-    fn read_until(stream: &mut TcpStream, mut bytes: &mut [u8], deadline: Instant) -> Result<()> {
-        while !bytes.is_empty() {
-            let remaining = deadline
-                .checked_duration_since(Instant::now())
-                .context("Resident read timed out")?;
-            stream.set_read_timeout(Some(remaining))?;
-            let count = stream.read(bytes).context("Read resident connection")?;
-            ensure!(count != 0, "Resident connection closed");
-            bytes = &mut bytes[count..];
-        }
-        Ok(())
-    }
-    let mut length = [0u8; 4];
-    read_until(stream, &mut length, deadline)?;
-    let length = u32::from_be_bytes(length) as usize;
-    ensure!(length <= max, "Resident frame exceeds {max} bytes");
-    let mut bytes = vec![0; length];
-    read_until(stream, &mut bytes, deadline)?;
-    Ok(String::from_utf8(bytes)?)
-}
-
-fn write_frame(stream: &mut TcpStream, text: &str) -> Result<()> {
+fn write_text(connection: &mut Connection, text: &str) -> Result<()> {
     ensure!(
         text.len() <= MAX_REPLY,
         "Resident frame exceeds {MAX_REPLY} bytes"
     );
-    stream.set_write_timeout(Some(IO_TIMEOUT))?;
-    stream.write_all(&(text.len() as u32).to_be_bytes())?;
-    stream.write_all(text.as_bytes())?;
-    Ok(())
+    connection.write_frame(text.as_bytes())
 }
 
 pub struct Server {
-    stop: Arc<AtomicBool>,
-    thread: Option<thread::JoinHandle<()>>,
+    // Dropped first: stops accepting, joins handlers, removes the socket file.
+    _transport: veyveytool_ipc::Server,
     path: PathBuf,
 }
 
 impl Drop for Server {
     fn drop(&mut self) {
-        self.stop.store(true, Ordering::Release);
-        if let Some(thread) = self.thread.take()
-            && thread.join().is_err()
-        {
-            eprintln!("Resident command listener terminated unexpectedly");
-        }
         if let Err(error) = fs::remove_file(&self.path)
             && error.kind() != std::io::ErrorKind::NotFound
         {
@@ -136,8 +113,13 @@ impl Server {
             use std::os::unix::fs::PermissionsExt;
             fs::set_permissions(&directory, fs::Permissions::from_mode(0o700))?;
         }
-        let listener = TcpListener::bind((std::net::Ipv4Addr::LOCALHOST, 0))?;
-        listener.set_nonblocking(true)?;
+        let stem = format!("resident-{}", std::process::id());
+        let address = Address::for_process(&directory, &stem)?;
+        if let Address::Socket(socket) = &address {
+            // Left by an earlier process with this PID, which has exited.
+            let _ = fs::remove_file(socket);
+        }
+        let (mut transport, listening) = veyveytool_ipc::Server::bind(address.clone())?;
         let mut file = tempfile::Builder::new()
             .prefix(".new-")
             .rand_bytes(32)
@@ -148,61 +130,49 @@ impl Server {
             .context("Resident token")?
             .to_string_lossy()
             .into_owned();
-        let endpoint = Endpoint {
-            address: listener.local_addr()?,
-            token,
-        };
+        let endpoint = Endpoint { address, token };
         file.write_all(toml::to_string(&endpoint)?.as_bytes())?;
         file.as_file().sync_all()?;
-        let path = directory.join(format!("resident-{}.toml", std::process::id()));
+        let path = directory.join(format!("{stem}.toml"));
+        // A descriptor with our PID was left by an earlier process that has exited.
+        let _ = fs::remove_file(&path);
         file.persist_noclobber(&path).with_context(|| {
             format!(
                 "Create {}; remove a stale file after closing its owner",
                 path.display()
             )
         })?;
-        let stop = Arc::new(AtomicBool::new(false));
-        let listener_stop = stop.clone();
-        let thread = thread::Builder::new()
-            .name("veyveytool-commands".into())
-            .spawn(move || {
-                while !listener_stop.load(Ordering::Acquire) {
-                    match listener.accept() {
-                        Ok((mut stream, _)) => {
-                            if let Err(error) = serve(
-                                &mut stream,
-                                &endpoint.token,
-                                &sender,
-                                &updates,
-                                &listener_stop,
-                            ) {
-                                let reply = Reply {
-                                    error: Some(format!("{error:#}")),
-                                    ..Reply::default()
-                                };
-                                let _ = toml::to_string(&reply)
-                                    .map(|text| write_frame(&mut stream, &text));
-                            }
-                        }
-                        Err(error) if error.kind() == std::io::ErrorKind::WouldBlock => {
-                            thread::sleep(Duration::from_millis(20))
-                        }
-                        Err(error) => {
-                            eprintln!("Accept resident command: {error}");
-                            break;
-                        }
-                    }
+        let stop = transport.stopping();
+        let token = endpoint.token;
+        let served = transport.serve(
+            listening,
+            limits(),
+            MAX_CONNECTIONS,
+            move |mut connection| {
+                if let Err(error) = serve(&mut connection, &token, &sender, &updates, &stop) {
+                    let reply = Reply {
+                        error: Some(format!("{error:#}")),
+                        ..Reply::default()
+                    };
+                    let _ = toml::to_string(&reply).map(|text| write_text(&mut connection, &text));
                 }
-            });
-        match thread {
-            Ok(thread) => Ok(Self {
-                stop,
-                thread: Some(thread),
+            },
+            |connection| {
+                let reply = Reply {
+                    error: Some("Resident is busy; no command was sent. Try again".into()),
+                    ..Reply::default()
+                };
+                let _ = toml::to_string(&reply).map(|text| write_text(connection, &text));
+            },
+        );
+        match served {
+            Ok(()) => Ok(Self {
+                _transport: transport,
                 path,
             }),
             Err(error) => {
                 fs::remove_file(&path)?;
-                Err(error.into())
+                Err(error)
             }
         }
     }
@@ -216,13 +186,13 @@ impl Drop for Cancellation {
 }
 
 fn serve(
-    stream: &mut TcpStream,
+    stream: &mut Connection,
     token: &str,
     sender: &tokio::sync::mpsc::Sender<Request>,
     updates: &tokio::sync::watch::Receiver<Snapshot>,
     stop: &AtomicBool,
 ) -> Result<()> {
-    let packet: Packet = toml::from_str(&read_frame(stream, IO_TIMEOUT)?)?;
+    let packet: Packet = toml::from_str(&read_text(stream)?)?;
     ensure!(
         packet.version == 1 && packet.token == token,
         "Invalid resident protocol or credentials"
@@ -234,7 +204,7 @@ fn serve(
             pid: snapshot.pid,
             ..Reply::default()
         };
-        return write_frame(stream, &toml::to_string(&reply)?);
+        return write_text(stream, &toml::to_string(&reply)?);
     };
     ensure!(
         command.name.len() <= 128 && command.value.as_ref().is_none_or(|v| v.len() <= 4096),
@@ -250,7 +220,6 @@ fn serve(
             deadline: Instant::now() + IO_TIMEOUT,
         })
         .context("Resident command queue is busy or stopped")?;
-    stream.set_nonblocking(true)?;
     let deadline = Instant::now() + COMMAND_TIMEOUT;
     let result = loop {
         ensure!(
@@ -268,20 +237,13 @@ fn serve(
             }
             Err(mpsc::RecvTimeoutError::Timeout) => {}
         }
-        let mut byte = [0u8];
-        match stream.peek(&mut byte) {
-            Ok(0) => bail!("Command client disconnected"),
-            Ok(_) => bail!("Unexpected second command packet"),
-            Err(error) if error.kind() == std::io::ErrorKind::WouldBlock => {}
-            Err(error) => return Err(error.into()),
-        }
+        ensure!(!stream.peer_closed()?, "Command client disconnected");
     };
-    stream.set_nonblocking(false)?;
     let (output, error) = match result {
         Ok(output) => (Some(output).filter(|o| !o.is_empty()), None),
         Err(error) => (None, Some(error)),
     };
-    write_frame(
+    write_text(
         stream,
         &toml::to_string(&Reply {
             error,
@@ -306,22 +268,34 @@ fn owner_gone(path: &std::path::Path) -> bool {
 }
 
 fn exchange(endpoint: &Endpoint, command: Option<Command>, timeout: Duration) -> Result<Reply> {
-    ensure!(
-        endpoint.address.ip().is_loopback(),
-        "Resident endpoint is not loopback"
-    );
-    let mut stream =
-        TcpStream::connect_timeout(&endpoint.address, IO_TIMEOUT).context("Connect to resident")?;
-    write_frame(
-        &mut stream,
-        &toml::to_string(&Packet {
-            version: 1,
-            token: endpoint.token.clone(),
-            command,
-        })?,
-    )?;
-    toml::from_str(&read_frame_max(&mut stream, timeout, MAX_REPLY)?)
-        .context("Decode resident reply")
+    let request = toml::to_string(&Packet {
+        version: 1,
+        token: endpoint.token.clone(),
+        command,
+    })?;
+    let reply = veyveytool_ipc::request(
+        &endpoint.address,
+        limits(),
+        request.as_bytes(),
+        timeout,
+        MAX_REPLY,
+    )
+    .context("Connect to resident")?;
+    toml::from_str(std::str::from_utf8(&reply)?).context("Decode resident reply")
+}
+
+/// Resident descriptors are `resident-<pid>.toml` (sockets sit next to them).
+fn is_descriptor(path: &std::path::Path) -> bool {
+    path.extension().is_some_and(|e| e == "toml")
+        && path
+            .file_name()
+            .is_some_and(|name| name.to_string_lossy().starts_with("resident-"))
+}
+
+/// Removes a dead resident's descriptor and socket file.
+fn remove_stale(path: &std::path::Path) {
+    let _ = fs::remove_file(path);
+    let _ = fs::remove_file(path.with_extension("sock"));
 }
 
 /// Discover without mutating; send exactly one command to the matching resident.
@@ -371,15 +345,12 @@ fn forward_in(directory: &std::path::Path, command: Command) -> Result<Forwarded
     let mut count = 0;
     for entry in entries {
         let path = entry?.path();
-        if !path
-            .file_name()
-            .is_some_and(|name| name.to_string_lossy().starts_with("resident-"))
-        {
+        if !is_descriptor(&path) {
             continue;
         }
         if owner_gone(&path) {
             // A crashed or killed workspace cannot answer; forget it.
-            let _ = fs::remove_file(&path);
+            remove_stale(&path);
             continue;
         }
         count += 1;
@@ -393,7 +364,13 @@ fn forward_in(directory: &std::path::Path, command: Command) -> Result<Forwarded
             "Invalid resident descriptor {}",
             path.display()
         );
-        let endpoint: Endpoint = toml::from_str(&fs::read_to_string(&path)?)?;
+        let endpoint: Endpoint =
+            toml::from_str(&fs::read_to_string(&path)?).with_context(|| {
+                format!(
+                    "Resident {} uses another protocol version; restart that veyveytool",
+                    path.display()
+                )
+            })?;
         let probe = exchange(&endpoint, None, IO_TIMEOUT).with_context(|| format!("Resident {} is unreachable; no command was sent. Close its owner or remove the stale descriptor", path.display()))?;
         if let Some(error) = probe.error {
             bail!(
@@ -433,16 +410,15 @@ pub fn residents() -> Result<Vec<(Option<String>, Option<u32>)>> {
     let Ok(entries) = fs::read_dir(&directory) else {
         return Ok(found);
     };
-    for entry in entries.flatten().take(16) {
-        let path = entry.path();
-        if !path
-            .file_name()
-            .is_some_and(|name| name.to_string_lossy().starts_with("resident-"))
-        {
-            continue;
-        }
+    // Count descriptors only: socket files sit next to them.
+    for path in entries
+        .flatten()
+        .map(|entry| entry.path())
+        .filter(|path| is_descriptor(path))
+        .take(16)
+    {
         if owner_gone(&path) {
-            let _ = fs::remove_file(&path);
+            remove_stale(&path);
             continue;
         }
         let Ok(text) = fs::read_to_string(&path) else {
@@ -498,15 +474,22 @@ mod tests {
             commands.try_recv(),
             Err(tokio::sync::mpsc::error::TryRecvError::Empty)
         ));
-        let mut stream = TcpStream::connect(invalid.address).unwrap();
-        stream
-            .write_all(&((MAX_FRAME + 1) as u32).to_be_bytes())
-            .unwrap();
-        let reply: Reply = toml::from_str(&read_frame(&mut stream, IO_TIMEOUT).unwrap()).unwrap();
+        let oversized = veyveytool_ipc::request(
+            &invalid.address,
+            limits(),
+            &vec![b'a'; MAX_FRAME + 1],
+            IO_TIMEOUT,
+            MAX_REPLY,
+        )
+        .unwrap();
+        let reply: Reply = toml::from_str(std::str::from_utf8(&oversized).unwrap()).unwrap();
         assert!(reply.error.unwrap().contains("exceeds"));
         drop(server);
         assert!(!path.exists());
-        assert!(TcpStream::connect(invalid.address).is_err());
+        if let Address::Socket(socket) = &invalid.address {
+            assert!(!socket.exists(), "socket file removed");
+        }
+        assert!(veyveytool_ipc::connect(&invalid.address, limits()).is_err());
     }
 
     /// A fake resident that answers each connection with the next reply in `replies`
@@ -514,33 +497,44 @@ mod tests {
     fn fake_resident(
         directory: &std::path::Path,
         replies: Vec<Option<Reply>>,
-    ) -> std::sync::Arc<std::sync::atomic::AtomicUsize> {
-        let listener = TcpListener::bind((std::net::Ipv4Addr::LOCALHOST, 0)).unwrap();
+    ) -> (
+        veyveytool_ipc::Server,
+        std::sync::Arc<std::sync::atomic::AtomicUsize>,
+    ) {
+        let stem = format!("resident-{}", std::process::id());
+        let address = Address::for_process(directory, &stem).unwrap();
+        let (mut server, listening) = veyveytool_ipc::Server::bind(address.clone()).unwrap();
         let endpoint = Endpoint {
-            address: listener.local_addr().unwrap(),
+            address,
             token: "t".into(),
         };
         fs::write(
-            directory.join(format!("resident-{}.toml", std::process::id())),
+            directory.join(format!("{stem}.toml")),
             toml::to_string(&endpoint).unwrap(),
         )
         .unwrap();
         let commands = std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(0));
         let seen = commands.clone();
-        std::thread::spawn(move || {
-            for reply in replies {
-                let (mut stream, _) = listener.accept().unwrap();
-                let packet: Packet =
-                    toml::from_str(&read_frame(&mut stream, IO_TIMEOUT).unwrap()).unwrap();
-                if packet.command.is_some() {
-                    seen.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
-                }
-                if let Some(reply) = reply {
-                    write_frame(&mut stream, &toml::to_string(&reply).unwrap()).unwrap();
-                }
-            }
-        });
-        commands
+        let replies = std::sync::Mutex::new(std::collections::VecDeque::from(replies));
+        server
+            .serve(
+                listening,
+                limits(),
+                1,
+                move |mut connection| {
+                    let packet: Packet =
+                        toml::from_str(&read_text(&mut connection).unwrap()).unwrap();
+                    if packet.command.is_some() {
+                        seen.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+                    }
+                    if let Some(Some(reply)) = replies.lock().unwrap().pop_front() {
+                        write_text(&mut connection, &toml::to_string(&reply).unwrap()).unwrap();
+                    }
+                },
+                |_| {},
+            )
+            .unwrap();
+        (server, commands)
     }
 
     fn command() -> Command {
@@ -555,7 +549,7 @@ mod tests {
     #[test]
     fn rejected_probe_is_an_error_not_a_missing_resident() {
         let dir = tempfile::tempdir().unwrap();
-        let commands = fake_resident(
+        let (_server, commands) = fake_resident(
             dir.path(),
             vec![Some(Reply {
                 error: Some("Invalid resident credentials".into()),
@@ -575,7 +569,7 @@ mod tests {
             pid: Some(42),
             ..Default::default()
         };
-        let commands = fake_resident(dir.path(), vec![Some(attached), None]);
+        let (_server, commands) = fake_resident(dir.path(), vec![Some(attached), None]);
         let error = format!("{:#}", forward_in(dir.path(), command()).unwrap_err());
         assert!(error.contains("outcome may be unknown"), "{error}");
         assert_eq!(commands.load(std::sync::atomic::Ordering::SeqCst), 1);
@@ -589,7 +583,7 @@ mod tests {
             pid: Some(42),
             ..Default::default()
         };
-        let commands = fake_resident(dir.path(), vec![Some(other)]);
+        let (_server, commands) = fake_resident(dir.path(), vec![Some(other)]);
         assert_eq!(
             forward_in(dir.path(), command()).unwrap(),
             Forwarded::NoMatch
