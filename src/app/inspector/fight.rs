@@ -144,12 +144,7 @@ impl Desktop {
         if !fight.has_activate() {
             return column()
                 .p_4()
-                .gap_2()
                 .child(card_title("No act table in this script"))
-                .child(muted(
-                    "Its Activate function does not pick acts by weight. Try another script chip, \
-                     or read it as a flowchart.",
-                ))
                 .into_any_element();
         }
         let results = self.fight_results(title, data, script_index);

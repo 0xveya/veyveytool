@@ -1865,7 +1865,7 @@ impl Desktop {
             .child(self.icon_button(
                 "map-find",
                 "search",
-                "Find a place · fuzzy",
+                "Find a place · Link places in notes with [[Name]]",
                 Action::Map(MapAction::Find(game)),
                 true,
                 cx,
@@ -1985,7 +1985,7 @@ impl Desktop {
                     } else if self.snapshot.connection.is_some() {
                         "Attached; waiting for the player to load"
                     } else {
-                        "Attach to fill in kills and lit checkpoints automatically"
+                        "Not attached"
                     },
                 )),
         );
@@ -2044,10 +2044,7 @@ impl Desktop {
             }
             list = list.child(goal_list);
         }
-        list.child(muted(
-            "Click a pin or press the search button to find a place. Drag or two-finger scroll to pan; pinch or Ctrl+scroll to zoom. Link places in any note with [[Name]].",
-        ))
-        .into_any_element()
+        list.into_any_element()
     }
 
     fn place_detail(

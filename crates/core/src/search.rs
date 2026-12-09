@@ -38,7 +38,12 @@ impl Entry {
         let key = normalize(&format!("{label} {detail}"));
         Self {
             label,
-            detail,
+            // Keep feature descriptions searchable without displaying subtitles.
+            detail: if matches!(destination, Destination::Feature(_)) {
+                "Feature".into()
+            } else {
+                detail
+            },
             destination,
             scope,
             title_key,

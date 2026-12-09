@@ -13,7 +13,7 @@ impl Desktop {
             self.icon_button(
                 "palette",
                 "search",
-                "Search anything · Ctrl+K",
+                "Search · Ctrl+K · > Commands · @ Games · # Library",
                 Action::Palette(String::new()),
                 true,
                 cx,
@@ -24,6 +24,7 @@ impl Desktop {
             Button::new("palette")
                 .w_full()
                 .accessibility_label("Search anything")
+                .tooltip("Search features and controls · > Commands · @ Games · # Library")
                 .child(
                     row()
                         .w_full()
@@ -149,8 +150,7 @@ impl Desktop {
                         .gap_2()
                         .p_4()
                         .child(icon("saves").size(px(28.)).text_color(rgb(MUTED)))
-                        .child(label("Save management is coming soon"))
-                        .child(muted("Backups and save swapping will live here.")),
+                        .child(label("Save management is coming soon")),
                 )
                 .into_any_element(),
             Tab::Practice => self.practice_view(window, cx),
@@ -281,6 +281,7 @@ impl Desktop {
                     cx,
                 )
                 .ghost()
+                .tooltip("Pinned features appear in the sidebar and get Ctrl+1–9 shortcuts")
                 .when(!self.editing_pins, |s| s.icon(icon("pin"))),
             );
         let mut page = column().gap_5().p_4();
@@ -333,11 +334,7 @@ impl Desktop {
                         ),
                 );
             }
-            page = page
-                .child(muted(
-                    "Pinned features appear in the sidebar and get Ctrl+1–9 shortcuts.",
-                ))
-                .child(list);
+            page = page.child(list);
         } else {
             let hero = card()
                 .p_5()
@@ -346,15 +343,11 @@ impl Desktop {
                     row()
                         .gap_3()
                         .child(
-                            column()
-                                .flex_1()
-                                .gap_1()
-                                .child(
-                                    label(context.game.to_string())
-                                        .text_size(px(22.))
-                                        .font_weight(FontWeight::SEMIBOLD),
-                                )
-                                .child(muted(context.section.description())),
+                            column().flex_1().child(
+                                label(context.game.to_string())
+                                    .text_size(px(22.))
+                                    .font_weight(FontWeight::SEMIBOLD),
+                            ),
                         )
                         .child(
                             self.button(
@@ -402,7 +395,6 @@ impl Desktop {
                         .w(px(card_width))
                         .flex()
                         .flex_col()
-                        .gap_2()
                         .p_4()
                         .bg(rgb(SURFACE))
                         .border_1()
@@ -442,8 +434,7 @@ impl Desktop {
                                             .selected(pinned),
                                         ),
                                 ),
-                        )
-                        .child(muted(section.description())),
+                        ),
                 );
             }
             let main = column()
@@ -463,7 +454,6 @@ impl Desktop {
                         .id(SharedString::from(format!("tool-feature-{section:?}")))
                         .flex()
                         .flex_col()
-                        .gap_1()
                         .p_2()
                         .rounded_md()
                         .cursor_pointer()
@@ -473,8 +463,7 @@ impl Desktop {
                         .on_click(cx.listener(move |this, _, window, cx| {
                             this.action(Action::Go(Destination::Feature(section)), window, cx)
                         }))
-                        .child(label(section.label()))
-                        .child(muted(section.description())),
+                        .child(label(section.label())),
                 );
             }
             let right = column()
@@ -528,19 +517,13 @@ impl Desktop {
             ));
         } else {
             content = content.child(
-                column()
-                    .gap_3()
-                    .child(
-                        row().child(
-                            self.button("scan", "Scan", Action::Scan, self.pending.is_none(), cx)
-                                .icon(icon("refresh")),
-                        ),
-                    )
-                    .child(muted(if self.snapshot.scanned {
-                        "Select a running game to attach."
-                    } else {
-                        "Scan for a running game to attach."
-                    })),
+                column().gap_3().child(
+                    row().child(
+                        self.button("scan", "Scan", Action::Scan, self.pending.is_none(), cx)
+                            .icon(icon("refresh"))
+                            .tooltip("Scan for a running game to attach"),
+                    ),
+                ),
             );
             let processes: Vec<_> = self
                 .snapshot
@@ -549,9 +532,7 @@ impl Desktop {
                 .filter(|p| p.game == self.context().game)
                 .collect();
             if self.snapshot.scanned && processes.is_empty() {
-                content = content.child(muted(
-                    "No matching process found. Start the game, then scan again.",
-                ));
+                content = content.child(muted("No matching process found"));
             }
             for process in processes {
                 content = content.child(self.button(
@@ -581,9 +562,7 @@ impl Desktop {
             .border_color(rgb(BORDER))
             .rounded_md();
         if processes.is_empty() {
-            view = view.child(muted(
-                "No matching process found. Start the game, then scan again.",
-            ));
+            view = view.child(muted("No matching process found"));
         }
         for process in processes {
             view = view.child(self.button(
@@ -811,10 +790,7 @@ impl Desktop {
         let mut content = card()
             .id("settings-startup-spawn")
             .on_prepaint(self.settings_anchor("Startup spawn", scroll, cx))
-            .child(card_title("Startup spawn"))
-            .child(muted(
-                "Spawns the chosen item once when a new character first loads. The switch is saved and applies until you turn it off, including after restarting veyveytool or the game. Choose the item in Practice → Items.",
-            ));
+            .child(card_title("Startup spawn"));
         for game in veyveytool_core::custom::GAMES {
             content = content.child(
                 row()
@@ -911,7 +887,7 @@ impl Desktop {
             );
         }
         if self.hotkeys.entries.is_empty() {
-            list = list.child(muted("No hotkeys yet. Add one to run a command from anywhere, even with the game focused."));
+            list = list.child(muted("No hotkeys yet"));
         }
         let explain = match desktop {
             veyveytool_core::desktop_hotkeys::Desktop::Kde => {
@@ -935,7 +911,6 @@ impl Desktop {
                     .child(card_title("Global hotkeys").flex_1())
                     .child(muted(format!("Detected: {}", desktop.label())).text_size(px(12.))),
             )
-            .child(muted(explain))
             .child(list)
             .child(
                 row()
@@ -943,7 +918,8 @@ impl Desktop {
                     .gap_2()
                     .child(
                         self.button("hotkey-add", "Add hotkey", Action::AddHotkey, true, cx)
-                            .icon(icon("add")),
+                            .icon(icon("add"))
+                            .tooltip("Run a command from anywhere, even with the game focused"),
                     )
                     .child(div().flex_1())
                     .when(!self.hotkeys.entries.is_empty(), |s| {
@@ -978,7 +954,8 @@ impl Desktop {
                                     !self.hotkeys.entries.is_empty(),
                                     cx,
                                 )
-                                .primary(),
+                                .primary()
+                                .tooltip(explain),
                             )
                             .child(
                                 self.button(
@@ -1007,14 +984,17 @@ impl Desktop {
                         },
                     )
                     .when(!self.hotkeys.entries.is_empty(), |s| {
-                        s.child(self.icon_button(
-                            "hotkey-copy",
-                            "copy",
-                            "Copy commands",
-                            Action::CopyHotkeyCommands,
-                            true,
-                            cx,
-                        ))
+                        s.child(
+                            self.icon_button(
+                                "hotkey-copy",
+                                "copy",
+                                "Copy commands",
+                                Action::CopyHotkeyCommands,
+                                true,
+                                cx,
+                            )
+                            .tooltip(format!("Copy commands · {explain}")),
+                        )
                     }),
             )
             .into_any_element()
@@ -1026,10 +1006,26 @@ impl Desktop {
         };
         let context = self.context();
         let scroll = self.scrolls.entry("settings".into()).or_default().clone();
-        let mut content = card().id("settings-ds1-shortcuts").on_prepaint(self.settings_anchor("DS1 shortcuts", scroll, cx))
+        let mut content = card()
+            .id("settings-ds1-shortcuts")
+            .on_prepaint(self.settings_anchor("DS1 shortcuts", scroll, cx))
             .child(card_title("Dark Souls Remastered global shortcuts"))
-            .child(muted("Bindings run only while DSR is foreground and this workspace is attached. Click a shortcut and press the keys; Backspace clears it."))
-            .child(self.button("ds1-shortcut-enable", if self.snapshot.ds1_settings.global_hotkeys { "Disable global hotkeys" } else { "Enable global hotkeys" }, Action::Ds1Practice(Practice::Toggle(Preference::GlobalHotkeys)), self.pending.is_none(), cx));
+            .child(
+                self.button(
+                    "ds1-shortcut-enable",
+                    if self.snapshot.ds1_settings.global_hotkeys {
+                        "Disable global hotkeys"
+                    } else {
+                        "Enable global hotkeys"
+                    },
+                    Action::Ds1Practice(Practice::Toggle(Preference::GlobalHotkeys)),
+                    self.pending.is_none(),
+                    cx,
+                )
+                .tooltip(
+                    "Bindings run only while DSR is foreground and this workspace is attached",
+                ),
+            );
         for (index, (name, title)) in SHORTCUTS.iter().enumerate() {
             let mut line = row().gap_3().items_center().child(label(*title).flex_1());
             if let Some((edit_index, value, conflict)) = self
@@ -1096,10 +1092,11 @@ impl Desktop {
             }
             content = content.child(line);
         }
-        content = content.child(muted("Apply explicitly installs one managed include in Niri config and keeps a backup. Existing desktop bindings take precedence. Reapply after edits; disabling above takes effect immediately. Other desktops can use exported commands with their shortcut settings."))
-            .child(row().gap_3().flex_wrap()
-                .child(self.button("ds1-export-hotkeys", "Export Niri bindings", Action::Ds1Practice(Practice::ExportHotkeys), self.pending.is_none(), cx))
-                .child(self.button("ds1-apply-hotkeys", "Apply to Niri", Action::Ds1Practice(Practice::ApplyNiri { remove: false }), self.pending.is_none(), cx))
+        content = content.child(row().gap_3().flex_wrap()
+                .child(self.button("ds1-export-hotkeys", "Export Niri bindings", Action::Ds1Practice(Practice::ExportHotkeys), self.pending.is_none(), cx)
+                    .tooltip("Other desktops can use exported commands with their shortcut settings"))
+                .child(self.button("ds1-apply-hotkeys", "Apply to Niri", Action::Ds1Practice(Practice::ApplyNiri { remove: false }), self.pending.is_none(), cx)
+                    .tooltip("Installs one managed Niri include and keeps a backup. Existing desktop bindings take precedence. Reapply after edits; disabling global hotkeys takes effect immediately."))
                 .child(self.button("ds1-remove-hotkeys", "Remove Niri include", Action::Ds1Practice(Practice::ApplyNiri { remove: true }), self.pending.is_none(), cx)));
         content.into_any_element()
     }
@@ -1675,13 +1672,6 @@ impl Desktop {
                             ),
                         );
                     }
-                    if workspaces.is_empty() && !rail {
-                        body = body.child(
-                            muted("Build your own view from any panes.")
-                                .text_size(px(12.))
-                                .px_2(),
-                        );
-                    }
                 }
             }
         }
@@ -2132,16 +2122,16 @@ impl Desktop {
                     .child(kbd(shortcut)),
             );
         }
-        let tips = card()
-            .child(card_title("Tips"))
-            .child(muted("Search features, games, commands, bosses, checkpoints, items, and individual controls. Use > for commands, @ for games, and # for the game library. Hover a control to reveal the terminal button that copies its CLI command."))
-            .child(muted("Drag a pane header to rearrange it and a divider to resize. Use the pop-out button or drag outside the window to detach a pane. Escape cancels dragging."))
-            .child(
-                row()
-                    .flex_wrap()
-                    .gap_2()
-                    .child(self.button("help-settings", "All keyboard shortcuts", Action::Go(Destination::Tab(Tab::Settings)), true, cx).ghost()),
-            );
+        let settings = row().flex_wrap().gap_2().child(
+            self.button(
+                "help-settings",
+                "All keyboard shortcuts",
+                Action::Go(Destination::Tab(Tab::Settings)),
+                true,
+                cx,
+            )
+            .ghost(),
+        );
         div()
             .id("help-scroll")
             .flex_1()
@@ -2152,7 +2142,7 @@ impl Desktop {
                     .max_w(px(720.))
                     .gap_4()
                     .child(shortcuts)
-                    .child(tips),
+                    .child(settings),
             )
             .into_any_element()
     }
@@ -2169,7 +2159,7 @@ impl Desktop {
                 );
             }
         } else {
-            view = view.child(muted("Attach to a game to see its process diagnostics."));
+            view = view.child(muted("Not attached"));
         }
         column().flex_1().min_h_0().child(view).into_any_element()
     }
@@ -2270,7 +2260,6 @@ impl Desktop {
         let palette = self.palette.as_ref()?;
         let query = palette.query.clone();
         let selected = palette.selected;
-        let history = palette.history;
         let placeholder = palette.placeholder;
         let only_items = palette.only_items;
         let picked: Vec<_> = palette
@@ -2401,17 +2390,7 @@ impl Desktop {
                                         .child(div().flex_1())
                                         .child(kbd("Esc"))
                                         .child(muted("Close").text_size(px(12.))),
-                                )
-                                .when(only_items, |footer| {
-                                    footer.child(
-                                        muted("@ Filter by game, e.g. @ds3 or @elden")
-                                            .text_size(px(12.)),
-                                    )
-                                })
-                                .when(!history && !only_items, |footer| footer.child(
-                                    muted("# Library: bosses, checkpoints, items    @ Games    > Commands")
-                                        .text_size(px(12.)),
-                                )),
+                                ),
                         ),
                 )
                 .on_mouse_up(MouseButton::Left, move |_, _, _| {

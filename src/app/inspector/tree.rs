@@ -86,26 +86,14 @@ impl Geometry {
         };
         let mut y = 0.;
         if let Some(act) = tree.opener {
-            out.label(
-                0.,
-                y,
-                "Opener".into(),
-                Some("Picked once".into()),
-                Level::Neutral,
-            );
+            out.label(0., y, "Opener".into(), None, Level::Neutral);
             out.connect([0., y], [24., y + 30.]);
             y += 30.;
             out.picks.push(((24., y, 300., 40.), act, 1.));
             y += 50.;
         }
         let neutral_y = y;
-        out.label(
-            0.,
-            y,
-            "Neutral".into(),
-            Some("Picks an act after its last one ends".into()),
-            Level::Neutral,
-        );
+        out.label(0., y, "Neutral".into(), None, Level::Neutral);
         y += 30.;
         for state in &tree.states {
             let phase_x = if tree.states.len() > 1 { 48. } else { 24. };
@@ -355,12 +343,7 @@ impl Desktop {
             } else {
                 return column()
                     .p_4()
-                    .gap_2()
                     .child(card_title("No act table in this script"))
-                    .child(muted(
-                        "Its Activate function does not pick acts by weight. Code → Lua flowchart \
-                         shows its control flow.",
-                    ))
                     .into_any_element();
             }
         }
@@ -464,6 +447,10 @@ impl Desktop {
                         .rounded(px(6. * scale))
                         .cursor_pointer()
                         .hover(|s| s.bg(rgb(HOVER)))
+                        .tooltip(|window, cx| {
+                            gpui::component::tooltip::Tooltip::new("Show attacks and follow-ups")
+                                .build(window, cx)
+                        })
                         .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
                         .on_click(cx.listener(move |this, _, window, cx| {
                             this.inspector_action(
@@ -828,13 +815,6 @@ impl Desktop {
                 }
                 if !node.observes.is_empty() {
                     detail = detail.child(card_title("Combo follow-ups").text_size(px(13.)).mt_1());
-                    detail = detail.child(
-                        muted(
-                            "What its attacks chain into, by distance (the Interrupt \
-                             function, when the attack sets its watched effect). ▶ plays one.",
-                        )
-                        .text_size(px(11.)),
-                    );
                     for effect in &node.observes {
                         let mut path = Vec::new();
                         detail = detail.child(self.combo_view(
@@ -911,16 +891,6 @@ impl Desktop {
                     .min_w_0()
                     .h_full()
                     .child(
-                        muted(if tree.incomplete {
-                            "Click an act for attacks and follow-ups. Some branches are incomplete."
-                        } else {
-                            "Click an act for attacks and follow-ups; ▶ plays it."
-                        })
-                        .text_size(px(11.))
-                        .px_2()
-                        .py_1(),
-                    )
-                    .child(
                         row()
                             .gap_3()
                             .px_2()
@@ -940,7 +910,10 @@ impl Desktop {
                                 label("Green: can follow")
                                     .text_size(px(11.))
                                     .text_color(rgb(YES)),
-                            ),
+                            )
+                            .when(tree.incomplete, |s| {
+                                s.child(muted("Incomplete branches").text_size(px(11.)))
+                            }),
                     )
                     .when(!tree.assumptions.is_empty(), |c| {
                         let mut assumptions = row()

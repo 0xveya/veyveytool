@@ -1060,7 +1060,7 @@ impl Desktop {
                 return Some(
                     column()
                         .p_4()
-                        .child(muted("Pick a boss or enemy on the left."))
+                        .child(muted("Pick a boss or enemy"))
                         .into_any_element(),
                 );
             }
@@ -1249,16 +1249,6 @@ impl Desktop {
             AiMode::Source => self.source_view(function, title),
             _ if esd => column()
                 .size_full()
-                .child(
-                    muted(
-                        "Dark Souls II AI is an ezstate state machine: each box is a state \
-                         (its commands), arrows are the conditions that move it on. Function \
-                         and command ids are unnamed.",
-                    )
-                    .text_size(px(11.))
-                    .px_2()
-                    .py_1(),
-                )
                 .child(div().flex_1().min_h_0().child(self.flowchart(
                     function,
                     title,
@@ -2005,9 +1995,7 @@ impl Desktop {
         let Some(anim) = anim else {
             return layout
                 .child(list)
-                .child(column().p_4().child(muted(
-                    "Pick an animation, or an attack in the flowchart or act list.",
-                )))
+                .child(column().p_4().child(muted("Pick an animation")))
                 .into_any_element();
         };
         let length = anim.active_length(flavor).max(0.1);
@@ -2551,7 +2539,7 @@ impl Desktop {
                     .cloned()
                     .collect();
                 if notes.is_empty() {
-                    list = list.child(muted("No notes yet. New starts one for this boss; Note on an act or attack attaches it there."));
+                    list = list.child(muted("No notes yet"));
                 }
                 for note in notes {
                     let id = note.id;

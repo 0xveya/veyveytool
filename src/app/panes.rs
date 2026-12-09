@@ -1256,11 +1256,7 @@ impl Desktop {
         let Some(index) = feature.selected else {
             return column()
                 .p_3()
-                .gap_1()
                 .child(label("Select an entry").font_weight(FontWeight::MEDIUM))
-                .child(muted(
-                    "Choose from the list to see details and available actions.",
-                ))
                 .into_any_element();
         };
         let Some(entry) = feature.entries.get(index) else {
@@ -1294,9 +1290,6 @@ impl Desktop {
                     .font_weight(FontWeight::SEMIBOLD),
             )
             .child(muted(detail));
-        if let Some(hint) = route_hint {
-            view = view.child(muted(hint));
-        }
         let disabled_reason = if self.pending.is_some() {
             Some("Working… wait for the current action to finish.")
         } else if self.snapshot.connection.is_none() || self.snapshot.game != Some(context.game) {
@@ -1324,10 +1317,13 @@ impl Desktop {
                     cx,
                 ));
         }
+        let mut spawn_hint = None;
         if matches!(library, Library::Items | Library::Categories) {
             if let Ok(options) = library::options(context.game, library, index, modifier) {
-                if let Some(hint) = options.hint {
-                    view = view.child(muted(hint));
+                if library == Library::Categories {
+                    spawn_hint = options.hint;
+                } else if let Some(limits) = options.hint {
+                    view = view.child(muted(limits));
                 }
                 if options.quantity {
                     view = view.child(column().gap_2().child(muted("Quantity")).child(self.input(
@@ -1411,7 +1407,8 @@ impl Desktop {
                     ready,
                     cx,
                 )
-                .primary(),
+                .primary()
+                .when_some(spawn_hint, |s, hint| s.tooltip(hint)),
             );
         } else {
             let mut actions = row().flex_wrap().gap_2().child(
@@ -1422,7 +1419,8 @@ impl Desktop {
                     ready,
                     cx,
                 )
-                .primary(),
+                .primary()
+                .when_some(route_hint, |s, hint| s.tooltip(hint)),
             );
             for (name, operation) in library::travel_actions(context.game, library) {
                 actions = actions.child(self.button(
@@ -1481,6 +1479,7 @@ impl Desktop {
         // A spawn that is on can always be switched off, even where it could
         // no longer fire; switching on needs an item and a new-game signal.
         let can_toggle = entry.enabled || (reason.is_none() && entry.item.is_some());
+        let unavailable = reason.is_some();
         let action = Action::StartupSpawn(game, Change::Enabled(!entry.enabled));
         let copy = self
             .button(
@@ -1509,6 +1508,7 @@ impl Desktop {
         )))
         .small()
         .accessibility_label(text.clone())
+        .tooltip(hint.unwrap_or_else(|| "Spawns once when a new character first loads. Stays enabled across restarts until switched off. Choose the item in Practice → Items.".into()))
         .checked(entry.enabled)
         .disabled(!can_toggle)
         .on_click(cx.listener(move |this, _, window, cx| this.action(action.clone(), window, cx)));
@@ -1537,7 +1537,9 @@ impl Desktop {
                     )
                     .child(switch),
             )
-            .when_some(hint, |s, hint| s.child(muted(hint).text_size(px(12.))))
+            .when(unavailable, |s| {
+                s.child(muted("Startup spawn unavailable").text_size(px(12.)))
+            })
     }
     fn tools_view(
         &mut self,
@@ -1593,7 +1595,9 @@ impl Desktop {
             use veyveytool_core::ds1_practice::{Action as Practice, Meter, Preference};
             let settings = self.snapshot.ds1_settings.clone();
             if self.snapshot.ds1_temporal_aa == Some(true) {
-                view = view.child(muted("Temporal AA is enabled in game and can hide debug drawing. Change AA in the game's graphics settings if needed."));
+                view = view.child(muted("Temporal AA enabled").id("temporal-aa-status").tooltip(|window, cx| {
+                    gpui::component::tooltip::Tooltip::new("Temporal AA can hide debug drawing. Change AA in the game's graphics settings if needed.").build(window, cx)
+                }));
             }
             view = view.child(muted("Practice preferences").text_size(px(12.)).pt_3());
             for preference in Preference::ALL
@@ -1612,6 +1616,12 @@ impl Desktop {
                             Switch::new(SharedString::from(format!("practice-{preference:?}")))
                                 .small()
                                 .accessibility_label(preference.label())
+                                .tooltip(match preference {
+                                    Preference::HealOverTime => {
+                                        "Healing: 3.3% max HP every 64 ms. Reapplied after load."
+                                    }
+                                    _ => "Enabled flags are reapplied after load",
+                                })
                                 .checked(preference.enabled(&settings))
                                 .disabled(self.snapshot.game != Some(context.game))
                                 .on_click(cx.listener(move |this, _, window, cx| {
@@ -1621,10 +1631,13 @@ impl Desktop {
                 );
             }
             view = view
-                .child(muted(
-                    "Healing: 3.3% max HP every 64 ms. Enabled flags are reapplied after load. Apply Niri floating-window preferences from Settings.",
+                .child(self.button(
+                    "ds1-shortcut-settings",
+                    "Configure global shortcuts and Niri windows",
+                    Action::Go(Destination::Settings("DS1 shortcuts")),
+                    true,
+                    cx,
                 ))
-                .child(self.button("ds1-shortcut-settings", "Configure global shortcuts and Niri windows", Action::Go(Destination::Settings("DS1 shortcuts")), true, cx))
                 .child(self.button(
                     "speed-toggle",
                     "Toggle desired animation speed",
@@ -1721,7 +1734,7 @@ impl Desktop {
             None
         };
         let Some(target) = target else {
-            view = view.child(muted("Lock onto a target to inspect it."));
+            view = view.child(muted("No target"));
             if panel == TargetPanel::Activity {
                 view = view.child(self.act_share(context, cx));
             }
@@ -1813,7 +1826,16 @@ impl Desktop {
                         }
                     }
                 } else {
-                    view = view.child(muted("Enable resistance meters in Utility."));
+                    view = view.child(
+                        muted("Resistance meters disabled")
+                            .id("resistance-meter-status")
+                            .tooltip(|window, cx| {
+                                gpui::component::tooltip::Tooltip::new(
+                                    "Enable resistance meters in Utility",
+                                )
+                                .build(window, cx)
+                            }),
+                    );
                 }
             }
             TargetPanel::Activity if context.game == Game::DarkSouls1 => {
@@ -1822,9 +1844,6 @@ impl Desktop {
                 } else {
                     "Available AI acts"
                 }));
-                if !target.acts.is_empty() {
-                    view = view.child(muted("Left-click to repeat. Right-click to name an Act."));
-                }
                 for act in &target.acts {
                     let Some(battle_id) = target.battle_id else {
                         continue;
@@ -1890,7 +1909,7 @@ impl Desktop {
                                     cx,
                                 )
                                 .w_full()
-                                .tooltip("Right-click to name this Act")
+                                .tooltip("Click to repeat · Right-click to name this Act")
                                 .selected(target.repeating_act == Some(act)),
                             )
                                 })
@@ -2348,9 +2367,6 @@ impl Desktop {
             .border_color(rgb(BORDER))
             .child(icon("dashboard").size(px(28.)).text_color(rgb(MUTED)))
             .child(label("This workspace is empty"))
-            .child(muted(
-                "Add panes from any feature or game, plus a notes pane.",
-            ))
             .child(
                 self.button(
                     "custom-empty-notes",
@@ -2359,8 +2375,7 @@ impl Desktop {
                     true,
                     cx,
                 )
-                .small()
-                .mt_2(),
+                .small(),
             )
             .into_any_element()
     }
