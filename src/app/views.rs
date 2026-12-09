@@ -1143,7 +1143,7 @@ impl Desktop {
         let context = self.context();
         let compact =
             window.viewport_size().width < px(900.) || window.viewport_size().height < px(600.);
-        let mut tabs = row().gap_1();
+        let mut tabs = row().gap_1().flex_shrink_0();
         for section in Section::ALL
             .into_iter()
             .filter(|s| s.available(context.game))
@@ -1249,6 +1249,32 @@ impl Desktop {
                         ),
                     )),
             )
+            .when(compact, |header| {
+                use gpui::component::menu::DropdownMenu as _;
+                let desktop = cx.entity();
+                header.child(
+                    Button::new("practice-more")
+                        .ghost()
+                        .label("More")
+                        .dropdown_caret(true)
+                        .dropdown_menu(move |mut menu, _, _| {
+                            for section in Section::ALL
+                                .into_iter()
+                                .filter(|s| s.available(context.game))
+                            {
+                                menu = menu.item(
+                                    Self::menu_action(
+                                        &desktop,
+                                        section.label(),
+                                        Action::Go(Destination::Feature(section)),
+                                    )
+                                    .checked(section == context.section),
+                                );
+                            }
+                            menu
+                        }),
+                )
+            })
             .children(header_connection);
         let mut page = column()
             .flex_1()

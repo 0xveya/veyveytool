@@ -941,7 +941,15 @@ fn encounters(
         }
     }
     enemies.sort_by_key(Enemy::key);
-    enemies.dedup_by(|a, b| a.key() == b.key());
+    let mut seen = BTreeSet::new();
+    enemies.retain(|enemy| {
+        seen.insert((
+            enemy.chr,
+            enemy.names.clone(),
+            enemy.battle_ids.clone(),
+            enemy.behavior_variation,
+        ))
+    });
     for (index, enemy) in enemies.iter_mut().enumerate() {
         enemy.id = index as u32 + 1;
     }
@@ -996,7 +1004,11 @@ mod encounter_tests {
         let files = [
             (
                 "NpcParam.param",
-                param(&[(21300014, row(4, 2130)), (21300534, row(4, 2135))]),
+                param(&[
+                    (21300014, row(4, 2130)),
+                    (21300015, row(4, 2130)),
+                    (21300534, row(4, 2135)),
+                ]),
             ),
             (
                 "NpcThinkParam.param",
@@ -1037,6 +1049,11 @@ mod encounter_tests {
             Placement {
                 chr: 2130,
                 npc: 21300014,
+                think: 213000,
+            },
+            Placement {
+                chr: 2130,
+                npc: 21300015,
                 think: 213000,
             },
             Placement {

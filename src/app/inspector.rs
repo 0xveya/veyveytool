@@ -1112,7 +1112,7 @@ impl Desktop {
         let mut shown = 0;
         for hit in catalog.search(&filter) {
             let enemy = hit.enemy;
-            if bosses_only && !enemy.boss && filter.is_empty() {
+            if bosses_only && ((!enemy.boss && filter.is_empty()) || enemy.battle_ids.is_empty()) {
                 continue;
             }
             shown += 1;
@@ -1124,6 +1124,20 @@ impl Desktop {
                 .for_encounter(title.short(), enemy.chr, &enemy.key())
                 .len();
             let name = hit.name;
+            let duplicate_name = catalog
+                .enemies
+                .iter()
+                .filter(|other| other.names.iter().any(|n| *n == name))
+                .count()
+                > 1;
+            let hint = if duplicate_name {
+                enemy
+                    .npc_param
+                    .map(|npc| format!("NPC {npc}"))
+                    .unwrap_or_else(|| enemy.model())
+            } else {
+                String::new()
+            };
             list = list.child(
                 div()
                     .id(SharedString::from(format!("enemy-{chr}")))
@@ -1139,6 +1153,11 @@ impl Desktop {
                     })
                     .hover(|s| s.bg(rgb(HOVER)))
                     .cursor_pointer()
+                    .when(enemy.battle_ids.is_empty(), |d| {
+                        d.opacity(0.55).tooltip(|window, cx| {
+                            gpui::component::tooltip::Tooltip::new("No AI script").build(window, cx)
+                        })
+                    })
                     .on_click(cx.listener(move |this, _, window, cx| {
                         this.inspector_action(InspectorAction::Select(title, chr), window, cx)
                     }))
@@ -1146,6 +1165,7 @@ impl Desktop {
                         row()
                             .gap_2()
                             .child(label(name).flex_1().truncate().text_size(px(13.)))
+                            .when(duplicate_name, |r| r.child(muted(hint).text_size(px(10.))))
                             .when(enemy.boss, |r| {
                                 r.child(muted("boss").text_size(px(11.)).text_color(rgb(0xe5534b)))
                             })

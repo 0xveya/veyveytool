@@ -468,6 +468,8 @@ impl Desktop {
                 a_path.push(false);
                 let mut b_path = path;
                 b_path.push(true);
+                let enemy_list = horizontal
+                    && matches!(&*a, Layout::Pane { value } if value.context().is_some_and(|(_, pane)| pane == Pane::Inspector(veyveytool_core::workspace::InspectorPane::Enemies)));
                 let a = self.split_view(scope, *a, a_path, window, cx);
                 let b = self.split_view(scope, *b, b_path, window, cx);
                 let handle = div()
@@ -515,6 +517,7 @@ impl Desktop {
                             .min_h_0()
                             .min_w_0()
                             .flex_basis(relative(ratio))
+                            .when(enemy_list, |d| d.min_h(px(260.)))
                             .flex_shrink_0()
                             .overflow_hidden()
                             .child(a),
