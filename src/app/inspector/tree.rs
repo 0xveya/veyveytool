@@ -60,7 +60,7 @@ pub(super) struct Geometry {
 
 impl Geometry {
     fn label(&mut self, x: f32, y: f32, text: String, level: Level) -> graph::Rect {
-        let rect = (x, y + 22., 170., 44.);
+        let rect = (x, y + 34., 170., 44.);
         self.labels.push(Condition { rect, text, level });
         rect
     }
@@ -82,10 +82,10 @@ impl Geometry {
         let mut y = 0.;
         if let Some(act) = tree.opener {
             let root = out.label(0., y, "Opener".into(), Level::Neutral);
-            let card = (210., y, 300., 88.);
+            let card = (210., y, tiles::SIZE, tiles::SIZE);
             out.picks.push((card, act, 1.));
             out.connect(root, card);
-            y += 108.;
+            y += 136.;
         }
         let shift = if tree.states.len() > 1 { 210. } else { 0. };
         for state in &tree.states {
@@ -107,12 +107,35 @@ impl Geometry {
                     for range in &side.ranges {
                         let distance = out.label(shift + 420., y, range.label(), Level::Distance);
                         out.connect(angle, distance);
-                        for (act, chance) in &range.acts {
-                            let card = (shift + 630., y, 300., 88.);
+                        let start = shift + 630.;
+                        for (index, (act, chance)) in range.acts.iter().enumerate() {
+                            let column = index % 3;
+                            let row = index / 3;
+                            let card = (
+                                start + column as f32 * 124.,
+                                y + row as f32 * 136.,
+                                tiles::SIZE,
+                                tiles::SIZE,
+                            );
                             out.picks.push((card, *act, *chance));
-                            out.connect(distance, card);
-                            y += 100.;
+                            if column == 0 {
+                                out.connect(distance, card);
+                            } else {
+                                let bus_y = card.1 - 10.;
+                                let bus_x = start - 16.;
+                                let parent_y = distance.1 + distance.3 / 2.;
+                                out.lines
+                                    .push(([distance.0 + distance.2, parent_y], [bus_x, parent_y]));
+                                out.lines.push(([bus_x, parent_y], [bus_x, bus_y]));
+                                out.lines
+                                    .push(([bus_x, bus_y], [card.0 + card.2 / 2., bus_y]));
+                                out.lines.push((
+                                    [card.0 + card.2 / 2., bus_y],
+                                    [card.0 + card.2 / 2., card.1],
+                                ));
+                            }
                         }
+                        y += range.acts.len().div_ceil(3) as f32 * 136.;
                         if range.acts.is_empty() || range.none > 0.01 {
                             let wait = out.label(
                                 shift + 630.,
@@ -130,7 +153,7 @@ impl Geometry {
                 y += 12.;
             }
         }
-        out.size = [shift + 942., y + 12.];
+        out.size = [shift + 1002., y + 12.];
         out
     }
 }
@@ -179,7 +202,7 @@ impl Desktop {
                 );
             }
             for (ri, range) in combo.ranges.iter().enumerate() {
-                let mut chips = column().gap_1();
+                let mut chips = row().gap_2().flex_wrap();
                 for (oi, outcome) in range.outcomes.iter().enumerate() {
                     let chain = anims(outcome);
                     if chain.is_empty() {
@@ -189,62 +212,22 @@ impl Desktop {
                         );
                     } else {
                         let animation = chain[0];
-                        chips = chips.child(
-                            row()
-                                .gap_2()
-                                .items_center()
-                                .p_1()
-                                .bg(rgb(SURFACE))
-                                .rounded_md()
-                                .children({
-                                    #[cfg(feature = "viewer3d")]
-                                    {
-                                        Some(
-                                            self.act_thumbnail(
-                                                source.0,
-                                                source.1,
-                                                Some(animation),
-                                                false,
-                                            )
-                                            .w(px(72.))
-                                            .h(px(72.)),
-                                        )
-                                    }
-                                    #[cfg(not(feature = "viewer3d"))]
-                                    {
-                                        None::<Div>
-                                    }
-                                })
-                                .child(
-                                    column()
-                                        .flex_1()
-                                        .min_w_0()
-                                        .child(
-                                            label(self.attack_label(
-                                                self.context().game,
-                                                source.1,
-                                                animation,
-                                            ))
-                                            .text_size(px(11.5)),
-                                        )
-                                        .child(muted(format!("a{animation}")).text_size(px(10.)))
-                                        .child(
-                                            label(percent(outcome.chance))
-                                                .text_color(rgb(ATTACK))
-                                                .text_size(px(11.)),
-                                        ),
-                                )
-                                .child(
-                                    self.chip(
-                                        format!("{id}-{ci}-{ri}-{oi}"),
-                                        "▶",
-                                        InspectorAction::PlaySequence(chain),
-                                        false,
-                                        cx,
-                                    )
-                                    .xsmall(),
-                                ),
-                        );
+                        chips = chips.child(self.act_tile(
+                            source.0,
+                            source.1,
+                            tiles::Tile {
+                                id: format!("{id}-{ci}-{ri}-{oi}"),
+                                label: format!("a{animation}"),
+                                probability: Some(percent(outcome.chance)),
+                                chain: chain.clone(),
+                                selected: false,
+                                follows: true,
+                                select: InspectorAction::PlaySequence(chain),
+                                name: None,
+                                scale: 1.,
+                            },
+                            cx,
+                        ));
                     }
                 }
                 out = out.child(
@@ -415,138 +398,33 @@ impl Desktop {
             .unwrap_or_default();
         let name_of = |this: &Self, act: u32| this.act_name(game, &key, act).map(str::to_owned);
         // An act: name, evaluated chance and playback.
-        let pill = |this: &Self,
-                    id: String,
-                    act: u32,
-                    chance: f64,
-                    scale: f32,
-                    cx: &Context<Self>| {
-            let selected = focus == Some(act);
-            let follow = follows.contains(&act);
-            let border = if selected {
-                accent
-            } else if follow {
-                YES
-            } else {
-                DIVIDER
-            };
-            let what = name_of(this, act).unwrap_or_else(|| format!("Act {act}"));
-            let chain: Vec<u64> = tree
-                .acts
-                .get(&act)
-                .and_then(|n| n.plan.first())
-                .map(anims)
-                .unwrap_or_default();
-            let attack = tree
-                .acts
-                .get(&act)
-                .and_then(|n| n.plan.first())
-                .and_then(|o| {
-                    o.steps.iter().find_map(|s| match s {
-                        Step::Attack { anim, .. } => Some(u64::from(*anim)),
-                        _ => None,
-                    })
-                })
-                .or_else(|| chain.first().copied());
-            // The play button sits beside the clickable part, not inside it,
-            // so playing does not also select the act.
-            row()
-                .flex_shrink_0()
-                .w(px(300. * scale))
-                .items_center()
-                .pr(px(2. * scale))
-                .h(px(88. * scale))
-                .rounded(px(6. * scale))
-                .border(px(scale))
-                .border_color(rgb(border))
-                .bg(rgb(if selected { HOVER } else { SURFACE }))
-                .child(
-                    row()
-                        .id(SharedString::from(format!("tree-act-{id}")))
-                        .flex_1()
-                        .min_w_0()
-                        .gap(px(4. * scale))
-                        .items_center()
-                        .h_full()
-                        .pl(px(6. * scale))
-                        .pr(px(4. * scale))
-                        .rounded(px(6. * scale))
-                        .cursor_pointer()
-                        .hover(|s| s.bg(rgb(HOVER)))
-                        .tooltip(|window, cx| {
-                            gpui::component::tooltip::Tooltip::new("Show attacks and follow-ups")
-                                .build(window, cx)
-                        })
-                        .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
-                        .on_click(cx.listener(move |this, _, window, cx| {
-                            this.inspector_action(
-                                InspectorAction::FocusAct(if selected { None } else { Some(act) }),
-                                window,
-                                cx,
-                            )
-                        }))
-                        .children({
-                            #[cfg(feature = "viewer3d")]
-                            {
-                                Some(
-                                    this.act_thumbnail(title, data, attack, false)
-                                        .w(px(72. * scale))
-                                        .h(px(72. * scale)),
-                                )
-                            }
-                            #[cfg(not(feature = "viewer3d"))]
-                            {
-                                None::<Div>
-                            }
-                        })
-                        .child(
-                            column().flex_1().min_w_0().gap(px(4. * scale))
-                                .child(div().text_size(px(12. * scale))
-                                    .font_weight(FontWeight::MEDIUM).text_color(rgb(TEXT))
-                                    .child(what.clone()))
-                                .child(div().id(SharedString::from(format!("tree-odds-{id}")))
-                                    .text_size(px(12. * scale)).text_color(rgb(accent))
-                                    .child(percent(chance))
-                                    .tooltip(|window, cx| gpui::component::tooltip::Tooltip::new(
-                                        "Probability of picking this act under these conditions; distance is in metres")
-                                        .build(window, cx)))
-                                .children(attack.map(|animation| column()
-                                    .child(div().text_size(px(11. * scale)).text_color(rgb(ATTACK))
-                                        .child(this.attack_label(game, data, animation)))
-                                    .child(muted(format!("a{animation}")).text_size(px(10. * scale))))),
-                        )
+        let pill =
+            |this: &Self, id: String, act: u32, chance: f64, scale: f32, cx: &Context<Self>| {
+                let selected = focus == Some(act);
+                let follow = follows.contains(&act);
+                let chain: Vec<u64> = tree
+                    .acts
+                    .get(&act)
+                    .and_then(|n| n.plan.first())
+                    .map(anims)
+                    .unwrap_or_default();
+                this.act_tile(
+                    title,
+                    data,
+                    tiles::Tile {
+                        id: format!("tree-act-{id}"),
+                        label: format!("Act {act}"),
+                        probability: Some(percent(chance)),
+                        chain,
+                        selected,
+                        follows: follow,
+                        select: InspectorAction::FocusAct(if selected { None } else { Some(act) }),
+                        name: Some((key.clone(), act)),
+                        scale,
+                    },
+                    cx,
                 )
-                .when(!chain.is_empty(), |r| {
-                    r.child(
-                        this.chip(
-                            format!("tree-play-{id}"),
-                            "▶",
-                            InspectorAction::PlaySequence(chain.clone()),
-                            false,
-                            cx,
-                        )
-                        .xsmall()
-                        .h(px(26. * scale))
-                        .w(px(26. * scale))
-                        .text_size(px(11. * scale))
-                        .tooltip("Play this act's attacks in the timeline and 3D view"),
-                    )
-                })
-                .children({
-                    #[cfg(feature = "viewer3d")]
-                    {
-                        let ambiguous = tree.acts.get(&act).is_some_and(|node| node.plan.len() > 1);
-                        let action = if ambiguous { InspectorAction::FocusAct(Some(act)) }
-                            else { InspectorAction::CopyGif(chain.clone()) };
-                        Some(this.icon_button(format!("tree-card-gif-{id}"), "copy",
-                            if ambiguous { "Copy GIF · choose an outcome" } else { "Copy GIF" },
-                            Action::Inspector(action), !this.inspector.view3d.exporting(), cx)
-                            .xsmall().h(px(26. * scale)).w(px(26. * scale)))
-                    }
-                    #[cfg(not(feature = "viewer3d"))]
-                    { None::<Button> }
-                })
-        };
+            };
 
         let paint_geometry = geometry.clone();
         let connectors = canvas(
@@ -734,14 +612,9 @@ impl Desktop {
                         .collect::<Vec<_>>()
                         .join(", ");
                     detail = detail.child(muted(format!("AI memory: {sets}")).text_size(px(11.5)));
-                    let mut next = column().gap_1().ml_1().border_l_1().border_color(rgb(LINE));
+                    let mut next = row().gap_2().flex_wrap();
                     for (a, c) in node.next.iter().take(8) {
-                        next = next.child(
-                            row()
-                                .items_center()
-                                .child(div().w(px(10.)).h(px(1.)).bg(rgb(LINE)))
-                                .child(pill(self, format!("next-{act}-{a}"), *a, *c, 1., cx)),
-                        );
+                        next = next.child(pill(self, format!("next-{act}-{a}"), *a, *c, 1., cx));
                     }
                     detail = detail.child(next);
                 }

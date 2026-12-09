@@ -86,10 +86,6 @@ impl View3d {
         self.cancel_export();
     }
 
-    pub(super) fn exporting(&self) -> bool {
-        self.export.is_some()
-    }
-
     fn focus_in(&mut self, window: &mut Window, cx: &mut App) {
         if let Some(f) = &self.focus {
             window.focus(f, cx);

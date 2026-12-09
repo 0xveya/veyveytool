@@ -63,7 +63,7 @@ impl Desktop {
             .clone()
     }
 
-    fn situation(&self) -> Situation {
+    pub(super) fn situation(&self) -> Situation {
         Situation {
             distance: self.inspector.stand,
             angle: self.inspector.angle,

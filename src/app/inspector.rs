@@ -11,6 +11,7 @@ mod lua;
 mod model3d;
 #[cfg(feature = "viewer3d")]
 mod thumbnails;
+mod tiles;
 mod tree;
 use super::widgets::card_title;
 use super::*;
@@ -1943,191 +1944,46 @@ impl Desktop {
         #[cfg(feature = "viewer3d")]
         self.ensure_thumbnails(cx);
         let script = &data.scripts[script_index];
-        let game = context.game;
-        let key = self.act_key(game, data, script.battle_id);
-        let attached = self.snapshot.game == Some(Game::DarkSouls1) && game == Game::DarkSouls1;
-        let target_battle = self.snapshot.target.as_ref().and_then(|t| t.battle_id);
-        let mut view = column().p_2().gap_1().child(
-            column()
-                .gap_0p5()
-                .child(card_title("Acts").text_size(px(13.))),
-        );
-        if script.acts.is_empty() {
-            view = view.child(muted("This script defines no ActNN functions."));
-        }
+        let key = self.act_key(context.game, data, script.battle_id);
+        let mut view = row().p_2().gap_2().flex_wrap();
         for act in &script.acts {
             let number = act.number;
             if let Some(editor) = self.act_editor(context, &key, number, window, cx) {
                 view = view.child(editor);
                 continue;
             }
-            let name = self.act_name(game, &key, number).map(str::to_owned);
-            let named = name.is_some();
-            let selected = act.function == function_index;
-            let function = act.function;
-            let notes = self
-                .inspector
-                .notes
-                .about(
-                    title.short(),
-                    &NoteTarget::Act {
-                        battle_id: script.battle_id,
-                        act: number,
-                    },
-                )
-                .filter(|note| note.in_encounter(&data.enemy.key()))
-                .count();
-            let mut attacks = row().gap_1().flex_wrap();
-            let mut seen = Vec::new();
-            for attack in act.attacks.iter().filter(|a| a.animation >= 1000) {
-                let animation = attack.animation;
-                if seen.contains(&animation) {
-                    continue;
-                }
-                seen.push(animation);
-                attacks = attacks.child(
-                    self.chip(
-                        format!("act-{number}-attack-{animation}"),
-                        "",
-                        InspectorAction::Animation(u64::from(animation)),
-                        self.inspector.animation == Some(u64::from(animation)),
-                        cx,
-                    )
-                    .xsmall()
-                    .child(
-                        row()
-                            .gap_1()
-                            .items_center()
-                            .child(
-                                label(self.attack_label(game, data, u64::from(animation)))
-                                    .text_size(px(11.)),
-                            )
-                            .child(muted(format!("· a{animation}")).text_size(px(10.))),
-                    )
-                    .tooltip(format!("{} · show its timeline", attack.goal)),
-                );
-            }
-            let practice_ok = attached && target_battle == Some(script.battle_id);
-            let battle_id = script.battle_id;
-            #[cfg(feature = "viewer3d")]
-            let thumbnail = Some(self.act_thumbnail(
+            let chain = self
+                .fight_for(title, data, script_index)
+                .plan(number, &self.situation())
+                .first()
+                .map(|outcome| {
+                    outcome
+                        .steps
+                        .iter()
+                        .filter_map(veyveytool_inspector::fight::Step::animation)
+                        .map(u64::from)
+                        .collect()
+                })
+                .unwrap_or_default();
+            view = view.child(self.act_tile(
                 title,
                 data,
-                act.attacks.first().map(|a| u64::from(a.animation)),
-                false,
+                tiles::Tile {
+                    id: format!("act-list-{number}"),
+                    label: format!("Act {number}"),
+                    probability: None,
+                    chain,
+                    selected: act.function == function_index,
+                    follows: false,
+                    select: InspectorAction::Function(act.function),
+                    name: Some((key.clone(), number)),
+                    scale: 1.,
+                },
+                cx,
             ));
-            #[cfg(not(feature = "viewer3d"))]
-            let thumbnail = None::<Div>;
-            view = view.child(
-                column()
-                    .flex_shrink_0()
-                    .p_1p5()
-                    .gap_1()
-                    .border_l_2()
-                    .border_color(rgb(if selected { self.appearance.accent() } else { BG }))
-                    .when(selected, |c| c.bg(rgb(HOVER)))
-                    .child(
-                        div()
-                            .id(SharedString::from(format!("act-open-{number}")))
-                            .cursor_pointer()
-                            .on_click(cx.listener(move |this, _, window, cx| {
-                                this.inspector_action(
-                                    InspectorAction::Function(function),
-                                    window,
-                                    cx,
-                                )
-                            }))
-                            .child(
-                                row()
-                                    .gap_1()
-                                    .items_center()
-                                    .children(thumbnail)
-                                    .child(
-                                        label(name.unwrap_or_else(|| format!("Act {number:02}")))
-                                            .text_size(px(13.))
-                                            .font_weight(FontWeight::MEDIUM)
-                                            .truncate().flex_1(),
-                                    )
-                                    .when(named, |r| r.child(muted(format!("Act {number:02}")).text_size(px(10.))))
-                                    .when(notes > 0, |r| {
-                                        r.child(muted(format!("{notes} ✎")).text_size(px(11.)))
-                                    }),
-                            ),
-                    )
-                    .child(attacks)
-                    .child(
-                        row()
-                            .gap_1()
-                            .children({
-                                #[cfg(feature = "viewer3d")]
-                                {
-                                    let animation = self.inspector.animation.filter(|id| seen.iter().any(|a| u64::from(*a) == *id))
-                                        .or_else(|| (seen.len() == 1).then(|| u64::from(seen[0])));
-                                    let ambiguous = seen.len() > 1 && animation.is_none();
-                                    Some(self.copy_gif_button(format!("act-gif-{number}"), animation.into_iter().collect(), cx)
-                                        .disabled(ambiguous || self.inspector.view3d.exporting())
-                                        .tooltip(if ambiguous { "Select an attack to copy, or choose a resolved chain in the behavior tree" }
-                                            else { "Copy this animation as a GIF" }))
-                                }
-                                #[cfg(not(feature = "viewer3d"))]
-                                { None::<Button> }
-                            })
-                            .when(game == Game::DarkSouls1, |r| {
-                                r.child(
-                                    self.button(
-                                        format!("act-practice-{number}"),
-                                        "Practice",
-                                        Action::Ds1Practice(
-                                            veyveytool_core::ds1_practice::Action::RepeatAct(Some(
-                                                number,
-                                            )),
-                                        ),
-                                        attached && self.ready(),
-                                        cx,
-                                    )
-                                    .xsmall()
-                                    .tooltip(if practice_ok {
-                                        "Make the target repeat this act"
-                                    } else if attached {
-                                        "Locks onto the nearest enemy if none is targeted, then repeats this act"
-                                    } else {
-                                        "Attach to DSR to repeat this act"
-                                    }),
-                                )
-                            })
-                            .child(
-                                self.button(
-                                    format!("act-name-{number}"),
-                                    "Name",
-                                    Action::EditAct(key.clone(), number),
-                                    true,
-                                    cx,
-                                )
-                                .xsmall()
-                                .ghost()
-                                .tooltip("Name this act (shared with the Target view)"),
-                            )
-                            .child(
-                                self.button(
-                                    format!("act-note-{number}"),
-                                    "Note",
-                                    Action::Inspector(InspectorAction::NewNote(vec![
-                                        NoteTarget::Boss {
-                                            chr: data.enemy.chr,
-                                        },
-                                        NoteTarget::Act {
-                                            battle_id,
-                                            act: number,
-                                        },
-                                    ])),
-                                    true,
-                                    cx,
-                                )
-                                .xsmall()
-                                .ghost(),
-                            ),
-                    ),
-            );
+        }
+        if script.acts.is_empty() {
+            view = view.child(muted("This script defines no ActNN functions."));
         }
         let scroll = self
             .scrolls
