@@ -236,7 +236,12 @@ impl Render for PaneWindow {
                     cx.notify();
                 }))
                 .capture_key_down(cx.listener(Desktop::key))
-                .child(content)
+                .child(
+                    column()
+                        .size_full()
+                        .child(column().flex_1().child(content))
+                        .child(desktop.status_line(cx)),
+                )
                 .children(desktop.palette_view(window, cx))
         })
     }
@@ -1283,7 +1288,16 @@ impl Desktop {
         if let Some(hint) = route_hint {
             view = view.child(muted(hint));
         }
-        let ready = self.ready() && self.snapshot.game == Some(context.game);
+        let disabled_reason = if self.pending.is_some() {
+            Some("Working… wait for the current action to finish.")
+        } else if self.snapshot.connection.is_none() || self.snapshot.game != Some(context.game) {
+            Some("Attach to this game to use its actions.")
+        } else if context.game == Game::DarkSouls1 && !self.snapshot.ds1_ready {
+            Some("Wait for the game to finish loading.")
+        } else {
+            None
+        };
+        let ready = disabled_reason.is_none();
         if context.game == Game::DarkSouls1 && library == Library::Categories {
             let progress = &self.snapshot.spawn_progress;
             view = view
@@ -1404,7 +1418,13 @@ impl Desktop {
             for (name, operation) in library::travel_actions(context.game, library) {
                 actions = actions.child(self.button(
                     format!("travel-{name}"),
-                    *name,
+                    if *operation == library::Operation::UnlockAll
+                        && self.confirm_progression == Some((context, library))
+                    {
+                        format!("Confirm {}?", name.to_lowercase())
+                    } else {
+                        (*name).into()
+                    },
                     Action::RunLibrary(context, *operation),
                     ready,
                     cx,
@@ -1412,8 +1432,8 @@ impl Desktop {
             }
             view = view.child(actions);
         }
-        if !ready {
-            view = view.child(muted("Attach to this game to use its actions."));
+        if let Some(reason) = disabled_reason {
+            view = view.child(muted(reason));
         }
         let scroll = self
             .scrolls
@@ -2143,7 +2163,7 @@ impl Desktop {
             Scope::Custom(_) => veyveytool_core::custom::save(&self.custom),
         };
         if let Err(error) = result {
-            self.status = format!("Save layout: {error:#}");
+            self.set_status(format!("Save layout: {error:#}"), true);
         }
     }
     fn begin_drag(
@@ -2456,7 +2476,7 @@ impl Desktop {
                         });
                         this.save_windows();
                     }
-                    Err(error) => this.status = format!("Open pane: {error:#}"),
+                    Err(error) => this.set_status(format!("Open pane: {error:#}"), true),
                 }
                 cx.notify();
                 cx.refresh_windows();
@@ -2470,7 +2490,7 @@ impl Desktop {
         let f = self.workspace.ensure(context);
         f.dock(pane);
         if let Err(error) = f.save_layout() {
-            self.status = format!("Save layout: {error:#}");
+            self.set_status(format!("Save layout: {error:#}"), true);
         }
         self.save_windows();
     }
@@ -2491,7 +2511,7 @@ impl Desktop {
             if handle.window_id() == window.window_handle().window_id() {
                 window.remove_window();
             } else if let Err(error) = handle.update(cx, |_, window, _| window.remove_window()) {
-                self.status = format!("Close pane: {error:#}");
+                self.set_status(format!("Close pane: {error:#}"), true);
             }
         }
     }
@@ -2511,7 +2531,7 @@ impl Desktop {
                 .collect(),
         };
         if let Err(error) = config::save("detached-panes.toml", &config) {
-            self.status = format!("Save windows: {error:#}");
+            self.set_status(format!("Save windows: {error:#}"), true);
         }
     }
     pub(super) fn restore_windows(&mut self, cx: &mut Context<Self>) {
@@ -2530,7 +2550,7 @@ impl Desktop {
                             .ensure(context)
                             .load_layout_with_detached(&detached)
                         {
-                            self.status = format!("Load layout: {error:#}");
+                            self.set_status(format!("Load layout: {error:#}"), true);
                         }
                     }
                 }
@@ -2552,7 +2572,7 @@ impl Desktop {
                     }
                 }
             }
-            Err(error) => self.status = format!("Load windows: {error:#}"),
+            Err(error) => self.set_status(format!("Load windows: {error:#}"), true),
         }
     }
 }

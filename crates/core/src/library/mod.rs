@@ -59,6 +59,36 @@ pub struct Action {
     pub affinity: Option<usize>,
 }
 
+impl Action {
+    pub fn acknowledgement(&self) -> String {
+        let name = entries(self.game, self.library)
+            .get(self.index)
+            .map(|entry| entry.name.clone())
+            .unwrap_or_default();
+        match self.operation {
+            Operation::Warp => format!("Warp requested: {name}"),
+            Operation::Revive => format!("Revived: {name}"),
+            Operation::FirstEncounter => format!("First encounter reset: {name}"),
+            Operation::Unlock => format!(
+                "{}: {name}",
+                if self.game == Game::DarkSouls2 {
+                    "Lit"
+                } else {
+                    "Unlocked"
+                }
+            ),
+            Operation::UnlockAll => if self.game == Game::DarkSouls2 {
+                "Lit all bonfires"
+            } else {
+                "Unlocked all graces"
+            }
+            .into(),
+            Operation::Rest => format!("Rest requested: {name}"),
+            Operation::Spawn => format!("Spawn requested: {name}"),
+        }
+    }
+}
+
 pub async fn execute(action: Action) -> anyhow::Result<()> {
     anyhow::ensure!(
         action.index < entry_count(action.game, action.library),

@@ -311,7 +311,12 @@ pub(super) struct Desktop {
     pins: Sidebar,
     bindings: Bindings,
     appearance: Appearance,
+    // Inbox retained for view modules that write local messages directly.
     status: String,
+    observed_status: String,
+    notification: Option<service::Notification>,
+    notification_timer: Option<std::time::Instant>,
+    confirm_progression: Option<(FeatureContext, Library)>,
     editing_pins: bool,
     palette: Option<Palette>,
     inputs: HashMap<String, InputEntry>,
@@ -477,7 +482,10 @@ pub fn run(
                                     {
                                         this.pending = None;
                                         if let Some((context, index)) = this.pending_control.take()
-                                            && snapshot.status.is_empty()
+                                            && snapshot
+                                                .notification
+                                                .as_ref()
+                                                .is_none_or(|notice| !notice.error)
                                             && let Some(input) =
                                                 this.workspace.ensure(context).inputs.get_mut(index)
                                         {
@@ -492,6 +500,21 @@ pub fn run(
                                         palette.index = index.clone();
                                         palette.matched = palette.index.search(&palette.query);
                                     }
+                                    this.sync_status();
+                                    if let Some(notice) = &snapshot.notification
+                                        && this
+                                            .notification
+                                            .as_ref()
+                                            .is_none_or(|current| notice.at > current.at)
+                                        && this
+                                            .snapshot
+                                            .notification
+                                            .as_ref()
+                                            .is_none_or(|previous| notice.at != previous.at)
+                                    {
+                                        this.set_status(notice.message.clone(), notice.error);
+                                        this.notification = Some(notice.clone());
+                                    }
                                     this.snapshot = snapshot;
                                     // Older DS1 builds kept act names in the
                                     // practice settings; fold them into the
@@ -502,7 +525,7 @@ pub fn run(
                                             .merge_legacy_ds1(&this.snapshot.ds1_settings.act_names)
                                         && let Err(error) = this.acts.save()
                                     {
-                                        this.status = format!("Save act names: {error:#}");
+                                        this.set_status(format!("Save act names: {error:#}"), true);
                                     }
                                     this.hotkey_flash();
                                     this.sync_map_watch();
@@ -635,7 +658,12 @@ impl Desktop {
             pins,
             bindings,
             appearance,
+            notification: (!status.is_empty())
+                .then(|| service::Notification::new(status.clone(), true)),
+            observed_status: status.clone(),
             status,
+            notification_timer: None,
+            confirm_progression: None,
             editing_pins: false,
             palette: None,
             inputs: HashMap::new(),
@@ -695,7 +723,7 @@ impl Desktop {
         self.hotkeys = hotkeys;
         self.maps.instances = instances;
         if let Some(error) = map_error.or(hotkey_error) {
-            self.status = error;
+            self.set_status(error, true);
         }
         self
     }
@@ -704,6 +732,7 @@ impl Desktop {
             return;
         }
         let game = self.context().game;
+        let acknowledgement = request.acknowledgement(game);
         if let Some(mock) = &mut self.mock
             && let Some(status) = mock.handle(&request, game)
         {
@@ -720,15 +749,22 @@ impl Desktop {
                 input.clear();
             }
             mock.apply(&mut self.snapshot, game);
-            self.status = status;
+            self.set_status(
+                if status == "Mock: action simulated" {
+                    format!("Mock: {acknowledgement}")
+                } else {
+                    status
+                },
+                false,
+            );
             return;
         }
         match self.client.send(request) {
             Ok(()) => {
                 self.pending = Some(self.snapshot.revision);
-                self.status.clear();
+                self.set_status("Working…".into(), false);
             }
-            Err(error) => self.status = error.to_string(),
+            Err(error) => self.set_status(error.to_string(), true),
         }
     }
     fn context(&self) -> FeatureContext {
@@ -760,10 +796,13 @@ impl Desktop {
             .any(|f| f.context == location.context);
         self.workspace.open(location);
         if !existed && let Err(error) = self.workspace.feature_mut().load_layout() {
-            self.status = format!("Load layout: {error:#}");
+            self.set_status(format!("Load layout: {error:#}"), true);
         }
     }
     fn action(&mut self, action: Action, window: &mut Window, cx: &mut Context<Self>) {
+        if !matches!(action, Action::RunLibrary(_, library::Operation::UnlockAll)) {
+            self.confirm_progression = None;
+        }
         match action {
             Action::Go(destination) => {
                 let global_navigation = matches!(
@@ -849,11 +888,11 @@ impl Desktop {
                             self.appearance = appearance;
                             set_theme(appearance, cx);
                         }
-                        Err(error) => self.status = error.to_string(),
+                        Err(error) => self.set_status(error.to_string(), true),
                     },
                     Destination::Copy(text) => {
                         cx.write_to_clipboard(ClipboardItem::new_string(text));
-                        self.status = "Copied CLI command".into();
+                        self.set_status("Copied CLI command".into(), false);
                     }
                     Destination::Settings(section) => {
                         self.go(Location {
@@ -880,7 +919,7 @@ impl Desktop {
                         .main_window
                         .update(cx, |_, window, _| window.activate_window())
                     {
-                        self.status = format!("Show workspace: {error:#}");
+                        self.set_status(format!("Show workspace: {error:#}"), true);
                     }
                 } else if !focus_control {
                     window.focus(&self.focus, cx);
@@ -898,7 +937,7 @@ impl Desktop {
             }
             Action::Pin(edit) => match self.pins.edited(edit) {
                 Ok(pins) => self.pins = pins,
-                Err(error) => self.status = error.to_string(),
+                Err(error) => self.set_status(error.to_string(), true),
             },
             Action::EditPins => self.editing_pins = !self.editing_pins,
             Action::ZoomPane(target) => {
@@ -1067,6 +1106,15 @@ impl Desktop {
             }
             Action::CancelSpawn => self.request(Request::CancelSpawn),
             Action::RunLibrary(context, operation) => {
+                let library = self.workspace.ensure(context).library;
+                if operation == library::Operation::UnlockAll {
+                    if self.confirm_progression != Some((context, library)) {
+                        self.confirm_progression = Some((context, library));
+                        cx.notify();
+                        return;
+                    }
+                    self.confirm_progression = None;
+                }
                 let feature = self.workspace.ensure(context);
                 if let Some(index) = feature.selected {
                     let action = library::Action {
@@ -1112,7 +1160,7 @@ impl Desktop {
                             };
                             self.act_edit = None;
                         }
-                        Err(error) => self.status = format!("{error:#}"),
+                        Err(error) => self.set_status(format!("{error:#}"), true),
                     }
                 }
             }
@@ -1126,23 +1174,27 @@ impl Desktop {
                     );
                     cx.write_to_clipboard(ClipboardItem::new_string(code));
                 }
-                Err(error) => self.status = format!("Export act names: {error:#}"),
+                Err(error) => self.set_status(format!("Export act names: {error:#}"), true),
             },
             Action::ImportActs => {
                 let text = cx
                     .read_from_clipboard()
                     .and_then(|item| item.text())
                     .unwrap_or_default();
-                self.status = match self.acts.import(&text) {
+                let (message, error) = match self.acts.import(&text) {
                     Ok((game, added)) => match self.acts.save() {
-                        Ok(()) => format!(
-                            "Imported {added} new act name{} for {game}",
-                            if added == 1 { "" } else { "s" }
+                        Ok(()) => (
+                            format!(
+                                "Imported {added} new act name{} for {game}",
+                                if added == 1 { "" } else { "s" }
+                            ),
+                            false,
                         ),
-                        Err(error) => format!("Save act names: {error:#}"),
+                        Err(error) => (format!("Save act names: {error:#}"), true),
                     },
-                    Err(error) => format!("Import act names: {error:#}"),
+                    Err(error) => (format!("Import act names: {error:#}"), true),
                 };
+                self.set_status(message, error);
             }
             Action::CancelHotkey => self.hotkey_edit = None,
             Action::ConfirmHotkey(replace) => {
@@ -1169,7 +1221,7 @@ impl Desktop {
                             self.hotkey_edit = None;
                         }
                         Err(error) => {
-                            self.status = error.to_string();
+                            self.set_status(error.to_string(), true);
                             if let Some((_, _, conflict)) = &mut self.hotkey_edit {
                                 *conflict = duplicate;
                             }
@@ -1188,17 +1240,18 @@ impl Desktop {
             Action::ConfirmPreset(context) => {
                 let name = self.preset_name.clone().unwrap_or_default();
                 let layout = self.workspace.ensure(context).layout.clone();
-                self.status = match layout
+                let (message, error) = match layout
                     .ok_or_else(|| anyhow::anyhow!("Dock popped-out panes before saving"))
                     .and_then(|layout| self.presets.store(context, &name, layout))
                     .and_then(|()| self.presets.save())
                 {
                     Ok(()) => {
                         self.preset_name = None;
-                        format!("Saved layout “{}”", name.trim())
+                        (format!("Saved layout “{}”", name.trim()), false)
                     }
-                    Err(error) => format!("{error:#}"),
+                    Err(error) => (format!("{error:#}"), true),
                 };
+                self.set_status(message, error);
             }
             Action::ApplyPreset(context, name) => {
                 let feature = self.workspace.ensure(context);
@@ -1206,28 +1259,30 @@ impl Desktop {
                     Some(current) => self.presets.resolve(context, &name, current),
                     None => Err(anyhow::anyhow!("Dock popped-out panes first")),
                 };
-                self.status = match result {
+                let (message, error) = match result {
                     Ok(layout) => {
                         let feature = self.workspace.ensure(context);
                         feature.layout = Some(layout);
                         match feature.save_layout() {
-                            Ok(()) => format!("Applied layout “{name}”"),
-                            Err(error) => format!("Save layout: {error:#}"),
+                            Ok(()) => (format!("Applied layout “{name}”"), false),
+                            Err(error) => (format!("Save layout: {error:#}"), true),
                         }
                     }
-                    Err(error) => format!("{error:#}"),
+                    Err(error) => (format!("{error:#}"), true),
                 };
+                self.set_status(message, error);
             }
             Action::DeletePreset(context, name) => {
                 self.presets.remove(context, &name);
-                self.status = match self.presets.save() {
-                    Ok(()) => format!("Deleted layout “{name}”"),
-                    Err(error) => format!("{error:#}"),
+                let (message, error) = match self.presets.save() {
+                    Ok(()) => (format!("Deleted layout “{name}”"), false),
+                    Err(error) => (format!("{error:#}"), true),
                 };
+                self.set_status(message, error);
             }
             Action::ExportLayout(context) => {
                 let layout = self.workspace.ensure(context).layout.clone();
-                self.status = match layout.map(|layout| {
+                let (message, error) = match layout.map(|layout| {
                     veyveytool_core::presets::Presets::export(
                         context,
                         &format!("{} layout", context.section.label()),
@@ -1237,11 +1292,12 @@ impl Desktop {
                     Some(Ok(code)) => {
                         let note = veyveytool_core::share::size_note(&code);
                         cx.write_to_clipboard(ClipboardItem::new_string(code));
-                        format!("Copied layout share code · {note}")
+                        (format!("Copied layout share code · {note}"), false)
                     }
-                    Some(Err(error)) => format!("{error:#}"),
-                    None => "Dock popped-out panes before sharing".into(),
+                    Some(Err(error)) => (format!("{error:#}"), true),
+                    None => ("Dock popped-out panes before sharing".into(), true),
                 };
+                self.set_status(message, error);
             }
             Action::ImportLayout(context) => {
                 let text = cx
@@ -1249,14 +1305,18 @@ impl Desktop {
                     .and_then(|item| item.text())
                     .unwrap_or_default();
                 let current = self.workspace.ensure(context).layout.clone();
-                self.status = match current
+                let (message, error) = match current
                     .ok_or_else(|| anyhow::anyhow!("Dock popped-out panes first"))
                     .and_then(|current| self.presets.import(context, &text, &current))
                     .and_then(|name| self.presets.save().map(|()| name))
                 {
-                    Ok(name) => format!("Imported layout “{name}”; pick it from Layouts"),
-                    Err(error) => format!("Import layout: {error:#}"),
+                    Ok(name) => (
+                        format!("Imported layout “{name}”; pick it from Layouts"),
+                        false,
+                    ),
+                    Err(error) => (format!("Import layout: {error:#}"), true),
                 };
+                self.set_status(message, error);
             }
             Action::OpenCustom(id) => {
                 self.palette = None;
@@ -1297,14 +1357,15 @@ impl Desktop {
                 self.save_custom();
             }
             Action::ExportCustom(id) => {
-                self.status = match self.custom.export(id) {
+                let (message, error) = match self.custom.export(id) {
                     Ok(code) => {
                         let note = veyveytool_core::share::size_note(&code);
                         cx.write_to_clipboard(ClipboardItem::new_string(code));
-                        format!("Copied workspace share code · {note}")
+                        (format!("Copied workspace share code · {note}"), false)
                     }
-                    Err(error) => format!("{error:#}"),
+                    Err(error) => (format!("{error:#}"), true),
                 };
+                self.set_status(message, error);
             }
             Action::ImportCustom => {
                 let text = cx
@@ -1317,7 +1378,7 @@ impl Desktop {
                         self.save_custom();
                         self.status = "Imported workspace".into();
                     }
-                    Err(error) => self.status = format!("Import workspace: {error:#}"),
+                    Err(error) => self.set_status(format!("Import workspace: {error:#}"), true),
                 }
             }
             Action::SetGlyph(id, glyph) => {
@@ -1395,7 +1456,7 @@ impl Desktop {
                         self.image_edit = None;
                         self.use_image(id, path);
                     }
-                    Err(error) => self.status = format!("{error:#}"),
+                    Err(error) => self.set_status(format!("{error:#}"), true),
                 }
             }
             Action::AddHotkey => {
@@ -1426,7 +1487,7 @@ impl Desktop {
                     });
                 let index = self.hotkeys.entries.len() - 1;
                 if let Err(error) = self.hotkeys.save() {
-                    self.status = format!("Save hotkeys: {error:#}");
+                    self.set_status(format!("Save hotkeys: {error:#}"), true);
                 }
                 // Start recording right away: the next key press is the shortcut.
                 self.capture = Some(capture::Capture::Global(index));
@@ -1440,15 +1501,16 @@ impl Desktop {
                 }
                 self.capture = None;
                 if let Err(error) = self.hotkeys.save() {
-                    self.status = format!("Save hotkeys: {error:#}");
+                    self.set_status(format!("Save hotkeys: {error:#}"), true);
                 }
                 self.restart_hotkey_listener(cx);
             }
             Action::ApplyHotkeys(remove) => {
-                self.status = match self.hotkeys.apply(self.desktop_kind, remove) {
-                    Ok(message) => message,
-                    Err(error) => format!("{error:#}"),
+                let (message, error) = match self.hotkeys.apply(self.desktop_kind, remove) {
+                    Ok(message) => (message, false),
+                    Err(error) => (format!("{error:#}"), true),
                 };
+                self.set_status(message, error);
                 self.hotkeys_active = !remove;
                 self.restart_hotkey_listener(cx);
             }
@@ -1456,7 +1518,7 @@ impl Desktop {
                 if let Err(error) =
                     veyveytool_core::desktop_hotkeys::open_settings(self.desktop_kind)
                 {
-                    self.status = format!("{error:#}");
+                    self.set_status(format!("{error:#}"), true);
                 }
             }
             Action::CopyHotkeyCommands => match std::env::current_exe() {
@@ -1466,7 +1528,7 @@ impl Desktop {
                     ));
                     self.status = "Copied hotkey commands (combination, tab, command)".into();
                 }
-                Err(error) => self.status = format!("{error:#}"),
+                Err(error) => self.set_status(format!("{error:#}"), true),
             },
             Action::ToggleHotkeyGame(index, game) => {
                 if let Some(hotkey) = self.hotkeys.entries.get_mut(index) {
@@ -1482,13 +1544,13 @@ impl Desktop {
                     hotkey.games = games;
                 }
                 if let Err(error) = self.hotkeys.save() {
-                    self.status = format!("Save hotkeys: {error:#}");
+                    self.set_status(format!("Save hotkeys: {error:#}"), true);
                 }
             }
             Action::ToggleHotkeyFlash => {
                 self.hotkeys.flash = !self.hotkeys.flash;
                 if let Err(error) = self.hotkeys.save() {
-                    self.status = format!("Save hotkeys: {error:#}");
+                    self.set_status(format!("Save hotkeys: {error:#}"), true);
                 }
             }
             Action::Map(action) => return self.map_action(action, window, cx),
@@ -1570,12 +1632,13 @@ impl Desktop {
                 let feature = self.workspace.ensure(context);
                 feature.layout = Some(feature.default_layout());
                 if let Err(error) = feature.save_layout() {
-                    self.status = error.to_string();
+                    self.set_status(error.to_string(), true);
                 }
             }
             Action::PopOut(context, pane) => self.pop_out(context, pane, cx),
             Action::Dock(context, pane) => self.dock(context, pane, window, cx),
         }
+        self.sync_status();
         cx.notify();
         cx.refresh_windows();
     }
@@ -1897,7 +1960,7 @@ impl Desktop {
                     hotkey.value = (!value.trim().is_empty()).then(|| value.trim().into());
                 }
                 if let Err(error) = self.hotkeys.save() {
-                    self.status = format!("Save hotkeys: {error:#}");
+                    self.set_status(format!("Save hotkeys: {error:#}"), true);
                 }
                 return;
             }
@@ -1961,7 +2024,7 @@ impl Desktop {
                 Some(state) => veyveytool_core::ds1_practice::Action::WriteEvent(id, state),
                 None => veyveytool_core::ds1_practice::Action::ReadEvent(id),
             })),
-            Err(error) => self.status = format!("Invalid event flag ID: {error}"),
+            Err(error) => self.set_status(format!("Invalid event flag ID: {error}"), true),
         }
     }
 
@@ -2462,9 +2525,9 @@ impl Desktop {
 
 impl Desktop {
     fn flush(&mut self) {
-        for feature in &self.workspace.features {
-            if let Err(error) = feature.save_layout() {
-                self.status = format!("Save layout: {error:#}");
+        for index in 0..self.workspace.features.len() {
+            if let Err(error) = self.workspace.features[index].save_layout() {
+                self.set_status(format!("Save layout: {error:#}"), true);
             }
         }
         self.save_windows();
@@ -2519,7 +2582,7 @@ impl Desktop {
                         None => "Updated the app icon".into(),
                     };
                 }
-                Err(error) => self.status = format!("App icon: {error:#}"),
+                Err(error) => self.set_status(format!("App icon: {error:#}"), true),
             }
             return;
         }
@@ -2559,7 +2622,7 @@ impl Desktop {
     }
     fn save_custom(&mut self) {
         if let Err(error) = veyveytool_core::custom::save(&self.custom) {
-            self.status = format!("Save workspaces: {error:#}");
+            self.set_status(format!("Save workspaces: {error:#}"), true);
         }
     }
     /// Debounced save for typing in workspace names and notes.

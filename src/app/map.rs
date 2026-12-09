@@ -551,7 +551,7 @@ impl Desktop {
                 Some(geometry)
             }
             Err(error) => {
-                self.status = format!("Load map: {error:#}");
+                self.set_status(format!("Load map: {error:#}"), true);
                 None
             }
         }
@@ -687,11 +687,11 @@ impl Desktop {
                             watches,
                         }))
                 {
-                    self.status = format!("Observe map: {error:#}");
+                    self.set_status(format!("Observe map: {error:#}"), true);
                 }
             }
             Ok(_) => {}
-            Err(error) => self.status = format!("Observe map: {error:#}"),
+            Err(error) => self.set_status(format!("Observe map: {error:#}"), true),
         }
     }
 
@@ -736,7 +736,7 @@ impl Desktop {
 
     fn save_instances(&mut self) {
         if let Err(error) = self.maps.instances.save() {
-            self.status = format!("Save map notes: {error:#}");
+            self.set_status(format!("Save map notes: {error:#}"), true);
         }
     }
 

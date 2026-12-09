@@ -155,13 +155,6 @@ impl Desktop {
                 .into_any_element(),
             Tab::Practice => self.practice_view(window, cx),
         };
-        let status = if self.pending.is_some() {
-            "Working…".to_string()
-        } else if !self.status.is_empty() {
-            self.status.clone()
-        } else {
-            self.snapshot.status.clone()
-        };
         row()
             .size_full()
             .items_stretch()
@@ -171,28 +164,76 @@ impl Desktop {
                     .flex_1()
                     .h_full()
                     .child(column().flex_1().min_h_0().child(page))
-                    .child(
-                        row()
-                            .h(px(26.))
-                            .flex_shrink_0()
-                            .px_4()
-                            .gap_2()
-                            .border_t_1()
-                            .border_color(rgb(BORDER))
-                            .text_size(px(12.))
-                            .text_color(rgb(MUTED))
-                            .child(
-                                label(if status.is_empty() {
-                                    "Ready".into()
-                                } else {
-                                    status
-                                })
-                                .truncate(),
-                            ),
-                    ),
+                    .child(self.status_line(cx)),
             )
             .into_any_element()
     }
+    pub(super) fn set_status(&mut self, message: String, error: bool) {
+        self.status = message.clone();
+        self.observed_status = message.clone();
+        self.notification =
+            (!message.is_empty()).then(|| service::Notification::new(message, error));
+    }
+
+    pub(super) fn sync_status(&mut self) {
+        if self.status != self.observed_status {
+            self.set_status(self.status.clone(), false);
+        }
+    }
+
+    pub(super) fn status_line(&mut self, cx: &mut Context<Self>) -> AnyElement {
+        self.sync_status();
+        if let Some(notice) = &self.notification
+            && !notice.error
+            && self.notification_timer != Some(notice.at)
+        {
+            let at = notice.at;
+            self.notification_timer = Some(at);
+            let remaining = std::time::Duration::from_secs(4).saturating_sub(at.elapsed());
+            cx.spawn(async move |this, cx| {
+                cx.background_executor().timer(remaining).await;
+                let _ = this.update(cx, |this, cx| {
+                    if this
+                        .notification
+                        .as_ref()
+                        .is_some_and(|notice| notice.at == at)
+                    {
+                        this.notification = None;
+                        cx.notify();
+                        cx.refresh_windows();
+                    }
+                });
+            })
+            .detach();
+        }
+        let (text, error) = self
+            .notification
+            .as_ref()
+            .map_or(("Ready".to_string(), false), |notice| {
+                (notice.message.clone(), notice.error)
+            });
+        let tooltip = text.clone();
+        row()
+            .id("status-line")
+            .h(px(26.))
+            .flex_shrink_0()
+            .px_4()
+            .gap_2()
+            .border_t_1()
+            .border_color(rgb(BORDER))
+            .text_size(px(12.))
+            .text_color(if error {
+                Theme::global(cx).danger
+            } else {
+                rgb(MUTED).into()
+            })
+            .child(label(text).truncate())
+            .tooltip(move |window, cx| {
+                gpui::component::tooltip::Tooltip::new(tooltip.clone()).build(window, cx)
+            })
+            .into_any_element()
+    }
+
     /// Sidebar width: an icon rail when collapsed.
     pub(super) fn sidebar_width(&self, window: &Window) -> f32 {
         if self.pins.is_rail() {

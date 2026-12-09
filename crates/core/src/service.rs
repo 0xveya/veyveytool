@@ -20,6 +20,7 @@ pub struct Snapshot {
     pub processes: Vec<connection::Process>,
     pub scanned: bool,
     pub status: String,
+    pub notification: Option<Notification>,
     pub values: Vec<(Section, Vec<Option<String>>)>,
     pub target: Option<target::Target>,
     pub ds1_settings: crate::ds1_practice::Settings,
@@ -40,6 +41,32 @@ pub struct Snapshot {
     pub player: Option<crate::maps::tracking::PlayerPosition>,
     /// Raw DS2 transform, kept for diagnostics of the position reader.
     pub ds2_transform: Option<[f32; 16]>,
+}
+
+/// A status event, ordered by when it happened rather than its source.
+#[derive(Clone)]
+pub struct Notification {
+    pub message: String,
+    pub error: bool,
+    pub at: std::time::Instant,
+}
+impl Notification {
+    pub fn new(message: String, error: bool) -> Self {
+        Self {
+            message,
+            error,
+            at: std::time::Instant::now(),
+        }
+    }
+}
+impl Snapshot {
+    fn notify(&mut self, message: String, error: bool) {
+        if message.is_empty() {
+            return;
+        }
+        self.status = message.clone();
+        self.notification = Some(Notification::new(message, error));
+    }
 }
 
 #[derive(Clone, Default)]
@@ -91,6 +118,41 @@ pub enum Request {
         cancelled: std::sync::Arc<std::sync::atomic::AtomicBool>,
         deadline: std::time::Instant,
     },
+}
+
+impl Request {
+    /// Visible acknowledgement shared by the real and simulated backends.
+    pub fn acknowledgement(&self, game: Game) -> String {
+        match self {
+            Self::Game(game) => format!("Selected {game}"),
+            Self::Scan => "Scan complete: select a process to attach".into(),
+            Self::Attach(pid) => format!("Attached to {game} ({pid})"),
+            Self::Detach => "Detached".into(),
+            Self::Control { section, index, .. } | Self::Increment { section, index, .. } => {
+                catalog::controls(game, *section).get(*index).map_or_else(
+                    || "Control applied".into(),
+                    |command| format!("Applied {command}"),
+                )
+            }
+            Self::Library(action) => action.acknowledgement(),
+            Self::MapWarp(_) => "Map warp requested".into(),
+            Self::WatchMap(_) => String::new(),
+            Self::Event(action) => format!("Event log: {action:?}"),
+            Self::Utility(tool, _) => format!("Opened {}", tool.label()),
+            Self::Covenant(_) => "Covenant changed".into(),
+            Self::Ds1Practice(action) => format!("Practice: {action:?}"),
+            Self::StartupSpawn(..) => "Startup spawn updated".into(),
+            Self::CancelSpawn => "Cancelled spawning".into(),
+            Self::SelectDestination {
+                game,
+                library,
+                index,
+            } => library::entries(*game, *library)
+                .get(*index)
+                .map_or_else(String::new, |entry| format!("Selected {}", entry.name)),
+            Self::External { command, .. } => format!("Ran {}", command.name),
+        }
+    }
 }
 
 /// A bounded command queue. Dropping all clients shuts down its worker.
@@ -197,9 +259,9 @@ pub fn start(game: Game) -> Result<(Client, watch::Receiver<Snapshot>)> {
                             let watch = matches!(request, Request::WatchMap(_));
                             match state.apply(request).await {
                                 Ok(_) if agent || watch => {}
-                                Ok(message) => state.snapshot.status = message,
+                                Ok(message) => state.snapshot.notify(message, false),
                                 Err(_) if agent => {}
-                                Err(error) => state.snapshot.status = format!("{error:#}"),
+                                Err(error) => state.snapshot.notify(format!("{error:#}"), true),
                             }
                             state.snapshot.revision += 1;
                         }
@@ -243,6 +305,7 @@ struct State {
 }
 impl State {
     async fn apply(&mut self, request: Request) -> Result<String> {
+        let acknowledgement = request.acknowledgement(self.game);
         match request {
             Request::Game(game) => {
                 ensure!(
@@ -428,7 +491,7 @@ impl State {
                 self.practice(action).await?;
                 self.snapshot.ds1_settings = self.ds1.settings.clone();
                 self.snapshot.ds1_event = self.ds1.last_event;
-                return Ok(self.ds1.notice.take().unwrap_or_default());
+                return Ok(self.ds1.notice.take().unwrap_or(acknowledgement));
             }
             Request::SelectDestination {
                 game,
@@ -481,7 +544,7 @@ impl State {
                 )?;
             }
         }
-        Ok(String::new())
+        Ok(acknowledgement)
     }
 
     fn startup_spawn(
@@ -507,7 +570,7 @@ impl State {
         self.startup_spawn_modified = modified;
         match crate::startup_spawn::Settings::load() {
             Ok(settings) => self.snapshot.startup_spawn = settings,
-            Err(error) => self.snapshot.status = format!("{error:#}"),
+            Err(error) => self.snapshot.notify(format!("{error:#}"), true),
         }
     }
 
@@ -552,7 +615,8 @@ impl State {
             }
             Err(error) => {
                 self.cancel_spawn();
-                self.snapshot.status = format!("Category spawn stopped: {error:#}");
+                self.snapshot
+                    .notify(format!("Category spawn stopped: {error:#}"), true);
                 return;
             }
         }
@@ -825,7 +889,8 @@ impl State {
             self.snapshot.pid = None;
             self.snapshot.target = None;
             self.snapshot.values.clear();
-            self.snapshot.status = "The game process closed.".into();
+            self.snapshot
+                .notify("The game process closed.".into(), true);
             return;
         }
         match self.game {
@@ -862,7 +927,8 @@ impl State {
             self.snapshot.ds1_ready =
                 darksouls1::state::snapshot().is_ok_and(|snapshot| snapshot.ready);
             if let Err(error) = self.ds1.poll() {
-                self.snapshot.status = format!("DS1 practice: {error:#}");
+                self.snapshot
+                    .notify(format!("DS1 practice: {error:#}"), true);
             }
             self.snapshot.ds1_settings = self.ds1.settings.clone();
             self.snapshot.ds1_event = self.ds1.last_event;
@@ -889,7 +955,9 @@ impl State {
         {
             match self.ds1.available_acts() {
                 Ok(acts) => target.acts = acts,
-                Err(error) => self.snapshot.status = format!("Target acts: {error:#}"),
+                Err(error) => self
+                    .snapshot
+                    .notify(format!("Target acts: {error:#}"), true),
             }
         }
         self.snapshot.covenant = if self.game == Game::DarkSouls2 {
@@ -899,7 +967,8 @@ impl State {
         };
         if let Some(events) = &mut self.events {
             if let Err(error) = events.poll() {
-                self.snapshot.status = format!("Event logging: {error:#}");
+                self.snapshot
+                    .notify(format!("Event logging: {error:#}"), true);
             }
             self.snapshot.logging = events.enabled();
             self.snapshot.duplicates = events.logger().is_show_duplicates();
