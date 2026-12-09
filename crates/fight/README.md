@@ -17,7 +17,7 @@ The fight as a player sees it, from a decompiled battle script:
   the script's exact values.
 - `combo`: Interrupt follow-ups when an act's watched effect appears (the
   tree lists them per state, by distance, chained).
-- `flowchart`: any function rewritten in plain English for the flowchart.
+- `flowchart`: any function rewritten in plain English for the Function flow view.
 
 Reads Common_Battle_Activate tables, older scripts that roll and call
 their act functions directly (Dark Souls' Gwyn) and the oldest, which pick

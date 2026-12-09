@@ -30,6 +30,9 @@ reusable crates, so a fork can replace the UI:
   dummy polys and mask groups.
 - [veyveytool-textures](crates/textures): TPF packs, DDS (BC1–BC7) decoding
   and Elden Ring MATBIN albedo lookup.
+- [veyveytool-thumbnails](crates/thumbnails/README.md): posed attack stills
+  rendered off-thread for flowchart and act-list thumbnails, with an LRU and
+  an on-disk PNG cache.
 - [veyveytool-viewport](crates/viewport): the CPU renderer behind the 3D
   model pane (skinning, textures, hitboxes, stand-in player, Blender camera).
 - [veyveytool-params](crates/params): PARAM tables and encrypted regulations
@@ -56,10 +59,14 @@ layout and painting are too slow unoptimized for smooth dragging. The first
 build after a clean takes longer; incremental builds of this crate stay fast.
 
 The Practice header shows the selected game and whether Gubtool is attached.
-Use the game picker and **Scan** to find a running process. Open **Home** to
+Use the game picker and **Attach** to find and attach to a running process (the picker is locked while attached; Detach first to switch games). Open **Home** to
 pin or reorder features, or use the pin button in a feature's toolbar. The first
 nine sidebar pins have **Ctrl+1** through **Ctrl+9** shortcuts. Hold **Ctrl**
 or **Alt** to see available bindings.
+
+The status line at the bottom confirms each action ("Warp requested: The First
+Step"); errors stay red until something newer replaces them, and bulk changes
+such as **Unlock all** ask for a second click.
 
 **Ctrl+K** searches features, games, commands, bosses, checkpoints, items, and
 controls. Use **>** for commands and hotkey templates, **@** for games, and
@@ -182,7 +189,7 @@ Steam libraries are found on Linux, Windows and macOS.
 
 - **Bosses and enemies**: every character model, bosses first, with names and
   battle script ids. The toolbar search filters by name or `c2240`.
-- **Fight** (default AI view): what the boss does where you stand. Set your
+- **At this position** (default AI view): what the boss does where you stand. Set your
   distance and side (in front, right, behind, left; also Shift-drag in the 3D
   view) and its HP, and see the acts it picks with their odds, what each act
   does ("Closes to 3.5 m, running beyond 5.5 m → Combo attack 3000 → Combo
@@ -191,7 +198,7 @@ Steam libraries are found on Linux, Windows and macOS.
   by distance ("0–1.5 m: Act 08 30% · …"). **▶ Play** plays an act's attack
   chain in the timeline and 3D view. Queries the overview cannot know
   (special effects, interrupts) are listed as assumptions you can toggle.
-- **Flowchart**: the whole fight as a move tree, like a hand-made boss chart:
+- **Behavior tree**: the whole fight as a move tree, like a hand-made boss chart:
   Neutral, then its state (special-effect phases such as Radagon's), its HP
   phase, where you are around it and how far, then the acts it picks with
   their weights. **▶** plays an act's attacks in the timeline and 3D view;
@@ -201,10 +208,16 @@ Steam libraries are found on Linux, Windows and macOS.
   3 m: 3001 70% · 3003 30%", chained and playable). Openers are shown first
   and the tree is built for the memory they leave; HP and distance cut-offs
   are exact (Radagon's 70% / 40%), and assumed timers can be toggled.
-  Checked against ElaDiDu's hand-made Radagon chart.
-- **Function**: any function (Activate, Act01…, Interrupt) as boxes with
-  yes/no branches in plain English ("you are 8 m or farther?", "Act 7 weight
-  80"); **Lua flowchart** and **Pseudo-Lua** show the decompiled code
+  Checked against ElaDiDu's hand-made Radagon chart. Every act shows a
+  thumbnail of its attack (taken mid hit window), the selected act gets a
+  large preview whose ▶ plays it, and hovering any thumbnail loops the attack.
+  Drag to pan, Ctrl+scroll to zoom at the pointer, and the ◎ button, **F** or a
+  double-click fits the graph; the tree opens at 100%.
+- **Function flow**: any function (Activate, Act01…, Interrupt) as boxes with
+  yes/no branches in plain English ("you are 8 m or farther?", "Act 7 ·
+  relative weight 80"), with the same pan, zoom and fit. **Code** groups the
+  technical views: **Lua flowchart** (nodes collapse to three lines; click to
+  expand) and **Pseudo-Lua** show the decompiled code
   (DS1, DS3 and Elden Ring AI is Lua 5.0). Sub-goals in other scripts (DS3's
   `Gunda_battle.lua`) are followed. Attack lines are orange; click one to
   open its timeline. Dark Souls II AI is ezstate, not Lua: each state group
@@ -218,7 +231,7 @@ Steam libraries are found on Linux, Windows and macOS.
   its attacks and an AI button that opens it here.
 - **3D model**: the enemy's textured model posed by the selected animation
   at the timeline's playhead, with root motion, so lunges really travel (and
-  an act's attack chain keeps travelling from attack to attack). **Follow**
+  an act's attack chain keeps travelling from attack to attack). **Follow enemy**
   (on by default) keeps the camera on the body while attacks carry it
   around, leaps included. **Hitboxes** shows attack hit spheres and capsules
   while they are active, like DSAnimStudio (TAE attack events →
@@ -263,7 +276,7 @@ veyveytool inspect dsr c2240 --source       # pseudo-Lua for every function
 veyveytool inspect dsr c2240 --animation 3004   # event frames of one attack
 veyveytool inspect ds3 gundyr --json
 veyveytool inspect er --check               # load every boss: AI, fight, model, textures, hitboxes
-veyveytool inspect er radagon --tree        # the fight tree the Flowchart shows
+veyveytool inspect er radagon --tree        # the fight tree the Behavior tree shows
 veyveytool inspect er c2120 --render 3038   # contact sheet: 8 moments with hitboxes, follow camera
 veyveytool inspect ds2 --extract /ezstate/ai333000.esd   # copy a file out of the archives
 veyveytool notes export --game dsr notes.json
@@ -421,7 +434,7 @@ icon** (paste an image or choose a PNG, JPG, WebP, GIF or SVG file). Run
 `mise run install:desktop` once to install the desktop entry and icon for
 launchers; later PNG or SVG icon changes update the launcher icon too.
 
-Saves is an inactive placeholder.
+Saves is an inactive placeholder and is hidden from navigation until it exists.
 
 [Map data](data/maps/README.md) contains source snapshots, native DSR/DS2 Scholar
 placements, a shared map format and save/run tracking stubs for a future Maps tab.
@@ -440,7 +453,7 @@ Use `--game dark-souls-1` (`dsr` is also accepted), or open the player page with
 veyveytool open --game dsr --feature player
 ```
 
-Keep the game offline, select it in Practice, and use **Scan** to attach. Native
+Keep the game offline, select it in Practice, and use **Attach**. Native
 integration was tested with Steam DSR 1.03.1 under Proton. Older supported layouts
 were not runtime-tested; Disable Events is available only on the verified 1.03.1
 layout. Prepare to Die Edition is not supported. The backend's
