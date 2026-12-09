@@ -34,6 +34,7 @@ pub struct Scope {
     pub script: String,
     pub function: Option<String>,
     pub locals: BTreeSet<String>,
+    pub functions: BTreeSet<String>,
 }
 
 impl Scope {
@@ -438,12 +439,25 @@ pub fn symbols(scope: &Scope, text: &str) -> Vec<Symbol> {
             {
                 Kind::Attack
             }
+            TokenKind::Identifier
+                if scope.functions.contains(value)
+                    && (!locals.contains(value) || scope.function.is_none()) =>
+            {
+                Kind::Function
+            }
             TokenKind::Identifier if locals.contains(value) => {
                 if scope.function.is_some() {
                     Kind::Local
                 } else {
                     Kind::Global
                 }
+            }
+            TokenKind::Identifier
+                if value
+                    .strip_prefix('f')
+                    .is_some_and(|id| !id.is_empty() && id.bytes().all(|b| b.is_ascii_digit())) =>
+            {
+                Kind::Function
             }
             TokenKind::Identifier if tokens.get(i + 1).is_some_and(|_| raw(i + 1) == "(") => {
                 Kind::Function
@@ -516,6 +530,7 @@ mod tests {
             script: "213000_battle.lua".into(),
             function: Some(function.into()),
             locals: BTreeSet::new(),
+            functions: BTreeSet::new(),
         }
     }
     #[test]
@@ -557,6 +572,30 @@ mod tests {
             0
         );
     }
+    #[test]
+    fn renamed_functions_keep_their_identity_in_callback_references() {
+        let mut scope = scope("Activate");
+        scope.functions.insert("Boss_Act01".into());
+        let mut book = Book::default();
+        book.set(scope.key(Kind::Function, "Boss_Act01"), "opening_slash")
+            .unwrap();
+        book.set(scope.key(Kind::Function, "f5900"), "shared_flag")
+            .unwrap();
+        assert_eq!(
+            book.render_lua(
+                &scope,
+                "acts[1] = Boss_Act01; Boss_Act01(); local query = f5900"
+            )
+            .text,
+            "acts[1] = opening_slash; opening_slash(); local query = shared_flag"
+        );
+        assert_eq!(
+            book.render_lua(&scope, "local Boss_Act01 = 1; return Boss_Act01")
+                .text,
+            "local Boss_Act01 = 1; return Boss_Act01"
+        );
+    }
+
     #[test]
     fn script_locals_share_names_with_captured_uses_and_allow_function_shadowing() {
         let mut root = scope("Activate");

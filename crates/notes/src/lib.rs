@@ -642,6 +642,7 @@ mod tests {
             script: "410000:410000_battle.lua".into(),
             function: None,
             locals: Default::default(),
+            functions: Default::default(),
         };
         let key = scope.key(Kind::Memory, "#0");
         let other_key = scope.key(Kind::Timer, "1");

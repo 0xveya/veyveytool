@@ -43,6 +43,11 @@ pub(super) fn scope(
         function: function
             .filter(|i| source.functions[*i].depth > 0)
             .map(|i| source.functions[i].name.clone()),
+        functions: source
+            .functions
+            .iter()
+            .map(|function| function.name.clone())
+            .collect(),
         locals: function
             .map(|i| source.functions[i].params.iter().cloned().collect())
             .unwrap_or_default(),
