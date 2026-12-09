@@ -322,7 +322,7 @@ impl Desktop {
             self.inspector.catalogs.insert(
                 title,
                 Load::Failed(format!(
-                    "Choose a {} folder in Settings → Game folders.{}{}",
+                    "Choose the {} folder in Settings → Game folders.{}{}",
                     title.label(),
                     if diagnostics.is_empty() { "" } else { "\n" },
                     diagnostics

@@ -227,11 +227,11 @@ impl InstallationConfig {
         match (available.next(), available.next()) {
             (Some(install), None) => Ok(install),
             (Some(_), Some(_)) => anyhow::bail!(
-                "Choose a {} installation in Settings → Game folders, or pass its folder path",
+                "Choose which {} installation to use in Settings → Game folders, or pass its folder path",
                 edition.label()
             ),
             _ => anyhow::bail!(
-                "Choose a {} folder in Settings → Game folders.{}{}",
+                "Choose the {} folder in Settings → Game folders.{}{}",
                 edition.label(),
                 if discovery.diagnostics.is_empty() {
                     ""
