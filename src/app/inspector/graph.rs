@@ -5,6 +5,7 @@ gpui::actions!(behavior_graph, [FitGraph]);
 
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub(in crate::app) struct Key {
+    pub source: String,
     pub title: Title,
     pub enemy: u32,
     pub script: usize,

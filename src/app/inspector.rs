@@ -89,11 +89,12 @@ pub(super) struct InspectorState {
     /// Animations of the current chain already played (their root motion
     /// carries over in the 3D view).
     chain: Vec<u64>,
-    fights: HashMap<(Title, u32, usize), Arc<veyveytool_inspector::Fight>>,
+    fights: HashMap<String, Arc<veyveytool_inspector::Fight>>,
     fight_cache: Option<(String, Arc<fight::FightResults>)>,
     tree_cache: Option<(String, Option<Arc<veyveytool_inspector::fight::Tree>>)>,
     /// The act selected in the fight tree.
     tree_focus: Option<u32>,
+    tree_request: u64,
     graph_views: HashMap<String, graph::View>,
     graph_keys: bool,
     flow_geometry: HashMap<graph::Key, Arc<graph::FlowGeometry>>,
@@ -143,6 +144,7 @@ impl Default for InspectorState {
             fight_cache: None,
             tree_cache: None,
             tree_focus: None,
+            tree_request: 0,
             graph_views: HashMap::new(),
             graph_keys: false,
             flow_geometry: HashMap::new(),
@@ -158,6 +160,15 @@ impl Default for InspectorState {
 }
 
 impl InspectorState {
+    /// Installation, encounter and actual script, never just the shared model.
+    fn source_key(&self, title: Title, data: &EnemyData, script: usize) -> String {
+        let source = &data.scripts[script];
+        format!(
+            "{:?}/{}/{}/{}/{:?}/{:?}",
+            title, self.generation, data.enemy.id, source.battle_id, source.binder, source.file
+        )
+    }
+
     /// Whether a note field has keyboard focus (plain-key shortcuts must not fire).
     pub(super) fn typing(&self, window: &Window, cx: &App) -> bool {
         self.installations.typing(window, cx)
@@ -380,6 +391,10 @@ impl Desktop {
     }
 
     fn select_enemy(&mut self, title: Title, chr: u32, cx: &mut Context<Self>) {
+        #[cfg(feature = "viewer3d")]
+        {
+            self.inspector.view3d.clear_export();
+        }
         self.inspector.selected.insert(title, chr);
         self.inspector.sequence.clear();
         self.inspector.chain.clear();
@@ -1529,7 +1544,9 @@ impl Desktop {
     ) -> AnyElement {
         #[cfg(feature = "viewer3d")]
         self.ensure_thumbnails(cx);
+        let data = self.current(title).expect("selected enemy data");
         let key = graph::Key {
+            source: self.inspector.source_key(title, &data, script_index),
             title,
             enemy: self.inspector.selected[&title],
             script: script_index,
@@ -3166,5 +3183,47 @@ fn flavor_label(flavor: Flavor) -> &'static str {
         Flavor::Ds3 => "DS3",
         Flavor::Ds2 => "DS2",
         Flavor::Sekiro => "Sekiro/ER",
+    }
+}
+
+#[cfg(test)]
+mod identity_tests {
+    use super::{EnemyData, InspectorState, Title};
+
+    #[test]
+    fn documents_and_geometry_distinguish_encounters_scripts_and_installations() {
+        let mut state = InspectorState::default();
+        let mut data = EnemyData {
+            enemy: veyveytool_inspector::Enemy {
+                id: 1,
+                chr: 2130,
+                npc_param: None,
+                think_param: None,
+                behavior_variation: None,
+                names: vec!["Margit".into()],
+                boss: true,
+                battle_ids: vec![213000],
+            },
+            scripts: vec![veyveytool_inspector::Script {
+                battle_id: 213000,
+                binder: "ai.luabnd".into(),
+                file: "213000_battle.lua".into(),
+                functions: vec![],
+                acts: vec![],
+                error: None,
+            }],
+            tae: None,
+            animations_from: None,
+            notes: vec![],
+        };
+        let first = state.source_key(Title::EldenRing, &data, 0);
+        data.enemy.id = 2;
+        assert_ne!(first, state.source_key(Title::EldenRing, &data, 0));
+        data.enemy.id = 1;
+        data.scripts[0].file = "213001_battle.lua".into();
+        assert_ne!(first, state.source_key(Title::EldenRing, &data, 0));
+        data.scripts[0].file = "213000_battle.lua".into();
+        state.generation += 1;
+        assert_ne!(first, state.source_key(Title::EldenRing, &data, 0));
     }
 }

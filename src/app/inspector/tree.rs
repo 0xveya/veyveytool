@@ -314,12 +314,19 @@ impl Desktop {
             flags: self.inspector.flags.clone(),
             ..Situation::default()
         };
-        let key = format!("{title:?}/{}/{script}/{base:?}", data.enemy.chr);
+        let key = format!(
+            "{}/{base:?}",
+            self.inspector.source_key(title, data, script)
+        );
         if let Some((k, tree)) = &self.inspector.tree_cache
             && *k == key
         {
             return tree.clone();
         }
+        self.inspector.tree_request += 1;
+        let request = self.inspector.tree_request;
+        let generation = self.inspector.generation;
+        let encounter = data.enemy.id;
         self.inspector.tree_cache = Some((key.clone(), None));
         cx.spawn(async move |this, cx| {
             let tree = cx
@@ -327,6 +334,12 @@ impl Desktop {
                 .spawn(async move { fight.tree(&base) })
                 .await;
             let _ = this.update(cx, |this, cx| {
+                if this.inspector.tree_request != request
+                    || this.inspector.generation != generation
+                    || this.inspector.selected.get(&title) != Some(&encounter)
+                {
+                    return;
+                }
                 if let Some((k, slot)) = &mut this.inspector.tree_cache
                     && *k == key
                 {

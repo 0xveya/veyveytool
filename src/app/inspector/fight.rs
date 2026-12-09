@@ -51,7 +51,7 @@ impl Desktop {
         data: &EnemyData,
         script: usize,
     ) -> Arc<veyveytool_inspector::Fight> {
-        let key = (title, data.enemy.chr, script);
+        let key = self.inspector.source_key(title, data, script);
         self.inspector
             .fights
             .entry(key)
@@ -82,7 +82,7 @@ impl Desktop {
     ) -> Arc<FightResults> {
         let fight = self.fight_for(title, data, script);
         let sit = self.situation();
-        let key = format!("{title:?}/{}/{script}/{sit:?}", data.enemy.chr);
+        let key = format!("{}/{sit:?}", self.inspector.source_key(title, data, script));
         if let Some((k, r)) = &self.inspector.fight_cache
             && *k == key
         {

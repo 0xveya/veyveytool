@@ -225,7 +225,10 @@ impl Desktop {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        let key = format!("{title:?}/{}/{script}/{function:?}", data.enemy.chr);
+        let key = format!(
+            "{}/{function:?}",
+            self.inspector.source_key(title, data, script)
+        );
         let document = self
             .inspector
             .lua

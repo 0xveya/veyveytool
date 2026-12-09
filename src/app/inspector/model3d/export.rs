@@ -19,6 +19,10 @@ impl Drop for Export {
 }
 
 impl View3d {
+    pub(in crate::app::inspector) fn clear_export(&mut self) {
+        self.export = None;
+    }
+
     pub(super) fn cancel_export(&self) {
         if let Some(export) = &self.export {
             export.cancel.store(true, Ordering::Relaxed);
