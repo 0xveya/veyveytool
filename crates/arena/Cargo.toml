@@ -1,0 +1,12 @@
+[package]
+name = "veyveytool-arena"
+version = "0.1.0"
+edition = "2024"
+publish = false
+license = "GPL-3.0-or-later"
+description = "Page-backed scratch arenas for short-lived containers: a bump allocator over anonymous memory mappings (allocator-api2 on stable Rust), a per-thread scratch pool, and the #[scratch] attribute"
+
+[dependencies]
+allocator-api2 = "0.2"
+memmap2 = "0.9"
+veyveytool-arena-macros = { path = "../arena-macros" }

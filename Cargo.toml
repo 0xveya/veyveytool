@@ -72,6 +72,8 @@ members = [
     "crates/morpheme",
     "crates/esd",
     "crates/thumbnails",
+    "crates/arena",
+    "crates/arena-macros",
 ]
 resolver = "3"
 
