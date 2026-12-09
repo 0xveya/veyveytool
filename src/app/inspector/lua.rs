@@ -264,13 +264,15 @@ impl Desktop {
                 let mut original = String::new();
                 let mut renamed = String::new();
                 let mut symbols = Vec::new();
+                let scopes: Vec<_> = (0..data.scripts[script].functions.len())
+                    .map(|index| labels::scope(title, data, script, Some(index)))
+                    .collect();
                 for index in 0..data.scripts[script].functions.len() {
                     if function.is_some_and(|f| f != index) {
                         continue;
                     }
                     let source = data.scripts[script].functions[index].source();
-                    let scope = labels::scope(title, data, script, Some(index));
-                    let rendered = book.render_lua(&scope, &source);
+                    let rendered = book.render_lua_scoped(&scopes[index], &source, &scopes);
                     let offset = renamed.len();
                     symbols.extend(rendered.symbols.into_iter().map(|mut symbol| {
                         symbol.span = symbol.span.start + offset..symbol.span.end + offset;

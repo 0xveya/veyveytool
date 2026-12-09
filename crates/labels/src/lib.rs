@@ -216,6 +216,33 @@ impl Book {
         self.render_symbols(text, symbols(scope, text), true)
     }
 
+    /// Apply function-local names within named declarations and assigned function expressions.
+    pub fn render_lua_scoped(&self, root: &Scope, text: &str, functions: &[Scope]) -> Rendered {
+        let spans = function_spans(text, functions);
+        let mut cuts = vec![0, text.len()];
+        for (range, _) in &spans {
+            cuts.extend([range.start, range.end]);
+        }
+        cuts.sort_unstable();
+        cuts.dedup();
+        let mut occurrences = Vec::new();
+        for range in cuts.windows(2) {
+            let scope = spans
+                .iter()
+                .filter(|(span, _)| span.start <= range[0] && range[1] <= span.end)
+                .min_by_key(|(span, _)| span.len())
+                .map(|(_, scope)| scope)
+                .unwrap_or(root);
+            occurrences.extend(symbols(scope, &text[range[0]..range[1]]).into_iter().map(
+                |mut symbol| {
+                    symbol.span = symbol.span.start + range[0]..symbol.span.end + range[0];
+                    symbol
+                },
+            ));
+        }
+        self.render_symbols(text, occurrences, true)
+    }
+
     fn render_symbols(&self, text: &str, symbols: Vec<Symbol>, lua: bool) -> Rendered {
         let mut rendered = Rendered {
             text: String::new(),
@@ -399,6 +426,75 @@ fn tokens(text: &str) -> Vec<Token> {
     out
 }
 
+fn function_spans(text: &str, functions: &[Scope]) -> Vec<(Range<usize>, Scope)> {
+    let tokens = tokens(text);
+    let raw = |index: usize| &text[tokens[index].span.clone()];
+    let mut spans = Vec::new();
+    for (index, token) in tokens.iter().enumerate() {
+        if raw(index) != "function" {
+            continue;
+        }
+        let Some(open) = (index + 1..tokens.len()).find(|next| raw(*next) == "(") else {
+            continue;
+        };
+        let name = if open > index + 1 {
+            (index + 1..open)
+                .map(raw)
+                .collect::<String>()
+                .replace(':', ".")
+        } else if index >= 2 && raw(index - 1) == "=" {
+            let mut start = index - 2;
+            while start >= 2
+                && matches!(raw(start - 1), "." | ":")
+                && tokens[start - 2].kind == TokenKind::Identifier
+                && !keyword(raw(start - 2))
+            {
+                start -= 2;
+            }
+            (start..index - 1)
+                .map(raw)
+                .collect::<String>()
+                .replace(':', ".")
+        } else {
+            continue;
+        };
+        let Some(scope) = functions
+            .iter()
+            .find(|scope| scope.function.as_deref() == Some(&name))
+        else {
+            continue;
+        };
+        let mut depth = 1;
+        let mut end = None;
+        for (next, _) in tokens.iter().enumerate().skip(index + 1) {
+            match raw(next) {
+                "function" | "if" | "do" | "repeat" => depth += 1,
+                "end" | "until" => {
+                    depth -= 1;
+                    if depth == 0 {
+                        end = Some(tokens[next].span.end);
+                        break;
+                    }
+                }
+                _ => {}
+            }
+        }
+        if let Some(end) = end {
+            let mut scope = scope.clone();
+            for (next, parameter) in tokens.iter().enumerate().skip(open + 1) {
+                if raw(next) == ")" {
+                    break;
+                }
+                if parameter.kind == TokenKind::Identifier {
+                    scope.locals.insert(raw(next).to_owned());
+                }
+            }
+            spans.push((token.span.start..end, scope));
+        }
+    }
+    spans
+}
+
 /// Symbol occurrences outside Lua strings and comments. Numeric IDs are only symbols in known contexts.
 pub fn symbols(scope: &Scope, text: &str) -> Vec<Symbol> {
     let tokens = tokens(text);
@@ -572,6 +668,33 @@ mod tests {
             0
         );
     }
+    #[test]
+    fn whole_script_local_rename_changes_only_its_matching_function_span() {
+        let mut root = scope("main");
+        root.function = None;
+        let a = scope("Goal.Activate");
+        let b = scope("Goal.Update");
+        let mut book = Book::default();
+        book.set(a.key(Kind::Local, "arg0"), "test_name").unwrap();
+        let source = "local arg0 = 9\nGoal.Activate = function(arg0, arg1)\n if arg1 then do arg0 = arg0 + 1 end end\n local text = 'arg0 end function' -- arg0\n return arg0\nend\nfunction Goal.Update(arg0)\n return arg0\nend";
+        let rendered = book.render_lua_scoped(&root, source, &[a.clone(), b]);
+        assert_eq!(
+            rendered.text,
+            "local arg0 = 9\nGoal.Activate = function(test_name, arg1)\n if arg1 then do test_name = test_name + 1 end end\n local text = 'arg0 end function' -- arg0\n return test_name\nend\nfunction Goal.Update(arg0)\n return arg0\nend"
+        );
+        let renamed: Vec<_> = rendered
+            .symbols
+            .iter()
+            .filter(|symbol| &rendered.text[symbol.span.clone()] == "test_name")
+            .collect();
+        assert_eq!(renamed.len(), 4);
+        assert!(
+            renamed
+                .iter()
+                .all(|symbol| symbol.key == a.key(Kind::Local, "arg0"))
+        );
+    }
+
     #[test]
     fn renamed_functions_keep_their_identity_in_callback_references() {
         let mut scope = scope("Activate");
