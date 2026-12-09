@@ -15,7 +15,7 @@ inspector = [
     "veyveytool-core/inspector",
 ]
 # The 3D model pane: enemy models posed by their Havok animations.
-viewer3d = ["inspector", "veyveytool-inspector?/viewer3d", "dep:image"]
+viewer3d = ["inspector", "veyveytool-inspector?/viewer3d", "dep:image", "dep:veyveytool-thumbnails"]
 # `veyveytool unpack` and archived games (DS2, DS3, Sekiro, Elden Ring) in
 # the inspector. Without it only loose installs (Dark Souls Remastered).
 unpacker = ["dep:veyveytool-unpacker", "veyveytool-inspector?/archives"]
@@ -37,6 +37,7 @@ veyveytool-core = { path = "crates/core", default-features = false }
 veyveytool-formats = { path = "crates/formats", optional = true, default-features = false }
 veyveytool-inspector = { path = "crates/inspector", optional = true, default-features = false }
 veyveytool-notes = { path = "crates/notes", optional = true }
+veyveytool-thumbnails = { path = "crates/thumbnails", optional = true }
 veyveytool-unpacker = { path = "crates/unpacker", optional = true, default-features = false, features = ["cli"] }
 gpui-kit = "0.11.0"
 serde_json = "1"
@@ -64,6 +65,7 @@ members = [
     "crates/params",
     "crates/morpheme",
     "crates/esd",
+    "crates/thumbnails",
 ]
 resolver = "3"
 

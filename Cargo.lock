@@ -7861,6 +7861,7 @@ dependencies = [
  "veyveytool-formats",
  "veyveytool-inspector",
  "veyveytool-notes",
+ "veyveytool-thumbnails",
  "veyveytool-unpacker",
  "windows-sys 0.61.2",
 ]
@@ -8018,6 +8019,18 @@ dependencies = [
  "anyhow",
  "texture2ddecoder",
  "veyveytool-formats",
+]
+
+[[package]]
+name = "veyveytool-thumbnails"
+version = "0.1.0"
+dependencies = [
+ "async-channel",
+ "dirs 6.0.0",
+ "image",
+ "sha2 0.10.9",
+ "tempfile",
+ "veyveytool-inspector",
 ]
 
 [[package]]

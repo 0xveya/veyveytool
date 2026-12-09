@@ -439,7 +439,7 @@ fn render_sheet(
     id: u64,
     out: &std::path::Path,
 ) -> Result<()> {
-    use veyveytool_inspector::model::{Camera, Overlay, Renderer, root_motion};
+    use veyveytool_inspector::model::{Camera, Overlay, Renderer};
     let model = catalog.model(data.enemy.chr)?;
     let anim = model
         .animation(id)?
@@ -459,7 +459,6 @@ fn render_sheet(
         bounds
     );
     let camera = Camera::fit(bounds);
-    let rest = model.rig.rest_focus(Some(&anim));
     let (w, h) = (480usize, 360usize);
     let mut sheet = vec![0u8; w * 4 * h * 2 * 4];
     let mut r = Renderer::new(w, h);
@@ -506,11 +505,7 @@ fn render_sheet(
             hitboxes,
             ..Overlay::default()
         };
-        let bones = model.rig.bones_at(Some(&anim), time);
-        let root = root_motion(Some(&anim), time);
-        let focus = model.rig.focus(&bones, root);
-        let cam = camera.following(focus - rest);
-        r.draw(&model.rig, &bones, root, &cam, &overlay);
+        veyveytool_thumbnails::draw_frame(&mut r, &model, &anim, time, &camera, &overlay);
         println!("  t={time:.2}s {}", labels.join(", "));
         let (cx, cy) = (i % 4, i / 4);
         for y in 0..h {
