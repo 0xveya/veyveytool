@@ -76,14 +76,14 @@ pub fn parse(data: &[u8], format: Format) -> Result<Header> {
             let (hash, padded, size, offset, _sha, aes);
             if format >= Format::EldenRing {
                 hash = e.u64()?;
-                padded = u64::from(e.u32()?);
+                padded = padded_size(e.i32()?)?;
                 size = Some(u64::from(e.u32()?)).filter(|s| *s != 0);
                 offset = e.u64()?;
                 _sha = e.u64()?;
                 aes = e.u64()?;
             } else {
                 hash = u64::from(e.u32()?);
-                padded = u64::from(e.u32()?);
+                padded = padded_size(e.i32()?)?;
                 offset = e.u64()?;
                 if format >= Format::DarkSouls2 {
                     _sha = e.u64()?;
@@ -157,6 +157,11 @@ pub fn normalize(path: &str) -> String {
         path.insert(0, '/');
     }
     path
+}
+
+/// BHD5 stores the padded size as a signed 32-bit value; a negative one is corrupt.
+fn padded_size(value: i32) -> Result<u64> {
+    u64::try_from(value).map_err(|_| anyhow::anyhow!("negative BHD5 entry size {value}"))
 }
 
 #[cfg(test)]

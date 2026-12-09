@@ -63,7 +63,24 @@ impl<'a> Reader<'a> {
         Ok(())
     }
     pub fn skip(&mut self, count: usize) -> Result<()> {
-        self.seek(self.pos + count)
+        match self.pos.checked_add(count) {
+            Some(pos) => self.seek(pos),
+            None => bail!("skip of {count} bytes at {:#x} overflows", self.pos),
+        }
+    }
+    /// Checks that `count` records of `stride` bytes starting at `at` lie inside
+    /// the data and returns `count`. Use it before allocating from a file-supplied count.
+    pub fn table(&self, at: usize, count: usize, stride: usize) -> Result<usize> {
+        let fits = count
+            .checked_mul(stride)
+            .and_then(|len| at.checked_add(len))
+            .is_some_and(|end| end <= self.data.len());
+        ensure!(
+            fits,
+            "table of {count} x {stride} bytes at {at:#x} is past the end ({:#x})",
+            self.data.len()
+        );
+        Ok(count)
     }
     pub fn slice(&self, at: usize, len: usize) -> Result<&'a [u8]> {
         match at.checked_add(len) {

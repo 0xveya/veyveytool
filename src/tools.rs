@@ -215,7 +215,17 @@ pub fn inspect(args: Inspect) -> Result<()> {
             .filter(|e| args.all || e.boss)
             .cloned()
             .collect();
+        // Catalog-level problems (e.g. unreadable PARAMs) would otherwise only
+        // show up as bosses with zero hits.
         let mut failures = 0;
+        for diagnostic in &catalog.diagnostics {
+            let fatal = diagnostic.starts_with("NPC/AI bindings unavailable");
+            failures += usize::from(fatal);
+            println!(
+                "{} catalog: {diagnostic}",
+                if fatal { "FAIL" } else { "note" }
+            );
+        }
         for enemy in &list {
             let (line, failed) = check_enemy(&catalog, enemy);
             failures += failed as usize;

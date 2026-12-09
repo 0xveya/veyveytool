@@ -42,15 +42,17 @@ impl Param {
         let int_data = f2d & 0x01 != 0 && f2d & 0x02 != 0;
         let count = u16::from_le_bytes([data[0x0A], data[0x0B]]) as usize;
         let mut at = if long || int_data { 0x40 } else { 0x30 };
-        let mut rows = HashMap::with_capacity(count);
-        let mut ids = Vec::with_capacity(count);
-        let mut offsets = Vec::with_capacity(count);
-        let mut names = HashMap::new();
         let width = if long { 24 } else { 12 };
         ensure!(
             count <= data.len().saturating_sub(at) / width,
             "truncated PARAM row table"
         );
+        let table_end = at + count * width;
+        let mut rows = HashMap::with_capacity(count);
+        let mut ids = Vec::with_capacity(count);
+        let mut offsets = Vec::with_capacity(count);
+        let mut name_offsets = Vec::new();
+        let mut names = HashMap::new();
         for _ in 0..count {
             let id = i32::from_le_bytes(data[at..at + 4].try_into()?);
             let name_at = if long {
@@ -58,6 +60,9 @@ impl Param {
             } else {
                 u32::from_le_bytes(data[at + 8..at + 12].try_into()?) as usize
             };
+            if name_at > 0 {
+                name_offsets.push(name_at);
+            }
             if name_at > 0
                 && let Some(bytes) = data.get(name_at..)
             {
@@ -93,11 +98,46 @@ impl Param {
             ids.push(id);
             offsets.push(offset);
         }
+        // Row data sits between the row table and the names that follow it.
         let size = match offsets.as_slice() {
             [a, b, ..] => b.saturating_sub(*a),
-            [a] => data.len().saturating_sub(*a),
+            [a] => {
+                // Trailing strings: row names, the header's strings offset and, with
+                // OffsetParamType, the param type string.
+                let strings = u32::from_le_bytes(data[0..4].try_into()?) as usize;
+                let type_offset = (f2d & 0x80 != 0)
+                    .then(|| u64::from_le_bytes(data[0x10..0x18].try_into().unwrap_or_default()))
+                    .and_then(|o| usize::try_from(o).ok());
+                name_offsets
+                    .iter()
+                    .copied()
+                    .chain([strings])
+                    .chain(type_offset)
+                    .filter(|n| n > a && *n <= data.len())
+                    .min()
+                    .unwrap_or(data.len())
+                    .saturating_sub(*a)
+            }
             [] => 0,
         };
+        if let Some(bad) = offsets.iter().find(|o| **o < table_end) {
+            bail!("PARAM row at {bad:#x} overlaps the row table (ends {table_end:#x})");
+        }
+        ensure!(
+            offsets.is_empty() || size > 0,
+            "PARAM row stride is zero (rows at {:#x} and {:#x})",
+            offsets[0],
+            offsets.get(1).copied().unwrap_or(offsets[0])
+        );
+        if let Some(bad) = offsets
+            .iter()
+            .find(|o| o.checked_add(size).is_none_or(|end| end > data.len()))
+        {
+            bail!(
+                "PARAM row at {bad:#x} (stride {size:#x}) is past the end ({:#x})",
+                data.len()
+            );
+        }
         Ok(Self {
             rows,
             ids,
@@ -113,7 +153,7 @@ impl Param {
 
     pub fn row(&self, id: i32) -> Option<&[u8]> {
         let at = *self.rows.get(&id)?;
-        self.data.get(at..at + self.size)
+        self.data.get(at..at.checked_add(self.size)?)
     }
 }
 
@@ -205,20 +245,25 @@ impl GameParams {
             data.to_vec()
         };
         let files = bnd::read(&data)?;
-        let find = |name: &str| -> Option<Param> {
-            let f = files.iter().find(|f| {
+        // A missing table is None; a present table that fails to parse is an error.
+        let find = |name: &str| -> Result<Option<Param>> {
+            let Some(f) = files.iter().find(|f| {
                 let n = f.file_name().to_lowercase();
                 n == name || n.trim_end_matches(".param") == name.trim_end_matches(".param")
-            })?;
-            Param::parse(f.data.clone()).ok()
+            }) else {
+                return Ok(None);
+            };
+            Param::parse(f.data.clone())
+                .map(Some)
+                .with_context(|| format!("read {}", f.file_name()))
         };
         Ok(Self {
             layout,
-            atk: find("atkparam_npc.param").context("no AtkParam_Npc in the parameters")?,
-            behavior: find("behaviorparam.param").context("no BehaviorParam in the parameters")?,
-            npc: find("npcparam.param"),
-            bullet: find("bulletparam.param"),
-            think: find("npcthinkparam.param"),
+            atk: find("atkparam_npc.param")?.context("no AtkParam_Npc in the parameters")?,
+            behavior: find("behaviorparam.param")?.context("no BehaviorParam in the parameters")?,
+            npc: find("npcparam.param")?,
+            bullet: find("bulletparam.param")?,
+            think: find("npcthinkparam.param")?,
         })
     }
 
@@ -414,5 +459,45 @@ impl GameParams {
             }
         }
         out
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::Param;
+
+    /// A short-format PARAM with `rows` (id, offset) and `len` total bytes.
+    fn param(rows: &[(i32, u32)], len: usize) -> Vec<u8> {
+        let mut data = vec![0u8; len.max(0x30 + rows.len() * 12 + 1)];
+        data[0x0A..0x0C].copy_from_slice(&(rows.len() as u16).to_le_bytes());
+        for (i, (id, offset)) in rows.iter().enumerate() {
+            let at = 0x30 + i * 12;
+            data[at..at + 4].copy_from_slice(&id.to_le_bytes());
+            data[at + 4..at + 8].copy_from_slice(&offset.to_le_bytes());
+        }
+        data
+    }
+
+    #[test]
+    fn rows_are_read() {
+        let data = param(&[(10, 0x60), (20, 0x70)], 0x80);
+        let p = Param::parse(data).unwrap();
+        assert_eq!(p.ids(), &[10, 20]);
+        assert_eq!(p.row(20).unwrap().len(), 0x10);
+    }
+
+    #[test]
+    fn rows_past_the_end_are_rejected() {
+        assert!(Param::parse(param(&[(1, 0x60), (2, 0x7FFF_FFF0)], 0x80)).is_err());
+        assert!(Param::parse(param(&[(1, 0x60), (2, 0x60)], 0x80)).is_err());
+        // A row offset pointing into the header/row table.
+        assert!(Param::parse(param(&[(1, 0x10), (2, 0x60)], 0x80)).is_err());
+    }
+
+    #[test]
+    fn truncated_row_table_is_rejected() {
+        let mut data = param(&[(1, 0x60)], 0x41);
+        data[0x0A..0x0C].copy_from_slice(&500u16.to_le_bytes());
+        assert!(Param::parse(data).is_err());
     }
 }

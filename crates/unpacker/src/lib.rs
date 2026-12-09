@@ -335,6 +335,17 @@ impl Archive {
 
     /// Read and decrypt one entry using `file` (an open handle on the BDT).
     pub fn read_entry(&self, file: &mut File, entry: &Entry) -> Result<Vec<u8>> {
+        let file_len = file.metadata()?.len();
+        ensure!(
+            entry
+                .offset
+                .checked_add(entry.padded_size)
+                .is_some_and(|end| end <= file_len),
+            "entry of {:#x} bytes at {:#x} is past the end of {} ({file_len:#x})",
+            entry.padded_size,
+            entry.offset,
+            self.name
+        );
         let mut data = vec![0u8; usize::try_from(entry.padded_size)?];
         file.seek(SeekFrom::Start(entry.offset))?;
         file.read_exact(&mut data).with_context(|| {

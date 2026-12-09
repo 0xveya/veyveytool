@@ -101,7 +101,8 @@ fn read_bnd3_from(data: &[u8], body: &[u8], magic: &[u8]) -> Result<Vec<BinderFi
         "bad BND3 file count {count}"
     );
     r.skip(12)?; // headers end, unk18, zero
-    let mut files = Vec::with_capacity(count as usize);
+    // Each BND3 entry header is at least 16 bytes.
+    let mut files = Vec::with_capacity((count as usize).min(r.len().saturating_sub(r.pos()) / 16));
     for _ in 0..count {
         let flags = read_file_flags(r.u8()?, bit_big_endian);
         r.skip(3)?;
@@ -153,7 +154,8 @@ fn read_bnd4_from(data: &[u8], body: &[u8], magic: &[u8]) -> Result<Vec<BinderFi
     let unicode = r.u8()? != 0;
     let format = read_format(r.u8()?, bit_big_endian);
     r.skip(2 + 4 + 8)?;
-    let mut files = Vec::with_capacity(count as usize);
+    // Each BND4 entry header is at least 20 bytes.
+    let mut files = Vec::with_capacity((count as usize).min(r.len().saturating_sub(r.pos()) / 20));
     for _ in 0..count {
         let flags = read_file_flags(r.u8()?, bit_big_endian);
         r.skip(3 + 4)?;
