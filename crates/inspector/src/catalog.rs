@@ -141,6 +141,7 @@ pub struct Catalog {
     scripts: BTreeMap<u32, (String, String)>,
     /// `GOAL_*` constant -> the file that registers it (sub-goals).
     goals: BTreeMap<String, (String, String)>,
+    esd_models: BTreeSet<u32>,
     /// Attack/behavior params, read once when a model first needs them.
     pub(crate) params: std::sync::OnceLock<
         std::result::Result<std::sync::Arc<veyveytool_params::GameParams>, String>,
@@ -160,6 +161,19 @@ impl Catalog {
     pub fn open_as(title: Title, dir: &Path) -> Result<Self> {
         let source = source::open(title, dir)?;
         let (scripts, goals) = index_scripts(&*source);
+        let esd_models = source
+            .list("/ezstate/")
+            .iter()
+            .filter(|path| path.ends_with(".esd"))
+            .filter_map(|path| {
+                path.rsplit('/')
+                    .next()?
+                    .strip_prefix("ai")?
+                    .get(..4)?
+                    .parse()
+                    .ok()
+            })
+            .collect();
         let mut catalog = Self {
             title,
             dir: dir.to_path_buf(),
@@ -168,6 +182,7 @@ impl Catalog {
             diagnostics: Vec::new(),
             scripts,
             goals,
+            esd_models,
             params: Default::default(),
             #[cfg(feature = "viewer3d")]
             matbins: Default::default(),
@@ -209,6 +224,18 @@ impl Catalog {
 
     pub fn encounter(&self, id: u32) -> Option<&Enemy> {
         self.enemies.iter().find(|enemy| enemy.id == id)
+    }
+
+    /// Whether this encounter has a readable AI source in the installation index.
+    pub fn has_ai(&self, enemy: &Enemy) -> bool {
+        if self.title == Title::DarkSouls2Scholar {
+            self.esd_models.contains(&enemy.chr)
+        } else {
+            enemy
+                .battle_ids
+                .iter()
+                .any(|id| self.scripts.contains_key(id))
+        }
     }
 
     /// Search rows use the same name for ranking, display and selection.
