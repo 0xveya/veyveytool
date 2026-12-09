@@ -333,10 +333,37 @@ pub fn forward(command: Command) -> Result<bool> {
 /// Like [`forward`], returning the command's output (`Some("")` for plain
 /// actions) or `None` when no resident workspace is running.
 pub fn forward_output(command: Command) -> Result<Option<String>> {
-    let directory = directory()?;
-    let entries = match fs::read_dir(&directory) {
+    match forward_to_resident(command)? {
+        Forwarded::NoResident => Ok(None),
+        Forwarded::NoMatch => {
+            bail!("No matching attached resident. Attach the selected game/PID in veyveytool first")
+        }
+        Forwarded::Done(output) => Ok(Some(output)),
+    }
+}
+
+/// What happened to a forwarded command. Errors from [`forward_to_resident`] mean the
+/// command may or may not have run; callers must not retry or fall back after one.
+#[derive(Debug, PartialEq, Eq)]
+pub enum Forwarded {
+    /// No resident workspace is running; nothing was sent.
+    NoResident,
+    /// Residents run, but none is attached to this game/PID; nothing was sent.
+    NoMatch,
+    /// The resident ran the command and returned its output.
+    Done(String),
+}
+
+pub fn forward_to_resident(command: Command) -> Result<Forwarded> {
+    forward_in(&directory()?, command)
+}
+
+fn forward_in(directory: &std::path::Path, command: Command) -> Result<Forwarded> {
+    let entries = match fs::read_dir(directory) {
         Ok(entries) => entries,
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(None),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
+            return Ok(Forwarded::NoResident);
+        }
         Err(error) => return Err(error.into()),
     };
     let mut found = Vec::new();
@@ -368,6 +395,12 @@ pub fn forward_output(command: Command) -> Result<Option<String>> {
         );
         let endpoint: Endpoint = toml::from_str(&fs::read_to_string(&path)?)?;
         let probe = exchange(&endpoint, None, IO_TIMEOUT).with_context(|| format!("Resident {} is unreachable; no command was sent. Close its owner or remove the stale descriptor", path.display()))?;
+        if let Some(error) = probe.error {
+            bail!(
+                "Resident {} rejected the status request; no command was sent: {error}",
+                path.display()
+            );
+        }
         if probe.game.as_deref() == Some(&command.game)
             && probe.pid.is_some()
             && command.pid.is_none_or(|pid| probe.pid == Some(pid))
@@ -376,12 +409,11 @@ pub fn forward_output(command: Command) -> Result<Option<String>> {
         }
     }
     if !any {
-        return Ok(None);
+        return Ok(Forwarded::NoResident);
     }
-    ensure!(
-        !found.is_empty(),
-        "No matching attached resident. Attach the selected game/PID in veyveytool first"
-    );
+    if found.is_empty() {
+        return Ok(Forwarded::NoMatch);
+    }
     ensure!(
         found.len() == 1,
         "Multiple matching residents; supply --pid"
@@ -391,7 +423,7 @@ pub fn forward_output(command: Command) -> Result<Option<String>> {
     if let Some(error) = reply.error {
         bail!("{error}");
     }
-    Ok(Some(reply.output.unwrap_or_default()))
+    Ok(Forwarded::Done(reply.output.unwrap_or_default()))
 }
 
 /// Games and PIDs of every running resident workspace (attached or not).
@@ -475,5 +507,98 @@ mod tests {
         drop(server);
         assert!(!path.exists());
         assert!(TcpStream::connect(invalid.address).is_err());
+    }
+
+    /// A fake resident that answers each connection with the next reply in `replies`
+    /// (`None` drops the connection without answering) and counts the commands it got.
+    fn fake_resident(
+        directory: &std::path::Path,
+        replies: Vec<Option<Reply>>,
+    ) -> std::sync::Arc<std::sync::atomic::AtomicUsize> {
+        let listener = TcpListener::bind((std::net::Ipv4Addr::LOCALHOST, 0)).unwrap();
+        let endpoint = Endpoint {
+            address: listener.local_addr().unwrap(),
+            token: "t".into(),
+        };
+        fs::write(
+            directory.join(format!("resident-{}.toml", std::process::id())),
+            toml::to_string(&endpoint).unwrap(),
+        )
+        .unwrap();
+        let commands = std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(0));
+        let seen = commands.clone();
+        std::thread::spawn(move || {
+            for reply in replies {
+                let (mut stream, _) = listener.accept().unwrap();
+                let packet: Packet =
+                    toml::from_str(&read_frame(&mut stream, IO_TIMEOUT).unwrap()).unwrap();
+                if packet.command.is_some() {
+                    seen.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+                }
+                if let Some(reply) = reply {
+                    write_frame(&mut stream, &toml::to_string(&reply).unwrap()).unwrap();
+                }
+            }
+        });
+        commands
+    }
+
+    fn command() -> Command {
+        Command {
+            game: "dark-souls-1".into(),
+            pid: None,
+            name: "no-death".into(),
+            value: Some("on".into()),
+        }
+    }
+
+    #[test]
+    fn rejected_probe_is_an_error_not_a_missing_resident() {
+        let dir = tempfile::tempdir().unwrap();
+        let commands = fake_resident(
+            dir.path(),
+            vec![Some(Reply {
+                error: Some("Invalid resident credentials".into()),
+                ..Default::default()
+            })],
+        );
+        let error = forward_in(dir.path(), command()).unwrap_err().to_string();
+        assert!(error.contains("rejected the status request"), "{error}");
+        assert_eq!(commands.load(std::sync::atomic::Ordering::SeqCst), 0);
+    }
+
+    #[test]
+    fn lost_reply_after_dispatch_is_reported_once() {
+        let dir = tempfile::tempdir().unwrap();
+        let attached = Reply {
+            game: Some("dark-souls-1".into()),
+            pid: Some(42),
+            ..Default::default()
+        };
+        let commands = fake_resident(dir.path(), vec![Some(attached), None]);
+        let error = format!("{:#}", forward_in(dir.path(), command()).unwrap_err());
+        assert!(error.contains("outcome may be unknown"), "{error}");
+        assert_eq!(commands.load(std::sync::atomic::Ordering::SeqCst), 1);
+    }
+
+    #[test]
+    fn residents_for_other_games_send_nothing() {
+        let dir = tempfile::tempdir().unwrap();
+        let other = Reply {
+            game: Some("elden-ring".into()),
+            pid: Some(42),
+            ..Default::default()
+        };
+        let commands = fake_resident(dir.path(), vec![Some(other)]);
+        assert_eq!(
+            forward_in(dir.path(), command()).unwrap(),
+            Forwarded::NoMatch
+        );
+        assert_eq!(commands.load(std::sync::atomic::Ordering::SeqCst), 0);
+        let empty = tempfile::tempdir().unwrap();
+        assert_eq!(
+            forward_in(empty.path(), command()).unwrap(),
+            Forwarded::NoResident
+        );
     }
 }

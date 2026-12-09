@@ -96,15 +96,16 @@ pub fn run_any(games: &[Game], pid: Option<u32>, name: &str, value: Option<Strin
         .filter(|game| commands(*game).get_command(name).is_some())
         .collect();
     for game in &games {
-        if crate::ipc::forward(crate::ipc::Command {
+        // Only "nothing was sent" moves on to the next game or a direct attach; a
+        // failed or unanswered command may have run, so it is reported, not retried.
+        match crate::ipc::forward_to_resident(crate::ipc::Command {
             game: crate::route::game_id(*game).into(),
             pid,
             name: name.into(),
             value: value.clone(),
-        })
-        .unwrap_or(false)
-        {
-            return Ok(());
+        })? {
+            crate::ipc::Forwarded::Done(_) => return Ok(()),
+            crate::ipc::Forwarded::NoResident | crate::ipc::Forwarded::NoMatch => {}
         }
     }
     attached::refresh_processes();
