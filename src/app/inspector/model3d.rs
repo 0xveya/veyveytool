@@ -72,6 +72,17 @@ impl View3d {
         }
     }
 
+    fn zoom_at(&mut self, steps: f32, at: Point<Pixels>) {
+        let b = *self.bounds.borrow();
+        self.camera.zoom_at(
+            steps,
+            f32::from(at.x - b.origin.x),
+            f32::from(at.y - b.origin.y),
+            f32::from(b.size.width),
+            f32::from(b.size.height),
+        );
+    }
+
     /// Frame the model (Blender's Home / numpad period).
     fn frame(&mut self, model: &Model) {
         let fit = Camera::fit(model.rig.bounds(&self.overlay.masks));
@@ -545,15 +556,7 @@ impl Desktop {
                 MouseButton::Left,
                 cx.listener(|this, e: &MouseDownEvent, window, cx| {
                     this.inspector.view3d.focus_in(window, cx);
-                    let kind = if e.modifiers.shift && !e.modifiers.alt {
-                        this.place_player(e.position);
-                        cx.notify();
-                        Drag::Place
-                    } else {
-                        // Plain or Alt+drag orbits (Blender's emulate-3-button mouse).
-                        Drag::Navigate
-                    };
-                    this.inspector.view3d.drag = Some((e.position, kind));
+                    this.inspector.view3d.drag = Some((e.position, Drag::Navigate));
                 }),
             )
             .on_mouse_down(
@@ -577,15 +580,24 @@ impl Desktop {
             )
             .on_mouse_up(
                 MouseButton::Left,
-                cx.listener(|this, _: &MouseUpEvent, _, _| this.inspector.view3d.drag = None),
+                cx.listener(|this, _: &MouseUpEvent, _, cx| {
+                    this.inspector.view3d.drag = None;
+                    cx.notify();
+                }),
             )
             .on_mouse_up(
                 MouseButton::Middle,
-                cx.listener(|this, _: &MouseUpEvent, _, _| this.inspector.view3d.drag = None),
+                cx.listener(|this, _: &MouseUpEvent, _, cx| {
+                    this.inspector.view3d.drag = None;
+                    cx.notify();
+                }),
             )
             .on_mouse_up(
                 MouseButton::Right,
-                cx.listener(|this, _: &MouseUpEvent, _, _| this.inspector.view3d.drag = None),
+                cx.listener(|this, _: &MouseUpEvent, _, cx| {
+                    this.inspector.view3d.drag = None;
+                    cx.notify();
+                }),
             )
             .on_mouse_move(cx.listener(|this, e: &MouseMoveEvent, _, cx| {
                 let v = &mut this.inspector.view3d;
@@ -608,7 +620,7 @@ impl Desktop {
                         v.camera
                             .pan(dx, dy, f32::from(v.bounds.borrow().size.height))
                     }
-                    Drag::Navigate if e.modifiers.control => v.camera.zoom(-dy / 20.),
+                    Drag::Navigate if e.modifiers.control => v.zoom_at(-dy / 20., e.position),
                     Drag::Navigate => v.camera.orbit(dx, dy),
                 }
                 cx.notify();
@@ -617,16 +629,22 @@ impl Desktop {
                 let d = e.delta.pixel_delta(px(16.));
                 let (dx, dy) = (f32::from(d.x), f32::from(d.y));
                 let v = &mut this.inspector.view3d;
-                // Blender: wheel zooms, Ctrl+wheel pans sideways, Shift+wheel up/down.
                 if e.modifiers.control {
-                    v.camera
-                        .pan(dy, 0.0, f32::from(v.bounds.borrow().size.height));
+                    v.zoom_at(dy / 40., e.position);
                 } else if e.modifiers.shift {
                     v.camera
                         .pan(dx, dy, f32::from(v.bounds.borrow().size.height));
+                } else if e.delta.precise() {
+                    v.camera.orbit(dx * 0.35, dy * 0.35);
                 } else {
-                    v.camera.zoom(dy / 40.);
+                    v.zoom_at(dy / 40., e.position);
                 }
+                cx.stop_propagation();
+                cx.notify();
+            }))
+            .on_pinch(cx.listener(|this, e: &PinchEvent, _, cx| {
+                this.inspector.view3d.zoom_at(e.delta * 10.0, e.position);
+                cx.stop_propagation();
                 cx.notify();
             }))
             .on_key_down(cx.listener(move |this, e: &KeyDownEvent, _, cx| {

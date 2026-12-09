@@ -514,19 +514,30 @@ impl Camera {
     }
 
     pub fn zoom(&mut self, steps: f32) {
-        self.distance = (self.distance * (1.0 - steps * 0.1)).clamp(0.5, 300.0);
+        self.distance = (self.distance * (-steps * 0.1).exp()).clamp(0.5, 300.0);
+    }
+
+    /// Zoom around the cursor's point on the target plane.
+    pub fn zoom_at(&mut self, steps: f32, x: f32, y: f32, width: f32, height: f32) {
+        let old_distance = self.distance;
+        self.zoom(steps);
+        let forward = (self.target - self.eye()).normalize_or_zero();
+        let right = Vec3::new(self.yaw.cos(), 0.0, -self.yaw.sin());
+        let up = right.cross(forward);
+        let half = (old_distance - self.distance) * (self.fov * 0.5).tan();
+        let nx = 2.0 * x / width.max(1.0) - 1.0;
+        let ny = 1.0 - 2.0 * y / height.max(1.0);
+        self.target += (right * nx * width / height.max(1.0) + up * ny) * half;
     }
 
     /// Move the target in the view plane by screen pixels.
     pub fn pan(&mut self, dx: f32, dy: f32, height: f32) {
         let eye = self.eye();
         let forward = (self.target - eye).normalize_or_zero();
-        let right = forward.cross(Vec3::Y).normalize_or_zero();
+        let right = Vec3::new(self.yaw.cos(), 0.0, -self.yaw.sin());
         let up = right.cross(forward);
         let scale = self.distance * (self.fov * 0.5).tan() * 2.0 / height.max(1.0);
-        // The view mirrors Z, so world X/Z offsets flip in Z.
-        let delta = (-right * dx + up * dy) * scale;
-        self.target += Vec3::new(delta.x, delta.y, -delta.z);
+        self.target += (-right * dx + up * dy) * scale;
     }
 }
 
