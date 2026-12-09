@@ -943,30 +943,31 @@ impl Desktop {
                             .icon(icon(glyph).size(px(14.)))
                             .accessibility_label(format!("{what} {name}"))
                     };
-                // Enter applies; the Set button only appears once there is a
-                // draft, and keeps its space so nothing shifts while typing.
                 // Enter applies; once there is a draft a check button appears
                 // inside the field, so the row never reserves or shifts space.
-                let input = input.small().when(dirty && ready, |input| {
-                    input.suffix(
-                        self.button(
-                            format!("apply-{index}"),
-                            "",
-                            Action::Control(context, index, false),
-                            true,
-                            cx,
+                let input = input.small().when(stat, |input| input.text_center()).when(
+                    dirty && ready,
+                    |input| {
+                        input.suffix(
+                            self.button(
+                                format!("apply-{index}"),
+                                "",
+                                Action::Control(context, index, false),
+                                true,
+                                cx,
+                            )
+                            .ghost()
+                            .xsmall()
+                            .icon(
+                                icon("check")
+                                    .size(px(14.))
+                                    .text_color(rgb(self.appearance.accent())),
+                            )
+                            .accessibility_label(format!("Apply {name}"))
+                            .tooltip("Apply · Enter"),
                         )
-                        .ghost()
-                        .xsmall()
-                        .icon(
-                            icon("check")
-                                .size(px(14.))
-                                .text_color(rgb(self.appearance.accent())),
-                        )
-                        .accessibility_label(format!("Apply {name}"))
-                        .tooltip("Apply · Enter"),
-                    )
-                });
+                    },
+                );
                 let mut line = row()
                     .ml_auto()
                     .gap_1()
