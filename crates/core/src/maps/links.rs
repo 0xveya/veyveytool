@@ -136,7 +136,7 @@ pub fn resolve(games: &[GameEdition], query: &str) -> Option<Target> {
                     let hit = if exact {
                         place.name.to_lowercase() == lower
                     } else {
-                        crate::search::fuzzy_matches(&place.name, query)
+                        contains_words(&place.name, query)
                     };
                     // Prefer bosses/bonfires over landmarks sharing a name.
                     let rank = place.name.len()
@@ -161,9 +161,11 @@ pub fn resolve(games: &[GameEdition], query: &str) -> Option<Target> {
                 let hit = if exact {
                     name.to_lowercase() == lower
                 } else {
-                    crate::search::fuzzy_matches(name, query)
+                    contains_words(name, query)
                 };
-                let rank = name.len() + 4;
+                // Map places win over catalog items that merely contain the name
+                // (`[[Margit]]` is the boss, not Margit's Shackle).
+                let rank = name.len() + 32;
                 if hit && best.as_ref().is_none_or(|(r, _)| rank < *r) {
                     best = Some((
                         rank,
@@ -181,6 +183,22 @@ pub fn resolve(games: &[GameEdition], query: &str) -> Option<Target> {
         }
     }
     None
+}
+
+/// Every word of `query` appears in `name` (case and punctuation ignored). Links
+/// need this stricter test than search's letter-subsequence matching, or a typo
+/// silently links to an unrelated item.
+fn contains_words(name: &str, query: &str) -> bool {
+    let words = |text: &str| -> String {
+        text.chars()
+            .flat_map(char::to_lowercase)
+            .map(|c| if c.is_alphanumeric() { c } else { ' ' })
+            .collect()
+    };
+    let name = words(name);
+    let query = words(query);
+    let mut parts = query.split_whitespace().peekable();
+    parts.peek().is_some() && parts.all(|word| name.contains(word))
 }
 
 /// Parse and resolve every link in `text`.
@@ -225,7 +243,7 @@ pub fn suggest(games: &[GameEdition], query: &str, limit: usize) -> Vec<Target> 
     for game in games {
         if let Ok(pack) = library::schematic(*game) {
             for place in &pack.places {
-                if query.trim().is_empty() || crate::search::fuzzy_matches(&place.name, query) {
+                if query.trim().is_empty() || contains_words(&place.name, query) {
                     found.push(place_target(*game, pack, place));
                 }
             }
@@ -233,7 +251,7 @@ pub fn suggest(games: &[GameEdition], query: &str, limit: usize) -> Vec<Target> 
         let backend = game.backend();
         if backend != Game::Bloodborne && !query.trim().is_empty() {
             for (index, name) in items(backend).iter().enumerate() {
-                if crate::search::fuzzy_matches(name, query) {
+                if contains_words(name, query) {
                     found.push(Target::Item {
                         game: backend,
                         index,
@@ -275,5 +293,21 @@ mod tests {
         );
         assert!(found[3].target.is_none());
         assert!(!suggest(&games, "firelink", 5).is_empty());
+    }
+
+    #[test]
+    fn partial_links_need_every_word() {
+        let games = [GameEdition::EldenRing];
+        let margit = resolve(&games, "Margit");
+        assert!(
+            matches!(&margit, Some(Target::Place { kind, name, .. }) if kind == "boss" && name.contains("Margit")),
+            "{margit:?}"
+        );
+        assert!(matches!(
+            resolve(&games, "Margit's Shackle"),
+            Some(Target::Item { .. })
+        ));
+        // Letters of "boss margit" appear in order in many item names; that is not a link.
+        assert!(resolve(&games, "boss:Margit").is_none());
     }
 }
