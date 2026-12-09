@@ -106,6 +106,40 @@ pub(super) struct Geometry {
     max: [f32; 2],
     /// Linked destinations by place index, for map membership and coordinates.
     anchors: Vec<(usize, maps::warp::Destination)>,
+    /// Boss places the pack doesn't link, matched by name to a Travel boss warp.
+    boss_warps: HashMap<usize, String>,
+}
+
+/// Boss places without a warp link whose name matches exactly one Travel boss warp.
+fn boss_warps(
+    pack: &MapPack,
+    destinations: &HashMap<String, maps::warp::Destination>,
+) -> HashMap<usize, String> {
+    // "Lud and Zallen" and "Lud & Zallen" are the same boss.
+    let key = |name: &str| -> String {
+        name.split(|c: char| !c.is_alphanumeric())
+            .filter(|w| !w.is_empty() && !w.eq_ignore_ascii_case("and"))
+            .flat_map(|w| w.chars().flat_map(char::to_lowercase))
+            .collect()
+    };
+    let mut by_name: HashMap<String, Vec<&str>> = HashMap::new();
+    for destination in destinations.values() {
+        if destination.kind == maps::warp::DestinationKind::Boss {
+            by_name
+                .entry(key(&destination.name))
+                .or_default()
+                .push(&destination.id);
+        }
+    }
+    pack.places
+        .iter()
+        .enumerate()
+        .filter(|(_, p)| p.warp.is_none() && p.kind == "boss")
+        .filter_map(|(i, p)| match by_name.get(&key(&p.name))?.as_slice() {
+            [only] => Some((i, (*only).to_owned())),
+            _ => None,
+        })
+        .collect()
 }
 
 fn world(pack: &MapPack, space: &str, p: [f64; 3]) -> [f32; 2] {
@@ -219,6 +253,7 @@ impl Geometry {
                 _ => None,
             })
             .collect();
+        let boss_warps = boss_warps(pack, &destinations);
         Ok(Self {
             game,
             pack,
@@ -228,6 +263,17 @@ impl Geometry {
             min,
             max,
             anchors,
+            boss_warps,
+        })
+    }
+
+    /// Where a place warps to: its own link, or the Travel boss warp of the same name.
+    fn warp(&self, index: usize) -> Option<WarpTarget> {
+        let place = self.pack.places.get(index)?;
+        place.warp.clone().or_else(|| {
+            self.boss_warps.get(&index).map(|id| WarpTarget::Catalog {
+                destination_id: id.clone(),
+            })
         })
     }
 
@@ -876,8 +922,7 @@ impl Desktop {
                 let Some(geometry) = self.geometry(game) else {
                     return;
                 };
-                let Some(target) = geometry.pack.places.get(index).and_then(|p| p.warp.clone())
-                else {
+                let Some(target) = geometry.warp(index) else {
                     return;
                 };
                 match self
@@ -2134,8 +2179,9 @@ impl Desktop {
                         ),
                 ),
         );
-        if place.warp.is_some() {
-            let ready = attached_here && self.ready();
+        let warp = geometry.warp(index).is_some();
+        if warp || place.kind == "boss" {
+            let ready = warp && attached_here && self.ready();
             body = body.child(
                 self.button(
                     format!("map-warp-{game:?}-{index}"),
@@ -2147,7 +2193,9 @@ impl Desktop {
                 .primary()
                 .icon(icon("travel"))
                 .w_full()
-                .tooltip(if ready {
+                .tooltip(if !warp {
+                    "Travel has no warp to this boss"
+                } else if ready {
                     "Uses the travel warp for this location"
                 } else {
                     "Attach to the game to warp"
@@ -2471,4 +2519,48 @@ pub(super) enum LinkTarget {
 pub(super) enum ScopeTarget {
     Workspace(u64),
     MapInstance(u64),
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{GameEdition, Geometry, WarpTarget};
+
+    #[test]
+    fn boss_places_reuse_travel_boss_warps() {
+        let mut gained = 0;
+        for game in [
+            GameEdition::DarkSoulsRemastered,
+            GameEdition::DarkSouls2Scholar,
+            GameEdition::DarkSouls3,
+            GameEdition::EldenRing,
+        ] {
+            let Ok(geometry) = Geometry::build(game) else {
+                continue;
+            };
+            let bosses = geometry
+                .pack
+                .places
+                .iter()
+                .filter(|p| p.kind == "boss")
+                .count();
+            let linked = geometry
+                .pack
+                .places
+                .iter()
+                .filter(|p| p.kind == "boss" && p.warp.is_some())
+                .count();
+            println!(
+                "{game:?}: {bosses} bosses, {linked} linked, {} matched by name",
+                geometry.boss_warps.len()
+            );
+            gained += geometry.boss_warps.len();
+            for (index, id) in &geometry.boss_warps {
+                assert!(matches!(
+                    geometry.warp(*index),
+                    Some(WarpTarget::Catalog { destination_id }) if &destination_id == id
+                ));
+            }
+        }
+        assert!(gained > 0);
+    }
 }
