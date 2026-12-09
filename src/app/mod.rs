@@ -114,6 +114,8 @@ impl AssetSource for Assets {
 
 #[derive(Clone)]
 enum Action {
+    #[cfg(feature = "inspector")]
+    GameFolder(inspector::FolderAction),
     Go(Destination),
     Pin(PinEdit),
     EditPins,
@@ -1527,6 +1529,8 @@ impl Desktop {
                 self.hotkeys_active = !remove;
                 self.restart_hotkey_listener(cx);
             }
+            #[cfg(feature = "inspector")]
+            Action::GameFolder(action) => self.folder_action(action, window, cx),
             Action::OpenShortcutSettings => {
                 if let Err(error) =
                     veyveytool_core::desktop_hotkeys::open_settings(self.desktop_kind)

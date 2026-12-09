@@ -739,9 +739,12 @@ impl Desktop {
                     .when(wide, |s| s.vertical_scrollbar(&shortcuts_scroll))
                     .child(keys),
             );
-        let mut controls = column()
-            .gap_4()
-            .when(wide, |s| s.min_h(px(height)))
+        let mut controls = column().gap_4().when(wide, |s| s.min_h(px(height)));
+        #[cfg(feature = "inspector")]
+        {
+            controls = controls.child(self.game_folders_view(window, cx));
+        }
+        controls = controls
             .child(appearance)
             .child(self.hotkeys_view(window, cx))
             .child(self.startup_spawn_view(scroll.clone(), cx).flex_1());
@@ -2467,7 +2470,7 @@ impl Desktop {
 }
 
 impl Desktop {
-    fn settings_anchor(
+    pub(super) fn settings_anchor(
         &self,
         name: &'static str,
         scroll: ScrollHandle,

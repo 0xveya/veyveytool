@@ -87,19 +87,13 @@ impl Title {
         Self::ALL.into_iter().find(|t| has_ci(dir, t.exe()))
     }
 
-    /// Installed copies found in Steam libraries.
+    /// All Steam copies. Use `discover` to retain diagnostics too.
     pub fn installed() -> Vec<(Self, PathBuf)> {
-        let mut out = Vec::new();
-        for library in steam_libraries() {
-            for title in Self::ALL {
-                let dir = library.join("steamapps/common").join(title.steam_folder());
-                if has_ci(&dir, title.exe()) && !out.iter().any(|(t, _)| *t == title) {
-                    out.push((title, dir));
-                }
-            }
-        }
-        out.sort();
-        out
+        discover()
+            .installations
+            .into_iter()
+            .map(|install| (install.edition, install.root))
+            .collect()
     }
 }
 
@@ -113,8 +107,12 @@ fn has_ci(dir: &Path, name: &str) -> bool {
     })
 }
 
-/// Steam library roots from `libraryfolders.vdf` on Linux, Windows and macOS.
+/// Steam library roots. Use `discover` when diagnostics must be presented.
 pub fn steam_libraries() -> Vec<PathBuf> {
+    discover_libraries(steam_roots()).0
+}
+
+fn steam_roots() -> Vec<PathBuf> {
     let mut roots = Vec::new();
     if let Some(home) = dirs::home_dir() {
         roots.push(home.join(".local/share/Steam"));
@@ -122,21 +120,226 @@ pub fn steam_libraries() -> Vec<PathBuf> {
         roots.push(home.join(".var/app/com.valvesoftware.Steam/.local/share/Steam"));
         roots.push(home.join("Library/Application Support/Steam"));
     }
-    roots.push(PathBuf::from(r"C:\Program Files (x86)\Steam"));
-    roots.push(PathBuf::from(r"C:\Program Files\Steam"));
-    let mut libraries: Vec<PathBuf> = Vec::new();
-    for root in roots {
-        let vdf = root.join("steamapps").join("libraryfolders.vdf");
-        let Ok(text) = std::fs::read_to_string(&vdf) else {
+    if cfg!(windows) {
+        roots.push(PathBuf::from(r"C:\Program Files (x86)\Steam"));
+        roots.push(PathBuf::from(r"C:\Program Files\Steam"));
+    }
+    roots
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub enum InstallationSource {
+    Steam,
+    Manual,
+}
+impl InstallationSource {
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Steam => "Steam",
+            Self::Manual => "Manual",
+        }
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct Installation {
+    pub id: String,
+    pub edition: Title,
+    pub root: PathBuf,
+    pub source: InstallationSource,
+    pub label: String,
+}
+
+impl Installation {
+    fn new(edition: Title, root: PathBuf, source: InstallationSource) -> Self {
+        let id = format!("{}:{}:{}", edition.short(), source.label(), root.display());
+        Self {
+            id,
+            edition,
+            root,
+            source,
+            label: edition.label().into(),
+        }
+    }
+
+    /// Run on a worker: canonicalizes and validates a manually selected folder.
+    pub fn manual(edition: Title, root: &Path) -> anyhow::Result<Self> {
+        validate(edition, root)?;
+        let root = root
+            .canonicalize()
+            .map_err(|error| anyhow::anyhow!("Cannot open {}: {error}", root.display()))?;
+        Ok(Self::new(edition, root, InstallationSource::Manual))
+    }
+}
+
+pub fn validate(edition: Title, root: &Path) -> anyhow::Result<()> {
+    let entries = std::fs::read_dir(root)
+        .map_err(|error| anyhow::anyhow!("Cannot read game folder {}: {error}", root.display()))?;
+    for entry in entries {
+        let entry = entry.map_err(|error| {
+            anyhow::anyhow!("Cannot read game folder {}: {error}", root.display())
+        })?;
+        if entry
+            .file_name()
+            .to_str()
+            .is_some_and(|name| name.eq_ignore_ascii_case(edition.exe()))
+            && entry.file_type()?.is_file()
+        {
+            return Ok(());
+        }
+    }
+    anyhow::bail!("No {} in that folder", edition.exe())
+}
+
+#[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
+#[serde(default)]
+pub struct InstallationConfig {
+    pub version: u32,
+    pub manual: Vec<Installation>,
+    pub hidden: Vec<String>,
+    pub selected: std::collections::BTreeMap<Title, String>,
+    pub active: std::collections::BTreeMap<String, Title>,
+}
+impl Default for InstallationConfig {
+    fn default() -> Self {
+        Self {
+            version: 1,
+            manual: Vec::new(),
+            hidden: Vec::new(),
+            selected: Default::default(),
+            active: Default::default(),
+        }
+    }
+}
+impl InstallationConfig {
+    pub fn choose<'a>(
+        &self,
+        discovery: &'a Discovery,
+        edition: Title,
+    ) -> anyhow::Result<&'a Installation> {
+        let mut available = discovery
+            .installations
+            .iter()
+            .filter(|install| install.edition == edition);
+        if let Some(selected) = self.selected.get(&edition) {
+            return available.find(|install| &install.id == selected).ok_or_else(|| anyhow::anyhow!("Selected {} folder is unavailable. Choose a folder in Settings → Game folders", edition.label()));
+        }
+        match (available.next(), available.next()) {
+            (Some(install), None) => Ok(install),
+            (Some(_), Some(_)) => anyhow::bail!(
+                "Choose a {} installation in Settings → Game folders, or pass its folder path",
+                edition.label()
+            ),
+            _ => anyhow::bail!(
+                "Choose a {} folder in Settings → Game folders.{}{}",
+                edition.label(),
+                if discovery.diagnostics.is_empty() {
+                    ""
+                } else {
+                    "\n"
+                },
+                discovery.diagnostics.join("\n")
+            ),
+        }
+    }
+
+    pub fn merge(&self, discovery: &mut Discovery) {
+        discovery
+            .installations
+            .retain(|install| !self.hidden.contains(&install.id));
+        discovery.installations.extend(self.manual.clone());
+        discovery
+            .installations
+            .sort_by(|a, b| (&a.edition, &a.root, &a.id).cmp(&(&b.edition, &b.root, &b.id)));
+        discovery.installations.dedup_by(|a, b| a.id == b.id);
+    }
+}
+
+#[derive(Clone, Debug, Default)]
+pub struct Discovery {
+    pub installations: Vec<Installation>,
+    pub diagnostics: Vec<String>,
+}
+
+pub fn discover() -> Discovery {
+    discover_in(steam_roots())
+}
+
+fn discover_in(roots: Vec<PathBuf>) -> Discovery {
+    let (libraries, diagnostics) = discover_libraries(roots);
+    let mut discovery = Discovery {
+        diagnostics,
+        ..Default::default()
+    };
+    for library in libraries {
+        let common = library.join("steamapps/common");
+        if let Err(error) = std::fs::read_dir(&common) {
+            discovery.diagnostics.push(format!(
+                "Cannot read Steam library {}: {error}",
+                common.display()
+            ));
             continue;
-        };
+        }
+        for edition in Title::ALL {
+            let root = common.join(edition.steam_folder());
+            match std::fs::metadata(&root) {
+                Ok(_) => match validate(edition, &root) {
+                    Ok(()) => discovery.installations.push(Installation::new(
+                        edition,
+                        root.canonicalize().unwrap_or(root),
+                        InstallationSource::Steam,
+                    )),
+                    Err(error) => discovery
+                        .diagnostics
+                        .push(format!("{}: {error:#}", root.display())),
+                },
+                Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
+                Err(error) => discovery
+                    .diagnostics
+                    .push(format!("Cannot read {}: {error}", root.display())),
+            }
+        }
+    }
+    discovery.installations.sort_by(|a, b| a.id.cmp(&b.id));
+    discovery.installations.dedup_by(|a, b| a.id == b.id);
+    discovery
+}
+
+fn discover_libraries(roots: Vec<PathBuf>) -> (Vec<PathBuf>, Vec<String>) {
+    let mut libraries = Vec::new();
+    let mut diagnostics = Vec::new();
+    for root in roots {
+        match std::fs::metadata(&root) {
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => continue,
+            Err(error) => {
+                diagnostics.push(format!(
+                    "Cannot read Steam folder {}: {error}",
+                    root.display()
+                ));
+                continue;
+            }
+            Ok(_) => {}
+        }
         let root = root.canonicalize().unwrap_or(root);
         if !libraries.contains(&root) {
-            libraries.push(root);
+            libraries.push(root.clone());
         }
+        let vdf = root.join("steamapps/libraryfolders.vdf");
+        let text = match std::fs::read_to_string(&vdf) {
+            Ok(text) => text,
+            Err(error) => {
+                diagnostics.push(format!(
+                    "Cannot read Steam library list {}: {error}",
+                    vdf.display()
+                ));
+                continue;
+            }
+        };
+        let mut paths = 0;
         for line in text.lines() {
-            let parts: Vec<&str> = line.split('"').collect();
+            let parts: Vec<_> = line.split('"').collect();
             if parts.len() >= 4 && parts[1] == "path" {
+                paths += 1;
                 let path = PathBuf::from(parts[3].replace("\\\\", "\\"));
                 let path = path.canonicalize().unwrap_or(path);
                 if !libraries.contains(&path) {
@@ -144,7 +347,86 @@ pub fn steam_libraries() -> Vec<PathBuf> {
                 }
             }
         }
+        if paths == 0 {
+            diagnostics.push(format!("No library paths in {}", vdf.display()));
+        }
     }
-    libraries.retain(|l| l.exists());
-    libraries
+    (libraries, diagnostics)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn discovers_each_copy_and_retains_unavailable_library_diagnostics() -> anyhow::Result<()> {
+        let temp = tempfile::tempdir()?;
+        let roots: Vec<_> = ["steam-a", "steam-b"]
+            .map(|name| temp.path().join(name))
+            .into();
+        let missing = temp.path().join("unmounted-drive");
+        for root in &roots {
+            let game = root
+                .join("steamapps/common")
+                .join(Title::DarkSoulsRemastered.steam_folder());
+            std::fs::create_dir_all(&game)?;
+            std::fs::write(game.join(Title::DarkSoulsRemastered.exe()), [])?;
+            std::fs::write(
+                root.join("steamapps/libraryfolders.vdf"),
+                format!(
+                    "\"path\" \"{}\"\n\"path\" \"{}\"",
+                    root.display(),
+                    missing.display()
+                ),
+            )?;
+        }
+        let found = discover_in(roots.clone());
+        assert_eq!(found.installations.len(), 2);
+        assert_ne!(found.installations[0].id, found.installations[1].id);
+        let mut config = InstallationConfig::default();
+        assert!(config.choose(&found, Title::DarkSoulsRemastered).is_err());
+        config.selected.insert(
+            Title::DarkSoulsRemastered,
+            found.installations[1].id.clone(),
+        );
+        assert_eq!(
+            config.choose(&found, Title::DarkSoulsRemastered)?.id,
+            found.installations[1].id
+        );
+
+        assert!(
+            found
+                .diagnostics
+                .iter()
+                .any(|message| message.contains("unmounted-drive")
+                    && message.contains("Cannot read Steam library"))
+        );
+        let manual =
+            Installation::manual(Title::DarkSoulsRemastered, &found.installations[0].root)?;
+        assert_ne!(manual.id, found.installations[0].id);
+        let mut merged = found.clone();
+        InstallationConfig {
+            manual: vec![manual.clone()],
+            ..Default::default()
+        }
+        .merge(&mut merged);
+        assert_eq!(merged.installations.len(), 3);
+        assert_eq!(
+            validate(Title::DarkSoulsRemastered, temp.path())
+                .unwrap_err()
+                .to_string(),
+            "No DarkSoulsRemastered.exe in that folder"
+        );
+        // A directory in place of the VDF gives a real read failure on all platforms.
+        let vdf = roots[0].join("steamapps/libraryfolders.vdf");
+        std::fs::remove_file(&vdf)?;
+        std::fs::create_dir(&vdf)?;
+        assert!(
+            discover_in(vec![roots[0].clone()])
+                .diagnostics
+                .iter()
+                .any(|message| message.contains("Cannot read Steam library list"))
+        );
+        Ok(())
+    }
 }

@@ -3,6 +3,8 @@
 //! strategy notes on the boss, its acts and attacks. Acts link to the act
 //! names and the act-repeat practice of the Target view.
 mod fight;
+mod installations;
+pub(super) use installations::FolderAction;
 mod graph;
 mod lua;
 #[cfg(feature = "viewer3d")]
@@ -51,6 +53,7 @@ pub(super) enum Load<T> {
 }
 
 pub(super) struct InspectorState {
+    installations: installations::State,
     generation: u64,
     catalogs: HashMap<Title, Load<Arc<Catalog>>>,
     selected: HashMap<Title, u32>,
@@ -107,6 +110,7 @@ pub(super) struct InspectorState {
 impl Default for InspectorState {
     fn default() -> Self {
         Self {
+            installations: Default::default(),
             generation: 0,
             catalogs: HashMap::new(),
             selected: HashMap::new(),
@@ -156,9 +160,11 @@ impl Default for InspectorState {
 impl InspectorState {
     /// Whether a note field has keyboard focus (plain-key shortcuts must not fire).
     pub(super) fn typing(&self, window: &Window, cx: &App) -> bool {
-        self.inputs
-            .values()
-            .any(|e| e.state.read(cx).focus_handle(cx).is_focused(window))
+        self.installations.typing(window, cx)
+            || self
+                .inputs
+                .values()
+                .any(|e| e.state.read(cx).focus_handle(cx).is_focused(window))
             || self
                 .body
                 .values()
@@ -233,7 +239,14 @@ enum Draft {
 
 impl Desktop {
     fn inspector_title(&self, context: FeatureContext) -> Option<Title> {
-        title_of(context.game)
+        let title = title_of(context.game)?;
+        self.inspector
+            .installations
+            .config
+            .active
+            .get(title.short())
+            .copied()
+            .or(Some(title))
     }
 
     fn ensure_notes(&mut self) {
@@ -267,20 +280,31 @@ impl Desktop {
         if self.inspector.catalogs.contains_key(&title) {
             return;
         }
+        self.ensure_installations(cx);
+        if !self.inspector.installations.ready {
+            return;
+        }
+        let Some(install) = self.chosen_installation(title) else {
+            let diagnostics = self.inspector.installations.found.diagnostics.join("\n");
+            self.inspector.catalogs.insert(
+                title,
+                Load::Failed(format!(
+                    "Choose a {} folder in Settings → Game folders.{}{}",
+                    title.label(),
+                    if diagnostics.is_empty() { "" } else { "\n" },
+                    diagnostics
+                )),
+            );
+            return;
+        };
         self.inspector.catalogs.insert(title, Load::Loading);
         let generation = self.inspector.generation;
         cx.spawn(async move |this, cx| {
             let result = cx
                 .background_executor()
                 .spawn(async move {
-                    let dir = Title::installed()
-                        .into_iter()
-                        .find(|(t, _)| *t == title)
-                        .map(|(_, dir)| dir)
-                        .ok_or_else(|| {
-                            anyhow::anyhow!("{} was not found in any Steam library", title.label())
-                        })?;
-                    Catalog::open_as(title, &dir)
+                    veyveytool_inspector::validate(title, &install.root)?;
+                    Catalog::open_as(title, &install.root)
                 })
                 .await;
             let _ = this.update(cx, |this, cx| {
@@ -665,25 +689,7 @@ impl Desktop {
                     }
                 }
             }
-            A::Reload(title) => {
-                self.inspector.generation += 1;
-                #[cfg(feature = "viewer3d")]
-                {
-                    self.inspector.view3d = View3d::default();
-                }
-                self.inspector
-                    .flow_geometry
-                    .retain(|key, _| key.title != title);
-                self.inspector.graph_views.clear();
-                self.inspector.tree_geometry.clear();
-                self.inspector.lua.clear();
-                self.inspector.tree_cache = None;
-                self.inspector.fight_cache = None;
-                self.inspector.fights.retain(|(t, _, _), _| *t != title);
-                self.inspector.catalogs.remove(&title);
-                self.inspector.data.retain(|(t, _), _| *t != title);
-                self.ensure_catalog(title, cx);
-            }
+            A::Reload(title) => self.invalidate_installation(title, cx),
             A::NewNote(mut targets) => {
                 if let Some(data) = title.and_then(|title| self.current(title)) {
                     targets.retain(|target| !matches!(target, NoteTarget::Boss { .. }));
@@ -1009,6 +1015,7 @@ impl Desktop {
                 return column()
                     .p_3()
                     .gap_2()
+                    .child(self.installation_selector(title, cx))
                     .child(muted(error.clone()))
                     .child(
                         self.button(
@@ -1118,6 +1125,7 @@ impl Desktop {
             .clone();
         column()
             .size_full()
+            .child(self.installation_selector(title, cx))
             .child(
                 row()
                     .flex_shrink_0()

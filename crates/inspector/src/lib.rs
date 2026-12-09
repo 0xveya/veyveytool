@@ -17,7 +17,10 @@ mod title;
 
 pub use catalog::{Act, Catalog, Enemy, EnemyData, Script, SearchMatch, act_number};
 pub use source::Source;
-pub use title::{Title, steam_libraries};
+pub use title::{
+    Discovery, Installation, InstallationConfig, InstallationSource, Title, discover,
+    steam_libraries, validate,
+};
 pub use veyveytool_fight::{self as fight, Fight, Situation};
 pub use veyveytool_luadec::{self as luadec, Attack, FunctionView, Graph};
 pub use veyveytool_tae::{self as tae, describe};

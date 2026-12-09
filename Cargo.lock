@@ -7949,6 +7949,7 @@ dependencies = [
  "anyhow",
  "dirs 6.0.0",
  "serde",
+ "tempfile",
  "veyveytool-esd",
  "veyveytool-fight",
  "veyveytool-formats",

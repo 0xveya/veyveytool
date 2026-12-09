@@ -32,3 +32,6 @@ veyveytool-havok = { path = "../havok", optional = true }
 veyveytool-morpheme = { path = "../morpheme", optional = true }
 veyveytool-textures = { path = "../textures", optional = true }
 veyveytool-params = { path = "../params", default-features = false }
+
+[dev-dependencies]
+tempfile = "3"

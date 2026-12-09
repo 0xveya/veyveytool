@@ -65,12 +65,28 @@ pub fn catalog(game: &str) -> Result<Catalog> {
     if path.is_dir() {
         return Catalog::open(&path);
     }
-    let title = Title::from_short(game).with_context(|| format!("unknown game {game:?}"))?;
-    let (_, dir) = Title::installed()
-        .into_iter()
-        .find(|(t, _)| *t == title)
-        .with_context(|| format!("{} is not installed in a Steam library", title.label()))?;
-    Catalog::open_as(title, &dir)
+    let mut title = Title::from_short(game).with_context(|| format!("unknown game {game:?}"))?;
+    let config: veyveytool_inspector::InstallationConfig =
+        veyveytool_core::config::load("installations.toml")?;
+    anyhow::ensure!(
+        config.version == 1,
+        "Unsupported installations.toml version {}",
+        config.version
+    );
+    title = config
+        .active
+        .get(if title == Title::DarkSoulsPtde {
+            "dsr"
+        } else {
+            title.short()
+        })
+        .copied()
+        .unwrap_or(title);
+    let mut discovery = veyveytool_inspector::discover();
+    config.merge(&mut discovery);
+    let install = config.choose(&discovery, title)?;
+    veyveytool_inspector::validate(title, &install.root)?;
+    Catalog::open_as(title, &install.root)
 }
 
 /// One boss through every loader; returns the line and whether it failed.
