@@ -4,7 +4,7 @@ use super::*;
 use veyveytool_core::desktop_hotkeys::{combination, from_keystroke};
 
 /// Which shortcut a capture field is recording.
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub(super) enum Capture {
     /// A global hotkey row in Settings.
     Global(usize),
@@ -15,12 +15,22 @@ pub(super) enum Capture {
 impl Desktop {
     /// A field that shows the shortcut and records a new one when clicked.
     pub(super) fn capture_field(
-        &self,
+        &mut self,
         id: impl Into<SharedString>,
         current: &str,
         target: Capture,
         cx: &Context<Self>,
     ) -> AnyElement {
+        let focus = self
+            .capture_fields
+            .entry(target)
+            .or_insert_with(|| cx.focus_handle().tab_stop(true))
+            .clone();
+        let error = self
+            .capture_error
+            .as_ref()
+            .filter(|(field, _)| *field == target)
+            .map(|(_, text)| text.clone());
         let recording = self.capture == Some(target);
         let accent = self.appearance.accent();
         let text = if recording {
@@ -30,8 +40,10 @@ impl Desktop {
         } else {
             current.to_string()
         };
-        div()
-            .id(id.into())
+        let id: SharedString = id.into();
+        let field = Button::new(id)
+            .track_focus(&focus)
+            .accessibility_label(format!("Shortcut: {text}"))
             .w(px(170.))
             .h(px(30.))
             .px_2()
@@ -42,7 +54,6 @@ impl Desktop {
             .border_1()
             .border_color(rgb(if recording { accent } else { BORDER }))
             .bg(rgb(if recording { HOVER } else { BG }))
-            .hover(|s| s.border_color(rgb(BORDER_STRONG)))
             .cursor_pointer()
             .text_size(px(13.))
             .text_color(rgb(if current.is_empty() || recording {
@@ -55,21 +66,26 @@ impl Desktop {
             } else {
                 "monospace"
             })
-            .child(text)
-            .tooltip(|window, cx| {
-                gpui::component::tooltip::Tooltip::new(
-                    "Click, then press the shortcut. Backspace clears it.",
-                )
-                .build(window, cx)
-            })
+            .label(text)
+            .tooltip("Click or press Enter/Space, then press the shortcut. Backspace clears it.")
             .on_click(cx.listener(move |this, _, window, cx| {
                 this.capture = if this.capture == Some(target) {
                     None
                 } else {
                     Some(target)
                 };
-                window.focus(&this.focus, cx);
+                this.capture_error = None;
+                window.focus(&focus, cx);
                 cx.notify();
+            }));
+        column()
+            .w(px(170.))
+            .gap_1()
+            .child(field)
+            .children(error.map(|text| {
+                label(text)
+                    .text_size(px(11.))
+                    .text_color(Theme::global(cx).danger)
             }))
             .into_any_element()
     }
@@ -91,6 +107,8 @@ impl Desktop {
         cx.stop_propagation();
         if key == "escape" && plain {
             self.capture = None;
+            self.capture_error = None;
+            window.focus(&self.focus, cx);
             cx.notify();
             return true;
         }
@@ -104,47 +122,79 @@ impl Desktop {
                 None => return true,
                 Some(Ok(combo)) => Some(combo.unwrap_or_default()),
                 Some(Err(error)) => {
-                    self.status = format!("{error:#}");
+                    self.capture_error = Some((target, format!("{error:#}")));
                     cx.notify();
                     return true;
                 }
             }
         };
         let Some(combo) = combo else { return true };
-        self.capture = None;
         match target {
             Capture::Global(index) => {
-                let duplicate = !combo.is_empty()
-                    && self
+                if !combo.is_empty()
+                    && let Some(hotkey) = self
                         .hotkeys
                         .entries
                         .iter()
                         .enumerate()
-                        .any(|(i, h)| i != index && h.combo == combo);
+                        .find(|(i, h)| {
+                            *i != index
+                                && combination(&h.combo).ok().flatten().as_deref()
+                                    == Some(combo.as_str())
+                        })
+                        .map(|(_, hotkey)| hotkey)
+                {
+                    self.capture_error =
+                        Some((target, format!("Already bound to {}", hotkey.command)));
+                    cx.notify();
+                    return true;
+                }
+                self.capture = None;
+                self.capture_error = None;
                 if let Some(hotkey) = self.hotkeys.entries.get_mut(index) {
                     hotkey.combo = combo.clone();
                 }
-                self.status = if duplicate {
-                    format!("{combo} is also used by another hotkey; only one will fire")
-                } else if combo.is_empty() {
-                    "Cleared the shortcut".into()
-                } else if self.desktop_kind.in_process() {
-                    format!("{combo} is active")
-                } else {
-                    format!(
-                        "Set {combo}; press Apply to register it with {}",
-                        self.desktop_kind.label()
-                    )
-                };
-                if let Err(error) = self.hotkeys.save() {
-                    self.status = format!("Save hotkeys: {error:#}");
-                }
+                let saved = self.hotkeys.save();
                 self.restart_hotkey_listener(cx);
+                #[cfg(windows)]
+                let listening = self.hotkeys_active && self.hotkey_listener.is_some();
+                #[cfg(not(windows))]
+                let listening = false;
+                if let Err(error) = saved {
+                    self.set_status(format!("Save hotkeys: {error:#}"), true);
+                } else if !combo.is_empty()
+                    && self.desktop_kind.in_process()
+                    && self.hotkeys_active
+                    && !listening
+                {
+                    // The listener registration error already supplies the status.
+                } else {
+                    self.set_status(
+                        if combo.is_empty() {
+                            "Cleared the shortcut".into()
+                        } else if listening {
+                            format!("{combo} is active")
+                        } else if self.desktop_kind.in_process() {
+                            format!("Set {combo}; hotkeys are paused")
+                        } else {
+                            format!(
+                                "Set {combo}; press Apply to register it with {}",
+                                self.desktop_kind.label()
+                            )
+                        },
+                        false,
+                    );
+                }
             }
             Capture::Ds1(index) => {
+                self.capture = None;
+                self.capture_error = None;
                 self.hotkey_edit = Some((index, combo, false));
                 self.action(Action::ConfirmHotkey(false), window, cx);
             }
+        }
+        if let Some(focus) = self.capture_fields.get(&target) {
+            window.focus(focus, cx);
         }
         cx.notify();
         true
@@ -162,7 +212,10 @@ impl Desktop {
             .filter(|_| self.snapshot.connection.is_some())
             .map(veyveytool_core::route::game_id);
         let Some(game) = attached.filter(|g| hotkey.targets().iter().any(|t| t == g)) else {
-            self.status = format!("{}: attach one of its games first", hotkey.command);
+            self.set_status(
+                format!("{}: attach one of its games first", hotkey.command),
+                true,
+            );
             return;
         };
         let (reply, _) = std::sync::mpsc::sync_channel(1);
@@ -177,7 +230,7 @@ impl Desktop {
             cancelled: Default::default(),
             deadline: std::time::Instant::now() + std::time::Duration::from_secs(2),
         }) {
-            self.status = format!("{}: {error:#}", hotkey.command);
+            self.set_status(format!("{}: {error:#}", hotkey.command), true);
         }
     }
 
@@ -244,7 +297,7 @@ impl Desktop {
                     })
                     .detach();
                 }
-                Err(error) => self.status = format!("Register hotkeys: {error:#}"),
+                Err(error) => self.set_status(format!("Register hotkeys: {error:#}"), true),
             }
         }
         #[cfg(not(windows))]

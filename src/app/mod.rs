@@ -364,6 +364,8 @@ pub(super) struct Desktop {
     inspector: inspector::InspectorState,
     scope_edit: Option<scope::ScopeEdit>,
     capture: Option<capture::Capture>,
+    capture_fields: HashMap<capture::Capture, FocusHandle>,
+    capture_error: Option<(capture::Capture, String)>,
     canvas_offsets: HashMap<u64, f32>,
     column_resize: Option<canvas::ColumnResize>,
     /// Windows: global hotkeys are on (Apply) or paused (Remove).
@@ -707,6 +709,8 @@ impl Desktop {
             inspector: Default::default(),
             scope_edit: None,
             capture: None,
+            capture_fields: HashMap::new(),
+            capture_error: None,
             canvas_offsets: HashMap::new(),
             column_resize: None,
             hotkeys_active: true,
@@ -1464,8 +1468,8 @@ impl Desktop {
                 let items = veyveytool_core::desktop_hotkeys::commands(game)
                     .into_iter()
                     .map(|(name, value, description)| PickItem {
-                        title: name.clone(),
-                        detail: format!("{game} · {description}"),
+                        title: description,
+                        detail: format!("{game} · {name}"),
                         action: Action::NewHotkey(game, name, value),
                         game: Some(game),
                     })
@@ -1490,6 +1494,7 @@ impl Desktop {
                     self.set_status(format!("Save hotkeys: {error:#}"), true);
                 }
                 // Start recording right away: the next key press is the shortcut.
+                self.capture_error = None;
                 self.capture = Some(capture::Capture::Global(index));
                 window.focus(&self.focus, cx);
             }
@@ -2228,6 +2233,18 @@ impl Desktop {
                 return;
             }
             if self.workspace.location.tab == Tab::Settings {
+                if self.hotkey_edit.take().is_some()
+                    || self
+                        .capture_fields
+                        .values()
+                        .any(|focus| focus.is_focused(window))
+                {
+                    self.capture_error = None;
+                    window.focus(&self.focus, cx);
+                    cx.notify();
+                    cx.stop_propagation();
+                    return;
+                }
                 let location = self.workspace.settings_return.take().unwrap_or(Location {
                     tab: Tab::Home,
                     context: self.context(),
