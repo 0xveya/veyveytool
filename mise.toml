@@ -1,5 +1,5 @@
 [tools]
-rust = { version = "nightly-2026-11-18", components = ["rustfmt", "clippy"] }
+rust = { version = "stable", components = ["rustfmt", "clippy"] }
 
 [tasks.run]
 run = "cargo run --locked --"
