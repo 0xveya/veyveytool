@@ -12,6 +12,35 @@ pub use veyveytool_viewport::{
     Animation, Camera, Overlay, Renderer, Rig, View, player_polar, player_position, root_motion,
 };
 
+/// Maximum decoded albedo mip size, independent of the frame resolution.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+pub enum TextureQuality {
+    Low,
+    #[default]
+    High,
+    Full,
+}
+
+impl TextureQuality {
+    pub const ALL: [Self; 3] = [Self::Low, Self::High, Self::Full];
+
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Low => "Low",
+            Self::High => "High",
+            Self::Full => "Full",
+        }
+    }
+
+    pub fn max_size(self) -> u32 {
+        match self {
+            Self::Low => 512,
+            Self::High => 2048,
+            Self::Full => u32::MAX,
+        }
+    }
+}
+
 struct AnimFile {
     data: Vec<u8>,
     compendium: Option<usize>,
@@ -287,6 +316,11 @@ fn map_textures(src: &dyn crate::Source, wanted: &[String]) -> Vec<(String, Vec<
 impl Catalog {
     /// Load the model of `c{chr}` with its skeleton and animation index.
     pub fn model(&self, chr: u32) -> Result<Model> {
+        self.model_with_quality(chr, TextureQuality::default())
+    }
+
+    /// Load a model with a separate cap for decoded texture mips.
+    pub fn model_with_quality(&self, chr: u32, quality: TextureQuality) -> Result<Model> {
         let src = self.source();
         let name = format!("c{chr:04}");
         let mut notes = Vec::new();
@@ -515,7 +549,8 @@ impl Catalog {
         } else {
             Default::default()
         };
-        if rig.attach_textures_with(&dds, &name, 512, &hints) == 0 && !dds.is_empty() {
+        if rig.attach_textures_with(&dds, &name, quality.max_size(), &hints) == 0 && !dds.is_empty()
+        {
             notes.push("No textures matched the model's materials.".into());
         }
         let params = self.params().map(|p| {

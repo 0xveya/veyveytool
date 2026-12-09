@@ -652,7 +652,7 @@ impl Desktop {
             A::Stand(d) => self.inspector.stand = d.clamp(0.0, 30.0),
             A::StandAngle(a) => self.inspector.angle = a.rem_euclid(360.0),
             #[cfg(feature = "viewer3d")]
-            A::View3d(action) => self.view3d_action(action),
+            A::View3d(action) => self.view3d_action(action, cx),
             A::Seek(t) => {
                 self.inspector.playhead = t.max(0.);
                 if self.inspector.playing.is_some() {

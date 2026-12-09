@@ -11,9 +11,14 @@ use std::rc::Rc;
 /// Most pixels the CPU renderer draws per frame (about 1280×720).
 const PIXEL_BUDGET: f32 = 1280.0 * 720.0;
 
-use veyveytool_inspector::model::{Animation, Camera, Model, Overlay, Renderer, root_motion};
+use veyveytool_inspector::model::{
+    Animation, Camera, Model, Overlay, Renderer, TextureQuality, root_motion,
+};
 
 pub(in crate::app) struct View3d {
+    quality: TextureQuality,
+    settings_loaded: bool,
+    settings_loading: bool,
     models: HashMap<(Title, u32), Load<Arc<Model>>>,
     anims: HashMap<(Title, u32, u64), Option<Arc<Animation>>>,
     renderer: Rc<RefCell<Renderer>>,
@@ -34,6 +39,9 @@ pub(in crate::app) struct View3d {
 impl Default for View3d {
     fn default() -> Self {
         Self {
+            quality: TextureQuality::default(),
+            settings_loaded: false,
+            settings_loading: false,
             models: HashMap::new(),
             anims: HashMap::new(),
             renderer: Rc::new(RefCell::new(Renderer::new(640, 480))),
@@ -81,6 +89,7 @@ impl View3d {
 pub(in crate::app) enum View3dAction {
     Skeleton(bool),
     Textures(bool),
+    Quality(TextureQuality),
     Hitboxes(bool),
     Effects(bool),
     Follow(bool),
@@ -90,6 +99,38 @@ pub(in crate::app) enum View3dAction {
 }
 
 impl Desktop {
+    fn ensure_viewer_settings(&mut self, cx: &mut Context<Self>) {
+        let v = &mut self.inspector.view3d;
+        if v.settings_loaded || v.settings_loading {
+            return;
+        }
+        v.settings_loading = true;
+        let generation = self.inspector.generation;
+        cx.spawn(async move |this, cx| {
+            let result = cx
+                .background_executor()
+                .spawn(async { config::load::<serde_json::Value>("viewer.toml") })
+                .await;
+            let _ = this.update(cx, |this, cx| {
+                if this.inspector.generation != generation { return; }
+                let v = &mut this.inspector.view3d;
+                v.settings_loaded = true;
+                v.settings_loading = false;
+                match result {
+                    Ok(value) => {
+                        v.quality = TextureQuality::ALL
+                            .into_iter()
+                            .find(|q| Some(q.label()) == value["texture_quality"].as_str())
+                            .unwrap_or_default();
+                    }
+                    Err(e) => this.status = format!("Load viewer settings: {e:#}"),
+                }
+                cx.notify();
+            });
+        })
+        .detach();
+    }
+
     fn ensure_model(&mut self, title: Title, chr: u32, cx: &mut Context<Self>) {
         if self.inspector.view3d.models.contains_key(&(title, chr)) {
             return;
@@ -98,6 +139,8 @@ impl Desktop {
             return;
         };
         let catalog = catalog.clone();
+        let quality = self.inspector.view3d.quality;
+        let source = catalog.clone();
         self.inspector
             .view3d
             .models
@@ -106,10 +149,13 @@ impl Desktop {
         cx.spawn(async move |this, cx| {
             let result = cx
                 .background_executor()
-                .spawn(async move { catalog.model(chr) })
+                .spawn(async move { catalog.model_with_quality(chr, quality) })
                 .await;
             let _ = this.update(cx, |this, cx| {
-                if this.inspector.generation != generation {
+                if this.inspector.generation != generation
+                    || this.inspector.view3d.quality != quality
+                    || !matches!(this.inspector.catalogs.get(&title), Some(Load::Ready(current)) if Arc::ptr_eq(current, &source))
+                {
                     return;
                 }
                 this.inspector.view3d.models.insert(
@@ -208,11 +254,34 @@ impl Desktop {
         }
     }
 
-    pub(super) fn view3d_action(&mut self, action: View3dAction) {
+    pub(super) fn view3d_action(&mut self, action: View3dAction, cx: &mut Context<Self>) {
         let v = &mut self.inspector.view3d;
         match action {
             View3dAction::Skeleton(on) => v.overlay.skeleton = on,
             View3dAction::Textures(on) => v.overlay.textures = on,
+            View3dAction::Quality(quality) => {
+                v.quality = quality;
+                v.models.clear();
+                v.anims.clear();
+                cx.spawn(async move |this, cx| {
+                    let result = cx
+                        .background_executor()
+                        .spawn(async move {
+                            config::save(
+                                "viewer.toml",
+                                &serde_json::json!({"texture_quality": quality.label()}),
+                            )
+                        })
+                        .await;
+                    if let Err(e) = result {
+                        let _ = this.update(cx, |this, cx| {
+                            this.status = format!("Save viewer settings: {e:#}");
+                            cx.notify();
+                        });
+                    }
+                })
+                .detach();
+            }
             View3dAction::Hitboxes(on) => v.show_hitboxes = on,
             View3dAction::Effects(on) => v.overlay.effects = on,
             View3dAction::Follow(on) => v.follow = on,
@@ -241,6 +310,10 @@ impl Desktop {
     ) -> AnyElement {
         if let Some(placeholder) = self.placeholder(title) {
             return placeholder;
+        }
+        self.ensure_viewer_settings(cx);
+        if !self.inspector.view3d.settings_loaded {
+            return muted("Loading viewer settings…").into_any_element();
         }
         let Some(data) = self.current(title) else {
             return div().into_any_element();
@@ -631,6 +704,19 @@ impl Desktop {
                 )
                 .xsmall(),
             );
+        for quality in TextureQuality::ALL {
+            controls = controls.child(
+                self.chip(
+                    format!("m3d-quality-{quality:?}"),
+                    quality.label(),
+                    InspectorAction::View3d(View3dAction::Quality(quality)),
+                    v.quality == quality,
+                    cx,
+                )
+                .xsmall()
+                .tooltip("Texture quality: Low 512 px, High 2048 px, Full original mips"),
+            );
+        }
         for m in masks {
             let on = v.overlay.masks.contains(&m);
             controls = controls.child(
