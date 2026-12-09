@@ -245,6 +245,9 @@ impl Catalog {
             BTreeMap::new();
         for battle_id in &enemy.battle_ids {
             let Some((binder, file)) = self.scripts.get(battle_id).cloned() else {
+                notes.push(format!(
+                    "AI script {battle_id} is not present in this installation."
+                ));
                 continue;
             };
             if !binders.contains_key(&binder) {
