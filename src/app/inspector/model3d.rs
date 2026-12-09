@@ -609,6 +609,7 @@ impl Desktop {
             .flex_1()
             .min_h_0()
             .relative()
+            .overflow_hidden()
             .cursor_grab()
             .child(viewport)
             .when(
