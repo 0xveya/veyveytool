@@ -1637,7 +1637,12 @@ impl Desktop {
                                     &labels::scope(title, &data, script_index, Some(i))
                                         .key(veyveytool_labels::Kind::StateGroup, &function.name)
                                 )
-                                .unwrap_or_else(|| function.name.trim_start_matches("StateGroup_"))
+                                .map(str::to_owned)
+                                .unwrap_or_else(|| {
+                                    veyveytool_inspector::fight::human::esd_group(
+                                        function.name.trim_start_matches("StateGroup_"),
+                                    )
+                                })
                         ),
                     )
                 })

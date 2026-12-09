@@ -485,17 +485,27 @@ pub fn esd_condition(text: &str) -> String {
     }
 }
 
+/// A state group id as people write it. Ids just below `i32::MAX` are the shared
+/// subroutine machines that ESD tools (esdtool) call `x0`, `x1`, … (`0x7FFFFFFF - n`).
+pub fn esd_group(id: &str) -> String {
+    match id.parse::<i64>() {
+        Ok(n) if (0x7FFF_FF00..=0x7FFF_FFFF).contains(&n) => format!("x{}", 0x7FFF_FFFF - n),
+        _ => id.to_owned(),
+    }
+}
+
 pub fn esd_statement(text: &str) -> String {
     if let Some(call) = text.strip_prefix("StateGroup_")
         && let Some((id, args)) = call.split_once('(')
     {
         let args = args.trim_end_matches(')');
+        let group = esd_group(id);
         return if id == "2147483645" {
-            format!("Go to state group {args}")
+            format!("Go to state group {}", esd_group(args))
         } else if args.is_empty() {
-            format!("Run state group {id}")
+            format!("Run state group {group}")
         } else {
-            format!("Run state group {id} ({args})")
+            format!("Run state group {group} ({args})")
         };
     }
     text.to_owned()
@@ -516,5 +526,11 @@ mod esd_tests {
             esd_statement("StateGroup_2147483645(10)"),
             "Go to state group 10"
         );
+        assert_eq!(
+            esd_statement("StateGroup_2147483642()"),
+            "Run state group x5"
+        );
+        assert_eq!(esd_group("2147483647"), "x0");
+        assert_eq!(esd_group("12"), "12");
     }
 }
