@@ -872,7 +872,13 @@ impl Desktop {
                     .child(
                         row()
                             .gap_2()
-                            .child(label(hotkey.command.clone()).flex_1().truncate())
+                            .child(
+                                label(veyveytool_core::desktop_hotkeys::display_name(
+                                    &hotkey.command,
+                                ))
+                                .flex_1()
+                                .truncate(),
+                            )
                             .child({
                                 // Which games the hotkey runs in; games without the
                                 // command are disabled and simply skipped.

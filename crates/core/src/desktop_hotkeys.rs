@@ -96,6 +96,21 @@ pub fn games_with(name: &str) -> Vec<String> {
         .collect()
 }
 
+/// Readable name for a bindable command ("animation-speed" -> "Animation Speed"),
+/// taken from the first game that has it; falls back to the raw name.
+pub fn display_name(name: &str) -> String {
+    crate::custom::GAMES
+        .into_iter()
+        .find_map(|game| {
+            gubtool_bindings::commands(game)
+                .entries()
+                .iter()
+                .find(|entry| entry.name == name)
+                .map(|entry| entry.command.to_string())
+        })
+        .unwrap_or_else(|| name.to_owned())
+}
+
 /// Commands that can be bound for a game: (name, default value, description).
 pub fn commands(game: Game) -> Vec<(String, Option<String>, String)> {
     let mut list: Vec<_> = gubtool_bindings::commands(game)
