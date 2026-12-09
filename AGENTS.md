@@ -5,3 +5,15 @@
 - **No explanatory subheadings or hint lines.** Don't put a muted sentence under a heading, card title, pane header, tab strip or toolbar that explains what the thing is or how to use it. Examples that are banned: "Click an act for attacks and follow-ups; ▶ plays it.", "Stats and modifiers" under a "Player" card, "Build your own view from any panes.", "Options applied when attaching". Labels, icons and controls must explain themselves. If guidance is truly needed, put it in a tooltip on hover.
 - Allowed under a heading: real data and state (counts, values, current selection, connection state, errors), and one short empty-state line when a pane has nothing to show yet.
 - No AI-looking decoration: no extra outlines and borders, no pill clutter, no "coming soon" placeholders in primary navigation.
+
+## Verifying changes
+
+Use a combination of computer use and the `veyveytool agent` CLI. Don't rely on screenshots alone, and don't skip the app when the CLI passes.
+
+- **Computer use / screenshots** for anything visual: layout, readability, what the user sees. Run the app with `--mock` and a sandboxed `XDG_CONFIG_HOME` so real settings are never touched. If the desktop is locked or clicks don't land, run a private headless compositor instead (e.g. `labwc` with `WLR_BACKENDS=headless`, `grim` for screenshots, a wlroots virtual pointer and `wtype` for input).
+- **`veyveytool agent`** when computer use doesn't work or the game ignores synthetic input, and to check game-side effects precisely. Every step prints one JSON object:
+  - `status`, `state <game>`, `progress <game>`, `wait <game> attached|loaded [s]`
+  - `run <game> <command> [value]` (e.g. `run ds1 no-death on`), `warp <game> <target>`, `flag <game> <id> [on|off]`, `item <game> <name> [count]`, `places <game> --query Q`
+  - input: `focus <game>`, `key <game> <key> [s] ...`, `pad <button> [s] ...` (virtual gamepad; works where the compositor drops virtual keyboards)
+  - `batch FILE|-` runs several steps in one process (a new virtual gamepad needs ~4 s before the game sees it, so keep pad steps in one batch).
+- Typical loop: drive the UI with clicks, confirm the effect with `agent state`/`progress`, and take a screenshot of the result. Report what was verified live and what was only unit-tested.
