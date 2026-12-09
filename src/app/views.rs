@@ -576,8 +576,25 @@ impl Desktop {
         view.into_any_element()
     }
     fn settings_view(&mut self, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
-        let scroll = self.scrolls.entry("settings".into()).or_default().clone();
-        let mut page = column().gap_4().p_4();
+        let page_scroll = self.scrolls.entry("settings".into()).or_default().clone();
+        let wide = f32::from(window.viewport_size().width) >= 1100.;
+        let height =
+            (f32::from(window.viewport_size().height) - HEADER_HEIGHT - 26. - 32.).max(320.);
+        let shortcuts_scroll = self
+            .scrolls
+            .entry("settings-shortcuts".into())
+            .or_default()
+            .clone();
+        let controls_scroll = self
+            .scrolls
+            .entry("settings-controls".into())
+            .or_default()
+            .clone();
+        let scroll = if wide {
+            controls_scroll.clone()
+        } else {
+            page_scroll.clone()
+        };
         let mut themes = row().gap_2();
         for appearance in Appearance::ALL {
             let action = Action::Go(Destination::Theme(appearance));
@@ -684,7 +701,7 @@ impl Desktop {
                     ),
             );
         }
-        let mut groups = Vec::new();
+        let mut keys = column().gap_2();
         for (heading, shortcuts) in [
             (
                 "Navigation",
@@ -714,7 +731,7 @@ impl Desktop {
                 ],
             ),
         ] {
-            let mut group = card().gap_2().child(card_title(heading).pb_1());
+            let mut group = column().gap_2();
             for (name, shortcut) in shortcuts {
                 group = group.child(
                     row()
@@ -737,38 +754,64 @@ impl Desktop {
                     }
                 }
             }
-            groups.push(
+            keys = keys.child(
                 group
                     .id(SharedString::from(format!("settings-{heading}")))
-                    .on_prepaint(self.settings_anchor(heading, scroll.clone(), cx)),
+                    .on_prepaint(self.settings_anchor(
+                        heading,
+                        if wide {
+                            shortcuts_scroll.clone()
+                        } else {
+                            scroll.clone()
+                        },
+                        cx,
+                    )),
             );
         }
-        let mut groups = groups.into_iter();
-        let navigation = groups.next().expect("navigation group");
-        let practice = groups.next().expect("practice group");
-        let wide =
-            f32::from(window.viewport_size().width) - self.sidebar_width(window) - 32. >= 820.;
-        page = page.max_w(px(1120.)).child(
-            div()
-                .flex()
-                .gap_4()
-                .items_start()
-                .when(!wide, |s| s.flex_col())
-                .child(
-                    column()
-                        .flex_1()
-                        .when(!wide, |s| s.w_full())
-                        .gap_4()
-                        .child(appearance)
-                        .child(navigation),
-                )
-                .child(div().flex_1().when(!wide, |s| s.w_full()).child(practice)),
-        );
-        page = page.child(self.hotkeys_view(window, cx));
-        page = page.child(self.startup_spawn_view(scroll.clone(), cx));
+        let keyboard = card()
+            .child(card_title("Keyboard shortcuts"))
+            .when(wide, |s| s.h_full())
+            .child(
+                div()
+                    .id("settings-shortcut-list")
+                    .min_h_0()
+                    .when(wide, |s| s.flex_1().overflow_y_scroll())
+                    .when(wide, |s| s.track_scroll(&shortcuts_scroll))
+                    .when(wide, |s| s.vertical_scrollbar(&shortcuts_scroll))
+                    .child(keys),
+            );
+        let mut controls = column()
+            .gap_4()
+            .when(wide, |s| s.min_h(px(height)))
+            .child(appearance)
+            .child(self.hotkeys_view(window, cx))
+            .child(self.startup_spawn_view(scroll.clone(), cx).flex_1());
         if self.context().game == Game::DarkSouls1 {
-            page = page.child(self.ds1_shortcuts_view(window, cx));
+            controls = controls.child(self.ds1_shortcuts_view(scroll.clone(), window, cx));
         }
+        let page = div()
+            .flex()
+            .w_full()
+            .max_w(px(1800.))
+            .gap_4()
+            .p_4()
+            .when(wide, |s| s.h(px(height + 32.)).items_stretch())
+            .when(!wide, |s| s.flex_col())
+            .child(
+                div()
+                    .id("settings-controls")
+                    .min_w_0()
+                    .when(wide, |s| s.flex_1().h_full().overflow_y_scroll())
+                    .when(wide, |s| s.track_scroll(&controls_scroll))
+                    .when(wide, |s| s.vertical_scrollbar(&controls_scroll))
+                    .child(controls),
+            )
+            .child(
+                div()
+                    .min_w_0()
+                    .when(wide, |s| s.flex_1().h_full())
+                    .child(keyboard),
+            );
         column()
             .flex_1()
             .child(page_header().child(page_title("Settings")))
@@ -778,17 +821,22 @@ impl Desktop {
                     .flex_1()
                     .min_h_0()
                     .overflow_y_scroll()
-                    .track_scroll(&scroll)
-                    .vertical_scrollbar(&scroll)
+                    .track_scroll(&page_scroll)
+                    .vertical_scrollbar(&page_scroll)
                     .child(page),
             )
             .into_any_element()
     }
     /// Every game's new-game item spawn in one place, whichever game is
     /// selected, so a spawn can always be found and switched off.
-    fn startup_spawn_view(&mut self, scroll: ScrollHandle, cx: &mut Context<Self>) -> AnyElement {
+    fn startup_spawn_view(
+        &mut self,
+        scroll: ScrollHandle,
+        cx: &mut Context<Self>,
+    ) -> Stateful<Div> {
         let mut content = card()
             .id("settings-startup-spawn")
+            .gap_2()
             .on_prepaint(self.settings_anchor("Startup spawn", scroll, cx))
             .child(card_title("Startup spawn"));
         for game in veyveytool_core::custom::GAMES {
@@ -806,7 +854,7 @@ impl Desktop {
                     .child(div().flex_1().child(self.startup_spawn_row(game, cx))),
             );
         }
-        content.into_any_element()
+        content
     }
     /// Global hotkeys for any game, registered with the detected desktop.
     fn hotkeys_view(&mut self, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
@@ -816,73 +864,102 @@ impl Desktop {
         for index in 0..self.hotkeys.entries.len() {
             let hotkey = self.hotkeys.entries[index].clone();
             list = list.child(
-                row()
-                    .min_h(px(ROW_HEIGHT))
+                column()
                     .gap_2()
+                    .py_1()
                     .border_b_1()
                     .border_color(rgb(DIVIDER))
-                    .child(label(hotkey.command.clone()).flex_1().truncate())
-                    .child({
-                        // Which games the hotkey runs in; games without the
-                        // command are disabled and simply skipped.
-                        let available =
-                            veyveytool_core::desktop_hotkeys::games_with(&hotkey.command);
-                        let targets = hotkey.targets();
-                        let mut chips = row().gap_0p5().flex_shrink_0();
-                        for g in veyveytool_core::custom::GAMES {
-                            let id = veyveytool_core::route::game_id(g);
-                            let has = available.iter().any(|a| a == id);
-                            chips = chips.child(
-                                self.button(
-                                    format!("hotkey-{index}-game-{id}"),
-                                    veyveytool_core::custom::game_label(g),
-                                    Action::ToggleHotkeyGame(index, g),
-                                    has,
-                                    cx,
+                    .child(
+                        row()
+                            .gap_2()
+                            .child(label(hotkey.command.clone()).flex_1().truncate())
+                            .child({
+                                // Which games the hotkey runs in; games without the
+                                // command are disabled and simply skipped.
+                                let available =
+                                    veyveytool_core::desktop_hotkeys::games_with(&hotkey.command);
+                                let targets = hotkey.targets();
+                                let mut chips = row().gap_0p5().flex_shrink_0();
+                                for g in veyveytool_core::custom::GAMES {
+                                    let id = veyveytool_core::route::game_id(g);
+                                    let has = available.iter().any(|a| a == id);
+                                    chips = chips.child(
+                                        self.button(
+                                            format!("hotkey-{index}-game-{id}"),
+                                            veyveytool_core::custom::game_label(g),
+                                            Action::ToggleHotkeyGame(index, g),
+                                            has,
+                                            cx,
+                                        )
+                                        .xsmall()
+                                        .ghost()
+                                        .selected(has && targets.iter().any(|t| t == id))
+                                        .tooltip(if has {
+                                            format!("Run in {g}")
+                                        } else {
+                                            format!("{g} has no {}", hotkey.command)
+                                        }),
+                                    );
+                                }
+                                chips
+                            }),
+                    )
+                    .child(
+                        row()
+                            .gap_2()
+                            .flex_wrap()
+                            .when(hotkey.value.is_some(), |s| {
+                                s.child(
+                                    div().w(px(84.)).child(
+                                        self.input(
+                                            context,
+                                            Field::HotkeyValue(index),
+                                            hotkey.value.clone().unwrap_or_default(),
+                                            "Value",
+                                            window,
+                                            cx,
+                                        )
+                                        .small(),
+                                    ),
                                 )
-                                .xsmall()
-                                .ghost()
-                                .selected(has && targets.iter().any(|t| t == id))
-                                .tooltip(if has {
-                                    format!("Run in {g}")
-                                } else {
-                                    format!("{g} has no {}", hotkey.command)
-                                }),
-                            );
-                        }
-                        chips
-                    })
-                    .when(hotkey.value.is_some(), |s| {
-                        s.child(
-                            div().w(px(96.)).child(
-                                self.input(
-                                    context,
-                                    Field::HotkeyValue(index),
-                                    hotkey.value.clone().unwrap_or_default(),
-                                    "Value",
-                                    window,
+                            })
+                            .child(self.capture_field(
+                                format!("hotkey-combo-{index}"),
+                                &hotkey.combo,
+                                super::capture::Capture::Global(index),
+                                cx,
+                            ))
+                            .child(
+                                row()
+                                    .gap_2()
+                                    .child(muted("Flash").text_size(px(12.)))
+                                    .child(
+                                        Switch::new(SharedString::from(format!(
+                                            "hotkey-flash-{index}"
+                                        )))
+                                        .small()
+                                        .accessibility_label("Flash the control when a hotkey runs")
+                                        .tooltip("Flash matching controls when any hotkey runs")
+                                        .checked(self.hotkeys.flash)
+                                        .on_click(
+                                            cx.listener(|this, _, window, cx| {
+                                                this.action(Action::ToggleHotkeyFlash, window, cx)
+                                            }),
+                                        ),
+                                    ),
+                            )
+                            .child(div().flex_1())
+                            .child(
+                                self.icon_button(
+                                    format!("hotkey-remove-{index}"),
+                                    "close",
+                                    "Remove hotkey",
+                                    Action::RemoveHotkey(index),
+                                    true,
                                     cx,
                                 )
                                 .small(),
                             ),
-                        )
-                    })
-                    .child(self.capture_field(
-                        format!("hotkey-combo-{index}"),
-                        &hotkey.combo,
-                        super::capture::Capture::Global(index),
-                        cx,
-                    ))
-                    .child(
-                        self.icon_button(
-                            format!("hotkey-remove-{index}"),
-                            "close",
-                            "Remove hotkey",
-                            Action::RemoveHotkey(index),
-                            true,
-                            cx,
-                        )
-                        .small(),
                     ),
             );
         }
@@ -924,25 +1001,27 @@ impl Desktop {
                     .child(div().flex_1())
                     .when(!self.hotkeys.entries.is_empty(), |s| {
                         s.child(
-                            row()
-                                .gap_2()
-                                .child(muted("Flash on use").text_size(px(12.)))
-                                .child(
-                                    Switch::new("hotkey-flash")
-                                        .small()
-                                        .accessibility_label("Flash the control when a hotkey runs")
-                                        .checked(self.hotkeys.flash)
-                                        .on_click(cx.listener(|this, _, window, cx| {
-                                            this.action(Action::ToggleHotkeyFlash, window, cx)
-                                        })),
-                                ),
+                            self.icon_button(
+                                "hotkey-copy",
+                                "copy",
+                                "Copy commands",
+                                Action::CopyHotkeyCommands,
+                                true,
+                                cx,
+                            )
+                            .tooltip(format!("Copy commands · {explain}")),
                         )
-                    })
-                    .when(
-                        desktop != veyveytool_core::desktop_hotkeys::Desktop::Other
-                            && !self.hotkeys.entries.is_empty(),
-                        |s| {
-                            s.child(
+                    }),
+            )
+            .when(
+                desktop != veyveytool_core::desktop_hotkeys::Desktop::Other
+                    && !self.hotkeys.entries.is_empty(),
+                |s| {
+                    s.child(
+                        row()
+                            .gap_2()
+                            .flex_wrap()
+                            .child(
                                 self.button(
                                     "hotkey-apply",
                                     if desktop.in_process() {
@@ -980,32 +1059,23 @@ impl Desktop {
                                     cx,
                                 )
                                 .ghost(),
-                            )
-                        },
+                            ),
                     )
-                    .when(!self.hotkeys.entries.is_empty(), |s| {
-                        s.child(
-                            self.icon_button(
-                                "hotkey-copy",
-                                "copy",
-                                "Copy commands",
-                                Action::CopyHotkeyCommands,
-                                true,
-                                cx,
-                            )
-                            .tooltip(format!("Copy commands · {explain}")),
-                        )
-                    }),
+                },
             )
             .into_any_element()
     }
-    fn ds1_shortcuts_view(&mut self, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
+    fn ds1_shortcuts_view(
+        &mut self,
+        scroll: ScrollHandle,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
         use veyveytool_core::{
             ds1_practice::{Action as Practice, Preference},
             hotkey::SHORTCUTS,
         };
         let context = self.context();
-        let scroll = self.scrolls.entry("settings".into()).or_default().clone();
         let mut content = card()
             .id("settings-ds1-shortcuts")
             .on_prepaint(self.settings_anchor("DS1 shortcuts", scroll, cx))
@@ -2416,7 +2486,7 @@ impl Desktop {
                     let offset = scroll.offset();
                     scroll.set_offset(point(
                         px(0.),
-                        (offset.y + px(20.) - bounds.origin.y).min(px(0.)),
+                        (offset.y + scroll.bounds().origin.y - bounds.origin.y).min(px(0.)),
                     ));
                     cx.notify();
                 }
