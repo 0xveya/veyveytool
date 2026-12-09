@@ -8,21 +8,20 @@
 use super::*;
 use std::cell::RefCell;
 use std::rc::Rc;
-/// Most pixels the CPU renderer draws per frame (about 1280×720).
-const PIXEL_BUDGET: f32 = 1280.0 * 720.0;
+mod frames;
 
-use veyveytool_inspector::model::{
-    Animation, Camera, Model, Overlay, Renderer, TextureQuality, root_motion,
-};
+const MAX_FRAME: [f32; 2] = [2560.0, 1600.0];
+
+use veyveytool_inspector::model::{Animation, Camera, Model, Overlay, TextureQuality, root_motion};
 
 pub(in crate::app) struct View3d {
     quality: TextureQuality,
     settings_loaded: bool,
     settings_loading: bool,
     models: HashMap<(Title, u32), Load<Arc<Model>>>,
-    anims: HashMap<(Title, u32, u64), Option<Arc<Animation>>>,
-    renderer: Rc<RefCell<Renderer>>,
-    last_image: Rc<RefCell<Option<Arc<RenderImage>>>>,
+    anims: HashMap<(Title, u32, u64), Load<Option<Arc<Animation>>>>,
+    frames: Rc<frames::Pipeline>,
+    presentation: Rc<RefCell<frames::Presentation>>,
     camera: Camera,
     view_of: Option<(Title, u32)>,
     pub(super) overlay: Overlay,
@@ -31,7 +30,6 @@ pub(in crate::app) struct View3d {
     show_hitboxes: bool,
     /// Keep the enemy in frame while attacks move it.
     follow: bool,
-    height: f32,
     /// Where the viewport was last painted (window coordinates).
     bounds: Rc<RefCell<Bounds<Pixels>>>,
 }
@@ -44,8 +42,8 @@ impl Default for View3d {
             settings_loading: false,
             models: HashMap::new(),
             anims: HashMap::new(),
-            renderer: Rc::new(RefCell::new(Renderer::new(640, 480))),
-            last_image: Rc::new(RefCell::new(None)),
+            frames: Rc::new(frames::Pipeline::default()),
+            presentation: Rc::new(RefCell::new(frames::Presentation::default())),
             camera: Camera::fit((Default::default(), Default::default())),
             view_of: None,
             overlay: Overlay {
@@ -56,7 +54,6 @@ impl Default for View3d {
             focus: None,
             show_hitboxes: true,
             follow: true,
-            height: 400.,
             bounds: Rc::new(RefCell::new(Bounds::default())),
         }
     }
@@ -175,15 +172,35 @@ impl Desktop {
         &mut self,
         title: Title,
         chr: u32,
-        model: &Model,
+        model: &Arc<Model>,
         id: u64,
+        cx: &mut Context<Self>,
     ) -> Option<Arc<Animation>> {
-        self.inspector
-            .view3d
-            .anims
-            .entry((title, chr, id))
-            .or_insert_with(|| model.animation(id).ok().flatten().map(Arc::new))
-            .clone()
+        let key = (title, chr, id);
+        if let Some(state) = self.inspector.view3d.anims.get(&key) {
+            return match state {
+                Load::Ready(animation) => animation.clone(),
+                _ => None,
+            };
+        }
+        self.inspector.view3d.anims.insert(key, Load::Loading);
+        let model = model.clone();
+        let source = model.clone();
+        cx.spawn(async move |this, cx| {
+            let result = cx.background_executor().spawn(async move {
+                model.animation(id).map(|a| a.map(Arc::new))
+            }).await;
+            let _ = this.update(cx, |this, cx| {
+                if !matches!(this.inspector.view3d.models.get(&(title, chr)), Some(Load::Ready(current)) if Arc::ptr_eq(current, &source)) {
+                    return;
+                }
+                this.inspector.view3d.anims.insert(key, match result {
+                    Ok(a) => Load::Ready(a), Err(e) => Load::Failed(format!("{e:#}")),
+                });
+                cx.notify();
+            });
+        }).detach();
+        None
     }
 
     /// Blender's numpad keys (the digit row works too): 1/3/7 front, right,
@@ -349,7 +366,7 @@ impl Desktop {
                 .then_some(0)
                 .filter(|id| model.has_animation(*id))
         });
-        let anim = anim_id.and_then(|id| self.animation_3d(title, chr, &model, id));
+        let anim = anim_id.and_then(|id| self.animation_3d(title, chr, &model, id, cx));
         let length = data
             .tae
             .as_ref()
@@ -393,8 +410,8 @@ impl Desktop {
         v.overlay.background = hex3(SURFACE);
         v.overlay.line = hex3(0x3a3f4a);
         v.overlay.accent = hex3(self.appearance.accent());
-        let renderer = v.renderer.clone();
-        let last = v.last_image.clone();
+        let frames = v.frames.clone();
+        let presentation = v.presentation.clone();
         let painted = v.bounds.clone();
         let camera = v.camera;
         let follow = v.follow;
@@ -402,11 +419,16 @@ impl Desktop {
         // Root motion of the chain's earlier attacks, so combos travel.
         let chain = self.inspector.chain.clone();
         let mut chain_root = veyveytool_inspector::model::Mat4::IDENTITY;
-        for id in chain {
-            if let Some(a) = self.animation_3d(title, chr, &model, id) {
+        let mut rest = model.rig.rest_focus(anim.as_deref());
+        for (i, id) in chain.into_iter().enumerate() {
+            if let Some(a) = self.animation_3d(title, chr, &model, id, cx) {
+                if i == 0 {
+                    rest = model.rig.rest_focus(Some(&a));
+                }
                 chain_root *= root_motion(Some(&a), a.duration);
             }
         }
+        let interactive = self.inspector.playing.is_some() || self.inspector.view3d.drag.is_some();
         let paint_model = model.clone();
         let paint_anim = anim.clone();
         let viewport = canvas(
@@ -414,49 +436,76 @@ impl Desktop {
             move |bounds, _, window, _| {
                 *painted.borrow_mut() = bounds;
                 let scale = window.scale_factor();
-                // A pixel budget keeps big (zoomed, Ctrl+Space) views as quick
-                // as small ones; the GPU scales the frame up to the pane.
                 let (fw, fh) = (
                     f32::from(bounds.size.width) * scale,
                     f32::from(bounds.size.height) * scale,
                 );
-                let shrink = (PIXEL_BUDGET / (fw * fh).max(1.0)).sqrt().min(1.0);
-                let w = (fw * shrink) as usize;
-                let h = (fh * shrink) as usize;
-                if w < 16 || h < 16 {
+                let shrink = (MAX_FRAME[0] / fw).min(MAX_FRAME[1] / fh).min(1.0);
+                let size = [(fw * shrink) as usize, (fh * shrink) as usize];
+                if size[0] < 16 || size[1] < 16 {
                     return;
                 }
-                let mut r = renderer.borrow_mut();
-                r.resize(w, h);
-                let bones = paint_model.rig.bones_at(paint_anim.as_deref(), time);
-                let root = chain_root * root_motion(paint_anim.as_deref(), time);
-                let camera = if follow {
-                    // Track the body's movement relative to its rest position.
-                    let rest = paint_model.rig.rest_focus(paint_anim.as_deref());
-                    let now = paint_model.rig.focus(&bones, root);
-                    camera.following(now - rest)
-                } else {
-                    camera
+                let key = frames::Key {
+                    scene: Arc::as_ptr(&paint_model) as usize,
+                    animation: paint_anim.as_ref().map_or(0, |a| Arc::as_ptr(a) as usize),
+                    time,
+                    root: chain_root,
+                    rest,
+                    camera,
+                    overlay: overlay.clone(),
+                    follow,
+                    size,
+                    interactive,
                 };
-                let started = std::time::Instant::now();
-                r.draw(&paint_model.rig, &bones, root, &camera, &overlay);
-                if std::env::var_os("VEYVEYTOOL_3D_TIMING").is_some() {
-                    eprintln!(
-                        "3d frame {w}x{h} {:.1} ms",
-                        started.elapsed().as_secs_f64() * 1e3
+                let mut shown = presentation.borrow_mut();
+                if shown.scene != Some(key.scene) {
+                    if let Some(old) = shown.image.take() {
+                        let _ = window.drop_image(old);
+                    }
+                    shown.scene = Some(key.scene);
+                }
+                if shown.submitted.as_ref() != Some(&key) {
+                    frames.submit(frames::Request {
+                        key: key.clone(),
+                        model: paint_model.clone(),
+                        animation: paint_anim.clone(),
+                        requested: std::time::Instant::now(),
+                    });
+                    shown.submitted = Some(key.clone());
+                }
+                if let Some(frame) = frames.take().filter(|f| f.key.scene == key.scene)
+                    && let Some(buffer) =
+                        image::RgbaImage::from_raw(frame.size[0], frame.size[1], frame.pixels)
+                {
+                    let image = Arc::new(RenderImage::new(vec![image::Frame::new(buffer)]));
+                    if let Some(old) = shown.image.replace(image) {
+                        let _ = window.drop_image(old);
+                    }
+                    shown.presented();
+                    if std::env::var_os("VEYVEYTOOL_3D_TIMING").is_some() {
+                        eprintln!(
+                            "3d {}x{} queue {:.1} ms render {:.1} ms submit-age {:.1} ms",
+                            frame.size[0],
+                            frame.size[1],
+                            frame.queued.as_secs_f64() * 1000.0,
+                            frame.rendered.as_secs_f64() * 1000.0,
+                            frame.requested.elapsed().as_secs_f64() * 1000.0
+                        );
+                    }
+                }
+                if let Some(image) = &shown.image {
+                    let _ = window.paint_image(
+                        bounds,
+                        bounds,
+                        Corners::default(),
+                        image.clone(),
+                        0,
+                        false,
                     );
                 }
-                let Some(buffer) =
-                    image::RgbaImage::from_raw(r.width as u32, r.height as u32, r.color.clone())
-                else {
-                    return;
-                };
-                let frame = image::Frame::new(buffer);
-                let image = Arc::new(RenderImage::new(vec![frame]));
-                if let Some(old) = last.borrow_mut().replace(image.clone()) {
-                    let _ = window.drop_image(old);
+                if frames.busy() {
+                    window.request_animation_frame();
                 }
-                let _ = window.paint_image(bounds, bounds, Corners::default(), image, 0, false);
             },
         )
         .size_full();
@@ -473,6 +522,24 @@ impl Desktop {
             .relative()
             .cursor_grab()
             .child(viewport)
+            .child(
+                muted(format!(
+                    "{:.0} FPS",
+                    self.inspector.view3d.presentation.borrow().fps()
+                ))
+                .text_size(px(10.))
+                .absolute()
+                .top_2()
+                .right_2(),
+            )
+            .children(
+                self.inspector
+                    .view3d
+                    .frames
+                    .error
+                    .clone()
+                    .map(|e| muted(e).absolute().bottom_2().left_2()),
+            )
             .track_focus(&focus)
             .on_mouse_down(
                 MouseButton::Left,
@@ -537,7 +604,10 @@ impl Desktop {
                         this.place_player(e.position);
                     }
                     // Blender: drag orbits, Shift pans, Ctrl zooms.
-                    Drag::Navigate if e.modifiers.shift => v.camera.pan(dx, dy, v.height),
+                    Drag::Navigate if e.modifiers.shift => {
+                        v.camera
+                            .pan(dx, dy, f32::from(v.bounds.borrow().size.height))
+                    }
                     Drag::Navigate if e.modifiers.control => v.camera.zoom(-dy / 20.),
                     Drag::Navigate => v.camera.orbit(dx, dy),
                 }
@@ -549,9 +619,11 @@ impl Desktop {
                 let v = &mut this.inspector.view3d;
                 // Blender: wheel zooms, Ctrl+wheel pans sideways, Shift+wheel up/down.
                 if e.modifiers.control {
-                    v.camera.pan(dy, 0.0, v.height);
+                    v.camera
+                        .pan(dy, 0.0, f32::from(v.bounds.borrow().size.height));
                 } else if e.modifiers.shift {
-                    v.camera.pan(dx, dy, v.height);
+                    v.camera
+                        .pan(dx, dy, f32::from(v.bounds.borrow().size.height));
                 } else {
                     v.camera.zoom(dy / 40.);
                 }

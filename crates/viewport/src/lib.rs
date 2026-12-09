@@ -530,7 +530,7 @@ impl Camera {
     }
 }
 
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct Overlay {
     /// Distance rings (meters) around the enemy's start position.
     pub rings: Vec<f32>,
