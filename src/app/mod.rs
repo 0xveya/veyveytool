@@ -162,6 +162,8 @@ enum Action {
     ExportLayout(FeatureContext),
     ImportLayout(FeatureContext),
     OpenCustom(u64),
+    /// Open a workspace with its name selected for typing.
+    RenameCustom(u64),
     NewCustom,
     DeleteCustom(u64),
     AddSlot(u64, veyveytool_core::custom::Slot),
@@ -1340,6 +1342,10 @@ impl Desktop {
                 self.confirm_delete = None;
                 self.image_edit = None;
             }
+            Action::RenameCustom(id) => {
+                self.action(Action::OpenCustom(id), window, cx);
+                self.focus_field(Field::WorkspaceName(id), window, cx);
+            }
             Action::NewCustom => {
                 let id = self.custom.create(Some(
                     veyveytool_core::route::game_id(self.context().game).into(),
@@ -1349,6 +1355,10 @@ impl Desktop {
                 self.focus_field(Field::WorkspaceName(id), window, cx);
             }
             Action::DeleteCustom(id) => {
+                if self.open_custom != Some(id) {
+                    // From the sidebar menu: show the workspace being deleted first.
+                    self.action(Action::OpenCustom(id), window, cx);
+                }
                 if self.confirm_delete == Some(id) {
                     self.custom.remove(id);
                     self.notes.remove(&id);

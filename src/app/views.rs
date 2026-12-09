@@ -1,6 +1,7 @@
 use super::*;
 use gpui::component::ElementExt as _;
 use gpui::component::menu::DropdownMenu as _;
+use gpui::component::menu::{ContextMenuExt as _, PopupMenu};
 use gpui::component::switch::Switch;
 use veyveytool_core::sidebar::Group as SidebarGroup;
 use widgets::{card, card_title, kbd, page_header, page_title};
@@ -1672,26 +1673,32 @@ impl Desktop {
                             let id = workspace.id;
                             let selected = self.open_custom == Some(id);
                             body = body.child(
-                                Button::new(SharedString::from(format!("custom-{id}")))
-                                    .ghost()
-                                    .selected(selected)
+                                div()
+                                    .id(SharedString::from(format!("custom-menu-{id}")))
                                     .w_full()
-                                    .accessibility_label(workspace.name.clone())
-                                    .tooltip(workspace.name.clone())
+                                    .context_menu(workspace_menu(cx.entity(), id))
                                     .child(
-                                        row()
+                                        Button::new(SharedString::from(format!("custom-{id}")))
+                                            .ghost()
+                                            .selected(selected)
                                             .w_full()
-                                            .justify_center()
-                                            .text_color(rgb(if selected {
-                                                self.appearance.accent()
-                                            } else {
-                                                TEXT
-                                            }))
-                                            .child(workspace_icon(workspace)),
-                                    )
-                                    .on_click(cx.listener(move |this, _, window, cx| {
-                                        this.action(Action::OpenCustom(id), window, cx)
-                                    })),
+                                            .accessibility_label(workspace.name.clone())
+                                            .tooltip(workspace.name.clone())
+                                            .child(
+                                                row()
+                                                    .w_full()
+                                                    .justify_center()
+                                                    .text_color(rgb(if selected {
+                                                        self.appearance.accent()
+                                                    } else {
+                                                        TEXT
+                                                    }))
+                                                    .child(workspace_icon(workspace)),
+                                            )
+                                            .on_click(cx.listener(move |this, _, window, cx| {
+                                                this.action(Action::OpenCustom(id), window, cx)
+                                            })),
+                                    ),
                             );
                             continue;
                         }
@@ -1710,26 +1717,35 @@ impl Desktop {
                         body = body.child(
                             self.reorderable(
                                 format!("custom-{id}"),
-                                Button::new(SharedString::from(format!("custom-{id}")))
-                                    .ghost()
-                                    .selected(selected)
+                                div()
+                                    .id(SharedString::from(format!("custom-menu-{id}")))
                                     .w_full()
-                                    .accessibility_label(workspace.name.clone())
                                     .child(
-                                        row()
+                                        Button::new(SharedString::from(format!("custom-{id}")))
+                                            .ghost()
+                                            .selected(selected)
                                             .w_full()
-                                            .gap_3()
-                                            .text_color(rgb(if selected {
-                                                self.appearance.accent()
-                                            } else {
-                                                TEXT
+                                            .accessibility_label(workspace.name.clone())
+                                            .child(
+                                                row()
+                                                    .w_full()
+                                                    .gap_3()
+                                                    .text_color(rgb(if selected {
+                                                        self.appearance.accent()
+                                                    } else {
+                                                        TEXT
+                                                    }))
+                                                    .child(workspace_icon(workspace))
+                                                    .child(
+                                                        label(workspace.name.clone()).truncate(),
+                                                    ),
+                                            )
+                                            .on_click(cx.listener(move |this, _, window, cx| {
+                                                this.action(Action::OpenCustom(id), window, cx)
                                             }))
-                                            .child(workspace_icon(workspace))
-                                            .child(label(workspace.name.clone()).truncate()),
+                                            .into_any_element(),
                                     )
-                                    .on_click(cx.listener(move |this, _, window, cx| {
-                                        this.action(Action::OpenCustom(id), window, cx)
-                                    }))
+                                    .context_menu(workspace_menu(cx.entity(), id))
                                     .into_any_element(),
                                 Action::MoveWorkspace(id, -1),
                                 Action::MoveWorkspace(id, 1),
@@ -1976,7 +1992,7 @@ impl Desktop {
                 self.button(
                     "custom-scope",
                     if text.is_empty() {
-                        "Run, category, tags".to_string()
+                        "Add run or tags".to_string()
                     } else {
                         text
                     },
@@ -2553,5 +2569,24 @@ fn workspace_icon(workspace: &veyveytool_core::custom::CustomWorkspace) -> AnyEl
             .object_fit(ObjectFit::Cover)
             .into_any_element(),
         None => icon(workspace.glyph.as_deref().unwrap_or("dashboard")).into_any_element(),
+    }
+}
+
+/// Right-click menu of a workspace in the sidebar.
+fn workspace_menu(
+    desktop: Entity<Desktop>,
+    id: u64,
+) -> impl Fn(PopupMenu, &mut Window, &mut Context<PopupMenu>) -> PopupMenu + 'static {
+    move |menu, _, _| {
+        menu.item(Desktop::menu_action(
+            &desktop,
+            "Rename",
+            Action::RenameCustom(id),
+        ))
+        .item(Desktop::menu_action(
+            &desktop,
+            "Delete…",
+            Action::DeleteCustom(id),
+        ))
     }
 }
