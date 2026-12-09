@@ -1997,7 +1997,7 @@ impl Desktop {
         let (_, _, draft) = self
             .act_edit
             .clone()
-            .filter(|(e, a, _)| e == enemy && *a == act)?;
+            .filter(|(e, a, _)| *e == self.act_identity(context.game, enemy) && *a == act)?;
         Some(
             column()
                 .flex_shrink_0()

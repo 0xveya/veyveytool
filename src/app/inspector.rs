@@ -525,6 +525,43 @@ impl Desktop {
         }
     }
 
+    pub(super) fn inspector_act_keys(&self, game: Game, enemy: &str) -> Vec<String> {
+        if game == Game::DarkSouls1 {
+            return vec![enemy.into()];
+        }
+        let Some(title) = title_of(game) else {
+            return vec![enemy.into()];
+        };
+        let aliases = |encounter: &veyveytool_inspector::Enemy| {
+            let mut keys = vec![encounter.key()];
+            if let Some(legacy) = veyveytool_core::acts::model_key(game, None, encounter.chr) {
+                keys.push(legacy);
+            }
+            keys.extend(encounter.names.iter().cloned());
+            keys.push(encounter.model());
+            keys
+        };
+        if let Some(data) = self.current(title) {
+            let keys = aliases(&data.enemy);
+            if keys.iter().any(|key| key == enemy) {
+                return keys;
+            }
+        }
+        if let Some(Load::Ready(catalog)) = self.inspector.catalogs.get(&title) {
+            let mut matches = catalog
+                .enemies
+                .iter()
+                .map(aliases)
+                .filter(|keys| keys.iter().any(|key| key == enemy));
+            if let Some(keys) = matches.next()
+                && matches.next().is_none()
+            {
+                return keys;
+            }
+        }
+        vec![enemy.into()]
+    }
+
     fn attack_label(&self, game: Game, data: &EnemyData, animation: u64) -> String {
         for script in &data.scripts {
             let key = self.act_key(game, data, script.battle_id);

@@ -1155,6 +1155,7 @@ impl Desktop {
                     .act_name(self.context().game, &enemy, act)
                     .unwrap_or_default()
                     .to_owned();
+                let enemy = self.act_identity(self.context().game, &enemy);
                 self.act_edit = Some((enemy, act, name));
                 self.focus_field(Field::ActName, window, cx);
             }
@@ -2746,6 +2747,12 @@ impl Desktop {
     /// Saved name for an act, from the shared act book (falling back to
     /// names still stored in older DS1 settings).
     fn act_name(&self, game: Game, enemy: &str, act: u32) -> Option<&str> {
+        #[cfg(feature = "inspector")]
+        for key in self.inspector_act_keys(game, enemy) {
+            if let Some(name) = self.acts.name(game, &key, act) {
+                return Some(name);
+            }
+        }
         self.acts.name(game, enemy, act).or_else(|| {
             (game == Game::DarkSouls1)
                 .then(|| enemy.parse().ok())
@@ -2753,6 +2760,15 @@ impl Desktop {
                 .and_then(|battle_id| self.snapshot.ds1_settings.act_name(battle_id, act))
         })
     }
+    fn act_identity(&self, game: Game, enemy: &str) -> String {
+        #[cfg(feature = "inspector")]
+        if let Some(key) = self.inspector_act_keys(game, enemy).into_iter().next() {
+            return key;
+        }
+        let _ = game;
+        enemy.into()
+    }
+
     fn landing_color(&self, context: FeatureContext, field: Option<usize>) -> Option<gpui::Rgba> {
         let (target, target_field, started) = self.landing?;
         let t = started.elapsed().as_secs_f32() / LANDING.as_secs_f32();
