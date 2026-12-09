@@ -611,15 +611,23 @@ impl Desktop {
             .relative()
             .cursor_grab()
             .child(viewport)
-            .child(
-                muted(format!(
-                    "{:.0} FPS",
-                    self.inspector.view3d.presentation.borrow().fps()
-                ))
-                .text_size(px(10.))
-                .absolute()
-                .top_2()
-                .right(px(110.)),
+            .when(
+                {
+                    let bounds = self.inspector.view3d.bounds.borrow();
+                    f32::from(bounds.size.width) >= 420. && f32::from(bounds.size.height) >= 300.
+                },
+                |surface| {
+                    surface.child(
+                        muted(format!(
+                            "{:.0} FPS",
+                            self.inspector.view3d.presentation.borrow().fps()
+                        ))
+                        .text_size(px(10.))
+                        .absolute()
+                        .top_2()
+                        .right(px(110.)),
+                    )
+                },
             )
             .children(
                 self.inspector

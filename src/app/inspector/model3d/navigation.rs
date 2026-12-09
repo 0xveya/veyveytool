@@ -57,6 +57,7 @@ impl Desktop {
                 View3dAction::Skeleton(!v.overlay.skeleton),
             ),
             ("Follow enemy", v.follow, View3dAction::Follow(!v.follow)),
+            ("Frame model", false, View3dAction::ResetCamera),
         ]
         .into_iter()
         .map(|(name, on, action)| (name.to_owned(), on, action))
@@ -172,6 +173,17 @@ impl Desktop {
     }
 
     pub(super) fn navigation_gizmo(&self, cx: &Context<Self>) -> AnyElement {
+        let bounds = self.inspector.view3d.bounds.borrow();
+        let width = f32::from(bounds.size.width);
+        let height = f32::from(bounds.size.height);
+        if height > 0. && height < 150. {
+            return div().into_any_element();
+        }
+        let scale = if width < 420. || height < 300. {
+            0.75
+        } else {
+            1.
+        };
         let camera = self.inspector.view3d.camera;
         let forward = (camera.target - camera.eye()).normalize_or_zero();
         let right = Vec3::new(camera.yaw.cos(), 0.0, -camera.yaw.sin());
@@ -183,16 +195,16 @@ impl Desktop {
         ];
         let points = axes.map(|(_, dir, color)| {
             (
-                48.0 + dir.dot(right) * 30.0,
-                48.0 - dir.dot(up) * 30.0,
+                (48.0 + dir.dot(right) * 30.0) * scale,
+                (48.0 - dir.dot(up) * 30.0) * scale,
                 color,
             )
         });
         let mut gizmo = div()
             .id("m3d-axis-gizmo")
             .relative()
-            .w(px(96.))
-            .h(px(96.))
+            .w(px(96. * scale))
+            .h(px(96. * scale))
             .cursor_grab()
             .child(
                 canvas(
@@ -200,7 +212,7 @@ impl Desktop {
                     move |bounds, _, window, _| {
                         for (x, y, color) in points {
                             let mut line = PathBuilder::stroke(px(2.));
-                            line.move_to(bounds.origin + point(px(48.), px(48.)));
+                            line.move_to(bounds.origin + point(px(48. * scale), px(48. * scale)));
                             line.line_to(bounds.origin + point(px(x), px(y)));
                             if let Ok(path) = line.build() {
                                 window.paint_path(path, rgb(color));
@@ -220,13 +232,13 @@ impl Desktop {
                 div()
                     .id(SharedString::from(format!("m3d-axis-{name}")))
                     .absolute()
-                    .left(px(x - 10.))
-                    .top(px(y - 10.))
-                    .size(px(20.))
+                    .left(px(x - 10. * scale))
+                    .top(px(y - 10. * scale))
+                    .size(px(20. * scale))
                     .rounded_full()
                     .bg(rgb(color))
                     .text_color(rgb(BG))
-                    .text_size(px(11.))
+                    .text_size(px(11. * scale))
                     .font_weight(FontWeight::BOLD)
                     .flex()
                     .items_center()
