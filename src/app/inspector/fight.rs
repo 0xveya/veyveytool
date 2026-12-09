@@ -424,6 +424,14 @@ impl Desktop {
                         .xsmall()
                         .tooltip("Play this attack chain in the timeline and 3D view"),
                     );
+                    #[cfg(feature = "viewer3d")]
+                    {
+                        line = line.child(self.copy_gif_button(
+                            format!("fight-gif-{act}-{i}"),
+                            anims.clone(),
+                            cx,
+                        ));
+                    }
                 }
                 card = card.child(line);
             }

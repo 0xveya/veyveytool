@@ -519,6 +519,20 @@ impl Desktop {
                         .tooltip("Play this act's attacks in the timeline and 3D view"),
                     )
                 })
+                .children({
+                    #[cfg(feature = "viewer3d")]
+                    {
+                        let ambiguous = tree.acts.get(&act).is_some_and(|node| node.plan.len() > 1);
+                        let action = if ambiguous { InspectorAction::FocusAct(Some(act)) }
+                            else { InspectorAction::CopyGif(chain.clone()) };
+                        Some(this.icon_button(format!("tree-card-gif-{id}"), "copy",
+                            if ambiguous { "Copy GIF · choose an outcome" } else { "Copy GIF" },
+                            Action::Inspector(action), !this.inspector.view3d.exporting(), cx)
+                            .xsmall().h(px(26. * scale)).w(px(26. * scale)))
+                    }
+                    #[cfg(not(feature = "viewer3d"))]
+                    { None::<Button> }
+                })
         };
 
         let paint_geometry = geometry.clone();
@@ -794,6 +808,20 @@ impl Desktop {
                                         )
                                         .xsmall(),
                                     )
+                                })
+                                .children({
+                                    #[cfg(feature = "viewer3d")]
+                                    {
+                                        Some(self.copy_gif_button(
+                                            format!("tree-gif-{act}-{i}"),
+                                            chain.clone(),
+                                            cx,
+                                        ))
+                                    }
+                                    #[cfg(not(feature = "viewer3d"))]
+                                    {
+                                        None::<Button>
+                                    }
                                 }),
                         )
                         .child(steps);

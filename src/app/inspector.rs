@@ -1992,6 +1992,20 @@ impl Desktop {
                     .child(
                         row()
                             .gap_1()
+                            .children({
+                                #[cfg(feature = "viewer3d")]
+                                {
+                                    let animation = self.inspector.animation.filter(|id| seen.iter().any(|a| u64::from(*a) == *id))
+                                        .or_else(|| (seen.len() == 1).then(|| u64::from(seen[0])));
+                                    let ambiguous = seen.len() > 1 && animation.is_none();
+                                    Some(self.copy_gif_button(format!("act-gif-{number}"), animation.into_iter().collect(), cx)
+                                        .disabled(ambiguous || self.inspector.view3d.exporting())
+                                        .tooltip(if ambiguous { "Select an attack to copy, or choose a resolved chain in the behavior tree" }
+                                            else { "Copy this animation as a GIF" }))
+                                }
+                                #[cfg(not(feature = "viewer3d"))]
+                                { None::<Button> }
+                            })
                             .when(game == Game::DarkSouls1, |r| {
                                 r.child(
                                     self.button(

@@ -81,6 +81,7 @@ impl View3d {
         self.frames.close();
         self.cancel_export();
     }
+    pub(super) fn exporting(&self) -> bool { self.export.is_some() }
 
     fn focus_in(&mut self, window: &mut Window, cx: &mut App) {
         if let Some(f) = &self.focus {
@@ -696,6 +697,7 @@ impl Desktop {
                 cx.notify();
             }))
             .on_pinch(cx.listener(|this, e: &PinchEvent, _, cx| {
+                this.inspector.view3d.last_input = Some(std::time::Instant::now());
                 this.inspector.view3d.zoom_at(e.delta * 10.0, e.position);
                 cx.stop_propagation();
                 cx.notify();
