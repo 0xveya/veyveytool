@@ -1335,12 +1335,24 @@ impl Desktop {
                         }
                     }
                     let text_style = window.text_style();
-                    let label = |window: &mut Window,
-                                 cx: &mut App,
-                                 text: &str,
-                                 at: Point<Pixels>,
-                                 color: u32,
-                                 size: f32| {
+                    // Labels are placed greedily: each tries a few spots and is left
+                    // out if every spot would cover a pin or a label already placed.
+                    let mut taken: Vec<Bounds<Pixels>> = visible
+                        .iter()
+                        .map(|index| {
+                            let at = to_screen(geometry.places[*index]);
+                            let r = px((5. + scale * 0.6).clamp(7., 13.));
+                            Bounds::new(point(at.x - r, at.y - r), size(r * 2., r * 2.))
+                        })
+                        .collect();
+                    let mut label = |window: &mut Window,
+                                     cx: &mut App,
+                                     text: &str,
+                                     at: Point<Pixels>,
+                                     offsets: &[f32],
+                                     color: u32,
+                                     size_px: f32,
+                                     always: bool| {
                         let run = TextRun {
                             len: text.len(),
                             font: text_style.font(),
@@ -1351,31 +1363,55 @@ impl Desktop {
                         };
                         let line = window.text_system().shape_line(
                             SharedString::from(text.to_owned()),
-                            px(size),
+                            px(size_px),
                             &[run],
                             None,
                         );
                         let width = line.width;
-                        let _ = line.paint(
-                            point(at.x - width / 2., at.y),
-                            px(size * 1.3),
-                            TextAlign::Left,
-                            None,
-                            window,
-                            cx,
-                        );
+                        let height = px(size_px * 1.3);
+                        let spot = offsets
+                            .iter()
+                            .map(|dy| {
+                                Bounds::new(
+                                    point(at.x - width / 2., at.y + px(*dy)),
+                                    size(width, height),
+                                )
+                            })
+                            .find(|b| always || !taken.iter().any(|t| t.intersects(b)));
+                        if let Some(spot) = spot {
+                            taken.push(spot);
+                            let _ =
+                                line.paint(spot.origin, height, TextAlign::Left, None, window, cx);
+                        }
                     };
-                    // Area names when zoomed out enough to need orientation.
+                    // Area names when zoomed out enough to need orientation,
+                    // larger areas first so they keep their names.
                     if area.is_none() && scale < 6. {
-                        for shape in &geometry.areas {
+                        let mut shapes: Vec<&AreaShape> = geometry.areas.iter().collect();
+                        shapes.sort_by(|a, b| {
+                            let extent = |s: &AreaShape| {
+                                let (mut lo, mut hi) = ([f32::MAX; 2], [f32::MIN; 2]);
+                                for p in &s.outline {
+                                    for i in 0..2 {
+                                        lo[i] = lo[i].min(p[i]);
+                                        hi[i] = hi[i].max(p[i]);
+                                    }
+                                }
+                                (hi[0] - lo[0]) * (hi[1] - lo[1])
+                            };
+                            extent(b).total_cmp(&extent(a))
+                        });
+                        for shape in shapes {
                             let at = to_screen(shape.center);
                             label(
                                 window,
                                 cx,
                                 &shape.name,
-                                point(at.x, at.y - px(16.)),
+                                at,
+                                &[-16., -28., -4., -40.],
                                 0x8b8794,
                                 11.,
+                                false,
                             );
                         }
                     }
@@ -1447,9 +1483,11 @@ impl Desktop {
                                 window,
                                 cx,
                                 &place.name,
-                                point(at.x, at.y + px(r + 2.)),
+                                at,
+                                &[r + 2., -(r + 2.) - 16., r + 16.],
                                 if active { 0xf4f1f5 } else { 0xb7b3c0 },
                                 12.,
+                                active,
                             );
                         }
                     }
@@ -1494,14 +1532,7 @@ impl Desktop {
                             rgb(0x6cb6ff),
                             BorderStyle::Solid,
                         ));
-                        label(
-                            window,
-                            cx,
-                            "You",
-                            point(at.x, at.y - px(30.)),
-                            0xffffff,
-                            12.,
-                        );
+                        label(window, cx, "You", at, &[-30.], 0xffffff, 12., true);
                     }
                 });
             },
