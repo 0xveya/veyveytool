@@ -2275,6 +2275,9 @@ impl Desktop {
     }
     fn events_view(&self, cx: &Context<Self>) -> AnyElement {
         use veyveytool_core::events::Action as Log;
+        // The service keeps its logging flag across process loss; without a
+        // connection nothing is being recorded.
+        let recording = self.snapshot.logging && self.snapshot.connection.is_some();
         let mut view = column().flex_1().gap_1().child(
             row()
                 .gap_2()
@@ -2314,7 +2317,26 @@ impl Desktop {
                     Action::Log(Log::Export),
                     self.connected() && !self.snapshot.events.is_empty(),
                     cx,
-                )),
+                ))
+                .child(div().flex_1())
+                .child(
+                    row()
+                        .gap_2()
+                        .items_center()
+                        .when(recording, |row| {
+                            row.child(div().size(px(8.)).rounded_full().bg(rgb(0xf85149)))
+                        })
+                        .child(muted(format!(
+                            "{} · {} {}",
+                            if recording { "Recording" } else { "Stopped" },
+                            self.snapshot.events.len(),
+                            if self.snapshot.events.len() == 1 {
+                                "event"
+                            } else {
+                                "events"
+                            }
+                        ))),
+                ),
         );
         let filter = self.workspace.feature().filter.trim().to_lowercase();
         for (index, (time, flag, state)) in self
@@ -2353,7 +2375,11 @@ impl Desktop {
             );
         }
         if self.snapshot.events.is_empty() {
-            view = view.child(muted("No events recorded."));
+            view = view.child(muted(if recording {
+                "Waiting for the first event"
+            } else {
+                "No events recorded"
+            }));
         }
         div()
             .id("events-scroll")

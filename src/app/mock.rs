@@ -20,6 +20,8 @@ pub(super) struct Mock {
     values: HashMap<(String, usize), String>,
     /// The act a Practice/Repeat request asked for, shown as repeating.
     repeating: Option<u32>,
+    logging: bool,
+    events: Vec<(String, u32, bool)>,
 }
 
 impl Mock {
@@ -28,6 +30,8 @@ impl Mock {
             attached: true,
             values: HashMap::new(),
             repeating: None,
+            logging: false,
+            events: Vec::new(),
         }
     }
 
@@ -68,6 +72,8 @@ impl Mock {
         snapshot.pid = Some(4242);
         snapshot.player_loaded = true;
         snapshot.ds1_ready = true;
+        snapshot.logging = self.logging;
+        snapshot.events = self.events.clone();
         snapshot.values = Section::ALL
             .into_iter()
             .filter(|s| s.available(game))
@@ -201,6 +207,29 @@ impl Mock {
                 self.values
                     .insert(key(game, *section, *index), next.to_string());
                 format!("Mock: {command} = {next}")
+            }
+            Request::Event(action) => {
+                use veyveytool_core::events::Action as Log;
+                match action {
+                    Log::Toggle => {
+                        self.logging = !self.logging;
+                        if self.logging {
+                            // A few made-up flags so the list has something to show.
+                            for (i, flag) in
+                                [11010000u32, 11010001, 13000800].into_iter().enumerate()
+                            {
+                                self.events.push((format!("00:00:0{i}"), flag, i % 2 == 0));
+                            }
+                        }
+                    }
+                    Log::Clear => self.events.clear(),
+                    Log::Exclude(flag) => self.events.retain(|(_, f, _)| f != flag),
+                    Log::Duplicates | Log::Export => {}
+                }
+                format!(
+                    "Mock: event logging {}",
+                    if self.logging { "on" } else { "off" }
+                )
             }
             _ => "Mock: action simulated".into(),
         })
