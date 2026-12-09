@@ -8026,12 +8026,15 @@ dependencies = [
 name = "veyveytool-thumbnails"
 version = "0.1.0"
 dependencies = [
+ "anyhow",
  "async-channel",
  "dirs 6.0.0",
  "image",
  "sha2 0.10.9",
  "tempfile",
+ "url",
  "veyveytool-inspector",
+ "wl-clipboard-rs",
 ]
 
 [[package]]

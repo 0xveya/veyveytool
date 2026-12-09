@@ -195,6 +195,8 @@ pub(super) enum InspectorAction {
     ExpandNode(graph::Key, usize),
     /// Play these animations one after another (an act's attack chain).
     PlaySequence(Vec<u64>),
+    #[cfg(feature = "viewer3d")]
+    CopyGif(Vec<u64>),
     /// Select an act in the fight tree (its follow-ups light up).
     FocusAct(Option<u32>),
     BossHp(f32),
@@ -629,6 +631,8 @@ impl Desktop {
                     self.inspector.chain.clear();
                 }
             }
+            #[cfg(feature = "viewer3d")]
+            A::CopyGif(animations) => self.copy_gif(animations, cx),
             A::FocusAct(act) => self.inspector.tree_focus = act,
             A::BossHp(hp) => self.inspector.boss_hp = hp.clamp(0.0, 1.0),
             A::Memory(i, v) => {

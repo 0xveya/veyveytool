@@ -152,6 +152,7 @@ impl Desktop {
         self.inspector.fights.clear();
         #[cfg(feature = "viewer3d")]
         {
+            self.inspector.view3d.invalidate();
             self.inspector.view3d = View3d::default();
         }
         self.ensure_catalog(title, cx);

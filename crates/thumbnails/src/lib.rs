@@ -1,4 +1,6 @@
 //! Posed attack stills, rendered off-thread and shared by every act using them.
+pub mod export;
+
 use std::collections::{HashSet, VecDeque};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, mpsc};

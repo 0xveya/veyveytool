@@ -114,6 +114,7 @@ impl Default for Pipeline {
                         rendered,
                     };
                     let mut state = worker.0.lock().unwrap_or_else(|e| e.into_inner());
+                    if state.closed { return; }
                     state.ready = Some(frame);
                     state.busy = false;
                 }
@@ -149,13 +150,18 @@ impl Pipeline {
     }
 }
 
-impl Drop for Pipeline {
-    fn drop(&mut self) {
+impl Pipeline {
+    pub fn close(&self) {
         let mut state = self.state.0.lock().unwrap_or_else(|e| e.into_inner());
         state.closed = true;
         state.pending = None;
+        state.ready = None;
         self.state.1.notify_one();
     }
+}
+
+impl Drop for Pipeline {
+    fn drop(&mut self) { self.close(); }
 }
 
 pub(super) struct Presentation {

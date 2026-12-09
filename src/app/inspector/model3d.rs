@@ -8,6 +8,7 @@
 use super::*;
 use std::cell::RefCell;
 use std::rc::Rc;
+mod export;
 mod frames;
 mod navigation;
 
@@ -16,9 +17,11 @@ const MAX_FRAME: [f32; 2] = [2560.0, 1600.0];
 use veyveytool_inspector::model::{Animation, Camera, Model, Overlay, TextureQuality, root_motion};
 
 pub(in crate::app) struct View3d {
+    export: Option<export::Export>,
     quality: TextureQuality,
     settings_loaded: bool,
     settings_loading: bool,
+    sources: HashMap<Title, Arc<Catalog>>,
     models: HashMap<(Title, u32), Load<Arc<Model>>>,
     anims: HashMap<(Title, u32, u64), Load<Option<Arc<Animation>>>>,
     frames: Rc<frames::Pipeline>,
@@ -27,6 +30,7 @@ pub(in crate::app) struct View3d {
     view_of: Option<(Title, u32)>,
     pub(super) overlay: Overlay,
     drag: Option<(Point<Pixels>, Drag)>,
+    last_input: Option<std::time::Instant>,
     focus: Option<FocusHandle>,
     show_hitboxes: bool,
     /// Keep the enemy in frame while attacks move it.
@@ -38,9 +42,11 @@ pub(in crate::app) struct View3d {
 impl Default for View3d {
     fn default() -> Self {
         Self {
+            export: None,
             quality: TextureQuality::default(),
             settings_loaded: false,
             settings_loading: false,
+            sources: HashMap::new(),
             models: HashMap::new(),
             anims: HashMap::new(),
             frames: Rc::new(frames::Pipeline::default()),
@@ -52,6 +58,7 @@ impl Default for View3d {
                 ..Overlay::default()
             },
             drag: None,
+            last_input: None,
             focus: None,
             show_hitboxes: true,
             follow: true,
@@ -70,6 +77,11 @@ enum Drag {
 }
 
 impl View3d {
+    pub(super) fn invalidate(&self) {
+        self.frames.close();
+        self.cancel_export();
+    }
+
     fn focus_in(&mut self, window: &mut Window, cx: &mut App) {
         if let Some(f) = &self.focus {
             window.focus(f, cx);
@@ -108,6 +120,7 @@ pub(in crate::app) enum View3dAction {
     Rings(bool),
     Mask(u8, bool),
     ResetCamera,
+    CancelGif,
 }
 
 impl Desktop {
@@ -144,12 +157,25 @@ impl Desktop {
     }
 
     fn ensure_model(&mut self, title: Title, chr: u32, cx: &mut Context<Self>) {
-        if self.inspector.view3d.models.contains_key(&(title, chr)) {
-            return;
-        }
         let Some(Load::Ready(catalog)) = self.inspector.catalogs.get(&title) else {
             return;
         };
+        let v = &mut self.inspector.view3d;
+        if !v
+            .sources
+            .get(&title)
+            .is_some_and(|source| Arc::ptr_eq(source, catalog))
+        {
+            v.models.retain(|(t, _), _| *t != title);
+            v.anims.retain(|(t, _, _), _| *t != title);
+            v.sources.insert(title, catalog.clone());
+            if v.view_of.is_some_and(|(t, _)| t == title) {
+                v.view_of = None;
+            }
+        }
+        if v.models.contains_key(&(title, chr)) {
+            return;
+        }
         let catalog = catalog.clone();
         let quality = self.inspector.view3d.quality;
         let source = catalog.clone();
@@ -331,6 +357,7 @@ impl Desktop {
                 }
             }
             View3dAction::ResetCamera => v.view_of = None,
+            View3dAction::CancelGif => v.cancel_export(),
         }
     }
 
@@ -392,7 +419,7 @@ impl Desktop {
             .or(anim.as_ref().map(|a| a.duration))
             .unwrap_or(1.0)
             .max(0.1);
-        if selected.is_some() {
+        if selected.is_some() && anim.is_some() {
             self.tick_playback(length, window);
         }
         let time = match &anim {
@@ -443,7 +470,13 @@ impl Desktop {
                 chain_root *= root_motion(Some(&a), a.duration);
             }
         }
-        let interactive = self.inspector.playing.is_some() || self.inspector.view3d.drag.is_some();
+        let settling = self
+            .inspector
+            .view3d
+            .last_input
+            .is_some_and(|at| at.elapsed().as_millis() < 150);
+        let interactive =
+            self.inspector.playing.is_some() || self.inspector.view3d.drag.is_some() || settling;
         let paint_model = model.clone();
         let paint_anim = anim.clone();
         let viewport = canvas(
@@ -518,7 +551,7 @@ impl Desktop {
                         false,
                     );
                 }
-                if frames.busy() {
+                if frames.busy() || settling || shown.fps() > 0.0 {
                     window.request_animation_frame();
                 }
             },
@@ -618,6 +651,7 @@ impl Desktop {
                 let dx = f32::from(e.position.x - from.x);
                 let dy = f32::from(e.position.y - from.y);
                 v.drag = Some((e.position, kind));
+                v.last_input = Some(std::time::Instant::now());
                 match kind {
                     Drag::Place => {
                         this.place_player(e.position);
@@ -647,6 +681,7 @@ impl Desktop {
                 let d = e.delta.pixel_delta(px(16.));
                 let (dx, dy) = (f32::from(d.x), f32::from(d.y));
                 let v = &mut this.inspector.view3d;
+                v.last_input = Some(std::time::Instant::now());
                 if e.modifiers.control {
                     v.zoom_at(dy / 40., e.position);
                 } else if e.modifiers.shift {

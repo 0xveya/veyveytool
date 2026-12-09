@@ -154,6 +154,19 @@ impl Desktop {
             .bg(rgba(0x09090bd9))
             .child(view)
             .child(player)
+            .when(v.export.is_some(), |row| {
+                row.child(
+                    self.icon_button(
+                        "m3d-cancel-gif",
+                        "close",
+                        "Cancel GIF export",
+                        Action::Inspector(InspectorAction::View3d(View3dAction::CancelGif)),
+                        true,
+                        cx,
+                    )
+                    .small(),
+                )
+            })
             .into_any_element()
     }
 
