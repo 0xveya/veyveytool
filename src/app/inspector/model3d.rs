@@ -495,13 +495,22 @@ impl Desktop {
             .border_b_1()
             .border_color(rgb(DIVIDER))
             .child(
+                label(match selected {
+                    Some(id) => self.attack_label(self.context().game, &data, id),
+                    None => "Idle".into(),
+                })
+                .text_size(px(12.))
+                .truncate()
+                .max_w(px(180.)),
+            )
+            .child(
                 muted(match (anim_id, &anim) {
                     (Some(id), Some(_)) => format!("a{id}"),
                     (Some(id), None) => format!("a{id} (no data)"),
                     (None, _) if selected.is_some() => "no animation file".to_owned(),
                     _ => "bind pose".to_owned(),
                 })
-                .text_size(px(11.))
+                .text_size(px(10.))
                 .px_1(),
             )
             .children(hit_label.map(|t| muted(t).text_size(px(11.)).text_color(rgb(NO))))
@@ -515,7 +524,7 @@ impl Desktop {
                 )
                 .xsmall(),
             )
-            .child(muted(format!("You {stand:.1} m · {angle:.0}°")).text_size(px(11.)))
+            .child(muted(format!("Player {stand:.1} m · {angle:.0}°")).text_size(px(11.)))
             .child(
                 self.chip(
                     "m3d-stand-more",
@@ -568,7 +577,7 @@ impl Desktop {
             .child(
                 self.chip(
                     "m3d-follow",
-                    "Follow",
+                    "Follow enemy",
                     InspectorAction::View3d(View3dAction::Follow(!v.follow)),
                     v.follow,
                     cx,

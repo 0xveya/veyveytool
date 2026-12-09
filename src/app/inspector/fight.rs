@@ -1,4 +1,4 @@
-//! The AI pane's "Fight" mode: what the boss does where you stand, read from
+//! The AI pane's "At this position" mode: what the boss does where you stand, read from
 //! its battle script by `veyveytool-fight`. Act odds with what each act does
 //! (approach, attacks, combo odds), which act follows (AI memory an act
 //! sets), what it does after an act, and the act table by distance.
@@ -26,7 +26,7 @@ fn percent(p: f64) -> String {
     }
 }
 
-fn steps_text(steps: &[Step]) -> String {
+fn steps_text(steps: &[Step], attack_name: impl Fn(u32) -> String) -> String {
     if steps.is_empty() {
         return "Nothing (stays put)".into();
     }
@@ -36,7 +36,10 @@ fn steps_text(steps: &[Step]) -> String {
     }
     shown
         .into_iter()
-        .map(Step::describe)
+        .map(|step| match step {
+            Step::Attack { anim, .. } => attack_name(*anim),
+            other => other.describe(),
+        })
         .collect::<Vec<_>>()
         .join(" → ")
 }
@@ -167,7 +170,7 @@ impl Desktop {
                 row()
                     .gap_1()
                     .flex_wrap()
-                    .child(label("You stand").text_size(px(12.)))
+                    .child(label("Player position").text_size(px(12.)))
                     .child(
                         self.chip(
                             "fight-closer",
@@ -344,9 +347,9 @@ impl Desktop {
                 .child(
                     row()
                         .gap_2()
-                        .child(label(format!("Act {act:02}")).text_size(px(13.)).font_weight(FontWeight::MEDIUM))
+                        .child(label(name.clone().unwrap_or_else(|| format!("Act {act:02}"))).text_size(px(13.)).font_weight(FontWeight::MEDIUM))
                         .child(label(percent(chance)).text_size(px(13.)).text_color(rgb(accent)))
-                        .child(muted(name.unwrap_or_default()).text_size(px(12.)).truncate().flex_1())
+                        .when(name.is_some(), |r| r.child(muted(format!("Act {act:02}")).text_size(px(10.))))
                         .when(game == Game::DarkSouls1, |r| {
                             r.child(
                                 self.button(
@@ -389,11 +392,23 @@ impl Desktop {
                     line = line.child(muted(percent(outcome.chance)).text_size(px(11.)).w(px(34.)));
                 }
                 line = line.child(
-                    label(steps_text(&outcome.steps))
-                        .text_size(px(11.5))
-                        .flex_1(),
+                    label(steps_text(&outcome.steps, |animation| {
+                        self.attack_label(game, data, u64::from(animation))
+                    }))
+                    .text_size(px(11.5))
+                    .flex_1(),
                 );
                 if !anims.is_empty() {
+                    line = line.child(
+                        muted(
+                            anims
+                                .iter()
+                                .map(|id| format!("a{id}"))
+                                .collect::<Vec<_>>()
+                                .join(" → "),
+                        )
+                        .text_size(px(10.)),
+                    );
                     line = line.child(
                         self.chip(
                             format!("fight-play-{act}-{i}"),
@@ -448,7 +463,17 @@ impl Desktop {
                 .after
                 .iter()
                 .take(6)
-                .map(|o| format!("{} {}", percent(o.chance), steps_text(&o.steps)))
+                .map(|o| {
+                    format!(
+                        "{} {}",
+                        percent(o.chance),
+                        steps_text(&o.steps, |animation| self.attack_label(
+                            game,
+                            data,
+                            u64::from(animation)
+                        ))
+                    )
+                })
                 .collect::<Vec<_>>()
                 .join(" · ");
             acts = acts.child(

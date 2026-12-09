@@ -308,18 +308,22 @@ pub fn statement(text: &str, weights: Option<&str>, b: &Bindings) -> Option<Stri
             if let (Expr::Index(tab, k), Some(w)) = (t, weights)
                 && matches!(&**tab, Expr::Name(n) if n == w)
             {
+                let act = match &**k {
+                    Expr::Num(x) if *x >= 0. && x.fract() == 0. => format!("{:02}", *x as u32),
+                    _ => k.text(),
+                };
                 return Some(match v {
                     Expr::Call(f, a) if matches!(&**f, Expr::Name(n) if n == "SetCoolTime") => {
                         format!(
                             "Act {} not within {}s after {}",
-                            k.text(),
+                            act,
                             n(a.get(3)),
                             n(a.get(2))
                         )
                     }
                     Expr::Num(x) if *x <= 0.0 => return None,
-                    Expr::Num(x) => format!("Act {} weight {}", k.text(), expr::num(*x)),
-                    other => format!("Act {} weight {}", k.text(), term(other, b)),
+                    Expr::Num(x) => format!("Act {act} · relative weight {}", expr::num(*x)),
+                    other => format!("Act {act} · relative weight {}", term(other, b)),
                 });
             }
             if let Expr::Method(_, m, a) = v

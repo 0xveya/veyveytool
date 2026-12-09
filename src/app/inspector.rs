@@ -89,6 +89,7 @@ pub(super) struct InspectorState {
     /// The act selected in the fight tree.
     tree_focus: Option<u32>,
     graph_views: HashMap<String, graph::View>,
+    graph_keys: bool,
     flow_geometry: HashMap<graph::Key, Arc<graph::FlowGeometry>>,
     tree_geometry: HashMap<String, Arc<tree::Geometry>>,
     /// Degrees clockwise from the enemy's front (180 = behind).
@@ -134,6 +135,7 @@ impl Default for InspectorState {
             tree_cache: None,
             tree_focus: None,
             graph_views: HashMap::new(),
+            graph_keys: false,
             flow_geometry: HashMap::new(),
             tree_geometry: HashMap::new(),
             angle: 0.0,
@@ -175,6 +177,7 @@ pub(super) enum InspectorAction {
     Function(usize),
     AiMode(AiMode),
     FitGraph(String),
+    ExpandNode(graph::Key, usize),
     /// Play these animations one after another (an act's attack chain).
     PlaySequence(Vec<u64>),
     /// Select an act in the fight tree (its follow-ups light up).
@@ -419,6 +422,59 @@ impl Desktop {
             .unwrap_or_else(|| data.enemy.model())
     }
 
+    fn attack_label(&self, game: Game, data: &EnemyData, animation: u64) -> String {
+        for script in &data.scripts {
+            let key = self.act_key(game, data, script.battle_id);
+            for act in &script.acts {
+                if act
+                    .attacks
+                    .iter()
+                    .any(|a| u64::from(a.animation) == animation)
+                    && let Some(name) = self.act_name(game, &key, act.number)
+                {
+                    return name.to_owned();
+                }
+            }
+        }
+        let attack = data
+            .scripts
+            .iter()
+            .flat_map(|script| &script.functions)
+            .flat_map(|function| &function.attacks)
+            .find(|attack| u64::from(attack.animation) == animation);
+        match attack {
+            Some(attack) if attack.goal.contains("Combo") => "Combo attack".into(),
+            Some(_) => "Attack".into(),
+            None if animation == 0 => "Idle".into(),
+            None => "Animation".into(),
+        }
+    }
+
+    fn behavior_line(
+        &self,
+        title: Title,
+        script_index: usize,
+        text: &str,
+        attack: Option<u32>,
+    ) -> String {
+        let Some(data) = self.current(title) else {
+            return text.into();
+        };
+        let game = self.context().game;
+        if let Some(animation) = attack {
+            return self.attack_label(game, &data, u64::from(animation));
+        }
+        if let Some((number, rest)) = text.strip_prefix("Act ").and_then(|s| s.split_once(' '))
+            && let Ok(act) = number.parse::<u32>()
+        {
+            let key = self.act_key(game, &data, data.scripts[script_index].battle_id);
+            if let Some(name) = self.act_name(game, &key, act) {
+                return format!("{name} · Act {act:02} {rest}");
+            }
+        }
+        text.into()
+    }
+
     pub(super) fn inspector_action(
         &mut self,
         action: InspectorAction,
@@ -444,6 +500,11 @@ impl Desktop {
             A::FitGraph(key) => {
                 if let Some(view) = self.inspector.graph_views.get_mut(&key) {
                     view.fit();
+                }
+            }
+            A::ExpandNode(key, node) => {
+                if let Some(geometry) = self.inspector.flow_geometry.get_mut(&key) {
+                    *geometry = Arc::new(geometry.toggle(node));
                 }
             }
             A::PlaySequence(list) => {
@@ -799,6 +860,11 @@ impl Desktop {
         };
         self.ensure_notes();
         self.ensure_catalog(title, cx);
+        if !matches!(pane, InspectorPane::Ai | InspectorPane::Enemies)
+            && !self.inspector.selected.contains_key(&title)
+        {
+            return div().into_any_element();
+        }
         match pane {
             InspectorPane::Enemies => self.enemies_view(context, title, cx),
             InspectorPane::Ai => self.ai_view(context, title, window, cx),
@@ -929,8 +995,16 @@ impl Desktop {
                                 )
                             }
                         ))
-                        .text_size(px(11.)),
+                        .text_size(px(10.))
+                        .text_color(rgb(0x85818e)),
                     ),
+            );
+        }
+        if shown == 0 {
+            list = list.child(
+                div()
+                    .p_3()
+                    .child(self.no_matches(context, Field::Filter, cx)),
             );
         }
         let scroll = self
@@ -1043,42 +1117,88 @@ impl Desktop {
             .flex_wrap()
             .border_b_1()
             .border_color(rgb(DIVIDER));
+        header = header.child(
+            label(
+                data.enemy
+                    .names
+                    .first()
+                    .cloned()
+                    .unwrap_or_else(|| data.enemy.model()),
+            )
+            .text_size(px(13.)),
+        );
         for (i, s) in data.scripts.iter().enumerate() {
-            header = header.child(self.chip(
-                format!("script-{i}"),
-                s.file.trim_end_matches(".lua").to_owned(),
-                InspectorAction::Script(i),
-                i == script_index,
-                cx,
-            ));
-        }
-        header = header.child(div().flex_1()).children(
-            [
-                (AiMode::Fight, "Fight", "What it does where you stand"),
-                (
-                    AiMode::Tree,
-                    "Flowchart",
-                    "The whole fight as a move tree, click ▶ to play",
-                ),
-                (
-                    AiMode::Flow,
-                    "Function",
-                    "The selected function in plain English",
-                ),
-                (AiMode::Raw, "Lua flowchart", "The decompiled control flow"),
-                (AiMode::Source, "Pseudo-Lua", "The decompiled source"),
-            ]
-            .map(|(mode, text, tip)| {
+            let kind = s
+                .file
+                .trim_end_matches(".lua")
+                .split_once('_')
+                .map(|(_, kind)| kind)
+                .unwrap_or("battle");
+            header = header.child(
                 self.chip(
-                    format!("ai-mode-{mode:?}"),
-                    text,
-                    InspectorAction::AiMode(mode),
-                    self.inspector.ai_mode == mode,
+                    format!("script-{i}"),
+                    format!("{kind} script"),
+                    InspectorAction::Script(i),
+                    i == script_index,
                     cx,
                 )
-                .tooltip(tip)
-            }),
-        );
+                .tooltip(s.file.clone()),
+            );
+        }
+        header = header
+            .child(muted(script.battle_id.to_string()).text_size(px(10.)))
+            .child(div().flex_1())
+            .children(
+                [
+                    (
+                        AiMode::Fight,
+                        "At this position",
+                        "What it does where the player stands",
+                    ),
+                    (
+                        AiMode::Tree,
+                        "Behavior tree",
+                        "Phase, position and distance, then its attacks",
+                    ),
+                    (
+                        AiMode::Flow,
+                        "Function flow",
+                        "The selected function in plain English",
+                    ),
+                    (AiMode::Raw, "Code", "Technical views of the decompiled Lua"),
+                ]
+                .map(|(mode, text, tip)| {
+                    self.chip(
+                        format!("ai-mode-{mode:?}"),
+                        text,
+                        InspectorAction::AiMode(mode),
+                        self.inspector.ai_mode == mode
+                            || (mode == AiMode::Raw && self.inspector.ai_mode == AiMode::Source),
+                        cx,
+                    )
+                    .tooltip(tip)
+                }),
+            );
+        if matches!(self.inspector.ai_mode, AiMode::Raw | AiMode::Source) {
+            header = header.child(
+                row().gap_1().children(
+                    [
+                        (AiMode::Raw, "Lua flowchart"),
+                        (AiMode::Source, "Pseudo-Lua"),
+                    ]
+                    .map(|(mode, text)| {
+                        self.chip(
+                            format!("code-mode-{mode:?}"),
+                            text,
+                            InspectorAction::AiMode(mode),
+                            self.inspector.ai_mode == mode,
+                            cx,
+                        )
+                        .xsmall()
+                    }),
+                ),
+            );
+        }
         if let Some(error) = &script.error {
             return column()
                 .size_full()
@@ -1086,7 +1206,7 @@ impl Desktop {
                 .child(column().p_4().child(muted(error.clone())))
                 .into_any_element();
         }
-        // Functions: acts first (they are what the player sees), then the rest.
+        // Acts are selected in the adjacent list; these are the other functions.
         let mut functions = row()
             .flex_shrink_0()
             .gap_1()
@@ -1096,7 +1216,7 @@ impl Desktop {
             .border_b_1()
             .border_color(rgb(DIVIDER));
         for (i, f) in script.functions.iter().enumerate() {
-            if f.depth == 0 {
+            if f.depth == 0 || script.acts.iter().any(|act| act.function == i) {
                 continue;
             }
             let short = f
@@ -1169,7 +1289,13 @@ impl Desktop {
         column()
             .size_full()
             .child(header)
-            .child(functions)
+            .when(
+                matches!(
+                    self.inspector.ai_mode,
+                    AiMode::Flow | AiMode::Raw | AiMode::Source
+                ),
+                |c| c.child(functions),
+            )
             .child(
                 row()
                     .flex_1()
@@ -1248,7 +1374,7 @@ impl Desktop {
             } else {
                 function.clone()
             };
-            let geometry = Arc::new(graph::FlowGeometry::new(function));
+            let geometry = Arc::new(graph::FlowGeometry::new(function, key.mode != AiMode::Flow));
             self.inspector
                 .flow_geometry
                 .insert(key.clone(), geometry.clone());
@@ -1343,10 +1469,53 @@ impl Desktop {
                 continue;
             }
             let (x, y, w, h) = rects[id];
-            let (border, kind) = match &block.exit {
-                Exit::Branch { .. } => (DECISION, "decision"),
-                Exit::Return => (BORDER_STRONG, "end"),
-                Exit::Goto(_) => (BORDER, "step"),
+            if !self.inspector.graph_views[&view_key].visible(rects[id]) {
+                continue;
+            }
+            let border = if matches!(block.exit, Exit::Branch { .. }) {
+                DECISION
+            } else {
+                DIVIDER
+            };
+            let plain = key.mode == AiMode::Flow;
+            let title_attack = (plain && !matches!(block.exit, Exit::Branch { .. }))
+                .then(|| block.stmts.first().and_then(|s| s.attacks.first()))
+                .flatten()
+                .map(|a| a.animation);
+            let title_text = if let Some(animation) = title_attack {
+                self.attack_label(
+                    self.context().game,
+                    &self.current(title).expect("selected enemy"),
+                    u64::from(animation),
+                )
+            } else if plain {
+                self.behavior_line(title, script_index, &geometry.titles[id], None)
+            } else {
+                geometry.titles[id].clone()
+            };
+            let heading = div()
+                .text_size(px(if plain { 12. * scale } else { 10. * scale }))
+                .line_height(px(17. * scale))
+                .text_color(rgb(if plain { TEXT } else { MUTED }))
+                .h(px(if plain { 34. * scale } else { 16. * scale }))
+                .overflow_hidden()
+                .child(title_text);
+            let heading = if let Some(animation) = title_attack {
+                heading
+                    .id(SharedString::from(format!("flow-title-{id}")))
+                    .text_color(rgb(ATTACK))
+                    .cursor_pointer()
+                    .child(muted(format!(" · a{animation}")).text_size(px(10. * scale)))
+                    .on_click(cx.listener(move |this, _, window, cx| {
+                        this.inspector_action(
+                            InspectorAction::Animation(u64::from(animation)),
+                            window,
+                            cx,
+                        );
+                    }))
+                    .into_any_element()
+            } else {
+                heading.into_any_element()
             };
             let mut node = column()
                 .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
@@ -1362,15 +1531,46 @@ impl Desktop {
                 .border_color(rgb(border))
                 .rounded(px(6. * scale))
                 .overflow_hidden()
-                .child(muted(format!("{kind} {id}")).text_size(px(10. * scale)));
-            for (i, (text, attack)) in lines_of(id).into_iter().enumerate() {
+                .child(heading);
+            for (i, (text, attack)) in lines_of(id).iter().enumerate() {
                 let line = div()
                     .h(px(LINE_H * scale))
                     .text_size(px(11.5 * scale))
-                    .font_family("monospace")
+                    .line_height(px(LINE_H * scale))
+                    .when(!plain, |d| d.font_family("monospace"))
                     .truncate()
-                    .child(text.clone());
-                node = node.child(match attack {
+                    .flex()
+                    .items_center()
+                    .gap(px(4. * scale))
+                    .child(div().truncate().child(if plain {
+                        self.behavior_line(title, script_index, text, *attack)
+                    } else {
+                        text.clone()
+                    }))
+                    .children(attack.filter(|_| plain).map(|id| {
+                        muted(format!("a{id}"))
+                            .text_size(px(10. * scale))
+                            .flex_shrink_0()
+                    }));
+                let expand = text.starts_with("… ") || text == "Show less";
+                if expand {
+                    let key = key.clone();
+                    node = node.child(
+                        line.id(SharedString::from(format!("flow-expand-{id}")))
+                            .text_color(rgb(MUTED))
+                            .cursor_pointer()
+                            .hover(|s| s.text_color(rgb(TEXT)))
+                            .on_click(cx.listener(move |this, _, window, cx| {
+                                this.inspector_action(
+                                    InspectorAction::ExpandNode(key.clone(), id),
+                                    window,
+                                    cx,
+                                );
+                            })),
+                    );
+                    continue;
+                }
+                node = node.child(match *attack {
                     Some(animation) => line
                         .id(SharedString::from(format!("flow-attack-{id}-{i}")))
                         .text_color(rgb(ATTACK))
@@ -1388,7 +1588,7 @@ impl Desktop {
                 });
             }
             match &block.exit {
-                Exit::Branch { cond, .. } => {
+                Exit::Branch { cond, .. } if !plain => {
                     node = node.child(
                         div()
                             .mt(px(4. * scale))
@@ -1396,7 +1596,10 @@ impl Desktop {
                             .font_family("monospace")
                             .text_color(rgb(DECISION))
                             .truncate()
-                            .child(format!("if {cond} ?")),
+                            .child(format!(
+                                "if {}?",
+                                cond.trim().trim_end_matches('?').trim_end()
+                            )),
                     );
                 }
                 Exit::Return if block.stmts.iter().all(|s| !s.text.starts_with("return")) => {
@@ -1453,8 +1656,7 @@ impl Desktop {
         let mut view = column().p_2().gap_1().child(
             column()
                 .gap_0p5()
-                .child(card_title(format!("Acts · battle {}", script.battle_id)).text_size(px(13.)))
-                .child(muted(format!("Act names: {key}")).text_size(px(11.))),
+                .child(card_title("Acts").text_size(px(13.))),
         );
         if script.acts.is_empty() {
             view = view.child(muted("This script defines no ActNN functions."));
@@ -1466,6 +1668,7 @@ impl Desktop {
                 continue;
             }
             let name = self.act_name(game, &key, number).map(str::to_owned);
+            let named = name.is_some();
             let selected = act.function == function_index;
             let function = act.function;
             let notes = self
@@ -1515,13 +1718,9 @@ impl Desktop {
                     .flex_shrink_0()
                     .p_1p5()
                     .gap_1()
-                    .rounded_md()
-                    .border_1()
-                    .border_color(rgb(if selected {
-                        self.appearance.accent()
-                    } else {
-                        DIVIDER
-                    }))
+                    .border_l_2()
+                    .border_color(rgb(if selected { self.appearance.accent() } else { BG }))
+                    .when(selected, |c| c.bg(rgb(HOVER)))
                     .child(
                         div()
                             .id(SharedString::from(format!("act-open-{number}")))
@@ -1539,16 +1738,12 @@ impl Desktop {
                                     .items_center()
                                     .children(thumbnail)
                                     .child(
-                                        label(format!("Act {number:02}"))
+                                        label(name.unwrap_or_else(|| format!("Act {number:02}")))
                                             .text_size(px(13.))
-                                            .font_weight(FontWeight::MEDIUM),
+                                            .font_weight(FontWeight::MEDIUM)
+                                            .truncate().flex_1(),
                                     )
-                                    .child(
-                                        muted(name.unwrap_or_else(|| "unnamed".into()))
-                                            .text_size(px(12.))
-                                            .truncate()
-                                            .flex_1(),
-                                    )
+                                    .when(named, |r| r.child(muted(format!("Act {number:02}")).text_size(px(10.))))
                                     .when(notes > 0, |r| {
                                         r.child(muted(format!("{notes} ✎")).text_size(px(11.)))
                                     }),
@@ -1705,7 +1900,16 @@ impl Desktop {
                     .child(
                         row()
                             .gap_1()
-                            .child(label(anim.name(flavor)).text_size(px(12.)).flex_1())
+                            .child(
+                                label(if used.is_some() {
+                                    self.attack_label(self.context().game, &data, id)
+                                } else {
+                                    anim.name(flavor)
+                                })
+                                .text_size(px(12.))
+                                .truncate()
+                                .flex_1(),
+                            )
                             .when(notes > 0, |r| {
                                 r.child(muted(format!("{notes} ✎")).text_size(px(11.)))
                             })
@@ -1716,14 +1920,15 @@ impl Desktop {
                     )
                     .children(used.map(|acts| {
                         muted(format!(
-                            "acts {}",
+                            "{} · acts {}",
+                            anim.name(flavor),
                             acts.iter()
                                 .map(|(_, a)| a.to_string())
                                 .collect::<Vec<_>>()
                                 .join(", ")
                         ))
                         .text_size(px(10.))
-                        .text_color(rgb(ATTACK))
+                        .text_color(rgb(MUTED))
                     })),
             );
         }

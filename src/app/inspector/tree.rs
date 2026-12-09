@@ -1,4 +1,4 @@
-//! The AI pane's "Flowchart" mode: the whole fight as a move tree, like a
+//! The AI pane's "Behavior tree" mode: the whole fight as a move tree, like a
 //! hand-made chart. Its HP phase, then where you are around it, then how
 //! far, then the acts it picks with their weights. Each act plays with ▶.
 //! Clicking an act shows what it does (attacks, cooldown) and which acts
@@ -7,7 +7,7 @@ use super::*;
 use veyveytool_inspector::Situation;
 use veyveytool_inspector::fight::{Outcome, Step, Tree, human};
 
-/// Tree line color and the width of a level's label box.
+/// Tree connector color.
 const LINE: u32 = 0x3a3842;
 
 fn percent(p: f64) -> String {
@@ -294,7 +294,7 @@ impl Desktop {
                     .gap_2()
                     .child(card_title("No act table in this script"))
                     .child(muted(
-                        "Its Activate function does not pick acts by weight. The Lua flowchart \
+                        "Its Activate function does not pick acts by weight. Code → Lua flowchart \
                          shows its control flow.",
                     ))
                     .into_any_element();
@@ -337,7 +337,7 @@ impl Desktop {
             .map(|n| n.next.iter().map(|(a, _)| *a).collect())
             .unwrap_or_default();
         let name_of = |this: &Self, act: u32| this.act_name(game, &key, act).map(str::to_owned);
-        // What an act mostly does, short: "Combo 3025", "Strafes".
+        // A generic action description when no authored name is available.
         let summary = |act: u32| -> Option<String> {
             let steps = &tree.acts.get(&act)?.plan.first()?.steps;
             let step = steps
@@ -345,12 +345,12 @@ impl Desktop {
                 .find(|s| matches!(s, Step::Attack { .. }))
                 .or_else(|| steps.iter().find(|s| matches!(s, Step::Move { .. })))?;
             Some(match step {
-                Step::Attack { anim, goal } if goal.contains("Combo") => format!("Combo {anim}"),
-                Step::Attack { anim, .. } => format!("Attack {anim}"),
+                Step::Attack { goal, .. } if goal.contains("Combo") => "Combo attack".into(),
+                Step::Attack { .. } => "Attack".into(),
                 other => other.describe(),
             })
         };
-        // An act as a pill: weight, name or first attack, ▶.
+        // An act: name, evaluated chance and playback.
         let pill = |this: &Self,
                     id: String,
                     act: u32,
@@ -364,7 +364,7 @@ impl Desktop {
             } else if follow {
                 YES
             } else {
-                BORDER
+                DIVIDER
             };
             let what = name_of(this, act)
                 .or_else(|| summary(act))
@@ -379,16 +379,18 @@ impl Desktop {
             // so playing does not also select the act.
             row()
                 .flex_shrink_0()
+                .w(px(280. * scale))
                 .items_center()
                 .pr(px(2. * scale))
                 .h(px(44. * scale))
-                .rounded(px(6. * scale))
-                .border(px(scale))
+                .border_l(px(2. * scale))
                 .border_color(rgb(border))
                 .bg(rgb(if selected { HOVER } else { SURFACE }))
                 .child(
                     row()
                         .id(SharedString::from(format!("tree-act-{id}")))
+                        .flex_1()
+                        .min_w_0()
                         .gap(px(4. * scale))
                         .items_center()
                         .h_full()
@@ -424,7 +426,14 @@ impl Desktop {
                                 .text_size(px(12. * scale))
                                 .font_weight(FontWeight::MEDIUM)
                                 .text_color(rgb(TEXT))
-                                .child(format!("Act {act:02}")),
+                                .flex_1()
+                                .min_w_0()
+                                .truncate()
+                                .child(if what.is_empty() {
+                                    format!("Act {act:02}")
+                                } else {
+                                    what.clone()
+                                }),
                         )
                         .child(
                             div()
@@ -439,7 +448,7 @@ impl Desktop {
                                     .truncate()
                                     .text_size(px(11. * scale))
                                     .text_color(rgb(MUTED))
-                                    .child(what),
+                                    .child(format!("Act {act:02}")),
                             )
                         }),
                 )
@@ -492,6 +501,9 @@ impl Desktop {
             .h(px(geometry.size[1] * scale))
             .child(connectors);
         for ((x, y, w, h), title, sub, color) in &geometry.labels {
+            if !self.inspector.graph_views[&view_key].visible((*x, *y, *w, *h)) {
+                continue;
+            }
             chart = chart.child(
                 column()
                     .absolute()
@@ -511,6 +523,9 @@ impl Desktop {
             );
         }
         for (i, ((x, y, w, h), act, chance)) in geometry.picks.iter().enumerate() {
+            if !self.inspector.graph_views[&view_key].visible((*x, *y, *w, *h)) {
+                continue;
+            }
             chart = chart.child(
                 div()
                     .absolute()
@@ -577,12 +592,19 @@ impl Desktop {
                     row()
                         .gap_2()
                         .items_center()
-                        .child(card_title(format!("Act {act:02}")).text_size(px(14.)))
                         .child(
-                            muted(name.unwrap_or_default())
-                                .text_size(px(12.))
-                                .truncate()
-                                .flex_1(),
+                            card_title(name.clone().unwrap_or_else(|| format!("Act {act:02}")))
+                                .text_size(px(14.)),
+                        )
+                        .child(
+                            muted(if name.is_some() {
+                                format!("Act {act:02}")
+                            } else {
+                                String::new()
+                            })
+                            .text_size(px(12.))
+                            .truncate()
+                            .flex_1(),
                         )
                         .child(
                             self.button(
@@ -618,7 +640,12 @@ impl Desktop {
                         steps = steps.child(muted("Nothing (stays put)").text_size(px(11.5)));
                     }
                     for (j, step) in shown.into_iter().enumerate() {
-                        let text = step.describe();
+                        let text = match step {
+                            Step::Attack { anim, .. } => {
+                                self.attack_label(game, data, u64::from(*anim))
+                            }
+                            other => other.describe(),
+                        };
                         steps = steps.child(match step.animation() {
                             Some(anim) => row()
                                 .id(SharedString::from(format!("tree-step-{act}-{i}-{j}")))
@@ -640,6 +667,7 @@ impl Desktop {
                                         .text_color(rgb(ATTACK))
                                         .child(format!("▶ {text}")),
                                 )
+                                .child(muted(format!("a{anim}")).text_size(px(10.)))
                                 .into_any_element(),
                             None => div()
                                 .px_1()
@@ -685,7 +713,7 @@ impl Desktop {
                     if i == 0 && node.plan.len() > 6 {
                         card = card.child(
                             muted(format!(
-                                "{} more ways in the Fight view",
+                                "{} more ways in At this position",
                                 node.plan.len() - 6
                             ))
                             .text_size(px(10.5)),

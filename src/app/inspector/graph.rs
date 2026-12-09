@@ -1,8 +1,10 @@
 //! Native graph layout and a shared pan/zoom camera.
 use super::*;
 
+gpui::actions!(behavior_graph, [FitGraph]);
+
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
-pub(super) struct Key {
+pub(in crate::app) struct Key {
     pub title: Title,
     pub enemy: u32,
     pub script: usize,
@@ -19,24 +21,34 @@ pub(super) struct FlowGeometry {
     pub rects: Vec<Rect>,
     pub edges: Vec<Edge>,
     pub size: [f32; 2],
+    pub titles: Vec<String>,
+    lines: Vec<Vec<(String, Option<u32>)>>,
+    expanded: std::collections::BTreeSet<usize>,
+    raw: bool,
 }
 
 impl FlowGeometry {
-    pub fn lines(&self, id: usize) -> Vec<(String, Option<u32>)> {
-        let mut lines: Vec<_> = self.function.graph.blocks[id]
-            .stmts
-            .iter()
-            .map(|s| (s.text.clone(), s.attacks.first().map(|a| a.animation)))
-            .collect();
-        if lines.len() > MAX_LINES {
-            let extra = lines.len() - MAX_LINES + 1;
-            lines.truncate(MAX_LINES - 1);
-            lines.push((format!("… {extra} more lines (Pseudo-Lua shows all)"), None));
-        }
-        lines
+    pub fn lines(&self, id: usize) -> &[(String, Option<u32>)] {
+        &self.lines[id]
     }
 
-    pub fn new(function: FunctionView) -> Self {
+    pub fn toggle(&self, id: usize) -> Self {
+        let mut expanded = self.expanded.clone();
+        if !expanded.remove(&id) {
+            expanded.insert(id);
+        }
+        Self::build(self.function.clone(), self.raw, expanded)
+    }
+
+    pub fn new(function: FunctionView, raw: bool) -> Self {
+        Self::build(function, raw, Default::default())
+    }
+
+    fn build(
+        function: FunctionView,
+        raw: bool,
+        expanded: std::collections::BTreeSet<usize>,
+    ) -> Self {
         let graph = &function.graph;
         let reachable = graph.reachable();
         let layout: Vec<(usize, usize)> = graph
@@ -45,35 +57,77 @@ impl FlowGeometry {
             .enumerate()
             .map(|(id, place)| if reachable[id] { place } else { (0, 0) })
             .collect();
-        // Node heights from their content, then row heights.
-        let lines_of = |id: usize| -> Vec<(String, Option<u32>)> {
-            let block = &graph.blocks[id];
-            let mut lines: Vec<(String, Option<u32>)> = block
-                .stmts
-                .iter()
-                .map(|s| (s.text.clone(), s.attacks.first().map(|a| a.animation)))
-                .collect();
-            if lines.len() > MAX_LINES {
-                let extra = lines.len() - MAX_LINES + 1;
-                lines.truncate(MAX_LINES - 1);
-                lines.push((format!("… {extra} more lines (Pseudo-Lua shows all)"), None));
-            }
-            lines
-        };
+        let titles: Vec<String> = graph
+            .blocks
+            .iter()
+            .enumerate()
+            .map(|(id, block)| {
+                if raw {
+                    let kind = match block.exit {
+                        Exit::Branch { .. } => "decision",
+                        Exit::Return => "end",
+                        Exit::Goto(_) => "step",
+                    };
+                    format!("{kind} {id}")
+                } else {
+                    match &block.exit {
+                        Exit::Branch { cond, .. } => {
+                            format!("{}?", cond.trim().trim_end_matches('?').trim_end())
+                        }
+                        _ => block
+                            .stmts
+                            .first()
+                            .map(|s| s.text.clone())
+                            .unwrap_or_else(|| "End".into()),
+                    }
+                }
+            })
+            .collect();
+        let lines: Vec<Vec<(String, Option<u32>)>> = graph
+            .blocks
+            .iter()
+            .enumerate()
+            .map(|(id, block)| {
+                let skip = usize::from(!raw && !matches!(block.exit, Exit::Branch { .. }));
+                let mut lines: Vec<_> = block
+                    .stmts
+                    .iter()
+                    .skip(skip)
+                    .flat_map(|s| {
+                        s.text
+                            .lines()
+                            .map(|text| (text.to_owned(), s.attacks.first().map(|a| a.animation)))
+                    })
+                    .collect();
+                let limit = if raw { 3 } else { MAX_LINES };
+                if !expanded.contains(&id) && lines.len() > limit {
+                    let extra = lines.len() - limit;
+                    lines.truncate(limit);
+                    lines.push((format!("… {extra} more"), None));
+                } else if expanded.contains(&id) {
+                    lines.push(("Show less".into(), None));
+                }
+                lines
+            })
+            .collect();
         let mut heights = vec![0f32; graph.blocks.len()];
         for (id, block) in graph.blocks.iter().enumerate() {
             let extra = match block.exit {
-                Exit::Branch { .. } => 1.6,
+                Exit::Branch { .. } if raw => 1.6,
+                Exit::Branch { .. } => 0.,
                 Exit::Return => 1.,
                 Exit::Goto(_) => 0.,
             };
-            heights[id] = 26. + (lines_of(id).len() as f32 + extra).max(1.) * LINE_H;
+            heights[id] =
+                (if raw { 26. } else { 42. }) + (lines[id].len() as f32 + extra).max(1.) * LINE_H;
         }
         let rows = layout.iter().map(|(_, r)| *r).max().unwrap_or(0) + 1;
         let cols = layout.iter().map(|(c, _)| *c).max().unwrap_or(0) + 1;
         let mut row_h = vec![0f32; rows];
         for (id, (_, r)) in layout.iter().enumerate() {
-            row_h[*r] = row_h[*r].max(heights[id]);
+            if reachable[id] {
+                row_h[*r] = row_h[*r].max(heights[id]);
+            }
         }
         let mut row_y = vec![24f32; rows];
         for r in 1..rows {
@@ -101,6 +155,10 @@ impl FlowGeometry {
             .collect();
         Self {
             function,
+            titles,
+            lines,
+            expanded,
+            raw,
             reachable,
             rects,
             edges,
@@ -115,11 +173,25 @@ pub(super) struct View {
     auto: bool,
     size: [f32; 2],
     bounds: Bounds<Pixels>,
+    graph: [f32; 2],
     drag: Option<(Point<Pixels>, [f32; 2], bool)>,
     focus: FocusHandle,
 }
 
 impl View {
+    pub fn visible(&self, (x, y, w, h): Rect) -> bool {
+        let size = self.bounds.size;
+        if size.width <= px(1.) || size.height <= px(1.) {
+            return true;
+        }
+        let left = self.offset[0] + x * self.scale;
+        let top = self.offset[1] + y * self.scale;
+        left < f32::from(size.width)
+            && top < f32::from(size.height)
+            && left + w * self.scale > 0.
+            && top + h * self.scale > 0.
+    }
+
     pub fn fit(&mut self) {
         self.auto = true;
         self.size = [0.; 2];
@@ -127,6 +199,7 @@ impl View {
 
     fn fit_size(&mut self, size: [f32; 2], graph: [f32; 2]) {
         self.size = size;
+        self.graph = graph;
         // Fit may go below the manual zoom minimum for very large graphs.
         self.scale = ((size[0] - 32.).max(1.) / graph[0].max(1.))
             .min((size[1] - 32.).max(1.) / graph[1].max(1.))
@@ -160,6 +233,10 @@ impl Desktop {
         graph: [f32; 2],
         cx: &mut Context<Self>,
     ) -> (f32, [f32; 2]) {
+        if !self.inspector.graph_keys {
+            cx.bind_keys([KeyBinding::new("f", FitGraph, Some("BehaviorGraph"))]);
+            self.inspector.graph_keys = true;
+        }
         let view = self
             .inspector
             .graph_views
@@ -170,6 +247,7 @@ impl Desktop {
                 auto: true,
                 size: [0.; 2],
                 bounds: Bounds::default(),
+                graph: [0.; 2],
                 drag: None,
                 focus: cx.focus_handle(),
             });
@@ -177,7 +255,7 @@ impl Desktop {
             f32::from(view.bounds.size.width),
             f32::from(view.bounds.size.height),
         ];
-        if view.auto && size != view.size && size[0] > 1. && size[1] > 1. {
+        if view.auto && (size != view.size || graph != view.graph) && size[0] > 1. && size[1] > 1. {
             view.fit_size(size, graph);
         }
         (view.scale, view.offset)
@@ -222,7 +300,11 @@ impl Desktop {
                         .expect("graph view");
                     view.bounds = bounds;
                     let size = [f32::from(bounds.size.width), f32::from(bounds.size.height)];
-                    if view.auto && size != view.size && size[0] > 1. && size[1] > 1. {
+                    if view.auto
+                        && (size != view.size || graph != view.graph)
+                        && size[0] > 1.
+                        && size[1] > 1.
+                    {
                         view.fit_size(size, graph);
                         window.request_animation_frame();
                         cx.notify();
@@ -309,18 +391,15 @@ impl Desktop {
                         .drag = None;
                 }),
             )
-            .on_key_down(cx.listener(move |this, e: &KeyDownEvent, _, cx| {
-                if e.keystroke.key.eq_ignore_ascii_case("f")
-                    && e.keystroke.modifiers == Default::default()
-                {
-                    this.inspector
-                        .graph_views
-                        .get_mut(&key_key)
-                        .expect("graph view")
-                        .fit();
-                    cx.stop_propagation();
-                    cx.notify();
-                }
+            .key_context("BehaviorGraph")
+            .on_action(cx.listener(move |this, _: &FitGraph, _, cx| {
+                this.inspector
+                    .graph_views
+                    .get_mut(&key_key)
+                    .expect("graph view")
+                    .fit();
+                cx.stop_propagation();
+                cx.notify();
             }))
             .child(
                 div()

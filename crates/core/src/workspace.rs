@@ -94,7 +94,7 @@ impl Pane {
             Self::Map(MapPane::Canvas) => "Map",
             Self::Map(MapPane::Detail) => "Location",
             Self::Inspector(InspectorPane::Enemies) => "Bosses and enemies",
-            Self::Inspector(InspectorPane::Ai) => "AI flowchart",
+            Self::Inspector(InspectorPane::Ai) => "Boss behavior",
             Self::Inspector(InspectorPane::Animations) => "Attack timeline",
             Self::Inspector(InspectorPane::Notes) => "Strategy notes",
             Self::Inspector(InspectorPane::Model) => "3D model",
