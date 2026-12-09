@@ -30,14 +30,10 @@ impl Desktop {
             .justify_between()
             .w_full();
         if disabled {
-            // Keep the game readable while attached; explain instead of dimming.
             return button
+                .disabled(true)
                 .justify_start()
                 .tooltip("Detach to switch games")
-                .on_click(cx.listener(|this, _, _, cx| {
-                    this.status = "Detach before switching games".into();
-                    cx.notify();
-                }))
                 .into_any_element();
         }
         let desktop = cx.entity();

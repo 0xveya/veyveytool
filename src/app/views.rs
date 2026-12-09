@@ -1154,12 +1154,15 @@ impl Desktop {
                     .gap_2()
                     .px_1()
                     .child(div().size(px(8.)).rounded_full().bg(rgb(status_color)))
-                    .child(muted(status)),
+                    .child(muted(status))
+                    .when(self.mock.is_some() && attached, |s| {
+                        s.child(muted("Mock").text_size(px(11.)))
+                    }),
             )
             .child(
                 self.button(
                     "practice-scan",
-                    if attached { "Detach" } else { "Scan" },
+                    if attached { "Detach" } else { "Attach" },
                     if attached {
                         Action::Detach
                     } else {
@@ -1169,7 +1172,7 @@ impl Desktop {
                     cx,
                 )
                 .when(!attached, |s| s.icon(icon("refresh")))
-                .accessibility_label(if attached { "Detach" } else { "Scan" }),
+                .accessibility_label(if attached { "Detach" } else { "Attach" }),
             );
         // Narrow windows give the tab strip the whole header and move the
         // connection controls down into the toolbar.
