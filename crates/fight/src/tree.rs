@@ -186,7 +186,7 @@ fn observed(outcomes: &[Outcome]) -> Vec<i64> {
 impl Side {
     pub fn label(&self) -> String {
         if self.spans.iter().any(|(from, to)| to - from >= 359.0) {
-            return "Anywhere around it".into();
+            return "Any angle".into();
         }
         let names: Vec<&str> = self
             .spans
@@ -195,22 +195,22 @@ impl Side {
                 let mid = (from + (to - from) / 2.0).rem_euclid(360.0);
                 if to - from >= 90.0 {
                     match mid as i32 {
-                        0..=44 | 316..=360 => "in front",
-                        45..=134 => "on its right",
-                        135..=225 => "behind it",
-                        _ => "on its left",
+                        0..=44 | 316..=360 => "Front",
+                        45..=134 => "Right",
+                        135..=225 => "Behind",
+                        _ => "Left",
                     }
                 } else {
                     // Narrow sides: eight compass sectors.
                     [
-                        "in front",
-                        "front-right",
-                        "on its right",
-                        "back-right",
-                        "behind it",
-                        "back-left",
-                        "on its left",
-                        "front-left",
+                        "Front",
+                        "Front-right",
+                        "Right",
+                        "Behind-right",
+                        "Behind",
+                        "Behind-left",
+                        "Left",
+                        "Front-left",
                     ][(((mid + 22.5) / 45.0) as usize) % 8]
                 }
             })
@@ -238,10 +238,14 @@ impl Side {
 impl Range {
     pub fn label(&self) -> String {
         match self.to {
-            Some(to) if self.from <= 0.0 => format!("closer than {to:.1} m"),
-            Some(to) => format!("{:.1}–{to:.1} m", self.from),
-            None if self.from <= 0.0 => "any distance".into(),
-            None => format!("{:.1} m or farther", self.from),
+            Some(to) if self.from <= 0.0 => format!("distance < {}", crate::expr::num(to.into())),
+            Some(to) => format!(
+                "{} ≤ distance < {}",
+                crate::expr::num(self.from.into()),
+                crate::expr::num(to.into())
+            ),
+            None if self.from <= 0.0 => "Any distance".into(),
+            None => format!("{} ≤ distance", crate::expr::num(self.from.into())),
         }
     }
 }
@@ -259,11 +263,11 @@ impl Phase {
         if self.hp_from <= 0.0 && self.hp_to >= 1.0 {
             "Whole fight".into()
         } else if self.hp_to >= 1.0 {
-            format!("HP above {}", pct(self.hp_from))
+            format!("HP > {}", pct(self.hp_from))
         } else if self.hp_from <= 0.0 {
-            format!("HP {} or less", pct(self.hp_to))
+            format!("HP ≤ {}", pct(self.hp_to))
         } else {
-            format!("HP above {}, up to {}", pct(self.hp_from), pct(self.hp_to))
+            format!("{} < HP ≤ {}", pct(self.hp_from), pct(self.hp_to))
         }
     }
 }

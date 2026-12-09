@@ -48,7 +48,6 @@ enum Level {
 struct Condition {
     rect: graph::Rect,
     text: String,
-    sub: Option<String>,
     level: Level,
 }
 
@@ -60,20 +59,16 @@ pub(super) struct Geometry {
 }
 
 impl Geometry {
-    fn label(&mut self, x: f32, y: f32, text: String, sub: Option<String>, level: Level) {
-        let width = if sub.is_some() { 360. } else { 200. };
-        self.labels.push(Condition {
-            rect: (x, y, width, 26.),
-            text,
-            sub,
-            level,
-        });
+    fn label(&mut self, x: f32, y: f32, text: String, level: Level) -> graph::Rect {
+        let rect = (x, y + 22., 170., 44.);
+        self.labels.push(Condition { rect, text, level });
+        rect
     }
 
-    fn connect(&mut self, parent: [f32; 2], child: [f32; 2]) {
+    fn connect(&mut self, parent: graph::Rect, child: graph::Rect) {
         self.lines.push((
-            [parent[0] + 10., parent[1] + 26.],
-            [child[0], child[1] + 13.],
+            [parent.0 + parent.2, parent.1 + parent.3 / 2.],
+            [child.0, child.1 + child.3 / 2.],
         ));
     }
 
@@ -82,87 +77,60 @@ impl Geometry {
             labels: Vec::new(),
             picks: Vec::new(),
             lines: Vec::new(),
-            size: [408., 0.],
+            size: [0.; 2],
         };
         let mut y = 0.;
         if let Some(act) = tree.opener {
-            out.label(0., y, "Opener".into(), None, Level::Neutral);
-            out.connect([0., y], [24., y + 30.]);
-            y += 30.;
-            out.picks.push(((24., y, 300., 40.), act, 1.));
-            y += 50.;
+            let root = out.label(0., y, "Opener".into(), Level::Neutral);
+            let card = (210., y, 300., 88.);
+            out.picks.push((card, act, 1.));
+            out.connect(root, card);
+            y += 108.;
         }
-        let neutral_y = y;
-        out.label(0., y, "Neutral".into(), None, Level::Neutral);
-        y += 30.;
+        let shift = if tree.states.len() > 1 { 210. } else { 0. };
         for state in &tree.states {
-            let phase_x = if tree.states.len() > 1 { 48. } else { 24. };
-            let state_y = y;
-            if tree.states.len() > 1 {
-                out.label(24., y, state.label(), None, Level::Neutral);
-                out.connect([0., neutral_y], [24., y]);
-                y += 30.;
-            }
+            let root =
+                (tree.states.len() > 1).then(|| out.label(0., y, state.label(), Level::Neutral));
             for phase in &state.phases {
-                let phase_y = y;
-                out.label(phase_x, y, phase.label(), None, Level::Phase);
-                out.connect(
-                    if tree.states.len() > 1 {
-                        [24., state_y]
-                    } else {
-                        [0., neutral_y]
-                    },
-                    [phase_x, y],
-                );
-                y += 30.;
+                let hp = out.label(shift, y, phase.label(), Level::Phase);
+                if let Some(root) = root {
+                    out.connect(root, hp);
+                }
                 for side in &phase.sides {
-                    let side_x = phase_x + 24.;
-                    let side_y = y;
-                    out.label(
-                        side_x,
-                        y,
-                        side.label(),
-                        Some(side.degrees()),
-                        Level::Position,
-                    );
-                    out.connect([phase_x, phase_y], [side_x, y]);
-                    y += 30.;
+                    let text = if side.degrees() == "all around" {
+                        side.label()
+                    } else {
+                        format!("{} ({})", side.label(), side.degrees())
+                    };
+                    let angle = out.label(shift + 210., y, text, Level::Position);
+                    out.connect(hp, angle);
                     for range in &side.ranges {
-                        let range_x = side_x + 24.;
-                        let range_y = y;
-                        out.label(range_x, y, range.label(), None, Level::Distance);
-                        out.connect([side_x, side_y], [range_x, y]);
-                        y += 30.;
+                        let distance = out.label(shift + 420., y, range.label(), Level::Distance);
+                        out.connect(angle, distance);
                         for (act, chance) in &range.acts {
-                            out.picks
-                                .push(((range_x + 24., y, 300., 40.), *act, *chance));
-                            out.connect([range_x, range_y], [range_x + 24., y]);
-                            y += 46.;
+                            let card = (shift + 630., y, 300., 88.);
+                            out.picks.push((card, *act, *chance));
+                            out.connect(distance, card);
+                            y += 100.;
                         }
                         if range.acts.is_empty() || range.none > 0.01 {
-                            out.label(
-                                range_x + 24.,
+                            let wait = out.label(
+                                shift + 630.,
                                 y,
-                                "Waits or repositions".into(),
-                                Some(percent(range.none)),
+                                format!("Wait / reposition · {}", percent(range.none)),
                                 Level::Distance,
                             );
-                            out.connect([range_x, range_y], [range_x + 24., y]);
-                            y += 30.;
+                            out.connect(distance, wait);
+                            y += 88.;
                         }
-                        y += 6.;
+                        y += 12.;
                     }
-                    y += 6.;
+                    y += 12.;
                 }
-                y += 6.;
+                y += 12.;
             }
         }
-        let width = out
-            .picks
-            .iter()
-            .map(|(rect, _, _)| rect.0 + rect.2 + 12.)
-            .fold(408., f32::max);
-        out.size = [width, y + 12.];
+        out.size = [shift + 942., y + 12.];
         out
     }
 }
@@ -170,9 +138,11 @@ impl Geometry {
 impl Desktop {
     /// The follow-ups of one watched effect, by distance, with the
     /// follow-ups' own follow-ups nested under them.
+    #[allow(clippy::too_many_arguments)]
     fn combo_view(
         &self,
         tree: &Tree,
+        source: (Title, &EnemyData),
         effect: i64,
         within: Option<&[usize]>,
         path: &mut Vec<i64>,
@@ -209,7 +179,7 @@ impl Desktop {
                 );
             }
             for (ri, range) in combo.ranges.iter().enumerate() {
-                let mut chips = row().gap_1().flex_wrap().items_center();
+                let mut chips = column().gap_1();
                 for (oi, outcome) in range.outcomes.iter().enumerate() {
                     let chain = anims(outcome);
                     if chain.is_empty() {
@@ -218,41 +188,87 @@ impl Desktop {
                                 .text_size(px(11.)),
                         );
                     } else {
-                        let text = format!(
-                            "▶ {} {}",
-                            chain
-                                .iter()
-                                .map(u64::to_string)
-                                .collect::<Vec<_>>()
-                                .join("→"),
-                            percent(outcome.chance)
-                        );
+                        let animation = chain[0];
                         chips = chips.child(
-                            self.chip(
-                                format!("{id}-{ci}-{ri}-{oi}"),
-                                text,
-                                InspectorAction::PlaySequence(chain),
-                                false,
-                                cx,
-                            )
-                            .xsmall(),
+                            row()
+                                .gap_2()
+                                .items_center()
+                                .p_1()
+                                .bg(rgb(SURFACE))
+                                .rounded_md()
+                                .children({
+                                    #[cfg(feature = "viewer3d")]
+                                    {
+                                        Some(
+                                            self.act_thumbnail(
+                                                source.0,
+                                                source.1,
+                                                Some(animation),
+                                                false,
+                                            )
+                                            .w(px(72.))
+                                            .h(px(72.)),
+                                        )
+                                    }
+                                    #[cfg(not(feature = "viewer3d"))]
+                                    {
+                                        None::<Div>
+                                    }
+                                })
+                                .child(
+                                    column()
+                                        .flex_1()
+                                        .min_w_0()
+                                        .child(
+                                            label(self.attack_label(
+                                                self.context().game,
+                                                source.1,
+                                                animation,
+                                            ))
+                                            .text_size(px(11.5)),
+                                        )
+                                        .child(muted(format!("a{animation}")).text_size(px(10.)))
+                                        .child(
+                                            label(percent(outcome.chance))
+                                                .text_color(rgb(ATTACK))
+                                                .text_size(px(11.)),
+                                        ),
+                                )
+                                .child(
+                                    self.chip(
+                                        format!("{id}-{ci}-{ri}-{oi}"),
+                                        "▶",
+                                        InspectorAction::PlaySequence(chain),
+                                        false,
+                                        cx,
+                                    )
+                                    .xsmall(),
+                                ),
                         );
                     }
                 }
                 out = out.child(
-                    row()
-                        .gap_2()
-                        .items_start()
+                    column()
+                        .gap_1()
                         .child(
                             div()
-                                .flex_shrink_0()
-                                .w(px(92.))
-                                .mt(px(3.))
+                                .px_2()
+                                .py_1()
+                                .border_1()
+                                .border_color(rgb(LINE))
+                                .rounded_sm()
                                 .text_size(px(11.))
                                 .text_color(rgb(TEXT))
                                 .child(range.label()),
                         )
-                        .child(chips.flex_1().min_w_0()),
+                        .child(
+                            div()
+                                .ml_2()
+                                .pl_2()
+                                .border_l_1()
+                                .border_color(rgb(LINE))
+                                .child(chips),
+                        ),
                 );
                 // Chains: what the follow-ups watch for next.
                 let mut next: Vec<i64> = Vec::new();
@@ -269,6 +285,7 @@ impl Desktop {
                 for e in next {
                     out = out.child(self.combo_view(
                         tree,
+                        source,
                         e,
                         Some(&combo.states),
                         path,
@@ -384,19 +401,6 @@ impl Desktop {
             .map(|n| n.next.iter().map(|(a, _)| *a).collect())
             .unwrap_or_default();
         let name_of = |this: &Self, act: u32| this.act_name(game, &key, act).map(str::to_owned);
-        // A generic action description when no authored name is available.
-        let summary = |act: u32| -> Option<String> {
-            let steps = &tree.acts.get(&act)?.plan.first()?.steps;
-            let step = steps
-                .iter()
-                .find(|s| matches!(s, Step::Attack { .. }))
-                .or_else(|| steps.iter().find(|s| matches!(s, Step::Move { .. })))?;
-            Some(match step {
-                Step::Attack { goal, .. } if goal.contains("Combo") => "Combo attack".into(),
-                Step::Attack { .. } => "Attack".into(),
-                other => other.describe(),
-            })
-        };
         // An act: name, evaluated chance and playback.
         let pill = |this: &Self,
                     id: String,
@@ -413,9 +417,7 @@ impl Desktop {
             } else {
                 DIVIDER
             };
-            let what = name_of(this, act)
-                .or_else(|| summary(act))
-                .unwrap_or_default();
+            let what = name_of(this, act).unwrap_or_else(|| format!("Act {act}"));
             let chain: Vec<u64> = tree
                 .acts
                 .get(&act)
@@ -429,7 +431,7 @@ impl Desktop {
                 .w(px(300. * scale))
                 .items_center()
                 .pr(px(2. * scale))
-                .h(px(40. * scale))
+                .h(px(88. * scale))
                 .rounded(px(6. * scale))
                 .border(px(scale))
                 .border_color(rgb(border))
@@ -464,8 +466,8 @@ impl Desktop {
                             {
                                 Some(
                                     this.act_thumbnail(title, data, chain.first().copied(), false)
-                                        .w(px(48. * scale))
-                                        .h(px(36. * scale)),
+                                        .w(px(72. * scale))
+                                        .h(px(72. * scale)),
                                 )
                             }
                             #[cfg(not(feature = "viewer3d"))]
@@ -474,34 +476,21 @@ impl Desktop {
                             }
                         })
                         .child(
-                            div()
-                                .text_size(px(12. * scale))
-                                .font_weight(FontWeight::MEDIUM)
-                                .text_color(rgb(TEXT))
-                                .flex_shrink_0()
-                                .child(format!("Act {act:02}")),
+                            column().flex_1().min_w_0().gap(px(4. * scale))
+                                .child(div().text_size(px(12. * scale))
+                                    .font_weight(FontWeight::MEDIUM).text_color(rgb(TEXT))
+                                    .child(what.clone()))
+                                .child(div().id(SharedString::from(format!("tree-odds-{id}")))
+                                    .text_size(px(12. * scale)).text_color(rgb(accent))
+                                    .child(percent(chance))
+                                    .tooltip(|window, cx| gpui::component::tooltip::Tooltip::new(
+                                        "Probability of picking this act under these conditions; distance is in metres")
+                                        .build(window, cx)))
+                                .children(chain.first().map(|animation| column()
+                                    .child(div().text_size(px(11. * scale)).text_color(rgb(ATTACK))
+                                        .child(this.attack_label(game, data, *animation)))
+                                    .child(muted(format!("a{animation}")).text_size(px(10. * scale))))),
                         )
-                        .child(
-                            div()
-                                .text_size(px(12. * scale))
-                                .text_color(rgb(accent))
-                                .child(percent(chance)),
-                        )
-                        .when(!what.is_empty(), |r| {
-                            r.child(
-                                div()
-                                    .max_w(px(110. * scale))
-                                    .truncate()
-                                    .text_size(px(11. * scale))
-                                    .text_color(rgb(TEXT))
-                                    .child(what.clone()),
-                            )
-                        })
-                        .children(chain.first().map(|id| {
-                            muted(format!("· a{id}"))
-                                .text_size(px(10. * scale))
-                                .flex_shrink_0()
-                        })),
                 )
                 .when(!chain.is_empty(), |r| {
                     r.child(
@@ -534,7 +523,9 @@ impl Desktop {
                     };
                     let mut line = PathBuilder::stroke(px(scale));
                     line.move_to(at(*from));
-                    line.line_to(at([from[0], to[1]]));
+                    let middle = (from[0] + to[0]) / 2.;
+                    line.line_to(at([middle, from[1]]));
+                    line.line_to(at([middle, to[1]]));
                     line.line_to(at(*to));
                     if let Ok(path) = line.build() {
                         window.paint_path(path, rgb(LINE));
@@ -560,37 +551,33 @@ impl Desktop {
                 Level::Position => DECISION,
                 Level::Distance => LINE,
             };
-            chart =
-                chart.child(
-                    row()
-                        .absolute()
-                        .left(px(x * scale))
-                        .top(px(y * scale))
-                        .w(px(w * scale))
-                        .h(px(h * scale))
-                        .items_center()
-                        .gap(px(8. * scale))
-                        .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
-                        .child(
-                            div()
-                                .flex_shrink_0()
-                                .px(px(8. * scale))
-                                .py(px(2. * scale))
-                                .when(!matches!(condition.level, Level::Distance), |d| {
-                                    d.border(px(scale))
-                                        .border_color(rgb(border))
-                                        .rounded(px(6. * scale))
-                                        .bg(rgb(SURFACE))
-                                })
-                                .text_size(px(12. * scale))
-                                .line_height(px(17. * scale))
-                                .text_color(rgb(TEXT))
-                                .child(condition.text.clone()),
-                        )
-                        .children(condition.sub.as_ref().map(|text| {
-                            muted(text.clone()).text_size(px(10.5 * scale)).truncate()
-                        })),
-                );
+            chart = chart.child(
+                row()
+                    .absolute()
+                    .left(px(x * scale))
+                    .top(px(y * scale))
+                    .w(px(w * scale))
+                    .h(px(h * scale))
+                    .items_center()
+                    .gap(px(8. * scale))
+                    .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+                    .child(
+                        div()
+                            .flex_shrink_0()
+                            .px(px(8. * scale))
+                            .py(px(5. * scale))
+                            .when(true, |d| {
+                                d.border(px(scale))
+                                    .border_color(rgb(border))
+                                    .rounded(px(6. * scale))
+                                    .bg(rgb(SURFACE))
+                            })
+                            .text_size(px(12. * scale))
+                            .line_height(px(17. * scale))
+                            .text_color(rgb(TEXT))
+                            .child(condition.text.clone()),
+                    ),
+            );
         }
         for (i, ((x, y, w, h), act, chance)) in geometry.picks.iter().enumerate() {
             if !self.inspector.graph_views[&view_key].visible((*x, *y, *w, *h)) {
@@ -625,6 +612,16 @@ impl Desktop {
             None => {}
             Some((act, node)) => {
                 let name = name_of(self, act);
+                detail = detail.child(
+                    self.chip(
+                        "tree-back",
+                        "← Neutral",
+                        InspectorAction::FocusAct(None),
+                        false,
+                        cx,
+                    )
+                    .xsmall(),
+                );
                 #[cfg(feature = "viewer3d")]
                 {
                     let chain = node.plan.first().map(anims).unwrap_or_default();
@@ -819,6 +816,7 @@ impl Desktop {
                         let mut path = Vec::new();
                         detail = detail.child(self.combo_view(
                             &tree,
+                            (title, data),
                             *effect,
                             None,
                             &mut path,
@@ -890,31 +888,9 @@ impl Desktop {
                     .flex_1()
                     .min_w_0()
                     .h_full()
-                    .child(
-                        row()
-                            .gap_3()
-                            .px_2()
-                            .py_1()
-                            .flex_shrink_0()
-                            .child(
-                                label("Yellow: position")
-                                    .text_size(px(11.))
-                                    .text_color(rgb(DECISION)),
-                            )
-                            .child(
-                                label("Pink: selected")
-                                    .text_size(px(11.))
-                                    .text_color(rgb(accent)),
-                            )
-                            .child(
-                                label("Green: can follow")
-                                    .text_size(px(11.))
-                                    .text_color(rgb(YES)),
-                            )
-                            .when(tree.incomplete, |s| {
-                                s.child(muted("Incomplete branches").text_size(px(11.)))
-                            }),
-                    )
+                    .when(tree.incomplete, |c| {
+                        c.child(muted("Incomplete branches").text_size(px(11.)).px_2())
+                    })
                     .when(!tree.assumptions.is_empty(), |c| {
                         let mut assumptions = row()
                             .gap_1()
@@ -955,7 +931,7 @@ impl Desktop {
                             "inspector-tree-detail-{title:?}"
                         )))
                         .flex_shrink_0()
-                        .w(px(320.))
+                        .w(px(340.))
                         .h_full()
                         .min_h_0()
                         .overflow_y_scroll()

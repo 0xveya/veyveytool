@@ -124,6 +124,8 @@ impl Desktop {
         _window: &mut Window,
         cx: &mut Context<Self>,
     ) -> AnyElement {
+        #[cfg(feature = "viewer3d")]
+        self.ensure_thumbnails(cx);
         let mut fight = self.fight_for(title, data, script_index);
         let mut script_index = script_index;
         let mut redirected = None;
@@ -342,6 +344,13 @@ impl Desktop {
                 .child(
                     row()
                         .gap_2()
+                        .items_center()
+                        .children({
+                            #[cfg(feature = "viewer3d")]
+                            { Some(self.act_thumbnail(title, data, plan.first().and_then(|o| o.steps.iter().find_map(Step::animation)).map(u64::from), false).w(px(72.)).h(px(72.))) }
+                            #[cfg(not(feature = "viewer3d"))]
+                            { None::<Div> }
+                        })
                         .child(label(name.clone().unwrap_or_else(|| format!("Act {act:02}"))).text_size(px(13.)).font_weight(FontWeight::MEDIUM))
                         .child(label(percent(chance)).text_size(px(13.)).text_color(rgb(accent)))
                         .when(name.is_some(), |r| r.child(muted(format!("Act {act:02}")).text_size(px(10.))))

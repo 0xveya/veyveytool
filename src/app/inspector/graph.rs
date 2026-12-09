@@ -12,6 +12,14 @@ pub(in crate::app) struct Key {
     pub mode: AiMode,
 }
 
+pub(super) fn act_number(text: &str) -> Option<u32> {
+    text.strip_prefix("Act ")?
+        .split_whitespace()
+        .next()?
+        .parse()
+        .ok()
+}
+
 pub(super) type Rect = (f32, f32, f32, f32);
 pub(super) type Edge = (usize, usize, &'static str, bool);
 
@@ -121,6 +129,13 @@ impl FlowGeometry {
             heights[id] =
                 (if raw { 26. } else { 42. }) + (lines[id].len() as f32 + extra).max(1.) * LINE_H;
         }
+        if !raw {
+            for (id, title) in titles.iter().enumerate() {
+                if act_number(title).is_some() {
+                    heights[id] = heights[id].max(88.);
+                }
+            }
+        }
         let rows = layout.iter().map(|(_, r)| *r).max().unwrap_or(0) + 1;
         let cols = layout.iter().map(|(c, _)| *c).max().unwrap_or(0) + 1;
         let mut row_h = vec![0f32; rows];
@@ -172,6 +187,7 @@ pub(super) struct View {
     scale: f32,
     auto: bool,
     tree: bool,
+    fitted: bool,
     size: [f32; 2],
     bounds: Bounds<Pixels>,
     graph: [f32; 2],
@@ -195,13 +211,27 @@ impl View {
 
     pub fn fit(&mut self) {
         self.auto = true;
+        self.fitted = true;
         self.size = [0.; 2];
     }
 
     fn fit_size(&mut self, size: [f32; 2], graph: [f32; 2]) {
         self.size = size;
         self.graph = graph;
-        (self.scale, self.offset) = auto_fit(size, graph, self.tree);
+        (self.scale, self.offset) = if self.fitted {
+            let scale = ((size[0] - 24.) / graph[0].max(1.))
+                .min((size[1] - 24.) / graph[1].max(1.))
+                .min(1.);
+            (
+                scale,
+                [
+                    (size[0] - graph[0] * scale) / 2.,
+                    (size[1] - graph[1] * scale) / 2.,
+                ],
+            )
+        } else {
+            auto_fit(size, graph, self.tree)
+        };
     }
 
     fn zoom(&mut self, position: Point<Pixels>, factor: f32) {
@@ -258,6 +288,7 @@ impl Desktop {
                 scale: 1.,
                 auto: true,
                 tree: key.starts_with("tree/"),
+                fitted: false,
                 size: [0.; 2],
                 bounds: Bounds::default(),
                 graph: [0.; 2],

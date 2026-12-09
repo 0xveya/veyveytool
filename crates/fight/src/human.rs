@@ -219,13 +219,7 @@ pub fn condition(e: &Expr, b: &Bindings) -> String {
                     return format!("{}% chance", expr::num((hit / total * 100.0).round()));
                 }
                 if m == "GetDist" || m == "GetDistXZ" {
-                    return match op {
-                        Bin::Lt => format!("you are closer than {value} m"),
-                        Bin::Le => format!("you are within {value} m"),
-                        Bin::Gt => format!("you are farther than {value} m"),
-                        Bin::Ge => format!("you are {value} m or farther"),
-                        _ => format!("{subject} {} {value}", op.text()),
-                    };
+                    return format!("distance {} {value}", sym(op));
                 }
                 if m == "GetHpRate" {
                     let pct = match y {

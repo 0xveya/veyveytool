@@ -1347,6 +1347,8 @@ impl Desktop {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> AnyElement {
+        #[cfg(feature = "viewer3d")]
+        self.ensure_thumbnails(cx);
         let key = graph::Key {
             title,
             enemy: self.inspector.selected[&title],
@@ -1507,6 +1509,31 @@ impl Desktop {
             } else {
                 heading.into_any_element()
             };
+            #[cfg(feature = "viewer3d")]
+            let preview = if plain {
+                let data = self.current(title).expect("selected enemy");
+                let animation = graph::act_number(&geometry.titles[id])
+                    .and_then(|act| {
+                        data.scripts[script_index]
+                            .acts
+                            .iter()
+                            .find(|a| a.number == act)
+                    })
+                    .and_then(|act| data.scripts[script_index].functions.get(act.function))
+                    .and_then(|f| f.attacks.first())
+                    .map(|a| u64::from(a.animation))
+                    .or(title_attack.map(u64::from));
+                animation.map(|animation| {
+                    self.act_thumbnail(title, &data, Some(animation), false)
+                        .absolute()
+                        .left(px(8. * scale))
+                        .top(px(8. * scale))
+                        .w(px(72. * scale))
+                        .h(px(72. * scale))
+                })
+            } else {
+                None
+            };
             let mut node = column()
                 .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
                 .absolute()
@@ -1522,6 +1549,10 @@ impl Desktop {
                 .rounded(px(6. * scale))
                 .overflow_hidden()
                 .child(heading);
+            #[cfg(feature = "viewer3d")]
+            if let Some(preview) = preview {
+                node = node.pl(px(88. * scale)).child(preview);
+            }
             for (i, (text, attack)) in lines_of(id).iter().enumerate() {
                 let line = div()
                     .h(px(LINE_H * scale))
