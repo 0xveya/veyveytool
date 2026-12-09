@@ -367,3 +367,154 @@ pub fn statement(text: &str, weights: Option<&str>, b: &Bindings) -> Option<Stri
         _ => None,
     }
 }
+
+/// DS2 AI query names from ESDLang's ESDScriptingDocumentation_AI.json.
+/// https://github.com/thefifthmatt/ESDLang/blob/master/dist/ESDScriptingDocumentation_AI.json
+fn esd_query(id: &str) -> Option<&'static str> {
+    Some(match id {
+        "f1" => "Random value",
+        "f2" => "Timer",
+        "f3" => "Time in this state",
+        "f6" => "Event flag",
+        "f5000" => "Ready to attack",
+        "f5001" => "Under attack",
+        "f5003" => "Dodging",
+        "f5004" => "Defending",
+        "f5005" => "Taking damage",
+        "f5006" => "Attacking",
+        "f5011" => "Waiting",
+        "f5023" => "Stunned",
+        "f5072" => "Has special effect",
+        "f5200" => "HP",
+        "f5621" => "Grounded",
+        "f5900" => "Shared flag",
+        "f5901" => "Substate",
+        "f5902" => "NPC action",
+        "f5910" => "Boss battle active",
+        "f7001" | "f7006" => "distance",
+        "f7002" => "Target angle",
+        "f7007" => "Target height difference",
+        "f7008" => "Target HP",
+        "f7082" => "Wall in front",
+        "f7302" => "Locked on",
+        _ => return None,
+    })
+}
+
+/// DS2 conditions use C-style operators and temporary expression registers.
+pub fn esd_condition(text: &str) -> String {
+    fn describe(e: &Expr) -> String {
+        match e {
+            Expr::Bin(op @ (Bin::Eq | Bin::Ne), l, r)
+                if matches!(&**r, Expr::Num(n) if *n == 0.)
+                    && matches!(
+                        &**l,
+                        Expr::Bin(
+                            Bin::Eq
+                                | Bin::Ne
+                                | Bin::Lt
+                                | Bin::Le
+                                | Bin::Gt
+                                | Bin::Ge
+                                | Bin::And
+                                | Bin::Or,
+                            ..
+                        )
+                    ) =>
+            {
+                let text = describe(l);
+                if *op == Bin::Ne {
+                    text
+                } else {
+                    format!("not ({text})")
+                }
+            }
+            Expr::Bin(op @ (Bin::Eq | Bin::Ne), l, r)
+                if matches!(&**r, Expr::Num(n) if *n == 0.)
+                    && matches!(&**l, Expr::Call(f, _) if matches!(&**f, Expr::Name(n) if matches!(n.as_str(), "f5000" | "f5001" | "f5003" | "f5004" | "f5005" | "f5006" | "f5011" | "f5023" | "f5621" | "f5910" | "f7082" | "f7302"))) =>
+            {
+                let text = describe(l);
+                if *op == Bin::Ne {
+                    text
+                } else {
+                    format!("not ({text})")
+                }
+            }
+            Expr::Bin(Bin::And, l, r) => format!("{} and {}", describe(l), describe(r)),
+            Expr::Bin(Bin::Or, l, r) => format!("{} or {}", describe(l), describe(r)),
+            Expr::Bin(op, l, r) => format!("{} {} {}", describe(l), sym(*op), describe(r)),
+            Expr::Call(f, a) => {
+                if let Expr::Name(name) = &**f
+                    && let Some(label) = esd_query(name)
+                {
+                    if matches!(name.as_str(), "f6" | "f5900") {
+                        return format!("{label} #{}", n(a.first()));
+                    }
+                    return label.into();
+                }
+                e.text()
+            }
+            Expr::Not(x) => format!("not ({})", describe(x)),
+            other => other.text(),
+        }
+    }
+    let mut normalized = text
+        .replace("&&", " and ")
+        .replace("||", " or ")
+        .replace("!=", "~=");
+    for i in 0..8 {
+        normalized = normalized.replace(&format!("r{i} = "), "");
+    }
+    let parsed = expr::expr(&normalized);
+    if matches!(parsed, Expr::Opaque(_)) {
+        let mut text = normalized;
+        // Keep unfamiliar expressions intact, but name the queries we know.
+        for id in [
+            "f1", "f2", "f3", "f6", "f5000", "f5001", "f5003", "f5004", "f5005", "f5006", "f5011",
+            "f5023", "f5072", "f5200", "f5621", "f5900", "f5901", "f5902", "f5910", "f7001",
+            "f7002", "f7006", "f7007", "f7008", "f7082", "f7302",
+        ] {
+            text = text.replace(
+                &format!("{id}("),
+                &format!("{} (", esd_query(id).expect("known query")),
+            );
+        }
+        text
+    } else {
+        describe(&parsed)
+    }
+}
+
+pub fn esd_statement(text: &str) -> String {
+    if let Some(call) = text.strip_prefix("StateGroup_")
+        && let Some((id, args)) = call.split_once('(')
+    {
+        let args = args.trim_end_matches(')');
+        return if id == "2147483645" {
+            format!("Go to state group {args}")
+        } else if args.is_empty() {
+            format!("Run state group {id}")
+        } else {
+            format!("Run state group {id} ({args})")
+        };
+    }
+    text.to_owned()
+}
+
+#[cfg(test)]
+mod esd_tests {
+    use super::*;
+
+    #[test]
+    fn state_conditions_and_group_transfers() {
+        assert_eq!(
+            esd_condition("((f5900(0) == 0) != 0) && ((r0 = f5621()) != 0)"),
+            "Shared flag #0 is 0 and Grounded"
+        );
+        assert_eq!(esd_condition("f7001(0) <= 5"), "distance ≤ 5");
+        assert_eq!(
+            esd_statement("StateGroup_2147483645(10)"),
+            "Go to state group 10"
+        );
+    }
+}

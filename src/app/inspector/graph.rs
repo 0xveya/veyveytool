@@ -20,6 +20,114 @@ pub(super) fn act_number(text: &str) -> Option<u32> {
         .ok()
 }
 
+fn simplify_esd(function: &mut FunctionView) {
+    for block in &mut function.graph.blocks {
+        if let Exit::Branch { cond, yes, .. } = &block.exit
+            && matches!(cond.trim(), "true" | "1")
+        {
+            block.exit = Exit::Goto(*yes);
+        }
+    }
+    let redirect = |mut target: usize| {
+        let mut seen = Vec::new();
+        while !seen.contains(&target) {
+            seen.push(target);
+            let block = &function.graph.blocks[target];
+            if !block.stmts.is_empty() {
+                break;
+            }
+            if let Exit::Goto(next) = block.exit {
+                target = next;
+            } else {
+                break;
+            }
+        }
+        target
+    };
+    let targets: Vec<_> = (0..function.graph.blocks.len()).map(redirect).collect();
+    for block in &mut function.graph.blocks {
+        match &mut block.exit {
+            Exit::Goto(target) => *target = targets[*target],
+            Exit::Branch { yes, no, .. } => {
+                *yes = targets[*yes];
+                *no = targets[*no];
+            }
+            Exit::Return => {}
+        }
+    }
+}
+
+/// Keep each weighted act visible as its own preview card.
+fn split_acts(function: &mut FunctionView) {
+    use veyveytool_inspector::luadec::Block;
+    let source = &function.graph.blocks;
+    let mut entries = Vec::new();
+    let mut blocks = Vec::new();
+    let stride = source.iter().map(|b| b.stmts.len() + 1).max().unwrap_or(1);
+    for block in source {
+        entries.push(blocks.len());
+        let split = block.stmts.iter().any(|s| act_number(&s.text).is_some());
+        let count = if split {
+            block.stmts.len() + usize::from(matches!(block.exit, Exit::Branch { .. }))
+        } else {
+            1
+        };
+        for part in 0..count {
+            blocks.push(Block {
+                id: blocks.len(),
+                start: block.start.saturating_mul(stride) + part,
+                end: block.end.saturating_mul(stride) + part,
+                stmts: if split {
+                    block.stmts.get(part).cloned().into_iter().collect()
+                } else {
+                    block.stmts.clone()
+                },
+                exit: if part + 1 < count {
+                    Exit::Goto(blocks.len() + 1)
+                } else {
+                    block.exit.clone()
+                },
+            });
+        }
+    }
+    for (index, block) in source.iter().enumerate() {
+        let last = entries.get(index + 1).copied().unwrap_or(blocks.len()) - 1;
+        blocks[last].exit = match &block.exit {
+            Exit::Goto(t) => Exit::Goto(entries[*t]),
+            Exit::Branch { cond, yes, no } => Exit::Branch {
+                cond: cond.clone(),
+                yes: entries[*yes],
+                no: entries[*no],
+            },
+            Exit::Return => Exit::Return,
+        };
+    }
+    function.graph.blocks = blocks;
+}
+
+/// ESD states precede their condition blocks in storage; visit in flow order.
+fn esd_layout(graph: &veyveytool_inspector::Graph) -> Vec<(usize, usize)> {
+    let mut order: Vec<_> = (0..graph.blocks.len()).collect();
+    order.sort_by_key(|i| graph.blocks[*i].start);
+    let mut rows = vec![0; order.len()];
+    for id in &order {
+        for (next, _) in graph.successors(*id) {
+            if !graph.is_back(*id, next) {
+                rows[next] = rows[next].max(rows[*id] + 1);
+            }
+        }
+    }
+    let mut columns = HashMap::<usize, usize>::new();
+    rows.into_iter()
+        .map(|row| {
+            let column = columns.entry(row).or_default();
+            let result = (*column, row);
+            *column += 1;
+            result
+        })
+        .collect()
+}
+
 pub(super) type Rect = (f32, f32, f32, f32);
 pub(super) type Edge = (usize, usize, &'static str, bool);
 
@@ -55,24 +163,54 @@ impl FlowGeometry {
     }
 
     fn build(
-        function: FunctionView,
+        mut function: FunctionView,
         raw: bool,
         expanded: std::collections::BTreeSet<usize>,
         cx: &App,
     ) -> Self {
+        let esd = function.name.starts_with("StateGroup_");
+        if esd {
+            simplify_esd(&mut function);
+        } else if !raw {
+            split_acts(&mut function);
+        }
+        let raw = raw && !esd;
         let graph = &function.graph;
         let reachable = graph.reachable();
-        let layout: Vec<(usize, usize)> = graph
-            .layout()
-            .into_iter()
-            .enumerate()
-            .map(|(id, place)| if reachable[id] { place } else { (0, 0) })
-            .collect();
+        let layout: Vec<(usize, usize)> = if esd {
+            esd_layout(graph)
+        } else {
+            graph.layout()
+        }
+        .into_iter()
+        .enumerate()
+        .map(|(id, place)| if reachable[id] { place } else { (0, 0) })
+        .collect();
         let titles: Vec<String> = graph
             .blocks
             .iter()
             .enumerate()
             .map(|(id, block)| {
+                if esd {
+                    return match &block.exit {
+                        Exit::Branch { cond, .. } => {
+                            veyveytool_inspector::fight::human::esd_condition(cond)
+                        }
+                        _ => block
+                            .stmts
+                            .iter()
+                            .find(|s| !s.text.starts_with("--"))
+                            .map(|s| veyveytool_inspector::fight::human::esd_statement(&s.text))
+                            .or_else(|| {
+                                block
+                                    .stmts
+                                    .first()
+                                    .and_then(|s| s.text.strip_prefix("-- state "))
+                                    .map(|id| format!("State {id}"))
+                            })
+                            .unwrap_or_else(|| "End".into()),
+                    };
+                }
                 if raw {
                     let kind = match block.exit {
                         Exit::Branch { .. } => "decision",
@@ -103,11 +241,23 @@ impl FlowGeometry {
                 let mut lines: Vec<_> = block
                     .stmts
                     .iter()
-                    .skip(skip)
+                    .filter(|s| !esd || !s.text.starts_with("--"))
+                    .skip(if esd {
+                        usize::from(!matches!(block.exit, Exit::Branch { .. }))
+                    } else {
+                        skip
+                    })
                     .flat_map(|s| {
-                        s.text
-                            .lines()
-                            .map(|text| (text.to_owned(), s.attacks.first().map(|a| a.animation)))
+                        s.text.lines().map(|text| {
+                            (
+                                if esd {
+                                    veyveytool_inspector::fight::human::esd_statement(text)
+                                } else {
+                                    text.to_owned()
+                                },
+                                s.attacks.first().map(|a| a.animation),
+                            )
+                        })
                     })
                     .collect();
                 let limit = if raw { 3 } else { MAX_LINES };
@@ -148,7 +298,9 @@ impl FlowGeometry {
         }
         if !raw {
             for (id, title) in titles.iter().enumerate() {
-                if act_number(title).is_some() {
+                if act_number(title).is_some()
+                    || (esd && graph.blocks[id].stmts.iter().any(|s| !s.attacks.is_empty()))
+                {
                     heights[id] = heights[id].max(88.);
                 }
             }
@@ -258,7 +410,7 @@ impl View {
             f32::from(position.x - self.bounds.origin.x),
             f32::from(position.y - self.bounds.origin.y),
         ];
-        let scale = (self.scale * factor).clamp(0.4, 2.);
+        let scale = (self.scale * factor).clamp(0.02, 2.);
         self.offset = zoom_offset(self.offset, self.scale, scale, anchor);
         self.scale = scale;
         self.auto = false;
@@ -514,5 +666,54 @@ mod tests {
                 assert!((next[i] + world * after - anchor[i]).abs() < 0.001);
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod esd_tests {
+    use super::{Exit, FunctionView, simplify_esd};
+    use veyveytool_inspector::luadec::{Block, Graph, Stmt};
+
+    #[test]
+    fn unconditional_esd_checks_become_direct_edges() {
+        let state = |id, text: &str, exit| Block {
+            id,
+            start: id,
+            end: id,
+            stmts: if text.is_empty() {
+                vec![]
+            } else {
+                vec![Stmt {
+                    text: text.into(),
+                    attacks: vec![],
+                }]
+            },
+            exit,
+        };
+        let mut function = FunctionView {
+            name: "StateGroup_1".into(),
+            params: vec![],
+            line: 0,
+            depth: 1,
+            attacks: vec![],
+            graph: Graph {
+                blocks: vec![
+                    state(0, "-- state 0", Exit::Goto(2)),
+                    state(1, "-- state 1", Exit::Return),
+                    state(
+                        2,
+                        "",
+                        Exit::Branch {
+                            cond: "true".into(),
+                            yes: 1,
+                            no: 0,
+                        },
+                    ),
+                ],
+            },
+        };
+        simplify_esd(&mut function);
+        assert!(matches!(function.graph.blocks[0].exit, Exit::Goto(1)));
+        assert_eq!(function.graph.reachable(), vec![true, true, false]);
     }
 }

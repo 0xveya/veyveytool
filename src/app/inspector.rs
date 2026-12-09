@@ -13,6 +13,7 @@ mod tree;
 use super::widgets::card_title;
 use super::*;
 use gpui::component::ElementExt as _;
+use gpui::component::menu::{DropdownMenu as _, PopupMenuItem};
 #[cfg(feature = "viewer3d")]
 use model3d::{View3d, View3dAction};
 use std::collections::BTreeMap;
@@ -324,6 +325,7 @@ impl Desktop {
         self.inspector.selected.insert(title, chr);
         self.inspector.script = 0;
         self.inspector.function = None;
+        self.inspector.tree_focus = None;
         self.inspector.animation = None;
         self.inspector.playing = None;
         self.inspector.playhead = 0.;
@@ -514,6 +516,7 @@ impl Desktop {
                     let result = (|| -> anyhow::Result<std::path::PathBuf> {
                         use std::io::Write as _;
                         let home = std::env::var_os("HOME")
+                            .or_else(|| std::env::var_os("USERPROFILE"))
                             .ok_or_else(|| anyhow::anyhow!("Home directory is unavailable"))?;
                         let downloads = std::path::PathBuf::from(home).join("Downloads");
                         std::fs::create_dir_all(&downloads)?;
@@ -620,6 +623,7 @@ impl Desktop {
                     .retain(|key, _| key.title != title);
                 self.inspector.graph_views.clear();
                 self.inspector.tree_geometry.clear();
+                self.inspector.lua.clear();
                 self.inspector.tree_cache = None;
                 self.inspector.fight_cache = None;
                 self.inspector.fights.retain(|(t, _, _), _| *t != title);
@@ -1166,22 +1170,56 @@ impl Desktop {
             )
             .text_size(px(13.)),
         );
-        for (i, s) in data.scripts.iter().enumerate() {
-            let kind = s
-                .file
-                .trim_end_matches(".lua")
-                .split_once('_')
-                .map(|(_, kind)| kind)
-                .unwrap_or("battle");
-            header = header.child(
-                self.chip(
-                    format!("script-{i}"),
-                    format!("{kind} script"),
-                    InspectorAction::Script(i),
-                    i == script_index,
-                    cx,
+        let script_label = |s: &veyveytool_inspector::Script| {
+            if s.file.ends_with(".esd") {
+                "State script".to_owned()
+            } else {
+                format!(
+                    "{} script",
+                    s.file
+                        .trim_end_matches(".lua")
+                        .split_once('_')
+                        .map(|(_, kind)| kind)
+                        .unwrap_or("battle")
                 )
-                .tooltip(s.file.clone()),
+            }
+        };
+        if data.scripts.len() == 1 {
+            header = header.child(label(script_label(script)).text_size(px(12.)));
+        } else {
+            let desktop = cx.entity();
+            let choices: Vec<_> = data
+                .scripts
+                .iter()
+                .enumerate()
+                .map(|(i, s)| (i, format!("{} · {}", script_label(s), s.file)))
+                .collect();
+            header = header.child(
+                Button::new("script-picker")
+                    .small()
+                    .ghost()
+                    .label(script_label(script))
+                    .dropdown_caret(true)
+                    .dropdown_menu(move |mut menu, _, _| {
+                        for (i, name) in &choices {
+                            let desktop = desktop.clone();
+                            let i = *i;
+                            menu = menu.item(
+                                PopupMenuItem::new(name.clone())
+                                    .checked(i == script_index)
+                                    .on_click(move |_, window, cx| {
+                                        desktop.update(cx, |this, cx| {
+                                            this.inspector_action(
+                                                InspectorAction::Script(i),
+                                                window,
+                                                cx,
+                                            );
+                                        })
+                                    }),
+                            );
+                        }
+                        menu
+                    }),
             );
         }
         header = header
@@ -1286,6 +1324,55 @@ impl Desktop {
                 .tooltip(f.name.clone()),
             );
         }
+        if script.file.ends_with(".esd") {
+            let desktop = cx.entity();
+            let choices: Vec<_> = script
+                .functions
+                .iter()
+                .enumerate()
+                .map(|(i, function)| {
+                    (
+                        i,
+                        format!(
+                            "State group {}",
+                            function.name.trim_start_matches("StateGroup_")
+                        ),
+                    )
+                })
+                .collect();
+            functions = row()
+                .px_2()
+                .py_1()
+                .border_b_1()
+                .border_color(rgb(DIVIDER))
+                .child(
+                    Button::new("state-group-picker")
+                        .small()
+                        .ghost()
+                        .label(choices[function_index].1.clone())
+                        .dropdown_caret(true)
+                        .dropdown_menu(move |mut menu, _, _| {
+                            for (i, name) in &choices {
+                                let desktop = desktop.clone();
+                                let i = *i;
+                                menu = menu.item(
+                                    PopupMenuItem::new(name.clone())
+                                        .checked(i == function_index)
+                                        .on_click(move |_, window, cx| {
+                                            desktop.update(cx, |this, cx| {
+                                                this.inspector_action(
+                                                    InspectorAction::Function(i),
+                                                    window,
+                                                    cx,
+                                                );
+                                            })
+                                        }),
+                                );
+                            }
+                            menu
+                        }),
+                );
+        }
         let function = &script.functions[function_index];
         // Dark Souls II's ezstate AI has no acts to weigh: every mode but
         // the source shows its state flowchart.
@@ -1331,7 +1418,7 @@ impl Desktop {
                 matches!(
                     self.inspector.ai_mode,
                     AiMode::Flow | AiMode::Raw | AiMode::Source
-                ),
+                ) || esd,
                 |c| c.child(functions),
             )
             .child(
@@ -1339,17 +1426,20 @@ impl Desktop {
                     .flex_1()
                     .min_h_0()
                     .child(div().flex_1().min_w_0().h_full().child(body))
-                    .when(self.inspector.ai_mode != AiMode::Lua, |r| {
-                        r.child(
-                            div()
-                                .w(px(300.))
-                                .h_full()
-                                .flex_shrink_0()
-                                .border_l_1()
-                                .border_color(rgb(DIVIDER))
-                                .child(acts),
-                        )
-                    }),
+                    .when(
+                        !matches!(self.inspector.ai_mode, AiMode::Lua | AiMode::Tree) && !esd,
+                        |r| {
+                            r.child(
+                                div()
+                                    .w(px(300.))
+                                    .h_full()
+                                    .flex_shrink_0()
+                                    .border_l_1()
+                                    .border_color(rgb(DIVIDER))
+                                    .child(acts),
+                            )
+                        },
+                    ),
             )
             .into_any_element()
     }
@@ -1376,7 +1466,8 @@ impl Desktop {
         let geometry = if let Some(geometry) = self.inspector.flow_geometry.get(&key) {
             geometry.clone()
         } else {
-            let function = if key.mode == AiMode::Flow {
+            let function = if key.mode == AiMode::Flow && !function.name.starts_with("StateGroup_")
+            {
                 let data = self.current(title).expect("selected enemy data");
                 self.fight_for(title, &data, script_index)
                     .flowchart(function)
@@ -1490,9 +1581,10 @@ impl Desktop {
             } else {
                 DIVIDER
             };
-            let plain = key.mode == AiMode::Flow;
+            let plain =
+                key.mode == AiMode::Flow || geometry.function.name.starts_with("StateGroup_");
             let title_attack = (plain && !matches!(block.exit, Exit::Branch { .. }))
-                .then(|| block.stmts.first().and_then(|s| s.attacks.first()))
+                .then(|| block.stmts.iter().find_map(|s| s.attacks.first()))
                 .flatten()
                 .map(|a| a.animation);
             let title_text = if let Some(animation) = title_attack {
@@ -1506,7 +1598,22 @@ impl Desktop {
             } else {
                 geometry.titles[id].clone()
             };
+            let full_title = match &block.exit {
+                Exit::Branch { cond, .. } if geometry.function.name.starts_with("StateGroup_") => {
+                    format!("{title_text}\n\n{cond}")
+                }
+                _ => title_text.clone(),
+            };
+            let title_text = if title_text.chars().count() > 84 {
+                format!("{}…", title_text.chars().take(81).collect::<String>())
+            } else {
+                title_text
+            };
             let heading = div()
+                .id(SharedString::from(format!("flow-heading-{id}")))
+                .tooltip(move |window, cx| {
+                    gpui::component::tooltip::Tooltip::new(full_title.clone()).build(window, cx)
+                })
                 .text_size(px(if plain { 12. * scale } else { 10. * scale }))
                 .line_height(px(17. * scale))
                 .text_color(rgb(if plain { TEXT } else { MUTED }))
@@ -1647,7 +1754,10 @@ impl Desktop {
                             .child(geometry.conditions[id].element()),
                     );
                 }
-                Exit::Return if block.stmts.iter().all(|s| !s.text.starts_with("return")) => {
+                Exit::Return
+                    if !geometry.function.name.starts_with("StateGroup_")
+                        && block.stmts.iter().all(|s| !s.text.starts_with("return")) =>
+                {
                     node = node.child(muted("end").text_size(px(11. * scale)));
                 }
                 _ => {}
