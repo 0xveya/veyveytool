@@ -37,80 +37,144 @@ fn visible(outcome: &Outcome) -> Vec<&Step> {
         .collect()
 }
 
+#[derive(Clone, Copy)]
+enum Level {
+    Neutral,
+    Phase,
+    Position,
+    Distance,
+}
+
+struct Condition {
+    rect: graph::Rect,
+    text: String,
+    sub: Option<String>,
+    level: Level,
+}
+
 pub(super) struct Geometry {
-    labels: Vec<(graph::Rect, String, Option<String>, u32)>,
+    labels: Vec<Condition>,
     picks: Vec<(graph::Rect, u32, f64)>,
     lines: Vec<([f32; 2], [f32; 2])>,
     size: [f32; 2],
 }
 
 impl Geometry {
+    fn label(&mut self, x: f32, y: f32, text: String, sub: Option<String>, level: Level) {
+        let width = if sub.is_some() { 360. } else { 200. };
+        self.labels.push(Condition {
+            rect: (x, y, width, 26.),
+            text,
+            sub,
+            level,
+        });
+    }
+
+    fn connect(&mut self, parent: [f32; 2], child: [f32; 2]) {
+        self.lines.push((
+            [parent[0] + 10., parent[1] + 26.],
+            [child[0], child[1] + 13.],
+        ));
+    }
+
     fn new(tree: &Tree) -> Self {
         let mut out = Self {
             labels: Vec::new(),
             picks: Vec::new(),
             lines: Vec::new(),
-            size: [1160., 0.],
+            size: [408., 0.],
         };
-        let mut y = 24.;
+        let mut y = 0.;
         if let Some(act) = tree.opener {
-            out.labels.push((
-                (24., y, 180., 44.),
+            out.label(
+                0.,
+                y,
                 "Opener".into(),
                 Some("Picked once".into()),
-                BORDER_STRONG,
-            ));
-            out.picks.push(((664., y, 280., 44.), act, 1.));
-            out.lines.push(([204., y + 22.], [664., y + 22.]));
-            y += 72.;
+                Level::Neutral,
+            );
+            out.connect([0., y], [24., y + 30.]);
+            y += 30.;
+            out.picks.push(((24., y, 300., 40.), act, 1.));
+            y += 50.;
         }
+        let neutral_y = y;
+        out.label(
+            0.,
+            y,
+            "Neutral".into(),
+            Some("Picks an act after its last one ends".into()),
+            Level::Neutral,
+        );
+        y += 30.;
         for state in &tree.states {
+            let phase_x = if tree.states.len() > 1 { 48. } else { 24. };
+            let state_y = y;
             if tree.states.len() > 1 {
-                out.labels
-                    .push(((24., y, 600., 44.), state.label(), None, ATTACK));
-                y += 60.;
+                out.label(24., y, state.label(), None, Level::Neutral);
+                out.connect([0., neutral_y], [24., y]);
+                y += 30.;
             }
             for phase in &state.phases {
                 let phase_y = y;
-                out.labels
-                    .push(((24., y, 180., 44.), phase.label(), None, BORDER_STRONG));
+                out.label(phase_x, y, phase.label(), None, Level::Phase);
+                out.connect(
+                    if tree.states.len() > 1 {
+                        [24., state_y]
+                    } else {
+                        [0., neutral_y]
+                    },
+                    [phase_x, y],
+                );
+                y += 30.;
                 for side in &phase.sides {
+                    let side_x = phase_x + 24.;
                     let side_y = y;
-                    out.labels.push((
-                        (236., y, 200., 44.),
+                    out.label(
+                        side_x,
+                        y,
                         side.label(),
                         Some(side.degrees()),
-                        DECISION,
-                    ));
-                    out.lines.push(([204., phase_y + 22.], [236., y + 22.]));
+                        Level::Position,
+                    );
+                    out.connect([phase_x, phase_y], [side_x, y]);
+                    y += 30.;
                     for range in &side.ranges {
-                        out.labels
-                            .push(((468., y, 164., 44.), range.label(), None, BORDER));
-                        out.lines.push(([436., side_y + 22.], [468., y + 22.]));
+                        let range_x = side_x + 24.;
                         let range_y = y;
+                        out.label(range_x, y, range.label(), None, Level::Distance);
+                        out.connect([side_x, side_y], [range_x, y]);
+                        y += 30.;
                         for (act, chance) in &range.acts {
-                            out.picks.push(((664., y, 280., 44.), *act, *chance));
-                            out.lines.push(([632., range_y + 22.], [664., y + 22.]));
-                            y += 54.;
+                            out.picks
+                                .push(((range_x + 24., y, 300., 40.), *act, *chance));
+                            out.connect([range_x, range_y], [range_x + 24., y]);
+                            y += 46.;
                         }
                         if range.acts.is_empty() || range.none > 0.01 {
-                            out.labels.push((
-                                (664., y, 280., 44.),
+                            out.label(
+                                range_x + 24.,
+                                y,
                                 "Waits or repositions".into(),
                                 Some(percent(range.none)),
-                                MUTED,
-                            ));
-                            out.lines.push(([632., range_y + 22.], [664., y + 22.]));
-                            y += 54.;
+                                Level::Distance,
+                            );
+                            out.connect([range_x, range_y], [range_x + 24., y]);
+                            y += 30.;
                         }
-                        y += 14.;
+                        y += 6.;
                     }
-                    y += 18.;
+                    y += 6.;
                 }
-                y += 24.;
+                y += 6.;
             }
         }
-        out.size = [968., y + 12.];
+        let width = out
+            .picks
+            .iter()
+            .map(|(rect, _, _)| rect.0 + rect.2 + 12.)
+            .fold(408., f32::max);
+        out.size = [width, y + 12.];
         out
     }
 }
@@ -379,11 +443,12 @@ impl Desktop {
             // so playing does not also select the act.
             row()
                 .flex_shrink_0()
-                .w(px(280. * scale))
+                .w(px(300. * scale))
                 .items_center()
                 .pr(px(2. * scale))
-                .h(px(44. * scale))
-                .border_l(px(2. * scale))
+                .h(px(40. * scale))
+                .rounded(px(6. * scale))
+                .border(px(scale))
                 .border_color(rgb(border))
                 .bg(rgb(if selected { HOVER } else { SURFACE }))
                 .child(
@@ -412,7 +477,7 @@ impl Desktop {
                             {
                                 Some(
                                     this.act_thumbnail(title, data, chain.first().copied(), false)
-                                        .w(px(52. * scale))
+                                        .w(px(48. * scale))
                                         .h(px(36. * scale)),
                                 )
                             }
@@ -426,14 +491,8 @@ impl Desktop {
                                 .text_size(px(12. * scale))
                                 .font_weight(FontWeight::MEDIUM)
                                 .text_color(rgb(TEXT))
-                                .flex_1()
-                                .min_w_0()
-                                .truncate()
-                                .child(if what.is_empty() {
-                                    format!("Act {act:02}")
-                                } else {
-                                    what.clone()
-                                }),
+                                .flex_shrink_0()
+                                .child(format!("Act {act:02}")),
                         )
                         .child(
                             div()
@@ -444,13 +503,18 @@ impl Desktop {
                         .when(!what.is_empty(), |r| {
                             r.child(
                                 div()
-                                    .max_w(px(150. * scale))
+                                    .max_w(px(110. * scale))
                                     .truncate()
                                     .text_size(px(11. * scale))
-                                    .text_color(rgb(MUTED))
-                                    .child(format!("Act {act:02}")),
+                                    .text_color(rgb(TEXT))
+                                    .child(what.clone()),
                             )
-                        }),
+                        })
+                        .children(chain.first().map(|id| {
+                            muted(format!("· a{id}"))
+                                .text_size(px(10. * scale))
+                                .flex_shrink_0()
+                        })),
                 )
                 .when(!chain.is_empty(), |r| {
                     r.child(
@@ -482,10 +546,8 @@ impl Desktop {
                         )
                     };
                     let mut line = PathBuilder::stroke(px(scale));
-                    let mid = [(from[0] + to[0]) / 2., from[1]];
                     line.move_to(at(*from));
-                    line.line_to(at(mid));
-                    line.line_to(at([mid[0], to[1]]));
+                    line.line_to(at([from[0], to[1]]));
                     line.line_to(at(*to));
                     if let Ok(path) = line.build() {
                         window.paint_path(path, rgb(LINE));
@@ -500,27 +562,48 @@ impl Desktop {
             .w(px(geometry.size[0] * scale))
             .h(px(geometry.size[1] * scale))
             .child(connectors);
-        for ((x, y, w, h), title, sub, color) in &geometry.labels {
-            if !self.inspector.graph_views[&view_key].visible((*x, *y, *w, *h)) {
+        for condition in &geometry.labels {
+            let (x, y, w, h) = condition.rect;
+            if !self.inspector.graph_views[&view_key].visible(condition.rect) {
                 continue;
             }
-            chart = chart.child(
-                column()
-                    .absolute()
-                    .left(px(x * scale))
-                    .top(px(y * scale))
-                    .w(px(w * scale))
-                    .h(px(h * scale))
-                    .justify_center()
-                    .gap(px(2. * scale))
-                    .text_size(px(12. * scale))
-                    .text_color(rgb(if *color == DECISION { DECISION } else { TEXT }))
-                    .child(title.clone())
-                    .children(
-                        sub.as_ref()
-                            .map(|text| muted(text.clone()).text_size(px(10.5 * scale))),
-                    ),
-            );
+            let border = match condition.level {
+                Level::Neutral => BORDER_STRONG,
+                Level::Phase => accent,
+                Level::Position => DECISION,
+                Level::Distance => LINE,
+            };
+            chart =
+                chart.child(
+                    row()
+                        .absolute()
+                        .left(px(x * scale))
+                        .top(px(y * scale))
+                        .w(px(w * scale))
+                        .h(px(h * scale))
+                        .items_center()
+                        .gap(px(8. * scale))
+                        .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+                        .child(
+                            div()
+                                .flex_shrink_0()
+                                .px(px(8. * scale))
+                                .py(px(2. * scale))
+                                .when(!matches!(condition.level, Level::Distance), |d| {
+                                    d.border(px(scale))
+                                        .border_color(rgb(border))
+                                        .rounded(px(6. * scale))
+                                        .bg(rgb(SURFACE))
+                                })
+                                .text_size(px(12. * scale))
+                                .line_height(px(17. * scale))
+                                .text_color(rgb(TEXT))
+                                .child(condition.text.clone()),
+                        )
+                        .children(condition.sub.as_ref().map(|text| {
+                            muted(text.clone()).text_size(px(10.5 * scale)).truncate()
+                        })),
+                );
         }
         for (i, ((x, y, w, h), act, chance)) in geometry.picks.iter().enumerate() {
             if !self.inspector.graph_views[&view_key].visible((*x, *y, *w, *h)) {
@@ -836,6 +919,28 @@ impl Desktop {
                         .text_size(px(11.))
                         .px_2()
                         .py_1(),
+                    )
+                    .child(
+                        row()
+                            .gap_3()
+                            .px_2()
+                            .py_1()
+                            .flex_shrink_0()
+                            .child(
+                                label("Yellow: position")
+                                    .text_size(px(11.))
+                                    .text_color(rgb(DECISION)),
+                            )
+                            .child(
+                                label("Pink: selected")
+                                    .text_size(px(11.))
+                                    .text_color(rgb(accent)),
+                            )
+                            .child(
+                                label("Green: can follow")
+                                    .text_size(px(11.))
+                                    .text_color(rgb(YES)),
+                            ),
                     )
                     .when(!tree.assumptions.is_empty(), |c| {
                         let mut assumptions = row()

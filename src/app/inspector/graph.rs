@@ -171,6 +171,7 @@ pub(super) struct View {
     offset: [f32; 2],
     scale: f32,
     auto: bool,
+    tree: bool,
     size: [f32; 2],
     bounds: Bounds<Pixels>,
     graph: [f32; 2],
@@ -200,14 +201,7 @@ impl View {
     fn fit_size(&mut self, size: [f32; 2], graph: [f32; 2]) {
         self.size = size;
         self.graph = graph;
-        // Fit may go below the manual zoom minimum for very large graphs.
-        self.scale = ((size[0] - 32.).max(1.) / graph[0].max(1.))
-            .min((size[1] - 32.).max(1.) / graph[1].max(1.))
-            .min(1.);
-        self.offset = [
-            (size[0] - graph[0] * self.scale) / 2.,
-            (size[1] - graph[1] * self.scale) / 2.,
-        ];
+        (self.scale, self.offset) = auto_fit(size, graph, self.tree);
     }
 
     fn zoom(&mut self, position: Point<Pixels>, factor: f32) {
@@ -215,10 +209,28 @@ impl View {
             f32::from(position.x - self.bounds.origin.x),
             f32::from(position.y - self.bounds.origin.y),
         ];
-        let scale = (self.scale * factor).clamp(self.scale.min(0.4), 2.);
+        let scale = (self.scale * factor).clamp(0.4, 2.);
         self.offset = zoom_offset(self.offset, self.scale, scale, anchor);
         self.scale = scale;
         self.auto = false;
+    }
+}
+
+fn auto_fit(size: [f32; 2], graph: [f32; 2], tree: bool) -> (f32, [f32; 2]) {
+    let fit = ((size[0] - 24.).max(1.) / graph[0].max(1.))
+        .min((size[1] - 24.).max(1.) / graph[1].max(1.))
+        .min(1.);
+    // Large graphs start at a readable size; the rest is reached by panning.
+    if tree || fit < 0.85 {
+        (1., [12.; 2])
+    } else {
+        (
+            fit,
+            [
+                (size[0] - graph[0] * fit) / 2.,
+                (size[1] - graph[1] * fit) / 2.,
+            ],
+        )
     }
 }
 
@@ -245,6 +257,7 @@ impl Desktop {
                 offset: [0.; 2],
                 scale: 1.,
                 auto: true,
+                tree: key.starts_with("tree/"),
                 size: [0.; 2],
                 bounds: Bounds::default(),
                 graph: [0.; 2],
@@ -428,7 +441,17 @@ impl Desktop {
 
 #[cfg(test)]
 mod tests {
-    use super::zoom_offset;
+    use super::{auto_fit, zoom_offset};
+
+    #[test]
+    fn automatic_fit_preserves_readable_text() {
+        assert_eq!(auto_fit([440., 300.], [400., 180.], true), (1., [12.; 2]));
+        for tree in [true, false] {
+            assert_eq!(auto_fit([440., 300.], [1200., 1800.], tree), (1., [12.; 2]));
+        }
+        let (scale, _) = auto_fit([440., 300.], [460., 180.], false);
+        assert!((0.85..=1.).contains(&scale));
+    }
 
     #[test]
     fn zoom_keeps_the_world_point_under_the_pointer() {

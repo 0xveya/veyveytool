@@ -1693,12 +1693,22 @@ impl Desktop {
                 attacks = attacks.child(
                     self.chip(
                         format!("act-{number}-attack-{animation}"),
-                        animation.to_string(),
+                        "",
                         InspectorAction::Animation(u64::from(animation)),
                         self.inspector.animation == Some(u64::from(animation)),
                         cx,
                     )
                     .xsmall()
+                    .child(
+                        row()
+                            .gap_1()
+                            .items_center()
+                            .child(
+                                label(self.attack_label(game, data, u64::from(animation)))
+                                    .text_size(px(11.)),
+                            )
+                            .child(muted(format!("· a{animation}")).text_size(px(10.))),
+                    )
                     .tooltip(format!("{} · show its timeline", attack.goal)),
                 );
             }
@@ -1901,14 +1911,25 @@ impl Desktop {
                         row()
                             .gap_1()
                             .child(
-                                label(if used.is_some() {
-                                    self.attack_label(self.context().game, &data, id)
-                                } else {
-                                    anim.name(flavor)
-                                })
-                                .text_size(px(12.))
-                                .truncate()
-                                .flex_1(),
+                                row()
+                                    .gap_1()
+                                    .items_center()
+                                    .flex_1()
+                                    .min_w_0()
+                                    .child(
+                                        label(if used.is_some() {
+                                            self.attack_label(self.context().game, &data, id)
+                                        } else {
+                                            anim.name(flavor)
+                                        })
+                                        .text_size(px(12.))
+                                        .truncate(),
+                                    )
+                                    .children(used.map(|_| {
+                                        muted(format!("· {}", anim.name(flavor)))
+                                            .text_size(px(10.))
+                                            .flex_shrink_0()
+                                    })),
                             )
                             .when(notes > 0, |r| {
                                 r.child(muted(format!("{notes} ✎")).text_size(px(11.)))
@@ -1920,8 +1941,7 @@ impl Desktop {
                     )
                     .children(used.map(|acts| {
                         muted(format!(
-                            "{} · acts {}",
-                            anim.name(flavor),
+                            "acts {}",
                             acts.iter()
                                 .map(|(_, a)| a.to_string())
                                 .collect::<Vec<_>>()
