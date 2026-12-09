@@ -62,6 +62,8 @@ pub(super) struct InspectorState {
     playhead: f32,
     pub(super) notes: NoteBook,
     notes_loaded: bool,
+    /// The notes file exists but could not be read: never overwrite it.
+    notes_failed: bool,
     note: Option<u64>,
     body: HashMap<u64, NotesEntry>,
     inputs: HashMap<String, InputEntry>,
@@ -109,6 +111,7 @@ impl Default for InspectorState {
             playhead: 0.,
             notes: NoteBook::default(),
             notes_loaded: false,
+            notes_failed: false,
             note: None,
             body: HashMap::new(),
             inputs: HashMap::new(),
@@ -220,13 +223,23 @@ impl Desktop {
         self.inspector.notes_loaded = true;
         match crate::tools::load_notes() {
             Ok(book) => self.inspector.notes = book,
-            Err(error) => self.status = format!("Load strategy notes: {error:#}"),
+            Err(error) => {
+                self.inspector.notes_failed = true;
+                self.set_status(format!("Load strategy notes: {error:#}"), true);
+            }
         }
     }
 
     fn save_notes(&mut self) {
+        if self.inspector.notes_failed {
+            self.set_status(
+                "Strategy notes file could not be read, so changes are not saved (fix or move it, then restart)".into(),
+                true,
+            );
+            return;
+        }
         if let Err(error) = crate::tools::save_notes(&self.inspector.notes) {
-            self.status = format!("Save strategy notes: {error:#}");
+            self.set_status(format!("Save strategy notes: {error:#}"), true);
         }
     }
 
@@ -600,7 +613,7 @@ impl Desktop {
                         self.status = "Added the image".into();
                         self.save_notes();
                     }
-                    Err(error) => self.status = format!("{error:#}"),
+                    Err(error) => self.set_status(format!("{error:#}"), true),
                 }
             }
             A::AddVideo(id) => {
@@ -715,7 +728,7 @@ impl Desktop {
                             path.display()
                         );
                     }
-                    Err(error) => self.status = format!("Export notes: {error:#}"),
+                    Err(error) => self.set_status(format!("Export notes: {error:#}"), true),
                 }
             }
             A::ImportNotes => {
@@ -743,7 +756,7 @@ impl Desktop {
                         self.save_notes();
                         self.status = format!("Imported {changed} notes");
                     }
-                    Err(error) => self.status = format!("Import notes: {error:#}"),
+                    Err(error) => self.set_status(format!("Import notes: {error:#}"), true),
                 }
             }
         }

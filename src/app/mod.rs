@@ -1421,7 +1421,7 @@ impl Desktop {
                     if path.is_empty() {
                         self.status = "Enter the path to an image file".into();
                     } else if !expanded.is_file() {
-                        self.status = format!("No image at {}", expanded.display());
+                        self.set_status(format!("No image at {}", expanded.display()), true);
                         self.image_edit = Some((id, path));
                     } else {
                         self.use_image(id, expanded);

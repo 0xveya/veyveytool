@@ -80,7 +80,7 @@ impl Desktop {
                     };
                 }
                 if let Err(error) = self.maps.instances.save() {
-                    self.status = format!("Save map notes: {error:#}");
+                    self.set_status(format!("Save map notes: {error:#}"), true);
                 }
             }
         }

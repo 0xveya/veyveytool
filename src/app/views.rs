@@ -193,6 +193,12 @@ impl Desktop {
             cx.spawn(async move |this, cx| {
                 cx.background_executor().timer(remaining).await;
                 let _ = this.update(cx, |this, cx| {
+                    // Keep "Working…"-style progress up while a request is in
+                    // flight; the next render re-arms the timer once it ends.
+                    if this.pending.is_some() {
+                        this.notification_timer = None;
+                        return;
+                    }
                     if this
                         .notification
                         .as_ref()
