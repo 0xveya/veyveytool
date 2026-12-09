@@ -21,6 +21,13 @@ pub enum Moment {
     Permille(u16),
 }
 
+pub const HOVER_FRAMES: usize = 8;
+
+/// Evenly spaced loop samples, excluding the repeated endpoint.
+pub fn frame_moments() -> [Moment; HOVER_FRAMES] {
+    std::array::from_fn(|i| Moment::Permille((i * 1000 / HOVER_FRAMES) as u16))
+}
+
 impl Moment {
     fn seconds(self, duration: f32) -> f32 {
         match self {
@@ -478,6 +485,18 @@ mod tests {
     fn moments_are_clamped_to_the_clip() {
         assert_eq!(Moment::Permille(400).seconds(2.), 0.8);
         assert_eq!(Moment::Milliseconds(3000).seconds(2.), 2.);
+    }
+
+    #[test]
+    fn hover_frames_are_evenly_spread_without_repeating_the_endpoint() {
+        assert_eq!(
+            frame_moments(),
+            [0, 125, 250, 375, 500, 625, 750, 875].map(Moment::Permille)
+        );
+        assert_eq!(
+            frame_moments().map(|m| m.seconds(2.)),
+            [0., 0.25, 0.5, 0.75, 1., 1.25, 1.5, 1.75]
+        );
     }
 
     #[test]
