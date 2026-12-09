@@ -103,11 +103,11 @@ impl Desktop {
         tree: &Tree,
         effect: i64,
         within: Option<&[usize]>,
-        depth: usize,
         path: &mut Vec<i64>,
         id: String,
         cx: &Context<Self>,
     ) -> AnyElement {
+        let depth = path.len();
         let mut out = column().gap_1().when(depth > 0, |c| {
             c.ml(px(10.)).pl_2().border_l_1().border_color(rgb(LINE))
         });
@@ -199,7 +199,6 @@ impl Desktop {
                         tree,
                         e,
                         Some(&combo.states),
-                        depth + 1,
                         path,
                         format!("{id}-{ci}-{ri}-{e}"),
                         cx,
@@ -260,6 +259,8 @@ impl Desktop {
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let mut script_index = script_index;
+        #[cfg(feature = "viewer3d")]
+        self.ensure_thumbnails(cx);
         if !self.fight_for(title, data, script_index).has_activate() {
             if let Some(i) =
                 (0..data.scripts.len()).find(|i| self.fight_for(title, data, *i).has_activate())
@@ -335,7 +336,7 @@ impl Desktop {
                 .flex_shrink_0()
                 .items_center()
                 .pr_0p5()
-                .h(px(24.))
+                .min_h(px(40.))
                 .rounded_md()
                 .border_1()
                 .border_color(rgb(border))
@@ -358,6 +359,16 @@ impl Desktop {
                                 cx,
                             )
                         }))
+                        .children({
+                            #[cfg(feature = "viewer3d")]
+                            {
+                                Some(this.act_thumbnail(title, data, chain.first().copied(), false))
+                            }
+                            #[cfg(not(feature = "viewer3d"))]
+                            {
+                                None::<Div>
+                            }
+                        })
                         .child(
                             div()
                                 .text_size(px(12.))
@@ -493,6 +504,39 @@ impl Desktop {
             None => {}
             Some((act, node)) => {
                 let name = name_of(self, act);
+                #[cfg(feature = "viewer3d")]
+                {
+                    let chain = node.plan.first().map(anims).unwrap_or_default();
+                    let preview = self.act_thumbnail(title, data, chain.first().copied(), true);
+                    detail = detail.child(
+                        preview
+                            .id(SharedString::from(format!("tree-preview-{act}")))
+                            .when(!chain.is_empty(), |d| {
+                                d.cursor_pointer()
+                                    .on_click(cx.listener(move |this, _, window, cx| {
+                                        this.inspector_action(
+                                            InspectorAction::PlaySequence(chain.clone()),
+                                            window,
+                                            cx,
+                                        )
+                                    }))
+                                    .child(
+                                        div()
+                                            .absolute()
+                                            .inset_0()
+                                            .flex()
+                                            .items_center()
+                                            .justify_center()
+                                            .child(
+                                                div()
+                                                    .text_size(px(28.))
+                                                    .text_color(rgb(TEXT))
+                                                    .child("▶"),
+                                            ),
+                                    )
+                            }),
+                    );
+                }
                 detail = detail.child(
                     row()
                         .gap_2()
@@ -650,7 +694,6 @@ impl Desktop {
                             &tree,
                             *effect,
                             None,
-                            0,
                             &mut path,
                             format!("combo-{act}"),
                             cx,

@@ -5,9 +5,12 @@
 mod fight;
 #[cfg(feature = "viewer3d")]
 mod model3d;
+#[cfg(feature = "viewer3d")]
+mod thumbnails;
 mod tree;
 use super::widgets::card_title;
 use super::*;
+use gpui::component::ElementExt as _;
 #[cfg(feature = "viewer3d")]
 use model3d::{View3d, View3dAction};
 use std::collections::BTreeMap;
@@ -86,6 +89,8 @@ pub(super) struct InspectorState {
     angle: f32,
     #[cfg(feature = "viewer3d")]
     view3d: View3d,
+    #[cfg(feature = "viewer3d")]
+    thumbnails: thumbnails::Thumbnails,
 }
 
 impl Default for InspectorState {
@@ -124,6 +129,8 @@ impl Default for InspectorState {
             angle: 0.0,
             #[cfg(feature = "viewer3d")]
             view3d: View3d::default(),
+            #[cfg(feature = "viewer3d")]
+            thumbnails: thumbnails::Thumbnails::default(),
         }
     }
 }
@@ -1430,6 +1437,8 @@ impl Desktop {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> AnyElement {
+        #[cfg(feature = "viewer3d")]
+        self.ensure_thumbnails(cx);
         let script = &data.scripts[script_index];
         let game = context.game;
         let key = self.act_key(game, data, script.battle_id);
@@ -1486,6 +1495,15 @@ impl Desktop {
             }
             let practice_ok = attached && target_battle == Some(script.battle_id);
             let battle_id = script.battle_id;
+            #[cfg(feature = "viewer3d")]
+            let thumbnail = Some(self.act_thumbnail(
+                title,
+                data,
+                act.attacks.first().map(|a| u64::from(a.animation)),
+                false,
+            ));
+            #[cfg(not(feature = "viewer3d"))]
+            let thumbnail = None::<Div>;
             view = view.child(
                 column()
                     .flex_shrink_0()
@@ -1512,6 +1530,8 @@ impl Desktop {
                             .child(
                                 row()
                                     .gap_1()
+                                    .items_center()
+                                    .children(thumbnail)
                                     .child(
                                         label(format!("Act {number:02}"))
                                             .text_size(px(13.))
@@ -1624,6 +1644,24 @@ impl Desktop {
         };
         let attacks = data.attacks();
         let flavor = tae.flavor;
+        let bounds = self
+            .bounds
+            .entry(format!("inspector-timeline-{title:?}"))
+            .or_default()
+            .clone();
+        let narrow = f32::from(bounds.get().size.width) < 580.;
+        let this = cx.entity().downgrade();
+        let layout = row()
+            .size_full()
+            .when(narrow, |d| d.flex_col())
+            .on_prepaint(move |current, _, cx| {
+                bounds.set(current);
+                if (f32::from(current.size.width) < 580.) != narrow {
+                    cx.defer(move |cx| {
+                        let _ = this.update(cx, |_, cx| cx.notify());
+                    });
+                }
+            });
         // Animation list.
         let mut list = column();
         for anim in &tae.animations {
@@ -1689,10 +1727,9 @@ impl Desktop {
             .or_default()
             .clone();
         let list = column()
-            .w(px(190.))
-            .h_full()
+            .when(narrow, |d| d.w_full().h(px(100.)).border_b_1())
+            .when(!narrow, |d| d.w(px(190.)).h_full().border_r_1())
             .flex_shrink_0()
-            .border_r_1()
             .border_color(rgb(DIVIDER))
             .child(
                 row()
@@ -1735,8 +1772,7 @@ impl Desktop {
             .animation
             .and_then(|id| tae.animations.iter().find(|a| a.id == id));
         let Some(anim) = anim else {
-            return row()
-                .size_full()
+            return layout
                 .child(list)
                 .child(column().p_4().child(muted(
                     "Pick an animation, or an attack in the flowchart or act list.",
@@ -1769,11 +1805,12 @@ impl Desktop {
                 .or_default()
                 .push((event.start, end, label_text, active));
         }
-        let mut timeline = column().gap_1().p_2();
-        // Ruler with frame ticks every 10 frames.
+        let mut timeline = column().min_w(px(360.)).gap_1().p_2();
+        // At most six intervals remain readable at the lane's minimum width.
         let total_frames = (length * 30.).ceil() as u32;
+        let tick_frames = total_frames.div_ceil(6).div_ceil(10).max(1) * 10;
         let mut ruler = div().relative().h(px(16.)).w_full();
-        for f in (0..=total_frames).step_by(10) {
+        for f in (0..=total_frames).step_by(tick_frames as usize) {
             ruler = ruler.child(
                 div()
                     .absolute()
@@ -1785,8 +1822,8 @@ impl Desktop {
         }
         timeline = timeline.child(
             row()
-                .child(div().w(px(110.)))
-                .child(div().flex_1().child(ruler)),
+                .child(div().w(px(110.)).flex_shrink_0())
+                .child(div().flex_1().min_w(px(220.)).child(ruler)),
         );
         for (category, events) in &lanes {
             let color = category_color(*category);
@@ -1810,6 +1847,7 @@ impl Desktop {
                         .overflow_hidden()
                         .px_1()
                         .text_size(px(9.5))
+                        .whitespace_nowrap()
                         .text_color(rgb(0x0b0b0e))
                         .child(text.clone()),
                 );
@@ -1829,10 +1867,12 @@ impl Desktop {
                     .child(
                         label(category.label())
                             .w(px(110.))
+                            .flex_shrink_0()
+                            .whitespace_nowrap()
                             .text_size(px(11.))
                             .text_color(rgb(color)),
                     )
-                    .child(div().flex_1().child(lane)),
+                    .child(div().flex_1().min_w(px(220.)).child(lane)),
             );
         }
         let used = attacks.get(&(anim.id as u32)).cloned().unwrap_or_default();
@@ -1841,58 +1881,84 @@ impl Desktop {
         let playing = self.inspector.playing.is_some();
         let header = row()
             .flex_shrink_0()
+            .flex_wrap()
+            .items_center()
             .gap_2()
             .p_2()
             .border_b_1()
             .border_color(rgb(DIVIDER))
-            .child(card_title(anim.name(flavor)).text_size(px(14.)))
             .child(
-                muted(format!("frame {frame}/{total_frames} · {playhead:.2}s")).text_size(px(12.)),
+                card_title(anim.name(flavor))
+                    .text_size(px(12.))
+                    .text_color(rgb(MUTED))
+                    .whitespace_nowrap()
+                    .flex_shrink_0(),
+            )
+            .child(
+                muted(format!("frame {frame}/{total_frames} · {playhead:.2}s"))
+                    .text_size(px(12.))
+                    .whitespace_nowrap()
+                    .flex_shrink_0(),
             )
             .child(div().flex_1())
-            .child(self.chip(
-                "anim-play",
-                if playing { "Pause" } else { "Play" },
-                if playing {
-                    InspectorAction::Pause
-                } else {
-                    InspectorAction::Play
-                },
-                playing,
-                cx,
-            ))
             .child(
-                self.chip(
-                    "anim-back",
-                    "−1f",
-                    InspectorAction::Seek(playhead - 1. / 30.),
-                    false,
-                    cx,
-                )
-                .xsmall(),
-            )
-            .child(
-                self.chip(
-                    "anim-fwd",
-                    "+1f",
-                    InspectorAction::Seek(playhead + 1. / 30.),
-                    false,
-                    cx,
-                )
-                .xsmall(),
-            )
-            .child(
-                self.button(
-                    "anim-note",
-                    "Note this attack",
-                    Action::Inspector(InspectorAction::NewNote(vec![
-                        NoteTarget::Boss { chr },
-                        NoteTarget::Attack { chr, animation },
-                    ])),
-                    true,
-                    cx,
-                )
-                .xsmall(),
+                row()
+                    .flex_wrap()
+                    .gap_1()
+                    .items_center()
+                    .child(
+                        self.chip(
+                            "anim-play",
+                            if playing { "Pause" } else { "Play" },
+                            if playing {
+                                InspectorAction::Pause
+                            } else {
+                                InspectorAction::Play
+                            },
+                            playing,
+                            cx,
+                        )
+                        .flex_shrink_0(),
+                    )
+                    .child(
+                        self.chip(
+                            "anim-back",
+                            "−1f",
+                            InspectorAction::Seek(playhead - 1. / 30.),
+                            false,
+                            cx,
+                        )
+                        .xsmall()
+                        .flex_shrink_0()
+                        .tooltip("Previous frame"),
+                    )
+                    .child(
+                        self.chip(
+                            "anim-fwd",
+                            "+1f",
+                            InspectorAction::Seek(playhead + 1. / 30.),
+                            false,
+                            cx,
+                        )
+                        .xsmall()
+                        .flex_shrink_0()
+                        .tooltip("Next frame"),
+                    )
+                    .child(
+                        self.button(
+                            "anim-note",
+                            "Note",
+                            Action::Inspector(InspectorAction::NewNote(vec![
+                                NoteTarget::Boss { chr },
+                                NoteTarget::Attack { chr, animation },
+                            ])),
+                            true,
+                            cx,
+                        )
+                        .xsmall()
+                        .flex_shrink_0()
+                        .tooltip("Note this attack"),
+                    ),
             );
         // Event table: hit windows and i-frames in frames.
         let mut table = column().px_2().pb_2();
@@ -1915,6 +1981,8 @@ impl Desktop {
                     .child(
                         muted(format!("f{}–{end}", (event.start * 30.).round()))
                             .w(px(72.))
+                            .flex_shrink_0()
+                            .whitespace_nowrap()
                             .text_size(px(11.)),
                     )
                     .child(
@@ -1943,30 +2011,49 @@ impl Desktop {
             .entry(format!("inspector-timeline-{title:?}"))
             .or_default()
             .clone();
-        row()
-            .size_full()
+        let lane_scroll = self
+            .scrolls
+            .entry(format!("inspector-lanes-{title:?}"))
+            .or_default()
+            .clone();
+        layout
             .child(list)
             .child(
-                column().flex_1().min_w_0().h_full().child(header).child(
-                    div()
-                        .id(SharedString::from(format!(
-                            "inspector-timeline-body-{title:?}"
-                        )))
-                        .flex_1()
-                        .min_h_0()
-                        .overflow_y_scroll()
-                        .track_scroll(&scroll)
-                        .vertical_scrollbar(&scroll)
-                        .child(timeline)
-                        .child(
-                            muted(used_text)
-                                .px_2()
-                                .pb_1()
-                                .text_size(px(11.))
-                                .text_color(rgb(ATTACK)),
-                        )
-                        .child(table),
-                ),
+                column()
+                    .flex_1()
+                    .min_w_0()
+                    .min_h_0()
+                    .when(narrow, |d| d.w_full())
+                    .when(!narrow, |d| d.h_full())
+                    .child(header)
+                    .child(
+                        div()
+                            .id(SharedString::from(format!(
+                                "inspector-timeline-body-{title:?}"
+                            )))
+                            .flex_1()
+                            .min_h_0()
+                            .overflow_y_scroll()
+                            .track_scroll(&scroll)
+                            .vertical_scrollbar(&scroll)
+                            .child(
+                                div()
+                                    .id("attack-timeline-lanes")
+                                    .w_full()
+                                    .overflow_x_scroll()
+                                    .track_scroll(&lane_scroll)
+                                    .horizontal_scrollbar(&lane_scroll)
+                                    .child(timeline),
+                            )
+                            .child(
+                                muted(used_text)
+                                    .px_2()
+                                    .pb_1()
+                                    .text_size(px(11.))
+                                    .text_color(rgb(ATTACK)),
+                            )
+                            .child(table),
+                    ),
             )
             .into_any_element()
     }
