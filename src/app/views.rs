@@ -33,7 +33,7 @@ impl Desktop {
                         .child(icon("search"))
                         .child(label("Search").text_color(rgb(MUTED)))
                         .child(div().flex_1())
-                        .child(kbd("Ctrl K")),
+                        .child(kbd("Ctrl+K")),
                 )
                 .on_click(cx.listener(|this, _, window, cx| {
                     this.action(Action::Palette(String::new()), window, cx)

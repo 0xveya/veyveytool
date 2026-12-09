@@ -607,7 +607,7 @@ impl Desktop {
                             .font_weight(FontWeight::MEDIUM)
                             .truncate(),
                     )
-                    .children((self.modifiers.control && focus.is_some()).then(|| kbd("Ctrl F6")))
+                    .children((self.modifiers.control && focus.is_some()).then(|| kbd("Ctrl+F6")))
                     .when(host == Host::Feature, |s| {
                         s.tooltip(|window, cx| {
                             gpui::component::tooltip::Tooltip::new(
