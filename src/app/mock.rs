@@ -88,6 +88,8 @@ impl Mock {
             })
         };
         snapshot.target = Some(Target {
+            model: None,
+            think_param: None,
             name: "Mock target".into(),
             health: gauge(4174., 6000.),
             poise: gauge(38., 90.),

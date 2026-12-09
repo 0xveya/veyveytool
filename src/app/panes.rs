@@ -1930,6 +1930,10 @@ impl Desktop {
                 }
             }
             TargetPanel::Activity => {
+                #[cfg(feature = "inspector")]
+                if let Some(title) = super::inspector::title_of(context.game) {
+                    self.ensure_catalog(title, cx);
+                }
                 let enemy = veyveytool_core::acts::enemy_key(context.game, &target);
                 let last = target
                     .last_act

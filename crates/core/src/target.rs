@@ -2,6 +2,8 @@ use gubtool_bindings::{Game, bloodborne, darksouls1, darksouls2, darksouls3, eld
 #[derive(Clone, Default)]
 pub struct Target {
     pub name: String,
+    pub model: Option<u32>,
+    pub think_param: Option<i32>,
     pub health: Option<Gauge>,
     pub poise: Option<Gauge>,
     pub resistances: Vec<ResistanceMeter>,
@@ -150,6 +152,8 @@ pub fn read(game: Game) -> Option<Target> {
                 .and_then(|mut player| target.get_distance(&mut player).ok());
             Some(Target {
                 name: target.name_from_chr_id().into(),
+                model: target.chr_id().ok().and_then(|id| id.try_into().ok()),
+                think_param: target.npc_think_param_id().ok(),
                 health: Gauge::new(
                     target.get_current_hp().ok()? as f32,
                     target.get_max_hp().ok()? as f32,
