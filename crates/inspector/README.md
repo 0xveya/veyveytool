@@ -4,7 +4,10 @@ The data side of **Bosses & AI**: pick a boss or enemy of an installed game
 and read its AI, animations and model straight from the game files (loose for
 DSR, single-file archive reads for the rest via `veyveytool-unpacker`).
 
-- `Title`: supported games and Steam library discovery (Linux, Windows, macOS).
+- `Title`, `Installation`: supported games, every Steam copy (Linux, Windows,
+  macOS; leftover folders of uninstalled copies are ignored) plus manually
+  added folders (Lutris, standalone), each with its own identity, and the
+  folder chosen per game.
 - `Catalog`: enemies with names and battle script ids; `load` decompiles the
   battle scripts (following sub-goal scripts; Dark Souls II's ezstate AI via
   `veyveytool-esd`) and reads the TAE.

@@ -41,6 +41,15 @@ reusable crates, so a fork can replace the UI:
   compressed animation clips, played like Havok animations.
 - [veyveytool-esd](crates/esd): ezstate (ESD) state machines, Dark Souls II's
   enemy AI, as state flowcharts.
+- [veyveytool-labels](crates/labels/README.md): portable names for AI symbols
+  (renaming in the flowcharts and code views) with token-safe substitution.
+- [veyveytool-ipc](crates/ipc/README.md): same-user IPC over Unix-domain
+  sockets and named pipes, with framing, size limits and deadlines.
+- [veyveytool-update](crates/update/README.md): update checks against the git
+  remote (private repositories included) and source updates with a backup.
+- [veyveytool-arena](crates/arena/README.md) and
+  [veyveytool-arena-macros](crates/arena-macros/README.md): page-backed scratch
+  arenas on stable Rust and the `#[scratch]` attribute for per-frame temporaries.
 
 Build with mise and GCC. Cargo fetches the pinned
 [gubtool-fork](https://github.com/0xveya/gubtool-fork) revision over SSH using your
@@ -119,8 +128,9 @@ the walked **Trail**.
 Click a pin for its location panel: what the game reports (kills, lit
 bonfires, unlocked graces), a manual **Killed / Collected / Lit** mark, a
 **Goal** switch, notes, connected places and the notes that mention it.
-**Warp here** uses the travel warp for linked places and brings the game window
-forward. While attached, progress fills in by itself (DSR and DS2 bosses, DS2
+**Warp here** uses the travel warp for linked places (and for bosses whose name
+matches exactly one Travel boss warp) and brings the game window forward; bosses
+Travel can't reach show it disabled. While attached, progress fills in by itself (DSR and DS2 bosses, DS2
 bonfires, Bloodborne bosses, Elden Ring bosses and graces), and a **You**
 marker shows roughly where you are; the person button centers on it. Positions
 are estimated from known places in the same native map because the schematic
@@ -145,7 +155,9 @@ arrangement under a name, applies a saved one, resets to the default, and
 copies or pastes a layout share code.
 
 **Workspaces** are your own views built from any panes, from any feature and
-game, plus a free-form **Notes** pane. Create one with **+** in the sidebar,
+game, plus a free-form **Notes** pane (Markdown, with **Preview**; it saves as
+you type and the app waits for pending saves before it closes). Right-click a
+workspace in the sidebar to **Rename** or **Delete** it. Create one with **+** in the sidebar,
 add panes from **Add pane** or the search button next to it (a fuzzy picker:
 type `@ds3` or `@elden` to filter by game), and drag headers to arrange them
 like any other pane. Give a workspace a run name (for example
@@ -185,7 +197,8 @@ clipboard** swap act names with friends; pasted names never overwrite yours.
 **Bosses & AI** (Practice) reads an installed game directly, without unpacking
 it: Dark Souls Remastered from its loose files, Dark Souls II SotFS, Dark Souls
 III and Elden Ring through single-file reads from their encrypted archives.
-Steam libraries are found on Linux, Windows and macOS.
+Every Steam copy is found on Linux, Windows and macOS, and Settings → **Game
+folders** adds others (Lutris, standalone) and picks which copy each game uses.
 
 - **Bosses and enemies**: every character model, bosses first, with names and
   battle script ids. The toolbar search filters by name or `c2240`.
@@ -221,7 +234,10 @@ Steam libraries are found on Linux, Windows and macOS.
   (DS1, DS3 and Elden Ring AI is Lua 5.0). Sub-goals in other scripts (DS3's
   `Gunda_battle.lua`) are followed. Attack lines are orange; click one to
   open its timeline. Dark Souls II AI is ezstate, not Lua: each state group
-  shows as a state flowchart (function and command ids are unnamed).
+  shows as a state flowchart; shared subroutine groups read `x0`, `x1`, … (the
+esdtool convention). Right-click any AI symbol (memory slots, timers,
+functions, state groups) and choose **Rename…**; names are saved and travel
+with exported notes.
 - **Acts**: each `ActNN` with the attacks it queues. **Name** uses the same act
   names as Target activity, **Practice** makes the DSR target repeat the act
   (with nothing targeted it focuses the game and locks on by itself: Q, or a
@@ -260,10 +276,12 @@ Steam libraries are found on Linux, Windows and macOS.
   `[[boss:c2240]]`, `[[image:1]]` and `[[video:1@1:23]]`; links are clickable and
   count as attachments. Add images (path, or paste from the clipboard) and
   videos (URL or file, with a start time; local files open in mpv when
-  available). The copy button exports a JSON bundle with images embedded and
-  copies its path; the paste button imports a bundle path or JSON from the
-  clipboard. Notes live in `strategy-notes.json` and `notes-media/` in the
-  config folder.
+  available). Notes are Markdown: **Preview** renders them (links show by
+  name) and **Edit** goes back; they save in the background as you type
+  (Saving… / Saved, or Not saved with the reason). The copy button exports a
+  JSON bundle with images embedded and copies its path; the paste button
+  imports a bundle path or JSON from the clipboard. Notes live in
+  `strategy-notes.json` and `notes-media/` in the config folder.
 
 Jump straight to an enemy with
 `veyveytool open --game dark-souls-1 --feature inspector --enemy capra`
@@ -529,8 +547,22 @@ restore the default label. Naming an Act does not change its game identifier.
 
 A dead endpoint or lost response never triggers independent attachment or an
 automatic mutation retry. An error reports the endpoint to recover, or asks you
-to inspect the game when a command's outcome is unknown. Endpoints are authenticated
-loopback connections with private descriptors, removed when the workspace closes.
+to inspect the game when a command's outcome is unknown. Endpoints are
+Unix-domain sockets (named pipes on Windows) that only your user can open, plus a
+per-workspace token in a private descriptor; both are removed when the workspace
+closes.
+
+## Updates
+
+Settings → **Updates** shows the commit this build came from and checks the
+GitHub repository for a newer one with your own git credentials, so it works
+while the repository is private. **Check for updates** lists the new commits;
+**Update** builds the latest commit in a separate checkout in the data folder
+(your own checkout is never touched), swaps the binary and keeps the old one as
+`veyveytool.old`, and **Restart** opens the new version. A failed build leaves
+the installed binary as it was. A quick check runs shortly after startup and
+puts a dot on Settings when an update is waiting. A build made from local,
+unpushed work says so instead of offering an update.
 
 ## License
 

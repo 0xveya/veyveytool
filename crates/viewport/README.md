@@ -14,5 +14,11 @@ A CPU renderer for enemy models, used by the 3D model pane:
 - `Camera`: orbit/pan/zoom, orthographic, Blender preset views, look-from,
   `following` (tracks the body, lifting for leaps).
 
-Example: `render_png <chrbnd> <anibnd> <anim> <out prefix> [div anibnd]`
-(`TEXBND`, `HIT`, `FRACS`, `MASKS` environment variables).
+Per-frame temporaries (skin matrices, projected vertices, bone fix-up tables)
+live in `veyveytool-arena` scratch arenas.
+
+Examples: `render_png <chrbnd> <anibnd> <anim> <out prefix> [div anibnd]`
+(`TEXBND`, `HIT`, `FRACS`, `MASKS` environment variables);
+`render_bench <chrbnd> <anibnd> <anim> [frames] [width height]` times posing and
+drawing in a release build and reports heap allocations per frame and RSS
+(`BENCH=pose` or `BENCH=draw` for one half).

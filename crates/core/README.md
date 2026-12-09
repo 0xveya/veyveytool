@@ -14,6 +14,14 @@ bindings and command catalog exposed here.
 - `search`, `workspace`: fuzzy command search, navigation history, drafts, library selection, pane movement, detached pane records, and layout persistence.
 - `service`: bounded commands executed serially on a dedicated thread, with
   Tokio watch snapshots. Frontends can queue actions without blocking rendering.
+- `ipc`: the resident protocol: CLI and hotkey commands reach a running
+  workspace over `veyveytool-ipc` (Unix-domain sockets / named pipes) with a
+  per-workspace token. Forwarding reports `NoResident` / `NoMatch` / `Done`;
+  any other error means the outcome is unknown, and nothing is retried.
+- `maps`: embedded map packs, `[[links]]` in notes (partial links need every
+  word; map places rank ahead of catalog items), travel warps and progress
+  tracking.
+- `agent`: the JSON-per-step automation CLI behind `veyveytool agent`.
 - `acts`: act names per game and enemy, with share-code import and export.
 - `presets`, `custom`: named layout presets and custom workspaces (built on `veyveytool-workspaces`).
 - `desktop_hotkeys`: cross-game global hotkeys (built on `veyveytool-hotkeys`).
