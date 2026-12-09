@@ -7856,6 +7856,7 @@ dependencies = [
  "gpui-kit",
  "image",
  "serde_json",
+ "tempfile",
  "tokio",
  "veyveytool-core",
  "veyveytool-formats",

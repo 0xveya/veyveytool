@@ -106,6 +106,10 @@ pub(super) struct InspectorState {
     view3d: View3d,
     #[cfg(feature = "viewer3d")]
     thumbnails: thumbnails::Thumbnails,
+    #[cfg(feature = "viewer3d")]
+    viewer_saving: bool,
+    #[cfg(feature = "viewer3d")]
+    viewer_pending: Option<veyveytool_inspector::model::TextureQuality>,
 }
 
 impl Default for InspectorState {
@@ -155,6 +159,10 @@ impl Default for InspectorState {
             view3d: View3d::default(),
             #[cfg(feature = "viewer3d")]
             thumbnails: thumbnails::Thumbnails::default(),
+            #[cfg(feature = "viewer3d")]
+            viewer_saving: false,
+            #[cfg(feature = "viewer3d")]
+            viewer_pending: None,
         }
     }
 }
@@ -600,30 +608,34 @@ impl Desktop {
             }
             A::SaveLua(key, battle) => {
                 if let Some(document) = self.inspector.lua.get(&key) {
-                    let result = (|| -> anyhow::Result<std::path::PathBuf> {
-                        use std::io::Write as _;
-                        let home = std::env::var_os("HOME")
-                            .or_else(|| std::env::var_os("USERPROFILE"))
-                            .ok_or_else(|| anyhow::anyhow!("Home directory is unavailable"))?;
-                        let downloads = std::path::PathBuf::from(home).join("Downloads");
-                        std::fs::create_dir_all(&downloads)?;
-                        let stamp = std::time::SystemTime::now()
-                            .duration_since(std::time::UNIX_EPOCH)?
-                            .as_millis();
-                        let path = downloads.join(format!("{battle}-battle-{stamp}.lua"));
-                        let mut file = std::fs::OpenOptions::new()
-                            .write(true)
-                            .create_new(true)
-                            .open(&path)?;
-                        file.write_all(document.text.as_bytes())?;
-                        Ok(path)
-                    })();
-                    match result {
-                        Ok(path) => {
-                            self.set_status(format!("Saved Lua to {}", path.display()), false)
-                        }
-                        Err(error) => self.set_status(format!("Save Lua: {error:#}"), true),
-                    }
+                    let text = document.text.to_string();
+                    self.set_status("Saving Lua…".into(), false);
+                    cx.spawn(async move |this, cx| {
+                        let result = cx
+                            .background_executor()
+                            .spawn(async move {
+                                let home = std::env::var_os("HOME")
+                                    .or_else(|| std::env::var_os("USERPROFILE"))
+                                    .ok_or_else(|| {
+                                        anyhow::anyhow!("Home directory is unavailable")
+                                    })?;
+                                crate::tools::save_lua(
+                                    &std::path::PathBuf::from(home).join("Downloads"),
+                                    battle,
+                                    &text,
+                                )
+                            })
+                            .await;
+                        let _ = this.update(cx, |this, cx| {
+                            match result {
+                                Ok(path) => this
+                                    .set_status(format!("Saved Lua to {}", path.display()), false),
+                                Err(error) => this.set_status(format!("Save Lua: {error:#}"), true),
+                            }
+                            cx.notify();
+                        });
+                    })
+                    .detach();
                 }
             }
             A::FitGraph(key) => {

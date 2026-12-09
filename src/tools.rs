@@ -564,6 +564,35 @@ pub fn load_notes() -> Result<veyveytool_notes::NoteBook> {
     }
 }
 
+/// Publish a complete Lua export without replacing any previous export.
+#[cfg(feature = "inspector")]
+pub fn save_lua(dir: &std::path::Path, battle: u32, text: &str) -> Result<PathBuf> {
+    use std::io::Write as _;
+    std::fs::create_dir_all(dir)?;
+    let mut temporary = tempfile::NamedTempFile::new_in(dir)?;
+    temporary.write_all(text.as_bytes())?;
+    temporary.as_file().sync_all()?;
+    for number in 1u64.. {
+        let name = if number == 1 {
+            format!("{battle}-battle.lua")
+        } else {
+            format!("{battle}-battle ({number}).lua")
+        };
+        let path = dir.join(name);
+        match temporary.persist_noclobber(&path) {
+            Ok(_) => return Ok(path),
+            Err(error) if error.error.kind() == std::io::ErrorKind::AlreadyExists => {
+                temporary = error.file;
+            }
+            Err(error) => {
+                return Err(error.error).with_context(|| format!("save {}", path.display()));
+            }
+        }
+    }
+    unreachable!("export suffix exhausted")
+}
+
+#[cfg(feature = "inspector")]
 pub fn save_notes(book: &veyveytool_notes::NoteBook) -> Result<()> {
     let (file, _) = notes_path()?;
     std::fs::create_dir_all(file.parent().context("config dir")?)?;
@@ -649,4 +678,19 @@ pub fn notes(action: NotesAction) -> Result<()> {
         }
     }
     Ok(())
+}
+
+#[cfg(all(test, feature = "inspector"))]
+mod lua_export_tests {
+    #[test]
+    fn complete_exports_never_overwrite_an_existing_file() {
+        let dir = tempfile::tempdir().unwrap();
+        let first = super::save_lua(dir.path(), 410000, "return 1").unwrap();
+        let second = super::save_lua(dir.path(), 410000, "return 2").unwrap();
+        assert_eq!(first.file_name().unwrap(), "410000-battle.lua");
+        assert_eq!(second.file_name().unwrap(), "410000-battle (2).lua");
+        assert_eq!(std::fs::read_to_string(first).unwrap(), "return 1");
+        assert_eq!(std::fs::read_to_string(second).unwrap(), "return 2");
+        assert_eq!(std::fs::read_dir(dir.path()).unwrap().count(), 2);
+    }
 }

@@ -328,6 +328,36 @@ impl Desktop {
         }
     }
 
+    fn save_viewer_settings(&mut self, cx: &mut Context<Self>) {
+        if self.inspector.viewer_saving {
+            return;
+        }
+        let Some(quality) = self.inspector.viewer_pending.take() else {
+            return;
+        };
+        self.inspector.viewer_saving = true;
+        cx.spawn(async move |this, cx| {
+            let result = cx
+                .background_executor()
+                .spawn(async move {
+                    config::save(
+                        "viewer.toml",
+                        &serde_json::json!({"texture_quality": quality.label()}),
+                    )
+                })
+                .await;
+            let _ = this.update(cx, |this, cx| {
+                this.inspector.viewer_saving = false;
+                if let Err(error) = result {
+                    this.set_status(format!("Save viewer settings: {error:#}"), true);
+                }
+                this.save_viewer_settings(cx);
+                cx.notify();
+            });
+        })
+        .detach();
+    }
+
     pub(super) fn view3d_action(&mut self, action: View3dAction, cx: &mut Context<Self>) {
         let v = &mut self.inspector.view3d;
         match action {
@@ -337,24 +367,8 @@ impl Desktop {
                 v.quality = quality;
                 v.models.clear();
                 v.anims.clear();
-                cx.spawn(async move |this, cx| {
-                    let result = cx
-                        .background_executor()
-                        .spawn(async move {
-                            config::save(
-                                "viewer.toml",
-                                &serde_json::json!({"texture_quality": quality.label()}),
-                            )
-                        })
-                        .await;
-                    if let Err(e) = result {
-                        let _ = this.update(cx, |this, cx| {
-                            this.status = format!("Save viewer settings: {e:#}");
-                            cx.notify();
-                        });
-                    }
-                })
-                .detach();
+                self.inspector.viewer_pending = Some(quality);
+                self.save_viewer_settings(cx);
             }
             View3dAction::Hitboxes(on) => v.show_hitboxes = on,
             View3dAction::Effects(on) => v.overlay.effects = on,
