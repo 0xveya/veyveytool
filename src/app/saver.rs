@@ -151,14 +151,14 @@ impl Desktop {
                 }
                 if this.quitting && this.discard_on_close {
                     if !this.savers.values().any(|s| s.in_flight) {
-                        cx.quit();
+                        this.quit_now(cx);
                     }
                 } else if this.quitting {
                     if this.savers.values().any(|s| s.failed.is_some()) {
                         // Stay open so the error can be read and the edit isn't lost.
                         this.quitting = false;
                     } else if !this.pending() {
-                        cx.quit();
+                        this.quit_now(cx);
                     }
                 }
                 cx.notify();
@@ -182,8 +182,7 @@ impl Desktop {
                 self.quitting = true;
                 return false;
             }
-            cx.quit();
-            return true;
+            return self.quit_now(cx);
         }
         let unsaved: Vec<String> = self
             .savers
@@ -214,8 +213,7 @@ impl Desktop {
             cx.notify();
             return false;
         }
-        cx.quit();
-        true
+        self.quit_now(cx)
     }
 
     /// A small "Saving…" / "Saved" / "Not saved" label for a pane header.

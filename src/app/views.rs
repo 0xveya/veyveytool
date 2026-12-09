@@ -747,6 +747,7 @@ impl Desktop {
         }
         controls = controls
             .child(appearance)
+            .child(self.updates_view(scroll.clone(), cx))
             .child(self.hotkeys_view(window, cx))
             .child(self.startup_spawn_view(scroll.clone(), cx).flex_1());
         if self.context().game == Game::DarkSouls1 {

@@ -7893,6 +7893,7 @@ dependencies = [
  "veyveytool-notes",
  "veyveytool-thumbnails",
  "veyveytool-unpacker",
+ "veyveytool-update",
  "windows-sys 0.61.2",
 ]
 
@@ -8125,6 +8126,15 @@ dependencies = [
  "serde_json",
  "tempfile",
  "veyveytool-formats",
+]
+
+[[package]]
+name = "veyveytool-update"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "dirs 6.0.0",
+ "tempfile",
 ]
 
 [[package]]

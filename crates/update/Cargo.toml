@@ -1,0 +1,14 @@
+[package]
+name = "veyveytool-update"
+version = "0.1.0"
+edition = "2024"
+publish = false
+license = "GPL-3.0-or-later"
+description = "Update checks and source updates: compare the build's commit with its git remote (works for private repositories through the user's git credentials), list the changelog, build the new commit in a separate checkout and swap the executable with a backup"
+
+[dependencies]
+anyhow = "1"
+dirs = "6"
+
+[dev-dependencies]
+tempfile = "3"

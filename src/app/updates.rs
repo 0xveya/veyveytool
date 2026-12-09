@@ -1,0 +1,323 @@
+//! Updates: a quick background check at startup, a full check (with the
+//! changelog) from Settings, and building + installing the new commit. All git
+//! and cargo work runs on the background executor.
+use super::*;
+use gpui::component::ElementExt as _;
+use veyveytool_update::{Change, Provenance, Status, Step};
+use widgets::{card, card_title};
+
+/// Where this process's binary was when it started (taken once, early).
+pub(super) fn launch_path() -> Option<std::path::PathBuf> {
+    static PATH: std::sync::OnceLock<Option<std::path::PathBuf>> = std::sync::OnceLock::new();
+    PATH.get_or_init(|| std::env::current_exe().ok()).clone()
+}
+
+/// What this binary was built from (see build.rs).
+pub(super) fn provenance() -> Provenance {
+    Provenance {
+        commit: env!("VEYVEYTOOL_COMMIT").into(),
+        dirty: env!("VEYVEYTOOL_DIRTY") == "true",
+        remote: env!("VEYVEYTOOL_REMOTE").into(),
+        branch: env!("VEYVEYTOOL_BRANCH").into(),
+        source: env!("VEYVEYTOOL_SOURCE").into(),
+    }
+}
+
+#[derive(Default)]
+pub(super) struct Updates {
+    pub checking: bool,
+    /// Result of the last check (`Err` keeps git's message).
+    pub status: Option<Result<Status, String>>,
+    /// Whether that check listed the changelog.
+    pub history: bool,
+    pub installing: bool,
+    /// The latest build output line while installing.
+    pub progress: Option<String>,
+    pub installed: Option<String>,
+    /// Where the new binary was installed (restart runs this, not
+    /// `current_exe()`, which points at the renamed `.old` on Linux).
+    pub installed_path: Option<std::path::PathBuf>,
+    pub install_error: Option<String>,
+}
+
+impl Updates {
+    /// A newer commit on the branch is confirmed (full check) and not yet installed.
+    /// A head-only probe can't tell a newer commit from a local, unpushed build.
+    pub fn available(&self) -> bool {
+        self.history
+            && matches!(self.status, Some(Ok(Status::Available { .. })))
+            && self.installed.is_none()
+    }
+}
+
+impl Desktop {
+    /// Asks the remote in the background; `history` also lists the changelog.
+    pub(super) fn check_updates(&mut self, history: bool, cx: &mut Context<Self>) {
+        if self.updates.checking || self.updates.installing {
+            return;
+        }
+        self.updates.checking = true;
+        cx.notify();
+        let provenance = provenance();
+        cx.spawn(async move |this, cx| {
+            let result = cx
+                .background_executor()
+                .spawn(async move { veyveytool_update::check(&provenance, history) })
+                .await;
+            let _ = this.update(cx, |this, cx| {
+                this.updates.checking = false;
+                this.updates.history = history && result.is_ok();
+                this.updates.status = Some(result.map_err(|e| format!("{e:#}")));
+                cx.notify();
+            });
+        })
+        .detach();
+    }
+
+    pub(super) fn install_update(&mut self, commit: String, cx: &mut Context<Self>) {
+        if self.updates.installing {
+            return;
+        }
+        // The path this process started from: after another instance installs,
+        // `current_exe()` on Linux points at the renamed `.old`.
+        let Some(executable) = launch_path() else {
+            self.updates.install_error = Some("Can't find the running binary".into());
+            return;
+        };
+        self.updates.installing = true;
+        self.updates.install_error = None;
+        self.updates.progress = Some("Fetching…".into());
+        cx.notify();
+        let provenance = provenance();
+        let (sender, receiver) = std::sync::mpsc::channel::<String>();
+        let short = commit.get(..7).unwrap_or(&commit).to_owned();
+        let outcome: std::sync::Arc<std::sync::Mutex<Option<anyhow::Result<std::path::PathBuf>>>> =
+            Default::default();
+        let finished = outcome.clone();
+        cx.background_executor()
+            .spawn(async move {
+                let result =
+                    veyveytool_update::update(&provenance, &commit, &executable, &mut |step| {
+                        let _ = sender.send(match step {
+                            Step::Fetching => "Fetching…".into(),
+                            Step::Building { line } => line,
+                            Step::Installing => "Installing…".into(),
+                        });
+                    });
+                *finished.lock().unwrap_or_else(|e| e.into_inner()) = Some(result);
+            })
+            .detach();
+        cx.spawn(async move |this, cx| {
+            // Relay build output a few times a second until the job finishes.
+            let result = loop {
+                cx.background_executor()
+                    .timer(std::time::Duration::from_millis(250))
+                    .await;
+                if let Some(line) = receiver.try_iter().last() {
+                    let _ = this.update(cx, |this, cx| {
+                        this.updates.progress = Some(line);
+                        cx.notify();
+                    });
+                }
+                if let Some(result) = outcome.lock().unwrap_or_else(|e| e.into_inner()).take() {
+                    break result;
+                }
+            };
+            let _ = this.update(cx, |this, cx| {
+                this.updates.installing = false;
+                this.updates.progress = None;
+                match result {
+                    Ok(path) => {
+                        this.updates.installed = Some(short);
+                        this.updates.installed_path = Some(path);
+                    }
+                    Err(error) => this.updates.install_error = Some(format!("{error:#}")),
+                }
+                cx.notify();
+            });
+        })
+        .detach();
+    }
+
+    /// Closes this instance and starts the newly installed binary once pending
+    /// saves have landed (see `quit_now`).
+    pub(super) fn restart(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(path) = self.updates.installed_path.clone() else {
+            return;
+        };
+        self.restart_into = Some(path);
+        // The same persistence as closing the window.
+        self.persist_before_close(window);
+        // Quits (and restarts) at once, or once pending saves land; a failed save
+        // keeps this window open with the error.
+        self.close_requested(cx);
+    }
+
+    /// Quits, starting the new binary first when a restart was asked for.
+    /// Returns false (and stays open) when that binary can't be started.
+    pub(super) fn quit_now(&mut self, cx: &mut Context<Self>) -> bool {
+        if let Some(path) = self.restart_into.take()
+            && let Err(error) = std::process::Command::new(&path)
+                .args(std::env::args_os().skip(1))
+                .spawn()
+        {
+            self.set_status(format!("Restart {}: {error}", path.display()), true);
+            self.quitting = false;
+            return false;
+        }
+        cx.quit();
+        true
+    }
+
+    pub(super) fn updates_view(
+        &mut self,
+        scroll: ScrollHandle,
+        cx: &mut Context<Self>,
+    ) -> Stateful<Div> {
+        let provenance = provenance();
+        let state = &self.updates;
+        let mut view = card()
+            .id("settings-updates")
+            .on_prepaint(self.settings_anchor("Updates", scroll, cx))
+            .child(
+                row().gap_2().child(card_title("Updates").flex_1()).child(
+                    self.button(
+                        "updates-check",
+                        if state.checking {
+                            "Checking…"
+                        } else {
+                            "Check for updates"
+                        },
+                        Action::CheckUpdates,
+                        !state.checking && !state.installing,
+                        cx,
+                    )
+                    .small(),
+                ),
+            );
+        let installed = if provenance.commit.is_empty() {
+            "unknown".to_owned()
+        } else if provenance.dirty {
+            format!("{} · with local changes", provenance.short())
+        } else {
+            provenance.short().to_owned()
+        };
+        view = view.child(
+            row()
+                .gap_4()
+                .child(label("Installed").flex_1())
+                .child(muted(installed)),
+        );
+        if let Some(reason) = veyveytool_update::unsupported(&provenance) {
+            return view.child(muted(reason));
+        }
+        match &state.status {
+            None => {}
+            Some(Err(error)) => {
+                view = view.child(
+                    label(format!("Couldn't check: {error}"))
+                        .text_color(rgb(0xf85149))
+                        .text_size(px(12.)),
+                );
+            }
+            Some(Ok(Status::UpToDate)) => {
+                view = view.child(
+                    row()
+                        .gap_4()
+                        .child(label("Latest").flex_1())
+                        .child(muted("Up to date")),
+                );
+            }
+            Some(Ok(Status::Diverged { remote_commit })) => {
+                view = view.child(row().gap_4().child(label("Latest").flex_1()).child(muted(
+                    format!(
+                        "{} · this build isn't on {}",
+                        remote_commit.get(..7).unwrap_or(remote_commit),
+                        provenance.branch
+                    ),
+                )));
+            }
+            Some(Ok(Status::Available { commit, changes })) => {
+                let short = commit.get(..7).unwrap_or(commit).to_owned();
+                let count = if self.updates.history {
+                    format!(
+                        "{short} · {} new {}",
+                        changes.len(),
+                        if changes.len() == 1 {
+                            "commit"
+                        } else {
+                            "commits"
+                        }
+                    )
+                } else {
+                    format!("{short} · new")
+                };
+                view = view.child(
+                    row()
+                        .gap_4()
+                        .child(label("Latest").flex_1())
+                        .child(muted(count)),
+                );
+                for Change { commit, subject } in changes.iter().take(12) {
+                    view = view.child(
+                        row()
+                            .gap_3()
+                            .child(
+                                muted(commit.get(..7).unwrap_or(commit).to_owned())
+                                    .text_size(px(11.)),
+                            )
+                            .child(label(subject.clone()).text_size(px(12.)).truncate()),
+                    );
+                }
+                if changes.len() > 12 {
+                    view = view
+                        .child(muted(format!("… {} more", changes.len() - 12)).text_size(px(11.)));
+                }
+                if !self.updates.history {
+                    // A head-only probe: confirm with a full check before offering it.
+                } else if let Some(done) = &state.installed {
+                    view = view.child(
+                        row()
+                            .gap_2()
+                            .child(label(format!("Installed {done}")).flex_1())
+                            .child(
+                                self.button(
+                                    "updates-restart",
+                                    "Restart",
+                                    Action::RestartApp,
+                                    true,
+                                    cx,
+                                )
+                                .small()
+                                .primary(),
+                            ),
+                    );
+                } else {
+                    view = view.child(
+                        self.button(
+                            "updates-install",
+                            if state.installing { "Updating…" } else { "Update" },
+                            Action::InstallUpdate(commit.clone()),
+                            !state.installing && !state.checking,
+                            cx,
+                        )
+                        .small()
+                        .primary()
+                        .tooltip("Builds this commit in a separate checkout, then replaces the binary (the old one is kept as .old)"),
+                    );
+                }
+            }
+        }
+        if let Some(line) = &state.progress {
+            view = view.child(muted(line.clone()).text_size(px(11.)).truncate());
+        }
+        if let Some(error) = &state.install_error {
+            view = view.child(
+                label(error.clone())
+                    .text_color(rgb(0xf85149))
+                    .text_size(px(12.)),
+            );
+        }
+        view
+    }
+}

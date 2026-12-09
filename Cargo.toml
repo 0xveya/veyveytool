@@ -36,6 +36,7 @@ anyhow = "1"
 clap = { version = "4.6", features = ["derive"] }
 tokio = { version = "1", features = ["rt-multi-thread", "time", "net"] }
 veyveytool-core = { path = "crates/core", default-features = false }
+veyveytool-update = { path = "crates/update" }
 veyveytool-formats = { path = "crates/formats", optional = true, default-features = false }
 veyveytool-inspector = { path = "crates/inspector", optional = true, default-features = false }
 veyveytool-labels = { path = "crates/labels", optional = true }
@@ -75,6 +76,7 @@ members = [
     "crates/arena",
     "crates/arena-macros",
     "crates/ipc",
+    "crates/update",
 ]
 resolver = "3"
 

@@ -7,6 +7,7 @@ mod mock;
 mod panes;
 mod saver;
 mod scope;
+mod updates;
 mod views;
 mod widgets;
 
@@ -167,6 +168,9 @@ enum Action {
     RenameCustom(u64),
     /// Switch a note editor between editing and its Markdown preview.
     ToggleNotePreview(String),
+    CheckUpdates,
+    InstallUpdate(String),
+    RestartApp,
     NewCustom,
     DeleteCustom(u64),
     AddSlot(u64, veyveytool_core::custom::Slot),
@@ -362,6 +366,9 @@ pub(super) struct Desktop {
     note_previews: std::collections::HashSet<String>,
     /// The window asked to close and waits for pending saves before quitting.
     quitting: bool,
+    updates: updates::Updates,
+    /// Set by Restart: started right before this instance quits.
+    restart_into: Option<std::path::PathBuf>,
     /// A close request already warned about changes that failed to save.
     discard_on_close: bool,
     confirm_delete: Option<u64>,
@@ -467,29 +474,29 @@ pub fn run(
                     let close = cx.weak_entity();
                     window.on_window_should_close(cx, move |window, cx| {
                         let _ = close.update(cx, |this: &mut Desktop, _cx| {
-                            if this.context().game == Game::DarkSouls1 {
-                                let bounds = window.window_bounds();
-                                let size = bounds.get_bounds().size;
-                                if let Err(error) =
-                                    (veyveytool_core::ds1_practice::WindowGeometry {
-                                        width: size.width.into(),
-                                        height: size.height.into(),
-                                        maximized: matches!(bounds, WindowBounds::Maximized(_)),
-                                    })
-                                    .save()
-                                {
-                                    eprintln!("Save DS1 window geometry: {error:#}");
-                                }
-                            }
-                            this.flush();
+                            this.persist_before_close(window);
                         });
                         // Waits for pending note and workspace saves; quits when they land.
                         close
                             .update(cx, |this: &mut Desktop, cx| this.close_requested(cx))
                             .unwrap_or(true)
                     });
+                    let _ = updates::launch_path();
                     let focus = cx.focus_handle();
                     window.focus(&focus, cx);
+                    // A quick look for updates once the window is up (head only;
+                    // Settings → Updates fetches the changelog).
+                    cx.spawn(async move |this, cx| {
+                        cx.background_executor()
+                            .timer(std::time::Duration::from_secs(3))
+                            .await;
+                        let _ = this.update(cx, |this, cx| {
+                            if this.mock.is_none() {
+                                this.check_updates(false, cx);
+                            }
+                        });
+                    })
+                    .detach();
                     cx.spawn(async move |this, cx| {
                         while updates.changed().await.is_ok() {
                             let snapshot = updates.borrow_and_update().clone();
@@ -713,6 +720,8 @@ impl Desktop {
             savers: Default::default(),
             note_previews: Default::default(),
             quitting: false,
+            updates: Default::default(),
+            restart_into: None,
             discard_on_close: false,
             confirm_delete: None,
             image_edit: None,
@@ -1356,6 +1365,9 @@ impl Desktop {
                 self.confirm_delete = None;
                 self.image_edit = None;
             }
+            Action::CheckUpdates => self.check_updates(true, cx),
+            Action::InstallUpdate(commit) => self.install_update(commit, cx),
+            Action::RestartApp => self.restart(window, cx),
             Action::ToggleNotePreview(key) => {
                 if !self.note_previews.remove(&key) {
                     self.note_previews.insert(key);
@@ -2135,6 +2147,15 @@ impl Desktop {
         } else {
             None
         };
+        // A dot on Settings when an update is waiting there.
+        let update_dot = (matches!(&action, Action::Go(Destination::Tab(Tab::Settings)))
+            && self.updates.available())
+        .then(|| {
+            div()
+                .size(px(7.))
+                .rounded_full()
+                .bg(rgb(self.appearance.accent()))
+        });
         if self.pins.is_rail() {
             let color = if selected {
                 self.appearance.accent()
@@ -2156,7 +2177,8 @@ impl Desktop {
                         .w_full()
                         .justify_center()
                         .text_color(rgb(color))
-                        .child(icon(glyph)),
+                        .child(icon(glyph))
+                        .children(update_dot),
                 )
                 .on_click(
                     cx.listener(move |this, _, window, cx| this.action(action.clone(), window, cx)),
@@ -2179,6 +2201,7 @@ impl Desktop {
                     .child(icon(glyph))
                     .child(label(text))
                     .child(div().flex_1())
+                    .children(update_dot)
                     .children(hint.map(|hint| muted(hint).text_size(px(11.)))),
             )
             .on_click(
@@ -2605,6 +2628,24 @@ impl Desktop {
 }
 
 impl Desktop {
+    /// What closing persists synchronously: DS1 window geometry, layouts and
+    /// detached windows (notes and workspaces go through the saver).
+    pub(super) fn persist_before_close(&mut self, window: &Window) {
+        if self.context().game == Game::DarkSouls1 {
+            let bounds = window.window_bounds();
+            let size = bounds.get_bounds().size;
+            if let Err(error) = (veyveytool_core::ds1_practice::WindowGeometry {
+                width: size.width.into(),
+                height: size.height.into(),
+                maximized: matches!(bounds, WindowBounds::Maximized(_)),
+            })
+            .save()
+            {
+                eprintln!("Save DS1 window geometry: {error:#}");
+            }
+        }
+        self.flush();
+    }
     fn flush(&mut self) {
         for index in 0..self.workspace.features.len() {
             if let Err(error) = self.workspace.features[index].save_layout() {
