@@ -7870,6 +7870,24 @@ dependencies = [
 ]
 
 [[package]]
+name = "veyveytool-arena"
+version = "0.1.0"
+dependencies = [
+ "allocator-api2",
+ "memmap2",
+ "veyveytool-arena-macros",
+]
+
+[[package]]
+name = "veyveytool-arena-macros"
+version = "0.1.0"
+dependencies = [
+ "proc-macro2",
+ "quote",
+ "syn 2.0.119",
+]
+
+[[package]]
 name = "veyveytool-core"
 version = "0.1.0"
 dependencies = [
@@ -7913,6 +7931,7 @@ version = "0.1.0"
 dependencies = [
  "anyhow",
  "glam",
+ "veyveytool-arena",
  "veyveytool-formats",
 ]
 
@@ -8074,6 +8093,7 @@ dependencies = [
  "anyhow",
  "glam",
  "image",
+ "veyveytool-arena",
  "veyveytool-flver",
  "veyveytool-formats",
  "veyveytool-havok",

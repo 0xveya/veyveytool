@@ -8,6 +8,7 @@ description = "Software-rendered 3D view of a FLVER model posed by Havok animati
 
 [dependencies]
 glam = "0.33"
+veyveytool-arena = { path = "../arena" }
 veyveytool-flver = { path = "../flver" }
 veyveytool-havok = { path = "../havok" }
 veyveytool-textures = { path = "../textures" }

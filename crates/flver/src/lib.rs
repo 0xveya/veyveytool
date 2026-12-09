@@ -606,11 +606,15 @@ impl Flver {
 }
 
 /// Resolve local matrices into model space for any parent order.
+#[veyveytool_arena::scratch]
 pub fn world_matrices(parents: &[i16], local: impl Fn(usize) -> Mat4) -> Vec<Mat4> {
     let n = parents.len();
-    let mut out: Vec<Option<Mat4>> = vec![None; n];
+    #[scratch]
+    let mut out = vec![None::<Mat4>; n];
+    #[scratch]
+    let mut chain = Vec::new();
     for start in 0..n {
-        let mut chain = Vec::new();
+        chain.clear();
         let mut i = start;
         while out[i].is_none() && !chain.contains(&i) {
             chain.push(i);

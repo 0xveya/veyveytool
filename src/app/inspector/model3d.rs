@@ -26,6 +26,9 @@ pub(in crate::app) struct View3d {
     scene_generation: u64,
     models: HashMap<(Title, u32), Load<Arc<Model>>>,
     anims: HashMap<(Title, u32, u64), Load<Arc<Animation>>>,
+    /// Where each loaded clip's model rests (its first frame), computed with the
+    /// clip off the UI thread so posing never runs in paint.
+    rest_focus: HashMap<(Title, u32, u64), veyveytool_inspector::model::Vec3>,
     frames: Rc<frames::Pipeline>,
     presentation: Rc<RefCell<frames::Presentation>>,
     camera: Camera,
@@ -53,6 +56,7 @@ impl Default for View3d {
             scene_generation: 0,
             models: HashMap::new(),
             anims: HashMap::new(),
+            rest_focus: HashMap::new(),
             frames: Rc::new(frames::Pipeline::default()),
             presentation: Rc::new(RefCell::new(frames::Presentation::default())),
             camera: Camera::fit((Default::default(), Default::default())),
@@ -235,7 +239,12 @@ impl Desktop {
         let source = model.clone();
         cx.spawn(async move |this, cx| {
             let result = cx.background_executor().spawn(async move {
-                model.animation(id).map(|a| a.map(Arc::new))
+                model.animation(id).map(|a| {
+                    a.map(|a| {
+                        let rest = model.rig.rest_focus(Some(&a));
+                        (Arc::new(a), rest)
+                    })
+                })
             }).await;
             let _ = this.update(cx, |this, cx| {
                 if !matches!(this.inspector.view3d.models.get(&(title, chr)), Some(Load::Ready(current)) if Arc::ptr_eq(current, &source)) {
@@ -245,7 +254,10 @@ impl Desktop {
                     this.inspector.playing = Some((std::time::Instant::now(), this.inspector.playhead));
                 }
                 this.inspector.view3d.anims.insert(key, match result {
-                    Ok(Some(a)) => Load::Ready(a),
+                    Ok(Some((a, rest))) => {
+                        this.inspector.view3d.rest_focus.insert(key, rest);
+                        Load::Ready(a)
+                    }
                     Ok(None) => Load::Failed(format!("No playable clip for a{id}")),
                     Err(e) => Load::Failed(format!("{e:#}")),
                 });
@@ -499,11 +511,22 @@ impl Desktop {
         // Root motion of the chain's earlier attacks, so combos travel.
         let chain = self.inspector.chain.clone();
         let mut chain_root = veyveytool_inspector::model::Mat4::IDENTITY;
-        let mut rest = model.rig.rest_focus(anim.as_deref());
+        // Bind-pose focus is cheap (no posing); clips bring theirs from the loader.
+        let rest_of = |this: &Self, id: Option<u64>| {
+            id.and_then(|id| {
+                this.inspector
+                    .view3d
+                    .rest_focus
+                    .get(&(title, chr, id))
+                    .copied()
+            })
+            .unwrap_or_else(|| model.rig.rest_focus(None))
+        };
+        let mut rest = rest_of(self, anim.as_ref().and(anim_id));
         for (i, id) in chain.into_iter().enumerate() {
             if let Some(a) = self.animation_3d(title, chr, &model, id, cx) {
                 if i == 0 {
-                    rest = model.rig.rest_focus(Some(&a));
+                    rest = rest_of(self, Some(id));
                 }
                 chain_root *= root_motion(Some(&a), a.duration);
             }

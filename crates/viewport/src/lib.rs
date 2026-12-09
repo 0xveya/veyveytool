@@ -281,6 +281,7 @@ impl Rig {
 
     /// Model-space matrices of the FLVER bones at `time` (bind pose without
     /// an animation). Root motion is not included.
+    #[veyveytool_arena::scratch]
     pub fn bones_at(&self, anim: Option<&Animation>, time: f32) -> Vec<Mat4> {
         // The bind pose is the model's own: some skeletons keep their
         // reference pose elsewhere (Dark Souls III's Ancient Wyvern).
@@ -289,15 +290,18 @@ impl Rig {
             _ => None,
         };
         let Some(hk) = hk else {
-            return self.flver.bind_pose();
+            // Computed once in `Rig::new` (same as `flver.bind_pose()`).
+            return self.bind.clone();
         };
         // Bones the skeleton drives take its matrices; the rest follow their
         // FLVER parent with their own local transform.
+        #[scratch]
         let fixed: Vec<Option<Mat4>> = self
             .map
             .iter()
             .map(|m| m.and_then(|i| hk.get(i).copied()))
             .collect();
+        #[scratch]
         let parents: Vec<i16> = self
             .parents
             .iter()
@@ -819,7 +823,8 @@ pub fn player_polar(p: Vec3) -> (f32, f32) {
 fn mannequin(feet: Vec3, facing: Vec3) -> Vec<(Vec3, Vec3, Vec3)> {
     let fwd = Vec3::new(facing.x, 0.0, facing.z).normalize_or(Vec3::Z);
     let right = Vec3::Y.cross(fwd).normalize_or(Vec3::X);
-    let mut tris = Vec::new();
+    // 7 boxes x 6 faces x 2 triangles.
+    let mut tris = Vec::with_capacity(84);
     let mut boxy = |center: Vec3, half: Vec3| {
         let corner = |sx: f32, sy: f32, sz: f32| {
             feet + right * (center.x + sx * half.x)
@@ -850,7 +855,7 @@ fn mannequin(feet: Vec3, facing: Vec3) -> Vec<(Vec3, Vec3, Vec3)> {
             ],
         ];
         for f in faces {
-            let q: Vec<Vec3> = f.iter().map(|(x, y, z)| corner(*x, *y, *z)).collect();
+            let q = f.map(|(x, y, z)| corner(x, y, z));
             tris.push((q[0], q[1], q[2]));
             tris.push((q[0], q[2], q[3]));
         }
@@ -893,6 +898,7 @@ impl Renderer {
     }
 
     /// Draw `rig` posed by `bones` (from [`Rig::bones_at`]) moved by `root`.
+    #[veyveytool_arena::scratch]
     pub fn draw(
         &mut self,
         rig: &Rig,
@@ -907,7 +913,12 @@ impl Renderer {
         }
         self.depth.fill(f32::INFINITY);
         let vp = camera.view_proj(self.width as f32 / self.height as f32);
-        let skin = rig.skin(bones);
+        #[scratch]
+        let skin: Vec<Mat4> = bones
+            .iter()
+            .zip(&rig.inv_bind)
+            .map(|(m, inv)| *m * *inv)
+            .collect();
         let light = (camera.eye() - camera.target).normalize_or_zero() * Vec3::new(1.0, 1.0, -1.0);
         let light = (light + Vec3::new(0.3, 0.8, 0.2)).normalize_or_zero();
         let mut skinned = std::mem::take(&mut self.skinned);
@@ -1004,6 +1015,7 @@ impl Renderer {
                 };
                 (root * local.extend(1.0)).xyz()
             }));
+            #[scratch]
             let projected: Vec<Option<Vec4>> =
                 skinned.iter().map(|p| t.project4(&vp, *p)).collect();
             let cutout = is_cutout(&mesh.material, &mesh.mtd);
