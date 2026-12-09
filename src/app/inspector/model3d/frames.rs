@@ -7,7 +7,7 @@ use veyveytool_inspector::model::{
 
 #[derive(Clone, PartialEq)]
 pub(super) struct Key {
-    pub scene: usize,
+    pub scene: u64,
     pub animation: usize,
     pub time: f32,
     pub root: Mat4,
@@ -24,6 +24,7 @@ pub(super) struct Request {
     pub model: Arc<Model>,
     pub animation: Option<Arc<Animation>>,
     pub requested: Instant,
+    pub input: Option<Instant>,
 }
 
 pub(super) struct Frame {
@@ -31,6 +32,7 @@ pub(super) struct Frame {
     pub size: [u32; 2],
     pub pixels: Vec<u8>,
     pub requested: Instant,
+    pub input: Option<Instant>,
     pub queued: Duration,
     pub rendered: Duration,
 }
@@ -110,11 +112,14 @@ impl Default for Pipeline {
                         size: [renderer.width as u32, renderer.height as u32],
                         pixels: renderer.color.clone(),
                         requested: request.requested,
+                        input: request.input,
                         queued,
                         rendered,
                     };
                     let mut state = worker.0.lock().unwrap_or_else(|e| e.into_inner());
-                    if state.closed { return; }
+                    if state.closed {
+                        return;
+                    }
                     state.ready = Some(frame);
                     state.busy = false;
                 }
@@ -161,13 +166,15 @@ impl Pipeline {
 }
 
 impl Drop for Pipeline {
-    fn drop(&mut self) { self.close(); }
+    fn drop(&mut self) {
+        self.close();
+    }
 }
 
 pub(super) struct Presentation {
     pub submitted: Option<Key>,
     pub image: Option<Arc<super::RenderImage>>,
-    pub scene: Option<usize>,
+    pub scene: Option<u64>,
     pub fps: f32,
     count: u32,
     since: Instant,

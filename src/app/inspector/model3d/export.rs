@@ -126,6 +126,9 @@ impl Desktop {
                         export::render(&model, &data, &settings, &destination, &cancel, |p| {
                             *worker_progress.lock().unwrap_or_else(|e| e.into_inner()) = Some(p);
                         })?;
+                    if cancel.load(Ordering::Relaxed) {
+                        anyhow::bail!("GIF export cancelled");
+                    }
                     *worker_progress.lock().unwrap_or_else(|e| e.into_inner()) =
                         Some(Progress::Copying);
                     #[cfg(target_os = "linux")]
@@ -135,43 +138,47 @@ impl Desktop {
                     Ok::<_, anyhow::Error>((artifact, copy_error))
                 })
                 .await;
-            let _ = this.update(cx, |this, cx| {
-                if this.inspector.generation != generation
-                    || !this.inspector.view3d.export.as_ref().is_some_and(|export| Arc::ptr_eq(&export.progress, &completion_progress)) {
-                    return;
-                }
-                this.inspector.view3d.export = None;
-                match result {
-                    Ok((artifact, copy_error)) => {
-                        #[cfg(not(target_os = "linux"))]
-                        cx.write_to_clipboard(ClipboardItem {
-                            entries: vec![
-                                ClipboardEntry::ExternalPaths(ExternalPaths(
-                                    vec![artifact.path.clone()].into(),
-                                )),
-                                ClipboardEntry::Image(Image::from_bytes(
-                                    ImageFormat::Gif,
-                                    artifact.gif.clone(),
-                                )),
-                            ],
-                        });
-                        let path = artifact.path.display();
-                        this.status = match copy_error {
-                            Some(error) => {
-                                format!("Saved GIF to {path}; clipboard unavailable: {error}")
-                            }
-                            None => format!(
-                                "Copied GIF · {} frames · {:.1} s · {:.1} MB · {path}",
-                                artifact.frames,
-                                artifact.elapsed.as_secs_f32(),
-                                artifact.gif.len() as f32 / 1_000_000.0
-                            ),
-                        };
+            let _ =
+                this.update(cx, |this, cx| {
+                    if this.inspector.generation != generation
+                        || !this.inspector.view3d.export.as_ref().is_some_and(|export| {
+                            Arc::ptr_eq(&export.progress, &completion_progress)
+                        })
+                    {
+                        return;
                     }
-                    Err(error) => this.status = format!("{error:#}"),
-                }
-                cx.notify();
-            });
+                    this.inspector.view3d.export = None;
+                    match result {
+                        Ok((artifact, copy_error)) => {
+                            #[cfg(not(target_os = "linux"))]
+                            cx.write_to_clipboard(ClipboardItem {
+                                entries: vec![
+                                    ClipboardEntry::ExternalPaths(ExternalPaths(
+                                        vec![artifact.path.clone()].into(),
+                                    )),
+                                    ClipboardEntry::Image(Image::from_bytes(
+                                        ImageFormat::Gif,
+                                        artifact.gif.clone(),
+                                    )),
+                                ],
+                            });
+                            let path = artifact.path.display();
+                            this.status = match copy_error {
+                                Some(error) => {
+                                    format!("Saved GIF to {path}; clipboard unavailable: {error}")
+                                }
+                                None => format!(
+                                    "Copied GIF · {} frames · {:.1} s · {:.1} MB · {path}",
+                                    artifact.frames,
+                                    artifact.elapsed.as_secs_f32(),
+                                    artifact.gif.len() as f32 / 1_000_000.0
+                                ),
+                            };
+                        }
+                        Err(error) => this.status = format!("{error:#}"),
+                    }
+                    cx.notify();
+                });
         })
         .detach();
         cx.spawn(async move |this, cx| {

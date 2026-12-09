@@ -122,7 +122,9 @@ pub fn render(
                 settings.camera
             };
             if settings.show_hitboxes {
-                overlay.hitboxes = model.active_hits_for(events, time, data.enemy.behavior_variation).0;
+                overlay.hitboxes = model
+                    .active_hits_for(events, time, data.enemy.behavior_variation)
+                    .0;
             }
             renderer.draw(&model.rig, &bones, motion, &camera, &overlay);
             let mut rgba = renderer.color.clone();

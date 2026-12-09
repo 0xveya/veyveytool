@@ -22,8 +22,10 @@ pub(in crate::app) struct View3d {
     settings_loaded: bool,
     settings_loading: bool,
     sources: HashMap<Title, Arc<Catalog>>,
+    scene_model: std::sync::Weak<Model>,
+    scene_generation: u64,
     models: HashMap<(Title, u32), Load<Arc<Model>>>,
-    anims: HashMap<(Title, u32, u64), Load<Option<Arc<Animation>>>>,
+    anims: HashMap<(Title, u32, u64), Load<Arc<Animation>>>,
     frames: Rc<frames::Pipeline>,
     presentation: Rc<RefCell<frames::Presentation>>,
     camera: Camera,
@@ -47,6 +49,8 @@ impl Default for View3d {
             settings_loaded: false,
             settings_loading: false,
             sources: HashMap::new(),
+            scene_model: std::sync::Weak::new(),
+            scene_generation: 0,
             models: HashMap::new(),
             anims: HashMap::new(),
             frames: Rc::new(frames::Pipeline::default()),
@@ -81,7 +85,10 @@ impl View3d {
         self.frames.close();
         self.cancel_export();
     }
-    pub(super) fn exporting(&self) -> bool { self.export.is_some() }
+
+    pub(super) fn exporting(&self) -> bool {
+        self.export.is_some()
+    }
 
     fn focus_in(&mut self, window: &mut Window, cx: &mut App) {
         if let Some(f) = &self.focus {
@@ -138,7 +145,9 @@ impl Desktop {
                 .spawn(async { config::load::<serde_json::Value>("viewer.toml") })
                 .await;
             let _ = this.update(cx, |this, cx| {
-                if this.inspector.generation != generation { return; }
+                if this.inspector.generation != generation {
+                    return;
+                }
                 let v = &mut this.inspector.view3d;
                 v.settings_loaded = true;
                 v.settings_loading = false;
@@ -221,7 +230,7 @@ impl Desktop {
         let key = (title, chr, id);
         if let Some(state) = self.inspector.view3d.anims.get(&key) {
             return match state {
-                Load::Ready(animation) => animation.clone(),
+                Load::Ready(animation) => Some(animation.clone()),
                 _ => None,
             };
         }
@@ -236,8 +245,13 @@ impl Desktop {
                 if !matches!(this.inspector.view3d.models.get(&(title, chr)), Some(Load::Ready(current)) if Arc::ptr_eq(current, &source)) {
                     return;
                 }
+                if this.inspector.animation == Some(id) && this.inspector.playing.is_some() {
+                    this.inspector.playing = Some((std::time::Instant::now(), this.inspector.playhead));
+                }
                 this.inspector.view3d.anims.insert(key, match result {
-                    Ok(a) => Load::Ready(a), Err(e) => Load::Failed(format!("{e:#}")),
+                    Ok(Some(a)) => Load::Ready(a),
+                    Ok(None) => Load::Failed(format!("No playable clip for a{id}")),
+                    Err(e) => Load::Failed(format!("{e:#}")),
                 });
                 cx.notify();
             });
@@ -293,6 +307,7 @@ impl Desktop {
             },
             _ => return false,
         }
+        v.last_input = Some(std::time::Instant::now());
         true
     }
 
@@ -357,7 +372,10 @@ impl Desktop {
                     v.overlay.masks.push(m);
                 }
             }
-            View3dAction::ResetCamera => v.view_of = None,
+            View3dAction::ResetCamera => {
+                v.view_of = None;
+                v.last_input = Some(std::time::Instant::now());
+            }
             View3dAction::CancelGif => v.cancel_export(),
         }
     }
@@ -448,6 +466,15 @@ impl Desktop {
         let stand = self.inspector.stand;
         let angle = self.inspector.angle;
         let v = &mut self.inspector.view3d;
+        if !v
+            .scene_model
+            .upgrade()
+            .is_some_and(|previous| Arc::ptr_eq(&previous, &model))
+        {
+            v.scene_generation += 1;
+            v.scene_model = Arc::downgrade(&model);
+        }
+        let scene = v.scene_generation;
         v.overlay.hitboxes = hitboxes;
         v.overlay.player = Some((stand, angle));
         v.overlay.background = hex3(SURFACE);
@@ -478,6 +505,7 @@ impl Desktop {
             .is_some_and(|at| at.elapsed().as_millis() < 150);
         let interactive =
             self.inspector.playing.is_some() || self.inspector.view3d.drag.is_some() || settling;
+        let input = self.inspector.view3d.last_input;
         let paint_model = model.clone();
         let paint_anim = anim.clone();
         let viewport = canvas(
@@ -495,7 +523,7 @@ impl Desktop {
                     return;
                 }
                 let key = frames::Key {
-                    scene: Arc::as_ptr(&paint_model) as usize,
+                    scene,
                     animation: paint_anim.as_ref().map_or(0, |a| Arc::as_ptr(a) as usize),
                     time,
                     root: chain_root,
@@ -519,6 +547,7 @@ impl Desktop {
                         model: paint_model.clone(),
                         animation: paint_anim.clone(),
                         requested: std::time::Instant::now(),
+                        input: input.filter(|_| shown.submitted.as_ref().is_none_or(|previous| previous.camera != key.camera)),
                     });
                     shown.submitted = Some(key.clone());
                 }
@@ -533,12 +562,13 @@ impl Desktop {
                     shown.presented();
                     if std::env::var_os("VEYVEYTOOL_3D_TIMING").is_some() {
                         eprintln!(
-                            "3d {}x{} queue {:.1} ms render {:.1} ms submit-age {:.1} ms",
+                            "3d {}x{} queue {:.1} ms render {:.1} ms submit-age {:.1} ms input-submit {:?}",
                             frame.size[0],
                             frame.size[1],
                             frame.queued.as_secs_f64() * 1000.0,
                             frame.rendered.as_secs_f64() * 1000.0,
-                            frame.requested.elapsed().as_secs_f64() * 1000.0
+                            frame.requested.elapsed().as_secs_f64() * 1000.0,
+                            frame.input.map(|at| at.elapsed()),
                         );
                     }
                 }

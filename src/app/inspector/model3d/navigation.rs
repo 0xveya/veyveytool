@@ -5,6 +5,7 @@ use veyveytool_inspector::model::{Vec3, View};
 
 impl View3d {
     pub(super) fn snap_axis(&mut self, axis: usize) {
+        self.last_input = Some(std::time::Instant::now());
         let (front, back) = match axis {
             0 => (View::Right, View::Left),
             1 => (View::Top, View::Bottom),
@@ -302,6 +303,7 @@ impl Desktop {
                     return;
                 }
                 this.inspector.view3d.focus_in(window, cx);
+                this.inspector.view3d.last_input = Some(std::time::Instant::now());
                 this.inspector.view3d.drag = Some((e.position, drag));
                 cx.stop_propagation();
             }))
