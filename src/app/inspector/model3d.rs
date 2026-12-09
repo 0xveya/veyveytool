@@ -9,6 +9,7 @@ use super::*;
 use std::cell::RefCell;
 use std::rc::Rc;
 mod frames;
+mod navigation;
 
 const MAX_FRAME: [f32; 2] = [2560.0, 1600.0];
 
@@ -62,6 +63,9 @@ impl Default for View3d {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Drag {
     Navigate,
+    Pan,
+    Zoom,
+    Axis(usize, bool),
     Place,
 }
 
@@ -541,7 +545,7 @@ impl Desktop {
                 .text_size(px(10.))
                 .absolute()
                 .top_2()
-                .right_2(),
+                .right(px(110.)),
             )
             .children(
                 self.inspector
@@ -581,6 +585,9 @@ impl Desktop {
             .on_mouse_up(
                 MouseButton::Left,
                 cx.listener(|this, _: &MouseUpEvent, _, cx| {
+                    if let Some((_, Drag::Axis(axis, false))) = this.inspector.view3d.drag {
+                        this.inspector.view3d.snap_axis(axis);
+                    }
                     this.inspector.view3d.drag = None;
                     cx.notify();
                 }),
@@ -614,6 +621,17 @@ impl Desktop {
                 match kind {
                     Drag::Place => {
                         this.place_player(e.position);
+                    }
+                    Drag::Pan => v
+                        .camera
+                        .pan(dx, dy, f32::from(v.bounds.borrow().size.height)),
+                    Drag::Zoom => v.zoom_at(-dy / 20., from),
+                    Drag::Axis(axis, moved) => {
+                        let moved = moved || dx.abs() + dy.abs() > 0.5;
+                        v.drag = Some((e.position, Drag::Axis(axis, moved)));
+                        if moved {
+                            v.camera.orbit(dx, dy);
+                        }
                     }
                     // Blender: drag orbits, Shift pans, Ctrl zooms.
                     Drag::Navigate if e.modifiers.shift => {
@@ -653,182 +671,34 @@ impl Desktop {
                     cx.notify();
                 }
             }));
-        let v = &self.inspector.view3d;
-        let masks = model.rig.masks();
-        let mut controls = row()
-            .flex_shrink_0()
-            .flex_wrap()
-            .gap_1()
-            .p_1()
-            .border_b_1()
-            .border_color(rgb(DIVIDER))
+        let animation_label = match selected {
+            Some(id) => format!(
+                "{} · a{id}",
+                self.attack_label(self.context().game, &data, id)
+            ),
+            None => "Idle".into(),
+        };
+        let animation_state = match (anim_id, &anim) {
+            (Some(id), None) => match self.inspector.view3d.anims.get(&(title, chr, id)) {
+                Some(Load::Failed(e)) => Some(format!("Animation a{id}: {e}")),
+                Some(Load::Loading) => Some(format!("Loading a{id}…")),
+                _ => Some(format!("No animation data for a{id}")),
+            },
+            (None, _) if selected.is_some() => Some("No animation file".into()),
+            _ => None,
+        };
+        surface
+            .child(self.viewer_toolbar(&model, stand, angle, cx))
+            .child(self.navigation_gizmo(cx))
             .child(
-                label(match selected {
-                    Some(id) => self.attack_label(self.context().game, &data, id),
-                    None => "Idle".into(),
-                })
-                .text_size(px(12.))
-                .truncate()
-                .max_w(px(180.)),
-            )
-            .child(
-                muted(match (anim_id, &anim) {
-                    (Some(id), Some(_)) => format!("a{id}"),
-                    (Some(id), None) => format!("a{id} (no data)"),
-                    (None, _) if selected.is_some() => "no animation file".to_owned(),
-                    _ => "bind pose".to_owned(),
-                })
-                .text_size(px(10.))
-                .px_1(),
-            )
-            .children(hit_label.map(|t| muted(t).text_size(px(11.)).text_color(rgb(NO))))
-            .child(
-                self.chip(
-                    "m3d-stand-less",
-                    "−",
-                    InspectorAction::Stand(stand - 0.5),
-                    false,
-                    cx,
-                )
-                .xsmall(),
-            )
-            .child(muted(format!("Player {stand:.1} m · {angle:.0}°")).text_size(px(11.)))
-            .child(
-                self.chip(
-                    "m3d-stand-more",
-                    "+",
-                    InspectorAction::Stand(stand + 0.5),
-                    false,
-                    cx,
-                )
-                .xsmall(),
-            )
-            .child(
-                self.chip(
-                    "m3d-rings",
-                    "Rings",
-                    InspectorAction::View3d(View3dAction::Rings(v.overlay.rings.is_empty())),
-                    !v.overlay.rings.is_empty(),
-                    cx,
-                )
-                .xsmall(),
-            )
-            .children(
-                [
-                    (0.0, "Front"),
-                    (90.0, "Right"),
-                    (180.0, "Behind"),
-                    (270.0, "Left"),
-                ]
-                .map(|(a, name)| {
-                    self.chip(
-                        format!("m3d-angle-{name}"),
-                        name,
-                        InspectorAction::StandAngle(a),
-                        (angle - a).abs() < 1.0,
-                        cx,
-                    )
-                    .xsmall()
-                }),
-            )
-            .child(
-                self.chip(
-                    "m3d-hitboxes",
-                    "Hitboxes",
-                    InspectorAction::View3d(View3dAction::Hitboxes(!v.show_hitboxes)),
-                    v.show_hitboxes,
-                    cx,
-                )
-                .xsmall()
-                .tooltip("Attack hitboxes while they are active, like DSAnimStudio"),
-            )
-            .child(
-                self.chip(
-                    "m3d-follow",
-                    "Follow enemy",
-                    InspectorAction::View3d(View3dAction::Follow(!v.follow)),
-                    v.follow,
-                    cx,
-                )
-                .xsmall()
-                .tooltip("Keep the enemy in frame while its attacks move it"),
-            )
-            .child(
-                self.chip(
-                    "m3d-effects",
-                    "Effects",
-                    InspectorAction::View3d(View3dAction::Effects(!v.overlay.effects)),
-                    v.overlay.effects,
-                    cx,
-                )
-                .xsmall()
-                .tooltip("Effect meshes such as weapon-art petals and glows"),
-            )
-            .child(
-                self.chip(
-                    "m3d-textures",
-                    "Textures",
-                    InspectorAction::View3d(View3dAction::Textures(!v.overlay.textures)),
-                    v.overlay.textures,
-                    cx,
-                )
-                .xsmall(),
-            )
-            .child(
-                self.chip(
-                    "m3d-skeleton",
-                    "Bones",
-                    InspectorAction::View3d(View3dAction::Skeleton(!v.overlay.skeleton)),
-                    v.overlay.skeleton,
-                    cx,
-                )
-                .xsmall(),
-            )
-            .child(
-                self.chip(
-                    "m3d-reset",
-                    "Reset view",
-                    InspectorAction::View3d(View3dAction::ResetCamera),
-                    false,
-                    cx,
-                )
-                .xsmall(),
-            );
-        for quality in TextureQuality::ALL {
-            controls = controls.child(
-                self.chip(
-                    format!("m3d-quality-{quality:?}"),
-                    quality.label(),
-                    InspectorAction::View3d(View3dAction::Quality(quality)),
-                    v.quality == quality,
-                    cx,
-                )
-                .xsmall()
-                .tooltip("Texture quality: Low 512 px, High 2048 px, Full original mips"),
-            );
-        }
-        for m in masks {
-            let on = v.overlay.masks.contains(&m);
-            controls = controls.child(
-                self.chip(
-                    format!("m3d-mask-{m}"),
-                    format!("#{m:02}"),
-                    InspectorAction::View3d(View3dAction::Mask(m, !on)),
-                    on,
-                    cx,
-                )
-                .xsmall(),
-            );
-        }
-        let notes = model.notes.clone();
-        column()
-            .size_full()
-            .child(controls)
-            .child(surface)
-            .children(
-                notes
-                    .into_iter()
-                    .map(|n| muted(n).text_size(px(10.)).px_2().flex_shrink_0()),
+                column()
+                    .absolute()
+                    .bottom_2()
+                    .left_2()
+                    .right(px(100.))
+                    .child(label(animation_label).text_size(px(12.)))
+                    .children(animation_state.map(|s| muted(s).text_size(px(10.))))
+                    .children(hit_label.map(|s| muted(s).text_size(px(10.)).text_color(rgb(NO)))),
             )
             .into_any_element()
     }

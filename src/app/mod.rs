@@ -72,6 +72,7 @@ impl AssetSource for Assets {
                 "pin" => include_bytes!("../../assets/icons/pin.svg"),
                 "close" => include_bytes!("../../assets/icons/close.svg"),
                 "grip" => include_bytes!("../../assets/icons/grip.svg"),
+                "pan" => include_bytes!("../../assets/icons/pan.svg"),
                 "keyboard" => include_bytes!("../../assets/icons/keyboard.svg"),
                 "terminal" => include_bytes!("../../assets/icons/terminal.svg"),
                 "check" => include_bytes!("../../assets/icons/check.svg"),
