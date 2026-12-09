@@ -60,7 +60,7 @@ impl Index {
         let mut add = |label: String, detail: String, destination, scope| {
             entries.push(Entry::new(label, detail, destination, scope))
         };
-        for tab in [Tab::Home, Tab::Practice, Tab::Saves, Tab::Settings] {
+        for tab in [Tab::Home, Tab::Practice, Tab::Settings] {
             add(
                 tab.label().into(),
                 "Workspace".into(),
@@ -127,7 +127,7 @@ impl Index {
         }
         for value in ["off", "on"] {
             add(
-                format!("Copy {} {value}", crate::startup_spawn::COMMAND),
+                format!("{} {value} (copy CLI)", crate::startup_spawn::COMMAND),
                 "CLI hotkey template".into(),
                 Destination::Copy(cli(game, crate::startup_spawn::COMMAND, Some(value))),
                 '>',
@@ -136,7 +136,7 @@ impl Index {
         for entry in crate::game::commands(game).entries() {
             if action::argument(entry.command).is_some() {
                 add(
-                    format!("Copy {}", entry.name),
+                    format!("{} (copy CLI)", entry.name),
                     "CLI hotkey template".into(),
                     Destination::Copy(cli(game, entry.name, action::template_value(entry.command))),
                     '>',
@@ -159,7 +159,7 @@ impl Index {
                     .get_command(name)
                     .and_then(action::template_value);
                 add(
-                    format!("Copy {label} shortcut"),
+                    format!("{label} shortcut (copy CLI)"),
                     "Resident CLI hotkey template".into(),
                     Destination::Copy(cli(game, name, argument)),
                     '>',
@@ -218,7 +218,13 @@ impl Index {
                 Some((score, i))
             })
             .collect();
-        found.sort_by_key(|(score, i)| (*score, *i));
+        found.sort_by_key(|(score, i)| {
+            (
+                matches!(self.entries[*i].destination, Destination::Copy(_)),
+                *score,
+                *i,
+            )
+        });
         found.into_iter().take(50).map(|(_, i)| i).collect()
     }
 }

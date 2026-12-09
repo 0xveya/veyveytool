@@ -55,6 +55,25 @@ impl Desktop {
             })
             .into_any_element()
     }
+    pub(super) fn no_matches(
+        &self,
+        context: FeatureContext,
+        field: Field,
+        cx: &Context<Self>,
+    ) -> AnyElement {
+        self.button(
+            "clear-unmatched-search",
+            "No matches — clear search",
+            Action::ClearSearch(context, field),
+            true,
+            cx,
+        )
+        .ghost()
+        .small()
+        .justify_start()
+        .into_any_element()
+    }
+
     /// A popup menu item that dispatches an app action.
     pub(super) fn menu_action(
         desktop: &Entity<Desktop>,

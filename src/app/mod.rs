@@ -122,6 +122,7 @@ enum Action {
     GamePicker,
     Palette(String),
     ClosePalette,
+    ClearSearch(FeatureContext, Field),
     PaletteMove(isize),
     PaletteRun(usize),
     History(usize),
@@ -950,6 +951,13 @@ impl Desktop {
                     self.zoom_timer.set(Some(std::time::Instant::now()));
                 }
                 self.zoomed = target;
+            }
+            Action::ClearSearch(context, field) => {
+                if matches!(field, Field::Filter) {
+                    self.workspace.ensure(context).category = None;
+                }
+                self.edit(context, field, String::new());
+                self.focus_field(field, window, cx);
             }
             Action::GamePicker => self.open_palette("@", false, window, cx),
             Action::Palette(query) => self.open_palette(&query, false, window, cx),
@@ -1813,6 +1821,9 @@ impl Desktop {
                                     this.action(Action::PaletteRun(palette.selected), window, cx);
                                 }
                             }
+                            Field::Filter if context.section == Section::Map => {
+                                this.select_first_map_match(context.game, window, cx);
+                            }
                             Field::Control(index) => {
                                 this.action(Action::Control(context, index, false), window, cx)
                             }
@@ -1827,6 +1838,20 @@ impl Desktop {
                             _ => {}
                         },
                         InputEvent::Focus => {
+                            if matches!(
+                                field,
+                                Field::Control(_)
+                                    | Field::Quantity
+                                    | Field::Upgrade
+                                    | Field::EventId
+                                    | Field::HotkeyValue(_)
+                            ) && state.read(cx).value().parse::<f64>().is_ok()
+                            {
+                                let state = state.clone();
+                                cx.defer_in(window, move |_, window, cx| {
+                                    state.update(cx, |state, cx| state.select_all(window, cx));
+                                });
+                            }
                             if let Field::Control(index) = field {
                                 this.workspace.ensure(context).focused_field = Some(index);
                                 if this.context() == context {
@@ -2188,7 +2213,11 @@ impl Desktop {
             cx.stop_propagation();
             cx.notify();
             return;
-        } else if let Some(tab) = self.bindings.find(key, modifiers) {
+        } else if let Some(tab) = self
+            .bindings
+            .find(key, modifiers)
+            .filter(|tab| *tab != Tab::Saves)
+        {
             Some(Action::Go(Destination::Tab(tab)))
         } else if modifiers == Modifiers::CTRL && matches!(key, "o" | "i") {
             self.palette = None;

@@ -40,7 +40,7 @@ impl Desktop {
         };
         let mut nav = column().gap_1().child(palette);
         nav = nav.child(div().h_2());
-        for tab in [Tab::Home, Tab::Practice, Tab::Saves] {
+        for tab in [Tab::Home, Tab::Practice] {
             nav = nav.child(self.nav(
                 format!("nav-{tab:?}"),
                 tab.label(),
@@ -740,7 +740,7 @@ impl Desktop {
                 );
             }
             if heading == "Navigation" {
-                for tab in [Tab::Home, Tab::Practice, Tab::Saves, Tab::Settings] {
+                for tab in [Tab::Home, Tab::Practice, Tab::Settings] {
                     if let Some(shortcut) = self.bindings.for_tab(tab) {
                         group = group.child(
                             row()
@@ -2310,7 +2310,7 @@ impl Desktop {
         }
         let mut results = column().gap_1().p_2();
         if rows.is_empty() {
-            results = results.child(muted("No matching results.").p_4());
+            results = results.child(self.no_matches(self.context(), Field::Palette, cx));
         }
         for (index, title, detail) in rows {
             results = results.child(

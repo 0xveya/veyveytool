@@ -1044,11 +1044,11 @@ impl Desktop {
             count += 1;
         }
         if count == 0 {
-            content = content.child(muted(if filter.is_empty() {
-                "No controls in this pane."
+            content = content.child(if filter.is_empty() {
+                muted("No controls in this pane.").into_any_element()
             } else {
-                "No matching controls."
-            }));
+                self.no_matches(context, Field::Filter, cx)
+            });
         }
         if context.game == Game::DarkSouls1
             && context.section == Section::Events
@@ -1226,7 +1226,16 @@ impl Desktop {
         .track_scroll(&list_scroll)
         .h_full();
         content
-            .child(muted(format!("{count} results")).px_2())
+            .child(if count == 0 {
+                self.no_matches(context, Field::Filter, cx)
+            } else {
+                muted(format!(
+                    "{count} result{}",
+                    if count == 1 { "" } else { "s" }
+                ))
+                .px_2()
+                .into_any_element()
+            })
             .child(
                 div()
                     .relative()

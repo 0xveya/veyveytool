@@ -602,6 +602,20 @@ impl Desktop {
         })
     }
 
+    pub(super) fn select_first_map_match(
+        &mut self,
+        game: Game,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.map_view(game);
+        if let Some(geometry) = self.geometry(game)
+            && let Some(index) = self.visible_places(game, &geometry).first().copied()
+        {
+            self.map_action(MapAction::Select(game, Some(index), true), window, cx);
+        }
+    }
+
     /// Indices of the places that pass the current filters.
     fn visible_places(&self, game: Game, geometry: &Geometry) -> Vec<usize> {
         let view = self.maps.views.get(veyveytool_core::route::game_id(game));
@@ -1637,7 +1651,11 @@ impl Desktop {
                     .bg(rgba((SURFACE << 8) | 0xd0))
                     .text_size(px(12.))
                     .text_color(rgb(MUTED))
-                    .child(format!("{shown} shown"))
+                    .child(if shown == 0 {
+                        self.no_matches(context, Field::Filter, cx)
+                    } else {
+                        label(format!("{shown} shown")).into_any_element()
+                    })
                     .children(player.map(|(_, near)| {
                         row()
                             .gap_1()
