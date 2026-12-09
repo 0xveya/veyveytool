@@ -229,6 +229,7 @@ pub(super) enum InspectorAction {
     /// Select an act in the fight tree (its follow-ups light up).
     FocusAct(Option<u32>),
     ChooseGif(u32),
+    NameAct(String, u32),
     BossHp(f32),
     Memory(i64, f64),
     Flag(String, bool),
@@ -780,6 +781,10 @@ impl Desktop {
             #[cfg(feature = "viewer3d")]
             A::CopyGif(animations) => self.copy_gif(animations, cx),
             A::FocusAct(act) => self.inspector.tree_focus = act,
+            A::NameAct(key, act) => {
+                self.inspector.tree_focus = Some(act);
+                self.action(Action::EditAct(key, act), window, cx);
+            }
             A::ChooseGif(act) => {
                 self.inspector.ai_mode = AiMode::Tree;
                 self.inspector.tree_focus = Some(act);

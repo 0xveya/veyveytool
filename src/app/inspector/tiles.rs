@@ -60,48 +60,18 @@ impl Desktop {
         let menu_chain = tile.chain;
         let desktop = cx.entity();
         let name = tile.name;
-        div()
-            .id(SharedString::from(tile.id.clone()))
-            .group("act-tile")
-            .relative()
-            .flex_shrink_0()
-            .size(px(SIZE * scale))
-            .rounded(px(5. * scale))
-            .overflow_hidden()
-            .bg(rgb(SURFACE))
-            .border(px(if tile.selected || tile.follows {
-                2. * scale
-            } else {
-                scale
-            }))
-            .border_color(rgb(if tile.selected {
-                self.appearance.accent()
-            } else if tile.follows {
-                YES
-            } else {
-                DIVIDER
-            }))
-            .cursor_pointer()
+        #[cfg(feature = "viewer3d")]
+        let preview = self
+            .act_thumbnail(title, data, animation, false)
+            .size_full();
+        #[cfg(not(feature = "viewer3d"))]
+        let preview = {
+            let _ = title;
+            div().id("tile-preview").size_full()
+        };
+        let preview = preview
             .tooltip(move |window, cx| {
                 gpui::component::tooltip::Tooltip::new(tooltip.clone()).build(window, cx)
-            })
-            .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
-            .on_click(cx.listener(move |this, _, window, cx| {
-                this.inspector_action(select.clone(), window, cx)
-            }))
-            .children({
-                #[cfg(feature = "viewer3d")]
-                {
-                    Some(
-                        self.act_thumbnail(title, data, animation, false)
-                            .size_full(),
-                    )
-                }
-                #[cfg(not(feature = "viewer3d"))]
-                {
-                    let _ = title;
-                    None::<Div>
-                }
             })
             .child(
                 row()
@@ -164,16 +134,44 @@ impl Desktop {
                     ));
                 }
                 #[cfg(not(feature = "viewer3d"))]
-                let _ = &menu_chain;
+                let _ = (&menu_chain, &choose);
                 if let Some((key, act)) = &name {
                     menu = menu.item(Self::menu_action(
                         &desktop,
                         "Name…",
-                        Action::EditAct(key.clone(), *act),
+                        Action::Inspector(InspectorAction::NameAct(key.clone(), *act)),
                     ));
                 }
                 menu
             })
+            .into_any_element();
+        div()
+            .id(SharedString::from(tile.id.clone()))
+            .group("act-tile")
+            .relative()
+            .flex_shrink_0()
+            .size(px(SIZE * scale))
+            .rounded(px(5. * scale))
+            .overflow_hidden()
+            .bg(rgb(SURFACE))
+            .border(px(if tile.selected || tile.follows {
+                2. * scale
+            } else {
+                scale
+            }))
+            .border_color(rgb(if tile.selected {
+                self.appearance.accent()
+            } else if tile.follows {
+                YES
+            } else {
+                DIVIDER
+            }))
+            .cursor_pointer()
+            .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+            .on_click(cx.listener(move |this, _, window, cx| {
+                this.inspector_action(select.clone(), window, cx)
+            }))
+            .child(preview)
             .into_any_element()
     }
 }

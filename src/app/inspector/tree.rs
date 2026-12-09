@@ -605,6 +605,9 @@ impl Desktop {
                             )
                         }),
                 );
+                if let Some(editor) = self.act_editor(context, &key, act, window, cx) {
+                    detail = detail.child(editor);
+                }
                 if !node.observes.is_empty() {
                     detail = detail.child(card_title("Combo follow-ups").text_size(px(13.)).mt_1());
                     for effect in &node.observes {

@@ -33,6 +33,62 @@ impl Hover {
     }
 }
 
+fn track_hover(
+    hover: &Rc<RefCell<Hover>>,
+    key: &Key,
+    bounds: Bounds<Pixels>,
+    window: &mut Window,
+    cx: &mut App,
+) {
+    let mut state = hover.borrow_mut();
+    let at = window.mouse_position();
+    let inside = window.is_window_hovered()
+        && bounds.contains(&at)
+        && window.content_mask().bounds.contains(&at);
+    if !inside {
+        if state.matches(key, bounds) {
+            state.active = None;
+            state.timer = None;
+        }
+        return;
+    }
+    if state.matches(key, bounds) {
+        return;
+    }
+    state.active = Some(Playback {
+        key: key.clone(),
+        bounds,
+        started: None,
+        painted: true,
+    });
+    let weak = Rc::downgrade(hover);
+    state.timer = Some(window.spawn(cx, async move |cx| {
+        loop {
+            cx.background_executor().timer(FRAME_INTERVAL).await;
+            let Some(hover) = weak.upgrade() else { break };
+            let keep = cx.update(|window, _| {
+                let mut hover = hover.borrow_mut();
+                let Some(active) = &mut hover.active else {
+                    return false;
+                };
+                if !active.painted
+                    || !window.is_window_hovered()
+                    || !active.bounds.contains(&window.mouse_position())
+                {
+                    hover.active = None;
+                    return false;
+                }
+                active.painted = false;
+                window.refresh();
+                true
+            });
+            if !keep.unwrap_or(false) {
+                break;
+            }
+        }
+    }));
+}
+
 fn cached_image(
     images: &mut VecDeque<(Key, Arc<RenderImage>, [u32; 4])>,
     key: &Key,
@@ -95,7 +151,7 @@ impl Desktop {
         data: &EnemyData,
         animation: Option<u64>,
         large: bool,
-    ) -> Div {
+    ) -> Stateful<Div> {
         let worker = self.inspector.thumbnails.worker.clone();
         let catalog = match self.inspector.catalogs.get(&title) {
             Some(Load::Ready(catalog)) => Some(catalog.clone()),
@@ -116,11 +172,9 @@ impl Desktop {
         });
         let images = self.inspector.thumbnails.images.clone();
         let hover = self.inspector.thumbnails.hover.clone();
-        let hover_listener = hover.clone();
-        let hover_key = key.clone();
-        let painted_bounds = Rc::new(RefCell::new(Bounds::default()));
-        let hover_bounds = painted_bounds.clone();
+
         div()
+            .id("hover-thumbnail")
             .flex_shrink_0()
             .relative()
             .rounded(px(4.))
@@ -128,153 +182,97 @@ impl Desktop {
             .bg(rgb(SURFACE))
             .when(large, |d| d.w_full().aspect_ratio(1.6))
             .when(!large, |d| d.w(px(48.)).h(px(36.)))
+            .on_hover(|_, window, _| window.refresh())
             .child(
-                div()
-                    .id("hover-thumbnail")
-                    .size_full()
-                    .on_hover(move |hovered, window, cx| {
-                        let Some(key) = &hover_key else { return };
-                        let mut hover = hover_listener.borrow_mut();
-                        let bounds = *hover_bounds.borrow();
-                        if !hovered {
-                            if hover.matches(key, bounds) {
-                                hover.active = None;
-                                hover.timer = None;
-                                window.refresh();
-                            }
+                canvas(
+                    |bounds, _, _| bounds,
+                    move |bounds, _, window, cx| {
+                        // Render trees contain offscreen acts too. Only painted,
+                        // unclipped thumbnails may enqueue work.
+                        if !bounds.intersects(&window.content_mask().bounds) {
                             return;
                         }
-                        hover.active = Some(Playback {
-                            key: key.clone(),
-                            bounds,
-                            started: None,
-                            painted: true,
-                        });
-                        let weak = Rc::downgrade(&hover_listener);
-                        hover.timer = Some(window.spawn(cx, async move |cx| {
-                            loop {
-                                cx.background_executor().timer(FRAME_INTERVAL).await;
-                                let Some(hover) = weak.upgrade() else { break };
-                                let keep_playing = cx.update(|window, _| {
-                                    let mut hover = hover.borrow_mut();
-                                    let Some(active) = &mut hover.active else {
-                                        return false;
-                                    };
-                                    // An unmounted or clipped thumbnail stops its timer too.
-                                    if !active.painted
-                                        || !window.is_window_hovered()
-                                        || !active.bounds.contains(&window.mouse_position())
-                                    {
-                                        hover.active = None;
-                                        return false;
+                        let (Some(worker), Some(catalog), Some(key)) = (worker, catalog, key)
+                        else {
+                            return;
+                        };
+                        track_hover(&hover, &key, bounds, window, cx);
+                        let mut images = images.borrow_mut();
+                        let mut hover = hover.borrow_mut();
+                        let playing = hover.matches(&key, bounds);
+                        if playing && let Some(active) = &mut hover.active {
+                            active.painted = true;
+                        }
+                        let Some((mut image, mut subject)) =
+                            cached_image(&mut images, &key, &worker, &catalog, window)
+                        else {
+                            return;
+                        };
+                        if playing && let Some(active) = &mut hover.active {
+                            let frames = frame_moments().map(|moment| Key {
+                                moment,
+                                ..key.clone()
+                            });
+                            let mut ready = true;
+                            let [mut x0, mut y0, mut x1, mut y1] = [WIDTH, HEIGHT, 0, 0];
+                            for frame in &frames {
+                                match worker.request(frame.clone(), catalog.clone()) {
+                                    Status::Ready(frame) => {
+                                        let [x, y, w, h] = frame.subject;
+                                        x0 = x0.min(x);
+                                        y0 = y0.min(y);
+                                        x1 = x1.max(x + w);
+                                        y1 = y1.max(y + h);
                                     }
-                                    active.painted = false;
-                                    window.refresh();
-                                    true
-                                });
-                                if !keep_playing.unwrap_or(false) {
-                                    break;
+                                    _ => ready = false,
                                 }
                             }
-                        }));
-                        window.refresh();
-                    })
-                    .child(
-                        canvas(
-                            |bounds, _, _| bounds,
-                            move |bounds, _, window, _| {
-                                *painted_bounds.borrow_mut() = bounds;
-                                // Render trees contain offscreen acts too. Only painted,
-                                // unclipped thumbnails may enqueue work.
-                                if !bounds.intersects(&window.content_mask().bounds) {
-                                    return;
+                            if ready {
+                                let elapsed =
+                                    active.started.get_or_insert_with(Instant::now).elapsed();
+                                let index = (elapsed.as_millis() / FRAME_INTERVAL.as_millis())
+                                    % frames.len() as u128;
+                                if let Some((frame, _)) = cached_image(
+                                    &mut images,
+                                    &frames[index as usize],
+                                    &worker,
+                                    &catalog,
+                                    window,
+                                ) {
+                                    image = frame;
+                                    subject = [x0, y0, x1 - x0, y1 - y0];
                                 }
-                                let (Some(worker), Some(catalog), Some(key)) =
-                                    (worker, catalog, key)
-                                else {
-                                    return;
-                                };
-                                let mut images = images.borrow_mut();
-                                let mut hover = hover.borrow_mut();
-                                let playing = hover.matches(&key, bounds);
-                                if playing && let Some(active) = &mut hover.active {
-                                    active.painted = true;
-                                }
-                                let Some((mut image, mut subject)) =
-                                    cached_image(&mut images, &key, &worker, &catalog, window)
-                                else {
-                                    return;
-                                };
-                                if playing && let Some(active) = &mut hover.active {
-                                    let frames = frame_moments().map(|moment| Key {
-                                        moment,
-                                        ..key.clone()
-                                    });
-                                    let mut ready = true;
-                                    let [mut x0, mut y0, mut x1, mut y1] = [WIDTH, HEIGHT, 0, 0];
-                                    for frame in &frames {
-                                        match worker.request(frame.clone(), catalog.clone()) {
-                                            Status::Ready(frame) => {
-                                                let [x, y, w, h] = frame.subject;
-                                                x0 = x0.min(x);
-                                                y0 = y0.min(y);
-                                                x1 = x1.max(x + w);
-                                                y1 = y1.max(y + h);
-                                            }
-                                            _ => ready = false,
-                                        }
-                                    }
-                                    if ready {
-                                        let elapsed = active
-                                            .started
-                                            .get_or_insert_with(Instant::now)
-                                            .elapsed();
-                                        let index = (elapsed.as_millis()
-                                            / FRAME_INTERVAL.as_millis())
-                                            % frames.len() as u128;
-                                        if let Some((frame, _)) = cached_image(
-                                            &mut images,
-                                            &frames[index as usize],
-                                            &worker,
-                                            &catalog,
-                                            window,
-                                        ) {
-                                            image = frame;
-                                            subject = [x0, y0, x1 - x0, y1 - y0];
-                                        }
-                                    }
-                                }
-                                let width = f32::from(bounds.size.width);
-                                let height = f32::from(bounds.size.height);
-                                // Large previews show the whole frame; small ones zoom
-                                // onto the posed body so it never shrinks to a speck.
-                                let [sx, sy, sw, sh] = if large {
-                                    [0, 0, WIDTH, HEIGHT]
-                                } else {
-                                    subject
-                                };
-                                let scale =
-                                    (width / sw.max(1) as f32).min(height / sh.max(1) as f32);
-                                let offset = point(
-                                    px((width - sw as f32 * scale) / 2. - sx as f32 * scale),
-                                    px((height - sh as f32 * scale) / 2. - sy as f32 * scale),
-                                );
-                                let frame = Bounds::new(
-                                    bounds.origin + offset,
-                                    size(px(WIDTH as f32 * scale), px(HEIGHT as f32 * scale)),
-                                );
-                                let _ = window.paint_image(
-                                    bounds,
-                                    frame,
-                                    Corners::all(px(4.)),
-                                    image,
-                                    0,
-                                    false,
-                                );
-                            },
-                        )
-                        .size_full(),
-                    ),
+                            }
+                        }
+                        let width = f32::from(bounds.size.width);
+                        let height = f32::from(bounds.size.height);
+                        // Large previews show the whole frame; small ones zoom
+                        // onto the posed body so it never shrinks to a speck.
+                        let [sx, sy, sw, sh] = if large {
+                            [0, 0, WIDTH, HEIGHT]
+                        } else {
+                            subject
+                        };
+                        let scale = (width / sw.max(1) as f32).min(height / sh.max(1) as f32);
+                        let offset = point(
+                            px((width - sw as f32 * scale) / 2. - sx as f32 * scale),
+                            px((height - sh as f32 * scale) / 2. - sy as f32 * scale),
+                        );
+                        let frame = Bounds::new(
+                            bounds.origin + offset,
+                            size(px(WIDTH as f32 * scale), px(HEIGHT as f32 * scale)),
+                        );
+                        let _ = window.paint_image(
+                            bounds,
+                            frame,
+                            Corners::all(px(4.)),
+                            image,
+                            0,
+                            false,
+                        );
+                    },
+                )
+                .size_full(),
             )
             .when(failed, |d| {
                 d.child(
