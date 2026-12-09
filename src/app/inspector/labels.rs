@@ -1,0 +1,375 @@
+//! Rename editing, serialized persistence and portable label exchange.
+use super::*;
+use gpui::component::menu::PopupMenu;
+use veyveytool_labels::{Book, Key, Kind, Scope};
+
+gpui::actions!(symbol_names, [RenameSelected, ResetSelected]);
+
+#[derive(Default)]
+pub(super) struct State {
+    pub book: Book,
+    loaded: bool,
+    loading: bool,
+    writable: bool,
+    saving: bool,
+    save_again: bool,
+    pub edit: Option<(Key, Entity<InputState>)>,
+}
+
+#[derive(Clone, Debug)]
+pub(in crate::app) enum Edit {
+    Rename(Key),
+    Reset(Key),
+    Save,
+    Cancel,
+    Export,
+    Import,
+}
+
+fn path() -> anyhow::Result<std::path::PathBuf> {
+    Ok(config::dir()?.join("symbol-labels.json"))
+}
+
+pub(super) fn scope(
+    title: Title,
+    data: &EnemyData,
+    script: usize,
+    function: Option<usize>,
+) -> Scope {
+    let source = &data.scripts[script];
+    let mut scope = Scope {
+        game: title.short().into(),
+        script: format!("{}:{}", source.battle_id, source.file),
+        function: function
+            .filter(|i| source.functions[*i].depth > 0)
+            .map(|i| source.functions[i].name.clone()),
+        locals: function
+            .map(|i| source.functions[i].params.iter().cloned().collect())
+            .unwrap_or_default(),
+    };
+    if let Some(i) = function {
+        let source = source.functions[i].source();
+        scope.locals.extend(
+            veyveytool_labels::symbols(&scope, &source)
+                .into_iter()
+                .filter(|s| s.key.kind == Kind::Local)
+                .map(|s| s.key.raw),
+        );
+    }
+    scope
+}
+
+type MenuBuilder = Box<dyn Fn(PopupMenu, &mut Window, &mut Context<PopupMenu>) -> PopupMenu>;
+
+impl Desktop {
+    pub(super) fn ensure_labels(&mut self, cx: &mut Context<Self>) {
+        if self.inspector.labels.loaded || self.inspector.labels.loading {
+            return;
+        }
+        self.inspector.labels.loading = true;
+        cx.spawn(async move |this, cx| {
+            let result = cx
+                .background_executor()
+                .spawn(async move { Book::load(&path()?) })
+                .await;
+            let _ = this.update(cx, |this, cx| {
+                let state = &mut this.inspector.labels;
+                state.loaded = true;
+                state.loading = false;
+                match result {
+                    Ok(book) => {
+                        state.book = book;
+                        state.writable = true;
+                    }
+                    Err(error) => this.set_status(format!("Load symbol names: {error:#}"), true),
+                }
+                this.labels_changed();
+                cx.notify();
+            });
+        })
+        .detach();
+    }
+
+    fn labels_changed(&mut self) {
+        self.inspector.lua.clear();
+        self.inspector.flow_geometry.clear();
+    }
+
+    pub(super) fn save_labels(&mut self, cx: &mut Context<Self>) {
+        let state = &mut self.inspector.labels;
+        if !state.writable {
+            return;
+        }
+        if state.saving {
+            state.save_again = true;
+            return;
+        }
+        state.saving = true;
+        let book = state.book.clone();
+        cx.spawn(async move |this, cx| {
+            let result = cx
+                .background_executor()
+                .spawn(async move { book.save(&path()?) })
+                .await;
+            let _ = this.update(cx, |this, cx| {
+                this.inspector.labels.saving = false;
+                if let Err(error) = result {
+                    this.set_status(format!("Save symbol names: {error:#}"), true);
+                }
+                if std::mem::take(&mut this.inspector.labels.save_again) {
+                    this.save_labels(cx);
+                }
+                cx.notify();
+            });
+        })
+        .detach();
+    }
+
+    pub(super) fn label_edit(&mut self, edit: Edit, window: &mut Window, cx: &mut Context<Self>) {
+        match edit {
+            Edit::Rename(key) => {
+                if !self.inspector.labels.writable {
+                    self.set_status(
+                        "Symbol names are unavailable; check the configuration file and restart"
+                            .into(),
+                        true,
+                    );
+                    return;
+                }
+                let value = self
+                    .inspector
+                    .labels
+                    .book
+                    .name(&key)
+                    .unwrap_or_default()
+                    .to_owned();
+                let input = cx.new(|cx| InputState::new(window, cx).default_value(value));
+                input.update(cx, |input, cx| input.focus(window, cx));
+                self.inspector.labels.edit = Some((key, input));
+            }
+            Edit::Save => {
+                let Some((key, input)) = &self.inspector.labels.edit else {
+                    return;
+                };
+                let name = input.read(cx).value();
+                match self.inspector.labels.book.set(key.clone(), &name) {
+                    Ok(()) => {
+                        self.inspector.labels.edit = None;
+                        self.labels_changed();
+                        self.save_labels(cx);
+                        self.set_status("Saved symbol name".into(), false);
+                    }
+                    Err(error) => self.set_status(format!("Rename: {error:#}"), true),
+                }
+            }
+            Edit::Reset(key) => {
+                if self.inspector.labels.writable {
+                    let _ = self.inspector.labels.book.set(key, "");
+                    self.inspector.labels.edit = None;
+                    self.labels_changed();
+                    self.save_labels(cx);
+                    self.set_status("Reset symbol name".into(), false);
+                }
+            }
+            Edit::Cancel => self.inspector.labels.edit = None,
+            Edit::Export => {
+                let book = self.inspector.labels.book.clone();
+                cx.spawn(async move |this, cx| {
+                    let result = cx
+                        .background_executor()
+                        .spawn(async move {
+                            let path = config::dir()?.join("exports/symbol-labels.json");
+                            book.save(&path)?;
+                            Ok::<_, anyhow::Error>(path)
+                        })
+                        .await;
+                    let _ = this.update(cx, |this, cx| {
+                        match result {
+                            Ok(path) => {
+                                cx.write_to_clipboard(ClipboardItem::new_string(
+                                    path.display().to_string(),
+                                ));
+                                this.set_status(
+                                    format!(
+                                        "Exported symbol names to {} (path copied)",
+                                        path.display()
+                                    ),
+                                    false,
+                                );
+                            }
+                            Err(error) => {
+                                this.set_status(format!("Export symbol names: {error:#}"), true)
+                            }
+                        }
+                        cx.notify();
+                    });
+                })
+                .detach();
+            }
+            Edit::Import => {
+                if !self.inspector.labels.writable {
+                    return;
+                }
+                let text = cx
+                    .read_from_clipboard()
+                    .and_then(|i| i.text())
+                    .unwrap_or_default();
+                cx.spawn(async move |this, cx| {
+                    let result = cx
+                        .background_executor()
+                        .spawn(async move {
+                            if text.trim_start().starts_with('{') {
+                                Book::from_json(&text)
+                            } else {
+                                Book::from_json(&std::fs::read_to_string(text.trim())?)
+                            }
+                        })
+                        .await;
+                    let _ = this.update(cx, |this, cx| {
+                        match result
+                            .and_then(|incoming| this.inspector.labels.book.merge(&incoming))
+                        {
+                            Ok(report) => {
+                                this.labels_changed();
+                                this.save_labels(cx);
+                                this.set_status(
+                                    format!(
+                                        "Imported {} symbol names · {} conflicts kept local",
+                                        report.added,
+                                        report.conflicts.len()
+                                    ),
+                                    false,
+                                );
+                            }
+                            Err(error) => {
+                                this.set_status(format!("Import symbol names: {error:#}"), true)
+                            }
+                        }
+                        cx.notify();
+                    });
+                })
+                .detach();
+            }
+        }
+        cx.notify();
+    }
+
+    pub(super) fn label_editor(&self, cx: &Context<Self>) -> Option<AnyElement> {
+        let (key, input) = self.inspector.labels.edit.as_ref()?;
+        Some(
+            row()
+                .gap_2()
+                .px_2()
+                .py_1()
+                .items_center()
+                .child(label(format!("Rename {}", key.raw)).text_size(px(12.)))
+                .child(div().flex_1().min_w_0().child(Input::new(input).small()))
+                .child(
+                    self.chip(
+                        "label-save",
+                        "Save",
+                        InspectorAction::Label(Edit::Save),
+                        false,
+                        cx,
+                    )
+                    .xsmall(),
+                )
+                .child(
+                    self.chip(
+                        "label-reset",
+                        "Reset name",
+                        InspectorAction::Label(Edit::Reset(key.clone())),
+                        false,
+                        cx,
+                    )
+                    .xsmall(),
+                )
+                .child(
+                    self.chip(
+                        "label-cancel",
+                        "Cancel",
+                        InspectorAction::Label(Edit::Cancel),
+                        false,
+                        cx,
+                    )
+                    .xsmall(),
+                )
+                .into_any_element(),
+        )
+    }
+
+    pub(super) fn symbol_menu(
+        &self,
+        scope: Scope,
+        text: String,
+        cx: &Context<Self>,
+    ) -> MenuBuilder {
+        let desktop = cx.entity();
+        let mut keys: Vec<_> = veyveytool_labels::symbols(&scope, &text)
+            .into_iter()
+            .map(|s| s.key)
+            .filter(|key| {
+                key.kind != Kind::Global
+                    || key.raw.contains('_')
+                    || key.raw.bytes().any(|b| b.is_ascii_uppercase())
+            })
+            .collect();
+        if let Some(raw) = text
+            .strip_prefix("State ")
+            .map(str::trim)
+            .filter(|s| s.parse::<i64>().is_ok())
+        {
+            keys.push(scope.key(Kind::State, raw));
+        }
+        keys.sort();
+        keys.dedup();
+        let named: Vec<_> = keys
+            .iter()
+            .filter(|key| self.inspector.labels.book.name(key).is_some())
+            .cloned()
+            .collect();
+        Box::new(move |mut menu, window, cx| {
+            if keys.len() == 1 {
+                menu = menu.item(Self::menu_action(
+                    &desktop,
+                    format!("Rename {}…", keys[0].raw),
+                    Action::Inspector(InspectorAction::Label(Edit::Rename(keys[0].clone()))),
+                ));
+            } else if !keys.is_empty() {
+                let desktop = desktop.clone();
+                let keys = keys.clone();
+                menu = menu.submenu("Rename…", window, cx, move |mut menu, _, _| {
+                    for key in &keys {
+                        menu = menu.item(Self::menu_action(
+                            &desktop,
+                            format!("{:?} · {}", key.kind, key.raw),
+                            Action::Inspector(InspectorAction::Label(Edit::Rename(key.clone()))),
+                        ));
+                    }
+                    menu
+                });
+            }
+            for key in &named {
+                menu = menu.item(Self::menu_action(
+                    &desktop,
+                    format!("Reset name · {}", key.raw),
+                    Action::Inspector(InspectorAction::Label(Edit::Reset(key.clone()))),
+                ));
+            }
+            menu
+        })
+    }
+
+    pub(super) fn named_text(&self, scope: &Scope, text: &str) -> String {
+        if let Some(raw) = text.strip_prefix("State ")
+            && let Some(name) = self
+                .inspector
+                .labels
+                .book
+                .name(&scope.key(Kind::State, raw.trim()))
+        {
+            return name.into();
+        }
+        self.inspector.labels.book.render(scope, text).text
+    }
+}

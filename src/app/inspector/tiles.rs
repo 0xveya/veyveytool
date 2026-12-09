@@ -9,6 +9,8 @@ pub(super) struct Tile {
     pub label: String,
     pub probability: Option<String>,
     pub chain: Vec<u64>,
+    pub ambiguous: bool,
+    pub play: Option<InspectorAction>,
     pub selected: bool,
     pub follows: bool,
     pub select: InspectorAction,
@@ -43,7 +45,18 @@ impl Desktop {
             None => tooltip,
         };
         let select = tile.select;
+        let choose = tile
+            .ambiguous
+            .then(|| {
+                tile.name
+                    .as_ref()
+                    .map(|(_, act)| InspectorAction::ChooseGif(*act))
+            })
+            .flatten();
         let play = tile.chain.clone();
+        let play_action = tile
+            .play
+            .unwrap_or_else(|| InspectorAction::PlaySequence(play.clone()));
         let menu_chain = tile.chain;
         let desktop = cx.entity();
         let name = tile.name;
@@ -127,7 +140,10 @@ impl Desktop {
                     .opacity(0.)
                     .group_hover("act-tile", |s| s.opacity(1.))
                     .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
-                    .on_click(|_, _, cx| cx.stop_propagation()),
+                    .on_click(cx.listener(move |this, _, window, cx| {
+                        this.inspector_action(play_action.clone(), window, cx);
+                        cx.stop_propagation();
+                    })),
                 )
             })
             .context_menu(move |mut menu, _, _| {
@@ -135,8 +151,16 @@ impl Desktop {
                 if !menu_chain.is_empty() {
                     menu = menu.item(Self::menu_action(
                         &desktop,
-                        "Copy GIF",
-                        Action::Inspector(InspectorAction::CopyGif(menu_chain.clone())),
+                        if choose.is_some() {
+                            "Copy GIF · choose an outcome…"
+                        } else {
+                            "Copy GIF"
+                        },
+                        Action::Inspector(
+                            choose
+                                .clone()
+                                .unwrap_or_else(|| InspectorAction::CopyGif(menu_chain.clone())),
+                        ),
                     ));
                 }
                 #[cfg(not(feature = "viewer3d"))]

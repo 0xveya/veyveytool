@@ -619,7 +619,13 @@ pub fn notes(action: NotesAction) -> Result<()> {
                 .map(|n| n.id)
                 .collect();
             anyhow::ensure!(!ids.is_empty(), "no notes to export");
-            let bundle = book.export(&ids, &media)?;
+            let mut bundle = book.export(&ids, &media)?;
+            bundle.labels = veyveytool_labels::Book::load(
+                &veyveytool_core::config::dir()?.join("symbol-labels.json"),
+            )?;
+            if let Some(game) = game {
+                bundle.labels.entries.retain(|entry| entry.key.game == game);
+            }
             std::fs::write(&output, bundle.to_json()?)?;
             println!(
                 "exported {} notes ({} images) to {}",
@@ -630,9 +636,16 @@ pub fn notes(action: NotesAction) -> Result<()> {
         }
         NotesAction::Import { input } => {
             let bundle = veyveytool_notes::Bundle::from_json(&std::fs::read_to_string(&input)?)?;
-            let changed = book.import(bundle, &media)?;
+            let path = veyveytool_core::config::dir()?.join("symbol-labels.json");
+            let mut labels = veyveytool_labels::Book::load(&path)?;
+            let (changed, report) = book.import_with_labels(bundle, &media, &mut labels)?;
             save_notes(&book)?;
-            println!("imported {changed} notes");
+            labels.save(&path)?;
+            println!(
+                "imported {changed} notes and {} names ({} conflicts kept local)",
+                report.added,
+                report.conflicts.len()
+            );
         }
         NotesAction::List { game, enemy } => {
             let short = Title::from_short(&game)

@@ -7,7 +7,33 @@ use std::ops::Range;
 #[derive(Clone)]
 pub(super) struct Document {
     pub text: SharedString,
+    pub original: String,
+    symbols: Vec<veyveytool_labels::Symbol>,
     editor: Entity<EditorState>,
+}
+
+struct SymbolHover(Vec<veyveytool_labels::Symbol>);
+
+impl gpui::component::input::HoverProvider for SymbolHover {
+    fn hover(
+        &self,
+        _: &Rope,
+        offset: usize,
+        _: &mut Window,
+        _: &mut App,
+    ) -> Task<anyhow::Result<Option<lsp_types::Hover>>> {
+        let hover = self
+            .0
+            .iter()
+            .find(|symbol| symbol.span.contains(&offset))
+            .map(|symbol| lsp_types::Hover {
+                contents: lsp_types::HoverContents::Scalar(lsp_types::MarkedString::String(
+                    format!("{:?} · {}", symbol.key.kind, symbol.key.raw),
+                )),
+                range: None,
+            });
+        Task::ready(Ok(hover))
+    }
 }
 
 pub(super) struct Line {
@@ -229,35 +255,56 @@ impl Desktop {
             "{}/{function:?}",
             self.inspector.source_key(title, data, script)
         );
+        let book = self.inspector.labels.book.clone();
         let document = self
             .inspector
             .lua
             .entry(key.clone())
             .or_insert_with(|| {
-                let script = &data.scripts[script];
-                let text: SharedString = match function {
-                    Some(index) => script.functions[index].source(),
-                    None => script
-                        .functions
-                        .iter()
-                        .map(FunctionView::source)
-                        .collect::<Vec<_>>()
-                        .join("\n"),
+                let mut original = String::new();
+                let mut renamed = String::new();
+                let mut symbols = Vec::new();
+                for index in 0..data.scripts[script].functions.len() {
+                    if function.is_some_and(|f| f != index) {
+                        continue;
+                    }
+                    let source = data.scripts[script].functions[index].source();
+                    let scope = labels::scope(title, data, script, Some(index));
+                    let rendered = book.render_lua(&scope, &source);
+                    let offset = renamed.len();
+                    symbols.extend(rendered.symbols.into_iter().map(|mut symbol| {
+                        symbol.span = symbol.span.start + offset..symbol.span.end + offset;
+                        symbol
+                    }));
+                    original.push_str(&source);
+                    original.push('\n');
+                    renamed.push_str(&rendered.text);
+                    renamed.push('\n');
                 }
-                .into();
+                let text: SharedString = renamed.into();
                 let editor = cx.new(|cx| {
                     let mut state = EditorState::new(window, cx)
                         .language("lua")
                         .default_value(text.clone());
+                    state.lsp_mut().hover_provider =
+                        Some(std::rc::Rc::new(SymbolHover(symbols.clone())));
                     state.set_highlighter_factory(
                         std::rc::Rc::new(|_| Some(Box::<Highlighter>::default())),
                         cx,
                     );
                     state
                 });
-                Document { text, editor }
+                Document {
+                    text,
+                    original,
+                    symbols,
+                    editor,
+                }
             })
             .clone();
+        let rename = document.clone();
+        let reset = document.clone();
+        let menu_document = document.clone();
         column()
             .size_full()
             .when(function.is_none(), |c| {
@@ -270,7 +317,7 @@ impl Desktop {
                             self.chip(
                                 "raw-lua-copy",
                                 "Copy",
-                                InspectorAction::CopyLua(key.clone()),
+                                InspectorAction::CopyLua(key.clone(), false),
                                 false,
                                 cx,
                             )
@@ -283,23 +330,109 @@ impl Desktop {
                                 InspectorAction::SaveLua(
                                     key.clone(),
                                     data.scripts[script].battle_id,
+                                    false,
                                 ),
                                 false,
                                 cx,
                             )
                             .xsmall()
                             .tooltip("Save the reconstructed script to Downloads"),
-                        ),
+                        )
+                        .child({
+                            let desktop = cx.entity();
+                            let key = key.clone();
+                            let battle = data.scripts[script].battle_id;
+                            Button::new("lua-original")
+                                .ghost()
+                                .xsmall()
+                                .label("Original")
+                                .dropdown_caret(true)
+                                .dropdown_menu(move |menu, _, _| {
+                                    menu.item(Self::menu_action(
+                                        &desktop,
+                                        "Copy original",
+                                        Action::Inspector(InspectorAction::CopyLua(
+                                            key.clone(),
+                                            true,
+                                        )),
+                                    ))
+                                    .item(Self::menu_action(
+                                        &desktop,
+                                        "Save original .lua",
+                                        Action::Inspector(InspectorAction::SaveLua(
+                                            key.clone(),
+                                            battle,
+                                            true,
+                                        )),
+                                    ))
+                                })
+                        }),
                 )
             })
             .child(
-                div().flex_1().min_h_0().child(
-                    Editor::new(&document.editor)
-                        .readonly(true)
-                        .appearance(false)
-                        .bordered(false)
-                        .h_full(),
-                ),
+                div()
+                    .id("lua-document")
+                    .flex_1()
+                    .min_h_0()
+                    .on_action(
+                        cx.listener(move |this, _: &labels::RenameSelected, window, cx| {
+                            let cursor = rename.editor.read(cx).cursor();
+                            if let Some(symbol) = rename
+                                .symbols
+                                .iter()
+                                .find(|s| s.span.start <= cursor && cursor <= s.span.end)
+                            {
+                                this.label_edit(
+                                    labels::Edit::Rename(symbol.key.clone()),
+                                    window,
+                                    cx,
+                                );
+                            }
+                        }),
+                    )
+                    .on_action(
+                        cx.listener(move |this, _: &labels::ResetSelected, window, cx| {
+                            let cursor = reset.editor.read(cx).cursor();
+                            if let Some(symbol) = reset
+                                .symbols
+                                .iter()
+                                .find(|s| s.span.start <= cursor && cursor <= s.span.end)
+                            {
+                                this.label_edit(
+                                    labels::Edit::Reset(symbol.key.clone()),
+                                    window,
+                                    cx,
+                                );
+                            }
+                        }),
+                    )
+                    .child(
+                        Editor::new(&document.editor)
+                            .context_menu(move |menu, _, cx| {
+                                let cursor = menu_document.editor.read(cx).cursor();
+                                let symbol = menu_document
+                                    .symbols
+                                    .iter()
+                                    .find(|s| s.span.start <= cursor && cursor <= s.span.end);
+                                menu.menu("Copy", Box::new(gpui::component::input::Copy))
+                                    .menu("Select all", Box::new(gpui::component::input::SelectAll))
+                                    .separator()
+                                    .menu_with_disabled(
+                                        "Rename…",
+                                        symbol.is_none(),
+                                        Box::new(labels::RenameSelected),
+                                    )
+                                    .menu_with_disabled(
+                                        "Reset name",
+                                        symbol.is_none(),
+                                        Box::new(labels::ResetSelected),
+                                    )
+                            })
+                            .readonly(true)
+                            .appearance(false)
+                            .bordered(false)
+                            .h_full(),
+                    ),
             )
             .into_any_element()
     }

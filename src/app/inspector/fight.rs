@@ -3,6 +3,7 @@
 //! (approach, attacks, combo odds), which act follows (AI memory an act
 //! sets), what it does after an act, and the act table by distance.
 use super::*;
+use gpui::component::menu::ContextMenuExt as _;
 use veyveytool_inspector::Situation;
 use veyveytool_inspector::fight::{Band, Odds, Outcome, Step, human};
 
@@ -143,6 +144,7 @@ impl Desktop {
             }
         }
         let script = &data.scripts[script_index];
+        let scope = labels::scope(title, data, script_index, script.activate());
         if !fight.has_activate() {
             return column()
                 .p_4()
@@ -241,12 +243,18 @@ impl Desktop {
                 memory = memory.child(
                     self.chip(
                         format!("fight-mem-{index}"),
-                        format!("#{index} = {value}"),
+                        self.named_text(&scope, &format!("#{index} = {value}")),
                         InspectorAction::Memory(*index, next),
                         value != 0.0,
                         cx,
                     )
-                    .xsmall(),
+                    .xsmall()
+                    .tooltip(format!("AI memory #{index}"))
+                    .context_menu(self.symbol_menu(
+                        scope.clone(),
+                        format!("#{index}"),
+                        cx,
+                    )),
                 );
             }
             controls = controls.child(memory);
@@ -271,12 +279,18 @@ impl Desktop {
                 flags = flags.child(
                     self.chip(
                         format!("fight-flag-{raw}"),
-                        text,
+                        self.named_text(&scope, &text),
                         InspectorAction::Flag(raw.clone(), !on),
                         on,
                         cx,
                     )
-                    .xsmall(),
+                    .xsmall()
+                    .tooltip(raw.clone())
+                    .context_menu(self.symbol_menu(
+                        scope.clone(),
+                        format!("ai:{raw}"),
+                        cx,
+                    )),
                 );
             }
             controls = controls.child(flags);
@@ -396,9 +410,12 @@ impl Desktop {
                     line = line.child(muted(percent(outcome.chance)).text_size(px(11.)).w(px(34.)));
                 }
                 line = line.child(
-                    label(steps_text(&outcome.steps, |animation| {
-                        self.attack_label(game, data, u64::from(animation))
-                    }))
+                    label(self.named_text(
+                        &scope,
+                        &steps_text(&outcome.steps, |animation| {
+                            self.attack_label(game, data, u64::from(animation))
+                        }),
+                    ))
                     .text_size(px(11.5))
                     .flex_1(),
                 );
@@ -445,7 +462,7 @@ impl Desktop {
             if let Some((set, next)) = follow {
                 let sets = set
                     .iter()
-                    .map(|(k, v)| format!("#{k} = {v}"))
+                    .map(|(k, v)| self.named_text(&scope, &format!("#{k} = {v}")))
                     .collect::<Vec<_>>()
                     .join(", ");
                 let next_text = next

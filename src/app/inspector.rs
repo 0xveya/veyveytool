@@ -6,6 +6,7 @@ mod fight;
 mod installations;
 pub(super) use installations::FolderAction;
 mod graph;
+mod labels;
 mod lua;
 #[cfg(feature = "viewer3d")]
 mod model3d;
@@ -16,7 +17,7 @@ mod tree;
 use super::widgets::card_title;
 use super::*;
 use gpui::component::ElementExt as _;
-use gpui::component::menu::{DropdownMenu as _, PopupMenuItem};
+use gpui::component::menu::{ContextMenuExt as _, DropdownMenu as _, PopupMenuItem};
 #[cfg(feature = "viewer3d")]
 use model3d::{View3d, View3dAction};
 use std::collections::BTreeMap;
@@ -101,6 +102,7 @@ pub(super) struct InspectorState {
     flow_geometry: HashMap<graph::Key, Arc<graph::FlowGeometry>>,
     tree_geometry: HashMap<String, Arc<tree::Geometry>>,
     lua: HashMap<String, lua::Document>,
+    labels: labels::State,
     /// Degrees clockwise from the enemy's front (180 = behind).
     angle: f32,
     #[cfg(feature = "viewer3d")]
@@ -155,6 +157,7 @@ impl Default for InspectorState {
             flow_geometry: HashMap::new(),
             tree_geometry: HashMap::new(),
             lua: HashMap::new(),
+            labels: labels::State::default(),
             angle: 0.0,
             #[cfg(feature = "viewer3d")]
             view3d: View3d::default(),
@@ -180,7 +183,11 @@ impl InspectorState {
 
     /// Whether a note field has keyboard focus (plain-key shortcuts must not fire).
     pub(super) fn typing(&self, window: &Window, cx: &App) -> bool {
-        self.installations.typing(window, cx)
+        self.labels
+            .edit
+            .as_ref()
+            .is_some_and(|(_, input)| input.read(cx).focus_handle(cx).is_focused(window))
+            || self.installations.typing(window, cx)
             || self
                 .inputs
                 .values()
@@ -209,16 +216,19 @@ pub(super) enum InspectorAction {
     Script(usize),
     Function(usize),
     AiMode(AiMode),
-    CopyLua(String),
-    SaveLua(String, u32),
+    Label(labels::Edit),
+    CopyLua(String, bool),
+    SaveLua(String, u32, bool),
     FitGraph(String),
     ExpandNode(graph::Key, usize),
     /// Play these animations one after another (an act's attack chain).
     PlaySequence(Vec<u64>),
+    PlayAct(u32),
     #[cfg(feature = "viewer3d")]
     CopyGif(Vec<u64>),
     /// Select an act in the fight tree (its follow-ups light up).
     FocusAct(Option<u32>),
+    ChooseGif(u32),
     BossHp(f32),
     Memory(i64, f64),
     Flag(String, bool),
@@ -542,6 +552,20 @@ impl Desktop {
             keys.push(encounter.model());
             keys
         };
+        if let Some(target) = self
+            .snapshot
+            .target
+            .as_ref()
+            .filter(|target| target.name.trim() == enemy)
+            && let (Some(model), Some(think)) = (target.model, target.think_param)
+            && let Some(Load::Ready(catalog)) = self.inspector.catalogs.get(&title)
+            && let Some(encounter) = catalog
+                .enemies
+                .iter()
+                .find(|row| row.chr == model && row.think_param == Some(think))
+        {
+            return aliases(encounter);
+        }
         if let Some(data) = self.current(title) {
             let keys = aliases(&data.enemy);
             if keys.iter().any(|key| key == enemy) {
@@ -564,7 +588,21 @@ impl Desktop {
     }
 
     fn attack_label(&self, game: Game, data: &EnemyData, animation: u64) -> String {
-        for script in &data.scripts {
+        for (index, script) in data.scripts.iter().enumerate() {
+            let scope = labels::scope(
+                title_of(game).unwrap_or(Title::DarkSoulsRemastered),
+                data,
+                index,
+                None,
+            );
+            if let Some(name) = self
+                .inspector
+                .labels
+                .book
+                .name(&scope.key(veyveytool_labels::Kind::Attack, &animation.to_string()))
+            {
+                return name.into();
+            }
             let key = self.act_key(game, data, script.battle_id);
             for act in &script.acts {
                 if act
@@ -613,7 +651,15 @@ impl Desktop {
                 return format!("{name} · Act {act:02} {rest}");
             }
         }
-        text.into()
+        let scope = labels::scope(
+            title,
+            &data,
+            script_index,
+            self.inspector
+                .function
+                .or_else(|| data.scripts[script_index].activate()),
+        );
+        self.named_text(&scope, text)
     }
 
     pub(super) fn inspector_action(
@@ -638,15 +684,24 @@ impl Desktop {
                 }
             }
             A::AiMode(mode) => self.inspector.ai_mode = mode,
-            A::CopyLua(key) => {
+            A::Label(edit) => self.label_edit(edit, window, cx),
+            A::CopyLua(key, original) => {
                 if let Some(document) = self.inspector.lua.get(&key) {
-                    cx.write_to_clipboard(ClipboardItem::new_string(document.text.to_string()));
+                    cx.write_to_clipboard(ClipboardItem::new_string(if original {
+                        document.original.clone()
+                    } else {
+                        document.text.to_string()
+                    }));
                     self.set_status("Copied the reconstructed Lua script".into(), false);
                 }
             }
-            A::SaveLua(key, battle) => {
+            A::SaveLua(key, battle, original) => {
                 if let Some(document) = self.inspector.lua.get(&key) {
-                    let text = document.text.to_string();
+                    let text = if original {
+                        document.original.clone()
+                    } else {
+                        document.text.to_string()
+                    };
                     self.set_status("Saving Lua…".into(), false);
                     cx.spawn(async move |this, cx| {
                         let result = cx
@@ -686,6 +741,32 @@ impl Desktop {
                     *geometry = Arc::new(geometry.toggle(node, cx));
                 }
             }
+            A::PlayAct(act) => {
+                if let Some(title) = title
+                    && let Some(data) = self.current(title)
+                {
+                    let script = self
+                        .inspector
+                        .script
+                        .min(data.scripts.len().saturating_sub(1));
+                    if !data.scripts.is_empty() {
+                        let chain = self
+                            .fight_for(title, &data, script)
+                            .plan(act, &self.situation())
+                            .first()
+                            .map(|outcome| {
+                                outcome
+                                    .steps
+                                    .iter()
+                                    .filter_map(veyveytool_inspector::fight::Step::animation)
+                                    .map(u64::from)
+                                    .collect()
+                            })
+                            .unwrap_or_default();
+                        self.inspector_action(A::PlaySequence(chain), window, cx);
+                    }
+                }
+            }
             A::PlaySequence(list) => {
                 let mut list: std::collections::VecDeque<u64> = list.into();
                 if let Some(first) = list.pop_front() {
@@ -699,6 +780,10 @@ impl Desktop {
             #[cfg(feature = "viewer3d")]
             A::CopyGif(animations) => self.copy_gif(animations, cx),
             A::FocusAct(act) => self.inspector.tree_focus = act,
+            A::ChooseGif(act) => {
+                self.inspector.ai_mode = AiMode::Tree;
+                self.inspector.tree_focus = Some(act);
+            }
             A::BossHp(hp) => self.inspector.boss_hp = hp.clamp(0.0, 1.0),
             A::Memory(i, v) => {
                 self.inspector.memory.insert(i, v);
@@ -964,7 +1049,12 @@ impl Desktop {
                     .collect();
                 let result = crate::tools::notes_path().and_then(|(file, media)| {
                     anyhow::ensure!(!ids.is_empty(), "No notes to export");
-                    let bundle = self.inspector.notes.export(&ids, &media)?;
+                    let mut bundle = self.inspector.notes.export(&ids, &media)?;
+                    bundle.labels = self.inspector.labels.book.clone();
+                    bundle
+                        .labels
+                        .entries
+                        .retain(|entry| entry.key.game == title.short());
                     let dir = file
                         .parent()
                         .unwrap_or(std::path::Path::new("."))
@@ -998,7 +1088,7 @@ impl Desktop {
                     .and_then(|i| i.text())
                     .unwrap_or_default();
                 let text = text.trim().to_owned();
-                let result = (|| -> anyhow::Result<usize> {
+                let result = (|| -> anyhow::Result<(usize, veyveytool_labels::Merge)> {
                     let json = if text.starts_with('{') {
                         text.clone()
                     } else {
@@ -1008,13 +1098,24 @@ impl Desktop {
                     };
                     let bundle = veyveytool_notes::Bundle::from_json(&json)?;
                     let (_, media) = crate::tools::notes_path()?;
-                    self.inspector.notes.import(bundle, &media)
+                    self.inspector.notes.import_with_labels(
+                        bundle,
+                        &media,
+                        &mut self.inspector.labels.book,
+                    )
                 })();
                 match result {
-                    Ok(changed) => {
+                    Ok((changed, labels)) => {
                         self.inspector.body.clear();
                         self.save_notes();
-                        self.status = format!("Imported {changed} notes");
+                        self.save_labels(cx);
+                        self.inspector.lua.clear();
+                        self.inspector.flow_geometry.clear();
+                        self.status = format!(
+                            "Imported {changed} notes · {} names · {} conflicts kept local",
+                            labels.added,
+                            labels.conflicts.len()
+                        );
                     }
                     Err(error) => self.set_status(format!("Import notes: {error:#}"), true),
                 }
@@ -1038,6 +1139,7 @@ impl Desktop {
         };
         self.ensure_notes();
         self.ensure_catalog(title, cx);
+        self.ensure_labels(cx);
         if !matches!(pane, InspectorPane::Ai | InspectorPane::Enemies)
             && !self.inspector.selected.contains_key(&title)
         {
@@ -1112,7 +1214,7 @@ impl Desktop {
         let mut shown = 0;
         for hit in catalog.search(&filter) {
             let enemy = hit.enemy;
-            if bosses_only && ((!enemy.boss && filter.is_empty()) || enemy.battle_ids.is_empty()) {
+            if bosses_only && ((!enemy.boss && filter.is_empty()) || !catalog.has_ai(enemy)) {
                 continue;
             }
             shown += 1;
@@ -1127,7 +1229,7 @@ impl Desktop {
             let duplicate_name = catalog
                 .enemies
                 .iter()
-                .filter(|other| other.names.iter().any(|n| *n == name))
+                .filter(|other| other.names.contains(&name))
                 .count()
                 > 1;
             let hint = if duplicate_name {
@@ -1153,7 +1255,7 @@ impl Desktop {
                     })
                     .hover(|s| s.bg(rgb(HOVER)))
                     .cursor_pointer()
-                    .when(enemy.battle_ids.is_empty(), |d| {
+                    .when(!catalog.has_ai(enemy), |d| {
                         d.opacity(0.55).tooltip(|window, cx| {
                             gpui::component::tooltip::Tooltip::new("No AI script").build(window, cx)
                         })
@@ -1440,6 +1542,27 @@ impl Desktop {
                 ),
             );
         }
+        let desktop = cx.entity();
+        header = header.child(
+            Button::new("symbol-names-menu")
+                .ghost()
+                .xsmall()
+                .label("Names")
+                .dropdown_caret(true)
+                .dropdown_menu(move |menu, _, _| {
+                    menu.item(Self::menu_action(
+                        &desktop,
+                        "Export names…",
+                        Action::Inspector(InspectorAction::Label(labels::Edit::Export)),
+                    ))
+                    .item(Self::menu_action(
+                        &desktop,
+                        "Import names…",
+                        Action::Inspector(InspectorAction::Label(labels::Edit::Import)),
+                    ))
+                }),
+        );
+        let editor = self.label_editor(cx);
         if let Some(error) = &script.error {
             return column()
                 .size_full()
@@ -1466,6 +1589,14 @@ impl Desktop {
                 .next()
                 .unwrap_or(&f.name)
                 .to_owned();
+            let scope = labels::scope(title, &data, script_index, Some(i));
+            let short = self
+                .inspector
+                .labels
+                .book
+                .name(&scope.key(veyveytool_labels::Kind::Function, &f.name))
+                .unwrap_or(&short)
+                .to_owned();
             let label_text = if f.attacks.is_empty() {
                 short
             } else {
@@ -1479,7 +1610,8 @@ impl Desktop {
                     i == function_index,
                     cx,
                 )
-                .tooltip(f.name.clone()),
+                .tooltip(f.name.clone())
+                .context_menu(self.symbol_menu(scope, format!("{}()", f.name), cx)),
             );
         }
         if script.file.ends_with(".esd") {
@@ -1493,7 +1625,14 @@ impl Desktop {
                         i,
                         format!(
                             "State group {}",
-                            function.name.trim_start_matches("StateGroup_")
+                            self.inspector
+                                .labels
+                                .book
+                                .name(
+                                    &labels::scope(title, &data, script_index, Some(i))
+                                        .key(veyveytool_labels::Kind::StateGroup, &function.name)
+                                )
+                                .unwrap_or_else(|| function.name.trim_start_matches("StateGroup_"))
                         ),
                     )
                 })
@@ -1572,6 +1711,7 @@ impl Desktop {
         column()
             .size_full()
             .child(header)
+            .children(editor)
             .when(
                 matches!(
                     self.inspector.ai_mode,
@@ -1615,6 +1755,7 @@ impl Desktop {
         #[cfg(feature = "viewer3d")]
         self.ensure_thumbnails(cx);
         let data = self.current(title).expect("selected enemy data");
+        let scope = labels::scope(title, &data, script_index, Some(function_index));
         let key = graph::Key {
             source: self.inspector.source_key(title, &data, script_index),
             title,
@@ -1637,6 +1778,8 @@ impl Desktop {
             let geometry = Arc::new(graph::FlowGeometry::new(
                 function,
                 key.mode != AiMode::Flow,
+                &self.inspector.labels.book,
+                &scope,
                 cx,
             ));
             self.inspector
@@ -1758,12 +1901,8 @@ impl Desktop {
             } else {
                 geometry.titles[id].clone()
             };
-            let full_title = match &block.exit {
-                Exit::Branch { cond, .. } if geometry.function.name.starts_with("StateGroup_") => {
-                    format!("{title_text}\n\n{cond}")
-                }
-                _ => title_text.clone(),
-            };
+            let title_text = self.named_text(&scope, &title_text);
+            let full_title = format!("{}\n{}", title_text, geometry.originals[id]);
             let title_text = if title_text.chars().count() > 84 {
                 format!("{}…", title_text.chars().take(81).collect::<String>())
             } else {
@@ -1922,7 +2061,14 @@ impl Desktop {
                 }
                 _ => {}
             }
-            surface = surface.child(node);
+            surface = surface.child(
+                node.id(SharedString::from(format!("symbol-node-{id}")))
+                    .context_menu(self.symbol_menu(
+                        scope.clone(),
+                        geometry.originals[id].clone(),
+                        cx,
+                    )),
+            );
         }
         // Yes/no labels next to each decision's outgoing edges.
         for (from, _, label, back) in edges {
@@ -1972,19 +2118,12 @@ impl Desktop {
                 view = view.child(editor);
                 continue;
             }
-            let chain = self
-                .fight_for(title, data, script_index)
-                .plan(number, &self.situation())
+            let chain = act
+                .attacks
                 .first()
-                .map(|outcome| {
-                    outcome
-                        .steps
-                        .iter()
-                        .filter_map(veyveytool_inspector::fight::Step::animation)
-                        .map(u64::from)
-                        .collect()
-                })
-                .unwrap_or_default();
+                .map(|attack| u64::from(attack.animation))
+                .into_iter()
+                .collect();
             view = view.child(self.act_tile(
                 title,
                 data,
@@ -1992,6 +2131,8 @@ impl Desktop {
                     id: format!("act-list-{number}"),
                     label: format!("Act {number}"),
                     probability: None,
+                    ambiguous: true,
+                    play: Some(InspectorAction::PlayAct(number)),
                     chain,
                     selected: act.function == function_index,
                     follows: false,

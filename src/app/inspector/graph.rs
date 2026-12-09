@@ -134,6 +134,10 @@ pub(super) type Edge = (usize, usize, &'static str, bool);
 
 pub(super) struct FlowGeometry {
     pub function: FunctionView,
+    source: FunctionView,
+    labels: veyveytool_labels::Book,
+    scope: veyveytool_labels::Scope,
+    pub originals: Vec<String>,
     pub reachable: Vec<bool>,
     pub rects: Vec<Rect>,
     pub edges: Vec<Edge>,
@@ -156,24 +160,81 @@ impl FlowGeometry {
         if !expanded.remove(&id) {
             expanded.insert(id);
         }
-        Self::build(self.function.clone(), self.raw, expanded, cx)
+        Self::build(
+            self.source.clone(),
+            self.raw,
+            expanded,
+            &self.labels,
+            &self.scope,
+            cx,
+        )
     }
 
-    pub fn new(function: FunctionView, raw: bool, cx: &App) -> Self {
-        Self::build(function, raw, Default::default(), cx)
+    pub fn new(
+        function: FunctionView,
+        raw: bool,
+        labels: &veyveytool_labels::Book,
+        scope: &veyveytool_labels::Scope,
+        cx: &App,
+    ) -> Self {
+        Self::build(function, raw, Default::default(), labels, scope, cx)
     }
 
     fn build(
         mut function: FunctionView,
         raw: bool,
         expanded: std::collections::BTreeSet<usize>,
+        labels: &veyveytool_labels::Book,
+        scope: &veyveytool_labels::Scope,
         cx: &App,
     ) -> Self {
+        let source = function.clone();
         let esd = function.name.starts_with("StateGroup_");
         if esd {
             simplify_esd(&mut function);
         } else if !raw {
             split_acts(&mut function);
+        }
+        let originals = function
+            .graph
+            .blocks
+            .iter()
+            .map(|block| {
+                let mut text = block
+                    .stmts
+                    .iter()
+                    .map(|s| s.text.clone())
+                    .collect::<Vec<_>>()
+                    .join("\n");
+                if let Exit::Branch { cond, .. } = &block.exit {
+                    text.push('\n');
+                    text.push_str(cond);
+                }
+                if let Some(state) = block
+                    .stmts
+                    .first()
+                    .and_then(|s| s.text.strip_prefix("-- state "))
+                {
+                    text.push_str(&format!("\nState {state}"));
+                }
+                text
+            })
+            .collect();
+        for block in &mut function.graph.blocks {
+            for stmt in &mut block.stmts {
+                stmt.text = if raw || esd {
+                    labels.render_lua(scope, &stmt.text).text
+                } else {
+                    labels.render(scope, &stmt.text).text
+                };
+            }
+            if let Exit::Branch { cond, .. } = &mut block.exit {
+                *cond = if raw || esd {
+                    labels.render_lua(scope, cond).text
+                } else {
+                    labels.render(scope, cond).text
+                };
+            }
         }
         let raw = raw && !esd;
         let graph = &function.graph;
@@ -340,6 +401,10 @@ impl FlowGeometry {
             .collect();
         Self {
             function,
+            source,
+            labels: labels.clone(),
+            scope: scope.clone(),
+            originals,
             code,
             conditions,
             titles,

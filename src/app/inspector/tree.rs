@@ -4,6 +4,7 @@
 //! Clicking an act shows what it does (attacks, cooldown) and which acts
 //! can follow it, which are highlighted in the tree.
 use super::*;
+use gpui::component::menu::ContextMenuExt as _;
 use veyveytool_inspector::Situation;
 use veyveytool_inspector::fight::{Outcome, Step, Tree, human};
 
@@ -220,6 +221,8 @@ impl Desktop {
                                 label: format!("a{animation}"),
                                 probability: Some(percent(outcome.chance)),
                                 chain: chain.clone(),
+                                ambiguous: false,
+                                play: None,
                                 selected: false,
                                 follows: true,
                                 select: InspectorAction::PlaySequence(chain),
@@ -386,6 +389,7 @@ impl Desktop {
         let (scale, offset) = self.graph_camera(&view_key, geometry.size, cx);
         let game = context.game;
         let script = &data.scripts[script_index];
+        let scope = labels::scope(title, data, script_index, script.activate());
         let key = self.act_key(game, data, script.battle_id);
         let accent = self.appearance.accent();
         let focus = self
@@ -416,6 +420,8 @@ impl Desktop {
                         label: format!("Act {act}"),
                         probability: Some(percent(chance)),
                         chain,
+                        play: None,
+                        ambiguous: tree.acts.get(&act).is_some_and(|node| node.plan.len() > 1),
                         selected,
                         follows: follow,
                         select: InspectorAction::FocusAct(if selected { None } else { Some(act) }),
@@ -456,7 +462,7 @@ impl Desktop {
             .w(px(geometry.size[0] * scale))
             .h(px(geometry.size[1] * scale))
             .child(connectors);
-        for condition in &geometry.labels {
+        for (index, condition) in geometry.labels.iter().enumerate() {
             let (x, y, w, h) = condition.rect;
             if !self.inspector.graph_views[&view_key].visible(condition.rect) {
                 continue;
@@ -495,7 +501,20 @@ impl Desktop {
                             .text_size(px(12. * scale))
                             .line_height(px(17. * scale))
                             .text_color(rgb(TEXT))
-                            .child(condition.text.clone()),
+                            .child(self.named_text(&scope, &condition.text))
+                            .id(SharedString::from(format!("tree-condition-{index}")))
+                            .tooltip({
+                                let raw = condition.text.clone();
+                                move |window, cx| {
+                                    gpui::component::tooltip::Tooltip::new(raw.clone())
+                                        .build(window, cx)
+                                }
+                            })
+                            .context_menu(self.symbol_menu(
+                                scope.clone(),
+                                condition.text.clone(),
+                                cx,
+                            )),
                     ),
             );
         }
@@ -608,7 +627,7 @@ impl Desktop {
                     let sets = node
                         .sets
                         .iter()
-                        .map(|(k, v)| format!("#{k} = {v}"))
+                        .map(|(k, v)| self.named_text(&scope, &format!("#{k} = {v}")))
                         .collect::<Vec<_>>()
                         .join(", ");
                     detail = detail.child(muted(format!("AI memory: {sets}")).text_size(px(11.5)));
@@ -631,7 +650,7 @@ impl Desktop {
                             Step::Attack { anim, .. } => {
                                 self.attack_label(game, data, u64::from(*anim))
                             }
-                            other => other.describe(),
+                            other => self.named_text(&scope, &other.describe()),
                         };
                         steps = steps.child(match step.animation() {
                             Some(anim) => row()
@@ -752,7 +771,7 @@ impl Desktop {
                         .map(|o| {
                             let steps = visible(o)
                                 .iter()
-                                .map(|s| s.describe())
+                                .map(|s| self.named_text(&scope, &s.describe()))
                                 .collect::<Vec<_>>()
                                 .join(" → ");
                             format!(
@@ -806,16 +825,21 @@ impl Desktop {
                             ))
                             .filter(|t| !t.is_empty())
                             .unwrap_or_else(|| raw.clone());
-                            assumptions = assumptions.child(
-                                self.chip(
-                                    format!("tree-flag-{raw}"),
-                                    text,
-                                    InspectorAction::Flag(raw.clone(), !on),
-                                    on,
-                                    cx,
-                                )
-                                .xsmall(),
-                            );
+                            assumptions =
+                                assumptions.child(
+                                    self.chip(
+                                        format!("tree-flag-{raw}"),
+                                        self.named_text(&scope, &text),
+                                        InspectorAction::Flag(raw.clone(), !on),
+                                        on,
+                                        cx,
+                                    )
+                                    .xsmall()
+                                    .tooltip(raw.clone())
+                                    .context_menu(
+                                        self.symbol_menu(scope.clone(), format!("ai:{raw}"), cx),
+                                    ),
+                                );
                         }
                         c.child(assumptions)
                     })

@@ -402,10 +402,24 @@ impl NoteBook {
         }
         Ok(Bundle {
             format: BUNDLE_FORMAT.into(),
-            version: 1,
+            version: 2,
             notes,
             files,
+            labels: Default::default(),
         })
+    }
+
+    /// Import shared names alongside notes, keeping local names on conflict.
+    pub fn import_with_labels(
+        &mut self,
+        bundle: Bundle,
+        media_dir: &Path,
+        labels: &mut veyveytool_labels::Book,
+    ) -> Result<(usize, veyveytool_labels::Merge)> {
+        bundle.labels.validate()?;
+        let incoming = bundle.labels.clone();
+        let changed = self.import(bundle, media_dir)?;
+        Ok((changed, labels.merge(&incoming)?))
     }
 
     /// Merge a bundle. Images are written into `media_dir`; notes whose id
@@ -418,7 +432,7 @@ impl NoteBook {
             "not a veyveytool notes bundle"
         );
         ensure!(
-            bundle.version <= 1,
+            bundle.version <= 2,
             "bundle version {} is newer than this build",
             bundle.version
         );
@@ -491,6 +505,8 @@ const MAX_EMBED: usize = 8 * 1024 * 1024;
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct Bundle {
+    #[serde(default)]
+    pub labels: veyveytool_labels::Book,
     pub format: String,
     pub version: u32,
     pub notes: Vec<Note>,
@@ -514,6 +530,12 @@ impl Bundle {
         if bundle.format != BUNDLE_FORMAT {
             bail!("not a veyveytool notes bundle");
         }
+        ensure!(
+            bundle.version <= 2,
+            "bundle version {} is newer than this build",
+            bundle.version
+        );
+        bundle.labels.validate()?;
         Ok(bundle)
     }
 }
@@ -610,6 +632,41 @@ mod tests {
         assert_eq!(book.about("dsr", &attack).count(), 1);
         assert_eq!(book.for_boss("dsr", 2240).len(), 1);
         assert_eq!(book.about("ds3", &attack).count(), 0);
+    }
+
+    #[test]
+    fn bundles_merge_labels_and_keep_local_conflicts() {
+        use veyveytool_labels::{Book, Kind, Scope};
+        let scope = Scope {
+            game: "dsr".into(),
+            script: "410000:410000_battle.lua".into(),
+            function: None,
+            locals: Default::default(),
+        };
+        let key = scope.key(Kind::Memory, "#0");
+        let other_key = scope.key(Kind::Timer, "1");
+        let mut local = Book::default();
+        local.set(key.clone(), "Opener").unwrap();
+        let mut shared = Book::default();
+        shared.set(key.clone(), "Opening move").unwrap();
+        shared.set(other_key.clone(), "Combo cooldown").unwrap();
+        let source = NoteBook::default();
+        let dir = tempfile::tempdir().unwrap();
+        let mut bundle = source.export(&[], dir.path()).unwrap();
+        bundle.labels = shared;
+        let bundle = Bundle::from_json(&bundle.to_json().unwrap()).unwrap();
+        let mut target = NoteBook::default();
+        let (notes, report) = target
+            .import_with_labels(bundle, dir.path(), &mut local)
+            .unwrap();
+        assert_eq!(notes, 0);
+        assert_eq!(report.added, 1);
+        assert_eq!(report.conflicts.len(), 1);
+        assert_eq!(report.conflicts[0].key, key);
+        assert_eq!(local.name(&key), Some("Opener"));
+        assert_eq!(local.name(&other_key), Some("Combo cooldown"));
+        let old = r#"{"format":"veyveytool-notes","version":1,"notes":[],"files":[]}"#;
+        assert!(Bundle::from_json(old).unwrap().labels.entries.is_empty());
     }
 
     #[test]
