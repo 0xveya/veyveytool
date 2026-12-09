@@ -189,17 +189,66 @@ impl Animation {
 
 impl Skeleton {
     /// Model-space matrices of a local pose.
+    /// World transforms for a local pose. Parents may come after their children.
+    /// A bone whose parent is itself or outside the skeleton is a root, and so is
+    /// every bone on a parent loop; bones hanging off a loop chain to it normally.
     pub fn world(&self, pose: &[Transform]) -> Vec<Mat4> {
-        let mut out: Vec<Mat4> = Vec::with_capacity(self.bones.len());
-        for (i, bone) in self.bones.iter().enumerate() {
-            let local = pose.get(i).unwrap_or(&bone.reference).matrix();
-            let m = match usize::try_from(bone.parent).ok().filter(|p| *p < i) {
-                Some(p) => out[p] * local,
-                None => local,
-            };
-            out.push(m);
+        let n = self.bones.len();
+        let local = |i: usize| pose.get(i).unwrap_or(&self.bones[i].reference).matrix();
+        let parent = |i: usize| {
+            usize::try_from(self.bones[i].parent)
+                .ok()
+                .filter(|p| *p < n && *p != i)
+        };
+        // Fast path: every parent precedes its child (the usual Havok order).
+        if (0..n).all(|i| parent(i).is_none_or(|p| p < i)) {
+            let mut out: Vec<Mat4> = Vec::with_capacity(n);
+            for i in 0..n {
+                let m = match parent(i) {
+                    Some(p) => out[p] * local(i),
+                    None => local(i),
+                };
+                out.push(m);
+            }
+            return out;
         }
-        out
+        let mut out: Vec<Option<Mat4>> = vec![None; n];
+        let mut chain = Vec::new();
+        // Position of each bone in the current walk (usize::MAX when not on it),
+        // so loop detection stays linear.
+        let mut on_chain = vec![usize::MAX; n];
+        for start in 0..n {
+            // Walk up to a resolved ancestor or a root, then resolve back down.
+            let mut at = Some(start);
+            while let Some(i) = at {
+                if out[i].is_some() {
+                    break;
+                }
+                if on_chain[i] != usize::MAX {
+                    for bone in chain.drain(on_chain[i]..) {
+                        out[bone] = Some(local(bone));
+                        on_chain[bone] = usize::MAX;
+                    }
+                    break;
+                }
+                on_chain[i] = chain.len();
+                chain.push(i);
+                at = parent(i);
+            }
+            let mut above = at.and_then(|i| out[i]);
+            while let Some(i) = chain.pop() {
+                on_chain[i] = usize::MAX;
+                let m = match above {
+                    Some(p) => p * local(i),
+                    None => local(i),
+                };
+                out[i] = Some(m);
+                above = Some(m);
+            }
+        }
+        out.into_iter()
+            .map(|m| m.unwrap_or(Mat4::IDENTITY))
+            .collect()
     }
 
     pub fn find(&self, name: &str) -> Option<usize> {
@@ -450,4 +499,59 @@ fn from_packfile(p: &Packfile) -> Result<Hkx> {
         });
     }
     Ok(out)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn bone(parent: i32, x: f32) -> Bone {
+        Bone {
+            name: String::new(),
+            parent,
+            reference: Transform {
+                translation: Vec3::new(x, 0.0, 0.0),
+                // A quarter turn about Z, so a wrong multiplication order moves points.
+                rotation: Quat::from_rotation_z(std::f32::consts::FRAC_PI_2),
+                scale: Vec3::ONE,
+            },
+        }
+    }
+
+    fn skeleton(bones: Vec<Bone>) -> Skeleton {
+        Skeleton {
+            name: String::new(),
+            bones,
+        }
+    }
+
+    fn close(a: &[Mat4], b: &[Mat4]) -> bool {
+        a.len() == b.len() && a.iter().zip(b).all(|(a, b)| a.abs_diff_eq(*b, 1e-4))
+    }
+
+    #[test]
+    fn children_listed_before_parents_match_the_parent_first_order() {
+        // Same hierarchy twice: root R, middle M (child of R), leaf L (child of M).
+        let parent_first = skeleton(vec![bone(-1, 10.0), bone(0, 100.0), bone(1, 1.0)]);
+        let child_first = skeleton(vec![bone(2, 1.0), bone(-1, 10.0), bone(1, 100.0)]);
+        let a = parent_first.world(&[]);
+        let b = child_first.world(&[]);
+        assert!(close(&[b[1], b[2], b[0]], &a));
+        let r = parent_first.bones[0].reference.matrix();
+        let m = parent_first.bones[1].reference.matrix();
+        let l = parent_first.bones[2].reference.matrix();
+        assert!(close(&a, &[r, r * m, r * m * l]));
+    }
+
+    #[test]
+    fn loop_members_are_roots_and_their_children_chain() {
+        // 0 <-> 1 loop, 2 hangs off 1, 3 has an out-of-range parent.
+        let s = skeleton(vec![bone(1, 1.0), bone(0, 2.0), bone(1, 4.0), bone(9, 8.0)]);
+        let world = s.world(&[]);
+        let local = |i: usize| s.bones[i].reference.matrix();
+        assert!(close(
+            &world,
+            &[local(0), local(1), local(1) * local(2), local(3)]
+        ));
+    }
 }
