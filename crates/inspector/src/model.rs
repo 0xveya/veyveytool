@@ -379,7 +379,7 @@ impl Catalog {
         }
         // Variants (c2031) often use their base model's (c2030) textures.
         let mut texture_binders = texture_binders;
-        if chr % 10 != 0 && self.title != Title::DarkSouls2Scholar {
+        if !chr.is_multiple_of(10) && self.title != Title::DarkSouls2Scholar {
             let base = format!("c{:04}", chr - chr % 10);
             texture_binders.extend([
                 format!("/chr/{base}.texbnd.dcx"),
@@ -405,7 +405,7 @@ impl Catalog {
                         let n = n.to_lowercase();
                         let n = n.strip_suffix("_l").map(str::to_owned).unwrap_or(n);
                         // A base model's textures also answer to the variant's name.
-                        if chr % 10 != 0 {
+                        if !chr.is_multiple_of(10) {
                             let base = format!("c{:04}", chr - chr % 10);
                             if let Some(rest) = n.strip_prefix(&base) {
                                 dds.entry(format!("{name}{rest}"))

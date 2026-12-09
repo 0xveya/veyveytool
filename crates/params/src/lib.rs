@@ -107,7 +107,7 @@ pub fn decrypt_regulation(data: &[u8], layout: Layout) -> Result<Vec<u8>> {
         Layout::Ds1 => bail!("Dark Souls has no encrypted regulation"),
     };
     ensure!(
-        data.len() > 32 && data.len() % 16 == 0,
+        data.len() > 32 && data.len().is_multiple_of(16),
         "regulation size is not a multiple of 16"
     );
     let cipher = Aes256::new(GenericArray::from_slice(key));
