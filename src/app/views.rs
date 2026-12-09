@@ -702,57 +702,16 @@ impl Desktop {
             );
         }
         let mut keys = column().gap_2();
-        for (heading, shortcuts) in [
-            (
-                "Navigation",
-                vec![
-                    ("Command palette", "Ctrl+K"),
-                    ("Collapse / expand sidebar", "Ctrl+B"),
-                    ("Back / forward", "Ctrl+O / Ctrl+I"),
-                    ("Search jump history", "Ctrl+Shift+K"),
-                    ("Return from Settings", "Esc"),
-                    ("Theme picker", "F12"),
-                ],
-            ),
-            (
-                "Practice",
-                vec![
-                    ("Find in feature", "Ctrl+F or /"),
-                    ("Pinned features", "Ctrl+1–9"),
-                    ("Practice tabs", "Alt+Shift+1–9"),
-                    ("Previous / next section", "Ctrl+PgUp / PgDn"),
-                    ("Feature tabs", "Ctrl+Tab"),
-                    ("Next / previous pane", "Ctrl+F6 / Ctrl+Shift+F6"),
-                    ("Browser panes", "F6"),
-                    ("Pop out / dock pane", "Ctrl+Shift+O"),
-                    ("Fullscreen pane (under the pointer)", "Ctrl+Space"),
-                    ("Cancel dragging", "Esc"),
-                    ("Help", "F1"),
-                ],
-            ),
-        ] {
+        for (heading, shortcuts) in self.shortcut_groups() {
             let mut group = column().gap_2();
             for (name, shortcut) in shortcuts {
                 group = group.child(
                     row()
-                        .h(px(28.))
+                        .min_h(px(28.))
                         .gap_4()
                         .child(label(name).flex_1())
                         .child(kbd(shortcut)),
                 );
-            }
-            if heading == "Navigation" {
-                for tab in [Tab::Home, Tab::Practice, Tab::Settings] {
-                    if let Some(shortcut) = self.bindings.for_tab(tab) {
-                        group = group.child(
-                            row()
-                                .h(px(28.))
-                                .gap_4()
-                                .child(label(tab.label()).flex_1())
-                                .child(kbd(shortcut.to_string())),
-                        );
-                    }
-                }
             }
             keys = keys.child(
                 group
@@ -1457,7 +1416,7 @@ impl Desktop {
             page = page.child(editor);
         }
         let body = match context.section {
-            Section::Help => self.help_view(cx),
+            Section::Help => self.help_view(window),
             Section::Diagnostics => self.diagnostics_view(),
             Section::Events if self.workspace.feature().show_event_log => self.events_view(cx),
             _ => self.layout_view(context, window, cx),
@@ -2173,54 +2132,83 @@ impl Desktop {
             .child(page)
             .into_any_element()
     }
-    fn help_view(&self, cx: &Context<Self>) -> AnyElement {
-        let mut shortcuts = card().gap_2().child(card_title("Keyboard").pb_1());
-        for (shortcut, description) in [
-            ("Ctrl+K", "Open or close the command palette"),
-            ("↑ / ↓", "Select a palette result"),
-            ("Enter / Esc", "Activate a result or dismiss the palette"),
-            ("Ctrl+1–9", "Jump to a sidebar pin"),
-            ("Ctrl+Tab", "Switch feature tabs"),
-            ("F6", "Switch browser panes"),
-            ("Ctrl+F6", "Focus the next pane"),
-            ("Ctrl+Shift+O", "Pop out or dock the focused pane"),
+    fn shortcut_groups(&self) -> Vec<(&'static str, Vec<(String, String)>)> {
+        let mut groups: Vec<_> = [
             (
-                "Ctrl+Space",
-                "Fullscreen the pane under the pointer, again to restore",
+                "Navigation",
+                vec![
+                    ("Command palette", "Ctrl+K"),
+                    ("Collapse / expand sidebar", "Ctrl+B"),
+                    ("Back / forward", "Ctrl+O / Ctrl+I"),
+                    ("Search jump history", "Ctrl+Shift+K"),
+                    ("Return from Settings", "Esc"),
+                    ("Theme picker", "F12"),
+                ],
             ),
-            ("Ctrl+B", "Collapse the sidebar to icons, or expand it"),
-            ("F12", "Find a theme"),
-        ] {
-            shortcuts = shortcuts.child(
-                row()
-                    .h(px(28.))
-                    .gap_4()
-                    .child(label(description).flex_1())
-                    .child(kbd(shortcut)),
-            );
-        }
-        let settings = row().flex_wrap().gap_2().child(
-            self.button(
-                "help-settings",
-                "All keyboard shortcuts",
-                Action::Go(Destination::Tab(Tab::Settings)),
-                true,
-                cx,
+            (
+                "Practice",
+                vec![
+                    ("Find in feature", "Ctrl+F or /"),
+                    ("Pinned features", "Ctrl+1–9"),
+                    ("Practice tabs", "Alt+Shift+1–9"),
+                    ("Previous / next section", "Ctrl+PgUp / PgDn"),
+                    ("Feature tabs", "Ctrl+Tab"),
+                    ("Next / previous pane", "Ctrl+F6 / Ctrl+Shift+F6"),
+                    ("Browser panes", "F6"),
+                    ("Pop out / dock pane", "Ctrl+Shift+O"),
+                    ("Fullscreen pane (under the pointer)", "Ctrl+Space"),
+                    ("Cancel dragging", "Esc"),
+                    ("Help", "F1"),
+                ],
+            ),
+        ]
+        .into_iter()
+        .map(|(heading, shortcuts)| {
+            (
+                heading,
+                shortcuts
+                    .into_iter()
+                    .map(|(label, shortcut)| (label.to_owned(), shortcut.to_owned()))
+                    .collect::<Vec<_>>(),
             )
-            .ghost(),
-        );
+        })
+        .collect();
+        for tab in [Tab::Home, Tab::Practice, Tab::Settings] {
+            if let Some(shortcut) = self.bindings.for_tab(tab) {
+                groups[0].1.push((tab.label().into(), shortcut.to_string()));
+            }
+        }
+        groups
+    }
+
+    fn help_view(&self, window: &Window) -> AnyElement {
+        let wide = f32::from(window.viewport_size().width) >= 1000.;
+        let mut columns = div()
+            .flex()
+            .w_full()
+            .max_w(px(1800.))
+            .gap_4()
+            .p_4()
+            .when(!wide, |style| style.flex_col());
+        for (heading, shortcuts) in self.shortcut_groups() {
+            let mut group = card().flex_1().min_w_0().child(card_title(heading));
+            for (description, shortcut) in shortcuts {
+                group = group.child(
+                    row()
+                        .min_h(px(28.))
+                        .gap_4()
+                        .child(label(description).flex_1())
+                        .child(kbd(shortcut)),
+                );
+            }
+            columns = columns.child(group);
+        }
         div()
             .id("help-scroll")
             .flex_1()
             .min_h_0()
             .overflow_y_scroll()
-            .child(
-                column()
-                    .max_w(px(720.))
-                    .gap_4()
-                    .child(shortcuts)
-                    .child(settings),
-            )
+            .child(columns)
             .into_any_element()
     }
     fn diagnostics_view(&self) -> AnyElement {
