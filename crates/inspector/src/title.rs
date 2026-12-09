@@ -273,12 +273,17 @@ fn discover_in(roots: Vec<PathBuf>) -> Discovery {
     };
     for library in libraries {
         let common = library.join("steamapps/common");
-        if let Err(error) = std::fs::read_dir(&common) {
-            discovery.diagnostics.push(format!(
-                "Cannot read Steam library {}: {error}",
-                common.display()
-            ));
-            continue;
+        match std::fs::read_dir(&common) {
+            Ok(_) => {}
+            // A library on an unplugged drive, or one with nothing installed yet.
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => continue,
+            Err(error) => {
+                discovery.diagnostics.push(format!(
+                    "Cannot read Steam library {}: {error}",
+                    common.display()
+                ));
+                continue;
+            }
         }
         for edition in Title::ALL {
             let root = common.join(edition.steam_folder());
@@ -289,6 +294,9 @@ fn discover_in(roots: Vec<PathBuf>) -> Discovery {
                         root.canonicalize().unwrap_or(root),
                         InstallationSource::Steam,
                     )),
+                    // Steam leaves the folder (saves, settings, empty dirs) behind
+                    // when a game is uninstalled or moved: not an installation.
+                    Err(_) if std::fs::read_dir(&root).is_ok() => {}
                     Err(error) => discovery
                         .diagnostics
                         .push(format!("{}: {error:#}", root.display())),
@@ -359,7 +367,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn discovers_each_copy_and_retains_unavailable_library_diagnostics() -> anyhow::Result<()> {
+    fn discovers_each_copy_and_ignores_leftover_folders() -> anyhow::Result<()> {
         let temp = tempfile::tempdir()?;
         let roots: Vec<_> = ["steam-a", "steam-b"]
             .map(|name| temp.path().join(name))
@@ -380,8 +388,15 @@ mod tests {
                 ),
             )?;
         }
+        // An uninstalled copy leaves its folder behind without the exe.
+        std::fs::create_dir_all(
+            roots[0]
+                .join("steamapps/common")
+                .join(Title::DarkSouls3.steam_folder()),
+        )?;
         let found = discover_in(roots.clone());
         assert_eq!(found.installations.len(), 2);
+        assert!(found.diagnostics.is_empty(), "{:?}", found.diagnostics);
         assert_ne!(found.installations[0].id, found.installations[1].id);
         let mut config = InstallationConfig::default();
         assert!(config.choose(&found, Title::DarkSoulsRemastered).is_err());
@@ -394,13 +409,6 @@ mod tests {
             found.installations[1].id
         );
 
-        assert!(
-            found
-                .diagnostics
-                .iter()
-                .any(|message| message.contains("unmounted-drive")
-                    && message.contains("Cannot read Steam library"))
-        );
         let manual =
             Installation::manual(Title::DarkSoulsRemastered, &found.installations[0].root)?;
         assert_ne!(manual.id, found.installations[0].id);
