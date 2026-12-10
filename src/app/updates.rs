@@ -3,7 +3,7 @@
 //! and cargo work runs on the background executor.
 use super::*;
 use gpui::component::ElementExt as _;
-use veyveytool_update::{Change, Provenance, Status, Step};
+use veyveytool_update::{Change, Status, Step};
 use widgets::{card, card_title};
 
 /// Where this process's binary was when it started (taken once, early).
@@ -12,16 +12,7 @@ pub(super) fn launch_path() -> Option<std::path::PathBuf> {
     PATH.get_or_init(|| std::env::current_exe().ok()).clone()
 }
 
-/// What this binary was built from (see build.rs).
-pub(super) fn provenance() -> Provenance {
-    Provenance {
-        commit: env!("VEYVEYTOOL_COMMIT").into(),
-        dirty: env!("VEYVEYTOOL_DIRTY") == "true",
-        remote: env!("VEYVEYTOOL_REMOTE").into(),
-        branch: env!("VEYVEYTOOL_BRANCH").into(),
-        source: env!("VEYVEYTOOL_SOURCE").into(),
-    }
-}
+pub(super) use crate::update_cli::provenance;
 
 #[derive(Default)]
 pub(super) struct Updates {

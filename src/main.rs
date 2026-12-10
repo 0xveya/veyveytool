@@ -5,6 +5,7 @@ pub use veyveytool_core::action;
 mod app;
 #[cfg(feature = "inspector")]
 mod tools;
+mod update_cli;
 pub use veyveytool_core::catalog;
 pub use veyveytool_core::config;
 pub use veyveytool_core::domain;
@@ -90,6 +91,12 @@ enum Command {
     /// straight from an installed game, e.g. `veyveytool inspect dsr c2240`.
     #[cfg(feature = "inspector")]
     Inspect(tools::Inspect),
+    /// Check for updates, or build and install the newest commit (works with a
+    /// private repository through your own git credentials).
+    Update {
+        #[command(subcommand)]
+        action: update_cli::Action,
+    },
     /// Export, import or list strategy notes.
     #[cfg(feature = "inspector")]
     Notes {
@@ -239,6 +246,7 @@ fn main() -> anyhow::Result<()> {
         Some(Command::Inspect(args)) => tools::inspect(args),
         #[cfg(feature = "inspector")]
         Some(Command::Notes { action }) => tools::notes(action),
+        Some(Command::Update { action }) => update_cli::run(action),
         Some(Command::GameActions {
             action: GameCommand::List { game },
         }) => {

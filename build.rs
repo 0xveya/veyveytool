@@ -26,6 +26,10 @@ fn main() {
     let branch = git(&["symbolic-ref", "--short", "refs/remotes/origin/HEAD"])
         .and_then(|b| b.strip_prefix("origin/").map(str::to_owned))
         .unwrap_or_else(|| "master".into());
+    // `release` for published binaries (set by the release build); `source` otherwise.
+    println!("cargo:rerun-if-env-changed=VEYVEYTOOL_INSTALL_KIND");
+    let kind = std::env::var("VEYVEYTOOL_INSTALL_KIND").unwrap_or_else(|_| "source".into());
+    println!("cargo:rustc-env=VEYVEYTOOL_INSTALL_KIND={kind}");
     println!("cargo:rustc-env=VEYVEYTOOL_COMMIT={commit}");
     println!("cargo:rustc-env=VEYVEYTOOL_DIRTY={dirty}");
     println!("cargo:rustc-env=VEYVEYTOOL_REMOTE={remote}");

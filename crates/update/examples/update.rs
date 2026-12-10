@@ -6,6 +6,7 @@ use veyveytool_update::{Provenance, Status, Step, check, update};
 fn main() -> anyhow::Result<()> {
     let a: Vec<String> = std::env::args().skip(1).collect();
     let provenance = Provenance {
+        kind: "source".into(),
         commit: a[2].clone(),
         dirty: false,
         remote: a[0].clone(),

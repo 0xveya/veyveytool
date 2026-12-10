@@ -17,6 +17,9 @@ use std::process::{Command, Stdio};
 /// Where this build came from.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Provenance {
+    /// How it was installed: `source` (built from a git checkout) or `release`
+    /// (a published binary).
+    pub kind: String,
     pub commit: String,
     /// Built with uncommitted changes.
     pub dirty: bool,
@@ -55,6 +58,13 @@ pub enum Status {
 
 /// Why updates can't work for this build, if they can't.
 pub fn unsupported(provenance: &Provenance) -> Option<String> {
+    if provenance.kind == "release" {
+        return Some(
+            "Updating release binaries isn't available yet: no releases are published. \
+             Build from a clone of the repository to get source updates"
+                .into(),
+        );
+    }
     if provenance.commit.is_empty() {
         return Some(
             "This build doesn't know its git commit (built outside a git checkout)".into(),
@@ -82,14 +92,54 @@ fn git(dir: Option<&Path>, args: &[&str]) -> Result<String> {
     // Never block on a password prompt: fail with git's message instead.
     command.args(args).stdin(Stdio::null());
     non_interactive(&mut command);
-    let output = command
-        .output()
-        .context("Run git (is it installed and on PATH?)")?;
+    let output = match command.output() {
+        Ok(output) => output,
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
+            bail!("git isn't installed (or not on PATH). Install git, then check again")
+        }
+        Err(error) => return Err(error).context("Run git"),
+    };
     if !output.status.success() {
         let stderr = String::from_utf8_lossy(&output.stderr);
-        bail!("git {}: {}", args.join(" "), stderr.trim());
+        let stderr = stderr.trim();
+        match explain(stderr) {
+            Some(help) => bail!("{help}\n(git {}: {stderr})", args.join(" ")),
+            None => bail!("git {}: {stderr}", args.join(" ")),
+        }
     }
     Ok(String::from_utf8_lossy(&output.stdout).trim().to_owned())
+}
+
+/// A plain explanation and fix for the git failures people actually hit when
+/// updating from a private repository.
+pub fn explain(stderr: &str) -> Option<&'static str> {
+    let s = stderr.to_ascii_lowercase();
+    Some(if s.contains("permission denied (publickey)") {
+        "The repository is private and GitHub refused your SSH key. Add a key with access to it \
+         (check with `ssh -T git@github.com`), or load it into your ssh-agent, then check again"
+    } else if s.contains("host key verification failed") {
+        "github.com isn't in your known_hosts yet. Run `ssh -T git@github.com` once in a terminal \
+         and accept the key, then check again"
+    } else if s.contains("repository not found")
+        || s.contains("could not read from remote repository")
+    {
+        "The repository wasn't found or your account has no access to it. For a private repository \
+         your SSH key (or credential helper) must belong to an account that can read it"
+    } else if s.contains("could not resolve host")
+        || s.contains("network is unreachable")
+        || s.contains("connection timed out")
+        || s.contains("operation timed out")
+        || s.contains("connection refused")
+    {
+        "Can't reach the git server. Check your network connection, then check again"
+    } else if s.contains("terminal prompts disabled") || s.contains("could not read username") {
+        "The remote asked for a username/password, which can't be typed here. Use an SSH remote \
+         with a key, or set up a git credential helper that stores your token"
+    } else if s.contains("agent refused operation") || s.contains("sign_and_send_pubkey") {
+        "Your ssh-agent refused to use the key (locked or needs confirmation). Unlock it, then check again"
+    } else {
+        return None;
+    })
 }
 
 /// Never block on a password or host-key prompt. The user's own SSH setup
@@ -416,6 +466,7 @@ mod tests {
         run(&remote, &["commit", "-q", "--allow-empty", "-m", "third"]);
         let head = git(Some(&remote), &["rev-parse", "HEAD"])?;
         let provenance = Provenance {
+            kind: "source".into(),
             commit: first.clone(),
             dirty: false,
             remote: remote.to_string_lossy().into_owned(),
@@ -468,6 +519,15 @@ mod tests {
             assert!(check(&bad, false).is_err());
         }
         assert!(remote_head("--upload-pack=x", "master").is_err());
+        let release = Provenance {
+            kind: "release".into(),
+            ..provenance.clone()
+        };
+        assert!(
+            unsupported(&release)
+                .unwrap()
+                .contains("no releases are published")
+        );
         assert!(remote_head(&provenance.remote, "missing").is_err());
         Ok(())
     }
@@ -487,5 +547,37 @@ mod tests {
         assert!(install(&built, &exe.with_extension("old")).is_err());
         assert_eq!(std::fs::read(exe.with_extension("old"))?, b"old");
         Ok(())
+    }
+
+    #[test]
+    fn git_failures_get_plain_explanations() {
+        assert!(
+            explain("git@github.com: Permission denied (publickey).")
+                .unwrap()
+                .contains("SSH key")
+        );
+        assert!(
+            explain("Host key verification failed.")
+                .unwrap()
+                .contains("known_hosts")
+        );
+        assert!(
+            explain("ERROR: Repository not found.")
+                .unwrap()
+                .contains("no access")
+        );
+        assert!(
+            explain("ssh: Could not resolve hostname github.com")
+                .unwrap()
+                .contains("network")
+        );
+        assert!(
+            explain(
+                "fatal: could not read Username for 'https://github.com': terminal prompts disabled"
+            )
+            .unwrap()
+            .contains("credential helper")
+        );
+        assert!(explain("something else").is_none());
     }
 }
