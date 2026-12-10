@@ -4,6 +4,14 @@ What changed, newest first. veyveytool uses [ZeroVer](https://0ver.org):
 versions stay `0.MINOR.PATCH`. Settings → Updates lists the individual commits
 since your build.
 
+## 0.2.7 — 2026-12-10
+
+### Changed
+- Popped-out pane windows and where you left each canvas workspace's view
+  are remembered in `session.sqlite` (next to `data.sqlite`), saved in the
+  background. `detached-panes.toml` is imported once. If that file is ever
+  damaged, window positions start fresh instead of stopping the app.
+
 ## 0.2.6 — 2026-12-10
 
 ### Fixed

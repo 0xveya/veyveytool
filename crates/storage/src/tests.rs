@@ -570,3 +570,40 @@ fn legacy_notes_with_duplicate_ids_are_not_imported() {
     assert!(storage.warnings()[0].contains("share the id 5"), "{:?}", storage.warnings());
     assert!(storage.notes().unwrap().notes.is_empty());
 }
+
+#[test]
+fn session_values_round_trip_and_import_once() {
+    let config = tempfile::tempdir().unwrap();
+    let data = tempfile::tempdir().unwrap();
+    std::fs::write(
+        config.path().join("detached-panes.toml"),
+        "[[windows]]\ngame = \"elden-ring\"\nwidth = 480.0\n",
+    )
+    .unwrap();
+    let session = Session::open(data.path(), Some(config.path())).unwrap();
+    let windows: serde_json::Value = session.load("detached-panes").unwrap().unwrap();
+    assert_eq!(windows["windows"][0]["width"], 480.0);
+    session.set("detached-panes", &serde_json::json!({ "windows": [] })).unwrap();
+    session.set("canvas-cameras", &serde_json::json!({ "3": [1.0, 2.0] })).unwrap();
+    drop(session);
+    // Imported once: the saved value wins over the file on the next start.
+    let session = Session::open(data.path(), Some(config.path())).unwrap();
+    let windows: serde_json::Value = session.load("detached-panes").unwrap().unwrap();
+    assert_eq!(windows["windows"], serde_json::json!([]));
+    assert!(session.get("missing").unwrap().is_none());
+    assert!(session.warnings().is_empty());
+}
+
+#[test]
+fn damaged_session_is_set_aside_and_recreated() {
+    let data = tempfile::tempdir().unwrap();
+    std::fs::write(data.path().join(SESSION_FILE), b"not a database at all, sorry").unwrap();
+    let session = Session::open(data.path(), None).unwrap();
+    assert_eq!(session.warnings().len(), 1, "{:?}", session.warnings());
+    session.set("k", &1).unwrap();
+    let kept = std::fs::read_dir(data.path())
+        .unwrap()
+        .filter(|e| e.as_ref().unwrap().file_name().to_string_lossy().contains("broken"))
+        .count();
+    assert_eq!(kept, 1);
+}

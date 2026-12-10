@@ -39,8 +39,10 @@ mod items;
 mod labels;
 mod legacy;
 mod notes;
+mod session;
 
 pub use acts::ActName;
+pub use session::{SESSION_FILE, Session, session};
 pub use items::{
     BROWSER_LAYOUTS, Collection, Item, LAYOUT_PRESETS, List, ListKey, MAP_INSTANCES, PANE_LAYOUTS,
     STATE, WORKSPACES, preset_key,
@@ -297,10 +299,11 @@ async fn migrate(
     if pending && !applied.is_empty() {
         let (stamp, schema) = (now(), applied.iter().max().copied().unwrap_or(0));
         std::fs::create_dir_all(backup_dir(path))?;
-        let mut target = backup_dir(path).join(format!("data-schema{schema}-{stamp}.sqlite"));
+        let stem = path.file_stem().and_then(|s| s.to_str()).unwrap_or("data");
+        let mut target = backup_dir(path).join(format!("{stem}-schema{schema}-{stamp}.sqlite"));
         let mut n = 1;
         while target.exists() {
-            target = backup_dir(path).join(format!("data-schema{schema}-{stamp}-{n}.sqlite"));
+            target = backup_dir(path).join(format!("{stem}-schema{schema}-{stamp}-{n}.sqlite"));
             n += 1;
         }
         vacuum_into(pool, &target)

@@ -2615,7 +2615,7 @@ impl Desktop {
                             size,
                             position,
                         });
-                        this.save_windows();
+                        this.save_now(super::saver::SaveTarget::Session, cx);
                     }
                     Err(error) => this.set_status(format!("Open pane: {error:#}"), true),
                 }
@@ -2630,7 +2630,7 @@ impl Desktop {
             .retain(|d| d.context != context || d.pane != pane);
         self.workspace.ensure(context).dock(pane);
         self.store_layout(context, cx);
-        self.save_windows();
+        self.save_now(super::saver::SaveTarget::Session, cx);
     }
     pub(super) fn dock(
         &mut self,
@@ -2653,8 +2653,13 @@ impl Desktop {
             }
         }
     }
+    /// Note that detached windows changed; the close path saves them.
     pub(super) fn save_windows(&mut self) {
-        let config = WindowConfig {
+        self.mark_unsaved(super::saver::SaveTarget::Session);
+    }
+    /// The detached pane windows as stored in the session.
+    pub(super) fn window_config(&self) -> WindowConfig {
+        WindowConfig {
             windows: self
                 .detached
                 .iter()
@@ -2667,13 +2672,14 @@ impl Desktop {
                     position: d.position.map(|p| [p.x.into(), p.y.into()]),
                 })
                 .collect(),
-        };
-        if let Err(error) = config::save("detached-panes.toml", &config) {
-            self.set_status(format!("Save windows: {error:#}"), true);
         }
     }
-    pub(super) fn restore_windows(&mut self, cx: &mut Context<Self>) {
-        match config::load::<WindowConfig>("detached-panes.toml") {
+    pub(super) fn restore_windows(
+        &mut self,
+        stored: anyhow::Result<WindowConfig>,
+        cx: &mut Context<Self>,
+    ) {
+        match stored {
             Ok(config) => {
                 for record in &config.windows {
                     if let Some(context) = record.context() {

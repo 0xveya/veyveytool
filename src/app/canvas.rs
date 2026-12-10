@@ -85,6 +85,23 @@ pub(super) struct CanvasSelection {
 }
 
 impl Desktop {
+    /// Canvas views as stored in the session (`id -> [x, y]`).
+    pub(super) fn camera_snapshot(&self) -> HashMap<u64, [f32; 2]> {
+        self.canvas_cameras
+            .iter()
+            .filter(|(id, _)| self.custom.get(**id).is_some())
+            .map(|(id, c)| (*id, [c.x, c.y]))
+            .collect()
+    }
+
+    pub(super) fn restore_cameras(&mut self, cameras: HashMap<u64, [f32; 2]>) {
+        for (id, [x, y]) in cameras {
+            if x.is_finite() && y.is_finite() {
+                self.canvas_cameras.insert(id, Camera { x, y });
+            }
+        }
+    }
+
     fn canvas_viewport(&mut self, id: u64) -> Rc<Cell<Bounds<Pixels>>> {
         self.bounds
             .entry(format!("canvas-{id}"))
@@ -393,6 +410,7 @@ impl Desktop {
     /// The middle button came up: stop panning.
     pub(super) fn canvas_pan_end(&mut self, cx: &mut Context<Self>) {
         if self.canvas_pan.take().is_some() {
+            self.schedule_window_save(cx);
             cx.notify();
         }
     }
@@ -422,6 +440,7 @@ impl Desktop {
             let step = if dy.abs() >= dx.abs() { dy } else { dx };
             self.canvas_zoom(id, (step * 0.004).exp(), Some(event.position));
             self.schedule_custom_save(cx);
+            self.schedule_window_save(cx);
             return true;
         }
         if capture {
@@ -449,6 +468,7 @@ impl Desktop {
                 y: camera.y - dy / zoom,
             },
         );
+        self.schedule_window_save(cx);
         true
     }
 
@@ -547,6 +567,7 @@ impl Desktop {
             _ => false,
         };
         if handled {
+            self.schedule_window_save(cx);
             cx.notify();
         }
         handled
@@ -609,6 +630,7 @@ impl Desktop {
             if t >= 1. {
                 self.canvas_jump = None;
                 self.schedule_custom_save(cx);
+                self.schedule_window_save(cx);
             } else {
                 window.request_animation_frame();
             }

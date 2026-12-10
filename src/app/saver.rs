@@ -14,6 +14,8 @@ pub(super) enum SaveTarget {
     Layouts,
     Presets,
     MapInstances,
+    /// Detached windows and canvas views in session.sqlite.
+    Session,
     ActNames,
     #[cfg(feature = "inspector")]
     StrategyNotes,
@@ -28,14 +30,33 @@ pub(super) struct Stored {
     presets: anyhow::Result<veyveytool_core::presets::Presets>,
     layouts: anyhow::Result<veyveytool_core::workspace::SavedLayouts>,
     instances: anyhow::Result<veyveytool_core::maps::instances::Instances>,
+    windows: anyhow::Result<veyveytool_core::workspace::WindowConfig>,
+    cameras: std::collections::HashMap<u64, [f32; 2]>,
 }
 
 /// Open storage (migrating and importing the first time) and load every
 /// store. Blocks; run it on the background executor.
 pub(super) fn load_stored() -> anyhow::Result<Stored> {
-    let warnings = veyveytool_storage::global()?.warnings().to_vec();
+    let mut warnings = veyveytool_storage::global()?.warnings().to_vec();
+    // Session state is disposable: a problem resets it, it never blocks.
+    let session = veyveytool_storage::session();
+    if let Ok(session) = &session {
+        warnings.extend(session.warnings().iter().cloned());
+    }
+    let windows = match &session {
+        Ok(session) => session
+            .load("detached-panes")
+            .map(Option::unwrap_or_default),
+        Err(error) => Err(anyhow::anyhow!("{error:#}")),
+    };
+    let cameras = session
+        .ok()
+        .and_then(|s| s.load("canvas-cameras").ok().flatten())
+        .unwrap_or_default();
     Ok(Stored {
         warnings,
+        windows,
+        cameras,
         acts: veyveytool_core::acts::ActBook::load(),
         custom: veyveytool_core::custom::load(),
         presets: veyveytool_core::presets::Presets::load(),
@@ -91,6 +112,7 @@ impl SaveTarget {
             Self::Layouts => "pane layouts",
             Self::Presets => "saved layouts",
             Self::MapInstances => "map notes",
+            Self::Session => "window positions",
             Self::ActNames => "act names",
             #[cfg(feature = "inspector")]
             Self::StrategyNotes => "strategy notes",
@@ -214,6 +236,16 @@ impl Desktop {
                 let presets = self.presets.clone();
                 Box::new(move || presets.save().map(|()| Vec::new()))
             }
+            SaveTarget::Session => {
+                let windows = self.window_config();
+                let cameras = self.camera_snapshot();
+                Box::new(move || {
+                    let session = veyveytool_storage::session()?;
+                    session.set("detached-panes", &windows)?;
+                    session.set("canvas-cameras", &cameras)?;
+                    Ok(Vec::new())
+                })
+            }
             SaveTarget::MapInstances => {
                 let instances = self.maps.instances.clone();
                 Box::new(move || instances.save().map(|()| Vec::new()))
@@ -305,9 +337,12 @@ impl Desktop {
         cx: &mut Context<Self>,
     ) {
         let mut problems = Vec::new();
+        let mut windows = Ok(Default::default());
         match result {
             Ok(stored) => {
                 problems.extend(stored.warnings);
+                windows = stored.windows;
+                self.restore_cameras(stored.cameras);
                 match stored.acts {
                     Ok(acts) => {
                         self.acts = acts;
@@ -354,7 +389,7 @@ impl Desktop {
         for feature in &mut self.workspace.features {
             feature.load_layout(&self.layouts);
         }
-        self.restore_windows(cx);
+        self.restore_windows(windows, cx);
         if !problems.is_empty() {
             self.set_status(problems.join("; "), true);
         }

@@ -347,7 +347,6 @@ pub(super) struct Desktop {
     detached: Vec<panes::Detached>,
     drag: Option<panes::Drag>,
     resize: Option<panes::Resize>,
-    window_revision: u64,
     modifiers: gpui::Modifiers,
     pending_control: Option<(FeatureContext, usize)>,
     settings_target: Option<&'static str>,
@@ -727,7 +726,6 @@ impl Desktop {
             detached: Vec::new(),
             drag: None,
             resize: None,
-            window_revision: 0,
             modifiers: gpui::Modifiers::default(),
             pending_control: None,
             settings_target: None,
@@ -2843,20 +2841,9 @@ impl Desktop {
     pub(super) fn schedule_custom_save(&mut self, cx: &mut Context<Self>) {
         self.schedule_save(saver::SaveTarget::Workspaces, cx);
     }
-    fn schedule_window_save(&mut self, cx: &mut Context<Self>) {
-        self.window_revision += 1;
-        let revision = self.window_revision;
-        cx.spawn(async move |this, cx| {
-            cx.background_executor()
-                .timer(std::time::Duration::from_millis(250))
-                .await;
-            let _ = this.update(cx, |this, _| {
-                if this.window_revision == revision {
-                    this.save_windows();
-                }
-            });
-        })
-        .detach();
+    /// Save detached windows and canvas views once changes settle.
+    pub(super) fn schedule_window_save(&mut self, cx: &mut Context<Self>) {
+        self.schedule_save(saver::SaveTarget::Session, cx);
     }
 }
 

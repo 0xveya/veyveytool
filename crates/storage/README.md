@@ -5,6 +5,11 @@ through SQLx (`sqlite` feature, which builds `libsqlite3-sys` with `bundled`).
 Queries are handwritten SQL; there is no ORM and no separate SQLite library to
 ship.
 
+- **Session:** `session.sqlite` next to it holds disposable per-machine state
+  (detached pane windows, canvas views) as JSON by key (`session()`,
+  `Session::get/set/load`). It has its own migrations; a damaged one is moved
+  aside as `session.sqlite.broken-<time>` and started fresh instead of
+  blocking the app. `detached-panes.toml` is imported once.
 - **Location:** `<data dir>/veyveytool/data.sqlite`, which is
   `~/.local/share/veyveytool` on Linux and `%APPDATA%\veyveytool` on Windows.
   Backups go in `backups/` next to it.
