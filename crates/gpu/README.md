@@ -9,9 +9,10 @@ nearest wrapped texture sampling, alpha cutout, no culling). Skinning stays on
 the CPU. Textures are uploaded once per live texture; color and depth are read
 back after a single GPU wait.
 
-The app uses it when a GPU device opens and falls back to the CPU renderer
-otherwise (or with `VEYVEYTOOL_RENDERER=cpu`); the 3D view's FPS counter shows
-which one is drawing.
+The app opens the GPU device the first time the 3D view draws, not at startup,
+and falls back to the CPU renderer when none opens (or with
+`VEYVEYTOOL_RENDERER=cpu`); the 3D view's FPS counter shows which one is
+drawing.
 
 `compare <chrbnd> <anibnd> <anim> <out prefix> [width height frames]` renders
 one frame both ways, times them, saves both PNGs and reports differing pixels.

@@ -11,7 +11,7 @@ bindings and command catalog exposed here.
   target inspection, event logging/export, menus, shops, and trades.
 - `appearance`, `sidebar`, `keybind`, `layout`, `config`: portable settings,
   pin editing, shortcut validation, serializable split layouts (re-exported from `veyveytool-workspaces`), atomic saves.
-- `search`, `workspace`: fuzzy command search, navigation history, drafts, library selection, pane movement, detached pane records, and layout persistence.
+- `search`, `workspace`: fuzzy command search, navigation history, drafts, library selection, pane movement, detached pane records, and `SavedLayouts` (every feature's last pane layout).
 - `service`: bounded commands executed serially on a dedicated thread, with
   Tokio watch snapshots. Frontends can queue actions without blocking rendering.
 - `ipc`: the resident protocol: CLI and hotkey commands reach a running
@@ -24,6 +24,9 @@ bindings and command catalog exposed here.
 - `agent`: the JSON-per-step automation CLI behind `veyveytool agent`.
 - `acts`: act names per game and enemy, with share-code import and export.
 - `presets`, `custom`: named layout presets and custom workspaces (built on `veyveytool-workspaces`).
+- Act names, presets, custom workspaces, saved layouts and map instances are
+  stored in `data.sqlite` through `veyveytool-storage`; their `load`/`save`
+  calls block on the database, so frontends call them off the UI thread.
 - `desktop_hotkeys`: cross-game global hotkeys (built on `veyveytool-hotkeys`).
 - `game`: the full upstream Gubtool API.
 

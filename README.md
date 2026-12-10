@@ -49,6 +49,12 @@ reusable crates, so a fork can replace the UI:
   remote (private repositories included) and source updates with a backup.
 - [veyveytool-gpu](crates/gpu/README.md): the 3D view's mesh pass on the GPU
   (wgpu), with the CPU renderer as fallback.
+- [veyveytool-storage](crates/storage/README.md): user data in `data.sqlite`
+  (bundled SQLite through SQLx): notes, symbol and act names, workspaces,
+  layouts and map notes, with migrations, backups and a one-time import of the
+  older files.
+- [veyveytool-controller](crates/controller/README.md): controller hotkeys,
+  recognizing chords (R1+R2) and sequences (R1 twice) from button events.
 - [veyveytool-arena](crates/arena/README.md) and
   [veyveytool-arena-macros](crates/arena-macros/README.md): page-backed scratch
   arenas on stable Rust and the `#[scratch]` attribute for per-frame temporaries.
@@ -173,8 +179,8 @@ finds workspaces too.
 The header button next to the name sets the workspace's run, category, tags
 and games (several games make a multi-game run). The **Tiled / Canvas** menu
 switches a workspace to a niri-style canvas: panes become a strip of columns
-that scrolls sideways (two-finger swipe or Shift+scroll), zooms with a pinch or
-Ctrl+scroll, and turns into an overview of pane cards when zoomed far out
+that scrolls sideways (hold the middle mouse button and drag, two-finger swipe
+or Shift+scroll), zooms with a pinch or Ctrl+scroll, and turns into an overview of pane cards when zoomed far out
 (click a card to jump to it). Drag a column's right edge to resize it.
 
 **Ctrl+B** (or the button next to the app name) collapses the whole sidebar
@@ -186,6 +192,11 @@ draws as fast as a small one.
 
 Sidebar groups (Pinned, Workspaces) collapse from their header and can be
 moved up or down; hover a pinned feature or workspace to reorder it.
+
+Workspaces, saved layouts, the layout of every feature and map notes are kept
+in `data.sqlite` in the data folder, next to strategy notes. Versions before
+0.2.1 kept them in TOML files in the config folder; the first start imports
+those once and leaves them in place.
 
 ## Act names
 
@@ -284,7 +295,8 @@ with exported notes.
   JSON bundle with images embedded and copies its path; the paste button
   imports a bundle path or JSON from the clipboard. Notes, symbol names and
   act names live in `data.sqlite` in the data folder (`~/.local/share/veyveytool`
-  on Linux); images stay in `notes-media/` in the config folder.
+  on Linux, `%APPDATA%\veyveytool` on Windows); images stay in `notes-media/`
+  in the config folder.
 
 Jump straight to an enemy with
 `veyveytool open --game dark-souls-1 --feature inspector --enemy capra`
