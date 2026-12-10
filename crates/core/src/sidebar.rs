@@ -118,7 +118,8 @@ impl Sidebar {
                     && let Some(target) = index.checked_add_signed(by)
                     && target < sidebar.pins.len()
                 {
-                    sidebar.pins.swap(index, target);
+                    let item = sidebar.pins.remove(index);
+                    sidebar.pins.insert(target, item);
                 }
             }
             Edit::Collapse(group) => {
@@ -134,7 +135,8 @@ impl Sidebar {
                     && let Some(target) = index.checked_add_signed(by)
                     && target < sidebar.groups.len()
                 {
-                    sidebar.groups.swap(index, target);
+                    let item = sidebar.groups.remove(index);
+                    sidebar.groups.insert(target, item);
                 }
             }
         }

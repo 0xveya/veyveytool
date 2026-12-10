@@ -1647,7 +1647,8 @@ impl Desktop {
                     && let Some(target) = index.checked_add_signed(by)
                     && target < entries.len()
                 {
-                    entries.swap(index, target);
+                    let entry = entries.remove(index);
+                    entries.insert(target, entry);
                     self.save_now(saver::SaveTarget::Workspaces, cx);
                 }
             }

@@ -10,8 +10,8 @@ pub use glam;
 use glam::{Mat4, Vec3, Vec4, Vec4Swizzles};
 use std::collections::HashMap;
 use std::sync::Arc;
-pub use veyveytool_flver::Flver;
 use veyveytool_flver::world_matrices;
+pub use veyveytool_flver::{Flver, Mesh};
 pub use veyveytool_havok::{Animation, Skeleton};
 pub use veyveytool_textures::Texture;
 
@@ -870,7 +870,43 @@ fn mannequin(feet: Vec3, facing: Vec3) -> Vec<(Vec3, Vec3, Vec3)> {
     tris
 }
 
-fn shade(rgb: [u8; 3], k: f32) -> [u8; 3] {
+/// Whether `overlay` shows `mesh` (mask groups, effect meshes).
+pub fn visible(mesh: &Mesh, overlay: &Overlay) -> bool {
+    !(mesh.mask().is_some_and(|m| !overlay.masks.contains(&m))
+        || (!overlay.effects && is_effect(&mesh.material)))
+}
+
+/// `mesh`'s vertices skinned by `skin` (bone x inverse bind) and moved by `root`.
+pub fn skin_into(mesh: &Mesh, skin: &[Mat4], root: Mat4, out: &mut Vec<Vec3>) {
+    out.extend(mesh.vertices.iter().map(|v| {
+        let p = Vec4::new(v.position.x, v.position.y, v.position.z, 1.0);
+        let mut acc = Vec4::ZERO;
+        let mut total = 0.0;
+        for k in 0..4 {
+            let w = v.weights[k];
+            if w > 0.0
+                && let Some(m) = skin.get(v.bones[k] as usize)
+            {
+                acc += *m * p * w;
+                total += w;
+            }
+        }
+        let local = if total > 0.0 {
+            acc.xyz() / total
+        } else {
+            v.position
+        };
+        (root * local.extend(1.0)).xyz()
+    }));
+}
+
+/// The light direction the renderer shades with for `camera`.
+pub fn light_dir(camera: &Camera) -> Vec3 {
+    let light = (camera.eye() - camera.target).normalize_or_zero() * Vec3::new(1.0, 1.0, -1.0);
+    (light + Vec3::new(0.3, 0.8, 0.2)).normalize_or_zero()
+}
+
+pub fn shade(rgb: [u8; 3], k: f32) -> [u8; 3] {
     rgb.map(|c| (c as f32 * k).clamp(0.0, 255.0) as u8)
 }
 
@@ -898,7 +934,6 @@ impl Renderer {
     }
 
     /// Draw `rig` posed by `bones` (from [`Rig::bones_at`]) moved by `root`.
-    #[veyveytool_arena::scratch]
     pub fn draw(
         &mut self,
         rig: &Rig,
@@ -907,11 +942,54 @@ impl Renderer {
         camera: &Camera,
         overlay: &Overlay,
     ) {
-        let bg = overlay.background;
-        for px in self.color.chunks_exact_mut(4) {
-            px.copy_from_slice(&[bg[2], bg[1], bg[0], 255]);
+        self.draw_inner(rig, bones, root, camera, overlay, None);
+    }
+
+    /// Like [`Renderer::draw`], with the model's meshes already rasterized
+    /// elsewhere (a GPU pass): `color` (BGRA, background included) and `depth`
+    /// (NDC z, `INFINITY` where empty) at this renderer's size. The grid,
+    /// rings, stand-in player, bones, dummies and hitboxes are drawn on top
+    /// with the same depth test, so the result matches the CPU path.
+    pub fn draw_over(
+        &mut self,
+        rig: &Rig,
+        bones: &[Mat4],
+        root: Mat4,
+        camera: &Camera,
+        overlay: &Overlay,
+        color: &[u8],
+        depth: &[f32],
+    ) {
+        self.draw_inner(rig, bones, root, camera, overlay, Some((color, depth)));
+    }
+
+    #[veyveytool_arena::scratch]
+    #[allow(clippy::too_many_arguments)]
+    fn draw_inner(
+        &mut self,
+        rig: &Rig,
+        bones: &[Mat4],
+        root: Mat4,
+        camera: &Camera,
+        overlay: &Overlay,
+        meshes: Option<(&[u8], &[f32])>,
+    ) {
+        match meshes {
+            Some((color, depth))
+                if color.len() == self.color.len() && depth.len() == self.depth.len() =>
+            {
+                self.color.copy_from_slice(color);
+                self.depth.copy_from_slice(depth);
+            }
+            _ => {
+                let bg = overlay.background;
+                for px in self.color.chunks_exact_mut(4) {
+                    px.copy_from_slice(&[bg[2], bg[1], bg[0], 255]);
+                }
+                self.depth.fill(f32::INFINITY);
+            }
         }
-        self.depth.fill(f32::INFINITY);
+        let gpu_meshes = meshes.is_some();
         let vp = camera.view_proj(self.width as f32 / self.height as f32);
         #[scratch]
         let skin: Vec<Mat4> = bones
@@ -919,8 +997,7 @@ impl Renderer {
             .zip(&rig.inv_bind)
             .map(|(m, inv)| *m * *inv)
             .collect();
-        let light = (camera.eye() - camera.target).normalize_or_zero() * Vec3::new(1.0, 1.0, -1.0);
-        let light = (light + Vec3::new(0.3, 0.8, 0.2)).normalize_or_zero();
+        let light = light_dir(camera);
         let mut skinned = std::mem::take(&mut self.skinned);
         let mut t = Target {
             w: self.width,
@@ -988,33 +1065,11 @@ impl Renderer {
             }
         }
         for (mesh_index, mesh) in rig.flver.meshes.iter().enumerate() {
-            if mesh.mask().is_some_and(|m| !overlay.masks.contains(&m)) {
-                continue;
-            }
-            if !overlay.effects && is_effect(&mesh.material) {
+            if gpu_meshes || !visible(mesh, overlay) {
                 continue;
             }
             skinned.clear();
-            skinned.extend(mesh.vertices.iter().map(|v| {
-                let p = Vec4::new(v.position.x, v.position.y, v.position.z, 1.0);
-                let mut acc = Vec4::ZERO;
-                let mut total = 0.0;
-                for k in 0..4 {
-                    let w = v.weights[k];
-                    if w > 0.0
-                        && let Some(m) = skin.get(v.bones[k] as usize)
-                    {
-                        acc += *m * p * w;
-                        total += w;
-                    }
-                }
-                let local = if total > 0.0 {
-                    acc.xyz() / total
-                } else {
-                    v.position
-                };
-                (root * local.extend(1.0)).xyz()
-            }));
+            skin_into(mesh, &skin, root, &mut skinned);
             #[scratch]
             let projected: Vec<Option<Vec4>> =
                 skinned.iter().map(|p| t.project4(&vp, *p)).collect();

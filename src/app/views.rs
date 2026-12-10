@@ -1467,16 +1467,40 @@ impl Desktop {
         &self,
         key: String,
         item: AnyElement,
-        up: Action,
-        down: Action,
+        arrows: Option<(Action, Action)>,
+        drag: SidebarDrag,
         cx: &Context<Self>,
     ) -> AnyElement {
+        let target = drag.item;
+        let target_group = drag.group.clone();
+        let drop_group = drag.group.clone();
+        let accent = self.appearance.accent();
         div()
             .id(SharedString::from(format!("reorder-{key}")))
             .group("sidebar-item")
             .relative()
+            .rounded_md()
+            // Drag an item onto another to move it there.
+            .on_drag(drag, |drag: &SidebarDrag, _, _, cx| {
+                let label = drag.label.clone();
+                cx.new(|_| DragPreview(label))
+            })
+            .drag_over::<SidebarDrag>(move |style, dragged, _, _| {
+                if dragged.accepts(target, &target_group) {
+                    style.bg(rgba((accent << 8) | 0x30))
+                } else {
+                    style
+                }
+            })
+            .on_drop(cx.listener(move |this, dragged: &SidebarDrag, window, cx| {
+                if dragged.accepts(target, &drop_group)
+                    && let Some(action) = this.sidebar_drop(dragged.item, target)
+                {
+                    this.action(action, window, cx);
+                }
+            }))
             .child(item)
-            .child(
+            .children(arrows.map(|(up, down)| {
                 row()
                     .absolute()
                     .top_0()
@@ -1499,8 +1523,8 @@ impl Desktop {
                             cx,
                         )
                         .xsmall(),
-                    ),
-            )
+                    )
+            }))
             .into_any_element()
     }
     /// A collapsible, reorderable sidebar group (T3 Code style).
@@ -1654,17 +1678,20 @@ impl Desktop {
                                 && self.open_custom.is_none(),
                             cx,
                         );
-                        body = body.child(if rail {
-                            item.into_any_element()
-                        } else {
-                            self.reorderable(
-                                format!("pin-{index}"),
-                                item.into_any_element(),
+                        body = body.child(self.reorderable(
+                            format!("pin-{index}"),
+                            item.into_any_element(),
+                            (!rail).then_some((
                                 Action::Pin(PinEdit::Move(section, -1)),
                                 Action::Pin(PinEdit::Move(section, 1)),
-                                cx,
-                            )
-                        });
+                            )),
+                            SidebarDrag {
+                                item: SidebarItem::Pin(section),
+                                group: SharedString::default(),
+                                label: section.label().into(),
+                            },
+                            cx,
+                        ));
                     }
                 }
                 SidebarGroup::Workspaces => {
@@ -1676,34 +1703,43 @@ impl Desktop {
                         if rail {
                             let id = workspace.id;
                             let selected = self.open_custom == Some(id);
-                            body = body.child(
-                                div()
-                                    .id(SharedString::from(format!("custom-menu-{id}")))
-                                    .w_full()
-                                    .context_menu(workspace_menu(cx.entity(), id))
-                                    .child(
-                                        Button::new(SharedString::from(format!("custom-{id}")))
-                                            .ghost()
-                                            .selected(selected)
-                                            .w_full()
-                                            .accessibility_label(workspace.name.clone())
-                                            .tooltip(workspace.name.clone())
-                                            .child(
-                                                row()
-                                                    .w_full()
-                                                    .justify_center()
-                                                    .text_color(rgb(if selected {
-                                                        self.appearance.accent()
-                                                    } else {
-                                                        TEXT
-                                                    }))
-                                                    .child(workspace_icon(workspace)),
-                                            )
-                                            .on_click(cx.listener(move |this, _, window, cx| {
-                                                this.action(Action::OpenCustom(id), window, cx)
-                                            })),
-                                    ),
-                            );
+                            let item = div()
+                                .id(SharedString::from(format!("custom-menu-{id}")))
+                                .w_full()
+                                .context_menu(workspace_menu(cx.entity(), id))
+                                .child(
+                                    Button::new(SharedString::from(format!("custom-{id}")))
+                                        .ghost()
+                                        .selected(selected)
+                                        .w_full()
+                                        .accessibility_label(workspace.name.clone())
+                                        .tooltip(workspace.name.clone())
+                                        .child(
+                                            row()
+                                                .w_full()
+                                                .justify_center()
+                                                .text_color(rgb(if selected {
+                                                    self.appearance.accent()
+                                                } else {
+                                                    TEXT
+                                                }))
+                                                .child(workspace_icon(workspace)),
+                                        )
+                                        .on_click(cx.listener(move |this, _, window, cx| {
+                                            this.action(Action::OpenCustom(id), window, cx)
+                                        })),
+                                );
+                            body = body.child(self.reorderable(
+                                format!("custom-{id}"),
+                                item.into_any_element(),
+                                None,
+                                SidebarDrag {
+                                    item: SidebarItem::Workspace(id),
+                                    group: workspace.run.clone().into(),
+                                    label: workspace.name.clone().into(),
+                                },
+                                cx,
+                            ));
                             continue;
                         }
                         if !workspace.run.is_empty() && run != Some(workspace.run.as_str()) {
@@ -1751,8 +1787,12 @@ impl Desktop {
                                     )
                                     .context_menu(workspace_menu(cx.entity(), id))
                                     .into_any_element(),
-                                Action::MoveWorkspace(id, -1),
-                                Action::MoveWorkspace(id, 1),
+                                Some((Action::MoveWorkspace(id, -1), Action::MoveWorkspace(id, 1))),
+                                SidebarDrag {
+                                    item: SidebarItem::Workspace(id),
+                                    group: workspace.run.clone().into(),
+                                    label: workspace.name.clone().into(),
+                                },
                                 cx,
                             ),
                         );
@@ -2646,5 +2686,73 @@ fn workspace_menu(
             "Delete…",
             Action::DeleteCustom(id),
         ))
+    }
+}
+
+/// What is being dragged in the sidebar.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum SidebarItem {
+    Pin(Section),
+    Workspace(u64),
+}
+
+impl SidebarItem {
+    fn same_list(self, other: Self) -> bool {
+        matches!(
+            (self, other),
+            (Self::Pin(_), Self::Pin(_)) | (Self::Workspace(_), Self::Workspace(_))
+        )
+    }
+}
+
+#[derive(Clone)]
+pub(super) struct SidebarDrag {
+    item: SidebarItem,
+    /// Items reorder within one group (a workspace run); "" for pins.
+    group: SharedString,
+    label: SharedString,
+}
+
+impl SidebarDrag {
+    /// Whether dropping this on `target` (in `group`) moves it there.
+    fn accepts(&self, target: SidebarItem, group: &SharedString) -> bool {
+        self.item.same_list(target) && self.item != target && &self.group == group
+    }
+}
+
+/// The label that follows the pointer while dragging a sidebar item.
+struct DragPreview(SharedString);
+
+impl Render for DragPreview {
+    fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+        div()
+            .px_3()
+            .py_1()
+            .rounded_md()
+            .bg(rgb(HOVER))
+            .text_color(rgb(TEXT))
+            .text_size(px(13.))
+            .child(self.0.clone())
+    }
+}
+
+impl Desktop {
+    /// The move that drops `dragged` where `target` is.
+    fn sidebar_drop(&self, dragged: SidebarItem, target: SidebarItem) -> Option<Action> {
+        match (dragged, target) {
+            (SidebarItem::Pin(from), SidebarItem::Pin(to)) if from != to => {
+                let pins = self.pins.pins();
+                let a = pins.iter().position(|s| *s == from)?;
+                let b = pins.iter().position(|s| *s == to)?;
+                Some(Action::Pin(PinEdit::Move(from, b as isize - a as isize)))
+            }
+            (SidebarItem::Workspace(from), SidebarItem::Workspace(to)) if from != to => {
+                let entries = &self.custom.entries;
+                let a = entries.iter().position(|w| w.id == from)?;
+                let b = entries.iter().position(|w| w.id == to)?;
+                Some(Action::MoveWorkspace(from, b as isize - a as isize))
+            }
+            _ => None,
+        }
     }
 }
