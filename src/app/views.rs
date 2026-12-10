@@ -1011,7 +1011,7 @@ impl Desktop {
                                         format!("Apply to {}", desktop.label())
                                     },
                                     Action::ApplyHotkeys(false),
-                                    !self.hotkeys.entries.is_empty(),
+                                    !self.hotkeys.entries.is_empty() && !self.hotkeys_applying,
                                     cx,
                                 )
                                 .primary()
@@ -1026,7 +1026,7 @@ impl Desktop {
                                         "Remove"
                                     },
                                     Action::ApplyHotkeys(true),
-                                    true,
+                                    !self.hotkeys_applying,
                                     cx,
                                 )
                                 .ghost(),

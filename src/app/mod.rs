@@ -421,6 +421,8 @@ pub(super) struct Desktop {
     /// Windows: global hotkeys are on (Apply) or paused (Remove).
     #[cfg_attr(not(windows), allow(dead_code))]
     hotkeys_active: bool,
+    /// An Apply/Remove of global hotkeys is running in the background.
+    hotkeys_applying: bool,
     #[cfg(windows)]
     hotkey_listener: Option<veyveytool_core::desktop_hotkeys::Listener>,
     /// Bumped on every listener restart so stale queued presses are dropped.
@@ -781,6 +783,7 @@ impl Desktop {
             pad_recorder: None,
             canvas_pan: None,
             hotkeys_active: true,
+            hotkeys_applying: false,
             #[cfg(windows)]
             hotkey_listener: None,
             hotkey_generation: 0,
@@ -1621,13 +1624,45 @@ impl Desktop {
                 self.restart_hotkey_listener(cx);
             }
             Action::ApplyHotkeys(remove) => {
-                let (message, error) = match self.hotkeys.apply(self.desktop_kind, remove) {
-                    Ok(message) => (message, false),
-                    Err(error) => (format!("{error:#}"), true),
+                // Writing desktop configs and running gsettings/KDE tools can
+                // take a while: do it in the background, one at a time, and
+                // only change the active state when it worked.
+                if self.hotkeys_applying {
+                    return;
+                }
+                self.hotkeys_applying = true;
+                self.status = if remove {
+                    "Removing hotkeys…".into()
+                } else {
+                    "Applying hotkeys…".into()
                 };
-                self.set_status(message, error);
-                self.hotkeys_active = !remove;
-                self.restart_hotkey_listener(cx);
+                let hotkeys = self.hotkeys.clone();
+                let desktop = self.desktop_kind;
+                cx.spawn(async move |this, cx| {
+                    let result = cx
+                        .background_executor()
+                        .spawn(async move { hotkeys.apply(desktop, remove) })
+                        .await;
+                    let _ = this.update(cx, |this, cx| {
+                        this.hotkeys_applying = false;
+                        match result {
+                            Ok(message) => {
+                                this.hotkeys_active = !remove;
+                                this.set_status(message, false);
+                            }
+                            Err(error) => this.set_status(
+                                format!(
+                                    "{} hotkeys: {error:#}",
+                                    if remove { "Remove" } else { "Apply" }
+                                ),
+                                true,
+                            ),
+                        }
+                        this.restart_hotkey_listener(cx);
+                        cx.notify();
+                    });
+                })
+                .detach();
             }
             #[cfg(feature = "inspector")]
             Action::GameFolder(action) => self.folder_action(action, window, cx),

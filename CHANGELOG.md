@@ -4,6 +4,13 @@ What changed, newest first. veyveytool uses [ZeroVer](https://0ver.org):
 versions stay `0.MINOR.PATCH`. Settings → Updates lists the individual commits
 since your build.
 
+## 0.2.13 — 2026-12-10
+
+### Fixed
+- Applying or removing global hotkeys runs in the background (the window no
+  longer freezes while desktop settings are written), the buttons wait for it
+  to finish, and a failed apply no longer reports the hotkeys as on.
+
 ## 0.2.12 — 2026-12-10
 
 ### Fixed
