@@ -12,7 +12,9 @@ A CPU renderer for enemy models, used by the 3D model pane:
   plus a ground grid, distance rings, the enemy's front cone, a stand-in
   player mannequin, hitboxes (spheres/capsules on dummy polys, projectiles
   with a launch line), bones and ground zones (an act's distance and angle
-  ranges, tinted with an outline).
+  ranges, tinted with an outline), optional guides (ring distances, spokes
+  every 45° and zone distances/edge angles, labeled in a built-in pixel font
+  and thinned so they never overlap).
 - `Camera`: orbit/pan/zoom, orthographic, Blender preset views, look-from,
   `following` (tracks the body, lifting for leaps).
 

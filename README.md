@@ -255,7 +255,10 @@ folders** adds others (Lutris, standalone) and picks which copy each game uses.
   Drag to pan, Ctrl+scroll to zoom at the pointer, and the ◎ button, **F** or a
   double-click fits the graph; the tree opens at 100%.
   While an act plays, the 3D view tints the ground where the boss can pick
-  it (distance and side); "Act ranges" in the 3D view menu turns this off.
+  it (distance and side) and labels its distances and edge angles ("2–4 m",
+  "300°"); rings are labeled in meters and spokes every 45° clockwise from
+  the boss's front. "Act ranges", "Distance labels" and "Angle guides" in
+  the 3D view menu turn each off.
 - **Function flow**: any function (Activate, Act01…, Interrupt) as boxes with
   yes/no branches in plain English ("you are 8 m or farther?", "Act 7 ·
   relative weight 80"), with the same pan, zoom and fit. **Code** groups the

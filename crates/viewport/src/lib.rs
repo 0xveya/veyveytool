@@ -562,6 +562,11 @@ pub struct Overlay {
     pub hitboxes: Vec<HitShape>,
     /// Where the selected act can be picked, drawn on the ground.
     pub zones: Vec<GroundZone>,
+    /// Label the distance rings ("4 m") and each zone's distances.
+    pub distance_labels: bool,
+    /// Spokes every 45° around the enemy's start, labeled clockwise from its
+    /// front (0° in front, 90° right, 180° behind), and zone edge angles.
+    pub angle_guides: bool,
     /// Mask groups (`#NN#` materials) to draw; unmasked meshes always draw.
     pub masks: Vec<u8>,
     pub textures: bool,
@@ -585,6 +590,8 @@ impl Default for Overlay {
             masks: Vec::new(),
             hitboxes: Vec::new(),
             zones: Vec::new(),
+            distance_labels: false,
+            angle_guides: false,
             textures: true,
             effects: false,
             background: [24, 26, 30],
@@ -727,6 +734,65 @@ impl Target<'_> {
         for i in 1..n.saturating_sub(1) {
             let (a, b, c) = (screen(poly[0]), screen(poly[i]), screen(poly[i + 1]));
             self.triangle(a, b, c, rgb);
+        }
+    }
+
+    /// `label` centered on (x, y) in the built-in pixel font, `scale` pixels
+    /// per font pixel, with a one-pixel `outline` so it reads on any ground.
+    /// Drawn over everything (no depth test).
+    fn text(&mut self, x: f32, y: f32, label: &str, rgb: [u8; 3], outline: [u8; 3], scale: usize) {
+        // One entry per font column: the glyph's rows and which of its five
+        // columns, `None` for gaps. Spaces are narrower than glyphs.
+        let mut columns: Vec<Option<([u8; 7], u32)>> = Vec::new();
+        for c in label.chars() {
+            if !columns.is_empty() {
+                columns.push(None);
+            }
+            if c == ' ' {
+                columns.extend([None, None]);
+            } else {
+                columns.extend((0..5).map(|i| Some((glyph(c), i))));
+            }
+        }
+        let width = columns.len() * scale;
+        let left = x as i64 - width as i64 / 2;
+        let top = y as i64 - (7 * scale) as i64 / 2;
+        let ink = |gx: i64, gy: i64| -> bool {
+            if gx < 0 || !(0..7).contains(&gy) {
+                return false;
+            }
+            columns
+                .get(gx as usize)
+                .copied()
+                .flatten()
+                .is_some_and(|(g, column)| g[gy as usize] & (0b10000 >> column) != 0)
+        };
+        let s = scale as i64;
+        let cols = columns.len() as i64;
+        for py in -1..7 * s + 1 {
+            for px in -1..cols * s + 1 {
+                let (sx, sy) = (left + px, top + py);
+                if sx < 0 || sy < 0 || sx >= self.w as i64 || sy >= self.h as i64 {
+                    continue;
+                }
+                let on = |dx: i64, dy: i64| {
+                    let (fx, fy) = (px + dx, py + dy);
+                    fx >= 0 && fy >= 0 && ink(fx / s, fy / s)
+                };
+                let color = if on(0, 0) {
+                    rgb
+                } else if on(-1, 0) || on(1, 0) || on(0, -1) || on(0, 1) {
+                    outline
+                } else {
+                    continue;
+                };
+                let i = sy as usize * self.w + sx as usize;
+                let c = &mut self.color[i * 4..i * 4 + 4];
+                c[0] = color[2];
+                c[1] = color[1];
+                c[2] = color[0];
+                c[3] = 255;
+            }
         }
     }
 
@@ -878,6 +944,69 @@ impl Target<'_> {
             let q = center + Vec3::new(a1.cos(), 0.0, a1.sin()) * radius;
             self.line(vp, p, q, rgb, 0.0005);
         }
+    }
+}
+
+/// Width of a guide label in font pixels: five per glyph, two per space,
+/// one between characters.
+fn text_columns(label: &str) -> usize {
+    let n = label.chars().count();
+    label
+        .chars()
+        .map(|c| if c == ' ' { 2 } else { 5 })
+        .sum::<usize>()
+        + n.saturating_sub(1)
+}
+
+/// "4", "3.5": meters for guide labels.
+fn meters(m: f32) -> String {
+    let tenths = (m * 10.0).round() / 10.0;
+    if tenths.fract() == 0.0 {
+        format!("{}", tenths as i64)
+    } else {
+        format!("{tenths:.1}")
+    }
+}
+
+/// A 5×7 glyph (rows top to bottom, 5 bits each) for guide labels: digits,
+/// `.`, `m`, `°` and dashes; anything else is blank.
+fn glyph(c: char) -> [u8; 7] {
+    match c {
+        '0' => [
+            0b01110, 0b10001, 0b10001, 0b10001, 0b10001, 0b10001, 0b01110,
+        ],
+        '1' => [
+            0b00100, 0b01100, 0b00100, 0b00100, 0b00100, 0b00100, 0b01110,
+        ],
+        '2' => [
+            0b01110, 0b10001, 0b00001, 0b00010, 0b00100, 0b01000, 0b11111,
+        ],
+        '3' => [
+            0b11110, 0b00001, 0b00001, 0b01110, 0b00001, 0b00001, 0b11110,
+        ],
+        '4' => [
+            0b00010, 0b00110, 0b01010, 0b10010, 0b11111, 0b00010, 0b00010,
+        ],
+        '5' => [
+            0b11111, 0b10000, 0b11110, 0b00001, 0b00001, 0b10001, 0b01110,
+        ],
+        '6' => [
+            0b00110, 0b01000, 0b10000, 0b11110, 0b10001, 0b10001, 0b01110,
+        ],
+        '7' => [
+            0b11111, 0b00001, 0b00010, 0b00100, 0b01000, 0b01000, 0b01000,
+        ],
+        '8' => [
+            0b01110, 0b10001, 0b10001, 0b01110, 0b10001, 0b10001, 0b01110,
+        ],
+        '9' => [
+            0b01110, 0b10001, 0b10001, 0b01111, 0b00001, 0b00010, 0b01100,
+        ],
+        '.' => [0, 0, 0, 0, 0, 0b01100, 0b01100],
+        'm' => [0, 0, 0b11010, 0b10101, 0b10101, 0b10101, 0b10101],
+        '°' => [0b01100, 0b10010, 0b10010, 0b01100, 0, 0, 0],
+        '-' | '–' => [0, 0, 0, 0b11111, 0, 0, 0],
+        _ => [0; 7],
     }
 }
 
@@ -1183,6 +1312,24 @@ impl Renderer {
         for r in &overlay.rings {
             t.circle(&vp, Vec3::ZERO, *r, shade(overlay.line, 1.8));
         }
+        let reach = overlay.rings.last().copied().unwrap_or(8.0);
+        if overlay.angle_guides {
+            for i in 0..8 {
+                let a = i as f32 * 45.0;
+                let rgb = if i == 0 {
+                    shade(overlay.line, 2.6)
+                } else {
+                    shade(overlay.line, 1.5)
+                };
+                t.line(
+                    &vp,
+                    player_position(0.4, a),
+                    player_position(reach + 0.3, a),
+                    rgb,
+                    0.0005,
+                );
+            }
+        }
         for zone in &overlay.zones {
             let edge = shade(overlay.accent, 0.55 + 0.45 * zone.strength.clamp(0.0, 1.0));
             let inner = zone.arc(zone.from.max(0.0), 0.0);
@@ -1332,6 +1479,78 @@ impl Renderer {
                     t.capsule_sides(&vp, *p, *q, hit.radius, hit.color);
                 }
             }
+        }
+        // Guide labels last, over everything.
+        let scale = ((self.height as f32 / 300.0).round() as usize).max(1);
+        let text = [228, 230, 236];
+        // In priority order: zones (the act's ranges), rings, angles. A
+        // label that would overlap one already drawn is left out, so zooming
+        // out thins them instead of piling them up.
+        let mut labels: Vec<(Vec3, String, [u8; 3])> = Vec::new();
+        // Rings are labeled on the side facing the camera a little to one
+        // side (so the enemy doesn't cover them), whole-circle zones as far
+        // to the other side.
+        let (_, toward) = player_polar(camera.eye());
+        for zone in &overlay.zones {
+            let span = zone.span();
+            let outer = zone.to.max(zone.from + 0.1);
+            let label = shade(overlay.accent, 1.35);
+            if overlay.distance_labels {
+                let mid = zone.start + span / 2.0;
+                let at = if span < 360.0 { mid } else { toward - 30.0 };
+                labels.push((
+                    player_position(outer - 0.45, at),
+                    format!("{}–{} m", meters(zone.from.max(0.0)), meters(zone.to)),
+                    label,
+                ));
+            }
+            if overlay.angle_guides && span < 360.0 {
+                for a in [zone.start, zone.end] {
+                    labels.push((
+                        player_position(outer + 0.45, a),
+                        format!("{}°", a.rem_euclid(360.0).round() as u32),
+                        label,
+                    ));
+                }
+            }
+        }
+        if overlay.distance_labels {
+            for r in &overlay.rings {
+                labels.push((
+                    player_position(r + 0.25, toward + 30.0),
+                    format!("{} m", meters(*r)),
+                    text,
+                ));
+            }
+        }
+        if overlay.angle_guides {
+            for i in 0..8 {
+                let a = i as f32 * 45.0;
+                labels.push((
+                    player_position(reach + 0.9, a),
+                    format!("{}°", a as u32),
+                    text,
+                ));
+            }
+        }
+        let mut placed: Vec<[f32; 4]> = Vec::new();
+        for (p, label, rgb) in labels {
+            let Some(at) = t.project(&vp, p) else {
+                continue;
+            };
+            let (w, h) = (
+                (text_columns(&label) * scale) as f32 / 2.0 + 2.0,
+                (7 * scale) as f32 / 2.0 + 2.0,
+            );
+            let rect = [at.x - w, at.y - h, at.x + w, at.y + h];
+            if placed
+                .iter()
+                .any(|r| rect[0] < r[2] && r[0] < rect[2] && rect[1] < r[3] && r[1] < rect[3])
+            {
+                continue;
+            }
+            placed.push(rect);
+            t.text(at.x, at.y, &label, rgb, overlay.background, scale);
         }
         self.skinned = skinned;
     }

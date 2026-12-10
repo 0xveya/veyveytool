@@ -4,6 +4,15 @@ What changed, newest first. veyveytool uses [ZeroVer](https://0ver.org):
 versions stay `0.MINOR.PATCH`. Settings → Updates lists the individual commits
 since your build.
 
+## 0.2.21 — 2026-12-11
+
+### Added
+- Distance and angle guides in the 3D view: rings are labeled in meters,
+  spokes every 45° are labeled clockwise from the boss's front (0° in front,
+  90° right, 180° behind), and the playing act's ranges show their distances
+  and edge angles ("2–4 m", "300°"). "Distance labels" and "Angle guides" in
+  the 3D view menu turn them off; Copy GIF includes them.
+
 ## 0.2.20 — 2026-12-10
 
 ### Changed

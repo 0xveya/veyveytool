@@ -66,6 +66,8 @@ impl Default for View3d {
             view_of: None,
             overlay: Overlay {
                 player: Some((3.0, 0.0)),
+                distance_labels: true,
+                angle_guides: true,
                 ..Overlay::default()
             },
             drag: None,
@@ -128,6 +130,8 @@ pub(in crate::app) enum View3dAction {
     Quality(TextureQuality),
     Hitboxes(bool),
     Zones(bool),
+    DistanceLabels(bool),
+    AngleGuides(bool),
     Effects(bool),
     Follow(bool),
     Rings(bool),
@@ -431,6 +435,8 @@ impl Desktop {
             }
             View3dAction::Hitboxes(on) => v.show_hitboxes = on,
             View3dAction::Zones(on) => v.show_zones = on,
+            View3dAction::DistanceLabels(on) => v.overlay.distance_labels = on,
+            View3dAction::AngleGuides(on) => v.overlay.angle_guides = on,
             View3dAction::Effects(on) => v.overlay.effects = on,
             View3dAction::Follow(on) => v.follow = on,
             View3dAction::Rings(on) => {

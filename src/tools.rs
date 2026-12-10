@@ -523,6 +523,8 @@ fn render_gif(
             rings,
             masks: model.default_masks.clone(),
             zones,
+            distance_labels: true,
+            angle_guides: true,
             ..Overlay::default()
         },
         follow: true,

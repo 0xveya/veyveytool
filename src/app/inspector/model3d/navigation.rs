@@ -37,6 +37,16 @@ impl Desktop {
                 View3dAction::Rings(v.overlay.rings.is_empty()),
             ),
             (
+                "Distance labels",
+                v.overlay.distance_labels,
+                View3dAction::DistanceLabels(!v.overlay.distance_labels),
+            ),
+            (
+                "Angle guides",
+                v.overlay.angle_guides,
+                View3dAction::AngleGuides(!v.overlay.angle_guides),
+            ),
+            (
                 "Hitboxes",
                 v.show_hitboxes,
                 View3dAction::Hitboxes(!v.show_hitboxes),
