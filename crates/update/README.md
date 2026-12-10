@@ -15,10 +15,12 @@ source checkout).
   first runs `cargo fetch --locked` (git dependencies through the git CLI, so a
   private gubtool-fork uses the same credentials and fails early with a clear
   reason), then `cargo build --release --locked` (through mise when the
-  checkout uses it), copies the result next to the running binary and swaps it
+  checkout uses it) into a temporary target folder that is always deleted
+  afterwards, copies the result next to the running binary and swaps it
   in, keeping `<name>.old`. A failed build leaves the installed binary
   untouched; the user's own checkout is never touched. Progress arrives as
-  `Step`s (fetching, fetching dependencies, build output lines, installing).
+  `Step`s (fetching, fetching dependencies, build output lines with
+  compiled/total crate counts from `Cargo.lock`, installing).
 - `explain(stderr)`: a plain reason and fix for the git failures people hit
   with a private repository (no access, no SSH key, unknown host...).
 - `unsupported(provenance)`: why a build can't update itself (for example a

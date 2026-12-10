@@ -4,6 +4,32 @@ What changed, newest first. veyveytool uses [ZeroVer](https://0ver.org):
 versions stay `0.MINOR.PATCH`. Settings → Updates lists the individual commits
 since your build.
 
+## 0.2.16 — 2026-12-10
+
+### Changed
+- Updating from source shows its progress under the changelog: downloading
+  the new version, fetching dependencies, building (with a bar and "N / M
+  crates") and installing. The sidebar's Updating… tooltip says which step is
+  running.
+- Updates compile in a temporary folder that is deleted afterwards, success
+  or not, so an update leaves only the new binary behind (and removes the
+  build folder earlier versions kept).
+
+- Updating is sturdier, especially on Windows: a broken or partial mise
+  setup falls back to the system cargo; a missing Rust, linker (Visual Studio
+  Build Tools) or full disk is explained before or when the build fails; a
+  damaged update download is fetched again; locked files (antivirus, a closing
+  window) are retried; and an old backup still in use no longer blocks the
+  install.
+
+### Fixed
+- A long changelog in Settings → Updates no longer runs over the commit list;
+  it scrolls in its own box.
+- Dark Souls Remastered: polling a target without battle AI (some NPCs, an
+  enemy while it dies) no longer shows "Target acts: … failed to read u64 at
+  0xC0 (os error 299)"; such a target just has no acts, and other act errors
+  are shown once instead of on every poll.
+
 ## 0.2.15 — 2026-12-10
 
 ### Changed

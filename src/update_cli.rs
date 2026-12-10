@@ -96,7 +96,7 @@ pub fn run(action: Action) -> Result<()> {
             Step::FetchingDependencies => {
                 println!("fetching dependencies (git CLI for gubtool-fork)…")
             }
-            Step::Building { line } => {
+            Step::Building { line, .. } => {
                 if line.trim_start().starts_with("Compiling veyveytool ")
                     || line.contains("Finished")
                     || line.contains("error")

@@ -227,6 +227,7 @@ pub fn start(game: Game) -> Result<(Client, watch::Receiver<Snapshot>)> {
                     ds1: crate::ds1_practice::Runtime::new(ds1_settings),
                     snapshot: Snapshot::default(),
                     events: events::Events::new(game),
+                    acts_error: None,
                     startup_spawn_modified: crate::startup_spawn::Settings::modified(),
                 };
                 state.snapshot.game = Some(game);
@@ -301,6 +302,8 @@ struct State {
     game: Game,
     snapshot: Snapshot,
     events: Option<events::Events>,
+    /// The last target-acts error shown (it is polled, so shown once).
+    acts_error: Option<String>,
     ds1: crate::ds1_practice::Runtime,
     ds1_destination: Option<(library::Library, usize)>,
     spawn_job: Option<SpawnJob>,
@@ -962,10 +965,18 @@ impl State {
             && let Some(target) = &mut self.snapshot.target
         {
             match self.ds1.available_acts() {
-                Ok(acts) => target.acts = acts,
-                Err(error) => self
-                    .snapshot
-                    .notify(format!("Target acts: {error:#}"), true),
+                Ok(acts) => {
+                    target.acts = acts;
+                    self.acts_error = None;
+                }
+                // Polled every tick: say it once, not on every poll.
+                Err(error) => {
+                    let message = format!("Target acts: {error:#}");
+                    if self.acts_error.as_deref() != Some(&message) {
+                        self.acts_error = Some(message.clone());
+                        self.snapshot.notify(message, true);
+                    }
+                }
             }
         }
         self.snapshot.covenant = if self.game == Game::DarkSouls2 {

@@ -22,8 +22,8 @@ pub(super) struct Updates {
     /// Whether that check listed the changelog.
     pub history: bool,
     pub installing: bool,
-    /// The latest build output line while installing.
-    pub progress: Option<String>,
+    /// The latest step (and build output line) while installing.
+    pub progress: Option<Step>,
     pub installed: Option<String>,
     /// Where the new binary was installed (restart runs this, not
     /// `current_exe()`, which points at the renamed `.old` on Linux).
@@ -84,10 +84,10 @@ impl Desktop {
         };
         self.updates.installing = true;
         self.updates.install_error = None;
-        self.updates.progress = Some("Fetching…".into());
+        self.updates.progress = Some(Step::Fetching);
         cx.notify();
         let provenance = provenance();
-        let (sender, receiver) = std::sync::mpsc::channel::<String>();
+        let (sender, receiver) = std::sync::mpsc::channel::<Step>();
         let short = commit.get(..7).unwrap_or(&commit).to_owned();
         let outcome: std::sync::Arc<std::sync::Mutex<Option<anyhow::Result<std::path::PathBuf>>>> =
             Default::default();
@@ -96,12 +96,7 @@ impl Desktop {
             .spawn(async move {
                 let result =
                     veyveytool_update::update(&provenance, &commit, &executable, &mut |step| {
-                        let _ = sender.send(match step {
-                            Step::Fetching => "Fetching…".into(),
-                            Step::FetchingDependencies => "Fetching dependencies…".into(),
-                            Step::Building { line } => line,
-                            Step::Installing => "Installing…".into(),
-                        });
+                        let _ = sender.send(step);
                     });
                 *finished.lock().unwrap_or_else(|e| e.into_inner()) = Some(result);
             })
@@ -112,9 +107,9 @@ impl Desktop {
                 cx.background_executor()
                     .timer(std::time::Duration::from_millis(250))
                     .await;
-                if let Some(line) = receiver.try_iter().last() {
+                if let Some(step) = receiver.try_iter().last() {
                     let _ = this.update(cx, |this, cx| {
-                        this.updates.progress = Some(line);
+                        this.updates.progress = Some(step);
                         cx.notify();
                     });
                 }
@@ -277,13 +272,34 @@ impl Desktop {
                         .child(muted(count)),
                 );
                 if let Some(changelog) = changelog {
-                    // The new version's CHANGELOG.md sections, rendered like notes.
-                    view = view.child(div().pt_1().max_h(px(320.)).child(
-                        gpui::component::text::TextView::markdown(
-                            "update-changelog",
-                            changelog.clone(),
-                        ),
-                    ));
+                    // The new version's CHANGELOG.md sections, rendered like
+                    // notes, in a clipped box of its own so long changelogs
+                    // scroll instead of running over the commits below.
+                    let scroll = self
+                        .scrolls
+                        .entry("update-changelog".into())
+                        .or_default()
+                        .clone();
+                    view = view.child(
+                        div()
+                            .id("update-changelog-scroll")
+                            .relative()
+                            .max_h(px(280.))
+                            .overflow_hidden()
+                            .child(
+                                div()
+                                    .id("update-changelog-body")
+                                    .max_h(px(280.))
+                                    .overflow_y_scroll()
+                                    .track_scroll(&scroll)
+                                    .pr_2()
+                                    .child(gpui::component::text::TextView::markdown(
+                                        "update-changelog",
+                                        changelog.clone(),
+                                    )),
+                            )
+                            .vertical_scrollbar(&scroll),
+                    );
                     view = view.child(card_title("Commits").text_size(px(12.)).pt_1());
                 } else if !changes.is_empty() {
                     view = view.child(card_title("What's new").text_size(px(12.)).pt_1());
@@ -355,8 +371,10 @@ impl Desktop {
                 }
             }
         }
-        if let Some(line) = &state.progress {
-            view = view.child(muted(line.clone()).text_size(px(11.)).truncate());
+        if state.installing
+            && let Some(step) = &state.progress
+        {
+            view = view.child(progress_view(step, self.appearance.accent()));
         }
         if let Some(error) = &state.install_error {
             view = view.child(
@@ -376,10 +394,17 @@ impl Desktop {
         let (text, tip, action, color): (String, String, Action, u32) = if state.installing {
             (
                 "Updating…".into(),
-                state
-                    .progress
-                    .clone()
-                    .unwrap_or_else(|| "Building the update".into()),
+                match &state.progress {
+                    Some(Step::Fetching) | None => "Downloading the new version".into(),
+                    Some(Step::FetchingDependencies) => "Fetching dependencies".into(),
+                    Some(Step::Building {
+                        compiled, total, ..
+                    }) if *total > 0 => {
+                        format!("Building · {compiled} / {total} crates")
+                    }
+                    Some(Step::Building { .. }) => "Building".into(),
+                    Some(Step::Installing) => "Installing".into(),
+                },
                 Action::Go(Destination::Settings("Updates")),
                 MUTED,
             )
@@ -460,4 +485,91 @@ impl Desktop {
             );
         Some(button.into_any_element())
     }
+}
+
+/// The steps of building and installing an update, with the current one
+/// marked and a bar for the build.
+fn progress_view(step: &Step, accent: u32) -> AnyElement {
+    let current = match step {
+        Step::Fetching => 0,
+        Step::FetchingDependencies => 1,
+        Step::Building { .. } => 2,
+        Step::Installing => 3,
+    };
+    let mut list = column().gap_1().pt_1();
+    for (index, name) in [
+        "Download the new version",
+        "Fetch dependencies",
+        "Build",
+        "Install",
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let (glyph, color) = match index.cmp(&current) {
+            std::cmp::Ordering::Less => ("check", accent),
+            std::cmp::Ordering::Equal => ("refresh", accent),
+            std::cmp::Ordering::Greater => ("refresh", MUTED),
+        };
+        let detail = match (index, step) {
+            (
+                2,
+                Step::Building {
+                    compiled, total, ..
+                },
+            ) if *total > 0 => {
+                format!("{compiled} / {total} crates")
+            }
+            _ => String::new(),
+        };
+        list = list.child(
+            row()
+                .gap_2()
+                .h(px(24.))
+                .child(if index > current {
+                    div().size(px(14.)).into_any_element()
+                } else {
+                    icon(glyph)
+                        .size(px(14.))
+                        .text_color(rgb(color))
+                        .into_any_element()
+                })
+                .child(
+                    label(name)
+                        .text_size(px(12.))
+                        .flex_1()
+                        .when(index > current, |l| l.text_color(rgb(MUTED))),
+                )
+                .child(muted(detail).text_size(px(11.))),
+        );
+    }
+    if let Step::Building {
+        line,
+        compiled,
+        total,
+    } = step
+    {
+        let fraction = if *total == 0 {
+            0.
+        } else {
+            (*compiled as f32 / *total as f32).clamp(0., 1.)
+        };
+        list = list
+            .child(
+                div()
+                    .h(px(4.))
+                    .w_full()
+                    .rounded_full()
+                    .bg(rgb(BORDER))
+                    .child(
+                        div()
+                            .h_full()
+                            .w(relative(fraction))
+                            .rounded_full()
+                            .bg(rgb(accent)),
+                    ),
+            )
+            .child(muted(line.trim().to_owned()).text_size(px(11.)).truncate());
+    }
+    list.into_any_element()
 }

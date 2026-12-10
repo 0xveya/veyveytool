@@ -24,7 +24,7 @@ fn main() -> anyhow::Result<()> {
     };
     println!("{} new commits; building {commit}", changes.len());
     let installed = update(&provenance, &commit, a[3].as_ref(), &mut |step| {
-        if let Step::Building { line } = step
+        if let Step::Building { line, .. } = step
             && (line.contains("Compiling veyveytool ") || line.contains("Finished"))
         {
             println!("  {line}");

@@ -161,9 +161,63 @@ pub fn explain(stderr: &str) -> Option<&'static str> {
          with a key, or set up a git credential helper that stores your token"
     } else if s.contains("agent refused operation") || s.contains("sign_and_send_pubkey") {
         "Your ssh-agent refused to use the key (locked or needs confirmation). Unlock it, then check again"
+    } else if s.contains("link.exe")
+        && (s.contains("not found") || s.contains("could not be found"))
+    {
+        "Rust's MSVC toolchain needs the Visual Studio Build Tools with the \"Desktop development \
+         with C++\" workload (or switch to the GNU toolchain). Install them, then update again"
+    } else if s.contains("linker `cc` not found") || s.contains("linker 'cc' not found") {
+        "No C compiler/linker was found. Install gcc or clang (on Arch: base-devel), then update again"
+    } else if s.contains("no space left on device")
+        || s.contains("not enough space on the disk")
+        || s.contains("os error 112")
+        || s.contains("os error 28")
+    {
+        "The disk is full. A build needs a few GB in the temporary folder; free some space, then \
+         update again"
+    } else if s.contains("being used by another process") || s.contains("os error 32") {
+        "A file is in use by another program (often an antivirus scan or another veyveytool). \
+         Wait a moment or close it, then update again"
+    } else if s.contains("access is denied") || s.contains("os error 5)") {
+        "Windows denied access to a file. If veyveytool is installed in a protected folder \
+         (Program Files), move it to a folder you own, or check your antivirus, then update again"
+    } else if s.contains("no default toolchain") || s.contains("rustup could not choose a version")
+    {
+        "rustup has no default Rust toolchain. Run `rustup default stable`, then update again"
     } else {
         return None;
     })
+}
+
+/// How to get Rust on this platform, for "cargo not found".
+fn rust_install_hint() -> &'static str {
+    if cfg!(windows) {
+        "Install Rust from https://rustup.rs (it also asks for the Visual Studio Build Tools), \
+         then update again"
+    } else {
+        "Install Rust with rustup (https://rustup.rs) or your package manager, or install mise, \
+         then update again"
+    }
+}
+
+/// Retry a file operation that Windows may briefly refuse while another
+/// program (an antivirus scan of the fresh binary, a closing instance) holds
+/// the file.
+fn retry_io<T>(mut op: impl FnMut() -> std::io::Result<T>) -> std::io::Result<T> {
+    let mut wait = std::time::Duration::from_millis(100);
+    for _ in 0..6 {
+        match op() {
+            Err(error)
+                if error.kind() == std::io::ErrorKind::PermissionDenied
+                    || error.raw_os_error() == Some(32) =>
+            {
+                std::thread::sleep(wait);
+                wait *= 2;
+            }
+            other => return other,
+        }
+    }
+    op()
 }
 
 /// Never block on a password or host-key prompt. The user's own SSH setup
@@ -229,8 +283,19 @@ pub fn cache_dir() -> Result<PathBuf> {
 /// Clones or fetches `remote` into `dir` and returns the fetched branch head.
 fn sync_clone(dir: &Path, remote: &str, branch: &str) -> Result<String> {
     if dir.join(".git").is_dir() {
-        git(Some(dir), &["remote", "set-url", "--", "origin", remote])?;
-        git(Some(dir), &["fetch", "--quiet", "origin", branch])?;
+        let updated = git(Some(dir), &["remote", "set-url", "--", "origin", remote])
+            .and_then(|_| git(Some(dir), &["fetch", "--quiet", "origin", branch]));
+        if let Err(error) = updated {
+            // Network and access problems are reported as they are; anything
+            // else means the update's own clone is damaged (an interrupted
+            // fetch, a half-deleted folder): clone it again once.
+            if explain(&format!("{error:#}")).is_some() {
+                return Err(error);
+            }
+            std::fs::remove_dir_all(dir)
+                .with_context(|| format!("Remove the damaged update clone {}", dir.display()))?;
+            return sync_clone(dir, remote, branch);
+        }
     } else {
         if let Some(parent) = dir.parent() {
             std::fs::create_dir_all(parent)?;
@@ -358,14 +423,60 @@ pub fn package_version(manifest: &str) -> Option<String> {
 }
 
 /// Progress messages from [`update`].
+#[derive(Clone, Debug)]
 pub enum Step {
     Fetching,
     /// `cargo fetch` of crates and git dependencies.
     FetchingDependencies,
+    /// A line of build output; `compiled` crates of about `total` are done.
     Building {
         line: String,
+        compiled: usize,
+        total: usize,
     },
     Installing,
+}
+
+/// A temporary build directory, removed when dropped (also on failure), so
+/// an update leaves nothing behind but the installed binary.
+struct TempTarget(PathBuf);
+
+impl TempTarget {
+    fn new(commit: &str) -> Result<Self> {
+        let temp = std::env::temp_dir();
+        // Builds an earlier update left after a crash or power loss (only one
+        // update runs at a time: the caller holds the update lock).
+        if let Ok(entries) = std::fs::read_dir(&temp) {
+            for entry in entries.flatten() {
+                if entry
+                    .file_name()
+                    .to_string_lossy()
+                    .starts_with("vt-update-")
+                {
+                    let _ = std::fs::remove_dir_all(entry.path());
+                }
+            }
+        }
+        // Short, so deep build paths stay under Windows' path limits.
+        let path = temp.join(format!("vt-update-{}", commit.get(..8).unwrap_or(commit)));
+        let _ = std::fs::remove_dir_all(&path);
+        std::fs::create_dir_all(&path)
+            .with_context(|| format!("Create the build folder {}", path.display()))?;
+        Ok(Self(path))
+    }
+}
+
+impl Drop for TempTarget {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.0);
+    }
+}
+
+/// Roughly how many crates a build compiles: the packages in `Cargo.lock`.
+fn crate_count(dir: &Path) -> usize {
+    std::fs::read_to_string(dir.join("Cargo.lock"))
+        .map(|lock| lock.matches("[[package]]").count())
+        .unwrap_or(0)
 }
 
 /// Builds `commit` in the cache clone and replaces `executable` with the result.
@@ -406,28 +517,90 @@ pub fn update(
     )
     .with_context(|| format!("{commit} is not newer than this build"))?;
     git(Some(&dir), &["checkout", "--quiet", "--detach", commit])?;
+    // Earlier versions kept build output in the update clone; it is not reused.
+    let _ = std::fs::remove_dir_all(dir.join("target"));
+    preflight(&dir)?;
     fetch_dependencies(&dir, progress)?;
-    let built = build(&dir, progress)?;
+    // Compile in a temporary folder that is deleted afterwards, success or not.
+    let target = TempTarget::new(commit)?;
+    let built = build(&dir, &target.0, progress)?;
     progress(Step::Installing);
     install(&built, executable)?;
+    drop(target);
     Ok(executable.to_owned())
 }
 
-/// `cargo`, through mise when the checkout uses it.
-fn cargo(dir: &Path) -> Command {
-    let mise = dir.join("mise.toml").is_file()
+/// Whether to run cargo through mise: the checkout uses it, mise is
+/// installed, and `mise x -- cargo` actually works (a broken or partial mise
+/// setup falls back to the system cargo instead of failing the update).
+fn use_mise(dir: &Path) -> bool {
+    if !dir.join("mise.toml").is_file() {
+        return false;
+    }
+    // Trust the update clone's config like the user's own checkout.
+    let trusted = quiet_command("mise")
+        .args(["trust", "-q"])
+        .current_dir(dir)
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .status()
+        .is_ok_and(|s| s.success());
+    trusted
         && quiet_command("mise")
-            .arg("--version")
+            .args(["x", "--", "cargo", "--version"])
+            .current_dir(dir)
+            .stdin(Stdio::null())
             .stdout(Stdio::null())
             .stderr(Stdio::null())
             .status()
-            .is_ok_and(|s| s.success());
+            .is_ok_and(|s| s.success())
+}
+
+/// Make sure a working cargo is there before the long download and build.
+fn preflight(dir: &Path) -> Result<()> {
+    let mut version = cargo(dir);
+    version
+        .arg("--version")
+        .stdout(Stdio::null())
+        .stderr(Stdio::piped());
+    match version.output() {
+        Ok(output) if output.status.success() => Ok(()),
+        Ok(output) => {
+            let stderr = String::from_utf8_lossy(&output.stderr);
+            match explain(&stderr) {
+                Some(help) => bail!("cargo doesn't work: {help}"),
+                None => bail!(
+                    "cargo doesn't work ({}). {}",
+                    stderr.trim(),
+                    rust_install_hint()
+                ),
+            }
+        }
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
+            bail!(
+                "Rust (cargo) isn't installed or not on PATH. {}",
+                rust_install_hint()
+            )
+        }
+        Err(error) => Err(error).context("Run cargo"),
+    }
+}
+
+/// `cargo`, through mise when the checkout uses it and mise works.
+fn cargo(dir: &Path) -> Command {
+    static MISE: std::sync::Mutex<Option<(PathBuf, bool)>> = std::sync::Mutex::new(None);
+    let mise = {
+        let mut cached = MISE.lock().unwrap_or_else(|e| e.into_inner());
+        match &*cached {
+            Some((cached_dir, mise)) if cached_dir == dir => *mise,
+            _ => {
+                let mise = use_mise(dir);
+                *cached = Some((dir.to_owned(), mise));
+                mise
+            }
+        }
+    };
     let mut command = if mise {
-        // Trust the update clone's config like the user's own checkout.
-        let _ = quiet_command("mise")
-            .args(["trust", "-q"])
-            .current_dir(dir)
-            .status();
         let mut c = quiet_command("mise");
         c.args(["x", "--", "cargo"]);
         c
@@ -474,14 +647,15 @@ fn fetch_dependencies(dir: &Path, progress: &mut dyn FnMut(Step)) -> Result<()> 
 }
 
 /// `cargo build --release --locked`, through mise when the checkout uses it.
-fn build(dir: &Path, progress: &mut dyn FnMut(Step)) -> Result<PathBuf> {
+fn build(dir: &Path, target: &Path, progress: &mut dyn FnMut(Step)) -> Result<PathBuf> {
     let mut command = cargo(dir);
     // The output directory is ours, so a stray CARGO_TARGET_DIR can't make us
     // install an older artifact; private git dependencies use the user's git.
-    let target = dir.join("target");
+    let total = crate_count(dir);
+    let mut compiled = 0;
     command
         .args(["build", "--release", "--locked"])
-        .env("CARGO_TARGET_DIR", &target)
+        .env("CARGO_TARGET_DIR", target)
         .stdout(Stdio::null())
         .stderr(Stdio::piped());
     // Whatever was built before must not pass for this build's output.
@@ -500,7 +674,15 @@ fn build(dir: &Path, progress: &mut dyn FnMut(Step)) -> Result<PathBuf> {
     use std::io::BufRead;
     for line in std::io::BufReader::new(stderr).lines() {
         let line = line?;
-        progress(Step::Building { line: line.clone() });
+        let trimmed = line.trim_start();
+        if trimmed.starts_with("Compiling ") || trimmed.starts_with("Fresh ") {
+            compiled += 1;
+        }
+        progress(Step::Building {
+            line: line.clone(),
+            compiled,
+            total: total.max(compiled),
+        });
         if tail.len() == 20 {
             tail.pop_front();
         }
@@ -508,10 +690,13 @@ fn build(dir: &Path, progress: &mut dyn FnMut(Step)) -> Result<PathBuf> {
     }
     let status = child.wait()?;
     if !status.success() {
-        bail!(
-            "The build failed; the installed version is unchanged:\n{}",
-            tail.into_iter().collect::<Vec<_>>().join("\n")
-        );
+        let tail = tail.into_iter().collect::<Vec<_>>().join("\n");
+        match explain(&tail) {
+            Some(help) => {
+                bail!("The build failed; the installed version is unchanged. {help}\n{tail}")
+            }
+            None => bail!("The build failed; the installed version is unchanged:\n{tail}"),
+        }
     }
     ensure!(built.is_file(), "The build produced no {}", built.display());
     Ok(built)
@@ -529,23 +714,33 @@ pub fn install(built: &Path, executable: &Path) -> Result<()> {
         executable.display()
     );
     let staged = executable.with_extension("new");
-    std::fs::copy(built, &staged)
+    let _ = std::fs::remove_file(&staged);
+    retry_io(|| std::fs::copy(built, &staged))
         .with_context(|| format!("Copy the new build to {}", staged.display()))?;
-    std::fs::File::open(&staged)?.sync_all()?;
+    retry_io(|| std::fs::File::open(&staged)?.sync_all())?;
     #[cfg(unix)]
     {
         use std::os::unix::fs::PermissionsExt;
         std::fs::set_permissions(&staged, std::fs::Permissions::from_mode(0o755))?;
     }
+    let mut backup = backup;
     if executable.exists() {
-        // A running executable can be renamed (Unix and Windows), not overwritten on Windows.
-        let _ = std::fs::remove_file(&backup);
-        std::fs::rename(executable, &backup)
+        // A running executable can be renamed (Unix and Windows), not
+        // overwritten on Windows. An older backup that is still running
+        // (Windows won't delete it) gets left alone under its name.
+        if backup.exists() && std::fs::remove_file(&backup).is_err() {
+            let stamp = std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map_or(0, |d| d.as_secs());
+            backup = executable.with_extension(format!("old-{stamp}"));
+        }
+        retry_io(|| std::fs::rename(executable, &backup))
             .with_context(|| format!("Move the current binary to {}", backup.display()))?;
     }
-    if let Err(error) = std::fs::rename(&staged, executable) {
+    if let Err(error) = retry_io(|| std::fs::rename(&staged, executable)) {
         // Put the old one back so the install keeps working.
         let _ = std::fs::rename(&backup, executable);
+        let _ = std::fs::remove_file(&staged);
         return Err(error).with_context(|| format!("Install {}", executable.display()));
     }
     Ok(())
@@ -554,6 +749,46 @@ pub fn install(built: &Path, executable: &Path) -> Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn explains_build_and_os_failures() {
+        for (text, needle) in [
+            ("error: linker `link.exe` not found", "Build Tools"),
+            ("error: linker `cc` not found", "C compiler"),
+            ("No space left on device (os error 28)", "disk is full"),
+            (
+                "The process cannot access the file because it is being used by another process. (os error 32)",
+                "in use",
+            ),
+            ("Access is denied. (os error 5)", "denied access"),
+            (
+                "error: rustup could not choose a version of cargo to run",
+                "rustup default stable",
+            ),
+        ] {
+            let help = explain(text).unwrap_or_else(|| panic!("no help for {text:?}"));
+            assert!(help.contains(needle), "{text:?} -> {help}");
+        }
+        assert!(explain("error[E0308]: mismatched types").is_none());
+    }
+
+    #[test]
+    fn install_replaces_the_previous_backup() {
+        let dir = tempfile::tempdir().unwrap();
+        let exe = dir.path().join("veyveytool");
+        let built = dir.path().join("built");
+        std::fs::write(&exe, b"old").unwrap();
+        std::fs::write(&built, b"new").unwrap();
+        install(&built, &exe).unwrap();
+        assert_eq!(std::fs::read(&exe).unwrap(), b"new");
+        assert_eq!(std::fs::read(exe.with_extension("old")).unwrap(), b"old");
+        // Again: the previous backup is replaced, no staging file is left.
+        std::fs::write(&built, b"newer").unwrap();
+        install(&built, &exe).unwrap();
+        assert_eq!(std::fs::read(&exe).unwrap(), b"newer");
+        assert_eq!(std::fs::read(exe.with_extension("old")).unwrap(), b"new");
+        assert!(!exe.with_extension("new").exists());
+    }
 
     fn run(dir: &Path, args: &[&str]) {
         let status = quiet_command("git")
