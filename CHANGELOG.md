@@ -4,6 +4,21 @@ What changed, newest first. veyveytool uses [ZeroVer](https://0ver.org):
 versions stay `0.MINOR.PATCH`. Settings → Updates lists the individual commits
 since your build.
 
+## 0.2.15 — 2026-12-10
+
+### Changed
+- Dark Souls Remastered target practice locks on faster: the virtual keyboard
+  is created once instead of for every press, and with "Practice locks on
+  with a virtual gamepad" the gamepad is set up in the background as soon as
+  the option is on, so the first lock-on no longer waits about 4 seconds.
+- Focusing the game picks the copy veyveytool is attached to when two are
+  running.
+
+### Fixed
+- A key or gamepad button pressed by veyveytool is always released, even if
+  something fails while it is held. On Windows, a key press the system
+  blocks (a game running as administrator) is reported instead of ignored.
+
 ## 0.2.14 — 2026-12-10
 
 ### Fixed

@@ -532,10 +532,19 @@ pub fn focus_self() -> Result<()> {
 
 /// Focus the game's window: niri and Hyprland on Linux.
 fn focus(game: Game) -> Result<Value> {
-    let pid = connection::scan()
-        .into_iter()
-        .find(|p| p.game == game)
-        .map(|p| p.pid)
+    // The process veyveytool is attached to, when that is this game: with
+    // two copies running, the first one found may not be the right one.
+    let attached = (gubtool_bindings::attached::game().ok() == Some(game))
+        .then(|| gubtool_bindings::attached::pid().ok())
+        .flatten()
+        .map(|pid| pid.as_u32());
+    let pid = attached
+        .or_else(|| {
+            connection::scan()
+                .into_iter()
+                .find(|p| p.game == game)
+                .map(|p| p.pid)
+        })
         .with_context(|| format!("{game} is not running"))?;
     let title_hint = match game {
         Game::DarkSouls1 => "dark souls",

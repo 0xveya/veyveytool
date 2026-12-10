@@ -125,22 +125,78 @@ fn linux_code(scancode: u16, extended: bool) -> u16 {
     }
 }
 
-/// Press each step in order on a fresh virtual keyboard.
-pub fn send(presses: &[Press]) -> Result<()> {
-    #[cfg(target_os = "linux")]
-    {
-        use evdev::{AttributeSet, EventType, InputEvent, KeyCode, uinput::VirtualDevice};
+/// Runs `release` when dropped unless `done` was called, so a key or
+/// button pressed down is let go even when something fails or panics before
+/// the normal release.
+struct Release<F: FnMut()> {
+    release: Option<F>,
+}
+
+impl<F: FnMut()> Release<F> {
+    fn new(release: F) -> Self {
+        Self {
+            release: Some(release),
+        }
+    }
+    fn done(mut self) {
+        self.release = None;
+    }
+}
+
+impl<F: FnMut()> Drop for Release<F> {
+    fn drop(&mut self) {
+        if let Some(release) = &mut self.release {
+            release();
+        }
+    }
+}
+
+#[cfg(target_os = "linux")]
+mod keyboard {
+    use super::*;
+    use evdev::{AttributeSet, KeyCode, uinput::VirtualDevice};
+    use std::sync::{Mutex, OnceLock};
+
+    static DEVICE: OnceLock<Mutex<VirtualDevice>> = OnceLock::new();
+
+    /// The process's virtual keyboard, created once (the compositor needs a
+    /// moment to pick up a new keyboard, so only the first use waits).
+    pub(super) fn device() -> Result<&'static Mutex<VirtualDevice>> {
+        if let Some(device) = DEVICE.get() {
+            return Ok(device);
+        }
         let mut keys = AttributeSet::<KeyCode>::new();
         for (_, scancode, extended) in KEYS {
             keys.insert(KeyCode::new(linux_code(*scancode, *extended)));
         }
-        let mut device = VirtualDevice::builder()
+        let device = VirtualDevice::builder()
             .context("Open /dev/uinput (join the uinput or input group)")?
             .name("veyveytool agent keyboard")
             .with_keys(&keys)?
             .build()?;
-        // Give the compositor time to pick up the new keyboard.
         std::thread::sleep(Duration::from_millis(600));
+        Ok(DEVICE.get_or_init(|| Mutex::new(device)))
+    }
+}
+
+/// Create the virtual keyboard now (Linux), so the first real key press
+/// doesn't wait for the compositor. Other platforms need nothing.
+pub fn prepare_keyboard() -> Result<()> {
+    #[cfg(target_os = "linux")]
+    keyboard::device()?;
+    Ok(())
+}
+
+/// Press each step in order on the virtual keyboard (Linux) or with
+/// `SendInput` (Windows). Keys pressed down are always released again.
+pub fn send(presses: &[Press]) -> Result<()> {
+    #[cfg(target_os = "linux")]
+    {
+        use evdev::{EventType, InputEvent};
+        let device = keyboard::device()?;
+        let mut device = device
+            .lock()
+            .map_err(|_| anyhow::anyhow!("keyboard lock poisoned"))?;
         for press in presses {
             let event = |value| {
                 press
@@ -150,7 +206,12 @@ pub fn send(presses: &[Press]) -> Result<()> {
                     .collect::<Vec<_>>()
             };
             device.emit(&event(1))?;
+            let device = &mut *device;
+            let release = Release::new(|| {
+                let _ = device.emit(&event(0));
+            });
             std::thread::sleep(press.hold);
+            release.done();
             device.emit(&event(0))?;
             std::thread::sleep(Duration::from_millis(80));
         }
@@ -182,18 +243,30 @@ pub fn send(presses: &[Press]) -> Result<()> {
                 })
                 .collect();
             // SAFETY: `inputs` is a valid array of INPUT structures.
-            unsafe {
+            let sent = unsafe {
                 SendInput(
                     inputs.len() as u32,
                     inputs.as_ptr(),
                     std::mem::size_of::<INPUT>() as i32,
                 )
-            }
+            };
+            sent as usize == inputs.len()
         };
         for press in presses {
-            send(press, false);
+            // The key-up goes out even when the key-down was (partly) blocked.
+            let release = Release::new(|| {
+                send(press, true);
+            });
+            if !send(press, false) {
+                drop(release);
+                anyhow::bail!(
+                    "Windows blocked the key press (a game running as administrator only \
+                     accepts input from programs that also run as administrator)"
+                );
+            }
             std::thread::sleep(press.hold);
-            send(press, true);
+            release.done();
+            anyhow::ensure!(send(press, true), "Windows blocked the key release");
             std::thread::sleep(Duration::from_millis(80));
         }
         Ok(())
@@ -208,6 +281,21 @@ pub fn send(presses: &[Press]) -> Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn release_runs_unless_done() {
+        let released = std::cell::Cell::new(0);
+        drop(Release::new(|| released.set(released.get() + 1)));
+        assert_eq!(released.get(), 1, "dropped early: released");
+        Release::new(|| released.set(released.get() + 1)).done();
+        assert_eq!(released.get(), 1, "normal path releases itself");
+        let caught = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            let _held = Release::new(|| released.set(released.get() + 1));
+            panic!("interrupted while holding");
+        }));
+        assert!(caught.is_err());
+        assert_eq!(released.get(), 2, "released while unwinding");
+    }
 
     #[test]
     fn key_steps_parse_holds_and_chords() {
@@ -364,6 +452,12 @@ mod pad {
         }]
     }
 
+    /// Create the virtual gamepad now (it takes about 4 s before games see
+    /// it), so a later press doesn't wait.
+    pub fn prepare() -> Result<()> {
+        device().map(|_| ())
+    }
+
     pub fn send(presses: &[PadPress]) -> Result<()> {
         let device = device()?;
         let mut device = device
@@ -372,17 +466,36 @@ mod pad {
         for press in presses {
             let down: Vec<InputEvent> =
                 press.buttons.iter().flat_map(|b| events(b, true)).collect();
-            device.emit(&down)?;
-            std::thread::sleep(press.hold);
             let up: Vec<InputEvent> = press
                 .buttons
                 .iter()
                 .flat_map(|b| events(b, false))
                 .collect();
+            device.emit(&down)?;
+            let device = &mut *device;
+            // Buttons are let go even if the hold is interrupted.
+            let release = super::Release::new(|| {
+                let _ = device.emit(&up);
+            });
+            std::thread::sleep(press.hold);
+            release.done();
             device.emit(&up)?;
             std::thread::sleep(Duration::from_millis(80));
         }
         Ok(())
+    }
+}
+
+/// Create the virtual gamepad in advance (Linux), so the first press does
+/// not wait the ~4 s games need to notice a new controller.
+pub fn prepare_pad() -> Result<()> {
+    #[cfg(target_os = "linux")]
+    {
+        pad::prepare()
+    }
+    #[cfg(not(target_os = "linux"))]
+    {
+        anyhow::bail!("The virtual gamepad is Linux-only")
     }
 }
 

@@ -331,6 +331,9 @@ pub struct Runtime {
 impl Runtime {
     pub fn new(mut settings: Settings) -> Self {
         settings.sticky_flags.remove("disable-events");
+        if settings.gamepad_lock_on {
+            prepare_lock_on_pad();
+        }
         Self {
             settings,
             session: Session::default(),
@@ -453,6 +456,10 @@ impl Runtime {
                 self.settings = settings;
                 if matches!(preference, Preference::VisibleDarkAreas) {
                     self.pending_visible = Some(self.settings.visible_dark_areas);
+                }
+                if matches!(preference, Preference::GamepadLockOn) && self.settings.gamepad_lock_on
+                {
+                    prepare_lock_on_pad();
                 }
             }
             Action::WarpSelected => anyhow::bail!("Choose a destination in Travel first"),
@@ -727,6 +734,18 @@ impl Runtime {
         }
         Ok(())
     }
+}
+
+/// Create the virtual gamepad in the background: games need about 4 s to
+/// notice a new controller, which would otherwise stall the first lock-on.
+fn prepare_lock_on_pad() {
+    let _ = std::thread::Builder::new()
+        .name("veyveytool-pad".into())
+        .spawn(|| {
+            if let Err(error) = crate::input::prepare_pad() {
+                eprintln!("Prepare the virtual gamepad: {error:#}");
+            }
+        });
 }
 
 #[cfg(test)]
