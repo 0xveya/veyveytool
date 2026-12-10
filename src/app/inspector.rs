@@ -304,14 +304,11 @@ impl Desktop {
         if let Some(new) = self.inspector.note.and_then(|id| map.get(&id).copied()) {
             self.inspector.note = Some(new);
         }
-        for (&old, &new) in &map {
+        for &old in map.keys() {
             // Its editor sends edits to the old id; the next render builds a
             // new one from the (already edited) note.
             self.inspector.body.remove(&old);
             self.inspector.inputs.remove(&format!("title-{old}"));
-            if self.note_previews.remove(&format!("strategy-{old}")) {
-                self.note_previews.insert(format!("strategy-{new}"));
-            }
         }
     }
 
@@ -2789,60 +2786,52 @@ impl Desktop {
             );
         }
         let state = self.inspector.body[&id].state.clone();
-        let key = format!("strategy-{id}");
-        let preview = self.note_previews.contains(&key);
-        let toggle = row()
-            .gap_1()
-            .child(div().flex_1())
-            .children(self.save_indicator(super::saver::SaveTarget::StrategyNotes))
-            .child(
-                self.button(
-                    format!("note-preview-{id}"),
-                    if preview { "Edit" } else { "Preview" },
-                    Action::ToggleNotePreview(key),
-                    true,
-                    cx,
-                )
-                .ghost()
-                .xsmall(),
-            );
-        if preview {
+        let mode = self.note_mode;
+        let toggle = self.note_toolbar(
+            &format!("strategy-{id}"),
+            super::saver::SaveTarget::StrategyNotes,
+            None,
+            cx,
+        );
+        let preview = mode.rendered().then(|| {
             let text = state.read(cx).value().to_string();
             let markdown = super::saver::markdown_with_links(&text, |inner| {
                 veyveytool_notes::references(&format!("[[{inner}]]"))
                     .first()
                     .map(|r| r.label())
             });
-            return column()
-                .gap_1()
-                .child(toggle)
-                .child(if text.trim().is_empty() {
-                    muted("Nothing written yet").into_any_element()
-                } else {
-                    gpui::component::text::TextView::markdown(
-                        SharedString::from(format!("note-md-{id}")),
-                        markdown,
-                    )
-                    .into_any_element()
+            if text.trim().is_empty() {
+                muted("Nothing written yet").into_any_element()
+            } else {
+                gpui::component::text::TextView::markdown(
+                    SharedString::from(format!("note-md-{id}")),
+                    markdown,
+                )
+                .into_any_element()
+            }
+        });
+        let editor = mode.editor().then(|| {
+            let desktop = cx.entity().downgrade();
+            gpui::component::input::Textarea::new(&state)
+                .token(|token, _, _| {
+                    gpui::component::input::InputToken::new(token).text_color(rgb(ATTACK))
                 })
-                .into_any_element();
-        }
-        let desktop = cx.entity().downgrade();
-        let editor = gpui::component::input::Textarea::new(&state)
-            .token(|token, _, _| {
-                gpui::component::input::InputToken::new(token).text_color(rgb(ATTACK))
-            })
-            .on_token_click(move |event, window, cx| {
-                let token = event.token().id().to_string();
-                if let Some(desktop) = desktop.upgrade() {
-                    desktop.update(cx, |this, cx| this.open_reference(id, &token, window, cx));
-                }
-            })
-            .h(px(150.));
+                .on_token_click(move |event, window, cx| {
+                    let token = event.token().id().to_string();
+                    if let Some(desktop) = desktop.upgrade() {
+                        desktop.update(cx, |this, cx| this.open_reference(id, &token, window, cx));
+                    }
+                })
+                .h(px(150.))
+        });
         column()
             .gap_1()
             .child(toggle)
-            .child(editor)
+            .children(editor)
+            .when(mode == super::saver::NoteMode::Live, |s| {
+                s.child(div().h(px(1.)).my_1().bg(rgb(DIVIDER)))
+            })
+            .children(preview)
             .into_any_element()
     }
 

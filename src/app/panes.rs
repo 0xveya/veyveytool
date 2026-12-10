@@ -2381,9 +2381,8 @@ impl Desktop {
             );
         }
         let state = self.notes[&id].state.clone();
-        let key = format!("workspace-{id}");
-        let preview = self.note_previews.contains(&key);
-        let content = if preview {
+        let mode = self.note_mode;
+        let preview = mode.rendered().then(|| {
             let text = state.read(cx).value().to_string();
             let games = self.note_games(id);
             let names: std::collections::HashMap<String, String> = self
@@ -2403,7 +2402,6 @@ impl Desktop {
                 .id(SharedString::from(format!("notes-preview-{id}")))
                 .size_full()
                 .px_2()
-                .pr(px(64.))
                 .overflow_y_scroll()
                 .track_scroll(&scroll)
                 .vertical_scrollbar(&scroll)
@@ -2417,51 +2415,52 @@ impl Desktop {
                     .into_any_element()
                 })
                 .into_any_element()
-        } else {
+        });
+        let editor = mode.editor().then(|| {
             self.note_editor(&state, cx)
                 .h_full()
                 .appearance(false)
                 .into_any_element()
+        });
+        let link = mode.editor().then(|| {
+            self.icon_button(
+                format!("notes-link-{id}"),
+                "add",
+                "Insert a [[link]] to a place, boss or item",
+                Action::PickLink(super::map::LinkTarget::Workspace(id)),
+                true,
+                cx,
+            )
+            .small()
+            .into_any_element()
+        });
+        let content = match (editor, preview) {
+            (Some(editor), Some(preview)) => column()
+                .size_full()
+                .child(div().flex_1().min_h_0().child(editor))
+                .child(div().h(px(1.)).mx_2().my_1().flex_shrink_0().bg(rgb(DIVIDER)))
+                .child(div().flex_1().min_h_0().child(preview))
+                .into_any_element(),
+            (Some(only), None) | (None, Some(only)) => only,
+            (None, None) => div().into_any_element(),
         };
-        let body = div()
-            .relative()
+        let body = column()
             .flex_1()
             .min_h_0()
             .px_1()
-            .py_2()
-            .child(content)
+            .pt_1()
+            .pb_2()
+            .gap_1()
             .child(
-                row()
-                    .absolute()
-                    .top(px(6.))
-                    .right(px(6.))
-                    .gap_1()
-                    .children(self.save_indicator(super::saver::SaveTarget::Workspaces))
-                    .child(
-                        self.button(
-                            format!("notes-preview-toggle-{id}"),
-                            if preview { "Edit" } else { "Preview" },
-                            Action::ToggleNotePreview(key),
-                            true,
-                            cx,
-                        )
-                        .ghost()
-                        .small(),
-                    )
-                    .when(!preview, |row| {
-                        row.child(
-                            self.icon_button(
-                                format!("notes-link-{id}"),
-                                "add",
-                                "Insert a [[link]] to a place, boss or item",
-                                Action::PickLink(super::map::LinkTarget::Workspace(id)),
-                                true,
-                                cx,
-                            )
-                            .small(),
-                        )
-                    }),
+                self.note_toolbar(
+                    &format!("workspace-{id}"),
+                    super::saver::SaveTarget::Workspaces,
+                    link,
+                    cx,
+                )
+                .px_1(),
             )
+            .child(div().flex_1().min_h_0().child(content))
             .into_any_element();
         self.pane_frame(
             Scope::Custom(id),

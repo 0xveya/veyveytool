@@ -44,6 +44,46 @@ pub(super) fn load_stored() -> anyhow::Result<Stored> {
     })
 }
 
+/// How notes editors show Markdown, after Obsidian's views.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(super) enum NoteMode {
+    /// Rendered only.
+    Read,
+    /// The editor with the rendered note under it, updating as you type.
+    Live,
+    /// The editor only.
+    #[default]
+    Source,
+}
+
+impl NoteMode {
+    pub(super) const ALL: [Self; 3] = [Self::Read, Self::Live, Self::Source];
+
+    fn label(self) -> &'static str {
+        match self {
+            Self::Read => "Read",
+            Self::Live => "Live",
+            Self::Source => "Source",
+        }
+    }
+
+    fn tip(self) -> &'static str {
+        match self {
+            Self::Read => "Reading view: the rendered note",
+            Self::Live => "Live preview: edit with the rendered note below",
+            Self::Source => "Source: just the Markdown",
+        }
+    }
+
+    pub(super) fn editor(self) -> bool {
+        self != Self::Read
+    }
+
+    pub(super) fn rendered(self) -> bool {
+        self != Self::Source
+    }
+}
+
 impl SaveTarget {
     fn what(self) -> &'static str {
         match self {
@@ -378,29 +418,59 @@ impl Desktop {
         self.quit_now(cx)
     }
 
-    /// A small "Saving…" / "Saved" / "Not saved" label for a pane header.
+    /// "Not saved" (with the reason on hover) when a background save failed.
+    /// Saving itself is automatic, so success shows nothing.
     pub(super) fn save_indicator(&self, target: SaveTarget) -> Option<AnyElement> {
-        let (text, color, tip) = match self.save_state(target) {
-            SaveState::Idle => return None,
-            SaveState::Saving => ("Saving…", MUTED, None),
-            SaveState::Saved => ("Saved", MUTED, None),
-            SaveState::Failed(error) => ("Not saved", 0xf85149, Some(error)),
+        let SaveState::Failed(error) = self.save_state(target) else {
+            return None;
         };
-        let label = div()
-            .id(SharedString::from(format!("save-state-{target:?}")))
-            .flex_shrink_0()
-            .text_size(px(11.))
-            .text_color(rgb(color))
-            .child(text);
         Some(
-            match tip {
-                Some(tip) => label.tooltip(move |window, cx| {
-                    gpui::component::tooltip::Tooltip::new(tip.clone()).build(window, cx)
-                }),
-                None => label,
-            }
-            .into_any_element(),
+            div()
+                .id(SharedString::from(format!("save-state-{target:?}")))
+                .flex_shrink_0()
+                .text_size(px(11.))
+                .text_color(rgb(0xf85149))
+                .child("Not saved")
+                .tooltip(move |window, cx| {
+                    gpui::component::tooltip::Tooltip::new(error.clone()).build(window, cx)
+                })
+                .into_any_element(),
         )
+    }
+
+    /// Read / Live / Source switch for a notes editor, plus the failed-save
+    /// label and any extra buttons, as one row above the note.
+    pub(super) fn note_toolbar(
+        &self,
+        id: &str,
+        target: SaveTarget,
+        extra: Option<AnyElement>,
+        cx: &mut Context<Self>,
+    ) -> Div {
+        let mut modes = row().gap_0p5();
+        for mode in NoteMode::ALL {
+            modes = modes.child(
+                self.button(
+                    format!("note-mode-{id}-{mode:?}"),
+                    mode.label(),
+                    Action::NoteMode(mode),
+                    true,
+                    cx,
+                )
+                .ghost()
+                .xsmall()
+                .selected(self.note_mode == mode)
+                .tooltip(mode.tip()),
+            );
+        }
+        row()
+            .h(px(28.))
+            .gap_1()
+            .flex_shrink_0()
+            .child(modes)
+            .child(div().flex_1())
+            .children(self.save_indicator(target))
+            .children(extra)
     }
 }
 

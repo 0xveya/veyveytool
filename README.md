@@ -163,7 +163,7 @@ arrangement under a name, applies a saved one, resets to the default, and
 copies or pastes a layout share code.
 
 **Workspaces** are your own views built from any panes, from any feature and
-game, plus a free-form **Notes** pane (Markdown, with **Preview**; it saves as
+game, plus a free-form **Notes** pane (Markdown, with Read / Live / Source views; it saves as
 you type and the app waits for pending saves before it closes). Right-click a
 workspace in the sidebar to **Rename** or **Delete** it. Create one with **+** in the sidebar,
 add panes from **Add pane** or the search button next to it (a fuzzy picker:
@@ -302,9 +302,10 @@ with exported notes.
   `[[boss:c2240]]`, `[[image:1]]` and `[[video:1@1:23]]`; links are clickable and
   count as attachments. Add images (path, or paste from the clipboard) and
   videos (URL or file, with a start time; local files open in mpv when
-  available). Notes are Markdown: **Preview** renders them (links show by
-  name) and **Edit** goes back; they save in the background as you type
-  (Saving… / Saved, or Not saved with the reason). The copy button exports a
+  available). Notes are Markdown with Obsidian-style views: **Read** (rendered,
+  links show by name), **Live** (the editor with the rendered note below) and
+  **Source**. They save in the background as you type; "Not saved" appears
+  with the reason if a save fails. The copy button exports a
   JSON bundle with images embedded and copies its path; the paste button
   imports a bundle path or JSON from the clipboard. Notes, symbol names and
   act names live in `data.sqlite` in the data folder (`~/.local/share/veyveytool`

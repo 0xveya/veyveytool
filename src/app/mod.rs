@@ -168,7 +168,7 @@ enum Action {
     /// Open a workspace with its name selected for typing.
     RenameCustom(u64),
     /// Switch a note editor between editing and its Markdown preview.
-    ToggleNotePreview(String),
+    NoteMode(saver::NoteMode),
     CheckUpdates,
     InstallUpdate(String),
     RestartApp,
@@ -369,8 +369,8 @@ pub(super) struct Desktop {
         std::rc::Rc<std::cell::Cell<Option<(panes::Scope, veyveytool_core::custom::Slot)>>>,
     notes: HashMap<u64, NotesEntry>,
     savers: std::collections::HashMap<saver::SaveTarget, saver::Saver>,
-    /// Note editors showing their Markdown preview (keys like "workspace-3").
-    note_previews: std::collections::HashSet<String>,
+    /// How every notes editor shows Markdown (Obsidian-style).
+    note_mode: saver::NoteMode,
     /// The window asked to close and waits for pending saves before quitting.
     quitting: bool,
     updates: updates::Updates,
@@ -743,7 +743,7 @@ impl Desktop {
             zoom_timer: std::rc::Rc::new(std::cell::Cell::new(None)),
             notes: HashMap::new(),
             savers: Default::default(),
-            note_previews: Default::default(),
+            note_mode: Default::default(),
             quitting: false,
             updates: Default::default(),
             restart_into: None,
@@ -1418,11 +1418,7 @@ impl Desktop {
                 })
                 .detach();
             }
-            Action::ToggleNotePreview(key) => {
-                if !self.note_previews.remove(&key) {
-                    self.note_previews.insert(key);
-                }
-            }
+            Action::NoteMode(mode) => self.note_mode = mode,
             Action::RenameCustom(id) => {
                 self.action(Action::OpenCustom(id), window, cx);
                 self.focus_field(Field::WorkspaceName(id), window, cx);

@@ -4,6 +4,16 @@ What changed, newest first. veyveytool uses [ZeroVer](https://0ver.org):
 versions stay `0.MINOR.PATCH`. Settings → Updates lists the individual commits
 since your build.
 
+## 0.2.5 — 2026-12-10
+
+### Changed
+- Notes have **Read / Live / Source** views, like Obsidian: Read shows the
+  rendered note, Live shows the editor with the rendered note below it as you
+  type, Source shows just the Markdown. The switch sits in a row above the
+  note, so it no longer covers the text.
+- Notes no longer show "Saving…" / "Saved" (they save automatically); "Not
+  saved" still appears, with the reason, if a save fails.
+
 ## 0.2.4 — 2026-12-10
 
 ### Changed
