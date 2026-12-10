@@ -4,6 +4,12 @@ What changed, newest first. veyveytool uses [ZeroVer](https://0ver.org):
 versions stay `0.MINOR.PATCH`. Settings → Updates lists the individual commits
 since your build.
 
+## 0.1.2 — 2026-12-10
+
+### Fixed
+- The strategy notes list previews a note's first line as plain text instead
+  of raw Markdown (`## Butt slam` reads "Butt slam").
+
 ## 0.1.1 — 2026-12-10
 
 ### Added

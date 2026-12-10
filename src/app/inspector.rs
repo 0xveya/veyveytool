@@ -2999,8 +2999,8 @@ impl Desktop {
                             .children(
                                 note.body
                                     .lines()
-                                    .next()
-                                    .filter(|l| !l.is_empty())
+                                    .map(plain_markdown_line)
+                                    .find(|l| !l.is_empty())
                                     .map(|l| muted(l.to_owned()).text_size(px(12.)).truncate()),
                             ),
                     );
@@ -3368,4 +3368,15 @@ mod identity_tests {
         state.generation += 1;
         assert_ne!(first, state.source_key(Title::EldenRing, &data, 0));
     }
+}
+
+/// A Markdown line as plain text for one-line previews (`## Butt slam` ->
+/// `Butt slam`, `- **left**` -> `left`).
+fn plain_markdown_line(line: &str) -> String {
+    let line = line
+        .trim_start()
+        .trim_start_matches('#')
+        .trim_start_matches(['-', '*', '>', '+'])
+        .trim();
+    line.replace("**", "").replace("__", "").replace('`', "")
 }
