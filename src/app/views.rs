@@ -738,9 +738,12 @@ impl Desktop {
                     .when(wide, |s| s.flex_1().overflow_y_scroll())
                     .when(wide, |s| s.track_scroll(&shortcuts_scroll))
                     .when(wide, |s| s.vertical_scrollbar(&shortcuts_scroll))
-                    .child(keys),
+                    .child(keys.pr(px(10.))),
             );
-        let mut controls = column().gap_4().when(wide, |s| s.min_h(px(height)));
+        // Right padding keeps the cards out of the scrollbar's lane.
+        let mut controls = column()
+            .gap_4()
+            .when(wide, |s| s.min_h(px(height)).pr(px(14.)));
         #[cfg(feature = "inspector")]
         {
             controls = controls.child(self.game_folders_view(window, cx));

@@ -632,6 +632,11 @@ fn set_theme(appearance: Appearance, cx: &mut App) {
         theme.colors.button_primary_foreground = rgb(BG).into();
         theme.colors.button_primary_hover = accent.opacity(0.9);
         theme.colors.button_primary_active = accent.opacity(0.8);
+        // Scrollbars show while the pointer is over a scroll area, not only
+        // mid-scroll, and the thumb stands out from the dark panels.
+        theme.scrollbar_mode = gpui::component::scroll::ScrollbarMode::Hover;
+        theme.colors.scrollbar_thumb = rgb(0x4b505c).into();
+        theme.colors.scrollbar_thumb_hover = rgb(0x6c7280).into();
     });
 }
 
