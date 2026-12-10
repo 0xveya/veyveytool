@@ -71,6 +71,8 @@ impl Slot {
 pub type CustomWorkspace = veyveytool_workspaces::CustomWorkspace<Slot>;
 /// Canvas-mode settings of a workspace.
 pub type Canvas = veyveytool_workspaces::Canvas<Slot>;
+/// Where a pane sits on a canvas.
+pub type Frame = veyveytool_workspaces::Frame<Slot>;
 /// All custom workspaces, stored in `data.sqlite` (one item per workspace;
 /// earlier versions wrote `workspaces.toml`, which storage imports once).
 pub type Workspaces = veyveytool_workspaces::Workspaces<Slot>;

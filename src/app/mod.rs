@@ -402,8 +402,11 @@ pub(super) struct Desktop {
     capture: Option<capture::Capture>,
     capture_fields: HashMap<capture::Capture, FocusHandle>,
     capture_error: Option<(capture::Capture, String)>,
-    canvas_offsets: HashMap<u64, f32>,
-    column_resize: Option<canvas::ColumnResize>,
+    /// Where each canvas workspace's view is (not saved).
+    canvas_cameras: HashMap<u64, canvas::Camera>,
+    canvas_drag: Option<canvas::CanvasDrag>,
+    canvas_jump: Option<canvas::CanvasJump>,
+    canvas_selection: Option<canvas::CanvasSelection>,
     /// Reads controllers for controller hotkeys while the window is open.
     pad_listener: Option<veyveytool_controller::Listener>,
     /// Bumped on every listener restart so stale signals are dropped.
@@ -765,8 +768,10 @@ impl Desktop {
             capture: None,
             capture_fields: HashMap::new(),
             capture_error: None,
-            canvas_offsets: HashMap::new(),
-            column_resize: None,
+            canvas_cameras: HashMap::new(),
+            canvas_drag: None,
+            canvas_jump: None,
+            canvas_selection: None,
             pad_listener: None,
             pad_generation: 0,
             pad_recorder: None,
@@ -1449,6 +1454,9 @@ impl Desktop {
             }
             Action::AddSlot(id, slot) => {
                 if self.custom.add(id, slot) {
+                    if self.custom.get(id).is_some_and(|w| w.canvas.enabled) {
+                        self.place_new_pane(id, slot);
+                    }
                     self.save_now(saver::SaveTarget::Workspaces, cx);
                 } else {
                     self.status = "That pane is already in this workspace".into();
@@ -2287,6 +2295,10 @@ impl Desktop {
         modifiers.set(Modifiers::ALT, held.alt);
         modifiers.set(Modifiers::SHIFT, held.shift || shifted.is_some());
         modifiers.set(Modifiers::LOGO, held.platform);
+        if self.palette.is_none() && self.canvas_key(key, modifiers, window, cx) {
+            cx.stop_propagation();
+            return;
+        }
         let action = if modifiers == Modifiers::CTRL && key == "space" {
             // Zoom the pane under the pointer (else the focused one); again
             // to restore the layout.
@@ -2605,8 +2617,14 @@ impl Desktop {
                 MouseButton::Middle,
                 cx.listener(|this, _: &MouseUpEvent, _, cx| this.canvas_pan_end(cx)),
             )
-            .when(self.column_resize.is_some(), |s| s.cursor_col_resize())
-            .when(self.canvas_pan.is_some(), |s| s.cursor_grabbing())
+            .when(
+                self.canvas_pan.is_some()
+                    || matches!(
+                        self.canvas_drag,
+                        Some(canvas::CanvasDrag::Move { moved: true, .. })
+                    ),
+                |s| s.cursor_grabbing(),
+            )
             .when(self.drag.as_ref().is_some_and(|d| d.is_active()), |s| {
                 s.cursor_grabbing()
             })

@@ -595,6 +595,27 @@ impl Desktop {
                     .flex_1()
                     .h_full()
                     .gap_1()
+                    // On a canvas the whole header picks the pane up.
+                    .when(
+                        matches!(scope, Scope::Custom(id) if self.custom.get(id).is_some_and(|w| w.canvas.enabled)),
+                        |s| {
+                            s.cursor_grab().on_mouse_down(
+                                MouseButton::Left,
+                                cx.listener(move |this, event: &MouseDownEvent, _, cx| {
+                                    if let Scope::Custom(id) = scope {
+                                        this.canvas_begin_move(
+                                            id,
+                                            slot,
+                                            event.position,
+                                            event.modifiers.shift,
+                                        );
+                                        cx.stop_propagation();
+                                        cx.notify();
+                                    }
+                                }),
+                            )
+                        },
+                    )
                     // Drag from the grip; the rest of the header only focuses.
                     .child(
                         div()
@@ -621,13 +642,25 @@ impl Desktop {
                                 s.on_mouse_down(
                                     MouseButton::Left,
                                     cx.listener(move |this, event: &MouseDownEvent, window, cx| {
-                                        this.begin_drag(
-                                            scope,
-                                            slot,
-                                            drag_title.clone(),
-                                            event.position,
-                                            window,
-                                        );
+                                        if let Scope::Custom(id) = scope
+                                            && this.custom.get(id).is_some_and(|w| w.canvas.enabled)
+                                        {
+                                            this.canvas_begin_move(
+                                                id,
+                                                slot,
+                                                event.position,
+                                                event.modifiers.shift,
+                                            );
+                                            cx.stop_propagation();
+                                        } else {
+                                            this.begin_drag(
+                                                scope,
+                                                slot,
+                                                drag_title.clone(),
+                                                event.position,
+                                                window,
+                                            );
+                                        }
                                         cx.notify();
                                     }),
                                 )

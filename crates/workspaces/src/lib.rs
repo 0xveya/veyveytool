@@ -58,7 +58,8 @@ pub struct CustomWorkspace<S> {
     pub canvas: Canvas<S>,
 }
 
-/// A niri-style strip of pane columns that scrolls sideways and zooms.
+/// A free-form canvas of panes (Excalidraw-style): every pane has a position
+/// and size in canvas units; the view pans and zooms over it.
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(bound(serialize = "S: Serialize", deserialize = "S: Deserialize<'de>"))]
 pub struct Canvas<S> {
@@ -67,9 +68,44 @@ pub struct Canvas<S> {
     /// Zoom factor; 1.0 shows panes at their natural size.
     #[serde(default = "one")]
     pub zoom: f32,
-    /// Custom column widths in unzoomed pixels; other columns use the default.
+    /// Column widths of the earlier column-strip canvas; used to place panes
+    /// that have no frame yet, so old canvases keep their arrangement.
     #[serde(default = "Vec::new")]
     pub widths: Vec<Column<S>>,
+    /// Where each pane sits, in unzoomed canvas units.
+    #[serde(default = "Vec::new", skip_serializing_if = "Vec::is_empty")]
+    pub frames: Vec<Frame<S>>,
+}
+
+/// A pane's rectangle on the canvas, in unzoomed units.
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Frame<S> {
+    pub slot: S,
+    pub x: f32,
+    pub y: f32,
+    pub w: f32,
+    pub h: f32,
+}
+
+impl<S> Frame<S> {
+    pub fn right(&self) -> f32 {
+        self.x + self.w
+    }
+    pub fn bottom(&self) -> f32 {
+        self.y + self.h
+    }
+    pub fn center(&self) -> (f32, f32) {
+        (self.x + self.w / 2., self.y + self.h / 2.)
+    }
+    /// Overlaps the rectangle from `(x0, y0)` to `(x1, y1)` (any corner order).
+    pub fn intersects(&self, (x0, y0): (f32, f32), (x1, y1): (f32, f32)) -> bool {
+        let (left, right) = (x0.min(x1), x0.max(x1));
+        let (top, bottom) = (y0.min(y1), y0.max(y1));
+        self.x < right && self.right() > left && self.y < bottom && self.bottom() > top
+    }
+    pub fn contains(&self, x: f32, y: f32) -> bool {
+        x >= self.x && x <= self.right() && y >= self.y && y <= self.bottom()
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
@@ -79,7 +115,7 @@ pub struct Column<S> {
 }
 
 fn canvas_off<S>(canvas: &Canvas<S>) -> bool {
-    !canvas.enabled && canvas.widths.is_empty()
+    !canvas.enabled && canvas.widths.is_empty() && canvas.frames.is_empty()
 }
 
 fn one() -> f32 {
@@ -92,14 +128,68 @@ impl<S> Default for Canvas<S> {
             enabled: false,
             zoom: 1.,
             widths: Vec::new(),
+            frames: Vec::new(),
         }
     }
 }
 
 impl<S: PartialEq + Copy> Canvas<S> {
-    pub const MIN_ZOOM: f32 = 0.25;
+    pub const MIN_ZOOM: f32 = 0.1;
     pub const MAX_ZOOM: f32 = 2.;
     pub const DEFAULT_WIDTH: f32 = 520.;
+    pub const DEFAULT_HEIGHT: f32 = 760.;
+    pub const MIN_WIDTH: f32 = 240.;
+    pub const MIN_HEIGHT: f32 = 160.;
+    /// Space between panes placed automatically.
+    pub const GAP: f32 = 24.;
+
+    /// The frame of every slot in `slots`, in order. Stored frames are kept;
+    /// slots without one are placed in a row to the right of everything else
+    /// (with the earlier strip's column widths), so a canvas from the column
+    /// strip keeps its order.
+    pub fn frames_for(&self, slots: &[S]) -> Vec<Frame<S>> {
+        let mut right = self
+            .frames
+            .iter()
+            .filter(|f| slots.contains(&f.slot))
+            .map(|f| f.right() + Self::GAP)
+            .fold(0f32, f32::max);
+        slots
+            .iter()
+            .map(|slot| match self.frames.iter().find(|f| f.slot == *slot) {
+                Some(frame) => *frame,
+                None => {
+                    let frame = Frame {
+                        slot: *slot,
+                        x: right,
+                        y: 0.,
+                        w: self.width(*slot),
+                        h: Self::DEFAULT_HEIGHT,
+                    };
+                    right = frame.right() + Self::GAP;
+                    frame
+                }
+            })
+            .collect()
+    }
+
+    /// Store `frame` (size clamped), replacing the slot's earlier one.
+    pub fn set_frame(&mut self, mut frame: Frame<S>) {
+        frame.w = frame.w.clamp(Self::MIN_WIDTH, 4000.);
+        frame.h = frame.h.clamp(Self::MIN_HEIGHT, 4000.);
+        if !(frame.x.is_finite() && frame.y.is_finite()) {
+            return;
+        }
+        match self.frames.iter_mut().find(|f| f.slot == frame.slot) {
+            Some(stored) => *stored = frame,
+            None => self.frames.push(frame),
+        }
+    }
+
+    /// Forget frames of slots no longer in `slots`.
+    pub fn retain(&mut self, slots: &[S]) {
+        self.frames.retain(|f| slots.contains(&f.slot));
+    }
 
     pub fn width(&self, slot: S) -> f32 {
         self.widths
@@ -309,6 +399,31 @@ impl<S: Copy + PartialEq + Serialize + DeserializeOwned> Workspaces<S> {
 
 #[cfg(test)]
 mod tests {
+
+    #[test]
+    fn strip_canvas_becomes_frames_in_order() {
+        let mut canvas = Canvas::<u8> {
+            enabled: true,
+            ..Canvas::default()
+        };
+        canvas.set_width(2, 300.);
+        let frames = canvas.frames_for(&[1, 2, 3]);
+        let xs: Vec<f32> = frames.iter().map(|f| f.x).collect();
+        assert_eq!(xs, [0., 544., 868.]);
+        assert_eq!(frames[1].w, 300.);
+        // A moved pane keeps its frame; new panes go to the right of all.
+        canvas.set_frame(Frame { slot: 3, x: -500., y: 900., w: 100., h: 100. });
+        let frames = canvas.frames_for(&[1, 2, 3, 4]);
+        assert_eq!((frames[2].x, frames[2].w, frames[2].h), (-500., 240., 160.));
+        assert_eq!(frames[3].x, 868.);
+        canvas.set_frame(frames[0]);
+        let frames = canvas.frames_for(&[1, 4]);
+        assert_eq!(frames[1].x, 544.);
+        assert!(frames[0].intersects((10., 10.), (-5., -5.)));
+        assert!(!frames[0].intersects((600., 0.), (700., 10.)));
+        canvas.retain(&[1]);
+        assert_eq!(canvas.frames.len(), 1);
+    }
     use super::*;
 
     #[test]

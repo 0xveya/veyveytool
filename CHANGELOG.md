@@ -4,6 +4,18 @@ What changed, newest first. veyveytool uses [ZeroVer](https://0ver.org):
 versions stay `0.MINOR.PATCH`. Settings → Updates lists the individual commits
 since your build.
 
+## 0.2.4 — 2026-12-10
+
+### Changed
+- **Canvas workspaces are now free-form**, like a whiteboard: drag a pane's
+  header to put it anywhere, resize it from its right edge, bottom edge or
+  corner, and drag on empty space to select several panes and move them
+  together. Alt+scroll zooms and Alt+middle-drag pans from anywhere, even over
+  a pane. Keyboard: Alt+arrows jump between panes, Alt+Shift+arrows nudge the
+  selection, Alt+F fits everything, Alt+= / Alt+- / Alt+0 zoom, Ctrl+A,
+  Delete and Esc select all, remove and deselect. Existing canvases keep their
+  column order; new panes appear in the middle of the view.
+
 ## 0.2.3 — 2026-12-10
 
 ### Added

@@ -2115,7 +2115,7 @@ impl Desktop {
                             .item(
                                 Desktop::menu_action(
                                     &desktop,
-                                    "Canvas (scroll sideways, pinch to zoom)",
+                                    "Canvas",
                                     Action::CanvasMode(id, true),
                                 )
                                 .checked(canvas),

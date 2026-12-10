@@ -178,10 +178,23 @@ finds workspaces too.
 
 The header button next to the name sets the workspace's run, category, tags
 and games (several games make a multi-game run). The **Tiled / Canvas** menu
-switches a workspace to a niri-style canvas: panes become a strip of columns
-that scrolls sideways (hold the middle mouse button and drag, two-finger swipe
-or Shift+scroll), zooms with a pinch or Ctrl+scroll, and turns into an overview of pane cards when zoomed far out
-(click a card to jump to it). Drag a column's right edge to resize it.
+switches a workspace to a free canvas, like a whiteboard: panes sit anywhere,
+and the view pans and zooms over them. Far out, panes turn into an overview of
+cards (double-click one to jump to it).
+
+| On a canvas | |
+|---|---|
+| Pan | hold the middle mouse button and drag (Alt+middle works over any pane, even the 3D view), scroll over empty space, Shift+scroll |
+| Zoom | Alt+scroll anywhere, Ctrl+scroll or pinch; Alt+= / Alt+- / Alt+0 (100%) |
+| Fit everything | Alt+F |
+| Move panes | drag a pane's header; drag on empty space to select several (Shift adds), then drag any of them |
+| Resize | drag a pane's right edge, bottom edge or corner |
+| Jump between panes | Alt+arrow keys |
+| Nudge the selection | Alt+Shift+arrow keys |
+| Select all / remove / deselect | Ctrl+A / Delete / Esc |
+
+Positions and sizes are saved with the workspace; canvases from earlier
+versions keep their column order.
 
 **Ctrl+B** (or the button next to the app name) collapses the whole sidebar
 to an icon rail with tooltips, and back; the choice is remembered.
