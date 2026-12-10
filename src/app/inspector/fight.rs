@@ -315,7 +315,7 @@ impl Desktop {
             controls = controls.child(flags);
         }
         // Acts: "Act 02 30% → closes to 3 m → a3005".
-        let mut acts = column().gap_1().p_2();
+        let mut acts = column().gap_1p5().p_2();
         if let Some(from) = &redirected {
             acts = acts.child(muted(format!("{from} → {}", script.file)).text_size(px(11.)));
         }
@@ -468,7 +468,34 @@ impl Desktop {
             for e in extra {
                 entry = entry.child(row().pl(px(24.)).child(e));
             }
-            acts = acts.child(entry);
+            #[cfg(feature = "viewer3d")]
+            let thumb = Some(
+                self.act_thumbnail(
+                    title,
+                    data,
+                    plan.first()
+                        .and_then(|o| {
+                            o.steps.iter().find_map(|s| match s {
+                                Step::Attack { anim, .. } => Some(*anim),
+                                _ => None,
+                            })
+                        })
+                        .map(u64::from),
+                    false,
+                )
+                .w(px(64.))
+                .h(px(48.))
+                .flex_shrink_0(),
+            );
+            #[cfg(not(feature = "viewer3d"))]
+            let thumb = None::<Div>;
+            acts = acts.child(
+                row()
+                    .gap_2()
+                    .items_start()
+                    .children(thumb)
+                    .child(entry.flex_1().min_w_0()),
+            );
         }
         if results.odds.none > 0.01 {
             acts = acts.child(

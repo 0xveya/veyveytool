@@ -4,6 +4,12 @@ What changed, newest first. veyveytool uses [ZeroVer](https://0ver.org):
 versions stay `0.MINOR.PATCH`. Settings → Updates lists the individual commits
 since your build.
 
+## 0.2.19 — 2026-12-10
+
+### Changed
+- At this position shows each act's thumbnail again at the start of its line
+  (hover to loop the attack).
+
 ## 0.2.18 — 2026-12-10
 
 ### Changed
