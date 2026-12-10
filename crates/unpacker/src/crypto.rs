@@ -102,6 +102,39 @@ pub fn aes_decrypt(data: &mut [u8], key: &[u8; 16], ranges: &[(i64, i64)]) -> Re
     Ok(())
 }
 
+/// Decrypt the parts of AES `ranges` (relative to the entry) that fall in
+/// `data`, a window of the entry starting at `offset`. The window's edges
+/// must sit on block boundaries of any range they cut through.
+pub fn aes_decrypt_window(
+    data: &mut [u8],
+    offset: u64,
+    key: &[u8; 16],
+    ranges: &[(i64, i64)],
+) -> Result<()> {
+    use aes::cipher::{BlockDecrypt, KeyInit, generic_array::GenericArray};
+    let cipher = aes::Aes128::new(GenericArray::from_slice(key));
+    let end = offset + data.len() as u64;
+    for &(start, stop) in ranges {
+        if start < 0 || stop < 0 || start == stop {
+            continue;
+        }
+        let (start, stop) = (start as u64, stop as u64);
+        let (from, to) = (start.max(offset), stop.min(end));
+        if from >= to {
+            continue;
+        }
+        ensure!(
+            (from - start) % 16 == 0 && (to - from) % 16 == 0,
+            "AES window {offset:#x}..{end:#x} splits a block of range {start:#x}..{stop:#x}"
+        );
+        let slice = &mut data[(from - offset) as usize..(to - offset) as usize];
+        for block in slice.as_chunks_mut::<16>().0 {
+            cipher.decrypt_block(GenericArray::from_mut_slice(block.as_mut_slice()));
+        }
+    }
+    Ok(())
+}
+
 /// Just enough DER to read RSA public keys.
 struct Der<'a> {
     data: &'a [u8],

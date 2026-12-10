@@ -4,6 +4,14 @@ What changed, newest first. veyveytool uses [ZeroVer](https://0ver.org):
 versions stay `0.MINOR.PATCH`. Settings → Updates lists the individual commits
 since your build.
 
+## 0.2.8 — 2026-12-10
+
+### Changed
+- `veyveytool unpack unpack` copies files in 1 MB pieces (decrypting as it
+  goes) instead of loading each whole file into memory, so unpacking stays
+  around 30 MB of memory however large the files are, and Ctrl+C stops even
+  in the middle of a big file. `--decompress` still reads each file whole.
+
 ## 0.2.7 — 2026-12-10
 
 ### Changed

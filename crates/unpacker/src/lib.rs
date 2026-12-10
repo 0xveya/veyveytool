@@ -333,6 +333,91 @@ impl Archive {
         self.names.get(&entry.hash).map(String::as_str)
     }
 
+    /// Stream one entry into `out` through `buffer` (kept between calls, so a
+    /// worker never holds more than one chunk), decrypting AES ranges chunk
+    /// by chunk. `cancelled` is checked between chunks. Returns the bytes
+    /// written (the exact size when the header records it).
+    pub fn copy_entry(
+        &self,
+        file: &mut File,
+        entry: &Entry,
+        out: &mut impl std::io::Write,
+        buffer: &mut Vec<u8>,
+        cancelled: &dyn Fn() -> bool,
+    ) -> Result<u64> {
+        /// Bytes read per step.
+        const CHUNK: u64 = 1 << 20;
+        let file_len = file.metadata()?.len();
+        ensure!(
+            entry
+                .offset
+                .checked_add(entry.padded_size)
+                .is_some_and(|end| end <= file_len),
+            "entry of {:#x} bytes at {:#x} is past the end of {} ({file_len:#x})",
+            entry.padded_size,
+            entry.offset,
+            self.name
+        );
+        let ranges: &[(i64, i64)] = entry.aes.as_ref().map_or(&[], |a| &a.ranges);
+        for &(start, end) in ranges {
+            if start < 0 || end < 0 || start == end {
+                continue;
+            }
+            ensure!(
+                start < end && end as u64 <= entry.padded_size && (end - start) % 16 == 0,
+                "AES range {start:#x}..{end:#x} is out of bounds or not block aligned"
+            );
+        }
+        let total = entry.size.map_or(entry.padded_size, |s| s.min(entry.padded_size));
+        // Read whole blocks so the last encrypted block decrypts completely.
+        let limit = total.div_ceil(16).saturating_mul(16).min(entry.padded_size);
+        file.seek(SeekFrom::Start(entry.offset))?;
+        // Reserve one chunk once, so resizing below never reallocates.
+        let chunk = CHUNK.min(limit) as usize;
+        if buffer.capacity() < chunk {
+            buffer.clear();
+            buffer.reserve_exact(chunk);
+        }
+        let mut position = 0u64;
+        while position < limit {
+            if cancelled() {
+                bail!(Cancelled);
+            }
+            let mut end = (position + CHUNK).min(limit);
+            // Don't cut an encrypted block in half: pull the end back to the
+            // block edge of any range it falls inside (ranges start on block
+            // edges and the chunk is far larger than a block, so this never
+            // reaches `position`).
+            loop {
+                let cut = ranges
+                    .iter()
+                    .filter(|(start, stop)| *start >= 0 && *stop >= 0)
+                    .find_map(|&(start, stop)| {
+                        let (start, stop) = (start as u64, stop as u64);
+                        (start < end && end < stop && !(end - start).is_multiple_of(16))
+                            .then(|| start + (end - start) / 16 * 16)
+                    });
+                match cut {
+                    Some(edge) => end = edge,
+                    None => break,
+                }
+            }
+            ensure!(end > position, "cannot split {} at {position:#x}", self.name);
+            let len = (end - position) as usize;
+            buffer.resize(len, 0);
+            file.read_exact(&mut buffer[..len]).with_context(|| {
+                format!("read {len:#x} bytes at {:#x} from {}", entry.offset + position, self.name)
+            })?;
+            if let Some(aes) = &entry.aes {
+                crypto::aes_decrypt_window(&mut buffer[..len], position, &aes.key, &aes.ranges)?;
+            }
+            let keep = (total.saturating_sub(position)).min(len as u64) as usize;
+            out.write_all(&buffer[..keep])?;
+            position = end;
+        }
+        Ok(total)
+    }
+
     /// Read and decrypt one entry using `file` (an open handle on the BDT).
     pub fn read_entry(&self, file: &mut File, entry: &Entry) -> Result<Vec<u8>> {
         let file_len = file.metadata()?.len();
@@ -365,6 +450,18 @@ impl Archive {
         Ok(data)
     }
 }
+
+/// Returned (as an error) when a copy stops because it was cancelled.
+#[derive(Debug, Clone, Copy)]
+pub struct Cancelled;
+
+impl std::fmt::Display for Cancelled {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("cancelled")
+    }
+}
+
+impl std::error::Error for Cancelled {}
 
 /// SoulsFormats and its writer disagree on the order of Elden Ring's SHA and
 /// AES offsets; keep whichever block parses as plausible AES ranges.
@@ -556,6 +653,85 @@ pub fn glob_match(pattern: &str, text: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn archive_with(data: &[u8], entries: Vec<bhd5::Entry>) -> (tempfile::TempDir, Archive) {
+        let dir = tempfile::tempdir().unwrap();
+        let data_path = dir.path().join("Test.bdt");
+        std::fs::write(&data_path, data).unwrap();
+        let archive = Archive {
+            name: "Test".into(),
+            header_path: dir.path().join("Test.bhd"),
+            data_path,
+            header: bhd5::Header {
+                format: bhd5::Format::DarkSouls3,
+                big_endian: false,
+                salt: String::new(),
+                buckets: 1,
+                entries,
+            },
+            encrypted_header: false,
+            names: HashMap::new(),
+        };
+        (dir, archive)
+    }
+
+    #[test]
+    fn streamed_copy_matches_whole_read_across_chunks() {
+        // Pseudo-random bytes so wrong decryption or offsets can't match.
+        let mut state = 0x2545_f491_4f6c_dd1du64;
+        let data: Vec<u8> = (0..(3 << 20) + 4096)
+            .map(|_| {
+                state ^= state << 13;
+                state ^= state >> 7;
+                state ^= state << 17;
+                state as u8
+            })
+            .collect();
+        let entry = |offset: u64, padded: u64, size: Option<u64>, ranges: Vec<(i64, i64)>| {
+            bhd5::Entry {
+                bucket: 0,
+                index: 0,
+                hash: 1,
+                padded_size: padded,
+                size,
+                offset,
+                aes: Some(bhd5::AesInfo {
+                    key: *b"0123456789abcdef",
+                    ranges,
+                }),
+            }
+        };
+        let entries = vec![
+            // Ranges that cross both 1 MiB chunk edges off their block grid.
+            entry(
+                16,
+                3 << 20,
+                Some((3 << 20) - 5),
+                vec![(8, 8 + 16 * 100_000), (2_000_008, 2_000_008 + 16 * 50_000), (-1, -1)],
+            ),
+            // Unencrypted, shorter than one chunk, exact size inside a block.
+            entry(64, 4096, Some(4001), Vec::new()),
+        ];
+        let (_dir, archive) = archive_with(&data, entries);
+        let mut file = File::open(&archive.data_path).unwrap();
+        let mut buffer = Vec::new();
+        for entry in &archive.header.entries {
+            let whole = archive.read_entry(&mut file, entry).unwrap();
+            let mut streamed = Vec::new();
+            let written = archive
+                .copy_entry(&mut file, entry, &mut streamed, &mut buffer, &|| false)
+                .unwrap();
+            assert_eq!(written as usize, streamed.len());
+            assert!(whole == streamed, "streamed bytes differ");
+            assert!(buffer.capacity() <= 1 << 20, "one chunk at most");
+        }
+        // Cancelling stops with the marker error.
+        let error = archive
+            .copy_entry(&mut file, &archive.header.entries[0], &mut Vec::new(), &mut buffer, &|| true)
+            .unwrap_err();
+        assert!(error.is::<Cancelled>());
+    }
+
 
     #[test]
     fn globs() {

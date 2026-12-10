@@ -207,6 +207,8 @@ pub fn run(
             scope.spawn(|| {
                 let mut handles: Vec<Option<File>> =
                     (0..files.archives.len()).map(|_| None).collect();
+                // One reusable chunk buffer per worker (bounded memory).
+                let mut buffer = Vec::with_capacity(1 << 20);
                 while !stop.load(Ordering::Relaxed) && !cancelled() {
                     let i = next.fetch_add(1, Ordering::Relaxed);
                     let Some(job) = jobs.get(i) else { break };
@@ -216,9 +218,19 @@ pub fn run(
                             Some(h) => h,
                             slot => slot.insert(File::open(&archive.data_path)?),
                         };
-                        let mut data =
-                            archive.read_entry(handle, &archive.header.entries[job.entry])?;
-                        if options.decompress && veyveytool_formats::dcx::is_compressed(&data) {
+                        let entry = &archive.header.entries[job.entry];
+                        if !options.decompress {
+                            // Plain copy: stream through this worker's buffer.
+                            return write_with(&root, &job.output, options.replace, |file| {
+                                let mut out = std::io::BufWriter::with_capacity(1 << 16, file);
+                                let written =
+                                    archive.copy_entry(handle, entry, &mut out, &mut buffer, &cancelled)?;
+                                out.flush()?;
+                                Ok(written)
+                            });
+                        }
+                        let mut data = archive.read_entry(handle, entry)?;
+                        if veyveytool_formats::dcx::is_compressed(&data) {
                             data = veyveytool_formats::dcx::decompress(&data)?;
                         }
                         write_file(&root, &job.output, &data, options.replace)?;
@@ -228,6 +240,8 @@ pub fn run(
                         Ok(n) => {
                             bytes.fetch_add(n, Ordering::Relaxed);
                         }
+                        // Stopped mid-file: the temporary file is gone.
+                        Err(error) if error.is::<crate::Cancelled>() => break,
                         Err(error) => failures
                             .lock()
                             .expect("lock")
@@ -249,6 +263,21 @@ pub fn run(
 /// Write `rel` under `root` (from [`output_root`]) via a temporary sibling,
 /// so failures never leave partial files and symlinks can't lead outside.
 pub fn write_file(root: &Path, rel: &Path, data: &[u8], replace: bool) -> Result<()> {
+    write_with(root, rel, replace, |file| {
+        file.write_all(data)?;
+        Ok(data.len() as u64)
+    })
+    .map(|_| ())
+}
+
+/// Like [`write_file`], with `fill` writing the contents into the temporary
+/// file (for streaming). Returns what `fill` returns.
+pub fn write_with(
+    root: &Path,
+    rel: &Path,
+    replace: bool,
+    fill: impl FnOnce(&mut File) -> Result<u64>,
+) -> Result<u64> {
     let path = root.join(rel);
     let parent = path.parent().context("output without parent")?;
     std::fs::create_dir_all(parent)?;
@@ -268,12 +297,12 @@ pub fn write_file(root: &Path, rel: &Path, data: &[u8], replace: bool) -> Result
             .map(|e| format!("{e}."))
             .unwrap_or_default()
     ));
-    let result = (|| -> Result<()> {
+    let result = (|| -> Result<u64> {
         let mut file = File::create(&temp)?;
-        file.write_all(data)?;
+        let written = fill(&mut file)?;
         file.sync_data().ok();
         std::fs::rename(&temp, &path)?;
-        Ok(())
+        Ok(written)
     })();
     if result.is_err() {
         let _ = std::fs::remove_file(&temp);
