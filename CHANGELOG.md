@@ -4,6 +4,14 @@ What changed, newest first. veyveytool uses [ZeroVer](https://0ver.org):
 versions stay `0.MINOR.PATCH`. Settings → Updates lists the individual commits
 since your build.
 
+## 0.2.22 — 2026-12-11
+
+### Fixed
+- Settings → Updates with a long changelog: the box only scrolled through the
+  first versions before the page took over. The changelog now sits in the
+  page, newest five versions first, with "Show N older versions" for the
+  rest.
+
 ## 0.2.21 — 2026-12-11
 
 ### Added

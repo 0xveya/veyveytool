@@ -31,6 +31,8 @@ pub(super) struct Updates {
     pub install_error: Option<String>,
     /// "Restart to update" was clicked once; the next click restarts.
     pub confirm_restart: bool,
+    /// Show every changelog version, not just the newest few.
+    pub changelog_all: bool,
 }
 
 impl Updates {
@@ -272,34 +274,29 @@ impl Desktop {
                         .child(muted(count)),
                 );
                 if let Some(changelog) = changelog {
-                    // The new version's CHANGELOG.md sections, rendered like
-                    // notes, in a clipped box of its own so long changelogs
-                    // scroll instead of running over the commits below.
-                    let scroll = self
-                        .scrolls
-                        .entry("update-changelog".into())
-                        .or_default()
-                        .clone();
-                    view = view.child(
-                        div()
-                            .id("update-changelog-scroll")
-                            .relative()
-                            .max_h(px(280.))
-                            .overflow_hidden()
-                            .child(
-                                div()
-                                    .id("update-changelog-body")
-                                    .max_h(px(280.))
-                                    .overflow_y_scroll()
-                                    .track_scroll(&scroll)
-                                    .pr_2()
-                                    .child(gpui::component::text::TextView::markdown(
-                                        "update-changelog",
-                                        changelog.clone(),
-                                    )),
-                            )
-                            .vertical_scrollbar(&scroll),
-                    );
+                    // The new version's CHANGELOG.md sections inline (no
+                    // nested scroll box: the page's wheel steals it), the
+                    // newest few unless "Show older versions" was clicked.
+                    let limit = (!self.updates.changelog_all).then_some(CHANGELOG_VERSIONS);
+                    let (notes, hidden) = changelog_view(changelog, limit);
+                    view = view.child(notes);
+                    if hidden > 0 {
+                        view = view.child(
+                            row().child(
+                                Button::new("updates-changelog-all")
+                                    .label(format!(
+                                        "Show {hidden} older {}",
+                                        if hidden == 1 { "version" } else { "versions" }
+                                    ))
+                                    .xsmall()
+                                    .ghost()
+                                    .on_click(cx.listener(|this, _, _, cx| {
+                                        this.updates.changelog_all = true;
+                                        cx.notify();
+                                    })),
+                            ),
+                        );
+                    }
                     view = view.child(card_title("Commits").text_size(px(12.)).pt_1());
                 } else if !changes.is_empty() {
                     view = view.child(card_title("What's new").text_size(px(12.)).pt_1());
@@ -572,4 +569,61 @@ fn progress_view(step: &Step, accent: u32) -> AnyElement {
             .child(muted(line.trim().to_owned()).text_size(px(11.)).truncate());
     }
     list.into_any_element()
+}
+
+/// Versions of the changelog shown before "Show older versions".
+const CHANGELOG_VERSIONS: usize = 5;
+
+/// The changelog sections as plain elements: `## ` version headings, `### `
+/// group names and `- ` bullets (wrapped lines joined), the first `limit`
+/// versions only. Returns the view and how many versions were left out.
+fn changelog_view(changelog: &str, limit: Option<usize>) -> (Div, usize) {
+    let mut items: Vec<(u8, String)> = Vec::new();
+    for line in changelog.lines() {
+        let trimmed = line.trim();
+        if let Some(heading) = trimmed.strip_prefix("### ") {
+            items.push((2, heading.to_owned()));
+        } else if let Some(heading) = trimmed.strip_prefix("## ") {
+            items.push((1, heading.to_owned()));
+        } else if let Some(bullet) = trimmed.strip_prefix("- ") {
+            items.push((3, bullet.to_owned()));
+        } else if !trimmed.is_empty() {
+            match items.last_mut() {
+                Some((_, text)) => {
+                    text.push(' ');
+                    text.push_str(trimmed);
+                }
+                None => items.push((3, trimmed.to_owned())),
+            }
+        }
+    }
+    let versions = items.iter().filter(|(kind, _)| *kind == 1).count();
+    let keep = limit.unwrap_or(versions).min(versions);
+    let mut seen = 0;
+    let items: Vec<(u8, String)> = items
+        .into_iter()
+        .take_while(|(kind, _)| {
+            if *kind == 1 {
+                seen += 1;
+            }
+            seen <= keep.max(1)
+        })
+        .collect();
+    let mut view = column().gap_1();
+    for (i, (kind, text)) in items.into_iter().enumerate() {
+        let text = text.replace(['`'], "").replace("**", "");
+        view = view.child(match kind {
+            1 => label(text)
+                .text_size(px(13.))
+                .font_weight(FontWeight::MEDIUM)
+                .when(i > 0, |l| l.pt_2()),
+            2 => muted(text).text_size(px(11.)),
+            _ => row()
+                .items_start()
+                .gap_2()
+                .child(muted("•").text_size(px(12.)))
+                .child(label(text).text_size(px(12.)).flex_1()),
+        });
+    }
+    (view, versions - keep.max(1).min(versions))
 }
