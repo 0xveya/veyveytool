@@ -591,49 +591,55 @@ impl Desktop {
             .border_color(rgb(BORDER))
             .child(
                 row()
-                    .id(SharedString::from(format!("handle-{key}")))
+                    .id(SharedString::from(format!("title-{key}")))
                     .flex_1()
                     .h_full()
                     .gap_1()
-                    .when(draggable, |s| s.cursor_grab())
-                    .child(icon("grip").size(px(16.)).text_color(rgb(if focused {
-                        self.appearance.accent()
-                    } else {
-                        MUTED
-                    })))
+                    // Drag from the grip; the rest of the header only focuses.
+                    .child(
+                        div()
+                            .id(SharedString::from(format!("handle-{key}")))
+                            .flex_shrink_0()
+                            .h_full()
+                            .flex()
+                            .items_center()
+                            .when(draggable, |s| s.cursor_grab())
+                            .child(icon("grip").size(px(16.)).text_color(rgb(if focused {
+                                self.appearance.accent()
+                            } else {
+                                MUTED
+                            })))
+                            .when(host == Host::Feature, |s| {
+                                s.tooltip(|window, cx| {
+                                    gpui::component::tooltip::Tooltip::new(
+                                        "Drag to rearrange · drop outside the window to pop out",
+                                    )
+                                    .build(window, cx)
+                                })
+                            })
+                            .when(draggable, |s| {
+                                s.on_mouse_down(
+                                    MouseButton::Left,
+                                    cx.listener(move |this, event: &MouseDownEvent, window, cx| {
+                                        this.begin_drag(
+                                            scope,
+                                            slot,
+                                            drag_title.clone(),
+                                            event.position,
+                                            window,
+                                        );
+                                        cx.notify();
+                                    }),
+                                )
+                            }),
+                    )
                     .child(
                         label(title)
                             .text_size(px(13.))
                             .font_weight(FontWeight::MEDIUM)
                             .truncate(),
                     )
-                    .children((self.modifiers.control && focus.is_some()).then(|| kbd("Ctrl+F6")))
-                    .when(host == Host::Feature, |s| {
-                        s.tooltip(|window, cx| {
-                            gpui::component::tooltip::Tooltip::new(
-                                "Drag to rearrange · drop outside the window to pop out",
-                            )
-                            .build(window, cx)
-                        })
-                    })
-                    .on_mouse_down(
-                        MouseButton::Left,
-                        cx.listener(move |this, event: &MouseDownEvent, window, cx| {
-                            if let Some((context, pane)) = focus {
-                                this.workspace.ensure(context).focused = Some(pane);
-                            }
-                            if draggable {
-                                this.begin_drag(
-                                    scope,
-                                    slot,
-                                    drag_title.clone(),
-                                    event.position,
-                                    window,
-                                );
-                            }
-                            cx.notify();
-                        }),
-                    ),
+                    .children((self.modifiers.control && focus.is_some()).then(|| kbd("Ctrl+F6"))),
             )
             .child({
                 let zoomed = self.zoomed == Some((scope, slot));
@@ -687,11 +693,22 @@ impl Desktop {
         let focused = focused && self.drag.as_ref().is_none_or(|d| !d.is_active());
         let hovered = self.hovered_pane.clone();
         column()
+            .id(SharedString::from(format!("pane-{key}")))
             .on_mouse_move(move |_, _, _| {
                 if hovered.get() != Some((scope, slot)) {
                     hovered.set(Some((scope, slot)));
                 }
             })
+            // Clicking anywhere in a pane focuses it (capture phase, so the
+            // click still reaches the control under the pointer).
+            .capture_any_mouse_down(cx.listener(move |this, _: &MouseDownEvent, _, cx| {
+                if let Some((context, pane)) = focus
+                    && this.workspace.ensure(context).focused != Some(pane)
+                {
+                    this.workspace.ensure(context).focused = Some(pane);
+                    cx.notify();
+                }
+            }))
             .relative()
             .size_full()
             .bg(rgb(BG))
