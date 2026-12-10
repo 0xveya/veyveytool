@@ -171,6 +171,8 @@ enum Action {
     CheckUpdates,
     InstallUpdate(String),
     RestartApp,
+    /// First click on "Restart to update".
+    ConfirmRestart,
     NewCustom,
     DeleteCustom(u64),
     AddSlot(u64, veyveytool_core::custom::Slot),
@@ -1373,6 +1375,20 @@ impl Desktop {
             Action::CheckUpdates => self.check_updates(true, cx),
             Action::InstallUpdate(commit) => self.install_update(commit, cx),
             Action::RestartApp => self.restart(window, cx),
+            Action::ConfirmRestart => {
+                self.updates.confirm_restart = true;
+                // Back to "Restart to update" if the second click doesn't come.
+                cx.spawn(async move |this, cx| {
+                    cx.background_executor()
+                        .timer(std::time::Duration::from_secs(4))
+                        .await;
+                    let _ = this.update(cx, |this, cx| {
+                        this.updates.confirm_restart = false;
+                        cx.notify();
+                    });
+                })
+                .detach();
+            }
             Action::ToggleNotePreview(key) => {
                 if !self.note_previews.remove(&key) {
                     self.note_previews.insert(key);

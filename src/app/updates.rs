@@ -29,6 +29,8 @@ pub(super) struct Updates {
     /// `current_exe()`, which points at the renamed `.old` on Linux).
     pub installed_path: Option<std::path::PathBuf>,
     pub install_error: Option<String>,
+    /// "Restart to update" was clicked once; the next click restarts.
+    pub confirm_restart: bool,
 }
 
 impl Updates {
@@ -58,7 +60,12 @@ impl Desktop {
             let _ = this.update(cx, |this, cx| {
                 this.updates.checking = false;
                 this.updates.history = history && result.is_ok();
+                let confirm = !history && matches!(result, Ok(Status::Available { .. }));
                 this.updates.status = Some(result.map_err(|e| format!("{e:#}")));
+                if confirm {
+                    // The head moved: fetch the history to tell an update from local work.
+                    this.check_updates(true, cx);
+                }
                 cx.notify();
             });
         })
@@ -249,15 +256,35 @@ impl Desktop {
                         .child(label("Latest").flex_1())
                         .child(muted(count)),
                 );
-                for Change { commit, subject } in changes.iter().take(12) {
+                if !changes.is_empty() {
+                    view = view.child(card_title("What's new").text_size(px(12.)).pt_1());
+                }
+                for Change {
+                    commit,
+                    date,
+                    subject,
+                } in changes.iter().take(12)
+                {
                     view = view.child(
                         row()
                             .gap_3()
                             .child(
-                                muted(commit.get(..7).unwrap_or(commit).to_owned())
-                                    .text_size(px(11.)),
+                                muted(date.clone())
+                                    .text_size(px(11.))
+                                    .w(px(70.))
+                                    .flex_shrink_0(),
                             )
-                            .child(label(subject.clone()).text_size(px(12.)).truncate()),
+                            .child(
+                                label(subject.clone())
+                                    .text_size(px(12.))
+                                    .truncate()
+                                    .flex_1(),
+                            )
+                            .child(
+                                muted(commit.get(..7).unwrap_or(commit).to_owned())
+                                    .text_size(px(11.))
+                                    .flex_shrink_0(),
+                            ),
                     );
                 }
                 if changes.len() > 12 {
@@ -310,5 +337,92 @@ impl Desktop {
             );
         }
         view
+    }
+
+    /// The sidebar's update button (like T3 Code's): Update available ->
+    /// Updating… -> Restart to update (click twice), or Update failed.
+    pub(super) fn update_button(&self, rail: bool, cx: &mut Context<Self>) -> Option<AnyElement> {
+        let state = &self.updates;
+        let accent = self.appearance.accent();
+        let (text, tip, action, color): (String, String, Action, u32) = if state.installing {
+            (
+                "Updating…".into(),
+                state
+                    .progress
+                    .clone()
+                    .unwrap_or_else(|| "Building the update".into()),
+                Action::Go(Destination::Settings("Updates")),
+                MUTED,
+            )
+        } else if let Some(error) = &state.install_error {
+            (
+                "Update failed".into(),
+                error
+                    .lines()
+                    .next()
+                    .unwrap_or("The update failed")
+                    .to_owned(),
+                Action::Go(Destination::Settings("Updates")),
+                0xf85149,
+            )
+        } else if let Some(done) = &state.installed {
+            if state.confirm_restart {
+                (
+                    "Restart now?".into(),
+                    "Click again to restart; your work is saved first".into(),
+                    Action::RestartApp,
+                    accent,
+                )
+            } else {
+                (
+                    "Restart to update".into(),
+                    format!("Update {done} is installed. Click to restart"),
+                    Action::ConfirmRestart,
+                    accent,
+                )
+            }
+        } else if let Some(Ok(Status::Available { commit, changes })) =
+            state.status.as_ref().filter(|_| state.available())
+        {
+            (
+                "Update available".into(),
+                format!(
+                    "{} new {} up to {}. Click to build and install",
+                    changes.len(),
+                    if changes.len() == 1 {
+                        "commit"
+                    } else {
+                        "commits"
+                    },
+                    commit.get(..7).unwrap_or(commit)
+                ),
+                Action::InstallUpdate(commit.clone()),
+                accent,
+            )
+        } else {
+            return None;
+        };
+        let button = Button::new("sidebar-update")
+            .ghost()
+            .w_full()
+            .accessibility_label(text.clone())
+            .tooltip(tip)
+            .child(
+                row()
+                    .w_full()
+                    .gap_3()
+                    .when(rail, |r| r.justify_center())
+                    .text_color(rgb(color))
+                    .child(icon(if state.installing {
+                        "refresh"
+                    } else {
+                        "arrow-down"
+                    }))
+                    .when(!rail, |r| r.child(label(text))),
+            )
+            .on_click(
+                cx.listener(move |this, _, window, cx| this.action(action.clone(), window, cx)),
+            );
+        Some(button.into_any_element())
     }
 }

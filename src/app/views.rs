@@ -126,6 +126,7 @@ impl Desktop {
                     .p_2()
                     .border_t_1()
                     .border_color(rgb(BORDER))
+                    .children(self.update_button(self.pins.is_rail(), cx))
                     .child(self.nav(
                         "settings",
                         "Settings",

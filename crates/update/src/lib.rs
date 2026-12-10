@@ -39,6 +39,8 @@ impl Provenance {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Change {
     pub commit: String,
+    /// Commit date, `YYYY-MM-DD`.
+    pub date: String,
     pub subject: String,
 }
 
@@ -265,17 +267,20 @@ fn check_with(provenance: &Provenance, history: bool, dir: &Path) -> Result<Stat
         Some(dir),
         &[
             "log",
-            "--format=%H%x09%s",
+            "--format=%H%x09%cs%x09%s",
             "--end-of-options",
             &format!("{}..{fetched}", provenance.commit),
         ],
     )?;
     let changes = log
         .lines()
-        .filter_map(|line| line.split_once('\t'))
-        .map(|(commit, subject)| Change {
-            commit: commit.to_owned(),
-            subject: subject.to_owned(),
+        .filter_map(|line| {
+            let mut parts = line.splitn(3, '\t');
+            Some(Change {
+                commit: parts.next()?.to_owned(),
+                date: parts.next()?.to_owned(),
+                subject: parts.next()?.to_owned(),
+            })
         })
         .collect();
     Ok(Status::Available {
