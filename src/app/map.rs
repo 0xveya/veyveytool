@@ -108,6 +108,8 @@ pub(super) struct Geometry {
     anchors: Vec<(usize, maps::warp::Destination)>,
     /// Boss places the pack doesn't link, matched by name to a Travel boss warp.
     boss_warps: HashMap<usize, String>,
+    /// What notes attach to for each place, with the place's name.
+    pub(super) targets: Vec<(AnnotationTarget, String)>,
 }
 
 /// Boss places without a warp link whose name matches exactly one Travel boss warp.
@@ -263,6 +265,11 @@ impl Geometry {
             min,
             max,
             anchors,
+            targets: pack
+                .places
+                .iter()
+                .filter_map(|p| Some((pack.annotation_target(&p.id).ok()?, p.name.clone())))
+                .collect(),
             boss_warps,
         })
     }
@@ -448,6 +455,8 @@ pub(super) struct MapState {
     pub(super) watched: Option<(Game, u32)>,
     pub(super) notes: HashMap<String, NotesEntry>,
     pub(super) links: HashMap<String, Option<links::Target>>,
+    /// Notes were re-attached after a map update; save on the next chance.
+    pub(super) reattached: bool,
 }
 
 /// Category colour of a marker.
@@ -590,6 +599,10 @@ impl Desktop {
         }
         match Geometry::build(game.into()) {
             Ok(geometry) => {
+                // Notes follow places a map update renamed (once per game).
+                if self.maps.instances.reconcile(geometry.game, &geometry.targets) {
+                    self.maps.reattached = true;
+                }
                 let geometry = Rc::new(geometry);
                 self.maps
                     .geometry
@@ -1005,6 +1018,14 @@ impl Desktop {
                 self.save_instances(cx);
                 self.begin_scope_edit(ScopeTarget::MapInstance(id));
             }
+            MapAction::RemoveNote(id, index) => {
+                if let Some(instance) = self.maps.instances.entries.iter_mut().find(|i| i.id == id)
+                    && index < instance.notes.len()
+                {
+                    instance.notes.remove(index);
+                    self.save_instances(cx);
+                }
+            }
             MapAction::DeleteInstance(id) => {
                 self.maps.instances.remove(id);
                 self.maps.notes.clear();
@@ -1180,6 +1201,9 @@ impl Desktop {
         let Some(geometry) = self.geometry(game) else {
             return muted("This map could not be loaded.").into_any_element();
         };
+        if std::mem::take(&mut self.maps.reattached) {
+            self.save_instances(cx);
+        }
         let visible = self.visible_places(game, &geometry);
         let hit_visible = visible.clone();
         let shown = visible.len();
@@ -2096,6 +2120,65 @@ impl Desktop {
             );
         }
         list = list.child(stats);
+        // Notes whose place a map update removed: kept, listed, removable.
+        if let Some(active) = self.maps.instances.active(edition).map(|i| i.id) {
+            let unplaced = self.maps.instances.unplaced(active, &geometry.targets);
+            if !unplaced.is_empty() {
+                let notes = &self
+                    .maps
+                    .instances
+                    .entries
+                    .iter()
+                    .find(|i| i.id == active)
+                    .map(|i| i.notes.clone())
+                    .unwrap_or_default();
+                let mut section = column()
+                    .gap_1()
+                    .child(card_title("Not on the map"));
+                for index in unplaced {
+                    let note = &notes[index];
+                    let name = if note.label.is_empty() {
+                        "Unknown place".to_string()
+                    } else {
+                        note.label.clone()
+                    };
+                    let detail = if note.note.trim().is_empty() {
+                        match (note.goal, note.manual) {
+                            (true, _) => "Goal".to_string(),
+                            (_, Some(_)) => "Marked".to_string(),
+                            _ => String::new(),
+                        }
+                    } else {
+                        note.note.lines().next().unwrap_or_default().to_string()
+                    };
+                    section = section.child(
+                        row()
+                            .gap_2()
+                            .min_h(px(32.))
+                            .child(
+                                column()
+                                    .flex_1()
+                                    .child(label(name).truncate())
+                                    .when(!detail.is_empty(), |c| {
+                                        c.child(muted(detail).truncate())
+                                    }),
+                            )
+                            .child(
+                                self.icon_button(
+                                    format!("unplaced-{active}-{index}"),
+                                    "close",
+                                    "Remove this note (its place is no longer on the map)",
+                                    Action::Map(MapAction::RemoveNote(active, index)),
+                                    true,
+                                    cx,
+                                )
+                                .small(),
+                            ),
+                    );
+                }
+                list = list.child(section);
+            }
+        }
         let goals: Vec<usize> = (0..geometry.pack.places.len())
             .filter(|i| self.manual(geometry, *i).1)
             .collect();
@@ -2539,6 +2622,8 @@ pub(super) enum MapAction {
     Instance(Game, u64),
     NewInstance(Game),
     DeleteInstance(u64),
+    /// Remove note `index` of instance `id` (one whose place left the map).
+    RemoveNote(u64, usize),
 }
 
 /// Which note a picked `[[link]]` goes into.

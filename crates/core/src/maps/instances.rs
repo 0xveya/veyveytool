@@ -20,6 +20,10 @@ pub struct PlaceNote {
     pub manual: Option<ProgressState>,
     #[serde(default)]
     pub goal: bool,
+    /// The place's name when last seen on the map, so the note can follow
+    /// the place if a map update gives it a new id.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub label: String,
 }
 
 impl PlaceNote {
@@ -55,6 +59,7 @@ impl MapInstance {
                     note: String::new(),
                     manual: None,
                     goal: false,
+                    label: String::new(),
                 });
                 self.notes.len() - 1
             }
@@ -145,6 +150,66 @@ impl Instances {
             .or_else(|| self.for_game(game).next().map(|i| i.id))
     }
 
+    /// Match `game`'s notes against the places on its map now (`targets`,
+    /// each with the place's name): remember names of notes that still
+    /// match, and move a note whose place got a new id to the one place with
+    /// its remembered name. Notes that match nothing are kept as they are.
+    /// Running it again changes nothing. Returns whether anything changed.
+    pub fn reconcile(&mut self, game: GameEdition, targets: &[(AnnotationTarget, String)]) -> bool {
+        let mut changed = false;
+        for instance in self.entries.iter_mut().filter(|i| i.game == game) {
+            for index in 0..instance.notes.len() {
+                let note = &instance.notes[index];
+                if matches!(note.target, AnnotationTarget::Position { .. }) {
+                    continue;
+                }
+                if let Some((_, name)) = targets.iter().find(|(t, _)| *t == note.target) {
+                    if instance.notes[index].label != *name {
+                        instance.notes[index].label = name.clone();
+                        changed = true;
+                    }
+                    continue;
+                }
+                if note.label.is_empty() {
+                    continue;
+                }
+                let same_name: Vec<&AnnotationTarget> = targets
+                    .iter()
+                    .filter(|(_, name)| name.eq_ignore_ascii_case(&note.label))
+                    .map(|(t, _)| t)
+                    .collect();
+                // Only an unambiguous move, and never onto another note.
+                if let [target] = same_name[..]
+                    && !instance.notes.iter().any(|n| n.target == *target)
+                {
+                    instance.notes[index].target = (*target).clone();
+                    changed = true;
+                }
+            }
+        }
+        changed
+    }
+
+    /// `game`'s notes in `instance` whose place isn't on the map
+    /// (`targets`) any more, by index.
+    pub fn unplaced(&self, instance: u64, targets: &[(AnnotationTarget, String)]) -> Vec<usize> {
+        self.entries
+            .iter()
+            .find(|i| i.id == instance)
+            .map(|i| {
+                i.notes
+                    .iter()
+                    .enumerate()
+                    .filter(|(_, n)| {
+                        !matches!(n.target, AnnotationTarget::Position { .. })
+                            && !targets.iter().any(|(t, _)| *t == n.target)
+                    })
+                    .map(|(index, _)| index)
+                    .collect()
+            })
+            .unwrap_or_default()
+    }
+
     /// The selected instance for `game`, if any exists yet.
     pub fn active(&self, game: GameEdition) -> Option<&MapInstance> {
         let id = self.active_id(game)?;
@@ -208,5 +273,44 @@ mod tests {
             "Marathon · All Bosses"
         );
         assert_eq!(restored.entries.len(), 2);
+    }
+
+    #[test]
+    fn notes_follow_renamed_places_and_unmatched_ones_are_kept() {
+        let game = GameEdition::DarkSoulsRemastered;
+        let place = |id: &str| AnnotationTarget::Place {
+            place: PlaceRef {
+                pack_id: "dsmap:ds1".into(),
+                place_id: id.into(),
+            },
+        };
+        let mut all = Instances::default();
+        all.active_mut(game).edit(&place("old-asylum"), |n| n.note = "parry".into());
+        all.active_mut(game).edit(&place("gone"), |n| n.goal = true);
+        let before = vec![
+            (place("old-asylum"), "Asylum Demon".to_string()),
+            (place("gone"), "Removed place".to_string()),
+        ];
+        assert!(all.reconcile(game, &before), "names remembered");
+        assert!(!all.reconcile(game, &before), "idempotent");
+        // A map update renames one id and drops the other place.
+        let after = vec![
+            (place("boss-asylum-demon"), "Asylum Demon".to_string()),
+            (place("boss-taurus"), "Taurus Demon".to_string()),
+        ];
+        assert!(all.reconcile(game, &after));
+        let instance = all.active(game).unwrap();
+        assert_eq!(instance.note(&place("boss-asylum-demon")).unwrap().note, "parry");
+        let id = instance.id;
+        let unplaced = all.unplaced(id, &after);
+        assert_eq!(unplaced.len(), 1);
+        assert_eq!(all.active(game).unwrap().notes[unplaced[0]].label, "Removed place");
+        assert!(!all.reconcile(game, &after), "idempotent after moving");
+        // Ambiguous names don't move.
+        let mut twice = Instances::default();
+        twice.active_mut(game).edit(&place("x"), |n| n.goal = true);
+        twice.reconcile(game, &[(place("x"), "Bonfire".into())]);
+        let ambiguous = [(place("a"), "Bonfire".to_string()), (place("b"), "bonfire".into())];
+        assert!(!twice.reconcile(game, &ambiguous));
     }
 }

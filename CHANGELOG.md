@@ -4,6 +4,13 @@ What changed, newest first. veyveytool uses [ZeroVer](https://0ver.org):
 versions stay `0.MINOR.PATCH`. Settings → Updates lists the individual commits
 since your build.
 
+## 0.2.10 — 2026-12-10
+
+### Changed
+- Map notes, marks and goals follow their place when a map update renames
+  it, and notes whose place disappeared are no longer hidden: the Location
+  panel lists them under "Not on the map", where you can remove them.
+
 ## 0.2.9 — 2026-12-10
 
 ### Changed

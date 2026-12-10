@@ -1,11 +1,14 @@
 # Map data
 
-This is the data and interaction foundation for a future Maps tab. The desktop
-does not render these packs yet. The serialized contracts are in
+The data behind the desktop's Map tab. The serialized contracts are in
 `crates/core/src/maps.rs`; `catalog.json` lists generated packs and hashes.
-`map-preview.html` explores all five games with the real data. Category icons,
-filters, manual marks and attachment-scoped automatic observation APIs are
-implemented. Save/run persistence and the Elden Ring overlay remain future work.
+`map-preview.html` explores all five games with the real data outside the app.
+Category icons, filters, manual marks, goals, notes per map instance and
+attachment-scoped automatic observation are implemented; marks and notes are
+stored in `data.sqlite`. Each note remembers its place's name, so when a pack
+update gives a place a new id the note follows it (by unique name within the
+game); notes whose place is gone are kept and listed under "Not on the map".
+The Elden Ring overlay remains future work.
 
 ## Sources checked on 2026-12-01
 
