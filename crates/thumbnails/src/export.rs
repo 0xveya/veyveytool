@@ -94,6 +94,7 @@ pub fn render(
         clips.push((*id, animation, length));
     }
     let mut renderer = Renderer::new(WIDTH as usize, settings.height.clamp(120, 960) as usize);
+    let mut drawer = crate::Frames::new("GIF export");
     let mut gif = Vec::new();
     let mut encoder = GifEncoder::new_with_speed(&mut gif, 10);
     encoder.set_repeat(Repeat::Infinite)?;
@@ -126,7 +127,7 @@ pub fn render(
                     .active_hits_for(events, time, data.enemy.behavior_variation)
                     .0;
             }
-            renderer.draw(&model.rig, &bones, motion, &camera, &overlay);
+            drawer.draw(&mut renderer, &model.rig, &bones, motion, &camera, &overlay);
             let mut rgba = renderer.color.clone();
             for pixel in rgba.as_chunks_mut::<4>().0 {
                 pixel.swap(0, 2);

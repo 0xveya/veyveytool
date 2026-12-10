@@ -4,6 +4,23 @@ What changed, newest first. veyveytool uses [ZeroVer](https://0ver.org):
 versions stay `0.MINOR.PATCH`. Settings → Updates lists the individual commits
 since your build.
 
+## 0.2.20 — 2026-12-10
+
+### Changed
+- Act ranges on the ground are drawn on the GPU and no longer slow the 3D
+  view down (a 1080p view with large ranges went from about 47 ms to 9 ms
+  per frame; without a GPU, from 48 ms to 20 ms).
+- Attack thumbnails and Copy GIF render on the GPU too when one is
+  available.
+- Copy GIF shows the exported act's ranges on the ground, not whatever the
+  3D view was showing.
+- `veyveytool inspect <game> <enemy> --gif 3003,3005` renders the same GIF
+  from the command line.
+
+### Fixed
+- Overlapping act ranges flickered with stripes, and a range reaching behind
+  the camera left a dark wedge on the ground without a GPU.
+
 ## 0.2.19 — 2026-12-10
 
 ### Changed

@@ -1,5 +1,6 @@
 //! CPU vs GPU mesh pass on a real model: same frame both ways, timing and a
-//! pixel comparison. `compare <chrbnd> <anibnd> <anim> <out prefix> [width height frames]`.
+//! pixel comparison. `compare <chrbnd> <anibnd> <anim> <out prefix> [width height frames]`
+//! (`ZONES=1` adds act zones on the ground).
 use veyveytool_formats::{bnd, dcx};
 use veyveytool_viewport::*;
 
@@ -73,6 +74,27 @@ fn main() -> anyhow::Result<()> {
     let overlay = Overlay {
         player: Some((3.0, 30.0)),
         masks: rig.default_masks(),
+        // ZONES=1: two act zones on the ground (a full ring and a front sector).
+        zones: if std::env::var("ZONES").is_ok() {
+            vec![
+                GroundZone {
+                    from: 0.0,
+                    to: 8.0,
+                    start: 0.0,
+                    end: 0.0,
+                    strength: 0.3,
+                },
+                GroundZone {
+                    from: 2.0,
+                    to: 5.0,
+                    start: 300.0,
+                    end: 60.0,
+                    strength: 1.0,
+                },
+            ]
+        } else {
+            Vec::new()
+        },
         ..Default::default()
     };
     let mut gpu = veyveytool_gpu::Gpu::new()?;

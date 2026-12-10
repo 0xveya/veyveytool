@@ -21,4 +21,4 @@ DSR, single-file archive reads for the rest via `veyveytool-unpacker`).
   this project.
 
 Example: `inspect <game dir> [enemy]` (`DUMP=1` for pseudo-Lua), `model <game
-dir> <chr>`. The CLI equivalent is `veyveytool inspect … [--check | --tree | --render ID | --extract PATH]`.
+dir> <chr>`. The CLI equivalent is `veyveytool inspect … [--check | --tree | --render ID | --gif ID,… | --extract PATH]`.

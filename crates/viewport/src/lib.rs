@@ -620,6 +620,34 @@ impl GroundZone {
             .collect()
     }
 
+    /// The sector as ground triangles just below y = 0, so grid lines and
+    /// outlines drawn at y = 0 stay on top. Each `layer` (the zone's index)
+    /// sits a few millimeters above the previous one so overlapping zones
+    /// don't z-fight.
+    pub fn fill(&self, layer: usize) -> Vec<[Vec3; 3]> {
+        let y = -0.03 + 0.004 * layer.min(6) as f32;
+        let inner = self.arc(self.from.max(0.0), y);
+        let outer = self.arc(self.to.max(self.from + 0.1), y);
+        (0..inner.len().saturating_sub(1))
+            .flat_map(|i| {
+                [
+                    [inner[i], outer[i], outer[i + 1]],
+                    [inner[i], outer[i + 1], inner[i + 1]],
+                ]
+            })
+            .collect()
+    }
+
+    /// Fill color: the overlay's background mixed toward its accent, more
+    /// for likelier zones.
+    pub fn tint(&self, overlay: &Overlay) -> [u8; 3] {
+        let k = 0.12 + 0.33 * self.strength.clamp(0.0, 1.0);
+        [0, 1, 2].map(|i| {
+            let (bg, ac) = (overlay.background[i] as f32, overlay.accent[i] as f32);
+            (bg + (ac - bg) * k) as u8
+        })
+    }
+
     fn span(&self) -> f32 {
         let span = (self.end - self.start).rem_euclid(360.0);
         if span == 0.0 { 360.0 } else { span }
@@ -673,6 +701,35 @@ impl Target<'_> {
         ))
     }
 
+    /// A flat triangle in world space, clipped at the near plane so a ground
+    /// zone reaching behind the camera still fills up to the screen's edge.
+    fn clipped_triangle(&mut self, vp: &Mat4, triangle: [Vec3; 3], rgb: [u8; 3]) {
+        const NEAR: f32 = 0.0501;
+        let clip = triangle.map(|p| *vp * p.extend(1.0));
+        let mut poly = [Vec4::ZERO; 4];
+        let mut n = 0;
+        for i in 0..3 {
+            let (a, b) = (clip[i], clip[(i + 1) % 3]);
+            if a.w > NEAR {
+                poly[n] = a;
+                n += 1;
+            }
+            if (a.w > NEAR) != (b.w > NEAR) {
+                poly[n] = a + (b - a) * ((NEAR - a.w) / (b.w - a.w));
+                n += 1;
+            }
+        }
+        let (w, h) = (self.w as f32, self.h as f32);
+        let screen = |c: Vec4| {
+            let v = c.xyz() / c.w;
+            Vec3::new((v.x * 0.5 + 0.5) * w, (0.5 - v.y * 0.5) * h, v.z)
+        };
+        for i in 1..n.saturating_sub(1) {
+            let (a, b, c) = (screen(poly[0]), screen(poly[i]), screen(poly[i + 1]));
+            self.triangle(a, b, c, rgb);
+        }
+    }
+
     fn put(&mut self, x: usize, y: usize, z: f32, rgb: [u8; 3]) {
         let i = y * self.w + x;
         if z < self.depth[i] {
@@ -698,9 +755,13 @@ impl Target<'_> {
             return;
         }
         let inv = 1.0 / area;
+        let corners = [[a.x, a.y], [b.x, b.y], [c.x, c.y]];
         for y in miny..=maxy {
             let py = y as f32 + 0.5;
-            for x in minx..=maxx {
+            let Some((x0, x1)) = row_span(corners, inv, py, minx, maxx) else {
+                continue;
+            };
+            for x in x0..=x1 {
                 let px = x as f32 + 0.5;
                 let w0 = ((b.x - px) * (c.y - py) - (b.y - py) * (c.x - px)) * inv;
                 let w1 = ((c.x - px) * (a.y - py) - (c.y - py) * (a.x - px)) * inv;
@@ -733,9 +794,13 @@ impl Target<'_> {
         let inv = 1.0 / area;
         let (ua, ub, uc) = (uv[0][0] * a.w, uv[1][0] * b.w, uv[2][0] * c.w);
         let (va, vb, vc) = (uv[0][1] * a.w, uv[1][1] * b.w, uv[2][1] * c.w);
+        let corners = [[a.x, a.y], [b.x, b.y], [c.x, c.y]];
         for y in miny..=maxy {
             let py = y as f32 + 0.5;
-            for x in minx..=maxx {
+            let Some((x0, x1)) = row_span(corners, inv, py, minx, maxx) else {
+                continue;
+            };
+            for x in x0..=x1 {
                 let px = x as f32 + 0.5;
                 let w0 = ((b.x - px) * (c.y - py) - (b.y - py) * (c.x - px)) * inv;
                 let w1 = ((c.x - px) * (a.y - py) - (c.y - py) * (a.x - px)) * inv;
@@ -814,6 +879,46 @@ impl Target<'_> {
             self.line(vp, p, q, rgb, 0.0005);
         }
     }
+}
+
+/// The columns of row `py` (a pixel-center y) that can be inside the
+/// triangle, from its three edge functions (linear in x), widened by a pixel
+/// so the exact per-pixel test still decides the edges. Large thin
+/// triangles (ground zones fanning out from the enemy) then cost their
+/// covered pixels instead of their whole bounding box.
+fn row_span(p: [[f32; 2]; 3], inv: f32, py: f32, minx: i64, maxx: i64) -> Option<(i64, i64)> {
+    let (mut lo, mut hi) = (minx as f32, maxx as f32);
+    // w_i(px) = slope * px + offset for the edge opposite corner i.
+    let mut edge = |slope: f32, offset: f32| {
+        if slope.abs() < 1e-12 {
+            if offset < -1e-6 {
+                hi = lo - 1.0;
+            }
+            return;
+        }
+        let at = -offset / slope - 0.5;
+        if slope > 0.0 {
+            lo = lo.max((at - 1.0).floor());
+        } else {
+            hi = hi.min((at + 1.0).ceil());
+        }
+    };
+    let [a, b, c] = p;
+    let (s0, o0) = (
+        (b[1] - c[1]) * inv,
+        (b[0] * (c[1] - py) - (b[1] - py) * c[0]) * inv,
+    );
+    let (s1, o1) = (
+        (c[1] - a[1]) * inv,
+        (c[0] * (a[1] - py) - (c[1] - py) * a[0]) * inv,
+    );
+    edge(s0, o0);
+    edge(s1, o1);
+    edge(-(s0 + s1), 1.0 - o0 - o1);
+    if lo > hi {
+        return None;
+    }
+    Some((lo as i64, hi as i64))
 }
 
 /// Meshes that are effects rather than the body (`c2120_Arts_Petal`).
@@ -981,9 +1086,10 @@ impl Renderer {
 
     /// Like [`Renderer::draw`], with the model's meshes already rasterized
     /// elsewhere (a GPU pass): `color` (BGRA, background included) and `depth`
-    /// (NDC z, `INFINITY` where empty) at this renderer's size. The grid,
-    /// rings, stand-in player, bones, dummies and hitboxes are drawn on top
-    /// with the same depth test, so the result matches the CPU path.
+    /// (NDC z, `INFINITY` where empty) at this renderer's size, act zone
+    /// fills included ([`GroundZone::fill`]). The grid, rings, zone
+    /// outlines, stand-in player, bones, dummies and hitboxes are drawn on
+    /// top with the same depth test, so the result matches the CPU path.
     #[allow(clippy::too_many_arguments)]
     pub fn draw_over(
         &mut self,
@@ -1041,25 +1147,12 @@ impl Renderer {
             depth: &mut self.depth,
         };
         // Act zones: a tint just below the ground (so grid lines stay on
-        // top), outlined after the rings.
-        for zone in &overlay.zones {
-            let k = 0.12 + 0.33 * zone.strength.clamp(0.0, 1.0);
-            let tint = [0, 1, 2].map(|i| {
-                let (bg, ac) = (overlay.background[i] as f32, overlay.accent[i] as f32);
-                (bg + (ac - bg) * k) as u8
-            });
-            let inner = zone.arc(zone.from.max(0.0), -0.01);
-            let outer = zone.arc(zone.to.max(zone.from + 0.1), -0.01);
-            for i in 0..inner.len().saturating_sub(1) {
-                for (a, b, c) in [
-                    (inner[i], outer[i], outer[i + 1]),
-                    (inner[i], outer[i + 1], inner[i + 1]),
-                ] {
-                    if let (Some(pa), Some(pb), Some(pc)) =
-                        (t.project(&vp, a), t.project(&vp, b), t.project(&vp, c))
-                    {
-                        t.triangle(pa, pb, pc, tint);
-                    }
+        // top), outlined after the rings. A GPU pass has filled them already.
+        if !gpu_meshes {
+            for (layer, zone) in overlay.zones.iter().enumerate() {
+                let tint = zone.tint(overlay);
+                for triangle in zone.fill(layer) {
+                    t.clipped_triangle(&vp, triangle, tint);
                 }
             }
         }
@@ -1241,5 +1334,88 @@ impl Renderer {
             }
         }
         self.skinned = skinned;
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Every pixel the full bounding-box test covers lies inside the row span.
+    #[test]
+    fn row_span_keeps_every_covered_pixel() {
+        let (w, h) = (64i64, 48i64);
+        let mut seed = 0x2545_f491u32;
+        let mut next = || {
+            seed ^= seed << 13;
+            seed ^= seed >> 17;
+            seed ^= seed << 5;
+            (seed % 2000) as f32 / 10.0 - 70.0
+        };
+        // Random triangles, plus thin slivers fanning far off screen.
+        let mut triangles: Vec<[[f32; 2]; 3]> = (0..400)
+            .map(|_| [[next(), next()], [next(), next()], [next(), next()]])
+            .collect();
+        triangles.push([[32.0, 24.0], [-500.0, 900.0], [-480.0, 905.0]]);
+        triangles.push([[0.5, 0.5], [63.5, 0.6], [0.5, 0.7]]);
+        for [a, b, c] in triangles {
+            let area = (b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0]);
+            if area.abs() < 1e-6 {
+                continue;
+            }
+            let inv = 1.0 / area;
+            for y in 0..h {
+                let py = y as f32 + 0.5;
+                let span = row_span([a, b, c], inv, py, 0, w - 1);
+                for x in 0..w {
+                    let px = x as f32 + 0.5;
+                    let w0 = ((b[0] - px) * (c[1] - py) - (b[1] - py) * (c[0] - px)) * inv;
+                    let w1 = ((c[0] - px) * (a[1] - py) - (c[1] - py) * (a[0] - px)) * inv;
+                    let w2 = 1.0 - w0 - w1;
+                    if w0 >= 0.0 && w1 >= 0.0 && w2 >= 0.0 {
+                        let (x0, x1) = span.expect("covered row has a span");
+                        assert!((x0..=x1).contains(&x), "{x} outside {x0}..={x1}");
+                    }
+                }
+            }
+        }
+    }
+
+    /// A zone reaching behind the camera still fills to the screen's edge.
+    #[test]
+    fn ground_zone_behind_the_camera_still_fills() {
+        let zone = GroundZone {
+            from: 0.0,
+            to: 30.0,
+            start: 0.0,
+            end: 0.0,
+            strength: 1.0,
+        };
+        let mut camera = Camera::fit((Vec3::splat(-1.0), Vec3::splat(1.0)));
+        camera.look_from(Vec3::new(0.0, 1.5, 4.0), Vec3::ZERO);
+        let overlay = Overlay {
+            zones: vec![zone],
+            grid: false,
+            rings: Vec::new(),
+            front_cone: false,
+            background: [0, 0, 0],
+            accent: [255, 0, 0],
+            ..Overlay::default()
+        };
+        let mut t = Renderer::new(80, 60);
+        let mut target = Target {
+            w: t.width,
+            h: t.height,
+            color: &mut t.color,
+            depth: &mut t.depth,
+        };
+        let vp = camera.view_proj(80.0 / 60.0);
+        let tint = zone.tint(&overlay);
+        for triangle in zone.fill(0) {
+            target.clipped_triangle(&vp, triangle, tint);
+        }
+        // The bottom row (ground just in front of the camera) is tinted.
+        let row = 59 * 80 * 4;
+        assert!((0..80).all(|x| t.color[row + x * 4 + 2] == tint[0]));
     }
 }

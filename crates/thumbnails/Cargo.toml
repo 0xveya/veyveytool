@@ -13,6 +13,7 @@ async-channel = "2"
 dirs = "6"
 image = { version = "0.25", default-features = false, features = ["png", "gif"] }
 sha2 = "0.10"
+veyveytool-gpu = { path = "../gpu" }
 veyveytool-inspector = { path = "../inspector", default-features = false, features = ["viewer3d"] }
 
 [target.'cfg(target_os = "linux")'.dependencies]

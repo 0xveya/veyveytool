@@ -7,6 +7,7 @@ use std::sync::{Arc, Mutex, mpsc};
 use std::time::Instant;
 
 use sha2::{Digest, Sha256};
+pub use veyveytool_gpu::Frames;
 use veyveytool_inspector::model::{Animation, Camera, Model, Overlay, Renderer, root_motion};
 use veyveytool_inspector::{Catalog, Category, EnemyData, describe};
 
@@ -109,9 +110,11 @@ impl Key {
     }
 }
 
-/// Draw one posed frame into the renderer's BGRA buffer, preserving the
-/// rest-pose camera's scale as the body moves. Shared with contact sheets.
+/// Draw one posed frame into the renderer's BGRA buffer (on the GPU when
+/// `frames` has one), preserving the rest-pose camera's scale as the body
+/// moves. Shared with contact sheets.
 pub fn draw_frame(
+    frames: &mut Frames,
     renderer: &mut Renderer,
     model: &Model,
     animation: &Animation,
@@ -123,7 +126,8 @@ pub fn draw_frame(
     let root = root_motion(Some(animation), time);
     let rest = model.rig.rest_focus(Some(animation));
     let focus = model.rig.focus(&bones, root);
-    renderer.draw(
+    frames.draw(
+        renderer,
         &model.rig,
         &bones,
         root,
@@ -262,6 +266,7 @@ impl Worker {
             .spawn(move || {
                 let mut models = Cache::new(2);
                 let mut renderer = Renderer::new(WIDTH as usize, HEIGHT as usize);
+                let mut frames = Frames::new("Attack thumbnails");
                 for (key, catalog) in receiver {
                     let started = Instant::now();
                     let disk = directory.as_ref().map(|d| d.join(key.filename()));
@@ -296,6 +301,7 @@ impl Worker {
                             ..Overlay::default()
                         };
                         draw_frame(
+                            &mut frames,
                             &mut renderer,
                             &model.0,
                             &anim,

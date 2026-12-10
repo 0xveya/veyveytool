@@ -334,6 +334,7 @@ veyveytool inspect ds3 gundyr --json
 veyveytool inspect er --check               # load every boss: AI, fight, model, textures, hitboxes
 veyveytool inspect er radagon --tree        # the fight tree the Behavior tree shows
 veyveytool inspect er c2120 --render 3038   # contact sheet: 8 moments with hitboxes, follow camera
+veyveytool inspect ds1 c2240 --gif 3003,3005 # Copy GIF from the CLI: hitboxes and the act's ranges
 veyveytool inspect ds2 --extract /ezstate/ai333000.esd   # copy a file out of the archives
 veyveytool notes export --game dsr notes.json
 veyveytool notes import notes.json

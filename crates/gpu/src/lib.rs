@@ -2,9 +2,10 @@
 //!
 //! [`Gpu::meshes`] rasterizes a posed model's visible meshes offscreen with
 //! wgpu (Vulkan, Metal, DX12 or GL) and returns BGRA color and NDC depth in
-//! the layout `veyveytool_viewport::Renderer::draw_over` expects; the CPU
-//! renderer then draws the grid, rings, stand-in player, bones, dummies and
-//! hitboxes on top with the same depth test. Shading matches the CPU path:
+//! the layout `veyveytool_viewport::Renderer::draw_over` expects, with the
+//! act zones' ground fill; the CPU renderer then draws the grid, rings, zone
+//! outlines, stand-in player, bones, dummies and hitboxes on top with the
+//! same depth test. Shading matches the CPU path:
 //! flat per-triangle lighting, nearest texture sampling with wrap, alpha
 //! cutout below 96/255, no back-face culling. Skinning stays on the CPU (the
 //! same `skin_into` the CPU renderer uses).
@@ -18,7 +19,7 @@ use veyveytool_viewport::{Camera, Overlay, Rig, Texture};
 
 const SHADER: &str = r#"
 struct Globals { vp: mat4x4<f32>, light: vec4<f32> };
-struct Draw { color: vec4<f32>, k: f32, cutout: f32, textured: f32, pad: f32 };
+struct Draw { color: vec4<f32>, k: f32, cutout: f32, textured: f32, unlit: f32 };
 @group(0) @binding(0) var<uniform> g: Globals;
 @group(0) @binding(1) var<uniform> d: Draw;
 @group(1) @binding(0) var tex: texture_2d<f32>;
@@ -41,6 +42,9 @@ fn vs(@location(0) pos: vec3<f32>, @location(1) uv: vec2<f32>) -> Out {
 
 @fragment
 fn fs(i: Out) -> @location(0) vec4<f32> {
+    if (d.unlit > 0.5) {
+        return vec4<f32>(d.color.rgb, 1.0);
+    }
     let n = normalize(cross(dpdx(i.world), dpdy(i.world)));
     let k = 0.35 + 0.65 * abs(dot(n, g.light.xyz));
     var rgb = d.color.rgb * k;
@@ -76,7 +80,8 @@ struct Draw {
     k: f32,
     cutout: f32,
     textured: f32,
-    pad: f32,
+    /// Flat color without shading (act zones on the ground).
+    unlit: f32,
 }
 
 /// Uniform offsets must be multiples of this on every backend.
@@ -445,9 +450,33 @@ impl Gpu {
                         &mesh.mtd,
                     ))),
                     textured: f32::from(u8::from(texture.is_some())),
-                    pad: 0.0,
+                    unlit: 0.0,
                 },
                 texture,
+            ));
+        }
+        // Act zones: flat tinted ground sectors, one draw each.
+        for (layer, zone) in overlay.zones.iter().enumerate() {
+            let base = vertices.len() as u32;
+            let start = indices.len() as u32;
+            for triangle in zone.fill(layer) {
+                vertices.extend(triangle.map(|p| Vertex {
+                    pos: p.to_array(),
+                    uv: [0.0; 2],
+                }));
+            }
+            indices.extend(base..vertices.len() as u32);
+            let tint = zone.tint(overlay).map(|c| c as f32 / 255.0);
+            draws.push((
+                start..indices.len() as u32,
+                Draw {
+                    color: [tint[0], tint[1], tint[2], 1.0],
+                    k: 1.0,
+                    cutout: 0.0,
+                    textured: 0.0,
+                    unlit: 1.0,
+                },
+                None,
             ));
         }
         let vp = camera.view_proj(width as f32 / height as f32);
@@ -681,5 +710,73 @@ impl Gpu {
             self.queue.write_buffer(&buffer, 0, &padded);
         }
         buffer
+    }
+}
+
+/// One worker's renderer choice: the GPU mesh pass when a device opens
+/// (set `VEYVEYTOOL_RENDERER=cpu` to force the CPU), the CPU renderer
+/// otherwise. The device opens on the first frame, so a worker that never
+/// draws never touches the GPU, and a failed GPU frame switches the worker to
+/// the CPU for good. `what` names the worker in the log ("3D view").
+pub struct Frames {
+    what: &'static str,
+    gpu: Option<Gpu>,
+    tried: bool,
+}
+
+impl Frames {
+    pub fn new(what: &'static str) -> Self {
+        Self {
+            what,
+            gpu: None,
+            tried: false,
+        }
+    }
+
+    /// Draws one frame into `renderer` (its size), like
+    /// [`veyveytool_viewport::Renderer::draw`]. Returns whether the GPU drew
+    /// the meshes.
+    pub fn draw(
+        &mut self,
+        renderer: &mut veyveytool_viewport::Renderer,
+        rig: &Rig,
+        bones: &[Mat4],
+        root: Mat4,
+        camera: &Camera,
+        overlay: &Overlay,
+    ) -> bool {
+        if !self.tried {
+            self.tried = true;
+            if std::env::var("VEYVEYTOOL_RENDERER").as_deref() != Ok("cpu") {
+                self.gpu = Gpu::new()
+                    .inspect_err(|error| {
+                        eprintln!(
+                            "{}: GPU unavailable, using the CPU renderer: {error:#}",
+                            self.what
+                        )
+                    })
+                    .ok();
+            }
+        }
+        let Some(gpu) = self.gpu.as_mut() else {
+            renderer.draw(rig, bones, root, camera, overlay);
+            return false;
+        };
+        let (width, height) = (renderer.width as u32, renderer.height as u32);
+        match gpu.meshes(rig, bones, root, camera, overlay, width, height) {
+            Ok((color, depth)) => {
+                renderer.draw_over(rig, bones, root, camera, overlay, &color, &depth);
+                true
+            }
+            Err(error) => {
+                eprintln!(
+                    "{}: GPU frame failed, using the CPU renderer: {error:#}",
+                    self.what
+                );
+                self.gpu = None;
+                renderer.draw(rig, bones, root, camera, overlay);
+                false
+            }
+        }
     }
 }

@@ -94,6 +94,8 @@ impl Desktop {
         let catalog = catalog.clone();
         let chr = data.enemy.chr;
         let boss = data.enemy.label();
+        // The exported act's own ranges, not whatever the 3D view shows.
+        let zones = self.ground_zones(None, animations.first().copied());
         let v = &mut self.inspector.view3d;
         let quality = v.quality;
         let model = match v.models.get(&(title, chr)) {
@@ -106,6 +108,7 @@ impl Desktop {
         overlay.background = hex3(SURFACE);
         overlay.accent = hex3(self.appearance.accent());
         overlay.hitboxes.clear();
+        overlay.zones = zones;
         let bounds = v.bounds.borrow();
         let height = (480.0 * f32::from(bounds.size.height) / f32::from(bounds.size.width).max(1.0))
             .round()

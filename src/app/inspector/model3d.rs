@@ -371,6 +371,52 @@ impl Desktop {
         .detach();
     }
 
+    /// The ground zones of an act (`act`, else the act whose attack
+    /// `animation` is), for the 3D view and GIF export. Only from a fight
+    /// tree that is already built (it is never built here); empty when "Act
+    /// ranges" is off.
+    pub(super) fn ground_zones(
+        &self,
+        act: Option<u32>,
+        animation: Option<u64>,
+    ) -> Vec<veyveytool_inspector::model::GroundZone> {
+        let Some((_, Some(tree))) = &self.inspector.tree_cache else {
+            return Vec::new();
+        };
+        if !self.inspector.view3d.show_zones {
+            return Vec::new();
+        }
+        let Some(act) = act.or_else(|| {
+            animation
+                .and_then(|id| u32::try_from(id % 1_000_000).ok())
+                .and_then(|anim| tree.act_for_animation(anim))
+        }) else {
+            return Vec::new();
+        };
+        let reach = self
+            .inspector
+            .view3d
+            .overlay
+            .rings
+            .last()
+            .copied()
+            .unwrap_or(8.0);
+        let mut zones: Vec<_> = tree
+            .zones(act)
+            .into_iter()
+            .map(|z| veyveytool_inspector::model::GroundZone {
+                from: z.from,
+                to: z.to.unwrap_or_else(|| reach.max(z.from + 4.0)),
+                start: z.start,
+                end: z.end,
+                strength: z.chance as f32,
+            })
+            .collect();
+        // Likelier zones are drawn last, on top.
+        zones.sort_by(|a, b| a.strength.total_cmp(&b.strength));
+        zones
+    }
+
     pub(super) fn view3d_action(&mut self, action: View3dAction, cx: &mut Context<Self>) {
         let v = &mut self.inspector.view3d;
         match action {
@@ -492,39 +538,8 @@ impl Desktop {
             }
         }
         // Where the act on screen can be picked: the act chosen in the fight
-        // tree, else the one whose attack is playing. Only from a tree that
-        // is already built (it is never built here).
-        let mut zones = Vec::new();
-        if self.inspector.view3d.show_zones
-            && let Some((_, Some(tree))) = &self.inspector.tree_cache
-        {
-            let act = self.inspector.tree_focus.or_else(|| {
-                anim_id
-                    .and_then(|id| u32::try_from(id % 1_000_000).ok())
-                    .and_then(|anim| tree.act_for_animation(anim))
-            });
-            if let Some(act) = act {
-                let reach = self
-                    .inspector
-                    .view3d
-                    .overlay
-                    .rings
-                    .last()
-                    .copied()
-                    .unwrap_or(8.0);
-                zones = tree
-                    .zones(act)
-                    .into_iter()
-                    .map(|z| veyveytool_inspector::model::GroundZone {
-                        from: z.from,
-                        to: z.to.unwrap_or_else(|| reach.max(z.from + 4.0)),
-                        start: z.start,
-                        end: z.end,
-                        strength: z.chance as f32,
-                    })
-                    .collect();
-            }
-        }
+        // tree, else the one whose attack is playing.
+        let zones = self.ground_zones(self.inspector.tree_focus, anim_id);
         let stand = self.inspector.stand;
         let angle = self.inspector.angle;
         let v = &mut self.inspector.view3d;

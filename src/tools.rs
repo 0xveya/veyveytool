@@ -41,6 +41,12 @@ pub struct Inspect {
     #[cfg(feature = "viewer3d")]
     #[arg(long)]
     pub render: Option<u64>,
+    /// Render these animations (comma-separated, in order) as an animated GIF
+    /// like Copy GIF does (hitboxes, the act's ranges on the ground, follow
+    /// camera) at `--out` (default `c<chr>-a<anim>.gif`).
+    #[cfg(feature = "viewer3d")]
+    #[arg(long, value_delimiter = ',')]
+    pub gif: Vec<u64>,
     #[arg(long)]
     pub out: Option<PathBuf>,
 }
@@ -278,6 +284,15 @@ pub fn inspect(args: Inspect) -> Result<()> {
         println!("wrote {}", out.display());
         return Ok(());
     }
+    #[cfg(feature = "viewer3d")]
+    if let Some(first) = args.gif.first() {
+        let out = args
+            .out
+            .clone()
+            .unwrap_or_else(|| format!("c{:04}-a{first}.gif", data.enemy.chr).into());
+        render_gif(&catalog, &data, &args.gif, &out)?;
+        return Ok(());
+    }
     if args.tree {
         for script in &data.scripts {
             let fight = veyveytool_inspector::Fight::new(&script.functions);
@@ -463,6 +478,76 @@ pub fn inspect(args: Inspect) -> Result<()> {
     Ok(())
 }
 
+/// An act's attack chain as the app's Copy GIF renders it.
+#[cfg(feature = "viewer3d")]
+fn render_gif(
+    catalog: &veyveytool_inspector::Catalog,
+    data: &veyveytool_inspector::EnemyData,
+    animations: &[u64],
+    out: &std::path::Path,
+) -> Result<()> {
+    use veyveytool_inspector::model::{Camera, GroundZone, Overlay};
+    let model = catalog.model(data.enemy.chr)?;
+    let rings = vec![2.0, 4.0, 6.0];
+    // The act whose attack this is, and where the boss can pick it.
+    let mut zones = Vec::new();
+    let anim = u32::try_from(animations[0] % 1_000_000).unwrap_or(0);
+    for script in &data.scripts {
+        let fight = veyveytool_inspector::Fight::new(&script.functions);
+        if !fight.has_activate() {
+            continue;
+        }
+        let tree = fight.tree(&veyveytool_inspector::Situation::default());
+        if let Some(act) = tree.act_for_animation(anim) {
+            println!("  Act {act:02}");
+            zones = tree
+                .zones(act)
+                .into_iter()
+                .map(|z| GroundZone {
+                    from: z.from,
+                    to: z.to.unwrap_or(6.0f32.max(z.from + 4.0)),
+                    start: z.start,
+                    end: z.end,
+                    strength: z.chance as f32,
+                })
+                .collect();
+            zones.sort_by(|a, b| a.strength.total_cmp(&b.strength));
+            break;
+        }
+    }
+    let settings = veyveytool_thumbnails::export::Settings {
+        animations: animations.to_vec(),
+        camera: Camera::fit(model.rig.bounds(&model.default_masks)),
+        overlay: Overlay {
+            player: Some((3.0, 0.0)),
+            rings,
+            masks: model.default_masks.clone(),
+            zones,
+            ..Overlay::default()
+        },
+        follow: true,
+        show_hitboxes: true,
+        height: 360,
+    };
+    let zones = settings.overlay.zones.len();
+    let artifact = veyveytool_thumbnails::export::render(
+        &model,
+        data,
+        &settings,
+        out,
+        &std::sync::atomic::AtomicBool::new(false),
+        |_| {},
+    )?;
+    println!(
+        "wrote {} ({} frames in {:.2}s, {zones} zones, {} KiB)",
+        artifact.path.display(),
+        artifact.frames,
+        artifact.elapsed.as_secs_f64(),
+        artifact.gif.len() / 1024
+    );
+    Ok(())
+}
+
 /// Eight moments of an animation side by side, as the 3D view draws them.
 #[cfg(feature = "viewer3d")]
 fn render_sheet(
@@ -494,6 +579,7 @@ fn render_sheet(
     let (w, h) = (480usize, 360usize);
     let mut sheet = vec![0u8; w * 4 * h * 2 * 4];
     let mut r = Renderer::new(w, h);
+    let mut frames = veyveytool_thumbnails::Frames::new("Contact sheet");
     // Moments with hitboxes first (middle of each attack window, just after
     // each bullet spawns), then evenly spread ones.
     let flavor = data
@@ -538,7 +624,15 @@ fn render_sheet(
             hitboxes,
             ..Overlay::default()
         };
-        veyveytool_thumbnails::draw_frame(&mut r, &model, &anim, time, &camera, &overlay);
+        veyveytool_thumbnails::draw_frame(
+            &mut frames,
+            &mut r,
+            &model,
+            &anim,
+            time,
+            &camera,
+            &overlay,
+        );
         println!("  t={time:.2}s {}", labels.join(", "));
         let (cx, cy) = (i % 4, i / 4);
         for y in 0..h {
