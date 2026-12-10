@@ -101,7 +101,13 @@ impl Storage {
             .await?;
             Ok(rows
                 .into_iter()
-                .map(|row| (row.get::<String, _>("key"), row.get::<i64, _>("position"), row.get::<String, _>("data")))
+                .map(|row| {
+                    (
+                        row.get::<String, _>("key"),
+                        row.get::<i64, _>("position"),
+                        row.get::<String, _>("data"),
+                    )
+                })
                 .collect::<Vec<_>>())
         })?;
         known.items.insert(
@@ -125,9 +131,10 @@ impl Storage {
     /// returned (everything else is saved) so the caller can say so.
     pub fn save_items(&self, collection: Collection, items: &[Item]) -> Result<Vec<String>> {
         let mut known = self.known();
-        let previous = known.items.get(&collection).with_context(|| {
-            format!("Load the {} items before saving them", collection.name())
-        })?;
+        let previous = known
+            .items
+            .get(&collection)
+            .with_context(|| format!("Load the {} items before saving them", collection.name()))?;
         let mut keys = HashSet::with_capacity(items.len());
         for item in items {
             anyhow::ensure!(
@@ -136,8 +143,9 @@ impl Storage {
                 collection.name(),
                 item.key
             );
-            serde_json::from_str::<serde::de::IgnoredAny>(&item.data)
-                .with_context(|| format!("{} item {:?} is not JSON", collection.name(), item.key))?;
+            serde_json::from_str::<serde::de::IgnoredAny>(&item.data).with_context(|| {
+                format!("{} item {:?} is not JSON", collection.name(), item.key)
+            })?;
         }
         // Only what this process changed is written: an item that merely moved
         // gets its position updated, so another process's edit of its data
@@ -154,7 +162,9 @@ impl Storage {
                         }
                         Change::Position
                     }
-                    Some((p, _)) => Change::Data { moved: *p != position },
+                    Some((p, _)) => Change::Data {
+                        moved: *p != position,
+                    },
                     None => Change::New,
                 };
                 Some((position, item.clone(), change))
@@ -340,7 +350,10 @@ impl List {
                 .key
                 .of(&entry)
                 .with_context(|| format!("entry {} has no usable key", position + 1))?;
-            anyhow::ensure!(keys.insert(key.clone()), "two entries share the key {key:?}");
+            anyhow::ensure!(
+                keys.insert(key.clone()),
+                "two entries share the key {key:?}"
+            );
             items.push(Item {
                 key,
                 data: serde_json::to_string(&entry)?,
@@ -379,9 +392,8 @@ impl Storage {
             .items(list.entries)?
             .into_iter()
             .map(|item| {
-                serde_json::from_str(&item.data).with_context(|| {
-                    format!("Read stored {} {:?}", list.entries.name(), item.key)
-                })
+                serde_json::from_str(&item.data)
+                    .with_context(|| format!("Read stored {} {:?}", list.entries.name(), item.key))
             })
             .collect::<Result<Vec<serde_json::Value>>>()?;
         value.insert("entries".into(), serde_json::Value::Array(entries));

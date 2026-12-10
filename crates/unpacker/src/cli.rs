@@ -200,7 +200,9 @@ pub fn run(command: Command) -> Result<()> {
             let cancel = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
             {
                 let cancel = cancel.clone();
-                let _ = ctrlc::set_handler(move || cancel.store(true, std::sync::atomic::Ordering::Relaxed));
+                let _ = ctrlc::set_handler(move || {
+                    cancel.store(true, std::sync::atomic::Ordering::Relaxed)
+                });
             }
             let options = unpack::Options {
                 filters,
@@ -238,7 +240,11 @@ pub fn run(command: Command) -> Result<()> {
                 }))?
             );
             if report.cancelled {
-                anyhow::bail!("Stopped after {} of {} files", report.written, report.planned);
+                anyhow::bail!(
+                    "Stopped after {} of {} files",
+                    report.written,
+                    report.planned
+                );
             }
             if !report.failed.is_empty() {
                 anyhow::bail!("{} files failed", report.failed.len());

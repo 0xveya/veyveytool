@@ -955,15 +955,13 @@ impl Desktop {
                     self.status =
                         "Enter the path of an existing image, or copy one and use Paste".into();
                 } else {
-                    self.inspector.notes.edit(id, |n| {
-                        n.media.push(Media::Image {
-                            path,
-                            caption: String::new(),
-                        })
-                    });
-                    self.inspector.image_draft.clear();
-                    self.inspector.inputs.remove("image");
-                    self.save_now(super::saver::SaveTarget::StrategyNotes, cx);
+                    match self.add_image_files(id, &[std::path::PathBuf::from(&path)], cx) {
+                        Ok(_) => {
+                            self.inspector.image_draft.clear();
+                            self.inspector.inputs.remove("image");
+                        }
+                        Err(error) => self.set_status(format!("{error:#}"), true),
+                    }
                 }
             }
             A::PasteImage(id) => {
@@ -974,23 +972,30 @@ impl Desktop {
                         _ => None,
                     })
                 });
+                // Pasted pictures and pasted file paths are both copied into
+                // the managed media folder, named by content.
                 let saved = match image {
                     Some(image) => crate::tools::notes_path().and_then(|(_, media)| {
-                        std::fs::create_dir_all(&media)?;
                         let ext = match image.format {
                             ImageFormat::Png => "png",
                             ImageFormat::Jpeg => "jpg",
                             ImageFormat::Gif => "gif",
                             ImageFormat::Webp => "webp",
-                            _ => "img",
+                            ImageFormat::Bmp => "bmp",
+                            _ => anyhow::bail!(
+                                "That image type isn't supported; paste a PNG or JPEG"
+                            ),
                         };
-                        let name = format!("note-{id}-{}.{ext}", self.inspector.notes.next_id());
-                        std::fs::write(media.join(&name), &image.bytes)?;
-                        Ok(name)
+                        veyveytool_notes::store_media(&media, &image.bytes, ext)
                     }),
                     None => match item.and_then(|i| i.text()) {
                         Some(text) if std::path::Path::new(text.trim()).exists() => {
-                            Ok(text.trim().to_owned())
+                            crate::tools::notes_path().and_then(|(_, media)| {
+                                veyveytool_notes::import_image(
+                                    &media,
+                                    std::path::Path::new(text.trim()),
+                                )
+                            })
                         }
                         _ => Err(anyhow::anyhow!("The clipboard holds no image")),
                     },
@@ -1061,10 +1066,12 @@ impl Desktop {
                         }
                     }
                     Some(Media::Image { path, .. }) => {
-                        let real = crate::tools::notes_path()
-                            .map(|(_, dir)| veyveytool_notes::resolve(&dir, &path))
-                            .unwrap_or_else(|_| path.clone().into());
-                        cx.open_url(&format!("file://{}", real.display()));
+                        let real = crate::tools::resolve_media(&path);
+                        if real.exists() {
+                            cx.open_url(&format!("file://{}", real.display()));
+                        } else {
+                            self.set_status(format!("Image missing: {}", real.display()), true);
+                        }
                     }
                     None => {}
                 }
@@ -1097,7 +1104,10 @@ impl Desktop {
                     .collect();
                 let result = crate::tools::notes_path().and_then(|(dir, media)| {
                     anyhow::ensure!(!ids.is_empty(), "No notes to export");
-                    let mut bundle = self.inspector.notes.export(&ids, &media)?;
+                    let _ = media;
+                    let dirs = crate::tools::media_dirs();
+                    let refs: Vec<&std::path::Path> = dirs.iter().map(|d| d.as_path()).collect();
+                    let mut bundle = self.inspector.notes.export(&ids, &refs)?;
                     bundle.labels = self.inspector.labels.book.clone();
                     bundle
                         .labels
@@ -1136,38 +1146,91 @@ impl Desktop {
                     .and_then(|i| i.text())
                     .unwrap_or_default();
                 let text = text.trim().to_owned();
-                let result = (|| -> anyhow::Result<(usize, veyveytool_labels::Merge)> {
-                    let json = if text.starts_with('{') {
-                        text.clone()
-                    } else {
-                        std::fs::read_to_string(&text).map_err(|_| {
-                            anyhow::anyhow!("Copy a notes bundle file path or its JSON first")
-                        })?
-                    };
-                    let bundle = veyveytool_notes::Bundle::from_json(&json)?;
-                    let (_, media) = crate::tools::notes_path()?;
-                    self.inspector.notes.import_with_labels(
-                        bundle,
-                        &media,
-                        &mut self.inspector.labels.book,
-                    )
-                })();
-                match result {
-                    Ok((changed, labels)) => {
-                        self.inspector.body.clear();
-                        self.save_now(super::saver::SaveTarget::StrategyNotes, cx);
-                        self.save_labels(cx);
-                        self.inspector.lua.clear();
-                        self.inspector.flow_geometry.clear();
-                        self.status = format!(
-                            "Imported {changed} notes · {} names · {} conflicts kept local",
-                            labels.added,
-                            labels.conflicts.len()
-                        );
-                    }
-                    Err(error) => self.set_status(format!("Import notes: {error:#}"), true),
-                }
+                let json = if text.starts_with('{') {
+                    Ok(text.clone())
+                } else {
+                    std::fs::read_to_string(&text).map_err(|_| {
+                        anyhow::anyhow!("Copy a notes bundle file path or its JSON first")
+                    })
+                };
+                self.import_notes_json(json, cx);
             }
+        }
+        cx.notify();
+    }
+
+    /// Merge a notes bundle (JSON text) into the strategy notes.
+    fn import_notes_json(&mut self, json: anyhow::Result<String>, cx: &mut Context<Self>) {
+        let result = (|| -> anyhow::Result<(usize, veyveytool_labels::Merge)> {
+            let bundle = veyveytool_notes::Bundle::from_json(&json?)?;
+            let (_, media) = crate::tools::notes_path()?;
+            self.inspector
+                .notes
+                .import_with_labels(bundle, &media, &mut self.inspector.labels.book)
+        })();
+        match result {
+            Ok((changed, labels)) => {
+                self.inspector.body.clear();
+                self.save_now(super::saver::SaveTarget::StrategyNotes, cx);
+                self.save_labels(cx);
+                self.inspector.lua.clear();
+                self.inspector.flow_geometry.clear();
+                self.status = format!(
+                    "Imported {changed} notes · {} names · {} conflicts kept local",
+                    labels.added,
+                    labels.conflicts.len()
+                );
+            }
+            Err(error) => self.set_status(format!("Import notes: {error:#}"), true),
+        }
+        cx.notify();
+    }
+
+    /// Copy image files into the managed media folder and attach them to
+    /// note `id`. Returns how many were added.
+    fn add_image_files(
+        &mut self,
+        id: u64,
+        paths: &[std::path::PathBuf],
+        cx: &mut Context<Self>,
+    ) -> anyhow::Result<usize> {
+        let (_, media) = crate::tools::notes_path()?;
+        let names = paths
+            .iter()
+            .map(|path| veyveytool_notes::import_image(&media, path))
+            .collect::<anyhow::Result<Vec<String>>>()?;
+        self.inspector.notes.edit(id, |n| {
+            for name in &names {
+                n.media.push(Media::Image {
+                    path: name.clone(),
+                    caption: String::new(),
+                });
+            }
+        });
+        self.status = match names.len() {
+            1 => "Added the image".into(),
+            n => format!("Added {n} images"),
+        };
+        self.save_now(super::saver::SaveTarget::StrategyNotes, cx);
+        Ok(names.len())
+    }
+
+    /// Files dropped on a note: images are copied in and attached, a `.json`
+    /// notes bundle is imported; anything else is refused with the reason.
+    fn drop_on_note(&mut self, id: u64, paths: &[std::path::PathBuf], cx: &mut Context<Self>) {
+        let (bundles, files): (Vec<_>, Vec<_>) = paths.iter().cloned().partition(|p| {
+            p.extension()
+                .is_some_and(|e| e.eq_ignore_ascii_case("json"))
+        });
+        for bundle in bundles {
+            let json = std::fs::read_to_string(&bundle)
+                .map_err(|e| anyhow::anyhow!("read {}: {e}", bundle.display()));
+            self.import_notes_json(json, cx);
+        }
+        if !files.is_empty()
+            && let Err(error) = self.add_image_files(id, &files, cx)
+        {
+            self.set_status(format!("{error:#}"), true);
         }
         cx.notify();
     }
@@ -3094,33 +3157,46 @@ impl Desktop {
         let title_input = self
             .draft_input(Draft::Title(id), note.title.clone(), "Title", window, cx)
             .small();
-        let mut view = column().p_2().gap_2().child(
-            row()
-                .gap_1()
-                .child(
-                    self.icon_button(
-                        "note-back",
-                        "arrow-up",
-                        "Back to the list",
-                        Action::Inspector(InspectorAction::CloseNote),
-                        true,
-                        cx,
+        let accent = self.appearance.accent();
+        let mut view = column()
+            .id(SharedString::from(format!("note-drop-{id}")))
+            .p_2()
+            .gap_2()
+            .rounded_md()
+            .border_1()
+            .border_color(gpui::transparent_black())
+            // Drop image files to attach them, or a notes bundle to import it.
+            .drag_over::<ExternalPaths>(move |s, _, _, _| s.border_color(rgb(accent)))
+            .on_drop(cx.listener(move |this, paths: &ExternalPaths, _, cx| {
+                this.drop_on_note(id, paths.paths(), cx);
+            }))
+            .child(
+                row()
+                    .gap_1()
+                    .child(
+                        self.icon_button(
+                            "note-back",
+                            "arrow-up",
+                            "Back to the list",
+                            Action::Inspector(InspectorAction::CloseNote),
+                            true,
+                            cx,
+                        )
+                        .xsmall(),
                     )
-                    .xsmall(),
-                )
-                .child(div().flex_1().child(title_input))
-                .child(
-                    self.icon_button(
-                        format!("note-delete-{id}"),
-                        "delete",
-                        "Delete this note",
-                        Action::Inspector(InspectorAction::DeleteNote(id)),
-                        true,
-                        cx,
-                    )
-                    .xsmall(),
-                ),
-        );
+                    .child(div().flex_1().child(title_input))
+                    .child(
+                        self.icon_button(
+                            format!("note-delete-{id}"),
+                            "delete",
+                            "Delete this note",
+                            Action::Inspector(InspectorAction::DeleteNote(id)),
+                            true,
+                            cx,
+                        )
+                        .xsmall(),
+                    ),
+            );
         // Attached targets.
         let mut targets = row().gap_1().flex_wrap();
         for (i, target) in note.targets.iter().enumerate() {
@@ -3199,15 +3275,12 @@ impl Desktop {
         view = view.child(targets);
         view = view.child(self.body_editor(id, window, cx));
         // Media.
-        let media_dir = crate::tools::notes_path().map(|(_, d)| d).ok();
         for (index, media) in note.media.iter().enumerate() {
             let n = index + 1;
             match media {
                 Media::Image { path, caption } => {
-                    let real = media_dir
-                        .as_ref()
-                        .map(|d| veyveytool_notes::resolve(d, path))
-                        .unwrap_or_else(|| path.into());
+                    let real = crate::tools::resolve_media(path);
+                    let missing = !real.exists();
                     view = view.child(
                         column()
                             .gap_1()
@@ -3246,7 +3319,18 @@ impl Desktop {
                                         .xsmall(),
                                     ),
                             )
-                            .child(img(real).max_h(px(180.)).max_w_full().rounded_md()),
+                            .child(if missing {
+                                label(format!("Missing image: {path}"))
+                                    .text_size(px(12.))
+                                    .text_color(rgb(0xf85149))
+                                    .into_any_element()
+                            } else {
+                                img(real)
+                                    .max_h(px(180.))
+                                    .max_w_full()
+                                    .rounded_md()
+                                    .into_any_element()
+                            }),
                     );
                 }
                 Media::Video { source, start, .. } => {

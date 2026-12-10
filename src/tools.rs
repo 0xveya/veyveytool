@@ -2,7 +2,7 @@
 #![cfg(feature = "inspector")]
 use anyhow::{Context, Result};
 use clap::{Args, Subcommand};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use veyveytool_inspector::{Catalog, Title};
 
 #[derive(Args)]
@@ -560,12 +560,31 @@ fn render_sheet(
     Ok(())
 }
 
-/// The veyveytool config directory (exports go below it) and the notes'
-/// media folder.
+/// The veyveytool data directory (exports go below it) and the notes'
+/// managed media folder, where added images are copied.
 pub fn notes_path() -> Result<(PathBuf, PathBuf)> {
-    let dir = veyveytool_core::config::dir()?;
+    let dir = veyveytool_storage::data_dir()?;
     let media = dir.join("notes-media");
     Ok((dir, media))
+}
+
+/// Folders note images are looked up in: the managed one, then the config
+/// folder's `notes-media` that earlier versions wrote (read only).
+pub fn media_dirs() -> Vec<PathBuf> {
+    let mut dirs: Vec<PathBuf> = notes_path()
+        .map(|(_, media)| vec![media])
+        .unwrap_or_default();
+    if let Ok(config) = veyveytool_core::config::dir() {
+        dirs.push(config.join("notes-media"));
+    }
+    dirs
+}
+
+/// Where a note's image file is (see [`media_dirs`]).
+pub fn resolve_media(path: &str) -> PathBuf {
+    let dirs = media_dirs();
+    let refs: Vec<&Path> = dirs.iter().map(PathBuf::as_path).collect();
+    veyveytool_notes::resolve_in(&refs, path)
 }
 
 /// Strategy notes from data.sqlite (call off the UI thread).
@@ -625,7 +644,9 @@ pub fn notes(action: NotesAction) -> Result<()> {
                 .map(|n| n.id)
                 .collect();
             anyhow::ensure!(!ids.is_empty(), "no notes to export");
-            let mut bundle = book.export(&ids, &media)?;
+            let dirs = media_dirs();
+            let refs: Vec<&Path> = dirs.iter().map(PathBuf::as_path).collect();
+            let mut bundle = book.export(&ids, &refs)?;
             bundle.labels = veyveytool_storage::global()?.labels()?;
             if let Some(game) = game {
                 bundle.labels.entries.retain(|entry| entry.key.game == game);

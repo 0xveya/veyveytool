@@ -2423,7 +2423,11 @@ impl Desktop {
         // Rows to show, newest first: every event, or the filter's matches
         // (computed once per history change and filter).
         let matches: Option<std::rc::Rc<Vec<usize>>> = (!filter.is_empty()).then(|| {
-            let key = (std::sync::Arc::as_ptr(&events) as usize, events.len(), filter.clone());
+            let key = (
+                std::sync::Arc::as_ptr(&events) as usize,
+                events.len(),
+                filter.clone(),
+            );
             match &self.event_matches {
                 Some((cached, rows)) if *cached == key => rows.clone(),
                 _ => {
@@ -2472,7 +2476,9 @@ impl Desktop {
                                 .gap_4()
                                 .border_b_1()
                                 .border_color(rgb(DIVIDER))
-                                .child(muted(veyveytool_core::events::clock(event.at_ms)).w(px(100.)))
+                                .child(
+                                    muted(veyveytool_core::events::clock(event.at_ms)).w(px(100.)),
+                                )
                                 .child(label(event.flag.to_string()).flex_1())
                                 .child(if event.state { "Set" } else { "Clear" })
                                 .child(
@@ -2499,13 +2505,15 @@ impl Desktop {
         .track_scroll(&scroll)
         .h_full();
         if count == 0 {
-            view = view.child(muted(if !filter.is_empty() && !self.snapshot.events.is_empty() {
-                "No events match"
-            } else if recording {
-                "Waiting for the first event"
-            } else {
-                "No events recorded"
-            }));
+            view = view.child(muted(
+                if !filter.is_empty() && !self.snapshot.events.is_empty() {
+                    "No events match"
+                } else if recording {
+                    "Waiting for the first event"
+                } else {
+                    "No events recorded"
+                },
+            ));
         }
         view.child(
             div()

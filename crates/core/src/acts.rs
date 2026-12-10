@@ -96,7 +96,13 @@ impl ActBook {
     }
 
     pub fn rows(&self) -> Vec<veyveytool_storage::ActName> {
-        let mut rows = Vec::with_capacity(self.games.values().flat_map(|e| e.values()).map(BTreeMap::len).sum());
+        let mut rows = Vec::with_capacity(
+            self.games
+                .values()
+                .flat_map(|e| e.values())
+                .map(BTreeMap::len)
+                .sum(),
+        );
         for (game, enemies) in &self.games {
             for (enemy, acts) in enemies {
                 for (act, name) in acts {

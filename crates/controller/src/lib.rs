@@ -283,8 +283,14 @@ impl Default for Timing {
 /// Bindings that can't be told apart.
 #[derive(Debug, PartialEq, Eq)]
 pub enum Invalid {
-    Empty { index: usize },
-    Duplicate { first: usize, second: usize, gesture: String },
+    Empty {
+        index: usize,
+    },
+    Duplicate {
+        first: usize,
+        second: usize,
+        gesture: String,
+    },
 }
 
 impl fmt::Display for Invalid {
@@ -408,7 +414,11 @@ impl<Id: Clone> Recognizer<Id> {
             return fired;
         }
         if !event.pressed {
-            if self.progress.last().is_some_and(|last| last.contains(event.button)) {
+            if self
+                .progress
+                .last()
+                .is_some_and(|last| last.contains(event.button))
+            {
                 self.intact = false;
                 if let Some(pending) = self.pending
                     && pending.chord
@@ -460,7 +470,10 @@ impl<Id: Clone> Recognizer<Id> {
         // bigger chord instead of starting a new step.
         let grows = self.intact
             && at <= self.last_step + self.timing.chord_window
-            && self.progress.last().is_some_and(|last| last.is_subset(held));
+            && self
+                .progress
+                .last()
+                .is_some_and(|last| last.is_subset(held));
         // What waited for this step to grow fires if it grows into nothing.
         let waiting = if grows {
             self.progress.pop();

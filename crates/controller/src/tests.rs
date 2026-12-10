@@ -237,13 +237,19 @@ fn deadlines_only_while_something_waits() {
     assert_eq!(run.r.next_deadline(), Some(Duration::from_millis(400)));
     run.wait(1000);
     assert_eq!(run.r.next_deadline(), None);
-    assert_eq!(Gesture::sequence(&[&[Select], &[R1, R2]]).to_string(), "Select, R1+R2");
+    assert_eq!(
+        Gesture::sequence(&[&[Select], &[R1, R2]]).to_string(),
+        "Select, R1+R2"
+    );
 }
 
 #[test]
 fn timing_round_trips_as_config() {
     let text = serde_json::to_string(&Timing::default()).unwrap();
-    assert_eq!(serde_json::from_str::<Timing>(&text).unwrap(), Timing::default());
+    assert_eq!(
+        serde_json::from_str::<Timing>(&text).unwrap(),
+        Timing::default()
+    );
 }
 
 #[test]
@@ -289,7 +295,10 @@ fn recorder_captures_chords_and_sequences() {
     record(&mut r, Start, true, 420);
     record(&mut r, Select, false, 500);
     record(&mut r, Start, false, 500);
-    assert_eq!(r.finish(ms(1000)).unwrap().to_string(), "R1, R1, Select+Start");
+    assert_eq!(
+        r.finish(ms(1000)).unwrap().to_string(),
+        "R1, R1, Select+Start"
+    );
     // The app's own virtual pad is ignored.
     let mut r = Recorder::new(Timing::default());
     r.event(Event {

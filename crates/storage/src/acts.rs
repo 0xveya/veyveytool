@@ -24,9 +24,11 @@ impl Storage {
         let mut known = self.known();
         let pool = self.pool.clone();
         let names = self.runtime.run(async move {
-            let rows = sqlx::query("SELECT game, enemy, act, name FROM act_name ORDER BY game, enemy, act")
-                .fetch_all(&pool)
-                .await?;
+            let rows = sqlx::query(
+                "SELECT game, enemy, act, name FROM act_name ORDER BY game, enemy, act",
+            )
+            .fetch_all(&pool)
+            .await?;
             rows.into_iter()
                 .map(|row| {
                     Ok(ActName {
@@ -54,7 +56,12 @@ impl Storage {
             .cloned()
             .collect();
         let removed: Vec<Key> = previous
-            .map(|p| p.keys().filter(|k| !current.contains_key(*k)).cloned().collect())
+            .map(|p| {
+                p.keys()
+                    .filter(|k| !current.contains_key(*k))
+                    .cloned()
+                    .collect()
+            })
             .unwrap_or_default();
         if !changed.is_empty() || !removed.is_empty() {
             let pool = self.pool.clone();

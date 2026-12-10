@@ -236,7 +236,10 @@ impl Desktop {
         if let Some(gesture) = &gesture
             && let Some(other) = self.hotkeys.entries.iter().enumerate().find(|(i, h)| {
                 *i != index
-                    && h.pad.parse::<veyveytool_core::desktop_hotkeys::Gesture>().ok().as_ref()
+                    && h.pad
+                        .parse::<veyveytool_core::desktop_hotkeys::Gesture>()
+                        .ok()
+                        .as_ref()
                         == Some(gesture)
             })
         {
@@ -260,7 +263,10 @@ impl Desktop {
         let Some(hotkey) = self.hotkeys.entries.get_mut(index) else {
             return;
         };
-        hotkey.pad = gesture.as_ref().map(ToString::to_string).unwrap_or_default();
+        hotkey.pad = gesture
+            .as_ref()
+            .map(ToString::to_string)
+            .unwrap_or_default();
         let command = veyveytool_core::desktop_hotkeys::display_name(&hotkey.command);
         let saved = self.hotkeys.save();
         self.restart_pad_listener(cx);

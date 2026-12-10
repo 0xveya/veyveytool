@@ -62,9 +62,11 @@ fn legacy_toml_stores_import_and_round_trip() {
     let write = |file: &str, text: String| std::fs::write(config.path().join(file), text).unwrap();
     write("workspaces.toml", toml::to_string(&workspaces).unwrap());
     write("layout-presets.toml", toml::to_string(&presets).unwrap());
-    let browser = toml::to_string(&serde_json::json!({ "entries": json(&layouts)["browser"]["entries"] }));
+    let browser =
+        toml::to_string(&serde_json::json!({ "entries": json(&layouts)["browser"]["entries"] }));
     write("browser-layouts.toml", browser.unwrap());
-    let control = toml::to_string(&serde_json::json!({ "entries": json(&layouts)["control"]["entries"] }));
+    let control =
+        toml::to_string(&serde_json::json!({ "entries": json(&layouts)["control"]["entries"] }));
     write("pane-layouts.toml", control.unwrap());
     write("map-instances.toml", toml::to_string(&instances).unwrap());
 
@@ -75,7 +77,10 @@ fn legacy_toml_stores_import_and_round_trip() {
     assert_eq!(json(&loaded), json(&workspaces));
     let loaded: Presets = storage.load_list(&LAYOUT_PRESETS).unwrap();
     assert_eq!(json(&loaded), json(&presets));
-    assert_eq!(json(&SavedLayouts::load_from(&storage).unwrap()), json(&layouts));
+    assert_eq!(
+        json(&SavedLayouts::load_from(&storage).unwrap()),
+        json(&layouts)
+    );
     let loaded: Instances = storage.load_list(&MAP_INSTANCES).unwrap();
     assert_eq!(json(&loaded), json(&instances));
     // The id counter survives, so a deleted workspace's id is never reused.
@@ -94,5 +99,8 @@ fn legacy_toml_stores_import_and_round_trip() {
     assert_eq!(loaded.get(id).unwrap().name, "Margit");
     let loaded: Instances = storage.load_list(&MAP_INSTANCES).unwrap();
     assert!(loaded.entries.is_empty());
-    assert_eq!(json(&SavedLayouts::load_from(&storage).unwrap()), json(&layouts));
+    assert_eq!(
+        json(&SavedLayouts::load_from(&storage).unwrap()),
+        json(&layouts)
+    );
 }

@@ -636,4 +636,3 @@ impl SavedLayouts {
         storage.save_list(&veyveytool_storage::PANE_LAYOUTS, &self.control)
     }
 }
-

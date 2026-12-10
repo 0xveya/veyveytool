@@ -153,7 +153,10 @@ fn legacy_files_import_once_and_stay_untouched() {
     let storage = Storage::open(data.path(), Some(legacy.path())).unwrap();
     assert!(storage.warnings().is_empty(), "{:?}", storage.warnings());
     assert_eq!(storage.notes().unwrap().notes, vec![note(5, "Old")]);
-    assert_eq!(storage.labels().unwrap().entries, vec![label("l1", "timer")]);
+    assert_eq!(
+        storage.labels().unwrap().entries,
+        vec![label("l1", "timer")]
+    );
     assert_eq!(storage.act_names().unwrap().len(), 2);
 
     // Deleting after the import sticks: the file is not imported again.
@@ -252,7 +255,11 @@ fn works_from_inside_another_runtime() {
 fn damaged_database_is_not_recreated() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join(FILE);
-    std::fs::write(&path, b"definitely not a database, but long enough to look like one").unwrap();
+    std::fs::write(
+        &path,
+        b"definitely not a database, but long enough to look like one",
+    )
+    .unwrap();
     assert!(Storage::open(dir.path(), None).is_err());
     assert_eq!(
         std::fs::read(&path).unwrap(),
@@ -281,7 +288,10 @@ fn upgrading_backs_up_first() {
             }
         })
         .unwrap();
-    assert!(!dir.path().join("backups").exists(), "a new database needs no backup");
+    assert!(
+        !dir.path().join("backups").exists(),
+        "a new database needs no backup"
+    );
     drop(Storage::open(dir.path(), None).unwrap());
     // Nothing pending: no second backup.
     let storage = Storage::open(dir.path(), None).unwrap();
@@ -299,7 +309,9 @@ fn upgrading_backs_up_first() {
         .run(async move {
             let pool = connect(&backup).await?;
             let versions = applied_versions(&pool).await?;
-            let notes = sqlx::query_scalar("SELECT COUNT(*) FROM note").fetch_one(&pool).await?;
+            let notes = sqlx::query_scalar("SELECT COUNT(*) FROM note")
+                .fetch_one(&pool)
+                .await?;
             pool.close().await;
             Ok((versions, notes))
         })
@@ -313,11 +325,18 @@ fn items_round_trip_in_order_and_diff() {
     let dir = tempfile::tempdir().unwrap();
     let app = Storage::open(dir.path(), None).unwrap();
     let other = Storage::open(dir.path(), None).unwrap();
-    assert!(app.save_items(Collection::Workspace, &[]).is_err(), "load first");
+    assert!(
+        app.save_items(Collection::Workspace, &[]).is_err(),
+        "load first"
+    );
     assert!(app.items(Collection::Workspace).unwrap().is_empty());
-    let item = |key: &str, name: &str| Item::new(key, &serde_json::json!({ "name": name })).unwrap();
+    let item =
+        |key: &str, name: &str| Item::new(key, &serde_json::json!({ "name": name })).unwrap();
     let skipped = app
-        .save_items(Collection::Workspace, &[item("2", "Boss"), item("1", "Route")])
+        .save_items(
+            Collection::Workspace,
+            &[item("2", "Boss"), item("1", "Route")],
+        )
         .unwrap();
     assert!(skipped.is_empty());
     // Another process adds one; this process renames one and removes one.
@@ -325,7 +344,8 @@ fn items_round_trip_in_order_and_diff() {
     assert_eq!(theirs, vec![item("2", "Boss"), item("1", "Route")]);
     theirs.push(item("3", "Theirs"));
     other.save_items(Collection::Workspace, &theirs).unwrap();
-    app.save_items(Collection::Workspace, &[item("1", "Route 2")]).unwrap();
+    app.save_items(Collection::Workspace, &[item("1", "Route 2")])
+        .unwrap();
     let mut keys: Vec<_> = Storage::open(dir.path(), None)
         .unwrap()
         .items(Collection::Workspace)
@@ -337,9 +357,14 @@ fn items_round_trip_in_order_and_diff() {
     // A new item never replaces one another process stored under its key.
     app.items(Collection::MapInstance).unwrap();
     other.items(Collection::MapInstance).unwrap();
-    other.save_items(Collection::MapInstance, &[item("1", "Other")]).unwrap();
+    other
+        .save_items(Collection::MapInstance, &[item("1", "Other")])
+        .unwrap();
     let skipped = app
-        .save_items(Collection::MapInstance, &[item("1", "Mine"), item("2", "Also mine")])
+        .save_items(
+            Collection::MapInstance,
+            &[item("1", "Mine"), item("2", "Also mine")],
+        )
         .unwrap();
     assert_eq!(skipped, vec!["1".to_string()]);
     assert_eq!(
@@ -347,7 +372,10 @@ fn items_round_trip_in_order_and_diff() {
         vec![item("1", "Other"), item("2", "Also mine")]
     );
     // Duplicate keys and invalid JSON are refused.
-    assert!(app.save_items(Collection::MapInstance, &[item("1", "a"), item("1", "b")]).is_err());
+    assert!(
+        app.save_items(Collection::MapInstance, &[item("1", "a"), item("1", "b")])
+            .is_err()
+    );
     let bad = Item {
         key: "x".into(),
         data: "{".into(),
@@ -360,15 +388,25 @@ fn reordering_keeps_another_process_edit() {
     let dir = tempfile::tempdir().unwrap();
     let one = Storage::open(dir.path(), None).unwrap();
     let two = Storage::open(dir.path(), None).unwrap();
-    let item = |key: &str, name: &str| Item::new(key, &serde_json::json!({ "name": name })).unwrap();
+    let item =
+        |key: &str, name: &str| Item::new(key, &serde_json::json!({ "name": name })).unwrap();
     one.items(Collection::Workspace).unwrap();
-    one.save_items(Collection::Workspace, &[item("a", "A"), item("b", "B")]).unwrap();
+    one.save_items(Collection::Workspace, &[item("a", "A"), item("b", "B")])
+        .unwrap();
     two.items(Collection::Workspace).unwrap();
     // One edits B; two deletes A, which moves B to the front.
-    one.save_items(Collection::Workspace, &[item("a", "A"), item("b", "B edited")]).unwrap();
-    two.save_items(Collection::Workspace, &[item("b", "B")]).unwrap();
+    one.save_items(
+        Collection::Workspace,
+        &[item("a", "A"), item("b", "B edited")],
+    )
+    .unwrap();
+    two.save_items(Collection::Workspace, &[item("b", "B")])
+        .unwrap();
     let three = Storage::open(dir.path(), None).unwrap();
-    assert_eq!(three.items(Collection::Workspace).unwrap(), vec![item("b", "B edited")]);
+    assert_eq!(
+        three.items(Collection::Workspace).unwrap(),
+        vec![item("b", "B edited")]
+    );
 }
 
 #[test]
@@ -376,13 +414,20 @@ fn editing_keeps_another_process_reorder() {
     let dir = tempfile::tempdir().unwrap();
     let one = Storage::open(dir.path(), None).unwrap();
     let two = Storage::open(dir.path(), None).unwrap();
-    let item = |key: &str, name: &str| Item::new(key, &serde_json::json!({ "name": name })).unwrap();
+    let item =
+        |key: &str, name: &str| Item::new(key, &serde_json::json!({ "name": name })).unwrap();
     one.items(Collection::Workspace).unwrap();
-    one.save_items(Collection::Workspace, &[item("1", "One"), item("2", "Two")]).unwrap();
+    one.save_items(Collection::Workspace, &[item("1", "One"), item("2", "Two")])
+        .unwrap();
     two.items(Collection::Workspace).unwrap();
     // One reorders; two renames workspace 2 without moving it.
-    one.save_items(Collection::Workspace, &[item("2", "Two"), item("1", "One")]).unwrap();
-    two.save_items(Collection::Workspace, &[item("1", "One"), item("2", "Two renamed")]).unwrap();
+    one.save_items(Collection::Workspace, &[item("2", "Two"), item("1", "One")])
+        .unwrap();
+    two.save_items(
+        Collection::Workspace,
+        &[item("1", "One"), item("2", "Two renamed")],
+    )
+    .unwrap();
     let three = Storage::open(dir.path(), None).unwrap();
     assert_eq!(
         three.items(Collection::Workspace).unwrap(),
@@ -417,13 +462,23 @@ fn legacy_toml_lists_import_as_items() {
         std::fs::write(config.path().join(file), text).unwrap();
     }
     let storage = Storage::open(data.path(), Some(config.path())).unwrap();
-    let keys = |c| -> Vec<String> { storage.items(c).unwrap().into_iter().map(|i| i.key).collect() };
+    let keys = |c| -> Vec<String> {
+        storage
+            .items(c)
+            .unwrap()
+            .into_iter()
+            .map(|i| i.key)
+            .collect()
+    };
     assert_eq!(keys(Collection::Workspace), ["3", "5"]);
     assert_eq!(
         storage.items(Collection::WorkspaceState).unwrap(),
         vec![Item::new(STATE, &serde_json::json!({ "next_id": 7 })).unwrap()]
     );
-    assert_eq!(keys(Collection::LayoutPreset), [preset_key("elden-ring/Combat", "a/b")]);
+    assert_eq!(
+        keys(Collection::LayoutPreset),
+        [preset_key("elden-ring/Combat", "a/b")]
+    );
     assert_eq!(keys(Collection::PaneLayout), ["elden-ring-Combat"]);
     assert_eq!(keys(Collection::MapInstance), ["2"]);
     let state: serde_json::Value =
@@ -433,7 +488,11 @@ fn legacy_toml_lists_import_as_items() {
     assert_eq!(storage.warnings().len(), 1, "{:?}", storage.warnings());
     assert!(storage.warnings()[0].contains(legacy::BROWSER_LAYOUTS));
     drop(storage);
-    std::fs::write(config.path().join(legacy::WORKSPACES), "[[entries]]\nid = 9\n").unwrap();
+    std::fs::write(
+        config.path().join(legacy::WORKSPACES),
+        "[[entries]]\nid = 9\n",
+    )
+    .unwrap();
     std::fs::write(
         config.path().join(legacy::BROWSER_LAYOUTS),
         "[[entries]]\nkey = \"elden-ring-travel\"\nlayout = { kind = \"leaf\" }\n",
@@ -441,7 +500,14 @@ fn legacy_toml_lists_import_as_items() {
     .unwrap();
     let storage = Storage::open(data.path(), Some(config.path())).unwrap();
     assert!(storage.warnings().is_empty());
-    let keys = |c| -> Vec<String> { storage.items(c).unwrap().into_iter().map(|i| i.key).collect() };
+    let keys = |c| -> Vec<String> {
+        storage
+            .items(c)
+            .unwrap()
+            .into_iter()
+            .map(|i| i.key)
+            .collect()
+    };
     assert_eq!(keys(Collection::Workspace), ["3", "5"], "imported once");
     assert_eq!(keys(Collection::BrowserLayout), ["elden-ring-travel"]);
 }
@@ -456,7 +522,11 @@ fn legacy_list_with_duplicate_keys_is_not_imported() {
     )
     .unwrap();
     let storage = Storage::open(data.path(), Some(config.path())).unwrap();
-    assert!(storage.warnings()[0].contains("share the key"), "{:?}", storage.warnings());
+    assert!(
+        storage.warnings()[0].contains("share the key"),
+        "{:?}",
+        storage.warnings()
+    );
     assert!(storage.items(Collection::Workspace).unwrap().is_empty());
 }
 
@@ -478,7 +548,11 @@ fn new_notes_never_overwrite_another_process_note_with_the_same_id() {
     assert_ne!(new, 100);
 
     let stored = Storage::open(dir.path(), None).unwrap().notes().unwrap();
-    let titles: Vec<_> = stored.notes.iter().map(|n| (n.id, n.title.as_str())).collect();
+    let titles: Vec<_> = stored
+        .notes
+        .iter()
+        .map(|n| (n.id, n.title.as_str()))
+        .collect();
     assert_eq!(titles, vec![(100, "CLI"), (new, "App")]);
     assert_eq!(stored.notes[0].targets.len(), 4, "children kept");
 
@@ -509,9 +583,17 @@ fn replacement_ids_avoid_other_pending_notes() {
     assert_eq!(old, 100);
     assert!(new != 100 && new != 101, "{new}");
     let stored = Storage::open(dir.path(), None).unwrap().notes().unwrap();
-    let mut titles: Vec<_> = stored.notes.iter().map(|n| (n.id, n.title.clone())).collect();
+    let mut titles: Vec<_> = stored
+        .notes
+        .iter()
+        .map(|n| (n.id, n.title.clone()))
+        .collect();
     titles.sort();
-    let mut expected = vec![(100, "CLI".to_string()), (101, "B".into()), (new, "A".into())];
+    let mut expected = vec![
+        (100, "CLI".to_string()),
+        (101, "B".into()),
+        (new, "A".into()),
+    ];
     expected.sort();
     assert_eq!(titles, expected);
 }
@@ -567,7 +649,11 @@ fn legacy_notes_with_duplicate_ids_are_not_imported() {
     std::fs::write(legacy.path().join(legacy::NOTES), json).unwrap();
     let storage = Storage::open(data.path(), Some(legacy.path())).unwrap();
     assert_eq!(storage.warnings().len(), 1);
-    assert!(storage.warnings()[0].contains("share the id 5"), "{:?}", storage.warnings());
+    assert!(
+        storage.warnings()[0].contains("share the id 5"),
+        "{:?}",
+        storage.warnings()
+    );
     assert!(storage.notes().unwrap().notes.is_empty());
 }
 
@@ -583,8 +669,12 @@ fn session_values_round_trip_and_import_once() {
     let session = Session::open(data.path(), Some(config.path())).unwrap();
     let windows: serde_json::Value = session.load("detached-panes").unwrap().unwrap();
     assert_eq!(windows["windows"][0]["width"], 480.0);
-    session.set("detached-panes", &serde_json::json!({ "windows": [] })).unwrap();
-    session.set("canvas-cameras", &serde_json::json!({ "3": [1.0, 2.0] })).unwrap();
+    session
+        .set("detached-panes", &serde_json::json!({ "windows": [] }))
+        .unwrap();
+    session
+        .set("canvas-cameras", &serde_json::json!({ "3": [1.0, 2.0] }))
+        .unwrap();
     drop(session);
     // Imported once: the saved value wins over the file on the next start.
     let session = Session::open(data.path(), Some(config.path())).unwrap();
@@ -597,13 +687,23 @@ fn session_values_round_trip_and_import_once() {
 #[test]
 fn damaged_session_is_set_aside_and_recreated() {
     let data = tempfile::tempdir().unwrap();
-    std::fs::write(data.path().join(SESSION_FILE), b"not a database at all, sorry").unwrap();
+    std::fs::write(
+        data.path().join(SESSION_FILE),
+        b"not a database at all, sorry",
+    )
+    .unwrap();
     let session = Session::open(data.path(), None).unwrap();
     assert_eq!(session.warnings().len(), 1, "{:?}", session.warnings());
     session.set("k", &1).unwrap();
     let kept = std::fs::read_dir(data.path())
         .unwrap()
-        .filter(|e| e.as_ref().unwrap().file_name().to_string_lossy().contains("broken"))
+        .filter(|e| {
+            e.as_ref()
+                .unwrap()
+                .file_name()
+                .to_string_lossy()
+                .contains("broken")
+        })
         .count();
     assert_eq!(kept, 1);
 }
@@ -621,9 +721,19 @@ fn event_history_appends_prunes_and_clears_per_game() {
     storage.append_events("elden-ring", &rows).unwrap();
     storage.append_events("dark-souls-1", &[row(99)]).unwrap();
     assert_eq!(storage.events("elden-ring", 100).unwrap(), rows);
-    assert_eq!(storage.events("elden-ring", 3).unwrap(), rows[7..].to_vec(), "newest, oldest first");
+    assert_eq!(
+        storage.events("elden-ring", 3).unwrap(),
+        rows[7..].to_vec(),
+        "newest, oldest first"
+    );
     storage.exclude_event("elden-ring", 11_010_000).unwrap();
-    assert!(storage.events("elden-ring", 100).unwrap().iter().all(|r| r.flag != 11_010_000));
+    assert!(
+        storage
+            .events("elden-ring", 100)
+            .unwrap()
+            .iter()
+            .all(|r| r.flag != 11_010_000)
+    );
     storage.clear_events("elden-ring").unwrap();
     assert!(storage.events("elden-ring", 100).unwrap().is_empty());
     assert_eq!(storage.events("dark-souls-1", 100).unwrap(), vec![row(99)]);
@@ -634,7 +744,11 @@ fn event_history_keeps_the_newest_rows() {
     let dir = tempfile::tempdir().unwrap();
     let storage = Storage::open(dir.path(), None).unwrap();
     let rows: Vec<EventRow> = (0..EVENT_HISTORY_LIMIT as u32 + 25)
-        .map(|i| EventRow { at_ms: i64::from(i), flag: i, state: true })
+        .map(|i| EventRow {
+            at_ms: i64::from(i),
+            flag: i,
+            state: true,
+        })
         .collect();
     storage.append_events("elden-ring", &rows).unwrap();
     let kept = storage.events("elden-ring", usize::MAX).unwrap();

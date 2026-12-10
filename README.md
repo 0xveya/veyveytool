@@ -301,17 +301,22 @@ with exported notes.
 - **Strategy notes**: notes on a boss, act or attack. Link with
   `[[attack:3000]]`, `[[attack:c2240:3000]]`, `[[act:224000:1]]`,
   `[[boss:c2240]]`, `[[image:1]]` and `[[video:1@1:23]]`; links are clickable and
-  count as attachments. Add images (path, or paste from the clipboard) and
-  videos (URL or file, with a start time; local files open in mpv when
-  available). Notes are Markdown with Obsidian-style views: **Read** (rendered,
+  count as attachments. Add images by path, by pasting a picture or a file
+  path, or by dropping image files onto the note; each is copied into
+  `notes-media/` in the data folder (named by its content, so the same picture
+  is kept once), so notes keep working when the original moves. A missing
+  image shows as missing instead of a blank. Videos take a URL or file, with a
+  start time; local files open in mpv when available. Notes are Markdown with Obsidian-style views: **Read** (rendered,
   links show by name), **Live** (the editor with the rendered note below) and
   **Source**. They save in the background as you type; "Not saved" appears
   with the reason if a save fails. The copy button exports a
-  JSON bundle with images embedded and copies its path; the paste button
-  imports a bundle path or JSON from the clipboard. Notes, symbol names and
-  act names live in `data.sqlite` in the data folder (`~/.local/share/veyveytool`
-  on Linux, `%APPDATA%\veyveytool` on Windows); images stay in `notes-media/`
-  in the config folder.
+  JSON bundle with images embedded to `exports/` in the data folder and
+  copies its path; the paste button imports a bundle path or JSON from the
+  clipboard, and dropping a bundle `.json` onto a note imports it too. Notes,
+  symbol names and act names live in `data.sqlite` in the data folder
+  (`~/.local/share/veyveytool` on Linux, `%APPDATA%\veyveytool` on Windows).
+  Images earlier versions saved in the config folder's `notes-media/` are
+  still found there.
 
 Jump straight to an enemy with
 `veyveytool open --game dark-souls-1 --feature inspector --enemy capra`

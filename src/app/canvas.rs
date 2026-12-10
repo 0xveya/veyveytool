@@ -269,7 +269,11 @@ impl Desktop {
         }
         let center = self.canvas_point(id, view.center());
         // The new slot is already in the layout: pin the others first.
-        let others: Vec<Frame> = self.frames_of(id).into_iter().filter(|f| f.slot != slot).collect();
+        let others: Vec<Frame> = self
+            .frames_of(id)
+            .into_iter()
+            .filter(|f| f.slot != slot)
+            .collect();
         if let Some(workspace) = self.custom.get_mut(id) {
             workspace.canvas.frames.retain(|f| f.slot != slot);
             for frame in others {
@@ -340,7 +344,10 @@ impl Desktop {
                 frames,
                 moved,
             } => {
-                let (dx, dy) = (f32::from(position.x - start.x), f32::from(position.y - start.y));
+                let (dx, dy) = (
+                    f32::from(position.x - start.x),
+                    f32::from(position.y - start.y),
+                );
                 if !*moved && dx.abs().max(dy.abs()) < SLOP {
                     return false;
                 }
@@ -436,7 +443,9 @@ impl Desktop {
     ) -> bool {
         let delta = event.delta.pixel_delta(px(20.));
         let (dx, dy) = (f32::from(delta.x), f32::from(delta.y));
-        if event.modifiers.alt || (!capture && (event.modifiers.control || event.modifiers.platform)) {
+        if event.modifiers.alt
+            || (!capture && (event.modifiers.control || event.modifiers.platform))
+        {
             let step = if dy.abs() >= dx.abs() { dy } else { dx };
             self.canvas_zoom(id, (step * 0.004).exp(), Some(event.position));
             self.schedule_custom_save(cx);
@@ -448,8 +457,8 @@ impl Desktop {
         }
         // Over a pane the wheel belongs to it; over empty space it pans.
         let (x, y) = self.canvas_point(id, event.position);
-        let over_pane = self.zoom_of(id) >= OVERVIEW
-            && self.frames_of(id).iter().any(|f| f.contains(x, y));
+        let over_pane =
+            self.zoom_of(id) >= OVERVIEW && self.frames_of(id).iter().any(|f| f.contains(x, y));
         let (dx, dy) = if event.modifiers.shift && dx == 0. {
             (dy, 0.)
         } else {
@@ -667,7 +676,11 @@ impl Desktop {
             let top = (frame.y - camera.y) * zoom;
             let (width, height) = (frame.w * zoom, frame.h * zoom);
             // Skip panes far outside the view; panes are not free to render.
-            if left + width < -view_w || left > view_w * 2. || top + height < -view_h || top > view_h * 2. {
+            if left + width < -view_w
+                || left > view_w * 2.
+                || top + height < -view_h
+                || top > view_h * 2.
+            {
                 continue;
             }
             let slot = frame.slot;
@@ -693,7 +706,11 @@ impl Desktop {
                     .border_color(rgb(BORDER))
                     .hover(|s| s.border_color(rgb(accent)))
                     .cursor_pointer()
-                    .child(icon(glyph).size(px((28. * zoom / OVERVIEW).max(14.))).text_color(rgb(accent)))
+                    .child(
+                        icon(glyph)
+                            .size(px((28. * zoom / OVERVIEW).max(14.)))
+                            .text_color(rgb(accent)),
+                    )
                     .when(zoom > 0.25, |s| {
                         s.child(
                             label(title)
@@ -724,8 +741,18 @@ impl Desktop {
                     .id(SharedString::from(format!("canvas-{name}-{id}-{index}")))
                     .absolute();
                 let base = match (right, bottom) {
-                    (true, false) => base.top_0().right(px(-5.)).w(px(10.)).h_full().cursor_col_resize(),
-                    (false, true) => base.left_0().bottom(px(-5.)).h(px(10.)).w_full().cursor_row_resize(),
+                    (true, false) => base
+                        .top_0()
+                        .right(px(-5.))
+                        .w(px(10.))
+                        .h_full()
+                        .cursor_col_resize(),
+                    (false, true) => base
+                        .left_0()
+                        .bottom(px(-5.))
+                        .h(px(10.))
+                        .w_full()
+                        .cursor_row_resize(),
                     _ => base
                         .right(px(-7.))
                         .bottom(px(-7.))
@@ -736,7 +763,8 @@ impl Desktop {
                     MouseButton::Left,
                     cx.listener(move |this, event: &MouseDownEvent, _, cx| {
                         this.pin_frames(id);
-                        if let Some(frame) = this.frames_of(id).into_iter().find(|f| f.slot == slot) {
+                        if let Some(frame) = this.frames_of(id).into_iter().find(|f| f.slot == slot)
+                        {
                             this.canvas_drag = Some(CanvasDrag::Resize {
                                 id,
                                 start: event.position,
@@ -779,8 +807,13 @@ impl Desktop {
         }
         // The selection rectangle being dragged.
         let band = match &self.canvas_drag {
-            Some(CanvasDrag::Select { id: drag, from, to, .. }) if *drag == id => {
-                let (x0, y0) = ((from.0.min(to.0) - camera.x) * zoom, (from.1.min(to.1) - camera.y) * zoom);
+            Some(CanvasDrag::Select {
+                id: drag, from, to, ..
+            }) if *drag == id => {
+                let (x0, y0) = (
+                    (from.0.min(to.0) - camera.x) * zoom,
+                    (from.1.min(to.1) - camera.y) * zoom,
+                );
                 let (w, h) = ((from.0 - to.0).abs() * zoom, (from.1 - to.1).abs() * zoom);
                 Some(
                     div()

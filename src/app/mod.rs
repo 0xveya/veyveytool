@@ -1391,7 +1391,10 @@ impl Desktop {
                     .ok_or_else(|| anyhow::anyhow!("Dock popped-out panes first"))
                     .and_then(|current| self.presets.import(context, &text, &current))
                 {
-                    Ok(name) => (format!("Imported layout “{name}”; pick it from Layouts"), false),
+                    Ok(name) => (
+                        format!("Imported layout “{name}”; pick it from Layouts"),
+                        false,
+                    ),
                     Err(error) => (format!("Import layout: {error:#}"), true),
                 };
                 self.set_status(message, error);

@@ -5,3 +5,10 @@ Strategy notes attached to bosses, acts and attacks, with clickable references
 `[[video:1@1:23]]`), images and videos with start times, and a portable JSON
 bundle (images embedded) for export and import that merges by note id and
 update time.
+
+Media helpers: `store_media` keeps image bytes in a media folder under a
+content-hash name (`img-<hash>.<ext>`, written through a temporary file, the
+same picture stored once), `import_image` copies an image file in, and
+`resolve_in` looks a note's image up across the current and older media
+folders. `export` reads from those folders; `import` stores embedded images
+the same way.

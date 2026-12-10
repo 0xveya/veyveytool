@@ -600,7 +600,11 @@ impl Desktop {
         match Geometry::build(game.into()) {
             Ok(geometry) => {
                 // Notes follow places a map update renamed (once per game).
-                if self.maps.instances.reconcile(geometry.game, &geometry.targets) {
+                if self
+                    .maps
+                    .instances
+                    .reconcile(geometry.game, &geometry.targets)
+                {
                     self.maps.reattached = true;
                 }
                 let geometry = Rc::new(geometry);
@@ -2132,9 +2136,7 @@ impl Desktop {
                     .find(|i| i.id == active)
                     .map(|i| i.notes.clone())
                     .unwrap_or_default();
-                let mut section = column()
-                    .gap_1()
-                    .child(card_title("Not on the map"));
+                let mut section = column().gap_1().child(card_title("Not on the map"));
                 for index in unplaced {
                     let note = &notes[index];
                     let name = if note.label.is_empty() {

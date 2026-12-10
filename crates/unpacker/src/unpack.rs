@@ -58,7 +58,11 @@ pub fn output_root(files: &GameFiles, output: &Path) -> Result<PathBuf> {
     let mut existing = absolute.as_path();
     let mut rest = Vec::new();
     while !existing.exists() {
-        rest.push(existing.file_name().context("output has no existing parent")?);
+        rest.push(
+            existing
+                .file_name()
+                .context("output has no existing parent")?,
+        );
         existing = existing.parent().context("output has no existing parent")?;
     }
     let mut planned = existing.canonicalize()?;
@@ -223,8 +227,13 @@ pub fn run(
                             // Plain copy: stream through this worker's buffer.
                             return write_with(&root, &job.output, options.replace, |file| {
                                 let mut out = std::io::BufWriter::with_capacity(1 << 16, file);
-                                let written =
-                                    archive.copy_entry(handle, entry, &mut out, &mut buffer, &cancelled)?;
+                                let written = archive.copy_entry(
+                                    handle,
+                                    entry,
+                                    &mut out,
+                                    &mut buffer,
+                                    &cancelled,
+                                )?;
                                 out.flush()?;
                                 Ok(written)
                             });
@@ -326,7 +335,10 @@ mod tests {
         let game = tempfile::tempdir().unwrap();
         let files = GameFiles::from_archives(crate::GameKind::DarkSouls3, game.path(), Vec::new());
         assert!(output_root(&files, &game.path().join("out/deeper")).is_err());
-        assert!(!game.path().join("out").exists(), "nothing created in the game dir");
+        assert!(
+            !game.path().join("out").exists(),
+            "nothing created in the game dir"
+        );
         let out = tempfile::tempdir().unwrap();
         let root = output_root(&files, out.path()).unwrap();
         write_file(&root, Path::new("chr/a.bin"), b"one", false).unwrap();

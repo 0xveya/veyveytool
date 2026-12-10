@@ -96,10 +96,12 @@ impl Session {
         let pool = self.pool.clone();
         let key = key.to_owned();
         self.runtime.run(async move {
-            Ok(sqlx::query_scalar("SELECT data FROM session_item WHERE key = ?")
-                .bind(key)
-                .fetch_optional(&pool)
-                .await?)
+            Ok(
+                sqlx::query_scalar("SELECT data FROM session_item WHERE key = ?")
+                    .bind(key)
+                    .fetch_optional(&pool)
+                    .await?,
+            )
         })
     }
 

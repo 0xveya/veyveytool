@@ -285,7 +285,8 @@ mod tests {
             },
         };
         let mut all = Instances::default();
-        all.active_mut(game).edit(&place("old-asylum"), |n| n.note = "parry".into());
+        all.active_mut(game)
+            .edit(&place("old-asylum"), |n| n.note = "parry".into());
         all.active_mut(game).edit(&place("gone"), |n| n.goal = true);
         let before = vec![
             (place("old-asylum"), "Asylum Demon".to_string()),
@@ -300,17 +301,26 @@ mod tests {
         ];
         assert!(all.reconcile(game, &after));
         let instance = all.active(game).unwrap();
-        assert_eq!(instance.note(&place("boss-asylum-demon")).unwrap().note, "parry");
+        assert_eq!(
+            instance.note(&place("boss-asylum-demon")).unwrap().note,
+            "parry"
+        );
         let id = instance.id;
         let unplaced = all.unplaced(id, &after);
         assert_eq!(unplaced.len(), 1);
-        assert_eq!(all.active(game).unwrap().notes[unplaced[0]].label, "Removed place");
+        assert_eq!(
+            all.active(game).unwrap().notes[unplaced[0]].label,
+            "Removed place"
+        );
         assert!(!all.reconcile(game, &after), "idempotent after moving");
         // Ambiguous names don't move.
         let mut twice = Instances::default();
         twice.active_mut(game).edit(&place("x"), |n| n.goal = true);
         twice.reconcile(game, &[(place("x"), "Bonfire".into())]);
-        let ambiguous = [(place("a"), "Bonfire".to_string()), (place("b"), "bonfire".into())];
+        let ambiguous = [
+            (place("a"), "Bonfire".to_string()),
+            (place("b"), "bonfire".into()),
+        ];
         assert!(!twice.reconcile(game, &ambiguous));
     }
 }

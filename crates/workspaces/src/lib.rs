@@ -412,7 +412,13 @@ mod tests {
         assert_eq!(xs, [0., 544., 868.]);
         assert_eq!(frames[1].w, 300.);
         // A moved pane keeps its frame; new panes go to the right of all.
-        canvas.set_frame(Frame { slot: 3, x: -500., y: 900., w: 100., h: 100. });
+        canvas.set_frame(Frame {
+            slot: 3,
+            x: -500.,
+            y: 900.,
+            w: 100.,
+            h: 100.,
+        });
         let frames = canvas.frames_for(&[1, 2, 3, 4]);
         assert_eq!((frames[2].x, frames[2].w, frames[2].h), (-500., 240., 160.));
         assert_eq!(frames[3].x, 868.);

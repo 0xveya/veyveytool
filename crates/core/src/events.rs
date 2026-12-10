@@ -109,8 +109,7 @@ impl Events {
             let excess = history.len() - EVENT_HISTORY_LIMIT + EVENT_HISTORY_LIMIT / 10;
             history.drain(..excess.min(history.len()));
         }
-        let saved =
-            veyveytool_storage::global().and_then(|s| s.append_events(self.game, &fresh));
+        let saved = veyveytool_storage::global().and_then(|s| s.append_events(self.game, &fresh));
         Ok(match saved {
             Err(error) if self.unsaved.is_none() => {
                 let message = format!("{error:#}");

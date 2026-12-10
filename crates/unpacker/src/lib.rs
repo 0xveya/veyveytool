@@ -368,7 +368,9 @@ impl Archive {
                 "AES range {start:#x}..{end:#x} is out of bounds or not block aligned"
             );
         }
-        let total = entry.size.map_or(entry.padded_size, |s| s.min(entry.padded_size));
+        let total = entry
+            .size
+            .map_or(entry.padded_size, |s| s.min(entry.padded_size));
         // Read whole blocks so the last encrypted block decrypts completely.
         let limit = total.div_ceil(16).saturating_mul(16).min(entry.padded_size);
         file.seek(SeekFrom::Start(entry.offset))?;
@@ -402,11 +404,19 @@ impl Archive {
                     None => break,
                 }
             }
-            ensure!(end > position, "cannot split {} at {position:#x}", self.name);
+            ensure!(
+                end > position,
+                "cannot split {} at {position:#x}",
+                self.name
+            );
             let len = (end - position) as usize;
             buffer.resize(len, 0);
             file.read_exact(&mut buffer[..len]).with_context(|| {
-                format!("read {len:#x} bytes at {:#x} from {}", entry.offset + position, self.name)
+                format!(
+                    "read {len:#x} bytes at {:#x} from {}",
+                    entry.offset + position,
+                    self.name
+                )
             })?;
             if let Some(aes) = &entry.aes {
                 crypto::aes_decrypt_window(&mut buffer[..len], position, &aes.key, &aes.ranges)?;
@@ -687,8 +697,8 @@ mod tests {
                 state as u8
             })
             .collect();
-        let entry = |offset: u64, padded: u64, size: Option<u64>, ranges: Vec<(i64, i64)>| {
-            bhd5::Entry {
+        let entry =
+            |offset: u64, padded: u64, size: Option<u64>, ranges: Vec<(i64, i64)>| bhd5::Entry {
                 bucket: 0,
                 index: 0,
                 hash: 1,
@@ -699,15 +709,18 @@ mod tests {
                     key: *b"0123456789abcdef",
                     ranges,
                 }),
-            }
-        };
+            };
         let entries = vec![
             // Ranges that cross both 1 MiB chunk edges off their block grid.
             entry(
                 16,
                 3 << 20,
                 Some((3 << 20) - 5),
-                vec![(8, 8 + 16 * 100_000), (2_000_008, 2_000_008 + 16 * 50_000), (-1, -1)],
+                vec![
+                    (8, 8 + 16 * 100_000),
+                    (2_000_008, 2_000_008 + 16 * 50_000),
+                    (-1, -1),
+                ],
             ),
             // Unencrypted, shorter than one chunk, exact size inside a block.
             entry(64, 4096, Some(4001), Vec::new()),
@@ -727,11 +740,16 @@ mod tests {
         }
         // Cancelling stops with the marker error.
         let error = archive
-            .copy_entry(&mut file, &archive.header.entries[0], &mut Vec::new(), &mut buffer, &|| true)
+            .copy_entry(
+                &mut file,
+                &archive.header.entries[0],
+                &mut Vec::new(),
+                &mut buffer,
+                &|| true,
+            )
             .unwrap_err();
         assert!(error.is::<Cancelled>());
     }
-
 
     #[test]
     fn globs() {

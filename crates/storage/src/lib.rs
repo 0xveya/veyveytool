@@ -44,11 +44,11 @@ mod session;
 
 pub use acts::ActName;
 pub use events::{EVENT_HISTORY_LIMIT, EventRow};
-pub use session::{SESSION_FILE, Session, session};
 pub use items::{
     BROWSER_LAYOUTS, Collection, Item, LAYOUT_PRESETS, List, ListKey, MAP_INSTANCES, PANE_LAYOUTS,
     STATE, WORKSPACES, preset_key,
 };
+pub use session::{SESSION_FILE, Session, session};
 
 /// The database file inside the data directory.
 pub const FILE: &str = "data.sqlite";
@@ -229,11 +229,14 @@ impl Storage {
     pub fn backup(&self, target: &Path) -> Result<()> {
         let pool = self.pool.clone();
         let target = target.to_path_buf();
-        self.runtime.run(async move { vacuum_into(&pool, &target).await })
+        self.runtime
+            .run(async move { vacuum_into(&pool, &target).await })
     }
 
     fn known(&self) -> std::sync::MutexGuard<'_, Known> {
-        self.known.lock().unwrap_or_else(|poison| poison.into_inner())
+        self.known
+            .lock()
+            .unwrap_or_else(|poison| poison.into_inner())
     }
 }
 

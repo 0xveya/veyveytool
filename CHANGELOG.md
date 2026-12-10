@@ -4,6 +4,23 @@ What changed, newest first. veyveytool uses [ZeroVer](https://0ver.org):
 versions stay `0.MINOR.PATCH`. Settings → Updates lists the individual commits
 since your build.
 
+## 0.2.11 — 2026-12-10
+
+### Added
+- Drop image files onto a strategy note to attach them, or a notes bundle
+  (`.json`) to import it.
+
+### Changed
+- Note images are copied into `notes-media/` in the data folder when you add
+  them (by path, paste or drop), so a note keeps its pictures when the
+  original file moves; the same picture is stored once. Images from earlier
+  versions are still found in the config folder. Exports go to `exports/` in
+  the data folder.
+- A note image whose file is gone shows "Missing image" instead of nothing.
+
+### Fixed
+- Two pasted images could overwrite each other's file.
+
 ## 0.2.10 — 2026-12-10
 
 ### Changed

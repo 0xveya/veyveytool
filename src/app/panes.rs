@@ -2438,7 +2438,14 @@ impl Desktop {
             (Some(editor), Some(preview)) => column()
                 .size_full()
                 .child(div().flex_1().min_h_0().child(editor))
-                .child(div().h(px(1.)).mx_2().my_1().flex_shrink_0().bg(rgb(DIVIDER)))
+                .child(
+                    div()
+                        .h(px(1.))
+                        .mx_2()
+                        .my_1()
+                        .flex_shrink_0()
+                        .bg(rgb(DIVIDER)),
+                )
                 .child(div().flex_1().min_h_0().child(preview))
                 .into_any_element(),
             (Some(only), None) | (None, Some(only)) => only,

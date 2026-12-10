@@ -130,12 +130,21 @@ pub(crate) async fn put(conn: &mut SqliteConnection, note: &Note, replace: bool)
     }
     for (position, target) in note.targets.iter().enumerate() {
         let (kind, chr, key, animation, battle_id, act) = match target {
-            Target::Encounter { chr, key } => ("encounter", Some(*chr), Some(key.as_str()), None, None, None),
+            Target::Encounter { chr, key } => (
+                "encounter",
+                Some(*chr),
+                Some(key.as_str()),
+                None,
+                None,
+                None,
+            ),
             Target::Boss { chr } => ("boss", Some(*chr), None, None, None, None),
             Target::Attack { chr, animation } => {
                 ("attack", Some(*chr), None, Some(*animation), None, None)
             }
-            Target::Act { battle_id, act } => ("act", None, None, None, Some(*battle_id), Some(*act)),
+            Target::Act { battle_id, act } => {
+                ("act", None, None, None, Some(*battle_id), Some(*act))
+            }
         };
         sqlx::query(
             "INSERT INTO note_target (note_id, position, kind, chr, encounter_key, animation, battle_id, act)
@@ -186,7 +195,10 @@ pub(crate) async fn put(conn: &mut SqliteConnection, note: &Note, replace: bool)
 }
 
 fn need(value: Option<i64>, what: &str) -> Result<u32> {
-    to_u32(value.with_context(|| format!("A note target is missing its {what}"))?, what)
+    to_u32(
+        value.with_context(|| format!("A note target is missing its {what}"))?,
+        what,
+    )
 }
 
 /// Read every note inside one transaction, so all four queries see the same

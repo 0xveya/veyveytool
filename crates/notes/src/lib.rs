@@ -379,7 +379,7 @@ impl NoteBook {
     }
 
     /// Bundle `ids` (all notes when empty) with their images embedded.
-    pub fn export(&self, ids: &[u64], media_dir: &Path) -> Result<Bundle> {
+    pub fn export(&self, ids: &[u64], media_dirs: &[&Path]) -> Result<Bundle> {
         let notes: Vec<Note> = self
             .notes
             .iter()
@@ -390,7 +390,7 @@ impl NoteBook {
         for note in &notes {
             for media in &note.media {
                 if let Media::Image { path, .. } = media {
-                    let real = resolve(media_dir, path);
+                    let real = resolve_in(media_dirs, path);
                     if files.iter().any(|f: &EmbeddedFile| f.path == *path) {
                         continue;
                     }
@@ -441,37 +441,14 @@ impl NoteBook {
             bundle.version
         );
         let mut renamed = std::collections::HashMap::new();
-        if !bundle.files.is_empty() {
-            std::fs::create_dir_all(media_dir)
-                .with_context(|| format!("create {}", media_dir.display()))?;
-        }
         for file in &bundle.files {
             let bytes = base64::engine::general_purpose::STANDARD
                 .decode(&file.data)
                 .context("decode embedded image")?;
-            let name = Path::new(&file.path)
-                .file_name()
-                .and_then(|n| n.to_str())
-                .filter(|n| !n.is_empty() && !n.starts_with('.'))
-                .unwrap_or("image.png");
-            let mut target = media_dir.join(name);
-            let mut n = 1;
-            while target.exists()
-                && std::fs::read(&target).ok().as_deref() != Some(bytes.as_slice())
-            {
-                target = media_dir.join(format!("{n}-{name}"));
-                n += 1;
-            }
-            std::fs::write(&target, &bytes)
-                .with_context(|| format!("write {}", target.display()))?;
-            renamed.insert(
-                file.path.clone(),
-                target
-                    .file_name()
-                    .unwrap_or_default()
-                    .to_string_lossy()
-                    .into_owned(),
-            );
+            let ext = image_extension(Path::new(&file.path)).unwrap_or_else(|| "png".into());
+            let name = store_media(media_dir, &bytes, &ext)
+                .with_context(|| format!("store {}", file.path))?;
+            renamed.insert(file.path.clone(), name);
         }
         let mut changed = 0;
         for mut note in bundle.notes {
@@ -554,6 +531,104 @@ pub fn resolve(media_dir: &Path, path: &str) -> PathBuf {
     }
 }
 
+/// Like [`resolve`], looking through several media folders (the current one
+/// first, then older locations) and returning the first that has the file;
+/// the first folder's path when none does.
+pub fn resolve_in(media_dirs: &[&Path], path: &str) -> PathBuf {
+    let candidates: Vec<PathBuf> = media_dirs.iter().map(|d| resolve(d, path)).collect();
+    candidates
+        .iter()
+        .find(|p| p.exists())
+        .or(candidates.first())
+        .cloned()
+        .unwrap_or_else(|| PathBuf::from(path))
+}
+
+/// Image types notes accept, by file extension.
+pub const IMAGE_EXTENSIONS: &[&str] = &["png", "jpg", "jpeg", "gif", "webp", "bmp"];
+
+/// Largest image a note takes (and embeds in a bundle).
+pub const MAX_IMAGE: usize = MAX_EMBED;
+
+/// The lowercase image extension of `path`, if it is one notes accept.
+pub fn image_extension(path: &Path) -> Option<String> {
+    let ext = path.extension()?.to_str()?.to_ascii_lowercase();
+    IMAGE_EXTENSIONS.contains(&ext.as_str()).then_some(ext)
+}
+
+/// FNV-1a: a hash that stays the same across builds, for media file names.
+fn content_hash(bytes: &[u8]) -> u64 {
+    bytes.iter().fold(0xcbf2_9ce4_8422_2325, |hash, b| {
+        (hash ^ u64::from(*b)).wrapping_mul(0x0100_0000_01b3)
+    })
+}
+
+/// Store image `bytes` in `media_dir` under a name from their content
+/// (`img-<hash>.<ext>`), so the same picture is kept once and names never
+/// collide. Writes through a temporary file. Returns the name to record in
+/// the note (relative to the media folder).
+pub fn store_media(media_dir: &Path, bytes: &[u8], ext: &str) -> Result<String> {
+    ensure!(!bytes.is_empty(), "the image is empty");
+    ensure!(
+        bytes.len() <= MAX_IMAGE,
+        "the image is larger than {} MB",
+        MAX_IMAGE / (1024 * 1024)
+    );
+    let ext = ext.trim_start_matches('.').to_ascii_lowercase();
+    ensure!(
+        IMAGE_EXTENSIONS.contains(&ext.as_str()),
+        "{ext:?} is not an image type notes take"
+    );
+    std::fs::create_dir_all(media_dir)
+        .with_context(|| format!("create {}", media_dir.display()))?;
+    let hash = content_hash(bytes);
+    let mut n = 0;
+    loop {
+        let name = if n == 0 {
+            format!("img-{hash:016x}.{ext}")
+        } else {
+            format!("img-{hash:016x}-{n}.{ext}")
+        };
+        let target = media_dir.join(&name);
+        match std::fs::read(&target) {
+            // Already stored (the same picture added again).
+            Ok(existing) if existing == bytes => return Ok(name),
+            // A different file with the same hash: try the next name.
+            Ok(_) => n += 1,
+            Err(_) => {
+                let temp = media_dir.join(format!(".{name}.partial"));
+                std::fs::write(&temp, bytes)
+                    .with_context(|| format!("write {}", temp.display()))?;
+                std::fs::rename(&temp, &target)
+                    .with_context(|| format!("write {}", target.display()))?;
+                return Ok(name);
+            }
+        }
+    }
+}
+
+/// Copy the image file at `source` into `media_dir` (see [`store_media`]).
+pub fn import_image(media_dir: &Path, source: &Path) -> Result<String> {
+    let ext = image_extension(source).with_context(|| {
+        format!(
+            "{} is not an image notes take ({})",
+            source.display(),
+            IMAGE_EXTENSIONS.join(", ")
+        )
+    })?;
+    let size = std::fs::metadata(source)
+        .with_context(|| format!("read {}", source.display()))?
+        .len();
+    ensure!(
+        size <= MAX_IMAGE as u64,
+        "{} is larger than {} MB",
+        source.display(),
+        MAX_IMAGE / (1024 * 1024)
+    );
+    let bytes = std::fs::read(source).with_context(|| format!("read {}", source.display()))?;
+    store_media(media_dir, &bytes, &ext)
+}
+
 /// A new note id: the current second in the high bits and 20 random bits
 /// below, so notes created at the same time in two processes (the app and
 /// `veyveytool notes import`) practically never share an id. Fits in an
@@ -580,6 +655,47 @@ fn now() -> u64 {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn media_is_stored_by_content_and_found_in_old_folders() {
+        let new = tempfile::tempdir().unwrap();
+        let old = tempfile::tempdir().unwrap();
+        let a = super::store_media(new.path(), b"png-bytes", "PNG").unwrap();
+        assert!(a.starts_with("img-") && a.ends_with(".png"), "{a}");
+        assert_eq!(
+            super::store_media(new.path(), b"png-bytes", "png").unwrap(),
+            a,
+            "same picture once"
+        );
+        assert_ne!(super::store_media(new.path(), b"other", "png").unwrap(), a);
+        assert!(super::store_media(new.path(), b"x", "exe").is_err());
+        assert!(super::store_media(new.path(), b"", "png").is_err());
+        // An image file copied in keeps working after the original moves.
+        let source = old.path().join("shot.JPG");
+        std::fs::write(&source, b"jpeg").unwrap();
+        let copied = super::import_image(new.path(), &source).unwrap();
+        std::fs::remove_file(&source).unwrap();
+        assert!(new.path().join(&copied).exists());
+        assert!(super::import_image(new.path(), &old.path().join("notes.txt")).is_err());
+        // Older notes point into the old folder; the new folder wins.
+        std::fs::write(old.path().join("legacy.png"), b"old").unwrap();
+        let dirs = [new.path(), old.path()];
+        assert_eq!(
+            super::resolve_in(&dirs, "legacy.png"),
+            old.path().join("legacy.png")
+        );
+        assert_eq!(super::resolve_in(&dirs, &a), new.path().join(&a));
+        assert_eq!(
+            super::resolve_in(&dirs, "missing.png"),
+            new.path().join("missing.png")
+        );
+        assert!(std::fs::read_dir(new.path()).unwrap().all(|e| {
+            !e.unwrap()
+                .file_name()
+                .to_string_lossy()
+                .ends_with(".partial")
+        }));
+    }
+
     use super::*;
 
     #[test]
@@ -675,7 +791,7 @@ mod tests {
         shared.set(other_key.clone(), "Combo cooldown").unwrap();
         let source = NoteBook::default();
         let dir = tempfile::tempdir().unwrap();
-        let mut bundle = source.export(&[], dir.path()).unwrap();
+        let mut bundle = source.export(&[], &[dir.path()]).unwrap();
         bundle.labels = shared;
         let bundle = Bundle::from_json(&bundle.to_json().unwrap()).unwrap();
         let mut target = NoteBook::default();
@@ -710,7 +826,7 @@ mod tests {
                 caption: String::new(),
             });
         });
-        let json = book.export(&[], src.path()).unwrap().to_json().unwrap();
+        let json = book.export(&[], &[src.path()]).unwrap().to_json().unwrap();
         let mut other = NoteBook::default();
         assert_eq!(
             other
@@ -718,10 +834,12 @@ mod tests {
                 .unwrap(),
             1
         );
-        assert_eq!(
-            std::fs::read(dst.path().join("roll.png")).unwrap(),
-            b"\x89PNG fake"
-        );
+        // Stored under a content name, which the imported note records.
+        let Media::Image { path, .. } = &other.notes[0].media[0] else {
+            panic!("image first");
+        };
+        assert!(path.starts_with("img-") && path.ends_with(".png"), "{path}");
+        assert_eq!(std::fs::read(dst.path().join(path)).unwrap(), b"\x89PNG fake");
         assert_eq!(
             other.notes[0].media[1].video_url(None).unwrap(),
             "https://youtu.be/x?t=83"
