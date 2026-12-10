@@ -1,5 +1,14 @@
+//! Event flag logging with a durable history.
+//!
+//! Gubtool's logger reads the game's event ring buffer; every poll moves its
+//! new records into veyveytool's own history (so its 5000-record cap never
+//! silently stops recording). The history keeps the newest
+//! [`EVENT_HISTORY_LIMIT`] rows per game, is stored in `data.sqlite` as it
+//! grows, and is loaded again when the game is attached later.
 use gubtool_bindings::{Game, bloodborne, darksouls1, darksouls2, darksouls3, eldenring};
 use shared::{command::ToggleCommand, event_log::EventLogger};
+use std::sync::Arc;
+pub use veyveytool_storage::{EVENT_HISTORY_LIMIT, EventRow};
 
 #[derive(Clone, Copy, Debug)]
 pub enum Action {
@@ -14,6 +23,20 @@ pub struct Events {
     logger: Box<dyn EventLogger>,
     hook: &'static dyn ToggleCommand,
     enabled: bool,
+    game: &'static str,
+    history: Arc<Vec<EventRow>>,
+    /// Why the history isn't being saved, once something failed.
+    unsaved: Option<String>,
+}
+
+/// `HH:MM:SS` in local time for a row's timestamp.
+pub fn clock(at_ms: i64) -> String {
+    use chrono::{Local, TimeZone};
+    Local
+        .timestamp_millis_opt(at_ms)
+        .single()
+        .map(|t| t.format("%H:%M:%S").to_string())
+        .unwrap_or_default()
 }
 
 impl Events {
@@ -40,31 +63,109 @@ impl Events {
                 &eldenring::event::StartEventLogger,
             ),
         };
+        let game = crate::route::game_id(game);
+        let (history, unsaved) = match veyveytool_storage::global()
+            .and_then(|storage| storage.events(game, EVENT_HISTORY_LIMIT))
+        {
+            Ok(rows) => (rows, None),
+            Err(error) => (Vec::new(), Some(format!("{error:#}"))),
+        };
         Some(Self {
             logger,
             hook,
             enabled: false,
+            game,
+            history: Arc::new(history),
+            unsaved,
         })
     }
 
-    pub fn poll(&mut self) -> anyhow::Result<()> {
+    /// Read new events. Returns a message when saving the history failed for
+    /// the first time (rows stay in memory either way).
+    pub fn poll(&mut self) -> anyhow::Result<Option<String>> {
         self.enabled = self.hook.is()?;
-        if self.enabled {
-            self.logger.poll()?;
+        if !self.enabled {
+            return Ok(None);
         }
-        Ok(())
+        self.logger.poll()?;
+        let fresh: Vec<EventRow> = self
+            .logger
+            .event_log_mut()
+            .records
+            .drain(..)
+            .map(|r| EventRow {
+                at_ms: r.time_stamp.timestamp_millis(),
+                flag: r.event_id,
+                state: r.state,
+            })
+            .collect();
+        if fresh.is_empty() {
+            return Ok(None);
+        }
+        let history = Arc::make_mut(&mut self.history);
+        history.extend_from_slice(&fresh);
+        if history.len() > EVENT_HISTORY_LIMIT {
+            // Drop the oldest tenth at once, not one row per event.
+            let excess = history.len() - EVENT_HISTORY_LIMIT + EVENT_HISTORY_LIMIT / 10;
+            history.drain(..excess.min(history.len()));
+        }
+        let saved =
+            veyveytool_storage::global().and_then(|s| s.append_events(self.game, &fresh));
+        Ok(match saved {
+            Err(error) if self.unsaved.is_none() => {
+                let message = format!("{error:#}");
+                self.unsaved = Some(message.clone());
+                Some(format!("Event history isn't being saved: {message}"))
+            }
+            _ => None,
+        })
     }
 
     pub fn apply(&mut self, action: Action) -> anyhow::Result<String> {
+        let storage = veyveytool_storage::global();
         match action {
             Action::Toggle => self.logger.toggle_hook()?,
-            Action::Clear => self.logger.clear()?,
-            Action::Exclude(flag) => self.logger.exclude(flag),
+            Action::Clear => {
+                self.logger.clear()?;
+                self.history = Arc::new(Vec::new());
+                storage?.clear_events(self.game)?;
+            }
+            Action::Exclude(flag) => {
+                self.logger.exclude(flag);
+                Arc::make_mut(&mut self.history).retain(|r| r.flag != flag);
+                storage?.exclude_event(self.game, flag)?;
+            }
             Action::Duplicates => self.logger.toggle_show_duplicates(),
-            Action::Export => return Ok(format!("Exported to {}", self.logger.export()?)),
+            Action::Export => {
+                let path = self.export()?;
+                return Ok(format!("Exported to {}", path.display()));
+            }
         }
         self.poll()?;
         Ok(String::new())
+    }
+
+    /// Write the history to `<data dir>/event_logs/<game>-events-<time>.log`
+    /// (`HH:MM:SS flag STATE` lines, like Gubtool's export).
+    fn export(&self) -> anyhow::Result<std::path::PathBuf> {
+        use std::io::Write;
+        anyhow::ensure!(!self.history.is_empty(), "No events to export");
+        let dir = veyveytool_storage::data_dir()?.join("event_logs");
+        std::fs::create_dir_all(&dir)?;
+        let stamp = chrono::Local::now().format("%Y%m%d-%H%M%S");
+        let path = dir.join(format!("{}-events-{stamp}.log", self.game));
+        let mut file = std::io::BufWriter::new(std::fs::File::create(&path)?);
+        for row in self.history.iter() {
+            writeln!(
+                file,
+                "{} {:<10} {}",
+                clock(row.at_ms),
+                row.flag,
+                if row.state { "TRUE" } else { "FALSE" }
+            )?;
+        }
+        file.flush()?;
+        Ok(path)
     }
 
     pub fn enabled(&self) -> bool {
@@ -72,5 +173,9 @@ impl Events {
     }
     pub fn logger(&self) -> &dyn EventLogger {
         self.logger.as_ref()
+    }
+    /// The whole history, oldest first (cheap to clone).
+    pub fn history(&self) -> Arc<Vec<EventRow>> {
+        self.history.clone()
     }
 }

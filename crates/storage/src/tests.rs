@@ -607,3 +607,37 @@ fn damaged_session_is_set_aside_and_recreated() {
         .count();
     assert_eq!(kept, 1);
 }
+
+#[test]
+fn event_history_appends_prunes_and_clears_per_game() {
+    let dir = tempfile::tempdir().unwrap();
+    let storage = Storage::open(dir.path(), None).unwrap();
+    let row = |i: u32| EventRow {
+        at_ms: 1_700_000_000_000 + i64::from(i),
+        flag: 11_010_000 + i % 3,
+        state: i.is_multiple_of(2),
+    };
+    let rows: Vec<EventRow> = (0..10).map(row).collect();
+    storage.append_events("elden-ring", &rows).unwrap();
+    storage.append_events("dark-souls-1", &[row(99)]).unwrap();
+    assert_eq!(storage.events("elden-ring", 100).unwrap(), rows);
+    assert_eq!(storage.events("elden-ring", 3).unwrap(), rows[7..].to_vec(), "newest, oldest first");
+    storage.exclude_event("elden-ring", 11_010_000).unwrap();
+    assert!(storage.events("elden-ring", 100).unwrap().iter().all(|r| r.flag != 11_010_000));
+    storage.clear_events("elden-ring").unwrap();
+    assert!(storage.events("elden-ring", 100).unwrap().is_empty());
+    assert_eq!(storage.events("dark-souls-1", 100).unwrap(), vec![row(99)]);
+}
+
+#[test]
+fn event_history_keeps_the_newest_rows() {
+    let dir = tempfile::tempdir().unwrap();
+    let storage = Storage::open(dir.path(), None).unwrap();
+    let rows: Vec<EventRow> = (0..EVENT_HISTORY_LIMIT as u32 + 25)
+        .map(|i| EventRow { at_ms: i64::from(i), flag: i, state: true })
+        .collect();
+    storage.append_events("elden-ring", &rows).unwrap();
+    let kept = storage.events("elden-ring", usize::MAX).unwrap();
+    assert_eq!(kept.len(), EVENT_HISTORY_LIMIT);
+    assert_eq!(kept[0].flag, 25);
+}

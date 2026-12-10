@@ -15,7 +15,10 @@ ship.
   Backups go in `backups/` next to it.
 - **Tables:** strategy notes (`note` with ordered `note_target`, `note_media`
   and `note_tag`), AI symbol names (`symbol_label`), act names (`act_name`),
-  `item` and `legacy_import`.
+  `item`, `event_record` and `legacy_import`.
+  - `event_record` keeps event-log history per game (`events`,
+    `append_events`, `clear_events`, `exclude_event`), pruned to the newest
+    `EVENT_HISTORY_LIMIT` rows.
   - `item` holds app-shaped state the app serializes itself as JSON: one row
     per workspace, layout preset, saved pane layout or map instance, grouped
     by `Collection` and ordered by `position`.

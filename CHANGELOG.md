@@ -4,6 +4,18 @@ What changed, newest first. veyveytool uses [ZeroVer](https://0ver.org):
 versions stay `0.MINOR.PATCH`. Settings → Updates lists the individual commits
 since your build.
 
+## 0.2.9 — 2026-12-10
+
+### Changed
+- **Event log history is kept**: events are saved in `data.sqlite` per game
+  (the newest 50,000) and are there again after detaching, restarting the
+  game or veyveytool. The list scrolls through all of them instead of
+  showing only the first 60, and the search box filters the whole history.
+  Export writes the whole history to `event_logs/` in the data folder.
+
+### Fixed
+- Event logging no longer stops silently after about 5,000 events.
+
 ## 0.2.8 — 2026-12-10
 
 ### Changed

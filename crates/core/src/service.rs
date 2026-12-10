@@ -33,7 +33,8 @@ pub struct Snapshot {
     pub ds1_temporal_aa: Option<bool>,
     pub logging: bool,
     pub duplicates: bool,
-    pub events: Vec<(String, u32, bool)>,
+    /// Event flag history, oldest first (shared; rebuilt only on change).
+    pub events: std::sync::Arc<Vec<events::EventRow>>,
     pub diagnostics: Vec<(&'static str, String)>,
     /// The latest command run through a global hotkey: (sequence, name).
     pub hotkey: Option<(u64, String)>,
@@ -232,6 +233,10 @@ pub fn start(game: Game) -> Result<(Client, watch::Receiver<Snapshot>)> {
                 state.snapshot.ds1_settings = state.ds1.settings.clone();
                 state.snapshot.startup_spawn = startup_spawn;
                 state.snapshot.search = Some(std::sync::Arc::new(crate::search::Index::new(game)));
+                // Stored history shows before attaching.
+                if let Some(events) = &state.events {
+                    state.snapshot.events = events.history();
+                }
                 state.refresh_values();
                 updates.send_replace(state.snapshot.clone());
                 let mut ticker = tokio::time::interval(std::time::Duration::from_millis(100));
@@ -323,6 +328,9 @@ impl State {
                 self.snapshot.ds1_settings = self.ds1.settings.clone();
                 self.snapshot.startup_spawn = crate::startup_spawn::Settings::load()?;
                 self.events = events::Events::new(game);
+                if let Some(events) = &self.events {
+                    self.snapshot.events = events.history();
+                }
                 self.snapshot.search = Some(std::sync::Arc::new(crate::search::Index::new(game)));
                 self.refresh_values();
             }
@@ -966,25 +974,19 @@ impl State {
             None
         };
         if let Some(events) = &mut self.events {
-            if let Err(error) = events.poll() {
-                self.snapshot
-                    .notify(format!("Event logging: {error:#}"), true);
+            match events.poll() {
+                Ok(Some(warning)) => self.snapshot.notify(warning, true),
+                Ok(None) => {}
+                Err(error) => self
+                    .snapshot
+                    .notify(format!("Event logging: {error:#}"), true),
             }
             self.snapshot.logging = events.enabled();
             self.snapshot.duplicates = events.logger().is_show_duplicates();
-            self.snapshot.events = events
-                .logger()
-                .entries()
-                .iter()
-                .rev()
-                .map(|r| {
-                    (
-                        r.time_stamp.format("%H:%M:%S").to_string(),
-                        r.event_id,
-                        r.state,
-                    )
-                })
-                .collect();
+            let history = events.history();
+            if !std::sync::Arc::ptr_eq(&history, &self.snapshot.events) {
+                self.snapshot.events = history;
+            }
         }
         self.poll_map();
         self.snapshot.diagnostics = vec![

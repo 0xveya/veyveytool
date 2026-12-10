@@ -35,6 +35,7 @@ use std::{
 };
 
 mod acts;
+mod events;
 mod items;
 mod labels;
 mod legacy;
@@ -42,6 +43,7 @@ mod notes;
 mod session;
 
 pub use acts::ActName;
+pub use events::{EVENT_HISTORY_LIMIT, EventRow};
 pub use session::{SESSION_FILE, Session, session};
 pub use items::{
     BROWSER_LAYOUTS, Collection, Item, LAYOUT_PRESETS, List, ListKey, MAP_INSTANCES, PANE_LAYOUTS,
@@ -63,6 +65,11 @@ const MIGRATIONS: &[(i64, &str, &str)] = &[
         2,
         "app state",
         include_str!("../migrations/data/0002_app_state.sql"),
+    ),
+    (
+        3,
+        "event history",
+        include_str!("../migrations/data/0003_event_history.sql"),
     ),
 ];
 

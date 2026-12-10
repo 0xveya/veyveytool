@@ -8,7 +8,8 @@ bindings and command catalog exposed here.
 - `library`: real per-game boss, checkpoint, item, and category catalogs; travel,
   revive, unlock, spawn, infusion, Ash of War, and affinity actions.
 - `connection`, `target`, `events`, `utility`: process discovery, attachment,
-  target inspection, event logging/export, menus, shops, and trades.
+  target inspection, event logging with a durable per-game history (stored
+  through `veyveytool-storage`, exported as text), menus, shops, and trades.
 - `appearance`, `sidebar`, `keybind`, `layout`, `config`: portable settings,
   pin editing, shortcut validation, serializable split layouts (re-exported from `veyveytool-workspaces`), atomic saves.
 - `search`, `workspace`: fuzzy command search, navigation history, drafts, library selection, pane movement, detached pane records, and `SavedLayouts` (every feature's last pane layout).

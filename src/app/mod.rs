@@ -54,6 +54,9 @@ const SEARCH_WIDTH: f32 = 280.;
 /// How long a jumped-to control stays highlighted.
 const LANDING: std::time::Duration = std::time::Duration::from_millis(900);
 
+/// What filtered event rows were computed for: (history pointer, length, filter).
+type EventMatchKey = (usize, usize, String);
+
 struct Assets;
 impl AssetSource for Assets {
     fn load(&self, path: &str) -> anyhow::Result<Option<Cow<'static, [u8]>>> {
@@ -368,6 +371,8 @@ pub(super) struct Desktop {
         std::rc::Rc<std::cell::Cell<Option<(panes::Scope, veyveytool_core::custom::Slot)>>>,
     notes: HashMap<u64, NotesEntry>,
     savers: std::collections::HashMap<saver::SaveTarget, saver::Saver>,
+    /// Event log rows matching the filter: ((history ptr, len, filter), rows).
+    event_matches: Option<(EventMatchKey, std::rc::Rc<Vec<usize>>)>,
     /// How every notes editor shows Markdown (Obsidian-style).
     note_mode: saver::NoteMode,
     /// The window asked to close and waits for pending saves before quitting.
@@ -742,6 +747,7 @@ impl Desktop {
             notes: HashMap::new(),
             savers: Default::default(),
             note_mode: Default::default(),
+            event_matches: None,
             quitting: false,
             updates: Default::default(),
             restart_into: None,

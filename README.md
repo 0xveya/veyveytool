@@ -529,8 +529,12 @@ Its native workspace includes player stats, locked-target health and poise, item
 with validated quantities, upgrades and infusions, boss and area travel, menus,
 event shortcuts, noclip and debug drawing. Utility includes two saved-position
 slots, which last until the next attachment and can restore across maps.
-Noclip uses normal movement, Space to rise and Left Ctrl to descend. DS1 includes event logging with duplicate display, flag filtering, exclusion,
-clear and export. It has no upstream TUI screen.
+Noclip uses normal movement, Space to rise and Left Ctrl to descend.
+
+Every game has event logging (Events → Event log) with duplicate display,
+flag filtering, exclusion, clear and export. The history is kept per game in
+`data.sqlite` (the newest 50,000 events), so it survives detaching and
+restarts; the list scrolls through all of it and the search box filters it.
 
 Utility's openable menus include **Level Up**, **Attunement**, **Weapon Upgrade**,
 **Armor Upgrade**, **Bonfire Menu**, bottomless box and feed, with a separate merchant

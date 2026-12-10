@@ -21,7 +21,7 @@ pub(super) struct Mock {
     /// The act a Practice/Repeat request asked for, shown as repeating.
     repeating: Option<u32>,
     logging: bool,
-    events: Vec<(String, u32, bool)>,
+    events: std::sync::Arc<Vec<veyveytool_core::events::EventRow>>,
 }
 
 impl Mock {
@@ -31,7 +31,7 @@ impl Mock {
             values: HashMap::new(),
             repeating: None,
             logging: false,
-            events: Vec::new(),
+            events: Default::default(),
         }
     }
 
@@ -214,16 +214,22 @@ impl Mock {
                     Log::Toggle => {
                         self.logging = !self.logging;
                         if self.logging {
-                            // A few made-up flags so the list has something to show.
-                            for (i, flag) in
-                                [11010000u32, 11010001, 13000800].into_iter().enumerate()
-                            {
-                                self.events.push((format!("00:00:0{i}"), flag, i % 2 == 0));
+                            // Made-up flags, enough to scroll through.
+                            let start = 1_700_000_000_000i64;
+                            let events = std::sync::Arc::make_mut(&mut self.events);
+                            for i in 0..500u32 {
+                                events.push(veyveytool_core::events::EventRow {
+                                    at_ms: start + i64::from(i) * 1500,
+                                    flag: [11010000u32, 11010001, 13000800][i as usize % 3] + i / 3,
+                                    state: i % 2 == 0,
+                                });
                             }
                         }
                     }
-                    Log::Clear => self.events.clear(),
-                    Log::Exclude(flag) => self.events.retain(|(_, f, _)| f != flag),
+                    Log::Clear => self.events = Default::default(),
+                    Log::Exclude(flag) => {
+                        std::sync::Arc::make_mut(&mut self.events).retain(|r| r.flag != *flag)
+                    }
                     Log::Duplicates | Log::Export => {}
                 }
                 format!(
