@@ -3328,6 +3328,17 @@ fn flavor_label(flavor: Flavor) -> &'static str {
     }
 }
 
+/// A Markdown line as plain text for one-line previews (`## Butt slam` ->
+/// `Butt slam`, `- **left**` -> `left`).
+fn plain_markdown_line(line: &str) -> String {
+    let line = line
+        .trim_start()
+        .trim_start_matches('#')
+        .trim_start_matches(['-', '*', '>', '+'])
+        .trim();
+    line.replace("**", "").replace("__", "").replace('`', "")
+}
+
 #[cfg(test)]
 mod identity_tests {
     use super::{EnemyData, InspectorState, Title};
@@ -3368,15 +3379,4 @@ mod identity_tests {
         state.generation += 1;
         assert_ne!(first, state.source_key(Title::EldenRing, &data, 0));
     }
-}
-
-/// A Markdown line as plain text for one-line previews (`## Butt slam` ->
-/// `Butt slam`, `- **left**` -> `left`).
-fn plain_markdown_line(line: &str) -> String {
-    let line = line
-        .trim_start()
-        .trim_start_matches('#')
-        .trim_start_matches(['-', '*', '>', '+'])
-        .trim();
-    line.replace("**", "").replace("__", "").replace('`', "")
 }
