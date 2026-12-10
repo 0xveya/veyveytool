@@ -1,7 +1,8 @@
 //! Canvas mode for custom workspaces: panes become a niri-style strip of
-//! columns that scrolls sideways and zooms. Two-finger horizontal swipes or
-//! Shift+scroll pan; pinch or Ctrl+scroll zoom around the pointer. Zooming
-//! far out turns the strip into an overview of pane cards.
+//! columns that scrolls sideways and zooms. Holding the middle mouse button
+//! and dragging, two-finger horizontal swipes or Shift+scroll pan; pinch or
+//! Ctrl+scroll zoom around the pointer. Zooming far out turns the strip into
+//! an overview of pane cards.
 use super::panes::Scope;
 use super::*;
 use gpui::component::ElementExt as _;
@@ -20,6 +21,13 @@ pub(super) struct ColumnResize {
     start: f32,
     width: f32,
     zoom: f32,
+}
+
+/// A middle-button drag panning a canvas: where it started and the offset then.
+pub(super) struct CanvasPan {
+    id: u64,
+    start: f32,
+    offset: f32,
 }
 
 impl Desktop {
@@ -106,6 +114,12 @@ impl Desktop {
     }
 
     pub(super) fn canvas_pointer(&mut self, position: Point<Pixels>) -> bool {
+        if let Some(pan) = &self.canvas_pan {
+            let (id, offset) = (pan.id, pan.offset - (f32::from(position.x) - pan.start));
+            self.canvas_offsets.insert(id, offset);
+            self.clamp_offset(id);
+            return true;
+        }
         let Some(resize) = &self.column_resize else {
             return false;
         };
@@ -115,6 +129,13 @@ impl Desktop {
             workspace.canvas.set_width(slot, width);
         }
         true
+    }
+
+    /// The middle button came up: stop panning.
+    pub(super) fn canvas_pan_end(&mut self, cx: &mut Context<Self>) {
+        if self.canvas_pan.take().is_some() {
+            cx.notify();
+        }
     }
 
     pub(super) fn canvas_release(&mut self, cx: &mut Context<Self>) {
@@ -274,6 +295,19 @@ impl Desktop {
             .child(strip)
             .children(indicator)
             .on_prepaint(move |bounds, _, _| capture.set(bounds))
+            .on_mouse_down(
+                MouseButton::Middle,
+                cx.listener(move |this, event: &MouseDownEvent, _, cx| {
+                    let offset = *this.canvas_offsets.entry(id).or_insert(0.);
+                    this.canvas_pan = Some(CanvasPan {
+                        id,
+                        start: f32::from(event.position.x),
+                        offset,
+                    });
+                    cx.stop_propagation();
+                    cx.notify();
+                }),
+            )
             .on_scroll(cx.listener(move |this, event: &ScrollEvent, _, cx| {
                 let delta = event.delta.pixel_delta(px(20.));
                 if event.modifiers.control || event.modifiers.platform {

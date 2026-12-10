@@ -679,6 +679,8 @@ impl Desktop {
                 cx.listener(|this, e: &MouseDownEvent, window, cx| {
                     this.inspector.view3d.focus_in(window, cx);
                     this.inspector.view3d.drag = Some((e.position, Drag::Navigate));
+                    // Orbiting here must not also pan a canvas workspace.
+                    cx.stop_propagation();
                 }),
             )
             .on_mouse_down(

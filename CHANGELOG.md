@@ -4,6 +4,12 @@ What changed, newest first. veyveytool uses [ZeroVer](https://0ver.org):
 versions stay `0.MINOR.PATCH`. Settings → Updates lists the individual commits
 since your build.
 
+## 0.2.2 — 2026-12-10
+
+### Added
+- Canvas workspaces pan while you hold the middle mouse button and drag. In
+  the Bosses & AI 3D view the middle button still orbits the model.
+
 ## 0.2.1 — 2026-12-10
 
 ### Changed

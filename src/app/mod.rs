@@ -403,6 +403,7 @@ pub(super) struct Desktop {
     capture_error: Option<(capture::Capture, String)>,
     canvas_offsets: HashMap<u64, f32>,
     column_resize: Option<canvas::ColumnResize>,
+    canvas_pan: Option<canvas::CanvasPan>,
     /// Windows: global hotkeys are on (Apply) or paused (Remove).
     #[cfg_attr(not(windows), allow(dead_code))]
     hotkeys_active: bool,
@@ -759,6 +760,7 @@ impl Desktop {
             capture_error: None,
             canvas_offsets: HashMap::new(),
             column_resize: None,
+            canvas_pan: None,
             hotkeys_active: true,
             #[cfg(windows)]
             hotkey_listener: None,
@@ -2583,7 +2585,16 @@ impl Desktop {
                     this.release(event.position, window, cx)
                 }),
             )
+            .on_mouse_up(
+                MouseButton::Middle,
+                cx.listener(|this, _: &MouseUpEvent, _, cx| this.canvas_pan_end(cx)),
+            )
+            .on_mouse_up_out(
+                MouseButton::Middle,
+                cx.listener(|this, _: &MouseUpEvent, _, cx| this.canvas_pan_end(cx)),
+            )
             .when(self.column_resize.is_some(), |s| s.cursor_col_resize())
+            .when(self.canvas_pan.is_some(), |s| s.cursor_grabbing())
             .when(self.drag.as_ref().is_some_and(|d| d.is_active()), |s| {
                 s.cursor_grabbing()
             })
