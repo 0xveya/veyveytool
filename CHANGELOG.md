@@ -4,6 +4,12 @@ What changed, newest first. veyveytool uses [ZeroVer](https://0ver.org):
 versions stay `0.MINOR.PATCH`. Settings → Updates lists the individual commits
 since your build.
 
+## 0.2.14 — 2026-12-10
+
+### Fixed
+- Windows: checking for and installing updates no longer flashes command
+  prompt windows (git, mise and cargo now run without a console window).
+
 ## 0.2.13 — 2026-12-10
 
 ### Fixed

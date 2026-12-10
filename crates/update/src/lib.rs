@@ -14,6 +14,22 @@ use anyhow::{Context, Result, bail, ensure};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 
+/// A command that never opens a console window on Windows. The app is a GUI
+/// program there, so every console child (git, mise, cargo and what they
+/// start) would otherwise flash its own window while updating.
+fn quiet_command(program: impl AsRef<std::ffi::OsStr>) -> Command {
+    #[cfg_attr(not(windows), allow(unused_mut))]
+    let mut command = Command::new(program);
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        /// `CREATE_NO_WINDOW` from the Win32 process creation flags.
+        const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+        command.creation_flags(CREATE_NO_WINDOW);
+    }
+    command
+}
+
 /// Where this build came from.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Provenance {
@@ -93,7 +109,7 @@ pub fn unsupported(provenance: &Provenance) -> Option<String> {
 }
 
 fn git(dir: Option<&Path>, args: &[&str]) -> Result<String> {
-    let mut command = Command::new("git");
+    let mut command = quiet_command("git");
     if let Some(dir) = dir {
         command.arg("-C").arg(dir);
     }
@@ -156,7 +172,7 @@ pub fn explain(stderr: &str) -> Option<&'static str> {
 fn non_interactive(command: &mut Command) {
     command.env("GIT_TERMINAL_PROMPT", "0");
     let configured = std::env::var_os("GIT_SSH").is_some()
-        || Command::new("git")
+        || quiet_command("git")
             .args(["config", "--get", "core.sshCommand"])
             .stdin(Stdio::null())
             .output()
@@ -400,7 +416,7 @@ pub fn update(
 /// `cargo`, through mise when the checkout uses it.
 fn cargo(dir: &Path) -> Command {
     let mise = dir.join("mise.toml").is_file()
-        && Command::new("mise")
+        && quiet_command("mise")
             .arg("--version")
             .stdout(Stdio::null())
             .stderr(Stdio::null())
@@ -408,15 +424,15 @@ fn cargo(dir: &Path) -> Command {
             .is_ok_and(|s| s.success());
     let mut command = if mise {
         // Trust the update clone's config like the user's own checkout.
-        let _ = Command::new("mise")
+        let _ = quiet_command("mise")
             .args(["trust", "-q"])
             .current_dir(dir)
             .status();
-        let mut c = Command::new("mise");
+        let mut c = quiet_command("mise");
         c.args(["x", "--", "cargo"]);
         c
     } else {
-        Command::new("cargo")
+        quiet_command("cargo")
     };
     // Private git dependencies (gubtool-fork) are fetched by the git CLI, with
     // the user's SSH keys and credential helpers, never by cargo's built-in git.
@@ -540,7 +556,7 @@ mod tests {
     use super::*;
 
     fn run(dir: &Path, args: &[&str]) {
-        let status = Command::new("git")
+        let status = quiet_command("git")
             .args(args)
             .current_dir(dir)
             .env("GIT_AUTHOR_NAME", "t")
