@@ -353,6 +353,10 @@ pub(super) struct Desktop {
     hotkey_edit: Option<(usize, String, bool)>,
     act_edit: Option<(String, u32, String)>,
     acts: veyveytool_core::acts::ActBook,
+    /// Act names arrived from storage (edits wait for them).
+    acts_loaded: bool,
+    /// Storage could not be opened, so act names never arrive.
+    acts_failed: bool,
     custom: veyveytool_core::custom::Workspaces,
     open_custom: Option<u64>,
     /// When the last zoom toggle happened (timing log, `VEYVEYTOOL_3D_TIMING`).
@@ -425,10 +429,6 @@ pub fn run(
         errors.push(format!("Load appearance: {error:#}"));
         Appearance::default()
     });
-    let acts = veyveytool_core::acts::ActBook::load().unwrap_or_else(|error| {
-        errors.push(format!("Load act names: {error:#}"));
-        Default::default()
-    });
     let custom = veyveytool_core::custom::load().unwrap_or_else(|error| {
         errors.push(format!("Load workspaces: {error:#}"));
         Default::default()
@@ -486,6 +486,22 @@ pub fn run(
                     let _ = updates::launch_path();
                     let focus = cx.focus_handle();
                     window.focus(&focus, cx);
+                    // Open data.sqlite (migrating and importing old files the
+                    // first time) and load act names, off the UI thread.
+                    cx.spawn(async move |this, cx| {
+                        let result = cx
+                            .background_executor()
+                            .spawn(async move {
+                                let warnings = veyveytool_storage::global()?.warnings().to_vec();
+                                Ok::<_, anyhow::Error>((
+                                    warnings,
+                                    veyveytool_core::acts::ActBook::load()?,
+                                ))
+                            })
+                            .await;
+                        let _ = this.update(cx, |this, cx| this.storage_opened(result, cx));
+                    })
+                    .detach();
                     // A quick look for updates once the window is up (head only;
                     // Settings → Updates fetches the changelog).
                     cx.spawn(async move |this, cx| {
@@ -547,13 +563,13 @@ pub fn run(
                                     // Older DS1 builds kept act names in the
                                     // practice settings; fold them into the
                                     // shared act book once.
-                                    if !this.snapshot.ds1_settings.act_names.is_empty()
+                                    if this.acts_loaded
+                                        && !this.snapshot.ds1_settings.act_names.is_empty()
                                         && this
                                             .acts
                                             .merge_legacy_ds1(&this.snapshot.ds1_settings.act_names)
-                                        && let Err(error) = this.acts.save()
                                     {
-                                        this.set_status(format!("Save act names: {error:#}"), true);
+                                        this.save_now(saver::SaveTarget::ActNames, cx);
                                     }
                                     this.hotkey_flash();
                                     this.sync_map_watch();
@@ -581,7 +597,6 @@ pub fn run(
                         status,
                         (focus, window.window_handle()),
                     );
-                    desktop.acts = acts;
                     #[cfg(feature = "inspector")]
                     {
                         desktop.inspector.pending = enemy.clone();
@@ -718,6 +733,8 @@ impl Desktop {
             hotkey_edit: None,
             act_edit: None,
             acts: Default::default(),
+            acts_loaded: false,
+            acts_failed: false,
             custom: Default::default(),
             open_custom: None,
             zoomed: None,
@@ -1182,6 +1199,9 @@ impl Desktop {
             Action::Log(action) => self.request(Request::Event(action)),
             Action::Ds1Practice(action) => self.request(Request::Ds1Practice(action)),
             Action::StartupSpawn(game, change) => self.request(Request::StartupSpawn(game, change)),
+            Action::EditAct(_, _) if !self.acts_loaded => {
+                self.set_status(self.acts_not_ready().into(), true);
+            }
             Action::EditAct(enemy, act) => {
                 let name = self
                     .act_name(self.context().game, &enemy, act)
@@ -1193,14 +1213,13 @@ impl Desktop {
             }
             Action::CancelAct => self.act_edit = None,
             Action::ConfirmAct => {
-                if let Some((enemy, act, name)) = self.act_edit.clone() {
+                if !self.acts_loaded {
+                    self.set_status(self.acts_not_ready().into(), true);
+                } else if let Some((enemy, act, name)) = self.act_edit.clone() {
                     let game = self.context().game;
-                    match self
-                        .acts
-                        .set(game, &enemy, act, &name)
-                        .and_then(|()| self.acts.save())
-                    {
+                    match self.acts.set(game, &enemy, act, &name) {
                         Ok(()) => {
+                            self.save_now(saver::SaveTarget::ActNames, cx);
                             self.status = if name.trim().is_empty() {
                                 format!("Cleared the name of act {act}")
                             } else {
@@ -1229,18 +1248,22 @@ impl Desktop {
                     .read_from_clipboard()
                     .and_then(|item| item.text())
                     .unwrap_or_default();
-                let (message, error) = match self.acts.import(&text) {
-                    Ok((game, added)) => match self.acts.save() {
-                        Ok(()) => (
-                            format!(
-                                "Imported {added} new act name{} for {game}",
-                                if added == 1 { "" } else { "s" }
-                            ),
-                            false,
-                        ),
-                        Err(error) => (format!("Save act names: {error:#}"), true),
-                    },
-                    Err(error) => (format!("Import act names: {error:#}"), true),
+                let (message, error) = if !self.acts_loaded {
+                    (self.acts_not_ready().into(), true)
+                } else {
+                    match self.acts.import(&text) {
+                        Ok((game, added)) => {
+                            self.save_now(saver::SaveTarget::ActNames, cx);
+                            (
+                                format!(
+                                    "Imported {added} new act name{} for {game}",
+                                    if added == 1 { "" } else { "s" }
+                                ),
+                                false,
+                            )
+                        }
+                        Err(error) => (format!("Import act names: {error:#}"), true),
+                    }
                 };
                 self.set_status(message, error);
             }

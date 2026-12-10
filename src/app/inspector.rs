@@ -70,8 +70,11 @@ pub(super) struct InspectorState {
     playing: Option<(std::time::Instant, f32)>,
     playhead: f32,
     pub(super) notes: NoteBook,
+    /// Loading the notes from storage has started.
     notes_loaded: bool,
-    /// The notes file exists but could not be read: never overwrite it.
+    /// The notes arrived from storage (note edits wait for them).
+    notes_ready: bool,
+    /// The notes could not be loaded: don't save over what's stored.
     pub(super) notes_failed: bool,
     note: Option<u64>,
     body: HashMap<u64, NotesEntry>,
@@ -133,6 +136,7 @@ impl Default for InspectorState {
             playhead: 0.,
             notes: NoteBook::default(),
             notes_loaded: false,
+            notes_ready: false,
             notes_failed: false,
             note: None,
             body: HashMap::new(),
@@ -282,18 +286,70 @@ impl Desktop {
             .or(Some(title))
     }
 
-    fn ensure_notes(&mut self) {
-        if self.inspector.notes_loaded {
+    /// Follow notes storage saved under a new id (another process had taken
+    /// theirs).
+    pub(super) fn renumber_notes(&mut self, moved: &[(u64, u64)]) {
+        if moved.is_empty() {
             return;
         }
-        self.inspector.notes_loaded = true;
-        match crate::tools::load_notes() {
-            Ok(book) => self.inspector.notes = book,
-            Err(error) => {
-                self.inspector.notes_failed = true;
-                self.set_status(format!("Load strategy notes: {error:#}"), true);
+        // Map from the ids the save started with, in one pass. Storage picks
+        // new ids no note in that snapshot used; a note created since then
+        // with the same id would be astronomically unlikely (random ids).
+        let map: HashMap<u64, u64> = moved.iter().copied().collect();
+        for note in &mut self.inspector.notes.notes {
+            if let Some(&new) = map.get(&note.id) {
+                note.id = new;
             }
         }
+        if let Some(new) = self.inspector.note.and_then(|id| map.get(&id).copied()) {
+            self.inspector.note = Some(new);
+        }
+        for (&old, &new) in &map {
+            // Its editor sends edits to the old id; the next render builds a
+            // new one from the (already edited) note.
+            self.inspector.body.remove(&old);
+            self.inspector.inputs.remove(&format!("title-{old}"));
+            if self.note_previews.remove(&format!("strategy-{old}")) {
+                self.note_previews.insert(format!("strategy-{new}"));
+            }
+        }
+    }
+
+    fn notes_not_ready(&mut self) {
+        let message = if self.inspector.notes_failed {
+            "Strategy notes could not be loaded; restart to try again"
+        } else {
+            "Strategy notes are still loading"
+        };
+        self.set_status(message.into(), true);
+    }
+
+    /// Start loading the notes in the background; true once they're here.
+    fn ensure_notes(&mut self, cx: &mut Context<Self>) -> bool {
+        if !self.inspector.notes_loaded {
+            self.inspector.notes_loaded = true;
+            cx.spawn(async move |this, cx| {
+                let result = cx
+                    .background_executor()
+                    .spawn(async move { crate::tools::load_notes() })
+                    .await;
+                let _ = this.update(cx, |this, cx| {
+                    match result {
+                        Ok(book) => {
+                            this.inspector.notes = book;
+                            this.inspector.notes_ready = true;
+                        }
+                        Err(error) => {
+                            this.inspector.notes_failed = true;
+                            this.set_status(format!("Load strategy notes: {error:#}"), true);
+                        }
+                    }
+                    cx.notify();
+                });
+            })
+            .detach();
+        }
+        self.inspector.notes_ready
     }
 
     pub(super) fn ensure_catalog(&mut self, title: Title, cx: &mut Context<Self>) {
@@ -844,7 +900,10 @@ impl Desktop {
                         key: data.enemy.key(),
                     });
                 }
-                self.ensure_notes();
+                if !self.ensure_notes(cx) {
+                    self.notes_not_ready();
+                    return;
+                }
                 let Some(title) = title else { return };
                 let name = self
                     .current(title)
@@ -1039,7 +1098,7 @@ impl Desktop {
                     .filter(|n| n.game == title.short() && chr.is_none_or(|c| n.about_boss(c)))
                     .map(|n| n.id)
                     .collect();
-                let result = crate::tools::notes_path().and_then(|(file, media)| {
+                let result = crate::tools::notes_path().and_then(|(dir, media)| {
                     anyhow::ensure!(!ids.is_empty(), "No notes to export");
                     let mut bundle = self.inspector.notes.export(&ids, &media)?;
                     bundle.labels = self.inspector.labels.book.clone();
@@ -1047,10 +1106,7 @@ impl Desktop {
                         .labels
                         .entries
                         .retain(|entry| entry.key.game == title.short());
-                    let dir = file
-                        .parent()
-                        .unwrap_or(std::path::Path::new("."))
-                        .join("exports");
+                    let dir = dir.join("exports");
                     std::fs::create_dir_all(&dir)?;
                     let name = match chr {
                         Some(c) => format!("notes-{}-c{c:04}.json", title.short()),
@@ -1074,7 +1130,10 @@ impl Desktop {
                 }
             }
             A::ImportNotes => {
-                self.ensure_notes();
+                if !self.ensure_notes(cx) {
+                    self.notes_not_ready();
+                    return;
+                }
                 let text = cx
                     .read_from_clipboard()
                     .and_then(|i| i.text())
@@ -1129,7 +1188,7 @@ impl Desktop {
                 .child(muted("This game has no inspector support."))
                 .into_any_element();
         };
-        self.ensure_notes();
+        self.ensure_notes(cx);
         self.ensure_catalog(title, cx);
         self.ensure_labels(cx);
         if !matches!(pane, InspectorPane::Ai | InspectorPane::Enemies)

@@ -282,8 +282,9 @@ with exported notes.
   name) and **Edit** goes back; they save in the background as you type
   (Saving… / Saved, or Not saved with the reason). The copy button exports a
   JSON bundle with images embedded and copies its path; the paste button
-  imports a bundle path or JSON from the clipboard. Notes live in
-  `strategy-notes.json` and `notes-media/` in the config folder.
+  imports a bundle path or JSON from the clipboard. Notes, symbol names and
+  act names live in `data.sqlite` in the data folder (`~/.local/share/veyveytool`
+  on Linux); images stay in `notes-media/` in the config folder.
 
 Jump straight to an enemy with
 `veyveytool open --game dark-souls-1 --feature inspector --enemy capra`

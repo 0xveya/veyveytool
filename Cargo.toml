@@ -1,6 +1,6 @@
 [package]
 name = "veyveytool"
-version = "0.1.2"
+version = "0.2.0"
 edition = "2024"
 publish = false
 license = "GPL-3.0-or-later"
@@ -37,6 +37,7 @@ clap = { version = "4.6", features = ["derive"] }
 tokio = { version = "1", features = ["rt-multi-thread", "time", "net"] }
 veyveytool-core = { path = "crates/core", default-features = false }
 veyveytool-update = { path = "crates/update" }
+veyveytool-storage = { path = "crates/storage" }
 veyveytool-gpu = { path = "crates/gpu", optional = true }
 veyveytool-formats = { path = "crates/formats", optional = true, default-features = false }
 veyveytool-inspector = { path = "crates/inspector", optional = true, default-features = false }
@@ -79,6 +80,7 @@ members = [
     "crates/ipc",
     "crates/update",
     "crates/gpu",
+    "crates/storage",
 ]
 resolver = "3"
 

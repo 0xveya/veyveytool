@@ -3,7 +3,7 @@ use anyhow::{Context, Result, ensure};
 use serde::{Deserialize, Serialize};
 use std::{collections::BTreeSet, io::Write as _, ops::Range, path::Path};
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Kind {
     Memory,
@@ -18,7 +18,7 @@ pub enum Kind {
     Attack,
 }
 
-#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
 pub struct Key {
     pub game: String,
     pub script: String,
@@ -147,6 +147,10 @@ impl Book {
                     && !entry.key.script.is_empty()
                     && !entry.key.raw.is_empty(),
                 "Incomplete symbol identity"
+            );
+            ensure!(
+                entry.key.function.as_deref() != Some(""),
+                "Symbol scoped to a function without a name"
             );
             ensure!(keys.insert(&entry.key), "Duplicate symbol identity");
             ensure!(!entry.name.trim().is_empty(), "Empty symbol name");

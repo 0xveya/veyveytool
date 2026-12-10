@@ -26,10 +26,6 @@ pub(in crate::app) enum Edit {
     Import,
 }
 
-fn path() -> anyhow::Result<std::path::PathBuf> {
-    Ok(config::dir()?.join("symbol-labels.json"))
-}
-
 pub(super) fn scope(
     title: Title,
     data: &EnemyData,
@@ -75,7 +71,7 @@ impl Desktop {
         cx.spawn(async move |this, cx| {
             let result = cx
                 .background_executor()
-                .spawn(async move { Book::load(&path()?) })
+                .spawn(async move { veyveytool_storage::global()?.labels() })
                 .await;
             let _ = this.update(cx, |this, cx| {
                 let state = &mut this.inspector.labels;
@@ -114,7 +110,7 @@ impl Desktop {
         cx.spawn(async move |this, cx| {
             let result = cx
                 .background_executor()
-                .spawn(async move { book.save(&path()?) })
+                .spawn(async move { veyveytool_storage::global()?.save_labels(&book) })
                 .await;
             let _ = this.update(cx, |this, cx| {
                 this.inspector.labels.saving = false;

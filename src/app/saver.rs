@@ -11,6 +11,7 @@ const DEBOUNCE: std::time::Duration = std::time::Duration::from_millis(400);
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub(super) enum SaveTarget {
     Workspaces,
+    ActNames,
     #[cfg(feature = "inspector")]
     StrategyNotes,
 }
@@ -92,10 +93,16 @@ impl Desktop {
         }
         saver.in_flight = true;
         let revision = saver.revision;
-        let write: Box<dyn FnOnce() -> anyhow::Result<()> + Send> = match target {
+        // A write returns the `(old, new)` ids of notes stored under a new id.
+        type Write = Box<dyn FnOnce() -> anyhow::Result<Vec<(u64, u64)>> + Send>;
+        let write: Write = match target {
             SaveTarget::Workspaces => {
                 let workspaces = self.custom.clone();
-                Box::new(move || veyveytool_core::custom::save(&workspaces))
+                Box::new(move || veyveytool_core::custom::save(&workspaces).map(|()| Vec::new()))
+            }
+            SaveTarget::ActNames => {
+                let acts = self.acts.clone();
+                Box::new(move || acts.save().map(|()| Vec::new()))
             }
             #[cfg(feature = "inspector")]
             SaveTarget::StrategyNotes => {
@@ -103,9 +110,9 @@ impl Desktop {
                     let saver = self.saver(target);
                     saver.in_flight = false;
                     saver.failed =
-                        Some("The notes file could not be read, so changes are not saved".into());
+                        Some("Strategy notes could not be loaded, so changes are not saved".into());
                     self.set_status(
-                        "Strategy notes file could not be read, so changes are not saved (fix or move it, then restart)".into(),
+                        "Strategy notes could not be loaded, so changes are not saved (see the error above, then restart)".into(),
                         true,
                     );
                     return;
@@ -120,7 +127,12 @@ impl Desktop {
                 let saver = this.saver(target);
                 saver.in_flight = false;
                 match result {
-                    Ok(()) => {
+                    Ok(moved) => {
+                        #[cfg(feature = "inspector")]
+                        this.renumber_notes(&moved);
+                        #[cfg(not(feature = "inspector"))]
+                        let _ = moved;
+                        let saver = this.saver(target);
                         saver.saved = saver.saved.max(revision);
                         saver.failed = None;
                         if !this.savers.values().any(|s| s.failed.is_some()) {
@@ -132,6 +144,7 @@ impl Desktop {
                         saver.failed = Some(message.clone());
                         let what = match target {
                             SaveTarget::Workspaces => "workspaces",
+                            SaveTarget::ActNames => "act names",
                             #[cfg(feature = "inspector")]
                             SaveTarget::StrategyNotes => "strategy notes",
                         };
@@ -165,6 +178,37 @@ impl Desktop {
             });
         })
         .detach();
+    }
+
+    /// Storage opened (or failed to) at startup: show import problems and
+    /// take the stored act names (act edits wait for this).
+    pub(super) fn storage_opened(
+        &mut self,
+        result: anyhow::Result<(Vec<String>, veyveytool_core::acts::ActBook)>,
+        cx: &mut Context<Self>,
+    ) {
+        match result {
+            Ok((warnings, loaded)) => {
+                self.acts = loaded;
+                self.acts_loaded = true;
+                if !warnings.is_empty() {
+                    self.set_status(warnings.join("; "), true);
+                }
+            }
+            Err(error) => {
+                self.acts_failed = true;
+                self.set_status(format!("Open user data: {error:#}"), true);
+            }
+        }
+        cx.notify();
+    }
+
+    pub(super) fn acts_not_ready(&self) -> &'static str {
+        if self.acts_failed {
+            "Act names could not be loaded; restart to try again"
+        } else {
+            "Act names are still loading"
+        }
     }
 
     fn pending(&self) -> bool {

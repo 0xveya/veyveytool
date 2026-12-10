@@ -1,0 +1,334 @@
+//! veyveytool's user data in SQLite, bundled into the executable through SQLx.
+//!
+//! [`Storage`] owns `data.sqlite` in the native data directory and a small
+//! Tokio runtime that runs its queries. Every method blocks until its
+//! transaction commits, so call them from a background task, never from a UI
+//! callback. They also work from inside other async code: the work runs on
+//! the storage runtime and the caller waits on a plain channel.
+//!
+//! Opening the database:
+//! - uses WAL, foreign keys and a bounded busy timeout, so the app and the CLI
+//!   can share it;
+//! - refuses a database written by a newer veyveytool instead of guessing;
+//! - backs the database up with `VACUUM INTO` before applying new migrations;
+//! - never recreates a database that fails to open or check;
+//! - imports the files earlier versions wrote (strategy notes, symbol names,
+//!   act names) once, leaving those files where they are.
+//!
+//! Saves compare against what this process last loaded or saved: only changed
+//! rows are written and only rows this process deleted are removed, so rows
+//! another process added in the meantime survive.
+use anyhow::{Context, Result, bail};
+use sqlx::{
+    SqlitePool,
+    migrate::{Migration, MigrationType, Migrator},
+    sqlite::{SqliteConnectOptions, SqliteJournalMode, SqlitePoolOptions, SqliteSynchronous},
+};
+use std::{
+    borrow::Cow,
+    collections::HashMap,
+    future::Future,
+    path::{Path, PathBuf},
+    sync::{Mutex, OnceLock},
+    time::Duration,
+};
+
+mod acts;
+mod labels;
+mod legacy;
+mod notes;
+
+pub use acts::ActName;
+
+/// The database file inside the data directory.
+pub const FILE: &str = "data.sqlite";
+
+/// Schema migrations of `data.sqlite`, in order. Never edit a published one;
+/// add the next number instead.
+const MIGRATIONS: &[(i64, &str, &str)] = &[(
+    1,
+    "user data",
+    include_str!("../migrations/data/0001_user_data.sql"),
+)];
+
+fn migrator(migrations: &'static [(i64, &'static str, &'static str)]) -> Migrator {
+    Migrator {
+        migrations: Cow::Owned(
+            migrations
+                .iter()
+                .map(|&(version, description, sql)| {
+                    Migration::new(
+                        version,
+                        Cow::Borrowed(description),
+                        MigrationType::Simple,
+                        Cow::Borrowed(sql),
+                        false,
+                    )
+                })
+                .collect(),
+        ),
+        ..Migrator::DEFAULT
+    }
+}
+
+/// The newest schema this build knows.
+pub fn schema_version() -> i64 {
+    MIGRATIONS.last().map_or(0, |m| m.0)
+}
+
+/// A runtime that shuts down in the background when dropped, so dropping the
+/// storage never blocks or panics inside async code.
+struct Runtime(Option<tokio::runtime::Runtime>);
+
+impl Drop for Runtime {
+    fn drop(&mut self) {
+        if let Some(runtime) = self.0.take() {
+            runtime.shutdown_background();
+        }
+    }
+}
+
+impl Runtime {
+    fn new() -> Result<Self> {
+        Ok(Self(Some(
+            tokio::runtime::Builder::new_multi_thread()
+                .worker_threads(1)
+                .thread_name("veyveytool-storage")
+                .enable_all()
+                .build()
+                .context("Start the storage runtime")?,
+        )))
+    }
+
+    /// Run `future` on the storage runtime and wait for it on a plain channel,
+    /// which works from any thread, including other runtimes' tasks.
+    fn run<T: Send + 'static>(
+        &self,
+        future: impl Future<Output = Result<T>> + Send + 'static,
+    ) -> Result<T> {
+        let (sender, receiver) = std::sync::mpsc::sync_channel(1);
+        self.0
+            .as_ref()
+            .context("Storage is shut down")?
+            .spawn(async move {
+                let _ = sender.send(future.await);
+            });
+        receiver
+            .recv()
+            .context("The storage runtime stopped before finishing")?
+    }
+}
+
+/// What this process last loaded or saved, to diff the next save against.
+#[derive(Default)]
+struct Known {
+    notes: Option<HashMap<u64, veyveytool_notes::Note>>,
+    labels: Option<HashMap<veyveytool_labels::Key, String>>,
+    acts: Option<HashMap<acts::Key, String>>,
+}
+
+pub struct Storage {
+    runtime: Runtime,
+    pool: SqlitePool,
+    path: PathBuf,
+    known: Mutex<Known>,
+    warnings: Vec<String>,
+}
+
+/// Where veyveytool keeps user data: `<data dir>/veyveytool`.
+pub fn data_dir() -> Result<PathBuf> {
+    Ok(dirs::data_dir()
+        .context("Could not find the user data directory")?
+        .join("veyveytool"))
+}
+
+/// Where earlier versions kept user data files: `<config dir>/veyveytool`.
+pub fn legacy_dir() -> Option<PathBuf> {
+    dirs::config_dir().map(|dir| dir.join("veyveytool"))
+}
+
+static GLOBAL: OnceLock<Result<Storage, String>> = OnceLock::new();
+
+/// The process-wide storage in the native data directory, opened on first
+/// use (which may migrate and import, so call it off the UI thread).
+pub fn global() -> Result<&'static Storage> {
+    GLOBAL
+        .get_or_init(|| {
+            data_dir()
+                .and_then(|dir| Storage::open(&dir, legacy_dir().as_deref()))
+                .map_err(|error| format!("{error:#}"))
+        })
+        .as_ref()
+        .map_err(|error| anyhow::anyhow!("{error}"))
+}
+
+impl Storage {
+    /// Open (creating if missing) `dir/data.sqlite`, migrate it and import
+    /// legacy files from `legacy` once.
+    pub fn open(dir: &Path, legacy: Option<&Path>) -> Result<Self> {
+        std::fs::create_dir_all(dir).with_context(|| format!("Create {}", dir.display()))?;
+        let path = dir.join(FILE);
+        let runtime = Runtime::new()?;
+        let (pool, warnings) = runtime.run({
+            let path = path.clone();
+            let legacy = legacy.map(Path::to_path_buf);
+            async move {
+                let pool = connect(&path).await?;
+                migrate(&pool, &path, MIGRATIONS).await?;
+                let warnings = match legacy {
+                    Some(dir) => legacy::import(&pool, &dir).await,
+                    None => Vec::new(),
+                };
+                Ok((pool, warnings))
+            }
+        })?;
+        Ok(Self {
+            runtime,
+            pool,
+            path,
+            known: Mutex::default(),
+            warnings,
+        })
+    }
+
+    pub fn path(&self) -> &Path {
+        &self.path
+    }
+
+    /// Legacy files that could not be imported, with the reason. They are
+    /// left in place and retried on the next start.
+    pub fn warnings(&self) -> &[String] {
+        &self.warnings
+    }
+
+    /// A consistent copy of the database at `target` (which must not exist),
+    /// taken while it stays in use.
+    pub fn backup(&self, target: &Path) -> Result<()> {
+        let pool = self.pool.clone();
+        let target = target.to_path_buf();
+        self.runtime.run(async move { vacuum_into(&pool, &target).await })
+    }
+
+    fn known(&self) -> std::sync::MutexGuard<'_, Known> {
+        self.known.lock().unwrap_or_else(|poison| poison.into_inner())
+    }
+}
+
+async fn connect(path: &Path) -> Result<SqlitePool> {
+    let options = SqliteConnectOptions::new()
+        .filename(path)
+        .create_if_missing(true)
+        .journal_mode(SqliteJournalMode::Wal)
+        .synchronous(SqliteSynchronous::Normal)
+        .foreign_keys(true)
+        .busy_timeout(Duration::from_secs(5));
+    let pool = SqlitePoolOptions::new()
+        .max_connections(4)
+        .connect_with(options)
+        .await
+        .with_context(|| format!("Open {}", path.display()))?;
+    let check: String = sqlx::query_scalar("PRAGMA quick_check")
+        .fetch_one(&pool)
+        .await
+        .with_context(|| format!("Check {}", path.display()))?;
+    if check != "ok" {
+        bail!(
+            "{} is damaged ({check}). It was left as it is; restore a backup from {}",
+            path.display(),
+            backup_dir(path).display()
+        );
+    }
+    Ok(pool)
+}
+
+fn backup_dir(path: &Path) -> PathBuf {
+    path.with_file_name("backups")
+}
+
+async fn applied_versions(pool: &SqlitePool) -> Result<Vec<i64>> {
+    let exists: bool = sqlx::query_scalar(
+        "SELECT EXISTS (SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = '_sqlx_migrations')",
+    )
+    .fetch_one(pool)
+    .await?;
+    if !exists {
+        return Ok(Vec::new());
+    }
+    Ok(
+        sqlx::query_scalar("SELECT version FROM _sqlx_migrations WHERE success ORDER BY version")
+            .fetch_all(pool)
+            .await?,
+    )
+}
+
+async fn migrate(
+    pool: &SqlitePool,
+    path: &Path,
+    migrations: &'static [(i64, &'static str, &'static str)],
+) -> Result<()> {
+    let applied = applied_versions(pool).await?;
+    let known = migrations.last().map_or(0, |m| m.0);
+    if let Some(&newest) = applied.iter().max()
+        && newest > known
+    {
+        bail!(
+            "{} was written by a newer veyveytool (schema {newest}; this build knows {known}). \
+             Update veyveytool; the database was not changed",
+            path.display()
+        );
+    }
+    let pending = migrations
+        .iter()
+        .any(|(version, ..)| !applied.contains(version));
+    if pending && !applied.is_empty() {
+        let (stamp, schema) = (now(), applied.iter().max().copied().unwrap_or(0));
+        std::fs::create_dir_all(backup_dir(path))?;
+        let mut target = backup_dir(path).join(format!("data-schema{schema}-{stamp}.sqlite"));
+        let mut n = 1;
+        while target.exists() {
+            target = backup_dir(path).join(format!("data-schema{schema}-{stamp}-{n}.sqlite"));
+            n += 1;
+        }
+        vacuum_into(pool, &target)
+            .await
+            .context("Back up the database before upgrading it")?;
+    }
+    // Always run the migrator: with nothing pending it still checks that the
+    // applied migrations match this build's (checksums, no failed ones).
+    migrator(migrations)
+        .run(pool)
+        .await
+        .with_context(|| format!("Upgrade {}", path.display()))
+}
+
+async fn vacuum_into(pool: &SqlitePool, target: &Path) -> Result<()> {
+    if target.exists() {
+        bail!("{} already exists", target.display());
+    }
+    let target_text = target
+        .to_str()
+        .context("The backup path is not valid UTF-8")?;
+    sqlx::query("VACUUM INTO ?")
+        .bind(target_text)
+        .execute(pool)
+        .await
+        .with_context(|| format!("Back up to {}", target.display()))?;
+    Ok(())
+}
+
+fn now() -> i64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |d| d.as_secs() as i64)
+}
+
+fn to_i64(value: u64, what: &str) -> Result<i64> {
+    i64::try_from(value).with_context(|| format!("{what} {value} is too large to store"))
+}
+
+fn to_u32(value: i64, what: &str) -> Result<u32> {
+    u32::try_from(value).with_context(|| format!("Stored {what} {value} is out of range"))
+}
+
+#[cfg(test)]
+mod tests;

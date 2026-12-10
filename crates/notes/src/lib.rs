@@ -296,10 +296,14 @@ pub struct NoteBook {
 }
 
 impl NoteBook {
+    /// A fresh id no note here uses (see [`random_id`]).
     pub fn next_id(&self) -> u64 {
-        let now = now();
-        let max = self.notes.iter().map(|n| n.id).max().unwrap_or(0);
-        now.max(max + 1)
+        loop {
+            let id = random_id();
+            if self.get(id).is_none() {
+                return id;
+            }
+        }
     }
 
     pub fn create(&mut self, game: &str, title: &str, targets: Vec<Target>) -> u64 {
@@ -548,6 +552,24 @@ pub fn resolve(media_dir: &Path, path: &str) -> PathBuf {
     } else {
         media_dir.join(p)
     }
+}
+
+/// A new note id: the current second in the high bits and 20 random bits
+/// below, so notes created at the same time in two processes (the app and
+/// `veyveytool notes import`) practically never share an id. Fits in an
+/// SQLite integer.
+pub fn random_id() -> u64 {
+    use std::hash::{BuildHasher, Hasher};
+    use std::sync::atomic::{AtomicU64, Ordering};
+    static COUNTER: AtomicU64 = AtomicU64::new(0);
+    let mut hasher = std::collections::hash_map::RandomState::new().build_hasher();
+    hasher.write_u64(COUNTER.fetch_add(1, Ordering::Relaxed));
+    hasher.write_u128(
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map_or(0, |d| d.as_nanos()),
+    );
+    (now() << 20) | (hasher.finish() & 0xF_FFFF)
 }
 
 fn now() -> u64 {

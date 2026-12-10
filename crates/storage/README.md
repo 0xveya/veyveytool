@@ -1,0 +1,46 @@
+# veyveytool-storage
+
+User data in `data.sqlite`, using standard SQLite bundled into the executable
+through SQLx (`sqlite` feature, which builds `libsqlite3-sys` with `bundled`).
+Queries are handwritten SQL; there is no ORM and no separate SQLite library to
+ship.
+
+- **Location:** `<data dir>/veyveytool/data.sqlite`, which is
+  `~/.local/share/veyveytool` on Linux and `%APPDATA%\veyveytool` on Windows.
+  Backups go in `backups/` next to it.
+- **Tables:** strategy notes (`note` with ordered `note_target`, `note_media`
+  and `note_tag`), AI symbol names (`symbol_label`), act names (`act_name`),
+  and `legacy_import`.
+- **Migrations:** `migrations/data/NNNN_*.sql`, embedded with `include_str!`
+  and applied in order by SQLx's migrator.
+  - Before applying new ones to an existing database, the crate takes a
+    `VACUUM INTO` backup.
+  - A database with a schema newer than this build knows is refused and left
+    untouched.
+  - A database that fails to open or fails `PRAGMA quick_check` is reported,
+    never recreated.
+  - Never edit a published migration; add the next number.
+- **Concurrency:** WAL, foreign keys, `synchronous = NORMAL` and a 5 s busy
+  timeout, so the app and the CLI can share the file.
+  - A save writes only the rows that changed since this process last loaded or
+    saved.
+  - It deletes only the rows this process removed, so rows another process
+    added in the meantime survive.
+- **Threads:** `Storage` owns a one-worker Tokio runtime. Its methods block
+  until their transaction commits, so call them from background tasks. They
+  also work from inside other async code, because the caller waits on a plain
+  channel, not `block_on`.
+- **Legacy files:** `strategy-notes.json`, `symbol-labels.json` and
+  `act-names.toml` from the config directory are imported once each, in one
+  transaction per file.
+  - When a row already exists, the database copy wins.
+  - The files are never changed or removed.
+  - A file that can't be read is reported through `Storage::warnings` and
+    retried on the next start.
+
+```rust
+let storage = veyveytool_storage::global()?; // opens, migrates, imports once
+let mut notes = storage.notes()?;
+notes.notes[0].body.push_str("\nRoll left");
+storage.save_notes(&notes)?;
+```

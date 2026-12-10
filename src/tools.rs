@@ -560,18 +560,17 @@ fn render_sheet(
     Ok(())
 }
 
+/// The veyveytool config directory (exports go below it) and the notes'
+/// media folder.
 pub fn notes_path() -> Result<(PathBuf, PathBuf)> {
     let dir = veyveytool_core::config::dir()?;
-    Ok((dir.join("strategy-notes.json"), dir.join("notes-media")))
+    let media = dir.join("notes-media");
+    Ok((dir, media))
 }
 
+/// Strategy notes from data.sqlite (call off the UI thread).
 pub fn load_notes() -> Result<veyveytool_notes::NoteBook> {
-    let (file, _) = notes_path()?;
-    match std::fs::read_to_string(&file) {
-        Ok(text) => serde_json::from_str(&text).with_context(|| format!("read {}", file.display())),
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(Default::default()),
-        Err(e) => Err(e).with_context(|| format!("read {}", file.display())),
-    }
+    veyveytool_storage::global()?.notes()
 }
 
 /// Publish a complete Lua export without replacing any previous export.
@@ -603,13 +602,10 @@ pub fn save_lua(dir: &std::path::Path, battle: u32, text: &str) -> Result<PathBu
 }
 
 #[cfg(feature = "inspector")]
-pub fn save_notes(book: &veyveytool_notes::NoteBook) -> Result<()> {
-    let (file, _) = notes_path()?;
-    std::fs::create_dir_all(file.parent().context("config dir")?)?;
-    let temp = file.with_extension("json.partial");
-    std::fs::write(&temp, serde_json::to_string_pretty(book)?)?;
-    std::fs::rename(&temp, &file)?;
-    Ok(())
+/// Returns the `(old, new)` ids of new notes stored under another id because
+/// another process had taken theirs.
+pub fn save_notes(book: &veyveytool_notes::NoteBook) -> Result<Vec<(u64, u64)>> {
+    veyveytool_storage::global()?.save_notes(book)
 }
 
 pub fn notes(action: NotesAction) -> Result<()> {
@@ -630,9 +626,7 @@ pub fn notes(action: NotesAction) -> Result<()> {
                 .collect();
             anyhow::ensure!(!ids.is_empty(), "no notes to export");
             let mut bundle = book.export(&ids, &media)?;
-            bundle.labels = veyveytool_labels::Book::load(
-                &veyveytool_core::config::dir()?.join("symbol-labels.json"),
-            )?;
+            bundle.labels = veyveytool_storage::global()?.labels()?;
             if let Some(game) = game {
                 bundle.labels.entries.retain(|entry| entry.key.game == game);
             }
@@ -646,11 +640,11 @@ pub fn notes(action: NotesAction) -> Result<()> {
         }
         NotesAction::Import { input } => {
             let bundle = veyveytool_notes::Bundle::from_json(&std::fs::read_to_string(&input)?)?;
-            let path = veyveytool_core::config::dir()?.join("symbol-labels.json");
-            let mut labels = veyveytool_labels::Book::load(&path)?;
+            let storage = veyveytool_storage::global()?;
+            let mut labels = storage.labels()?;
             let (changed, report) = book.import_with_labels(bundle, &media, &mut labels)?;
             save_notes(&book)?;
-            labels.save(&path)?;
+            storage.save_labels(&labels)?;
             println!(
                 "imported {changed} notes and {} names ({} conflicts kept local)",
                 report.added,

@@ -4,7 +4,23 @@ What changed, newest first. veyveytool uses [ZeroVer](https://0ver.org):
 versions stay `0.MINOR.PATCH`. Settings → Updates lists the individual commits
 since your build.
 
-## 0.1.2 — 2026-12-10
+## 0.2.0 — 2026-12-10
+
+### Changed
+- **Your data now lives in a database**: strategy notes, AI symbol names and
+  act names are stored in `data.sqlite` in the data folder
+  (`~/.local/share/veyveytool` on Linux, `%APPDATA%\veyveytool` on Windows).
+  The first start imports `strategy-notes.json`, `symbol-labels.json` and
+  `act-names.toml` once and leaves those files where they are.
+- Before a future version changes the database layout, it saves a backup in
+  `backups/` next to it. An older veyveytool refuses to open a database from a
+  newer one instead of damaging it, and says so.
+- Notes, symbol names and act names load and save in the background; the app
+  and `veyveytool notes` can be used at the same time without overwriting each
+  other's new notes.
+- The 3D view sets up the GPU when it first draws instead of when the app opens.
+
+
 
 ### Fixed
 - The strategy notes list previews a note's first line as plain text instead

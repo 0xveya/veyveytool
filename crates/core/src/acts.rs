@@ -3,14 +3,15 @@
 //! Names are keyed by game, then by enemy and act number. Dark Souls
 //! Remastered identifies enemies by battle ID; other games use the target's
 //! name. Names can be exported as a share code and merged from a friend's.
+//! They are stored in `data.sqlite` (earlier versions wrote act-names.toml,
+//! which the storage imports once).
 
-use crate::{config, route::game_id, share};
+use crate::{route::game_id, share};
 use anyhow::{Result, ensure};
 use gubtool_bindings::Game;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 
-const FILE: &str = "act-names.toml";
 const KIND: &str = "acts";
 
 /// enemy key -> act number (as text, for TOML keys) -> name
@@ -71,12 +72,46 @@ fn game_from_id(id: &str) -> Option<Game> {
 }
 
 impl ActBook {
+    /// Read every act name from storage (call off the UI thread).
     pub fn load() -> Result<Self> {
-        config::load(FILE)
+        Ok(Self::from_rows(veyveytool_storage::global()?.act_names()?))
     }
 
+    /// Write changed names to storage (call off the UI thread).
     pub fn save(&self) -> Result<()> {
-        config::save(FILE, self)
+        veyveytool_storage::global()?.save_act_names(&self.rows())
+    }
+
+    pub fn from_rows(rows: Vec<veyveytool_storage::ActName>) -> Self {
+        let mut book = Self::default();
+        for row in rows {
+            book.games
+                .entry(row.game)
+                .or_default()
+                .entry(row.enemy)
+                .or_default()
+                .insert(row.act.to_string(), row.name);
+        }
+        book
+    }
+
+    pub fn rows(&self) -> Vec<veyveytool_storage::ActName> {
+        let mut rows = Vec::with_capacity(self.games.values().flat_map(|e| e.values()).map(BTreeMap::len).sum());
+        for (game, enemies) in &self.games {
+            for (enemy, acts) in enemies {
+                for (act, name) in acts {
+                    if let Ok(act) = act.parse() {
+                        rows.push(veyveytool_storage::ActName {
+                            game: game.clone(),
+                            enemy: enemy.clone(),
+                            act,
+                            name: name.clone(),
+                        });
+                    }
+                }
+            }
+        }
+        rows
     }
 
     pub fn name(&self, game: Game, enemy: &str, act: u32) -> Option<&str> {
@@ -205,6 +240,7 @@ mod tests {
         assert_eq!(mine.count(Game::EldenRing), 1);
         let restored: ActBook = toml::from_str(&toml::to_string(&mine).unwrap()).unwrap();
         assert_eq!(restored, mine);
+        assert_eq!(ActBook::from_rows(mine.rows()), mine);
     }
 
     #[test]

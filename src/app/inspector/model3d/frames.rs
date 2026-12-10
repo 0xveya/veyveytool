@@ -59,18 +59,10 @@ impl Default for Pipeline {
             .spawn(move || {
                 let mut renderer = Renderer::new(16, 16);
                 // The GPU mesh pass when a device is available (set
-                // VEYVEYTOOL_RENDERER=cpu to force the CPU renderer).
-                let mut gpu = (std::env::var("VEYVEYTOOL_RENDERER").as_deref() != Ok("cpu"))
-                    .then(|| match veyveytool_gpu::Gpu::new() {
-                        Ok(gpu) => Some(gpu),
-                        Err(error) => {
-                            eprintln!(
-                                "3D view: GPU unavailable, using the CPU renderer: {error:#}"
-                            );
-                            None
-                        }
-                    })
-                    .flatten();
+                // VEYVEYTOOL_RENDERER=cpu to force the CPU renderer), set up on
+                // the first frame so panes that never draw don't touch the GPU.
+                let mut gpu: Option<veyveytool_gpu::Gpu> = None;
+                let mut gpu_tried = false;
                 let mut render_ms = 0.0f32;
                 let mut scale = 1.0f32;
                 loop {
@@ -114,6 +106,18 @@ impl Default for Pipeline {
                         key.camera
                     };
                     let rig = &request.model.rig;
+                    if !gpu_tried {
+                        gpu_tried = true;
+                        if std::env::var("VEYVEYTOOL_RENDERER").as_deref() != Ok("cpu") {
+                            gpu = veyveytool_gpu::Gpu::new()
+                                .inspect_err(|error| {
+                                    eprintln!(
+                                        "3D view: GPU unavailable, using the CPU renderer: {error:#}"
+                                    )
+                                })
+                                .ok();
+                        }
+                    }
                     let gpu_pass = gpu.as_mut().map(|gpu| {
                         gpu.meshes(
                             rig,
