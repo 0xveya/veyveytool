@@ -380,6 +380,13 @@ pub(super) struct Desktop {
     confirm_delete: Option<u64>,
     image_edit: Option<(u64, String)>,
     presets: veyveytool_core::presets::Presets,
+    /// The last pane layout of every feature, as stored.
+    layouts: veyveytool_core::workspace::SavedLayouts,
+    /// Stores that failed to load: saving them would drop what's stored.
+    load_failed: std::collections::HashSet<saver::SaveTarget>,
+    /// Workspaces, layouts and map notes arrived from storage; until then the
+    /// window shows no content, so nothing can be edited before it loads.
+    stores_loaded: bool,
     preset_name: Option<String>,
     hotkeys: veyveytool_core::desktop_hotkeys::Hotkeys,
     desktop_kind: veyveytool_core::desktop_hotkeys::Desktop,
@@ -429,14 +436,6 @@ pub fn run(
         errors.push(format!("Load appearance: {error:#}"));
         Appearance::default()
     });
-    let custom = veyveytool_core::custom::load().unwrap_or_else(|error| {
-        errors.push(format!("Load workspaces: {error:#}"));
-        Default::default()
-    });
-    let presets = veyveytool_core::presets::Presets::load().unwrap_or_else(|error| {
-        errors.push(format!("Load layouts: {error:#}"));
-        Default::default()
-    });
     let initial_status = errors.join("; ");
     let geometry = (game == Game::DarkSouls1)
         .then(veyveytool_core::ds1_practice::WindowGeometry::load)
@@ -468,11 +467,8 @@ pub fn run(
             cx,
             move |window, cx| {
                 cx.new(|cx: &mut Context<Desktop>| {
-                    let mut workspace = Workspace::new(tab, game, section.unwrap_or_default());
-                    let mut status = initial_status;
-                    if let Err(error) = workspace.feature_mut().load_layout() {
-                        status = format!("Load layout: {error:#}");
-                    }
+                    let workspace = Workspace::new(tab, game, section.unwrap_or_default());
+                    let status = initial_status;
                     let close = cx.weak_entity();
                     window.on_window_should_close(cx, move |window, cx| {
                         let _ = close.update(cx, |this: &mut Desktop, _cx| {
@@ -487,17 +483,12 @@ pub fn run(
                     let focus = cx.focus_handle();
                     window.focus(&focus, cx);
                     // Open data.sqlite (migrating and importing old files the
-                    // first time) and load act names, off the UI thread.
+                    // first time) and load what's stored in it, off the UI
+                    // thread. The window shows its content once this lands.
                     cx.spawn(async move |this, cx| {
                         let result = cx
                             .background_executor()
-                            .spawn(async move {
-                                let warnings = veyveytool_storage::global()?.warnings().to_vec();
-                                Ok::<_, anyhow::Error>((
-                                    warnings,
-                                    veyveytool_core::acts::ActBook::load()?,
-                                ))
-                            })
+                            .spawn(async move { saver::load_stored() })
                             .await;
                         let _ = this.update(cx, |this, cx| this.storage_opened(result, cx));
                     })
@@ -603,8 +594,7 @@ pub fn run(
                     }
                     #[cfg(not(feature = "inspector"))]
                     let _ = &enemy;
-                    desktop.custom = custom;
-                    desktop.presets = presets;
+
                     desktop.restart_hotkey_listener(cx);
                     if mock {
                         let state = mock::Mock::new();
@@ -618,9 +608,9 @@ pub fn run(
             },
         );
         match result {
-            Ok((_, desktop)) => {
-                desktop.update(cx, |desktop, cx| desktop.restore_windows(cx));
-            }
+            // Detached panes come back once stored layouts have loaded
+            // (`storage_opened`).
+            Ok(_) => {}
             Err(error) => {
                 *report.borrow_mut() = Some(error.context("Open workspace"));
                 cx.quit();
@@ -750,6 +740,9 @@ impl Desktop {
             confirm_delete: None,
             image_edit: None,
             presets: Default::default(),
+            layouts: Default::default(),
+            load_failed: Default::default(),
+            stores_loaded: false,
             preset_name: None,
             hotkeys: Default::default(),
             desktop_kind: veyveytool_core::desktop_hotkeys::Desktop::detect(),
@@ -773,13 +766,11 @@ impl Desktop {
         }
         .with_stored_state()
     }
-    /// Load map notes and hotkeys; unreadable files are set aside, not lost.
+    /// Load hotkeys; an unreadable file is set aside, not lost.
     fn with_stored_state(mut self) -> Self {
         let (hotkeys, hotkey_error) = veyveytool_core::desktop_hotkeys::Hotkeys::load_or_backup();
-        let (instances, map_error) = veyveytool_core::maps::instances::Instances::load_or_backup();
         self.hotkeys = hotkeys;
-        self.maps.instances = instances;
-        if let Some(error) = map_error.or(hotkey_error) {
+        if let Some(error) = hotkey_error {
             self.set_status(error, true);
         }
         self
@@ -852,8 +843,8 @@ impl Desktop {
             .iter()
             .any(|f| f.context == location.context);
         self.workspace.open(location);
-        if !existed && let Err(error) = self.workspace.feature_mut().load_layout() {
-            self.set_status(format!("Load layout: {error:#}"), true);
+        if !existed {
+            self.workspace.feature_mut().load_layout(&self.layouts);
         }
     }
     fn action(&mut self, action: Action, window: &mut Window, cx: &mut Context<Self>) {
@@ -1314,7 +1305,6 @@ impl Desktop {
                 let (message, error) = match layout
                     .ok_or_else(|| anyhow::anyhow!("Dock popped-out panes before saving"))
                     .and_then(|layout| self.presets.store(context, &name, layout))
-                    .and_then(|()| self.presets.save())
                 {
                     Ok(()) => {
                         self.preset_name = None;
@@ -1323,6 +1313,10 @@ impl Desktop {
                     Err(error) => (format!("{error:#}"), true),
                 };
                 self.set_status(message, error);
+                // After the status, so a blocked save's error stays visible.
+                if !error {
+                    self.save_now(saver::SaveTarget::Presets, cx);
+                }
             }
             Action::ApplyPreset(context, name) => {
                 let feature = self.workspace.ensure(context);
@@ -1332,24 +1326,20 @@ impl Desktop {
                 };
                 let (message, error) = match result {
                     Ok(layout) => {
-                        let feature = self.workspace.ensure(context);
-                        feature.layout = Some(layout);
-                        match feature.save_layout() {
-                            Ok(()) => (format!("Applied layout “{name}”"), false),
-                            Err(error) => (format!("Save layout: {error:#}"), true),
-                        }
+                        self.workspace.ensure(context).layout = Some(layout);
+                        (format!("Applied layout “{name}”"), false)
                     }
                     Err(error) => (format!("{error:#}"), true),
                 };
                 self.set_status(message, error);
+                if !error {
+                    self.store_layout(context, cx);
+                }
             }
             Action::DeletePreset(context, name) => {
                 self.presets.remove(context, &name);
-                let (message, error) = match self.presets.save() {
-                    Ok(()) => (format!("Deleted layout “{name}”"), false),
-                    Err(error) => (format!("{error:#}"), true),
-                };
-                self.set_status(message, error);
+                self.set_status(format!("Deleted layout “{name}”"), false);
+                self.save_now(saver::SaveTarget::Presets, cx);
             }
             Action::ExportLayout(context) => {
                 let layout = self.workspace.ensure(context).layout.clone();
@@ -1379,15 +1369,14 @@ impl Desktop {
                 let (message, error) = match current
                     .ok_or_else(|| anyhow::anyhow!("Dock popped-out panes first"))
                     .and_then(|current| self.presets.import(context, &text, &current))
-                    .and_then(|name| self.presets.save().map(|()| name))
                 {
-                    Ok(name) => (
-                        format!("Imported layout “{name}”; pick it from Layouts"),
-                        false,
-                    ),
+                    Ok(name) => (format!("Imported layout “{name}”; pick it from Layouts"), false),
                     Err(error) => (format!("Import layout: {error:#}"), true),
                 };
                 self.set_status(message, error);
+                if !error {
+                    self.save_now(saver::SaveTarget::Presets, cx);
+                }
             }
             Action::OpenCustom(id) => {
                 self.palette = None;
@@ -1736,9 +1725,7 @@ impl Desktop {
             Action::ResetLayout(context) => {
                 let feature = self.workspace.ensure(context);
                 feature.layout = Some(feature.default_layout());
-                if let Err(error) = feature.save_layout() {
-                    self.set_status(error.to_string(), true);
-                }
+                self.store_layout(context, cx);
             }
             Action::PopOut(context, pane) => self.pop_out(context, pane, cx),
             Action::Dock(context, pane) => self.dock(context, pane, window, cx),
@@ -2515,6 +2502,19 @@ impl Desktop {
 
 impl Render for Desktop {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        if !self.stores_loaded {
+            return div()
+                .size_full()
+                .bg(rgb(BG))
+                .track_focus(&self.focus)
+                .into_any_element();
+        }
+        self.render_loaded(window, cx).into_any_element()
+    }
+}
+
+impl Desktop {
+    fn render_loaded(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         if self
             .landing
             .is_some_and(|(_, _, started)| started.elapsed() < LANDING)
@@ -2676,6 +2676,11 @@ impl Desktop {
     /// What closing persists synchronously: DS1 window geometry, layouts and
     /// detached windows (notes and workspaces go through the saver).
     pub(super) fn persist_before_close(&mut self, window: &Window) {
+        // Closed before storage loaded: the in-memory layouts and windows are
+        // defaults, and saving them would replace what's stored.
+        if !self.stores_loaded {
+            return;
+        }
         if self.context().game == Game::DarkSouls1 {
             let bounds = window.window_bounds();
             let size = bounds.get_bounds().size;
@@ -2691,13 +2696,23 @@ impl Desktop {
         }
         self.flush();
     }
+    /// Record every feature's layout; the close path then saves them.
     fn flush(&mut self) {
-        for index in 0..self.workspace.features.len() {
-            if let Err(error) = self.workspace.features[index].save_layout() {
-                self.set_status(format!("Save layout: {error:#}"), true);
-            }
+        let before = serde_json::to_value(&self.layouts).ok();
+        for feature in &self.workspace.features {
+            feature.save_layout(&mut self.layouts);
+        }
+        if serde_json::to_value(&self.layouts).ok() != before {
+            self.mark_unsaved(saver::SaveTarget::Layouts);
         }
         self.save_windows();
+    }
+    /// Record `context`'s layout and save it in the background.
+    pub(super) fn store_layout(&mut self, context: FeatureContext, cx: &mut Context<Self>) {
+        self.workspace
+            .ensure(context)
+            .save_layout(&mut self.layouts);
+        self.save_now(saver::SaveTarget::Layouts, cx);
     }
 }
 

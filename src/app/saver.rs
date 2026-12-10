@@ -11,9 +11,60 @@ const DEBOUNCE: std::time::Duration = std::time::Duration::from_millis(400);
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub(super) enum SaveTarget {
     Workspaces,
+    Layouts,
+    Presets,
+    MapInstances,
     ActNames,
     #[cfg(feature = "inspector")]
     StrategyNotes,
+}
+
+/// Everything loaded from `data.sqlite` at startup, each on its own so one
+/// unreadable store doesn't hide the others.
+pub(super) struct Stored {
+    warnings: Vec<String>,
+    acts: anyhow::Result<veyveytool_core::acts::ActBook>,
+    custom: anyhow::Result<veyveytool_core::custom::Workspaces>,
+    presets: anyhow::Result<veyveytool_core::presets::Presets>,
+    layouts: anyhow::Result<veyveytool_core::workspace::SavedLayouts>,
+    instances: anyhow::Result<veyveytool_core::maps::instances::Instances>,
+}
+
+/// Open storage (migrating and importing the first time) and load every
+/// store. Blocks; run it on the background executor.
+pub(super) fn load_stored() -> anyhow::Result<Stored> {
+    let warnings = veyveytool_storage::global()?.warnings().to_vec();
+    Ok(Stored {
+        warnings,
+        acts: veyveytool_core::acts::ActBook::load(),
+        custom: veyveytool_core::custom::load(),
+        presets: veyveytool_core::presets::Presets::load(),
+        layouts: veyveytool_core::workspace::SavedLayouts::load(),
+        instances: veyveytool_core::maps::instances::Instances::load(),
+    })
+}
+
+impl SaveTarget {
+    fn what(self) -> &'static str {
+        match self {
+            Self::Workspaces => "workspaces",
+            Self::Layouts => "pane layouts",
+            Self::Presets => "saved layouts",
+            Self::MapInstances => "map notes",
+            Self::ActNames => "act names",
+            #[cfg(feature = "inspector")]
+            Self::StrategyNotes => "strategy notes",
+        }
+    }
+
+    fn what_capitalized(self) -> String {
+        let what = self.what();
+        let mut chars = what.chars();
+        chars
+            .next()
+            .map(|first| first.to_uppercase().chain(chars).collect())
+            .unwrap_or_default()
+    }
 }
 
 #[derive(Default)]
@@ -79,6 +130,14 @@ impl Desktop {
         cx.notify();
     }
 
+    /// Note that `target` changed without starting a save; the close path
+    /// (which starts every pending save) picks it up.
+    /// Leaves a confirmed "close again to discard" in place: this runs on the
+    /// close path itself, not for a new edit.
+    pub(super) fn mark_unsaved(&mut self, target: SaveTarget) {
+        self.saver(target).revision += 1;
+    }
+
     /// Save now (structural edits such as adding a pane or deleting a note).
     pub(super) fn save_now(&mut self, target: SaveTarget, cx: &mut Context<Self>) {
         self.discard_on_close = false;
@@ -95,7 +154,30 @@ impl Desktop {
         let revision = saver.revision;
         // A write returns the `(old, new)` ids of notes stored under a new id.
         type Write = Box<dyn FnOnce() -> anyhow::Result<Vec<(u64, u64)>> + Send>;
+        if self.load_failed.contains(&target) {
+            let saver = self.saver(target);
+            saver.in_flight = false;
+            let message = format!(
+                "{} could not be loaded, so changes are not saved; restart to try again",
+                target.what_capitalized()
+            );
+            saver.failed = Some(message.clone());
+            self.set_status(message, true);
+            return;
+        }
         let write: Write = match target {
+            SaveTarget::Layouts => {
+                let layouts = self.layouts.clone();
+                Box::new(move || layouts.save().map(|()| Vec::new()))
+            }
+            SaveTarget::Presets => {
+                let presets = self.presets.clone();
+                Box::new(move || presets.save().map(|()| Vec::new()))
+            }
+            SaveTarget::MapInstances => {
+                let instances = self.maps.instances.clone();
+                Box::new(move || instances.save().map(|()| Vec::new()))
+            }
             SaveTarget::Workspaces => {
                 let workspaces = self.custom.clone();
                 Box::new(move || veyveytool_core::custom::save(&workspaces).map(|()| Vec::new()))
@@ -142,12 +224,7 @@ impl Desktop {
                     Err(error) => {
                         let message = format!("{error:#}");
                         saver.failed = Some(message.clone());
-                        let what = match target {
-                            SaveTarget::Workspaces => "workspaces",
-                            SaveTarget::ActNames => "act names",
-                            #[cfg(feature = "inspector")]
-                            SaveTarget::StrategyNotes => "strategy notes",
-                        };
+                        let what = target.what();
                         let close_hint = if this.discard_on_close {
                             ". Close again to discard these changes"
                         } else {
@@ -180,25 +257,66 @@ impl Desktop {
         .detach();
     }
 
-    /// Storage opened (or failed to) at startup: show import problems and
-    /// take the stored act names (act edits wait for this).
+    /// Storage opened (or failed to) at startup: take what's stored, show
+    /// import and load problems, and bring back detached panes.
     pub(super) fn storage_opened(
         &mut self,
-        result: anyhow::Result<(Vec<String>, veyveytool_core::acts::ActBook)>,
+        result: anyhow::Result<Stored>,
         cx: &mut Context<Self>,
     ) {
+        let mut problems = Vec::new();
         match result {
-            Ok((warnings, loaded)) => {
-                self.acts = loaded;
-                self.acts_loaded = true;
-                if !warnings.is_empty() {
-                    self.set_status(warnings.join("; "), true);
+            Ok(stored) => {
+                problems.extend(stored.warnings);
+                match stored.acts {
+                    Ok(acts) => {
+                        self.acts = acts;
+                        self.acts_loaded = true;
+                    }
+                    Err(error) => {
+                        self.acts_failed = true;
+                        problems.push(format!("Load act names: {error:#}"));
+                    }
+                }
+                let mut failed = |target: SaveTarget, error: anyhow::Error| {
+                    problems.push(format!("Load {}: {error:#}", target.what()));
+                    self.load_failed.insert(target);
+                };
+                match stored.custom {
+                    Ok(custom) => self.custom = custom,
+                    Err(error) => failed(SaveTarget::Workspaces, error),
+                }
+                match stored.presets {
+                    Ok(presets) => self.presets = presets,
+                    Err(error) => failed(SaveTarget::Presets, error),
+                }
+                match stored.layouts {
+                    Ok(layouts) => self.layouts = layouts,
+                    Err(error) => failed(SaveTarget::Layouts, error),
+                }
+                match stored.instances {
+                    Ok(instances) => self.maps.instances = instances,
+                    Err(error) => failed(SaveTarget::MapInstances, error),
                 }
             }
             Err(error) => {
                 self.acts_failed = true;
-                self.set_status(format!("Open user data: {error:#}"), true);
+                self.load_failed.extend([
+                    SaveTarget::Workspaces,
+                    SaveTarget::Presets,
+                    SaveTarget::Layouts,
+                    SaveTarget::MapInstances,
+                ]);
+                problems.push(format!("Open user data: {error:#}"));
             }
+        }
+        self.stores_loaded = true;
+        for feature in &mut self.workspace.features {
+            feature.load_layout(&self.layouts);
+        }
+        self.restore_windows(cx);
+        if !problems.is_empty() {
+            self.set_status(problems.join("; "), true);
         }
         cx.notify();
     }

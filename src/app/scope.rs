@@ -78,9 +78,7 @@ impl Desktop {
                         ..scope
                     };
                 }
-                if let Err(error) = self.maps.instances.save() {
-                    self.set_status(format!("Save map notes: {error:#}"), true);
-                }
+                self.save_now(super::saver::SaveTarget::MapInstances, cx);
             }
         }
     }

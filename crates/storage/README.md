@@ -10,7 +10,14 @@ ship.
   Backups go in `backups/` next to it.
 - **Tables:** strategy notes (`note` with ordered `note_target`, `note_media`
   and `note_tag`), AI symbol names (`symbol_label`), act names (`act_name`),
-  and `legacy_import`.
+  `item` and `legacy_import`.
+  - `item` holds app-shaped state the app serializes itself as JSON: one row
+    per workspace, layout preset, saved pane layout or map instance, grouped
+    by `Collection` and ordered by `position`.
+  - A `List` (`WORKSPACES`, `LAYOUT_PRESETS`, `BROWSER_LAYOUTS`,
+    `PANE_LAYOUTS`, `MAP_INSTANCES`) maps a `{ entries = [...], ..fields }`
+    value onto one item per entry plus a `state` item for the other fields;
+    `load_list` and `save_list` read and write it with any serde type.
 - **Migrations:** `migrations/data/NNNN_*.sql`, embedded with `include_str!`
   and applied in order by SQLx's migrator.
   - Before applying new ones to an existing database, the crate takes a
@@ -30,10 +37,14 @@ ship.
   until their transaction commits, so call them from background tasks. They
   also work from inside other async code, because the caller waits on a plain
   channel, not `block_on`.
-- **Legacy files:** `strategy-notes.json`, `symbol-labels.json` and
-  `act-names.toml` from the config directory are imported once each, in one
-  transaction per file.
+- **Legacy files:** `strategy-notes.json`, `symbol-labels.json`,
+  `act-names.toml`, `workspaces.toml`, `layout-presets.toml`,
+  `browser-layouts.toml`, `pane-layouts.toml` and `map-instances.toml` from the
+  config directory are imported once each, in one transaction per file. The
+  list files become items through the same `List` mapping the app saves with.
   - When a row already exists, the database copy wins.
+  - A new list entry whose key another process stored first is not written;
+    `save_list` saves everything else and then says so.
   - The files are never changed or removed.
   - A file that can't be read is reported through `Storage::warnings` and
     retried on the next start.

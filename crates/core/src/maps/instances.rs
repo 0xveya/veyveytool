@@ -6,12 +6,9 @@
 //! active run without migrating the annotations. Static packs never change;
 //! automatic observations stay separate and are never stored here.
 use super::{AnnotationTarget, GameEdition, ProgressState};
-use crate::config;
 use anyhow::Result;
 use serde::{Deserialize, Serialize};
 pub use veyveytool_workspaces::Scope;
-
-const FILE: &str = "map-instances.toml";
 
 /// Manual, user-owned state for one place, destination or free position.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -96,17 +93,15 @@ pub struct Instances {
 }
 
 impl Instances {
+    /// Stored in `data.sqlite`, one item per instance (earlier versions wrote
+    /// `map-instances.toml`, which storage imports once).
     pub fn load() -> Result<Self> {
-        config::load(FILE)
+        veyveytool_storage::global()?.load_list(&veyveytool_storage::MAP_INSTANCES)
     }
 
+    /// Blocks on the database; call it off the UI thread.
     pub fn save(&self) -> Result<()> {
-        config::save(FILE, self)
-    }
-
-    /// Load, moving an unreadable file aside instead of overwriting it later.
-    pub fn load_or_backup() -> (Self, Option<String>) {
-        config::load_or_backup(FILE)
+        veyveytool_storage::global()?.save_list(&veyveytool_storage::MAP_INSTANCES, self)
     }
 
     pub fn for_game(&self, game: GameEdition) -> impl Iterator<Item = &MapInstance> {

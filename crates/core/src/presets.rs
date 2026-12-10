@@ -1,7 +1,6 @@
 //! Named, shareable pane layouts per game feature.
 
 use crate::{
-    config,
     layout::Layout,
     route::game_id,
     share,
@@ -10,7 +9,6 @@ use crate::{
 use anyhow::{Result, ensure};
 use serde::{Deserialize, Serialize};
 
-const FILE: &str = "layout-presets.toml";
 const KIND: &str = "layout";
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -36,12 +34,14 @@ fn same_panes(a: &Layout<Pane>, b: &Layout<Pane>) -> bool {
 }
 
 impl Presets {
+    /// Stored in `data.sqlite` (earlier versions wrote `layout-presets.toml`).
     pub fn load() -> Result<Self> {
-        config::load(FILE)
+        veyveytool_storage::global()?.load_list(&veyveytool_storage::LAYOUT_PRESETS)
     }
 
+    /// Blocks on the database; call it off the UI thread.
     pub fn save(&self) -> Result<()> {
-        config::save(FILE, self)
+        veyveytool_storage::global()?.save_list(&veyveytool_storage::LAYOUT_PRESETS, self)
     }
 
     pub fn for_context(&self, context: Context) -> impl Iterator<Item = &Preset> {

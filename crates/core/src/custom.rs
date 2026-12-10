@@ -2,7 +2,6 @@
 //! feature and game, with a notes pane, a custom icon and share codes.
 
 use crate::{
-    config,
     domain::Section,
     route::game_id,
     workspace::{Context, Pane},
@@ -10,8 +9,6 @@ use crate::{
 use anyhow::Result;
 use gubtool_bindings::Game;
 use serde::{Deserialize, Serialize};
-
-const FILE: &str = "workspaces.toml";
 
 /// Games in a stable order so slots can store a compact, `Copy` game index.
 pub const GAMES: [Game; 5] = [
@@ -74,15 +71,17 @@ impl Slot {
 pub type CustomWorkspace = veyveytool_workspaces::CustomWorkspace<Slot>;
 /// Canvas-mode settings of a workspace.
 pub type Canvas = veyveytool_workspaces::Canvas<Slot>;
-/// All custom workspaces, stored in `workspaces.toml`.
+/// All custom workspaces, stored in `data.sqlite` (one item per workspace;
+/// earlier versions wrote `workspaces.toml`, which storage imports once).
 pub type Workspaces = veyveytool_workspaces::Workspaces<Slot>;
 
 pub fn load() -> Result<Workspaces> {
-    config::load(FILE)
+    veyveytool_storage::global()?.load_list(&veyveytool_storage::WORKSPACES)
 }
 
+/// Blocks on the database; call it off the UI thread.
 pub fn save(workspaces: &Workspaces) -> Result<()> {
-    config::save(FILE, workspaces)
+    veyveytool_storage::global()?.save_list(&veyveytool_storage::WORKSPACES, workspaces)
 }
 
 /// Game scoping for workspaces, keyed by route ID.

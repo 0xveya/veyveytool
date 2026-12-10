@@ -2212,11 +2212,7 @@ impl Desktop {
     }
     fn save_scope(&mut self, scope: Scope, cx: &mut Context<Self>) {
         match scope {
-            Scope::Feature(context) => {
-                if let Err(error) = self.workspace.ensure(context).save_layout() {
-                    self.set_status(format!("Save layout: {error:#}"), true);
-                }
-            }
+            Scope::Feature(context) => self.store_layout(context, cx),
             // Same file as notes and names: only the serialized writer touches it.
             Scope::Custom(_) => self.save_now(super::saver::SaveTarget::Workspaces, cx),
         }
@@ -2541,7 +2537,7 @@ impl Desktop {
                     move |window, cx| {
                         window.on_window_should_close(cx, move |_, cx| {
                             let _ = close.update(cx, |this, cx| {
-                                this.return_pane(context, pane);
+                                this.return_pane(context, pane, cx);
                                 cx.notify();
                                 cx.refresh_windows();
                             });
@@ -2597,14 +2593,11 @@ impl Desktop {
         })
         .detach();
     }
-    fn return_pane(&mut self, context: FeatureContext, pane: Pane) {
+    fn return_pane(&mut self, context: FeatureContext, pane: Pane, cx: &mut Context<Self>) {
         self.detached
             .retain(|d| d.context != context || d.pane != pane);
-        let f = self.workspace.ensure(context);
-        f.dock(pane);
-        if let Err(error) = f.save_layout() {
-            self.set_status(format!("Save layout: {error:#}"), true);
-        }
+        self.workspace.ensure(context).dock(pane);
+        self.store_layout(context, cx);
         self.save_windows();
     }
     pub(super) fn dock(
@@ -2620,7 +2613,7 @@ impl Desktop {
             .find(|d| d.context == context && d.pane == pane)
             .map(|d| d.handle)
         {
-            self.return_pane(context, pane);
+            self.return_pane(context, pane, cx);
             if handle.window_id() == window.window_handle().window_id() {
                 window.remove_window();
             } else if let Err(error) = handle.update(cx, |_, window, _| window.remove_window()) {
@@ -2658,13 +2651,9 @@ impl Desktop {
                             .filter(|r| r.context() == Some(context))
                             .map(|r| r.pane)
                             .collect();
-                        if let Err(error) = self
-                            .workspace
+                        self.workspace
                             .ensure(context)
-                            .load_layout_with_detached(&detached)
-                        {
-                            self.set_status(format!("Load layout: {error:#}"), true);
-                        }
+                            .load_layout_with_detached(&self.layouts, &detached);
                     }
                 }
                 for record in config.windows {

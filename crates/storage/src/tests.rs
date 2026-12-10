@@ -262,34 +262,31 @@ fn damaged_database_is_not_recreated() {
 
 #[test]
 fn upgrading_backs_up_first() {
-    static NEXT: &[(i64, &str, &str)] = &[
-        MIGRATIONS[0],
-        (2, "test column", "ALTER TABLE note ADD COLUMN pinned INTEGER NOT NULL DEFAULT 0;"),
-    ];
+    static FIRST: &[(i64, &str, &str)] = &[MIGRATIONS[0]];
     let dir = tempfile::tempdir().unwrap();
-    let storage = Storage::open(dir.path(), None).unwrap();
-    storage.notes().unwrap();
-    storage
-        .save_notes(&NoteBook {
-            notes: vec![note(1, "Margit")],
-        })
-        .unwrap();
-    drop(storage);
     let path = dir.path().join(FILE);
     let runtime = Runtime::new().unwrap();
+    // A database written by 0.2.0 (schema 1) with one note.
     runtime
         .run({
             let path = path.clone();
             async move {
                 let pool = connect(&path).await?;
-                migrate(&pool, &path, NEXT).await?;
-                // Nothing pending: no second backup.
-                migrate(&pool, &path, NEXT).await?;
+                migrate(&pool, &path, FIRST).await?;
+                let mut conn = pool.acquire().await?;
+                notes::put(&mut conn, &note(1, "Margit"), true).await?;
+                drop(conn);
                 pool.close().await;
                 Ok(())
             }
         })
         .unwrap();
+    assert!(!dir.path().join("backups").exists(), "a new database needs no backup");
+    drop(Storage::open(dir.path(), None).unwrap());
+    // Nothing pending: no second backup.
+    let storage = Storage::open(dir.path(), None).unwrap();
+    assert_eq!(storage.notes().unwrap().notes, vec![note(1, "Margit")]);
+    assert!(storage.items(Collection::Workspace).unwrap().is_empty());
     let backups: Vec<_> = std::fs::read_dir(dir.path().join("backups"))
         .unwrap()
         .map(|e| e.unwrap().file_name().into_string().unwrap())
@@ -297,14 +294,170 @@ fn upgrading_backs_up_first() {
     assert_eq!(backups.len(), 1, "{backups:?}");
     assert!(backups[0].starts_with("data-schema1-"), "{backups:?}");
     // The backup is the old schema with the data.
-    let restore = tempfile::tempdir().unwrap();
-    std::fs::copy(
-        dir.path().join("backups").join(&backups[0]),
-        restore.path().join(FILE),
+    let backup = dir.path().join("backups").join(&backups[0]);
+    let (versions, notes): (Vec<i64>, i64) = runtime
+        .run(async move {
+            let pool = connect(&backup).await?;
+            let versions = applied_versions(&pool).await?;
+            let notes = sqlx::query_scalar("SELECT COUNT(*) FROM note").fetch_one(&pool).await?;
+            pool.close().await;
+            Ok((versions, notes))
+        })
+        .unwrap();
+    assert_eq!(versions, vec![1]);
+    assert_eq!(notes, 1);
+}
+
+#[test]
+fn items_round_trip_in_order_and_diff() {
+    let dir = tempfile::tempdir().unwrap();
+    let app = Storage::open(dir.path(), None).unwrap();
+    let other = Storage::open(dir.path(), None).unwrap();
+    assert!(app.save_items(Collection::Workspace, &[]).is_err(), "load first");
+    assert!(app.items(Collection::Workspace).unwrap().is_empty());
+    let item = |key: &str, name: &str| Item::new(key, &serde_json::json!({ "name": name })).unwrap();
+    let skipped = app
+        .save_items(Collection::Workspace, &[item("2", "Boss"), item("1", "Route")])
+        .unwrap();
+    assert!(skipped.is_empty());
+    // Another process adds one; this process renames one and removes one.
+    let mut theirs = other.items(Collection::Workspace).unwrap();
+    assert_eq!(theirs, vec![item("2", "Boss"), item("1", "Route")]);
+    theirs.push(item("3", "Theirs"));
+    other.save_items(Collection::Workspace, &theirs).unwrap();
+    app.save_items(Collection::Workspace, &[item("1", "Route 2")]).unwrap();
+    let mut keys: Vec<_> = Storage::open(dir.path(), None)
+        .unwrap()
+        .items(Collection::Workspace)
+        .unwrap();
+    keys.sort_by(|a, b| a.key.cmp(&b.key));
+    assert_eq!(keys, vec![item("1", "Route 2"), item("3", "Theirs")]);
+    // Collections are separate.
+    assert!(app.items(Collection::MapInstance).unwrap().is_empty());
+    // A new item never replaces one another process stored under its key.
+    app.items(Collection::MapInstance).unwrap();
+    other.items(Collection::MapInstance).unwrap();
+    other.save_items(Collection::MapInstance, &[item("1", "Other")]).unwrap();
+    let skipped = app
+        .save_items(Collection::MapInstance, &[item("1", "Mine"), item("2", "Also mine")])
+        .unwrap();
+    assert_eq!(skipped, vec!["1".to_string()]);
+    assert_eq!(
+        app.items(Collection::MapInstance).unwrap(),
+        vec![item("1", "Other"), item("2", "Also mine")]
+    );
+    // Duplicate keys and invalid JSON are refused.
+    assert!(app.save_items(Collection::MapInstance, &[item("1", "a"), item("1", "b")]).is_err());
+    let bad = Item {
+        key: "x".into(),
+        data: "{".into(),
+    };
+    assert!(app.save_items(Collection::MapInstance, &[bad]).is_err());
+}
+
+#[test]
+fn reordering_keeps_another_process_edit() {
+    let dir = tempfile::tempdir().unwrap();
+    let one = Storage::open(dir.path(), None).unwrap();
+    let two = Storage::open(dir.path(), None).unwrap();
+    let item = |key: &str, name: &str| Item::new(key, &serde_json::json!({ "name": name })).unwrap();
+    one.items(Collection::Workspace).unwrap();
+    one.save_items(Collection::Workspace, &[item("a", "A"), item("b", "B")]).unwrap();
+    two.items(Collection::Workspace).unwrap();
+    // One edits B; two deletes A, which moves B to the front.
+    one.save_items(Collection::Workspace, &[item("a", "A"), item("b", "B edited")]).unwrap();
+    two.save_items(Collection::Workspace, &[item("b", "B")]).unwrap();
+    let three = Storage::open(dir.path(), None).unwrap();
+    assert_eq!(three.items(Collection::Workspace).unwrap(), vec![item("b", "B edited")]);
+}
+
+#[test]
+fn editing_keeps_another_process_reorder() {
+    let dir = tempfile::tempdir().unwrap();
+    let one = Storage::open(dir.path(), None).unwrap();
+    let two = Storage::open(dir.path(), None).unwrap();
+    let item = |key: &str, name: &str| Item::new(key, &serde_json::json!({ "name": name })).unwrap();
+    one.items(Collection::Workspace).unwrap();
+    one.save_items(Collection::Workspace, &[item("1", "One"), item("2", "Two")]).unwrap();
+    two.items(Collection::Workspace).unwrap();
+    // One reorders; two renames workspace 2 without moving it.
+    one.save_items(Collection::Workspace, &[item("2", "Two"), item("1", "One")]).unwrap();
+    two.save_items(Collection::Workspace, &[item("1", "One"), item("2", "Two renamed")]).unwrap();
+    let three = Storage::open(dir.path(), None).unwrap();
+    assert_eq!(
+        three.items(Collection::Workspace).unwrap(),
+        vec![item("2", "Two renamed"), item("1", "One")]
+    );
+}
+
+#[test]
+fn legacy_toml_lists_import_as_items() {
+    let config = tempfile::tempdir().unwrap();
+    let data = tempfile::tempdir().unwrap();
+    let files = [
+        (
+            legacy::WORKSPACES,
+            "next_id = 7\n[[entries]]\nid = 3\nname = \"Route\"\n[[entries]]\nid = 5\nname = \"Boss\"\n",
+        ),
+        (
+            legacy::PRESETS,
+            "[[entries]]\nkey = \"elden-ring/Combat\"\nname = \"a/b\"\nlayout = { kind = \"leaf\" }\n",
+        ),
+        (
+            legacy::PANE_LAYOUTS,
+            "[[entries]]\nkey = \"elden-ring-Combat\"\nlayout = { kind = \"leaf\" }\n",
+        ),
+        (
+            legacy::MAP_INSTANCES,
+            "next_id = 2\nactive = [{ game = \"elden-ring\", id = 2 }]\n[[entries]]\nid = 2\nname = \"Default\"\n",
+        ),
+        (legacy::BROWSER_LAYOUTS, "entries = 3\n"),
+    ];
+    for (file, text) in files {
+        std::fs::write(config.path().join(file), text).unwrap();
+    }
+    let storage = Storage::open(data.path(), Some(config.path())).unwrap();
+    let keys = |c| -> Vec<String> { storage.items(c).unwrap().into_iter().map(|i| i.key).collect() };
+    assert_eq!(keys(Collection::Workspace), ["3", "5"]);
+    assert_eq!(
+        storage.items(Collection::WorkspaceState).unwrap(),
+        vec![Item::new(STATE, &serde_json::json!({ "next_id": 7 })).unwrap()]
+    );
+    assert_eq!(keys(Collection::LayoutPreset), [preset_key("elden-ring/Combat", "a/b")]);
+    assert_eq!(keys(Collection::PaneLayout), ["elden-ring-Combat"]);
+    assert_eq!(keys(Collection::MapInstance), ["2"]);
+    let state: serde_json::Value =
+        serde_json::from_str(&storage.items(Collection::MapState).unwrap()[0].data).unwrap();
+    assert_eq!(state["active"][0]["id"], 2);
+    // The broken file is reported and retried; the others are done.
+    assert_eq!(storage.warnings().len(), 1, "{:?}", storage.warnings());
+    assert!(storage.warnings()[0].contains(legacy::BROWSER_LAYOUTS));
+    drop(storage);
+    std::fs::write(config.path().join(legacy::WORKSPACES), "[[entries]]\nid = 9\n").unwrap();
+    std::fs::write(
+        config.path().join(legacy::BROWSER_LAYOUTS),
+        "[[entries]]\nkey = \"elden-ring-travel\"\nlayout = { kind = \"leaf\" }\n",
     )
     .unwrap();
-    let old = Storage::open(restore.path(), None).unwrap();
-    assert_eq!(old.notes().unwrap().notes, vec![note(1, "Margit")]);
+    let storage = Storage::open(data.path(), Some(config.path())).unwrap();
+    assert!(storage.warnings().is_empty());
+    let keys = |c| -> Vec<String> { storage.items(c).unwrap().into_iter().map(|i| i.key).collect() };
+    assert_eq!(keys(Collection::Workspace), ["3", "5"], "imported once");
+    assert_eq!(keys(Collection::BrowserLayout), ["elden-ring-travel"]);
+}
+
+#[test]
+fn legacy_list_with_duplicate_keys_is_not_imported() {
+    let config = tempfile::tempdir().unwrap();
+    let data = tempfile::tempdir().unwrap();
+    std::fs::write(
+        config.path().join(legacy::WORKSPACES),
+        "[[entries]]\nid = 1\n[[entries]]\nid = 1\n",
+    )
+    .unwrap();
+    let storage = Storage::open(data.path(), Some(config.path())).unwrap();
+    assert!(storage.warnings()[0].contains("share the key"), "{:?}", storage.warnings());
+    assert!(storage.items(Collection::Workspace).unwrap().is_empty());
 }
 
 #[test]

@@ -13,7 +13,8 @@
 //! - backs the database up with `VACUUM INTO` before applying new migrations;
 //! - never recreates a database that fails to open or check;
 //! - imports the files earlier versions wrote (strategy notes, symbol names,
-//!   act names) once, leaving those files where they are.
+//!   act names, workspaces, layouts, map instances) once, leaving those files
+//!   where they are.
 //!
 //! Saves compare against what this process last loaded or saved: only changed
 //! rows are written and only rows this process deleted are removed, so rows
@@ -34,22 +35,34 @@ use std::{
 };
 
 mod acts;
+mod items;
 mod labels;
 mod legacy;
 mod notes;
 
 pub use acts::ActName;
+pub use items::{
+    BROWSER_LAYOUTS, Collection, Item, LAYOUT_PRESETS, List, ListKey, MAP_INSTANCES, PANE_LAYOUTS,
+    STATE, WORKSPACES, preset_key,
+};
 
 /// The database file inside the data directory.
 pub const FILE: &str = "data.sqlite";
 
 /// Schema migrations of `data.sqlite`, in order. Never edit a published one;
 /// add the next number instead.
-const MIGRATIONS: &[(i64, &str, &str)] = &[(
-    1,
-    "user data",
-    include_str!("../migrations/data/0001_user_data.sql"),
-)];
+const MIGRATIONS: &[(i64, &str, &str)] = &[
+    (
+        1,
+        "user data",
+        include_str!("../migrations/data/0001_user_data.sql"),
+    ),
+    (
+        2,
+        "app state",
+        include_str!("../migrations/data/0002_app_state.sql"),
+    ),
+];
 
 fn migrator(migrations: &'static [(i64, &'static str, &'static str)]) -> Migrator {
     Migrator {
@@ -125,6 +138,7 @@ struct Known {
     notes: Option<HashMap<u64, veyveytool_notes::Note>>,
     labels: Option<HashMap<veyveytool_labels::Key, String>>,
     acts: Option<HashMap<acts::Key, String>>,
+    items: HashMap<items::Collection, items::Known>,
 }
 
 pub struct Storage {

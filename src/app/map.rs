@@ -794,10 +794,13 @@ impl Desktop {
         }
     }
 
-    fn save_instances(&mut self) {
-        if let Err(error) = self.maps.instances.save() {
-            self.set_status(format!("Save map notes: {error:#}"), true);
-        }
+    fn save_instances(&mut self, cx: &mut Context<Self>) {
+        self.save_now(super::saver::SaveTarget::MapInstances, cx);
+    }
+
+    /// Save typed map notes once typing pauses.
+    fn schedule_instances_save(&mut self, cx: &mut Context<Self>) {
+        self.schedule_save(super::saver::SaveTarget::MapInstances, cx);
     }
 
     pub(super) fn map_action(
@@ -969,7 +972,7 @@ impl Desktop {
                         .instances
                         .active_mut(geometry.game)
                         .edit(&target, |n| n.manual = state);
-                    self.save_instances();
+                    self.save_instances(cx);
                 }
             }
             MapAction::Goal(game, index) => {
@@ -981,13 +984,13 @@ impl Desktop {
                         .instances
                         .active_mut(geometry.game)
                         .edit(&target, |n| n.goal = !n.goal);
-                    self.save_instances();
+                    self.save_instances(cx);
                 }
             }
             MapAction::Instance(game, id) => {
                 self.maps.instances.select(game.into(), id);
                 self.maps.notes.clear();
-                self.save_instances();
+                self.save_instances(cx);
             }
             MapAction::NewInstance(game) => {
                 let edition: GameEdition = game.into();
@@ -999,13 +1002,13 @@ impl Desktop {
                         .instances
                         .create(edition, format!("Instance {}", count + 1), scope);
                 self.maps.notes.clear();
-                self.save_instances();
+                self.save_instances(cx);
                 self.begin_scope_edit(ScopeTarget::MapInstance(id));
             }
             MapAction::DeleteInstance(id) => {
                 self.maps.instances.remove(id);
                 self.maps.notes.clear();
-                self.save_instances();
+                self.save_instances(cx);
             }
         }
         cx.notify();
@@ -2261,7 +2264,7 @@ impl Desktop {
                                 .instances
                                 .active_mut(edition)
                                 .edit(&note_target, |n| n.note = value);
-                            this.save_instances();
+                            this.schedule_instances_save(cx);
                             this.refresh_note_tokens(state, &[edition], cx);
                         }
                     });
@@ -2478,7 +2481,7 @@ impl Desktop {
                             .instances
                             .active_mut(geometry.game)
                             .edit(&annotation, |n| n.note = value);
-                        self.save_instances();
+                        self.schedule_instances_save(cx);
                         self.refresh_note_tokens(&state, &[geometry.game], cx);
                     }
                 }

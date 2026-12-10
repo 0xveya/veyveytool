@@ -106,11 +106,11 @@ impl<T: Copy + PartialEq> Layout<T> {
     }
 }
 
-#[derive(Deserialize, Serialize)]
+#[derive(Clone, Deserialize, Serialize)]
 pub struct Saved<T> {
     entries: Vec<Entry<T>>,
 }
-#[derive(Deserialize, Serialize)]
+#[derive(Clone, Deserialize, Serialize)]
 struct Entry<T> {
     key: String,
     layout: Layout<T>,

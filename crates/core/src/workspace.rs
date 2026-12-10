@@ -1,6 +1,6 @@
 //! Portable workspace state, navigation, drafts and pane arrangements.
 use crate::{
-    catalog, config,
+    catalog,
     domain::{Section, Tab},
     layout::{Layout, Saved},
     library::{self, Library},
@@ -319,106 +319,77 @@ impl Feature {
             controls
         }
     }
-    pub fn load_layout(&mut self) -> anyhow::Result<()> {
-        self.load_layout_with_detached(&[])
+    /// Restore this feature's last layout from `saved`, else the default.
+    pub fn load_layout(&mut self, saved: &SavedLayouts) {
+        self.load_layout_with_detached(saved, &[]);
     }
-    pub fn load_layout_with_detached(&mut self, detached: &[Pane]) -> anyhow::Result<()> {
+    pub fn load_layout_with_detached(&mut self, saved: &SavedLayouts, detached: &[Pane]) {
         let mut default = Some(self.default_layout());
         for pane in detached {
             default = default.and_then(|layout| layout.without(*pane));
         }
         let Some(default) = default else {
             self.layout = None;
-            return Ok(());
+            return;
         };
         let expected = default.values();
         self.layout = if matches!(self.context.section, Section::Travel | Section::Items) {
-            let saved: Saved<BrowserPane> = config::load("browser-layouts.toml")?;
-            saved
-                .find(
-                    &format!(
-                        "{}-{}",
-                        game_id(self.context.game),
-                        if self.context.section == Section::Items {
-                            "items"
-                        } else {
-                            "travel"
-                        }
-                    ),
-                    &expected
-                        .iter()
-                        .filter_map(|pane| {
-                            if let Pane::Browser(p) = pane {
-                                Some(*p)
-                            } else {
-                                None
-                            }
-                        })
-                        .collect::<Vec<_>>(),
-                )
-                .map(|l| map_layout(l, Pane::Browser))
-        } else {
-            let saved: Saved<ControlPane> = config::load("pane-layouts.toml")?;
             let expected: Vec<_> = expected
-                .into_iter()
-                .filter_map(|p| {
-                    if let Pane::Control(p) = p {
-                        Some(p)
-                    } else {
-                        None
-                    }
+                .iter()
+                .filter_map(|pane| match pane {
+                    Pane::Browser(p) => Some(*p),
+                    _ => None,
                 })
                 .collect();
             saved
-                .find(
-                    &format!(
-                        "{}-{}",
-                        game_id(self.context.game),
-                        self.context.section.label()
-                    ),
-                    &expected,
-                )
+                .browser
+                .find(&self.layout_key(), &expected)
+                .map(|l| map_layout(l, Pane::Browser))
+        } else {
+            let expected: Vec<_> = expected
+                .into_iter()
+                .filter_map(|p| match p {
+                    Pane::Control(p) => Some(p),
+                    _ => None,
+                })
+                .collect();
+            saved
+                .control
+                .find(&self.layout_key(), &expected)
                 .map(|l| map_layout(l, Pane::Control))
         }
         .or(Some(default));
-        Ok(())
     }
-    pub fn save_layout(&self) -> anyhow::Result<()> {
+    /// The key of this feature's saved layout.
+    fn layout_key(&self) -> String {
+        let game = game_id(self.context.game);
+        match self.context.section {
+            Section::Items => format!("{game}-items"),
+            Section::Travel => format!("{game}-travel"),
+            section => format!("{game}-{}", section.label()),
+        }
+    }
+    /// Record this feature's layout in `saved` (the caller stores it).
+    pub fn save_layout(&self, saved: &mut SavedLayouts) {
         let Some(layout) = self.layout.clone() else {
-            return Ok(());
+            return;
         };
         if matches!(self.context.section, Section::Travel | Section::Items) {
-            let mut saved: Saved<BrowserPane> = config::load("browser-layouts.toml")?;
-            saved.set(
-                format!(
-                    "{}-{}",
-                    game_id(self.context.game),
-                    if self.context.section == Section::Items {
-                        "items"
-                    } else {
-                        "travel"
-                    }
-                ),
+            saved.browser.set(
+                self.layout_key(),
                 map_layout(layout, |p| match p {
                     Pane::Browser(p) => p,
                     _ => BrowserPane::Empty,
                 }),
             );
-            config::save("browser-layouts.toml", &saved)
         } else {
-            let mut saved: Saved<ControlPane> = config::load("pane-layouts.toml")?;
-            saved.set(
-                format!(
-                    "{}-{}",
-                    game_id(self.context.game),
-                    self.context.section.label()
-                ),
+            saved.control.set(
+                self.layout_key(),
                 map_layout(layout, |p| match p {
                     Pane::Control(p) => p,
                     _ => ControlPane::Empty,
                 }),
             );
-            config::save("pane-layouts.toml", &saved)
         }
     }
     pub fn move_pane(
@@ -633,3 +604,36 @@ impl Feature {
         }
     }
 }
+
+/// The last pane layout of every feature, in `data.sqlite` (earlier versions
+/// wrote `browser-layouts.toml` and `pane-layouts.toml`). Loaded once at
+/// startup; saves run in the background.
+#[derive(Clone, Default, Serialize)]
+pub struct SavedLayouts {
+    browser: Saved<BrowserPane>,
+    control: Saved<ControlPane>,
+}
+
+impl SavedLayouts {
+    pub fn load() -> anyhow::Result<Self> {
+        Self::load_from(veyveytool_storage::global()?)
+    }
+
+    pub fn load_from(storage: &veyveytool_storage::Storage) -> anyhow::Result<Self> {
+        Ok(Self {
+            browser: storage.load_list(&veyveytool_storage::BROWSER_LAYOUTS)?,
+            control: storage.load_list(&veyveytool_storage::PANE_LAYOUTS)?,
+        })
+    }
+
+    /// Blocks on the database; call it off the UI thread.
+    pub fn save(&self) -> anyhow::Result<()> {
+        self.save_to(veyveytool_storage::global()?)
+    }
+
+    pub fn save_to(&self, storage: &veyveytool_storage::Storage) -> anyhow::Result<()> {
+        storage.save_list(&veyveytool_storage::BROWSER_LAYOUTS, &self.browser)?;
+        storage.save_list(&veyveytool_storage::PANE_LAYOUTS, &self.control)
+    }
+}
+

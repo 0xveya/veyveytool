@@ -4,6 +4,17 @@ What changed, newest first. veyveytool uses [ZeroVer](https://0ver.org):
 versions stay `0.MINOR.PATCH`. Settings → Updates lists the individual commits
 since your build.
 
+## 0.2.1 — 2026-12-10
+
+### Changed
+- Workspaces, saved layouts, the pane layout of every feature and map notes
+  (instances, marks, goals) moved into `data.sqlite` too. The first start
+  imports `workspaces.toml`, `layout-presets.toml`, `browser-layouts.toml`,
+  `pane-layouts.toml` and `map-instances.toml` once and leaves them in place.
+- Rearranging panes and typing map notes no longer writes files while you
+  work: changes save in the background, and closing waits for them.
+- If one of these can't be loaded, the app says so and doesn't save over it.
+
 ## 0.2.0 — 2026-12-10
 
 ### Changed
@@ -20,7 +31,7 @@ since your build.
   other's new notes.
 - The 3D view sets up the GPU when it first draws instead of when the app opens.
 
-
+## 0.1.2 — 2026-12-10
 
 ### Fixed
 - The strategy notes list previews a note's first line as plain text instead
