@@ -15,7 +15,46 @@ pub enum Layout<T> {
     },
 }
 
+/// Deepest split nesting a layout may have.
+pub const MAX_DEPTH: usize = 32;
+
 impl<T: Copy + PartialEq> Layout<T> {
+    /// Reject layouts that would misbehave: a pane twice (applying it would
+    /// drop another pane), split ratios outside (0, 1) or not finite, or
+    /// nesting deeper than [`MAX_DEPTH`]. Use it on anything decoded from
+    /// outside (share codes, stored data from another version).
+    pub fn validate(&self) -> anyhow::Result<()> {
+        fn walk<T>(layout: &Layout<T>, depth: usize) -> anyhow::Result<()> {
+            anyhow::ensure!(depth <= MAX_DEPTH, "The layout is nested too deeply");
+            if let Layout::Split { ratio, a, b, .. } = layout {
+                anyhow::ensure!(
+                    ratio.is_finite() && *ratio > 0. && *ratio < 1.,
+                    "The layout has an invalid split ratio"
+                );
+                walk(a, depth + 1)?;
+                walk(b, depth + 1)?;
+            }
+            Ok(())
+        }
+        walk(self, 0)?;
+        let values = self.values();
+        for (index, value) in values.iter().enumerate() {
+            anyhow::ensure!(
+                !values[..index].contains(value),
+                "The layout shows the same pane twice"
+            );
+        }
+        Ok(())
+    }
+
+    /// Exactly the same panes as `other` (each once), in any arrangement.
+    pub fn same_panes(&self, other: &Self) -> bool {
+        let (a, b) = (self.values(), other.values());
+        a.len() == b.len()
+            && a.iter().all(|p| b.iter().filter(|q| *q == p).count() == 1)
+            && b.iter().all(|p| a.iter().filter(|q| *q == p).count() == 1)
+    }
+
     /// Fit columns to a narrow viewport without changing the persisted arrangement.
     pub fn fit_width(&self, width: f32, min_pane_width: f32) -> Self {
         match self {
@@ -148,5 +187,38 @@ impl<T: Copy + PartialEq> Saved<T> {
         } else {
             self.entries.push(Entry { key, layout });
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn validate_rejects_duplicates_bad_ratios_and_deep_nesting() {
+        let pane = |v: u8| Box::new(Layout::Pane { value: v });
+        let split = |ratio: f32, a: Box<Layout<u8>>, b: Box<Layout<u8>>| Layout::Split {
+            horizontal: false,
+            ratio,
+            a,
+            b,
+        };
+        assert!(split(0.5, pane(1), pane(2)).validate().is_ok());
+        assert!(
+            split(0.5, pane(1), pane(1)).validate().is_err(),
+            "a pane twice"
+        );
+        assert!(split(f32::NAN, pane(1), pane(2)).validate().is_err());
+        assert!(split(1.0, pane(1), pane(2)).validate().is_err());
+        let mut deep = Layout::Pane { value: 0u8 };
+        for v in 1..=40u8 {
+            deep = split(0.5, Box::new(deep), pane(v));
+        }
+        assert!(deep.validate().is_err(), "too deep");
+        // [X, X, Y] must not count as the same panes as [X, Y, Z].
+        let twice = split(0.5, pane(1), Box::new(split(0.5, pane(1), pane(2))));
+        let three = split(0.5, pane(1), Box::new(split(0.5, pane(2), pane(3))));
+        assert!(!twice.same_panes(&three));
+        assert!(three.same_panes(&split(0.3, pane(3), Box::new(split(0.6, pane(1), pane(2))))));
     }
 }

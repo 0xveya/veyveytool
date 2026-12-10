@@ -365,8 +365,17 @@ impl<S: Copy + PartialEq + Serialize + DeserializeOwned> Workspaces<S> {
             shared.name.chars().count() <= 60,
             "Workspace name is too long"
         );
+        ensure!(
+            shared.notes.chars().count() <= 100_000,
+            "Workspace notes are too long"
+        );
+        ensure!(
+            shared.tags.len() <= 64 && shared.games.len() <= 16,
+            "The workspace has too many tags or games"
+        );
         let mut layout = shared.layout;
         if let Some(layout) = &mut layout {
+            layout.validate()?;
             layout.normalize();
         }
         // Keep imported names distinct from existing workspaces.

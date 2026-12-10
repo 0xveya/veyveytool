@@ -197,6 +197,11 @@ impl ActBook {
         let shared: Shared = share::decode(KIND, code)?;
         let game = game_from_id(&shared.game)
             .ok_or_else(|| anyhow::anyhow!("Unknown game {}", shared.game))?;
+        let total: usize = shared.enemies.values().map(|acts| acts.len()).sum();
+        ensure!(
+            total <= 20_000,
+            "The share code has too many act names ({total})"
+        );
         let mut added = 0;
         for (enemy, acts) in shared.enemies {
             for (act, name) in acts {

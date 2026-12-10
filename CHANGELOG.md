@@ -4,6 +4,16 @@ What changed, newest first. veyveytool uses [ZeroVer](https://0ver.org):
 versions stay `0.MINOR.PATCH`. Settings → Updates lists the individual commits
 since your build.
 
+## 0.2.12 — 2026-12-10
+
+### Fixed
+- A pasted layout share code that lists one pane twice is refused instead of
+  silently dropping another pane when applied; layouts with broken split
+  sizes or absurd nesting are refused too.
+- Share codes that unpack to more than 1 MB now say so instead of claiming
+  to be from an incompatible version, and oversized pastes are refused
+  before decoding. Workspace and act-name share codes have sane size limits.
+
 ## 0.2.11 — 2026-12-10
 
 ### Added

@@ -29,8 +29,7 @@ pub fn key(context: Context) -> String {
 }
 
 fn same_panes(a: &Layout<Pane>, b: &Layout<Pane>) -> bool {
-    let (a, b) = (a.values(), b.values());
-    a.len() == b.len() && a.iter().all(|pane| b.contains(pane))
+    a.same_panes(b)
 }
 
 impl Presets {
@@ -110,6 +109,7 @@ impl Presets {
         current: &Layout<Pane>,
     ) -> Result<String> {
         let preset: Preset = share::decode(KIND, code)?;
+        preset.layout.validate()?;
         ensure!(
             preset.key == key(context),
             "That layout is for {}, not {}",

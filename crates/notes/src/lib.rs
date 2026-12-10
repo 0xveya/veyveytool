@@ -839,7 +839,10 @@ mod tests {
             panic!("image first");
         };
         assert!(path.starts_with("img-") && path.ends_with(".png"), "{path}");
-        assert_eq!(std::fs::read(dst.path().join(path)).unwrap(), b"\x89PNG fake");
+        assert_eq!(
+            std::fs::read(dst.path().join(path)).unwrap(),
+            b"\x89PNG fake"
+        );
         assert_eq!(
             other.notes[0].media[1].video_url(None).unwrap(),
             "https://youtu.be/x?t=83"

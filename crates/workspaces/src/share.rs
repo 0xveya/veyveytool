@@ -17,6 +17,9 @@ const PREFIX: &str = "vey1";
 pub const DISCORD_LIMIT: usize = 2000;
 /// Refuse to inflate payloads beyond this size.
 const MAX_DECODED: u64 = 1 << 20;
+/// Refuse codes longer than this before decoding anything (a full payload
+/// compresses to far less).
+pub const MAX_CODE: usize = 1 << 21;
 
 pub fn encode<T: Serialize>(kind: &str, value: &T) -> Result<String> {
     let json = serde_json::to_vec(value)?;
@@ -49,7 +52,13 @@ pub fn kind(text: &str) -> Option<String> {
 }
 
 pub fn decode<T: DeserializeOwned>(kind: &str, text: &str) -> Result<T> {
+    if text.len() > MAX_CODE * 2 {
+        bail!("That is far too long to be a share code");
+    }
     let text = clean(text);
+    if text.len() > MAX_CODE {
+        bail!("That is far too long to be a share code");
+    }
     let mut parts = text.splitn(3, ':');
     if parts.next() != Some(PREFIX) {
         bail!("Not a veyveytool share code");
@@ -63,9 +72,15 @@ pub fn decode<T: DeserializeOwned>(kind: &str, text: &str) -> Result<T> {
         .context("The share code is incomplete or damaged")?;
     let mut json = Vec::new();
     DeflateDecoder::new(payload.as_slice())
-        .take(MAX_DECODED)
+        .take(MAX_DECODED + 1)
         .read_to_end(&mut json)
         .context("The share code is incomplete or damaged")?;
+    if json.len() as u64 > MAX_DECODED {
+        bail!(
+            "The share code unpacks to more than {} KB; refusing it",
+            MAX_DECODED / 1024
+        );
+    }
     serde_json::from_slice(&json).context("The share code is from an incompatible version")
 }
 
@@ -95,5 +110,26 @@ mod tests {
         assert_eq!(back, value);
         assert!(decode::<Vec<(String, u32)>>("other", &code).is_err());
         assert!(decode::<Vec<(String, u32)>>("test", "vey1:test:!!").is_err());
+    }
+    #[test]
+    fn oversized_and_damaged_codes_are_refused_clearly() {
+        // A payload that inflates past the limit is refused, not truncated.
+        let big = "a".repeat((MAX_DECODED as usize) + 10);
+        let code = encode("layout", &big).unwrap();
+        let error = decode::<String>("layout", &code).unwrap_err().to_string();
+        assert!(error.contains("unpacks to more than"), "{error}");
+        let huge = format!("vey1:layout:{}", "A".repeat(MAX_CODE + 1));
+        assert!(
+            decode::<String>("layout", &huge)
+                .unwrap_err()
+                .to_string()
+                .contains("too long")
+        );
+        assert!(decode::<String>("layout", "vey1:layout:!!!").is_err());
+        let fine = encode("layout", &"ok".to_string()).unwrap();
+        assert_eq!(
+            decode::<String>("layout", &format!("```\n{fine}\n```")).unwrap(),
+            "ok"
+        );
     }
 }
