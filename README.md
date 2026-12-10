@@ -231,12 +231,13 @@ folders** adds others (Lutris, standalone) and picks which copy each game uses.
   battle script ids. The toolbar search filters by name or `c2240`.
 - **At this position** (default AI view): what the boss does where you stand. Set your
   distance and side (in front, right, behind, left; also Shift-drag in the 3D
-  view) and its HP, and see the acts it picks with their odds, what each act
-  does ("Closes to 3.5 m, running beyond 5.5 m → Combo attack 3000 → Combo
-  finisher 3001", with combo odds), which act follows when an act sets AI
-  memory (openers, phases), what it does after each act, and the act table
-  by distance ("0–1.5 m: Act 08 30% · …"). **▶ Play** plays an act's attack
-  chain in the timeline and 3D view. Queries the overview cannot know
+  view) and its HP, and see one line per act with its odds and what happens
+  ("Act 04 30% → closes to 3.5 m (runs past 5.5 m) → a3003 → a3005", with
+  combo odds), which act follows when an act sets AI memory (openers,
+  phases), what it does after each act, and the act table by distance
+  ("0–1.5 m: Act 08 30% · …"). **▶** plays an act's attack chain in the
+  timeline and 3D view; in Dark Souls, **Repeat in game** makes the boss
+  you target do that act over and over. Queries the overview cannot know
   (special effects, interrupts) are listed as assumptions you can toggle.
 - **Behavior tree**: the whole fight as a move tree, like a hand-made boss chart:
   Neutral, then its state (special-effect phases such as Radagon's), its HP

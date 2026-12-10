@@ -618,7 +618,7 @@ impl Desktop {
                             r.child(
                                 self.button(
                                     format!("tree-practice-{act}"),
-                                    "Practice",
+                                    "Repeat in game",
                                     Action::Ds1Practice(
                                         veyveytool_core::ds1_practice::Action::RepeatAct(Some(act)),
                                     ),
@@ -626,7 +626,9 @@ impl Desktop {
                                     cx,
                                 )
                                 .xsmall()
-                                .tooltip("Make the target repeat this act in the game"),
+                                .tooltip(
+                                    "The boss you target in the game does this act over and over",
+                                ),
                             )
                         }),
                 );

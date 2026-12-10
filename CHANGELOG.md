@@ -4,6 +4,15 @@ What changed, newest first. veyveytool uses [ZeroVer](https://0ver.org):
 versions stay `0.MINOR.PATCH`. Settings → Updates lists the individual commits
 since your build.
 
+## 0.2.18 — 2026-12-10
+
+### Changed
+- Bosses & AI → At this position is one compact line per act: "Act 02 30% →
+  closes to 3 m (runs past 5 m) → a3005", with ▶ and a GIF button, instead
+  of large cards with thumbnails, bars and a "What it picks" heading.
+- The Practice button there and in the Behavior tree is now "Repeat in game", and its tooltip says
+  what it does: the boss you target does that act over and over.
+
 ## 0.2.17 — 2026-12-10
 
 ### Added

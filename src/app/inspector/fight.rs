@@ -27,18 +27,37 @@ fn percent(p: f64) -> String {
     }
 }
 
-fn steps_text(steps: &[Step], attack_name: impl Fn(u32) -> String) -> String {
-    if steps.is_empty() {
-        return "Nothing (stays put)".into();
-    }
+/// One plan as a short chain: "closes to 3 m (runs past 5 m) → a3003 → a3005".
+fn act_line(steps: &[Step], attack_name: impl Fn(u32) -> String) -> String {
     let shown: Vec<&Step> = steps.iter().filter(|s| !s.is_bookkeeping()).collect();
     if shown.is_empty() {
-        return "Nothing (stays put)".into();
+        return "stays put".into();
     }
+    let num = veyveytool_inspector::fight::expr::num;
     shown
         .into_iter()
         .map(|step| match step {
-            Step::Attack { anim, .. } => attack_name(*anim),
+            Step::Approach {
+                stop,
+                run_from,
+                guard,
+            } => {
+                let mut s = match stop {
+                    Some(d) => format!("closes to {} m", num(*d)),
+                    None => "closes in".to_owned(),
+                };
+                if let Some(r) = run_from.filter(|r| *r < 100.0 && stop.is_none_or(|s| *r > s)) {
+                    s.push_str(&format!(" (runs past {} m)", num(r)));
+                }
+                if let Some(g) = guard.filter(|g| *g > 0.0) {
+                    s.push_str(&format!(", guards {}%", num(g)));
+                }
+                s
+            }
+            Step::Attack { anim, .. } => match attack_name(*anim).as_str() {
+                "Attack" | "Combo attack" | "Animation" => format!("a{anim}"),
+                name => format!("{name} a{anim}"),
+            },
             other => other.describe(),
         })
         .collect::<Vec<_>>()
@@ -295,51 +314,13 @@ impl Desktop {
             }
             controls = controls.child(flags);
         }
-        // Acts with their plans.
-        let mut acts = column().gap_1p5().p_2();
+        // Acts: "Act 02 30% → closes to 3 m → a3005".
+        let mut acts = column().gap_1().p_2();
         if let Some(from) = &redirected {
-            acts = acts.child(
-                muted(format!(
-                    "{from} hands off to {}; showing its acts.",
-                    script.file
-                ))
-                .text_size(px(11.)),
-            );
+            acts = acts.child(muted(format!("{from} → {}", script.file)).text_size(px(11.)));
         }
-        acts = acts.child(
-            row()
-                .gap_2()
-                .child(card_title("What it picks").text_size(px(13.)))
-                .child(
-                    muted(format!(
-                        "at {stand:.1} m{}{}",
-                        match angle as i32 {
-                            0 => " in front".to_owned(),
-                            180 => " behind it".to_owned(),
-                            a => format!(", {a}°"),
-                        },
-                        if hp < 0.999 {
-                            format!(", its HP {:.0}%", hp * 100.0)
-                        } else {
-                            String::new()
-                        }
-                    ))
-                    .text_size(px(12.)),
-                ),
-        );
         if results.odds.acts.is_empty() {
-            acts = acts.child(muted(
-                "No act can be picked here (it waits or keeps its distance).",
-            ));
-        }
-        if results.odds.none > 0.01 {
-            acts = acts.child(
-                muted(format!(
-                    "{} of the time no act is picked.",
-                    percent(results.odds.none)
-                ))
-                .text_size(px(11.)),
-            );
+            acts = acts.child(muted("No act here").text_size(px(12.)));
         }
         let practice_ok = self.snapshot.game == Some(Game::DarkSouls1)
             && game == Game::DarkSouls1
@@ -348,116 +329,115 @@ impl Desktop {
             let odds = results.odds.acts.iter().find(|a| a.act == *act);
             let chance = odds.map(|a| a.chance).unwrap_or(0.0);
             let name = self.act_name(game, &key, *act).map(str::to_owned);
-            let mut card = column()
-                .flex_shrink_0()
+            let head = row()
                 .gap_1()
-                .p_1p5()
-                .rounded_md()
-                .border_1()
-                .border_color(rgb(DIVIDER))
+                .flex_shrink_0()
                 .child(
+                    self.button(
+                        format!("fight-name-{act}"),
+                        match &name {
+                            Some(n) => format!("Act {act:02} · {n}"),
+                            None => format!("Act {act:02}"),
+                        },
+                        Action::EditAct(key.clone(), *act),
+                        true,
+                        cx,
+                    )
+                    .xsmall()
+                    .ghost()
+                    .tooltip("Rename"),
+                )
+                .child(
+                    label(percent(chance))
+                        .text_size(px(12.))
+                        .text_color(rgb(accent))
+                        .w(px(34.)),
+                );
+            let lines: Vec<Div> = plan
+                .iter()
+                .enumerate()
+                .map(|(i, outcome)| {
+                    let anims: Vec<u64> = outcome
+                        .steps
+                        .iter()
+                        .filter_map(Step::animation)
+                        .map(u64::from)
+                        .collect();
+                    let text = self.named_text(
+                        &scope,
+                        &act_line(&outcome.steps, |animation| {
+                            self.attack_label(game, data, u64::from(animation))
+                        }),
+                    );
                     row()
-                        .gap_2()
-                        .items_center()
-                        .children({
-                            #[cfg(feature = "viewer3d")]
-                            { Some(self.act_thumbnail(title, data, plan.first().and_then(|o| o.steps.iter().find_map(|s| match s { Step::Attack { anim, .. } => Some(*anim), _ => None })).map(u64::from), false).w(px(72.)).h(px(72.))) }
-                            #[cfg(not(feature = "viewer3d"))]
-                            { None::<Div> }
+                        .gap_1()
+                        .flex_1()
+                        .min_w_0()
+                        .when(plan.len() > 1, |r| {
+                            r.child(muted(percent(outcome.chance)).text_size(px(11.)).w(px(30.)))
                         })
-                        .child(label(name.clone().unwrap_or_else(|| format!("Act {act:02}"))).text_size(px(13.)).font_weight(FontWeight::MEDIUM))
-                        .child(label(percent(chance)).text_size(px(13.)).text_color(rgb(accent)))
-                        .when(name.is_some(), |r| r.child(muted(format!("Act {act:02}")).text_size(px(10.))))
-                        .when(game == Game::DarkSouls1, |r| {
-                            r.child(
-                                self.button(
-                                    format!("fight-practice-{act}"),
-                                    "Practice",
-                                    Action::Ds1Practice(veyveytool_core::ds1_practice::Action::RepeatAct(Some(*act))),
-                                    self.ready() && self.snapshot.game == Some(Game::DarkSouls1),
+                        .child(label(format!("→ {text}")).text_size(px(12.)).flex_1())
+                        .when(!anims.is_empty(), |r| {
+                            let r = r.child(
+                                self.chip(
+                                    format!("fight-play-{act}-{i}"),
+                                    "▶",
+                                    InspectorAction::PlaySequence(anims.clone()),
+                                    false,
                                     cx,
                                 )
                                 .xsmall()
-                                .tooltip(if practice_ok {
-                                    "Make the target repeat this act"
-                                } else {
-                                    "Locks onto the nearest enemy if none is targeted, then repeats this act"
-                                }),
-                            )
+                                .tooltip("Play in the timeline and 3D view"),
+                            );
+                            #[cfg(feature = "viewer3d")]
+                            let r = r.child(self.copy_gif_icon(
+                                format!("fight-gif-{act}-{i}"),
+                                anims.clone(),
+                                cx,
+                            ));
+                            r
                         })
-                        .child(
-                            self.button(format!("fight-name-{act}"), "Name", Action::EditAct(key.clone(), *act), true, cx)
-                                .xsmall(),
-                        ),
+                })
+                .collect();
+            let practice = (game == Game::DarkSouls1).then(|| {
+                self.button(
+                    format!("fight-practice-{act}"),
+                    "Repeat in game",
+                    Action::Ds1Practice(veyveytool_core::ds1_practice::Action::RepeatAct(Some(
+                        *act,
+                    ))),
+                    self.ready() && self.snapshot.game == Some(Game::DarkSouls1),
+                    cx,
                 )
-                .child(
-                    div()
-                        .h(px(4.))
-                        .w_full()
-                        .rounded_full()
-                        .bg(rgb(0x1e1e24))
-                        .child(div().h_full().rounded_full().w(relative(chance as f32)).bg(rgb(accent))),
+                .xsmall()
+                .ghost()
+                .tooltip(if practice_ok {
+                    "The boss you target in the game does this act over and over"
+                } else {
+                    "Targets the nearest enemy, then makes it do this act over and over"
+                })
+            });
+            let mut entry = column().gap_0p5();
+            let mut lines = lines.into_iter();
+            let mut first = row().gap_1().child(head);
+            if plan.len() == 1 {
+                first = first.children(lines.next());
+            } else if plan.is_empty() {
+                first = first.child(
+                    muted("→ act function not found")
+                        .text_size(px(12.))
+                        .flex_1(),
                 );
-            for (i, outcome) in plan.iter().enumerate() {
-                let anims: Vec<u64> = outcome
-                    .steps
-                    .iter()
-                    .filter_map(Step::animation)
-                    .map(u64::from)
-                    .collect();
-                let mut line = row().gap_1().flex_wrap().items_center();
-                if plan.len() > 1 {
-                    line = line.child(muted(percent(outcome.chance)).text_size(px(11.)).w(px(34.)));
-                }
-                line = line.child(
-                    label(self.named_text(
-                        &scope,
-                        &steps_text(&outcome.steps, |animation| {
-                            self.attack_label(game, data, u64::from(animation))
-                        }),
-                    ))
-                    .text_size(px(11.5))
-                    .flex_1(),
-                );
-                if !anims.is_empty() {
-                    line = line.child(
-                        muted(
-                            anims
-                                .iter()
-                                .map(|id| format!("a{id}"))
-                                .collect::<Vec<_>>()
-                                .join(" → "),
-                        )
-                        .text_size(px(10.)),
-                    );
-                    line = line.child(
-                        self.chip(
-                            format!("fight-play-{act}-{i}"),
-                            "▶ Play",
-                            InspectorAction::PlaySequence(anims.clone()),
-                            false,
-                            cx,
-                        )
-                        .xsmall()
-                        .tooltip("Play this attack chain in the timeline and 3D view"),
-                    );
-                    #[cfg(feature = "viewer3d")]
-                    {
-                        line = line.child(self.copy_gif_button(
-                            format!("fight-gif-{act}-{i}"),
-                            anims.clone(),
-                            cx,
-                        ));
-                    }
-                }
-                card = card.child(line);
+            } else {
+                first = first.child(div().flex_1());
             }
-            if plan.is_empty() {
-                card = card.child(muted("Its act function was not found.").text_size(px(11.)));
+            entry = entry.child(first.children(practice));
+            for line in lines {
+                entry = entry.child(row().pl(px(24.)).child(line));
             }
+            let mut extra = Vec::new();
             if let Some(notes) = odds.map(|a| &a.notes).filter(|n| !n.is_empty()) {
-                card = card
-                    .child(muted(format!("Cooldown: {}", notes.join("; "))).text_size(px(10.5)));
+                extra.push(muted(format!("cooldown {}", notes.join("; "))).text_size(px(11.)));
             }
             if let Some((set, next)) = follow {
                 let sets = set
@@ -472,9 +452,9 @@ impl Desktop {
                     .map(|a| format!("Act {:02} {}", a.act, percent(a.chance)))
                     .collect::<Vec<_>>()
                     .join(" · ");
-                card = card.child(
+                extra.push(
                     muted(format!(
-                        "Then (memory {sets}): {}",
+                        "then ({sets}) {}",
                         if next_text.is_empty() {
                             "no act".into()
                         } else {
@@ -485,7 +465,18 @@ impl Desktop {
                     .text_color(rgb(YES)),
                 );
             }
-            acts = acts.child(card);
+            for e in extra {
+                entry = entry.child(row().pl(px(24.)).child(e));
+            }
+            acts = acts.child(entry);
+        }
+        if results.odds.none > 0.01 {
+            acts = acts.child(
+                row()
+                    .gap_1()
+                    .child(muted("No act").text_size(px(12.)).px_2())
+                    .child(muted(percent(results.odds.none)).text_size(px(12.))),
+            );
         }
         if !results.after.is_empty() {
             let text = results
@@ -496,7 +487,7 @@ impl Desktop {
                     format!(
                         "{} {}",
                         percent(o.chance),
-                        steps_text(&o.steps, |animation| self.attack_label(
+                        act_line(&o.steps, |animation| self.attack_label(
                             game,
                             data,
                             u64::from(animation)
@@ -508,6 +499,7 @@ impl Desktop {
             acts = acts.child(
                 column()
                     .gap_0p5()
+                    .pt_2()
                     .child(card_title("After each act").text_size(px(13.)))
                     .child(muted(text).text_size(px(11.5))),
             );

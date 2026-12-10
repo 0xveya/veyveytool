@@ -48,6 +48,24 @@ impl Desktop {
         .tooltip("Copy the resolved animation chain as an animated GIF and save it to Pictures")
     }
 
+    /// The same export as `copy_gif_button`, as a compact icon for dense rows.
+    pub(in crate::app::inspector) fn copy_gif_icon(
+        &self,
+        id: impl Into<SharedString>,
+        animations: Vec<u64>,
+        cx: &Context<Self>,
+    ) -> Button {
+        self.icon_button(
+            id,
+            "image",
+            "Copy as GIF (also saved to Pictures)",
+            Action::Inspector(InspectorAction::CopyGif(animations)),
+            self.inspector.view3d.export.is_none(),
+            cx,
+        )
+        .xsmall()
+    }
+
     pub(in crate::app::inspector) fn copy_gif(
         &mut self,
         animations: Vec<u64>,
