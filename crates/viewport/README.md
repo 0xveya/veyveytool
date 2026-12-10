@@ -10,8 +10,9 @@ A CPU renderer for enemy models, used by the 3D model pane:
   alpha-tested textured triangles into a BGRA buffer (GPUI's image format;
   each row only walks the span the triangle can cover),
   plus a ground grid, distance rings, the enemy's front cone, a stand-in
-  player mannequin, hitboxes (spheres/capsules on dummy polys, projectiles
-  with a launch line), bones and ground zones (an act's distance and angle
+  player mannequin, hitboxes (spheres/capsules on dummy polys), blasts
+  (bullets in flight and explosions as translucent glowing spheres with a
+  trail and their footprint on the ground), bones and ground zones (an act's distance and angle
   ranges, tinted with an outline), optional guides (ring distances, spokes
   every 45° and zone distances/edge angles, labeled in a built-in pixel font
   and thinned so they never overlap).

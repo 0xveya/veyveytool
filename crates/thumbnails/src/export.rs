@@ -123,9 +123,10 @@ pub fn render(
                 settings.camera
             };
             if settings.show_hitboxes {
-                overlay.hitboxes = model
-                    .active_hits_for(events, time, data.enemy.behavior_variation)
-                    .0;
+                let active =
+                    model.active_at(events, Some(animation), time, data.enemy.behavior_variation);
+                overlay.hitboxes = active.hitboxes;
+                overlay.blasts = active.blasts;
             }
             drawer.draw(&mut renderer, &model.rig, &bones, motion, &camera, &overlay);
             let mut rgba = renderer.color.clone();

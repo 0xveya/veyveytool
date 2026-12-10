@@ -4,6 +4,22 @@ What changed, newest first. veyveytool uses [ZeroVer](https://0ver.org):
 versions stay `0.MINOR.PATCH`. Settings → Updates lists the individual commits
 since your build.
 
+## 0.2.23 — 2026-12-11
+
+### Changed
+- Projectiles and explosions in the 3D view and Copy GIF follow the game's
+  bullet data: they fly from where they are fired, fan out, run along the
+  ground, explode where they land and leave delayed blasts behind, as big
+  and for as long as in the game. They are drawn as glowing spheres in the
+  color of their damage (holy gold, fire orange, magic blue, lightning
+  yellow) with their footprint on the ground. Radagon's delayed holy blasts
+  and shockwave rings now show up.
+
+### Fixed
+- Searching "Radagon" opened Radagon (Crucified) and "c2190" a generic
+  enemy AI instead of the boss fight. Bosses that share a model with other enemies now open their
+  own fight first, and searching an AI script number (219000) finds it.
+
 ## 0.2.22 — 2026-12-11
 
 ### Fixed

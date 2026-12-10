@@ -218,12 +218,72 @@ pub struct BulletNode {
     pub bullet: i32,
     /// How it was reached; `None` for the bullet the animation fires.
     pub via: Option<BulletChild>,
+    /// Index of the bullet that created it in the same tree.
+    pub parent: Option<usize>,
     pub atk: Option<i32>,
     pub hits: Vec<Hit>,
     /// The bullet's own hit radius and the radius it grows to (Elden Ring:
     /// BulletParam `hitRadius` / `hitRadiusMax`; 0 when unknown).
     pub radius: f32,
     pub radius_max: f32,
+    pub flight: Flight,
+    /// What its attack mostly deals; `None` for bullets that deal nothing.
+    pub element: Option<Element>,
+}
+
+/// The damage type an attack mostly deals (any magic, fire, lightning or
+/// holy counts over physical: that is what the effect looks like).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Element {
+    Physical,
+    Magic,
+    Fire,
+    Lightning,
+    Holy,
+}
+
+/// How a bullet moves and lasts (Elden Ring BulletParam; defaults elsewhere).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Flight {
+    /// Seconds it exists (`life`); 0 when unknown.
+    pub life: f32,
+    /// Meters before it ends (`dist`); 0 = no limit.
+    pub dist: f32,
+    /// `initVellocity` and `maxVellocity` (m/s), reached over `accel_time` s.
+    pub speed: f32,
+    pub speed_max: f32,
+    pub accel_time: f32,
+    /// Seconds to grow from `radius` to `radius_max` (`spreadTime`).
+    pub spread_time: f32,
+    /// Bullets fired at once (`numShoot`), fanned `angle + i * angle_step`
+    /// degrees around the vertical.
+    pub count: u16,
+    pub angle: f32,
+    pub angle_step: f32,
+    /// Degrees up from level it is fired at (`shootAngleXZ`, negative is
+    /// down); 0 keeps the dummy poly's own direction.
+    pub pitch: f32,
+    /// Seconds between bullets created along the flight (mean of
+    /// `intervalCreateTimeMin/Max`); 0 = none.
+    pub interval: f32,
+}
+
+impl Default for Flight {
+    fn default() -> Self {
+        Self {
+            life: 0.0,
+            dist: 0.0,
+            speed: 0.0,
+            speed_max: 0.0,
+            accel_time: 0.0,
+            spread_time: 0.0,
+            count: 1,
+            angle: 0.0,
+            angle_step: 0.0,
+            pitch: 0.0,
+            interval: 0.0,
+        }
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -430,6 +490,35 @@ impl GameParams {
             .unwrap_or_default()
     }
 
+    /// The [`Element`] an AtkParam_Npc row deals (Elden Ring: `atkPhys`,
+    /// `atkMag`, `atkFire`, `atkThun` and `atkDark`); `None` when it deals no
+    /// damage or the layout is unknown.
+    pub fn atk_element(&self, atk: i32) -> Option<Element> {
+        if self.layout != Layout::Er {
+            return None;
+        }
+        let row = self.atk.row(atk).filter(|r| r.len() == 456)?;
+        let at = |o| i16_at(row, o).unwrap_or(0).max(0);
+        let (element, most) = [
+            (Element::Magic, at(0x52)),
+            (Element::Fire, at(0x54)),
+            (Element::Lightning, at(0x56)),
+            (Element::Holy, at(0x188)),
+        ]
+        .into_iter()
+        .max_by_key(|(_, v)| *v)?;
+        if most > 0 {
+            Some(element)
+        } else {
+            (at(0x50) > 0).then_some(Element::Physical)
+        }
+    }
+
+    /// A raw AtkParam_Npc row, for diagnostics.
+    pub fn atk_row(&self, atk: i32) -> Option<&[u8]> {
+        self.atk.row(atk)
+    }
+
     /// A BulletParam row's raw bytes, for diagnostics.
     pub fn bullet_row(&self, bullet: i32) -> Option<&[u8]> {
         self.bullet.as_ref().and_then(|b| b.row(bullet))
@@ -482,12 +571,43 @@ impl GameParams {
         (get(0x44), get(0x48))
     }
 
+    /// A bullet's [`Flight`] (Elden Ring, same checked layout as
+    /// [`Self::bullet_children`]); defaults elsewhere.
+    pub fn bullet_flight(&self, bullet: i32) -> Flight {
+        if self.layout != Layout::Er {
+            return Flight::default();
+        }
+        let Some(row) = self.bullet_row(bullet).filter(|r| r.len() == 0x110) else {
+            return Flight::default();
+        };
+        let get = |at| {
+            f32_at(row, at)
+                .filter(|v| v.is_finite() && *v > 0.0)
+                .unwrap_or(0.0)
+        };
+        let angle = |at| i16_at(row, at).unwrap_or(0) as f32;
+        let dist = get(0x14);
+        Flight {
+            life: get(0x10),
+            dist: if dist >= 999.0 { 0.0 } else { dist },
+            speed: get(0x28),
+            speed_max: get(0x34),
+            accel_time: get(0x3C),
+            spread_time: get(0x4C),
+            count: (i16_at(row, 0x80).unwrap_or(1) as u16).clamp(1, 64),
+            angle: angle(0x84),
+            angle_step: angle(0x86),
+            pitch: row.get(0x90).map_or(0.0, |b| *b as i8 as f32),
+            interval: (get(0xB0) + get(0xB4)) / 2.0,
+        }
+    }
+
     /// A bullet and everything it leads to (child bullets, a few levels
     /// deep), each with the attack it hits with and that attack's hits.
     pub fn bullet_tree(&self, bullet: i32) -> Vec<BulletNode> {
         let mut out = Vec::new();
-        let mut queue = vec![(None, bullet, 0usize)];
-        while let Some((via, id, depth)) = queue.pop() {
+        let mut queue = vec![(None, None, bullet, 0usize)];
+        while let Some((via, parent, id, depth)) = queue.pop() {
             if out.iter().any(|n: &BulletNode| n.bullet == id) || out.len() >= 16 {
                 continue;
             }
@@ -496,14 +616,18 @@ impl GameParams {
             out.push(BulletNode {
                 bullet: id,
                 via,
+                parent,
                 atk,
                 hits,
                 radius,
                 radius_max,
+                flight: self.bullet_flight(id),
+                element: atk.and_then(|atk| self.atk_element(atk)),
             });
             if depth < 4 {
+                let index = out.len() - 1;
                 for (kind, child) in self.bullet_children(id) {
-                    queue.push((Some(kind), child, depth + 1));
+                    queue.push((Some(kind), Some(index), child, depth + 1));
                 }
             }
         }

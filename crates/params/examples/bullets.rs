@@ -1,56 +1,47 @@
-//! `bullets <er regulation.bin> <bullet...>`: each bullet's attack, hit
-//! radius and the bullets it creates, as `GameParams::bullet_tree` reads them.
+//! `bullets <er regulation.bin> <bullet...>`: each bullet's flight and blast
+//! fields and the bullets it creates, as `GameParams::bullet_tree` reads them.
 use veyveytool_params::*;
 fn main() -> anyhow::Result<()> {
     let a: Vec<String> = std::env::args().skip(1).collect();
     let raw = std::fs::read(&a[0])?;
     let p = GameParams::from_binder(&decrypt_regulation(&raw, Layout::Er)?, Layout::Er)?;
-    let ids = p.bullet_ids();
-    let near: Vec<&i32> = ids
-        .iter()
-        .filter(|i| {
-            (213_000..=214_000).contains(*i)
-                || (2_130_000..=2_140_000).contains(*i)
-                || (213_000_000..=214_000_000).contains(*i)
-        })
-        .take(12)
-        .collect();
-    println!(
-        "{} bullet rows (table present: {}); around Margit: {near:?}",
-        ids.len(),
-        p.bullet_row(i32::MIN).is_some() || !ids.is_empty()
-    );
-    let files = veyveytool_formats::bnd::read(&decrypt_regulation(&raw, Layout::Er)?)?;
-    for f in files
-        .iter()
-        .filter(|f| f.file_name().to_lowercase().contains("bullet"))
-    {
-        println!("binder file {:?} ({} bytes)", f.file_name(), f.data.len());
-    }
     for id in &a[1..] {
         let id: i32 = id.parse()?;
-        match p.bullet_row(id) {
-            Some(row) => println!(
-                "bullet {id}: row {} bytes, atk {:?}, hit bullet {:?}, interval bullet {:?}",
-                row.len(),
-                row.get(0..4)
-                    .map(|b| i32::from_le_bytes(b.try_into().unwrap())),
-                row.get(0x68..0x6c)
-                    .map(|b| i32::from_le_bytes(b.try_into().unwrap())),
-                row.get(0xac..0xb0)
-                    .map(|b| i32::from_le_bytes(b.try_into().unwrap())),
-            ),
-            None => println!("bullet {id}: no row"),
-        }
+        println!("bullet {id}");
         for node in p.bullet_tree(id) {
+            let raw = p.bullet_row(node.bullet).unwrap_or_default();
+            let f = |at: usize| {
+                raw.get(at..at + 4)
+                    .map(|b| f32::from_le_bytes(b.try_into().unwrap()))
+                    .unwrap_or(f32::NAN)
+            };
+            let h = |at: usize| {
+                raw.get(at..at + 2)
+                    .map(|b| i16::from_le_bytes(b.try_into().unwrap()))
+                    .unwrap_or(0)
+            };
             println!(
-                "  {:>9} via {:?} atk {:?} bullet radius {}..{} atk radii {:?}",
+                "  {:>9} via {:?} parent {:?} atk {:?} {:?} r {}..{} atk radii {:?}\n            life {} dist {} interval {} v {}..{} accel {} spread {} expDelay {} numShoot {} angle {} angleInterval {} xInterval {}",
                 node.bullet,
                 node.via,
+                node.parent,
                 node.atk,
+                node.element,
                 node.radius,
                 node.radius_max,
-                node.hits.iter().map(|h| h.radius).collect::<Vec<_>>()
+                node.hits.iter().map(|h| h.radius).collect::<Vec<_>>(),
+                f(0x10),
+                f(0x14),
+                f(0x18),
+                f(0x28),
+                f(0x34),
+                f(0x3C),
+                f(0x4C),
+                f(0x50),
+                h(0x80),
+                h(0x84),
+                h(0x86),
+                h(0x88),
             );
         }
     }

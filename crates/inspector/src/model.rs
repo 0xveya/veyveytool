@@ -47,7 +47,7 @@ struct AnimFile {
 }
 
 pub use veyveytool_params::{Behavior, GameParams, Hit};
-pub use veyveytool_viewport::{GroundZone, HitShape};
+pub use veyveytool_viewport::{Blast, GroundZone, HitShape};
 
 pub struct Model {
     pub rig: Rig,
@@ -105,57 +105,39 @@ impl Model {
         params.behavior(*variation, judge)
     }
 
-    /// Hit shapes of every behavior event active at `time`: attacks (red),
-    /// projectiles at their spawn dummy with their launch direction (amber),
-    /// common behaviors (violet). Also returns a short label.
-    pub fn active_hits(
+    /// Everything an animation has out at `time`: attack hits on the body
+    /// (red), common behaviors (violet), and bullets (amber) — fired from
+    /// their dummy poly at the moment of the event, then flying, fanning out,
+    /// leaving bullets along the way and exploding where they land, each as
+    /// big and as long as its BulletParam says.
+    pub fn active_at(
         &self,
         events: &[veyveytool_tae::Event],
-        time: f32,
-    ) -> (Vec<HitShape>, Vec<String>) {
-        self.active_hits_for(
-            events,
-            time,
-            self.params.as_ref().map(|(_, variation)| *variation),
-        )
-    }
-
-    /// Use the selected encounter's combat binding with the shared model assets.
-    pub fn active_hits_for(
-        &self,
-        events: &[veyveytool_tae::Event],
+        animation: Option<&Animation>,
         time: f32,
         variation: Option<i32>,
-    ) -> (Vec<HitShape>, Vec<String>) {
-        let mut shapes = Vec::new();
-        let mut labels = Vec::new();
+    ) -> Active {
+        let mut out = Active::default();
         let Some((params, _)) = self.params.as_ref() else {
-            return (shapes, labels);
+            return out;
         };
         let Some(variation) = variation else {
-            labels.push("Encounter behavior binding unavailable".into());
-            return (shapes, labels);
+            out.labels
+                .push("Encounter behavior binding unavailable".into());
+            return out;
         };
-        let shape = |h: &Hit, color, launch| HitShape {
+        let shape = |h: &Hit, color| HitShape {
             radius: h.radius,
             dmy1: h.dmy1,
             dmy2: h.dmy2,
             color,
-            launch,
+            launch: 0.0,
         };
-        // Bullets spawn on a frame or two; keep them in view while in flight.
-        const FLIGHT: f32 = 0.6;
-        let end = |e: &veyveytool_tae::Event| {
-            if e.kind == 2 {
-                e.end.max(e.start + FLIGHT)
-            } else {
-                e.end
-            }
-        };
-        for e in events.iter().filter(|e| e.start <= time && time <= end(e)) {
+        // Where the model stands now, relative to the clip's start.
+        let now = root_motion(animation, time).inverse();
+        for e in events.iter().filter(|e| e.start <= time) {
             let (judge, common) = match e.kind {
-                1 => (e.param_i32(2), false),
-                2 => (e.param_i32(2), false),
+                1 | 2 => (e.param_i32(2), false),
                 5 => (e.param_i32(1), true),
                 _ => continue,
             };
@@ -166,75 +148,266 @@ impl Model {
                 params.behavior(variation, judge)
             };
             match behavior {
-                Some(Behavior::Attack { atk, hits }) => {
+                Some(Behavior::Attack { atk, hits }) if time <= e.end => {
                     let color = if common {
                         [190, 110, 255]
                     } else {
                         [255, 64, 64]
                     };
-                    labels.push(format!("hit {atk}"));
-                    shapes.extend(hits.iter().map(|h| shape(h, color, 0.0)));
+                    out.labels.push(format!("hit {atk}"));
+                    out.hitboxes.extend(hits.iter().map(|h| shape(h, color)));
                 }
                 Some(Behavior::Bullet(bullet)) => {
-                    let spawn = e.param_i32(0).unwrap_or(-1) as i16;
-                    // The bullet and the bullets it creates: explosions where
-                    // it lands (HitBulletID) and ones along its flight.
                     let tree = params.bullet_tree(bullet);
-                    let flight = 1.0 + 12.0 * (time - e.start).max(0.0);
-                    for node in &tree {
-                        let how = match node.via {
-                            None => "bullet",
-                            Some(veyveytool_params::BulletChild::OnHit) => "  then on impact",
-                            Some(veyveytool_params::BulletChild::Along) => "  along its path",
-                        };
-                        // The bullet's own volume decides its reach; the
-                        // attack row's spheres are often placeholders.
-                        let radius = node
-                            .radius
-                            .max(node.radius_max)
-                            .max(node.hits.iter().map(|h| h.radius).fold(0.0f32, f32::max));
-                        labels.push(format!(
-                            "{how} {}{}{}",
-                            node.bullet,
-                            node.atk.map(|a| format!(" → {a}")).unwrap_or_default(),
-                            if radius > 0.0 {
-                                format!(" (r {radius:.1})")
-                            } else {
-                                String::new()
-                            }
-                        ));
-                        // Hits that name their own dummy polys (explosions on the body).
-                        shapes.extend(
-                            node.hits
-                                .iter()
-                                .filter(|h| h.dmy1 > 0)
-                                .map(|h| shape(h, [255, 176, 32], 0.0)),
-                        );
-                        if spawn < 0 {
-                            continue;
+                    let spawn = e.param_i32(0).unwrap_or(-1) as i16;
+                    let firing = time <= e.end.max(e.start + 0.1);
+                    if firing {
+                        out.labels.extend(bullet_labels(&tree));
+                        // Hits that name their own dummy polys (explosions
+                        // on the body).
+                        for node in &tree {
+                            out.hitboxes.extend(
+                                node.hits
+                                    .iter()
+                                    .filter(|h| h.dmy1 > 0)
+                                    .map(|h| shape(h, AMBER)),
+                            );
                         }
-                        let color = match node.via {
-                            None => [255, 176, 32],
-                            // Where it lands depends on the flight; shown at
-                            // the bullet's current point (approximate).
-                            Some(_) => [255, 110, 40],
-                        };
-                        if node.via.is_none() || radius > 0.0 {
-                            shapes.push(HitShape {
-                                radius: radius.max(0.3),
-                                dmy1: spawn,
-                                dmy2: -1,
-                                color,
-                                // The line grows as it flies off the spawn point.
-                                launch: flight,
-                            });
-                        }
+                    }
+                    if spawn < 0 || tree.is_empty() {
+                        continue;
+                    }
+                    // Fired from the dummy as it was at the event, in the
+                    // clip's space (the ground is y = 0 there).
+                    let bones = self.rig.bones_at(animation, e.start);
+                    let then = root_motion(animation, e.start);
+                    for (p, dir) in self.rig.dummy_frames(&bones, spawn % 1000) {
+                        let p = then.transform_point3(p);
+                        let dir = then.transform_vector3(dir).normalize_or(Vec3::Z);
+                        let mut blasts = Vec::new();
+                        let facing = then.transform_vector3(Vec3::NEG_Z);
+                        let dir = Aim { dir, facing };
+                        fly(&tree, 0, p, dir, time - e.start, 0, &mut blasts);
+                        out.blasts.extend(blasts.into_iter().map(|mut b| {
+                            b.center = now.transform_point3(b.center);
+                            b.from = b.from.map(|f| now.transform_point3(f));
+                            b
+                        }));
                     }
                 }
                 _ => {}
             }
         }
-        (shapes, labels)
+        out
+    }
+}
+
+/// What [`Model::active_at`] found.
+#[derive(Clone, Debug, Default)]
+pub struct Active {
+    pub hitboxes: Vec<HitShape>,
+    pub blasts: Vec<Blast>,
+    pub labels: Vec<String>,
+}
+
+const AMBER: [u8; 3] = [255, 176, 32];
+/// Bullets take the color of what they deal, like their effects.
+fn element_color(element: Option<veyveytool_params::Element>) -> [u8; 3] {
+    use veyveytool_params::Element;
+    match element {
+        Some(Element::Holy) => [255, 200, 80],
+        Some(Element::Fire) => [255, 104, 36],
+        Some(Element::Magic) => [96, 156, 255],
+        Some(Element::Lightning) => [255, 244, 150],
+        Some(Element::Physical) => [222, 226, 234],
+        None => AMBER,
+    }
+}
+
+/// Short explosions stay on screen this long, fading, so they can be seen.
+const LINGER: f32 = 0.3;
+
+fn bullet_labels(tree: &[veyveytool_params::BulletNode]) -> Vec<String> {
+    tree.iter()
+        .map(|node| {
+            let how = match node.via {
+                None => "bullet",
+                Some(veyveytool_params::BulletChild::OnHit) => "  then on impact",
+                Some(veyveytool_params::BulletChild::Along) => "  along its path",
+            };
+            let radius = node_radius(node);
+            format!(
+                "{how} {}{}{}",
+                node.bullet,
+                node.atk.map(|a| format!(" → {a}")).unwrap_or_default(),
+                if radius > 0.0 {
+                    format!(" (r {radius:.1})")
+                } else {
+                    String::new()
+                }
+            )
+        })
+        .collect()
+}
+
+/// The bullet's own volume decides its reach; the attack row's spheres are
+/// often placeholders.
+fn node_radius(node: &veyveytool_params::BulletNode) -> f32 {
+    node.radius
+        .max(node.radius_max)
+        .max(node.hits.iter().map(|h| h.radius).fold(0.0f32, f32::max))
+}
+
+/// Simulate bullet `index` of `tree` fired from `p` toward `dir` `age`
+/// seconds ago (clip space, ground at y = 0), with the bullets it creates.
+/// The direction a bullet is fired in, and the enemy's facing when the
+/// dummy poly points straight up or down.
+#[derive(Clone, Copy)]
+struct Aim {
+    dir: Vec3,
+    facing: Vec3,
+}
+
+fn fly(
+    tree: &[veyveytool_params::BulletNode],
+    index: usize,
+    p: Vec3,
+    aim: Aim,
+    age: f32,
+    depth: usize,
+    out: &mut Vec<Blast>,
+) {
+    use veyveytool_params::BulletChild;
+    let node = &tree[index];
+    let f = node.flight;
+    if age < 0.0 || depth > 5 || out.len() > 400 {
+        return;
+    }
+    // Markers that carry no attack only place other bullets.
+    let harmless = node.hits.is_empty() && node_radius(node) <= 0.15;
+    let children: Vec<(BulletChild, usize)> = tree
+        .iter()
+        .enumerate()
+        .filter(|(_, child)| child.parent == Some(index))
+        .filter_map(|(i, child)| Some((child.via?, i)))
+        .collect();
+    let along = children.iter().any(|(via, _)| *via == BulletChild::Along);
+    let life = if f.life > 0.0 { f.life.min(20.0) } else { 1.0 };
+    let level = {
+        let flat = Vec3::new(aim.dir.x, 0.0, aim.dir.z);
+        if flat.length() > 0.2 {
+            flat.normalize()
+        } else {
+            Vec3::new(aim.facing.x, 0.0, aim.facing.z).normalize_or(Vec3::NEG_Z)
+        }
+    };
+    for shot in 0..f.count {
+        // Fanned clockwise around the vertical (as `player_position`), then
+        // pitched. A fan or a wave leaving bullets behind runs level.
+        let yaw = veyveytool_viewport::glam::Quat::from_rotation_y(
+            (f.angle + f.angle_step * shot as f32).to_radians(),
+        );
+        let dir = if f.pitch != 0.0 {
+            let (up, out) = f.pitch.to_radians().sin_cos();
+            (yaw * level) * out + Vec3::Y * up
+        } else if along || f.count > 1 {
+            yaw * level
+        } else {
+            yaw * aim.dir
+        };
+        // Step the flight: speed ramps to its maximum, the bullet ends at
+        // its life, its distance or the ground.
+        const DT: f32 = 1.0 / 120.0;
+        let mut at = p;
+        let mut path = vec![(0.0f32, p)];
+        let mut travelled = 0.0;
+        let mut t = 0.0;
+        let mut ended = life;
+        while t < life {
+            let speed = if f.accel_time > 0.0 {
+                f.speed + (f.speed_max - f.speed) * (t / f.accel_time).min(1.0)
+            } else {
+                f.speed
+            };
+            if speed <= 0.0 {
+                break;
+            }
+            let step = speed * DT;
+            let next = at + dir * step;
+            t += DT;
+            travelled += step;
+            if next.y <= 0.0 && dir.y < 0.0 {
+                at = Vec3::new(next.x, 0.0, next.z);
+                path.push((t, at));
+                ended = t;
+                break;
+            }
+            at = next;
+            path.push((t, at));
+            if f.dist > 0.0 && travelled >= f.dist {
+                ended = t;
+                break;
+            }
+        }
+        let position = |when: f32| {
+            path.iter()
+                .rev()
+                .find(|(t, _)| *t <= when)
+                .map_or(p, |(_, at)| *at)
+        };
+        // Explosions linger a moment so short ones can be seen; projectiles
+        // are gone when they land.
+        let moving = f.speed > 0.0 || f.speed_max > 0.0;
+        let linger = if moving { 0.0 } else { LINGER };
+        if !harmless && age <= ended + linger {
+            let grown = if f.spread_time > 0.0 && node.radius_max > node.radius {
+                node.radius + (node.radius_max - node.radius) * (age / f.spread_time).min(1.0)
+            } else {
+                node_radius(node)
+            };
+            out.push(Blast {
+                center: position(age),
+                radius: grown,
+                color: element_color(node.element),
+                alpha: if age <= ended {
+                    1.0
+                } else {
+                    1.0 - (age - ended) / linger
+                },
+                from: moving.then_some(p),
+            });
+        }
+        for (via, child) in &children {
+            match via {
+                BulletChild::OnHit => {
+                    fly(
+                        tree,
+                        *child,
+                        at,
+                        Aim { dir, ..aim },
+                        age - ended,
+                        depth + 1,
+                        out,
+                    );
+                }
+                BulletChild::Along => {
+                    let every = if f.interval > 0.0 { f.interval } else { 0.1 };
+                    let mut when = every;
+                    while when <= ended.min(age) && out.len() <= 400 {
+                        fly(
+                            tree,
+                            *child,
+                            position(when),
+                            Aim { dir, ..aim },
+                            age - when,
+                            depth + 1,
+                            out,
+                        );
+                        when += every;
+                    }
+                }
+            }
+        }
     }
 }
 
@@ -611,7 +784,7 @@ impl Catalog {
 
 #[cfg(test)]
 mod tests {
-    use super::animation_id;
+    use super::*;
 
     #[test]
     fn ids() {
@@ -619,5 +792,97 @@ mod tests {
         assert_eq!(animation_id("a000_003000.hkx"), Some(3000));
         assert_eq!(animation_id("a001_020000.hkx"), Some(1_020_000));
         assert_eq!(animation_id("Skeleton.HKX"), None);
+    }
+
+    fn node(
+        bullet: i32,
+        via: Option<veyveytool_params::BulletChild>,
+        parent: Option<usize>,
+        radius: f32,
+        flight: veyveytool_params::Flight,
+    ) -> veyveytool_params::BulletNode {
+        veyveytool_params::BulletNode {
+            bullet,
+            via,
+            parent,
+            atk: Some(bullet),
+            hits: vec![Hit {
+                radius: 0.45,
+                dmy1: -1,
+                dmy2: -1,
+            }],
+            radius,
+            radius_max: 0.0,
+            flight,
+            element: Some(veyveytool_params::Element::Holy),
+        }
+    }
+
+    #[test]
+    fn bullets_fly_land_and_explode_where_they_land() {
+        use veyveytool_params::{BulletChild, Flight};
+        // Fired straight down from 2 m at 150 m/s: lands almost at once and
+        // explodes there (3.5 m) for its life.
+        let tree = [
+            node(
+                1,
+                None,
+                None,
+                1.2,
+                Flight {
+                    life: 8.0,
+                    speed: 150.0,
+                    pitch: -90.0,
+                    ..Flight::default()
+                },
+            ),
+            node(
+                2,
+                Some(BulletChild::OnHit),
+                Some(0),
+                3.5,
+                Flight {
+                    life: 0.5,
+                    ..Flight::default()
+                },
+            ),
+        ];
+        let aim = Aim {
+            dir: Vec3::NEG_Z,
+            facing: Vec3::NEG_Z,
+        };
+        let fired = Vec3::new(1.0, 2.0, -1.0);
+        let mut out = Vec::new();
+        fly(&tree, 0, fired, aim, 0.2, 0, &mut out);
+        assert_eq!(out.len(), 1);
+        assert_eq!(out[0].radius, 3.5);
+        assert!(out[0].center.y.abs() < 1e-4);
+        assert!((out[0].center.x - 1.0).abs() < 1e-3);
+        assert_eq!(out[0].color, [255, 200, 80]);
+        // Gone (and faded) after its life and the linger.
+        out.clear();
+        fly(&tree, 0, fired, aim, 1.0, 0, &mut out);
+        assert!(out.is_empty());
+        // A ring of 4 level bullets at 10 m/s for 0.5 s ends 5 m out.
+        let ring = [node(
+            3,
+            None,
+            None,
+            0.7,
+            Flight {
+                life: 0.5,
+                speed: 10.0,
+                count: 4,
+                angle_step: 90.0,
+                ..Flight::default()
+            },
+        )];
+        out.clear();
+        fly(&ring, 0, Vec3::new(0.0, 1.0, 0.0), aim, 0.5, 0, &mut out);
+        assert_eq!(out.len(), 4);
+        for blast in &out {
+            let flat = Vec3::new(blast.center.x, 0.0, blast.center.z).length();
+            assert!((flat - 5.0).abs() < 0.2, "{flat}");
+        }
     }
 }

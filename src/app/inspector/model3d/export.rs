@@ -108,6 +108,7 @@ impl Desktop {
         overlay.background = hex3(SURFACE);
         overlay.accent = hex3(self.appearance.accent());
         overlay.hitboxes.clear();
+        overlay.blasts.clear();
         overlay.zones = zones;
         let bounds = v.bounds.borrow();
         let height = (480.0 * f32::from(bounds.size.height) / f32::from(bounds.size.width).max(1.0))

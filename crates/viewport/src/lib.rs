@@ -560,6 +560,8 @@ pub struct Overlay {
     /// Active attack hitboxes (DSAnimStudio-style): spheres or capsules
     /// between dummy polys.
     pub hitboxes: Vec<HitShape>,
+    /// Bullets in flight and their explosions.
+    pub blasts: Vec<Blast>,
     /// Where the selected act can be picked, drawn on the ground.
     pub zones: Vec<GroundZone>,
     /// Label the distance rings ("4 m") and each zone's distances.
@@ -589,6 +591,7 @@ impl Default for Overlay {
             grid: true,
             masks: Vec::new(),
             hitboxes: Vec::new(),
+            blasts: Vec::new(),
             zones: Vec::new(),
             distance_labels: false,
             angle_guides: false,
@@ -670,6 +673,20 @@ pub struct HitShape {
     pub color: [u8; 3],
     /// A projectile: also draw its launch direction (this many meters).
     pub launch: f32,
+}
+
+/// A bullet away from the body: a projectile in flight or an explosion,
+/// drawn as a translucent glowing sphere with its footprint on the ground.
+/// Positions are in the model's space, like the skeleton.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Blast {
+    pub center: Vec3,
+    pub radius: f32,
+    pub color: [u8; 3],
+    /// 0–1: fades out after the bullet is gone.
+    pub alpha: f32,
+    /// Where it was fired from (a projectile's trail).
+    pub from: Option<Vec3>,
 }
 
 pub struct Renderer {
@@ -921,6 +938,86 @@ impl Target<'_> {
                     _ => c + Vec3::new(0.0, a.cos(), a.sin()) * r,
                 };
                 self.line(vp, at(a0), at(a1), rgb, 1.0);
+            }
+        }
+    }
+
+    /// A filled sphere blended over the frame, brighter toward its rim like
+    /// an explosion's glow, hidden where the scene is in front of it.
+    fn glow_sphere(&mut self, vp: &Mat4, c: Vec3, r: f32, rgb: [u8; 3], alpha: f32) {
+        if r <= 0.0 || alpha <= 0.0 {
+            return;
+        }
+        let (w, h) = (self.w as f32, self.h as f32);
+        // Screen rectangle: the projected bounding box, or the whole screen
+        // when the sphere reaches behind the camera.
+        let mut rect = Some((f32::MAX, f32::MAX, f32::MIN, f32::MIN));
+        for i in 0..8 {
+            let corner = c + Vec3::new(
+                if i & 1 == 0 { -r } else { r },
+                if i & 2 == 0 { -r } else { r },
+                if i & 4 == 0 { -r } else { r },
+            );
+            match (self.project(vp, corner), rect.as_mut()) {
+                (Some(p), Some(b)) => {
+                    b.0 = b.0.min(p.x);
+                    b.1 = b.1.min(p.y);
+                    b.2 = b.2.max(p.x);
+                    b.3 = b.3.max(p.y);
+                }
+                _ => rect = None,
+            }
+        }
+        let (x0, y0, x1, y1) = rect.unwrap_or((0.0, 0.0, w, h));
+        let (x0, y0) = (x0.max(0.0) as usize, y0.max(0.0) as usize);
+        let (x1, y1) = (x1.min(w).ceil() as usize, y1.min(h).ceil() as usize);
+        if x0 >= x1 || y0 >= y1 {
+            return;
+        }
+        let inv = vp.inverse();
+        let unproject = |x: f32, y: f32, z: f32| {
+            let v = inv * Vec4::new(x / w * 2.0 - 1.0, 1.0 - y / h * 2.0, z, 1.0);
+            v.xyz() / v.w
+        };
+        let r2 = r * r;
+        for y in y0..y1 {
+            for x in x0..x1 {
+                let (px, py) = (x as f32 + 0.5, y as f32 + 0.5);
+                let o = unproject(px, py, 0.0);
+                let d = (unproject(px, py, 1.0) - o).normalize_or_zero();
+                let oc = o - c;
+                let b = oc.dot(d);
+                let disc = b * b - (oc.length_squared() - r2);
+                if disc <= 0.0 {
+                    continue;
+                }
+                let root = disc.sqrt();
+                if -b + root <= 0.0 {
+                    continue;
+                }
+                let (near, inside) = if -b - root > 0.0 {
+                    (-b - root, false)
+                } else {
+                    (-b + root, true)
+                };
+                let p = o + d * near;
+                let clip = *vp * p.extend(1.0);
+                let z = clip.z / clip.w;
+                let i = y * self.w + x;
+                let a = if inside {
+                    // Seen from inside: a faint veil.
+                    alpha * 0.1
+                } else if z < self.depth[i] {
+                    let edge = 1.0 - ((p - c) / r).dot(-d).abs();
+                    alpha * (0.16 + 0.6 * edge * edge)
+                } else {
+                    continue;
+                };
+                let px = &mut self.color[i * 4..i * 4 + 3];
+                for (k, dst) in px.iter_mut().enumerate() {
+                    let src = rgb[2 - k] as f32;
+                    *dst = (*dst as f32 + (src - *dst as f32) * a) as u8;
+                }
             }
         }
     }
@@ -1477,6 +1574,22 @@ impl Renderer {
                 if let Some(q) = b.get(i).or(b.first()) {
                     t.sphere(&vp, *q, hit.radius, hit.color);
                     t.capsule_sides(&vp, *p, *q, hit.radius, hit.color);
+                }
+            }
+        }
+        for blast in &overlay.blasts {
+            let c = (root * blast.center.extend(1.0)).xyz();
+            if let Some(from) = blast.from {
+                let a = (root * from.extend(1.0)).xyz();
+                t.line(&vp, a, c, shade(blast.color, 0.8), 1.0);
+            }
+            let r = blast.radius.max(0.08);
+            t.glow_sphere(&vp, c, r, blast.color, blast.alpha);
+            // Where it reaches the ground.
+            if c.y.abs() < r {
+                let ground = (r * r - c.y * c.y).sqrt();
+                if ground > 0.25 && blast.alpha > 0.5 {
+                    t.circle(&vp, Vec3::new(c.x, 0.0, c.z), ground, blast.color);
                 }
             }
         }

@@ -809,9 +809,32 @@ fn match_rank(name: &str, query: &str) -> Option<u8> {
 
 fn search<'a>(enemies: &'a [Enemy], query: &str) -> Vec<SearchMatch<'a>> {
     let query = query.trim().to_lowercase();
+    // A battle script used by one model only is that enemy's own AI; generic
+    // scripts (ER's 11000) are shared by many models. Among equal matches the
+    // encounter running its own script is the one people mean.
+    let mut users: BTreeMap<u32, BTreeSet<u32>> = BTreeMap::new();
+    for enemy in enemies {
+        for id in &enemy.battle_ids {
+            users.entry(*id).or_default().insert(enemy.chr);
+        }
+    }
+    let generic = |enemy: &Enemy| {
+        !enemy
+            .battle_ids
+            .iter()
+            .any(|id| users.get(id).is_some_and(|chrs| chrs.len() == 1))
+    };
+    let battle_id = query.parse::<u32>().ok();
     let mut hits: Vec<_> = enemies
         .iter()
         .filter_map(|enemy| {
+            if battle_id.is_some_and(|id| enemy.battle_ids.contains(&id)) {
+                return Some(SearchMatch {
+                    enemy,
+                    name: enemy.name(),
+                    rank: 0,
+                });
+            }
             let model = enemy.model();
             let (rank, _, name) = enemy
                 .names
@@ -838,6 +861,7 @@ fn search<'a>(enemies: &'a [Enemy], query: &str) -> Vec<SearchMatch<'a>> {
         (
             hit.rank,
             !hit.enemy.boss,
+            generic(hit.enemy),
             hit.name.len(),
             hit.name.clone(),
             hit.enemy.id,
@@ -1111,6 +1135,30 @@ mod encounter_tests {
         assert_eq!(margit.behavior_variation, Some(2130));
         assert_eq!(morgott.behavior_variation, Some(2135));
         assert_eq!(params.npc_variation(21300534), Some(2135));
+    }
+
+    #[test]
+    fn own_script_beats_generic_script_and_battle_ids_match() {
+        let row = |id: u32, chr: u32, name: &str, battle: u32| Enemy {
+            id,
+            chr,
+            names: vec![name.into()],
+            boss: true,
+            npc_param: None,
+            think_param: None,
+            behavior_variation: None,
+            battle_ids: vec![battle],
+        };
+        let rows = [
+            row(0, 2190, "Radagon of the Golden Order", 11000),
+            row(1, 2190, "Radagon of the Golden Order", 219000),
+            row(2, 3000, "Soldier", 11000),
+        ];
+        assert_eq!(search(&rows, "c2190")[0].enemy.id, 1);
+        assert_eq!(search(&rows, "radagon")[0].enemy.id, 1);
+        let hits = search(&rows, "219000");
+        assert_eq!(hits[0].enemy.id, 1);
+        assert_eq!(hits[0].rank, 0);
     }
 
     #[test]

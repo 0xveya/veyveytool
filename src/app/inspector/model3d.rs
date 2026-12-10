@@ -528,6 +528,7 @@ impl Desktop {
         // Hitboxes active at the playhead: attacks, projectiles and common
         // behaviors (TAE events -> BehaviorParam -> AtkParam / BulletParam).
         let mut hitboxes = Vec::new();
+        let mut blasts = Vec::new();
         let mut hit_label = None;
         if self.inspector.view3d.show_hitboxes {
             let events = data
@@ -536,11 +537,16 @@ impl Desktop {
                 .and_then(|t| anim_id.and_then(|id| t.animations.iter().find(|a| a.id == id)))
                 .map(|a| a.events.clone())
                 .unwrap_or_default();
-            let (shapes, labels) =
-                model.active_hits_for(&events, time, data.enemy.behavior_variation);
-            hitboxes = shapes;
-            if !labels.is_empty() {
-                hit_label = Some(labels.join(" · "));
+            let active = model.active_at(
+                &events,
+                anim.as_deref(),
+                time,
+                data.enemy.behavior_variation,
+            );
+            hitboxes = active.hitboxes;
+            blasts = active.blasts;
+            if !active.labels.is_empty() {
+                hit_label = Some(active.labels.join(" · "));
             }
         }
         // Where the act on screen can be picked: the act chosen in the fight
@@ -559,6 +565,7 @@ impl Desktop {
         }
         let scene = v.scene_generation;
         v.overlay.hitboxes = hitboxes;
+        v.overlay.blasts = blasts;
         v.overlay.zones = zones;
         v.overlay.player = Some((stand, angle));
         v.overlay.background = hex3(SURFACE);

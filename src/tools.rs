@@ -617,13 +617,14 @@ fn render_sheet(
     }
     times.sort_by(f32::total_cmp);
     for (i, time) in times.into_iter().enumerate() {
-        let (hitboxes, labels) =
-            model.active_hits_for(&events, time, data.enemy.behavior_variation);
+        let active = model.active_at(&events, Some(&anim), time, data.enemy.behavior_variation);
+        let (hitboxes, labels) = (active.hitboxes, active.labels);
         let overlay = Overlay {
             player: Some((3.0, 0.0)),
             rings: vec![2.0, 4.0, 6.0],
             masks: masks.clone(),
             hitboxes,
+            blasts: active.blasts,
             ..Overlay::default()
         };
         veyveytool_thumbnails::draw_frame(

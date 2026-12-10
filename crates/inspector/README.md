@@ -14,8 +14,12 @@ DSR, single-file archive reads for the rest via `veyveytool-unpacker`).
 - `model` (feature `viewer3d`): FLVER model, textures (TPFs, DS1 split
   binders, Elden Ring MATBINs), Havok skeleton or Dark Souls II morpheme rig,
   animation index, attack params and NpcParam display masks;
-  `Model::active_hits` gives the attack, projectile and common-behavior
-  hitboxes active at a moment.
+  `Model::active_at` gives the attack and common-behavior hitboxes active
+  at a moment, and simulates every bullet fired so far: from its dummy poly
+  at the event, fanned and pitched, flying at its speed until its life,
+  distance or the ground ends it, leaving bullets along its path and
+  exploding where it lands, growing over its spread time, colored by the
+  damage it deals.
 - Name tables: `data/ds2s.tsv` and `data/er.tsv` from the gubtool fork
   (GPL-3.0); `data/ds1r.tsv` and `data/ds3.tsv` are boss tables written for
   this project.
