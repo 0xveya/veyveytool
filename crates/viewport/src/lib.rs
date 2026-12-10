@@ -950,6 +950,7 @@ impl Renderer {
     /// (NDC z, `INFINITY` where empty) at this renderer's size. The grid,
     /// rings, stand-in player, bones, dummies and hitboxes are drawn on top
     /// with the same depth test, so the result matches the CPU path.
+    #[allow(clippy::too_many_arguments)]
     pub fn draw_over(
         &mut self,
         rig: &Rig,
