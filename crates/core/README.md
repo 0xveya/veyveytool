@@ -27,7 +27,9 @@ bindings and command catalog exposed here.
 - Act names, presets, custom workspaces, saved layouts and map instances are
   stored in `data.sqlite` through `veyveytool-storage`; their `load`/`save`
   calls block on the database, so frontends call them off the UI thread.
-- `desktop_hotkeys`: cross-game global hotkeys (built on `veyveytool-hotkeys`).
+- `desktop_hotkeys`: cross-game global hotkeys (built on `veyveytool-hotkeys`),
+  each with an optional controller gesture (`pad`, recognized by
+  `veyveytool-controller`; `pad_bindings` validates them).
 - `game`: the full upstream Gubtool API.
 
 ```rust,no_run

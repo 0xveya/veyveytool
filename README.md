@@ -6,7 +6,8 @@ reusable crates, so a fork can replace the UI:
 - [veyveytool-core](crates/core/README.md): game actions, catalogs, search, workspace
   state, act names, layout presets and persisted settings.
 - [veyveytool-workspaces](crates/workspaces): the pane layout tree, user-built
-  workspaces over any pane type, and compact `vey1:` share codes.
+  workspaces over any pane type, free-form canvas frames, and compact `vey1:`
+  share codes.
 - [veyveytool-hotkeys](crates/hotkeys): desktop detection and global hotkey
   registration for niri, Hyprland, KDE Plasma, GNOME and Windows.
 - [veyveytool-formats](crates/formats): DCX (deflate, pure-Rust Oodle Kraken
