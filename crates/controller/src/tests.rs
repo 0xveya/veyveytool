@@ -1,0 +1,247 @@
+use super::*;
+use Button::*;
+
+const PAD: DeviceId = DeviceId(1);
+const STEAM: DeviceId = DeviceId(2);
+
+struct Run {
+    r: Recognizer<&'static str>,
+    fired: Vec<(&'static str, u64)>,
+}
+
+impl Run {
+    fn new(bindings: &[(&'static str, Gesture)]) -> Self {
+        Self {
+            r: Recognizer::new(bindings.to_vec(), Timing::default()).unwrap(),
+            fired: Vec::new(),
+        }
+    }
+
+    fn send(&mut self, device: DeviceId, source: Source, button: Button, pressed: bool, ms: u64) {
+        let at = Duration::from_millis(ms);
+        for id in self.r.event(Event {
+            device,
+            source,
+            button,
+            pressed,
+            at,
+        }) {
+            self.fired.push((id, ms));
+        }
+    }
+
+    fn down(&mut self, button: Button, ms: u64) {
+        self.send(PAD, Source::Physical, button, true, ms);
+    }
+
+    fn up(&mut self, button: Button, ms: u64) {
+        self.send(PAD, Source::Physical, button, false, ms);
+    }
+
+    fn tap(&mut self, button: Button, ms: u64) {
+        self.down(button, ms);
+        self.up(button, ms + 40);
+    }
+
+    /// Advance time the way a caller would, by the recognizer's deadline.
+    fn wait(&mut self, ms: u64) {
+        let until = Duration::from_millis(ms);
+        while let Some(deadline) = self.r.next_deadline().filter(|d| *d <= until) {
+            for id in self.r.tick(deadline) {
+                self.fired.push((id, deadline.as_millis() as u64));
+            }
+        }
+        for id in self.r.tick(until) {
+            self.fired.push((id, ms));
+        }
+    }
+
+    fn ids(&self) -> Vec<&'static str> {
+        self.fired.iter().map(|(id, _)| *id).collect()
+    }
+}
+
+#[test]
+fn chord_fires_once_while_held_and_rearms_after_a_release() {
+    let mut run = Run::new(&[("both", Gesture::chord(&[R1, R2]))]);
+    run.down(R1, 0);
+    run.down(R2, 30);
+    run.down(R2, 60); // key repeat
+    run.wait(1000);
+    assert_eq!(run.ids(), ["both"]);
+    run.up(R2, 1100);
+    run.down(R2, 1200);
+    assert_eq!(run.ids(), ["both", "both"]);
+}
+
+#[test]
+fn chord_buttons_may_arrive_slowly() {
+    let mut run = Run::new(&[("both", Gesture::chord(&[R1, R2]))]);
+    run.down(R1, 0);
+    run.down(R2, 900);
+    assert_eq!(run.fired, [("both", 900)]);
+}
+
+#[test]
+fn smaller_chord_waits_for_the_bigger_one() {
+    let bindings = [
+        ("r1", Gesture::chord(&[R1])),
+        ("both", Gesture::chord(&[R1, R2])),
+    ];
+    // R2 joins within the window: only the bigger chord.
+    let mut run = Run::new(&bindings);
+    run.down(R1, 0);
+    run.down(R2, 60);
+    run.wait(2000);
+    assert_eq!(run.ids(), ["both"]);
+    // R1 alone, held: fires once the window passes.
+    let mut run = Run::new(&bindings);
+    run.down(R1, 0);
+    run.wait(2000);
+    assert_eq!(run.fired, [("r1", 150)]);
+    // R1 tapped: fires on release, without waiting out the window.
+    let mut run = Run::new(&bindings);
+    run.tap(R1, 0);
+    assert_eq!(run.fired, [("r1", 40)]);
+}
+
+#[test]
+fn smaller_chord_still_fires_when_another_button_joins() {
+    let mut run = Run::new(&[
+        ("r1", Gesture::chord(&[R1])),
+        ("both", Gesture::chord(&[R1, R2])),
+    ]);
+    run.down(R1, 0);
+    run.down(L1, 50); // not part of any binding with R1
+    run.wait(2000);
+    assert_eq!(run.ids(), ["r1"]);
+}
+
+#[test]
+fn double_tap_sequence() {
+    let mut run = Run::new(&[("twice", Gesture::sequence(&[&[R1], &[R1]]))]);
+    run.tap(R1, 0);
+    run.tap(R1, 100); // fast: still two steps
+    assert_eq!(run.fired, [("twice", 100)]);
+    // Too slow: the first tap expired.
+    run.tap(R1, 1000);
+    run.tap(R1, 1500);
+    assert_eq!(run.ids(), ["twice"]);
+    run.tap(R1, 1700);
+    assert_eq!(run.ids(), ["twice", "twice"]);
+}
+
+#[test]
+fn single_waits_for_double_and_double_beats_single() {
+    let bindings = [
+        ("once", Gesture::chord(&[R1])),
+        ("twice", Gesture::sequence(&[&[R1], &[R1]])),
+    ];
+    let mut run = Run::new(&bindings);
+    run.tap(R1, 0);
+    run.tap(R1, 200);
+    run.wait(3000);
+    assert_eq!(run.ids(), ["twice"]);
+    let mut run = Run::new(&bindings);
+    run.tap(R1, 0);
+    assert!(run.fired.is_empty(), "waits for a second tap");
+    run.wait(3000);
+    assert_eq!(run.fired, [("once", 400)]);
+}
+
+#[test]
+fn sequence_with_a_chord_step() {
+    let mut run = Run::new(&[("menu", Gesture::sequence(&[&[Select], &[R1, R2]]))]);
+    run.tap(Select, 0);
+    run.down(R1, 200);
+    run.down(R2, 230);
+    assert_eq!(run.fired, [("menu", 230)]);
+}
+
+#[test]
+fn a_stray_press_starts_over_instead_of_blocking() {
+    let bindings = [
+        ("once", Gesture::chord(&[R1])),
+        ("twice", Gesture::sequence(&[&[R1], &[R1]])),
+        ("l1", Gesture::chord(&[L1])),
+    ];
+    let mut run = Run::new(&bindings);
+    run.tap(R1, 0);
+    run.tap(L1, 100); // ends the R1 sequence: R1 fires, then L1
+    assert_eq!(run.ids(), ["once", "l1"]);
+    let mut run = Run::new(&[("twice", Gesture::sequence(&[&[R1], &[R1]]))]);
+    run.tap(South, 0);
+    run.tap(R1, 100);
+    run.tap(R1, 200);
+    assert_eq!(run.ids(), ["twice"]);
+}
+
+#[test]
+fn synthetic_input_never_triggers() {
+    let mut run = Run::new(&[("r1", Gesture::chord(&[R1]))]);
+    run.send(PAD, Source::Synthetic, R1, true, 0);
+    run.send(PAD, Source::Synthetic, R1, false, 40);
+    assert!(run.fired.is_empty());
+}
+
+#[test]
+fn a_mirroring_device_does_not_trigger_twice() {
+    let mut run = Run::new(&[("twice", Gesture::sequence(&[&[R1], &[R1]]))]);
+    // Steam Input repeats every physical event on its virtual pad.
+    for (ms, pressed) in [(0, true), (40, false), (120, true), (160, false)] {
+        run.send(PAD, Source::Physical, R1, pressed, ms);
+        run.send(STEAM, Source::Virtual, R1, pressed, ms + 2);
+    }
+    assert_eq!(run.ids(), ["twice"]);
+    // Between gestures either device may start the next one.
+    run.wait(2000);
+    for (ms, pressed) in [(2000, true), (2040, false), (2100, true), (2140, false)] {
+        run.send(STEAM, Source::Virtual, R1, pressed, ms);
+    }
+    assert_eq!(run.ids(), ["twice", "twice"]);
+}
+
+#[test]
+fn chords_need_one_device() {
+    let mut run = Run::new(&[("both", Gesture::chord(&[R1, R2]))]);
+    run.send(PAD, Source::Physical, R1, true, 0);
+    run.send(STEAM, Source::Virtual, R2, true, 10);
+    assert!(run.fired.is_empty());
+}
+
+#[test]
+fn invalid_bindings_are_refused() {
+    let r = Recognizer::new(
+        vec![
+            ("a", Gesture::chord(&[R1, R2])),
+            ("b", Gesture::chord(&[R2, R1])),
+        ],
+        Timing::default(),
+    );
+    assert_eq!(
+        r.err().unwrap().to_string(),
+        "bindings 1 and 2 both use R1+R2"
+    );
+    assert!(Recognizer::new(vec![("a", Gesture::chord(&[]))], Timing::default()).is_err());
+    assert!(Recognizer::new(vec![("a", Gesture::sequence(&[]))], Timing::default()).is_err());
+}
+
+#[test]
+fn deadlines_only_while_something_waits() {
+    let mut run = Run::new(&[
+        ("once", Gesture::chord(&[R1])),
+        ("twice", Gesture::sequence(&[&[R1], &[R1]])),
+    ]);
+    assert_eq!(run.r.next_deadline(), None);
+    run.tap(R1, 0);
+    assert_eq!(run.r.next_deadline(), Some(Duration::from_millis(400)));
+    run.wait(1000);
+    assert_eq!(run.r.next_deadline(), None);
+    assert_eq!(Gesture::sequence(&[&[Select], &[R1, R2]]).to_string(), "Select, R1+R2");
+}
+
+#[test]
+fn timing_round_trips_as_config() {
+    let text = serde_json::to_string(&Timing::default()).unwrap();
+    assert_eq!(serde_json::from_str::<Timing>(&text).unwrap(), Timing::default());
+}

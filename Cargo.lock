@@ -8394,6 +8394,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "veyveytool-controller"
+version = "0.1.0"
+dependencies = [
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "veyveytool-core"
 version = "0.1.0"
 dependencies = [

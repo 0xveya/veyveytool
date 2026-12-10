@@ -1,0 +1,13 @@
+[package]
+name = "veyveytool-controller"
+version = "0.1.0"
+edition = "2024"
+publish = false
+license = "GPL-3.0-or-later"
+description = "Controller chords (R1+R2) and sequences (R1 twice) recognized from normalized button events"
+
+[dependencies]
+serde = { version = "1", features = ["derive"] }
+
+[dev-dependencies]
+serde_json = "1"
