@@ -38,6 +38,9 @@ pub(in crate::app) struct View3d {
     last_input: Option<std::time::Instant>,
     focus: Option<FocusHandle>,
     show_hitboxes: bool,
+    /// Draw where the selected act can be picked (distance and angle) on
+    /// the ground.
+    show_zones: bool,
     /// Keep the enemy in frame while attacks move it.
     follow: bool,
     /// Where the viewport was last painted (window coordinates).
@@ -69,6 +72,7 @@ impl Default for View3d {
             last_input: None,
             focus: None,
             show_hitboxes: true,
+            show_zones: true,
             follow: true,
             bounds: Rc::new(RefCell::new(Bounds::default())),
         }
@@ -123,6 +127,7 @@ pub(in crate::app) enum View3dAction {
     Textures(bool),
     Quality(TextureQuality),
     Hitboxes(bool),
+    Zones(bool),
     Effects(bool),
     Follow(bool),
     Rings(bool),
@@ -379,6 +384,7 @@ impl Desktop {
                 self.save_viewer_settings(cx);
             }
             View3dAction::Hitboxes(on) => v.show_hitboxes = on,
+            View3dAction::Zones(on) => v.show_zones = on,
             View3dAction::Effects(on) => v.overlay.effects = on,
             View3dAction::Follow(on) => v.follow = on,
             View3dAction::Rings(on) => {
@@ -485,6 +491,40 @@ impl Desktop {
                 hit_label = Some(labels.join(" · "));
             }
         }
+        // Where the act on screen can be picked: the act chosen in the fight
+        // tree, else the one whose attack is playing. Only from a tree that
+        // is already built (it is never built here).
+        let mut zones = Vec::new();
+        if self.inspector.view3d.show_zones
+            && let Some((_, Some(tree))) = &self.inspector.tree_cache
+        {
+            let act = self.inspector.tree_focus.or_else(|| {
+                anim_id
+                    .and_then(|id| u32::try_from(id % 1_000_000).ok())
+                    .and_then(|anim| tree.act_for_animation(anim))
+            });
+            if let Some(act) = act {
+                let reach = self
+                    .inspector
+                    .view3d
+                    .overlay
+                    .rings
+                    .last()
+                    .copied()
+                    .unwrap_or(8.0);
+                zones = tree
+                    .zones(act)
+                    .into_iter()
+                    .map(|z| veyveytool_inspector::model::GroundZone {
+                        from: z.from,
+                        to: z.to.unwrap_or_else(|| reach.max(z.from + 4.0)),
+                        start: z.start,
+                        end: z.end,
+                        strength: z.chance as f32,
+                    })
+                    .collect();
+            }
+        }
         let stand = self.inspector.stand;
         let angle = self.inspector.angle;
         let v = &mut self.inspector.view3d;
@@ -498,6 +538,7 @@ impl Desktop {
         }
         let scene = v.scene_generation;
         v.overlay.hitboxes = hitboxes;
+        v.overlay.zones = zones;
         v.overlay.player = Some((stand, angle));
         v.overlay.background = hex3(SURFACE);
         v.overlay.line = hex3(0x3a3f4a);

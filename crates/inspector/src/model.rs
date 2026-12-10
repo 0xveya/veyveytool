@@ -47,7 +47,7 @@ struct AnimFile {
 }
 
 pub use veyveytool_params::{Behavior, GameParams, Hit};
-pub use veyveytool_viewport::HitShape;
+pub use veyveytool_viewport::{GroundZone, HitShape};
 
 pub struct Model {
     pub rig: Rig,
@@ -177,28 +177,59 @@ impl Model {
                 }
                 Some(Behavior::Bullet(bullet)) => {
                     let spawn = e.param_i32(0).unwrap_or(-1) as i16;
-                    let (atk, hits) = params.bullet_hits(bullet);
-                    labels.push(format!(
-                        "bullet {bullet}{}",
-                        atk.map(|a| format!(" → {a}")).unwrap_or_default()
-                    ));
-                    let radius = hits.iter().map(|h| h.radius).fold(0.3f32, f32::max);
-                    if spawn >= 0 {
-                        shapes.push(HitShape {
-                            radius,
-                            dmy1: spawn,
-                            dmy2: -1,
-                            color: [255, 176, 32],
-                            // The line grows as it flies off the spawn point.
-                            launch: 1.0 + 12.0 * (time - e.start).max(0.0),
-                        });
+                    // The bullet and the bullets it creates: explosions where
+                    // it lands (HitBulletID) and ones along its flight.
+                    let tree = params.bullet_tree(bullet);
+                    let flight = 1.0 + 12.0 * (time - e.start).max(0.0);
+                    for node in &tree {
+                        let how = match node.via {
+                            None => "bullet",
+                            Some(veyveytool_params::BulletChild::OnHit) => "  then on impact",
+                            Some(veyveytool_params::BulletChild::Along) => "  along its path",
+                        };
+                        // The bullet's own volume decides its reach; the
+                        // attack row's spheres are often placeholders.
+                        let radius = node
+                            .radius
+                            .max(node.radius_max)
+                            .max(node.hits.iter().map(|h| h.radius).fold(0.0f32, f32::max));
+                        labels.push(format!(
+                            "{how} {}{}{}",
+                            node.bullet,
+                            node.atk.map(|a| format!(" → {a}")).unwrap_or_default(),
+                            if radius > 0.0 {
+                                format!(" (r {radius:.1})")
+                            } else {
+                                String::new()
+                            }
+                        ));
+                        // Hits that name their own dummy polys (explosions on the body).
+                        shapes.extend(
+                            node.hits
+                                .iter()
+                                .filter(|h| h.dmy1 > 0)
+                                .map(|h| shape(h, [255, 176, 32], 0.0)),
+                        );
+                        if spawn < 0 {
+                            continue;
+                        }
+                        let color = match node.via {
+                            None => [255, 176, 32],
+                            // Where it lands depends on the flight; shown at
+                            // the bullet's current point (approximate).
+                            Some(_) => [255, 110, 40],
+                        };
+                        if node.via.is_none() || radius > 0.0 {
+                            shapes.push(HitShape {
+                                radius: radius.max(0.3),
+                                dmy1: spawn,
+                                dmy2: -1,
+                                color,
+                                // The line grows as it flies off the spawn point.
+                                launch: flight,
+                            });
+                        }
                     }
-                    // Hits that name their own dummy polys (explosions on the body).
-                    shapes.extend(
-                        hits.iter()
-                            .filter(|h| h.dmy1 > 0)
-                            .map(|h| shape(h, [255, 176, 32], 0.0)),
-                    );
                 }
                 _ => {}
             }

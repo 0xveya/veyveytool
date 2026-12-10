@@ -17,7 +17,7 @@ pub mod expr;
 pub mod human;
 mod tree;
 
-pub use tree::{ActNode, Combo, ComboRange, Phase, Range, Side, State, Tree};
+pub use tree::{ActNode, Combo, ComboRange, Phase, Range, Side, State, Tree, Zone};
 
 use eval::{Interp, Val};
 use serde::Serialize;

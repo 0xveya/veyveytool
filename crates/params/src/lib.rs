@@ -203,6 +203,29 @@ pub fn decrypt_regulation(data: &[u8], layout: Layout) -> Result<Vec<u8>> {
     Ok(out)
 }
 
+/// How a child bullet comes from its parent.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum BulletChild {
+    /// Spawned where the parent hits or expires (explosions).
+    OnHit,
+    /// Spawned repeatedly along the parent's flight.
+    Along,
+}
+
+/// One bullet of a [`GameParams::bullet_tree`].
+#[derive(Clone, Debug)]
+pub struct BulletNode {
+    pub bullet: i32,
+    /// How it was reached; `None` for the bullet the animation fires.
+    pub via: Option<BulletChild>,
+    pub atk: Option<i32>,
+    pub hits: Vec<Hit>,
+    /// The bullet's own hit radius and the radius it grows to (Elden Ring:
+    /// BulletParam `hitRadius` / `hitRadiusMax`; 0 when unknown).
+    pub radius: f32,
+    pub radius_max: f32,
+}
+
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Hit {
     pub radius: f32,
@@ -262,7 +285,11 @@ impl GameParams {
             atk: find("atkparam_npc.param")?.context("no AtkParam_Npc in the parameters")?,
             behavior: find("behaviorparam.param")?.context("no BehaviorParam in the parameters")?,
             npc: find("npcparam.param")?,
-            bullet: find("bulletparam.param")?,
+            // Elden Ring names it Bullet.param; the older games BulletParam.param.
+            bullet: match find("bulletparam.param")? {
+                Some(bullet) => Some(bullet),
+                None => find("bullet.param")?,
+            },
             think: find("npcthinkparam.param")?,
         })
     }
@@ -393,6 +420,94 @@ impl GameParams {
         let atk = i32_at(row, 0).filter(|a| *a > 0);
         let hits = atk.map(|a| self.hits_any(a)).unwrap_or_default();
         (atk, hits)
+    }
+
+    /// BulletParam row ids, for diagnostics.
+    pub fn bullet_ids(&self) -> Vec<i32> {
+        self.bullet
+            .as_ref()
+            .map(|b| b.ids().to_vec())
+            .unwrap_or_default()
+    }
+
+    /// A BulletParam row's raw bytes, for diagnostics.
+    pub fn bullet_row(&self, bullet: i32) -> Option<&[u8]> {
+        self.bullet.as_ref().and_then(|b| b.row(bullet))
+    }
+
+    /// Bullets this bullet creates (Elden Ring only, where the offsets are
+    /// checked against Paramdex's `BULLET_PARAM_ST`, row size 0x110):
+    /// `HitBulletID` (spawned where it hits or runs out, usually the
+    /// explosion) and `intervalCreateBulletId` (spawned along its flight).
+    pub fn bullet_children(&self, bullet: i32) -> Vec<(BulletChild, i32)> {
+        const HIT_BULLET: usize = 0x68;
+        const INTERVAL_BULLET: usize = 0xAC;
+        const ROW_SIZE: usize = 0x110;
+        if self.layout != Layout::Er {
+            return Vec::new();
+        }
+        let Some(row) = self.bullet.as_ref().and_then(|b| b.row(bullet)) else {
+            return Vec::new();
+        };
+        if row.len() != ROW_SIZE {
+            return Vec::new();
+        }
+        [
+            (BulletChild::OnHit, HIT_BULLET),
+            (BulletChild::Along, INTERVAL_BULLET),
+        ]
+        .into_iter()
+        .filter_map(|(kind, at)| {
+            i32_at(row, at)
+                .filter(|id| *id > 0 && *id != bullet)
+                .map(|id| (kind, id))
+        })
+        .collect()
+    }
+
+    /// A bullet's own `hitRadius` and `hitRadiusMax` (Elden Ring, same
+    /// checked layout as [`Self::bullet_children`]); zeros elsewhere.
+    pub fn bullet_radius(&self, bullet: i32) -> (f32, f32) {
+        if self.layout != Layout::Er {
+            return (0.0, 0.0);
+        }
+        let Some(row) = self.bullet_row(bullet).filter(|r| r.len() == 0x110) else {
+            return (0.0, 0.0);
+        };
+        let get = |at| {
+            f32_at(row, at)
+                .filter(|v| v.is_finite() && *v > 0.0)
+                .unwrap_or(0.0)
+        };
+        (get(0x44), get(0x48))
+    }
+
+    /// A bullet and everything it leads to (child bullets, a few levels
+    /// deep), each with the attack it hits with and that attack's hits.
+    pub fn bullet_tree(&self, bullet: i32) -> Vec<BulletNode> {
+        let mut out = Vec::new();
+        let mut queue = vec![(None, bullet, 0usize)];
+        while let Some((via, id, depth)) = queue.pop() {
+            if out.iter().any(|n: &BulletNode| n.bullet == id) || out.len() >= 16 {
+                continue;
+            }
+            let (atk, hits) = self.bullet_hits(id);
+            let (radius, radius_max) = self.bullet_radius(id);
+            out.push(BulletNode {
+                bullet: id,
+                via,
+                atk,
+                hits,
+                radius,
+                radius_max,
+            });
+            if depth < 4 {
+                for (kind, child) in self.bullet_children(id) {
+                    queue.push((Some(kind), child, depth + 1));
+                }
+            }
+        }
+        out
     }
 
     /// Hits of an AtkParam_Npc row including those without dummy polys.

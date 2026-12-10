@@ -54,6 +54,72 @@ pub struct Tree {
     pub incomplete: bool,
 }
 
+/// Where an act can be picked: a distance band within an angle span around
+/// the boss, and the chance of picking it there.
+#[derive(Clone, Debug, PartialEq, Serialize)]
+pub struct Zone {
+    /// Meters; `to = None` for "and beyond".
+    pub from: f32,
+    pub to: Option<f32>,
+    /// Degrees clockwise from the boss's front, `start..end` (may wrap).
+    pub start: f32,
+    pub end: f32,
+    pub chance: f64,
+}
+
+impl Tree {
+    /// Every place `act` can be picked, across states and HP phases (the same
+    /// band and span keeps its highest chance).
+    pub fn zones(&self, act: u32) -> Vec<Zone> {
+        let mut out: Vec<Zone> = Vec::new();
+        for phase in self.states.iter().flat_map(|s| &s.phases) {
+            for side in &phase.sides {
+                for range in &side.ranges {
+                    let Some(chance) = range
+                        .acts
+                        .iter()
+                        .find(|(a, _)| *a == act)
+                        .map(|(_, c)| *c)
+                        .filter(|c| *c > 0.0)
+                    else {
+                        continue;
+                    };
+                    for &(start, end) in &side.spans {
+                        let zone = Zone {
+                            from: range.from,
+                            to: range.to,
+                            start,
+                            end,
+                            chance,
+                        };
+                        match out.iter_mut().find(|z| {
+                            z.from == zone.from
+                                && z.to == zone.to
+                                && z.start == zone.start
+                                && z.end == zone.end
+                        }) {
+                            Some(existing) => existing.chance = existing.chance.max(chance),
+                            None => out.push(zone),
+                        }
+                    }
+                }
+            }
+        }
+        out
+    }
+
+    /// The act whose plan plays animation `anim` (the first, if several).
+    pub fn act_for_animation(&self, anim: u32) -> Option<u32> {
+        self.acts.iter().find_map(|(act, node)| {
+            node.plan
+                .iter()
+                .flat_map(|o| &o.steps)
+                .any(|s| s.animation() == Some(anim))
+                .then_some(*act)
+        })
+    }
+}
+
 #[derive(Clone, Debug, Serialize)]
 pub struct State {
     /// The query (as in [`Situation::flags`]) and its answer, `None` for

@@ -42,6 +42,11 @@ impl Desktop {
                 View3dAction::Hitboxes(!v.show_hitboxes),
             ),
             (
+                "Act ranges",
+                v.show_zones,
+                View3dAction::Zones(!v.show_zones),
+            ),
+            (
                 "Effects",
                 v.overlay.effects,
                 View3dAction::Effects(!v.overlay.effects),

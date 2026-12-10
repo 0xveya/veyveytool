@@ -4,6 +4,18 @@ What changed, newest first. veyveytool uses [ZeroVer](https://0ver.org):
 versions stay `0.MINOR.PATCH`. Settings → Updates lists the individual commits
 since your build.
 
+## 0.2.17 — 2026-12-10
+
+### Added
+- The 3D boss view draws where the playing act can be picked: the distances
+  and angles from the boss's behavior tree are tinted on the ground with an
+  outline. Turn it off with "Act ranges" in the 3D view menu.
+
+### Fixed
+- Elden Ring projectiles and explosions now show their hitboxes. Their data
+  was never loaded, so spells, thrown weapons and blasts had no AoE sphere;
+  follow-up explosions (on impact or along the path) show too.
+
 ## 0.2.16 — 2026-12-10
 
 ### Changed

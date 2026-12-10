@@ -14,7 +14,8 @@ The fight as a player sees it, from a decompiled battle script:
   sweeping HP, angle and distance and merging situations that pick the same
   acts. Openers are skipped through the memory they set; phases kept as
   special effects become states; HP and distance cut-offs are bisected to
-  the script's exact values.
+  the script's exact values. `zones(act)` lists where an act can be picked
+  (distance and angle spans with their odds) for the ground overlay.
 - `combo`: Interrupt follow-ups when an act's watched effect appears (the
   tree lists them per state, by distance, chained).
 - `flowchart`: any function rewritten in plain English for the Function flow view.

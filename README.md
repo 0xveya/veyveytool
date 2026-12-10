@@ -253,6 +253,8 @@ folders** adds others (Lutris, standalone) and picks which copy each game uses.
   large preview whose ▶ plays it, and hovering any thumbnail loops the attack.
   Drag to pan, Ctrl+scroll to zoom at the pointer, and the ◎ button, **F** or a
   double-click fits the graph; the tree opens at 100%.
+  While an act plays, the 3D view tints the ground where the boss can pick
+  it (distance and side); "Act ranges" in the 3D view menu turns this off.
 - **Function flow**: any function (Activate, Act01…, Interrupt) as boxes with
   yes/no branches in plain English ("you are 8 m or farther?", "Act 7 ·
   relative weight 80"), with the same pan, zoom and fit. **Code** groups the

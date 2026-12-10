@@ -560,6 +560,8 @@ pub struct Overlay {
     /// Active attack hitboxes (DSAnimStudio-style): spheres or capsules
     /// between dummy polys.
     pub hitboxes: Vec<HitShape>,
+    /// Where the selected act can be picked, drawn on the ground.
+    pub zones: Vec<GroundZone>,
     /// Mask groups (`#NN#` materials) to draw; unmasked meshes always draw.
     pub masks: Vec<u8>,
     pub textures: bool,
@@ -582,6 +584,7 @@ impl Default for Overlay {
             grid: true,
             masks: Vec::new(),
             hitboxes: Vec::new(),
+            zones: Vec::new(),
             textures: true,
             effects: false,
             background: [24, 26, 30],
@@ -589,6 +592,37 @@ impl Default for Overlay {
             accent: [240, 150, 60],
             line: [70, 76, 86],
         }
+    }
+}
+
+/// A ring sector on the ground around the enemy's start: distances `from..to`
+/// (meters) within the angles `start..end` (degrees clockwise from the
+/// enemy's front, may wrap). `strength` (0–1) tints it more.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct GroundZone {
+    pub from: f32,
+    pub to: f32,
+    pub start: f32,
+    pub end: f32,
+    pub strength: f32,
+}
+
+impl GroundZone {
+    /// Points along the sector's arc at `radius`, one every 5° or so.
+    fn arc(&self, radius: f32, y: f32) -> Vec<Vec3> {
+        let span = self.span();
+        let steps = (span / 5.0).ceil().max(1.0) as usize;
+        (0..=steps)
+            .map(|i| {
+                let p = player_position(radius, self.start + span * i as f32 / steps as f32);
+                Vec3::new(p.x, y, p.z)
+            })
+            .collect()
+    }
+
+    fn span(&self) -> f32 {
+        let span = (self.end - self.start).rem_euclid(360.0);
+        if span == 0.0 { 360.0 } else { span }
     }
 }
 
@@ -1006,6 +1040,29 @@ impl Renderer {
             color: &mut self.color,
             depth: &mut self.depth,
         };
+        // Act zones: a tint just below the ground (so grid lines stay on
+        // top), outlined after the rings.
+        for zone in &overlay.zones {
+            let k = 0.12 + 0.33 * zone.strength.clamp(0.0, 1.0);
+            let tint = [0, 1, 2].map(|i| {
+                let (bg, ac) = (overlay.background[i] as f32, overlay.accent[i] as f32);
+                (bg + (ac - bg) * k) as u8
+            });
+            let inner = zone.arc(zone.from.max(0.0), -0.01);
+            let outer = zone.arc(zone.to.max(zone.from + 0.1), -0.01);
+            for i in 0..inner.len().saturating_sub(1) {
+                for (a, b, c) in [
+                    (inner[i], outer[i], outer[i + 1]),
+                    (inner[i], outer[i + 1], inner[i + 1]),
+                ] {
+                    if let (Some(pa), Some(pb), Some(pc)) =
+                        (t.project(&vp, a), t.project(&vp, b), t.project(&vp, c))
+                    {
+                        t.triangle(pa, pb, pc, tint);
+                    }
+                }
+            }
+        }
         if overlay.grid {
             for i in -10..=10 {
                 let f = i as f32;
@@ -1032,6 +1089,24 @@ impl Renderer {
         }
         for r in &overlay.rings {
             t.circle(&vp, Vec3::ZERO, *r, shade(overlay.line, 1.8));
+        }
+        for zone in &overlay.zones {
+            let edge = shade(overlay.accent, 0.55 + 0.45 * zone.strength.clamp(0.0, 1.0));
+            let inner = zone.arc(zone.from.max(0.0), 0.0);
+            let outer = zone.arc(zone.to.max(zone.from + 0.1), 0.0);
+            for arc in [&inner, &outer] {
+                for pair in arc.windows(2) {
+                    t.line(&vp, pair[0], pair[1], edge, 0.0006);
+                }
+            }
+            if zone.span() < 360.0 {
+                for (a, b) in [
+                    (inner[0], outer[0]),
+                    (inner[inner.len() - 1], outer[outer.len() - 1]),
+                ] {
+                    t.line(&vp, a, b, edge, 0.0006);
+                }
+            }
         }
         if overlay.front_cone {
             let reach = overlay.rings.last().copied().unwrap_or(6.0);
