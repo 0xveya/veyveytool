@@ -25,6 +25,8 @@ pub struct Options {
     pub jobs: usize,
     /// List what would be written without writing.
     pub dry_run: bool,
+    /// Set to stop: workers finish the file they are writing and stop.
+    pub cancel: Option<std::sync::Arc<AtomicBool>>,
 }
 
 #[derive(Clone, Debug)]
@@ -43,6 +45,32 @@ pub struct Report {
     pub bytes: u64,
     pub unnamed: usize,
     pub failed: Vec<String>,
+    /// Stopped early through [`Options::cancel`].
+    pub cancelled: bool,
+}
+
+/// Create `output` and return its canonical path, refusing a folder inside
+/// the game directory. Every writer (bulk unpack and single-file extract)
+/// goes through this and [`write_file`].
+pub fn output_root(files: &GameFiles, output: &Path) -> Result<PathBuf> {
+    // Check before creating anything, through the deepest folder that exists.
+    let absolute = std::path::absolute(output)?;
+    let mut existing = absolute.as_path();
+    let mut rest = Vec::new();
+    while !existing.exists() {
+        rest.push(existing.file_name().context("output has no existing parent")?);
+        existing = existing.parent().context("output has no existing parent")?;
+    }
+    let mut planned = existing.canonicalize()?;
+    planned.extend(rest.iter().rev());
+    if let Ok(game) = files.dir.canonicalize() {
+        ensure!(
+            !planned.starts_with(&game),
+            "output must not be inside the game directory"
+        );
+    }
+    std::fs::create_dir_all(output).with_context(|| format!("create {}", output.display()))?;
+    Ok(output.canonicalize()?)
 }
 
 /// Turn a dictionary path into a relative output path, refusing anything
@@ -155,15 +183,13 @@ pub fn run(
     if options.dry_run {
         return Ok(report);
     }
-    std::fs::create_dir_all(output).with_context(|| format!("create {}", output.display()))?;
-    let root = output.canonicalize()?;
-    // Refuse to write into the game directory itself.
-    if let Ok(game) = files.dir.canonicalize() {
-        ensure!(
-            !root.starts_with(&game),
-            "output must not be inside the game directory"
-        );
-    }
+    let root = output_root(files, output)?;
+    let cancelled = || {
+        options
+            .cancel
+            .as_ref()
+            .is_some_and(|c| c.load(Ordering::Relaxed))
+    };
     let next = AtomicUsize::new(0);
     let done = AtomicUsize::new(0);
     let bytes = AtomicU64::new(0);
@@ -181,7 +207,7 @@ pub fn run(
             scope.spawn(|| {
                 let mut handles: Vec<Option<File>> =
                     (0..files.archives.len()).map(|_| None).collect();
-                while !stop.load(Ordering::Relaxed) {
+                while !stop.load(Ordering::Relaxed) && !cancelled() {
                     let i = next.fetch_add(1, Ordering::Relaxed);
                     let Some(job) = jobs.get(i) else { break };
                     let archive: &Archive = &files.archives[job.archive];
@@ -213,13 +239,16 @@ pub fn run(
         }
     });
     report.failed = failures.into_inner().expect("lock");
-    report.written = report.planned - report.failed.len();
+    report.cancelled = cancelled();
+    let finished = done.into_inner();
+    report.written = finished.saturating_sub(report.failed.len());
     report.bytes = bytes.into_inner();
     Ok(report)
 }
 
-/// Write via a temporary sibling so failures never leave partial files.
-fn write_file(root: &Path, rel: &Path, data: &[u8], replace: bool) -> Result<()> {
+/// Write `rel` under `root` (from [`output_root`]) via a temporary sibling,
+/// so failures never leave partial files and symlinks can't lead outside.
+pub fn write_file(root: &Path, rel: &Path, data: &[u8], replace: bool) -> Result<()> {
     let path = root.join(rel);
     let parent = path.parent().context("output without parent")?;
     std::fs::create_dir_all(parent)?;
@@ -261,5 +290,26 @@ mod tests {
         assert!(safe_relative("/chr/c1000.chrbnd.dcx").is_ok());
         assert!(safe_relative("/../etc/passwd").is_err());
         assert!(safe_relative("").is_err());
+    }
+
+    #[test]
+    fn writer_refuses_game_dir_and_symlink_escapes() {
+        let game = tempfile::tempdir().unwrap();
+        let files = GameFiles::from_archives(crate::GameKind::DarkSouls3, game.path(), Vec::new());
+        assert!(output_root(&files, &game.path().join("out/deeper")).is_err());
+        assert!(!game.path().join("out").exists(), "nothing created in the game dir");
+        let out = tempfile::tempdir().unwrap();
+        let root = output_root(&files, out.path()).unwrap();
+        write_file(&root, Path::new("chr/a.bin"), b"one", false).unwrap();
+        assert!(write_file(&root, Path::new("chr/a.bin"), b"two", false).is_err());
+        write_file(&root, Path::new("chr/a.bin"), b"two", true).unwrap();
+        assert_eq!(std::fs::read(root.join("chr/a.bin")).unwrap(), b"two");
+        #[cfg(unix)]
+        {
+            let elsewhere = tempfile::tempdir().unwrap();
+            std::os::unix::fs::symlink(elsewhere.path(), root.join("link")).unwrap();
+            assert!(write_file(&root, Path::new("link/x.bin"), b"x", false).is_err());
+            assert!(!elsewhere.path().join("x.bin").exists());
+        }
     }
 }

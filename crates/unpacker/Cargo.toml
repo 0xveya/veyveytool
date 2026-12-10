@@ -13,7 +13,7 @@ default = ["bundled-keys"]
 # with the .pem files it ships.
 bundled-keys = []
 # The `veyveytool unpack ...` command line.
-cli = ["dep:clap", "dep:serde_json"]
+cli = ["dep:clap", "dep:serde_json", "dep:ctrlc"]
 
 [dependencies]
 anyhow = "1"
@@ -25,6 +25,7 @@ base64 = "0.22"
 veyveytool-formats = { path = "../formats", default-features = false }
 clap = { version = "4.6", features = ["derive"], optional = true }
 serde_json = { version = "1", optional = true }
+ctrlc = { version = "3.4", optional = true }
 
 [dev-dependencies]
 tempfile = "3"

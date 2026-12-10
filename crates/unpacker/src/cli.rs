@@ -2,7 +2,7 @@
 use crate::{Archive, GameFiles, GameKind, KeySource, unpack};
 use anyhow::{Context, Result};
 use clap::{Args, Parser, Subcommand};
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 
 #[derive(Parser, Debug)]
 #[command(
@@ -165,7 +165,9 @@ pub fn run(command: Command) -> Result<()> {
             replace,
         } => {
             let files = open(&common)?;
-            std::fs::create_dir_all(&output)?;
+            // The same checked writer as `unpack`: not inside the game
+            // directory, no symlink escapes, no partial files.
+            let root = unpack::output_root(&files, &output)?;
             for path in paths {
                 let mut data = files.read(&path)?;
                 if decompress && veyveytool_formats::dcx::is_compressed(&data) {
@@ -176,12 +178,9 @@ pub fn run(command: Command) -> Result<()> {
                 if decompress && let Some(s) = rel.to_str().and_then(|s| s.strip_suffix(".dcx")) {
                     rel = PathBuf::from(s);
                 }
-                let target = output.join(&rel);
-                if target.exists() && !replace {
-                    anyhow::bail!("{} already exists (pass --replace)", target.display());
-                }
-                std::fs::create_dir_all(target.parent().unwrap_or(Path::new(".")))?;
-                std::fs::write(&target, &data)?;
+                let target = root.join(&rel);
+                unpack::write_file(&root, &rel, &data, replace)
+                    .with_context(|| target.display().to_string())?;
                 println!("{}\t{} bytes", target.display(), data.len());
             }
         }
@@ -197,6 +196,12 @@ pub fn run(command: Command) -> Result<()> {
             dry_run,
         } => {
             let files = open(&common)?;
+            // Ctrl+C stops after the files being written (no partial files).
+            let cancel = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+            {
+                let cancel = cancel.clone();
+                let _ = ctrlc::set_handler(move || cancel.store(true, std::sync::atomic::Ordering::Relaxed));
+            }
             let options = unpack::Options {
                 filters,
                 archives,
@@ -205,6 +210,7 @@ pub fn run(command: Command) -> Result<()> {
                 decompress,
                 jobs,
                 dry_run,
+                cancel: Some(cancel.clone()),
             };
             let plan = unpack::plan(&files, &options)?;
             let started = std::time::Instant::now();
@@ -228,8 +234,12 @@ pub fn run(command: Command) -> Result<()> {
                     "seconds": started.elapsed().as_secs_f64(),
                     "failed": report.failed.iter().take(20).collect::<Vec<_>>(),
                     "failed_count": report.failed.len(),
+                    "cancelled": report.cancelled,
                 }))?
             );
+            if report.cancelled {
+                anyhow::bail!("Stopped after {} of {} files", report.written, report.planned);
+            }
             if !report.failed.is_empty() {
                 anyhow::bail!("{} files failed", report.failed.len());
             }

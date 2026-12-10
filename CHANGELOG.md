@@ -4,6 +4,16 @@ What changed, newest first. veyveytool uses [ZeroVer](https://0ver.org):
 versions stay `0.MINOR.PATCH`. Settings → Updates lists the individual commits
 since your build.
 
+## 0.2.6 — 2026-12-10
+
+### Fixed
+- `veyveytool unpack extract` uses the same safe writer as `unpack`: it
+  refuses an output folder inside the game folder (without creating
+  anything there), can't be led outside the output folder by a symlink, and
+  never leaves half-written files.
+- Ctrl+C during `veyveytool unpack unpack` stops after the files being
+  written, reports how many were done and leaves no partial files.
+
 ## 0.2.5 — 2026-12-10
 
 ### Changed

@@ -7,8 +7,13 @@ Sekiro and Elden Ring without unpacking the game.
 - RSA-decrypted headers, AES-128 payload ranges, 32/64-bit path hashes.
 - `GameFiles`: single-file reads by game path (`/chr/c2240.anibnd.dcx`) for
   the inspector, `Archive` for raw entries, `unpack` for whole or filtered
-  extraction (parallel, refuses to write into the game folder).
-- `cli`: `veyveytool unpack inspect|list|extract|unpack`.
+  extraction (parallel, cancellable through `Options::cancel`).
+- One checked writer for every output: `unpack::output_root` refuses a folder
+  inside the game folder before creating anything, and `unpack::write_file`
+  refuses symlink escapes and writes through a temporary file, so failures
+  and cancellation never leave partial files.
+- `cli`: `veyveytool unpack inspect|list|extract|unpack`; Ctrl+C stops
+  `unpack` after the files being written.
 - Keys and filename dictionaries come from BinderKeys (Apache-2.0), bundled
   with feature `bundled-keys` (see `data/binder-keys`), or a checkout via
   `--keys`.
