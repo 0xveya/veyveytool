@@ -1,0 +1,103 @@
+# Changelog
+
+What changed, newest first. There are no versioned releases yet, so entries are
+grouped by date; Settings → Updates lists the individual commits since your
+build. Add a line here with every user-visible change.
+
+## 2026-12-10
+
+### Added
+- **Updates button** in the sidebar, like T3 Code's: Update available →
+  Updating… → Restart to update (click twice; your work is saved first), or
+  Update failed with the reason. Settings → Updates shows What's new with dates.
+- `veyveytool update check | install` updates from the command line.
+- Clear messages when an update check fails on a private repository (SSH key
+  refused, github.com not in known_hosts, no access, offline, password prompts,
+  locked ssh-agent, git missing). Release binaries report that updating them
+  isn't available yet, because no releases are published.
+- **3D view on the GPU** (Vulkan, Metal, DX12) with the CPU renderer as fallback;
+  the FPS counter shows which one draws. 1080p frames take about half the time
+  on a T1200 laptop and two thirds on an RTX 2060.
+- Drag pinned features and workspaces in the sidebar to reorder them (also in
+  the icon rail).
+
+### Changed
+- Clicking anywhere in a pane focuses it; panes are dragged by their grip.
+- Help and Diagnostics are plain lists without cards; Diagnostics shows the
+  build's commit, branch and remote.
+- Scrollbars show while the pointer is over a scroll area, with a brighter
+  thumb; the Settings scrollbar no longer hides under the cards.
+
+### Fixed
+- A `--locked` build failure on master (missing lockfile entry).
+
+## 2026-12-09
+
+### Added
+- **Settings → Updates**: checks the GitHub repository with your own git
+  credentials (works while it's private), lists the new commits, builds the
+  newest one in a separate checkout and swaps the binary, keeping
+  `veyveytool.old`.
+- **Notes render Markdown**: Preview / Edit in workspace notes and boss
+  strategy notes, with `[[links]]` shown by name. Notes save in the background
+  as you type (Saving… / Saved / Not saved), and closing waits for them.
+- Resident commands travel over Unix sockets / named pipes instead of
+  loopback TCP; a long command no longer blocks status checks.
+- Right-click a workspace in the sidebar to rename or delete it.
+- The event log shows whether it is recording.
+- Warp here for map bosses whose name matches one Travel warp (DS2's Prowling
+  Magus, Lud and Zallen).
+- READMEs for every crate.
+
+### Changed
+- Map labels no longer sit on pins or each other; crowded names appear when
+  zooming in.
+- Dark Souls II subroutine state groups read `x0`, `x1`, … instead of ten-digit ids.
+- Stat values are centered in their steppers; every shortcut hint reads `Ctrl+K`.
+- The 3D renderer allocates far less per frame (scratch arenas).
+
+### Fixed
+- Malformed game files are errors instead of crashes or huge allocations
+  (FLVER, PARAM, DCX, BND, BHD5, Havok skeletons with unusual bone order).
+- A forwarded command whose outcome is unknown is never retried.
+- `[[Margit]]` links the boss instead of Margit's Shackle; typos no longer link
+  unrelated items.
+- Leftover folders of uninstalled Steam games no longer show as errors.
+
+## 2026-12-06 – 2026-12-08
+
+- UI audit and polish: act thumbnails that animate on hover, readable behavior
+  trees (HP → angle → distance → acts) with pan/zoom/fit, plain-English Function
+  flow, Lua highlighting and export, symbol renaming, Copy GIF, game folders for
+  every Steam copy plus manual folders, separate entries for bosses sharing a
+  model (Margit and Morgott), floating 3D controls with a navigation gizmo,
+  selectable texture quality, background rendering, visible feedback for actions.
+- Stable Rust instead of nightly.
+- DS1 boss warps stand in front of the fog gates.
+
+## 2026-12-04
+
+- **Bosses & AI**: decompiled AI (Lua 5.0 and Dark Souls II ezstate) as move
+  trees and flowcharts, act odds by distance, angle and HP, combo follow-ups,
+  attack timelines from TAE events, strategy notes, and a textured 3D model
+  posed by its animations with hitboxes, projectiles and a stand-in player.
+- Reading straight from installed games: DSR loose files and the encrypted
+  archives of DS2, DS3, Sekiro and Elden Ring (a Rust port of nuxe), FLVER,
+  Havok, morpheme, TPF/DDS, PARAM and regulation readers.
+- `veyveytool inspect` (`--check`, `--tree`, `--render`, `--extract`) and
+  `veyveytool unpack`.
+- Practice can lock on by itself through a virtual gamepad.
+- The sidebar collapses to an icon rail; Ctrl+Space fullscreens a pane.
+
+## 2026-12-01
+
+- Maps with progress tracking and note links, custom workspaces (tiled or
+  canvas), saved layouts and share codes, cross-desktop global hotkeys, the
+  `veyveytool agent` CLI, and a desktop entry and icon.
+
+## 2026-11-22 – 2026-11-30
+
+- The desktop workspace, first in Iced, then GPUI: practice controls from the
+  gubtool catalog, Dark Souls Remastered practice workflows, draggable and
+  detachable panes, fuzzy search with jump history, keyboard shortcuts, and a
+  UI-independent core.

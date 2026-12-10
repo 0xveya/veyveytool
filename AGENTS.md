@@ -17,3 +17,7 @@ Use a combination of computer use and the `veyveytool agent` CLI. Don't rely on 
   - input: `focus <game>`, `key <game> <key> [s] ...`, `pad <button> [s] ...` (virtual gamepad; works where the compositor drops virtual keyboards)
   - `batch FILE|-` runs several steps in one process (a new virtual gamepad needs ~4 s before the game sees it, so keep pad steps in one batch).
 - Typical loop: drive the UI with clicks, confirm the effect with `agent state`/`progress`, and take a screenshot of the result. Report what was verified live and what was only unit-tested.
+
+## Changelog
+
+Every user-visible change gets a line in `CHANGELOG.md` under today's date (Added / Changed / Fixed), in the same jj change as the code. Write it for players, not for developers.

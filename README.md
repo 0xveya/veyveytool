@@ -556,6 +556,8 @@ closes.
 
 ## Updates
 
+What changed is in [`CHANGELOG.md`](CHANGELOG.md).
+
 Settings → **Updates** shows the commit this build came from and checks the
 GitHub repository for a newer one with your own git credentials, so it works
 while the repository is private. **Check for updates** lists the new commits;
