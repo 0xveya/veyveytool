@@ -47,6 +47,8 @@ reusable crates, so a fork can replace the UI:
   sockets and named pipes, with framing, size limits and deadlines.
 - [veyveytool-update](crates/update/README.md): update checks against the git
   remote (private repositories included) and source updates with a backup.
+- [veyveytool-gpu](crates/gpu/README.md): the 3D view's mesh pass on the GPU
+  (wgpu), with the CPU renderer as fallback.
 - [veyveytool-arena](crates/arena/README.md) and
   [veyveytool-arena-macros](crates/arena-macros/README.md): page-backed scratch
   arenas on stable Rust and the `#[scratch]` attribute for per-frame temporaries.

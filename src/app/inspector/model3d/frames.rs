@@ -58,6 +58,19 @@ impl Default for Pipeline {
             .name("viewport".into())
             .spawn(move || {
                 let mut renderer = Renderer::new(16, 16);
+                // The GPU mesh pass when a device is available (set
+                // VEYVEYTOOL_RENDERER=cpu to force the CPU renderer).
+                let mut gpu = (std::env::var("VEYVEYTOOL_RENDERER").as_deref() != Ok("cpu"))
+                    .then(|| match veyveytool_gpu::Gpu::new() {
+                        Ok(gpu) => Some(gpu),
+                        Err(error) => {
+                            eprintln!(
+                                "3D view: GPU unavailable, using the CPU renderer: {error:#}"
+                            );
+                            None
+                        }
+                    })
+                    .flatten();
                 let mut render_ms = 0.0f32;
                 let mut scale = 1.0f32;
                 loop {
@@ -100,7 +113,44 @@ impl Default for Pipeline {
                     } else {
                         key.camera
                     };
-                    renderer.draw(&request.model.rig, &bones, root, &camera, &key.overlay);
+                    let rig = &request.model.rig;
+                    let gpu_pass = gpu.as_mut().map(|gpu| {
+                        gpu.meshes(
+                            rig,
+                            &bones,
+                            root,
+                            &camera,
+                            &key.overlay,
+                            renderer.width as u32,
+                            renderer.height as u32,
+                        )
+                    });
+                    GPU_ACTIVE.store(
+                        matches!(gpu_pass, Some(Ok(_))),
+                        std::sync::atomic::Ordering::Relaxed,
+                    );
+                    match gpu_pass {
+                        Some(Ok((color, depth))) => {
+                            renderer.draw_over(
+                                rig,
+                                &bones,
+                                root,
+                                &camera,
+                                &key.overlay,
+                                &color,
+                                &depth,
+                            );
+                        }
+                        Some(Err(error)) => {
+                            // A lost device or failed frame: stay on the CPU from now on.
+                            eprintln!(
+                                "3D view: GPU frame failed, using the CPU renderer: {error:#}"
+                            );
+                            gpu = None;
+                            renderer.draw(rig, &bones, root, &camera, &key.overlay);
+                        }
+                        None => renderer.draw(rig, &bones, root, &camera, &key.overlay),
+                    }
                     let rendered = started.elapsed();
                     render_ms = if render_ms == 0.0 {
                         rendered.as_secs_f32() * 1000.0
@@ -170,6 +220,10 @@ impl Drop for Pipeline {
         self.close();
     }
 }
+
+/// Whether the frame worker's last frame used the GPU mesh pass.
+pub(super) static GPU_ACTIVE: std::sync::atomic::AtomicBool =
+    std::sync::atomic::AtomicBool::new(false);
 
 pub(super) struct Presentation {
     pub submitted: Option<Key>,

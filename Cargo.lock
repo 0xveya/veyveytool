@@ -7888,6 +7888,7 @@ dependencies = [
  "tokio",
  "veyveytool-core",
  "veyveytool-formats",
+ "veyveytool-gpu",
  "veyveytool-inspector",
  "veyveytool-labels",
  "veyveytool-notes",
@@ -7973,6 +7974,21 @@ dependencies = [
  "flate2",
  "oozextract",
  "ruzstd",
+]
+
+[[package]]
+name = "veyveytool-gpu"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "bytemuck",
+ "image",
+ "pollster",
+ "veyveytool-formats",
+ "veyveytool-havok",
+ "veyveytool-textures",
+ "veyveytool-viewport",
+ "wgpu",
 ]
 
 [[package]]

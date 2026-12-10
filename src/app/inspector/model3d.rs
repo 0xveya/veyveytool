@@ -643,8 +643,13 @@ impl Desktop {
                 |surface| {
                     surface.child(
                         muted(format!(
-                            "{:.0} FPS",
-                            self.inspector.view3d.presentation.borrow().fps()
+                            "{:.0} FPS · {}",
+                            self.inspector.view3d.presentation.borrow().fps(),
+                            if frames::GPU_ACTIVE.load(std::sync::atomic::Ordering::Relaxed) {
+                                "GPU"
+                            } else {
+                                "CPU"
+                            }
                         ))
                         .text_size(px(10.))
                         .absolute()
