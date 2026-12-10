@@ -4,6 +4,15 @@ What changed, newest first. veyveytool uses [ZeroVer](https://0ver.org):
 versions stay `0.MINOR.PATCH`. Settings → Updates lists the individual commits
 since your build.
 
+## 0.2.3 — 2026-12-10
+
+### Added
+- **Controller hotkeys**: every global hotkey can also run from a controller
+  button combination. In Settings → Global hotkeys, click the gamepad field
+  and press the buttons: together for a chord (R1+R2), one after another for a
+  sequence (R1, R1). They work while veyveytool is open, with or without Steam
+  Input, and veyveytool's own virtual gamepad never sets them off.
+
 ## 0.2.2 — 2026-12-10
 
 ### Added

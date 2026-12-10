@@ -44,5 +44,18 @@ let fired = r.event(Event {
 - `Recognizer::new` refuses empty bindings and two bindings with the same
   gesture.
 
-Not here yet: device backends (evdev, XInput/Windows.Gaming.Input, Steam
-Input), the settings UI and routing to commands.
+- **Reading controllers** (feature `listen`): `listen(bindings, timing, sender)`
+  reads every controller through gilrs (evdev on Linux, XInput and
+  Windows.Gaming.Input on Windows) on a background thread and sends
+  `Signal::Fired(id)`, raw `Signal::Event`s and `Signal::Failed`. Steam
+  Input's virtual pads (Valve's vendor id) are `Source::Virtual`; a pad whose
+  name contains "veyveytool" is `Source::Synthetic`. Dropping the `Listener`
+  stops it.
+- **Recording**: `Recorder` turns presses into a `Gesture` once every button
+  has been let go for `step_gap`, for binding fields.
+- **Text**: `Gesture` parses and prints `"Select, R1+R2"`; button names accept
+  common aliases (RB, LT, Cross, Back...).
+
+`cargo run -p veyveytool-controller --features listen --example watch -- "R1+R2"`
+prints what a controller sends and what it triggers. The desktop app uses this
+for controller hotkeys in Settings → Global hotkeys.

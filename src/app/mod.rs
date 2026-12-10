@@ -76,6 +76,7 @@ impl AssetSource for Assets {
                 "grip" => include_bytes!("../../assets/icons/grip.svg"),
                 "pan" => include_bytes!("../../assets/icons/pan.svg"),
                 "keyboard" => include_bytes!("../../assets/icons/keyboard.svg"),
+                "gamepad" => include_bytes!("../../assets/icons/gamepad.svg"),
                 "terminal" => include_bytes!("../../assets/icons/terminal.svg"),
                 "check" => include_bytes!("../../assets/icons/check.svg"),
                 "expand" => include_bytes!("../../assets/icons/expand.svg"),
@@ -403,6 +404,12 @@ pub(super) struct Desktop {
     capture_error: Option<(capture::Capture, String)>,
     canvas_offsets: HashMap<u64, f32>,
     column_resize: Option<canvas::ColumnResize>,
+    /// Reads controllers for controller hotkeys while the window is open.
+    pad_listener: Option<veyveytool_controller::Listener>,
+    /// Bumped on every listener restart so stale signals are dropped.
+    pad_generation: u64,
+    /// Recording a controller gesture into a hotkey row.
+    pad_recorder: Option<veyveytool_controller::Recorder>,
     canvas_pan: Option<canvas::CanvasPan>,
     /// Windows: global hotkeys are on (Apply) or paused (Remove).
     #[cfg_attr(not(windows), allow(dead_code))]
@@ -760,6 +767,9 @@ impl Desktop {
             capture_error: None,
             canvas_offsets: HashMap::new(),
             column_resize: None,
+            pad_listener: None,
+            pad_generation: 0,
+            pad_recorder: None,
             canvas_pan: None,
             hotkeys_active: true,
             #[cfg(windows)]
@@ -1576,6 +1586,7 @@ impl Desktop {
                         command,
                         value,
                         combo: String::new(),
+                        pad: String::new(),
                     });
                 let index = self.hotkeys.entries.len() - 1;
                 if let Err(error) = self.hotkeys.save() {
@@ -2559,6 +2570,7 @@ impl Desktop {
                 MouseButton::Left,
                 cx.listener(|this, _, _, cx| {
                     if this.capture.take().is_some() {
+                        this.pad_recorder = None;
                         cx.notify();
                     }
                 }),

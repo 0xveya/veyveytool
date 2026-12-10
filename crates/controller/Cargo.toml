@@ -6,8 +6,18 @@ publish = false
 license = "GPL-3.0-or-later"
 description = "Controller chords (R1+R2) and sequences (R1 twice) recognized from normalized button events"
 
+[features]
+# Read real controllers through gilrs (evdev on Linux, XInput and
+# Windows.Gaming.Input on Windows, IOKit on macOS).
+listen = ["dep:gilrs"]
+
 [dependencies]
+gilrs = { version = "0.11", optional = true }
 serde = { version = "1", features = ["derive"] }
 
 [dev-dependencies]
 serde_json = "1"
+
+[[example]]
+name = "watch"
+required-features = ["listen"]

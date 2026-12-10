@@ -6,6 +6,7 @@ use anyhow::Result;
 use gubtool_bindings::Game;
 use serde::{Deserialize, Serialize};
 use std::path::Path;
+pub use veyveytool_controller::{Gesture, Recorder, Timing as PadTiming};
 pub use veyveytool_hotkeys::{Binding, Desktop, combination, from_keystroke, open_settings};
 #[cfg(windows)]
 pub use veyveytool_hotkeys::{Listener, listen};
@@ -25,6 +26,10 @@ pub struct Hotkey {
     pub value: Option<String>,
     #[serde(default)]
     pub combo: String,
+    /// Controller gesture ("R1+R2", "R1, R1"), recognized while veyveytool
+    /// is open; empty for none.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub pad: String,
 }
 
 impl Hotkey {
@@ -152,6 +157,26 @@ impl Hotkeys {
             .collect()
     }
 
+    /// `(entry index, gesture)` for every hotkey with a valid controller
+    /// gesture, plus a message per invalid one.
+    pub fn pad_bindings(&self) -> (Vec<(usize, Gesture)>, Vec<String>) {
+        let mut bindings = Vec::new();
+        let mut problems = Vec::new();
+        for (index, hotkey) in self.entries.iter().enumerate() {
+            if hotkey.pad.trim().is_empty() {
+                continue;
+            }
+            match hotkey.pad.parse::<Gesture>() {
+                Ok(gesture) if bindings.iter().any(|(_, g)| *g == gesture) => {
+                    problems.push(format!("{} reuses {gesture}", hotkey.command))
+                }
+                Ok(gesture) => bindings.push((index, gesture)),
+                Err(error) => problems.push(format!("{}: {error}", hotkey.command)),
+            }
+        }
+        (bindings, problems)
+    }
+
     /// `combination<TAB>command` lines for manual desktop configuration.
     pub fn commands_text(&self, program: &Path) -> String {
         self.bindings(program)
@@ -222,6 +247,7 @@ mod tests {
                     command: "no-death".into(),
                     value: Some("toggle".into()),
                     combo: "Ctrl+Alt+F1".into(),
+                    pad: "R1+R2".into(),
                 },
                 Hotkey {
                     game: "elden-ring".into(),
@@ -229,6 +255,7 @@ mod tests {
                     command: "unbound".into(),
                     value: None,
                     combo: String::new(),
+                    pad: "R1+R2".into(),
                 },
             ],
             flash: true,
@@ -240,5 +267,8 @@ mod tests {
             "/bin/v command run --game dark-souls-3,elden-ring no-death toggle"
         );
         assert_eq!(all.entries[0].game(), Some(Game::EldenRing));
+        let (pads, problems) = all.pad_bindings();
+        assert_eq!(pads.len(), 1);
+        assert_eq!(problems, ["unbound reuses R1+R2"]);
     }
 }

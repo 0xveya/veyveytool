@@ -245,3 +245,59 @@ fn timing_round_trips_as_config() {
     let text = serde_json::to_string(&Timing::default()).unwrap();
     assert_eq!(serde_json::from_str::<Timing>(&text).unwrap(), Timing::default());
 }
+
+#[test]
+fn gestures_parse_from_text_and_back() {
+    let gesture: Gesture = "select, rb+RT".parse().unwrap();
+    assert_eq!(gesture, Gesture::sequence(&[&[Select], &[R1, R2]]));
+    assert_eq!(gesture.to_string(), "Select, R1+R2");
+    assert_eq!("Cross".parse::<Gesture>().unwrap().to_string(), "A");
+    assert!("R1+Z".parse::<Gesture>().unwrap_err().contains("\"Z\""));
+    assert!("".parse::<Gesture>().is_err());
+    assert!("R1,,R2".parse::<Gesture>().is_err());
+}
+
+fn record(recorder: &mut Recorder, button: Button, pressed: bool, ms: u64) {
+    recorder.event(Event {
+        device: PAD,
+        source: Source::Physical,
+        button,
+        pressed,
+        at: Duration::from_millis(ms),
+    });
+}
+
+#[test]
+fn recorder_captures_chords_and_sequences() {
+    let ms = Duration::from_millis;
+    // A chord pressed together.
+    let mut r = Recorder::new(Timing::default());
+    record(&mut r, R1, true, 0);
+    record(&mut r, R2, true, 40);
+    assert_eq!(r.finish(ms(5000)), None, "still held");
+    record(&mut r, R1, false, 300);
+    record(&mut r, R2, false, 320);
+    assert_eq!(r.finish(ms(500)), None, "may still continue");
+    assert_eq!(r.finish(ms(720)).unwrap().to_string(), "R1+R2");
+    // A double tap, then a chord step.
+    let mut r = Recorder::new(Timing::default());
+    for at in [0, 150] {
+        record(&mut r, R1, true, at);
+        record(&mut r, R1, false, at + 50);
+    }
+    record(&mut r, Select, true, 400);
+    record(&mut r, Start, true, 420);
+    record(&mut r, Select, false, 500);
+    record(&mut r, Start, false, 500);
+    assert_eq!(r.finish(ms(1000)).unwrap().to_string(), "R1, R1, Select+Start");
+    // The app's own virtual pad is ignored.
+    let mut r = Recorder::new(Timing::default());
+    r.event(Event {
+        device: STEAM,
+        source: Source::Synthetic,
+        button: R1,
+        pressed: true,
+        at: ms(0),
+    });
+    assert_eq!(r.finish(ms(5000)), None);
+}

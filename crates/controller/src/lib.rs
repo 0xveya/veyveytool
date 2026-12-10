@@ -25,7 +25,14 @@
 //!   counts, so Steam Input's virtual pad mirroring a physical one never
 //!   triggers twice.
 use serde::{Deserialize, Serialize};
-use std::{fmt, time::Duration};
+use std::{fmt, str::FromStr, time::Duration};
+
+#[cfg(feature = "listen")]
+mod listen;
+#[cfg(feature = "listen")]
+pub use listen::{Listener, Signal, listen};
+mod record;
+pub use record::Recorder;
 
 /// A normalized controller button, named after the Xbox/PlayStation layout
 /// (South is A/Cross, East is B/Circle).
@@ -74,6 +81,31 @@ impl Button {
 
     fn bit(self) -> u32 {
         1 << self as u32
+    }
+
+    /// The button named `text` (its label, or a common alias such as RB, LT,
+    /// Cross or Back), ignoring case.
+    pub fn parse(text: &str) -> Option<Self> {
+        let text = text.trim().to_ascii_lowercase();
+        Self::ALL
+            .into_iter()
+            .find(|b| b.label().eq_ignore_ascii_case(&text))
+            .or(match text.as_str() {
+                "cross" => Some(Self::South),
+                "circle" => Some(Self::East),
+                "square" => Some(Self::West),
+                "triangle" => Some(Self::North),
+                "lb" => Some(Self::L1),
+                "rb" => Some(Self::R1),
+                "lt" => Some(Self::L2),
+                "rt" => Some(Self::R2),
+                "ls" => Some(Self::L3),
+                "rs" => Some(Self::R3),
+                "back" | "share" | "view" => Some(Self::Select),
+                "options" | "menu" => Some(Self::Start),
+                "home" | "ps" | "mode" => Some(Self::Guide),
+                _ => None,
+            })
     }
 
     pub fn label(self) -> &'static str {
@@ -165,6 +197,30 @@ impl Gesture {
 
     pub fn steps(&self) -> &[Buttons] {
         &self.0
+    }
+}
+
+impl FromStr for Gesture {
+    type Err = String;
+
+    /// "R1+R2" (a chord) or "R1, R1" / "Select, R1+R2" (a sequence).
+    fn from_str(text: &str) -> Result<Self, String> {
+        let steps = text
+            .split(',')
+            .map(|step| {
+                let mut buttons = Buttons::EMPTY;
+                for name in step.split('+') {
+                    let button = Button::parse(name)
+                        .ok_or_else(|| format!("Unknown controller button {:?}", name.trim()))?;
+                    buttons.insert(button);
+                }
+                Ok(buttons)
+            })
+            .collect::<Result<Vec<_>, String>>()?;
+        if steps.is_empty() || steps.iter().any(|s| s.is_empty()) {
+            return Err("Name at least one button".into());
+        }
+        Ok(Self(steps))
     }
 }
 

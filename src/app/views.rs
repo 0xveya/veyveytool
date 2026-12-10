@@ -904,6 +904,12 @@ impl Desktop {
                                 super::capture::Capture::Global(index),
                                 cx,
                             ))
+                            .child(self.capture_field(
+                                format!("hotkey-pad-{index}"),
+                                &hotkey.pad,
+                                super::capture::Capture::Pad(index),
+                                cx,
+                            ))
                             .child(
                                 row()
                                     .gap_2()

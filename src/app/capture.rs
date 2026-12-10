@@ -10,6 +10,8 @@ pub(super) enum Capture {
     Global(usize),
     /// A DS1 practice shortcut.
     Ds1(usize),
+    /// The controller gesture of a global hotkey row.
+    Pad(usize),
 }
 
 impl Desktop {
@@ -33,7 +35,10 @@ impl Desktop {
             .map(|(_, text)| text.clone());
         let recording = self.capture == Some(target);
         let accent = self.appearance.accent();
-        let text = if recording {
+        let pad = matches!(target, Capture::Pad(_));
+        let text = if recording && pad {
+            "Buttons… Esc cancels".to_string()
+        } else if recording {
             "Press keys… Esc cancels".to_string()
         } else if current.is_empty() {
             "Click to set".to_string()
@@ -44,7 +49,7 @@ impl Desktop {
         let field = Button::new(id)
             .track_focus(&focus)
             .accessibility_label(format!("Shortcut: {text}"))
-            .w(px(170.))
+            .w(px(190.))
             .h(px(30.))
             .px_2()
             .flex()
@@ -66,8 +71,13 @@ impl Desktop {
             } else {
                 "monospace"
             })
+            .icon(icon(if pad { "gamepad" } else { "keyboard" }).size(px(14.)))
             .label(text)
-            .tooltip("Click or press Enter/Space, then press the shortcut. Backspace clears it.")
+            .tooltip(if pad {
+                "Click, then press the buttons on your controller: together for a chord (R1+R2), one after another for a sequence (R1, R1). Works while veyveytool is open. Backspace clears it."
+            } else {
+                "Click or press Enter/Space, then press the shortcut. Backspace clears it."
+            })
             .on_click(cx.listener(move |this, _, window, cx| {
                 this.capture = if this.capture == Some(target) {
                     None
@@ -75,11 +85,17 @@ impl Desktop {
                     Some(target)
                 };
                 this.capture_error = None;
+                this.pad_recorder = (this.capture == Some(target) && pad).then(|| {
+                    veyveytool_controller::Recorder::new(veyveytool_controller::Timing::default())
+                });
+                if pad {
+                    this.restart_pad_listener(cx);
+                }
                 window.focus(&focus, cx);
                 cx.notify();
             }));
         column()
-            .w(px(170.))
+            .w(px(190.))
             .gap_1()
             .child(field)
             .children(error.map(|text| {
@@ -108,8 +124,16 @@ impl Desktop {
         if key == "escape" && plain {
             self.capture = None;
             self.capture_error = None;
+            self.pad_recorder = None;
             window.focus(&self.focus, cx);
             cx.notify();
+            return true;
+        }
+        if let Capture::Pad(index) = target {
+            // Keys don't record a controller gesture; Backspace clears it.
+            if plain && matches!(key, "backspace" | "delete") {
+                self.set_pad(index, None, cx);
+            }
             return true;
         }
         let combo = if plain && matches!(key, "backspace" | "delete") {
@@ -192,6 +216,7 @@ impl Desktop {
                 self.hotkey_edit = Some((index, combo, false));
                 self.action(Action::ConfirmHotkey(false), window, cx);
             }
+            Capture::Pad(_) => {}
         }
         if let Some(focus) = self.capture_fields.get(&target) {
             window.focus(focus, cx);
@@ -200,12 +225,159 @@ impl Desktop {
         true
     }
 
+    /// Store a recorded controller gesture (or clear it) on hotkey `index`.
+    fn set_pad(
+        &mut self,
+        index: usize,
+        gesture: Option<veyveytool_core::desktop_hotkeys::Gesture>,
+        cx: &mut Context<Self>,
+    ) {
+        let target = Capture::Pad(index);
+        if let Some(gesture) = &gesture
+            && let Some(other) = self.hotkeys.entries.iter().enumerate().find(|(i, h)| {
+                *i != index
+                    && h.pad.parse::<veyveytool_core::desktop_hotkeys::Gesture>().ok().as_ref()
+                        == Some(gesture)
+            })
+        {
+            self.capture_error = Some((
+                target,
+                format!(
+                    "{gesture} already runs {}",
+                    veyveytool_core::desktop_hotkeys::display_name(&other.1.command)
+                ),
+            ));
+            // Record again.
+            self.pad_recorder = Some(veyveytool_controller::Recorder::new(
+                veyveytool_controller::Timing::default(),
+            ));
+            cx.notify();
+            return;
+        }
+        self.capture = None;
+        self.capture_error = None;
+        self.pad_recorder = None;
+        let Some(hotkey) = self.hotkeys.entries.get_mut(index) else {
+            return;
+        };
+        hotkey.pad = gesture.as_ref().map(ToString::to_string).unwrap_or_default();
+        let command = veyveytool_core::desktop_hotkeys::display_name(&hotkey.command);
+        let saved = self.hotkeys.save();
+        self.restart_pad_listener(cx);
+        match (saved, gesture) {
+            (Err(error), _) => self.set_status(format!("Save hotkeys: {error:#}"), true),
+            (Ok(()), Some(gesture)) => self.set_status(format!("{gesture} runs {command}"), false),
+            (Ok(()), None) => self.set_status("Cleared the controller gesture".into(), false),
+        }
+        cx.notify();
+    }
+
+    /// (Re)start reading controllers for the hotkeys' gestures (and for a
+    /// gesture being recorded). Runs on every platform while the window is open.
+    pub(super) fn restart_pad_listener(&mut self, cx: &mut Context<Self>) {
+        self.pad_listener = None;
+        self.pad_generation += 1;
+        let generation = self.pad_generation;
+        let (bindings, problems) = self.hotkeys.pad_bindings();
+        if !problems.is_empty() {
+            self.set_status(format!("Controller hotkeys: {}", problems.join("; ")), true);
+        }
+        if bindings.is_empty() && self.pad_recorder.is_none() {
+            return;
+        }
+        let (send, signals) = std::sync::mpsc::channel();
+        let listener = match veyveytool_controller::listen(
+            bindings,
+            veyveytool_controller::Timing::default(),
+            send,
+        ) {
+            Ok(listener) => listener,
+            Err(error) => {
+                self.set_status(format!("Controller hotkeys: {error}"), true);
+                return;
+            }
+        };
+        self.pad_listener = Some(listener);
+        cx.spawn(async move |this, cx| {
+            loop {
+                cx.background_executor()
+                    .timer(std::time::Duration::from_millis(15))
+                    .await;
+                let mut batch = Vec::new();
+                let mut closed = false;
+                loop {
+                    match signals.try_recv() {
+                        Ok(signal) => batch.push(signal),
+                        Err(std::sync::mpsc::TryRecvError::Empty) => break,
+                        Err(std::sync::mpsc::TryRecvError::Disconnected) => {
+                            closed = true;
+                            break;
+                        }
+                    }
+                }
+                let keep = this
+                    .update(cx, |this, cx| {
+                        if this.pad_generation != generation {
+                            return false;
+                        }
+                        this.pad_signals(batch, cx);
+                        true
+                    })
+                    .unwrap_or(false);
+                if !keep || closed {
+                    return;
+                }
+            }
+        })
+        .detach();
+    }
+
+    fn pad_signals(
+        &mut self,
+        signals: Vec<veyveytool_controller::Signal<usize>>,
+        cx: &mut Context<Self>,
+    ) {
+        use veyveytool_controller::Signal;
+        let recording = match self.capture {
+            Some(Capture::Pad(index)) if self.pad_recorder.is_some() => Some(index),
+            _ => None,
+        };
+        for signal in signals {
+            match signal {
+                // Recording a gesture shouldn't run what it's bound to.
+                Signal::Fired(row) if recording.is_none() => {
+                    self.fire_hotkey(row);
+                    cx.notify();
+                }
+                Signal::Fired(_) => {}
+                Signal::Event(event) => {
+                    if let Some(recorder) = &mut self.pad_recorder {
+                        recorder.event(event);
+                    }
+                }
+                Signal::Failed(error) => {
+                    self.set_status(error, true);
+                    cx.notify();
+                }
+            }
+        }
+        if let (Some(index), Some(recorder), Some(listener)) =
+            (recording, &self.pad_recorder, &self.pad_listener)
+            && let Some(gesture) = recorder.finish(listener.now())
+        {
+            self.set_pad(index, Some(gesture), cx);
+        }
+    }
+
     /// Run a global hotkey in this window's attached game.
-    #[cfg_attr(not(windows), allow(dead_code))]
     pub(super) fn fire_hotkey(&mut self, index: usize) {
         let Some(hotkey) = self.hotkeys.entries.get(index).cloned() else {
             return;
         };
+        if self.mock.is_some() {
+            self.fire_mock_hotkey(&hotkey);
+            return;
+        }
         let attached = self
             .snapshot
             .game
@@ -234,8 +406,39 @@ impl Desktop {
         }
     }
 
+    /// Mock mode: run the hotkey's control through the simulated game and
+    /// flash it, as a real hotkey would.
+    fn fire_mock_hotkey(&mut self, hotkey: &veyveytool_core::desktop_hotkeys::Hotkey) {
+        let game = self.context().game;
+        let found = Section::ALL.into_iter().find_map(|section| {
+            catalog::controls(game, section)
+                .iter()
+                .position(|command| command.key() == Some(hotkey.command.as_str()))
+                .map(|index| (section, index))
+        });
+        let Some((section, index)) = found else {
+            self.set_status(format!("{}: not in {game}", hotkey.command), true);
+            return;
+        };
+        self.request(Request::Control {
+            section,
+            index,
+            input: hotkey.value.clone().unwrap_or_default(),
+            clear: false,
+        });
+        if self.hotkeys.flash {
+            self.landing = Some((
+                FeatureContext { game, section },
+                Some(index),
+                std::time::Instant::now(),
+            ));
+        }
+    }
+
     /// (Re)register the global hotkeys with the in-process hook (Windows).
     pub(super) fn restart_hotkey_listener(&mut self, cx: &mut Context<Self>) {
+        // Controller gestures follow the same rows (indices shift on edits).
+        self.restart_pad_listener(cx);
         #[cfg(windows)]
         {
             self.hotkey_listener = None;

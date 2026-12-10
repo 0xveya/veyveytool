@@ -378,6 +378,22 @@ desktop's own shortcut settings, and the copy button copies plain command
 lines for anything else. With **Flash on use**, the workspace highlights the
 control a hotkey just ran.
 
+### Controller hotkeys
+
+Each hotkey row also has a controller field (the gamepad icon). Click it and
+press buttons on your controller: together for a chord (R1+R2), one after
+another for a sequence (R1, R1 or Select, R1+R2). Recording ends once every
+button has been let go for a moment; Backspace clears it and Esc cancels. Two
+hotkeys can't share a gesture.
+
+Controller hotkeys work while veyveytool is open, on Linux and Windows, with
+or without Steam Input: when Steam's virtual pad mirrors your controller, a
+gesture still runs once. veyveytool's own virtual gamepad (used by
+`veyveytool agent pad` and lock-on) never triggers them. When one binding is
+the start of another (R1 and R1, R1), the shorter one waits a moment to see
+whether the longer one follows. Building on Linux needs libudev (part of
+systemd).
+
 ### Command line
 
 Build with `mise run build`. Point your desktop shortcut manager at the absolute
