@@ -20,4 +20,12 @@ Use a combination of computer use and the `veyveytool agent` CLI. Don't rely on 
 
 ## Changelog
 
-Every user-visible change gets a line in `CHANGELOG.md` under today's date (Added / Changed / Fixed), in the same jj change as the code. Write it for players, not for developers.
+Every user-visible change gets a line in `CHANGELOG.md` under the current version heading (Added / Changed / Fixed), in the same jj change as the code. Write it for players, not for developers.
+
+## Versioning
+
+veyveytool uses [ZeroVer](https://0ver.org): the app version (`version` in the root `Cargo.toml`) is always `0.MINOR.PATCH` and never reaches 1.0.
+
+- Bump PATCH (`0.1.1` → `0.1.2`) for every push to master that changes something users can see; bump MINOR (`0.1.x` → `0.2.0`) for a big milestone (e.g. moving user data to SQLite).
+- The bump, the `## 0.x.y — YYYY-MM-DD` heading in `CHANGELOG.md` and the code go in the same jj change.
+- Library crates under `crates/` keep their own versions; only the app is bumped.

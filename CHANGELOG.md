@@ -1,16 +1,23 @@
 # Changelog
 
-What changed, newest first. There are no versioned releases yet, so entries are
-grouped by date; Settings → Updates lists the individual commits since your
-build. Add a line here with every user-visible change.
+What changed, newest first. veyveytool uses [ZeroVer](https://0ver.org):
+versions stay `0.MINOR.PATCH`. Settings → Updates lists the individual commits
+since your build.
 
-## 2026-12-10
+## 0.1.1 — 2026-12-10
 
 ### Added
+- Versions: veyveytool is now 0.1.1 (ZeroVer); Settings → Updates, Diagnostics and `veyveytool update` show the installed and the newest version.
 - **Updates button** in the sidebar, like T3 Code's: Update available →
   Updating… → Restart to update (click twice; your work is saved first), or
   Update failed with the reason. Settings → Updates shows What's new with dates.
 - `veyveytool update check | install` updates from the command line.
+- Settings → Updates renders the new version's changelog (Markdown, like notes)
+  above the commit list, and shows a greyed-out **Download latest release** until
+  releases are published.
+- Updating fetches dependencies first (`cargo fetch`, through git's own
+  command line for the private gubtool fork), so access problems are explained
+  before a long build starts.
 - Clear messages when an update check fails on a private repository (SSH key
   refused, github.com not in known_hosts, no access, offline, password prompts,
   locked ssh-agent, git missing). Release binaries report that updating them
@@ -31,9 +38,11 @@ build. Add a line here with every user-visible change.
 ### Fixed
 - A `--locked` build failure on master (missing lockfile entry).
 
-## 2026-12-09
+## 0.1.0 — 2026-12-09 and earlier
 
-### Added
+### 2026-12-09
+
+**Added**
 - **Settings → Updates**: checks the GitHub repository with your own git
   credentials (works while it's private), lists the new commits, builds the
   newest one in a separate checkout and swaps the binary, keeping
@@ -49,14 +58,14 @@ build. Add a line here with every user-visible change.
   Magus, Lud and Zallen).
 - READMEs for every crate.
 
-### Changed
+**Changed**
 - Map labels no longer sit on pins or each other; crowded names appear when
   zooming in.
 - Dark Souls II subroutine state groups read `x0`, `x1`, … instead of ten-digit ids.
 - Stat values are centered in their steppers; every shortcut hint reads `Ctrl+K`.
 - The 3D renderer allocates far less per frame (scratch arenas).
 
-### Fixed
+**Fixed**
 - Malformed game files are errors instead of crashes or huge allocations
   (FLVER, PARAM, DCX, BND, BHD5, Havok skeletons with unusual bone order).
 - A forwarded command whose outcome is unknown is never retried.
@@ -64,7 +73,7 @@ build. Add a line here with every user-visible change.
   unrelated items.
 - Leftover folders of uninstalled Steam games no longer show as errors.
 
-## 2026-12-06 – 2026-12-08
+### 2026-12-06 – 2026-12-08
 
 - UI audit and polish: act thumbnails that animate on hover, readable behavior
   trees (HP → angle → distance → acts) with pan/zoom/fit, plain-English Function
@@ -75,7 +84,7 @@ build. Add a line here with every user-visible change.
 - Stable Rust instead of nightly.
 - DS1 boss warps stand in front of the fog gates.
 
-## 2026-12-04
+### 2026-12-04
 
 - **Bosses & AI**: decompiled AI (Lua 5.0 and Dark Souls II ezstate) as move
   trees and flowcharts, act odds by distance, angle and HP, combo follow-ups,
@@ -89,13 +98,13 @@ build. Add a line here with every user-visible change.
 - Practice can lock on by itself through a virtual gamepad.
 - The sidebar collapses to an icon rail; Ctrl+Space fullscreens a pane.
 
-## 2026-12-01
+### 2026-12-01
 
 - Maps with progress tracking and note links, custom workspaces (tiled or
   canvas), saved layouts and share codes, cross-desktop global hotkeys, the
   `veyveytool agent` CLI, and a desktop entry and icon.
 
-## 2026-11-22 – 2026-11-30
+### 2026-11-22 – 2026-11-30
 
 - The desktop workspace, first in Iced, then GPUI: practice controls from the
   gubtool catalog, Dark Souls Remastered practice workflows, draggable and

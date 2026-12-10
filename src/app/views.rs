@@ -2334,6 +2334,7 @@ impl Desktop {
                     build.short().to_owned()
                 },
             ))
+            .child(line("Version", env!("CARGO_PKG_VERSION").to_owned()))
             .child(line("Branch", build.branch.clone()))
             .child(line("Remote", build.remote.clone()));
         column()

@@ -20,6 +20,8 @@ pub struct Provenance {
     /// How it was installed: `source` (built from a git checkout) or `release`
     /// (a published binary).
     pub kind: String,
+    /// The app version (`CARGO_PKG_VERSION`).
+    pub version: String,
     pub commit: String,
     /// Built with uncommitted changes.
     pub dirty: bool,
@@ -51,6 +53,10 @@ pub enum Status {
     Available {
         commit: String,
         changes: Vec<Change>,
+        /// The app version at that commit (`package.version`), when known.
+        version: Option<String>,
+        /// CHANGELOG.md sections newer than the installed version (Markdown).
+        changelog: Option<String>,
     },
     /// The installed commit isn't on the remote branch (local or unpushed work).
     Diverged {
@@ -243,6 +249,8 @@ fn check_with(provenance: &Provenance, history: bool, dir: &Path) -> Result<Stat
         return Ok(Status::Available {
             commit: head,
             changes: Vec::new(),
+            version: None,
+            changelog: None,
         });
     }
     let _lock = lock(dir)?;
@@ -283,16 +291,64 @@ fn check_with(provenance: &Provenance, history: bool, dir: &Path) -> Result<Stat
             })
         })
         .collect();
+    let version = git(Some(dir), &["show", &format!("{fetched}:Cargo.toml")])
+        .ok()
+        .and_then(|manifest| package_version(&manifest));
+    let changelog = git(Some(dir), &["show", &format!("{fetched}:CHANGELOG.md")])
+        .ok()
+        .and_then(|text| changes_since(&text, &provenance.version));
     Ok(Status::Available {
         commit: fetched,
         changes,
+        version,
+        changelog,
     })
+}
+
+/// The `## ` sections of a changelog above the one for `installed` (or the
+/// newest section when `installed` isn't listed).
+pub fn changes_since(changelog: &str, installed: &str) -> Option<String> {
+    let start = changelog.find("\n## ")? + 1;
+    let body = &changelog[start..];
+    let installed_heading = format!("## {installed} ");
+    let end = body
+        .match_indices("\n## ")
+        .map(|(i, _)| i + 1)
+        .find(|&i| {
+            body[i..].starts_with(&installed_heading)
+                || body[i..].trim_end() == format!("## {installed}")
+        })
+        .or_else(|| body.match_indices("\n## ").map(|(i, _)| i + 1).next())
+        .unwrap_or(body.len());
+    let text = body[..end].trim();
+    (!text.is_empty()).then(|| text.to_owned())
+}
+
+/// `version` of the `[package]` table in a Cargo manifest.
+pub fn package_version(manifest: &str) -> Option<String> {
+    let mut in_package = false;
+    for line in manifest.lines() {
+        let line = line.trim();
+        if line.starts_with('[') {
+            in_package = line == "[package]";
+        } else if in_package
+            && let Some(rest) = line.strip_prefix("version")
+            && let Some(value) = rest.trim_start().strip_prefix('=')
+        {
+            return Some(value.trim().trim_matches('"').to_owned());
+        }
+    }
+    None
 }
 
 /// Progress messages from [`update`].
 pub enum Step {
     Fetching,
-    Building { line: String },
+    /// `cargo fetch` of crates and git dependencies.
+    FetchingDependencies,
+    Building {
+        line: String,
+    },
     Installing,
 }
 
@@ -334,14 +390,15 @@ pub fn update(
     )
     .with_context(|| format!("{commit} is not newer than this build"))?;
     git(Some(&dir), &["checkout", "--quiet", "--detach", commit])?;
+    fetch_dependencies(&dir, progress)?;
     let built = build(&dir, progress)?;
     progress(Step::Installing);
     install(&built, executable)?;
     Ok(executable.to_owned())
 }
 
-/// `cargo build --release --locked`, through mise when the checkout uses it.
-fn build(dir: &Path, progress: &mut dyn FnMut(Step)) -> Result<PathBuf> {
+/// `cargo`, through mise when the checkout uses it.
+fn cargo(dir: &Path) -> Command {
     let mise = dir.join("mise.toml").is_file()
         && Command::new("mise")
             .arg("--version")
@@ -350,29 +407,67 @@ fn build(dir: &Path, progress: &mut dyn FnMut(Step)) -> Result<PathBuf> {
             .status()
             .is_ok_and(|s| s.success());
     let mut command = if mise {
-        let mut c = Command::new("mise");
         // Trust the update clone's config like the user's own checkout.
         let _ = Command::new("mise")
             .args(["trust", "-q"])
             .current_dir(dir)
             .status();
+        let mut c = Command::new("mise");
         c.args(["x", "--", "cargo"]);
         c
     } else {
         Command::new("cargo")
     };
+    // Private git dependencies (gubtool-fork) are fetched by the git CLI, with
+    // the user's SSH keys and credential helpers, never by cargo's built-in git.
+    command
+        .current_dir(dir)
+        .env("CARGO_NET_GIT_FETCH_WITH_CLI", "true")
+        .stdin(Stdio::null());
+    non_interactive(&mut command);
+    command
+}
+
+/// `cargo fetch --locked`: downloads crates and the private git dependencies
+/// first, so access problems are explained before a long build starts.
+fn fetch_dependencies(dir: &Path, progress: &mut dyn FnMut(Step)) -> Result<()> {
+    progress(Step::FetchingDependencies);
+    let output = cargo(dir)
+        .args(["fetch", "--locked"])
+        .output()
+        .context("Run cargo (install Rust with rustup or mise)")?;
+    if !output.status.success() {
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        let tail: Vec<&str> = stderr
+            .lines()
+            .rev()
+            .take(12)
+            .collect::<Vec<_>>()
+            .into_iter()
+            .rev()
+            .collect();
+        match explain(&stderr) {
+            Some(help) => bail!(
+                "Fetching dependencies failed (gubtool-fork is a private git dependency): {help}\n{}",
+                tail.join("\n")
+            ),
+            None => bail!("Fetching dependencies failed:\n{}", tail.join("\n")),
+        }
+    }
+    Ok(())
+}
+
+/// `cargo build --release --locked`, through mise when the checkout uses it.
+fn build(dir: &Path, progress: &mut dyn FnMut(Step)) -> Result<PathBuf> {
+    let mut command = cargo(dir);
     // The output directory is ours, so a stray CARGO_TARGET_DIR can't make us
     // install an older artifact; private git dependencies use the user's git.
     let target = dir.join("target");
     command
         .args(["build", "--release", "--locked"])
-        .current_dir(dir)
         .env("CARGO_TARGET_DIR", &target)
-        .env("CARGO_NET_GIT_FETCH_WITH_CLI", "true")
-        .stdin(Stdio::null())
         .stdout(Stdio::null())
         .stderr(Stdio::piped());
-    non_interactive(&mut command);
     // Whatever was built before must not pass for this build's output.
     let name = if cfg!(windows) {
         "veyveytool.exe"
@@ -472,6 +567,7 @@ mod tests {
         let head = git(Some(&remote), &["rev-parse", "HEAD"])?;
         let provenance = Provenance {
             kind: "source".into(),
+            version: "0.1.0".into(),
             commit: first.clone(),
             dirty: false,
             remote: remote.to_string_lossy().into_owned(),
@@ -483,7 +579,9 @@ mod tests {
             check(&provenance, false)?,
             Status::Available {
                 commit: head.clone(),
-                changes: Vec::new()
+                changes: Vec::new(),
+                version: None,
+                changelog: None,
             }
         );
         let up_to_date = Provenance {
@@ -494,7 +592,9 @@ mod tests {
         // With history: the commits after the installed one, newest first.
         let cache = temp.path().join("cache");
         match check_with(&provenance, true, &cache)? {
-            Status::Available { commit, changes } => {
+            Status::Available {
+                commit, changes, ..
+            } => {
                 assert_eq!(commit, head);
                 let subjects: Vec<_> = changes.iter().map(|c| c.subject.as_str()).collect();
                 assert_eq!(subjects, ["third", "second"]);
@@ -552,6 +652,26 @@ mod tests {
         assert!(install(&built, &exe.with_extension("old")).is_err());
         assert_eq!(std::fs::read(exe.with_extension("old"))?, b"old");
         Ok(())
+    }
+
+    #[test]
+    fn changelog_sections_newer_than_the_installed_version() {
+        let log = "# Changelog\n\nintro\n\n## 0.1.3 — c\n- three\n\n## 0.1.2 — b\n- two\n\n## 0.1.1 — a\n- one\n";
+        assert_eq!(
+            changes_since(log, "0.1.1").unwrap(),
+            "## 0.1.3 — c\n- three\n\n## 0.1.2 — b\n- two"
+        );
+        assert_eq!(
+            changes_since(log, "0.0.9").unwrap(),
+            "## 0.1.3 — c\n- three"
+        );
+    }
+
+    #[test]
+    fn package_version_reads_the_package_table() {
+        let manifest = "[workspace]\nversion = \"9\"\n[package]\nname = \"veyveytool\"\nversion = \"0.1.2\"\n[dependencies]\nx = { version = \"1\" }";
+        assert_eq!(package_version(manifest).as_deref(), Some("0.1.2"));
+        assert_eq!(package_version("[dependencies]\nversion = \"1\""), None);
     }
 
     #[test]

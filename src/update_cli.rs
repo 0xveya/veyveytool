@@ -8,6 +8,7 @@ use veyveytool_update::{Provenance, Status, Step};
 pub fn provenance() -> Provenance {
     Provenance {
         kind: env!("VEYVEYTOOL_INSTALL_KIND").into(),
+        version: env!("CARGO_PKG_VERSION").into(),
         commit: env!("VEYVEYTOOL_COMMIT").into(),
         dirty: env!("VEYVEYTOOL_DIRTY") == "true",
         remote: env!("VEYVEYTOOL_REMOTE").into(),
@@ -28,7 +29,8 @@ pub enum Action {
 pub fn run(action: Action) -> Result<()> {
     let provenance = provenance();
     println!(
-        "installed {}{} from {} ({})",
+        "installed {} ({}){} from {} ({})",
+        env!("CARGO_PKG_VERSION"),
         provenance.short(),
         if provenance.dirty {
             " with local changes"
@@ -59,11 +61,20 @@ pub fn run(action: Action) -> Result<()> {
             );
             return Ok(());
         }
-        Status::Available { commit, changes } => {
+        Status::Available {
+            commit,
+            changes,
+            version,
+            ..
+        } => {
             println!(
-                "{} new commits up to {}:",
+                "{} new commits up to {}{}:",
                 changes.len(),
-                commit.get(..7).unwrap_or(commit)
+                commit.get(..7).unwrap_or(commit),
+                version
+                    .as_deref()
+                    .map(|v| format!(" (version {v})"))
+                    .unwrap_or_default()
             );
             for change in changes {
                 println!(
@@ -82,6 +93,9 @@ pub fn run(action: Action) -> Result<()> {
     let installed =
         veyveytool_update::update(&provenance, &commit, &executable, &mut |step| match step {
             Step::Fetching => println!("fetching…"),
+            Step::FetchingDependencies => {
+                println!("fetching dependencies (git CLI for gubtool-fork)…")
+            }
             Step::Building { line } => {
                 if line.trim_start().starts_with("Compiling veyveytool ")
                     || line.contains("Finished")

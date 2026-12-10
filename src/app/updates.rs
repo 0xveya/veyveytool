@@ -98,6 +98,7 @@ impl Desktop {
                     veyveytool_update::update(&provenance, &commit, &executable, &mut |step| {
                         let _ = sender.send(match step {
                             Step::Fetching => "Fetching…".into(),
+                            Step::FetchingDependencies => "Fetching dependencies…".into(),
                             Step::Building { line } => line,
                             Step::Installing => "Installing…".into(),
                         });
@@ -193,18 +194,29 @@ impl Desktop {
                     .small(),
                 ),
             );
+        let version = env!("CARGO_PKG_VERSION");
         let installed = if provenance.commit.is_empty() {
-            "unknown".to_owned()
+            version.to_owned()
         } else if provenance.dirty {
-            format!("{} · with local changes", provenance.short())
+            format!("{version} · {} · with local changes", provenance.short())
         } else {
-            provenance.short().to_owned()
+            format!("{version} · {}", provenance.short())
         };
         view = view.child(
             row()
                 .gap_4()
                 .child(label("Installed").flex_1())
                 .child(muted(installed)),
+        );
+        view = view.child(
+            row().gap_4().child(label("Release binary").flex_1()).child(
+                Button::new("updates-release")
+                    .small()
+                    .ghost()
+                    .label("Download latest release")
+                    .disabled(true)
+                    .tooltip("Not available yet: no releases are published"),
+            ),
         );
         if let Some(reason) = veyveytool_update::unsupported(&provenance) {
             return view.child(muted(reason));
@@ -235,8 +247,16 @@ impl Desktop {
                     ),
                 )));
             }
-            Some(Ok(Status::Available { commit, changes })) => {
-                let short = commit.get(..7).unwrap_or(commit).to_owned();
+            Some(Ok(Status::Available {
+                commit,
+                changes,
+                version,
+                changelog,
+            })) => {
+                let short = match version {
+                    Some(version) => format!("{version} · {}", commit.get(..7).unwrap_or(commit)),
+                    None => commit.get(..7).unwrap_or(commit).to_owned(),
+                };
                 let count = if self.updates.history {
                     format!(
                         "{short} · {} new {}",
@@ -256,7 +276,16 @@ impl Desktop {
                         .child(label("Latest").flex_1())
                         .child(muted(count)),
                 );
-                if !changes.is_empty() {
+                if let Some(changelog) = changelog {
+                    // The new version's CHANGELOG.md sections, rendered like notes.
+                    view = view.child(div().pt_1().max_h(px(320.)).child(
+                        gpui::component::text::TextView::markdown(
+                            "update-changelog",
+                            changelog.clone(),
+                        ),
+                    ));
+                    view = view.child(card_title("Commits").text_size(px(12.)).pt_1());
+                } else if !changes.is_empty() {
                     view = view.child(card_title("What's new").text_size(px(12.)).pt_1());
                 }
                 for Change {
@@ -381,20 +410,26 @@ impl Desktop {
                     accent,
                 )
             }
-        } else if let Some(Ok(Status::Available { commit, changes })) =
-            state.status.as_ref().filter(|_| state.available())
+        } else if let Some(Ok(Status::Available {
+            commit,
+            changes,
+            version,
+            ..
+        })) = state.status.as_ref().filter(|_| state.available())
         {
             (
                 "Update available".into(),
                 format!(
-                    "{} new {} up to {}. Click to build and install",
+                    "{} · {} new {}. Click to build and install",
+                    version
+                        .as_deref()
+                        .unwrap_or_else(|| commit.get(..7).unwrap_or(commit)),
                     changes.len(),
                     if changes.len() == 1 {
                         "commit"
                     } else {
                         "commits"
                     },
-                    commit.get(..7).unwrap_or(commit)
                 ),
                 Action::InstallUpdate(commit.clone()),
                 accent,

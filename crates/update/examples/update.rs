@@ -7,6 +7,7 @@ fn main() -> anyhow::Result<()> {
     let a: Vec<String> = std::env::args().skip(1).collect();
     let provenance = Provenance {
         kind: "source".into(),
+        version: "0.1.0".into(),
         commit: a[2].clone(),
         dirty: false,
         remote: a[0].clone(),
@@ -15,7 +16,10 @@ fn main() -> anyhow::Result<()> {
     };
     let status = check(&provenance, true)?;
     println!("{status:?}");
-    let Status::Available { commit, changes } = status else {
+    let Status::Available {
+        commit, changes, ..
+    } = status
+    else {
         return Ok(());
     };
     println!("{} new commits; building {commit}", changes.len());
