@@ -479,6 +479,11 @@ pub fn run(
                     title: Some("veyveytool".into()),
                     ..Default::default()
                 }),
+                // GPUI caps unfocused and low-power windows at 30 fps; the 3D
+                // view plays beside the game, and frames only run while
+                // something animates.
+                inactive_frame_interval: None,
+                low_power_frame_interval: None,
                 ..Default::default()
             },
             cx,
@@ -2572,7 +2577,22 @@ impl Render for Desktop {
                 .track_focus(&self.focus)
                 .into_any_element();
         }
-        self.render_loaded(window, cx).into_any_element()
+        if std::env::var_os("VEYVEYTOOL_3D_TIMING").is_none() {
+            return self.render_loaded(window, cx).into_any_element();
+        }
+        let started = std::time::Instant::now();
+        let element = self.render_loaded(window, cx).into_any_element();
+        thread_local! {
+            static LAST: std::cell::Cell<Option<std::time::Instant>> =
+                const { std::cell::Cell::new(None) };
+        }
+        let since = LAST.with(|last| last.replace(Some(started)));
+        eprintln!(
+            "app render {:.1} ms, {:.1} ms since the last",
+            started.elapsed().as_secs_f64() * 1000.0,
+            since.map_or(0.0, |s| started.duration_since(s).as_secs_f64() * 1000.0)
+        );
+        element
     }
 }
 

@@ -49,13 +49,35 @@ pub(super) fn scope(
             .unwrap_or_default(),
     };
     if let Some(i) = function {
-        let source = source.functions[i].source();
-        scope.locals.extend(
-            veyveytool_labels::symbols(&scope, &source)
+        // Parsing a whole function is slow and views ask on every frame:
+        // remember each function's locals.
+        thread_local! {
+            static LOCALS: std::cell::RefCell<HashMap<(usize, usize, String), Vec<String>>> =
+                std::cell::RefCell::new(HashMap::new());
+        }
+        let key = (
+            source.functions.as_ptr() as usize,
+            i,
+            source.functions[i].name.clone(),
+        );
+        let locals = LOCALS.with(|cache| {
+            if let Some(locals) = cache.borrow().get(&key) {
+                return locals.clone();
+            }
+            let text = source.functions[i].source();
+            let locals: Vec<String> = veyveytool_labels::symbols(&scope, &text)
                 .into_iter()
                 .filter(|s| s.key.kind == Kind::Local)
-                .map(|s| s.key.raw),
-        );
+                .map(|s| s.key.raw)
+                .collect();
+            let mut cache = cache.borrow_mut();
+            if cache.len() > 512 {
+                cache.clear();
+            }
+            cache.insert(key, locals.clone());
+            locals
+        });
+        scope.locals.extend(locals);
     }
     scope
 }
@@ -306,30 +328,33 @@ impl Desktop {
         cx: &Context<Self>,
     ) -> MenuBuilder {
         let desktop = cx.entity();
-        let mut keys: Vec<_> = veyveytool_labels::symbols(&scope, &text)
-            .into_iter()
-            .map(|s| s.key)
-            .filter(|key| {
-                key.kind != Kind::Global
-                    || key.raw.contains('_')
-                    || key.raw.bytes().any(|b| b.is_ascii_uppercase())
-            })
-            .collect();
-        if let Some(raw) = text
-            .strip_prefix("State ")
-            .map(str::trim)
-            .filter(|s| s.parse::<i64>().is_ok())
-        {
-            keys.push(scope.key(Kind::State, raw));
-        }
-        keys.sort();
-        keys.dedup();
-        let named: Vec<_> = keys
-            .iter()
-            .filter(|key| self.inspector.labels.book.name(key).is_some())
-            .cloned()
-            .collect();
+        // Parsed when the menu opens: rows build menus on every frame.
         Box::new(move |mut menu, window, cx| {
+            let mut keys: Vec<_> = veyveytool_labels::symbols(&scope, &text)
+                .into_iter()
+                .map(|s| s.key)
+                .filter(|key| {
+                    key.kind != Kind::Global
+                        || key.raw.contains('_')
+                        || key.raw.bytes().any(|b| b.is_ascii_uppercase())
+                })
+                .collect();
+            if let Some(raw) = text
+                .strip_prefix("State ")
+                .map(str::trim)
+                .filter(|s| s.parse::<i64>().is_ok())
+            {
+                keys.push(scope.key(Kind::State, raw));
+            }
+            keys.sort();
+            keys.dedup();
+            let named: Vec<_> = {
+                let book = &desktop.read(cx).inspector.labels.book;
+                keys.iter()
+                    .filter(|key| book.name(key).is_some())
+                    .cloned()
+                    .collect()
+            };
             if keys.len() == 1 {
                 menu = menu.item(Self::menu_action(
                     &desktop,

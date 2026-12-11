@@ -504,12 +504,13 @@ fn function_spans(text: &str, functions: &[Scope]) -> Vec<(Range<usize>, Scope)>
 pub fn symbols(scope: &Scope, text: &str) -> Vec<Symbol> {
     let tokens = tokens(text);
     let raw = |index: usize| &text[tokens[index].span.clone()];
-    let mut locals = scope.locals.clone();
+    // Locals declared in this text, on top of the scope's.
+    let mut declared = BTreeSet::<&str>::new();
     for (i, token) in tokens.iter().enumerate() {
         if token.kind == TokenKind::Identifier && raw(i) == "local" {
             let mut j = i + 1;
             while j < tokens.len() && tokens[j].kind == TokenKind::Identifier {
-                locals.insert(raw(j).into());
+                declared.insert(raw(j));
                 j += 1;
                 if j < tokens.len() && raw(j) == "," {
                     j += 1;
@@ -519,6 +520,7 @@ pub fn symbols(scope: &Scope, text: &str) -> Vec<Symbol> {
             }
         }
     }
+    let local = |value: &str| scope.locals.contains(value) || declared.contains(value);
     let mut out = Vec::new();
     for (i, token) in tokens.iter().enumerate() {
         let value = raw(i);
@@ -542,11 +544,11 @@ pub fn symbols(scope: &Scope, text: &str) -> Vec<Symbol> {
             }
             TokenKind::Identifier
                 if scope.functions.contains(value)
-                    && (!locals.contains(value) || scope.function.is_none()) =>
+                    && (!local(value) || scope.function.is_none()) =>
             {
                 Kind::Function
             }
-            TokenKind::Identifier if locals.contains(value) => {
+            TokenKind::Identifier if local(value) => {
                 if scope.function.is_some() {
                     Kind::Local
                 } else {

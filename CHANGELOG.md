@@ -4,6 +4,13 @@ What changed, newest first. veyveytool uses [ZeroVer](https://0ver.org):
 versions stay `0.MINOR.PATCH`. Settings → Updates lists the individual commits
 since your build.
 
+## 0.2.24 — 2026-12-11
+
+### Changed
+- The 3D view plays at 60 FPS instead of 25–30: the window was held to
+  30 FPS while unfocused (with the game focused) or in power-saving mode, and
+  the boss panes re-read AI scripts on every frame.
+
 ## 0.2.23 — 2026-12-11
 
 ### Changed

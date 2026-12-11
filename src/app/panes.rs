@@ -2570,6 +2570,8 @@ impl Desktop {
                             ),
                             ..Default::default()
                         }),
+                        inactive_frame_interval: None,
+                        low_power_frame_interval: None,
                         ..Default::default()
                     },
                     cx,
