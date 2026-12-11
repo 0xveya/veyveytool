@@ -116,6 +116,14 @@ impl Desktop {
             .clamp(120.0, 960.0) as u32;
         let follow = v.follow;
         let show_hitboxes = v.show_hitboxes;
+        overlay.sprites.clear();
+        // The game's effects: the 3D view's, else loaded with the model.
+        let variation = data.enemy.behavior_variation;
+        let want_effects = v.show_particles && title == Title::EldenRing;
+        let effects = match v.effects.get(&(title, chr, variation)) {
+            Some(Load::Ready(effects)) if want_effects => Some(effects.clone()),
+            _ => None,
+        };
         let cancel = Arc::new(AtomicBool::new(false));
         let progress = Arc::new(Mutex::new(Some(Progress::Loading)));
         v.export = Some(Export {
@@ -140,7 +148,19 @@ impl Desktop {
                         overlay.masks = model.default_masks.clone();
                     }
                     let destination = export::destination(&boss, &animations)?;
+                    let effects = effects.or_else(|| {
+                        want_effects.then(|| {
+                            let events = data
+                                .tae
+                                .iter()
+                                .flat_map(|t| t.animations.iter())
+                                .flat_map(|a| a.events.iter());
+                            let ids = model.effect_ids(events, variation);
+                            catalog.effects(chr, &ids).ok().map(Arc::new)
+                        })?
+                    });
                     let settings = Settings {
+                        effects,
                         animations,
                         camera,
                         overlay,

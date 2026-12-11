@@ -8425,7 +8425,7 @@ checksum = "0b928f33d975fc6ad9f86c8f283853ad26bdd5b10b7f1542aa2fa15e2289105a"
 
 [[package]]
 name = "veyveytool"
-version = "0.2.24"
+version = "0.2.25"
 dependencies = [
  "anyhow",
  "clap",
@@ -8540,6 +8540,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "veyveytool-fxr"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+]
+
+[[package]]
 name = "veyveytool-gpu"
 version = "0.1.0"
 dependencies = [
@@ -8583,10 +8590,12 @@ dependencies = [
  "veyveytool-esd",
  "veyveytool-fight",
  "veyveytool-formats",
+ "veyveytool-fxr",
  "veyveytool-havok",
  "veyveytool-luadec",
  "veyveytool-morpheme",
  "veyveytool-params",
+ "veyveytool-sfx",
  "veyveytool-tae",
  "veyveytool-textures",
  "veyveytool-unpacker",
@@ -8656,6 +8665,14 @@ dependencies = [
  "aes",
  "anyhow",
  "veyveytool-formats",
+]
+
+[[package]]
+name = "veyveytool-sfx"
+version = "0.1.0"
+dependencies = [
+ "glam",
+ "veyveytool-fxr",
 ]
 
 [[package]]
@@ -8745,6 +8762,7 @@ dependencies = [
  "veyveytool-flver",
  "veyveytool-formats",
  "veyveytool-havok",
+ "veyveytool-sfx",
  "veyveytool-textures",
 ]
 

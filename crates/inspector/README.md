@@ -20,6 +20,10 @@ DSR, single-file archive reads for the rest via `veyveytool-unpacker`).
   distance or the ground ends it, leaving bullets along its path and
   exploding where it lands, growing over its spread time, colored by the
   damage it deals.
+- `effects` (feature `viewer3d`, Elden Ring): `Catalog::effects` loads the
+  effects an enemy's animations and bullets spawn (the chr's own binder, the
+  common and DLC ones, following references) with their textures;
+  `Model::active_at` plays them as particles on their dummy polys and bullets.
 - Name tables: `data/ds2s.tsv` and `data/er.tsv` from the gubtool fork
   (GPL-3.0); `data/ds1r.tsv` and `data/ds3.tsv` are boss tables written for
   this project.

@@ -13,6 +13,7 @@ use std::sync::Arc;
 use veyveytool_flver::world_matrices;
 pub use veyveytool_flver::{Flver, Mesh};
 pub use veyveytool_havok::{Animation, Skeleton};
+pub use veyveytool_sfx::{Blend, Sprite};
 pub use veyveytool_textures::Texture;
 
 pub struct Rig {
@@ -269,6 +270,43 @@ impl Rig {
                 (
                     (m * d.position.extend(1.0)).xyz(),
                     m.transform_vector3(d.forward).normalize_or(Vec3::NEG_Z),
+                )
+            })
+            .collect()
+    }
+
+    /// Model-space frames of dummy poly `id`: x right, y up, z forward,
+    /// placed at the dummy (effects attach to these).
+    pub fn dummy_basis(&self, bones: &[Mat4], id: i16) -> Vec<Mat4> {
+        let skin = |b: i16| {
+            usize::try_from(b)
+                .ok()
+                .and_then(|i| bones.get(i).zip(self.inv_bind.get(i)))
+                .map(|(m, inv)| *m * *inv)
+        };
+        self.flver
+            .dummies
+            .iter()
+            .filter(|d| d.reference_id == id)
+            .map(|d| {
+                let parent = usize::try_from(d.parent_bone)
+                    .ok()
+                    .and_then(|i| self.bind.get(i))
+                    .copied()
+                    .unwrap_or(Mat4::IDENTITY);
+                let follow = skin(d.attach_bone)
+                    .or_else(|| skin(d.parent_bone))
+                    .unwrap_or(Mat4::IDENTITY);
+                let m = follow * parent;
+                let z = m.transform_vector3(d.forward).normalize_or(Vec3::Z);
+                let up = m.transform_vector3(d.upward);
+                let x = up.cross(z).normalize_or(z.any_orthonormal_vector());
+                let y = z.cross(x);
+                Mat4::from_cols(
+                    x.extend(0.0),
+                    y.extend(0.0),
+                    z.extend(0.0),
+                    m.transform_point3(d.position).extend(1.0),
                 )
             })
             .collect()
@@ -562,6 +600,10 @@ pub struct Overlay {
     pub hitboxes: Vec<HitShape>,
     /// Bullets in flight and their explosions.
     pub blasts: Vec<Blast>,
+    /// The game's own effects (Elden Ring particles), drawn as textured
+    /// sprites with the textures in `sprite_textures`.
+    pub sprites: Vec<Sprite>,
+    pub sprite_textures: SpriteTextures,
     /// Where the selected act can be picked, drawn on the ground.
     pub zones: Vec<GroundZone>,
     /// Label the distance rings ("4 m") and each zone's distances.
@@ -592,6 +634,8 @@ impl Default for Overlay {
             masks: Vec::new(),
             hitboxes: Vec::new(),
             blasts: Vec::new(),
+            sprites: Vec::new(),
+            sprite_textures: SpriteTextures::default(),
             zones: Vec::new(),
             distance_labels: false,
             angle_guides: false,
@@ -687,6 +731,121 @@ pub struct Blast {
     pub alpha: f32,
     /// Where it was fired from (a projectile's trail).
     pub from: Option<Vec3>,
+}
+
+/// How effect colors (HDR, often 10–50× white) map to the screen: the
+/// fraction `1 - e^(-c × exposure)`, close to how the games' tone mapping
+/// shows them in a dim arena.
+pub const EFFECT_EXPOSURE: f32 = 0.15;
+
+/// The frame's effects ready to draw, in world space and draw order (for the
+/// CPU renderer or a GPU pass, which must match).
+#[derive(Clone, Debug, Default)]
+pub struct EffectDraws {
+    /// The frame's view-projection.
+    pub vp: Mat4,
+    /// Explosion glows ([`Blast`]s), drawn first.
+    pub glows: Vec<Glow>,
+    /// Particles, far to near.
+    pub quads: Vec<Quad>,
+}
+
+#[derive(Clone, Copy, Debug)]
+pub struct Glow {
+    pub center: Vec3,
+    pub radius: f32,
+    pub color: [u8; 3],
+    pub alpha: f32,
+}
+
+/// A particle as a quad: corners clockwise from the top left.
+#[derive(Clone, Copy, Debug)]
+pub struct Quad {
+    pub corners: [Vec3; 4],
+    pub uvs: [[f32; 2]; 4],
+    /// HDR color and alpha.
+    pub color: [f32; 4],
+    /// A key of [`Overlay::sprite_textures`]; anything else draws a soft dot.
+    pub texture: i32,
+    pub blend: Blend,
+}
+
+impl EffectDraws {
+    pub fn new(overlay: &Overlay, root: Mat4, vp: Mat4) -> Self {
+        let glows = overlay
+            .blasts
+            .iter()
+            .filter(|b| b.alpha > 0.0)
+            .map(|b| Glow {
+                center: root.transform_point3(b.center),
+                radius: b.radius.max(0.08),
+                color: b.color,
+                alpha: b.alpha,
+            })
+            .collect();
+        // Camera-facing axes: the view-projection's first two rows.
+        let row = |r: usize| Vec3::new(vp.x_axis[r], vp.y_axis[r], vp.z_axis[r]);
+        let camera = [row(0).normalize_or(Vec3::X), row(1).normalize_or(Vec3::Y)];
+        let mut order: Vec<(f32, Quad)> = overlay
+            .sprites
+            .iter()
+            .map(|s| {
+                let center = root.transform_point3(s.center);
+                let [mut right, mut up] = s
+                    .plane
+                    .map(|[r, u]| [root.transform_vector3(r), root.transform_vector3(u)])
+                    .unwrap_or(camera);
+                let (sin, cos) = s.rotation.sin_cos();
+                (right, up) = (right * cos + up * sin, up * cos - right * sin);
+                let (hw, hh) = (s.size[0] / 2.0, s.size[1] / 2.0);
+                let corner = |x: f32, y: f32| center + right * (x * hw) + up * (y * hh);
+                let [u0, v0, u1, v1] = s.uv;
+                let quad = Quad {
+                    corners: [
+                        corner(-1.0, 1.0),
+                        corner(1.0, 1.0),
+                        corner(1.0, -1.0),
+                        corner(-1.0, -1.0),
+                    ],
+                    uvs: [[u0, v0], [u1, v0], [u1, v1], [u0, v1]],
+                    color: s.color,
+                    texture: s.texture,
+                    blend: s.blend,
+                };
+                ((vp * center.extend(1.0)).w, quad)
+            })
+            .collect();
+        order.sort_by(|a, b| b.0.total_cmp(&a.0));
+        Self {
+            vp,
+            glows,
+            quads: order.into_iter().map(|(_, q)| q).collect(),
+        }
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.glows.is_empty() && self.quads.is_empty()
+    }
+}
+
+/// Composites a frame's effects over `color` (BGRA at the renderer's size)
+/// elsewhere, e.g. on the GPU; returns false to have the CPU draw them.
+pub type EffectPass<'a> = &'a mut dyn FnMut(&mut [u8], &EffectDraws) -> bool;
+
+/// Effect textures by id, shared between frames (compared by identity).
+#[derive(Clone, Default)]
+pub struct SpriteTextures(pub Arc<HashMap<i32, Texture>>);
+
+impl PartialEq for SpriteTextures {
+    fn eq(&self, other: &Self) -> bool {
+        Arc::ptr_eq(&self.0, &other.0)
+    }
+}
+
+impl std::fmt::Debug for SpriteTextures {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "SpriteTextures({})", self.0.len())
+    }
 }
 
 pub struct Renderer {
@@ -1022,6 +1181,89 @@ impl Target<'_> {
         }
     }
 
+    /// An effect particle, blended over the frame and hidden behind the scene.
+    fn sprite(&mut self, vp: &Mat4, q: &Quad, tex: Option<&Texture>) {
+        let points = q.corners;
+        let mut screen = [Vec3::ZERO; 4];
+        for (i, p) in points.iter().enumerate() {
+            match self.project(vp, *p) {
+                Some(q) => screen[i] = q,
+                None => return,
+            }
+        }
+        let uvs = q.uvs;
+        let [[u0, v0], _, [u1, v1], _] = uvs;
+        for tri in [[0usize, 1, 2], [0, 2, 3]] {
+            let [a, b, c] = tri.map(|i| screen[i]);
+            let area = (b.x - a.x) * (c.y - a.y) - (b.y - a.y) * (c.x - a.x);
+            if area.abs() < 1e-6 {
+                continue;
+            }
+            let x0 = a.x.min(b.x).min(c.x).floor().max(0.0) as usize;
+            let x1 = (a.x.max(b.x).max(c.x).ceil() as usize).min(self.w);
+            let y0 = a.y.min(b.y).min(c.y).floor().max(0.0) as usize;
+            let y1 = (a.y.max(b.y).max(c.y).ceil() as usize).min(self.h);
+            if x0 >= x1 || y0 >= y1 || (x1 - x0) * (y1 - y0) > self.w * self.h * 2 {
+                continue;
+            }
+            let [ua, ub, uc] = tri.map(|i| uvs[i]);
+            for y in y0..y1 {
+                let py = y as f32 + 0.5;
+                for x in x0..x1 {
+                    let px = x as f32 + 0.5;
+                    let w0 = ((b.x - px) * (c.y - py) - (b.y - py) * (c.x - px)) / area;
+                    let w1 = ((c.x - px) * (a.y - py) - (c.y - py) * (a.x - px)) / area;
+                    let w2 = 1.0 - w0 - w1;
+                    if w0 < 0.0 || w1 < 0.0 || w2 < 0.0 {
+                        continue;
+                    }
+                    let i = y * self.w + x;
+                    let z = a.z * w0 + b.z * w1 + c.z * w2;
+                    if z >= self.depth[i] {
+                        continue;
+                    }
+                    let u = ua[0] * w0 + ub[0] * w1 + uc[0] * w2;
+                    let v = ua[1] * w0 + ub[1] * w1 + uc[1] * w2;
+                    let texel = match tex {
+                        Some(t) => {
+                            let p = t.sample(u, v);
+                            [p[0], p[1], p[2], p[3]].map(|c| c as f32 / 255.0)
+                        }
+                        None => {
+                            // A soft round dot.
+                            let du = (u - (u0 + u1) / 2.0) / ((u1 - u0) / 2.0);
+                            let dv = (v - (v0 + v1) / 2.0) / ((v1 - v0) / 2.0);
+                            let k = (1.0 - (du * du + dv * dv)).max(0.0);
+                            [1.0, 1.0, 1.0, k * k]
+                        }
+                    };
+                    let a_ = (texel[3] * q.color[3]).clamp(0.0, 1.0);
+                    if a_ <= 0.002 {
+                        continue;
+                    }
+                    let px = &mut self.color[i * 4..i * 4 + 3];
+                    for (k, dst) in px.iter_mut().enumerate() {
+                        // The frame is BGRA. Effect colors are HDR (bright
+                        // ones go far above 1): tone-map them, and add light
+                        // as a screen so stacked glows saturate softly
+                        // instead of burning to white.
+                        let ch = 2 - k;
+                        let hdr = (texel[ch] * q.color[ch]).max(0.0);
+                        let src = 1.0 - (-hdr * EFFECT_EXPOSURE).exp();
+                        let d = *dst as f32 / 255.0;
+                        let out = match q.blend {
+                            Blend::Add => d + (1.0 - d) * src * a_,
+                            Blend::Subtract => d - src * a_,
+                            Blend::Multiply => d * (1.0 - a_ + a_ * src),
+                            Blend::Alpha => d + (src - d) * a_,
+                        };
+                        *dst = (out.clamp(0.0, 1.0) * 255.0) as u8;
+                    }
+                }
+            }
+        }
+    }
+
     /// The four side lines of a capsule between two sphere centers.
     fn capsule_sides(&mut self, vp: &Mat4, p: Vec3, q: Vec3, r: f32, rgb: [u8; 3]) {
         let axis = (q - p).normalize_or(Vec3::Y);
@@ -1307,7 +1549,7 @@ impl Renderer {
         camera: &Camera,
         overlay: &Overlay,
     ) {
-        self.draw_inner(rig, bones, root, camera, overlay, None);
+        self.draw_inner(rig, bones, root, camera, overlay, None, None);
     }
 
     /// Like [`Renderer::draw`], with the model's meshes already rasterized
@@ -1327,7 +1569,40 @@ impl Renderer {
         color: &[u8],
         depth: &[f32],
     ) {
-        self.draw_inner(rig, bones, root, camera, overlay, Some((color, depth)));
+        self.draw_inner(
+            rig,
+            bones,
+            root,
+            camera,
+            overlay,
+            Some((color, depth)),
+            None,
+        );
+    }
+
+    /// Like [`Renderer::draw_over`], with the effects composited by `effects`
+    /// (a GPU pass) unless it returns false.
+    #[allow(clippy::too_many_arguments)]
+    pub fn draw_over_with(
+        &mut self,
+        rig: &Rig,
+        bones: &[Mat4],
+        root: Mat4,
+        camera: &Camera,
+        overlay: &Overlay,
+        color: &[u8],
+        depth: &[f32],
+        effects: EffectPass,
+    ) {
+        self.draw_inner(
+            rig,
+            bones,
+            root,
+            camera,
+            overlay,
+            Some((color, depth)),
+            Some(effects),
+        );
     }
 
     #[veyveytool_arena::scratch]
@@ -1340,6 +1615,7 @@ impl Renderer {
         camera: &Camera,
         overlay: &Overlay,
         meshes: Option<(&[u8], &[f32])>,
+        effects: Option<EffectPass>,
     ) {
         match meshes {
             Some((color, depth))
@@ -1584,13 +1860,22 @@ impl Renderer {
                 t.line(&vp, a, c, shade(blast.color, 0.8), 1.0);
             }
             let r = blast.radius.max(0.08);
-            t.glow_sphere(&vp, c, r, blast.color, blast.alpha);
             // Where it reaches the ground.
             if c.y.abs() < r {
                 let ground = (r * r - c.y * c.y).sqrt();
-                if ground > 0.25 && blast.alpha > 0.5 {
+                if ground > 0.25 && blast.alpha > 0.3 {
                     t.circle(&vp, Vec3::new(c.x, 0.0, c.z), ground, blast.color);
                 }
+            }
+        }
+        let draws = EffectDraws::new(overlay, root, vp);
+        if !draws.is_empty() && !effects.is_some_and(|pass| pass(t.color, &draws)) {
+            for g in &draws.glows {
+                t.glow_sphere(&vp, g.center, g.radius, g.color, g.alpha);
+            }
+            let textures = overlay.sprite_textures.0.clone();
+            for q in &draws.quads {
+                t.sprite(&vp, q, textures.get(&q.texture));
             }
         }
         // Guide labels last, over everything.

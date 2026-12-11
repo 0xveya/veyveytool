@@ -12,6 +12,7 @@ veyveytool-arena = { path = "../arena" }
 veyveytool-flver = { path = "../flver" }
 veyveytool-havok = { path = "../havok" }
 veyveytool-textures = { path = "../textures" }
+veyveytool-sfx = { path = "../sfx" }
 
 [dev-dependencies]
 anyhow = "1"

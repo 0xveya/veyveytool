@@ -58,6 +58,11 @@ impl Desktop {
             ),
             (
                 "Effects",
+                v.show_particles,
+                View3dAction::Particles(!v.show_particles),
+            ),
+            (
+                "Effect meshes",
                 v.overlay.effects,
                 View3dAction::Effects(!v.overlay.effects),
             ),

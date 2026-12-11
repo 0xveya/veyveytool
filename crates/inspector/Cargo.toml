@@ -15,7 +15,7 @@ archives = ["dep:veyveytool-unpacker"]
 oodle = ["veyveytool-formats/oodle", "veyveytool-formats/zstd", "veyveytool-params/oodle"]
 bundled-keys = ["veyveytool-unpacker?/bundled-keys"]
 # 3D models posed by their Havok (FLVER + HKX) or morpheme (Dark Souls II) animations.
-viewer3d = ["dep:veyveytool-viewport", "dep:veyveytool-havok", "dep:veyveytool-textures", "dep:veyveytool-morpheme"]
+viewer3d = ["dep:veyveytool-viewport", "dep:veyveytool-havok", "dep:veyveytool-textures", "dep:veyveytool-morpheme", "dep:veyveytool-fxr", "dep:veyveytool-sfx"]
 
 [dependencies]
 anyhow = "1"
@@ -31,6 +31,8 @@ veyveytool-viewport = { path = "../viewport", optional = true }
 veyveytool-havok = { path = "../havok", optional = true }
 veyveytool-morpheme = { path = "../morpheme", optional = true }
 veyveytool-textures = { path = "../textures", optional = true }
+veyveytool-fxr = { path = "../fxr", optional = true }
+veyveytool-sfx = { path = "../sfx", optional = true }
 veyveytool-params = { path = "../params", default-features = false }
 
 [dev-dependencies]

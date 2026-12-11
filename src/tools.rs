@@ -515,7 +515,9 @@ fn render_gif(
             break;
         }
     }
+    let effects = load_effects(catalog, data, &model);
     let settings = veyveytool_thumbnails::export::Settings {
+        effects: Some(std::sync::Arc::new(effects)),
         animations: animations.to_vec(),
         camera: Camera::fit(model.rig.bounds(&model.default_masks)),
         overlay: Overlay {
@@ -550,6 +552,40 @@ fn render_gif(
     Ok(())
 }
 
+/// The enemy's effects (Elden Ring), with a line saying what was found.
+#[cfg(feature = "viewer3d")]
+fn load_effects(
+    catalog: &Catalog,
+    data: &veyveytool_inspector::EnemyData,
+    model: &veyveytool_inspector::model::Model,
+) -> veyveytool_inspector::effects::Effects {
+    let events = data
+        .tae
+        .iter()
+        .flat_map(|t| t.animations.iter())
+        .flat_map(|a| a.events.iter());
+    let ids = model.effect_ids(events, data.enemy.behavior_variation);
+    let started = std::time::Instant::now();
+    let effects = catalog.effects(data.enemy.chr, &ids).unwrap_or_else(|e| {
+        println!("  effects: {e:#}");
+        Default::default()
+    });
+    if !ids.is_empty() {
+        println!(
+            "  effects: {} of {} used, {} with references, {} textures in {:.2}s",
+            ids.iter().filter(|id| effects.fxr.contains_key(id)).count(),
+            ids.len(),
+            effects.fxr.len(),
+            effects.textures.len(),
+            started.elapsed().as_secs_f64()
+        );
+        for note in effects.notes.iter().take(5) {
+            println!("  note: {note}");
+        }
+    }
+    effects
+}
+
 /// Eight moments of an animation side by side, as the 3D view draws them.
 #[cfg(feature = "viewer3d")]
 fn render_sheet(
@@ -582,6 +618,7 @@ fn render_sheet(
     let mut sheet = vec![0u8; w * 4 * h * 2 * 4];
     let mut r = Renderer::new(w, h);
     let mut frames = veyveytool_thumbnails::Frames::new("Contact sheet");
+    let effects = load_effects(catalog, data, &model);
     // Moments with hitboxes first (middle of each attack window, just after
     // each bullet spawns), then evenly spread ones.
     let flavor = data
@@ -617,7 +654,13 @@ fn render_sheet(
     }
     times.sort_by(f32::total_cmp);
     for (i, time) in times.into_iter().enumerate() {
-        let active = model.active_at(&events, Some(&anim), time, data.enemy.behavior_variation);
+        let active = model.active_at(
+            &events,
+            Some(&anim),
+            time,
+            data.enemy.behavior_variation,
+            Some(&effects),
+        );
         let (hitboxes, labels) = (active.hitboxes, active.labels);
         let overlay = Overlay {
             player: Some((3.0, 0.0)),
@@ -625,6 +668,8 @@ fn render_sheet(
             masks: masks.clone(),
             hitboxes,
             blasts: active.blasts,
+            sprites: active.sprites,
+            sprite_textures: veyveytool_inspector::model::SpriteTextures(effects.textures.clone()),
             ..Overlay::default()
         };
         veyveytool_thumbnails::draw_frame(
@@ -636,7 +681,15 @@ fn render_sheet(
             &camera,
             &overlay,
         );
-        println!("  t={time:.2}s {}", labels.join(", "));
+        if overlay.sprites.is_empty() {
+            println!("  t={time:.2}s {}", labels.join(", "));
+        } else {
+            println!(
+                "  t={time:.2}s {} · {} particles",
+                labels.join(", "),
+                overlay.sprites.len()
+            );
+        }
         let (cx, cy) = (i % 4, i / 4);
         for y in 0..h {
             for x in 0..w {

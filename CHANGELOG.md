@@ -4,6 +4,21 @@ What changed, newest first. veyveytool uses [ZeroVer](https://0ver.org):
 versions stay `0.MINOR.PATCH`. Settings → Updates lists the individual commits
 since your build.
 
+## 0.2.25 — 2026-12-11
+
+### Added
+- Elden Ring's real visual effects in the 3D view and Copy GIF: the sparks,
+  light shafts, flashes and glows a boss's attacks and projectiles show in
+  the game, read from the game's own effect files and attached to the weapon,
+  body and bullets. Radagon's hammer bursts, holy bolts and delayed golden
+  explosions look like they do in the fight. Turn them off with Effects in
+  the 3D view's settings menu; the old toggle for effect models is now
+  "Effect meshes".
+
+### Changed
+- Particles and explosion glows are drawn on the GPU, so the 3D view stays at
+  60 FPS fullscreen during big attacks.
+
 ## 0.2.24 — 2026-12-11
 
 ### Changed

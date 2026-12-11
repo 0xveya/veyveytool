@@ -1,0 +1,11 @@
+[package]
+name = "veyveytool-sfx"
+version = "0.1.0"
+edition = "2024"
+publish = false
+license = "GPL-3.0-or-later"
+description = "Elden Ring effects (FXR) played back at any moment as textured particle sprites"
+
+[dependencies]
+glam = "0.33"
+veyveytool-fxr = { path = "../fxr" }

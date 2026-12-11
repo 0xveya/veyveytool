@@ -1,6 +1,6 @@
 [package]
 name = "veyveytool"
-version = "0.2.24"
+version = "0.2.25"
 edition = "2024"
 publish = false
 license = "GPL-3.0-or-later"
@@ -83,6 +83,8 @@ members = [
     "crates/update",
     "crates/gpu",
     "crates/storage",
+    "crates/fxr",
+    "crates/sfx",
 ]
 resolver = "3"
 

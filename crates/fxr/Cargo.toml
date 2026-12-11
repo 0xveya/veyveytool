@@ -1,0 +1,10 @@
+[package]
+name = "veyveytool-fxr"
+version = "0.1.0"
+edition = "2024"
+publish = false
+license = "GPL-3.0-or-later"
+description = "FromSoftware FXR effect files (Elden Ring): node tree, emitters, particle appearances and keyframed properties"
+
+[dependencies]
+anyhow = "1"

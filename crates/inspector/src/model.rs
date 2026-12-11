@@ -46,8 +46,11 @@ struct AnimFile {
     compendium: Option<usize>,
 }
 
+pub use crate::effects::{Effects, Sprite};
+use std::collections::HashMap;
 pub use veyveytool_params::{Behavior, GameParams, Hit};
-pub use veyveytool_viewport::{Blast, GroundZone, HitShape};
+use veyveytool_viewport::glam::Quat;
+pub use veyveytool_viewport::{Blast, GroundZone, HitShape, SpriteTextures};
 
 pub struct Model {
     pub rig: Rig,
@@ -105,6 +108,99 @@ impl Model {
         params.behavior(*variation, judge)
     }
 
+    /// Every effect `events` can show: attached by an event, or carried by
+    /// a bullet an event fires (and the bullets it creates).
+    pub fn effect_ids<'a>(
+        &self,
+        events: impl IntoIterator<Item = &'a veyveytool_tae::Event>,
+        variation: Option<i32>,
+    ) -> std::collections::BTreeSet<i32> {
+        let mut out = std::collections::BTreeSet::new();
+        let params = self.params.as_ref().map(|(p, _)| p);
+        for e in events {
+            if e.kind == crate::effects::SPAWN_EFFECT {
+                out.extend(crate::effects::event_effects(std::slice::from_ref(e)).map(|x| x.0));
+            }
+            let (Some(params), Some(variation), true) = (params, variation, e.kind == 2) else {
+                continue;
+            };
+            if let Some(Behavior::Bullet(bullet)) = e
+                .param_i32(2)
+                .and_then(|judge| params.behavior(variation, judge))
+            {
+                out.extend(
+                    params
+                        .bullet_tree(bullet)
+                        .iter()
+                        .map(|n| n.flight.sfx)
+                        .filter(|id| *id > 0),
+                );
+            }
+        }
+        out
+    }
+
+    /// The effects the animation's events attach to dummy polys, following
+    /// them as the model moves; an event's end stops its emitters and what
+    /// was emitted plays out.
+    fn event_sprites(
+        &self,
+        events: &[veyveytool_tae::Event],
+        animation: Option<&Animation>,
+        time: f32,
+        effects: &Effects,
+        out: &mut Vec<Sprite>,
+    ) {
+        let now = root_motion(animation, time).inverse();
+        let length = animation.map_or(time, |a| a.duration).max(time);
+        // Poses are sampled at 30 fps and shared by every particle.
+        let poses: std::cell::RefCell<HashMap<(i16, i32), Vec<Mat4>>> = Default::default();
+        let at = |dmy: i16, clip: f32| -> Vec<Mat4> {
+            let frame = (clip.clamp(0.0, length) * 30.0).round() as i32;
+            poses
+                .borrow_mut()
+                .entry((dmy, frame))
+                .or_insert_with(|| {
+                    let t = frame as f32 / 30.0;
+                    let bones = self.rig.bones_at(animation, t);
+                    let root = now * root_motion(animation, t);
+                    self.rig
+                        .dummy_basis(&bones, dmy)
+                        .into_iter()
+                        .map(|m| root * m)
+                        .collect()
+                })
+                .clone()
+        };
+        for (n, e) in events
+            .iter()
+            .filter(|e| e.kind == crate::effects::SPAWN_EFFECT && e.start <= time)
+            .enumerate()
+        {
+            let Some((id, dmy)) = crate::effects::event_effects(std::slice::from_ref(e)).next()
+            else {
+                continue;
+            };
+            let dmy = dmy % 1000;
+            let age = time - e.start;
+            if age > (e.end - e.start).max(0.0) + 6.0 {
+                continue;
+            }
+            for k in 0..at(dmy, e.start).len().min(4) {
+                let start = e.start;
+                let place = |t: f32| at(dmy, start + t).get(k).copied().unwrap_or(Mat4::IDENTITY);
+                effects.play(
+                    id,
+                    age,
+                    Some(e.end - e.start),
+                    &place,
+                    (n as u32) << 8 | k as u32,
+                    out,
+                );
+            }
+        }
+    }
+
     /// Everything an animation has out at `time`: attack hits on the body
     /// (red), common behaviors (violet), and bullets (amber) — fired from
     /// their dummy poly at the moment of the event, then flying, fanning out,
@@ -116,8 +212,12 @@ impl Model {
         animation: Option<&Animation>,
         time: f32,
         variation: Option<i32>,
+        effects: Option<&Effects>,
     ) -> Active {
         let mut out = Active::default();
+        if let Some(effects) = effects.filter(|e| !e.is_empty()) {
+            self.event_sprites(events, animation, time, effects, &mut out.sprites);
+        }
         let Some((params, _)) = self.params.as_ref() else {
             return out;
         };
@@ -184,15 +284,40 @@ impl Model {
                     for (p, dir) in self.rig.dummy_frames(&bones, spawn % 1000) {
                         let p = then.transform_point3(p);
                         let dir = then.transform_vector3(dir).normalize_or(Vec3::Z);
-                        let mut blasts = Vec::new();
+                        let mut shots = Vec::new();
                         let facing = then.transform_vector3(Vec3::NEG_Z);
                         let dir = Aim { dir, facing };
-                        fly(&tree, 0, p, dir, time - e.start, 0, &mut blasts);
-                        out.blasts.extend(blasts.into_iter().map(|mut b| {
+                        fly(&tree, 0, p, dir, time - e.start, 0, &mut shots);
+                        for (i, shot) in shots.into_iter().enumerate() {
+                            let mut b = shot.blast;
                             b.center = now.transform_point3(b.center);
                             b.from = b.from.map(|f| now.transform_point3(f));
-                            b
-                        }));
+                            if let Some(effects) = effects
+                                && shot.effect > 0
+                            {
+                                let place = Mat4::from_translation(b.center)
+                                    * Mat4::from_quat(Quat::from_rotation_arc(
+                                        Vec3::Z,
+                                        now.transform_vector3(shot.dir).normalize_or(Vec3::Z),
+                                    ));
+                                effects.play(
+                                    shot.effect,
+                                    shot.age,
+                                    None,
+                                    &|_| place,
+                                    i as u32 ^ e.start.to_bits(),
+                                    &mut out.sprites,
+                                );
+                            }
+                            if shot.volume {
+                                // With the game's effects on screen the
+                                // volume only marks the reach.
+                                if effects.is_some_and(|e| !e.is_empty()) {
+                                    b.alpha *= 0.35;
+                                }
+                                out.blasts.push(b);
+                            }
+                        }
                     }
                 }
                 _ => {}
@@ -207,7 +332,21 @@ impl Model {
 pub struct Active {
     pub hitboxes: Vec<HitShape>,
     pub blasts: Vec<Blast>,
+    /// The game's effects (Elden Ring), when they were loaded.
+    pub sprites: Vec<Sprite>,
     pub labels: Vec<String>,
+}
+
+/// A simulated bullet: its volume, and the effect it shows.
+#[derive(Clone, Copy, Debug)]
+struct Shot {
+    blast: Blast,
+    /// Whether it hits (drawn as a volume) or only places effects/bullets.
+    volume: bool,
+    effect: i32,
+    /// Seconds since it was created.
+    age: f32,
+    dir: Vec3,
 }
 
 const AMBER: [u8; 3] = [255, 176, 32];
@@ -275,7 +414,7 @@ fn fly(
     aim: Aim,
     age: f32,
     depth: usize,
-    out: &mut Vec<Blast>,
+    out: &mut Vec<Shot>,
 ) {
     use veyveytool_params::BulletChild;
     let node = &tree[index];
@@ -359,22 +498,29 @@ fn fly(
         // are gone when they land.
         let moving = f.speed > 0.0 || f.speed_max > 0.0;
         let linger = if moving { 0.0 } else { LINGER };
-        if !harmless && age <= ended + linger {
+        if (!harmless || f.sfx > 0) && age <= ended + linger {
             let grown = if f.spread_time > 0.0 && node.radius_max > node.radius {
                 node.radius + (node.radius_max - node.radius) * (age / f.spread_time).min(1.0)
             } else {
                 node_radius(node)
             };
-            out.push(Blast {
-                center: position(age),
-                radius: grown,
-                color: element_color(node.element),
-                alpha: if age <= ended {
-                    1.0
-                } else {
-                    1.0 - (age - ended) / linger
+            out.push(Shot {
+                blast: Blast {
+                    center: position(age),
+                    radius: grown,
+                    color: element_color(node.element),
+                    alpha: if age <= ended {
+                        1.0
+                    } else {
+                        1.0 - (age - ended) / linger
+                    },
+                    from: moving.then_some(p),
                 },
-                from: moving.then_some(p),
+                // Markers that carry no attack show only their effect.
+                volume: !harmless,
+                effect: f.sfx,
+                age,
+                dir,
             });
         }
         for (via, child) in &children {
@@ -855,10 +1001,10 @@ mod tests {
         let mut out = Vec::new();
         fly(&tree, 0, fired, aim, 0.2, 0, &mut out);
         assert_eq!(out.len(), 1);
-        assert_eq!(out[0].radius, 3.5);
-        assert!(out[0].center.y.abs() < 1e-4);
-        assert!((out[0].center.x - 1.0).abs() < 1e-3);
-        assert_eq!(out[0].color, [255, 200, 80]);
+        assert_eq!(out[0].blast.radius, 3.5);
+        assert!(out[0].blast.center.y.abs() < 1e-4);
+        assert!((out[0].blast.center.x - 1.0).abs() < 1e-3);
+        assert_eq!(out[0].blast.color, [255, 200, 80]);
         // Gone (and faded) after its life and the linger.
         out.clear();
         fly(&tree, 0, fired, aim, 1.0, 0, &mut out);
@@ -880,8 +1026,8 @@ mod tests {
         out.clear();
         fly(&ring, 0, Vec3::new(0.0, 1.0, 0.0), aim, 0.5, 0, &mut out);
         assert_eq!(out.len(), 4);
-        for blast in &out {
-            let flat = Vec3::new(blast.center.x, 0.0, blast.center.z).length();
+        for shot in &out {
+            let flat = Vec3::new(shot.blast.center.x, 0.0, shot.blast.center.z).length();
             assert!((flat - 5.0).abs() < 0.2, "{flat}");
         }
     }

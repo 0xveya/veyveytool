@@ -266,6 +266,8 @@ pub struct Flight {
     /// Seconds between bullets created along the flight (mean of
     /// `intervalCreateTimeMin/Max`); 0 = none.
     pub interval: f32,
+    /// The effect it shows while it exists (`sfxId_Bullet`); 0 = none.
+    pub sfx: i32,
 }
 
 impl Default for Flight {
@@ -282,6 +284,7 @@ impl Default for Flight {
             angle_step: 0.0,
             pitch: 0.0,
             interval: 0.0,
+            sfx: 0,
         }
     }
 }
@@ -599,6 +602,7 @@ impl GameParams {
             angle_step: angle(0x86),
             pitch: row.get(0x90).map_or(0.0, |b| *b as i8 as f32),
             interval: (get(0xB0) + get(0xB4)) / 2.0,
+            sfx: i32_at(row, 0x04).filter(|id| *id > 0).unwrap_or(0),
         }
     }
 

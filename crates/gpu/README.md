@@ -10,6 +10,13 @@ nearest wrapped texture sampling, alpha cutout, no culling). Skinning stays on
 the CPU. Textures are uploaded once per live texture; color and depth are read
 back after a single GPU wait.
 
+`Gpu::effects` then composites the explosion glows and effect particles over
+the finished frame (CPU overlay included): glows are ray-cast per pixel,
+particles are quads sampling one texture array, each blend mode its own blend
+state, all depth tested against the meshes and read back once more. On the
+RTX 2060 a fullscreen 3D view (1668×864) with Radagon's ~400 particles went
+from 35 ms (p90) and 67 ms (p99) per frame to 15 and 17 ms.
+
 `Frames` is the per-worker choice the app uses for the 3D view, attack
 thumbnails and GIF export: it opens the GPU device on the worker's first frame,
 not at startup, and falls back to the CPU renderer when none opens (or with

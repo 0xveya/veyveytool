@@ -20,6 +20,8 @@ pub struct Settings {
     pub follow: bool,
     pub show_hitboxes: bool,
     pub height: u32,
+    /// The game's effects to draw (Elden Ring), if loaded.
+    pub effects: Option<std::sync::Arc<veyveytool_inspector::effects::Effects>>,
 }
 
 #[derive(Clone, Copy)]
@@ -102,6 +104,10 @@ pub fn render(
     let rest = model.rig.rest_focus(Some(&clips[0].1));
     let mut done = 0;
     let mut overlay = settings.overlay.clone();
+    if let Some(effects) = &settings.effects {
+        overlay.sprite_textures =
+            veyveytool_inspector::model::SpriteTextures(effects.textures.clone());
+    }
     for (id, animation, length) in &clips {
         let events = data
             .tae
@@ -122,11 +128,19 @@ pub fn render(
             } else {
                 settings.camera
             };
-            if settings.show_hitboxes {
-                let active =
-                    model.active_at(events, Some(animation), time, data.enemy.behavior_variation);
-                overlay.hitboxes = active.hitboxes;
-                overlay.blasts = active.blasts;
+            if settings.show_hitboxes || settings.effects.is_some() {
+                let active = model.active_at(
+                    events,
+                    Some(animation),
+                    time,
+                    data.enemy.behavior_variation,
+                    settings.effects.as_deref(),
+                );
+                if settings.show_hitboxes {
+                    overlay.hitboxes = active.hitboxes;
+                    overlay.blasts = active.blasts;
+                }
+                overlay.sprites = active.sprites;
             }
             drawer.draw(&mut renderer, &model.rig, &bones, motion, &camera, &overlay);
             let mut rgba = renderer.color.clone();

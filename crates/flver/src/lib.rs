@@ -31,6 +31,8 @@ impl Bone {
 pub struct Dummy {
     pub position: Vec3,
     pub forward: Vec3,
+    /// Its up direction (effects are oriented by forward and up).
+    pub upward: Vec3,
     pub reference_id: i16,
     pub parent_bone: i16,
     pub attach_bone: i16,
@@ -243,6 +245,7 @@ impl Flver {
             dummies.push(Dummy {
                 position: vec3(&r, at)?,
                 forward: vec3(&r, at + 0x10)?,
+                upward: vec3(&r, at + 0x20)?,
                 reference_id: r.i16_at(at + 0x1C)?,
                 parent_bone: r.i16_at(at + 0x1E)?,
                 attach_bone: r.i16_at(at + 0x2C)?,

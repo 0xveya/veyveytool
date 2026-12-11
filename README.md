@@ -48,8 +48,12 @@ reusable crates, so a fork can replace the UI:
   sockets and named pipes, with framing, size limits and deadlines.
 - [veyveytool-update](crates/update/README.md): update checks against the git
   remote (private repositories included) and source updates with a backup.
-- [veyveytool-gpu](crates/gpu/README.md): the 3D view's mesh pass on the GPU
-  (wgpu), with the CPU renderer as fallback.
+- [veyveytool-gpu](crates/gpu/README.md): the 3D view's mesh and effect passes
+  on the GPU (wgpu), with the CPU renderer as fallback.
+- [veyveytool-fxr](crates/fxr/README.md): Elden Ring FXR effect files (node
+  tree, emitters, appearances, keyframed properties).
+- [veyveytool-sfx](crates/sfx/README.md): plays an effect at any moment as
+  textured particle sprites.
 - [veyveytool-storage](crates/storage/README.md): user data in `data.sqlite`
   (bundled SQLite through SQLx): notes, symbol and act names, workspaces,
   layouts and map notes, with migrations, backups and a one-time import of the
@@ -660,6 +664,7 @@ Code ported or adapted (GPL-3.0 unless noted):
 | [Nuxe](https://github.com/JKAnderson/Nuxe) and the [nuxe fork](https://github.com/0xveya/Nuxe) | `crates/unpacker` is a Rust port |
 | [SoulsFormats](https://github.com/JKAnderson/SoulsFormats) | BND/DCX, FLVER2, TPF, PARAM, MATBIN layouts and regulation keys |
 | [SoulsAssetPipeline](https://github.com/Meowmaritus/SoulsAssetPipeline) | Havok tagfile/packfile readers and spline decompression (`crates/havok`), morpheme NMB/NSA readers (`crates/morpheme`), the ESD layout (`crates/esd`) |
+| [@cccode/fxr](https://github.com/EvenTorset/fxr) (Unlicense, EvenTorset) | The FXR layout, action schema and property semantics (`crates/fxr`) |
 | [DSAnimStudio](https://github.com/Meowmaritus/DSAnimStudio) | TAE event meanings, skinning and dummy poly rules, the hitbox pipeline and param offsets |
 | [SoulSplitter](https://github.com/FrankvdStam/SoulSplitter) | DSR boss death flags (cross-checked) |
 
