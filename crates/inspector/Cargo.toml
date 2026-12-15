@@ -20,7 +20,11 @@ viewer3d = ["dep:veyveytool-viewport", "dep:veyveytool-havok", "dep:veyveytool-t
 [dependencies]
 anyhow = "1"
 dirs = "6"
+memchr = "2"
+rayon = "1"
+rustc-hash = "2"
 serde = { version = "1", features = ["derive"] }
+veyveytool-arena = { path = "../arena" }
 veyveytool-formats = { path = "../formats", default-features = false }
 veyveytool-luadec = { path = "../luadec" }
 veyveytool-fight = { path = "../fight" }

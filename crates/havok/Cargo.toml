@@ -9,3 +9,5 @@ description = "Havok skeletons and animations from FromSoftware HKX files: tagfi
 [dependencies]
 anyhow = "1"
 glam = "0.33"
+memchr = "2"
+veyveytool-arena = { path = "../arena" }

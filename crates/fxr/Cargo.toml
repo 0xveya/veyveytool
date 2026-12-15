@@ -8,3 +8,5 @@ description = "FromSoftware FXR effect files (Elden Ring): node tree, emitters, 
 
 [dependencies]
 anyhow = "1"
+glam = "0.33"
+veyveytool-arena = { path = "../arena" }

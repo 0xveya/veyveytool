@@ -8,4 +8,6 @@ description = "FromSoftware ezstate (ESD) state machines, such as Dark Souls II'
 
 [dependencies]
 anyhow = "1"
+veyveytool-arena = { path = "../arena" }
+veyveytool-formats = { path = "../formats", default-features = false }
 veyveytool-luadec = { path = "../luadec" }

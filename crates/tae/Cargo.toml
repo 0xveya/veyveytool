@@ -9,4 +9,5 @@ description = "FromSoftware TAE animation event files (DS1/DSR, DS2, DS3, Sekiro
 [dependencies]
 anyhow = "1"
 serde = { version = "1", features = ["derive"] }
+smallvec = { version = "1", features = ["serde"] }
 veyveytool-formats = { path = "../formats", default-features = false }

@@ -8,4 +8,5 @@ description = "Elden Ring effects (FXR) played back at any moment as textured pa
 
 [dependencies]
 glam = "0.33"
+veyveytool-arena = { path = "../arena" }
 veyveytool-fxr = { path = "../fxr" }

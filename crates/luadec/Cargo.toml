@@ -8,5 +8,7 @@ description = "Lua 5.0 bytecode decompiler (Demon's Souls, Dark Souls/DSR AI scr
 
 [dependencies]
 anyhow = "1"
+rustc-hash = "2"
 serde = { version = "1", features = ["derive"] }
+veyveytool-arena = { path = "../arena" }
 veyveytool-formats = { path = "../formats", default-features = false }

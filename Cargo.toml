@@ -101,10 +101,18 @@ opt-level = 1
 [profile.dev.package."*"]
 opt-level = 3
 
-# The 3D viewport skins and rasterizes every frame on the CPU.
+# The 3D viewport skins, decodes textures/effects, and rasterizes every frame on the CPU.
 [profile.dev.package.veyveytool-viewport]
 opt-level = 3
 [profile.dev.package.veyveytool-havok]
 opt-level = 3
+[profile.dev.package.veyveytool-morpheme]
+opt-level = 3
 [profile.dev.package.veyveytool-flver]
+opt-level = 3
+[profile.dev.package.veyveytool-textures]
+opt-level = 3
+[profile.dev.package.veyveytool-fxr]
+opt-level = 3
+[profile.dev.package.veyveytool-sfx]
 opt-level = 3

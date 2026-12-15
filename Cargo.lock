@@ -8509,6 +8509,8 @@ name = "veyveytool-esd"
 version = "0.1.0"
 dependencies = [
  "anyhow",
+ "veyveytool-arena",
+ "veyveytool-formats",
  "veyveytool-luadec",
 ]
 
@@ -8527,6 +8529,7 @@ version = "0.1.0"
 dependencies = [
  "anyhow",
  "glam",
+ "memchr",
  "veyveytool-arena",
  "veyveytool-formats",
 ]
@@ -8549,6 +8552,8 @@ name = "veyveytool-fxr"
 version = "0.1.0"
 dependencies = [
  "anyhow",
+ "glam",
+ "veyveytool-arena",
 ]
 
 [[package]]
@@ -8572,6 +8577,8 @@ version = "0.1.0"
 dependencies = [
  "anyhow",
  "glam",
+ "memchr",
+ "veyveytool-arena",
 ]
 
 [[package]]
@@ -8590,8 +8597,12 @@ version = "0.1.0"
 dependencies = [
  "anyhow",
  "dirs 6.0.0",
+ "memchr",
+ "rayon",
+ "rustc-hash 2.1.3",
  "serde",
  "tempfile",
+ "veyveytool-arena",
  "veyveytool-esd",
  "veyveytool-fight",
  "veyveytool-formats",
@@ -8635,7 +8646,9 @@ name = "veyveytool-luadec"
 version = "0.1.0"
 dependencies = [
  "anyhow",
+ "rustc-hash 2.1.3",
  "serde",
+ "veyveytool-arena",
  "veyveytool-formats",
 ]
 
@@ -8646,6 +8659,7 @@ dependencies = [
  "anyhow",
  "glam",
  "image",
+ "veyveytool-arena",
  "veyveytool-formats",
  "veyveytool-havok",
  "veyveytool-viewport",
@@ -8669,6 +8683,8 @@ version = "0.1.0"
 dependencies = [
  "aes",
  "anyhow",
+ "rustc-hash 2.1.3",
+ "veyveytool-arena",
  "veyveytool-formats",
 ]
 
@@ -8677,6 +8693,7 @@ name = "veyveytool-sfx"
 version = "0.1.0"
 dependencies = [
  "glam",
+ "veyveytool-arena",
  "veyveytool-fxr",
 ]
 
@@ -8702,6 +8719,7 @@ version = "0.1.0"
 dependencies = [
  "anyhow",
  "serde",
+ "smallvec",
  "veyveytool-formats",
 ]
 
@@ -8711,6 +8729,7 @@ version = "0.1.0"
 dependencies = [
  "anyhow",
  "texture2ddecoder",
+ "veyveytool-arena",
  "veyveytool-formats",
 ]
 
@@ -8740,10 +8759,15 @@ dependencies = [
  "clap",
  "ctrlc",
  "flate2",
+ "memchr",
  "num-bigint",
+ "rayon",
+ "rustc-hash 2.1.3",
  "serde",
  "serde_json",
+ "smallvec",
  "tempfile",
+ "veyveytool-arena",
  "veyveytool-formats",
 ]
 

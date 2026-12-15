@@ -9,6 +9,7 @@ description = "Dark Souls II morpheme animations: the NMB rig and NSA clips, as 
 [dependencies]
 anyhow = "1"
 glam = "0.33"
+veyveytool-arena = { path = "../arena" }
 veyveytool-havok = { path = "../havok" }
 
 [dev-dependencies]
