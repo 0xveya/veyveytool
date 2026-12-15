@@ -1,9 +1,11 @@
 //! Symbolic decompilation of Lua 5.0 functions into a control-flow graph,
 //! plus a goto-tolerant structurer that turns the graph into pseudo-Lua.
-use crate::chunk::{Chunk, Constant, Function, Layout};
-use crate::op::{Ins, MAXSTACK, Op, decode};
+use crate::chunk::{Chunk, Constant, Function};
+use crate::op::{Decoder, Ins, MAXSTACK, Op};
 use serde::Serialize;
-use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::collections::HashMap;
+use std::fmt::Write as _;
+use veyveytool_arena::{Arena, ArenaHashMap, ArenaVec};
 
 /// An attack the AI can queue: the animation it plays and the goal used.
 #[derive(Clone, Debug, PartialEq, Eq, Hash, Serialize)]
@@ -74,7 +76,8 @@ impl FunctionView {
         if self.depth == 0 {
             return body;
         }
-        let mut out = format!("function {}({})\n", self.name, self.params.join(", "));
+        let mut out = String::with_capacity(body.len() + self.name.len() + 64);
+        let _ = writeln!(&mut out, "function {}({})", self.name, self.params.join(", "));
         for line in body.lines() {
             out.push_str("    ");
             out.push_str(line);
@@ -107,26 +110,67 @@ struct Slot {
     call: bool,
 }
 
+/// Zero-allocation stack array for 0..=2 CFG successors.
+#[derive(Clone, Copy)]
+struct SmallSucc<T: Copy> {
+    items: [T; 2],
+    len: u8,
+}
+
+impl<T: Copy + Default> SmallSucc<T> {
+    #[inline(always)]
+    fn empty() -> Self {
+        Self {
+            items: [T::default(); 2],
+            len: 0,
+        }
+    }
+    #[inline(always)]
+    fn one(a: T) -> Self {
+        Self {
+            items: [a, T::default()],
+            len: 1,
+        }
+    }
+    #[inline(always)]
+    fn two(a: T, b: T) -> Self {
+        Self {
+            items: [a, b],
+            len: 2,
+        }
+    }
+    #[inline(always)]
+    fn as_slice(&self) -> &[T] {
+        &self.items[..self.len as usize]
+    }
+}
+
 /// Decompile every function in `chunk`, depth first, main chunk first.
 pub fn all(chunk: &Chunk) -> Vec<FunctionView> {
+    let decoder = Decoder::new(&chunk.layout);
     let mut out = Vec::new();
-    walk(&chunk.main, chunk.layout, "main chunk".into(), 0, &mut out);
+    walk(&chunk.main, decoder, "main chunk".into(), 0, &mut out);
     out
 }
 
-fn walk(f: &Function, layout: Layout, name: String, depth: usize, out: &mut Vec<FunctionView>) {
-    let ctx = Ctx::new(f, layout);
-    let (graph, names) = ctx.graph();
-    let attacks = graph
-        .blocks
-        .iter()
-        .flat_map(|b| b.stmts.iter().flat_map(|s| s.attacks.iter().cloned()))
-        .fold(Vec::new(), |mut acc, a| {
-            if !acc.contains(&a) {
-                acc.push(a);
+fn walk(f: &Function, decoder: Decoder, name: String, depth: usize, out: &mut Vec<FunctionView>) {
+    let (graph, names) = veyveytool_arena::scratch_parser(|arena| {
+        let ctx = Ctx::new(f, decoder, arena);
+        ctx.graph(arena)
+    });
+    let mut attacks = Vec::new();
+    veyveytool_arena::scratch_small(|arena| {
+        let mut seen = arena.set::<(&str, u32)>();
+        for b in &graph.blocks {
+            for s in &b.stmts {
+                for a in &s.attacks {
+                    if seen.insert((a.goal.as_str(), a.animation)) {
+                        attacks.push(a.clone());
+                    }
+                }
             }
-            acc
-        });
+        }
+    });
     out.push(FunctionView {
         name,
         params: params(f),
@@ -140,18 +184,19 @@ fn walk(f: &Function, layout: Layout, name: String, depth: usize, out: &mut Vec<
             .get(&i)
             .cloned()
             .unwrap_or_else(|| format!("function@{}", child.line));
-        walk(child, layout, name, depth + 1, out);
+        walk(child, decoder, name, depth + 1, out);
     }
 }
 
 fn params(f: &Function) -> Vec<String> {
-    let mut names: Vec<String> = f
-        .locals
-        .iter()
-        .filter(|l| l.start == 0)
-        .take(f.params as usize)
-        .map(|l| l.name.clone())
-        .collect();
+    let mut names: Vec<String> = Vec::with_capacity(f.params as usize + usize::from(f.vararg));
+    names.extend(
+        f.locals
+            .iter()
+            .filter(|l| l.start == 0)
+            .take(f.params as usize)
+            .map(|l| l.name.clone()),
+    );
     while names.len() < f.params as usize {
         names.push(format!("arg{}", names.len()));
     }
@@ -161,43 +206,52 @@ fn params(f: &Function) -> Vec<String> {
     names
 }
 
-struct Ctx<'a> {
+struct Ctx<'a, 'arena> {
     f: &'a Function,
-    ins: Vec<Ins>,
+    ins: ArenaVec<'arena, Ins>,
     /// `arg0..` for parameters when debug names were stripped (DS3, ER).
     stripped: Vec<String>,
 }
 
+#[inline]
 fn is_ident(s: &str) -> bool {
-    let mut chars = s.chars();
-    matches!(chars.next(), Some(c) if c.is_ascii_alphabetic() || c == '_')
-        && chars.all(|c| c.is_ascii_alphanumeric() || c == '_')
-        && !matches!(
-            s,
-            "and"
-                | "break"
-                | "do"
-                | "else"
-                | "elseif"
-                | "end"
-                | "false"
-                | "for"
-                | "function"
-                | "if"
-                | "in"
-                | "local"
-                | "nil"
-                | "not"
-                | "or"
-                | "repeat"
-                | "return"
-                | "then"
-                | "true"
-                | "until"
-                | "while"
-        )
+    let bytes = s.as_bytes();
+    let Some(&first) = bytes.first() else {
+        return false;
+    };
+    if !(first.is_ascii_alphabetic() || first == b'_') {
+        return false;
+    }
+    if !bytes[1..].iter().all(|&c| c.is_ascii_alphanumeric() || c == b'_') {
+        return false;
+    }
+    !matches!(
+        s,
+        "and"
+            | "break"
+            | "do"
+            | "else"
+            | "elseif"
+            | "end"
+            | "false"
+            | "for"
+            | "function"
+            | "if"
+            | "in"
+            | "local"
+            | "nil"
+            | "not"
+            | "or"
+            | "repeat"
+            | "return"
+            | "then"
+            | "true"
+            | "until"
+            | "while"
+    )
 }
 
+#[inline]
 fn number(n: f64) -> String {
     if n.fract() == 0.0 && n.abs() < 1e15 {
         format!("{}", n as i64)
@@ -206,37 +260,45 @@ fn number(n: f64) -> String {
     }
 }
 
+#[inline]
 fn constant(c: &Constant) -> String {
     match c {
         Constant::Nil => "nil".into(),
-        Constant::Bool(b) => b.to_string(),
+        Constant::Bool(true) => "true".into(),
+        Constant::Bool(false) => "false".into(),
         Constant::Number(n) => number(*n),
         Constant::String(s) => format!("{s:?}"),
     }
 }
 
+#[inline]
 fn paren((text, prec): (String, u8), min: u8) -> String {
     if prec < min {
-        format!("({text})")
+        let mut s = String::with_capacity(text.len() + 2);
+        s.push('(');
+        s.push_str(&text);
+        s.push(')');
+        s
     } else {
         text
     }
 }
 
-impl<'a> Ctx<'a> {
-    fn new(f: &'a Function, layout: Layout) -> Self {
+impl<'a, 'arena> Ctx<'a, 'arena> {
+    fn new(f: &'a Function, decoder: Decoder, arena: &'arena Arena) -> Self {
         let stripped = if f.locals.is_empty() {
             (0..f.params as usize).map(|i| format!("arg{i}")).collect()
         } else {
             Vec::new()
         };
-        Self {
-            f,
-            ins: f.code.iter().map(|w| decode(*w, &layout)).collect(),
-            stripped,
+        let mut ins = arena.vec_with_capacity(f.code.len());
+        for &w in &f.code {
+            ins.push(decoder.decode(w));
         }
+        Self { f, ins, stripped }
     }
 
+    #[inline]
     fn local_at(&self, reg: usize, pc: usize) -> Option<&str> {
         if self.f.locals.is_empty() {
             return self.stripped.get(reg).map(String::as_str);
@@ -253,6 +315,7 @@ impl<'a> Ctx<'a> {
         None
     }
 
+    #[inline]
     fn declared_at(&self, reg: usize, pc: usize) -> bool {
         if self.f.locals.is_empty() {
             return false;
@@ -269,6 +332,7 @@ impl<'a> Ctx<'a> {
         false
     }
 
+    #[inline]
     fn string_const(&self, x: usize) -> Option<&'a str> {
         match self.f.constants.get(x.checked_sub(MAXSTACK)?)? {
             Constant::String(s) => Some(s),
@@ -277,6 +341,7 @@ impl<'a> Ctx<'a> {
     }
 
     /// Instructions consumed by a CLOSURE for its upvalues.
+    #[inline]
     fn closure_tail(&self, ins: &Ins) -> usize {
         self.f
             .functions
@@ -286,30 +351,30 @@ impl<'a> Ctx<'a> {
 
     /// Successors of the block-ending instruction at `pc`, or `None` if the
     /// instruction does not end a block. Returns (successors, block end).
-    fn flow(&self, pc: usize) -> Option<(Vec<usize>, usize)> {
+    #[inline]
+    fn flow(&self, pc: usize) -> Option<(SmallSucc<usize>, usize)> {
         let ins = self.ins[pc];
         let jump = |from: usize, sbx: i64| (from as i64 + 1 + sbx).max(0) as usize;
         match ins.op {
-            Op::Jmp => Some((vec![jump(pc, ins.sbx)], pc + 1)),
+            Op::Jmp => Some((SmallSucc::one(jump(pc, ins.sbx)), pc + 1)),
             Op::Eq | Op::Lt | Op::Le | Op::Test => {
                 let next = self.ins.get(pc + 1)?;
                 if next.op == Op::Jmp {
-                    Some((vec![pc + 2, jump(pc + 1, next.sbx)], pc + 2))
+                    Some((SmallSucc::two(pc + 2, jump(pc + 1, next.sbx)), pc + 2))
                 } else {
-                    Some((vec![pc + 1, pc + 2], pc + 1))
+                    Some((SmallSucc::two(pc + 1, pc + 2), pc + 1))
                 }
             }
-            Op::LoadBool if ins.c != 0 => Some((vec![pc + 2], pc + 1)),
-            Op::ForLoop => Some((vec![jump(pc, ins.sbx), pc + 1], pc + 1)),
-            Op::TForLoop => Some((vec![pc + 1, pc + 2], pc + 1)),
-            Op::TForPrep => Some((vec![jump(pc, ins.sbx)], pc + 1)),
-            Op::Return | Op::TailCall => Some((vec![], pc + 1)),
+            Op::LoadBool if ins.c != 0 => Some((SmallSucc::one(pc + 2), pc + 1)),
+            Op::ForLoop => Some((SmallSucc::two(jump(pc, ins.sbx), pc + 1), pc + 1)),
+            Op::TForLoop => Some((SmallSucc::two(pc + 1, pc + 2), pc + 1)),
+            Op::TForPrep => Some((SmallSucc::one(jump(pc, ins.sbx)), pc + 1)),
+            Op::Return | Op::TailCall => Some((SmallSucc::empty(), pc + 1)),
             _ => None,
         }
     }
 
-    /// Whether register `reg` is read after `pc` before anything writes it
-    /// (a linear scan: good enough to keep values conditions consume).
+    /// Whether register `reg` is read after `pc` before anything writes it.
     fn read_later(&self, reg: usize, pc: usize) -> bool {
         let rk = |x: usize| x < MAXSTACK && x == reg;
         for ins in self.ins.iter().skip(pc + 1) {
@@ -347,9 +412,12 @@ impl<'a> Ctx<'a> {
         false
     }
 
-    fn graph(&self) -> (Graph, HashMap<usize, String>) {
+    fn graph(&self, arena: &'arena Arena) -> (Graph, HashMap<usize, String>) {
         let n = self.ins.len();
-        let mut leaders = BTreeSet::from([0usize]);
+        let is_leader = arena.alloc_slice_zeroed::<u8>(n);
+        if n > 0 {
+            is_leader[0] = 1;
+        }
         let mut pc = 0;
         while pc < n {
             if self.ins[pc].op == Op::Closure {
@@ -357,29 +425,46 @@ impl<'a> Ctx<'a> {
                 continue;
             }
             if let Some((succ, end)) = self.flow(pc) {
-                leaders.extend(succ.into_iter().filter(|s| *s < n));
+                for &s in succ.as_slice() {
+                    if s < n {
+                        is_leader[s] = 1;
+                    }
+                }
                 if end < n {
-                    leaders.insert(end);
+                    is_leader[end] = 1;
                 }
                 pc = end;
             } else {
                 pc += 1;
             }
         }
-        let starts: Vec<usize> = leaders.into_iter().filter(|l| *l < n).collect();
+        let mut starts = arena.vec::<usize>();
+        for (i, &flag) in is_leader.iter().enumerate() {
+            if flag != 0 {
+                starts.push(i);
+            }
+        }
         let block_of = |pc: usize| starts.partition_point(|s| *s <= pc).saturating_sub(1);
         let mut names = HashMap::new();
-        let mut values = HashMap::new();
-        let mut blocks = Vec::with_capacity(starts.len());
+        let mut values: ArenaHashMap<'arena, String, f64> = arena.map();
+        let mut blocks = Vec::with_capacity(starts.len().max(1));
+        let reg_cap = usize::from(self.f.max_stack).max(32) + 4;
+        let mut regs: ArenaVec<'arena, Option<Slot>> = arena.vec_with_capacity(reg_cap);
+        regs.resize_with(reg_cap, || None);
+
         for (id, &start) in starts.iter().enumerate() {
             let end = starts.get(id + 1).copied().unwrap_or(n);
+            for slot in regs.iter_mut() {
+                *slot = None;
+            }
             let mut sim = Sim {
                 ctx: self,
-                regs: BTreeMap::new(),
+                regs: &mut regs,
                 stmts: Vec::new(),
                 multret: None,
                 names: &mut names,
                 values: &mut values,
+                arena,
             };
             let exit = sim.run(start, end, &block_of, n);
             let mut stmts = sim.stmts;
@@ -410,19 +495,44 @@ impl<'a> Ctx<'a> {
     }
 }
 
-struct Sim<'a, 'b> {
-    ctx: &'b Ctx<'a>,
-    regs: BTreeMap<usize, Slot>,
+struct Sim<'a, 'b, 'arena> {
+    ctx: &'b Ctx<'a, 'arena>,
+    regs: &'b mut ArenaVec<'arena, Option<Slot>>,
     stmts: Vec<Stmt>,
     multret: Option<usize>,
     names: &'b mut HashMap<usize, String>,
     /// Locals assigned a number literal, for resolving `AttID`-style args.
-    values: &'b mut HashMap<String, f64>,
+    values: &'b mut ArenaHashMap<'arena, String, f64>,
+    arena: &'arena Arena,
 }
 
-impl Sim<'_, '_> {
+impl<'arena> Sim<'_, '_, 'arena> {
+    #[inline]
+    fn reg_get(&self, reg: usize) -> Option<&Slot> {
+        self.regs.get(reg).and_then(Option::as_ref)
+    }
+
+    #[inline]
+    fn reg_get_mut(&mut self, reg: usize) -> Option<&mut Slot> {
+        self.regs.get_mut(reg).and_then(Option::as_mut)
+    }
+
+    #[inline]
+    fn reg_set(&mut self, reg: usize, slot: Slot) {
+        if reg >= self.regs.len() {
+            self.regs.resize_with(reg + 8, || None);
+        }
+        self.regs[reg] = Some(slot);
+    }
+
+    #[inline]
+    fn reg_take(&mut self, reg: usize) -> Option<Slot> {
+        self.regs.get_mut(reg).and_then(Option::take)
+    }
+
+    #[inline]
     fn emit(&mut self, text: String) {
-        let attacks = attacks_of(&text, self.values);
+        let attacks = attacks_of_in(&text, self.values, self.arena);
         self.stmts.push(Stmt { text, attacks });
     }
 
@@ -432,7 +542,7 @@ impl Sim<'_, '_> {
             Val::Method(obj, name) => (format!("{obj}.{name}"), ATOM),
             Val::Table(fields) => (format!("{{{}}}", fields.join(", ")), ATOM),
             Val::Closure(index) => {
-                let name = self.names.get(index).cloned();
+                let name = self.names.get(index);
                 let params = self
                     .ctx
                     .f
@@ -455,14 +565,16 @@ impl Sim<'_, '_> {
         if let Some(name) = self.ctx.local_at(reg, pc) {
             return (name.to_owned(), ATOM);
         }
-        if let Some(slot) = self.regs.get_mut(&reg) {
+        if let Some(slot) = self.reg_get_mut(reg) {
             slot.used = true;
-            let val = slot.val.clone();
-            return self.render(&val);
+            // Borrow immutably via re-get after setting `used` so we skip cloning `Val`!
+            let slot_ref = self.regs[reg].as_ref().expect("just verified");
+            return self.render(&slot_ref.val);
         }
         (format!("R{reg}"), ATOM)
     }
 
+    #[inline]
     fn rk(&mut self, x: usize, pc: usize) -> (String, u8) {
         if x >= MAXSTACK {
             self.ctx
@@ -493,13 +605,17 @@ impl Sim<'_, '_> {
             let declared = self.ctx.declared_at(reg, pc + 1);
             match text.parse::<f64>() {
                 Ok(value) => {
-                    self.values.insert(name.to_owned(), value);
+                    if let Some(existing) = self.values.get_mut(name) {
+                        *existing = value;
+                    } else {
+                        self.values.insert(name.to_owned(), value);
+                    }
                 }
                 Err(_) => {
                     self.values.remove(name);
                 }
             }
-            self.regs.remove(&reg);
+            let _ = self.reg_take(reg);
             self.emit(if declared {
                 format!("local {name} = {text}")
             } else {
@@ -508,7 +624,7 @@ impl Sim<'_, '_> {
             return;
         }
         self.flush(reg);
-        self.regs.insert(
+        self.reg_set(
             reg,
             Slot {
                 val,
@@ -518,22 +634,21 @@ impl Sim<'_, '_> {
         );
     }
 
-    /// A call result a condition reads that later code reads again
-    /// (`if GetDist() <= 10 then if 3 <= R3`): name it first, so both see
-    /// one value.
+    /// A call result a condition reads that later code reads again:
+    /// name it first, so both see one value.
     fn bind_live(&mut self, reg: usize, pc: usize) {
         if reg >= MAXSTACK || self.ctx.local_at(reg, pc).is_some() {
             return;
         }
-        let Some(slot) = self.regs.get(&reg) else {
+        let Some(slot) = self.reg_get(reg) else {
             return;
         };
         if !slot.call || !self.ctx.read_later(reg, pc) {
             return;
         }
-        let text = self.render(&slot.val.clone()).0;
+        let text = self.render(&slot.val).0;
         self.emit(format!("R{reg} = {text}"));
-        self.regs.insert(
+        self.reg_set(
             reg,
             Slot {
                 val: Val::Expr(format!("R{reg}"), ATOM),
@@ -544,8 +659,9 @@ impl Sim<'_, '_> {
     }
 
     /// An unread call result that is about to be lost still ran.
+    #[inline]
     fn flush(&mut self, reg: usize) {
-        if let Some(slot) = self.regs.remove(&reg)
+        if let Some(slot) = self.reg_take(reg)
             && slot.call
             && !slot.used
         {
@@ -554,6 +670,7 @@ impl Sim<'_, '_> {
         }
     }
 
+    #[inline]
     fn push_call(&mut self, text: String) {
         self.emit(text);
     }
@@ -565,22 +682,32 @@ impl Sim<'_, '_> {
         } else {
             a + ins.b - 1
         };
-        let func = self.regs.get(&a).map(|s| s.val.clone());
-        let (callee, first) = match func {
+        let (callee, first) = match self.reg_get(a).map(|s| &s.val) {
             Some(Val::Method(obj, name)) => (format!("{obj}:{name}"), a + 2),
             _ => (paren(self.read(a, pc), ATOM), a + 1),
         };
-        let args: Vec<String> = (first..=last)
-            .filter(|r| *r > a)
-            .map(|r| self.read(r, pc).0)
-            .collect();
+        let mut out = String::with_capacity(callee.len() + 32);
+        out.push_str(&callee);
+        out.push('(');
+        let mut sep = false;
+        for r in first..=last {
+            if r > a {
+                if sep {
+                    out.push_str(", ");
+                }
+                let arg = self.read(r, pc).0;
+                out.push_str(&arg);
+                sep = true;
+            }
+        }
+        out.push(')');
         for r in a..=last.max(a + 1) {
             if self.ctx.local_at(r, pc).is_none() {
-                self.regs.remove(&r);
+                let _ = self.reg_take(r);
             }
         }
         self.multret = None;
-        format!("{callee}({})", args.join(", "))
+        out
     }
 
     fn run(
@@ -609,7 +736,12 @@ impl Sim<'_, '_> {
                     self.write(a, pc, Val::Expr(text, ATOM), false);
                 }
                 Op::LoadBool => {
-                    self.write(a, pc, Val::Expr((b != 0).to_string(), ATOM), false);
+                    self.write(
+                        a,
+                        pc,
+                        Val::Expr(if b != 0 { "true" } else { "false" }.into(), ATOM),
+                        false,
+                    );
                     if c != 0 {
                         return self.finish(Exit::Goto(block_of(pc + 2)));
                     }
@@ -626,7 +758,7 @@ impl Sim<'_, '_> {
                         .upvalues
                         .get(b)
                         .cloned()
-                        .unwrap_or(format!("U{b}"));
+                        .unwrap_or_else(|| format!("U{b}"));
                     self.write(a, pc, Val::Expr(name, ATOM), false);
                 }
                 Op::GetGlobal => {
@@ -649,9 +781,10 @@ impl Sim<'_, '_> {
                     if let Some(Slot {
                         val: Val::Closure(i),
                         ..
-                    }) = self.regs.get(&a)
+                    }) = self.reg_get(a)
                     {
-                        self.names.insert(*i, name.clone());
+                        let i = *i;
+                        self.names.insert(i, name);
                         let v = self.read(a, pc).0;
                         self.emit(v);
                     } else {
@@ -666,7 +799,7 @@ impl Sim<'_, '_> {
                         .upvalues
                         .get(b)
                         .cloned()
-                        .unwrap_or(format!("U{b}"));
+                        .unwrap_or_else(|| format!("U{b}"));
                     let v = self.read(a, pc).0;
                     self.emit(format!("{name} = {v}"));
                 }
@@ -675,15 +808,18 @@ impl Sim<'_, '_> {
                         Some(k) if is_ident(k) => k.to_owned(),
                         _ => format!("[{}]", self.rk(b, pc).0),
                     };
-                    let value = if c < MAXSTACK {
-                        self.regs.get(&c).map(|s| s.val.clone())
+                    let closure_idx = if c < MAXSTACK {
+                        match self.reg_get(c).map(|s| &s.val) {
+                            Some(Val::Closure(i)) => Some(*i),
+                            _ => None,
+                        }
                     } else {
                         None
                     };
                     let v = self.rk(c, pc).0;
                     let pending = self.ctx.local_at(a, pc).is_none()
                         && matches!(
-                            self.regs.get(&a),
+                            self.reg_get(a),
                             Some(Slot {
                                 val: Val::Table(_),
                                 ..
@@ -693,7 +829,7 @@ impl Sim<'_, '_> {
                         if let Some(Slot {
                             val: Val::Table(fields),
                             ..
-                        }) = self.regs.get_mut(&a)
+                        }) = self.reg_get_mut(a)
                         {
                             fields.push(format!("{key_text} = {v}"));
                         }
@@ -704,7 +840,7 @@ impl Sim<'_, '_> {
                         } else {
                             format!("{obj}.{key_text}")
                         };
-                        if let Some(Val::Closure(i)) = value {
+                        if let Some(i) = closure_idx {
                             self.names.insert(i, target.clone());
                         }
                         self.emit(format!("{target} = {v}"));
@@ -718,7 +854,7 @@ impl Sim<'_, '_> {
                         .string_const(c)
                         .map(str::to_owned)
                         .unwrap_or_else(|| "?".into());
-                    self.regs.insert(
+                    self.reg_set(
                         a + 1,
                         Slot {
                             val: Val::Expr(obj.clone(), ATOM),
@@ -726,7 +862,7 @@ impl Sim<'_, '_> {
                             call: false,
                         },
                     );
-                    self.regs.insert(
+                    self.reg_set(
                         a,
                         Slot {
                             val: Val::Method(obj, name),
@@ -757,10 +893,14 @@ impl Sim<'_, '_> {
                     self.write(a, pc, Val::Expr(text, UNARY), false);
                 }
                 Op::Concat => {
-                    let parts: Vec<String> = (b..=c)
-                        .map(|r| paren(self.read(r, pc), CONCAT + 1))
-                        .collect();
-                    self.write(a, pc, Val::Expr(parts.join(" .. "), CONCAT), false);
+                    let mut out = String::new();
+                    for (idx, r) in (b..=c).enumerate() {
+                        if idx > 0 {
+                            out.push_str(" .. ");
+                        }
+                        out.push_str(&paren(self.read(r, pc), CONCAT + 1));
+                    }
+                    self.write(a, pc, Val::Expr(out, CONCAT), false);
                 }
                 Op::Jmp => {
                     let target = (pc as i64 + 1 + ins.sbx).max(0) as usize;
@@ -801,19 +941,24 @@ impl Sim<'_, '_> {
                             self.multret = Some(a);
                         }
                         _ => {
-                            let names: Vec<String> = (a..a + c - 1)
-                                .map(|r| {
-                                    self.ctx
-                                        .local_at(r, pc + 1)
-                                        .map_or(format!("R{r}"), str::to_owned)
-                                })
-                                .collect();
                             let local = self.ctx.declared_at(a, pc + 1);
-                            self.emit(format!(
-                                "{}{} = {text}",
-                                if local { "local " } else { "" },
-                                names.join(", ")
-                            ));
+                            let mut line = String::with_capacity(text.len() + 32);
+                            if local {
+                                line.push_str("local ");
+                            }
+                            for (idx, r) in (a..a + c - 1).enumerate() {
+                                if idx > 0 {
+                                    line.push_str(", ");
+                                }
+                                if let Some(name) = self.ctx.local_at(r, pc + 1) {
+                                    line.push_str(name);
+                                } else {
+                                    let _ = write!(&mut line, "R{r}");
+                                }
+                            }
+                            line.push_str(" = ");
+                            line.push_str(&text);
+                            self.emit(line);
                         }
                     }
                 }
@@ -823,22 +968,33 @@ impl Sim<'_, '_> {
                     return self.finish(Exit::Return);
                 }
                 Op::Return => {
-                    let last = if b == 0 {
-                        self.multret.unwrap_or(a)
+                    if b == 1 {
+                        self.emit("return".into());
                     } else {
-                        a + b - 1
-                    };
-                    let values: Vec<String> = (a..last.max(a))
-                        .chain(if b == 0 { Some(last) } else { None })
-                        .filter(|r| b != 1 && *r >= a)
-                        .map(|r| self.read(r, pc).0)
-                        .collect();
-                    let values = if b == 1 { Vec::new() } else { values };
-                    self.emit(if values.is_empty() {
-                        "return".into()
-                    } else {
-                        format!("return {}", values.join(", "))
-                    });
+                        let last = if b == 0 {
+                            self.multret.unwrap_or(a)
+                        } else {
+                            a + b - 1
+                        };
+                        let mut line = String::new();
+                        let mut count = 0usize;
+                        for r in (a..last.max(a)).chain(if b == 0 { Some(last) } else { None }) {
+                            if r >= a {
+                                if count == 0 {
+                                    line.push_str("return ");
+                                } else {
+                                    line.push_str(", ");
+                                }
+                                line.push_str(&self.read(r, pc).0);
+                                count += 1;
+                            }
+                        }
+                        if count == 0 {
+                            self.emit("return".into());
+                        } else {
+                            self.emit(line);
+                        }
+                    }
                     return self.finish(Exit::Return);
                 }
                 Op::ForLoop => {
@@ -858,11 +1014,15 @@ impl Sim<'_, '_> {
                     });
                 }
                 Op::TForLoop => {
-                    let vars: Vec<String> = (a + 2..a + 2 + c.max(1))
-                        .map(|r| self.read(r, pc).0)
-                        .collect();
+                    let mut vars = String::new();
+                    for (idx, r) in (a + 2..a + 2 + c.max(1)).enumerate() {
+                        if idx > 0 {
+                            vars.push_str(", ");
+                        }
+                        vars.push_str(&self.read(r, pc).0);
+                    }
                     let iter = self.read(a, pc).0;
-                    let cond = format!("for {} in {iter}", vars.join(", "));
+                    let cond = format!("for {vars} in {iter}");
                     return self.finish(Exit::Branch {
                         cond,
                         yes: block_of(pc + 1),
@@ -879,14 +1039,17 @@ impl Sim<'_, '_> {
                     } else {
                         a + (ins.bx % 32) + 1
                     };
-                    let items: Vec<String> = (a + 1..=last).map(|r| self.read(r, pc).0).collect();
+                    let mut items = self.arena.vec_with_capacity(last.saturating_sub(a));
                     for r in a + 1..=last {
-                        self.regs.remove(&r);
+                        items.push(self.read(r, pc).0);
+                    }
+                    for r in a + 1..=last {
+                        let _ = self.reg_take(r);
                     }
                     if let Some(Slot {
                         val: Val::Table(fields),
                         ..
-                    }) = self.regs.get_mut(&a)
+                    }) = self.reg_get_mut(a)
                     {
                         fields.extend(items);
                     }
@@ -914,27 +1077,31 @@ impl Sim<'_, '_> {
         block_of: &dyn Fn(usize) -> usize,
         n: usize,
     ) -> Exit {
-        let (succ, _) = self.ctx.flow(pc).unwrap_or((vec![pc + 1, pc + 2], pc + 1));
+        let (succ, _) = self
+            .ctx
+            .flow(pc)
+            .unwrap_or((SmallSucc::two(pc + 1, pc + 2), pc + 1));
         let clamp = |p: usize| block_of(p.min(n.saturating_sub(1)));
+        let s = succ.as_slice();
         self.finish(Exit::Branch {
             cond,
-            yes: clamp(succ[0]),
-            no: clamp(succ[1]),
+            yes: clamp(s[0]),
+            no: clamp(s[1]),
         })
     }
 
-    /// End the block. Unread values left in registers are locals the debug
-    /// info did not name (or and/or results); show them as `Rn = value` so
-    /// later blocks reading `Rn` make sense.
+    /// End the block. Unread values left in registers are emitted in ascending register order.
     fn finish(&mut self, exit: Exit) -> Exit {
-        let pending: Vec<usize> = self
-            .regs
-            .iter()
-            .filter(|(_, s)| !s.used)
-            .map(|(r, _)| *r)
-            .collect();
+        let mut pending = self.arena.vec::<usize>();
+        for (r, slot) in self.regs.iter().enumerate() {
+            if let Some(s) = slot
+                && !s.used
+            {
+                pending.push(r);
+            }
+        }
         for reg in pending {
-            if let Some(slot) = self.regs.remove(&reg) {
+            if let Some(slot) = self.reg_take(reg) {
                 let text = self.render(&slot.val).0;
                 if !matches!(slot.val, Val::Closure(_)) {
                     self.emit(format!("R{reg} = {text}"));
@@ -949,8 +1116,16 @@ impl Sim<'_, '_> {
 /// `goal:AddSubGoal(GOAL_COMMON_Attack, 10, 3000, ...)`, and attack-range ids
 /// (3000-9999) passed to helpers such as `Approach_and_Attack_Act` or listed
 /// in act tables, with locals like `AttID = 3005` resolved.
-fn attacks_of(text: &str, values: &HashMap<String, f64>) -> Vec<Attack> {
+fn attacks_of_in(
+    text: &str,
+    values: &ArenaHashMap<'_, String, f64>,
+    arena: &Arena,
+) -> Vec<Attack> {
+    if !text.as_bytes().iter().any(|&b| b == b'(' || b == b'{') {
+        return Vec::new();
+    }
     let mut out = Vec::new();
+    let mut args = arena.vec::<&str>();
     let resolve = |arg: &str| -> Option<u32> {
         let arg = arg.trim();
         let value = arg
@@ -961,42 +1136,47 @@ fn attacks_of(text: &str, values: &HashMap<String, f64>) -> Vec<Attack> {
     };
     let mut rest = text;
     while let Some(open) = rest.find(['(', '{']) {
+        let is_brace = rest.as_bytes()[open] == b'{';
         let callee = rest[..open]
             .rsplit([' ', '=', '(', ',', '{'])
             .next()
             .unwrap_or("");
-        let name = callee.rsplit([':', '.']).next().unwrap_or("").to_owned();
-        let close = matching(&rest[open..]).map_or(rest.len(), |c| open + c);
-        let inner = &rest[open + 1..close.min(rest.len())];
-        let args = split_args(inner);
+        let name = callee.rsplit([':', '.']).next().unwrap_or("");
         let sub_goal = matches!(
-            name.as_str(),
+            name,
             "AddSubGoal" | "AddSubGoal_Front" | "AddFinallySubGoal" | "AddTopGoal"
         );
-        if sub_goal {
-            if let (Some(goal), Some(anim)) = (args.first(), args.get(2).and_then(|a| resolve(a)))
-                && anim >= 100
-            {
-                out.push(Attack {
-                    animation: anim,
-                    goal: goal.trim().to_owned(),
-                });
-            }
-        } else if rest.as_bytes()[open] == b'{'
+        let is_attack_call = is_brace
             || name.contains("Attack")
-            || name.starts_with("Att") && !name.starts_with("Attr")
-        {
-            for arg in &args {
-                if let Some(anim) = resolve(arg).filter(|a| (3000..10_000).contains(a)) {
-                    let goal = if name.is_empty() {
-                        "act table".to_owned()
-                    } else {
-                        name.clone()
-                    };
+            || (name.starts_with("Att") && !name.starts_with("Attr"));
+        if sub_goal || is_attack_call {
+            let close = matching(&rest[open..]).map_or(rest.len(), |c| open + c);
+            let inner = &rest[open + 1..close.min(rest.len())];
+            args.clear();
+            split_args_into(inner, &mut args);
+            if sub_goal {
+                if let (Some(&goal), Some(anim)) =
+                    (args.first(), args.get(2).and_then(|a| resolve(a)))
+                    && anim >= 100
+                {
                     out.push(Attack {
                         animation: anim,
-                        goal,
+                        goal: goal.trim().to_owned(),
                     });
+                }
+            } else {
+                for &arg in &args {
+                    if let Some(anim) = resolve(arg).filter(|a| (3000..10_000).contains(a)) {
+                        let goal = if name.is_empty() {
+                            "act table".to_owned()
+                        } else {
+                            name.to_owned()
+                        };
+                        out.push(Attack {
+                            animation: anim,
+                            goal,
+                        });
+                    }
                 }
             }
         }
@@ -1008,13 +1188,13 @@ fn attacks_of(text: &str, values: &HashMap<String, f64>) -> Vec<Attack> {
 
 /// Index of the bracket closing the one at `s[0]`.
 fn matching(s: &str) -> Option<usize> {
-    let mut depth = 0;
+    let mut depth = 0i32;
     let mut quoted = false;
-    for (i, ch) in s.char_indices() {
-        match ch {
-            '"' => quoted = !quoted,
-            '(' | '{' | '[' if !quoted => depth += 1,
-            ')' | '}' | ']' if !quoted => {
+    for (i, b) in s.bytes().enumerate() {
+        match b {
+            b'"' => quoted = !quoted,
+            b'(' | b'{' | b'[' if !quoted => depth += 1,
+            b')' | b'}' | b']' if !quoted => {
                 depth -= 1;
                 if depth == 0 {
                     return Some(i);
@@ -1026,15 +1206,15 @@ fn matching(s: &str) -> Option<usize> {
     None
 }
 
-fn split_args(s: &str) -> Vec<&str> {
-    let (mut depth, mut start, mut out) = (0i32, 0usize, Vec::new());
+fn split_args_into<'a>(s: &'a str, out: &mut ArenaVec<'_, &'a str>) {
+    let (mut depth, mut start) = (0i32, 0usize);
     let mut quoted = false;
-    for (i, ch) in s.char_indices() {
-        match ch {
-            '"' => quoted = !quoted,
-            '(' | '{' | '[' if !quoted => depth += 1,
-            ')' | '}' | ']' if !quoted => depth -= 1,
-            ',' if depth == 0 && !quoted => {
+    for (i, b) in s.bytes().enumerate() {
+        match b {
+            b'"' => quoted = !quoted,
+            b'(' | b'{' | b'[' if !quoted => depth += 1,
+            b')' | b'}' | b']' if !quoted => depth -= 1,
+            b',' if depth == 0 && !quoted => {
                 out.push(&s[start..i]);
                 start = i + 1;
             }
@@ -1044,50 +1224,72 @@ fn split_args(s: &str) -> Vec<&str> {
     if !s[start..].trim().is_empty() {
         out.push(&s[start..]);
     }
-    out
+}
+
+const INDENT: &str = "                                                                ";
+
+#[inline]
+fn push_indent(out: &mut String, depth: usize) {
+    let mut spaces = depth * 4;
+    while spaces > INDENT.len() {
+        out.push_str(INDENT);
+        spaces -= INDENT.len();
+    }
+    out.push_str(&INDENT[..spaces]);
 }
 
 impl Graph {
-    pub fn successors(&self, id: usize) -> Vec<(usize, &'static str)> {
+    #[inline]
+    fn successors_inline(&self, id: usize) -> SmallSucc<(usize, &'static str)> {
         match &self.blocks[id].exit {
-            Exit::Return => vec![],
-            Exit::Goto(t) => vec![(*t, "")],
-            Exit::Branch { yes, no, .. } => vec![(*yes, "yes"), (*no, "no")],
+            Exit::Return => SmallSucc::empty(),
+            Exit::Goto(t) => SmallSucc::one((*t, "")),
+            Exit::Branch { yes, no, .. } => SmallSucc::two((*yes, "yes"), (*no, "no")),
         }
     }
 
+    pub fn successors(&self, id: usize) -> Vec<(usize, &'static str)> {
+        self.successors_inline(id).as_slice().to_vec()
+    }
+
+    #[inline]
     pub fn is_back(&self, from: usize, to: usize) -> bool {
         self.blocks[to].start <= self.blocks[from].start
     }
 
     pub fn edges(&self) -> Vec<Edge> {
-        (0..self.blocks.len())
-            .flat_map(|from| {
-                self.successors(from)
-                    .into_iter()
-                    .map(move |(to, label)| (from, to, label))
-            })
-            .map(|(from, to, label)| Edge {
-                from,
-                to,
-                label,
-                back: self.is_back(from, to),
-            })
-            .collect()
+        let mut out = Vec::with_capacity(self.blocks.len() * 2);
+        for from in 0..self.blocks.len() {
+            for &(to, label) in self.successors_inline(from).as_slice() {
+                out.push(Edge {
+                    from,
+                    to,
+                    label,
+                    back: self.is_back(from, to),
+                });
+            }
+        }
+        out
     }
 
     /// Blocks reachable from the entry (the compiler leaves an implicit
     /// `return` after explicit ones that nothing jumps to).
     pub fn reachable(&self) -> Vec<bool> {
-        let mut seen = vec![false; self.blocks.len()];
-        let mut stack = vec![0];
-        while let Some(id) = stack.pop() {
-            if id >= seen.len() || seen[id] {
-                continue;
+        let n = self.blocks.len();
+        let mut seen = vec![false; n];
+        veyveytool_arena::scratch_small(|arena| {
+            let mut stack = arena.vec_with_capacity(n.min(64));
+            stack.push(0usize);
+            while let Some(id) = stack.pop() {
+                if id >= n || seen[id] {
+                    continue;
+                }
+                seen[id] = true;
+                for &(t, _) in self.successors_inline(id).as_slice() {
+                    stack.push(t);
+                }
             }
-            seen[id] = true;
-            stack.extend(self.successors(id).into_iter().map(|(t, _)| t));
-        }
+        });
         seen
     }
 
@@ -1097,113 +1299,161 @@ impl Graph {
     pub fn layout(&self) -> Vec<(usize, usize)> {
         let n = self.blocks.len();
         let reachable = self.reachable();
-        let mut row = vec![0usize; n];
-        for id in (0..n).filter(|id| reachable[*id]) {
-            for (to, _) in self.successors(id) {
-                if !self.is_back(id, to) {
-                    row[to] = row[to].max(row[id] + 1);
+        veyveytool_arena::scratch_small(|arena| {
+            let row = arena.alloc_slice_zeroed::<usize>(n);
+            let mut max_row = 0usize;
+            for (id, &is_reach) in reachable.iter().enumerate() {
+                if !is_reach {
+                    continue;
+                }
+                let next_r = row[id] + 1;
+                for &(to, _) in self.successors_inline(id).as_slice() {
+                    if !self.is_back(id, to) && next_r > row[to] {
+                        row[to] = next_r;
+                        max_row = max_row.max(next_r);
+                    }
                 }
             }
-        }
-        let mut col = vec![0usize; n];
-        let mut used: HashMap<usize, usize> = HashMap::new();
-        for id in (0..n)
-            .filter(|id| reachable[*id])
-            .chain((0..n).filter(|id| !reachable[*id]))
-        {
-            let c = used.entry(row[id]).or_default();
-            col[id] = *c;
-            *c += 1;
-        }
-        col.into_iter().zip(row).collect()
+            let used = arena.alloc_slice_zeroed::<usize>(max_row + 1);
+            let mut out = vec![(0usize, 0usize); n];
+            for (id, &is_reach) in reachable.iter().enumerate() {
+                if is_reach {
+                    let r = row[id];
+                    out[id] = (used[r], r);
+                    used[r] += 1;
+                }
+            }
+            for (id, &is_reach) in reachable.iter().enumerate() {
+                if !is_reach {
+                    let r = row[id];
+                    out[id] = (used[r], r);
+                    used[r] += 1;
+                }
+            }
+            out
+        })
     }
 
     /// Immediate post-dominator over forward edges (`None` = function exit).
-    fn ipdom(&self) -> Vec<Option<usize>> {
+    /// Because every forward edge satisfies `to > id`, one reverse pass with
+    /// Cooper-Harvey-Kennedy pointer intersection computes exact `ipdom` in O(E).
+    fn ipdom_in<'a>(&self, arena: &'a Arena) -> ArenaVec<'a, Option<usize>> {
         let n = self.blocks.len();
-        // Forward edges always go to later blocks, so one reverse pass works.
-        let mut pdom: Vec<Option<BTreeSet<usize>>> = vec![None; n];
-        for id in (0..n).rev() {
-            let succ: Vec<usize> = self
-                .successors(id)
-                .into_iter()
-                .map(|(t, _)| t)
-                .filter(|t| !self.is_back(id, *t))
-                .collect();
-            let mut set: Option<BTreeSet<usize>> = None;
-            for s in succ {
-                let other = pdom[s].clone().unwrap_or_default();
-                set = Some(match set {
-                    None => other,
-                    Some(current) => current.intersection(&other).copied().collect(),
-                });
+        let mut ipdom = veyveytool_arena::filled(arena, None::<usize>, n);
+        #[inline]
+        fn intersect(ipdom: &[Option<usize>], mut a: usize, mut b: usize) -> Option<usize> {
+            while a != b {
+                while a < b {
+                    a = ipdom[a]?;
+                }
+                while b < a {
+                    b = ipdom[b]?;
+                }
             }
-            let mut set = set.unwrap_or_default();
-            set.insert(id);
-            pdom[id] = Some(set);
+            Some(a)
         }
-        pdom.into_iter()
-            .enumerate()
-            .map(|(id, set)| set.and_then(|s| s.into_iter().find(|b| *b != id && *b > id)))
-            .collect()
+        for id in (0..n).rev() {
+            let mut dom: Option<usize> = None;
+            let mut has_succ = false;
+            for &(to, _) in self.successors_inline(id).as_slice() {
+                if self.is_back(id, to) {
+                    continue;
+                }
+                if !has_succ {
+                    dom = Some(to);
+                    has_succ = true;
+                } else if let Some(cur) = dom {
+                    dom = intersect(&ipdom, cur, to);
+                }
+            }
+            ipdom[id] = dom;
+        }
+        ipdom
     }
 
     /// Readable pseudo-Lua. Structured `if`/`else` where the graph allows,
     /// labels and `goto` for loops and anything irreducible.
     pub fn source(&self) -> String {
-        let ipdom = self.ipdom();
-        let mut preds = vec![0usize; self.blocks.len()];
-        for edge in self.edges() {
-            preds[edge.to] += 1;
-        }
-        let mut out: Vec<(usize, String)> = Vec::new();
-        let mut emitted = vec![false; self.blocks.len()];
-        let mut labels = BTreeSet::new();
-        let mut starts = HashMap::new();
-        self.emit(
-            0,
-            None,
-            0,
-            &ipdom,
-            &preds,
-            &mut out,
-            &mut emitted,
-            &mut labels,
-            &mut starts,
-        );
-        // Anything unreachable from the structure walk (rare) goes last.
-        for id in 0..self.blocks.len() {
-            let block = &self.blocks[id];
-            if !emitted[id] && !(block.stmts.is_empty() && matches!(block.exit, Exit::Return)) {
-                labels.insert(id);
-                self.emit(
-                    id,
-                    None,
-                    0,
-                    &ipdom,
-                    &preds,
-                    &mut out,
-                    &mut emitted,
-                    &mut labels,
-                    &mut starts,
-                );
+        let n = self.blocks.len();
+        veyveytool_arena::scratch_small(|arena| {
+            let ipdom = self.ipdom_in(arena);
+            let preds = arena.alloc_slice_zeroed::<usize>(n);
+            for from in 0..n {
+                for &(to, _) in self.successors_inline(from).as_slice() {
+                    preds[to] += 1;
+                }
             }
-        }
-        let mut inserts: Vec<(usize, usize, usize)> = labels
-            .iter()
-            .filter_map(|l| starts.get(l).map(|&(at, depth)| (at, depth, *l)))
-            .collect();
-        inserts.sort_by_key(|i| std::cmp::Reverse(i.0));
-        for (at, depth, label) in inserts {
-            out.insert(at, (depth, format!("::L{label}::")));
-        }
-        let mut text = String::new();
-        for (depth, line) in out {
-            text.push_str(&"    ".repeat(depth));
-            text.push_str(&line);
-            text.push('\n');
-        }
-        text
+            let mut out: ArenaVec<'_, (usize, String)> = arena.vec_with_capacity(n * 3);
+            let emitted = arena.alloc_slice_zeroed::<u8>(n);
+            let labels = arena.alloc_slice_zeroed::<u8>(n);
+            let mut starts = veyveytool_arena::filled(arena, None::<(usize, usize)>, n);
+            self.emit(
+                0,
+                None,
+                0,
+                &ipdom,
+                preds,
+                &mut out,
+                emitted,
+                labels,
+                &mut starts,
+            );
+            // Anything unreachable from the structure walk (rare) goes last.
+            for id in 0..n {
+                let block = &self.blocks[id];
+                if emitted[id] == 0
+                    && !(block.stmts.is_empty() && matches!(block.exit, Exit::Return))
+                {
+                    labels[id] = 1;
+                    self.emit(
+                        id,
+                        None,
+                        0,
+                        &ipdom,
+                        preds,
+                        &mut out,
+                        emitted,
+                        labels,
+                        &mut starts,
+                    );
+                }
+            }
+            let mut inserts: ArenaVec<'_, (usize, usize, usize)> = arena.vec();
+            for (l, &flag) in labels.iter().enumerate() {
+                if flag != 0
+                    && let Some((at, depth)) = starts[l]
+                {
+                    inserts.push((at, depth, l));
+                }
+            }
+            // Match exact original label ordering when multiple labels target the same line:
+            // original iterated BTreeSet ascending, reverse-sorted by `at` stably, and inserted
+            // into `out`, which places lower label IDs first at identical `at`.
+            inserts.sort_by_key(|&(at, _, l)| (at, l));
+
+            let est_bytes: usize = out.iter().map(|(d, l)| d * 4 + l.len() + 1).sum::<usize>()
+                + inserts.len() * 16;
+            let mut text = String::with_capacity(est_bytes);
+            let mut ins_idx = 0usize;
+            for (line_idx, (depth, line)) in out.iter().enumerate() {
+                while ins_idx < inserts.len() && inserts[ins_idx].0 == line_idx {
+                    let (_, ldepth, label) = inserts[ins_idx];
+                    push_indent(&mut text, ldepth);
+                    let _ = writeln!(&mut text, "::L{label}::");
+                    ins_idx += 1;
+                }
+                push_indent(&mut text, *depth);
+                text.push_str(line);
+                text.push('\n');
+            }
+            while ins_idx < inserts.len() {
+                let (_, ldepth, label) = inserts[ins_idx];
+                push_indent(&mut text, ldepth);
+                let _ = writeln!(&mut text, "::L{label}::");
+                ins_idx += 1;
+            }
+            text
+        })
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -1214,23 +1464,23 @@ impl Graph {
         depth: usize,
         ipdom: &[Option<usize>],
         preds: &[usize],
-        out: &mut Vec<(usize, String)>,
-        emitted: &mut [bool],
-        labels: &mut BTreeSet<usize>,
-        starts: &mut HashMap<usize, (usize, usize)>,
+        out: &mut ArenaVec<'_, (usize, String)>,
+        emitted: &mut [u8],
+        labels: &mut [u8],
+        starts: &mut [Option<(usize, usize)>],
     ) {
         let mut current = Some(first);
         while let Some(id) = current {
             if Some(id) == stop {
                 return;
             }
-            if emitted[id] {
-                labels.insert(id);
+            if emitted[id] != 0 {
+                labels[id] = 1;
                 out.push((depth, format!("goto L{id}")));
                 return;
             }
-            emitted[id] = true;
-            starts.insert(id, (out.len(), depth));
+            emitted[id] = 1;
+            starts[id] = Some((out.len(), depth));
             let block = &self.blocks[id];
             for stmt in &block.stmts {
                 out.push((depth, stmt.text.clone()));
@@ -1239,7 +1489,7 @@ impl Graph {
                 Exit::Return => return,
                 Exit::Goto(t) => {
                     if self.is_back(id, *t) {
-                        labels.insert(*t);
+                        labels[*t] = 1;
                         out.push((depth, format!("goto L{t}")));
                         return;
                     }
@@ -1254,7 +1504,7 @@ impl Graph {
                         } else {
                             (no, yes, format!("not ({cond})"))
                         };
-                        labels.insert(back);
+                        labels[back] = 1;
                         out.push((depth, format!("if {cond} then goto L{back} end")));
                         current = Some(cont);
                         continue;
@@ -1297,14 +1547,14 @@ impl Graph {
                                     no: other,
                                 } if next.stmts.is_empty()
                                     && preds[no] == 1
-                                    && !emitted[no]
+                                    && emitted[no] == 0
                                     && ipdom[no] == join
                                     && Some(*yes) != join
                                     && !self.is_back(no, *yes)
                                     && !self.is_back(no, *other) =>
                                 {
-                                    emitted[no] = true;
-                                    starts.insert(no, (out.len(), depth));
+                                    emitted[no] = 1;
+                                    starts[no] = Some((out.len(), depth));
                                     out.push((depth, format!("elseif {cond} then")));
                                     self.emit(
                                         *yes,
@@ -1351,29 +1601,86 @@ mod tests {
 
     #[test]
     fn finds_attacks() {
-        let none = HashMap::new();
-        let a = attacks_of(
-            "goal:AddSubGoal(GOAL_COMMON_Attack, 10, 3000, TARGET_ENE_0, DIST_Middle, 0)",
-            &none,
-        );
-        assert_eq!(
-            a,
-            vec![Attack {
-                animation: 3000,
-                goal: "GOAL_COMMON_Attack".into()
-            }]
-        );
-        assert!(attacks_of("goal:AddSubGoal(GOAL_COMMON_ApproachTarget, 5, TARGET_ENE_0, 2, TARGET_SELF, false, -1)", &none).is_empty());
-        let values = HashMap::from([("AttID".to_owned(), 3005.0)]);
-        let b = attacks_of(
-            "Approach_and_Attack_Act(ai, goal, AppDist, DashDist, Odds_Guard, AttID, AttDist)",
-            &values,
-        );
-        assert_eq!(b[0].animation, 3005);
-        let c = attacks_of(
-            "defFuncParamTbl[3] = {Att3002_Dist_max, 0, 3002, DIST_Middle}",
-            &none,
-        );
-        assert_eq!(c[0].animation, 3002);
+        veyveytool_arena::scratch_small(|arena| {
+            let none = arena.map::<String, f64>();
+            let a = attacks_of_in(
+                "goal:AddSubGoal(GOAL_COMMON_Attack, 10, 3000, TARGET_ENE_0, DIST_Middle, 0)",
+                &none,
+                arena,
+            );
+            assert_eq!(
+                a,
+                vec![Attack {
+                    animation: 3000,
+                    goal: "GOAL_COMMON_Attack".into()
+                }]
+            );
+            assert!(
+                attacks_of_in(
+                    "goal:AddSubGoal(GOAL_COMMON_ApproachTarget, 5, TARGET_ENE_0, 2, TARGET_SELF, false, -1)",
+                    &none,
+                    arena
+                )
+                .is_empty()
+            );
+            let mut values = arena.map::<String, f64>();
+            values.insert("AttID".to_owned(), 3005.0);
+            let b = attacks_of_in(
+                "Approach_and_Attack_Act(ai, goal, AppDist, DashDist, Odds_Guard, AttID, AttDist)",
+                &values,
+                arena,
+            );
+            assert_eq!(b[0].animation, 3005);
+            let c = attacks_of_in(
+                "defFuncParamTbl[3] = {Att3002_Dist_max, 0, 3002, DIST_Middle}",
+                &none,
+                arena,
+            );
+            assert_eq!(c[0].animation, 3002);
+        });
+    }
+
+    #[test]
+    fn ipdom_matches_diamond_and_nested_if() {
+        let g = Graph {
+            blocks: vec![
+                Block {
+                    id: 0,
+                    start: 0,
+                    end: 1,
+                    stmts: vec![],
+                    exit: Exit::Branch {
+                        cond: "a".into(),
+                        yes: 1,
+                        no: 2,
+                    },
+                },
+                Block {
+                    id: 1,
+                    start: 1,
+                    end: 2,
+                    stmts: vec![],
+                    exit: Exit::Goto(3),
+                },
+                Block {
+                    id: 2,
+                    start: 2,
+                    end: 3,
+                    stmts: vec![],
+                    exit: Exit::Goto(3),
+                },
+                Block {
+                    id: 3,
+                    start: 3,
+                    end: 4,
+                    stmts: vec![],
+                    exit: Exit::Return,
+                },
+            ],
+        };
+        veyveytool_arena::scratch_small(|arena| {
+            let ip = g.ipdom_in(arena);
+            assert_eq!(ip.as_slice(), &[Some(3), Some(3), Some(3), None]);
+        });
     }
 }

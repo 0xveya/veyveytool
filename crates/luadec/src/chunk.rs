@@ -49,7 +49,7 @@ pub struct Chunk {
     pub main: Function,
 }
 
-pub fn parse(data: &[u8]) -> Result<Chunk> {
+fn parse_header<'a>(data: &'a [u8]) -> Result<(Reader<'a>, Layout)> {
     let mut r = Reader::new(data);
     r.magic(b"\x1bLua")?;
     let version = r.u8()?;
@@ -80,10 +80,70 @@ pub fn parse(data: &[u8]) -> Result<Chunk> {
     );
     ensure!(layout.number == 8, "only double lua_Number is supported");
     r.f64()?; // test number
+    Ok((r, layout))
+}
+
+pub fn parse(data: &[u8]) -> Result<Chunk> {
+    let (mut r, layout) = parse_header(data)?;
     let main = function(&mut r, &layout).context("main function")?;
     Ok(Chunk { layout, main })
 }
 
+/// Fast header-only scanner returning only the string constants of the main chunk.
+/// Skips lines, locals, upvalues, child functions, and bytecode without allocating them.
+pub fn main_string_constants(data: &[u8]) -> Result<Vec<String>> {
+    let (mut r, layout) = parse_header(data)?;
+    skip_string(&mut r, &layout)?; // source
+    r.skip(8)?; // line (i32) + upvalue_count + params + vararg + max_stack
+    let lines = count(&mut r)?;
+    r.skip(lines.checked_mul(4).context("line table overflow")?)?;
+    let locals = count(&mut r)?;
+    for _ in 0..locals {
+        skip_string(&mut r, &layout)?;
+        r.skip(8)?; // start + end
+    }
+    let upvalues = count(&mut r)?;
+    for _ in 0..upvalues {
+        skip_string(&mut r, &layout)?;
+    }
+    let n = count(&mut r)?;
+    let mut out = Vec::with_capacity(capacity(&r, n, 2));
+    for _ in 0..n {
+        match r.u8()? {
+            0 => {}
+            1 => {
+                r.skip(1)?;
+            }
+            3 => {
+                r.skip(8)?;
+            }
+            4 => {
+                if let Some(s) = string(&mut r, &layout)? {
+                    out.push(s);
+                } else {
+                    out.push(String::new());
+                }
+            }
+            other => anyhow::bail!("unknown constant type {other}"),
+        }
+    }
+    Ok(out)
+}
+
+#[inline]
+fn skip_string(r: &mut Reader, layout: &Layout) -> Result<()> {
+    let len = if layout.size_t == 8 {
+        r.u64()? as usize
+    } else {
+        r.u32()? as usize
+    };
+    if len > 0 {
+        r.skip(len)?;
+    }
+    Ok(())
+}
+
+#[inline]
 fn string(r: &mut Reader, layout: &Layout) -> Result<Option<String>> {
     let len = if layout.size_t == 8 {
         r.u64()? as usize
@@ -97,6 +157,7 @@ fn string(r: &mut Reader, layout: &Layout) -> Result<Option<String>> {
     Ok(Some(shift_jis(&bytes[..len - 1])))
 }
 
+#[inline]
 fn count(r: &mut Reader) -> Result<usize> {
     let n = r.i32()?;
     ensure!((0..10_000_000).contains(&n), "bad count {n}");
@@ -106,6 +167,7 @@ fn count(r: &mut Reader) -> Result<usize> {
 /// Up-front capacity for `n` records of at least `min_size` bytes each: the
 /// count, but never more than the remaining bytes could hold, and at most
 /// [`MAX_RESERVE`] so reservations held while nested functions parse stay small.
+#[inline]
 fn capacity(r: &Reader, n: usize, min_size: usize) -> usize {
     n.min(r.len().saturating_sub(r.pos()) / min_size.max(1))
         .min(MAX_RESERVE)
@@ -154,9 +216,12 @@ fn function(r: &mut Reader, layout: &Layout) -> Result<Function> {
         functions.push(function(r, layout)?);
     }
     let n = count(r)?;
-    let mut code = Vec::with_capacity(capacity(r, n, 4));
-    for _ in 0..n {
-        code.push(r.u32()?);
+    let raw_code = r.bytes(n.checked_mul(4).context("code table overflow")?)?;
+    let mut code = Vec::with_capacity(n);
+    if r.big_endian {
+        code.extend(raw_code.as_chunks::<4>().0.iter().map(|&c| u32::from_be_bytes(c)));
+    } else {
+        code.extend(raw_code.as_chunks::<4>().0.iter().map(|&c| u32::from_le_bytes(c)));
     }
     Ok(Function {
         source,

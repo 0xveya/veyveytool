@@ -6,6 +6,7 @@ use crate::reader::Reader;
 use anyhow::{Context, Result, bail, ensure};
 use std::borrow::Cow;
 use std::cell::RefCell;
+#[cfg(feature = "zstd")]
 use std::io::Read;
 use std::ops::Deref;
 use veyveytool_arena::{Arena, ArenaVec};
