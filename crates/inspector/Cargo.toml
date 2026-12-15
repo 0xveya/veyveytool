@@ -20,6 +20,7 @@ sqlite-cache = ["dep:veyveytool-storage", "dep:serde_json"]
 viewer3d = ["dep:veyveytool-viewport", "dep:veyveytool-havok", "dep:veyveytool-textures", "dep:veyveytool-morpheme", "dep:veyveytool-fxr", "dep:veyveytool-sfx"]
 
 [dependencies]
+veyveytool-names = { path = "../names" }
 anyhow = "1"
 dirs = "6"
 memchr = "2"

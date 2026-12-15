@@ -1,0 +1,1300 @@
+o00_0001	Ground for Model Viewer
+o00_0100	Bonfire
+o00_0101	Bonfire (Unused?)
+o00_0200	Wooden Treasure Chest
+o00_0202	Wooden Treasure Chest (Trap)
+o00_0210	Iron Treasure Chest
+o00_0230	Stone Treasure Chest
+o00_0240	Treasure Corpse (Hollow)
+o00_0241	Treasure Corpse (Supplicant)
+o00_0242	Treasure Corpse (Foreigner)
+o00_0243	Treasure Corpse (Tseldoran Settler)
+o00_0244	Treasure Corpse (Infantry)
+o00_0245	Treasure Corpse (Peasant)
+o00_0246	Treasure Corpse (Varangian)
+o00_0247	Treasure Corpse (Soldier)
+o00_0248	Treasure Corpse (Prisoner)
+o00_0249	Treasure Corpse (Pyromancer)
+o00_0250	Treasure Corpse (Knight)
+o00_0251	Treasure Corpse (Hunter)
+o00_0252	Treasure Corpse (Warrior)
+o00_0253	Treasure Corpse (Elite Knight)
+o00_0254	Treasure Corpse (Dragon Acolyte)
+o00_0255	Treasure Corpse (Saulden)
+o00_0256	Treasure Corpse (Skeleton)
+o00_0257	Treasure Corpse (Human Skull)
+o00_0258	Treasure Corpse (Bone Pile)
+o00_0259	Cow Skeleton
+o00_0260	Goat Skull
+o00_0290	Petrified Corpse
+o00_0300	Wooden Door
+o00_0301	Wooden Door
+o00_0302	Wooden Door - Things Betwixt
+o00_0303	Wooden Door (Old)
+o00_0304	Wooden Door (Round Top)
+o00_0305	Wooden Door
+o00_0306	Wooden Door
+o00_0307	Lattice Gate
+o00_0308	Iron Door
+o00_0310	Wooden Door - Unused
+o00_0311	Wooden Door - Unused
+o00_0312	Wooden Door - Unused
+o00_0314	Soldier Door (Destructible)
+o00_0315	Soldier Door
+o00_0316	Prison Door - The Lost Bastille
+o00_0317	A-san House Key Door -- 【汎用】Ａさん宅の鍵扉
+o00_0318	King's Ring Door -- 【汎用】王の指輪の扉
+o00_0319	Royal Soldier Door -- 王兵の扉
+o00_0320	Door "Unbreakable" -- 壊れない
+o00_0321	Door "Unbreakable" -- 壊れない
+o00_0322	Door "Unbreakable" -- 壊れない
+o00_0323	Door (Old) "Unbreakable" -- 壊れない
+o00_0324	Door (Round Top) "Unbreakable" -- 壊れない
+o00_0325	Door "Unbreakable" -- 壊れない
+o00_0326	Door "Unbreakable" -- 壊れない
+o00_0327	Lattice Gate "Unbreakable" -- 壊れない
+o00_0329	Iron Bars Door - Drangleic Castle
+o00_0330	Iron Bars Door
+o00_0370	Wooden Door
+o00_0372	Wooden Door
+o00_0373	Iron Door
+o00_0374	Iron Bars Door
+o00_0375	Iron Door - Drangleic Castle
+o00_0400	Wood Door -- 【汎用】木の両扉 軽
+o00_0471	Large Iron Door
+o00_0472	Heavy Stone Door -- 【汎用】石の両扉 重
+o00_0473	Heavy Iron Door
+o00_0474	Heavy Stone Door
+o00_0475	Heavy Stone Door (Old) -- 【汎用】石の両扉 重（古びた扉）
+o00_0476	King's Door
+o00_0500	Fog Gate (Small)
+o00_0501	Fog Gate (Medium)
+o00_0502	Fog Gate (Large)
+o00_0503	Fog Gate (Shaded Woods)
+o00_0504	Fog Gate (Drangleic Castle)
+o00_0505	Fog Gate (Undead Crypt)
+o00_0600	Vertical Lever
+o00_0640	Floor Lever (Multiple uses)
+o00_0660	Floor Lever (One use only)
+o00_0680	Floor Lever (Hold to use)
+o00_0700	Floor Switch
+o00_0720	Wall Lever
+o00_0721	Wall Lever
+o00_0760	Strap Switch
+o00_0780	Valve
+o00_0800	Rope (Test)
+o00_0801	Rope 6m
+o00_0802	Rope 12m
+o00_0803	Rope 15m
+o00_0804	Rope 18m
+o00_0805	Rope 21m
+o00_0806	Rope 12m
+o00_0807	Rope 24m
+o00_0808	Rope 27m
+o00_0809	Rope 30m
+o00_0810	Rope 40m
+o00_0900	Ladder (3.8m)
+o00_0901	Ladder (4.6m)
+o00_0902	Ladder (5.0m)
+o00_0903	Ladder (6.2m)
+o00_0904	Ladder (7.4m)
+o00_0905	Ladder (7.8m)
+o00_0906	Ladder (8.6m)
+o00_0907	Ladder (9.8m)
+o00_0908	Ladder (10.2m)
+o00_0909	Ladder (11m)
+o00_0910	Ladder (12.2m)
+o00_0911	Ladder (12.6m)
+o00_0912	Ladder (13.4m)
+o00_0913	Ladder (14.6m)
+o00_0914	Ladder (15m)
+o00_0915	Ladder (15.8m)
+o00_0916	Ladder (16.6m)
+o00_0917	Ladder (17.4m)
+o00_0918	Ladder (18.2m)
+o00_0919	Ladder (19m)
+o00_0920	Ladder (20.2m)
+o00_0921	Ladder (21.6m)
+o00_0922	Ladder (22.4m)
+o00_0923	Wooden Ladder (7.4m)
+o00_0924	Wooden Ladder (8.6m)
+o00_0925	Wooden Ladder (9.8m)
+o00_0926	Wooden Ladder (11m)
+o00_0927	Wooden Ladder (12.2m)
+o00_0928	Wooden Ladder (13.4m)
+o00_0929	Wooden Ladder (14.6m)
+o00_0930	Wooden Ladder (15.8m)
+o00_0931	Ladder (28.6m)
+o00_0932	Ladder (29.4m)
+o00_0933	Ladder (30.2m)
+o00_0940	NPC sets up a ladder -- ＮＰＣが梯子かけ
+o00_1000	Tree
+o00_1010	Brazier
+o00_1011	Lockstone Brazier -- 虫鍵の灯火台
+o00_1020	Bonfire for Invasion Event -- 【汎用】襲撃イベント用かがり火
+o00_1030	Skeleton (Breakable)
+o00_1040	Bones that crack when stepped on
+o00_1060	Saw Blade
+o00_1061	Saw Blade
+o00_1062	Wall Trap (Vertical)
+o00_1063	Wall Switch
+o00_1064	Wall Trap (Horizontal)
+o00_1080	DLC Key Shrine
+o00_1100	Brazier (For PG Test) -- 種火灯火台（PGテスト用）
+o00_1810	Pharros Contraption - Shrine of Amana
+o00_1900	Brazier
+o00_1901	Brazier (Stone)
+o00_1930	Wall Torch
+o00_1960	Brazier that can be lit -- 【小型床設置タイプ】火を付けられる灯火台（城)
+o00_2000	Barrel
+o00_2001	Cart
+o00_2002	Barrel with stand
+o00_2003	Barrel (2 pieces)
+o00_2004	Barrel (3 pieces)
+o00_2010	Box
+o00_2011	Box Stack
+o00_2012	Box (3 pieces)
+o00_2013	Box (4 pieces)
+o00_2015	Torch Box 松明,箱 -- 【汎用】箱たいまつ
+o00_2020	Bones
+o00_2030	Table
+o00_2040	Chair
+o00_2050	Bucket
+o00_2060	Basket
+o00_2070	Sand Bag
+o00_2080	Bag
+o00_2090	Shelf
+o00_2100	Vase
+o00_2110	Skull
+o00_2111	Falling Painting 1 - Aldia's Keep
+o00_2112	Falling Painting 2 - Aldia's Keep
+o00_2113	Falling Painting 3 - Aldia's Keep
+o00_2114	Falling Painting 4 - Aldia's Keep
+o00_2120	Fruit Basket
+o00_2130	Filth Water Jar
+o00_2200	Barrel
+o00_2210	Barrel
+o00_2220	Wooden Barrel
+o00_2230	Wooden Chair
+o00_2240	Explosive Barrel
+o00_2241	Explosive Barrel with stand
+o00_2242	Explosive Barrel with stand (3 pieces)
+o00_2243	Explosive Barrels (2 pieces)
+o00_2244	Explosive Barrels (3 pieces)
+o00_2245	Explosive Barrels with high stand
+o00_2250	Barrel Stack
+o00_2260	Box Stack
+o00_2270	Table
+o00_2280	Jar
+o00_2290	Wooden Plank
+o00_2300	Pot
+o00_2310	Weapon Rack (Empty)
+o00_2313	Weapon Rack (Halberd)
+o00_2315	Armor Stand (Knight)
+o00_2320	Tableware 1
+o00_2370	Brazier A
+o00_2380	Brazier B
+o00_2390	Wall Torch
+o00_2400	Wall Torch
+o00_2410	Bamboo Torch (Handy Type)
+o00_2420	Old Bench
+o00_2430	Long Bench
+o00_2440	Church Bench
+o00_2445	Cart Wheel
+o00_2450	Chair (Wood Carvings)
+o00_2460	Folding Chair
+o00_2470	Folding Chair
+o00_2480	Folding Chair
+o00_2490	Stool
+o00_2500	Chair
+o00_2510	Fancy Chair with painting
+o00_2520	Fancy Chair
+o00_2530	Chair (NPC only)
+o00_2540	Chair with wheels
+o00_2550	Desk
+o00_2560	Desk with drawers
+o00_2570	Storage Box 1
+o00_2580	Storage Box 2
+o00_2590	Storage Box 3
+o00_2600	Storage Box 4
+o00_2601	Storage Box 5
+o00_2611	Small Wooden Box 1
+o00_2612	Small Wooden Box 2
+o00_2613	Small Wooden Box 3
+o00_2620	Candle Stand 1
+o00_2630	Candle Stand 2
+o00_2640	Candle Stand 3
+o00_2650	Candle Stand 4 (Wall)
+o00_2660	Bucket
+o00_2670	Tableware 2
+o00_2680	Tableware 3
+o00_2690	Tableware 4
+o00_2700	Barricade
+o00_2720	Box
+o00_2730	Desk
+o00_2740	Antique Vase
+o00_2750	Old Vase
+o00_2970	Destruction Test (Wall) -- 【汎用】テスト破壊（壁）
+o00_2980	Destruction Test (Handrail) -- テスト破壊（手すり）
+o00_2990	Destruction Test (Wall) -- 【汎用】テスト破壊（壁）
+o00_2991	Destruction Test (Handrail) -- 【汎用】テスト破壊（床）
+o00_2992	Destruction Test (Floor) -- 【汎用】テスト破壊（床）
+o00_2993	Shelf
+o00_2994	Sundial
+o00_2995	Bookshelf
+o00_2996	Storage Shelf
+o00_2997	Storage Shelf
+o00_2998	Poison Jar (Test)
+o00_2999	Poison Jar
+o00_3001	Oil Jar
+o00_3002	Curse Jar -- 【汎用】だらだら壺
+o00_3003	Corrosive Jar (Big)
+o00_3004	Corrosive Jar
+o00_3005	Poison Jar (Small)
+o00_3006	Poison Jar (Medium)
+o00_3007	Oil Jar -- 【汎用】油壺
+o00_3010	Flying Dragon's Egg -- 飛竜の卵
+o00_3015	Jar (Small)
+o00_3016	Jar (Medium)
+o00_3020	Collapsing Floor -- 【汎用】壊れる床
+o00_4900	[No Mesh] Petrified Giant Guard Captain
+o00_4901	[No Mesh] Petrified Giant Guard Captain (616 pieces)
+o00_4902	[No Mesh] Petrified Giant Guard Captain (408 pieces)
+o00_4903	[No Mesh] Petrified Giant Guard Captain (209 pieces)
+o00_4904	Petrified Demon of Song
+o00_4905	Demon of Song Tail
+o00_4907	Petrified Covetous Demon
+o00_4908	Covetous Demon Tail
+o00_4913	Najka's Right Tail
+o00_4914	Najka's Left Tail
+o00_4915	The Duke's Dear Freja Head
+o00_4917	Mytha, the Baneful Queen Tail
+o00_4918	Guardian Dragon Tail
+o00_5000	Apple
+o00_5010	Box that shifts-- ズレる箱
+o00_6000	Rat
+o00_6001	Goat Skull
+o00_6002	Cow Skeleton
+o00_6010	Brown Chicken
+o00_6011	White Chicken
+o00_6020	Skeleton
+o00_6030	Fish
+o00_6031	Fish
+o00_6040	Spiders
+o00_6050	Poison Moth
+o00_6060	Wraith's Crow
+o00_6070	Skeleton Lord
+o00_6090	The Pursuer's Hawk
+o00_7000	Swaying Grass
+o00_7100	Screaming Tree -- 【汎用】叫ぶ木
+o00_9000	Alignment Dummy
+o00_9010	Wall Torch
+o00_9011	Wall Torch
+o00_9012	Skull Candle
+o00_9013	Lit Candles
+o00_9014	Candles
+o00_9015	Hanging Torch
+o00_9016	Hanging Lamp
+o00_9017	Wall Lamp
+o00_9020	Wall Torch
+o00_9040	Tree of a Giant
+o00_9050	Tombstone
+o00_9060	Decoy Object -- 【汎用】デコイOBJ
+o00_9070	Tree of a Giant (For warping)
+o00_9105	Bird Nest
+o00_9110	Early Drangleic Castle (Distant view)
+o00_9111	Early Giant Lord
+o00_9112	The Lost Sinner
+o00_9113	Tar Pool
+o00_9114	Furnace Lid -- 【汎用】炉内の内蓋
+o00_9115	Drawbridge Lever -- 【汎用】レバー起動跳ね橋
+o00_9116	Valve -- 【汎用】仮ハンドル
+o00_9117	Bell Keeper's Bell -- 鐘守りの鐘
+o00_9118	Bell that rises enemies from the grave -- 【汎用】墓からの敵起こす鐘
+o00_9119	Pitfall Cover -- 【汎用】落とし穴の蓋
+o00_9123	Burnt Tar Pool
+o00_9150	Heide's Tower of Flame (Distant view)
+o00_9200	Arrow Trap
+o00_9240	Test sphere
+o00_9250	Tar Pool
+o00_9300	Broken Lord Vessel -- 【汎用】壊れた王の器
+o00_9400	Rat Statue -- 【汎用】ネズミの像
+o00_9403	Covenant Level 3 Door -- 【汎用】誓約レベル3で開く扉
+o00_9500	Ship -- 【汎用】船
+o00_9602	Magic Circle
+o00_9700	Dummy for Character Placement
+o00_9800	【Test】Dark Area -- 【テスト】暗いエリア
+o00_9801	【Test】Hole -- 【テスト】穴
+o00_9802	【Test】Important Hole -- 【テスト】要件ズレ
+o00_9803	【Test】Consideration -- 【テスト】要検討
+o00_9804	【Test】Confirmation required -- 【テスト】要確認
+o00_9805	【Test】Under repair -- 【テスト】調整中
+o00_9806	【Test】Gimmick here -- 【テスト】ここギミック
+o00_9807	【Test】Bright here -- 【テスト】ここ明るい
+o00_9808	【Test】Wide here -- 【テスト】ここ広く
+o00_9809	【Test】Narrow here -- 【テスト】ここ狭く
+o00_9810	【Test】Ceiling adjustment here -- 【テスト】ここ天井調整
+o00_9811	【Test】Long interval -- 【テスト】間が長い
+o00_9812	Empty box for triggering events -- 【テスト】イベント発生用空ボックス
+o00_9900	Aldia (Medium size)
+o00_9901	Aldia (Very small size)
+o00_9902	Aldia (Small size)
+o00_9903	Aldia (Large size)
+o02_0001	Dummy for Character Placement - Things Betwixt
+o02_0300	Wooden Door - Things Betwixt
+o02_0900	Extendable Wooden Ladder - Things Betwixt
+o02_0901	Ladder (3.8m) - Things Betwixt
+o02_0902	Ladder (12.2m) - Things Betwixt
+o02_1000	Branch that breaks -- 【化石の森】乗ると壊れる枝
+o02_1010	Broken Bridge -- 【化石の森】壊れる橋
+o02_1030	Falling Tree - Things Betwixt
+o02_1050	Stone Tablet - Things Betwixt
+o02_2000	Stone Pillar - Things Betwixt
+o02_2001	Street Light - Things Betwixt
+o02_8500	Human Effigy Model - Things Betwixt
+o02_8501	Wooden Cup - Things Betwixt
+o02_8502	Wooden Tray - Things Betwixt
+o02_8510	Chair - Things Betwixt
+o02_8511	Rocking Chair - Things Betwixt
+o02_8520	Candle - Things Betwixt
+o02_8521	Wall Candle Holder - Things Betwixt
+o02_8522	Window Curtain - Things Betwixt
+o02_9000	Candle - Things Betwixt
+o02_9010	Kneeling Elite Knight - Things Betwixt
+o02_9020	Bird Nest - Things Betwixt
+o02_9100	Coffin - Things Betwixt
+o03_0000	Rat
+o03_0370	Door
+o03_0371	Iron Bars Door (Old)
+o03_0640	Floor Lever
+o03_1000	Candle
+o03_1900	Covenant Vessel - Dark Chasm of Old
+o03_2000	Table
+o03_2010	Boarded Door Frame
+o03_2020	Wood Board
+o03_5000	Skull Pile
+o03_9000	Elevator - Dark Chasm of Old
+o03_9010	Candle
+o03_9020	Brazier
+o03_9030	Rags
+o03_9040	Rags
+o03_9050	Gwyndolin's Dress
+o03_9060	Wind Rags
+o03_9070	Rope
+o03_9080	Branch with corpses
+o03_9090	Cloth in patient room
+o03_9400	Dummy for SFX 1
+o03_9410	Dummy for SFX 2
+o03_9510	Ancient Dragon's Eyelid
+o03_9520	Waving Ivy
+o04_0230	Unique Treasure Chest - Majula
+o04_0240	Hanged Treasure Corpse - Majula
+o04_0400	Lattice Gate - Majula
+o04_0470	Large Stone Door (Forgotten Key)
+o04_0900	Event Ladder (Medium) - Majula
+o04_0910	Event Ladder (Short) - Majula
+o04_0920	Event Ladder (Long) - Majula
+o04_0930	Iron Ladder - Majula
+o04_0940	Wooden Ladder (Maughlin's Shop) - Majula
+o04_1000	Rotunda Door - Majula
+o04_1010	Victor's Stone - Majula
+o04_1020	Dummy - Majula
+o04_1030	Shanalotte's Rock - Majula
+o04_1031	Rock for NPCs - Majula
+o04_1040	Rotunda Switch - Majula
+o04_1110	Object used to hit the rock down the well
+o04_1111	Chair for NPCs - Majula
+o04_2020	Kokeshi - Majula
+o04_2030	Collapse Scaffolding - Majula
+o04_2040	Chair (Shalquoir's House) - Majula
+o04_2270	Table (Shalquoir's House) - Majula
+o04_2280	Jar (Shalquoir's House) - Majula
+o04_2300	Pot (Shalquoir's House) - Majula
+o04_2310	Weapon Rack (Shalquoir's House) - Majula
+o04_2560	Desk with drawers (Shalquoir's House) - Majula
+o04_9000	Tent (Lenigrast's House) - Majula
+o04_9010	Tent A - Majula
+o04_9020	Tent B - Majula
+o04_9040	Wind Rags - Majula
+o04_9080	Elevator
+o04_9090	Heavy Stone - Majula
+o04_9110	Rock blocking the water source - Majula
+o04_9120	Rock blocking the Dungeon of Time - Majula
+o04_9130	Rock blocking the way
+o04_9200	Stones around the obelisk - Majula
+o04_9300	Dummy for obelisk interaction - Majula
+o04_9500	Drangleic Map - Majula
+o04_9501	Tree - Majula
+o04_9502	Tree - Majula
+o04_9503	Wooden Eaves - Majula
+o04_9504	Wooden Eaves - Majula
+o04_9505	Wooden Eaves - Majula
+o04_9506	Big Tree - Majula
+o04_9507	Ruins A - Majula
+o04_9508	Ruins B - Majula
+o04_9509	Wooden Frame - Majula
+o04_9510	Box (Maughlin's House) - Majula
+o04_9511	Box (Maughlin's House) - Majula
+o10_0330	Door - Forest of Fallen Giants
+o10_0340	Lattice Door
+o10_0430	Heavy Door 00 -- 【抵抗の砦】両扉00
+o10_0440	Large Iron Door - Forest of Fallen Giants
+o10_0450	Wooden Door - Forest of Fallen Giants
+o10_0476	King's Door - Forest of Fallen Giants
+o10_0500	Fog Gate 00 -- 【抵抗の砦】白扉00
+o10_0501	Fog Gate 01 -- 【抵抗の砦】白扉01
+o10_0502	Fog Gate 02 -- 【抵抗の砦】白扉02
+o10_0503	Fog Gate 03 -- 【抵抗の砦】白扉03
+o10_0600	Lever -- 【抵抗の砦】レバー
+o10_0900	Ladder - Forest of Fallen Giants
+o10_0901	Ladder 01 - Forest of Fallen Giants
+o10_0902	Ladder 02 - Forest of Fallen Giants
+o10_0903	Ladder 03 - Forest of Fallen Giants
+o10_0904	Ladder 04 - Forest of Fallen Giants
+o10_0905	Ladder 05 - Forest of Fallen Giants
+o10_0906	Ladder 06 - Forest of Fallen Giants
+o10_0907	Ladder 07 - Forest of Fallen Giants
+o10_0908	Ladder 08 - Forest of Fallen Giants
+o10_0909	Ladder 09 - Forest of Fallen Giants
+o10_0910	Ladder 10 - Forest of Fallen Giants
+o10_0911	Ladder 11 - Forest of Fallen Giants
+o10_0912	Ladder 12 - Forest of Fallen Giants
+o10_0913	Ladder 13 - Forest of Fallen Giants
+o10_0914	Ladder 14 - Forest of Fallen Giants
+o10_0915	Ladder 15 - Forest of Fallen Giants
+o10_0916	Ladder 16 - Forest of Fallen Giants
+o10_0920	Wooden Ladder 00 - Forest of Fallen Giants
+o10_0921	Wooden Ladder 01 - Forest of Fallen Giants
+o10_0922	Wooden Ladder 02 - Forest of Fallen Giants
+o10_0923	Wooden Ladder 03 - Forest of Fallen Giants
+o10_0924	Wooden Ladder 04 - Forest of Fallen Giants
+o10_0925	Wooden Ladder 05 - Forest of Fallen Giants
+o10_0926	Wooden Ladder 06 - Forest of Fallen Giants
+o10_0927	Wooden Ladder 00 - Memory of Giants
+o10_0928	Wooden Ladder 01 - Memory of Giants
+o10_1000	Door held by soldiers -- 【抵抗の砦】兵士が抑えている扉
+o10_1001	Iron Bars - Forest of Fallen Giants
+o10_1005	Pharros Wall - Forest of Fallen Giants
+o10_1010	Ballista
+o10_1011	Ballista -- 【抵抗の砦】バリスタ（連射型）
+o10_1012	Ballista (Fire Bolts) -- 【抵抗の砦】バリスタ（火矢型）
+o10_1020	Destroyed Arch Bridge -- 【抵抗の砦】破壊されるアーチ橋
+o10_1030	Lever Door -- 【抵抗の砦】レバーで開く扉
+o10_1040	Doors on wall - Forest of Fallen Giants
+o10_1050	Stone Statue - Memory of Giants
+o10_1060	Fireball that hits the stone statue
+o10_1070	Puzzle bridge that collapses -- 【抵抗の砦】壊れる謎の橋
+o10_1080	Iron Bars Gate -- 【抵抗の砦】レバーで開く鉄格子01
+o10_1090	Iron Bars Gate -- 【抵抗の砦】レバーで開く鉄格子02
+o10_1100	Destructible Ship -- 【抵抗の砦】壊れて沈没する船
+o10_1110	Fireball that destroys the bridge -- 【抵抗の砦】木の橋を壊す火球
+o10_1113	Dummy for Salamander flames - Forest of Fallen Giants
+o10_1120	Rolling Boulder - Forest of Fallen Giants
+o10_1140	Seed of a Tree of Giants - Forest of Fallen Giants
+o10_1150	Pharros Wall - Memory of Giants
+o10_1160	Pharros Wall - Memory of Giants
+o10_1161	Illusory Wall - Forest of Fallen Giants
+o10_1171	Destroyed Ladder - Memory of Giants
+o10_1180	Fire Damage Object - Memory of Giants
+o10_1800	Pharros Contraption - Forest of Fallen Giants
+o10_2000	Barrel - Forest of Fallen Giants
+o10_2010	Box - Forest of Fallen Giants
+o10_2030	Wooden Bench
+o10_2040	Wooden Bench (Early)
+o10_2050	Chair (Early)
+o10_2060	Table (Early)
+o10_2080	Shelf (Early)
+o10_2100	Cart - Forest of Fallen Giants / Memory of Giants
+o10_2110	Explosive Barrel - Forest of Fallen Giants
+o10_2120	Wooden Fence - Memory of Giants
+o10_2130	Pillar - Memory of Giants
+o10_2140	Wooden Tower (Destructible) - Forest of Fallen Giants
+o10_2150	Barrel with ballista bolts - Memory of Giants
+o10_2160	Broken Ballista - Memory of Giants
+o10_2170	Crane - Memory of Giants
+o10_2171	Crane Holder - Memory of Giants
+o10_2180	Cart + Wooden Boxes - Memory of Giants
+o10_2190	Barrel Fence -- 【抵抗の砦】樽留め
+o10_2200	Boss room ceiling (center) -- 【抵抗の砦】ボス部屋天井（中央）
+o10_2210	Boss room ceiling A -- 【抵抗の砦】ボス部屋天井Ａ
+o10_2220	Boss room ceiling B -- 【抵抗の砦】ボス部屋天井Ｂ
+o10_2230	Boss room ceiling C -- 【抵抗の砦】ボス部屋天井Ｃ
+o10_2240	Boss room ceiling D -- 【抵抗の砦】ボス部屋天井Ｄ
+o10_2249	Destructible Wall (Cardinal Tower) - Forest of Fallen Giants
+o10_2250	Destructible Wall A - Forest of Fallen Giants
+o10_2260	Destructible Wall B - Forest of Fallen Giants
+o10_2340	Wooden Eaves - Forest of Fallen Giants
+o10_2350	Petrified Infantry - Forest of Fallen Giants
+o10_2360	Pillar (Destructible) - Forest of Fallen Giants
+o10_2370	Destructible Wall C (Unused?) - Forest of Fallen Giants
+o10_2380	Wall (Destructible) - Memory of Giants
+o10_2400	Cracked Tunnel Wall - Memory of Giants
+o10_6000	The Last Giant Arm - Forest of Fallen Giants
+o10_6010	Corpse of Captain Drummond -- 王国隊長の死体
+o10_7000	Tree with leaves - Forest of Fallen Giants
+o10_7001	Tree with no leaves - Forest of Fallen Giants
+o10_7010	Coniferous tree - Forest of Fallen Giants
+o10_8500	Stone Statue parts for cutscene - Forest of Fallen Giants
+o10_8510	Stone parts for cutscene - Forest of Fallen Giants
+o10_8520	The Pursuer's Sword for cutscene - Forest of Fallen Giants
+o10_9000	Hanging Lamp
+o10_9001	Dummy for Giant Fireballs - Memory of Giants
+o10_9010	Cloth
+o10_9020	Chandelier - Memory of Giants
+o10_9030	Drangleic Flag - Memory of Giants
+o10_9040	Ballista Bolt (SFX)
+o10_9050	Giants in the sea - Memory of Giants
+o10_9060	Floating ships in the sea - Memory of Giants
+o10_9070	Wall Torch - Forest of Fallen Giants
+o10_9080	Tall Candle Holder
+o10_9085	Hanging Lamp - Forest of Fallen Giants
+o10_9090	Candles - Forest of Fallen Giants
+o10_9100	Royal Soldier Corpse
+o10_9110	Lantern - Memory of Giants
+o10_9120	Flag (Large) - Memory of Giants
+o10_9130	Barricade 01
+o10_9140	Barricade 02
+o10_9150	Dummy for target -- 【抵抗の砦】ターゲット用のダミー
+o10_9160	Flag (Small) - Memory of Giants
+o10_9170	Hanging Lamp
+o10_9180	Patches' pitfall trap -- 【抵抗の砦】パッチの罠用ニセ落とし穴
+o10_9190	Phantom Human -- 【抵抗の砦】幻影人間
+o10_9200	Giant Guard Captain -- 【抵抗の砦】幻影巨人親衛隊長
+o10_9210	Elevator - Forest of Fallen Giants
+o10_9230	Early Giant Lord
+o10_9240	Rolling Boulder - Forest of Fallen Giants
+o10_9250	Giant Lord Ground Rubble -- 巨人王登場地割れ瓦礫
+o10_9260	Corpse of a Giant 1 - Memory of Giants
+o10_9270	Corpse of a Giant 2 - Memory of Giants
+o10_9280	Brightbugs - Forest of Fallen Giants
+o10_9290	Hanging Cross Lamp - Forest of Fallen Giants
+o10_9300	Red Barrel (Chameleon object) - Forest of Fallen Giants
+o10_9400	SFX103 - Memory of Giants
+o10_9401	SFX104 - Memory of Giants
+o10_9402	SFX107 - Memory of Giants
+o10_9403	SFX108 - Memory of Giants
+o10_9404	SFX110 - Memory of Giants
+o10_9405	SFX111 - Memory of Giants
+o10_9406	SFX135 - Memory of Giants
+o10_9407	SFX136 - Memory of Giants
+o10_9408	SFX139 - Memory of Giants
+o10_9409	SFX140 - Memory of Giants
+o10_9410	SFX141 - Memory of Giants
+o10_9411	SFX142 - Memory of Giants
+o10_9412	SFX143 - Memory of Giants
+o10_9413	SFX144 - Memory of Giants
+o10_9414	SFX145 - Memory of Giants
+o10_9415	SFX146 - Memory of Giants
+o10_9416	SFX153 - Memory of Giants
+o10_9417	SFX163 - Memory of Giants
+o10_9418	SFX171 - Memory of Giants
+o10_9419	SFX192 - Memory of Giants
+o10_9420	SFX3041 - Memory of Giants
+o10_9421	SFX (Unused?)
+o11_0300	Door with frame - Shrine of Amana
+o11_0400	Door of the Living - Shrine of Amana
+o11_0410	Door of the Dead - Shrine of Amana
+o11_0420	Ancient Door - Shrine of Amana
+o11_0640	Floor Lever - Shrine of Amana
+o11_1005	Pharros Wall - Shrine of Amana
+o11_1030	Dummy for the altar's flames - Shrine of Amana
+o11_1810	Pharros Contraption - Shrine of Amana
+o11_1900	Torch Pillar - Shrine of Amana
+o11_2000	Tree Roots - Shrine of Amana
+o11_2032	Fallen Tree -- 【妖精のほとり】歩くと壊れる倒木
+o11_2040	Tree Branch (falling corpse) - Shrine of Amana
+o11_2050	Altar Candles - Shrine of Amana
+o11_2100	Curse Jar - Shrine of Amana
+o11_2530	Chair - Shrine of Amana
+o11_9001	Brightbugs - Shrine of Amana
+o11_9012	Elevator - Shrine of Amana
+o11_9300	Eryngii Mushroom (Chameleon object)- Shrine of Amana
+o14_0300	Door - Brightstone Cove Tseldora
+o14_0301	Door (Indestructible) - Brightstone Cove Tseldora
+o14_0302	Partially Destroyed Door - Brightstone Cove Tseldora
+o14_0303	Wooden Door - Brightstone Cove Tseldora
+o14_0304	Lower Half Door - Brightstone Cove Tseldora
+o14_0370	Iron Door - Brightstone Cove Tseldora
+o14_0371	Wooden Door (Den Key) - Brightstone Cove Tseldora
+o14_0372	Iron Door - Brightstone Cove Tseldora
+o14_0373	Iron Frame Door - Brightstone Cove Tseldora
+o14_0400	Heavy Wooden Door - Brightstone Cove Tseldora
+o14_0410	Door (Indestructible) - Brightstone Cove Tseldora
+o14_0420	Spider Door - Brightstone Cove Tseldora
+o14_0470	Heavy Spider Door - Brightstone Cove Tseldora
+o14_0600	Lever -- 【蜘蛛の街】縦レバー：自動で戻る
+o14_0640	Floor Lever - Brightstone Cove Tseldora
+o14_0900	Ladder A - Brightstone Cove Tseldora
+o14_0902	Ladder B - Brightstone Cove Tseldora
+o14_0904	Ladder C - Brightstone Cove Tseldora
+o14_0907	Ladder D - Brightstone Cove Tseldora
+o14_1000	Sand Door - Brightstone Cove Tseldora
+o14_1010	Dummy for sand explosion - Brightstone Cove Tseldora
+o14_1020	Dummy for sand door damage - Brightstone Cove Tseldora
+o14_1030	Cracked Floor - Brightstone Cove Tseldora
+o14_1040	Tree Branch - Brightstone Cove Tseldora
+o14_1050	Collapsing Platform - Brightstone Cove Tseldora
+o14_1060	After destroying the sand door - Brightstone Cove Tseldora
+o14_1082	Spider Cocoon - Brightstone Cove Tseldora
+o14_1092	Spider Cocoon - Brightstone Cove Tseldora
+o14_1120	Bridge that breaks -- 【蜘蛛の街】乗ると壊れる橋
+o14_1160	Goddess Statue - Brightstone Cove Tseldora
+o14_1190	Destructible Balcony - Brightstone Cove Tseldora
+o14_1200	Swinging Coccon - Brightstone Cove Tseldora
+o14_1210	Wooden Eaves - Brightstone Cove Tseldora
+o14_1220	Collapsed Balcony - Brightstone Cove Tseldora
+o14_1250	Branches - Brightstone Cove Tseldora
+o14_1260	Destructible Floor -- 【蜘蛛の街】破壊できる床
+o14_1280	Iron Door in Solaire's room -- 【蜘蛛の街】ソラール部屋の鉄扉
+o14_1290	Great Moth - Brightstone Cove Tseldora
+o14_1300	Prison Bell - Brightstone Cove Tseldora
+o14_1340	Illusory Wall - Brightstone Cove Tseldora
+o14_1350	Moving Platform - Brightstone Cove Tseldora
+o14_1360	Dragon Memories warp object - Brightstone Cove Tseldora
+o14_1370	Dragon Memories warp dummy - Brightstone Cove Tseldora
+o14_1380	Mushrooms - Brightstone Cove Tseldora
+o14_1381	Mushrooms dummy - Brightstone Cove Tseldora
+o14_1900	Lamp - Brightstone Cove Tseldora
+o14_1920	Primal Bonfire - Brightstone Cove Tseldora
+o14_2000	Chair - Brightstone Cove Tseldora
+o14_2010	Table - Brightstone Cove Tseldora
+o14_2020	Shelf - Brightstone Cove Tseldora
+o14_2030	Well Roof
+o14_2050	Church Bench
+o14_2060	Wooden Fence -- 【蜘蛛の街】木柵
+o14_2080	Armor Stand (Royal Soldier)
+o14_2090	Wooden Barricade - Brightstone Cove Tseldora
+o14_2100	Rope Post - Brightstone Cove Tseldora
+o14_2110	Water Jar - Brightstone Cove Tseldora
+o14_2120	Big Pot (for a treasure corpse)- Brightstone Cove Tseldora
+o14_2121	Big Pot - Brightstone Cove Tseldora
+o14_2130	Watchtower A - Brightstone Cove Tseldora
+o14_2140	Watchtower B - Brightstone Cove Tseldora
+o14_2150	Watchtower C - Brightstone Cove Tseldora
+o14_6000	[No Mesh] Dead Ancient Dragon
+o14_7000	Tree - Brightstone Cove Tseldora
+o14_9000	Cloth - Brightstone Cove Tseldora
+o14_9010	Tent Cloth A - Brightstone Cove Tseldora
+o14_9030	Tent Cloth B - Brightstone Cove Tseldora
+o14_9040	Rolling Boulder - Brightstone Cove Tseldora
+o14_9050	Wind Rags - Brightstone Cove Tseldora
+o14_9060	Gate - Brightstone Cove Tseldora
+o14_9061	Statue - Brightstone Cove Tseldora
+o14_9070	Lamp (Small) - Brightstone Cove Tseldora
+o14_9080	Hanging Lamp - Brightstone Cove Tseldora
+o15_0300	Wooden Door - Aldia's Keep
+o15_0470	Entrance Door - Aldia's Keep
+o15_0471	Iron Door (Ogre) - Aldia's Keep
+o15_0476	King's Door - Aldia's Keep
+o15_0620	Vertical Lever - Aldia's Keep
+o15_0640	Floor Lever - Aldia's Keep
+o15_1000	Vengarl's Head (Correct answer)
+o15_1001	Vengarl's Head (Incorrect answer)
+o15_1002	Vengarl's Head (Incorrect answer)
+o15_1003	Vengarl's Head (Incorrect answer)
+o15_1004	Vengarl's Head (Incorrect answer)
+o15_1010	Hanging Torch - Aldia's Keep
+o15_1020	Hanging Torch that falls - Aldia's Keep
+o15_1030	Illusory Wall - Aldia's Keep
+o15_1040	Petrified "Stop" Wall -- ストップ壁
+o15_1050	Illusory Wall - Aldia's Keep
+o15_1060	Iron Door - Aldia's Keep
+o15_1800	Pharros Contraption - Aldia's Keep
+o15_2000	Book Stand
+o15_2001	Destroyable Wall A - Aldia's Keep
+o15_2002	Destroyable Wall B - Aldia's Keep
+o15_2003	Destroyable Wall C - Aldia's Keep
+o15_2005	Painting with an enemy behind - Aldia's Keep
+o15_2010	Destructible Wall - Aldia's Keep
+o15_2020	Antique Desk
+o15_2030	Antique Chair
+o15_2040	Trestle Table
+o15_2050	Knife Rack - Aldia's Keep
+o15_7000	Tree - Aldia's Keep
+o15_9000	Cage Wagon (old version) - Aldia's Keep
+o15_9001	Torture Table - Aldia's Keep
+o15_9002	The Embedded - Aldia's Keep
+o15_9003	Tall Candle Holder
+o15_9004	Candlestick (Small)
+o15_9005	Candles A
+o15_9006	Candles B
+o15_9007	Medicine Shelf - Aldia's Keep
+o15_9008	Medicine Vials - Aldia's Keep
+o15_9009	Experiment equipment - Aldia's Keep
+o15_9011	Cloth - Aldia's Keep
+o15_9012	Wind Rags - Aldia's Keep
+o15_9013	Wall Torch - Aldia's Keep
+o15_9020	Small Cage - Aldia's Keep
+o15_9021	Cage that falls - Aldia's Keep
+o15_9022	Cage - Aldia's Keep
+o15_9030	Curtain - Aldia's Keep
+o15_9040	Cage Wagon - Aldia's Keep
+o15_9050	Mirror - Aldia's Keep
+o15_9060	Elevator - Aldia's Keep
+o15_9070	Spike Damage Object - Aldia's Keep
+o15_9080	Magic Barrier - Aldia's Keep
+o15_9090	Basilisk Cage - Aldia's Keep
+o15_9100	Wall Candle Holder - Aldia's Keep
+o15_9110	Stool - Aldia's Keep
+o16_0370	Iron Door (one use)
+o16_0371	Iron Door
+o16_0400	Iron Bars
+o16_0410	Large Iron Bars Gate
+o16_0420	Pointy Iron Bars
+o16_0470	Large Iron Door
+o16_0640	Floor Lever
+o16_0900	Ladder (3.8m) - Lost Bastille
+o16_0901	Ladder (4.6m) - Lost Bastille
+o16_0902	Ladder (5.0m) - Lost Bastille
+o16_0903	Ladder (6.2m) - Lost Bastille
+o16_0906	Ladder (8.6m) - Lost Bastille
+o16_0907	Ladder (9.8m) - Lost Bastille
+o16_0908	Ladder (10.2m) - Lost Bastille
+o16_0910	Ladder (12.2m) - Lost Bastille
+o16_0913	Ladder (14.6m) - Lost Bastille
+o16_1012	McDuff's sitting blocks - Lost Bastille
+o16_1020	Illusory Wall - Lost Bastille
+o16_1040	Pharros' Wall - Lost Bastille
+o16_1050	Illusory Wall - Lost Bastille
+o16_1060	Illusory Wall - Lost Bastille
+o16_1070	Illusory Wall - Lost Bastille
+o16_1080	Illusory Wall - Lost Bastille
+o16_1090	Illusory Wall - Lost Bastille
+o16_1100	Illusory Wall - Lost Bastille
+o16_1110	Illusory Wall - Lost Bastille
+o16_1120	Illusory Wall - Sinners' Rise
+o16_1140	Cage in the well - Lost Bastille
+o16_1141	Heavy Stone - Lost Bastille
+o16_1170	Pharros' Wall - Lost Bastille
+o16_1180	Pharros' Wall - Lost Bastille
+o16_1185	Illusory Wall (Double-sided opening) - Lost Bastille
+o16_1200	Bell - Lost Bastille
+o16_1210	Pillar (Boss Arena) - Lost Bastille
+o16_1220	Groaning Corpse
+o16_1230	Iron Bars (Boss Arena) - Lost Bastille
+o16_1250	Object used to hit the rock down the well
+o16_1300	Matryoshka 1 - Lost Bastille
+o16_1303	Matryoshka 2 - Lost Bastille
+o16_1304	Matryoshka 3 - Lost Bastille
+o16_1305	Matryoshka 4 - Lost Bastille
+o16_1310	Belfry Door - Lost Bastille
+o16_1400	Barrel Shelf - Lost Bastille
+o16_1600	Cage Elevator - Lost Bastille
+o16_1800	Pharros Contraption - Lost Bastille
+o16_1900	Lost Sinner Torch - Lost Bastille
+o16_1910	Brazier (Metal Spikes)
+o16_1920	Primal Bonfire - Lost Bastille
+o16_2000	Explosive Barrel
+o16_2001	Wooden Planks - Lost Bastille
+o16_2002	Cracked Wall - Lost Bastille
+o16_2003	Wooden Tower - Lost Bastille
+o16_2005	Wooden Tower (Small) - Lost Bastille
+o16_2006	Wooden Tower for treasure corpse - Lost Bastille
+o16_2010	Rolling Explosive Barrel - Lost Bastille
+o16_8500	Izalith Seedling Core
+o16_8501	Izalith Bug Core
+o16_9000	Cloth 1
+o16_9001	Cloth 2 - Lost Bastille
+o16_9002	Elevator - Sinners' Rise
+o16_9005	Elevator - Lost Bastille
+o16_9006	Elevator - Lost Bastille
+o16_9010	Gargoyle Statue (Headless) - Lost Bastille
+o16_9020	Cracked Wall - Lost Bastille
+o16_9030	Cloth in boss room - Lost Bastille
+o16_9040	SFX Dummy - Lost Bastille
+o16_9050	Sound Dummy - Lost Bastille
+o17_0000	Gear A -- 【炭鉱の村】歯車A
+o17_0330	Iron Bars Gate
+o17_0400	Wooden Gate - Harvest Valley
+o17_0410	Iron Bars Gate - Harvest Valley
+o17_0620	Vertical Lever - Harvest Valley
+o17_0780	Valve -- 【溜まりの谷】バルブ
+o17_0900	Gilligan's Ladder - Harvest Valley
+o17_0901	Ladder (3.8m) - Harvest Valley
+o17_0902	Ladder (4.6m) - Harvest Valley
+o17_0903	Ladder (5.0m) - Harvest Valley
+o17_0904	Ladder (6.2m) - Harvest Valley
+o17_0905	Ladder (8.6m) - Harvest Valley
+o17_0906	Broken Ladder - Harvest Valley
+o17_1000	Iron Bars Gate - Harvest Valley
+o17_1010	Insect Faucet -- 【炭鉱の村】虫の蛇口
+o17_1020	Illusory Wall - Harvest Valley
+o17_1030	Illusory Wall - Harvest Valley
+o17_1040	Illusory Wall - Harvest Valley
+o17_1060	Poison Pool (Boss Arena) - Harvest Valley
+o17_1061	Poison Hall - Harvest Valley
+o17_1062	Poison pool in front of Mytha - Harvest Valley
+o17_1063	Poison pool at the start - Harvest Valley
+o17_1090	Pharros' Wall - Harvest Valley
+o17_1100	Poison pool at the start of Earthen Peak
+o17_1250	Object used by a Manikin to pull the lever
+o17_1300	Healing Fountain (Poison)
+o17_1301	Healing Fountain (Water)
+o17_1310	Altar of Sunlight - Harvest Valley
+o17_1800	Pharros Contraption - Harvest Valley
+o17_2000	A bridge that collapses when 3 people stand on it -- 【炭鉱の村】3人乗ると崩れる橋
+o17_2001	Collapsing Platform - Harvest Valley
+o17_2002	Wooden Fence - Harvest Valley
+o17_2010	Hanging Poison Jar - Harvest Valley
+o17_2011	Hanging Jar (Boss Arena) - Harvest Valley
+o17_2020	Barricade - Harvest Valley
+o17_2021	Wooden Planks - Harvest Valley
+o17_2030	Poison Jar (Large) - Harvest Valley
+o17_2040	Poison Jar (Small) - Harvest Valley
+o17_2050	Poison Jar - Harvest Valley
+o17_3000	Insect Jar (Fly) -- 【溜まりの谷】虫壺（ハエ）
+o17_3003	Insect Jar (Multiple Enemies) -- 【溜まりの谷】虫壺(敵複数体)
+o17_3004	Insect Jar (Sinlge Enemy) -- 【溜まりの谷】虫壺(敵単体)
+o17_9000	Waterwheel Tower Gear A -- 【炭鉱の村】水車の塔歯車セットA
+o17_9001	Waterwheel Tower_Windmill Shaft -- 【炭鉱の村】水車の塔_風車動力シャフト
+o17_9002	Waterwheel Tower_Windmill Core -- 【炭鉱の村】水車の塔_風車用コア動力
+o17_9003	Waterwheel Tower_Left Gear set -- 【炭鉱の村】水車の塔_左壁歯車セット
+o17_9004	Waterwheel Tower_Left Sub-Gear -- 【炭鉱の村】水車の塔_左壁サブ歯車セット
+o17_9005	Waterwheel Tower_Gears near the shaft -- 【炭鉱の村】水車の塔_シャフト付近の歯車
+o17_9010	Circular Gear - Harvest Valley
+o17_9020	Windmill Shaft - Harvest Valley
+o17_9030	Vertical rotating gear -- 【炭鉱の村】水車の塔_縦回転の歯車A
+o17_9040	Moving Platform - Harvest Valley
+o17_9050	Half Circle Gear B -- 【炭鉱の村】水車の塔_半円の歯車B
+o17_9060	Scarecrow -- 【炭鉱の村】案山子
+o17_9070	Wind Rags - Harvest Valley
+o17_9080	Windmill Sail - Harvest Valley
+o17_9081	Windmill - Harvest Valley
+o17_9082	Windmill Vane - Harvest Valley
+o17_9090	Hanging Chains - Harvest Valley
+o17_9100	Elevator - Harvest Valley
+o17_9110	Chloanne's Rock - Harvest Valley
+o17_9120	Gears inside Earthen Peak
+o17_9130	Wooden Support - Harvest Valley
+o17_9140	Chained Poison Jar - Harvest Valley
+o17_9150	Chained Poison Jar (Floor) - Harvest Valley
+o17_9200	Small Windmill - Harvest Valley
+o17_9201	Small Windmill (Copy)
+o17_9202	Small Windmill (Copy)
+o17_9203	Small Windmill (Copy)
+o17_9204	Small Windmill (Copy)
+o17_9300	Gear Shaft (Collision Only) -- 【溜りの谷】歯車のシャフト（アタリのみ）
+o18_0600	Vertical Lever - No-man's Wharf
+o18_0650	Elevator Lever -- 【隠れ港】レバーリフト用
+o18_0660	Floor Lever
+o18_0900	Ship Ladder -- No-man's Wharf
+o18_1000	Giant Fire Torch
+o18_1010	Ship -- No-man's Wharf
+o18_1020	Water Surface (Boss Arena) -- No-man's Wharf
+o18_1030	Iron Bars Gate -- No-man's Wharf
+o18_1040	Illusory Wall -- No-man's Wharf
+o18_1050	Bell
+o18_1060	Navigation Table - No-man's Wharf
+o18_1070	Ship Fence - No-man's Wharf
+o18_1080	Falling Bridge - No-man's Wharf
+o18_1303	Matryoshka - No-man's Wharf
+o18_1800	Pharros Contraption
+o18_1810	Pharros Contraption - No-man's Wharf
+o18_1900	Brazier (Chains)
+o18_2000	House Wall - No-man's Wharf
+o18_2010	Table
+o18_2020	Wooden Bench
+o18_2030	Boarded Window - No-man's Wharf
+o18_2040	Poison Jar (Large)
+o18_2050	Destructible Wall - No-man's Wharf
+o18_2060	Barrel - No-man's Wharf
+o18_2061	Box - No-man's Wharf
+o18_2070	Collapsing Platform - No-man's Wharf
+o18_2090	Wooden Barricade - No-man's Wharf
+o18_9000	Tattered Ship Sail
+o18_9010	Elevator -- 【隠れ港】昇降機
+o19_0370	Iron Door
+o19_0371	Adorned Iron Door
+o19_0640	Floor Lever (Multiple uses)
+o19_0660	Floor Lever (One use only)
+o19_0700	Floor Switch - Iron Keep
+o19_0900	Ladder (3.8m) - Iron Keep
+o19_0902	Ladder (5m) - Iron Keep
+o19_0903	Ladder (6.2m) - Iron Keep
+o19_0906	Ladder (8.6m) - Iron Keep
+o19_0909	Ladder (11m) - Iron Keep
+o19_0910	Ladder (12.2m) - Iron Keep
+o19_0912	Ladder (13.4m) - Iron Keep
+o19_0915	Ladder (15.8m) - Iron Keep
+o19_1000	Idol's Head - Iron Keep
+o19_1001	Idol's Torso - Iron Keep
+o19_1002	Furnace's Shutter - Iron Keep
+o19_1003	Iron Crucible - Iron Keep
+o19_1004	Flowing Molten Iron - Iron Keep
+o19_1010	Idol's Arm - Iron Keep
+o19_1015	Ballista - Iron Keep
+o19_1020	Bull-Headed Statue - Iron Keep
+o19_1030	Iron Bridge Platorm - Iron Keep
+o19_1040	Iron Drawbridge - Iron Keep
+o19_1050	Object used to hit the rotating statue
+o19_1051	Dummy for fire breath SFX - Iron Keep
+o19_1052	Dummy for fire breath SFX - Iron Keep
+o19_1053	Dummy for fire breath SFX - Iron Keep
+o19_1054	Dummy for fire breath SFX - Iron Keep
+o19_1055	Dummy for fire breath SFX - Iron Keep
+o19_1056	Dummy for fire breath SFX - Iron Keep
+o19_1057	Dummy for fire breath SFX - Iron Keep
+o19_1058	Dummy for fire breath SFX - Iron Keep
+o19_1059	Dummy for fire breath SFX - Iron Keep
+o19_1060	Illusory Wall - Iron Keep
+o19_1061	Dummy for fire breath SFX - Iron Keep
+o19_1062	Dummy for fire breath SFX - Iron Keep
+o19_1063	Dummy for fire breath SFX - Iron Keep
+o19_1064	Dummy for fire breath SFX - Iron Keep
+o19_1065	Dummy for fire breath SFX - Iron Keep
+o19_1066	Dummy for fire breath SFX - Iron Keep
+o19_1070	Water Jar - Iron Keep
+o19_1080	Navigation Table "Provisional"
+o19_1090	Furnace (Destructible) - Iron Keep
+o19_1101	[No Mesh] Idol's Head for destruction -- 【火山の製鉄所】牛頭の像の頭部【破壊_ポリ劇用】
+o19_1110	Statue in Smelter Demon's arena
+o19_1111	[No Mesh] Idol's Torso for destruction -- 【火山の製鉄所】牛頭の像の胴体【破壊_ポリ劇用】
+o19_1120	Illusory Wall - Iron Keep
+o19_1130	Illusory Wall - Iron Keep
+o19_1140	Pharros Wall - Iron Keep
+o19_1141	Pharros Wall - Iron Keep
+o19_1142	Bellfry Door - Iron Keep
+o19_1150	Bell - Iron Keep
+o19_1151	Bell (sound model) - Iron Keep
+o19_1160	Floor that can be destroyed by the boss -- 【熔鉄城】ボスが破壊できる床
+o19_1301	Healing Fountain - Iron Keep
+o19_1400	Guillotine Door - Iron Keep
+o19_1700	Spire - Iron Keep
+o19_1800	Pharros Contraption - Iron Keep
+o19_1900	Primal Bonfire - Iron Keep
+o19_8500	Lava (Boss Cutscene) - Iron Keep
+o19_9000	Elevator 1_1 -- 【火山の製鉄所】エレベータ1_1
+o19_9001	Elevator 1_2 -- 【火山の製鉄所】エレベータ1_2
+o19_9002	Elevator 2 -- 【火山の製鉄所】エレベータ2
+o19_9004	Moving Platform - Iron Keep
+o19_9005	Moving Platform (submerged) - Iron Keep
+o19_9006	Dropping Platform - Iron Keep
+o19_9010	Stone Torch - Iron Keep
+o19_9020	Spiked Wall - Iron Keep
+o19_9021	Object used to hit the rotating statue
+o19_9030	Rotating Bull Statue - Iron Keep
+o19_9300	Bull-Headed Statue (Chamelon object) - Iron Keep
+o21_0300	Iron Door - Drangleic Castle
+o21_0330	Small Door 00 -- 【岩峰城】片扉小00
+o21_0340	Medium Door -- 【岩峰城】片扉中00
+o21_0350	Iron Bars Door
+o21_0370	Basement Door -- 【岩峰城】片扉地下用
+o21_0430	Medium Heavy Doors -- 【岩峰城】両扉中00
+o21_0440	Balcony Door -- 【岩峰城】両扉バルコニー用
+o21_0470	Large Heavy Doors -- 【岩峰城】両扉大01
+o21_0476	King's Door - Drangleic Castle
+o21_0480	Throne Room Door
+o21_0481	Basement Door
+o21_0482	Large Door - Drangleic Castle
+o21_0640	Floor Lever - Drangleic Castle
+o21_0900	Ladder - Drangleic Castle
+o21_1000	Vengarl's Head (Correct answer) -- 【岩峰城】デュラハンの生首 正解
+o21_1001	Vengarl's Head (Incorrect answer) -- 【岩峰城】デュラハンの生首 間違い
+o21_1002	Vengarl's Head (Incorrect answer) -- 【岩峰城】デュラハンの生首 間違い
+o21_1003	Vengarl's Head (Incorrect answer) -- 【岩峰城】デュラハンの生首 間違い
+o21_1004	Vengarl's Head (Incorrect answer) -- 【岩峰城】デュラハンの生首 間違い
+o21_1010	Dragon Statue
+o21_1020	Golem
+o21_1030	Golem Door
+o21_1040	Stone Knight Head
+o21_1050	Altar of the Abyss - Drangleic Castle
+o21_1100	Queen's Painting - Drangleic Castle
+o21_1130	Queen's Throne - Drangleic Castle
+o21_1150	Golem Switch - Drangleic Castle
+o21_1190	The Embedded - Drangleic Castle
+o21_1200	Golem's Torch - Drangleic Castle
+o21_2000	Pillar (Boss Arena) - Drangleic Castle
+o21_5000	Ladder - Drangleic Castle
+o21_9000	Kingdom Banner - Drangleic Castle
+o21_9010	Chandelier - Drangleic Castle
+o21_9020	Throne - Drangleic Castle
+o21_9030	Queen's Chair - Drangleic Castle
+o21_9035	Collapsing Floor - Drangleic Castle
+o21_9036	Mask 1 - Drangleic Castle
+o21_9037	Mask 2 - Drangleic Castle
+o21_9038	Mask 3 - Drangleic Castle
+o21_9040	Hanging Lamp - Drangleic Castle
+o21_9045	Elevator - Drangleic Castle
+o21_9050	Entrance Statue -- 【岩峰城】エントランス彫像
+o21_9051	Mirror - Drangleic Castle
+o21_9055	Illusory Wall - Drangleic Castle
+o21_9060	Chandelier -- 【岩峰城】シャンデリア(中)
+o21_9065	Wooden Door (Round Top) - Drangleic Castle
+o21_9066	Iron Bars Gate - Drangleic Castle
+o21_9070	Tall Candle Holder - Drangleic Castle
+o21_9075	Large Door (Key to King's Passage) - Drangleic Castle
+o21_9080	Stone Knight Statue - Drangleic Castle
+o21_9085	Golem Entrance Gate - Drangleic Castle
+o21_9090	Elevator - Drangleic Castle
+o21_9100	Pillar with fire - Drangleic Castle
+o21_9110	Platform in Dragonrider's arena - Drangleic Castle
+o21_9200	Nashandra (Provisional model)
+o21_9300	Pillar (Main Hall) - Drangleic Castle
+o21_9310	Arch - Drangleic Castle
+o21_9330	Pillar (Exterior) - Drangleic Castle
+o21_9400	Dummy for Lightning SFX - Drangleic Castle
+o21_9401	Dummy for Lightning SFX - Drangleic Castle
+o21_9402	Dummy for Lightning SFX - Drangleic Castle
+o21_9403	Dummy for Lightning SFX - Drangleic Castle
+o21_9404	Dummy for Lightning SFX - Drangleic Castle
+o21_9405	Dummy for Rain SFX - Drangleic Castle
+o21_9406	Dummy for Rain SFX - Drangleic Castle
+o21_9407	Dummy for Fire SFX - Drangleic Castle
+o21_9408	Dummy for Rain Drops SFX - Drangleic Castle
+o21_9409	Dummy for Ending 1 SFX - Drangleic Castle
+o21_9410	Dummy for Ending 2 SFX - Drangleic Castle
+o21_9600	Original Golem - Drangleic Castle
+o21_9700	The Throne of Want - Drangleic Castle
+o21_9750	Brightbugs - Drangleic Castle
+o23_0000	Elizabeth? [c4140]
+o23_0620	Vertical Lever - Huntsman's Copse
+o23_0640	Floor Lever (multiple uses) - Huntsman's Copse
+o23_0660	Floor Lever (one use only) - Huntsman's Copse
+o23_1000	Whip (Executioner's Chariot)
+o23_1001	Executioner (Executioner's Chariot)
+o23_1002	Chariot (Executioner's Chariot)
+o23_1010	Arch Gate (Executioner's Chariot)
+o23_1020	Falling Tree - Huntsman's Copse
+o23_1030	Collapsing Beams -- 【拷問場】壊れる梁
+o23_1040	Iron Bars Gate - Hunstman's Copse
+o23_1045	Iron Bars Gate (PVP arenas) - Hunstman's Copse
+o23_1050	Cage Elevator - Hunstman's Copse
+o23_1060	Illusory Wall - Hunstman's Copse
+o23_1070	Illusory Wall - Hunstman's Copse
+o23_1080	PVP covenant interaction - Hunstman's Copse
+o23_1090	Guillotine Door - Hunstman's Copse
+o23_2000	Boarded Window - Hunstman's Copse
+o23_2010	Skeleton Throne A - Hunstman's Copse
+o23_2011	Skeleton Throne B - Hunstman's Copse
+o23_2020	Candles - Undead Purgatory
+o23_2530	Felkin's Chair - Hunstman's Copse
+o23_7000	Coniferous Tree - Hunstman's Copse
+o23_7001	Forked Tree - Hunstman's Copse
+o23_7002	Curved Tree - Hunstman's Copse
+o23_7003	Bent Tree - Hunstman's Copse
+o23_7004	Tree with leaves - Hunstman's Copse
+o23_7005	Tree for shadows - Hunstman's Copse
+o23_7006	Tree for shadows - Hunstman's Copse
+o23_7010	Coniferous Tree (90％ scale) - Hunstman's Copse
+o23_7011	Coniferous Tree (80％ scale) - Hunstman's Copse
+o23_7012	Coniferous Tree (70％ scale) - Hunstman's Copse
+o23_7020	Forked Tree (135％ scale) - Hunstman's Copse
+o23_7030	Curved Tree (60％ scale - Z only) - Hunstman's Copse
+o23_7031	Curved Tree (150 scale) - Hunstman's Copse
+o23_7032	Curved Tree (170 scale) - Hunstman's Copse
+o23_7033	Curved Tree (200 scale) - Hunstman's Copse
+o23_7040	Tree with leaves (50 scale) - Hunstman's Copse
+o23_9001	Flag -- 【拷問場】旗
+o23_9003	Curse Jar - Hunstman's Copse
+o23_9004	Chained Torch - Hunstman's Copse
+o23_9005	Hanging Torch - Hunstman's Copse
+o23_9010	Moving Bridge - Hunstman's Copse
+o23_9015	Rotating Bridge (Tentative) -- 【拷問場】マップ接続用回転可動橋（仮）
+o23_9020	Gate Decoration - Hunstman's Copse
+o23_9030	Cloth A - Hunstman's Copse
+o23_9031	Cloth B - Hunstman's Copse
+o23_9050	Executioner's Chariot
+o23_9300	Cage (Chameleon object) - Hunstman's Copse
+o23_9800	PL Hiding Spot (Tentative) -- 【拷問場】PLが隠れる隙間(仮)
+o24_0300	Iron Bars Door -- 【水没城】鉄格子の片扉（水没城専用）
+o24_0620	Vertical Lever
+o24_0660	Floor Lever
+o24_0900	Broken Ladder
+o24_1000	Search Light -- 【水没城】サーチライト【光の筋】
+o24_1010	Search Light -- 【水没城】サーチライト【光の筋】
+o24_1020	Search Light -- 【水没城】サーチライト【光の筋】
+o24_1030	Search Light -- 【水没城】サーチライト【光の筋】
+o24_1040	Search Light -- 【水没城】サーチライト【光の筋】
+o24_1050	Search Light -- 【水没城】サーチライト【光の筋】
+o24_1060	Search Light -- 【水没城】サーチライト【光の筋】
+o24_1070	Search Light -- 【水没城】サーチライト【光の筋】
+o24_1080	Search Light -- 【水没城】サーチライト【光の筋】
+o24_1090	Search Light -- 【水没城】サーチライト【光の筋】
+o24_1100	Shortcut Bridge - Undead Crypt
+o24_1110	Bell - Undead Crypt
+o24_1120	Illusory Wall - Undead Crypt
+o24_1130	Pharros Wall - Undead Crypt
+o24_1140	Illusory Wall - Undead Crypt
+o24_1500	Undead Coffin -- 【水没城】不死族の棺桶
+o24_1800	Pharros Contraption - Undead Crypt
+o24_1900	Brazier (Undead Crypt)
+o24_1901	Goddess Brazier - Undead Crypt
+o24_2000	Statue with flame SFX -- 【水没城】炎のSFX付き彫像
+o24_2010	Hanging Torch - Undead Crypt
+o24_2020	Pillar (Boss Arena) - Undead Crypt
+o24_2030	Vendrick's Armor - Undead Crypt
+o24_9000	Tombstone - Undead Crypt
+o24_9002	Large Tomb - Undead Crypt
+o24_9005	Small Tomb -- 【霊廟】小細墓
+o24_9006	Candles - Undead Crypt
+o24_9007	Candles - Undead Crypt
+o24_9500	Dummy for SFX 1 - Undead Crypt
+o24_9510	Dummy for SFX 2 - Undead Crypt
+o24_9520	Dummy for SFX 3 - Undead Crypt
+o25_0200	Burning Treasure Chest
+o25_0250	Skeleton
+o25_0300	Wooden Door - Unused
+o25_0470	Large Stone Door (Forgotten Key)
+o25_0900	Ladder (3.8m) - The Gutter
+o25_0902	Ladder (5.0m) - The Gutter
+o25_0903	Ladder (6.2m) - The Gutter
+o25_0904	Ladder (7.4m) - The Gutter
+o25_0907	Ladder (9.8m) - The Gutter
+o25_0909	Ladder (11m) - The Gutter
+o25_0910	Ladder (12.2m) - The Gutter
+o25_0915	Ladder (15.8m) - The Gutter
+o25_0929	Ladder (14.6m) - The Gutter
+o25_1000	Collapsing Platform 1 - The Gutter
+o25_1010	Collapsing Platform 2 - The Gutter
+o25_1020	Cage Elevator - The Gutter
+o25_1030	Altar of the Abyss (Broken) - The Gutter
+o25_1031	Altar Pillar - The Gutter
+o25_1060	Navigation Table (Provisional)
+o25_1061	Navigation Table (Provisional)
+o25_1900	Brazier (Kokeshi) (Debris) - The Gutter
+o25_1901	Brazier (Kokeshi) - The Gutter
+o25_1920	Primordial Bonfire - The Gutter
+o25_2000	Curse Jar - The Gutter
+o25_2001	Wooden Planks - The Gutter
+o25_2010	Kokeshi - The Gutter
+o25_2011	Kokeshi with moss 1 - The Gutter
+o25_2012	Kokeshi with moss 2 - The Gutter
+o25_2013	Kokeshi with moss 3 - The Gutter
+o25_2015	Hanging Kokeshi - The Gutter
+o25_2020	Kokeshi - The Gutter
+o25_2021	Kokeshi with moss 1 - The Gutter
+o25_2022	Kokeshi with moss 2 - The Gutter
+o25_2023	Kokeshi with moss 3 - The Gutter
+o25_2030	Kokeshi (Cutscene) - The Gutter
+o25_2035	Praying Statue (Curse)
+o25_2040	Kokeshi Fragment (Cutscene) - The Gutter
+o25_2050	Destroyed Kokeshi (Cutscene)
+o25_2061	Collapsing Platform A - The Gutter
+o25_2062	Wooden planks - The Gutter
+o25_2063	Collapsing Platform B - The Gutter
+o25_2064	Collapsing Platform C - The Gutter
+o25_2120	Big Pot (for a treasure corpse) - The Gutter
+o25_2121	Big Pot - The Gutter
+o25_3003	Insect Jar (multiple enemies) -- 【クズ底】虫壺(敵複数体)
+o25_3004	Corrosive Jar - The Gutter
+o25_6000	The Rotten's Right Arm
+o25_6001	The Rotten's Left Arm
+o25_6002	The Rotten's Left Arm Corpse
+o25_9300	Kokeshi (Chameleon object) - The Gutter
+o26_1000	Dummy for warping - Dragon Memories
+o26_2000	Explosive Barrel
+o26_2010	Box
+o27_0370	Wooden Door
+o27_0800	Rope - Dragon Aerie
+o27_0801	Rope - Dragon Aerie
+o27_0900	Extendable Iron Ladder
+o27_1000	Suspension Bridge - Dragon Aerie
+o27_1010	Boss room platform -- 【龍の祠祭場】ボス部屋突き出る足場
+o27_1040	Pharros Wall - Dragon Aerie
+o27_1810	Pharros Contraption - Dragon Aerie
+o27_2000	Dragon Egg
+o27_6000	Flying Dragon - Dragon Aerie
+o27_6001	Flying Dragon - Dragon Aerie
+o27_9000	Wind Rags - Dragon Aerie
+o27_9010	Dummy for Petrified Egg
+o27_9020	Dummy for Clouds SFX - Dragon Aerie
+o29_1000	Iron Gate - Path to Shaded Woods
+o29_1001	Iron Gate - Path to Shaded Woods
+o29_7000	Tree with leaves - Path to Shaded Woods
+o29_7001	Tree with no leaves - Path to Shaded Woods
+o30_0640	Floor Lever - Path to Heide
+o30_9000	Elevator - Path to Heide
+o31_0329	Iron Bars Gate (PVP arenas) - Heide's Tower of Flame
+o31_0400	Moving Gate - Heide's Tower of Flame
+o31_0620	Vertical Lever - Heide's Tower of Flame
+o31_0660	Floor Lever - Heide's Tower of Flame
+o31_1000	Drawbridge - Heide's Tower of Flame
+o31_1010	Rising Platform - Heide's Tower of Flame
+o31_1020	Lever Hole - Heide's Tower of Flame
+o31_1030	Pillar (Boss Arena) - Heide's Tower of Flame
+o31_1040	Church Bench - Heide's Tower of Flame
+o31_1050	Pillar - Heide's Tower of Flame
+o31_1060	Railing - Heide's Tower of Flame
+o31_1070	Pillar - Heide's Tower of Flame
+o31_9004	Chained Torch - Heide's Tower of Flame
+o31_9010	Covenant Statue - Heide's Tower of Flame
+o31_9020	Wall Candle Holder - Heide's Tower of Flame
+o32_0370	Wooden Door (Round Top)
+o32_0470	King's Door -- 王の扉
+o32_0476	King's Door - Shaded Woods
+o32_0480	Shrine Door - Shrine of Winter
+o32_1000	Gimmick Door - 【虚ろの影の森】ギミック上がり扉
+o32_1010	Tree (Boss Arena) - Shaded Woods
+o32_1020	Big Barrel - Shaded Woods
+o32_1030	Spiked Wheels -- 【虚ろの影の森】棘車輪
+o32_1040	Altar of the Abyss - Shaded Woods
+o32_1041	Altar Pillar - Shaded Woods
+o32_2000	Curse Jar - Shaded Woods
+o32_2010	Pillar A - Shaded Woods
+o32_2011	Pillar B - Shaded Woods
+o32_7000	Tree with leaves - Shaded Woods
+o32_7001	Large Tree - Shaded Woods
+o32_7002	Tree in the distance - Shaded Woods
+o32_7003	Small Withered Tree - Shaded Woods
+o32_7004	Small Tree - Shaded Woods
+o32_7005	Withered Tree - Shaded Woods
+o32_7006	Tree - Shaded Woods
+o32_7007	Small Withered Tree (Boss Arena) - Shaded Woods
+o32_9000	Cloth - Shaded Woods
+o32_9001	Cloth? - Shaded Woods
+o32_9002	Enemy spawn gate -- 【獣人の森】敵出現ゲート
+o32_9003	Gate's Stone Statue -- 【獣人の森】ゲートの石像
+o32_9010	Forest Guardian -- 森の番人（検証用）
+o32_9020	Human-Faced Tree - Shaded Woods
+o32_9021	White Tree - Shaded Woods
+o32_9030	Pitfall Trap (Small) -- 【獣人の森】落とし穴用板（小）
+o32_9031	Pitfall Trap (Large) -- 【獣人の森】落とし穴用板（大）
+o32_9300	Flowers (Chamelon object) - Shaded Woods
+o32_9400	Corrosive pool light source - Shaded Woods
+o33_0906	Ladder (8.6m)
+o33_1050	Stone Gate 1 - Doors of Pharros
+o33_1051	Stone Gate 2 - Doors of Pharros
+o33_1060	Stone Wall - Doors of Pharros
+o33_1063	Botton - Doors of Pharros
+o33_1065	Door Section A - Doors of Pharros
+o33_1066	Door Section B - Doors of Pharros
+o33_1067	Door Section C - Doors of Pharros
+o33_1800	Pharros Contraption - Doors of Pharros
+o33_1810	Pharros Contraption - Doors of Pharros
+o33_1900	Brazier (Gyrm) - Doors of Pharros
+o33_1930	Wall Torch - Doors of Pharros
+o33_2000	Kokeshi - Doors of Pharros
+o33_9100	Wall Spikes 1 - Doors of Pharros
+o33_9101	Wall Spikes 2 - Doors of Pharros
+o33_9402	Gyrm Statue - Doors of Pharros
+o34_0900	Ladder (3.8m) - Grave of Saints
+o34_0902	Ladder (5.0m) - Grave of Saints
+o34_0909	Broken Ladder - Grave of Saints
+o34_1000	Drawbridge - Grave of Saints
+o34_1010	Stairs - Grave of Saints
+o34_1800	Pharros Contraption - Grave of Saints
+o34_1801	Pharros Contraption (Tentative) -- 虫鍵（仮）
+o34_1802	Pharros Contraption (Tentative) -- 虫鍵（仮）
+o34_1810	Pharros Contraption - Grave of Saints
+o34_9000	Candles - Grave of Saints
+o34_9001	Rat Statue - Grave of Saints
+o34_9002	Poison Pool - Grave of Saints
+o34_9003	Dummy for SFX - Grave of Saints
+o34_9004	Rat Statue - Grave of Saints
+o34_9010	Dummy for torch SFX (Top) - Grave of Saints
+o34_9011	Dummy for torch SFX (Bottom) - Grave of Saints
+o34_9012	Dummy for candle SFX - Grave of Saints
+o35_0480	DLC Entrance Door
+o35_9058	Dummy for messages - Crown of the Sunken King
+o36_9058	Dummy for messages - Crown of the Old Iron King
+o37_9000	Dummy for messages - Crown of the Ivory King
+o37_9001	Dummy for messages - Crown of the Ivory King
+o38_2000	Ruler's Sword
+o38_2001	King's Shield
+o38_8500	King's Crown
+o99_0004	Old Knight
+o99_0005	Drakekeeper
+o99_0010	Velstadt, the Royal Aegis
+o99_0036	Poison Kokeshi Lizard
+o99_0037	Early Imperfect
+o99_0040	Elana, the Squalid Queen

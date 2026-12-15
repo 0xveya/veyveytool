@@ -1161,13 +1161,15 @@ impl Desktop {
             if kind == ControlPane::Actions
                 && let Some(position) = self.snapshot.ds1_position
             {
+                let map = position.block.to_be_bytes();
+                let map_name =
+                    veyveytool_names::map_bytes(veyveytool_names::Game::DarkSoulsRemastered, map)
+                        .unwrap_or_else(|| {
+                            format!("m{:02}_{:02}_{:02}_{:02}", map[0], map[1], map[2], map[3])
+                        });
                 content = content.child(muted(format!(
-                    "Position: {:.2}, {:.2}, {:.2} · Angle {:.2} · Map {}",
-                    position.coords[0],
-                    position.coords[1],
-                    position.coords[2],
-                    position.angle,
-                    position.block
+                    "Position: {:.2}, {:.2}, {:.2} · Angle {:.2} · {map_name}",
+                    position.coords[0], position.coords[1], position.coords[2], position.angle,
                 )));
             }
         }

@@ -14,6 +14,28 @@ pub enum Title {
 }
 
 impl Title {
+    /// The game whose readable-name tables apply to this title.
+    pub fn names_game(self) -> Option<veyveytool_names::Game> {
+        use veyveytool_names::Game;
+        match self {
+            Self::DarkSoulsRemastered | Self::DarkSoulsPtde => Some(Game::DarkSoulsRemastered),
+            Self::DarkSouls2Scholar => Some(Game::DarkSouls2Scholar),
+            Self::DarkSouls3 => Some(Game::DarkSouls3),
+            Self::EldenRing => Some(Game::EldenRing),
+            Self::Sekiro => None,
+        }
+    }
+
+    /// Readable map name (`m10_01_00_00` → "Undead Burg / Undead Parish").
+    pub fn map_name(self, map_id: &str) -> Option<String> {
+        veyveytool_names::map(self.names_game()?, map_id)
+    }
+
+    /// Readable character model name (`2500` → "Hollow").
+    pub fn character_name(self, chr: u32) -> Option<String> {
+        veyveytool_names::character(self.names_game()?, chr)
+    }
+
     pub const ALL: [Self; 6] = [
         Self::DarkSoulsRemastered,
         Self::DarkSoulsPtde,

@@ -31,6 +31,8 @@ DSR, single-file archive reads for the rest via `veyveytool-unpacker`).
 - Name tables: `data/ds2s.tsv` and `data/er.tsv` from the gubtool fork
   (GPL-3.0); `data/ds1r.tsv` and `data/ds3.tsv` are boss tables written for
   this project.
+- Readable names for unnamed enemies and maps come from
+  [veyveytool-names](../names/README.md) (Smithbox tables).
 
 Examples: `inspect <game dir> [enemy]` (`DUMP=1` for pseudo-Lua), `model <game
 dir> <chr>`, and `format_bench` (real-game format parser and AI-tab benchmark

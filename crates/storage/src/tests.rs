@@ -809,3 +809,24 @@ fn pinned_entities_round_trip_per_game() {
         .unwrap();
     assert!(storage.pinned_entities("elden-ring").unwrap().is_empty());
 }
+
+#[test]
+fn name_aliases_seed_once_per_version() {
+    let dir = tempfile::tempdir().unwrap();
+    let storage = Storage::open(dir.path(), None).unwrap();
+    let rows = [
+        ("ds1r", "character", "c2500", "Hollow"),
+        ("ds1r", "map", "m10_01_00_00", "Undead Burg"),
+    ];
+    assert!(storage.seed_name_aliases("smithbox", 1, rows).unwrap());
+    assert!(!storage.seed_name_aliases("smithbox", 1, rows).unwrap());
+    assert_eq!(storage.name_aliases().unwrap().len(), 2);
+    assert!(
+        storage
+            .seed_name_aliases("smithbox", 2, [("er", "character", "c2190", "Radagon")])
+            .unwrap()
+    );
+    let all = storage.name_aliases().unwrap();
+    assert_eq!(all.len(), 1);
+    assert_eq!(all[0].3, "Radagon");
+}

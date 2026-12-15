@@ -1,6 +1,6 @@
 [package]
 name = "veyveytool"
-version = "0.2.27"
+version = "0.2.28"
 edition = "2024"
 publish = false
 license = "GPL-3.0-or-later"
@@ -43,6 +43,7 @@ veyveytool-gpu = { path = "crates/gpu", optional = true }
 veyveytool-formats = { path = "crates/formats", optional = true, default-features = false }
 veyveytool-inspector = { path = "crates/inspector", optional = true, default-features = false }
 veyveytool-labels = { path = "crates/labels", optional = true }
+veyveytool-names = { path = "crates/names" }
 veyveytool-notes = { path = "crates/notes", optional = true }
 veyveytool-thumbnails = { path = "crates/thumbnails", optional = true }
 veyveytool-unpacker = { path = "crates/unpacker", optional = true, default-features = false, features = ["cli"] }
@@ -68,6 +69,7 @@ members = [
     "crates/inspector",
     "crates/notes",
     "crates/labels",
+    "crates/names",
     "crates/havok",
     "crates/flver",
     "crates/viewport",

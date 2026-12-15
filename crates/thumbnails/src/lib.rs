@@ -537,6 +537,7 @@ mod tests {
                 behavior_variation: None,
                 chr: 2230,
                 names: Vec::new(),
+                alias: None,
                 boss: true,
                 battle_ids: Vec::new(),
             },

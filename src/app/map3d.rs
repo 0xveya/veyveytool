@@ -665,8 +665,30 @@ impl Desktop {
         let map_picker = {
             let desktop = desktop.clone();
             let label_text = current_map
-                .clone()
+                .as_deref()
+                .map(|id| {
+                    maps.iter()
+                        .find(|m| m.id == id)
+                        .and_then(|m| m.name.clone())
+                        .unwrap_or_else(|| id.to_owned())
+                })
                 .unwrap_or_else(|| "Select map".to_string());
+            // Several tiles can share a name (Elden Ring's overworld); show
+            // the id only to tell those apart.
+            let mut name_count: HashMap<&str, usize> = HashMap::new();
+            for m in &maps {
+                if let Some(name) = &m.name {
+                    *name_count.entry(name.as_str()).or_default() += 1;
+                }
+            }
+            let item_labels: Vec<String> = maps
+                .iter()
+                .map(|m| match &m.name {
+                    Some(name) if name_count.get(name.as_str()) == Some(&1) => name.clone(),
+                    Some(name) => format!("{name} · {}", m.id),
+                    None => m.id.clone(),
+                })
+                .collect();
             let selected_now = current_map.clone();
             Button::new("map3d-picker")
                 .small()
@@ -674,11 +696,11 @@ impl Desktop {
                 .label(label_text)
                 .dropdown_caret(true)
                 .dropdown_menu(move |mut menu, _, _| {
-                    for info in &maps {
+                    for (info, item_label) in maps.iter().zip(&item_labels) {
                         menu = menu.item(
                             Desktop::menu_action(
                                 &desktop,
-                                info.id.clone(),
+                                item_label.clone(),
                                 Action::Map3d(Map3dAction::SelectMap(title, info.id.clone())),
                             )
                             .checked(selected_now.as_deref() == Some(info.id.as_str())),
@@ -1362,8 +1384,7 @@ impl Desktop {
         let render_stats = presentation.borrow().stats;
         let load_stats = &scene.stats;
         let readout = format!(
-            "{} · {} · {:.0} ms load (io {:.0} / parse {:.0}{}) · {:.1} ms frame · {}k tris · {} enemies · {} triggers",
-            scene.map_id,
+            "{} · {:.0} ms load (io {:.0} / parse {:.0}{}) · {:.1} ms frame · {}k tris · {} enemies · {} triggers",
             shading.label(),
             load_stats.total_ms,
             load_stats.io_ms,

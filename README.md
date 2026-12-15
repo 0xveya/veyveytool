@@ -70,6 +70,8 @@ A GPUI desktop workspace for offline Souls practice. The UI-independent APIs liv
   enemy AI, as state flowcharts.
 - [veyveytool-labels](crates/labels/README.md): portable names for AI symbols
   (renaming in the flowcharts and code views) with token-safe substitution.
+- [veyveytool-names](crates/names/README.md): readable names for character,
+  map, object, part and event flag IDs (from Smithbox), stored in the database.
 - [veyveytool-ipc](crates/ipc/README.md): same-user IPC over Unix-domain
   sockets and named pipes, with framing, size limits and deadlines.
 - [veyveytool-update](crates/update/README.md): update checks against the git
@@ -706,7 +708,7 @@ References and data:
 | [bawa](https://github.com/sarowish/bawa) (MIT) | Save profile layout for the Saves tab |
 | [DS Map](https://dsmap.link/), Fandom wikis, [noclip.website](https://noclip.website/) | Map schematics, place names and coordinate spot checks (see License) |
 | [MapGenie](https://mapgenie.io/), [Fextralife](https://darksouls.wiki.fextralife.com/Maps) | Referenced only; no markers or images bundled |
-| [Smithbox](https://github.com/vawser/Smithbox) | Independent spot checks of map data (no code copied) |
+| [Smithbox](https://github.com/vawser/Smithbox) | Independent spot checks of map data; character, map, object, part and event flag names (`crates/names`, GPL-3.0) |
 | [texture2ddecoder](https://crates.io/crates/texture2ddecoder), [oozextract](https://crates.io/crates/oozextract), [ruzstd](https://crates.io/crates/ruzstd), [zlib-rs](https://crates.io/crates/zlib-rs) | BC6H/BC7 textures, Oodle Kraken, Zstandard, SIMD deflate (MIT/Apache-2.0) |
 | [allocator-api2](https://crates.io/crates/allocator-api2), [hashbrown](https://crates.io/crates/hashbrown), [memchr](https://crates.io/crates/memchr), [rayon](https://crates.io/crates/rayon), [glam](https://crates.io/crates/glam) | Stable custom allocators, arena maps, SIMD byte scanning, data parallelism, SIMD math (MIT/Apache-2.0) |
 | [ESDLang](https://github.com/thefifthmatt/ESDLang) | ESD bytecode opcode reference (`crates/esd`) |

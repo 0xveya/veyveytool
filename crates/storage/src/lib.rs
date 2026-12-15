@@ -40,8 +40,10 @@ mod events;
 mod items;
 mod labels;
 mod legacy;
+mod names;
 mod notes;
 mod pins;
+pub use names::NameAlias;
 mod session;
 
 pub use acts::ActName;
@@ -78,6 +80,11 @@ const MIGRATIONS: &[(i64, &str, &str)] = &[
         4,
         "pinned entities",
         include_str!("../migrations/data/0004_pinned_entities.sql"),
+    ),
+    (
+        5,
+        "name aliases",
+        include_str!("../migrations/data/0005_name_aliases.sql"),
     ),
 ];
 

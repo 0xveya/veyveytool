@@ -4,6 +4,16 @@ What changed, newest first. veyveytool uses [ZeroVer](https://0ver.org):
 versions stay `0.MINOR.PATCH`. Settings → Updates lists the individual commits
 since your build.
 
+## 0.2.28 — 2026-12-15
+
+### Changed
+- Readable names instead of IDs in all four games: rank-and-file enemies in
+  Bosses & AI and on the 3D map ("Hollow", "Undead Soldier", "Black Knight
+  (Greatsword)" instead of c2500), the 3D map picker ("Undead Burg / Undead
+  Parish" instead of m10_01_00_00) and the position line in Player. Search
+  finds enemies by these names too. The names come from Smithbox's
+  community tables and are kept in the app's database.
+
 ## 0.2.27 — 2026-12-15
 
 ### Added

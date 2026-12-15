@@ -79,6 +79,8 @@ pub enum MapDetail {
 pub struct MapInfo {
     /// Canonical map id such as `m10_01_00_00`.
     pub id: String,
+    /// Readable name such as "Undead Burg / Undead Parish", when known.
+    pub name: Option<String>,
     /// Game-relative path to the MSB file.
     pub path: String,
 }
@@ -916,7 +918,10 @@ impl Catalog {
                 .to_ascii_lowercase();
             // Skip tiny/template MSBs unless nothing else matches.
             if id.starts_with('m') {
-                by_id.entry(id.clone()).or_insert(MapInfo { id, path });
+                let name = self.title.map_name(&id);
+                by_id
+                    .entry(id.clone())
+                    .or_insert(MapInfo { id, name, path });
             }
         }
         by_id.into_values().collect()
@@ -1150,6 +1155,9 @@ impl Catalog {
         for e in &self.enemies {
             let model = e.model().to_ascii_lowercase();
             let name = e.name();
+            if name == e.model() {
+                continue;
+            }
             chr_names
                 .entry(model)
                 .and_modify(|(existing, boss)| {
@@ -1178,6 +1186,10 @@ impl Catalog {
                 let (display_name, is_boss) = chr_names
                     .get(&model_lower)
                     .cloned()
+                    .or_else(|| {
+                        let chr = model_lower.strip_prefix('c')?.parse().ok()?;
+                        Some((self.title.character_name(chr)?, false))
+                    })
                     .unwrap_or_else(|| (part.model_name.clone(), false));
                 let transform = msb_transform(part.position, part.rotation_deg, Vec3::ONE);
                 let world_aabb = transform_aabb(meshes[enemy_marker_mesh].aabb, transform);
@@ -1262,5 +1274,23 @@ impl Catalog {
             bounds: (world_min, world_max),
             stats,
         })
+    }
+}
+
+#[cfg(test)]
+mod alias_tests {
+    use crate::Title;
+
+    #[test]
+    fn titles_name_rank_and_file_enemies_and_maps() {
+        let dsr = Title::DarkSoulsRemastered;
+        assert_eq!(dsr.character_name(2500).as_deref(), Some("Hollow"));
+        assert_eq!(dsr.character_name(2550).as_deref(), Some("Undead Soldier"));
+        assert_eq!(dsr.character_name(9999), None);
+        assert_eq!(Title::Sekiro.character_name(2500), None);
+        assert_eq!(
+            dsr.map_name("m10_01_00_00").as_deref(),
+            Some("Undead Burg / Undead Parish")
+        );
     }
 }

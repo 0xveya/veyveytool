@@ -16,6 +16,10 @@ pub struct Enemy {
     /// Model id, e.g. 2240 for `c2240`.
     pub chr: u32,
     pub names: Vec<String>,
+    /// Readable model name from the community tables, shown when the game
+    /// has no name text for this enemy. Not part of [`Enemy::key`].
+    #[serde(skip)]
+    pub alias: Option<String>,
     pub boss: bool,
     /// Battle scripts bound by the encounter's think parameters.
     pub battle_ids: Vec<u32>,
@@ -35,14 +39,18 @@ impl Enemy {
     }
 
     pub fn name(&self) -> String {
-        self.names.first().cloned().unwrap_or_else(|| self.model())
+        self.alias
+            .as_ref()
+            .or(self.names.first())
+            .cloned()
+            .unwrap_or_else(|| self.model())
     }
 
     pub fn model(&self) -> String {
         format!("c{:04}", self.chr)
     }
     pub fn label(&self) -> String {
-        match self.names.first() {
+        match self.alias.as_ref().or(self.names.first()) {
             Some(name) => format!("{name} ({})", self.model()),
             None => self.model(),
         }
@@ -237,11 +245,13 @@ impl Catalog {
             && let Ok(cached) = serde_json::from_slice::<CachedCatalog>(&bytes)
             && cached.version == CATALOG_CACHE_VERSION
         {
+            let mut enemies = cached.enemies;
+            fill_aliases(title, &mut enemies);
             return Ok(Self {
                 title,
                 dir: dir.to_path_buf(),
                 source,
-                enemies: cached.enemies,
+                enemies,
                 diagnostics: cached.diagnostics,
                 scripts: cached.scripts,
                 goals: cached.goals,
@@ -325,6 +335,7 @@ impl Catalog {
             &placements,
         );
         catalog.diagnostics = diagnostics;
+        fill_aliases(title, &mut catalog.enemies);
         #[cfg(feature = "sqlite-cache")]
         if let Some((ref key, ref src)) = cache_info
             && let Ok(session) = veyveytool_storage::session()
@@ -703,6 +714,17 @@ fn index_scripts(source: &dyn Source) -> (BTreeMap<u32, Located>, BTreeMap<Strin
     (out, goals)
 }
 
+/// Give enemies without name text a readable model name.
+fn fill_aliases(title: Title, enemies: &mut [Enemy]) {
+    // Unnamed encounters carry their model id ("c2500") as their only name.
+    for enemy in enemies
+        .iter_mut()
+        .filter(|e| e.names.is_empty() || e.names == [e.model()])
+    {
+        enemy.alias = title.character_name(enemy.chr);
+    }
+}
+
 fn names(title: Title) -> BTreeMap<u32, Vec<String>> {
     let table = match title {
         Title::DarkSoulsRemastered | Title::DarkSoulsPtde => include_str!("../data/ds1r.tsv"),
@@ -986,6 +1008,7 @@ fn search<'a>(enemies: &'a [Enemy], query: &str) -> Vec<SearchMatch<'a>> {
             let (rank, _, name) = enemy
                 .names
                 .iter()
+                .chain(enemy.alias.as_ref())
                 .chain(std::iter::once(&model))
                 .filter_map(|name| match_rank(name, &query).map(|rank| (rank, name.len(), name)))
                 .min_by_key(|(rank, len, _)| (*rank, *len))?;
@@ -1146,6 +1169,7 @@ fn encounters(
                     chr,
                     boss: is_boss(title, &name),
                     names: vec![name],
+                    alias: None,
                     npc_param: binding.map(|b| b.npc),
                     think_param: binding.map(|b| b.think),
                     behavior_variation: npc.as_ref().map(|n| n.variation),
@@ -1306,6 +1330,7 @@ mod encounter_tests {
             id,
             chr,
             names: vec![name.into()],
+            alias: None,
             boss: true,
             npc_param: None,
             think_param: None,
@@ -1340,6 +1365,7 @@ mod encounter_tests {
                 id: index as u32,
                 chr: 2130,
                 names: vec![name.into()],
+                alias: None,
                 boss: true,
                 npc_param: None,
                 think_param: None,
@@ -1358,6 +1384,7 @@ mod encounter_tests {
         );
         let aliases = [Enemy {
             names: vec!["Malenia".into(), "Margit".into()],
+            alias: None,
             ..rows[0].clone()
         }];
         assert_eq!(search(&aliases, "margit")[0].name, "Margit");

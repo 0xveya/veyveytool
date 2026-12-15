@@ -37,7 +37,11 @@ pub(super) struct Stored {
 /// Open storage (migrating and importing the first time) and load every
 /// store. Blocks; run it on the background executor.
 pub(super) fn load_stored() -> anyhow::Result<Stored> {
-    let mut warnings = veyveytool_storage::global()?.warnings().to_vec();
+    let storage = veyveytool_storage::global()?;
+    let mut warnings = storage.warnings().to_vec();
+    if let Err(error) = load_names(storage) {
+        warnings.push(format!("Readable names: {error:#}"));
+    }
     // Session state is disposable: a problem resets it, it never blocks.
     let session = veyveytool_storage::session();
     if let Ok(session) = &session {
@@ -63,6 +67,26 @@ pub(super) fn load_stored() -> anyhow::Result<Stored> {
         layouts: veyveytool_core::workspace::SavedLayouts::load(),
         instances: veyveytool_core::maps::instances::Instances::load(),
     })
+}
+
+/// Copy the bundled readable-name tables into the database when they changed,
+/// then serve every name lookup from what the database holds.
+fn load_names(storage: &veyveytool_storage::Storage) -> anyhow::Result<()> {
+    use veyveytool_names::{Game, Kind, Names};
+    storage.seed_name_aliases(
+        veyveytool_names::SOURCE,
+        veyveytool_names::DATA_VERSION,
+        veyveytool_names::all_bundled()
+            .map(|(game, kind, id, name)| (game.id(), kind.id(), id, name)),
+    )?;
+    let mut names = Names::default();
+    for (game, kind, id, name) in storage.name_aliases()? {
+        if let (Some(game), Some(kind)) = (Game::from_id(&game), Kind::from_id(&kind)) {
+            names.insert(game, kind, &id, &name);
+        }
+    }
+    veyveytool_names::install(names);
+    Ok(())
 }
 
 /// How notes editors show Markdown, after Obsidian's views.

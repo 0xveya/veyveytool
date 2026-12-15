@@ -3638,6 +3638,7 @@ mod identity_tests {
                 think_param: None,
                 behavior_variation: None,
                 names: vec!["Margit".into()],
+                alias: None,
                 boss: true,
                 battle_ids: vec![213000],
             },

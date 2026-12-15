@@ -1,0 +1,560 @@
+o0100	Cursed Body A
+o0101	Cursed Body B
+o0105	Barrel A
+o0106	Crate A
+o0110	Chest
+o0150	Crow A
+o0200	Bonfire
+o0201	Campfire A
+o0300	Bucket A
+o0500	Corpse A
+o0502	Corpse B
+o0503	Blacksmith (Stone)
+o0504	Corpse C
+o1000	Table A
+o1001	Table B
+o1002	Table C
+o1010	Door AA
+o1011	Door AB
+o1020	Ladder AA
+o1030	Wood Planks (Large)
+o1031	Wood Planks (Small)
+o1040	Railing A
+o1041	Railing B
+o1042	Railing C
+o1048	Wheels
+o1049	Crates
+o1050	Corpse D
+o1051	Corpses A
+o1052	Corpses B
+o1055	Sewer Blob A
+o1056	Sewer Blob B
+o1057	Sewer Blob C
+o1058	Sewer Blob D
+o1110	Corpses C
+o1120	Wood Wagon A
+o1121	Wood Wagon B
+o1122	Wood Wagon C
+o1125	Wood Cart A
+o1126	Wood Cart B
+o1129	Wood Board
+o1130	Crate B
+o1131	Crate C
+o1132	Crate D
+o1133	Crate E
+o1134	Crate F
+o1135	Bucket B
+o1136	Bucket C
+o1140	Basket
+o1145	Sack A
+o1146	Sack B
+o1150	Barrel B
+o1151	Barrel C
+o1152	Barrel D
+o1153	Barrel E
+o1154	Barrel F
+o1155	Barrel G
+o1156	Barrel H
+o1160	Table D
+o1162	Table E
+o1163	Table F
+o1170	Bookshelf/Misc A
+o1172	Bookshelf/Misc B
+o1173	Bookshelf/Misc C
+o1175	Bench A
+o1176	Bench B
+o1190	Pillar A
+o1200	Lever A
+o1201	Portcullis A
+o1202	Lever B
+o1205	Ladder AB
+o1206	Ladder AC
+o1207	Ladder AD
+o1208	Ladder AE
+o1209	Ladder AF
+o1210	Ladder AG
+o1211	Ladder AH
+o1212	Ladder AI
+o1213	Ladder AJ
+o1214	Ladder AK
+o1215	Ladder AL
+o1216	Ladder AM
+o1217	Ladder AN
+o1218	Ladder AO
+o1219	Ladder AP
+o1230	Pillar B
+o1231	Pillar C
+o1232	Pillar D
+o1233	Pillar E
+o1240	Bench C
+o1241	Wood Plank
+o1242	Chair A
+o1243	Table G
+o1244	Table H
+o1250	Table I
+o1251	Bucket D
+o1252	Anvil A
+o1270	Table J
+o1271	Table K
+o1290	Castle Pieces
+o1300	Statue A
+o1301	Statue B
+o1302	Statue C
+o1303	Bell A
+o1305	Door AC
+o1306	Door AD
+o1308	Door AE
+o1309	Door AF
+o1310	Door AG
+o1311	Door AH
+o1312	Door AI
+o1313	Door AJ
+o1314	Door AK
+o1315	Door AL
+o1316	Door AM
+o1317	Door AN
+o1318	Door AO
+o1319	Door AP
+o1320	Table L
+o1321	Barricade
+o1322	Crate G
+o1323	Door AQ
+o1330	Rubble
+o1340	Rat A
+o1350	Statue D
+o1351	Statue E
+o1450	Leaves
+o1460	Elevator A
+o1465	Door AR
+o1470	Statue F
+o1480	Stone Platform A
+o1481	Stone Platform B
+o1490	Ladder AQ
+o1495	Urn AA
+o1496	Urn AB
+o1497	Urn AC
+o1500	Door AS
+o1510	Ladder AR
+o1511	Ladder AS
+o1512	Ladder AT
+o1513	Ladder AU
+o1520	Door AT
+o1521	Door AU
+o1530	Door AV
+o1540	Statue G
+o1550	Winch
+o1560	Sconce A
+o1570	Rope A
+o1571	Rope B
+o1580	Door AW
+o1610	Stone Wall A
+o1700	Stone Platform C
+o1701	Stone Platform D
+o1703	Stone Platform E
+o1710	Stone Platform F
+o1711	Stone Platform G
+o1713	Stone Platform H
+o1900	Crate H
+o1910	Bench D
+o1915	Bench E
+o1916	Bench F
+o1920	Table M
+o1930	Chair B
+o1940	Barrel I
+o1945	Barrel J
+o1946	Barrel K
+o1950	Chain A
+o1960	Corpses D
+o1965	Corpses E
+o1966	Corpses F
+o1967	Corpse E
+o2100	Tree A
+o2110	Door AX
+o2111	Door AY
+o2120	Stone Wall B
+o2130	Stone Wall C
+o2131	Stone Wall D
+o2200	Tree B
+o2201	Foliage A
+o2202	Stump A
+o2203	Stump B
+o2250	Table N
+o2251	Tools (Blacksmith) A
+o2252	Anvil B
+o2253	Misc Props
+o2300	Sword
+o2400	Ladder AV
+o2401	Ladder AW
+o2402	Ladder AX
+o2403	Foliage B
+o2600	Hole
+o2601	Rock Formation A
+o2610	Rock Formation B
+o2611	Rock Formation C
+o2612	Rock Formation D
+o2613	Rock Formation E
+o2620	Illusory Wall A
+o2621	Illusory Wall B
+o2700	Elevator B
+o2701	Elevator Button
+o2720	Door AZ
+o2730	Stone Wall E
+o2731	Stone Wall F
+o2732	Stone Wall G
+o2740	Table O
+o2750	Chair C
+o2760	Grave (Artorias)
+o2765	Hawkeye Gough's Bow
+o2770	Statue H
+o2780	Cage Floor
+o2785	Cage
+o2790	Ladder AY
+o2791	Ladder AZ
+o2795	Rope C
+o2800	Bloathead
+o2801	Blood
+o3000	Floor (Rotating) A
+o3001	Floor (Rotating) B
+o3010	Pillar F
+o3011	Lever Handle
+o3020	Stone Wall H
+o3021	Stone Plaque
+o3030	Illusory Wall C
+o3031	Illusory Wall D
+o3032	Illusory Wall E
+o3033	Illusory Wall F
+o3034	Stone Tiles A
+o3035	Stone Tiles B
+o3036	Stone Arch A
+o3060	Sarcophagus A
+o3100	Sarcophagus (Giant) A
+o3101	Sarcophagus (Giant) B
+o3102	Sarcophagus (Giant) C
+o3141	Ladder BA
+o3142	Ladder BB
+o3143	Ladder BC
+o3144	Ladder BD
+o3240	Ladder BE
+o3241	Ladder BF
+o3242	Ladder BG
+o3243	Ladder BH
+o3300	Bones A
+o3301	Bones B
+o3302	Bones C
+o3310	Urn AD
+o3311	Urn AE
+o3312	Urn AF
+o3320	Statue I
+o3321	Statue J
+o3350	Stone Wall I
+o3400	Stone Bricks A
+o3450	Illusory Wall G
+o3451	Illusory Wall H
+o3452	Illusory Wall I
+o3500	Branch A
+o3501	Branch B
+o3600	Wood Construct A
+o3610	Bones D
+o3611	Bones E
+o3612	Bones F
+o3650	Bones (Giant) A
+o3651	Bones (Giant) B
+o3652	Bones (Giant) C
+o3653	Bones (Giant) D
+o3654	Bones (Giant) E
+o3660	Illusory Wall J
+o3661	Illusory Wall K
+o3870	Table P
+o3871	Stone Bricks B
+o3872	Stone Bricks C
+o3873	Stone Bricks D
+o3880	Sarcophagus (Giant) D
+o3881	Sarcophagus B
+o3890	Table Q
+o4000	Wood Pulley (Giant)
+o4001	Reeds A
+o4002	Reeds B
+o4003	Reeds C
+o4050	Wood Platform A
+o4100	Ladder BI
+o4101	Ladder BJ
+o4102	Ladder BK
+o4103	Ladder BL
+o4104	Ladder BM
+o4105	Ladder BN
+o4106	Ladder BO
+o4107	Ladder BP
+o4108	Ladder BQ
+o4109	Ladder BR
+o4110	Ladder BS
+o4111	Ladder BT
+o4112	Ladder BU
+o4113	Ladder BV
+o4114	Ladder BW
+o4115	Ladder BX
+o4116	Ladder BY
+o4117	Ladder BZ
+o4118	Ladder CA
+o4119	Ladder CB
+o4120	Ladder CC
+o4121	Ladder CD
+o4122	Ladder CE
+o4123	Ladder CF
+o4124	Ladder CG
+o4125	Ladder CH
+o4200	Wood Parts A
+o4201	Wood Parts B
+o4202	Wood Parts C
+o4215	Urn AG
+o4300	Pillar G
+o4301	Pillar H
+o4302	Pillar I
+o4303	Pillar J
+o4304	Pillar K
+o4305	Pillar L
+o4350	Tree (Giant Root) A
+o4351	Tree (Giant Root) B
+o4352	Tree (Giant Root) C
+o4353	Tree (Giant Root) D
+o4360	Tree C
+o4361	Tree D
+o4362	Tree E
+o4370	Branch C
+o4400	Urn AH
+o4401	Urn AI
+o4402	Wheel
+o4404	Sconce B
+o4405	Sconce C
+o4406	Wood Construct B
+o4407	Wood Construct C
+o4408	Wood Construct D
+o4409	Wood Platform B
+o4410	Wood Platform C
+o4411	Wood Construct E
+o4450	Centipede Demon (Stone) A
+o4451	Centipede Demon (Stone) B
+o4460	Bed of Chaos (Body)
+o4461	Bed of Chaos (Arms)
+o4500	Lava
+o4510	Illusory Wall L
+o4550	Bell B
+o4560	Lever C
+o4570	Spiderwebs
+o4600	Elevator C
+o4610	Tree F
+o4611	Tree G
+o4620	Stone Tiles C
+o4621	Stone Tiles D
+o4622	Stone Tiles E
+o4623	Stone Tiles F
+o4624	Stone Tiles G
+o4625	Stone Tiles H
+o4626	Stone Tiles I
+o4627	Stone Tiles J
+o4628	Stone Tiles K
+o4629	Stone Tiles L
+o4630	Stone Tiles M
+o4631	Stone Tiles N
+o4632	Stone Tiles O
+o4633	Stone Tiles P
+o4634	Stone Tiles Q
+o4635	Stone Tiles R
+o4636	Stone Tiles S
+o4637	Stone Tiles T
+o4700	Stone Wall J
+o4701	Stone Wall K
+o4800	Illusory Wall M
+o4810	Stone Tiles U
+o4820	Urn AJ
+o4830	Demonic Statue
+o4840	Tree H
+o4850	Bug
+o4900	Everlasting Dragon A
+o4901	Everlasting Dragon B
+o5000	Swinging Blade
+o5010	Sphere A
+o5040	Ladder CI
+o5100	Portcullis B
+o5110	Stone Wall L
+o5120	Stone Wall M
+o5130	Stone Wall N
+o5140	Door BA
+o5200	Lever D
+o5210	Ram
+o5220	Clockworks
+o5250	Stone Arch B
+o5300	Elevator D
+o5301	Elevator E
+o5310	Elevator F
+o5400	Ladder CJ
+o5401	Ladder CK
+o5402	Ladder CL
+o5403	Ladder CM
+o5404	Ladder CN
+o5410	Ladder CO
+o5500	Stone Tiles V
+o5501	Stone Tiles W
+o5550	Urn AK
+o5551	Urn AL
+o5552	Urn AM
+o5560	Urn AN
+o5561	Urn AO
+o5570	Table R
+o5580	Chair D
+o5590	Statue K
+o5600	Elevator G
+o5610	Stairs (Rotating) A
+o5612	Stairs (Rotating) B
+o5620	Elevator H
+o5630	Elevator I
+o5650	Pillar M
+o5651	Pillar N
+o5652	Pillar O
+o5653	Pillar P
+o5654	Pillar Q
+o5655	Pillar R
+o5700	Door BB
+o5710	Door BC
+o5720	Door BD
+o5730	Door BE
+o5740	Stone Wall O
+o5750	Lever E
+o5760	Lever F
+o5800	Chandelier
+o5801	Chandelier (Candle)
+o5810	Chain B
+o5850	Painting
+o5900	Statue L
+o5905	LoD (Architecture) A
+o5906	LoD (Architecture) B
+o5910	Chair E
+o5911	Chair F
+o5920	Table S
+o5930	Dresser A
+o5940	Table T
+o5950	Bench G
+o5951	Bench H
+o5952	Stool A
+o5960	Bench I
+o5965	Stool B
+o5966	Ornstein & Smough Room A
+o5967	Tools (Blacksmith) B
+o5968	Tools (Blacksmith) C
+o5969	Tools (Blacksmith) D
+o5970	Table U
+o5971	Table V
+o5972	Table W
+o5980	Trunk A
+o5981	Trunk B
+o5982	Trunk C
+o5983	Trunk D
+o5990	Urn AP
+o5998	Corpse (Smough)
+o5999	Ornstein & Smough Room B
+o6000	Door BF
+o6010	Door BG
+o6100	Lever G
+o6110	Lever H
+o6200	Elevator J
+o6400	Ladder CP
+o6401	Ladder CQ
+o6410	Ladder CR
+o6450	Urn AQ
+o6451	Urn AR
+o6452	Urn AS
+o6455	Urn AT
+o6456	Urn AU
+o6457	Urn AV
+o6500	Water
+o6700	Stone Wall P
+o7100	Crystal A
+o7200	Trim
+o7201	Lever I
+o7202	Lever J
+o7210	Elevator K
+o7220	Stairs (Rotating) C
+o7230	Stairs (Rotating) D
+o7240	Elevator L
+o7241	Elevator M
+o7250	Bookshelf A
+o7251	Bookshelf B
+o7300	Ladder (No Rungs) A
+o7301	Ladder (No Rungs) B
+o7302	Ladder (No Rungs) C
+o7303	Ladder (No Rungs) D
+o7400	Door BH
+o7401	Door BI
+o7402	Lever K
+o7403	Gramophone A
+o7404	Gramophone B
+o7500	Crystal Branch
+o7501	Maneater Clam
+o7510	Crystal B
+o7600	Tools (Astrological) A
+o7601	Tools (Astrological) B
+o7610	Stairs (Portable)
+o7620	Table X
+o7621	Table Y
+o7630	Chair G
+o7640	Dresser B
+o7641	Dresser C
+o7650	Urn AW
+o7670	Bookstand A
+o7680	Bookstand B
+o7690	Bookstand C
+o7700	Statue M
+o8000	Boat
+o8100	Table Z
+o8150	Pillar S
+o8200	Campfire B
+o8300	Door BJ
+o8310	Roots A
+o8311	Lordvessel
+o8312	Roots B
+o8320	Statue N
+o8400	Bucket E
+o8401	Sack C
+o8402	Sack D
+o8403	Urn AX
+o8404	Urn AY
+o8410	Urn AZ
+o8411	Urn BA
+o8420	Statue O
+o8421	Statue P
+o8422	Statue Q
+o8425	Statue R
+o8430	Corpse (Rat)
+o8500	Ladder CS
+o8501	Ladder CT
+o8510	Stone Tiles X
+o8511	Stone Tiles Y
+o8520	Stone Bricks E
+o8521	Stone Bricks F
+o8530	Sphere B
+o8540	Door BK
+o8541	Door BL
+o8542	Door BM
+o8543	Door BN
+o8544	Door BO
+o8549	Rat B
+o8550	Nest
+o8600	Pillar T
+o8601	Pillar U
+o8610	Pillar V
+o8700	Stone Platform I
+o8701	Stone Platform J
+o8702	Stone Platform K
+o9000	Stone Wall Q
+o9001	Door BP
+o9002	Door BQ
+o9003	Door BR
+o9100	[Unused]Giant
+o9200	Everlasting Dragon C
+o9800	Crow B
+o9990	Ladder CU
+o9991	Ladder CV
+o9992	Ladder CW
+o9993	[Unused] Golem (Crystal Gold)
+o9995	Grass
+o9998	Attack Dog
+o9999	[Unused] Undead King Jar-Eel's Armor

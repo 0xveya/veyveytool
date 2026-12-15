@@ -8425,7 +8425,7 @@ checksum = "0b928f33d975fc6ad9f86c8f283853ad26bdd5b10b7f1542aa2fa15e2289105a"
 
 [[package]]
 name = "veyveytool"
-version = "0.2.27"
+version = "0.2.28"
 dependencies = [
  "anyhow",
  "clap",
@@ -8441,6 +8441,7 @@ dependencies = [
  "veyveytool-gpu",
  "veyveytool-inspector",
  "veyveytool-labels",
+ "veyveytool-names",
  "veyveytool-notes",
  "veyveytool-storage",
  "veyveytool-thumbnails",
@@ -8610,6 +8611,7 @@ dependencies = [
  "veyveytool-havok",
  "veyveytool-luadec",
  "veyveytool-morpheme",
+ "veyveytool-names",
  "veyveytool-params",
  "veyveytool-sfx",
  "veyveytool-storage",
@@ -8665,6 +8667,10 @@ dependencies = [
  "veyveytool-havok",
  "veyveytool-viewport",
 ]
+
+[[package]]
+name = "veyveytool-names"
+version = "0.1.0"
 
 [[package]]
 name = "veyveytool-notes"
