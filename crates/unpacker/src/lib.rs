@@ -13,9 +13,10 @@ pub mod unpack;
 
 use anyhow::{Context, Result, bail, ensure};
 use bhd5::{Entry, Format, Header};
+use rustc_hash::FxHashMap;
+use std::borrow::Cow;
 use std::collections::HashMap;
 use std::fs::File;
-use std::io::BufRead as _;
 use std::io::{Read, Seek, SeekFrom};
 use std::path::{Path, PathBuf};
 
@@ -192,6 +193,43 @@ pub(crate) fn resolve_ci(dir: &Path, rel: &str) -> Option<PathBuf> {
     Some(current)
 }
 
+#[inline]
+fn utf8_valid_lines(raw: &[u8]) -> &str {
+    match std::str::from_utf8(raw) {
+        Ok(s) => s,
+        Err(e) => {
+            let valid = &raw[..e.valid_up_to()];
+            let cut = memchr::memrchr(b'\n', valid).map_or(0, |i| i + 1);
+            std::str::from_utf8(&raw[..cut]).unwrap_or("")
+        }
+    }
+}
+
+fn gunzip_into_arena<'a>(
+    packed: &[u8],
+    arena: &'a veyveytool_arena::Arena,
+) -> Option<veyveytool_arena::ArenaVec<'a, u8>> {
+    // Gzip trailer stores uncompressed size mod 2^32 in its final 4 little-endian bytes.
+    let hint = if packed.len() >= 4 {
+        let isize_len =
+            u32::from_le_bytes(packed[packed.len() - 4..].try_into().expect("4 bytes")) as usize;
+        isize_len.min(packed.len().saturating_mul(64).max(1 << 16))
+    } else {
+        0
+    };
+    let mut out = veyveytool_arena::ArenaVec::with_capacity_in(hint, arena);
+    let mut dec = flate2::read::GzDecoder::new(packed);
+    let mut chunk = [0u8; 32 * 1024];
+    loop {
+        let n = dec.read(&mut chunk).ok()?;
+        if n == 0 {
+            break;
+        }
+        out.extend_from_slice(&chunk[..n]);
+    }
+    Some(out)
+}
+
 /// Where RSA keys and dictionaries come from.
 #[derive(Clone, Debug, Default)]
 pub struct KeySource {
@@ -200,39 +238,47 @@ pub struct KeySource {
 }
 
 impl KeySource {
-    fn read(&self, game: GameKind, kind: &str, file: &str) -> Option<Vec<u8>> {
+    fn read(&self, game: GameKind, kind: &str, file: &str) -> Option<Cow<'static, [u8]>> {
         let folder = game.keys()?;
         if let Some(dir) = &self.dir {
             let path = dir.join(folder).join(kind).join(file);
             if let Ok(bytes) = std::fs::read(&path) {
-                return Some(bytes);
+                return Some(Cow::Owned(bytes));
             }
         }
-        bundled::file(&format!("{folder}/{kind}/{file}")).map(<[u8]>::to_vec)
+        bundled::file(&format!("{folder}/{kind}/{file}")).map(Cow::Borrowed)
     }
 
-    /// The RSA key for `bhd`. DS2 changed keys per patch, so the `.pem`
-    /// files shipped next to its archives win.
-    pub fn key(&self, game: GameKind, game_dir: &Path, bhd: &str) -> Option<String> {
+    fn key_cow(&self, game: GameKind, game_dir: &Path, bhd: &str) -> Option<Cow<'static, str>> {
         let stem = Path::new(bhd).file_stem()?.to_str()?;
         if matches!(game, GameKind::DarkSouls2 | GameKind::DarkSouls2Scholar) {
             let shipped = format!("{}KeyCode.pem", stem.trim_end_matches("Ebl"));
             if let Some(path) = resolve_ci(game_dir, &shipped)
                 && let Ok(text) = std::fs::read_to_string(path)
             {
-                return Some(text);
+                return Some(Cow::Owned(text));
             }
         }
-        self.read(game, "Key", &format!("{stem}.pem"))
-            .and_then(|b| String::from_utf8(b).ok())
+        match self.read(game, "Key", &format!("{stem}.pem"))? {
+            Cow::Borrowed(s) => std::str::from_utf8(s).ok().map(Cow::Borrowed),
+            Cow::Owned(v) => String::from_utf8(v).ok().map(Cow::Owned),
+        }
     }
 
-    /// Known paths for `bhd`, normalised.
-    pub fn dictionary(&self, game: GameKind, bhd: &str) -> Vec<String> {
-        let Some(stem) = Path::new(bhd).file_stem().and_then(|s| s.to_str()) else {
-            return Vec::new();
-        };
-        let text = if let Some(plain) = self.dir.as_ref().and_then(|dir| {
+    /// The RSA key for `bhd`. DS2 changed keys per patch, so the `.pem`
+    /// files shipped next to its archives win.
+    pub fn key(&self, game: GameKind, game_dir: &Path, bhd: &str) -> Option<String> {
+        self.key_cow(game, game_dir, bhd).map(Cow::into_owned)
+    }
+
+    fn with_dictionary_text<R>(
+        &self,
+        game: GameKind,
+        bhd: &str,
+        f: impl FnOnce(&str) -> R,
+    ) -> Option<R> {
+        let stem = Path::new(bhd).file_stem().and_then(|s| s.to_str())?;
+        if let Some(plain) = self.dir.as_ref().and_then(|dir| {
             std::fs::read(
                 dir.join(game.keys()?)
                     .join("Hash")
@@ -240,24 +286,45 @@ impl KeySource {
             )
             .ok()
         }) {
-            plain
-        } else if let Some(packed) = self.read(game, "Hash", &format!("{stem}.txt.gz")) {
-            let mut out = Vec::new();
-            if flate2::read::GzDecoder::new(packed.as_slice())
-                .read_to_end(&mut out)
-                .is_err()
-            {
-                return Vec::new();
+            return Some(f(utf8_valid_lines(&plain)));
+        }
+        let packed = self.read(game, "Hash", &format!("{stem}.txt.gz"))?;
+        veyveytool_arena::scratch_streaming(|arena| {
+            let out = gunzip_into_arena(&packed, arena)?;
+            Some(f(utf8_valid_lines(&out)))
+        })
+    }
+
+    /// Known paths for `bhd`, normalised.
+    pub fn dictionary(&self, game: GameKind, bhd: &str) -> Vec<String> {
+        self.with_dictionary_text(game, bhd, |text| {
+            let est = memchr::memchr_iter(b'\n', text.as_bytes()).count() + 1;
+            let mut out = Vec::with_capacity(est);
+            for line in text.lines() {
+                if !line.trim().is_empty() {
+                    out.push(bhd5::normalize(line));
+                }
             }
             out
-        } else {
-            return Vec::new();
-        };
-        text.lines()
-            .map_while(|l| l.ok())
-            .filter(|l| !l.trim().is_empty())
-            .map(|l| bhd5::normalize(&l))
-            .collect()
+        })
+        .unwrap_or_default()
+    }
+
+    fn dictionary_map(&self, game: GameKind, bhd: &str) -> HashMap<u64, String> {
+        let format = game.format();
+        self.with_dictionary_text(game, bhd, |text| {
+            let est = memchr::memchr_iter(b'\n', text.as_bytes()).count() + 1;
+            let mut names = HashMap::with_capacity(est);
+            for line in text.lines() {
+                if !line.trim().is_empty() {
+                    let norm = bhd5::normalize(line);
+                    let hash = bhd5::hash_normalized(&norm, format);
+                    names.insert(hash, norm);
+                }
+            }
+            names
+        })
+        .unwrap_or_default()
     }
 }
 
@@ -270,6 +337,34 @@ pub struct Archive {
     pub encrypted_header: bool,
     /// Dictionary names by hash.
     pub names: HashMap<u64, String>,
+}
+
+fn read_file_into_arena<'a>(
+    path: &Path,
+    arena: &'a veyveytool_arena::Arena,
+) -> Result<veyveytool_arena::ArenaVec<'a, u8>> {
+    let mut file = File::open(path).with_context(|| format!("read {}", path.display()))?;
+    let len = file.metadata().map(|m| m.len() as usize).unwrap_or(0);
+    let mut buf = veyveytool_arena::ArenaVec::with_capacity_in(len, arena);
+    if len > 0 {
+        buf.resize(len, 0);
+        if file.read_exact(&mut buf).is_ok() {
+            return Ok(buf);
+        }
+        buf.clear();
+        file.seek(SeekFrom::Start(0))?;
+    }
+    let mut tmp = [0u8; 64 * 1024];
+    loop {
+        let n = file
+            .read(&mut tmp)
+            .with_context(|| format!("read {}", path.display()))?;
+        if n == 0 {
+            break;
+        }
+        buf.extend_from_slice(&tmp[..n]);
+    }
+    Ok(buf)
 }
 
 impl Archive {
@@ -285,40 +380,41 @@ impl Archive {
         header_path: &Path,
         keys: &KeySource,
     ) -> Result<Self> {
-        let raw = std::fs::read(header_path)
-            .with_context(|| format!("read {}", header_path.display()))?;
         let name = header_path
             .file_name()
             .and_then(|n| n.to_str())
             .unwrap_or_default()
             .to_owned();
-        let encrypted_header = !raw.starts_with(b"BHD5");
-        let plain = if encrypted_header {
-            let pem = keys
-                .key(game, game_dir, &name)
-                .with_context(|| format!("no RSA key for {name}"))?;
-            crypto::RsaKey::from_pem(&pem)?.decrypt(&raw)?
+        let (header, encrypted_header) =
+            veyveytool_arena::scratch_streaming(|arena| -> Result<_> {
+                let raw = read_file_into_arena(header_path, arena)?;
+                let encrypted_header = !raw.starts_with(b"BHD5");
+                let decrypted;
+                let plain: &[u8] = if encrypted_header {
+                    let pem = keys
+                        .key_cow(game, game_dir, &name)
+                        .with_context(|| format!("no RSA key for {name}"))?;
+                    decrypted = crypto::RsaKey::from_pem(&pem)?.decrypt_in(&raw, arena)?;
+                    &decrypted
+                } else {
+                    &raw
+                };
+                let mut header =
+                    bhd5::parse(plain, game.format()).with_context(|| format!("parse {name}"))?;
+                if game.format() == Format::EldenRing {
+                    fix_elden_ring_aes(plain, &mut header);
+                }
+                Ok((header, encrypted_header))
+            })?;
+        let ext_len = if name.len() >= 5 && name[name.len() - 5..].eq_ignore_ascii_case(".bhd5") {
+            5
         } else {
-            raw
+            4
         };
-        let mut header =
-            bhd5::parse(&plain, game.format()).with_context(|| format!("parse {name}"))?;
-        if game.format() == Format::EldenRing {
-            fix_elden_ring_aes(&plain, &mut header);
-        }
-        let ext = if name.to_ascii_lowercase().ends_with(".bhd5") {
-            "bhd5"
-        } else {
-            "bhd"
-        };
-        let data_name = format!("{}.bdt", &name[..name.len() - ext.len() - 1]);
+        let data_name = format!("{}.bdt", &name[..name.len().saturating_sub(ext_len)]);
         let data_path = header_path.with_file_name(&data_name);
         ensure!(data_path.exists(), "{} not found", data_path.display());
-        let names = keys
-            .dictionary(game, &name)
-            .into_iter()
-            .map(|path| (bhd5::hash(&path, game.format()), path))
-            .collect();
+        let names = keys.dictionary_map(game, &name);
         Ok(Self {
             name,
             header_path: header_path.to_path_buf(),
@@ -368,6 +464,12 @@ impl Archive {
                 "AES range {start:#x}..{end:#x} is out of bounds or not block aligned"
             );
         }
+        // Expand the AES key schedule once for the whole entry.
+        let cipher = entry
+            .aes
+            .as_ref()
+            .filter(|a| !a.ranges.is_empty())
+            .map(|a| crypto::aes128_cipher(&a.key));
         let total = entry
             .size
             .map_or(entry.padded_size, |s| s.min(entry.padded_size));
@@ -418,8 +520,8 @@ impl Archive {
                     self.name
                 )
             })?;
-            if let Some(aes) = &entry.aes {
-                crypto::aes_decrypt_window(&mut buffer[..len], position, &aes.key, &aes.ranges)?;
+            if let Some(cipher) = &cipher {
+                crypto::aes_decrypt_window_with(&mut buffer[..len], position, cipher, ranges)?;
             }
             let keep = (total.saturating_sub(position)).min(len as u64) as usize;
             out.write_all(&buffer[..keep])?;
@@ -428,8 +530,13 @@ impl Archive {
         Ok(total)
     }
 
-    /// Read and decrypt one entry using `file` (an open handle on the BDT).
-    pub fn read_entry(&self, file: &mut File, entry: &Entry) -> Result<Vec<u8>> {
+    /// Read and decrypt one entry into `data` (reusing its allocation).
+    pub fn read_entry_into(
+        &self,
+        file: &mut File,
+        entry: &Entry,
+        data: &mut Vec<u8>,
+    ) -> Result<()> {
         let file_len = file.metadata()?.len();
         ensure!(
             entry
@@ -441,22 +548,31 @@ impl Archive {
             entry.offset,
             self.name
         );
-        let mut data = vec![0u8; usize::try_from(entry.padded_size)?];
+        let padded = usize::try_from(entry.padded_size)?;
+        data.clear();
+        data.resize(padded, 0);
         file.seek(SeekFrom::Start(entry.offset))?;
-        file.read_exact(&mut data).with_context(|| {
+        file.read_exact(data).with_context(|| {
             format!(
                 "read {:#x} bytes at {:#x} from {}",
                 entry.padded_size, entry.offset, self.name
             )
         })?;
         if let Some(aes) = &entry.aes {
-            crypto::aes_decrypt(&mut data, &aes.key, &aes.ranges)?;
+            crypto::aes_decrypt(data, &aes.key, &aes.ranges)?;
         }
         if let Some(size) = entry.size
             && (size as usize) < data.len()
         {
             data.truncate(size as usize);
         }
+        Ok(())
+    }
+
+    /// Read and decrypt one entry using `file` (an open handle on the BDT).
+    pub fn read_entry(&self, file: &mut File, entry: &Entry) -> Result<Vec<u8>> {
+        let mut data = Vec::new();
+        self.read_entry_into(file, entry, &mut data)?;
         Ok(data)
     }
 }
@@ -501,8 +617,8 @@ pub struct GameFiles {
     pub dir: PathBuf,
     pub archives: Vec<Archive>,
     /// hash -> (archive, entry); later archives win.
-    index: HashMap<u64, (usize, usize)>,
-    loose: std::sync::OnceLock<HashMap<String, PathBuf>>,
+    index: FxHashMap<u64, (usize, usize)>,
+    loose: std::sync::OnceLock<FxHashMap<String, PathBuf>>,
     /// Archives that exist but could not be opened (for example DS3's
     /// Data0, whose key is not public).
     pub skipped: Vec<String>,
@@ -517,7 +633,8 @@ impl GameFiles {
 
     /// Wrap already opened archives (for example a single header).
     pub fn from_archives(game: GameKind, dir: &Path, archives: Vec<Archive>) -> Self {
-        let mut index = HashMap::new();
+        let total: usize = archives.iter().map(|a| a.header.entries.len()).sum();
+        let mut index = FxHashMap::with_capacity_and_hasher(total, Default::default());
         for (a, archive) in archives.iter().enumerate() {
             for (e, entry) in archive.header.entries.iter().enumerate() {
                 index.insert(entry.hash, (a, e));
@@ -534,15 +651,25 @@ impl GameFiles {
     }
 
     pub fn open_as(game: GameKind, dir: &Path, keys: &KeySource) -> Result<Self> {
-        let mut archives = Vec::with_capacity(game.archives().len());
+        use rayon::prelude::*;
+        let present: Vec<(&str, PathBuf)> = game
+            .archives()
+            .iter()
+            .filter_map(|&bhd| resolve_ci(dir, bhd).map(|path| (bhd, path)))
+            .collect();
+        let results: Vec<Result<Archive, String>> = present
+            .par_iter()
+            .map(|(bhd, path)| {
+                Archive::open_path(game, dir, path, keys)
+                    .map_err(|error| format!("{bhd}: {error:#}"))
+            })
+            .collect();
+        let mut archives = Vec::with_capacity(results.len());
         let mut errors = Vec::new();
-        for bhd in game.archives() {
-            if resolve_ci(dir, bhd).is_none() {
-                continue;
-            }
-            match Archive::open(game, dir, bhd, keys) {
+        for res in results {
+            match res {
                 Ok(archive) => archives.push(archive),
-                Err(error) => errors.push(format!("{bhd}: {error:#}")),
+                Err(error) => errors.push(error),
             }
         }
         if archives.is_empty() && !errors.is_empty() {
@@ -553,9 +680,9 @@ impl GameFiles {
         Ok(files)
     }
 
-    fn loose(&self) -> &HashMap<String, PathBuf> {
+    fn loose(&self) -> &FxHashMap<String, PathBuf> {
         self.loose.get_or_init(|| {
-            let mut map = HashMap::new();
+            let mut map = FxHashMap::default();
             let mut stack = vec![self.dir.clone()];
             while let Some(dir) = stack.pop() {
                 let Ok(entries) = std::fs::read_dir(&dir) else {
@@ -577,11 +704,22 @@ impl GameFiles {
     }
 
     pub fn locate(&self, path: &str) -> Option<Location> {
-        let path = bhd5::normalize(path);
-        if let Some(real) = self.loose().get(&path) {
-            return Some(Location::Loose(real.clone()));
-        }
-        let hash = bhd5::hash(&path, self.game.format());
+        let loose = self.loose();
+        let hash = if loose.is_empty() {
+            bhd5::hash(path, self.game.format())
+        } else {
+            let found = veyveytool_arena::scratch_small(|arena| {
+                let norm = bhd5::normalize_in(path, arena);
+                if let Some(real) = loose.get(norm.as_str()) {
+                    return Ok(Location::Loose(real.clone()));
+                }
+                Err(bhd5::hash_normalized(norm.as_str(), self.game.format()))
+            });
+            match found {
+                Ok(loc) => return Some(loc),
+                Err(h) => h,
+            }
+        };
         self.index
             .get(&hash)
             .map(|&(archive, entry)| Location::Archive { archive, entry })
@@ -634,27 +772,65 @@ impl GameFiles {
     }
 }
 
+#[inline(always)]
+fn utf8_char_width(first_byte: u8) -> usize {
+    if first_byte < 0x80 {
+        1
+    } else if first_byte < 0xE0 {
+        2
+    } else if first_byte < 0xF0 {
+        3
+    } else {
+        4
+    }
+}
+
 /// Simple glob: `*` matches anything (including `/`), `?` one character.
+/// Operates directly over UTF-8 byte slices with zero allocations.
 pub fn glob_match(pattern: &str, text: &str) -> bool {
-    let (p, t): (Vec<char>, Vec<char>) = (pattern.chars().collect(), text.chars().collect());
-    let (mut pi, mut ti, mut star, mut mark) = (0, 0, None, 0);
+    let p = pattern.as_bytes();
+    let t = text.as_bytes();
+    let (mut pi, mut ti, mut star, mut mark) = (0usize, 0usize, None, 0usize);
     while ti < t.len() {
-        if pi < p.len() && (p[pi] == '?' || p[pi] == t[ti]) {
-            pi += 1;
-            ti += 1;
-        } else if pi < p.len() && p[pi] == '*' {
-            star = Some(pi);
-            mark = ti;
-            pi += 1;
-        } else if let Some(s) = star {
+        if pi < p.len() {
+            let pb = p[pi];
+            if pb == b'*' {
+                star = Some(pi);
+                mark = ti;
+                pi += 1;
+                continue;
+            }
+            let tb = t[ti];
+            if pb == b'?' {
+                pi += 1;
+                ti += utf8_char_width(tb);
+                continue;
+            }
+            if pb < 0x80 && tb < 0x80 {
+                if pb == tb {
+                    pi += 1;
+                    ti += 1;
+                    continue;
+                }
+            } else {
+                let pw = utf8_char_width(pb);
+                let tw = utf8_char_width(tb);
+                if pw == tw && p[pi..pi + pw] == t[ti..ti + tw] {
+                    pi += pw;
+                    ti += tw;
+                    continue;
+                }
+            }
+        }
+        if let Some(s) = star {
             pi = s + 1;
-            mark += 1;
+            mark += utf8_char_width(t[mark]);
             ti = mark;
         } else {
             return false;
         }
     }
-    while pi < p.len() && p[pi] == '*' {
+    while pi < p.len() && p[pi] == b'*' {
         pi += 1;
     }
     pi == p.len()
@@ -707,7 +883,7 @@ mod tests {
                 offset,
                 aes: Some(bhd5::AesInfo {
                     key: *b"0123456789abcdef",
-                    ranges,
+                    ranges: smallvec::SmallVec::from_vec(ranges),
                 }),
             };
         let entries = vec![
@@ -756,6 +932,14 @@ mod tests {
         assert!(glob_match("/chr/c2240*", "/chr/c2240.anibnd.dcx"));
         assert!(glob_match("*.luabnd.dcx", "/script/aicommon.luabnd.dcx"));
         assert!(!glob_match("/chr/c22?0.x", "/chr/c2241.x"));
+        // Multi-byte UTF-8 characters with `?` and `*`
+        assert!(glob_match("a?b", "aéb"));
+        assert!(!glob_match("a??b", "aéb"));
+        assert!(glob_match("a*é*b", "axxxéyyyb"));
+        assert!(!glob_match("aéb", "aèb"));
+        assert!(glob_match("*テスト*", "/path/テスト_file.bin"));
+        assert!(glob_match("*", ""));
+        assert!(glob_match("***", ""));
     }
 
     #[test]

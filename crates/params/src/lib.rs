@@ -12,7 +12,9 @@
 use aes::Aes256;
 use aes::cipher::{BlockDecrypt, KeyInit, generic_array::GenericArray};
 use anyhow::{Context, Result, bail, ensure};
-use std::collections::HashMap;
+use rustc_hash::FxHashMap;
+use veyveytool_arena::ArenaVec;
+use veyveytool_formats::reader::{Reader, decode_utf16le, find_utf16_nul, shift_jis};
 use veyveytool_formats::{bnd, dcx};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -26,115 +28,148 @@ pub enum Layout {
 }
 
 pub struct Param {
-    rows: HashMap<i32, usize>,
+    rows: FxHashMap<i32, usize>,
     ids: Vec<i32>,
     size: usize,
     data: Vec<u8>,
-    names: HashMap<i32, String>,
+    names: FxHashMap<i32, String>,
 }
 
 impl Param {
     pub fn parse(data: Vec<u8>) -> Result<Self> {
+        Self::parse_inner(data, true)
+    }
+
+    fn parse_inner(data: Vec<u8>, load_names: bool) -> Result<Self> {
         ensure!(data.len() > 0x40, "PARAM too short");
         ensure!(data[0x2C] == 0, "big-endian PARAMs are not supported");
         let f2d = data[0x2D];
+        let unicode = data[0x2E] != 0;
         let long = f2d & 0x04 != 0;
         let int_data = f2d & 0x01 != 0 && f2d & 0x02 != 0;
         let count = u16::from_le_bytes([data[0x0A], data[0x0B]]) as usize;
-        let mut at = if long || int_data { 0x40 } else { 0x30 };
+        let at = if long || int_data { 0x40 } else { 0x30 };
         let width = if long { 24 } else { 12 };
         ensure!(
             count <= data.len().saturating_sub(at) / width,
             "truncated PARAM row table"
         );
         let table_end = at + count * width;
-        let mut rows = HashMap::with_capacity(count);
+        let mut rows = FxHashMap::with_capacity_and_hasher(count, Default::default());
         let mut ids = Vec::with_capacity(count);
-        let mut offsets = Vec::with_capacity(count);
-        let mut name_offsets = Vec::new();
-        let mut names = HashMap::new();
-        for _ in 0..count {
-            let id = i32::from_le_bytes(data[at..at + 4].try_into()?);
-            let name_at = if long {
-                u64::from_le_bytes(data[at + 16..at + 24].try_into()?) as usize
-            } else {
-                u32::from_le_bytes(data[at + 8..at + 12].try_into()?) as usize
-            };
-            if name_at > 0 {
-                name_offsets.push(name_at);
+        let mut names = if load_names {
+            FxHashMap::with_capacity_and_hasher(count, Default::default())
+        } else {
+            FxHashMap::default()
+        };
+        let mut first_offset = 0usize;
+        let mut second_offset = 0usize;
+        let mut max_offset = 0usize;
+        let mut single_name_at: Option<usize> = None;
+        let reader = Reader::new(&data);
+
+        let mut handle_row = |idx: usize, id: i32, offset: usize, name_at: usize| -> Result<()> {
+            if offset < table_end {
+                bail!("PARAM row at {offset:#x} overlaps the row table (ends {table_end:#x})");
             }
-            if name_at > 0
+            if idx == 0 {
+                first_offset = offset;
+                if count == 1 && name_at > 0 {
+                    single_name_at = Some(name_at);
+                }
+            } else if idx == 1 {
+                second_offset = offset;
+            }
+            if offset > max_offset {
+                max_offset = offset;
+            }
+            if load_names
+                && name_at > 0
                 && let Some(bytes) = data.get(name_at..)
             {
-                let name = if data[0x2E] != 0 {
-                    let words: Vec<u16> = bytes
-                        .as_chunks::<2>()
-                        .0
-                        .iter()
-                        .map(|w| u16::from_le_bytes([w[0], w[1]]))
-                        .take_while(|w| *w != 0)
-                        .collect();
-                    String::from_utf16_lossy(&words)
-                } else {
-                    String::from_utf8_lossy(
-                        &bytes[..bytes.iter().position(|b| *b == 0).unwrap_or(bytes.len())],
-                    )
-                    .into_owned()
-                };
-                if !name.trim().is_empty() {
-                    names.insert(id, name);
+                if unicode {
+                    let end = find_utf16_nul(bytes).unwrap_or(bytes.len() & !1);
+                    if end > 0 {
+                        let name = decode_utf16le(&bytes[..end]);
+                        if !name.trim().is_empty() {
+                            names.insert(id, name);
+                        }
+                    }
+                } else if let Ok(raw) = reader.cstr_bytes_at(name_at)
+                    && !raw.is_empty()
+                {
+                    let name = shift_jis(raw);
+                    if !name.trim().is_empty() {
+                        names.insert(id, name);
+                    }
                 }
             }
-            let offset = if long {
-                let o = u64::from_le_bytes(data[at + 8..at + 16].try_into()?) as usize;
-                at += 24;
-                o
-            } else {
-                let o = u32::from_le_bytes(data[at + 4..at + 8].try_into()?) as usize;
-                at += 12;
-                o
-            };
             rows.insert(id, offset);
             ids.push(id);
-            offsets.push(offset);
+            Ok(())
+        };
+
+        let table = &data[at..table_end];
+        if long {
+            for (idx, chunk) in table.as_chunks::<24>().0.iter().enumerate() {
+                let id = i32::from_le_bytes([chunk[0], chunk[1], chunk[2], chunk[3]]);
+                let offset = u64::from_le_bytes([
+                    chunk[8], chunk[9], chunk[10], chunk[11], chunk[12], chunk[13], chunk[14],
+                    chunk[15],
+                ]) as usize;
+                let name_at = u64::from_le_bytes([
+                    chunk[16], chunk[17], chunk[18], chunk[19], chunk[20], chunk[21], chunk[22],
+                    chunk[23],
+                ]) as usize;
+                handle_row(idx, id, offset, name_at)?;
+            }
+        } else {
+            for (idx, chunk) in table.as_chunks::<12>().0.iter().enumerate() {
+                let id = i32::from_le_bytes([chunk[0], chunk[1], chunk[2], chunk[3]]);
+                let offset = u32::from_le_bytes([chunk[4], chunk[5], chunk[6], chunk[7]]) as usize;
+                let name_at =
+                    u32::from_le_bytes([chunk[8], chunk[9], chunk[10], chunk[11]]) as usize;
+                handle_row(idx, id, offset, name_at)?;
+            }
         }
+
         // Row data sits between the row table and the names that follow it.
-        let size = match offsets.as_slice() {
-            [a, b, ..] => b.saturating_sub(*a),
-            [a] => {
-                // Trailing strings: row names, the header's strings offset and, with
+        let size = match count {
+            0 => 0,
+            1 => {
+                // Trailing strings: row name, the header's strings offset and, with
                 // OffsetParamType, the param type string.
-                let strings = u32::from_le_bytes(data[0..4].try_into()?) as usize;
+                let strings = u32::from_le_bytes([data[0], data[1], data[2], data[3]]) as usize;
                 let type_offset = (f2d & 0x80 != 0)
                     .then(|| u64::from_le_bytes(data[0x10..0x18].try_into().unwrap_or_default()))
                     .and_then(|o| usize::try_from(o).ok());
-                name_offsets
-                    .iter()
-                    .copied()
+                single_name_at
+                    .into_iter()
                     .chain([strings])
                     .chain(type_offset)
-                    .filter(|n| n > a && *n <= data.len())
+                    .filter(|&n| n > first_offset && n <= data.len())
                     .min()
                     .unwrap_or(data.len())
-                    .saturating_sub(*a)
+                    .saturating_sub(first_offset)
             }
-            [] => 0,
+            _ => second_offset.saturating_sub(first_offset),
         };
-        if let Some(bad) = offsets.iter().find(|o| **o < table_end) {
-            bail!("PARAM row at {bad:#x} overlaps the row table (ends {table_end:#x})");
-        }
         ensure!(
-            offsets.is_empty() || size > 0,
-            "PARAM row stride is zero (rows at {:#x} and {:#x})",
-            offsets[0],
-            offsets.get(1).copied().unwrap_or(offsets[0])
+            count == 0 || size > 0,
+            "PARAM row stride is zero (rows at {first_offset:#x} and {:#x})",
+            if count >= 2 {
+                second_offset
+            } else {
+                first_offset
+            }
         );
-        if let Some(bad) = offsets
-            .iter()
-            .find(|o| o.checked_add(size).is_none_or(|end| end > data.len()))
+        if count > 0
+            && max_offset
+                .checked_add(size)
+                .is_none_or(|end| end > data.len())
         {
             bail!(
-                "PARAM row at {bad:#x} (stride {size:#x}) is past the end ({:#x})",
+                "PARAM row at {max_offset:#x} (stride {size:#x}) is past the end ({:#x})",
                 data.len()
             );
         }
@@ -173,6 +208,118 @@ const ER_KEY: [u8; 32] = [
     0xC4, 0x28, 0x92, 0xA0, 0x1C, 0x20, 0x7F, 0xB0, 0x24, 0xD3, 0xAF, 0x4E, 0x49, 0x3F, 0xEF, 0x99,
 ];
 
+#[inline]
+fn xor_in_place_scalar(dst: &mut [u8], src: &[u8]) {
+    let (dst8, dst_rem) = dst.as_chunks_mut::<8>();
+    let (src8, src_rem) = src.as_chunks::<8>();
+    for (d, s) in dst8.iter_mut().zip(src8) {
+        let v = u64::from_ne_bytes(*d) ^ u64::from_ne_bytes(*s);
+        *d = v.to_ne_bytes();
+    }
+    for (d, &s) in dst_rem.iter_mut().zip(src_rem) {
+        *d ^= s;
+    }
+}
+
+#[cfg(target_arch = "x86_64")]
+#[target_feature(enable = "sse2")]
+unsafe fn xor_in_place_sse2(dst: &mut [u8], src: &[u8]) {
+    use std::arch::x86_64::*;
+    let len = dst.len();
+    let dptr = dst.as_mut_ptr();
+    let sptr = src.as_ptr();
+    let mut i = 0usize;
+    while i + 16 <= len {
+        // SAFETY: `i + 16 <= len` and both slices have length `len`.
+        unsafe {
+            let a = _mm_loadu_si128(dptr.add(i) as *const __m128i);
+            let b = _mm_loadu_si128(sptr.add(i) as *const __m128i);
+            _mm_storeu_si128(dptr.add(i) as *mut __m128i, _mm_xor_si128(a, b));
+        }
+        i += 16;
+    }
+    xor_in_place_scalar(&mut dst[i..], &src[i..]);
+}
+
+#[cfg(target_arch = "x86_64")]
+#[target_feature(enable = "avx2")]
+unsafe fn xor_in_place_avx2(dst: &mut [u8], src: &[u8]) {
+    use std::arch::x86_64::*;
+    let len = dst.len();
+    let dptr = dst.as_mut_ptr();
+    let sptr = src.as_ptr();
+    let mut i = 0usize;
+    while i + 32 <= len {
+        // SAFETY: `i + 32 <= len` and both slices have length `len`.
+        unsafe {
+            let a = _mm256_loadu_si256(dptr.add(i) as *const __m256i);
+            let b = _mm256_loadu_si256(sptr.add(i) as *const __m256i);
+            _mm256_storeu_si256(dptr.add(i) as *mut __m256i, _mm256_xor_si256(a, b));
+        }
+        i += 32;
+    }
+    // SAFETY: SSE2 is baseline on all x86_64 targets.
+    unsafe { xor_in_place_sse2(&mut dst[i..], &src[i..]) };
+}
+
+/// Decrypt an AES-256-CBC slice using 8-way pipelined `decrypt_blocks` + SIMD XOR.
+/// `prev_ct[i]` is the preceding ciphertext block (`IV` for block 0, `ct[i-1]` otherwise).
+fn decrypt_cbc_chunk(cipher: &Aes256, ct: &[u8], prev_ct: &[u8], out: &mut [u8]) {
+    debug_assert_eq!(ct.len(), out.len());
+    debug_assert_eq!(ct.len(), prev_ct.len());
+    debug_assert!(ct.len().is_multiple_of(16));
+
+    #[cfg(target_arch = "x86_64")]
+    let has_avx2 = is_x86_feature_detected!("avx2");
+
+    let xor_chunk = |dst: &mut [u8], src: &[u8]| {
+        #[cfg(target_arch = "x86_64")]
+        {
+            if has_avx2 {
+                // SAFETY: AVX2 availability verified above.
+                unsafe { xor_in_place_avx2(dst, src) };
+            } else {
+                // SAFETY: SSE2 is baseline on all x86_64 targets.
+                unsafe { xor_in_place_sse2(dst, src) };
+            }
+        }
+        #[cfg(not(target_arch = "x86_64"))]
+        xor_in_place_scalar(dst, src);
+    };
+
+    let mut blocks = [aes::Block::default(); 8];
+    let (ct_chunks8, ct_rem) = ct.as_chunks::<128>();
+    let (prev_chunks8, prev_rem) = prev_ct.as_chunks::<128>();
+    let (out_chunks8, out_rem) = out.as_chunks_mut::<128>();
+    for ((src, prev), dst) in ct_chunks8
+        .iter()
+        .zip(prev_chunks8)
+        .zip(out_chunks8.iter_mut())
+    {
+        for (b, s) in blocks.iter_mut().zip(src.as_chunks::<16>().0) {
+            b.copy_from_slice(s);
+        }
+        cipher.decrypt_blocks(&mut blocks);
+        for (d, b) in dst.as_chunks_mut::<16>().0.iter_mut().zip(&blocks) {
+            d.copy_from_slice(b);
+        }
+        xor_chunk(dst, prev);
+    }
+    let rem_ct = ct_rem.as_chunks::<16>().0;
+    let rem_out = out_rem.as_chunks_mut::<16>().0;
+    if !rem_ct.is_empty() {
+        let n = rem_ct.len();
+        for (b, s) in blocks[..n].iter_mut().zip(rem_ct) {
+            b.copy_from_slice(s);
+        }
+        cipher.decrypt_blocks(&mut blocks[..n]);
+        for (d, b) in rem_out.iter_mut().zip(&blocks[..n]) {
+            d.copy_from_slice(b);
+        }
+        xor_chunk(out_rem, prev_rem);
+    }
+}
+
 /// Decrypt a regulation (IV in the first 16 bytes, AES-256-CBC, no padding)
 /// and undo its DCX compression.
 pub fn decrypt_regulation(data: &[u8], layout: Layout) -> Result<Vec<u8>> {
@@ -186,21 +333,40 @@ pub fn decrypt_regulation(data: &[u8], layout: Layout) -> Result<Vec<u8>> {
         "regulation size is not a multiple of 16"
     );
     let cipher = Aes256::new(GenericArray::from_slice(key));
-    let mut prev: [u8; 16] = data[..16].try_into()?;
-    let mut out = Vec::with_capacity(data.len() - 16);
-    for chunk in data[16..].as_chunks::<16>().0 {
-        let mut block = GenericArray::clone_from_slice(chunk);
-        cipher.decrypt_block(&mut block);
-        for (b, p) in block.iter_mut().zip(prev) {
-            *b ^= p;
+    let ct = &data[16..];
+    let prev = &data[..ct.len()];
+    veyveytool_arena::scratch_streaming(|arena| {
+        let mut plain = ArenaVec::with_capacity_in(ct.len(), arena);
+        plain.resize(ct.len(), 0);
+        // CBC decryption is embarrassingly parallel across blocks; fan out >= 64 KiB.
+        let threads = if ct.len() >= 64 * 1024 {
+            std::thread::available_parallelism()
+                .map_or(1, |n| n.get())
+                .min((ct.len() / (32 * 1024)).max(1))
+        } else {
+            1
+        };
+        if threads > 1 {
+            let blocks_per = (ct.len() / 16).div_ceil(threads);
+            let chunk_bytes = blocks_per * 16;
+            std::thread::scope(|scope| {
+                for ((ct_chunk, prev_chunk), out_chunk) in ct
+                    .chunks(chunk_bytes)
+                    .zip(prev.chunks(chunk_bytes))
+                    .zip(plain.chunks_mut(chunk_bytes))
+                {
+                    scope.spawn(|| decrypt_cbc_chunk(&cipher, ct_chunk, prev_chunk, out_chunk));
+                }
+            });
+        } else {
+            decrypt_cbc_chunk(&cipher, ct, prev, &mut plain);
         }
-        out.extend_from_slice(&block);
-        prev = *chunk;
-    }
-    if out.starts_with(b"DCX") {
-        out = dcx::decompress(&out)?;
-    }
-    Ok(out)
+        if plain.starts_with(b"DCX") {
+            dcx::decompress(&plain)
+        } else {
+            Ok(plain.to_vec())
+        }
+    })
 }
 
 /// How a child bullet comes from its parent.
@@ -322,38 +488,41 @@ pub struct GameParams {
     think: Option<Param>,
 }
 
+#[inline]
+fn matches_param_name(entry: &bnd::BinderEntry<'_>, with_ext: &[u8], bare: &[u8]) -> bool {
+    entry.file_name_eq_ascii_ci(with_ext) || entry.file_name_eq_ascii_ci(bare)
+}
+
 impl GameParams {
     /// From the parameter binder (`.parambnd` or a decrypted regulation).
     pub fn from_binder(data: &[u8], layout: Layout) -> Result<Self> {
-        let data = if data.starts_with(b"DCX") {
-            dcx::decompress(data)?
-        } else {
-            data.to_vec()
-        };
-        let files = bnd::read(&data)?;
-        // A missing table is None; a present table that fails to parse is an error.
-        let find = |name: &str| -> Result<Option<Param>> {
-            let Some(f) = files.iter().find(|f| {
-                let n = f.file_name().to_lowercase();
-                n == name || n.trim_end_matches(".param") == name.trim_end_matches(".param")
-            }) else {
-                return Ok(None);
+        bnd::with_entries(data, |entries| {
+            // A missing table is None; a present table that fails to parse is an error.
+            let load = |with_ext: &[u8], bare: &[u8], load_names: bool| -> Result<Option<Param>> {
+                let Some(entry) = entries
+                    .iter()
+                    .find(|e| matches_param_name(e, with_ext, bare))
+                else {
+                    return Ok(None);
+                };
+                Param::parse_inner(entry.data_vec()?, load_names)
+                    .map(Some)
+                    .with_context(|| format!("read {}", entry.name()))
             };
-            Param::parse(f.data.clone())
-                .map(Some)
-                .with_context(|| format!("read {}", f.file_name()))
-        };
-        Ok(Self {
-            layout,
-            atk: find("atkparam_npc.param")?.context("no AtkParam_Npc in the parameters")?,
-            behavior: find("behaviorparam.param")?.context("no BehaviorParam in the parameters")?,
-            npc: find("npcparam.param")?,
-            // Elden Ring names it Bullet.param; the older games BulletParam.param.
-            bullet: match find("bulletparam.param")? {
-                Some(bullet) => Some(bullet),
-                None => find("bullet.param")?,
-            },
-            think: find("npcthinkparam.param")?,
+            Ok(Self {
+                layout,
+                atk: load(b"atkparam_npc.param", b"atkparam_npc", false)?
+                    .context("no AtkParam_Npc in the parameters")?,
+                behavior: load(b"behaviorparam.param", b"behaviorparam", false)?
+                    .context("no BehaviorParam in the parameters")?,
+                npc: load(b"npcparam.param", b"npcparam", true)?,
+                // Elden Ring names it Bullet.param; the older games BulletParam.param.
+                bullet: match load(b"bulletparam.param", b"bulletparam", false)? {
+                    Some(bullet) => Some(bullet),
+                    None => load(b"bullet.param", b"bullet", false)?,
+                },
+                think: load(b"npcthinkparam.param", b"npcthinkparam", false)?,
+            })
         })
     }
 
@@ -402,15 +571,12 @@ impl GameParams {
             Layout::Er => (10_000, 4),
             _ => (100, 0),
         };
-        let mut ids: Vec<i32> = npc
-            .ids()
+        npc.ids()
             .iter()
             .copied()
             .filter(|id| *id as u32 / div == chr)
-            .collect();
-        ids.sort_unstable();
-        ids.first()
-            .and_then(|id| npc.row(*id))
+            .min()
+            .and_then(|id| npc.row(id))
             .and_then(|row| i32_at(row, at))
             .filter(|v| *v > 0)
             .unwrap_or(chr as i32)
@@ -424,14 +590,13 @@ impl GameParams {
             Layout::Er => (10_000, 4),
             _ => (100, 0),
         };
-        let mut ids: Vec<i32> = npc
+        let first = npc
             .ids()
             .iter()
             .copied()
             .filter(|id| *id as u32 / div == chr)
-            .collect();
-        ids.sort_unstable();
-        let row = npc.row(*ids.first()?)?;
+            .min()?;
+        let row = npc.row(first)?;
         // Two mask bytes in Dark Souls, four later.
         let mut bytes = [0u8; 4];
         let mut len = 2;
@@ -712,7 +877,8 @@ impl GameParams {
 
 #[cfg(test)]
 mod tests {
-    use super::Param;
+    use super::*;
+    use aes::cipher::BlockEncrypt;
 
     /// A short-format PARAM with `rows` (id, offset) and `len` total bytes.
     fn param(rows: &[(i32, u32)], len: usize) -> Vec<u8> {
@@ -724,6 +890,25 @@ mod tests {
             data[at + 4..at + 8].copy_from_slice(&offset.to_le_bytes());
         }
         data
+    }
+
+    fn encrypt_cbc(plaintext: &[u8], key: &[u8; 32], iv: [u8; 16]) -> Vec<u8> {
+        assert!(plaintext.len().is_multiple_of(16));
+        let cipher = Aes256::new(GenericArray::from_slice(key));
+        let mut out = Vec::with_capacity(16 + plaintext.len());
+        out.extend_from_slice(&iv);
+        let mut prev = iv;
+        for chunk in plaintext.as_chunks::<16>().0 {
+            let mut block = [0u8; 16];
+            for i in 0..16 {
+                block[i] = chunk[i] ^ prev[i];
+            }
+            let mut ga = GenericArray::clone_from_slice(&block);
+            cipher.encrypt_block(&mut ga);
+            prev.copy_from_slice(&ga);
+            out.extend_from_slice(&ga);
+        }
+        out
     }
 
     #[test]
@@ -747,5 +932,33 @@ mod tests {
         let mut data = param(&[(1, 0x60)], 0x41);
         data[0x0A..0x0C].copy_from_slice(&500u16.to_le_bytes());
         assert!(Param::parse(data).is_err());
+    }
+
+    #[test]
+    fn regulation_aes256_cbc_round_trip() {
+        // Test both small (< 64 KiB, single-thread) and large (>= 64 KiB, parallel) + DCX payloads.
+        let iv = [
+            0x01, 0x23, 0x45, 0x67, 0x89, 0xAB, 0xCD, 0xEF, 0xFE, 0xDC, 0xBA, 0x98, 0x76, 0x54,
+            0x32, 0x10,
+        ];
+        // Small non-multiple-of-8-blocks raw payload (11 blocks = 176 bytes).
+        let small: Vec<u8> = (0..176).map(|i| (i * 29 + 7) as u8).collect();
+        let enc_small = encrypt_cbc(&small, DS3_KEY, iv);
+        assert_eq!(decrypt_regulation(&enc_small, Layout::Ds3).unwrap(), small);
+
+        // Large payload (> 128 KiB, non-multiple of 128 bytes: 8195 * 16 = 131120 bytes) exercising parallel path.
+        let large: Vec<u8> = (0..(8195 * 16)).map(|i| (i * 131 + 17) as u8).collect();
+        let enc_large = encrypt_cbc(&large, &ER_KEY, iv);
+        assert_eq!(decrypt_regulation(&enc_large, Layout::Er).unwrap(), large);
+
+        // DCX-compressed payload padded to 16-byte AES boundary.
+        let original = b"BND4 synthetic regulation payload ".repeat(5000);
+        let mut packed = dcx::compress_dflt(&original);
+        let rem = packed.len() % 16;
+        if rem != 0 {
+            packed.resize(packed.len() + (16 - rem), 0);
+        }
+        let enc_dcx = encrypt_cbc(&packed, &ER_KEY, iv);
+        assert_eq!(decrypt_regulation(&enc_dcx, Layout::Er).unwrap(), original);
     }
 }

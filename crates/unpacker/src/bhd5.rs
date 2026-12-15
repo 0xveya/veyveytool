@@ -1,5 +1,7 @@
 //! BHD5 headers of the BDT ("dvdbnd"/"ebl") archives.
 use anyhow::{Result, ensure};
+use smallvec::SmallVec;
+use veyveytool_arena::{Arena, ArenaString};
 use veyveytool_formats::reader::Reader;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, serde::Serialize)]
@@ -36,7 +38,7 @@ impl Entry {
 #[derive(Clone, Debug)]
 pub struct AesInfo {
     pub key: [u8; 16],
-    pub ranges: Vec<(i64, i64)>,
+    pub ranges: SmallVec<[(i64, i64); 2]>,
 }
 
 #[derive(Clone, Debug, serde::Serialize)]
@@ -65,14 +67,25 @@ pub fn parse(data: &[u8], format: Format) -> Result<Header> {
         String::new()
     };
     ensure!(bucket_count < 10_000_000, "bad bucket count {bucket_count}");
-    let mut entries = Vec::new();
+    r.table(buckets_offset, bucket_count as usize, 8)?;
+    let mut total_entries = 0usize;
+    for bucket in 0..bucket_count as usize {
+        let at = buckets_offset + bucket * 8;
+        total_entries = total_entries.saturating_add(r.u32_at(at)? as usize);
+    }
+    // Each entry is at least 16 bytes; cap pre-allocation on corrupt headers.
+    let mut entries = Vec::with_capacity(total_entries.min(r.len() / 16));
+    let mut e = r.clone();
+    let mut k = r.clone();
     for bucket in 0..bucket_count {
         let at = buckets_offset + bucket as usize * 8;
         let count = r.u32_at(at)?;
-        let mut cursor = r.u32_at(at + 4)? as usize;
+        let cursor = r.u32_at(at + 4)? as usize;
+        if count == 0 {
+            continue;
+        }
+        e.seek(cursor)?;
         for index in 0..count {
-            let mut e = r.clone();
-            e.seek(cursor)?;
             let (hash, padded, size, offset, _sha, aes);
             if format >= Format::EldenRing {
                 hash = e.u64()?;
@@ -97,15 +110,13 @@ pub fn parse(data: &[u8], format: Format) -> Result<Header> {
                     None
                 };
             }
-            cursor = e.pos();
             let aes = if aes != 0 {
-                let mut k = r.clone();
                 k.seek(aes as usize)?;
                 let key: [u8; 16] = k.bytes(16)?.try_into().expect("16 bytes");
-                let count = k.u32()?;
-                ensure!(count < 10_000, "bad AES range count");
-                let mut ranges = Vec::with_capacity(count as usize);
-                for _ in 0..count {
+                let range_count = k.u32()?;
+                ensure!(range_count < 10_000, "bad AES range count");
+                let mut ranges = SmallVec::with_capacity(range_count as usize);
+                for _ in 0..range_count {
                     ranges.push((k.i64()?, k.i64()?));
                 }
                 Some(AesInfo { key, ranges })
@@ -132,31 +143,164 @@ pub fn parse(data: &[u8], format: Format) -> Result<Header> {
     })
 }
 
-/// FromSoftware's path hash over a normalised path (see [`normalize`]).
-pub fn hash(path: &str, format: Format) -> u64 {
-    let path = normalize(path);
+/// Hash an already-normalized path directly (no trimming, stripping, or case folding).
+#[inline]
+pub(crate) fn hash_normalized(normalized: &str, format: Format) -> u64 {
     if format >= Format::EldenRing {
-        path.bytes()
+        normalized
+            .bytes()
             .fold(0u64, |a, c| a.wrapping_mul(133).wrapping_add(u64::from(c)))
     } else {
         u64::from(
-            path.bytes()
+            normalized
+                .bytes()
                 .fold(0u32, |a, c| a.wrapping_mul(37).wrapping_add(u32::from(c))),
         )
     }
 }
 
-/// Strip any `alias:` prefix, lowercase, use `/` and add a leading slash.
-pub fn normalize(path: &str) -> String {
-    let path = match path.find(':') {
+/// FromSoftware's path hash over a normalised path (see [`normalize`]), computed
+/// in a single zero-allocation streaming pass.
+#[inline]
+pub fn hash(path: &str, format: Format) -> u64 {
+    let path = match memchr::memchr(b':', path.as_bytes()) {
         Some(colon) => &path[colon + 1..],
         None => path,
     };
-    let mut path = path.trim().to_lowercase().replace('\\', "/");
-    if !path.starts_with('/') {
-        path.insert(0, '/');
+    let trimmed = path.trim();
+    let bytes = trimmed.as_bytes();
+    let needs_slash = !matches!(bytes.first(), Some(b'/' | b'\\'));
+    if format >= Format::EldenRing {
+        let mut h: u64 = if needs_slash { u64::from(b'/') } else { 0 };
+        if trimmed.is_ascii() {
+            for &b in bytes {
+                let c = if b == b'\\' {
+                    b'/'
+                } else {
+                    b.to_ascii_lowercase()
+                };
+                h = h.wrapping_mul(133).wrapping_add(u64::from(c));
+            }
+        } else {
+            let mut utf8 = [0u8; 4];
+            for ch in trimmed.chars() {
+                if ch == '\\' {
+                    h = h.wrapping_mul(133).wrapping_add(u64::from(b'/'));
+                } else {
+                    for lc in ch.to_lowercase() {
+                        for &b in lc.encode_utf8(&mut utf8).as_bytes() {
+                            h = h.wrapping_mul(133).wrapping_add(u64::from(b));
+                        }
+                    }
+                }
+            }
+        }
+        h
+    } else {
+        let mut h: u32 = if needs_slash { u32::from(b'/') } else { 0 };
+        if trimmed.is_ascii() {
+            for &b in bytes {
+                let c = if b == b'\\' {
+                    b'/'
+                } else {
+                    b.to_ascii_lowercase()
+                };
+                h = h.wrapping_mul(37).wrapping_add(u32::from(c));
+            }
+        } else {
+            let mut utf8 = [0u8; 4];
+            for ch in trimmed.chars() {
+                if ch == '\\' {
+                    h = h.wrapping_mul(37).wrapping_add(u32::from(b'/'));
+                } else {
+                    for lc in ch.to_lowercase() {
+                        for &b in lc.encode_utf8(&mut utf8).as_bytes() {
+                            h = h.wrapping_mul(37).wrapping_add(u32::from(b));
+                        }
+                    }
+                }
+            }
+        }
+        u64::from(h)
     }
-    path
+}
+
+/// Strip any `alias:` prefix, lowercase, use `/` and add a leading slash in a single allocation.
+#[inline]
+pub fn normalize(path: &str) -> String {
+    let path = match memchr::memchr(b':', path.as_bytes()) {
+        Some(colon) => &path[colon + 1..],
+        None => path,
+    };
+    let trimmed = path.trim();
+    let bytes = trimmed.as_bytes();
+    let needs_slash = !matches!(bytes.first(), Some(b'/' | b'\\'));
+    if trimmed.is_ascii() {
+        let mut out = Vec::with_capacity(trimmed.len() + usize::from(needs_slash));
+        if needs_slash {
+            out.push(b'/');
+        }
+        for &b in bytes {
+            out.push(if b == b'\\' {
+                b'/'
+            } else {
+                b.to_ascii_lowercase()
+            });
+        }
+        // SAFETY: every input byte is ASCII and mapped to ASCII.
+        return unsafe { String::from_utf8_unchecked(out) };
+    }
+    let mut out = String::with_capacity(trimmed.len() + usize::from(needs_slash));
+    if needs_slash {
+        out.push('/');
+    }
+    for ch in trimmed.chars() {
+        if ch == '\\' {
+            out.push('/');
+        } else {
+            for lc in ch.to_lowercase() {
+                out.push(lc);
+            }
+        }
+    }
+    out
+}
+
+/// Same as [`normalize`], writing into a scratch [`ArenaString`] (zero global heap allocation).
+#[inline]
+pub(crate) fn normalize_in<'a>(path: &str, arena: &'a Arena) -> ArenaString<'a> {
+    let path = match memchr::memchr(b':', path.as_bytes()) {
+        Some(colon) => &path[colon + 1..],
+        None => path,
+    };
+    let trimmed = path.trim();
+    let bytes = trimmed.as_bytes();
+    let needs_slash = !matches!(bytes.first(), Some(b'/' | b'\\'));
+    let mut out = ArenaString::with_capacity_in(trimmed.len() + usize::from(needs_slash), arena);
+    if needs_slash {
+        out.push('/');
+    }
+    if trimmed.is_ascii() {
+        for &b in bytes {
+            let c = if b == b'\\' {
+                b'/'
+            } else {
+                b.to_ascii_lowercase()
+            };
+            out.push(c as char);
+        }
+    } else {
+        for ch in trimmed.chars() {
+            if ch == '\\' {
+                out.push('/');
+            } else {
+                for lc in ch.to_lowercase() {
+                    out.push(lc);
+                }
+            }
+        }
+    }
+    out
 }
 
 /// BHD5 stores the padded size as a signed 32-bit value; a negative one is corrupt.
@@ -182,5 +326,56 @@ mod tests {
         // h = h*37 + c over "/a" = 47*37 + 97.
         assert_eq!(hash("a", Format::DarkSouls3), 47 * 37 + 97);
         assert_eq!(hash("a", Format::EldenRing), 47 * 133 + 97);
+    }
+
+    #[test]
+    fn zero_alloc_hash_matches_normalize_reference() {
+        let samples = [
+            "",
+            "   ",
+            "/",
+            "\\",
+            "a",
+            "A",
+            "/chr/c1000.chrbnd.dcx",
+            "data1:\\Chr\\C1000.chrbnd.dcx",
+            "  data0:  \\Param\\GameParam\\GameParam.parambnd.dcx  \r\n",
+            "alias:foo\\BAR\\Baz.DCX",
+            "alias:/already/slashed",
+            "alias:\\backslash\\leading",
+            "no:colon:twice\\PATH",
+            "map/m10_00_00_00/m10_00_00_00.msb.dcx",
+            "  data2:\\Ünicode\\ÄÖÜ\\テスト.bin  ",
+            "Σ/Straße\\File.txt",
+        ];
+        for sample in samples {
+            let norm = normalize(sample);
+            // Reference: original multi-alloc implementation
+            let expected_norm = {
+                let p = match sample.find(':') {
+                    Some(c) => &sample[c + 1..],
+                    None => sample,
+                };
+                let mut p = p.trim().to_lowercase().replace('\\', "/");
+                if !p.starts_with('/') {
+                    p.insert(0, '/');
+                }
+                p
+            };
+            assert_eq!(norm, expected_norm, "normalize mismatch for {sample:?}");
+            for fmt in [
+                Format::DarkSouls1,
+                Format::DarkSouls2,
+                Format::DarkSouls3,
+                Format::EldenRing,
+            ] {
+                let via_norm = hash_normalized(&norm, fmt);
+                assert_eq!(
+                    hash(sample, fmt),
+                    via_norm,
+                    "hash mismatch for {sample:?} ({fmt:?})"
+                );
+            }
+        }
     }
 }

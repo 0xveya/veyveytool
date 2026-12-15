@@ -525,7 +525,7 @@ mod tests {
             kind: 1,
             start,
             end,
-            params: Vec::new(),
+            params: Default::default(),
         };
         let mut data = EnemyData {
             enemy: Enemy {

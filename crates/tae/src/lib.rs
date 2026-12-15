@@ -3,6 +3,7 @@
 //! inspector draws as an attack timeline.
 use anyhow::{Context, Result, bail, ensure};
 use serde::Serialize;
+use smallvec::SmallVec;
 use veyveytool_formats::reader::Reader;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
@@ -25,7 +26,7 @@ pub struct Event {
     pub start: f32,
     pub end: f32,
     /// The first parameter bytes (enough for flag types and attack ids).
-    pub params: Vec<u8>,
+    pub params: SmallVec<[u8; 16]>,
 }
 
 impl Event {
@@ -56,21 +57,22 @@ impl Animation {
     /// event plus a little, so whole-animation helpers (facing, twist,
     /// additive layers) do not shrink the hit windows on a timeline.
     pub fn active_length(&self, flavor: Flavor) -> f32 {
-        let key = self
-            .events
-            .iter()
-            .filter(|e| {
-                !matches!(
-                    describe(e, flavor).1,
-                    Category::Movement | Category::Other | Category::Effect | Category::Sound
-                )
-            })
-            .map(|e| if e.end > 1000.0 { e.start } else { e.end })
-            .fold(0.0, f32::max);
+        let mut total = 0.0f32;
+        let mut key = 0.0f32;
+        for e in &self.events {
+            let t = if e.end > 1000.0 { e.start } else { e.end };
+            total = total.max(t);
+            if !matches!(
+                category(e, flavor),
+                Category::Movement | Category::Other | Category::Effect | Category::Sound
+            ) {
+                key = key.max(t);
+            }
+        }
         if key > 0.0 {
-            (key + 0.5).min(self.length().max(key))
+            (key + 0.5).min(total.max(key))
         } else {
-            self.length()
+            total
         }
     }
 
@@ -108,18 +110,18 @@ pub fn parse(data: &[u8]) -> Result<Tae> {
     let id = r.i32_at(0x50)?;
     let count = r.i32_at(0x54)?;
     ensure!((0..100_000).contains(&count), "bad animation count {count}");
-    let mut cursor = if wide {
+    let table_at = if wide {
         r.u64_at(0x58)?
     } else {
         u64::from(r.u32_at(0x58)?)
     } as usize;
     let size = if wide { 8 } else { 4 };
-    let mut animations = Vec::with_capacity(count as usize);
+    let count = r.table(table_at, count as usize, size * 2)?;
+    r.seek(table_at)?;
+    let mut animations = Vec::with_capacity(count);
     for _ in 0..count {
-        r.seek(cursor)?;
         let anim_id = r.varint(wide)?;
         let offset = r.varint(wide)? as usize;
-        cursor = r.pos();
         animations.push(Animation {
             id: anim_id,
             events: read_events(&r, offset, flavor, wide, size)
@@ -152,10 +154,12 @@ fn read_events(
         (a.i32()?, headers)
     };
     ensure!((0..10_000).contains(&count), "bad event count {count}");
-    let mut events = Vec::with_capacity(count as usize);
-    for i in 0..count as usize {
-        let mut h = r.clone();
-        h.seek(headers as usize + i * size * 3)?;
+    let headers = headers as usize;
+    let count = r.table(headers, count as usize, size * 3)?;
+    let mut h = r.clone();
+    h.seek(headers)?;
+    let mut events = Vec::with_capacity(count);
+    for _ in 0..count {
         let start_at = h.varint(wide)? as usize;
         let end_at = h.varint(wide)? as usize;
         let data_at = h.varint(wide)? as usize;
@@ -169,10 +173,10 @@ fn read_events(
             u64::from(r.u32_at(params_field)?)
         } as usize;
         let params = if params_at == 0 {
-            Vec::new()
+            SmallVec::new()
         } else {
             let len = 16.min(r.len().saturating_sub(params_at));
-            r.slice(params_at, len)?.to_vec()
+            SmallVec::from_slice(r.slice(params_at, len)?)
         };
         events.push(Event {
             kind,
@@ -181,7 +185,9 @@ fn read_events(
             params,
         });
     }
-    events.sort_by(|a, b| a.start.total_cmp(&b.start));
+    if !events.is_sorted_by(|a, b| a.start.total_cmp(&b.start).is_le()) {
+        events.sort_unstable_by(|a, b| a.start.total_cmp(&b.start));
+    }
     Ok(events)
 }
 
@@ -214,6 +220,46 @@ impl Category {
             Self::Sound => "Sound",
             Self::Other => "Other",
         }
+    }
+}
+
+/// Zero-allocation classifier for an event; always matches `describe(event, flavor).1`.
+#[inline]
+pub fn category(event: &Event, flavor: Flavor) -> Category {
+    if flavor == Flavor::Ds2 {
+        return match event.kind {
+            2200 => Category::Hitbox,
+            2202 => Category::Projectile,
+            280100 => Category::Movement,
+            _ => Category::Other,
+        };
+    }
+    if flavor != Flavor::Ds1 {
+        match event.kind {
+            131 | 132 | 237 => return Category::Sound,
+            795 => return Category::SuperArmor,
+            700 | 703 | 705 | 707 | 760 => return Category::Movement,
+            601 => return Category::Other,
+            _ => {}
+        }
+    }
+    match event.kind {
+        0 => match event.param_i32(0).unwrap_or(-1) {
+            8 | 67 | 68 | 94 => Category::Invincible,
+            24 | 45 => Category::SuperArmor,
+            5 | 63 | 73 => Category::Parry,
+            7 | 27 => Category::Movement,
+            23 | 41 | 78 | 79 | 86 | 11 | 4 | 16 | 17 | 26 | 29 | 32 => Category::Cancel,
+            _ => Category::Other,
+        },
+        1 | 5 | 304 => Category::Hitbox,
+        2 => Category::Projectile,
+        24 => Category::Cancel,
+        66 | 67 | 96..=121 | 144 | 145 | 302 | 401 => Category::Effect,
+        128..=130 => Category::Sound,
+        224 | 236 => Category::Movement,
+        305 => Category::SuperArmor,
+        _ => Category::Other,
     }
 }
 
@@ -325,8 +371,158 @@ mod tests {
             kind: 0,
             start: 0.1,
             end: 0.4,
-            params: 8i32.to_le_bytes().to_vec(),
+            params: SmallVec::from_slice(&8i32.to_le_bytes()),
         };
         assert_eq!(ds1_event(&event).1, Category::Invincible);
+        assert_eq!(category(&event, Flavor::Ds1), Category::Invincible);
+    }
+
+    #[test]
+    fn category_matches_describe_for_all_flavors_kinds_and_flags() {
+        let flavors = [Flavor::Ds1, Flavor::Ds2, Flavor::Ds3, Flavor::Sekiro];
+        let kinds = [
+            -1, 0, 1, 2, 5, 16, 24, 66, 67, 95, 96, 110, 121, 122, 128, 129, 130, 131, 132, 144,
+            145, 224, 226, 236, 237, 302, 303, 304, 305, 401, 601, 700, 703, 705, 707, 760, 795,
+            2200, 2202, 280100, 99999,
+        ];
+        for flavor in flavors {
+            for &kind in &kinds {
+                if kind == 0 {
+                    for flag in -1i32..=110 {
+                        let event = Event {
+                            kind,
+                            start: 0.0,
+                            end: 1.0,
+                            params: SmallVec::from_slice(&flag.to_le_bytes()),
+                        };
+                        assert_eq!(
+                            category(&event, flavor),
+                            describe(&event, flavor).1,
+                            "mismatch for {flavor:?} kind=0 flag={flag}"
+                        );
+                    }
+                    // Also check empty params (unwrap_or(-1))
+                    let empty = Event {
+                        kind: 0,
+                        start: 0.0,
+                        end: 1.0,
+                        params: SmallVec::new(),
+                    };
+                    assert_eq!(category(&empty, flavor), describe(&empty, flavor).1);
+                } else {
+                    let event = Event {
+                        kind,
+                        start: 0.0,
+                        end: 1.0,
+                        params: SmallVec::from_slice(&[1, 0, 0, 0, 2, 0, 0, 0]),
+                    };
+                    assert_eq!(
+                        category(&event, flavor),
+                        describe(&event, flavor).1,
+                        "mismatch for {flavor:?} kind={kind}"
+                    );
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn parses_synthetic_ds1_and_ds3_tae_binaries() {
+        // Synthetic DS1 (32-bit, version 0x1000B) with 1 animation and 2 unsorted events.
+        let mut buf = vec![0u8; 0x200];
+        buf[0..4].copy_from_slice(b"TAE ");
+        buf[4] = 0; // little-endian
+        buf[7] = 0; // 32-bit offsets
+        buf[8..12].copy_from_slice(&0x1000Bi32.to_le_bytes());
+        buf[0x50..0x54].copy_from_slice(&2240i32.to_le_bytes()); // tae id
+        buf[0x54..0x58].copy_from_slice(&1i32.to_le_bytes()); // 1 animation
+        buf[0x58..0x5C].copy_from_slice(&0x80u32.to_le_bytes()); // anim table at 0x80
+
+        // Anim entry at 0x80: id=3000, anim_data_offset=0x90
+        buf[0x80..0x84].copy_from_slice(&3000u32.to_le_bytes());
+        buf[0x84..0x88].copy_from_slice(&0x90u32.to_le_bytes());
+
+        // Anim data at 0x90 (DS1): event_count=2, event_headers_offset=0xA0
+        buf[0x90..0x94].copy_from_slice(&2i32.to_le_bytes());
+        buf[0x94..0x98].copy_from_slice(&0xA0u32.to_le_bytes());
+
+        // Event headers at 0xA0 (each 3*4 = 12 bytes), deliberately unsorted by start time.
+        // Event 0: start=0.8 (at 0x100), end=1.2 (at 0x104), data=0x120 (kind=128 Sound)
+        buf[0xA0..0xA4].copy_from_slice(&0x100u32.to_le_bytes());
+        buf[0xA4..0xA8].copy_from_slice(&0x104u32.to_le_bytes());
+        buf[0xA8..0xAC].copy_from_slice(&0x120u32.to_le_bytes());
+        // Event 1: start=0.2 (at 0x108), end=0.5 (at 0x10C), data=0x130 (kind=1 Attack, params at 0x150)
+        buf[0xAC..0xB0].copy_from_slice(&0x108u32.to_le_bytes());
+        buf[0xB0..0xB4].copy_from_slice(&0x10Cu32.to_le_bytes());
+        buf[0xB4..0xB8].copy_from_slice(&0x130u32.to_le_bytes());
+
+        // Times
+        buf[0x100..0x104].copy_from_slice(&0.8f32.to_le_bytes());
+        buf[0x104..0x108].copy_from_slice(&1.2f32.to_le_bytes());
+        buf[0x108..0x10C].copy_from_slice(&0.2f32.to_le_bytes());
+        buf[0x10C..0x110].copy_from_slice(&0.5f32.to_le_bytes());
+
+        // Event 0 data at 0x120: kind=128, params_at=0
+        buf[0x120..0x124].copy_from_slice(&128i32.to_le_bytes());
+        buf[0x124..0x128].copy_from_slice(&0u32.to_le_bytes());
+        // Event 1 data at 0x130: kind=1, params_at=0x150
+        buf[0x130..0x134].copy_from_slice(&1i32.to_le_bytes());
+        buf[0x134..0x138].copy_from_slice(&0x150u32.to_le_bytes());
+        // Params at 0x150: attack #42 at index 1
+        buf[0x150..0x154].copy_from_slice(&0i32.to_le_bytes());
+        buf[0x154..0x158].copy_from_slice(&42i32.to_le_bytes());
+
+        let tae = parse(&buf).unwrap();
+        assert_eq!(tae.id, 2240);
+        assert_eq!(tae.flavor, Flavor::Ds1);
+        assert_eq!(tae.animations.len(), 1);
+        let anim = &tae.animations[0];
+        assert_eq!(anim.id, 3000);
+        assert_eq!(anim.events.len(), 2);
+        // Sorted by start time: attack (0.2..0.5) before sound (0.8..1.2).
+        assert_eq!(anim.events[0].kind, 1);
+        assert_eq!(anim.events[0].param_i32(1), Some(42));
+        assert_eq!(category(&anim.events[0], tae.flavor), Category::Hitbox);
+        assert_eq!(anim.events[1].kind, 128);
+        assert!(anim.events[1].params.is_empty());
+        assert_eq!(category(&anim.events[1], tae.flavor), Category::Sound);
+        // active_length: key = 0.5 -> (0.5 + 0.5).min(1.2) = 1.0
+        assert!((anim.active_length(tae.flavor) - 1.0).abs() < 1e-6);
+
+        // Synthetic 64-bit Sekiro/ER TAE (0x1000D) with 1 animation & 1 event.
+        let mut buf64 = vec![0u8; 0x300];
+        buf64[0..4].copy_from_slice(b"TAE ");
+        buf64[4] = 0; // little-endian
+        buf64[7] = 0xFF; // 64-bit
+        buf64[8..12].copy_from_slice(&0x1000Di32.to_le_bytes());
+        buf64[0x50..0x54].copy_from_slice(&4700i32.to_le_bytes());
+        buf64[0x54..0x58].copy_from_slice(&1i32.to_le_bytes());
+        buf64[0x58..0x60].copy_from_slice(&0x80u64.to_le_bytes());
+
+        // Anim entry at 0x80: id=3000000, offset=0xA0
+        buf64[0x80..0x88].copy_from_slice(&3_000_000u64.to_le_bytes());
+        buf64[0x88..0x90].copy_from_slice(&0xA0u64.to_le_bytes());
+
+        // Anim data at 0xA0 (64-bit): headers=0x100, skip 24 bytes, count=1 at 0xC0
+        buf64[0xA0..0xA8].copy_from_slice(&0x100u64.to_le_bytes());
+        buf64[0xC0..0xC4].copy_from_slice(&1i32.to_le_bytes());
+
+        // Event header at 0x100: start_at=0x140, end_at=0x144, data_at=0x160
+        buf64[0x100..0x108].copy_from_slice(&0x140u64.to_le_bytes());
+        buf64[0x108..0x110].copy_from_slice(&0x144u64.to_le_bytes());
+        buf64[0x110..0x118].copy_from_slice(&0x160u64.to_le_bytes());
+
+        buf64[0x140..0x144].copy_from_slice(&0.1f32.to_le_bytes());
+        buf64[0x144..0x148].copy_from_slice(&0.6f32.to_le_bytes());
+        buf64[0x160..0x164].copy_from_slice(&795i32.to_le_bytes()); // Poise / hyper armor
+        buf64[0x168..0x170].copy_from_slice(&0u64.to_le_bytes());
+
+        let tae64 = parse(&buf64).unwrap();
+        assert_eq!(tae64.flavor, Flavor::Sekiro);
+        assert_eq!(tae64.animations[0].name(tae64.flavor), "a003_000000");
+        assert_eq!(
+            category(&tae64.animations[0].events[0], tae64.flavor),
+            Category::SuperArmor
+        );
     }
 }

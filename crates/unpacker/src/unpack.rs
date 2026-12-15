@@ -3,11 +3,12 @@
 //! writing outside the output directory.
 use super::{Archive, GameFiles, glob_match};
 use anyhow::{Context, Result, bail, ensure};
-use std::collections::HashSet;
+use rustc_hash::FxHashSet;
 use std::fs::File;
 use std::io::Write;
 use std::path::{Component, Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
+use veyveytool_arena::ArenaVec;
 
 #[derive(Clone, Debug, Default)]
 pub struct Options {
@@ -81,8 +82,15 @@ pub fn output_root(files: &GameFiles, output: &Path) -> Result<PathBuf> {
 /// that could escape the output root.
 pub fn safe_relative(path: &str) -> Result<PathBuf> {
     let trimmed = path.trim_start_matches(['/', '\\']);
-    let mut out = PathBuf::new();
-    for component in Path::new(&trimmed.replace('\\', "/")).components() {
+    let replaced;
+    let normalized = if memchr::memchr(b'\\', trimmed.as_bytes()).is_some() {
+        replaced = trimmed.replace('\\', "/");
+        replaced.as_str()
+    } else {
+        trimmed
+    };
+    let mut out = PathBuf::with_capacity(normalized.len());
+    for component in Path::new(normalized).components() {
         match component {
             Component::Normal(part) => out.push(part),
             Component::CurDir => {}
@@ -96,75 +104,123 @@ pub fn safe_relative(path: &str) -> Result<PathBuf> {
     Ok(out)
 }
 
+#[inline]
+fn format_hash_tag(hash: u64, buf: &mut [u8; 17]) -> &str {
+    const HEX: &[u8; 16] = b"0123456789abcdef";
+    buf[0] = b'#';
+    if hash == 0 {
+        buf[1] = b'0';
+        // SAFETY: ASCII bytes only.
+        return unsafe { std::str::from_utf8_unchecked(&buf[..2]) };
+    }
+    let nibbles = (64 - hash.leading_zeros() as usize).div_ceil(4);
+    for i in 0..nibbles {
+        let shift = (nibbles - 1 - i) * 4;
+        buf[1 + i] = HEX[((hash >> shift) & 0xF) as usize];
+    }
+    // SAFETY: ASCII bytes only.
+    unsafe { std::str::from_utf8_unchecked(&buf[..1 + nibbles]) }
+}
+
 pub fn plan(files: &GameFiles, options: &Options) -> Result<Vec<Job>> {
-    let mut jobs = Vec::new();
-    let mut seen = HashSet::new();
-    // Later archives override earlier ones; iterate newest first so the
-    // live copy of a file wins its destination.
-    for (a, archive) in files.archives.iter().enumerate().rev() {
-        if !options.archives.is_empty()
-            && !options.archives.iter().any(|w| {
-                archive.name.eq_ignore_ascii_case(w) || stem(&archive.name).eq_ignore_ascii_case(w)
-            })
-        {
-            continue;
+    veyveytool_arena::scratch_small(|arena| {
+        let mut path_filters: ArenaVec<'_, &str> = arena.vec();
+        let mut hash_filters: ArenaVec<'_, &str> = arena.vec();
+        for f in &options.filters {
+            if f.starts_with('#') {
+                let mut lower = arena.string_with_capacity(f.len());
+                for ch in f.chars() {
+                    for lc in ch.to_lowercase() {
+                        lower.push(lc);
+                    }
+                }
+                hash_filters.push(lower.into_str());
+            } else {
+                path_filters.push(super::bhd5::normalize_in(f, arena).into_str());
+            }
         }
-        for (e, entry) in archive.header.entries.iter().enumerate() {
-            let name = archive.name_of(entry).map(str::to_owned);
-            let hash_tag = format!("#{:x}", entry.hash);
-            if !options.filters.is_empty()
-                && !options.filters.iter().any(|f| {
-                    let f = if f.starts_with('#') {
-                        f.to_lowercase()
-                    } else {
-                        super::bhd5::normalize(f)
-                    };
-                    name.as_deref().is_some_and(|n| glob_match(&f, n)) || glob_match(&f, &hash_tag)
+        let has_filters = !options.filters.is_empty();
+        let archive_matches = |archive: &Archive| {
+            options.archives.is_empty()
+                || options.archives.iter().any(|w| {
+                    archive.name.eq_ignore_ascii_case(w)
+                        || stem(&archive.name).eq_ignore_ascii_case(w)
                 })
-            {
+        };
+        let cap = if has_filters {
+            0
+        } else {
+            files
+                .archives
+                .iter()
+                .filter(|a| archive_matches(a))
+                .map(|a| a.header.entries.len())
+                .sum()
+        };
+        let mut jobs = Vec::with_capacity(cap);
+        let mut seen: FxHashSet<PathBuf> =
+            FxHashSet::with_capacity_and_hasher(cap, Default::default());
+        let mut tag_buf = [0u8; 17];
+        // Later archives override earlier ones; iterate newest first so the
+        // live copy of a file wins its destination.
+        for (a, archive) in files.archives.iter().enumerate().rev() {
+            if !archive_matches(archive) {
                 continue;
             }
-            let rel = match (&name, options.indexed) {
-                (Some(name), false) => safe_relative(name)?,
-                _ => PathBuf::from(stem(&archive.name))
-                    .join(entry.bucket.to_string())
-                    .join(format!("{}.bin", entry.index)),
-            };
-            let rel = if name.is_none() && !options.indexed {
-                PathBuf::from("_unknown")
-                    .join(stem(&archive.name))
-                    .join(format!("{:016x}.bin", entry.hash))
-            } else {
-                rel
-            };
-            let rel = if options.decompress {
-                match rel.to_str().and_then(|s| s.strip_suffix(".dcx")) {
-                    Some(s) => PathBuf::from(s),
-                    None => rel,
+            let archive_stem = stem(&archive.name);
+            for (e, entry) in archive.header.entries.iter().enumerate() {
+                let name = archive.name_of(entry);
+                if has_filters {
+                    let mut matched =
+                        name.is_some_and(|n| path_filters.iter().any(|f| glob_match(f, n)));
+                    if !matched && !hash_filters.is_empty() {
+                        let hash_tag = format_hash_tag(entry.hash, &mut tag_buf);
+                        matched = hash_filters.iter().any(|f| {
+                            glob_match(f, hash_tag) || name.is_some_and(|n| glob_match(f, n))
+                        });
+                    }
+                    if !matched {
+                        continue;
+                    }
                 }
-            } else {
-                rel
-            };
-            if !seen.insert(rel.clone()) {
-                continue; // overridden by a newer archive
+                let rel = match (name, options.indexed) {
+                    (Some(n), false) => safe_relative(n)?,
+                    (None, false) => PathBuf::from("_unknown")
+                        .join(archive_stem)
+                        .join(format!("{:016x}.bin", entry.hash)),
+                    (_, true) => PathBuf::from(archive_stem)
+                        .join(entry.bucket.to_string())
+                        .join(format!("{}.bin", entry.index)),
+                };
+                let rel = if options.decompress {
+                    match rel.to_str().and_then(|s| s.strip_suffix(".dcx")) {
+                        Some(s) => PathBuf::from(s),
+                        None => rel,
+                    }
+                } else {
+                    rel
+                };
+                if !seen.insert(rel.clone()) {
+                    continue; // overridden by a newer archive
+                }
+                jobs.push(Job {
+                    archive: a,
+                    entry: e,
+                    output: rel,
+                    name: name.map(str::to_owned),
+                    size: entry.len(),
+                });
             }
-            jobs.push(Job {
-                archive: a,
-                entry: e,
-                output: rel,
-                name,
-                size: entry.len(),
-            });
         }
-    }
-    // Read each BDT front to back.
-    jobs.sort_by_key(|j| {
-        (
-            j.archive,
-            files.archives[j.archive].header.entries[j.entry].offset,
-        )
-    });
-    Ok(jobs)
+        // Read each BDT front to back.
+        jobs.sort_by_key(|j| {
+            (
+                j.archive,
+                files.archives[j.archive].header.entries[j.entry].offset,
+            )
+        });
+        Ok(jobs)
+    })
 }
 
 fn stem(name: &str) -> &str {
@@ -211,8 +267,9 @@ pub fn run(
             scope.spawn(|| {
                 let mut handles: Vec<Option<File>> =
                     (0..files.archives.len()).map(|_| None).collect();
-                // One reusable chunk buffer per worker (bounded memory).
+                // Reusable scratch buffers per worker (avoids per-file Vec allocations).
                 let mut buffer = Vec::with_capacity(1 << 20);
+                let mut decomp = Vec::new();
                 while !stop.load(Ordering::Relaxed) && !cancelled() {
                     let i = next.fetch_add(1, Ordering::Relaxed);
                     let Some(job) = jobs.get(i) else { break };
@@ -238,12 +295,23 @@ pub fn run(
                                 Ok(written)
                             });
                         }
-                        let mut data = archive.read_entry(handle, entry)?;
-                        if veyveytool_formats::dcx::is_compressed(&data) {
-                            data = veyveytool_formats::dcx::decompress(&data)?;
+                        archive.read_entry_into(handle, entry, &mut buffer)?;
+                        let payload: &[u8] = if veyveytool_formats::dcx::is_compressed(&buffer) {
+                            veyveytool_formats::dcx::decompress_into(&buffer, &mut decomp)?;
+                            &decomp
+                        } else {
+                            &buffer
+                        };
+                        write_file(&root, &job.output, payload, options.replace)?;
+                        let written = payload.len() as u64;
+                        // Release unusually large outlier buffers so worker RSS stays bounded.
+                        if buffer.capacity() > 16 << 20 {
+                            buffer = Vec::with_capacity(1 << 20);
                         }
-                        write_file(&root, &job.output, &data, options.replace)?;
-                        Ok(data.len() as u64)
+                        if decomp.capacity() > 32 << 20 {
+                            decomp = Vec::new();
+                        }
+                        Ok(written)
                     })();
                     match result {
                         Ok(n) => {
@@ -326,8 +394,20 @@ mod tests {
     #[test]
     fn rejects_escaping_paths() {
         assert!(safe_relative("/chr/c1000.chrbnd.dcx").is_ok());
+        assert_eq!(
+            safe_relative("\\chr\\c1000.chrbnd.dcx").unwrap(),
+            PathBuf::from("chr/c1000.chrbnd.dcx")
+        );
         assert!(safe_relative("/../etc/passwd").is_err());
         assert!(safe_relative("").is_err());
+    }
+
+    #[test]
+    fn hash_tag_matches_std_format() {
+        let mut buf = [0u8; 17];
+        for h in [0u64, 1, 0xf, 0x10, 0xdead_beef, u64::MAX] {
+            assert_eq!(format_hash_tag(h, &mut buf), format!("#{h:x}"));
+        }
     }
 
     #[test]
