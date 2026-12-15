@@ -278,7 +278,9 @@ pub(super) struct Map3dState {
     pub(super) shading: MapShading,
     pub(super) layers: MapLayers,
     pub(super) show_markers: bool,
+    pub(super) show_labels: bool,
     pub(super) selected: Option<Map3dSelection>,
+    hovered_pin: Option<String>,
     pending_focus: Option<(Title, String, Vec3)>,
     scenes: HashMap<(Title, String, bool), SceneLoad>,
     next_scene_id: u64,
@@ -298,7 +300,9 @@ impl Default for Map3dState {
             shading: MapShading::MatCap,
             layers: MapLayers::DEFAULT,
             show_markers: true,
+            show_labels: false,
             selected: None,
+            hovered_pin: None,
             pending_focus: None,
             scenes: HashMap::new(),
             next_scene_id: 1,
@@ -320,6 +324,7 @@ pub(super) enum Map3dAction {
     SetShading(MapShading),
     ToggleLayer(u32),
     ToggleMarkers,
+    ToggleLabels,
     ToggleOrtho,
     FitCamera,
     Select(Game, Option<Map3dSelection>),
@@ -395,6 +400,9 @@ impl Desktop {
             }
             Map3dAction::ToggleMarkers => {
                 self.maps.map3d.show_markers = !self.maps.map3d.show_markers;
+            }
+            Map3dAction::ToggleLabels => {
+                self.maps.map3d.show_labels = !self.maps.map3d.show_labels;
             }
             Map3dAction::ToggleOrtho => {
                 self.maps.map3d.camera.ortho = !self.maps.map3d.camera.ortho;
@@ -713,6 +721,19 @@ impl Desktop {
                     )
                     .child(
                         self.button(
+                            "map3d-layer-labels",
+                            "Labels",
+                            Action::Map3d(Map3dAction::ToggleLabels),
+                            true,
+                            cx,
+                        )
+                        .small()
+                        .ghost()
+                        .selected(self.maps.map3d.show_labels)
+                        .tooltip("Show floating names above items, enemies, triggers and notes"),
+                    )
+                    .child(
+                        self.button(
                             "map3d-ortho",
                             "Ortho",
                             Action::Map3d(Map3dAction::ToggleOrtho),
@@ -830,6 +851,7 @@ impl Desktop {
         struct Marker3d {
             idx: usize,
             name: String,
+            kind: String,
             color: u32,
             done: bool,
             goal: bool,
@@ -880,6 +902,7 @@ impl Desktop {
                     projected_markers.push(Marker3d {
                         idx: place_idx,
                         name: place.name.clone(),
+                        kind: place.kind.clone(),
                         color: super::map::tint(place.icon),
                         done,
                         goal,
@@ -1113,6 +1136,8 @@ impl Desktop {
                 let w = f32::from(b.size.width);
                 let h = f32::from(b.size.height);
                 let mut pins: Vec<AnyElement> = Vec::new();
+                let show_labels = self.maps.map3d.show_labels;
+                let hovered_pin = self.maps.map3d.hovered_pin.clone();
                 if w > 16.0 && h > 16.0 {
                     let vp = camera.view_proj(w / h);
                     let project = |p: [f32; 3]| -> Option<(f32, f32)> {
@@ -1133,6 +1158,46 @@ impl Desktop {
                         let sy = (0.5 - ny * 0.5) * h;
                         Some((sx, sy))
                     };
+                    // Screen-space collision tracker for floating labels above pins.
+                    let mut label_boxes: Vec<(f32, f32, f32, f32)> = Vec::new();
+                    let mut floating_tags: Vec<AnyElement> = Vec::new();
+                    let mut push_tag =
+                        |sx: f32, sy: f32, text: &str, accent_hex: u32, force: bool| {
+                            let est_w = (text.chars().count() as f32 * 6.4 + 12.0).clamp(36.0, 220.0);
+                            let tag_h = 18.0f32;
+                            let x0 = (sx - est_w * 0.5).clamp(4.0, (w - est_w - 4.0).max(4.0));
+                            let y0 = (sy - 24.0).clamp(4.0, (h - tag_h - 4.0).max(4.0));
+                            let x1 = x0 + est_w;
+                            let y1 = y0 + tag_h;
+                            if !force
+                                && label_boxes.iter().any(|&(bx0, by0, bx1, by1)| {
+                                    x0 < bx1 + 2.0
+                                        && x1 + 2.0 > bx0
+                                        && y0 < by1 + 2.0
+                                        && y1 + 2.0 > by0
+                                })
+                            {
+                                return;
+                            }
+                            label_boxes.push((x0, y0, x1, y1));
+                            floating_tags.push(
+                                div()
+                                    .absolute()
+                                    .left(px(x0))
+                                    .top(px(y0))
+                                    .px(px(5.0))
+                                    .py(px(1.5))
+                                    .rounded(px(3.0))
+                                    .bg(rgba(if force { 0x111114ee } else { 0x111114c4 }))
+                                    .border_1()
+                                    .border_color(rgb(if force { accent_hex } else { BORDER }))
+                                    .text_size(px(10.5))
+                                    .text_color(rgb(if force { 0xf4f1f5 } else { 0xd0cdd6 }))
+                                    .whitespace_nowrap()
+                                    .child(text.to_owned())
+                                    .into_any_element(),
+                            );
+                        };
                     // Enemy position pins (toggleable with Enemies layer).
                     if layers.has(MapLayers::ENEMIES) {
                         let cam_eye = camera.target;
@@ -1147,36 +1212,60 @@ impl Desktop {
                             let enemy = &scene.enemies[idx];
                             let pos = enemy.position + Vec3::Y * 1.4;
                             if let Some((sx, sy)) = project(pos.to_array()) {
+                                let pin_key = format!("map3d-enemy-{idx}");
+                                let hovered = hovered_pin.as_deref() == Some(pin_key.as_str());
                                 let selected = matches!(
                                     &active_sel,
                                     Some(Map3dSelection::Enemy { map_id: m, index })
                                         if m == &scene.map_id && *index == idx
                                 );
-                                let sz = if selected {
+                                let sz = if selected || hovered {
                                     11.0
                                 } else if enemy.is_boss {
                                     9.5
                                 } else {
                                     7.5
                                 };
+                                let accent = if enemy.is_boss { 0xf5b83d } else { 0xe5534b };
+                                let kind_str = if enemy.is_boss { "Boss" } else { "Enemy" };
                                 let tip = if enemy.display_name == enemy.model_name {
-                                    format!("{} · {}", enemy.display_name, enemy.name)
+                                    format!("{} · {} ({})", enemy.display_name, kind_str, enemy.name)
                                 } else {
-                                    format!("{} ({})", enemy.display_name, enemy.model_name)
+                                    format!("{} ({}) · {}", enemy.display_name, enemy.model_name, kind_str)
                                 };
+                                if hovered || selected {
+                                    push_tag(sx, sy, &tip, accent, true);
+                                } else if show_labels {
+                                    push_tag(sx, sy, &enemy.display_name, accent, false);
+                                }
                                 let sel_map = scene.map_id.clone();
+                                let hover_id = pin_key.clone();
                                 pins.push(
                                     div()
-                                        .id(SharedString::from(format!("map3d-enemy-{idx}")))
+                                        .id(SharedString::from(pin_key))
                                         .absolute()
                                         .left(px(sx - sz * 0.5))
                                         .top(px(sy - sz * 0.5))
                                         .size(px(sz))
                                         .rounded_full()
-                                        .bg(rgb(if enemy.is_boss { 0xf5b83d } else { 0xe5534b }))
+                                        .bg(rgb(accent))
                                         .border_1()
-                                        .border_color(rgb(if selected { 0xffffff } else { 0x160a0a }))
+                                        .border_color(rgb(if selected || hovered {
+                                            0xffffff
+                                        } else {
+                                            0x160a0a
+                                        }))
                                         .cursor_pointer()
+                                        .on_hover(cx.listener(move |this, is_over: &bool, _, cx| {
+                                            if *is_over {
+                                                this.maps.map3d.hovered_pin = Some(hover_id.clone());
+                                            } else if this.maps.map3d.hovered_pin.as_deref()
+                                                == Some(hover_id.as_str())
+                                            {
+                                                this.maps.map3d.hovered_pin = None;
+                                            }
+                                            cx.notify();
+                                        }))
                                         .tooltip(move |window, cx| {
                                             gpui::component::tooltip::Tooltip::new(tip.clone())
                                                 .build(window, cx)
@@ -1212,30 +1301,54 @@ impl Desktop {
                         for (idx, _) in ordered.into_iter().take(90) {
                             let reg = &scene.regions[idx];
                             if let Some((sx, sy)) = project(reg.position.to_array()) {
+                                let pin_key = format!("map3d-reg-{idx}");
+                                let hovered = hovered_pin.as_deref() == Some(pin_key.as_str());
                                 let selected = matches!(
                                     &active_sel,
                                     Some(Map3dSelection::Region { map_id: m, index })
                                         if m == &scene.map_id && *index == idx
                                 );
-                                let sz = if selected { 10.0 } else { 7.5 };
-                                let label_name = if reg.name.is_empty() {
+                                let sz = if selected || hovered { 10.0 } else { 7.5 };
+                                let accent = region_pin_rgb(reg.kind);
+                                let short_name = if reg.name.is_empty() {
                                     format!("{} #{idx}", reg.kind.label())
                                 } else {
-                                    format!("{} · {}", reg.name, reg.kind.label())
+                                    reg.name.clone()
                                 };
+                                let label_name = format!("{short_name} · {}", reg.kind.label());
+                                if hovered || selected {
+                                    push_tag(sx, sy, &label_name, accent, true);
+                                } else if show_labels {
+                                    push_tag(sx, sy, &short_name, accent, false);
+                                }
                                 let sel_map = scene.map_id.clone();
+                                let hover_id = pin_key.clone();
                                 pins.push(
                                     div()
-                                        .id(SharedString::from(format!("map3d-reg-{idx}")))
+                                        .id(SharedString::from(pin_key))
                                         .absolute()
                                         .left(px(sx - sz * 0.5))
                                         .top(px(sy - sz * 0.5))
                                         .size(px(sz))
                                         .rounded(px(2.0))
-                                        .bg(rgb(region_pin_rgb(reg.kind)))
+                                        .bg(rgb(accent))
                                         .border_1()
-                                        .border_color(rgb(if selected { 0xffffff } else { 0x090c10 }))
+                                        .border_color(rgb(if selected || hovered {
+                                            0xffffff
+                                        } else {
+                                            0x090c10
+                                        }))
                                         .cursor_pointer()
+                                        .on_hover(cx.listener(move |this, is_over: &bool, _, cx| {
+                                            if *is_over {
+                                                this.maps.map3d.hovered_pin = Some(hover_id.clone());
+                                            } else if this.maps.map3d.hovered_pin.as_deref()
+                                                == Some(hover_id.as_str())
+                                            {
+                                                this.maps.map3d.hovered_pin = None;
+                                            }
+                                            cx.notify();
+                                        }))
                                         .tooltip(move |window, cx| {
                                             gpui::component::tooltip::Tooltip::new(
                                                 label_name.clone(),
@@ -1268,18 +1381,26 @@ impl Desktop {
                             note.coordinates[2] as f32,
                         ];
                         if let Some((sx, sy)) = project(p) {
-                            let sz = if note.selected { 12.0 } else { 9.5 };
+                            let pin_key = format!("map3d-note-{idx}");
+                            let hovered = hovered_pin.as_deref() == Some(pin_key.as_str());
+                            let sz = if note.selected || hovered { 12.0 } else { 9.5 };
                             let tip = if note.preview.is_empty() {
-                                note.label.clone()
+                                format!("{} · Note", note.label)
                             } else {
                                 format!("{} — {}", note.label, note.preview)
                             };
+                            if hovered || note.selected {
+                                push_tag(sx, sy, &tip, 0xf0c27a, true);
+                            } else if show_labels {
+                                push_tag(sx, sy, &note.label, 0xf0c27a, false);
+                            }
                             let sel_map = scene.map_id.clone();
                             let coords = note.coordinates;
                             let lbl = note.label;
+                            let hover_id = pin_key.clone();
                             pins.push(
                                 div()
-                                    .id(SharedString::from(format!("map3d-note-{idx}")))
+                                    .id(SharedString::from(pin_key))
                                     .absolute()
                                     .left(px(sx - sz * 0.5))
                                     .top(px(sy - sz * 0.5))
@@ -1287,12 +1408,22 @@ impl Desktop {
                                     .rounded(px(2.5))
                                     .bg(rgb(0xf0c27a))
                                     .border_1()
-                                    .border_color(rgb(if note.selected {
+                                    .border_color(rgb(if note.selected || hovered {
                                         0xffffff
                                     } else {
                                         0x1a1408
                                     }))
                                     .cursor_pointer()
+                                    .on_hover(cx.listener(move |this, is_over: &bool, _, cx| {
+                                        if *is_over {
+                                            this.maps.map3d.hovered_pin = Some(hover_id.clone());
+                                        } else if this.maps.map3d.hovered_pin.as_deref()
+                                            == Some(hover_id.as_str())
+                                        {
+                                            this.maps.map3d.hovered_pin = None;
+                                        }
+                                        cx.notify();
+                                    }))
                                     .tooltip(move |window, cx| {
                                         gpui::component::tooltip::Tooltip::new(tip.clone())
                                             .build(window, cx)
@@ -1318,6 +1449,7 @@ impl Desktop {
                     for Marker3d {
                         idx,
                         name,
+                        kind,
                         color,
                         done,
                         goal,
@@ -1326,26 +1458,44 @@ impl Desktop {
                     } in projected_markers
                     {
                         if let Some((sx, sy)) = project(coords) {
-                            let tip = name.clone();
+                            let pin_key = format!("map3d-pin-{idx}");
+                            let hovered = hovered_pin.as_deref() == Some(pin_key.as_str());
+                            let tip = format!("{name} · {kind}");
+                            if hovered || selected {
+                                push_tag(sx, sy, &tip, color, true);
+                            } else if show_labels {
+                                push_tag(sx, sy, &name, color, false);
+                            }
+                            let hover_id = pin_key.clone();
                             pins.push(
                                 div()
-                                    .id(SharedString::from(format!("map3d-pin-{idx}")))
+                                    .id(SharedString::from(pin_key))
                                     .absolute()
                                     .left(px(sx - 5.0))
                                     .top(px(sy - 5.0))
-                                    .size(px(if selected { 12.0 } else { 9.0 }))
+                                    .size(px(if selected || hovered { 12.0 } else { 9.0 }))
                                     .rounded_full()
                                     .bg(rgb(if done { 0x3fb950 } else { color }))
                                     .border_1()
-                                    .border_color(rgb(if selected {
+                                    .border_color(rgb(if selected || hovered {
                                         0xffffff
                                     } else if goal {
                                         0xf0c040
                                     } else {
                                         0x09090b
                                     }))
-                                    .when(done && !selected, |d| d.opacity(0.55))
+                                    .when(done && !selected && !hovered, |d| d.opacity(0.55))
                                     .cursor_pointer()
+                                    .on_hover(cx.listener(move |this, is_over: &bool, _, cx| {
+                                        if *is_over {
+                                            this.maps.map3d.hovered_pin = Some(hover_id.clone());
+                                        } else if this.maps.map3d.hovered_pin.as_deref()
+                                            == Some(hover_id.as_str())
+                                        {
+                                            this.maps.map3d.hovered_pin = None;
+                                        }
+                                        cx.notify();
+                                    }))
                                     .tooltip(move |window, cx| {
                                         gpui::component::tooltip::Tooltip::new(tip.clone())
                                             .build(window, cx)
@@ -1362,6 +1512,7 @@ impl Desktop {
                             );
                         }
                     }
+                    pins.extend(floating_tags);
                     if let Some(p) = live_player
                         && let Some((sx, sy)) = project(p)
                     {
