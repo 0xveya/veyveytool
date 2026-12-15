@@ -290,6 +290,7 @@ pub(super) struct Map3dState {
     camera_for: Option<(Title, String)>,
     drag: Option<(Point<Pixels>, MapDrag)>,
     bounds: Rc<RefCell<Bounds<Pixels>>>,
+    focus: Option<FocusHandle>,
     pipeline: Rc<MapPipeline>,
     presentation: Rc<RefCell<MapPresentation>>,
 }
@@ -313,6 +314,7 @@ impl Default for Map3dState {
             camera_for: None,
             drag: None,
             bounds: Rc::new(RefCell::new(Bounds::default())),
+            focus: None,
             pipeline: Rc::new(MapPipeline::default()),
             presentation: Rc::new(RefCell::new(MapPresentation::default())),
         }
@@ -320,6 +322,15 @@ impl Default for Map3dState {
 }
 
 impl Map3dState {
+    fn focus_handle(&mut self, cx: &mut Context<Desktop>) -> FocusHandle {
+        self.focus.get_or_insert_with(|| cx.focus_handle()).clone()
+    }
+
+    fn focus_in(&mut self, window: &mut Window, cx: &mut Context<Desktop>) {
+        let handle = self.focus_handle(cx);
+        window.focus(&handle, cx);
+    }
+
     fn snap_axis(&mut self, axis: usize) {
         let (front, back) = match axis {
             0 => (View::Right, View::Left),
@@ -349,8 +360,22 @@ pub(super) enum Map3dAction {
     FitCamera,
     Select(Game, Option<Map3dSelection>),
     FocusPoint([f32; 3]),
+    JumpToPlayer(Game),
     OpenAt(Game, String, [f32; 3], Option<Map3dSelection>),
     PinNoteAtCamera(Game),
+}
+
+/// Match a live player's `[area, block, region, index]` map ID to an available MSB map.
+/// Exact `mAA_BB_CC_DD` match first, then same `mAA_BB_` area/block fallback.
+fn resolve_player_map_id(maps: &[MapInfo], player_map: [u8; 4]) -> Option<String> {
+    let exact = format_map_id(player_map);
+    if let Some(m) = maps.iter().find(|m| m.id == exact) {
+        return Some(m.id.clone());
+    }
+    let prefix = format!("m{:02}_{:02}_", player_map[0], player_map[1]);
+    maps.iter()
+        .find(|m| m.id.starts_with(&prefix))
+        .map(|m| m.id.clone())
 }
 
 /// Parse a FromSoftware map id like `"m10_01_00_00"` into `[10, 1, 0, 0]`.
@@ -440,6 +465,31 @@ impl Desktop {
             Map3dAction::FocusPoint(p) => {
                 self.maps.map3d.camera.target = Vec3::from_array(p);
                 self.maps.map3d.camera.distance = self.maps.map3d.camera.distance.clamp(8.0, 32.0);
+            }
+            Map3dAction::JumpToPlayer(game) => {
+                if self.snapshot.game == Some(game)
+                    && self.snapshot.connection.is_some()
+                    && let Some(player) = self.snapshot.player
+                    && let Some(title) = game_to_title(game)
+                {
+                    let maps = self
+                        .inspector_catalog_arc(title)
+                        .map(|c| c.maps())
+                        .unwrap_or_default();
+                    let map_id = resolve_player_map_id(&maps, player.map)
+                        .unwrap_or_else(|| format_map_id(player.map));
+                    let target = Vec3::from_array(player.coords);
+                    self.maps.map3d.selected_map.insert(title, map_id.clone());
+                    if self.maps.map3d.camera_for.as_ref() == Some(&(title, map_id.clone())) {
+                        self.maps.map3d.camera.target = target;
+                        self.maps.map3d.camera.distance =
+                            self.maps.map3d.camera.distance.clamp(8.0, 28.0);
+                    } else {
+                        self.maps.map3d.pending_focus = Some((title, map_id, target));
+                    }
+                } else {
+                    self.status = "Player position is not available yet".into();
+                }
             }
             Map3dAction::OpenAt(game, map_id, coords, selection) => {
                 self.map_view(game).view_3d = true;
@@ -554,12 +604,21 @@ impl Desktop {
             .inspector_catalog_arc(title)
             .map(|c| c.maps())
             .unwrap_or_default();
+        let player_map = if self.snapshot.game == Some(game) && self.snapshot.connection.is_some() {
+            self.snapshot
+                .player
+                .as_ref()
+                .and_then(|p| resolve_player_map_id(&maps, p.map))
+        } else {
+            None
+        };
         let current_map = self
             .maps
             .map3d
             .selected_map
             .get(&title)
             .cloned()
+            .or(player_map)
             .or_else(|| maps.first().map(|m| m.id.clone()));
 
         let map_picker = {
@@ -861,7 +920,8 @@ impl Desktop {
     /// matching the Boss 3D viewer's gold UX.
     fn map3d_navigation_gizmo(
         &self,
-        live_player: Option<[f32; 3]>,
+        game: Game,
+        has_live_player: bool,
         cx: &Context<Self>,
     ) -> AnyElement {
         let bounds = self.maps.map3d.bounds.borrow();
@@ -987,12 +1047,12 @@ impl Desktop {
         let tools = row()
             .justify_end()
             .gap_1()
-            .children(live_player.map(|p| {
+            .children(has_live_player.then(|| {
                 self.icon_button(
                     "map3d-find-me",
                     "person",
-                    "Center on the player",
-                    Action::Map3d(Map3dAction::FocusPoint(p)),
+                    "Jump to player location · P / 0",
+                    Action::Map3d(Map3dAction::JumpToPlayer(game)),
                     true,
                     cx,
                 )
@@ -1079,13 +1139,29 @@ impl Desktop {
                 .child(muted("No MSB maps found in this game installation."))
                 .into_any_element();
         }
-        let map_id = self
-            .maps
-            .map3d
-            .selected_map
-            .entry(title)
-            .or_insert_with(|| maps[0].id.clone())
-            .clone();
+        let attached_player = if self.snapshot.game == Some(game)
+            && self.snapshot.connection.is_some()
+        {
+            self.snapshot.player
+        } else {
+            None
+        };
+        let map_id = if let Some(existing) = self.maps.map3d.selected_map.get(&title) {
+            existing.clone()
+        } else {
+            let initial = attached_player
+                .as_ref()
+                .and_then(|p| resolve_player_map_id(&maps, p.map))
+                .unwrap_or_else(|| maps[0].id.clone());
+            if let Some(p) = &attached_player
+                && resolve_player_map_id(&maps, p.map).as_deref() == Some(initial.as_str())
+            {
+                self.maps.map3d.pending_focus =
+                    Some((title, initial.clone(), Vec3::from_array(p.coords)));
+            }
+            self.maps.map3d.selected_map.insert(title, initial.clone());
+            initial
+        };
 
         let full_res = matches!(self.maps.map3d.detail, MapDetail::FullRes { .. });
         let scene_key = (title, map_id.clone(), full_res);
@@ -1223,16 +1299,13 @@ impl Desktop {
                 }
             }
         }
-        let live_player: Option<[f32; 3]> = if self.snapshot.game == Some(game)
-            && self.snapshot.connection.is_some()
-            && let Some(target_map) = map_bytes
-            && let Some(p) = &self.snapshot.player
-            && p.map == target_map
-        {
-            Some(p.coords)
-        } else {
-            None
-        };
+        let has_live_player = attached_player.is_some();
+        let live_player: Option<[f32; 3]> = attached_player.as_ref().and_then(|p| {
+            let target_map = map_bytes?;
+            (p.map == target_map
+                || (p.map[0] == target_map[0] && p.map[1] == target_map[1]))
+                .then_some(p.coords)
+        });
 
         let render_stats = presentation.borrow().stats;
         let load_stats = &scene.stats;
@@ -1326,15 +1399,62 @@ impl Desktop {
         )
         .size_full();
 
+        let focus_handle = self.maps.map3d.focus_handle(cx);
         div()
             .id("map3d-viewport")
+            .track_focus(&focus_handle)
             .relative()
             .size_full()
             .bg(rgb(SURFACE))
             .overflow_hidden()
+            .on_key_down(cx.listener(move |this, e: &KeyDownEvent, _, cx| {
+                let key = e.keystroke.key.as_str();
+                let ctrl = e.keystroke.modifiers.control;
+                let handled = match key.trim_start_matches("numpad") {
+                    "p" | "P" | "0" => {
+                        this.map3d_action(Map3dAction::JumpToPlayer(game), cx);
+                        true
+                    }
+                    "home" | "." | "period" | "decimal" => {
+                        this.map3d_action(Map3dAction::FitCamera, cx);
+                        true
+                    }
+                    "5" => {
+                        this.map3d_action(Map3dAction::ToggleOrtho, cx);
+                        true
+                    }
+                    "1" => {
+                        this.maps
+                            .map3d
+                            .camera
+                            .set_view(if ctrl { View::Back } else { View::Front });
+                        true
+                    }
+                    "3" => {
+                        this.maps
+                            .map3d
+                            .camera
+                            .set_view(if ctrl { View::Left } else { View::Right });
+                        true
+                    }
+                    "7" => {
+                        this.maps
+                            .map3d
+                            .camera
+                            .set_view(if ctrl { View::Bottom } else { View::Top });
+                        true
+                    }
+                    _ => false,
+                };
+                if handled {
+                    cx.stop_propagation();
+                    cx.notify();
+                }
+            }))
             .on_mouse_down(
                 MouseButton::Left,
-                cx.listener(|this, e: &MouseDownEvent, _, _| {
+                cx.listener(|this, e: &MouseDownEvent, window, cx| {
+                    this.maps.map3d.focus_in(window, cx);
                     let kind = if e.modifiers.control {
                         MapDrag::Zoom
                     } else if e.modifiers.shift {
@@ -1810,15 +1930,44 @@ impl Desktop {
                     {
                         pins.push(
                             div()
+                                .id("map3d-live-player-halo")
+                                .absolute()
+                                .left(px(sx - 13.0))
+                                .top(px(sy - 13.0))
+                                .size(px(26.0))
+                                .rounded_full()
+                                .bg(rgba(0x58a6ff44))
+                                .into_any_element(),
+                        );
+                        pins.push(
+                            div()
                                 .id("map3d-live-player")
                                 .absolute()
-                                .left(px(sx - 6.0))
-                                .top(px(sy - 6.0))
-                                .size(px(12.0))
+                                .left(px(sx - 6.5))
+                                .top(px(sy - 6.5))
+                                .size(px(13.0))
                                 .rounded_full()
                                 .bg(rgb(0x58a6ff))
                                 .border_2()
                                 .border_color(rgb(0xffffff))
+                                .into_any_element(),
+                        );
+                        pins.push(
+                            div()
+                                .id("map3d-live-player-label")
+                                .absolute()
+                                .left(px((sx - 18.0).clamp(4.0, (w - 40.0).max(4.0))))
+                                .top(px((sy - 29.0).clamp(4.0, (h - 22.0).max(4.0))))
+                                .px(px(6.0))
+                                .py(px(1.5))
+                                .rounded(px(3.0))
+                                .bg(rgba(0x111114ee))
+                                .border_1()
+                                .border_color(rgb(0x58a6ff))
+                                .text_size(px(10.5))
+                                .font_weight(FontWeight::SEMIBOLD)
+                                .text_color(rgb(0xffffff))
+                                .child("You")
                                 .into_any_element(),
                         );
                     }
@@ -1826,7 +1975,7 @@ impl Desktop {
                 pins
             })
             .child(self.map3d_viewport_toolbar(game, cx))
-            .child(self.map3d_navigation_gizmo(live_player, cx))
+            .child(self.map3d_navigation_gizmo(game, has_live_player, cx))
             .child(
                 div()
                     .absolute()
