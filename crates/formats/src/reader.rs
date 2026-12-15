@@ -265,14 +265,49 @@ pub fn shift_jis(bytes: &[u8]) -> String {
 }
 
 /// Finds the byte offset of the first 2-byte aligned `0x0000` NUL code unit in `bytes`.
-/// Uses AVX2 / SSE2 on x86_64 (16 or 8 code units per iteration).
+/// Uses compile-time or runtime AVX-512BW (32 code units / 64 B), AVX2 (16), or SSE2 (8).
 #[inline]
 pub fn find_utf16_nul(bytes: &[u8]) -> Option<usize> {
     let even_len = bytes.len() & !1;
     let slice = &bytes[..even_len];
 
-    #[cfg(target_arch = "x86_64")]
+    #[cfg(all(
+        target_arch = "x86_64",
+        target_feature = "avx512bw",
+        target_feature = "avx512vl"
+    ))]
     {
+        // SAFETY: AVX-512BW+VL enabled at compile time.
+        unsafe { find_utf16_nul_avx512(slice) }
+    }
+
+    #[cfg(all(
+        target_arch = "x86_64",
+        not(all(target_feature = "avx512bw", target_feature = "avx512vl")),
+        target_feature = "avx2"
+    ))]
+    {
+        if is_x86_feature_detected!("avx512bw") && is_x86_feature_detected!("avx512vl") {
+            // SAFETY: AVX-512BW+VL verified at runtime.
+            return unsafe { find_utf16_nul_avx512(slice) };
+        }
+        // SAFETY: AVX2 enabled at compile time.
+        unsafe { find_utf16_nul_avx2(slice) }
+    }
+
+    #[cfg(all(
+        target_arch = "x86_64",
+        not(all(target_feature = "avx512bw", target_feature = "avx512vl")),
+        not(target_feature = "avx2")
+    ))]
+    {
+        if slice.len() >= 64
+            && is_x86_feature_detected!("avx512bw")
+            && is_x86_feature_detected!("avx512vl")
+        {
+            // SAFETY: AVX-512BW+VL verified at runtime.
+            return unsafe { find_utf16_nul_avx512(slice) };
+        }
         if is_x86_feature_detected!("avx2") {
             // SAFETY: AVX2 availability verified at runtime.
             return unsafe { find_utf16_nul_avx2(slice) };
@@ -315,6 +350,25 @@ unsafe fn find_utf16_nul_sse2(slice: &[u8]) -> Option<usize> {
         i += 16;
     }
     find_utf16_nul_scalar(&slice[i..]).map(|off| i + off)
+}
+
+#[cfg(target_arch = "x86_64")]
+#[target_feature(enable = "avx512bw,avx512vl")]
+unsafe fn find_utf16_nul_avx512(slice: &[u8]) -> Option<usize> {
+    use std::arch::x86_64::*;
+    let zero = _mm512_setzero_si512();
+    let ptr = slice.as_ptr();
+    let len = slice.len();
+    let mut i = 0usize;
+    while i + 64 <= len {
+        let v = unsafe { _mm512_loadu_si512(ptr.add(i) as *const __m512i) };
+        let mask = _mm512_cmpeq_epi16_mask(v, zero);
+        if mask != 0 {
+            return Some(i + (mask.trailing_zeros() as usize) * 2);
+        }
+        i += 64;
+    }
+    unsafe { find_utf16_nul_avx2(&slice[i..]) }.map(|off| i + off)
 }
 
 #[cfg(target_arch = "x86_64")]
@@ -385,8 +439,46 @@ pub fn decode_utf16be(raw: &[u8]) -> String {
 /// Returns `true` if all code units were ASCII, `false` if any non-ASCII unit was encountered.
 #[inline]
 fn try_narrow_utf16le_ascii(slice: &[u8], out: &mut Vec<u8>) -> bool {
-    #[cfg(target_arch = "x86_64")]
+    #[cfg(all(
+        target_arch = "x86_64",
+        target_feature = "avx512bw",
+        target_feature = "avx512vl"
+    ))]
     {
+        // SAFETY: AVX-512BW+VL enabled at compile time.
+        unsafe { narrow_utf16le_ascii_avx512(slice, out) }
+    }
+
+    #[cfg(all(
+        target_arch = "x86_64",
+        not(all(target_feature = "avx512bw", target_feature = "avx512vl")),
+        target_feature = "avx2"
+    ))]
+    {
+        if slice.len() >= 64
+            && is_x86_feature_detected!("avx512bw")
+            && is_x86_feature_detected!("avx512vl")
+        {
+            // SAFETY: AVX-512BW+VL verified at runtime.
+            return unsafe { narrow_utf16le_ascii_avx512(slice, out) };
+        }
+        // SAFETY: AVX2 enabled at compile time.
+        unsafe { narrow_utf16le_ascii_avx2(slice, out) }
+    }
+
+    #[cfg(all(
+        target_arch = "x86_64",
+        not(all(target_feature = "avx512bw", target_feature = "avx512vl")),
+        not(target_feature = "avx2")
+    ))]
+    {
+        if slice.len() >= 64
+            && is_x86_feature_detected!("avx512bw")
+            && is_x86_feature_detected!("avx512vl")
+        {
+            // SAFETY: AVX-512BW+VL verified at runtime.
+            return unsafe { narrow_utf16le_ascii_avx512(slice, out) };
+        }
         if is_x86_feature_detected!("avx2") {
             // SAFETY: AVX2 availability verified at runtime.
             return unsafe { narrow_utf16le_ascii_avx2(slice, out) };
@@ -441,6 +533,34 @@ unsafe fn narrow_utf16le_ascii_sse2(slice: &[u8], out: &mut Vec<u8>) -> bool {
     unsafe { out.set_len(base_len + written) };
     let _ = &mut dst;
     narrow_utf16le_ascii_scalar(&slice[i..], out)
+}
+
+#[cfg(target_arch = "x86_64")]
+#[target_feature(enable = "avx512bw,avx512vl")]
+unsafe fn narrow_utf16le_ascii_avx512(slice: &[u8], out: &mut Vec<u8>) -> bool {
+    use std::arch::x86_64::*;
+    let non_ascii_mask = _mm512_set1_epi16(0xFF80u16 as i16);
+    let ptr = slice.as_ptr();
+    let len = slice.len();
+    let mut i = 0usize;
+    let base_len = out.len();
+    out.reserve(len / 2);
+    let dst = unsafe { out.as_mut_ptr().add(base_len) };
+    let mut written = 0usize;
+    while i + 64 <= len {
+        let v = unsafe { _mm512_loadu_si512(ptr.add(i) as *const __m512i) };
+        if _mm512_test_epi16_mask(v, non_ascii_mask) != 0 {
+            return false;
+        }
+        // Single-instruction 32x u16 -> 32x u8 narrowing!
+        let packed = _mm512_cvtepi16_epi8(v);
+        unsafe { _mm256_storeu_si256(dst.add(written) as *mut __m256i, packed) };
+        written += 32;
+        i += 64;
+    }
+    // SAFETY: `written` bytes were initialized inside the reserved buffer.
+    unsafe { out.set_len(base_len + written) };
+    unsafe { narrow_utf16le_ascii_avx2(&slice[i..], out) }
 }
 
 #[cfg(target_arch = "x86_64")]

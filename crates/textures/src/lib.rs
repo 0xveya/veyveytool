@@ -135,6 +135,29 @@ unsafe fn swizzle_bgra_to_rgba_ssse3(src: &[u8], dst: &mut [u8]) {
 }
 
 #[cfg(target_arch = "x86_64")]
+#[target_feature(enable = "avx512bw,avx512vl")]
+unsafe fn swizzle_bgra_to_rgba_avx512(src: &[u8], dst: &mut [u8]) {
+    use std::arch::x86_64::*;
+    let lane = [2i8, 1, 0, 3, 6, 5, 4, 7, 10, 9, 8, 11, 14, 13, 12, 15];
+    let mut full = [0i8; 64];
+    for c in 0..4 {
+        full[c * 16..(c + 1) * 16].copy_from_slice(&lane);
+    }
+    let mask = unsafe { _mm512_loadu_si512(full.as_ptr() as *const __m512i) };
+    let len = src.len().min(dst.len()) & !3;
+    let sptr = src.as_ptr();
+    let dptr = dst.as_mut_ptr();
+    let mut i = 0usize;
+    while i + 64 <= len {
+        let v = unsafe { _mm512_loadu_si512(sptr.add(i) as *const __m512i) };
+        let s = _mm512_shuffle_epi8(v, mask);
+        unsafe { _mm512_storeu_si512(dptr.add(i) as *mut __m512i, s) };
+        i += 64;
+    }
+    unsafe { swizzle_bgra_to_rgba_avx2(&src[i..len], &mut dst[i..len]) };
+}
+
+#[cfg(target_arch = "x86_64")]
 #[target_feature(enable = "avx2")]
 unsafe fn swizzle_bgra_to_rgba_avx2(src: &[u8], dst: &mut [u8]) {
     use std::arch::x86_64::*;
@@ -157,8 +180,48 @@ unsafe fn swizzle_bgra_to_rgba_avx2(src: &[u8], dst: &mut [u8]) {
 
 #[inline]
 fn swizzle_bgra_to_rgba(src: &[u8], dst: &mut [u8]) {
-    #[cfg(target_arch = "x86_64")]
+    #[cfg(all(
+        target_arch = "x86_64",
+        target_feature = "avx512bw",
+        target_feature = "avx512vl"
+    ))]
     {
+        // SAFETY: AVX-512BW+VL enabled at compile time.
+        unsafe { swizzle_bgra_to_rgba_avx512(src, dst) };
+        return;
+    }
+    #[cfg(all(
+        target_arch = "x86_64",
+        not(all(target_feature = "avx512bw", target_feature = "avx512vl")),
+        target_feature = "avx2"
+    ))]
+    {
+        if src.len() >= 64
+            && is_x86_feature_detected!("avx512bw")
+            && is_x86_feature_detected!("avx512vl")
+        {
+            // SAFETY: AVX-512BW+VL verified at runtime.
+            unsafe { swizzle_bgra_to_rgba_avx512(src, dst) };
+            return;
+        }
+        // SAFETY: AVX2 enabled at compile time.
+        unsafe { swizzle_bgra_to_rgba_avx2(src, dst) };
+        return;
+    }
+    #[cfg(all(
+        target_arch = "x86_64",
+        not(all(target_feature = "avx512bw", target_feature = "avx512vl")),
+        not(target_feature = "avx2")
+    ))]
+    {
+        if src.len() >= 64
+            && is_x86_feature_detected!("avx512bw")
+            && is_x86_feature_detected!("avx512vl")
+        {
+            // SAFETY: AVX-512BW+VL verified at runtime.
+            unsafe { swizzle_bgra_to_rgba_avx512(src, dst) };
+            return;
+        }
         if is_x86_feature_detected!("avx2") {
             // SAFETY: AVX2 availability verified at runtime.
             unsafe { swizzle_bgra_to_rgba_avx2(src, dst) };
@@ -170,6 +233,13 @@ fn swizzle_bgra_to_rgba(src: &[u8], dst: &mut [u8]) {
             return;
         }
     }
+    #[cfg(not(all(
+        target_arch = "x86_64",
+        any(
+            all(target_feature = "avx512bw", target_feature = "avx512vl"),
+            target_feature = "avx2"
+        )
+    )))]
     swizzle_bgra_to_rgba_scalar(src, dst);
 }
 

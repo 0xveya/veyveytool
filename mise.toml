@@ -13,6 +13,16 @@ run = "cargo clippy --locked --all-targets -- -D warnings"
 [tasks.build]
 run = "cargo build --locked"
 
+[tasks."build:native"]
+description = "Build release binary tuned for this CPU's compile-time SIMD tier (AVX-512 / AVX2+FMA / BMI2+ADX)"
+env = { RUSTFLAGS = "-C target-cpu=native" }
+run = "cargo build --release --locked"
+
+[tasks."test:native"]
+description = "Test format/crypto crates compiled with native SIMD target features"
+env = { RUSTFLAGS = "-C target-cpu=native" }
+run = "cargo test --locked -p veyveytool-formats -p veyveytool-unpacker -p veyveytool-params -p veyveytool-flver -p veyveytool-textures -p veyveytool-havok -p veyveytool-morpheme"
+
 [tasks."check:core"]
 run = "cargo check --locked -p veyveytool-core"
 

@@ -242,6 +242,27 @@ unsafe fn xor_in_place_sse2(dst: &mut [u8], src: &[u8]) {
 }
 
 #[cfg(target_arch = "x86_64")]
+#[target_feature(enable = "avx512f")]
+unsafe fn xor_in_place_avx512(dst: &mut [u8], src: &[u8]) {
+    use std::arch::x86_64::*;
+    let len = dst.len();
+    let dptr = dst.as_mut_ptr();
+    let sptr = src.as_ptr();
+    let mut i = 0usize;
+    while i + 64 <= len {
+        // SAFETY: `i + 64 <= len` and both slices have length `len`.
+        unsafe {
+            let a = _mm512_loadu_si512(dptr.add(i) as *const __m512i);
+            let b = _mm512_loadu_si512(sptr.add(i) as *const __m512i);
+            _mm512_storeu_si512(dptr.add(i) as *mut __m512i, _mm512_xor_si512(a, b));
+        }
+        i += 64;
+    }
+    // SAFETY: AVX-512F implies AVX2 on x86_64, but fall through cleanly via SSE2 tail.
+    unsafe { xor_in_place_sse2(&mut dst[i..], &src[i..]) };
+}
+
+#[cfg(all(target_arch = "x86_64", not(target_feature = "avx512f")))]
 #[target_feature(enable = "avx2")]
 unsafe fn xor_in_place_avx2(dst: &mut [u8], src: &[u8]) {
     use std::arch::x86_64::*;
@@ -269,13 +290,45 @@ fn decrypt_cbc_chunk(cipher: &Aes256, ct: &[u8], prev_ct: &[u8], out: &mut [u8])
     debug_assert_eq!(ct.len(), prev_ct.len());
     debug_assert!(ct.len().is_multiple_of(16));
 
-    #[cfg(target_arch = "x86_64")]
+    #[cfg(all(target_arch = "x86_64", not(target_feature = "avx512f")))]
+    let has_avx512 = is_x86_feature_detected!("avx512f");
+    #[cfg(all(
+        target_arch = "x86_64",
+        not(target_feature = "avx512f"),
+        not(target_feature = "avx2")
+    ))]
     let has_avx2 = is_x86_feature_detected!("avx2");
 
     let xor_chunk = |dst: &mut [u8], src: &[u8]| {
-        #[cfg(target_arch = "x86_64")]
+        #[cfg(all(target_arch = "x86_64", target_feature = "avx512f"))]
         {
-            if has_avx2 {
+            // SAFETY: AVX-512F enabled at compile time.
+            unsafe { xor_in_place_avx512(dst, src) };
+        }
+        #[cfg(all(
+            target_arch = "x86_64",
+            not(target_feature = "avx512f"),
+            target_feature = "avx2"
+        ))]
+        {
+            if has_avx512 {
+                // SAFETY: AVX-512F verified at runtime.
+                unsafe { xor_in_place_avx512(dst, src) };
+            } else {
+                // SAFETY: AVX2 enabled at compile time.
+                unsafe { xor_in_place_avx2(dst, src) };
+            }
+        }
+        #[cfg(all(
+            target_arch = "x86_64",
+            not(target_feature = "avx512f"),
+            not(target_feature = "avx2")
+        ))]
+        {
+            if has_avx512 {
+                // SAFETY: AVX-512F verified at runtime.
+                unsafe { xor_in_place_avx512(dst, src) };
+            } else if has_avx2 {
                 // SAFETY: AVX2 availability verified above.
                 unsafe { xor_in_place_avx2(dst, src) };
             } else {

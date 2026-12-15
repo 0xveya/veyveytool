@@ -257,7 +257,24 @@ fn decode_quats_bulk(raw: &[u8], count: usize, q: u8, out: &mut Vec<Vec4>) -> Re
 }
 
 fn decode_threecomp40_slice(raw: &[u8], dst: &mut [Vec4]) {
-    #[cfg(target_arch = "x86_64")]
+    #[cfg(all(target_arch = "x86_64", target_feature = "avx2"))]
+    {
+        if dst.len() >= 8 {
+            // SAFETY: AVX2 enabled at compile time; `raw.len() >= dst.len() * 5`.
+            unsafe {
+                decode_threecomp40_avx2(raw, dst);
+            }
+            return;
+        }
+        if dst.len() >= 4 {
+            // SAFETY: SSE2 is baseline on x86_64; `raw.len() >= dst.len() * 5`.
+            unsafe {
+                decode_threecomp40_sse2(raw, dst);
+            }
+            return;
+        }
+    }
+    #[cfg(all(target_arch = "x86_64", not(target_feature = "avx2")))]
     {
         if dst.len() >= 8 && is_x86_feature_detected!("avx2") {
             // SAFETY: AVX2 support verified at runtime; `raw.len() >= dst.len() * 5`.
@@ -285,7 +302,24 @@ fn decode_threecomp40_scalar(raw: &[u8], dst: &mut [Vec4]) {
 }
 
 fn decode_threecomp48_slice(raw: &[u8], dst: &mut [Vec4]) {
-    #[cfg(target_arch = "x86_64")]
+    #[cfg(all(target_arch = "x86_64", target_feature = "avx2"))]
+    {
+        if dst.len() >= 8 {
+            // SAFETY: AVX2 enabled at compile time; `raw.len() >= dst.len() * 6`.
+            unsafe {
+                decode_threecomp48_avx2(raw, dst);
+            }
+            return;
+        }
+        if dst.len() >= 4 {
+            // SAFETY: SSE2 is baseline on x86_64; `raw.len() >= dst.len() * 6`.
+            unsafe {
+                decode_threecomp48_sse2(raw, dst);
+            }
+            return;
+        }
+    }
+    #[cfg(all(target_arch = "x86_64", not(target_feature = "avx2")))]
     {
         if dst.len() >= 8 && is_x86_feature_detected!("avx2") {
             // SAFETY: AVX2 support verified at runtime; `raw.len() >= dst.len() * 6`.

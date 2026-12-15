@@ -73,6 +73,21 @@ pub struct Flver {
     pub bounds: (Vec3, Vec3),
 }
 
+/// Lightweight geometry-only mesh for fast 3D environment / map rendering.
+/// Skips bones, skin weights, UVs, materials, and texture string decoding.
+#[derive(Clone, Debug, Default)]
+pub struct StaticMesh {
+    pub positions: Vec<[f32; 3]>,
+    pub triangles: Vec<[u32; 3]>,
+}
+
+/// Geometry-only FLVER parse result (positions + triangles + AABB).
+#[derive(Clone, Debug, Default)]
+pub struct StaticFlver {
+    pub bounds: (Vec3, Vec3),
+    pub meshes: Vec<StaticMesh>,
+}
+
 #[inline(always)]
 fn vec3(r: &Reader, at: usize) -> Result<Vec3> {
     Ok(Vec3::new(
@@ -821,6 +836,88 @@ unsafe fn decode_tris_strip_u16_avx2(
     }
 }
 
+#[cfg(target_arch = "x86_64")]
+#[target_feature(enable = "avx512f")]
+unsafe fn decode_tris_list_u16_avx512(
+    idx_bytes: &[u8],
+    idx_count: usize,
+    vert_count: usize,
+    triangles: &mut Vec<[u32; 3]>,
+) {
+    use std::arch::x86_64::*;
+    let tri_total = idx_count / 3;
+    let ptr = idx_bytes.as_ptr();
+    let mut t = 0usize;
+    if vert_count > 0xFFFF {
+        let bulk = tri_total & !15;
+        let base_len = triangles.len();
+        triangles.reserve(bulk);
+        let mut dst = unsafe { triangles.as_mut_ptr().add(base_len) as *mut u32 };
+        // 16 triangles = 48 u16 indices = 96 bytes = 3 x 16-wide u16->u32 widens!
+        while t + 16 <= tri_total {
+            let p = unsafe { ptr.add(t * 6) };
+            let a = _mm512_cvtepu16_epi32(unsafe { _mm256_loadu_si256(p as *const __m256i) });
+            let b =
+                _mm512_cvtepu16_epi32(unsafe { _mm256_loadu_si256(p.add(32) as *const __m256i) });
+            let c =
+                _mm512_cvtepu16_epi32(unsafe { _mm256_loadu_si256(p.add(64) as *const __m256i) });
+            unsafe {
+                _mm512_storeu_si512(dst as *mut __m512i, a);
+                _mm512_storeu_si512(dst.add(16) as *mut __m512i, b);
+                _mm512_storeu_si512(dst.add(32) as *mut __m512i, c);
+                dst = dst.add(48);
+            }
+            t += 16;
+        }
+        // SAFETY: `bulk` initialized `[u32; 3]` elements were written into reserved capacity.
+        unsafe { triangles.set_len(base_len + bulk) };
+    } else if vert_count > 0 {
+        let limit = _mm512_set1_epi32(vert_count as i32);
+        while t + 16 <= tri_total {
+            let p = unsafe { ptr.add(t * 6) };
+            let a = _mm512_cvtepu16_epi32(unsafe { _mm256_loadu_si256(p as *const __m256i) });
+            let b =
+                _mm512_cvtepu16_epi32(unsafe { _mm256_loadu_si256(p.add(32) as *const __m256i) });
+            let c =
+                _mm512_cvtepu16_epi32(unsafe { _mm256_loadu_si256(p.add(64) as *const __m256i) });
+            let ok = _mm512_cmpgt_epi32_mask(limit, a)
+                & _mm512_cmpgt_epi32_mask(limit, b)
+                & _mm512_cmpgt_epi32_mask(limit, c);
+            if ok == 0xFFFF {
+                let len = triangles.len();
+                triangles.reserve(16);
+                let dst = unsafe { triangles.as_mut_ptr().add(len) as *mut u32 };
+                unsafe {
+                    _mm512_storeu_si512(dst as *mut __m512i, a);
+                    _mm512_storeu_si512(dst.add(16) as *mut __m512i, b);
+                    _mm512_storeu_si512(dst.add(32) as *mut __m512i, c);
+                    triangles.set_len(len + 16);
+                }
+            } else {
+                for k in 0..16 {
+                    let off = (t + k) * 6;
+                    let i0 = read_u16_le(idx_bytes, off) as u32;
+                    let i1 = read_u16_le(idx_bytes, off + 2) as u32;
+                    let i2 = read_u16_le(idx_bytes, off + 4) as u32;
+                    if (i0 as usize) < vert_count
+                        && (i1 as usize) < vert_count
+                        && (i2 as usize) < vert_count
+                    {
+                        triangles.push([i0, i1, i2]);
+                    }
+                }
+            }
+            t += 16;
+        }
+    }
+    if t < tri_total {
+        let rem_idx = idx_count - t * 3;
+        unsafe {
+            decode_tris_list_u16_avx2(&idx_bytes[t * 6..], rem_idx, vert_count, triangles);
+        }
+    }
+}
+
 fn decode_triangles(
     idx_bytes: &[u8],
     idx_count: usize,
@@ -832,7 +929,15 @@ fn decode_triangles(
         16 => {
             if strip {
                 let mut triangles = Vec::with_capacity(idx_count.saturating_sub(2));
-                #[cfg(target_arch = "x86_64")]
+                #[cfg(all(target_arch = "x86_64", target_feature = "avx2"))]
+                {
+                    // SAFETY: AVX2 enabled at compile time.
+                    unsafe {
+                        decode_tris_strip_u16_avx2(idx_bytes, idx_count, vert_count, &mut triangles)
+                    };
+                    return triangles;
+                }
+                #[cfg(all(target_arch = "x86_64", not(target_feature = "avx2")))]
                 if is_x86_feature_detected!("avx2") {
                     // SAFETY: AVX2 verified at runtime; `idx_bytes.len() >= idx_count * 2`.
                     unsafe {
@@ -840,56 +945,125 @@ fn decode_triangles(
                     };
                     return triangles;
                 }
-                if idx_count >= 3 {
-                    let restart = vert_count < 0xFFFF;
-                    let mut i0 = read_u16_le(idx_bytes, 0) as u32;
-                    let mut i1 = read_u16_le(idx_bytes, 2) as u32;
-                    let mut flip = false;
-                    for idx in 2..idx_count {
-                        let i2 = read_u16_le(idx_bytes, idx * 2) as u32;
-                        if restart && (i0 == 0xFFFF || i1 == 0xFFFF || i2 == 0xFFFF) {
-                            flip = false;
-                        } else {
-                            if i0 != i1
-                                && i1 != i2
-                                && i0 != i2
-                                && (i0 as usize) < vert_count
-                                && (i1 as usize) < vert_count
-                                && (i2 as usize) < vert_count
-                            {
-                                triangles.push(if flip { [i2, i1, i0] } else { [i0, i1, i2] });
+                #[cfg(not(all(target_arch = "x86_64", target_feature = "avx2")))]
+                {
+                    if idx_count >= 3 {
+                        let restart = vert_count < 0xFFFF;
+                        let mut i0 = read_u16_le(idx_bytes, 0) as u32;
+                        let mut i1 = read_u16_le(idx_bytes, 2) as u32;
+                        let mut flip = false;
+                        for idx in 2..idx_count {
+                            let i2 = read_u16_le(idx_bytes, idx * 2) as u32;
+                            if restart && (i0 == 0xFFFF || i1 == 0xFFFF || i2 == 0xFFFF) {
+                                flip = false;
+                            } else {
+                                if i0 != i1
+                                    && i1 != i2
+                                    && i0 != i2
+                                    && (i0 as usize) < vert_count
+                                    && (i1 as usize) < vert_count
+                                    && (i2 as usize) < vert_count
+                                {
+                                    triangles.push(if flip { [i2, i1, i0] } else { [i0, i1, i2] });
+                                }
+                                flip = !flip;
                             }
-                            flip = !flip;
+                            i0 = i1;
+                            i1 = i2;
                         }
-                        i0 = i1;
-                        i1 = i2;
                     }
+                    triangles
                 }
-                triangles
             } else {
                 let tri_total = idx_count / 3;
                 let mut triangles = Vec::with_capacity(tri_total);
-                #[cfg(target_arch = "x86_64")]
-                if is_x86_feature_detected!("avx2") {
-                    // SAFETY: AVX2 verified at runtime; `idx_bytes.len() >= idx_count * 2`.
+                #[cfg(all(target_arch = "x86_64", target_feature = "avx512f"))]
+                {
+                    // SAFETY: AVX-512F enabled at compile time.
+                    unsafe {
+                        decode_tris_list_u16_avx512(
+                            idx_bytes,
+                            idx_count,
+                            vert_count,
+                            &mut triangles,
+                        )
+                    };
+                    return triangles;
+                }
+                #[cfg(all(
+                    target_arch = "x86_64",
+                    not(target_feature = "avx512f"),
+                    target_feature = "avx2"
+                ))]
+                {
+                    if tri_total >= 16 && is_x86_feature_detected!("avx512f") {
+                        // SAFETY: AVX-512F verified at runtime.
+                        unsafe {
+                            decode_tris_list_u16_avx512(
+                                idx_bytes,
+                                idx_count,
+                                vert_count,
+                                &mut triangles,
+                            )
+                        };
+                        return triangles;
+                    }
+                    // SAFETY: AVX2 enabled at compile time.
                     unsafe {
                         decode_tris_list_u16_avx2(idx_bytes, idx_count, vert_count, &mut triangles)
                     };
                     return triangles;
                 }
-                for t in 0..tri_total {
-                    let off = t * 6;
-                    let i0 = read_u16_le(idx_bytes, off) as u32;
-                    let i1 = read_u16_le(idx_bytes, off + 2) as u32;
-                    let i2 = read_u16_le(idx_bytes, off + 4) as u32;
-                    if (i0 as usize) < vert_count
-                        && (i1 as usize) < vert_count
-                        && (i2 as usize) < vert_count
-                    {
-                        triangles.push([i0, i1, i2]);
+                #[cfg(all(
+                    target_arch = "x86_64",
+                    not(target_feature = "avx512f"),
+                    not(target_feature = "avx2")
+                ))]
+                {
+                    if tri_total >= 16 && is_x86_feature_detected!("avx512f") {
+                        // SAFETY: AVX-512F verified at runtime.
+                        unsafe {
+                            decode_tris_list_u16_avx512(
+                                idx_bytes,
+                                idx_count,
+                                vert_count,
+                                &mut triangles,
+                            )
+                        };
+                        return triangles;
+                    }
+                    if is_x86_feature_detected!("avx2") {
+                        // SAFETY: AVX2 verified at runtime; `idx_bytes.len() >= idx_count * 2`.
+                        unsafe {
+                            decode_tris_list_u16_avx2(
+                                idx_bytes,
+                                idx_count,
+                                vert_count,
+                                &mut triangles,
+                            )
+                        };
+                        return triangles;
                     }
                 }
-                triangles
+                #[cfg(not(all(
+                    target_arch = "x86_64",
+                    any(target_feature = "avx512f", target_feature = "avx2")
+                )))]
+                {
+                    for t in 0..tri_total {
+                        let off = t * 6;
+                        let i0 = read_u16_le(idx_bytes, off) as u32;
+                        let i1 = read_u16_le(idx_bytes, off + 2) as u32;
+                        let i2 = read_u16_le(idx_bytes, off + 4) as u32;
+                        if (i0 as usize) < vert_count
+                            && (i1 as usize) < vert_count
+                            && (i2 as usize) < vert_count
+                        {
+                            triangles.push([i0, i1, i2]);
+                        }
+                    }
+                    triangles
+                }
             }
         }
         32 => {
@@ -950,6 +1124,257 @@ impl Flver {
 
     pub fn parse(data: &[u8]) -> Result<Self> {
         Self::parse_within(data, MAX_DECODED_ITEMS)
+    }
+
+    /// Ultra-fast geometry-only FLVER parser for 3D map/environment rendering.
+    /// Skips dummies, materials, bones, textures, UVs, and skin weights; only
+    /// decodes vertex positions and triangles (picking the lowest-detail LOD
+    /// face set when `lowest_lod` is true, or LOD0 otherwise).
+    pub fn parse_geometry_only(data: &[u8], lowest_lod: bool) -> Result<StaticFlver> {
+        ensure!(Self::is(data), "not a FLVER file");
+        ensure!(
+            data.len() >= 0x80,
+            "FLVER header is truncated ({} bytes)",
+            data.len()
+        );
+        ensure!(&data[6..8] == b"L\0", "big-endian FLVERs are not supported");
+        let r = Reader::new(data);
+        let version = r.u32_at(0x08)?;
+        ensure!(
+            version >= 0x20000,
+            "only FLVER2 models are supported (got {version:#x})"
+        );
+        let data_offset = r.u32_at(0x0C)? as usize;
+        let dummies_n = r.u32_at(0x14)? as usize;
+        let materials_n = r.u32_at(0x18)? as usize;
+        let bones_n = r.u32_at(0x1C)? as usize;
+        let meshes_n = r.u32_at(0x20)? as usize;
+        let buffers_n = r.u32_at(0x24)? as usize;
+        let bounds = (vec3(&r, 0x28)?, vec3(&r, 0x34)?);
+        let header_index_size = r.u8_at(0x48)? as u32;
+        let face_sets_n = r.u32_at(0x50)? as usize;
+        let layouts_n = r.u32_at(0x54)? as usize;
+
+        scratch_parser(|arena| {
+            let mut budget = Budget(MAX_DECODED_ITEMS);
+            // Skip dummies (0x40), materials (0x20), bones (0x80) without touching them.
+            let mut at = 0x80usize;
+            r.table(at, dummies_n, 0x40)?;
+            at += dummies_n * 0x40;
+            r.table(at, materials_n, 0x20)?;
+            at += materials_n * 0x20;
+            r.table(at, bones_n, 0x80)?;
+            at += bones_n * 0x80;
+
+            struct RawMesh {
+                fs_offset: usize,
+                fs_count: usize,
+                vb_offset: usize,
+                vb_count: usize,
+            }
+            let mut raw = arena.vec_with_capacity(r.table(at, meshes_n, 0x30)?);
+            for _ in 0..meshes_n {
+                let fs_count = r.u32_at(at + 0x20)? as usize;
+                let fs_offset = r.u32_at(at + 0x24)? as usize;
+                let vb_count = r.u32_at(at + 0x28)? as usize;
+                let vb_offset = r.u32_at(at + 0x2C)? as usize;
+                budget.take(r.table(fs_offset, fs_count, 4)?)?;
+                budget.take(r.table(vb_offset, vb_count, 4)?)?;
+                raw.push(RawMesh {
+                    fs_offset,
+                    fs_count,
+                    vb_offset,
+                    vb_count,
+                });
+                at += 0x30;
+            }
+            struct FaceSet {
+                flags: u32,
+                strip: bool,
+                count: usize,
+                offset: usize,
+                index_size: u32,
+            }
+            let fs_len = if version > 0x20005 { 0x20 } else { 0x10 };
+            let mut face_sets = arena.vec_with_capacity(r.table(at, face_sets_n, fs_len)?);
+            for _ in 0..face_sets_n {
+                let mut index_size = if version > 0x20005 {
+                    r.u32_at(at + 0x18)?
+                } else {
+                    0
+                };
+                if index_size == 0 {
+                    index_size = header_index_size;
+                }
+                face_sets.push(FaceSet {
+                    flags: r.u32_at(at)?,
+                    strip: r.u8_at(at + 4)? != 0,
+                    count: r.u32_at(at + 8)? as usize,
+                    offset: r.u32_at(at + 0x0C)? as usize,
+                    index_size,
+                });
+                at += fs_len;
+            }
+            struct Buffer {
+                layout: usize,
+                size: usize,
+                count: usize,
+                offset: usize,
+            }
+            let mut buffers = arena.vec_with_capacity(r.table(at, buffers_n, 0x20)?);
+            for index in 0..buffers_n {
+                let buffer = Buffer {
+                    layout: r.u32_at(at + 4)? as usize,
+                    size: r.u32_at(at + 8)? as usize,
+                    count: r.u32_at(at + 0x0C)? as usize,
+                    offset: r.u32_at(at + 0x1C)? as usize,
+                };
+                ensure!(
+                    buffer.count == 0 || buffer.size > 0,
+                    "vertex buffer {index} has {} vertices of 0 bytes",
+                    buffer.count
+                );
+                r.table(
+                    data_offset.saturating_add(buffer.offset),
+                    buffer.count,
+                    buffer.size,
+                )?;
+                buffers.push(buffer);
+                at += 0x20;
+            }
+            // Find position byte offset for each layout (semantic == 0, kind 0x02 or 0x03).
+            let mut layout_pos_off = arena.vec_with_capacity(r.table(at, layouts_n, 0x10)?);
+            for _ in 0..layouts_n {
+                let n = r.u32_at(at)? as usize;
+                let off = r.u32_at(at + 0x0C)? as usize;
+                budget.take(r.table(off, n, 0x14)?)?;
+                let mut byte_off = 0usize;
+                let mut found: Option<usize> = None;
+                for i in 0..n {
+                    let m = off + i * 0x14;
+                    let kind = read_u32_le(data, m + 8);
+                    let semantic = read_u32_le(data, m + 0x0C);
+                    if semantic == 0 && matches!(kind, 0x02 | 0x03) && found.is_none() {
+                        found = Some(byte_off);
+                    }
+                    byte_off += member_size(kind);
+                }
+                layout_pos_off.push(found);
+                at += 0x10;
+            }
+            for (index, face_set) in face_sets.iter().enumerate() {
+                if let 16 | 32 = face_set.index_size {
+                    r.table(
+                        data_offset.saturating_add(face_set.offset),
+                        face_set.count,
+                        face_set.index_size as usize / 8,
+                    )
+                    .with_context(|| format!("face set {index}"))?;
+                }
+            }
+
+            let mut decoded_vertices = 0usize;
+            let mut meshes = Vec::with_capacity(raw.len());
+            for m in raw {
+                // Find the vertex buffer holding positions (almost always vb 0).
+                let mut pos_buf: Option<(&Buffer, usize)> = None;
+                for k in 0..m.vb_count {
+                    let b = read_i32_le(data, m.vb_offset + k * 4) as usize;
+                    if let Some(buf) = buffers.get(b)
+                        && let Some(Some(poff)) = layout_pos_off.get(buf.layout)
+                        && *poff + 12 <= buf.size
+                    {
+                        pos_buf = Some((buf, *poff));
+                        break;
+                    }
+                }
+                let Some((buf, poff)) = pos_buf else {
+                    continue;
+                };
+                let count = buf.count;
+                if count == 0 {
+                    continue;
+                }
+                decoded_vertices = decoded_vertices.saturating_add(count);
+                ensure!(
+                    decoded_vertices <= MAX_VERTICES,
+                    "meshes decode more than {MAX_VERTICES} vertices"
+                );
+                budget.take(count)?;
+
+                // Select face set: lowest-detail non-motion-blur LOD when `lowest_lod`, else LOD0.
+                let mut chosen: Option<&FaceSet> = None;
+                let mut best_lod: u32 = 0;
+                for k in 0..m.fs_count {
+                    let idx = read_i32_le(data, m.fs_offset + k * 4) as usize;
+                    let Some(f) = face_sets.get(idx) else {
+                        continue;
+                    };
+                    if f.count < 3 {
+                        continue;
+                    }
+                    if lowest_lod {
+                        // Skip motion-blur face sets (bit 31 / 0x8000_0000); prefer highest LOD bits (1 or 2).
+                        let lod = f.flags & 0x3;
+                        if (f.flags & 0x8000_0000) == 0 && (chosen.is_none() || lod > best_lod) {
+                            chosen = Some(f);
+                            best_lod = lod;
+                        }
+                    } else {
+                        if chosen.is_none() {
+                            chosen = Some(f);
+                        }
+                        if f.flags == 0 {
+                            chosen = Some(f);
+                            break;
+                        }
+                    }
+                }
+                let Some(fs) = chosen else {
+                    continue;
+                };
+                budget.take(fs.count)?;
+                let base = data_offset + fs.offset;
+                let triangles = match fs.index_size {
+                    16 => decode_triangles(
+                        &data[base..base + fs.count * 2],
+                        fs.count,
+                        16,
+                        fs.strip,
+                        count,
+                    ),
+                    32 => decode_triangles(
+                        &data[base..base + fs.count * 4],
+                        fs.count,
+                        32,
+                        fs.strip,
+                        count,
+                    ),
+                    _ => Vec::new(),
+                };
+                if triangles.is_empty() {
+                    continue;
+                }
+
+                // Tight position extraction directly into `[f32; 3]`.
+                let mut positions = Vec::with_capacity(count);
+                let stride = buf.size;
+                let mut p = data_offset + buf.offset + poff;
+                for _ in 0..count {
+                    positions.push([
+                        read_f32_le(data, p),
+                        read_f32_le(data, p + 4),
+                        read_f32_le(data, p + 8),
+                    ]);
+                    p += stride;
+                }
+                meshes.push(StaticMesh {
+                    positions,
+                    triangles,
+                });
+            }
+            Ok(StaticFlver { bounds, meshes })
+        })
     }
 
     fn parse_within(data: &[u8], items: usize) -> Result<Self> {

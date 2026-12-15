@@ -385,6 +385,60 @@ mod simd_x86 {
     use std::arch::x86_64::*;
     use veyveytool_havok::Transform;
 
+    #[target_feature(enable = "avx512f")]
+    pub(super) unsafe fn apply_dyn_trans_avx512(
+        frame_bytes: &[u8],
+        t: &DynTransTables,
+        pose: &mut [Transform],
+    ) {
+        let mask11 = _mm512_set1_epi32(0x7FF);
+        let mask10 = _mm512_set1_epi32(0x3FF);
+        let len = t.bone.len();
+        let mut i = 0usize;
+        while i + 16 <= len {
+            let s =
+                unsafe { _mm512_loadu_si512(frame_bytes.as_ptr().add(i * 4) as *const __m512i) };
+            let ix = _mm512_srli_epi32::<21>(s);
+            let iy = _mm512_and_si512(_mm512_srli_epi32::<10>(s), mask11);
+            let iz = _mm512_and_si512(s, mask10);
+
+            let fx = _mm512_cvtepi32_ps(ix);
+            let fy = _mm512_cvtepi32_ps(iy);
+            let fz = _mm512_cvtepi32_ps(iz);
+
+            let ex = unsafe { _mm512_loadu_ps(t.ext_x.as_ptr().add(i)) };
+            let ey = unsafe { _mm512_loadu_ps(t.ext_y.as_ptr().add(i)) };
+            let ez = unsafe { _mm512_loadu_ps(t.ext_z.as_ptr().add(i)) };
+            let mx = unsafe { _mm512_loadu_ps(t.eff_min_x.as_ptr().add(i)) };
+            let my = unsafe { _mm512_loadu_ps(t.eff_min_y.as_ptr().add(i)) };
+            let mz = unsafe { _mm512_loadu_ps(t.eff_min_z.as_ptr().add(i)) };
+
+            // 16 bones per iteration, bit-exact with scalar/SSE2/AVX2 IEEE-754 rounding.
+            let tx = _mm512_add_ps(_mm512_mul_ps(fx, ex), mx);
+            let ty = _mm512_add_ps(_mm512_mul_ps(fy, ey), my);
+            let tz = _mm512_add_ps(_mm512_mul_ps(fz, ez), mz);
+
+            let mut ox = [0.0f32; 16];
+            let mut oy = [0.0f32; 16];
+            let mut oz = [0.0f32; 16];
+            unsafe {
+                _mm512_storeu_ps(ox.as_mut_ptr(), tx);
+                _mm512_storeu_ps(oy.as_mut_ptr(), ty);
+                _mm512_storeu_ps(oz.as_mut_ptr(), tz);
+            }
+            for k in 0..16 {
+                let b = t.bone[i + k];
+                if b != u32::MAX {
+                    pose[b as usize].translation = Vec3::new(ox[k], oz[k], oy[k]);
+                }
+            }
+            i += 16;
+        }
+        if i < len {
+            unsafe { apply_dyn_trans_sse2(frame_bytes, t, i, pose) };
+        }
+    }
+
     #[target_feature(enable = "avx2")]
     pub(super) unsafe fn apply_dyn_trans_avx2(
         frame_bytes: &[u8],
@@ -711,8 +765,31 @@ mod simd_x86 {
 
 #[inline]
 fn apply_dyn_trans(frame_bytes: &[u8], t: &DynTransTables, pose: &mut [Transform], use_avx2: bool) {
-    #[cfg(target_arch = "x86_64")]
+    #[cfg(all(target_arch = "x86_64", target_feature = "avx512f"))]
     {
+        let _ = use_avx2;
+        if t.bone.len() >= 16 {
+            // SAFETY: AVX-512F enabled at compile time.
+            unsafe { simd_x86::apply_dyn_trans_avx512(frame_bytes, t, pose) };
+            return;
+        }
+        if t.bone.len() >= 8 {
+            // SAFETY: AVX-512F implies AVX2 on x86_64.
+            unsafe { simd_x86::apply_dyn_trans_avx2(frame_bytes, t, pose) };
+            return;
+        }
+        if t.bone.len() >= 4 {
+            unsafe { simd_x86::apply_dyn_trans_sse2(frame_bytes, t, 0, pose) };
+            return;
+        }
+    }
+    #[cfg(all(target_arch = "x86_64", not(target_feature = "avx512f")))]
+    {
+        if t.bone.len() >= 16 && is_x86_feature_detected!("avx512f") {
+            // SAFETY: AVX-512F verified at runtime.
+            unsafe { simd_x86::apply_dyn_trans_avx512(frame_bytes, t, pose) };
+            return;
+        }
         if use_avx2 && t.bone.len() >= 8 {
             // SAFETY: AVX2 availability checked by caller; `frame_bytes.len() >= t.bone.len() * 4`.
             unsafe { simd_x86::apply_dyn_trans_avx2(frame_bytes, t, pose) };
