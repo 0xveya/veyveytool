@@ -24,3 +24,9 @@ Reads Common_Battle_Activate tables, older scripts that roll and call
 their act functions directly (Dark Souls' Gwyn) and the oldest, which pick
 acts inline (`if fate <= Act01Per + Act02Per then <attacks>`, Sif). Examples:
 `fight <script.lua>`, `tree <luabnd> [file filter]`.
+
+## Credits
+
+Written with AI as part of [veyveytool](../../README.md#credits). Move-tree
+and act-odds verification drew inspiration from ElaDiDu's Radagon boss chart
+and builds on `veyveytool-luadec` and `veyveytool-esd`.

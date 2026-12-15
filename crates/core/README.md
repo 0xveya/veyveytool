@@ -55,3 +55,17 @@ Use `mise run check:core`, `mise run lint:core`, and `mise run test:core` from t
 workspace root. A fork can depend on this crate by path with
 `package = "veyveytool-core"`. Cargo fetches the pinned Gubtool dependencies
 over SSH; no sibling checkout is required.
+
+## Credits
+
+Written with AI as part of [veyveytool](../../README.md#credits). Game bindings,
+memory patterns, and practice-tool catalogs build on
+[gubtool](https://github.com/0xveya/gubtool-fork),
+[SilkySouls](https://github.com/306bobby/SilkySouls),
+[DSR-Gadget](https://github.com/JKAnderson/DSR-Gadget),
+[fromsoftware-rs](https://github.com/vswarte/fromsoftware-rs),
+[SoulSplitter](https://github.com/FrankvdStam/SoulSplitter),
+[TarnishedTool](https://github.com/0xveya/TarnishedTool),
+[bawa](https://github.com/0xveya/bawa), and map datasets derived from
+[Smithbox](https://github.com/vawser/Smithbox) and
+[noclip.website](https://noclip.website/).

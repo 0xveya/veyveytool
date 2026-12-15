@@ -59,3 +59,8 @@ let fired = r.event(Event {
 `cargo run -p veyveytool-controller --features listen --example watch -- "R1+R2"`
 prints what a controller sends and what it triggers. The desktop app uses this
 for controller hotkeys in Settings → Global hotkeys.
+
+## Credits
+
+Written with AI as part of [veyveytool](../../README.md#credits). Hardware
+gamepad polling uses [gilrs](https://gitlab.com/gilrs-project/gilrs).

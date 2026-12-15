@@ -1,13 +1,16 @@
 # veyveytool-luadec
 
-A Lua 5.0 decompiler for FromSoftware AI scripts (Dark Souls / Remastered,
-Dark Souls III, Elden Ring), written for this project with DSLuaDecompiler
-(MIT) as a reference.
+Lua 5.0 bytecode decompiler for FromSoftware AI scripts (Demon's Souls, Dark Souls / Remastered, Dark Souls III, Elden Ring) with control-flow graphs and pseudo-Lua reconstruction.
 
-Each function becomes a control-flow `Graph` of blocks with reconstructed
-statements (per-block symbolic execution; stripped scripts get `arg0…` and
-register names), structured into pseudo-Lua with post-dominator analysis and
-a goto fallback. Calls that queue attacks (`AddSubGoal(GOAL_…, life, 3000…)`,
-attack helpers and parameter tables) are collected as `Attack`s.
+## Features & performance
+
+- **Header-only fast scanning (`chunk::main_string_constants`):** skips lines, locals, upvalues, child functions, and bytecode to extract only top-level string constants during script indexing, plus bulk `u32` bytecode loading and SIMD ASCII/Shift-JIS string decoding.
+- **Precomputed instruction decoder (`op::Decoder`):** computes bitmasks and shifts once per chunk.
+- **Arena-backed symbolic decompilation & CFG structuring (`decompile`):** runs inside `veyveytool_arena::scratch_parser` with flat reusable register slots (replacing per-block `BTreeMap`s), zero-allocation stack `SmallSucc` for CFG edges, Cooper-Harvey-Kennedy O(E) flat-array immediate post-dominators (`ipdom`), fast-rejected attack extraction, and single-pass pseudo-Lua source emission.
 
 Examples: `luadec <script.lua>`, `luabnd <luabnd>`.
+
+## Credits
+
+Written with AI as part of [veyveytool](../../README.md#credits).
+- [DSLuaDecompiler](https://github.com/ElaDiDu/DSLuaDecompiler) (MIT, ElaDiDu) — reference for FromSoftware Lua 5.0 bytecode conventions (no code copied).

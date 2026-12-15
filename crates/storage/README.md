@@ -63,3 +63,9 @@ let mut notes = storage.notes()?;
 notes.notes[0].body.push_str("\nRoll left");
 storage.save_notes(&notes)?;
 ```
+
+## Credits
+
+Written with AI as part of [veyveytool](../../README.md#credits). Persistence is
+built on [SQLx](https://github.com/launchbadge/sqlx) and bundled
+[SQLite](https://www.sqlite.org/).

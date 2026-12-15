@@ -14,3 +14,9 @@ or on how a view prints the symbol.
 
 The inspector uses it for "Rename…" on any AI symbol in the flowcharts and
 code views; names travel with exported notes.
+
+## Credits
+
+Written with AI as part of [veyveytool](../../README.md#credits). ESD
+state-machine naming conventions (`x0`/`x1`, `f*`) follow
+[ESDLang](https://github.com/thefifthmatt/ESDLang).

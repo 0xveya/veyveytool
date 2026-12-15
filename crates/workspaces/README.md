@@ -24,3 +24,9 @@ Toolkit-independent building blocks for pane workspaces.
 
 The crate stores nothing itself; serialize `Workspaces<S>` wherever the
 application keeps its settings.
+
+## Credits
+
+Written with AI as part of [veyveytool](../../README.md#credits). Uses
+[serde](https://serde.rs/) and [flate2](https://github.com/rust-lang/flate2-rs)
+for compact share codes.

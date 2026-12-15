@@ -32,3 +32,10 @@ On Windows, `listen(&combos)` installs one process-wide `WH_KEYBOARD_LL` hook
 binding indices; calling it again swaps the table, and dropping the returned
 `Listener` disables it. `from_keystroke` turns a toolkit key event into a
 combination for shortcut capture fields.
+
+## Credits
+
+Written with AI as part of [veyveytool](../../README.md#credits). Global hotkey
+UX and preset conventions were inspired by
+[SilkySouls](https://github.com/306bobby/SilkySouls) alongside upstream
+compositor/OS docs for niri, Hyprland, GNOME, KDE Plasma, and Win32.

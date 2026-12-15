@@ -1,22 +1,14 @@
 # veyveytool-sfx
 
-Plays an Elden Ring effect (`veyveytool-fxr`) at any moment, statelessly: for
-an age and a transform it returns the particles alive as `Sprite`s (center,
-size, rotation, HDR color, texture id, blend mode, sprite sheet frame, and a
-plane for flat ones).
+Stateless playback engine for Elden Ring effects ([`veyveytool-fxr`](../fxr/README.md)): given an age and a transform callback, returns all alive particles as textured `Sprite`s (center, size, rotation, HDR color, texture id, blend mode, sprite-sheet frame, and plane).
 
-- Emitters: one-time, periodic and equal-distance emission (capped per node),
-  delays, durations and a stop time (the TAE event's end), shapes and spread.
-- Movement: speed, acceleration and gravity integrated per particle,
-  node translation, spin and speed chained through parent nodes, attach modes
-  (follow the dummy poly or stay where emitted), node emitters copying whole
-  sub-effects.
-- Appearances: billboards, multi-texture billboards, point sprites, lines
-  and tracers stretched along their velocity, and point lights as soft glows.
-  Colors multiply the action's color properties, its modifiers and the RGB and
-  alpha multipliers.
+## Features & performance
 
-`resources` lists the textures and referenced effects an effect needs, so a
-loader can fetch everything up front. The 3D view and Copy GIF draw the
-sprites through `veyveytool-viewport` (on the GPU via `veyveytool-gpu`).
-Model particles and screen distortion are not drawn.
+- **Full effect playback:** one-time, periodic, and equal-distance emitters, delays/durations/stop times, shapes and spread, speed/acceleration/gravity, chained node translation/spin/speed, attach modes, node emitters, billboards, lines/tracers, and point-light glows.
+- **Near-zero per-frame allocations:** `play` runs inside a `veyveytool_arena::scratch_frame` arena for node action lists, transform chains, and emission timestamps, uses zero-copy `&[&Action]` references (no `Action::clone`), and eliminates all per-particle `format!` lookups.
+- **Pre-resolved node caches & O(1) physics:** resolves all property/field references once per node, hoists `space.at` out of the particle loop, uses an O(1) analytical closed-form fast path for constant movement properties, and evaluates particle color pipelines in `glam::Vec4` SIMD.
+
+## Credits
+
+Written with AI as part of [veyveytool](../../README.md#credits).
+- [`@cccode/fxr`](https://github.com/EvenTorset/fxr) (Unlicense, EvenTorset) — FXR action, emitter, movement, and appearance semantics.

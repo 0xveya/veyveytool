@@ -30,3 +30,8 @@ source checkout).
 
 Everything blocks (network, builds): call it off the UI thread. The desktop
 shows it in Settings → Updates.
+
+## Credits
+
+Written with AI as part of [veyveytool](../../README.md#credits). Uses `git`
+and Cargo (`--locked`) for provenance-verified source updates.

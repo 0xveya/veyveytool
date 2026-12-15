@@ -1,24 +1,20 @@
 # veyveytool-unpacker
 
-A cross-platform Rust port of nuxe (itself a fork of JKAnderson's Nuxe,
-GPL-3.0): reads the encrypted BHD5/BDT archives of DS1 PTDE, DS2/SotFS, DS3,
-Sekiro and Elden Ring without unpacking the game.
+A cross-platform Rust port of [nuxe](https://github.com/0xveya/Nuxe) for reading FromSoftware BHD5/BDT archives (DS1 PTDE, DS2/SotFS, DS3, Sekiro, Elden Ring) directly without unpacking the game.
 
-- RSA-decrypted headers, AES-128 payload ranges, 32/64-bit path hashes.
-- `GameFiles`: single-file reads by game path (`/chr/c2240.anibnd.dcx`) for
-  the inspector, `Archive` for raw entries, `unpack` for whole or filtered
-  extraction (parallel, cancellable through `Options::cancel`). Plain
-  copies stream through one reusable 1 MiB buffer per worker
-  (`Archive::copy_entry`, AES ranges decrypted per chunk on block edges);
-  `--decompress` and the inspector's `read` load an entry whole.
-- One checked writer for every output: `unpack::output_root` refuses a folder
-  inside the game folder before creating anything, and `unpack::write_file`
-  refuses symlink escapes and writes through a temporary file, so failures
-  and cancellation never leave partial files.
-- `cli`: `veyveytool unpack inspect|list|extract|unpack`; Ctrl+C stops
-  `unpack` after the files being written.
-- Keys and filename dictionaries come from BinderKeys (Apache-2.0), bundled
-  with feature `bundled-keys` (see `data/binder-keys`), or a checkout via
-  `--keys`.
+## Architecture & performance
+
+- **RSA header decryption (`crypto`):** zero-allocation stack fixed-width CIOS Montgomery modular exponentiation (`u64 × u64 -> u128`, specialized 1024-bit and 2048-bit paths, symmetric Montgomery squaring, 5-bit sliding window, runtime-dispatched x86_64 `BMI2`/`ADX`, parallelized across blocks with `rayon`). Decrypted BHD5 headers are atomically cached under the user cache directory keyed by canonical path, size, mtime, and key fingerprint (`VEYVEYTOOL_NO_BHD_CACHE=1` disables caching).
+- **AES-128 payload decryption:** 8-way pipelined AES-NI / ARMv8 `decrypt_blocks` with single key expansion per entry.
+- **Lock-free archive reads:** `Archive` keeps an open BDT handle and reads via positional `pread` (`read_exact_at` / `seek_read`), avoiding per-file `open`/`fstat`/`close` syscalls across worker threads.
+- **BHD5 & dictionaries:** zero-allocation `bhd5::hash`, single-pass `normalize`, inline `SmallVec<[(i64, i64); 2]>` AES ranges, `zlib-rs` dictionary decompression into scratch streaming arenas, `FxHashMap` hash index, and zero-allocation UTF-8 `glob_match`.
+- **Safe selective extraction (`unpack`, feature `cli`):** parallel workers with reusable read/decompress buffers, symlink-escape rejection, atomic temp-file writes, and `Ctrl+C` cancellation (`veyveytool unpack inspect|list|extract|unpack`).
 
 Example: `nuxe <game dir> ...`.
+
+## Credits
+
+Written with AI as part of [veyveytool](../../README.md#credits).
+- [Nuxe](https://github.com/JKAnderson/Nuxe) and [0xveya/Nuxe](https://github.com/0xveya/Nuxe) (GPL-3.0) — original C# archive reader and unpacker ported to Rust.
+- [BinderKeys](https://github.com/JKAnderson/BinderKeys) (Apache-2.0, bundled under `data/binder-keys` with feature `bundled-keys`) — RSA keys and filename dictionaries, originally from UXM.
+- [SoulsFormats](https://github.com/JKAnderson/SoulsFormats) (GPL-3.0) — BHD5 format details and Elden Ring AES range quirks.

@@ -18,3 +18,10 @@ built on `interprocess`'s Tokio local sockets.
 The API is synchronous (`connect`, `request`, `Server::bind/serve`) and works
 from inside async code. Frame contents (commands, tokens, attachment identity)
 belong to the caller; `veyveytool-core::ipc` defines the resident protocol.
+
+## Credits
+
+Written with AI as part of [veyveytool](../../README.md#credits). Local socket
+and named-pipe transport is powered by
+[interprocess](https://github.com/kotauskas/interprocess) and
+[tokio](https://tokio.rs/).

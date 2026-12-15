@@ -25,11 +25,21 @@ A CPU renderer for enemy models, used by the 3D model pane:
 draw order; `Renderer::draw_over_with` hands them to a GPU pass and draws them
 on the CPU only when it fails.
 
-Per-frame temporaries (skin matrices, projected vertices, bone fix-up tables)
-live in `veyveytool-arena` scratch arenas.
+Per-frame temporaries (Havok `pose_into`/`world_into` buffers, skin matrices,
+projected vertices, bone fix-up tables) live in `veyveytool-arena`
+`#[scratch(frame)]` arenas, keeping `Rig::bones_at` zero-allocation on steady
+frames.
 
 Examples: `render_png <chrbnd> <anibnd> <anim> <out prefix> [div anibnd]`
 (`TEXBND`, `HIT`, `FRACS`, `MASKS` environment variables);
 `render_bench <chrbnd> <anibnd> <anim> [frames] [width height]` times posing and
 drawing in a release build and reports heap allocations per frame and RSS
 (`BENCH=pose` or `BENCH=draw` for one half).
+
+## Credits
+
+Written with AI as part of [veyveytool](../../README.md#credits). Uses
+[glam](https://github.com/bitshifter/glam-rs) for SIMD math and
+`veyveytool-arena` for per-frame scratch allocation; hitbox, dummy poly, and
+model overlay conventions follow
+[DSAnimStudio](https://github.com/Meowmaritus/DSAnimStudio).

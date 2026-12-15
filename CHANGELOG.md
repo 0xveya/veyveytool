@@ -4,6 +4,18 @@ What changed, newest first. veyveytool uses [ZeroVer](https://0ver.org):
 versions stay `0.MINOR.PATCH`. Settings → Updates lists the individual commits
 since your build.
 
+## 0.2.26 — 2026-12-15
+
+### Changed
+- Opening **Bosses & AI** is much faster across Dark Souls Remastered, Dark
+  Souls II, Dark Souls III, and Elden Ring: archive indexes are decrypted in
+  parallel and cached locally so repeat launches open near-instantly, and
+  switching bosses in Elden Ring reuses the shared common-effects pack instead
+  of unpacking it again each time.
+- Loading boss models, textures, animations, hitboxes, effects, and AI scripts
+  is significantly snappier with far less memory churn during 3D playback and
+  model switching.
+
 ## 0.2.25 — 2026-12-11
 
 ### Added

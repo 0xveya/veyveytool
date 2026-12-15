@@ -8,12 +8,15 @@ DSR, single-file archive reads for the rest via `veyveytool-unpacker`).
   macOS; leftover folders of uninstalled copies are ignored) plus manually
   added folders (Lutris, standalone), each with its own identity, and the
   folder chosen per game.
-- `Catalog`: enemies with names and battle script ids; `load` decompiles the
-  battle scripts (following sub-goal scripts; Dark Souls II's ezstate AI via
-  `veyveytool-esd`) and reads the TAE.
+- `Catalog`: opens a game installation via parallel `rayon` passes across
+  `GameFiles`, MSB enemy placements, battle script indexes, and regulation
+  params (`load_params`); `load` decompiles battle scripts (following sub-goal
+  scripts; Dark Souls II's ezstate AI via `veyveytool-esd`) and reads the TAE.
+  Uses lazy `BinderView` scans to skip decompressing unrelated archive entries.
 - `model` (feature `viewer3d`): FLVER model, textures (TPFs, DS1 split
-  binders, Elden Ring MATBINs), Havok skeleton or Dark Souls II morpheme rig,
-  animation index, attack params and NpcParam display masks;
+  binders, Elden Ring MATBINs in parallel), Havok skeleton (with pre-parsed
+  shared `Compendium`s) or Dark Souls II morpheme rig, parallel animation
+  indexing, attack params and NpcParam display masks;
   `Model::active_at` gives the attack and common-behavior hitboxes active
   at a moment, and simulates every bullet fired so far: from its dummy poly
   at the event, fanned and pitched, flying at its speed until its life,
@@ -21,12 +24,24 @@ DSR, single-file archive reads for the rest via `veyveytool-unpacker`).
   exploding where it lands, growing over its spread time, colored by the
   damage it deals.
 - `effects` (feature `viewer3d`, Elden Ring): `Catalog::effects` loads the
-  effects an enemy's animations and bullets spawn (the chr's own binder, the
-  common and DLC ones, following references) with their textures;
-  `Model::active_at` plays them as particles on their dummy polys and bullets.
+  effects an enemy's animations and bullets spawn (the chr's own binder plus
+  cached `CommonEffectsCache` common and DLC binders, following references)
+  with their textures; `Model::active_at` plays them as particles on their
+  dummy polys and bullets.
 - Name tables: `data/ds2s.tsv` and `data/er.tsv` from the gubtool fork
   (GPL-3.0); `data/ds1r.tsv` and `data/ds3.tsv` are boss tables written for
   this project.
 
-Example: `inspect <game dir> [enemy]` (`DUMP=1` for pseudo-Lua), `model <game
-dir> <chr>`. The CLI equivalent is `veyveytool inspect … [--check | --tree | --render ID | --gif ID,… | --extract PATH]`.
+Examples: `inspect <game dir> [enemy]` (`DUMP=1` for pseudo-Lua), `model <game
+dir> <chr>`, and `format_bench` (real-game format parser and AI-tab benchmark
+suite). The CLI equivalent is `veyveytool inspect … [--check | --tree | --render ID | --gif ID,… | --extract PATH]`.
+
+## Credits
+
+Written with AI as part of [veyveytool](../../README.md#credits). Enemy name
+tables (`ds2s.tsv`, `er.tsv`) come from
+[gubtool-fork](https://github.com/0xveya/gubtool-fork) (GPL-3.0); archive,
+model, animation, and effect integration builds on format research from
+[SoulsFormats](https://github.com/JKAnderson/SoulsFormats),
+[DSAnimStudio](https://github.com/Meowmaritus/DSAnimStudio), and
+[Nuxe](https://github.com/thefifthmatt/Nuxe).

@@ -39,3 +39,8 @@ grow with the pixel count. With two act zones covering most of the screen
 (Capra Demon, RTX 2060, 1080p): CPU 19.5 ms, GPU + overlays 9.0 ms, the same
 as without zones (before zones moved to the GPU and the CPU rasterizer
 skipped empty row spans: 48.0 and 46.6 ms).
+
+## Credits
+
+Written with AI as part of [veyveytool](../../README.md#credits). Powered by
+[wgpu](https://github.com/gfx-rs/wgpu).

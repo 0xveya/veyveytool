@@ -12,3 +12,9 @@ same picture stored once), `import_image` copies an image file in, and
 `resolve_in` looks a note's image up across the current and older media
 folders. `export` reads from those folders; `import` stores embedded images
 the same way.
+
+## Credits
+
+Written with AI as part of [veyveytool](../../README.md#credits). The
+`[[wikilink]]` reference syntax draws inspiration from Obsidian and standard
+markdown note workflows.
