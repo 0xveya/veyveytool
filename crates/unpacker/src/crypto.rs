@@ -251,6 +251,24 @@ impl MontKey {
         let n: &[u64; K] = self.n[..K].try_into().expect("K limbs");
         let r: &[u64; K] = self.r[..K].try_into().expect("K limbs");
         let r2: &[u64; K] = self.r2[..K].try_into().expect("K limbs");
+        #[cfg(target_arch = "x86_64")]
+        let res = if is_x86_feature_detected!("bmi2") && is_x86_feature_detected!("adx") {
+            // SAFETY: BMI2 and ADX support verified at runtime.
+            unsafe {
+                modpow_fixed_bmi2_adx::<K>(
+                    &c,
+                    n,
+                    r,
+                    r2,
+                    self.n0_inv,
+                    &self.exp_limbs,
+                    self.exp_bits,
+                )
+            }
+        } else {
+            modpow_fixed::<K>(&c, n, r, r2, self.n0_inv, &self.exp_limbs, self.exp_bits)
+        };
+        #[cfg(not(target_arch = "x86_64"))]
         let res = modpow_fixed::<K>(&c, n, r, r2, self.n0_inv, &self.exp_limbs, self.exp_bits);
         store_be_limbs(&res, plain);
     }
@@ -322,9 +340,10 @@ fn mont_mul_fixed<const K: usize>(
 
 /// Separated symmetric Montgomery squaring (`a * a * R^{-1} mod n`) for compile-time width `K`.
 /// Exploits `a[i] * a[j] == a[j] * a[i]` to halve the schoolbook multiplications vs `mont_mul_fixed`.
-#[inline]
+#[inline(always)]
 fn mont_sqr_fixed<const K: usize>(a: &[u64; K], n: &[u64; K], n0_inv: u64) -> [u64; K] {
-    let mut prod = [0u64; MAX_LIMBS * 2];
+    // Only zero `2 * K` limbs (32 for RSA-1024, 64 for RSA-2048).
+    let mut prod = [0u64; 64];
     let p = &mut prod[..2 * K];
     // 1. Off-diagonal terms: sum_{i < j} a[i] * a[j] * 2^(64*(i+j))
     for i in 0..K {
@@ -417,6 +436,7 @@ fn exp_bit(limbs: &[u64], bit: usize) -> bool {
     ((w >> (bit % 64)) & 1) != 0
 }
 
+#[inline(always)]
 fn modpow_fixed<const K: usize>(
     base: &[u64; K],
     n: &[u64; K],
@@ -477,6 +497,20 @@ fn modpow_fixed<const K: usize>(
         }
     }
     mont_reduce_fixed(&acc, n, n0_inv)
+}
+
+#[cfg(target_arch = "x86_64")]
+#[target_feature(enable = "bmi2,adx")]
+unsafe fn modpow_fixed_bmi2_adx<const K: usize>(
+    base: &[u64; K],
+    n: &[u64; K],
+    r: &[u64; K],
+    r2: &[u64; K],
+    n0_inv: u64,
+    exp_limbs: &[u64],
+    exp_bits: usize,
+) -> [u64; K] {
+    modpow_fixed::<K>(base, n, r, r2, n0_inv, exp_limbs, exp_bits)
 }
 
 /// CIOS Montgomery multiplication for dynamic limb width `k <= MAX_LIMBS`.

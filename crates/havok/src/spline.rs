@@ -1075,20 +1075,17 @@ fn channel3(
     Ok(ch)
 }
 
-#[inline]
+#[inline(always)]
 fn span(degree: usize, frame: f32, n: usize, knots: &[u8]) -> usize {
     if n == 0 || knots.len() <= n || frame >= knots[n] as f32 {
         return n.saturating_sub(1);
     }
-    if degree >= n {
-        return degree;
-    }
-    if frame < knots[degree] as f32 {
+    if degree >= n || frame < knots[degree] as f32 {
         return degree;
     }
     let range_len = n - degree;
-    // Branchless SIMD scan for short/medium knot tables (covers almost all Havok blocks).
-    if range_len <= 64 {
+    // Only pay the SIMD call overhead for medium knot tables; small ones binary-search in registers.
+    if range_len > 32 && range_len <= 128 {
         let target = frame.floor() as u8;
         let slice = &knots[degree..n];
         let c = count_le_u8(slice, target);
@@ -1161,7 +1158,7 @@ fn basis(span: usize, degree: usize, frame: f32, knots: &[u8]) -> [f32; 5] {
     n
 }
 
-#[inline]
+#[inline(always)]
 fn eval_vec4(curve: CurveRef, frame: f32, knots: &[u8], points: &[Vec4]) -> Vec4 {
     let p_start = curve.points_off as usize;
     let p_len = curve.points_len();
@@ -1173,6 +1170,49 @@ fn eval_vec4(curve: CurveRef, frame: f32, knots: &[u8], points: &[Vec4]) -> Vec4
     let ks = &knots[k_start..k_start + curve.knots_len()];
     let deg = curve.degree as usize;
     let s = span(deg, frame, p_len, ks);
+    // Specialized unrolled fast paths for cubic (degree 3, ~99% of Havok curves) & linear (degree 1).
+    if deg == 3 && s >= 3 && s < p_len && s + 3 < ks.len() {
+        let km2 = ks[s - 2] as f32;
+        let km1 = ks[s - 1] as f32;
+        let k0 = ks[s] as f32;
+        let k1 = ks[s + 1] as f32;
+        let k2 = ks[s + 2] as f32;
+        let k3 = ks[s + 3] as f32;
+
+        // i = 1
+        let a10 = if k1 > k0 { (frame - k0) / (k1 - k0) } else { 0.0 };
+        let n1 = 1.0 - a10;
+        let n0 = a10;
+
+        // i = 2
+        let a21 = if k1 > km1 { (frame - km1) / (k1 - km1) } else { 0.0 };
+        let t21 = n1 * a21;
+        let n2 = n1 - t21;
+        let a20 = if k2 > k0 { (frame - k0) / (k2 - k0) } else { 0.0 };
+        let t20 = n0 * a20;
+        let n1 = t21 + (n0 - t20);
+        let n0 = t20;
+
+        // i = 3
+        let a32 = if k1 > km2 { (frame - km2) / (k1 - km2) } else { 0.0 };
+        let t32 = n2 * a32;
+        let n3 = n2 - t32;
+        let a31 = if k2 > km1 { (frame - km1) / (k2 - km1) } else { 0.0 };
+        let t31 = n1 * a31;
+        let n2 = t32 + (n1 - t31);
+        let a30 = if k3 > k0 { (frame - k0) / (k3 - k0) } else { 0.0 };
+        let t30 = n0 * a30;
+        let n1 = t31 + (n0 - t30);
+        let n0 = t30;
+
+        return pts[s] * n0 + pts[s - 1] * n1 + pts[s - 2] * n2 + pts[s - 3] * n3;
+    }
+    if deg == 1 && s >= 1 && s < p_len && s + 1 < ks.len() {
+        let k0 = ks[s] as f32;
+        let k1 = ks[s + 1] as f32;
+        let a = if k1 > k0 { (frame - k0) / (k1 - k0) } else { 0.0 };
+        return pts[s] * a + pts[s - 1] * (1.0 - a);
+    }
     let n = basis(s, deg, frame, ks);
     let count = deg.min(4) + 1;
     let mut out = Vec4::ZERO;

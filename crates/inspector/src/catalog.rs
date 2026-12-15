@@ -163,12 +163,17 @@ impl Catalog {
 
     pub fn open_as(title: Title, dir: &Path) -> Result<Self> {
         let source = source::open(title, dir)?;
-        // Run script indexing, MSB placements, and ESD scanning in parallel.
-        let ((scripts, goals), ((placements, mut diagnostics), esd_models)) = rayon::join(
-            || index_scripts(&*source),
+        let params_cell: std::sync::OnceLock<
+            std::result::Result<std::sync::Arc<veyveytool_params::GameParams>, String>,
+        > = Default::default();
+        // Run script indexing, MSB placements, ESD scanning, and regulation/GameParam loading in parallel!
+        let (
+            ((scripts, goals), esd_models),
+            ((placements, mut diagnostics), loaded_params),
+        ) = rayon::join(
             || {
                 rayon::join(
-                    || crate::encounters::placements(&*source, title),
+                    || index_scripts(&*source),
                     || {
                         source
                             .list("/ezstate/")
@@ -186,7 +191,14 @@ impl Catalog {
                     },
                 )
             },
+            || {
+                rayon::join(
+                    || crate::encounters::placements(&*source, title),
+                    || crate::params::load_params(title, dir, &*source),
+                )
+            },
         );
+        let _ = params_cell.set(loaded_params);
         let mut catalog = Self {
             title,
             dir: dir.to_path_buf(),
@@ -196,7 +208,7 @@ impl Catalog {
             scripts,
             goals,
             esd_models,
-            params: Default::default(),
+            params: params_cell,
             #[cfg(feature = "viewer3d")]
             matbins: Default::default(),
             #[cfg(feature = "viewer3d")]

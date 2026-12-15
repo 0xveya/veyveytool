@@ -337,6 +337,91 @@ pub struct Archive {
     pub encrypted_header: bool,
     /// Dictionary names by hash.
     pub names: HashMap<u64, String>,
+    /// Pre-opened BDT file handle + length for lock-free positional `pread` reads.
+    data_file: File,
+    data_len: u64,
+}
+
+fn bhd_cache_dir() -> Option<PathBuf> {
+    if std::env::var_os("VEYVEYTOOL_NO_BHD_CACHE").is_some() {
+        return None;
+    }
+    #[cfg(windows)]
+    let base = std::env::var_os("LOCALAPPDATA").map(PathBuf::from)?;
+    #[cfg(not(windows))]
+    let base = std::env::var_os("XDG_CACHE_HOME")
+        .filter(|v| !v.is_empty())
+        .map(PathBuf::from)
+        .or_else(|| std::env::var_os("HOME").map(|h| PathBuf::from(h).join(".cache")))?;
+    Some(base.join("veyveytool").join("bhd-v1"))
+}
+
+fn bhd_cache_path(header_path: &Path, pem: &str) -> Option<PathBuf> {
+    let dir = bhd_cache_dir()?;
+    let meta = std::fs::metadata(header_path).ok()?;
+    let canon = std::fs::canonicalize(header_path).unwrap_or_else(|_| header_path.to_path_buf());
+    let modified = meta
+        .modified()
+        .ok()
+        .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
+        .unwrap_or_default();
+    let mut h = 0xcbf2_9ce4_8422_2325u64;
+    let mix = |h: &mut u64, bytes: &[u8]| {
+        for &b in bytes {
+            *h ^= u64::from(b);
+            *h = h.wrapping_mul(0x0100_0000_01b3);
+        }
+    };
+    mix(&mut h, canon.to_string_lossy().as_bytes());
+    mix(&mut h, &meta.len().to_le_bytes());
+    mix(&mut h, &modified.as_secs().to_le_bytes());
+    mix(&mut h, &modified.subsec_nanos().to_le_bytes());
+    mix(&mut h, pem.as_bytes());
+    Some(dir.join(format!("{h:016x}.bhd5")))
+}
+
+fn write_cache_atomic(path: &Path, data: &[u8]) {
+    let Some(parent) = path.parent() else { return };
+    if std::fs::create_dir_all(parent).is_err() {
+        return;
+    }
+    let tmp = path.with_extension(format!("tmp.{}", std::process::id()));
+    if std::fs::write(&tmp, data).is_ok() {
+        let _ = std::fs::rename(&tmp, path);
+    }
+}
+
+#[allow(unused_mut)]
+fn read_exact_positional(file: &File, mut offset: u64, mut buf: &mut [u8]) -> std::io::Result<()> {
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::FileExt;
+        file.read_exact_at(buf, offset)
+    }
+    #[cfg(windows)]
+    {
+        use std::os::windows::fs::FileExt;
+        while !buf.is_empty() {
+            let n = file.seek_read(buf, offset)?;
+            if n == 0 {
+                return Err(std::io::Error::new(
+                    std::io::ErrorKind::UnexpectedEof,
+                    "unexpected EOF",
+                ));
+            }
+            offset += n as u64;
+            buf = &mut buf[n..];
+        }
+        Ok(())
+    }
+    #[cfg(not(any(unix, windows)))]
+    {
+        let _ = (file, offset, buf);
+        Err(std::io::Error::new(
+            std::io::ErrorKind::Unsupported,
+            "positional read unsupported",
+        ))
+    }
 }
 
 fn read_file_into_arena<'a>(
@@ -394,7 +479,20 @@ impl Archive {
                     let pem = keys
                         .key_cow(game, game_dir, &name)
                         .with_context(|| format!("no RSA key for {name}"))?;
-                    decrypted = crypto::RsaKey::from_pem(&pem)?.decrypt_in(&raw, arena)?;
+                    let cache_path = bhd_cache_path(header_path, &pem);
+                    if let Some(ref cp) = cache_path
+                        && let Ok(cached) = read_file_into_arena(cp, arena)
+                        && cached.starts_with(b"BHD5")
+                    {
+                        decrypted = cached;
+                    } else {
+                        decrypted = crypto::RsaKey::from_pem(&pem)?.decrypt_in(&raw, arena)?;
+                        if let Some(ref cp) = cache_path
+                            && decrypted.starts_with(b"BHD5")
+                        {
+                            write_cache_atomic(cp, &decrypted);
+                        }
+                    }
                     &decrypted
                 } else {
                     &raw
@@ -413,7 +511,12 @@ impl Archive {
         };
         let data_name = format!("{}.bdt", &name[..name.len().saturating_sub(ext_len)]);
         let data_path = header_path.with_file_name(&data_name);
-        ensure!(data_path.exists(), "{} not found", data_path.display());
+        let data_file = File::open(&data_path)
+            .with_context(|| format!("{} not found", data_path.display()))?;
+        let data_len = data_file
+            .metadata()
+            .with_context(|| format!("stat {}", data_path.display()))?
+            .len();
         let names = keys.dictionary_map(game, &name);
         Ok(Self {
             name,
@@ -422,6 +525,8 @@ impl Archive {
             header,
             encrypted_header,
             names,
+            data_file,
+            data_len,
         })
     }
 
@@ -567,6 +672,38 @@ impl Archive {
             data.truncate(size as usize);
         }
         Ok(())
+    }
+
+    /// Read and decrypt one entry using the archive's pre-opened BDT handle (lock-free `pread`).
+    pub fn read_entry_fast(&self, entry: &Entry) -> Result<Vec<u8>> {
+        ensure!(
+            entry
+                .offset
+                .checked_add(entry.padded_size)
+                .is_some_and(|end| end <= self.data_len),
+            "entry of {:#x} bytes at {:#x} is past the end of {} ({:#x})",
+            entry.padded_size,
+            entry.offset,
+            self.name,
+            self.data_len
+        );
+        let padded = usize::try_from(entry.padded_size)?;
+        let mut data = vec![0u8; padded];
+        read_exact_positional(&self.data_file, entry.offset, &mut data).with_context(|| {
+            format!(
+                "read {:#x} bytes at {:#x} from {}",
+                entry.padded_size, entry.offset, self.name
+            )
+        })?;
+        if let Some(aes) = &entry.aes {
+            crypto::aes_decrypt(&mut data, &aes.key, &aes.ranges)?;
+        }
+        if let Some(size) = entry.size
+            && (size as usize) < data.len()
+        {
+            data.truncate(size as usize);
+        }
+        Ok(data)
     }
 
     /// Read and decrypt one entry using `file` (an open handle on the BDT).
@@ -740,8 +877,7 @@ impl GameFiles {
             }
             Location::Archive { archive, entry } => {
                 let archive = &self.archives[archive];
-                let mut file = File::open(&archive.data_path)?;
-                archive.read_entry(&mut file, &archive.header.entries[entry])
+                archive.read_entry_fast(&archive.header.entries[entry])
             }
         }
     }
@@ -844,6 +980,8 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let data_path = dir.path().join("Test.bdt");
         std::fs::write(&data_path, data).unwrap();
+        let data_file = File::open(&data_path).unwrap();
+        let data_len = data.len() as u64;
         let archive = Archive {
             name: "Test".into(),
             header_path: dir.path().join("Test.bhd"),
@@ -857,6 +995,8 @@ mod tests {
             },
             encrypted_header: false,
             names: HashMap::new(),
+            data_file,
+            data_len,
         };
         (dir, archive)
     }

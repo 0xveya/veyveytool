@@ -152,6 +152,11 @@ impl Animation {
         for (dst, bone) in out.iter_mut().zip(&skeleton.bones) {
             *dst = bone.reference;
         }
+        self.pose_into_initialized(skeleton, time, out);
+    }
+
+    #[inline]
+    fn pose_into_initialized(&self, skeleton: &Skeleton, time: f32, out: &mut [Transform]) {
         let frame_time = if self.frame_duration > 0.0 {
             self.frame_duration
         } else {
@@ -212,8 +217,8 @@ impl Animation {
     /// Local bone transforms of `skeleton` at `time` seconds; bones without a
     /// track keep their reference pose.
     pub fn pose(&self, skeleton: &Skeleton, time: f32) -> Vec<Transform> {
-        let mut out = vec![Transform::IDENTITY; skeleton.bones.len()];
-        self.pose_into(skeleton, time, &mut out);
+        let mut out: Vec<Transform> = skeleton.bones.iter().map(|b| b.reference).collect();
+        self.pose_into_initialized(skeleton, time, &mut out);
         out
     }
 }
@@ -287,7 +292,25 @@ impl Skeleton {
     /// A bone whose parent is itself or outside the skeleton is a root, and so is
     /// every bone on a parent loop; bones hanging off a loop chain to it normally.
     pub fn world(&self, pose: &[Transform]) -> Vec<Mat4> {
-        let mut out = vec![Mat4::IDENTITY; self.bones.len()];
+        let n = self.bones.len();
+        let parent = |i: usize| {
+            usize::try_from(self.bones[i].parent)
+                .ok()
+                .filter(|p| *p < n && *p != i)
+        };
+        if (0..n).all(|i| parent(i).is_none_or(|p| p < i)) {
+            let mut out = Vec::with_capacity(n);
+            for i in 0..n {
+                let local = pose.get(i).unwrap_or(&self.bones[i].reference).matrix();
+                let m = match parent(i) {
+                    Some(p) => out[p] * local,
+                    None => local,
+                };
+                out.push(m);
+            }
+            return out;
+        }
+        let mut out = vec![Mat4::IDENTITY; n];
         self.world_into(pose, &mut out);
         out
     }
