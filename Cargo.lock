@@ -8538,8 +8538,10 @@ dependencies = [
  "anyhow",
  "encoding_rs",
  "flate2",
+ "memchr",
  "oozextract",
  "ruzstd",
+ "veyveytool-arena",
 ]
 
 [[package]]

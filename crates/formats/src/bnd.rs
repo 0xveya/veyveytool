@@ -1,6 +1,14 @@
-//! BND3 (DeS/DS1/DS2) and BND4 (DS2+/DS3/SDT/ER) binders.
-use crate::{dcx, reader::Reader};
+//! BND3 (DeS/DS1/DS2) and BND4 (DS2+/DS3/SDT/ER) binders, plus zero-copy lazy
+//! [`BinderView`] header scanning so callers can inspect/filter entries before
+//! copying or decompressing payloads.
+use crate::dcx::{self, MaybeArena};
+use crate::reader::{
+    Reader, decode_utf16be, decode_utf16le, shift_jis, utf16le_ends_with_ascii_ci,
+    utf16le_file_name_eq_ascii_ci,
+};
 use anyhow::{Context, Result, bail, ensure};
+use std::borrow::Cow;
+use veyveytool_arena::{Arena, ArenaVec};
 
 #[derive(Clone, Debug)]
 pub struct BinderFile {
@@ -12,8 +20,229 @@ pub struct BinderFile {
 
 impl BinderFile {
     /// The last path component of the stored name.
+    #[inline]
     pub fn file_name(&self) -> &str {
         self.name.rsplit(['\\', '/']).next().unwrap_or(&self.name)
+    }
+}
+
+/// Unparsed entry name borrowed directly from the binder buffer.
+#[derive(Clone, Copy, Debug)]
+pub enum RawName<'a> {
+    Empty,
+    Sjis(&'a [u8]),
+    Utf16Le(&'a [u8]),
+    Utf16Be(&'a [u8]),
+}
+
+impl<'a> RawName<'a> {
+    /// Decodes the full name into a `String`.
+    #[inline]
+    pub fn decode(self) -> String {
+        match self {
+            Self::Empty => String::new(),
+            Self::Sjis(b) => shift_jis(b),
+            Self::Utf16Le(b) => decode_utf16le(b),
+            Self::Utf16Be(b) => decode_utf16be(b),
+        }
+    }
+
+    /// Zero-alloc case-insensitive ASCII suffix check (e.g., `b".flver"`, `b".tae"`, `b".param"`).
+    #[inline]
+    pub fn ends_with_ascii_ci(self, suffix: &[u8]) -> bool {
+        match self {
+            Self::Empty => suffix.is_empty(),
+            Self::Sjis(b) => {
+                b.len() >= suffix.len()
+                    && b[b.len() - suffix.len()..].eq_ignore_ascii_case(suffix)
+            }
+            Self::Utf16Le(b) => utf16le_ends_with_ascii_ci(b, suffix),
+            Self::Utf16Be(b) => {
+                let need = suffix.len() * 2;
+                b.len() >= need
+                    && b[b.len() - need..]
+                        .as_chunks::<2>()
+                        .0
+                        .iter()
+                        .zip(suffix)
+                        .all(|(c, &s)| c[0] == 0 && c[1].eq_ignore_ascii_case(&s))
+            }
+        }
+    }
+
+    /// Zero-alloc case-insensitive ASCII check on the last path component (after `\` or `/`).
+    #[inline]
+    pub fn file_name_eq_ascii_ci(self, target: &[u8]) -> bool {
+        match self {
+            Self::Empty => target.is_empty(),
+            Self::Sjis(b) => {
+                let start = b
+                    .iter()
+                    .rposition(|&c| c == b'\\' || c == b'/')
+                    .map_or(0, |i| i + 1);
+                b[start..].eq_ignore_ascii_case(target)
+            }
+            Self::Utf16Le(b) => utf16le_file_name_eq_ascii_ci(b, target),
+            Self::Utf16Be(b) => {
+                let start = b
+                    .as_chunks::<2>()
+                    .0
+                    .iter()
+                    .enumerate()
+                    .rev()
+                    .find(|&(_, c)| c[0] == 0 && (c[1] == b'\\' || c[1] == b'/'))
+                    .map_or(0, |(idx, _)| (idx + 1) * 2);
+                let tail = &b[start..];
+                tail.len() == target.len() * 2
+                    && tail
+                        .as_chunks::<2>()
+                        .0
+                        .iter()
+                        .zip(target)
+                        .all(|(c, &t)| c[0] == 0 && c[1].eq_ignore_ascii_case(&t))
+            }
+        }
+    }
+}
+
+/// Zero-copy view of one entry inside a binder. No bytes are copied or decompressed
+/// until [`Self::data_cow`], [`Self::data_in`], or [`Self::data_vec`] is called.
+#[derive(Clone, Copy, Debug)]
+pub struct BinderEntry<'a> {
+    pub id: i32,
+    pub raw_name: RawName<'a>,
+    pub raw_data: &'a [u8],
+    pub flags: u8,
+}
+
+impl<'a> BinderEntry<'a> {
+    #[inline]
+    pub fn name(&self) -> String {
+        self.raw_name.decode()
+    }
+
+    #[inline]
+    pub fn ends_with_ascii_ci(&self, suffix: &[u8]) -> bool {
+        self.raw_name.ends_with_ascii_ci(suffix)
+    }
+
+    #[inline]
+    pub fn file_name_eq_ascii_ci(&self, target: &[u8]) -> bool {
+        self.raw_name.file_name_eq_ascii_ci(target)
+    }
+
+    #[inline]
+    pub fn is_compressed(&self) -> bool {
+        self.flags & 1 != 0 || dcx::is_compressed(self.raw_data)
+    }
+
+    /// Returns the entry's bytes without copying if uncompressed, or decompressed into an owned `Vec<u8>`.
+    #[inline]
+    pub fn data_cow(&self) -> Result<Cow<'a, [u8]>> {
+        if self.is_compressed() {
+            Ok(Cow::Owned(dcx::decompress(self.raw_data)?))
+        } else {
+            Ok(Cow::Borrowed(self.raw_data))
+        }
+    }
+
+    /// Returns the entry's bytes borrowed zero-copy if uncompressed, or decompressed into `arena`.
+    #[inline]
+    pub fn data_in<'b>(&self, arena: &'b Arena) -> Result<MaybeArena<'b>>
+    where
+        'a: 'b,
+    {
+        if self.is_compressed() {
+            dcx::decompress_in(self.raw_data, arena)
+        } else {
+            Ok(MaybeArena::Borrowed(self.raw_data))
+        }
+    }
+
+    /// Returns an owned `Vec<u8>` of the entry's bytes (decompressing if needed).
+    #[inline]
+    pub fn data_vec(&self) -> Result<Vec<u8>> {
+        if self.is_compressed() {
+            dcx::decompress(self.raw_data)
+        } else {
+            Ok(self.raw_data.to_vec())
+        }
+    }
+
+    /// Materializes this entry into an owned [`BinderFile`].
+    #[inline]
+    pub fn to_binder_file(&self) -> Result<BinderFile> {
+        Ok(BinderFile {
+            id: self.id,
+            name: self.name(),
+            data: self.data_vec()?,
+        })
+    }
+}
+
+trait EntrySink<'a> {
+    fn reserve_entries(&mut self, cap: usize);
+    fn push_entry(&mut self, entry: BinderEntry<'a>);
+}
+
+impl<'a> EntrySink<'a> for Vec<BinderEntry<'a>> {
+    #[inline]
+    fn reserve_entries(&mut self, cap: usize) {
+        self.reserve(cap);
+    }
+    #[inline]
+    fn push_entry(&mut self, entry: BinderEntry<'a>) {
+        self.push(entry);
+    }
+}
+
+impl<'a> EntrySink<'a> for ArenaVec<'a, BinderEntry<'a>> {
+    #[inline]
+    fn reserve_entries(&mut self, cap: usize) {
+        self.reserve(cap);
+    }
+    #[inline]
+    fn push_entry(&mut self, entry: BinderEntry<'a>) {
+        self.push(entry);
+    }
+}
+
+/// Zero-copy index of a decompressed BND3/BND4/BHF3/BHF4 binder.
+pub struct BinderView<'a> {
+    pub entries: Vec<BinderEntry<'a>>,
+}
+
+impl<'a> BinderView<'a> {
+    /// Parses a BND3/BND4 header table without copying or decompressing any file payloads.
+    pub fn parse(data: &'a [u8]) -> Result<Self> {
+        let mut entries = Vec::new();
+        parse_view_into(data, data, &mut entries)?;
+        Ok(Self { entries })
+    }
+
+    /// Parses a split BHF3/BHF4 header table referencing `body` without copying payloads.
+    pub fn parse_split(header: &'a [u8], body: &'a [u8]) -> Result<Self> {
+        let mut entries = Vec::new();
+        parse_split_view_into(header, body, &mut entries)?;
+        Ok(Self { entries })
+    }
+
+    /// Parses a BND3/BND4 header table into a scratch [`ArenaVec`] (zero global heap allocs!).
+    pub fn parse_in(data: &'a [u8], arena: &'a Arena) -> Result<ArenaVec<'a, BinderEntry<'a>>> {
+        let mut entries = ArenaVec::new_in(arena);
+        parse_view_into(data, data, &mut entries)?;
+        Ok(entries)
+    }
+
+    /// Parses a split BHF3/BHF4 header table into a scratch [`ArenaVec`].
+    pub fn parse_split_in(
+        header: &'a [u8],
+        body: &'a [u8],
+        arena: &'a Arena,
+    ) -> Result<ArenaVec<'a, BinderEntry<'a>>> {
+        let mut entries = ArenaVec::new_in(arena);
+        parse_split_view_into(header, body, &mut entries)?;
+        Ok(entries)
     }
 }
 
@@ -24,15 +253,18 @@ const NAMES2: u8 = 0b0000_1000;
 const LONG_OFFSETS: u8 = 0b0001_0000;
 const COMPRESSION: u8 = 0b0010_0000;
 
+#[inline(always)]
 fn reverse_bits(byte: u8) -> u8 {
     byte.reverse_bits()
 }
 
+#[inline(always)]
 fn read_format(raw: u8, bit_big_endian: bool) -> u8 {
     let reverse = bit_big_endian || (raw & 1 != 0 && raw & 0b1000_0000 == 0);
     if reverse { raw } else { reverse_bits(raw) }
 }
 
+#[inline(always)]
 fn read_file_flags(raw: u8, bit_big_endian: bool) -> u8 {
     if bit_big_endian {
         raw
@@ -43,11 +275,63 @@ fn read_file_flags(raw: u8, bit_big_endian: bool) -> u8 {
 
 /// Read every file of a binder (DCX-compressed or not).
 pub fn read(data: &[u8]) -> Result<Vec<BinderFile>> {
-    let data = dcx::decompress(data)?;
+    let decomp = dcx::decompress_cow(data)?;
+    let view = BinderView::parse(&decomp)?;
+    let mut files = Vec::with_capacity(view.entries.len());
+    for e in view.entries {
+        files.push(e.to_binder_file()?);
+    }
+    Ok(files)
+}
+
+/// Read a split binder: a BHF3/BHF4 header (e.g. a `.chrtpfbhd` inside a DS1
+/// chrbnd) whose files live in a separate BDT (`.chrtpfbdt`).
+pub fn read_split(header: &[u8], body: &[u8]) -> Result<Vec<BinderFile>> {
+    let header = dcx::decompress_cow(header)?;
+    let view = BinderView::parse_split(&header, body)?;
+    let mut files = Vec::with_capacity(view.entries.len());
+    for e in view.entries {
+        files.push(e.to_binder_file()?);
+    }
+    Ok(files)
+}
+
+/// Run `f` with a zero-copy [`BinderEntry`] slice over a (possibly DCX-compressed) binder,
+/// decompressing the outer container directly into a streaming scratch [`Arena`] so transient
+/// binders incur zero global heap allocations.
+pub fn with_entries<R>(
+    data: &[u8],
+    f: impl FnOnce(&[BinderEntry<'_>]) -> Result<R>,
+) -> Result<R> {
+    veyveytool_arena::scratch_streaming(|arena| {
+        let decomp = dcx::decompress_in(data, arena)?;
+        let entries = BinderView::parse_in(&decomp, arena)?;
+        f(&entries)
+    })
+}
+
+/// Same as [`with_entries`] for a split BHF3/BHF4 + BDT binder.
+pub fn with_split_entries<R>(
+    header: &[u8],
+    body: &[u8],
+    f: impl FnOnce(&[BinderEntry<'_>]) -> Result<R>,
+) -> Result<R> {
+    veyveytool_arena::scratch_streaming(|arena| {
+        let decomp = dcx::decompress_in(header, arena)?;
+        let entries = BinderView::parse_split_in(&decomp, body, arena)?;
+        f(&entries)
+    })
+}
+
+fn parse_view_into<'a>(
+    data: &'a [u8],
+    body: &'a [u8],
+    out: &mut impl EntrySink<'a>,
+) -> Result<()> {
     if data.starts_with(b"BND3") {
-        read_bnd3(&data)
+        parse_bnd3_into(data, body, b"BND3", out)
     } else if data.starts_with(b"BND4") {
-        read_bnd4(&data)
+        parse_bnd4_into(data, body, b"BND4", out)
     } else {
         bail!(
             "not a binder (magic {:?})",
@@ -56,37 +340,35 @@ pub fn read(data: &[u8]) -> Result<Vec<BinderFile>> {
     }
 }
 
-fn file_bytes(data: &[u8], offset: u64, size: u64, flags: u8) -> Result<Vec<u8>> {
+fn parse_split_view_into<'a>(
+    header: &'a [u8],
+    body: &'a [u8],
+    out: &mut impl EntrySink<'a>,
+) -> Result<()> {
+    if header.starts_with(b"BHF4") {
+        parse_bnd4_into(header, body, b"BHF4", out)
+    } else {
+        ensure!(header.starts_with(b"BHF3"), "not a BHF3/BHF4 header");
+        parse_bnd3_into(header, body, b"BHF3", out)
+    }
+}
+
+#[inline]
+fn raw_slice(body: &[u8], offset: u64, size: u64) -> Result<&[u8]> {
     let start = usize::try_from(offset)?;
     let end = start
         .checked_add(usize::try_from(size)?)
-        .filter(|end| *end <= data.len())
+        .filter(|end| *end <= body.len())
         .with_context(|| format!("binder file at {offset:#x}+{size:#x} is out of bounds"))?;
-    let bytes = &data[start..end];
-    if flags & 1 != 0 || dcx::is_compressed(bytes) {
-        dcx::decompress(bytes)
-    } else {
-        Ok(bytes.to_vec())
-    }
+    Ok(&body[start..end])
 }
 
-/// Read a split binder: a BHF3 header (e.g. a `.chrtpfbhd` inside a DS1
-/// chrbnd) whose files live in a separate BDT (`.chrtpfbdt`).
-pub fn read_split(header: &[u8], body: &[u8]) -> Result<Vec<BinderFile>> {
-    let header = dcx::decompress(header)?;
-    if header.starts_with(b"BHF4") {
-        // DS3+ split archives (map textures): the BND4 layout, data in the BDT.
-        return read_bnd4_from(&header, body, b"BHF4");
-    }
-    ensure!(header.starts_with(b"BHF3"), "not a BHF3/BHF4 header");
-    read_bnd3_from(&header, body, b"BHF3")
-}
-
-fn read_bnd3(data: &[u8]) -> Result<Vec<BinderFile>> {
-    read_bnd3_from(data, data, b"BND3")
-}
-
-fn read_bnd3_from(data: &[u8], body: &[u8], magic: &[u8]) -> Result<Vec<BinderFile>> {
+fn parse_bnd3_into<'a>(
+    data: &'a [u8],
+    body: &'a [u8],
+    magic: &[u8],
+    out: &mut impl EntrySink<'a>,
+) -> Result<()> {
     let mut r = Reader::new(data);
     r.magic(magic)?;
     r.skip(8)?; // version
@@ -101,41 +383,48 @@ fn read_bnd3_from(data: &[u8], body: &[u8], magic: &[u8]) -> Result<Vec<BinderFi
         "bad BND3 file count {count}"
     );
     r.skip(12)?; // headers end, unk18, zero
-    // Each BND3 entry header is at least 16 bytes.
-    let mut files = Vec::with_capacity((count as usize).min(r.len().saturating_sub(r.pos()) / 16));
+    let cap = (count as usize).min(r.len().saturating_sub(r.pos()) / 16);
+    out.reserve_entries(cap);
+    let has_long = format & LONG_OFFSETS != 0;
+    let has_ids = format & IDS != 0;
+    let has_names = format & (NAMES1 | NAMES2) != 0;
+    let has_comp = format & COMPRESSION != 0;
     for _ in 0..count {
         let flags = read_file_flags(r.u8()?, bit_big_endian);
         r.skip(3)?;
         let compressed_size = r.i32()? as u64;
-        let offset = if format & LONG_OFFSETS != 0 {
+        let offset = if has_long {
             r.u64()?
         } else {
             u64::from(r.u32()?)
         };
-        let id = if format & IDS != 0 { r.i32()? } else { -1 };
-        let name = if format & (NAMES1 | NAMES2) != 0 {
+        let id = if has_ids { r.i32()? } else { -1 };
+        let raw_name = if has_names {
             let at = r.u32()? as usize;
-            r.sjis_at(at)?
+            RawName::Sjis(r.cstr_bytes_at(at)?)
         } else {
-            String::new()
+            RawName::Empty
         };
-        if format & COMPRESSION != 0 {
+        if has_comp {
             r.i32()?;
         }
-        files.push(BinderFile {
+        let raw_data = raw_slice(body, offset, compressed_size)?;
+        out.push_entry(BinderEntry {
             id,
-            name,
-            data: file_bytes(body, offset, compressed_size, flags)?,
+            raw_name,
+            raw_data,
+            flags,
         });
     }
-    Ok(files)
+    Ok(())
 }
 
-fn read_bnd4(data: &[u8]) -> Result<Vec<BinderFile>> {
-    read_bnd4_from(data, data, b"BND4")
-}
-
-fn read_bnd4_from(data: &[u8], body: &[u8], magic: &[u8]) -> Result<Vec<BinderFile>> {
+fn parse_bnd4_into<'a>(
+    data: &'a [u8],
+    body: &'a [u8],
+    magic: &[u8],
+    out: &mut impl EntrySink<'a>,
+) -> Result<()> {
     let mut r = Reader::new(data);
     r.magic(magic)?;
     r.skip(5)?;
@@ -154,39 +443,51 @@ fn read_bnd4_from(data: &[u8], body: &[u8], magic: &[u8]) -> Result<Vec<BinderFi
     let unicode = r.u8()? != 0;
     let format = read_format(r.u8()?, bit_big_endian);
     r.skip(2 + 4 + 8)?;
-    // Each BND4 entry header is at least 20 bytes.
-    let mut files = Vec::with_capacity((count as usize).min(r.len().saturating_sub(r.pos()) / 20));
+    let cap = (count as usize).min(r.len().saturating_sub(r.pos()) / 20);
+    out.reserve_entries(cap);
+    let has_comp = format & COMPRESSION != 0;
+    let has_long = format & LONG_OFFSETS != 0;
+    let has_ids = format & IDS != 0;
+    let has_names = format & (NAMES1 | NAMES2) != 0;
+    let extra_hash = format == NAMES1;
     for _ in 0..count {
         let flags = read_file_flags(r.u8()?, bit_big_endian);
         r.skip(3 + 4)?;
         let compressed_size = r.u64()?;
-        if format & COMPRESSION != 0 {
+        if has_comp {
             r.u64()?;
         }
-        let offset = if format & LONG_OFFSETS != 0 {
+        let offset = if has_long {
             r.u64()?
         } else {
             u64::from(r.u32()?)
         };
-        let id = if format & IDS != 0 { r.i32()? } else { -1 };
-        let name = if format & (NAMES1 | NAMES2) != 0 {
+        let id = if has_ids { r.i32()? } else { -1 };
+        let raw_name = if has_names {
             let at = r.u32()? as usize;
             if unicode {
-                r.utf16_at(at)?
+                let bytes = r.utf16_bytes_at(at)?;
+                if big_endian {
+                    RawName::Utf16Be(bytes)
+                } else {
+                    RawName::Utf16Le(bytes)
+                }
             } else {
-                r.sjis_at(at)?
+                RawName::Sjis(r.cstr_bytes_at(at)?)
             }
         } else {
-            String::new()
+            RawName::Empty
         };
-        if format == NAMES1 {
+        if extra_hash {
             r.skip(8)?;
         }
-        files.push(BinderFile {
+        let raw_data = raw_slice(body, offset, compressed_size)?;
+        out.push_entry(BinderEntry {
             id,
-            name,
-            data: file_bytes(body, offset, compressed_size, flags)?,
+            raw_name,
+            raw_data,
+            flags,
         });
     }
-    Ok(files)
+    Ok(())
 }
