@@ -82,6 +82,7 @@ fn hash_bytes(bytes: &[u8]) -> u64 {
 }
 
 fn main() -> anyhow::Result<()> {
+    println!("SIMD: {}", veyveytool_formats::simd::feature_summary());
     let filter = std::env::var("BENCH").unwrap_or_default().to_lowercase();
     let installed = Title::installed();
     println!("Installed games: {}", installed.len());
@@ -266,6 +267,51 @@ fn main() -> anyhow::Result<()> {
                         ((), ck)
                     });
                 }
+                let map_id = catalog
+                    .maps()
+                    .into_iter()
+                    .find(|m| m.id == "m10_01_00_00")
+                    .or_else(|| catalog.maps().into_iter().next())
+                    .map(|m| m.id);
+                if let Some(id) = map_id {
+                    let layers = veyveytool_inspector::map3d::MapLayers::DEFAULT;
+                    let s = bench(&format!("map3d::load Simplified (DSR {id})"), 0, 1, || {
+                        let sc = catalog
+                            .load_map_scene(&id, veyveytool_inspector::map3d::MapDetail::Simplified, layers)
+                            .unwrap();
+                        let ck = sc.stats.triangles as u64;
+                        (sc, ck)
+                    });
+                    println!(
+                        "  map3d Simplified stats: models={} inst={} tris={} msb={:.1}ms io={:.1}ms parse={:.1}ms",
+                        s.stats.unique_models,
+                        s.stats.instances,
+                        s.stats.triangles,
+                        s.stats.msb_ms,
+                        s.stats.io_ms,
+                        s.stats.parse_ms
+                    );
+                    let f = bench(&format!("map3d::load FullRes-512 (DSR {id})"), 0, 1, || {
+                        let sc = catalog
+                            .load_map_scene(
+                                &id,
+                                veyveytool_inspector::map3d::MapDetail::FullRes { max_texture: 512 },
+                                layers,
+                            )
+                            .unwrap();
+                        let ck = sc.stats.triangles as u64;
+                        (sc, ck)
+                    });
+                    println!(
+                        "  map3d FullRes stats:    models={} inst={} tris={} io={:.1}ms parse={:.1}ms tex={:.1}ms",
+                        f.stats.unique_models,
+                        f.stats.instances,
+                        f.stats.triangles,
+                        f.stats.io_ms,
+                        f.stats.parse_ms,
+                        f.stats.texture_ms
+                    );
+                }
             }
 
             Title::DarkSouls2Scholar => {
@@ -348,6 +394,51 @@ fn main() -> anyhow::Result<()> {
                         let ck = m.rig.flver.triangle_count() as u64;
                         (m, ck)
                     });
+                }
+                let ds3_map = catalog
+                    .maps()
+                    .into_iter()
+                    .find(|m| m.id == "m30_00_00_00")
+                    .or_else(|| catalog.maps().into_iter().next())
+                    .map(|m| m.id);
+                if let Some(id) = ds3_map {
+                    let layers = veyveytool_inspector::map3d::MapLayers::DEFAULT;
+                    let s = bench(&format!("map3d::load Simplified (DS3 {id})"), 0, 1, || {
+                        let sc = catalog
+                            .load_map_scene(&id, veyveytool_inspector::map3d::MapDetail::Simplified, layers)
+                            .unwrap();
+                        let ck = sc.stats.triangles as u64;
+                        (sc, ck)
+                    });
+                    println!(
+                        "  map3d Simplified stats: models={} inst={} tris={} msb={:.1}ms io={:.1}ms parse={:.1}ms",
+                        s.stats.unique_models,
+                        s.stats.instances,
+                        s.stats.triangles,
+                        s.stats.msb_ms,
+                        s.stats.io_ms,
+                        s.stats.parse_ms
+                    );
+                    let f = bench(&format!("map3d::load FullRes-512 (DS3 {id})"), 0, 1, || {
+                        let sc = catalog
+                            .load_map_scene(
+                                &id,
+                                veyveytool_inspector::map3d::MapDetail::FullRes { max_texture: 512 },
+                                layers,
+                            )
+                            .unwrap();
+                        let ck = sc.stats.triangles as u64;
+                        (sc, ck)
+                    });
+                    println!(
+                        "  map3d FullRes stats:    models={} inst={} tris={} io={:.1}ms parse={:.1}ms tex={:.1}ms",
+                        f.stats.unique_models,
+                        f.stats.instances,
+                        f.stats.triangles,
+                        f.stats.io_ms,
+                        f.stats.parse_ms,
+                        f.stats.texture_ms
+                    );
                 }
             }
 
@@ -533,9 +624,82 @@ fn main() -> anyhow::Result<()> {
                         });
                     }
                 }
+                let er_map = catalog
+                    .maps()
+                    .into_iter()
+                    .find(|m| m.id == "m10_00_00_00")
+                    .or_else(|| catalog.maps().into_iter().next())
+                    .map(|m| m.id);
+                if let Some(id) = er_map {
+                    let layers = veyveytool_inspector::map3d::MapLayers::DEFAULT;
+                    let s = bench(&format!("map3d::load Simplified (ER {id})"), 0, 1, || {
+                        let sc = catalog
+                            .load_map_scene(&id, veyveytool_inspector::map3d::MapDetail::Simplified, layers)
+                            .unwrap();
+                        let ck = sc.stats.triangles as u64;
+                        (sc, ck)
+                    });
+                    println!(
+                        "  map3d Simplified stats: models={} inst={} tris={} msb={:.1}ms io={:.1}ms parse={:.1}ms",
+                        s.stats.unique_models,
+                        s.stats.instances,
+                        s.stats.triangles,
+                        s.stats.msb_ms,
+                        s.stats.io_ms,
+                        s.stats.parse_ms
+                    );
+                    let f = bench(&format!("map3d::load FullRes-512 (ER {id})"), 0, 1, || {
+                        let sc = catalog
+                            .load_map_scene(
+                                &id,
+                                veyveytool_inspector::map3d::MapDetail::FullRes { max_texture: 512 },
+                                layers,
+                            )
+                            .unwrap();
+                        let ck = sc.stats.triangles as u64;
+                        (sc, ck)
+                    });
+                    println!(
+                        "  map3d FullRes stats:    models={} inst={} tris={} io={:.1}ms parse={:.1}ms tex={:.1}ms",
+                        f.stats.unique_models,
+                        f.stats.instances,
+                        f.stats.triangles,
+                        f.stats.io_ms,
+                        f.stats.parse_ms,
+                        f.stats.texture_ms
+                    );
+                }
             }
 
             _ => {}
+        }
+    }
+    #[cfg(feature = "sqlite-cache")]
+    if let Ok(session) = veyveytool_storage::session()
+        && let Ok(stats) = session.cache_stats()
+    {
+        println!(
+            "\nSQLite session cache: {} entries | {:.2} MiB raw -> {:.2} MiB stored ({:.1}% of raw) | {} hits | budget {:.0} MiB",
+            stats.entries,
+            stats.raw_bytes as f64 / (1024.0 * 1024.0),
+            stats.stored_bytes as f64 / (1024.0 * 1024.0),
+            if stats.raw_bytes > 0 {
+                (stats.stored_bytes as f64 / stats.raw_bytes as f64) * 100.0
+            } else {
+                0.0
+            },
+            stats.hits,
+            stats.budget_bytes as f64 / (1024.0 * 1024.0),
+        );
+        for k in stats.by_kind {
+            println!(
+                "  kind={:<10} entries={:<3} raw={:6.2} MiB -> stored={:6.2} MiB  hits={}",
+                k.kind,
+                k.entries,
+                k.raw_bytes as f64 / (1024.0 * 1024.0),
+                k.stored_bytes as f64 / (1024.0 * 1024.0),
+                k.hits,
+            );
         }
     }
     Ok(())
