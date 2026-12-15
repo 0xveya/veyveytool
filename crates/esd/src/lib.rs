@@ -124,10 +124,40 @@ impl R<'_> {
         Ok(out)
     }
 
+    fn count_condition_refs(
+        &self,
+        offset: i64,
+        depth: usize,
+        refs: &mut ArenaHashMap<'_, i64, u32>,
+    ) -> Result<()> {
+        if depth >= 16 {
+            return Ok(());
+        }
+        let c = refs.entry(offset).or_insert(0);
+        *c = c.saturating_add(1);
+        if *c > 1 {
+            return Ok(());
+        }
+        let p = self.at(offset)?;
+        let subs_at = self.var(p, 3)?;
+        let subs_n = self.var(p, 4)?;
+        if subs_n > 0 {
+            let stride = if self.long { 8 } else { 4 };
+            let sub_base = self.at(subs_at)?;
+            let count = subs_n.min(10_000) as usize;
+            for i in 0..count {
+                let off = self.var(sub_base + i * stride, 0)?;
+                self.count_condition_refs(off, depth + 1, refs)?;
+            }
+        }
+        Ok(())
+    }
+
     fn condition(
         &self,
         offset: i64,
         depth: usize,
+        refs: &ArenaHashMap<'_, i64, u32>,
         cache: &mut ArenaHashMap<'_, i64, usize>,
         pool: &mut ArenaVec<'_, (Condition, u8)>,
     ) -> Result<(Condition, u8)> {
@@ -163,7 +193,7 @@ impl R<'_> {
             let mut subs = Vec::with_capacity(count);
             for i in 0..count {
                 let off = self.var(sub_base + i * stride, 0)?;
-                let (c, sd) = self.condition(off, depth + 1, cache, pool)?;
+                let (c, sd) = self.condition(off, depth + 1, refs, cache, pool)?;
                 max_sub_depth = max_sub_depth.max(sd.saturating_add(1));
                 subs.push(c);
             }
@@ -181,9 +211,12 @@ impl R<'_> {
             subconditions,
             evaluator,
         };
-        let idx = pool.len();
-        pool.push((cond.clone(), max_sub_depth));
-        cache.insert(offset, idx);
+        // Only clone into the memoization pool if this condition is actually shared (>1 ref).
+        if refs.get(&offset).copied().unwrap_or(0) > 1 {
+            let idx = pool.len();
+            pool.push((cond.clone(), max_sub_depth));
+            cache.insert(offset, idx);
+        }
         Ok((cond, max_sub_depth))
     }
 }
@@ -218,6 +251,27 @@ pub fn parse(data: &[u8]) -> Result<Esd> {
     let group_size = if long { 0x20 } else { 0x10 };
     let stride = if long { 8 } else { 4 };
     scratch_small(|arena| {
+        let mut cond_refs: ArenaHashMap<i64, u32> = arena.map();
+        for g in 0..group_count {
+            let at = p + g * group_size;
+            let states_at = r.var(at, 1)?;
+            let count = r.var(at, 2)?;
+            let n_states = count.clamp(0, 10_000) as usize;
+            let states_base = if n_states > 0 { r.at(states_at)? } else { 0 };
+            for i in 0..n_states {
+                let s = states_base + i * state_size;
+                let conds_at = r.var(s, 1)?;
+                let conds_n = r.var(s, 2)?;
+                if conds_n > 0 {
+                    let cb = r.at(conds_at)?;
+                    let cn = conds_n.min(10_000) as usize;
+                    for k in 0..cn {
+                        let off = r.var(cb + k * stride, 0)?;
+                        r.count_condition_refs(off, 0, &mut cond_refs)?;
+                    }
+                }
+            }
+        }
         let mut cond_cache: ArenaHashMap<i64, usize> = arena.map();
         let mut cond_pool: ArenaVec<(Condition, u8)> = arena.vec();
         let mut groups = BTreeMap::new();
@@ -245,7 +299,7 @@ pub fn parse(data: &[u8]) -> Result<Esd> {
                     let mut list = Vec::with_capacity(cn);
                     for k in 0..cn {
                         let off = r.var(cb + k * stride, 0)?;
-                        let (c, _) = r.condition(off, 0, &mut cond_cache, &mut cond_pool)?;
+                        let (c, _) = r.condition(off, 0, &cond_refs, &mut cond_cache, &mut cond_pool)?;
                         list.push(c);
                     }
                     list

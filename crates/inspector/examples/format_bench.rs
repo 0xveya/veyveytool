@@ -99,7 +99,7 @@ fn main() -> anyhow::Result<()> {
         }
         println!("\n=== {} ({}) ===", title.label(), dir.display());
 
-        // 1. Archive open (non-loose games)
+        // 1. Archive open (non-loose games) + disk I/O vs CPU breakdown
         if title != Title::DarkSoulsRemastered {
             let kind = match title {
                 Title::DarkSouls2Scholar => veyveytool_unpacker::GameKind::DarkSouls2Scholar,
@@ -108,6 +108,30 @@ fn main() -> anyhow::Result<()> {
                 _ => veyveytool_unpacker::GameKind::DarkSoulsPtde,
             };
             let keys = veyveytool_unpacker::KeySource::default();
+            // Measure pure disk read of all .bhd files (disk I/O floor)
+            let bhd_paths: Vec<std::path::PathBuf> = std::fs::read_dir(&dir)?
+                .flatten()
+                .map(|e| e.path())
+                .filter(|p| {
+                    p.extension()
+                        .and_then(|e| e.to_str())
+                        .is_some_and(|e| e.eq_ignore_ascii_case("bhd") || e.eq_ignore_ascii_case("bhd5"))
+                })
+                .collect();
+            let t_io = Instant::now();
+            let mut bhd_bytes = 0usize;
+            for p in &bhd_paths {
+                if let Ok(b) = std::fs::read(p) {
+                    bhd_bytes += b.len();
+                    black_box(b);
+                }
+            }
+            println!(
+                "  [breakdown] disk read {} .bhd ({:.2} MiB)  {:>7.3} ms",
+                bhd_paths.len(),
+                bhd_bytes as f64 / (1024.0 * 1024.0),
+                t_io.elapsed().as_secs_f64() * 1e3
+            );
             bench("unpacker::GameFiles::open", 0, 1, || {
                 let gf = veyveytool_unpacker::GameFiles::open_as(kind, &dir, &keys).unwrap();
                 let ck = gf.archives.iter().map(|a| a.header.entries.len() as u64).sum();

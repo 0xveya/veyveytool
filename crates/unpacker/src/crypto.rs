@@ -320,6 +320,68 @@ fn mont_mul_fixed<const K: usize>(
     if (t_hi as u128) < borrow { t } else { sub }
 }
 
+/// Separated symmetric Montgomery squaring (`a * a * R^{-1} mod n`) for compile-time width `K`.
+/// Exploits `a[i] * a[j] == a[j] * a[i]` to halve the schoolbook multiplications vs `mont_mul_fixed`.
+#[inline]
+fn mont_sqr_fixed<const K: usize>(a: &[u64; K], n: &[u64; K], n0_inv: u64) -> [u64; K] {
+    let mut prod = [0u64; MAX_LIMBS * 2];
+    let p = &mut prod[..2 * K];
+    // 1. Off-diagonal terms: sum_{i < j} a[i] * a[j] * 2^(64*(i+j))
+    for i in 0..K {
+        let ai = a[i] as u128;
+        let mut carry = 0u128;
+        for j in (i + 1)..K {
+            let sum = (p[i + j] as u128) + ai * (a[j] as u128) + carry;
+            p[i + j] = sum as u64;
+            carry = sum >> 64;
+        }
+        p[i + K] = carry as u64;
+    }
+    // 2. Double off-diagonal terms and add diagonal squares a[i]^2
+    let mut carry = 0u128;
+    for (i, &ai) in a.iter().enumerate() {
+        let diag = (ai as u128) * (ai as u128);
+        let lo_idx = 2 * i;
+        let hi_idx = lo_idx + 1;
+        let d_lo = ((p[lo_idx] as u128) << 1) + (diag as u64 as u128) + carry;
+        p[lo_idx] = d_lo as u64;
+        let d_hi = ((p[hi_idx] as u128) << 1) + (diag >> 64) + (d_lo >> 64);
+        p[hi_idx] = d_hi as u64;
+        carry = d_hi >> 64;
+    }
+    // 3. Montgomery reduction of 2*K-limb product in place
+    let mut top_carry = carry as u64;
+    for i in 0..K {
+        let m = p[i].wrapping_mul(n0_inv) as u128;
+        let mut c = ((p[i] as u128) + m * (n[0] as u128)) >> 64;
+        for j in 1..K {
+            let sum = (p[i + j] as u128) + m * (n[j] as u128) + c;
+            p[i + j] = sum as u64;
+            c = sum >> 64;
+        }
+        let mut k = i + K;
+        while c != 0 && k < 2 * K {
+            let sum = (p[k] as u128) + c;
+            p[k] = sum as u64;
+            c = sum >> 64;
+            k += 1;
+        }
+        top_carry += c as u64;
+    }
+    let mut t = [0u64; K];
+    t.copy_from_slice(&p[K..2 * K]);
+    let mut sub = [0u64; K];
+    let mut borrow: u128 = 0;
+    for j in 0..K {
+        let diff = (t[j] as u128)
+            .wrapping_sub(n[j] as u128)
+            .wrapping_sub(borrow);
+        sub[j] = diff as u64;
+        borrow = (diff >> 127) & 1;
+    }
+    if (top_carry as u128) < borrow { t } else { sub }
+}
+
 /// CIOS Montgomery reduction (`a * R^{-1} mod n`) for compile-time limb width `K`.
 #[inline]
 fn mont_reduce_fixed<const K: usize>(a: &[u64; K], n: &[u64; K], n0_inv: u64) -> [u64; K] {
@@ -349,6 +411,12 @@ fn mont_reduce_fixed<const K: usize>(a: &[u64; K], n: &[u64; K], n0_inv: u64) ->
     if (t_hi as u128) < borrow { t } else { sub }
 }
 
+#[inline(always)]
+fn exp_bit(limbs: &[u64], bit: usize) -> bool {
+    let w = limbs.get(bit / 64).copied().unwrap_or(0);
+    ((w >> (bit % 64)) & 1) != 0
+}
+
 fn modpow_fixed<const K: usize>(
     base: &[u64; K],
     n: &[u64; K],
@@ -363,36 +431,48 @@ fn modpow_fixed<const K: usize>(
     if exp_bits <= 64 {
         let exp = exp_limbs.first().copied().unwrap_or(0);
         for bit in (0..exp_bits).rev() {
-            acc = mont_mul_fixed(&acc, &acc, n, n0_inv);
+            acc = mont_sqr_fixed(&acc, n, n0_inv);
             if (exp >> bit) & 1 != 0 {
                 acc = mont_mul_fixed(&acc, &base_m, n, n0_inv);
             }
         }
     } else {
-        // 4-bit fixed window exponentiation for large exponents.
-        let mut table = [[0u64; K]; 16];
-        table[0] = *r;
-        table[1] = base_m;
-        for i in 2..16 {
-            table[i] = mont_mul_fixed(&table[i - 1], &base_m, n, n0_inv);
+        // 5-bit sliding window exponentiation with precomputed odd powers g^1, g^3, ..., g^31.
+        let mut odd = [[0u64; K]; 16];
+        let g2 = mont_sqr_fixed(&base_m, n, n0_inv);
+        odd[0] = base_m;
+        for i in 1..16 {
+            odd[i] = mont_mul_fixed(&odd[i - 1], &g2, n, n0_inv);
         }
-        let mut bit = exp_bits.div_ceil(4) * 4;
+        let mut i = exp_bits;
         let mut started = false;
-        while bit > 0 {
-            bit -= 4;
-            let word = exp_limbs.get(bit / 64).copied().unwrap_or(0);
-            let nibble = ((word >> (bit % 64)) & 0xF) as usize;
-            if started {
-                acc = mont_mul_fixed(&acc, &acc, n, n0_inv);
-                acc = mont_mul_fixed(&acc, &acc, n, n0_inv);
-                acc = mont_mul_fixed(&acc, &acc, n, n0_inv);
-                acc = mont_mul_fixed(&acc, &acc, n, n0_inv);
-                if nibble != 0 {
-                    acc = mont_mul_fixed(&acc, &table[nibble], n, n0_inv);
+        while i > 0 {
+            if !exp_bit(exp_limbs, i - 1) {
+                if started {
+                    acc = mont_sqr_fixed(&acc, n, n0_inv);
                 }
-            } else if nibble != 0 {
-                acc = table[nibble];
-                started = true;
+                i -= 1;
+            } else {
+                // Consume up to 5 bits, trimming trailing zeros so window value is odd.
+                let mut w_len = i.min(5);
+                let mut val = 0usize;
+                for k in 0..w_len {
+                    val = (val << 1) | usize::from(exp_bit(exp_limbs, i - 1 - k));
+                }
+                while val & 1 == 0 {
+                    val >>= 1;
+                    w_len -= 1;
+                }
+                if started {
+                    for _ in 0..w_len {
+                        acc = mont_sqr_fixed(&acc, n, n0_inv);
+                    }
+                    acc = mont_mul_fixed(&acc, &odd[val >> 1], n, n0_inv);
+                } else {
+                    acc = odd[val >> 1];
+                    started = true;
+                }
+                i -= w_len;
             }
         }
     }

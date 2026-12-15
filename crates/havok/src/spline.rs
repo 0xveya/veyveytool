@@ -1178,12 +1178,12 @@ fn eval_vec4(curve: CurveRef, frame: f32, knots: &[u8], points: &[Vec4]) -> Vec4
     let mut out = Vec4::ZERO;
     if s + 1 >= count && s < p_len {
         for i in 0..count {
-            out = pts[s - i].mul_add(Vec4::splat(n[i]), out);
+            out += pts[s - i] * n[i];
         }
     } else {
         for i in 0..count {
             if let Some(p) = s.checked_sub(i).and_then(|k| pts.get(k)) {
-                out = p.mul_add(Vec4::splat(n[i]), out);
+                out += *p * n[i];
             }
         }
     }
