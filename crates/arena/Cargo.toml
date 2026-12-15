@@ -4,9 +4,14 @@ version = "0.1.0"
 edition = "2024"
 publish = false
 license = "GPL-3.0-or-later"
-description = "Page-backed scratch arenas for short-lived containers: a bump allocator over anonymous memory mappings (allocator-api2 on stable Rust), a per-thread scratch pool, and the #[scratch] attribute"
+description = "Fast, customizable bump arenas on stable Rust: inline cursor allocation, configurable mmap/heap backing and reset policies, arena Vec/String/Box/HashMap/HashSet, panic-safe thread-local scratch pools, and the #[scratch] attribute"
 
 [dependencies]
 allocator-api2 = "0.2"
+hashbrown = { version = "0.16", default-features = false, features = ["allocator-api2", "inline-more"] }
 memmap2 = "0.9"
+rustc-hash = "2"
 veyveytool-arena-macros = { path = "../arena-macros" }
+
+[target.'cfg(unix)'.dependencies]
+libc = "0.2"

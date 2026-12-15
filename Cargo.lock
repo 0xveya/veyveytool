@@ -8454,7 +8454,10 @@ name = "veyveytool-arena"
 version = "0.1.0"
 dependencies = [
  "allocator-api2",
+ "hashbrown 0.16.1",
+ "libc",
  "memmap2",
+ "rustc-hash 2.1.3",
  "veyveytool-arena-macros",
 ]
 

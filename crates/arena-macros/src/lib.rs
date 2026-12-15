@@ -1,46 +1,100 @@
-//! `#[scratch]` on a function runs its body inside `veyveytool_arena::scratch`
-//! and rewrites the `let` statements marked `#[scratch]` so their containers
-//! live in that arena:
+//! `#[scratch]` on a function runs its body inside a pooled `veyveytool_arena`
+//! scratch arena and rewrites `let` statements marked `#[scratch]` so their
+//! containers live in that arena:
 //!
 //! - `Vec::new()` / `Vec::with_capacity(n)` -> `AVec::new_in(arena)` / `AVec::with_capacity_in(n, arena)`
 //! - `vec![x; n]` -> `veyveytool_arena::filled(arena, x, n)`
+//! - `vec![a, b, ...]` -> arena-backed `AVec` pushed inline
 //! - `<iterator>.collect()` -> `<iterator>.collect_in(arena)`
-//! - a `Vec<T>` type annotation -> `ArenaVec<'_, T>`
+//! - `String::new()` / `String::with_capacity(n)` -> `ArenaString::new_in` / `with_capacity_in`
+//! - `HashMap::new()` / `HashMap::with_capacity(n)` -> `arena.map()` / `arena.map_with_capacity(n)`
+//! - `HashSet::new()` / `HashSet::with_capacity(n)` -> `arena.set()` / `arena.set_with_capacity(n)`
+//! - `Vec<T>`, `String`, `HashMap<K, V>`, `HashSet<T>` type annotations -> arena equivalents
 //!
-//! Unmarked bindings are left alone, so results that leave the function stay
-//! ordinary owned values. A marked binding that would escape fails to compile
-//! (it borrows the arena), which is the point.
+//! Attribute options:
+//! - `#[scratch]` — default (`parser`) pool
+//! - `#[scratch(small)]` / `#[scratch(parser)]` / `#[scratch(streaming)]` / `#[scratch(frame)]`
+//! - `#[scratch(arena = ident)]` or `#[scratch(small, arena = ident)]` — exposes the
+//!   `&Arena` binding as `ident` inside the function body so helpers can share it.
+
 use proc_macro::TokenStream;
 use quote::quote;
+use syn::parse::{Parse, ParseStream};
+use syn::punctuated::Punctuated;
 use syn::spanned::Spanned;
 use syn::visit_mut::VisitMut;
-use syn::{Expr, ItemFn, Local, Macro, Stmt, Type, parse_macro_input, parse_quote};
+use syn::{Expr, Ident, ItemFn, Local, Macro, Stmt, Token, Type, parse_macro_input, parse_quote};
 
-const ARENA: &str = "__veyveytool_scratch";
+const DEFAULT_ARENA: &str = "__veyveytool_scratch";
 
-/// The arena parameter's name, with mixed-site hygiene so user code can't
-/// shadow it (or see it).
-fn arena_ident() -> syn::Ident {
-    syn::Ident::new(ARENA, proc_macro2::Span::mixed_site())
+struct ScratchArgs {
+    pool_fn: &'static str,
+    arena_ident: Option<Ident>,
+}
+
+impl Parse for ScratchArgs {
+    fn parse(input: ParseStream) -> syn::Result<Self> {
+        let mut pool_fn: Option<&'static str> = None;
+        let mut arena_ident: Option<Ident> = None;
+        while !input.is_empty() {
+            let key: Ident = input.parse()?;
+            if input.peek(Token![=]) {
+                let _eq: Token![=] = input.parse()?;
+                if key == "arena" {
+                    let val: Ident = input.parse()?;
+                    arena_ident = Some(val);
+                } else {
+                    return Err(syn::Error::new(
+                        key.span(),
+                        "expected `arena = <ident>`",
+                    ));
+                }
+            } else {
+                let mapped = match key.to_string().as_str() {
+                    "small" => "scratch_small",
+                    "parser" => "scratch_parser",
+                    "streaming" => "scratch_streaming",
+                    "frame" => "scratch_frame",
+                    _ => {
+                        return Err(syn::Error::new(
+                            key.span(),
+                            "unknown #[scratch] profile; expected small, parser, streaming, frame, or arena = <ident>",
+                        ));
+                    }
+                };
+                if pool_fn.replace(mapped).is_some() {
+                    return Err(syn::Error::new(key.span(), "duplicate #[scratch] profile"));
+                }
+            }
+            if input.peek(Token![,]) {
+                let _comma: Token![,] = input.parse()?;
+            } else if !input.is_empty() {
+                return Err(input.error("expected `,` between #[scratch] arguments"));
+            }
+        }
+        Ok(Self {
+            pool_fn: pool_fn.unwrap_or("scratch"),
+            arena_ident,
+        })
+    }
 }
 
 #[proc_macro_attribute]
 pub fn scratch(attr: TokenStream, item: TokenStream) -> TokenStream {
-    if !attr.is_empty() {
-        return syn::Error::new(
-            proc_macro2::Span::call_site(),
-            "#[scratch] takes no arguments",
-        )
-        .to_compile_error()
-        .into();
-    }
+    let args = parse_macro_input!(attr as ScratchArgs);
     let mut function = parse_macro_input!(item as ItemFn);
     if function.sig.asyncness.is_some() {
         return syn::Error::new(function.sig.span(), "#[scratch] does not support async fns")
             .to_compile_error()
             .into();
     }
-    let mut rewriter = Rewriter { errors: Vec::new() };
+    let arena = args
+        .arena_ident
+        .unwrap_or_else(|| Ident::new(DEFAULT_ARENA, proc_macro2::Span::mixed_site()));
+    let mut rewriter = Rewriter {
+        arena: arena.clone(),
+        errors: Vec::new(),
+    };
     rewriter.visit_block_mut(&mut function.block);
     if let Some(error) = rewriter.errors.into_iter().reduce(|mut a, b| {
         a.combine(b);
@@ -48,28 +102,28 @@ pub fn scratch(attr: TokenStream, item: TokenStream) -> TokenStream {
     }) {
         return error.to_compile_error().into();
     }
-    let arena = arena_ident();
     let body = &function.block;
-    // A closure keeps `return` and `?` working: they leave the closure, whose
-    // value is the function's. An `impl Trait` return can't be written on a
-    // closure, so it is inferred there.
+    let pool_fn = Ident::new(args.pool_fn, proc_macro2::Span::call_site());
+    // Omit explicit closure return annotation when the function returns `impl Trait` or
+    // references (whose elided lifetimes would mismatch a separate closure signature).
     let output = match &function.sig.output {
         syn::ReturnType::Default => Some(quote!(())),
-        syn::ReturnType::Type(_, ty) if contains_impl_trait(ty) => None,
+        syn::ReturnType::Type(_, ty) if needs_inferred_return(ty) => None,
         syn::ReturnType::Type(_, ty) => Some(quote!(#ty)),
     };
     function.block = match output {
         Some(output) => parse_quote!({
-            ::veyveytool_arena::scratch(|#arena: &::veyveytool_arena::Arena| -> #output #body)
+            ::veyveytool_arena::#pool_fn(|#arena: &::veyveytool_arena::Arena| -> #output #body)
         }),
         None => parse_quote!({
-            ::veyveytool_arena::scratch(|#arena: &::veyveytool_arena::Arena| #body)
+            ::veyveytool_arena::#pool_fn(|#arena: &::veyveytool_arena::Arena| #body)
         }),
     };
     quote!(#function).into()
 }
 
 struct Rewriter {
+    arena: Ident,
     errors: Vec<syn::Error>,
 }
 
@@ -88,47 +142,83 @@ impl VisitMut for Rewriter {
     }
     // Closures and nested items keep their own allocation choices.
     fn visit_item_mut(&mut self, _: &mut syn::Item) {}
+    fn visit_expr_closure_mut(&mut self, _: &mut syn::ExprClosure) {}
 }
 
 impl Rewriter {
     fn rewrite(&mut self, local: &mut Local) {
-        let arena = arena_ident();
+        let arena = &self.arena;
         if let syn::Pat::Type(typed) = &mut local.pat {
             retype(&mut typed.ty);
         }
         let Some(init) = &mut local.init else {
             self.errors.push(syn::Error::new(
                 local.span(),
-                "#[scratch] needs an initializer: Vec::new(), Vec::with_capacity(n), vec![x; n] or .collect()",
+                "#[scratch] needs an initializer: Vec/String/HashMap/HashSet::new()/with_capacity(n), vec![...], or .collect()",
             ));
             return;
         };
         let expr = &mut init.expr;
         match &mut **expr {
-            Expr::Call(call) if is_vec_ctor(&call.func, "new") && call.args.is_empty() => {
-                let item = element_type(&call.func);
+            Expr::Call(call) if is_ctor(&call.func, "Vec", "new") && call.args.is_empty() => {
+                let item = first_type_arg(&call.func);
                 **expr = parse_quote!(::veyveytool_arena::AVec::<#item, _>::new_in(#arena));
             }
             Expr::Call(call)
-                if is_vec_ctor(&call.func, "with_capacity") && call.args.len() == 1 =>
+                if is_ctor(&call.func, "Vec", "with_capacity") && call.args.len() == 1 =>
             {
                 let n = &call.args[0];
-                let item = element_type(&call.func);
+                let item = first_type_arg(&call.func);
                 **expr = parse_quote!(
                     ::veyveytool_arena::AVec::<#item, _>::with_capacity_in(#n, #arena)
                 );
             }
-            Expr::Macro(mac) if mac.mac.path.is_ident("vec") => match vec_repeat(&mac.mac) {
-                Some((value, n)) => {
+            Expr::Call(call) if is_ctor(&call.func, "String", "new") && call.args.is_empty() => {
+                **expr = parse_quote!(::veyveytool_arena::ArenaString::new_in(#arena));
+            }
+            Expr::Call(call)
+                if is_ctor(&call.func, "String", "with_capacity") && call.args.len() == 1 =>
+            {
+                let n = &call.args[0];
+                **expr = parse_quote!(::veyveytool_arena::ArenaString::with_capacity_in(#n, #arena));
+            }
+            Expr::Call(call) if is_ctor(&call.func, "HashMap", "new") && call.args.is_empty() => {
+                **expr = parse_quote!(#arena.map());
+            }
+            Expr::Call(call)
+                if is_ctor(&call.func, "HashMap", "with_capacity") && call.args.len() == 1 =>
+            {
+                let n = &call.args[0];
+                **expr = parse_quote!(#arena.map_with_capacity(#n));
+            }
+            Expr::Call(call) if is_ctor(&call.func, "HashSet", "new") && call.args.is_empty() => {
+                **expr = parse_quote!(#arena.set());
+            }
+            Expr::Call(call)
+                if is_ctor(&call.func, "HashSet", "with_capacity") && call.args.len() == 1 =>
+            {
+                let n = &call.args[0];
+                **expr = parse_quote!(#arena.set_with_capacity(#n));
+            }
+            Expr::Macro(mac) if mac.mac.path.is_ident("vec") => match parse_vec_macro(&mac.mac) {
+                Some(VecMacro::Repeat(value, n)) => {
                     **expr = parse_quote!(::veyveytool_arena::filled(#arena, #value, #n));
+                }
+                Some(VecMacro::List(elems)) => {
+                    let count = elems.len();
+                    let pushes = elems.into_iter().map(|e| quote!(__v.push(#e);));
+                    **expr = parse_quote!({
+                        let mut __v = ::veyveytool_arena::AVec::with_capacity_in(#count, #arena);
+                        #(#pushes)*
+                        __v
+                    });
                 }
                 None => self.errors.push(syn::Error::new(
                     mac.span(),
-                    "#[scratch] supports vec![value; n]; build lists with Vec::new() and push",
+                    "could not parse vec![...] arguments",
                 )),
             },
             Expr::MethodCall(call) if call.method == "collect" && call.args.is_empty() => {
-                // `collect::<Vec<T>>()` keeps `T` (it may drive inference).
                 let item = match &call.turbofish {
                     None => Some(quote!(_)),
                     Some(turbofish) => match turbofish.args.first() {
@@ -166,30 +256,28 @@ impl Rewriter {
             }
             other => self.errors.push(syn::Error::new(
                 other.span(),
-                "#[scratch] supports Vec::new(), Vec::with_capacity(n), vec![x; n] and .collect()",
+                "#[scratch] supports Vec/String/HashMap/HashSet::new()/with_capacity(n), vec![...], and .collect()",
             )),
         }
     }
 }
 
-fn is_vec_ctor(func: &Expr, name: &str) -> bool {
+fn is_ctor(func: &Expr, ty: &str, method: &str) -> bool {
     let Expr::Path(path) = func else {
         return false;
     };
-    let segments: Vec<String> = path
-        .path
-        .segments
-        .iter()
-        .map(|s| s.ident.to_string())
-        .collect();
-    matches!(segments.as_slice(), [v, n] if v == "Vec" && n == name)
+    let len = path.path.segments.len();
+    if len < 2 {
+        return false;
+    }
+    path.path.segments[len - 2].ident == ty && path.path.segments[len - 1].ident == method
 }
 
-/// `T` from `Vec::<T>::new`, or `_` when the call leaves it to inference.
-fn element_type(func: &Expr) -> proc_macro2::TokenStream {
+fn first_type_arg(func: &Expr) -> proc_macro2::TokenStream {
     if let Expr::Path(path) = func
-        && let Some(first) = path.path.segments.first()
-        && let syn::PathArguments::AngleBracketed(args) = &first.arguments
+        && path.path.segments.len() >= 2
+        && let syn::PathArguments::AngleBracketed(args) =
+            &path.path.segments[path.path.segments.len() - 2].arguments
         && let Some(syn::GenericArgument::Type(item)) = args.args.first()
     {
         return quote!(#item);
@@ -197,11 +285,18 @@ fn element_type(func: &Expr) -> proc_macro2::TokenStream {
     quote!(_)
 }
 
-/// Whether a return type mentions `impl Trait` anywhere.
-fn contains_impl_trait(ty: &Type) -> bool {
+/// Whether a return type mentions `impl Trait` or any reference/lifetime that would fail
+/// if repeated verbatim on the inner closure signature.
+fn needs_inferred_return(ty: &Type) -> bool {
     struct Finder(bool);
     impl<'a> syn::visit::Visit<'a> for Finder {
         fn visit_type_impl_trait(&mut self, _: &'a syn::TypeImplTrait) {
+            self.0 = true;
+        }
+        fn visit_type_reference(&mut self, _: &'a syn::TypeReference) {
+            self.0 = true;
+        }
+        fn visit_lifetime(&mut self, _: &'a syn::Lifetime) {
             self.0 = true;
         }
     }
@@ -210,30 +305,74 @@ fn contains_impl_trait(ty: &Type) -> bool {
     finder.0
 }
 
-fn vec_repeat(mac: &Macro) -> Option<(Expr, Expr)> {
+enum VecMacro {
+    Repeat(Box<Expr>, Box<Expr>),
+    List(Vec<Expr>),
+}
+
+fn parse_vec_macro(mac: &Macro) -> Option<VecMacro> {
     struct Repeat(Expr, Expr);
-    impl syn::parse::Parse for Repeat {
-        fn parse(input: syn::parse::ParseStream) -> syn::Result<Self> {
+    impl Parse for Repeat {
+        fn parse(input: ParseStream) -> syn::Result<Self> {
             let value: Expr = input.parse()?;
-            input.parse::<syn::Token![;]>()?;
+            input.parse::<Token![;]>()?;
             let n: Expr = input.parse()?;
             Ok(Repeat(value, n))
         }
     }
-    mac.parse_body::<Repeat>().ok().map(|Repeat(v, n)| (v, n))
+    if let Ok(Repeat(v, n)) = mac.parse_body::<Repeat>() {
+        return Some(VecMacro::Repeat(Box::new(v), Box::new(n)));
+    }
+    struct List(Vec<Expr>);
+    impl Parse for List {
+        fn parse(input: ParseStream) -> syn::Result<Self> {
+            let items = Punctuated::<Expr, Token![,]>::parse_terminated(input)?;
+            Ok(List(items.into_iter().collect()))
+        }
+    }
+    mac.parse_body::<List>().ok().map(|List(v)| VecMacro::List(v))
 }
 
-/// `Vec<T>` -> `ArenaVec<'_, T>` (other types unchanged).
+/// Rewrites top-level `Vec<T>`, `String`, `HashMap<K, V>`, `HashSet<T>` type annotations.
 fn retype(ty: &mut Type) {
-    if let Type::Path(path) = ty
-        && path.qself.is_none()
-        && let Some(last) = path.path.segments.last()
-        && last.ident == "Vec"
-        && path.path.segments.len() == 1
-        && let syn::PathArguments::AngleBracketed(args) = &last.arguments
-        && let Some(syn::GenericArgument::Type(item)) = args.args.first()
-    {
-        let item = item.clone();
-        *ty = parse_quote!(::veyveytool_arena::ArenaVec<'_, #item>);
+    let Type::Path(path) = ty else { return };
+    if path.qself.is_some() || path.path.segments.len() != 1 {
+        return;
+    }
+    let seg = &path.path.segments[0];
+    match seg.ident.to_string().as_str() {
+        "Vec" => {
+            if let syn::PathArguments::AngleBracketed(args) = &seg.arguments
+                && let Some(syn::GenericArgument::Type(item)) = args.args.first()
+            {
+                let item = item.clone();
+                *ty = parse_quote!(::veyveytool_arena::ArenaVec<'_, #item>);
+            }
+        }
+        "String" => {
+            *ty = parse_quote!(::veyveytool_arena::ArenaString<'_>);
+        }
+        "HashMap" => {
+            if let syn::PathArguments::AngleBracketed(args) = &seg.arguments {
+                let mut iter = args.args.iter();
+                if let (
+                    Some(syn::GenericArgument::Type(k)),
+                    Some(syn::GenericArgument::Type(v)),
+                ) = (iter.next(), iter.next())
+                {
+                    let (k, v) = (k.clone(), v.clone());
+                    *ty = parse_quote!(::veyveytool_arena::ArenaHashMap<'_, #k, #v>);
+                }
+            }
+        }
+        "HashSet" => {
+            if let syn::PathArguments::AngleBracketed(args) = &seg.arguments
+                && let Some(syn::GenericArgument::Type(item)) = args.args.first()
+            {
+                let item = item.clone();
+                *ty = parse_quote!(::veyveytool_arena::ArenaHashSet<'_, #item>);
+            }
+        }
+        _ => {}
     }
 }
