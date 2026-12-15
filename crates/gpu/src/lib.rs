@@ -15,6 +15,8 @@
 //! tested against the meshes), which the CPU would spend most of a frame on.
 //!
 //! Everything blocks on the GPU; run it on the frame worker, never in paint.
+pub mod map;
+
 use anyhow::{Context, Result};
 use std::collections::HashMap;
 use std::sync::{Arc, Weak};
