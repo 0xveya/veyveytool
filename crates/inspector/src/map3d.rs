@@ -1,0 +1,996 @@
+//! Fast 3D map/environment scene loader (inspired by Smithbox's Map Editor and
+//! SoulsFormats' MSB1/3/E layouts).
+//!
+//! Unpacks a map's `.msb`/`.msb.dcx` placements and regions, deduplicates
+//! referenced models, reads all archives in one `(archive, offset)`-sorted
+//! parallel batch via [`Source::read_batch`], and parses FLVERs either in
+//! ultra-fast [`MapDetail::Simplified`] mode (`Flver::parse_geometry_only`) or
+//! [`MapDetail::FullRes`] mode with parallel mip-capped DDS texture decoding.
+use crate::{Catalog, Source, Title};
+use anyhow::{Context, Result, ensure};
+use rayon::prelude::*;
+use rustc_hash::FxHashMap;
+use std::sync::Arc;
+use std::time::Instant;
+use veyveytool_arena::scratch_streaming;
+use veyveytool_formats::{
+    bnd, dcx,
+    reader::{decode_utf16le, find_utf16_nul, shift_jis},
+};
+use veyveytool_textures::Texture;
+use veyveytool_viewport::{
+    Flver,
+    glam::{Mat4, Vec3},
+};
+
+/// Smithbox-inspired bitmask of toggleable 3D map layers.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct MapLayers(pub u32);
+
+impl MapLayers {
+    pub const MAP_PIECES: u32 = 1 << 0;
+    pub const OBJECTS: u32 = 1 << 1;
+    pub const ENEMIES: u32 = 1 << 2;
+    pub const COLLISIONS: u32 = 1 << 3;
+    pub const REGIONS: u32 = 1 << 4;
+    pub const WIREFRAME: u32 = 1 << 5;
+    pub const GRID: u32 = 1 << 6;
+
+    pub const DEFAULT: Self = Self(Self::MAP_PIECES | Self::OBJECTS | Self::ENEMIES | Self::GRID);
+
+    #[inline]
+    pub const fn has(self, flag: u32) -> bool {
+        (self.0 & flag) != 0
+    }
+
+    #[inline]
+    pub fn toggle(&mut self, flag: u32) {
+        self.0 ^= flag;
+    }
+
+    #[inline]
+    pub fn set(&mut self, flag: u32, on: bool) {
+        if on {
+            self.0 |= flag;
+        } else {
+            self.0 &= !flag;
+        }
+    }
+}
+
+impl Default for MapLayers {
+    fn default() -> Self {
+        Self::DEFAULT
+    }
+}
+
+/// Geometry & texture fidelity for 3D map loading.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum MapDetail {
+    /// Instant geometry-only load: lowest-detail LOD positions + triangles,
+    /// flat layer-colored shading, zero texture decompression.
+    #[default]
+    Simplified,
+    /// Full FLVER geometry (LOD0) with UVs and parallel mip-capped DDS textures.
+    FullRes { max_texture: u32 },
+}
+
+#[derive(Clone, Debug)]
+pub struct MapInfo {
+    /// Canonical map id such as `m10_01_00_00`.
+    pub id: String,
+    /// Game-relative path to the MSB file.
+    pub path: String,
+}
+
+#[derive(Clone, Debug)]
+pub struct MapMesh {
+    pub positions: Vec<[f32; 3]>,
+    pub uvs: Vec<[f32; 2]>,
+    pub triangles: Vec<[u32; 3]>,
+    pub aabb: (Vec3, Vec3),
+    pub texture: Option<Arc<Texture>>,
+    pub layer: u32,
+}
+
+#[derive(Clone, Debug)]
+pub struct MapInstance {
+    pub mesh: usize,
+    pub layer: u32,
+    pub transform: Mat4,
+    pub world_aabb: (Vec3, Vec3),
+    pub color: [f32; 4],
+    pub name: String,
+}
+
+#[derive(Clone, Debug)]
+pub enum RegionShape {
+    Point,
+    Sphere { radius: f32 },
+    Cylinder { radius: f32, height: f32 },
+    Box { width: f32, depth: f32, height: f32 },
+}
+
+#[derive(Clone, Debug)]
+pub struct MapRegion {
+    pub name: String,
+    pub position: Vec3,
+    pub rotation_deg: Vec3,
+    pub shape: RegionShape,
+}
+
+#[derive(Clone, Debug, Default)]
+pub struct MapLoadStats {
+    pub msb_ms: f64,
+    pub io_ms: f64,
+    pub parse_ms: f64,
+    pub texture_ms: f64,
+    pub total_ms: f64,
+    pub unique_models: usize,
+    pub instances: usize,
+    pub triangles: usize,
+    pub regions: usize,
+}
+
+#[derive(Clone, Debug)]
+pub struct MapScene {
+    pub map_id: String,
+    pub detail: MapDetail,
+    pub meshes: Vec<MapMesh>,
+    pub instances: Vec<MapInstance>,
+    pub regions: Vec<MapRegion>,
+    pub bounds: (Vec3, Vec3),
+    pub stats: MapLoadStats,
+}
+
+#[derive(Clone, Debug)]
+struct MsbPart {
+    name: String,
+    layer: u32,
+    model_name: String,
+    position: Vec3,
+    rotation_deg: Vec3,
+    scale: Vec3,
+}
+
+struct ParsedMsb {
+    parts: Vec<MsbPart>,
+    regions: Vec<MapRegion>,
+}
+
+/// Convert FromSoftware MSB Euler degrees (Y, Z, X) + translation + scale into a `Mat4`.
+#[inline]
+pub fn msb_transform(pos: Vec3, rot_deg: Vec3, scale: Vec3) -> Mat4 {
+    let rx = rot_deg.x.to_radians();
+    let ry = rot_deg.y.to_radians();
+    let rz = rot_deg.z.to_radians();
+    Mat4::from_translation(pos)
+        * Mat4::from_rotation_y(ry)
+        * Mat4::from_rotation_z(rz)
+        * Mat4::from_rotation_x(rx)
+        * Mat4::from_scale(scale)
+}
+
+#[inline]
+fn transform_aabb(aabb: (Vec3, Vec3), m: Mat4) -> (Vec3, Vec3) {
+    let (lo, hi) = aabb;
+    let corners = [
+        Vec3::new(lo.x, lo.y, lo.z),
+        Vec3::new(hi.x, lo.y, lo.z),
+        Vec3::new(lo.x, hi.y, lo.z),
+        Vec3::new(hi.x, hi.y, lo.z),
+        Vec3::new(lo.x, lo.y, hi.z),
+        Vec3::new(hi.x, lo.y, hi.z),
+        Vec3::new(lo.x, hi.y, hi.z),
+        Vec3::new(hi.x, hi.y, hi.z),
+    ];
+    let mut min = Vec3::splat(f32::INFINITY);
+    let mut max = Vec3::splat(f32::NEG_INFINITY);
+    for c in corners {
+        let p = m.transform_point3(c);
+        min = min.min(p);
+        max = max.max(p);
+    }
+    (min, max)
+}
+
+#[inline]
+fn aabb_of_positions(positions: &[[f32; 3]]) -> (Vec3, Vec3) {
+    if positions.is_empty() {
+        return (Vec3::ZERO, Vec3::ZERO);
+    }
+    let mut min = Vec3::splat(f32::INFINITY);
+    let mut max = Vec3::splat(f32::NEG_INFINITY);
+    for &p in positions {
+        let v = Vec3::from_array(p);
+        min = min.min(v);
+        max = max.max(v);
+    }
+    (min, max)
+}
+
+#[inline]
+fn layer_color(layer: u32) -> [f32; 4] {
+    match layer {
+        MapLayers::MAP_PIECES => [0.70, 0.72, 0.75, 1.0],
+        MapLayers::OBJECTS => [0.84, 0.68, 0.42, 1.0],
+        MapLayers::ENEMIES => [0.88, 0.34, 0.32, 1.0],
+        MapLayers::COLLISIONS => [0.35, 0.76, 0.62, 0.85],
+        _ => [0.65, 0.68, 0.72, 1.0],
+    }
+}
+
+#[inline(always)]
+fn u32_at(data: &[u8], at: usize) -> Result<u32> {
+    let end = at.checked_add(4).context("MSB offset overflow")?;
+    let b = data.get(at..end).context("truncated MSB")?;
+    Ok(u32::from_le_bytes([b[0], b[1], b[2], b[3]]))
+}
+
+#[inline(always)]
+fn f32_at(data: &[u8], at: usize) -> Result<f32> {
+    Ok(f32::from_bits(u32_at(data, at)?))
+}
+
+#[inline(always)]
+fn vec3_at(data: &[u8], at: usize) -> Result<Vec3> {
+    Ok(Vec3::new(
+        f32_at(data, at)?,
+        f32_at(data, at + 4)?,
+        f32_at(data, at + 8)?,
+    ))
+}
+
+#[inline(always)]
+fn offset(data: &[u8], at: usize, wide: bool) -> Result<usize> {
+    let val = if wide {
+        let end = at.checked_add(8).context("MSB offset overflow")?;
+        let b = data.get(at..end).context("truncated MSB")?;
+        u64::from_le_bytes(b.try_into()?)
+    } else {
+        u64::from(u32_at(data, at)?)
+    };
+    let val = usize::try_from(val)?;
+    ensure!(val <= data.len(), "MSB offset outside file");
+    Ok(val)
+}
+
+#[inline]
+fn raw_text(data: &[u8], at: usize, wide: bool) -> Result<&[u8]> {
+    let tail = data.get(at..).context("MSB string outside file")?;
+    if wide {
+        let len = find_utf16_nul(tail).context("unterminated MSB string")?;
+        Ok(&tail[..len])
+    } else {
+        let end = memchr::memchr(0, tail).context("unterminated MSB string")?;
+        Ok(&tail[..end])
+    }
+}
+
+#[inline]
+fn decode_msb_string(data: &[u8], at: usize, wide: bool) -> String {
+    let Ok(raw) = raw_text(data, at, wide) else {
+        return String::new();
+    };
+    if wide {
+        decode_utf16le(raw)
+    } else {
+        shift_jis(raw)
+    }
+}
+
+#[inline]
+fn raw_eq_ascii(raw: &[u8], wide: bool, expected: &[u8]) -> bool {
+    if wide {
+        raw.len() == expected.len() * 2
+            && raw
+                .as_chunks::<2>()
+                .0
+                .iter()
+                .zip(expected)
+                .all(|(c, &e)| c[1] == 0 && c[0] == e)
+    } else {
+        raw == expected
+    }
+}
+
+fn parse_msb(data: &[u8], title: Title) -> Result<ParsedMsb> {
+    let wide = matches!(title, Title::DarkSouls3 | Title::EldenRing);
+    ensure!(!wide || data.starts_with(b"MSB "), "invalid MSB header");
+    let width = if wide { 8 } else { 4 };
+    let er = title == Title::EldenRing;
+
+    let part_type_off = if er {
+        12
+    } else if wide {
+        8
+    } else {
+        4
+    };
+    let part_model_off = if er {
+        20
+    } else if wide {
+        16
+    } else {
+        12
+    };
+    let part_pos_off = if wide { 0x20 } else { 0x14 };
+
+    let mut table = if wide { 16 } else { 0 };
+    let mut models: Vec<String> = Vec::new();
+    let mut parts: Vec<MsbPart> = Vec::new();
+    let mut regions: Vec<MapRegion> = Vec::new();
+
+    for _ in 0..32 {
+        let count = u32_at(data, table + if wide { 4 } else { 8 })? as usize;
+        ensure!(count > 0, "empty MSB offset table");
+        let name_at = offset(data, table + if wide { 8 } else { 4 }, wide)?;
+        let name_raw = raw_text(data, name_at, wide)?;
+        let entries = table + if wide { 16 } else { 12 };
+        ensure!(
+            count <= data.len().saturating_sub(entries) / width,
+            "truncated MSB offset table"
+        );
+
+        if raw_eq_ascii(name_raw, wide, b"MODEL_PARAM_ST") {
+            models.reserve(count - 1);
+            for i in 0..count - 1 {
+                let base = offset(data, entries + i * width, wide)?;
+                let name_off = offset(data, base, wide)?;
+                let name = decode_msb_string(data, base.saturating_add(name_off), wide);
+                models.push(name);
+            }
+        } else if raw_eq_ascii(name_raw, wide, b"PARTS_PARAM_ST") {
+            parts.reserve(count - 1);
+            for i in 0..count - 1 {
+                let base = offset(data, entries + i * width, wide)?;
+                let kind = u32_at(data, base + part_type_off)?;
+                let layer = match kind {
+                    0 => MapLayers::MAP_PIECES,
+                    1 | 9 | 13 => MapLayers::OBJECTS,
+                    2 | 10 => MapLayers::ENEMIES,
+                    5 | 11 => MapLayers::COLLISIONS,
+                    _ => continue,
+                };
+                let model_idx = u32_at(data, base + part_model_off)? as usize;
+                let Some(model_name) = models.get(model_idx) else {
+                    continue;
+                };
+                if model_name.is_empty() {
+                    continue;
+                }
+                let position = vec3_at(data, base + part_pos_off)?;
+                let rotation_deg = vec3_at(data, base + part_pos_off + 12)?;
+                let scale = vec3_at(data, base + part_pos_off + 24)?;
+                let name_off = offset(data, base, wide)?;
+                let name = decode_msb_string(data, base.saturating_add(name_off), wide);
+                parts.push(MsbPart {
+                    name,
+                    layer,
+                    model_name: model_name.clone(),
+                    position,
+                    rotation_deg,
+                    scale,
+                });
+            }
+        } else if raw_eq_ascii(name_raw, wide, b"POINT_PARAM_ST") {
+            regions.reserve(count - 1);
+            let shape_type_off = if wide { 16 } else { 12 };
+            let pos_off = if wide { 20 } else { 16 };
+            let shape_data_off_field = if wide { 0x48 } else { 0x30 };
+            for i in 0..count - 1 {
+                let base = offset(data, entries + i * width, wide)?;
+                let Ok(shape_type) = u32_at(data, base + shape_type_off) else {
+                    continue;
+                };
+                let Ok(position) = vec3_at(data, base + pos_off) else {
+                    continue;
+                };
+                let Ok(rotation_deg) = vec3_at(data, base + pos_off + 12) else {
+                    continue;
+                };
+                let shape_rel = offset(data, base + shape_data_off_field, wide).unwrap_or(0);
+                let shape_at = base.saturating_add(shape_rel);
+                let shape = match shape_type {
+                    1 | 2 if shape_rel > 0 => RegionShape::Sphere {
+                        radius: f32_at(data, shape_at).unwrap_or(1.0).max(0.25),
+                    },
+                    3 if shape_rel > 0 => RegionShape::Cylinder {
+                        radius: f32_at(data, shape_at).unwrap_or(1.0).max(0.25),
+                        height: f32_at(data, shape_at + 4).unwrap_or(2.0).max(0.25),
+                    },
+                    4 if shape_rel > 0 => RegionShape::Box {
+                        width: f32_at(data, shape_at).unwrap_or(2.0).max(0.25),
+                        depth: f32_at(data, shape_at + 4).unwrap_or(2.0).max(0.25),
+                        height: 0.5,
+                    },
+                    5 if shape_rel > 0 => RegionShape::Box {
+                        width: f32_at(data, shape_at).unwrap_or(2.0).max(0.25),
+                        depth: f32_at(data, shape_at + 4).unwrap_or(2.0).max(0.25),
+                        height: f32_at(data, shape_at + 8).unwrap_or(2.0).max(0.25),
+                    },
+                    _ => RegionShape::Point,
+                };
+                let name_off = offset(data, base, wide).unwrap_or(0);
+                let name = decode_msb_string(data, base.saturating_add(name_off), wide);
+                regions.push(MapRegion {
+                    name,
+                    position,
+                    rotation_deg,
+                    shape,
+                });
+            }
+        }
+
+        let next = offset(data, entries + (count - 1) * width, wide)?;
+        if next == 0 {
+            return Ok(ParsedMsb { parts, regions });
+        }
+        table = next;
+    }
+    anyhow::bail!("MSB table cycle or too many tables")
+}
+
+/// Resolve candidate archive/file paths for a map piece, object/asset, or character model.
+fn resolve_model_path(
+    source: &dyn Source,
+    title: Title,
+    map_id: &str,
+    layer: u32,
+    model_name: &str,
+) -> Option<String> {
+    let lower = model_name.to_ascii_lowercase();
+    let area = map_id.get(0..3)?; // e.g. "m10"
+    let area_num = map_id.get(1..3)?; // e.g. "10"
+
+    let candidates: Vec<String> = match (title, layer) {
+        (Title::DarkSoulsRemastered | Title::DarkSoulsPtde, MapLayers::MAP_PIECES) => {
+            let full = if lower.ends_with(&format!("a{area_num}")) {
+                lower.clone()
+            } else {
+                format!("{lower}a{area_num}")
+            };
+            vec![
+                format!("/map/{map_id}/{full}.flver.dcx"),
+                format!("/map/{map_id}/{full}.flver"),
+            ]
+        }
+        (Title::DarkSouls3, MapLayers::MAP_PIECES) => {
+            let suffix = lower.strip_prefix('m').unwrap_or(&lower);
+            vec![
+                format!("/map/{map_id}/{map_id}_{suffix}.mapbnd.dcx"),
+                format!("/map/{map_id}/{map_id}_{suffix}.mapbnd"),
+            ]
+        }
+        (Title::EldenRing, MapLayers::MAP_PIECES) => {
+            let suffix = lower.strip_prefix('m').unwrap_or(&lower);
+            vec![
+                format!("/map/{area}/{map_id}/{map_id}_{suffix}.mapbnd.dcx"),
+                format!("/map/{map_id}/{map_id}_{suffix}.mapbnd.dcx"),
+            ]
+        }
+        (Title::EldenRing, MapLayers::OBJECTS) => {
+            // AEG099_001 -> /asset/aeg/aeg099/aeg099_001.geombnd.dcx
+            if let Some((prefix, _)) = lower.split_once('_') {
+                vec![
+                    format!("/asset/aeg/{prefix}/{lower}.geombnd.dcx"),
+                    format!("/asset/aeg/{prefix}/{lower}_l.geombnd.dcx"),
+                ]
+            } else {
+                vec![format!("/obj/{lower}.objbnd.dcx")]
+            }
+        }
+        (_, MapLayers::OBJECTS) => vec![
+            format!("/obj/{lower}.objbnd.dcx"),
+            format!("/obj/{lower}.objbnd"),
+        ],
+        (_, MapLayers::ENEMIES) => vec![
+            format!("/chr/{lower}.chrbnd.dcx"),
+            format!("/chr/{lower}.chrbnd"),
+        ],
+        _ => Vec::new(),
+    };
+
+    candidates.into_iter().find(|p| source.exists(p))
+}
+
+fn extract_flver_bytes(raw: &[u8]) -> Option<Vec<u8>> {
+    if Flver::is(raw) {
+        return Some(raw.to_vec());
+    }
+    scratch_streaming(|arena| {
+        let dec = dcx::decompress_in(raw, arena).ok()?;
+        if Flver::is(&dec) {
+            return Some(dec.to_vec());
+        }
+        let mut found = None;
+        let _ = bnd::with_entries(&dec, |entries| {
+            for entry in entries {
+                if found.is_some() {
+                    break;
+                }
+                let name = entry.name();
+                let lower = name.to_ascii_lowercase();
+                if (lower.ends_with(".flver") || lower.ends_with(".flver.dcx"))
+                    && let Ok(inner) = dcx::decompress_in(entry.raw_data, arena)
+                    && Flver::is(&inner)
+                {
+                    found = Some(inner.to_vec());
+                }
+            }
+            Ok(())
+        });
+        found
+    })
+}
+
+/// Build a simple unit-cube mesh (centered at origin, half-extent 0.5) used for
+/// lightweight enemy markers or collision proxies when full model load is skipped.
+fn unit_box_mesh(layer: u32) -> MapMesh {
+    let positions = vec![
+        [-0.5, 0.0, -0.5],
+        [0.5, 0.0, -0.5],
+        [0.5, 1.8, -0.5],
+        [-0.5, 1.8, -0.5],
+        [-0.5, 0.0, 0.5],
+        [0.5, 0.0, 0.5],
+        [0.5, 1.8, 0.5],
+        [-0.5, 1.8, 0.5],
+    ];
+    let triangles = vec![
+        [0, 1, 2],
+        [0, 2, 3],
+        [4, 6, 5],
+        [4, 7, 6],
+        [0, 4, 5],
+        [0, 5, 1],
+        [2, 6, 7],
+        [2, 7, 3],
+        [0, 3, 7],
+        [0, 7, 4],
+        [1, 5, 6],
+        [1, 6, 2],
+    ];
+    MapMesh {
+        aabb: (Vec3::new(-0.5, 0.0, -0.5), Vec3::new(0.5, 1.8, 0.5)),
+        positions,
+        uvs: Vec::new(),
+        triangles,
+        texture: None,
+        layer,
+    }
+}
+
+/// Extract the lowercase texture stem from a FLVER material texture path.
+fn texture_stem(path: &str) -> String {
+    let base = path.rsplit(['\\', '/']).next().unwrap_or(path);
+    base.rsplit_once('.')
+        .map(|(b, _)| b)
+        .unwrap_or(base)
+        .to_ascii_lowercase()
+}
+
+/// Load a map's texture packs in parallel (for [`MapDetail::FullRes`]) into a
+/// lowercase stem -> `Arc<Texture>` dictionary, decoding at `max_texture` mip cap.
+fn load_map_textures(
+    source: &dyn Source,
+    title: Title,
+    map_id: &str,
+    needed_stems: &rustc_hash::FxHashSet<String>,
+    max_texture: u32,
+) -> FxHashMap<String, Arc<Texture>> {
+    let mut out = FxHashMap::default();
+    if needed_stems.is_empty() {
+        return out;
+    }
+    let Some(area) = map_id.get(0..3) else {
+        return out;
+    };
+    let mut tpf_paths: Vec<String> = Vec::new();
+    match title {
+        Title::DarkSoulsRemastered | Title::DarkSoulsPtde | Title::DarkSouls3 => {
+            for p in source.list(&format!("/map/{area}/")) {
+                if p.ends_with(".tpf.dcx") || p.ends_with(".tpf") {
+                    tpf_paths.push(p);
+                }
+            }
+        }
+        Title::EldenRing => {
+            for p in source.list(&format!("/map/{area}/")) {
+                if p.ends_with(".tpf.dcx") || p.ends_with(".tpfbhd") {
+                    tpf_paths.push(p);
+                }
+            }
+        }
+        _ => {}
+    }
+
+    // Read loose TPFs in one sorted batch.
+    let direct_tpfs: Vec<&str> = tpf_paths
+        .iter()
+        .filter(|p| p.ends_with(".tpf") || p.ends_with(".tpf.dcx"))
+        .map(String::as_str)
+        .collect();
+    let batch = source.read_batch(&direct_tpfs);
+
+    let decoded_lists: Vec<Vec<(String, Arc<Texture>)>> = batch
+        .into_par_iter()
+        .filter_map(|res| res.ok())
+        .map(|bytes| {
+            let mut local = Vec::new();
+            if let Ok(entries) = veyveytool_textures::tpf(&bytes) {
+                for (name, dds) in entries {
+                    let stem = texture_stem(&name);
+                    if needed_stems.contains(&stem)
+                        && let Ok(tex) = veyveytool_textures::decode_dds(&name, &dds, max_texture)
+                    {
+                        local.push((stem, Arc::new(tex)));
+                    }
+                }
+            }
+            local
+        })
+        .collect();
+    for list in decoded_lists {
+        for (stem, tex) in list {
+            out.entry(stem).or_insert(tex);
+        }
+    }
+
+    // Handle split `.tpfbhd` + `.tpfbdt` (Elden Ring & DS3).
+    let bhd_paths: Vec<&str> = tpf_paths
+        .iter()
+        .filter(|p| p.ends_with(".tpfbhd"))
+        .map(String::as_str)
+        .collect();
+    if !bhd_paths.is_empty() {
+        let mut pair_paths: Vec<String> = Vec::with_capacity(bhd_paths.len() * 2);
+        for &bhd in &bhd_paths {
+            pair_paths.push(bhd.to_owned());
+            pair_paths.push(format!("{}bdt", &bhd[..bhd.len() - 3]));
+        }
+        let refs: Vec<&str> = pair_paths.iter().map(String::as_str).collect();
+        let raw_pairs = source.read_batch(&refs);
+        let pair_decoded: Vec<Vec<(String, Arc<Texture>)>> = raw_pairs
+            .as_chunks::<2>()
+            .0
+            .par_iter()
+            .filter_map(|pair| {
+                let bhd = pair[0].as_ref().ok()?;
+                let bdt = pair[1].as_ref().ok()?;
+                let mut local = Vec::new();
+                let _ = bnd::with_split_entries(bhd, bdt, |entries| {
+                    for entry in entries {
+                        let ename = entry.name();
+                        let stem = texture_stem(&ename);
+                        if needed_stems.contains(&stem)
+                            && let Ok(tpf_entries) = veyveytool_textures::tpf(entry.raw_data)
+                        {
+                            for (tname, dds) in tpf_entries {
+                                let tstem = texture_stem(&tname);
+                                if needed_stems.contains(&tstem)
+                                    && let Ok(tex) =
+                                        veyveytool_textures::decode_dds(&tname, &dds, max_texture)
+                                {
+                                    local.push((tstem, Arc::new(tex)));
+                                }
+                            }
+                        }
+                    }
+                    Ok(())
+                });
+                Some(local)
+            })
+            .collect();
+        for list in pair_decoded {
+            for (stem, tex) in list {
+                out.entry(stem).or_insert(tex);
+            }
+        }
+    }
+
+    out
+}
+
+impl Catalog {
+    /// List every MSB map available in this game installation, sorted by map id.
+    pub fn maps(&self) -> Vec<MapInfo> {
+        let mut by_id = std::collections::BTreeMap::new();
+        for path in self
+            .source()
+            .list("/map/")
+            .into_iter()
+            .chain(self.source().list("/mapstudio/"))
+        {
+            if !(path.ends_with(".msb") || path.ends_with(".msb.dcx")) {
+                continue;
+            }
+            let file = path.rsplit('/').next().unwrap_or(&path);
+            let id = file
+                .strip_suffix(".msb.dcx")
+                .or_else(|| file.strip_suffix(".msb"))
+                .unwrap_or(file)
+                .to_ascii_lowercase();
+            // Skip tiny/template MSBs unless nothing else matches.
+            if id.starts_with('m') {
+                by_id.entry(id.clone()).or_insert(MapInfo { id, path });
+            }
+        }
+        by_id.into_values().collect()
+    }
+
+    /// Unpack and build a 3D [`MapScene`] for `map_id` (e.g. `"m10_01_00_00"`).
+    ///
+    /// Uses `(archive, offset)`-sorted parallel batch I/O and either
+    /// `Flver::parse_geometry_only` ([`MapDetail::Simplified`]) or full FLVER +
+    /// mip-capped DDS textures ([`MapDetail::FullRes`]).
+    pub fn load_map_scene(
+        &self,
+        map_id: &str,
+        detail: MapDetail,
+        load_layers: MapLayers,
+    ) -> Result<MapScene> {
+        let total_t0 = Instant::now();
+        let target_id = map_id.to_ascii_lowercase();
+        let map_info = self
+            .maps()
+            .into_iter()
+            .find(|m| m.id == target_id)
+            .with_context(|| format!("map {map_id} not found in {}", self.title.label()))?;
+
+        // 1. Read & parse MSB.
+        let msb_t0 = Instant::now();
+        let msb_raw = self.source().read(&map_info.path)?;
+        let parsed = scratch_streaming(|arena| {
+            let dec = dcx::decompress_in(&msb_raw, arena)?;
+            parse_msb(&dec, self.title)
+        })?;
+        let msb_ms = msb_t0.elapsed().as_secs_f64() * 1000.0;
+
+        // 2. Collect unique model archive paths for requested geometry layers.
+        let mut unique_keys: Vec<(u32, String, String)> = Vec::new();
+        let mut key_to_idx: FxHashMap<(u32, String), usize> = FxHashMap::default();
+
+        for part in &parsed.parts {
+            // Enemies always get lightweight proxy markers in Simplified mode so we don't
+            // unpack 50 character binders just to see where enemies stand; in FullRes we
+            // still use markers for enemies unless requested, keeping map loads snappy.
+            if !load_layers.has(part.layer) {
+                continue;
+            }
+            if part.layer == MapLayers::ENEMIES || part.layer == MapLayers::COLLISIONS {
+                continue;
+            }
+            let key = (part.layer, part.model_name.to_ascii_lowercase());
+            if key_to_idx.contains_key(&key) {
+                continue;
+            }
+            if let Some(path) =
+                resolve_model_path(self.source(), self.title, &map_info.id, part.layer, &part.model_name)
+            {
+                let idx = unique_keys.len();
+                key_to_idx.insert(key, idx);
+                unique_keys.push((part.layer, part.model_name.clone(), path));
+            }
+        }
+
+        // 3. Sorted parallel batch archive read!
+        let io_t0 = Instant::now();
+        let batch_paths: Vec<&str> = unique_keys.iter().map(|(_, _, p)| p.as_str()).collect();
+        let raw_files = self.source().read_batch(&batch_paths);
+        let io_ms = io_t0.elapsed().as_secs_f64() * 1000.0;
+
+        // 4. Parallel FLVER parsing across all unique map models!
+        let parse_t0 = Instant::now();
+        enum ParsedModel {
+            Simplified(Vec<MapMesh>),
+            Full(Vec<(MapMesh, Option<String>)>),
+        }
+
+        let matbins = match detail {
+            MapDetail::FullRes { .. } if self.title == Title::EldenRing => Some(self.matbins()),
+            _ => None,
+        };
+
+        let parsed_models: Vec<Option<ParsedModel>> = raw_files
+            .into_par_iter()
+            .zip(unique_keys.par_iter())
+            .map(|(res, (layer, _, _))| {
+                let raw = res.ok()?;
+                let flver_bytes = extract_flver_bytes(&raw)?;
+                match detail {
+                    MapDetail::Simplified => {
+                        let static_flver = Flver::parse_geometry_only(&flver_bytes, true).ok()?;
+                        let meshes = static_flver
+                            .meshes
+                            .into_iter()
+                            .filter(|m| !m.triangles.is_empty())
+                            .map(|m| {
+                                let aabb = aabb_of_positions(&m.positions);
+                                MapMesh {
+                                    positions: m.positions,
+                                    uvs: Vec::new(),
+                                    triangles: m.triangles,
+                                    aabb,
+                                    texture: None,
+                                    layer: *layer,
+                                }
+                            })
+                            .collect();
+                        Some(ParsedModel::Simplified(meshes))
+                    }
+                    MapDetail::FullRes { .. } => {
+                        let flver = Flver::parse(&flver_bytes).ok()?;
+                        let mut out = Vec::with_capacity(flver.meshes.len());
+                        for m in flver.meshes {
+                            if m.triangles.is_empty() {
+                                continue;
+                            }
+                            let mut positions = Vec::with_capacity(m.vertices.len());
+                            let mut uvs = Vec::with_capacity(m.vertices.len());
+                            for v in &m.vertices {
+                                positions.push(v.position.to_array());
+                                uvs.push(v.uv);
+                            }
+                            let aabb = aabb_of_positions(&positions);
+                            // Pick diffuse/albedo texture stem (direct FLVER texture or ER MATBIN).
+                            let diffuse = m
+                                .textures
+                                .iter()
+                                .find(|(kind, path)| {
+                                    !path.is_empty()
+                                        && (kind.contains("Diffuse") || kind.contains("Albedo"))
+                                })
+                                .or_else(|| m.textures.iter().find(|(_, path)| !path.is_empty()))
+                                .map(|(_, path)| texture_stem(path))
+                                .or_else(|| {
+                                    let mb = matbins?;
+                                    let key = texture_stem(&m.mtd);
+                                    mb.get(&key).cloned()
+                                });
+                            out.push((
+                                MapMesh {
+                                    positions,
+                                    uvs,
+                                    triangles: m.triangles,
+                                    aabb,
+                                    texture: None,
+                                    layer: *layer,
+                                },
+                                diffuse,
+                            ));
+                        }
+                        Some(ParsedModel::Full(out))
+                    }
+                }
+            })
+            .collect();
+        let parse_ms = parse_t0.elapsed().as_secs_f64() * 1000.0;
+
+        // 5. Optional parallel mip-capped DDS texture decoding for FullRes mode.
+        let tex_t0 = Instant::now();
+        let mut meshes: Vec<MapMesh> = Vec::new();
+        let mut model_mesh_ranges: Vec<(usize, usize)> = Vec::with_capacity(parsed_models.len());
+
+        match detail {
+            MapDetail::Simplified => {
+                for pm in parsed_models {
+                    let start = meshes.len();
+                    if let Some(ParsedModel::Simplified(list)) = pm {
+                        meshes.extend(list);
+                    }
+                    model_mesh_ranges.push((start, meshes.len()));
+                }
+            }
+            MapDetail::FullRes { max_texture } => {
+                let mut needed = rustc_hash::FxHashSet::default();
+                let mut mesh_stems: Vec<Option<String>> = Vec::new();
+                for pm in parsed_models {
+                    let start = meshes.len();
+                    if let Some(ParsedModel::Full(list)) = pm {
+                        for (mesh, stem) in list {
+                            if let Some(ref s) = stem {
+                                needed.insert(s.clone());
+                            }
+                            meshes.push(mesh);
+                            mesh_stems.push(stem);
+                        }
+                    }
+                    model_mesh_ranges.push((start, meshes.len()));
+                }
+                let textures =
+                    load_map_textures(self.source(), self.title, &map_info.id, &needed, max_texture);
+                for (mesh, stem) in meshes.iter_mut().zip(mesh_stems) {
+                    if let Some(s) = stem
+                        && let Some(tex) = textures.get(&s)
+                    {
+                        mesh.texture = Some(tex.clone());
+                    }
+                }
+            }
+        }
+        let texture_ms = tex_t0.elapsed().as_secs_f64() * 1000.0;
+
+        // Shared lightweight proxy mesh for Enemies layer markers.
+        let enemy_marker_mesh = meshes.len();
+        meshes.push(unit_box_mesh(MapLayers::ENEMIES));
+
+        // 6. Build placed instances & overall world bounds.
+        let mut instances = Vec::with_capacity(parsed.parts.len());
+        let mut world_min = Vec3::splat(f32::INFINITY);
+        let mut world_max = Vec3::splat(f32::NEG_INFINITY);
+        let mut total_triangles = 0usize;
+
+        for part in parsed.parts {
+            if part.layer == MapLayers::ENEMIES {
+                let transform = msb_transform(part.position, part.rotation_deg, Vec3::ONE);
+                let world_aabb = transform_aabb(meshes[enemy_marker_mesh].aabb, transform);
+                instances.push(MapInstance {
+                    mesh: enemy_marker_mesh,
+                    layer: MapLayers::ENEMIES,
+                    transform,
+                    world_aabb,
+                    color: layer_color(MapLayers::ENEMIES),
+                    name: part.name,
+                });
+                continue;
+            }
+            let key = (part.layer, part.model_name.to_ascii_lowercase());
+            let Some(&model_idx) = key_to_idx.get(&key) else {
+                continue;
+            };
+            let (start, end) = model_mesh_ranges[model_idx];
+            let transform = msb_transform(part.position, part.rotation_deg, part.scale);
+            let color = layer_color(part.layer);
+            for (mesh_idx, mesh) in meshes.iter().enumerate().take(end).skip(start) {
+                let world_aabb = transform_aabb(mesh.aabb, transform);
+                if part.layer == MapLayers::MAP_PIECES {
+                    world_min = world_min.min(world_aabb.0);
+                    world_max = world_max.max(world_aabb.1);
+                }
+                total_triangles += mesh.triangles.len();
+                instances.push(MapInstance {
+                    mesh: mesh_idx,
+                    layer: part.layer,
+                    transform,
+                    world_aabb,
+                    color,
+                    name: part.name.clone(),
+                });
+            }
+        }
+
+        if !world_min.x.is_finite() {
+            for inst in &instances {
+                world_min = world_min.min(inst.world_aabb.0);
+                world_max = world_max.max(inst.world_aabb.1);
+            }
+        }
+        if !world_min.x.is_finite() {
+            world_min = Vec3::splat(-10.0);
+            world_max = Vec3::splat(10.0);
+        }
+
+        let stats = MapLoadStats {
+            msb_ms,
+            io_ms,
+            parse_ms,
+            texture_ms,
+            total_ms: total_t0.elapsed().as_secs_f64() * 1000.0,
+            unique_models: unique_keys.len(),
+            instances: instances.len(),
+            triangles: total_triangles,
+            regions: parsed.regions.len(),
+        };
+
+        Ok(MapScene {
+            map_id: map_info.id,
+            detail,
+            meshes,
+            instances,
+            regions: parsed.regions,
+            bounds: (world_min, world_max),
+            stats,
+        })
+    }
+}

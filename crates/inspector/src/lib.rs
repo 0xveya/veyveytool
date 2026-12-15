@@ -12,6 +12,8 @@ mod catalog;
 pub mod effects;
 mod encounters;
 #[cfg(feature = "viewer3d")]
+pub mod map3d;
+#[cfg(feature = "viewer3d")]
 pub mod model;
 mod params;
 pub mod source;
