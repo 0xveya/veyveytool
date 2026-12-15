@@ -5,7 +5,8 @@
 #![allow(clippy::needless_range_loop, clippy::chunks_exact_to_as_chunks)]
 use anyhow::{Context, Result, ensure};
 pub use glam::{Mat4, Vec3};
-use veyveytool_formats::reader::Reader;
+use veyveytool_arena::{Arena, ArenaHashMap, ArenaVec, scratch_parser, scratch_small};
+use veyveytool_formats::reader::{Reader, decode_utf16le, find_utf16_nul, shift_jis};
 
 #[derive(Clone, Debug)]
 pub struct Bone {
@@ -72,6 +73,7 @@ pub struct Flver {
     pub bounds: (Vec3, Vec3),
 }
 
+#[inline(always)]
 fn vec3(r: &Reader, at: usize) -> Result<Vec3> {
     Ok(Vec3::new(
         r.f32_at(at)?,
@@ -80,6 +82,32 @@ fn vec3(r: &Reader, at: usize) -> Result<Vec3> {
     ))
 }
 
+#[inline(always)]
+fn read_u16_le(data: &[u8], at: usize) -> u16 {
+    u16::from_le_bytes([data[at], data[at + 1]])
+}
+
+#[inline(always)]
+fn read_i16_le(data: &[u8], at: usize) -> i16 {
+    i16::from_le_bytes([data[at], data[at + 1]])
+}
+
+#[inline(always)]
+fn read_u32_le(data: &[u8], at: usize) -> u32 {
+    u32::from_le_bytes([data[at], data[at + 1], data[at + 2], data[at + 3]])
+}
+
+#[inline(always)]
+fn read_i32_le(data: &[u8], at: usize) -> i32 {
+    i32::from_le_bytes([data[at], data[at + 1], data[at + 2], data[at + 3]])
+}
+
+#[inline(always)]
+fn read_f32_le(data: &[u8], at: usize) -> f32 {
+    f32::from_le_bytes([data[at], data[at + 1], data[at + 2], data[at + 3]])
+}
+
+#[derive(Clone, Copy)]
 struct Member {
     kind: u32,
     semantic: u32,
@@ -87,6 +115,7 @@ struct Member {
 }
 
 /// Bytes the decoder reads for a member (0 for members it ignores).
+#[inline]
 fn read_width(semantic: u32, kind: u32) -> usize {
     match (semantic, kind) {
         (0, 0x02 | 0x03) => 12,
@@ -108,17 +137,19 @@ const TANGENT: u32 = 6;
 /// Remastered layouts list a tangent the stored vertices don't have
 /// (SoulsFormats drops it too); members whose reads would cross the vertex
 /// end are left out rather than reading the next vertex.
-fn place(layout: &[(u32, u32)], stride: usize) -> Vec<Member> {
-    let size = |members: &[(u32, u32)]| members.iter().map(|(k, _)| member_size(*k)).sum::<usize>();
-    let mut layout = layout.to_vec();
-    if size(&layout) > stride
-        && let Some(tangent) = layout.iter().position(|(_, s)| *s == TANGENT)
-    {
-        layout.remove(tangent);
-    }
-    let mut offset = 0;
-    let mut members = Vec::with_capacity(layout.len());
-    for (kind, semantic) in layout {
+fn place_in<'a>(layout: &[(u32, u32)], stride: usize, arena: &'a Arena) -> ArenaVec<'a, Member> {
+    let total_size: usize = layout.iter().map(|&(k, _)| member_size(k)).sum();
+    let skip_tangent = if total_size > stride {
+        layout.iter().position(|&(_, s)| s == TANGENT)
+    } else {
+        None
+    };
+    let mut offset = 0usize;
+    let mut members = arena.vec_with_capacity(layout.len());
+    for (idx, &(kind, semantic)) in layout.iter().enumerate() {
+        if skip_tangent == Some(idx) {
+            continue;
+        }
         if offset + read_width(semantic, kind) <= stride {
             members.push(Member {
                 kind,
@@ -131,6 +162,12 @@ fn place(layout: &[(u32, u32)], stride: usize) -> Vec<Member> {
     members
 }
 
+#[cfg(test)]
+fn place(layout: &[(u32, u32)], stride: usize) -> Vec<Member> {
+    scratch_small(|arena| place_in(layout, stride, arena).to_vec())
+}
+
+#[inline]
 fn member_size(kind: u32) -> usize {
     match kind {
         0xF0 => 1,
@@ -160,46 +197,749 @@ pub const MAX_DECODED_ITEMS: usize = 64 << 20;
 
 struct Budget(usize);
 
-/// Strings decoded once per offset; every use charges its bytes to the budget.
-struct Strings {
+/// Strings decoded once per offset into a scratch arena; every use charges its
+/// bytes to the budget.
+struct Strings<'a> {
     unicode: bool,
-    decoded: std::collections::HashMap<usize, String>,
+    arena: &'a Arena,
+    decoded: ArenaHashMap<'a, usize, &'a str>,
 }
 
-impl Strings {
-    fn get(&mut self, r: &Reader, budget: &mut Budget, at: usize) -> Result<String> {
-        if !self.decoded.contains_key(&at) {
+impl<'a> Strings<'a> {
+    fn new(unicode: bool, arena: &'a Arena) -> Self {
+        Self {
+            unicode,
+            arena,
+            decoded: arena.map(),
+        }
+    }
+
+    fn get(&mut self, r: &Reader, budget: &mut Budget, at: usize) -> Result<&'a str> {
+        let text = if let Some(&cached) = self.decoded.get(&at) {
+            cached
+        } else {
             // Charge the scan itself, so offsets into an unterminated tail can't
             // repeat a scan to the end of the file for free.
             let rest = r.data().get(at..).unwrap_or_default();
             let terminator = if self.unicode {
-                rest.chunks_exact(2)
-                    .position(|c| c == [0, 0])
-                    .map(|i| i * 2)
+                find_utf16_nul(rest)
             } else {
-                rest.iter().position(|b| *b == 0)
+                memchr::memchr(0, rest)
             };
             budget.take(terminator.unwrap_or(rest.len()).max(1))?;
-            let text = match terminator {
-                None => String::new(),
-                Some(_) if self.unicode => r.utf16_at(at).unwrap_or_default(),
-                Some(_) => r.sjis_at(at).unwrap_or_default(),
+            let interned: &'a str = match terminator {
+                None | Some(0) => "",
+                Some(len) if self.unicode => {
+                    let s = decode_utf16le(&rest[..len]);
+                    self.arena.alloc_str(&s)
+                }
+                Some(len) => {
+                    let raw = &rest[..len];
+                    if raw.is_ascii() {
+                        // SAFETY: `is_ascii()` guarantees valid UTF-8.
+                        let ascii = unsafe { std::str::from_utf8_unchecked(raw) };
+                        self.arena.alloc_str(ascii)
+                    } else {
+                        let s = shift_jis(raw);
+                        self.arena.alloc_str(&s)
+                    }
+                }
             };
-            self.decoded.insert(at, text);
-        }
-        let text = &self.decoded[&at];
+            self.decoded.insert(at, interned);
+            interned
+        };
         budget.take(text.len().max(1))?;
-        Ok(text.clone())
+        Ok(text)
     }
 }
 
 impl Budget {
+    #[inline]
     fn take(&mut self, items: usize) -> Result<()> {
         self.0 = self
             .0
             .checked_sub(items)
             .context("model decodes more table entries and indices than allowed")?;
         Ok(())
+    }
+}
+
+// ---- SIMD + zero-bounds-check vertex member decoders ----
+
+#[inline]
+fn decode_positions(buf: &[u8], stride: usize, offset: usize, verts: &mut [Vertex]) {
+    let mut base = offset;
+    for v in verts.iter_mut() {
+        // SAFETY: caller verified `buf.len() >= verts.len() * stride` and `offset + 12 <= stride`.
+        #[cfg(target_endian = "little")]
+        unsafe {
+            let p = buf.as_ptr().add(base) as *const f32;
+            v.position = Vec3::new(
+                p.read_unaligned(),
+                p.add(1).read_unaligned(),
+                p.add(2).read_unaligned(),
+            );
+        }
+        #[cfg(not(target_endian = "little"))]
+        {
+            v.position = Vec3::new(
+                read_f32_le(buf, base),
+                read_f32_le(buf, base + 4),
+                read_f32_le(buf, base + 8),
+            );
+        }
+        base += stride;
+    }
+}
+
+#[cfg(target_arch = "x86_64")]
+#[target_feature(enable = "sse4.1")]
+unsafe fn decode_weights_i8_sse41(buf: &[u8], stride: usize, offset: usize, verts: &mut [Vertex]) {
+    use std::arch::x86_64::*;
+    let div = _mm_set1_ps(127.0);
+    let ptr = buf.as_ptr();
+    let mut base = offset;
+    for v in verts.iter_mut() {
+        let raw = unsafe { std::ptr::read_unaligned(ptr.add(base) as *const i32) };
+        let ints = _mm_cvtepi8_epi32(_mm_cvtsi32_si128(raw));
+        let floats = _mm_div_ps(_mm_cvtepi32_ps(ints), div);
+        unsafe { _mm_storeu_ps(v.weights.as_mut_ptr(), floats) };
+        base += stride;
+    }
+}
+
+#[inline]
+fn decode_weights_i8(buf: &[u8], stride: usize, offset: usize, verts: &mut [Vertex]) {
+    #[cfg(target_arch = "x86_64")]
+    if is_x86_feature_detected!("sse4.1") {
+        // SAFETY: SSE4.1 verified at runtime; bounds checked by caller.
+        unsafe { decode_weights_i8_sse41(buf, stride, offset, verts) };
+        return;
+    }
+    let mut base = offset;
+    for v in verts.iter_mut() {
+        v.weights = [
+            buf[base] as i8 as f32 / 127.0,
+            buf[base + 1] as i8 as f32 / 127.0,
+            buf[base + 2] as i8 as f32 / 127.0,
+            buf[base + 3] as i8 as f32 / 127.0,
+        ];
+        base += stride;
+    }
+}
+
+#[cfg(target_arch = "x86_64")]
+#[target_feature(enable = "sse4.1")]
+unsafe fn decode_weights_u8_sse41(buf: &[u8], stride: usize, offset: usize, verts: &mut [Vertex]) {
+    use std::arch::x86_64::*;
+    let div = _mm_set1_ps(255.0);
+    let ptr = buf.as_ptr();
+    let mut base = offset;
+    for v in verts.iter_mut() {
+        let raw = unsafe { std::ptr::read_unaligned(ptr.add(base) as *const i32) };
+        let ints = _mm_cvtepu8_epi32(_mm_cvtsi32_si128(raw));
+        let floats = _mm_div_ps(_mm_cvtepi32_ps(ints), div);
+        unsafe { _mm_storeu_ps(v.weights.as_mut_ptr(), floats) };
+        base += stride;
+    }
+}
+
+#[inline]
+fn decode_weights_u8(buf: &[u8], stride: usize, offset: usize, verts: &mut [Vertex]) {
+    #[cfg(target_arch = "x86_64")]
+    if is_x86_feature_detected!("sse4.1") {
+        // SAFETY: SSE4.1 verified at runtime; bounds checked by caller.
+        unsafe { decode_weights_u8_sse41(buf, stride, offset, verts) };
+        return;
+    }
+    let mut base = offset;
+    for v in verts.iter_mut() {
+        v.weights = [
+            buf[base] as f32 / 255.0,
+            buf[base + 1] as f32 / 255.0,
+            buf[base + 2] as f32 / 255.0,
+            buf[base + 3] as f32 / 255.0,
+        ];
+        base += stride;
+    }
+}
+
+#[cfg(target_arch = "x86_64")]
+#[target_feature(enable = "sse4.1")]
+unsafe fn decode_weights_i16_sse41(buf: &[u8], stride: usize, offset: usize, verts: &mut [Vertex]) {
+    use std::arch::x86_64::*;
+    let div = _mm_set1_ps(32767.0);
+    let ptr = buf.as_ptr();
+    let mut base = offset;
+    for v in verts.iter_mut() {
+        let raw = unsafe { _mm_loadl_epi64(ptr.add(base) as *const __m128i) };
+        let ints = _mm_cvtepi16_epi32(raw);
+        let floats = _mm_div_ps(_mm_cvtepi32_ps(ints), div);
+        unsafe { _mm_storeu_ps(v.weights.as_mut_ptr(), floats) };
+        base += stride;
+    }
+}
+
+#[inline]
+fn decode_weights_i16(buf: &[u8], stride: usize, offset: usize, verts: &mut [Vertex]) {
+    #[cfg(target_arch = "x86_64")]
+    if is_x86_feature_detected!("sse4.1") {
+        // SAFETY: SSE4.1 verified at runtime; bounds checked by caller.
+        unsafe { decode_weights_i16_sse41(buf, stride, offset, verts) };
+        return;
+    }
+    let mut base = offset;
+    for v in verts.iter_mut() {
+        v.weights = [
+            read_i16_le(buf, base) as f32 / 32767.0,
+            read_i16_le(buf, base + 2) as f32 / 32767.0,
+            read_i16_le(buf, base + 4) as f32 / 32767.0,
+            read_i16_le(buf, base + 6) as f32 / 32767.0,
+        ];
+        base += stride;
+    }
+}
+
+#[cfg(target_arch = "x86_64")]
+#[target_feature(enable = "sse4.1")]
+unsafe fn decode_bones_u8_sse41(buf: &[u8], stride: usize, offset: usize, verts: &mut [Vertex]) {
+    use std::arch::x86_64::*;
+    let ptr = buf.as_ptr();
+    let mut base = offset;
+    for v in verts.iter_mut() {
+        let raw = unsafe { std::ptr::read_unaligned(ptr.add(base) as *const i32) };
+        let wide = _mm_cvtepu8_epi16(_mm_cvtsi32_si128(raw));
+        unsafe { _mm_storel_epi64(v.bones.as_mut_ptr() as *mut __m128i, wide) };
+        base += stride;
+    }
+}
+
+#[inline]
+fn decode_bones_u8(buf: &[u8], stride: usize, offset: usize, verts: &mut [Vertex]) {
+    #[cfg(target_arch = "x86_64")]
+    if is_x86_feature_detected!("sse4.1") {
+        // SAFETY: SSE4.1 verified at runtime; bounds checked by caller.
+        unsafe { decode_bones_u8_sse41(buf, stride, offset, verts) };
+        return;
+    }
+    let mut base = offset;
+    for v in verts.iter_mut() {
+        v.bones = [
+            buf[base] as u16,
+            buf[base + 1] as u16,
+            buf[base + 2] as u16,
+            buf[base + 3] as u16,
+        ];
+        base += stride;
+    }
+}
+
+#[inline]
+fn decode_bones_u16(buf: &[u8], stride: usize, offset: usize, verts: &mut [Vertex]) {
+    let mut base = offset;
+    for v in verts.iter_mut() {
+        #[cfg(target_endian = "little")]
+        unsafe {
+            let p = buf.as_ptr().add(base) as *const [u16; 4];
+            v.bones = p.read_unaligned();
+        }
+        #[cfg(not(target_endian = "little"))]
+        {
+            v.bones = [
+                read_u16_le(buf, base),
+                read_u16_le(buf, base + 2),
+                read_u16_le(buf, base + 4),
+                read_u16_le(buf, base + 6),
+            ];
+        }
+        base += stride;
+    }
+}
+
+#[inline]
+fn decode_uv_f32(buf: &[u8], stride: usize, offset: usize, verts: &mut [Vertex]) {
+    let mut base = offset;
+    for v in verts.iter_mut() {
+        #[cfg(target_endian = "little")]
+        unsafe {
+            let p = buf.as_ptr().add(base) as *const [f32; 2];
+            v.uv = p.read_unaligned();
+        }
+        #[cfg(not(target_endian = "little"))]
+        {
+            v.uv = [read_f32_le(buf, base), read_f32_le(buf, base + 4)];
+        }
+        base += stride;
+    }
+}
+
+#[cfg(target_arch = "x86_64")]
+#[target_feature(enable = "sse4.1")]
+unsafe fn decode_uv_i16_sse41(
+    buf: &[u8],
+    stride: usize,
+    offset: usize,
+    inv_uv_factor: f32,
+    verts: &mut [Vertex],
+) {
+    use std::arch::x86_64::*;
+    // `uv_factor` is 1024.0 or 2048.0 (exact powers of two), so multiplying by
+    // `inv_uv_factor` is bit-identical to dividing by `uv_factor`.
+    let scale = _mm_set1_ps(inv_uv_factor);
+    let ptr = buf.as_ptr();
+    let mut base = offset;
+    let mut i = 0usize;
+    let n = verts.len();
+    while i + 2 <= n {
+        let a = unsafe { std::ptr::read_unaligned(ptr.add(base) as *const u32) };
+        let b = unsafe { std::ptr::read_unaligned(ptr.add(base + stride) as *const u32) };
+        let packed = (a as u64) | ((b as u64) << 32);
+        let ints = _mm_cvtepi16_epi32(_mm_cvtsi64_si128(packed as i64));
+        let floats = _mm_mul_ps(_mm_cvtepi32_ps(ints), scale);
+        let lo = _mm_cvtsi128_si64(_mm_castps_si128(floats)) as u64;
+        let hi = _mm_extract_epi64::<1>(_mm_castps_si128(floats)) as u64;
+        unsafe {
+            std::ptr::write_unaligned(verts[i].uv.as_mut_ptr() as *mut u64, lo);
+            std::ptr::write_unaligned(verts[i + 1].uv.as_mut_ptr() as *mut u64, hi);
+        }
+        base += stride * 2;
+        i += 2;
+    }
+    if i < n {
+        verts[i].uv = [
+            read_i16_le(buf, base) as f32 * inv_uv_factor,
+            read_i16_le(buf, base + 2) as f32 * inv_uv_factor,
+        ];
+    }
+}
+
+#[inline]
+fn decode_uv_i16(
+    buf: &[u8],
+    stride: usize,
+    offset: usize,
+    inv_uv_factor: f32,
+    verts: &mut [Vertex],
+) {
+    #[cfg(target_arch = "x86_64")]
+    if is_x86_feature_detected!("sse4.1") {
+        // SAFETY: SSE4.1 verified at runtime; bounds checked by caller.
+        unsafe { decode_uv_i16_sse41(buf, stride, offset, inv_uv_factor, verts) };
+        return;
+    }
+    let mut base = offset;
+    for v in verts.iter_mut() {
+        v.uv = [
+            read_i16_le(buf, base) as f32 * inv_uv_factor,
+            read_i16_le(buf, base + 2) as f32 * inv_uv_factor,
+        ];
+        base += stride;
+    }
+}
+
+#[inline]
+fn decode_normal_w(buf: &[u8], stride: usize, offset: usize, kind: u32, normal_w: &mut [i32]) {
+    let mut base = offset;
+    match kind {
+        0x03 => {
+            for slot in normal_w.iter_mut() {
+                *slot = read_f32_le(buf, base + 12) as i32;
+                base += stride;
+            }
+        }
+        0x10 | 0x11 | 0x13 | 0x2F => {
+            for slot in normal_w.iter_mut() {
+                *slot = buf[base + 3] as i32;
+                base += stride;
+            }
+        }
+        0x12 => {
+            for slot in normal_w.iter_mut() {
+                *slot = buf[base] as i32;
+                base += stride;
+            }
+        }
+        0x1A | 0x2E => {
+            for slot in normal_w.iter_mut() {
+                *slot = read_i16_le(buf, base + 6) as i32;
+                base += stride;
+            }
+        }
+        _ => {}
+    }
+}
+
+/// Decodes one vertex buffer into `verts[..n]` (and optionally `normal_w[..n]`)
+/// in L1-cache-friendly blocks with `match (semantic, kind)` hoisted out of the
+/// per-vertex loop.
+#[allow(clippy::too_many_arguments)]
+fn decode_vertex_buffer(
+    buf_data: &[u8],
+    stride: usize,
+    n: usize,
+    layout: &[Member],
+    uv_filled: usize,
+    inv_uv_factor: f32,
+    verts: &mut [Vertex],
+    mut normal_w: Option<&mut [i32]>,
+) -> usize {
+    const BLOCK: usize = 256;
+    let first_uv = if uv_filled < n {
+        layout.iter().position(|m| m.semantic == 5)
+    } else {
+        None
+    };
+
+    let mut start = 0usize;
+    while start < n {
+        let end = (start + BLOCK).min(n);
+        let block_buf = &buf_data[start * stride..end * stride];
+        let block_verts = &mut verts[start..end];
+        for (mem_idx, mem) in layout.iter().enumerate() {
+            match (mem.semantic, mem.kind) {
+                (0, 0x02 | 0x03) => decode_positions(block_buf, stride, mem.offset, block_verts),
+                (1, 0x10) => decode_weights_i8(block_buf, stride, mem.offset, block_verts),
+                (1, 0x13) => decode_weights_u8(block_buf, stride, mem.offset, block_verts),
+                (1, 0x16 | 0x1A) => decode_weights_i16(block_buf, stride, mem.offset, block_verts),
+                (2, 0x11 | 0x2F) => decode_bones_u8(block_buf, stride, mem.offset, block_verts),
+                (2, 0x18) => decode_bones_u16(block_buf, stride, mem.offset, block_verts),
+                (5, kind) if first_uv == Some(mem_idx) && end > uv_filled => {
+                    let local_start = uv_filled.saturating_sub(start);
+                    let uv_buf = &block_buf[local_start * stride..];
+                    let uv_verts = &mut block_verts[local_start..];
+                    match kind {
+                        0x01..=0x03 => decode_uv_f32(uv_buf, stride, mem.offset, uv_verts),
+                        _ => decode_uv_i16(uv_buf, stride, mem.offset, inv_uv_factor, uv_verts),
+                    }
+                }
+                (3, kind) => {
+                    if let Some(nw) = normal_w.as_deref_mut() {
+                        decode_normal_w(block_buf, stride, mem.offset, kind, &mut nw[start..end]);
+                    }
+                }
+                _ => {}
+            }
+        }
+        start = end;
+    }
+
+    if first_uv.is_some() {
+        uv_filled.max(n)
+    } else {
+        uv_filled
+    }
+}
+
+// ---- SIMD + zero-temp-Vec index/triangle decoders ----
+
+#[cfg(target_arch = "x86_64")]
+#[target_feature(enable = "avx2")]
+unsafe fn decode_tris_list_u16_avx2(
+    idx_bytes: &[u8],
+    idx_count: usize,
+    vert_count: usize,
+    triangles: &mut Vec<[u32; 3]>,
+) {
+    use std::arch::x86_64::*;
+    let tri_total = idx_count / 3;
+    let ptr = idx_bytes.as_ptr();
+    let mut t = 0usize;
+
+    if vert_count > 0xFFFF {
+        // Every u16 is guaranteed < vert_count: widen 8 triangles (24 u16) per iteration.
+        let bulk = tri_total / 8 * 8;
+        let base_len = triangles.len();
+        triangles.reserve(bulk);
+        let mut dst = unsafe { triangles.as_mut_ptr().add(base_len) as *mut u32 };
+        while t < bulk {
+            let p = unsafe { ptr.add(t * 6) };
+            let a = _mm256_cvtepu16_epi32(unsafe { _mm_loadu_si128(p as *const __m128i) });
+            let b = _mm256_cvtepu16_epi32(unsafe { _mm_loadu_si128(p.add(16) as *const __m128i) });
+            let c = _mm256_cvtepu16_epi32(unsafe { _mm_loadu_si128(p.add(32) as *const __m128i) });
+            unsafe {
+                _mm256_storeu_si256(dst as *mut __m256i, a);
+                _mm256_storeu_si256(dst.add(8) as *mut __m256i, b);
+                _mm256_storeu_si256(dst.add(16) as *mut __m256i, c);
+                dst = dst.add(24);
+            }
+            t += 8;
+        }
+        // SAFETY: `bulk` initialized `[u32; 3]` elements were written into reserved capacity.
+        unsafe { triangles.set_len(base_len + bulk) };
+    } else if vert_count > 0 {
+        let limit_i32 = _mm256_set1_epi32(vert_count as i32);
+        while t + 8 <= tri_total {
+            let p = unsafe { ptr.add(t * 6) };
+            let a = _mm256_cvtepu16_epi32(unsafe { _mm_loadu_si128(p as *const __m128i) });
+            let b = _mm256_cvtepu16_epi32(unsafe { _mm_loadu_si128(p.add(16) as *const __m128i) });
+            let c = _mm256_cvtepu16_epi32(unsafe { _mm_loadu_si128(p.add(32) as *const __m128i) });
+            // Since u16 values in i32 lanes are in 0..=65535 and limit_i32 <= 65535, signed `>`
+            // checks `limit_i32 > val`, i.e., `val < vert_count`.
+            let ok_a = _mm256_cmpgt_epi32(limit_i32, a);
+            let ok_b = _mm256_cmpgt_epi32(limit_i32, b);
+            let ok_c = _mm256_cmpgt_epi32(limit_i32, c);
+            let all_ok = _mm256_and_si256(_mm256_and_si256(ok_a, ok_b), ok_c);
+            if _mm256_movemask_epi8(all_ok) == -1i32 {
+                let len = triangles.len();
+                triangles.reserve(8);
+                let dst = unsafe { triangles.as_mut_ptr().add(len) as *mut u32 };
+                unsafe {
+                    _mm256_storeu_si256(dst as *mut __m256i, a);
+                    _mm256_storeu_si256(dst.add(8) as *mut __m256i, b);
+                    _mm256_storeu_si256(dst.add(16) as *mut __m256i, c);
+                    triangles.set_len(len + 8);
+                }
+            } else {
+                for k in 0..8 {
+                    let off = (t + k) * 6;
+                    let i0 = read_u16_le(idx_bytes, off) as u32;
+                    let i1 = read_u16_le(idx_bytes, off + 2) as u32;
+                    let i2 = read_u16_le(idx_bytes, off + 4) as u32;
+                    if (i0 as usize) < vert_count
+                        && (i1 as usize) < vert_count
+                        && (i2 as usize) < vert_count
+                    {
+                        triangles.push([i0, i1, i2]);
+                    }
+                }
+            }
+            t += 8;
+        }
+    }
+
+    while t < tri_total {
+        let off = t * 6;
+        let i0 = read_u16_le(idx_bytes, off) as u32;
+        let i1 = read_u16_le(idx_bytes, off + 2) as u32;
+        let i2 = read_u16_le(idx_bytes, off + 4) as u32;
+        if (i0 as usize) < vert_count && (i1 as usize) < vert_count && (i2 as usize) < vert_count {
+            triangles.push([i0, i1, i2]);
+        }
+        t += 1;
+    }
+}
+
+#[cfg(target_arch = "x86_64")]
+#[target_feature(enable = "avx2")]
+unsafe fn decode_tris_strip_u16_avx2(
+    idx_bytes: &[u8],
+    idx_count: usize,
+    vert_count: usize,
+    triangles: &mut Vec<[u32; 3]>,
+) {
+    use std::arch::x86_64::*;
+    if idx_count < 3 {
+        return;
+    }
+    let restart = vert_count < 0xFFFF;
+    let mut i0 = read_u16_le(idx_bytes, 0) as u32;
+    let mut i1 = read_u16_le(idx_bytes, 2) as u32;
+    let mut flip = false;
+
+    let ptr = idx_bytes.as_ptr();
+    let restart_vec = _mm256_set1_epi16(-1i16);
+    let limit_i32 = _mm256_set1_epi32(vert_count.min(0x10000) as i32);
+    let mut idx = 2usize;
+    let mut wide = [0u32; 16];
+
+    while idx + 16 <= idx_count {
+        let raw16 = unsafe { _mm256_loadu_si256(ptr.add(idx * 2) as *const __m256i) };
+        let lo = _mm256_cvtepu16_epi32(_mm256_castsi256_si128(raw16));
+        let hi = _mm256_cvtepu16_epi32(_mm256_extracti128_si256::<1>(raw16));
+        unsafe {
+            _mm256_storeu_si256(wide.as_mut_ptr() as *mut __m256i, lo);
+            _mm256_storeu_si256(wide.as_mut_ptr().add(8) as *mut __m256i, hi);
+        }
+
+        let has_restart =
+            restart && _mm256_movemask_epi8(_mm256_cmpeq_epi16(raw16, restart_vec)) != 0;
+        let all_in_bounds = if vert_count > 0xFFFF {
+            true
+        } else {
+            let ok = _mm256_and_si256(
+                _mm256_cmpgt_epi32(limit_i32, lo),
+                _mm256_cmpgt_epi32(limit_i32, hi),
+            );
+            _mm256_movemask_epi8(ok) == -1i32
+        };
+
+        let prev_clean = (i0 as usize) < vert_count
+            && (i1 as usize) < vert_count
+            && (!restart || (i0 != 0xFFFF && i1 != 0xFFFF));
+
+        if !has_restart && all_in_bounds && prev_clean {
+            for &i2 in &wide {
+                if i0 != i1 && i1 != i2 && i0 != i2 {
+                    triangles.push(if flip { [i2, i1, i0] } else { [i0, i1, i2] });
+                }
+                flip = !flip;
+                i0 = i1;
+                i1 = i2;
+            }
+        } else {
+            for &i2 in &wide {
+                if restart && (i0 == 0xFFFF || i1 == 0xFFFF || i2 == 0xFFFF) {
+                    flip = false;
+                } else {
+                    if i0 != i1
+                        && i1 != i2
+                        && i0 != i2
+                        && (i0 as usize) < vert_count
+                        && (i1 as usize) < vert_count
+                        && (i2 as usize) < vert_count
+                    {
+                        triangles.push(if flip { [i2, i1, i0] } else { [i0, i1, i2] });
+                    }
+                    flip = !flip;
+                }
+                i0 = i1;
+                i1 = i2;
+            }
+        }
+        idx += 16;
+    }
+
+    while idx < idx_count {
+        let i2 = read_u16_le(idx_bytes, idx * 2) as u32;
+        if restart && (i0 == 0xFFFF || i1 == 0xFFFF || i2 == 0xFFFF) {
+            flip = false;
+        } else {
+            if i0 != i1
+                && i1 != i2
+                && i0 != i2
+                && (i0 as usize) < vert_count
+                && (i1 as usize) < vert_count
+                && (i2 as usize) < vert_count
+            {
+                triangles.push(if flip { [i2, i1, i0] } else { [i0, i1, i2] });
+            }
+            flip = !flip;
+        }
+        i0 = i1;
+        i1 = i2;
+        idx += 1;
+    }
+}
+
+fn decode_triangles(
+    idx_bytes: &[u8],
+    idx_count: usize,
+    index_size: u32,
+    strip: bool,
+    vert_count: usize,
+) -> Vec<[u32; 3]> {
+    match index_size {
+        16 => {
+            if strip {
+                let mut triangles = Vec::with_capacity(idx_count.saturating_sub(2));
+                #[cfg(target_arch = "x86_64")]
+                if is_x86_feature_detected!("avx2") {
+                    // SAFETY: AVX2 verified at runtime; `idx_bytes.len() >= idx_count * 2`.
+                    unsafe {
+                        decode_tris_strip_u16_avx2(idx_bytes, idx_count, vert_count, &mut triangles)
+                    };
+                    return triangles;
+                }
+                if idx_count >= 3 {
+                    let restart = vert_count < 0xFFFF;
+                    let mut i0 = read_u16_le(idx_bytes, 0) as u32;
+                    let mut i1 = read_u16_le(idx_bytes, 2) as u32;
+                    let mut flip = false;
+                    for idx in 2..idx_count {
+                        let i2 = read_u16_le(idx_bytes, idx * 2) as u32;
+                        if restart && (i0 == 0xFFFF || i1 == 0xFFFF || i2 == 0xFFFF) {
+                            flip = false;
+                        } else {
+                            if i0 != i1
+                                && i1 != i2
+                                && i0 != i2
+                                && (i0 as usize) < vert_count
+                                && (i1 as usize) < vert_count
+                                && (i2 as usize) < vert_count
+                            {
+                                triangles.push(if flip { [i2, i1, i0] } else { [i0, i1, i2] });
+                            }
+                            flip = !flip;
+                        }
+                        i0 = i1;
+                        i1 = i2;
+                    }
+                }
+                triangles
+            } else {
+                let tri_total = idx_count / 3;
+                let mut triangles = Vec::with_capacity(tri_total);
+                #[cfg(target_arch = "x86_64")]
+                if is_x86_feature_detected!("avx2") {
+                    // SAFETY: AVX2 verified at runtime; `idx_bytes.len() >= idx_count * 2`.
+                    unsafe {
+                        decode_tris_list_u16_avx2(idx_bytes, idx_count, vert_count, &mut triangles)
+                    };
+                    return triangles;
+                }
+                for t in 0..tri_total {
+                    let off = t * 6;
+                    let i0 = read_u16_le(idx_bytes, off) as u32;
+                    let i1 = read_u16_le(idx_bytes, off + 2) as u32;
+                    let i2 = read_u16_le(idx_bytes, off + 4) as u32;
+                    if (i0 as usize) < vert_count
+                        && (i1 as usize) < vert_count
+                        && (i2 as usize) < vert_count
+                    {
+                        triangles.push([i0, i1, i2]);
+                    }
+                }
+                triangles
+            }
+        }
+        32 => {
+            if strip {
+                let mut triangles = Vec::with_capacity(idx_count.saturating_sub(2));
+                if idx_count >= 3 {
+                    let restart = vert_count < 0xFFFF;
+                    let mut i0 = read_u32_le(idx_bytes, 0);
+                    let mut i1 = read_u32_le(idx_bytes, 4);
+                    let mut flip = false;
+                    for idx in 2..idx_count {
+                        let i2 = read_u32_le(idx_bytes, idx * 4);
+                        if restart && (i0 == 0xFFFF || i1 == 0xFFFF || i2 == 0xFFFF) {
+                            flip = false;
+                        } else {
+                            if i0 != i1
+                                && i1 != i2
+                                && i0 != i2
+                                && (i0 as usize) < vert_count
+                                && (i1 as usize) < vert_count
+                                && (i2 as usize) < vert_count
+                            {
+                                triangles.push(if flip { [i2, i1, i0] } else { [i0, i1, i2] });
+                            }
+                            flip = !flip;
+                        }
+                        i0 = i1;
+                        i1 = i2;
+                    }
+                }
+                triangles
+            } else {
+                let tri_total = idx_count / 3;
+                let mut triangles = Vec::with_capacity(tri_total);
+                for t in 0..tri_total {
+                    let off = t * 12;
+                    let i0 = read_u32_le(idx_bytes, off);
+                    let i1 = read_u32_le(idx_bytes, off + 4);
+                    let i2 = read_u32_le(idx_bytes, off + 8);
+                    if (i0 as usize) < vert_count
+                        && (i1 as usize) < vert_count
+                        && (i2 as usize) < vert_count
+                    {
+                        triangles.push([i0, i1, i2]);
+                    }
+                }
+                triangles
+            }
+        }
+        _ => Vec::new(),
     }
 }
 
@@ -238,369 +978,389 @@ impl Flver {
         let face_sets_n = r.u32_at(0x50)? as usize;
         let layouts_n = r.u32_at(0x54)? as usize;
 
-        let mut budget = Budget(items);
-        let mut at = 0x80;
-        let mut dummies = Vec::with_capacity(r.table(at, dummies_n, 0x40)?);
-        for _ in 0..dummies_n {
-            dummies.push(Dummy {
-                position: vec3(&r, at)?,
-                forward: vec3(&r, at + 0x10)?,
-                upward: vec3(&r, at + 0x20)?,
-                reference_id: r.i16_at(at + 0x1C)?,
-                parent_bone: r.i16_at(at + 0x1E)?,
-                attach_bone: r.i16_at(at + 0x2C)?,
-            });
-            at += 0x40;
-        }
-        let mut strings = Strings {
-            unicode,
-            decoded: Default::default(),
-        };
-        let mut materials = Vec::with_capacity(r.table(at, materials_n, 0x20)?);
-        for _ in 0..materials_n {
-            let name = strings.get(&r, &mut budget, r.u32_at(at)? as usize)?;
-            let mtd = strings.get(&r, &mut budget, r.u32_at(at + 4)? as usize)?;
-            let tex_count = r.u32_at(at + 8)? as usize;
-            let tex_index = r.u32_at(at + 12)? as usize;
-            materials.push((name, mtd, tex_index, tex_count));
-            at += 0x20;
-        }
-        let mut bones = Vec::with_capacity(r.table(at, bones_n, 0x80)?);
-        for _ in 0..bones_n {
-            let name = strings.get(&r, &mut budget, r.u32_at(at + 0x0C)? as usize)?;
-            bones.push(Bone {
-                name,
-                translation: vec3(&r, at)?,
-                rotation: vec3(&r, at + 0x10)?,
-                parent: r.i16_at(at + 0x1C)?,
-                scale: vec3(&r, at + 0x20)?,
-            });
-            at += 0x80;
-        }
-        struct RawMesh {
-            material: usize,
-            dynamic: bool,
-            default_bone: i32,
-            bone_indices: Vec<i32>,
-            face_sets: Vec<usize>,
-            buffers: Vec<usize>,
-        }
-        let mut raw = Vec::with_capacity(r.table(at, meshes_n, 0x30)?);
-        for _ in 0..meshes_n {
-            let mut ints = |off: usize, n: usize| -> Result<Vec<i32>> {
-                budget.take(r.table(off, n, 4)?)?;
-                (0..n).map(|i| r.i32_at(off + i * 4)).collect()
-            };
-            let bone_count = r.u32_at(at + 0x14)? as usize;
-            let bone_offset = r.u32_at(at + 0x1C)? as usize;
-            let fs_count = r.u32_at(at + 0x20)? as usize;
-            let fs_offset = r.u32_at(at + 0x24)? as usize;
-            let vb_count = r.u32_at(at + 0x28)? as usize;
-            let vb_offset = r.u32_at(at + 0x2C)? as usize;
-            raw.push(RawMesh {
-                material: r.u32_at(at + 4)? as usize,
-                dynamic: r.u8_at(at)? != 0,
-                default_bone: r.i32_at(at + 0x10)?,
-                bone_indices: ints(bone_offset, bone_count)?,
-                face_sets: ints(fs_offset, fs_count)?
-                    .into_iter()
-                    .map(|i| i as usize)
-                    .collect(),
-                buffers: ints(vb_offset, vb_count)?
-                    .into_iter()
-                    .map(|i| i as usize)
-                    .collect(),
-            });
-            at += 0x30;
-        }
-        struct FaceSet {
-            flags: u32,
-            strip: bool,
-            count: usize,
-            offset: usize,
-            index_size: u32,
-        }
-        let fs_len = if version > 0x20005 { 0x20 } else { 0x10 };
-        let mut face_sets = Vec::with_capacity(r.table(at, face_sets_n, fs_len)?);
-        for _ in 0..face_sets_n {
-            let mut index_size = 0;
-            if version > 0x20005 {
-                index_size = r.u32_at(at + 0x18)?;
+        scratch_parser(|arena| {
+            let mut budget = Budget(items);
+            let mut at = 0x80;
+            let mut dummies = Vec::with_capacity(r.table(at, dummies_n, 0x40)?);
+            for _ in 0..dummies_n {
+                dummies.push(Dummy {
+                    position: vec3(&r, at)?,
+                    forward: vec3(&r, at + 0x10)?,
+                    upward: vec3(&r, at + 0x20)?,
+                    reference_id: r.i16_at(at + 0x1C)?,
+                    parent_bone: r.i16_at(at + 0x1E)?,
+                    attach_bone: r.i16_at(at + 0x2C)?,
+                });
+                at += 0x40;
             }
-            if index_size == 0 {
-                index_size = header_index_size;
+            let mut strings = Strings::new(unicode, arena);
+            let mut materials = arena.vec_with_capacity(r.table(at, materials_n, 0x20)?);
+            for _ in 0..materials_n {
+                let name = strings.get(&r, &mut budget, r.u32_at(at)? as usize)?;
+                let mtd = strings.get(&r, &mut budget, r.u32_at(at + 4)? as usize)?;
+                let tex_count = r.u32_at(at + 8)? as usize;
+                let tex_index = r.u32_at(at + 12)? as usize;
+                materials.push((name, mtd, tex_index, tex_count));
+                at += 0x20;
             }
-            face_sets.push(FaceSet {
-                flags: r.u32_at(at)?,
-                strip: r.u8_at(at + 4)? != 0,
-                count: r.u32_at(at + 8)? as usize,
-                offset: r.u32_at(at + 0x0C)? as usize,
-                index_size,
-            });
-            at += fs_len;
-        }
-        struct Buffer {
-            layout: usize,
-            size: usize,
-            count: usize,
-            offset: usize,
-        }
-        let mut buffers = Vec::with_capacity(r.table(at, buffers_n, 0x20)?);
-        for index in 0..buffers_n {
-            let buffer = Buffer {
-                layout: r.u32_at(at + 4)? as usize,
-                size: r.u32_at(at + 8)? as usize,
-                count: r.u32_at(at + 0x0C)? as usize,
-                offset: r.u32_at(at + 0x1C)? as usize,
-            };
-            ensure!(
-                buffer.count == 0 || buffer.size > 0,
-                "vertex buffer {index} has {} vertices of 0 bytes",
-                buffer.count
-            );
-            r.table(
-                data_offset.saturating_add(buffer.offset),
-                buffer.count,
-                buffer.size,
-            )
-            .with_context(|| format!("vertex buffer {index}"))?;
-            buffers.push(buffer);
-            at += 0x20;
-        }
-        let mut layouts = Vec::with_capacity(r.table(at, layouts_n, 0x10)?);
-        for _ in 0..layouts_n {
-            let n = r.u32_at(at)? as usize;
-            let off = r.u32_at(at + 0x0C)? as usize;
-            budget.take(r.table(off, n, 0x14)?)?;
-            let mut members = Vec::with_capacity(n);
-            for i in 0..n {
-                let m = off + i * 0x14;
-                members.push((r.u32_at(m + 8)?, r.u32_at(m + 0x0C)?));
+            let mut bones = Vec::with_capacity(r.table(at, bones_n, 0x80)?);
+            for _ in 0..bones_n {
+                let name = strings.get(&r, &mut budget, r.u32_at(at + 0x0C)? as usize)?;
+                bones.push(Bone {
+                    name: name.to_owned(),
+                    translation: vec3(&r, at)?,
+                    rotation: vec3(&r, at + 0x10)?,
+                    parent: r.i16_at(at + 0x1C)?,
+                    scale: vec3(&r, at + 0x20)?,
+                });
+                at += 0x80;
             }
-            layouts.push(members);
-            at += 0x10;
-        }
-        for (index, buffer) in buffers.iter().enumerate() {
-            ensure!(
-                buffer.layout < layouts.len(),
-                "vertex buffer {index} uses layout {} of {}",
-                buffer.layout,
-                layouts.len()
-            );
-        }
-        for (index, face_set) in face_sets.iter().enumerate() {
-            if let 16 | 32 = face_set.index_size {
+            struct RawMesh {
+                material: usize,
+                dynamic: bool,
+                default_bone: i32,
+                bone_offset: usize,
+                bone_count: usize,
+                fs_offset: usize,
+                fs_count: usize,
+                vb_offset: usize,
+                vb_count: usize,
+            }
+            let mut raw = arena.vec_with_capacity(r.table(at, meshes_n, 0x30)?);
+            for _ in 0..meshes_n {
+                let bone_count = r.u32_at(at + 0x14)? as usize;
+                let bone_offset = r.u32_at(at + 0x1C)? as usize;
+                let fs_count = r.u32_at(at + 0x20)? as usize;
+                let fs_offset = r.u32_at(at + 0x24)? as usize;
+                let vb_count = r.u32_at(at + 0x28)? as usize;
+                let vb_offset = r.u32_at(at + 0x2C)? as usize;
+                budget.take(r.table(bone_offset, bone_count, 4)?)?;
+                budget.take(r.table(fs_offset, fs_count, 4)?)?;
+                budget.take(r.table(vb_offset, vb_count, 4)?)?;
+                raw.push(RawMesh {
+                    material: r.u32_at(at + 4)? as usize,
+                    dynamic: r.u8_at(at)? != 0,
+                    default_bone: r.i32_at(at + 0x10)?,
+                    bone_offset,
+                    bone_count,
+                    fs_offset,
+                    fs_count,
+                    vb_offset,
+                    vb_count,
+                });
+                at += 0x30;
+            }
+            struct FaceSet {
+                flags: u32,
+                strip: bool,
+                count: usize,
+                offset: usize,
+                index_size: u32,
+            }
+            let fs_len = if version > 0x20005 { 0x20 } else { 0x10 };
+            let mut face_sets = arena.vec_with_capacity(r.table(at, face_sets_n, fs_len)?);
+            for _ in 0..face_sets_n {
+                let mut index_size = 0;
+                if version > 0x20005 {
+                    index_size = r.u32_at(at + 0x18)?;
+                }
+                if index_size == 0 {
+                    index_size = header_index_size;
+                }
+                face_sets.push(FaceSet {
+                    flags: r.u32_at(at)?,
+                    strip: r.u8_at(at + 4)? != 0,
+                    count: r.u32_at(at + 8)? as usize,
+                    offset: r.u32_at(at + 0x0C)? as usize,
+                    index_size,
+                });
+                at += fs_len;
+            }
+            struct Buffer {
+                layout: usize,
+                size: usize,
+                count: usize,
+                offset: usize,
+            }
+            let mut buffers = arena.vec_with_capacity(r.table(at, buffers_n, 0x20)?);
+            for index in 0..buffers_n {
+                let buffer = Buffer {
+                    layout: r.u32_at(at + 4)? as usize,
+                    size: r.u32_at(at + 8)? as usize,
+                    count: r.u32_at(at + 0x0C)? as usize,
+                    offset: r.u32_at(at + 0x1C)? as usize,
+                };
+                ensure!(
+                    buffer.count == 0 || buffer.size > 0,
+                    "vertex buffer {index} has {} vertices of 0 bytes",
+                    buffer.count
+                );
                 r.table(
-                    data_offset.saturating_add(face_set.offset),
-                    face_set.count,
-                    face_set.index_size as usize / 8,
+                    data_offset.saturating_add(buffer.offset),
+                    buffer.count,
+                    buffer.size,
                 )
-                .with_context(|| format!("face set {index}"))?;
+                .with_context(|| format!("vertex buffer {index}"))?;
+                buffers.push(buffer);
+                at += 0x20;
             }
-        }
-        let mut decoded_vertices = 0usize;
-        let mut placed: std::collections::HashMap<(usize, usize), Vec<Member>> = Default::default();
-        let textures_n = r.u32_at(0x58)? as usize;
-        let mut textures = Vec::with_capacity(r.table(at, textures_n, 0x20)?);
-        for _ in 0..textures_n {
-            let path = strings.get(&r, &mut budget, r.u32_at(at)? as usize)?;
-            let kind = strings.get(&r, &mut budget, r.u32_at(at + 4)? as usize)?;
-            textures.push((kind, path));
-            at += 0x20;
-        }
-        let uv_factor = if version >= 0x2000F { 2048.0 } else { 1024.0 };
-
-        let mut meshes = Vec::with_capacity(raw.len());
-        for m in raw {
-            let Some(first) = m.buffers.first().and_then(|b| buffers.get(*b)) else {
-                meshes.push(Mesh::default());
-                continue;
+            let mut layout_spans = arena.vec_with_capacity(r.table(at, layouts_n, 0x10)?);
+            let mut layout_members: ArenaVec<(u32, u32)> = arena.vec();
+            for _ in 0..layouts_n {
+                let n = r.u32_at(at)? as usize;
+                let off = r.u32_at(at + 0x0C)? as usize;
+                budget.take(r.table(off, n, 0x14)?)?;
+                let start = layout_members.len();
+                layout_members.reserve(n);
+                for i in 0..n {
+                    let m = off + i * 0x14;
+                    layout_members.push((read_u32_le(data, m + 8), read_u32_le(data, m + 0x0C)));
+                }
+                layout_spans.push((start, n));
+                at += 0x10;
+            }
+            for (index, buffer) in buffers.iter().enumerate() {
+                ensure!(
+                    buffer.layout < layout_spans.len(),
+                    "vertex buffer {index} uses layout {} of {}",
+                    buffer.layout,
+                    layout_spans.len()
+                );
+            }
+            for (index, face_set) in face_sets.iter().enumerate() {
+                if let 16 | 32 = face_set.index_size {
+                    r.table(
+                        data_offset.saturating_add(face_set.offset),
+                        face_set.count,
+                        face_set.index_size as usize / 8,
+                    )
+                    .with_context(|| format!("face set {index}"))?;
+                }
+            }
+            let mut decoded_vertices = 0usize;
+            let mut placed: ArenaHashMap<(usize, usize), &[Member]> = arena.map();
+            let textures_n = r.u32_at(0x58)? as usize;
+            let mut textures = arena.vec_with_capacity(r.table(at, textures_n, 0x20)?);
+            for _ in 0..textures_n {
+                let path = strings.get(&r, &mut budget, r.u32_at(at)? as usize)?;
+                let kind = strings.get(&r, &mut budget, r.u32_at(at + 4)? as usize)?;
+                textures.push((kind, path));
+                at += 0x20;
+            }
+            let inv_uv_factor = if version >= 0x2000F {
+                1.0 / 2048.0
+            } else {
+                1.0 / 1024.0
             };
-            let count = first.count;
-            decoded_vertices = decoded_vertices.saturating_add(count);
-            ensure!(
-                decoded_vertices <= MAX_VERTICES,
-                "meshes decode more than {MAX_VERTICES} vertices"
-            );
-            let mut verts = vec![Vertex::default(); count];
-            let mut normal_w = vec![0i32; count];
-            let mut has_indices = false;
-            let mut has_uv = vec![false; count];
-            for b in &m.buffers {
-                let buf = buffers.get(*b).context("vertex buffer index")?;
-                let raw_layout = layouts.get(buf.layout).context("buffer layout index")?;
-                let layout = match placed.entry((buf.layout, buf.size)) {
-                    std::collections::hash_map::Entry::Occupied(e) => e.into_mut(),
-                    std::collections::hash_map::Entry::Vacant(e) => {
-                        budget.take(raw_layout.len())?;
-                        e.insert(place(raw_layout, buf.size))
-                    }
-                };
-                // Every reference re-reads its vertices, so charge that work too.
-                budget.take(buf.count.min(count).saturating_mul(layout.len().max(1)))?;
-                for (i, v) in verts.iter_mut().enumerate().take(buf.count.min(count)) {
-                    let base = data_offset + buf.offset + i * buf.size;
-                    for mem in layout.iter() {
-                        let p = base + mem.offset;
-                        match (mem.semantic, mem.kind) {
-                            (0, 0x02 | 0x03) => v.position = vec3(&r, p)?,
-                            (1, 0x10) => {
-                                for k in 0..4 {
-                                    v.weights[k] = r.u8_at(p + k)? as i8 as f32 / 127.0;
-                                }
-                            }
-                            (1, 0x13) => {
-                                for k in 0..4 {
-                                    v.weights[k] = r.u8_at(p + k)? as f32 / 255.0;
-                                }
-                            }
-                            (1, 0x16 | 0x1A) => {
-                                for k in 0..4 {
-                                    v.weights[k] = r.i16_at(p + k * 2)? as f32 / 32767.0;
-                                }
-                            }
-                            (2, 0x11 | 0x2F) => {
-                                has_indices = true;
-                                for k in 0..4 {
-                                    v.bones[k] = r.u8_at(p + k)? as u16;
-                                }
-                            }
-                            (2, 0x18) => {
-                                has_indices = true;
-                                for k in 0..4 {
-                                    v.bones[k] = r.u16_at(p + k * 2)?;
-                                }
-                            }
-                            (5, _) if !has_uv[i] => {
-                                has_uv[i] = true;
-                                v.uv = match mem.kind {
-                                    0x01..=0x03 => [r.f32_at(p)?, r.f32_at(p + 4)?],
-                                    _ => [
-                                        r.i16_at(p)? as f32 / uv_factor,
-                                        r.i16_at(p + 2)? as f32 / uv_factor,
-                                    ],
-                                };
-                            }
-                            (3, 0x03) => normal_w[i] = r.f32_at(p + 12)? as i32,
-                            (3, 0x10 | 0x11 | 0x13 | 0x2F) => normal_w[i] = r.u8_at(p + 3)? as i32,
-                            (3, 0x12) => normal_w[i] = r.u8_at(p)? as i32,
-                            (3, 0x1A | 0x2E) => normal_w[i] = r.i16_at(p + 6)? as i32,
-                            _ => {}
-                        }
-                    }
-                }
-            }
-            // Vertex bone indices index the mesh's bone table up to Dark
-            // Souls II (0x20010); later versions index the skeleton.
+
+            let mut meshes = Vec::with_capacity(raw.len());
+            let mut resolved_bufs: ArenaVec<(usize, usize, usize, &[Member])> = arena.vec();
+            let bones_len = bones.len();
             let per_mesh = version <= 0x20010;
-            for (v, w) in verts.iter_mut().zip(&normal_w) {
-                if !has_indices {
-                    v.bones = [*w as u16, 0, 0, 0];
-                    v.weights = [1.0, 0.0, 0.0, 0.0];
-                    continue;
-                }
-                if v.weights.iter().all(|w| *w == 0.0) {
-                    v.weights[0] = 1.0;
-                }
-                for k in 0..4 {
-                    let local = v.bones[k] as usize;
-                    let global = if per_mesh {
-                        m.bone_indices.get(local).copied().unwrap_or(-1)
-                    } else {
-                        local as i32
-                    };
-                    if global < 0 || global as usize >= bones.len() {
-                        v.bones[k] = 0;
-                        v.weights[k] = 0.0;
-                    } else {
-                        v.bones[k] = global as u16;
-                    }
-                }
-            }
-            // Highest detail face set: no LOD / motion blur flags.
-            let fs = m
-                .face_sets
-                .iter()
-                .filter_map(|i| face_sets.get(*i))
-                .find(|f| f.flags == 0)
-                .or_else(|| m.face_sets.first().and_then(|i| face_sets.get(*i)));
-            let mut triangles = Vec::new();
-            if let Some(fs) = fs {
-                budget.take(fs.count)?;
-                let base = data_offset + fs.offset;
-                let indices: Vec<u32> = match fs.index_size {
-                    16 => (0..fs.count)
-                        .map(|i| r.u16_at(base + i * 2).map(|v| v as u32))
-                        .collect::<Result<_>>()?,
-                    32 => (0..fs.count)
-                        .map(|i| r.u32_at(base + i * 4))
-                        .collect::<Result<_>>()?,
-                    _ => Vec::new(),
+
+            for m in raw {
+                let first_buf = if m.vb_count > 0 {
+                    buffers.get(read_i32_le(data, m.vb_offset) as usize)
+                } else {
+                    None
                 };
-                let restart = count < 0xFFFF;
-                if fs.strip {
-                    let mut flip = false;
-                    for w in indices.windows(3) {
-                        if restart && w.contains(&0xFFFF) {
-                            flip = false;
-                            continue;
+                let Some(first) = first_buf else {
+                    meshes.push(Mesh::default());
+                    continue;
+                };
+                let count = first.count;
+                decoded_vertices = decoded_vertices.saturating_add(count);
+                ensure!(
+                    decoded_vertices <= MAX_VERTICES,
+                    "meshes decode more than {MAX_VERTICES} vertices"
+                );
+
+                // Resolve layouts, charge budgets, and detect bone-indices semantic upfront.
+                resolved_bufs.clear();
+                resolved_bufs.reserve(m.vb_count);
+                let mut has_indices = false;
+                for k in 0..m.vb_count {
+                    let b = read_i32_le(data, m.vb_offset + k * 4) as usize;
+                    let buf = buffers.get(b).context("vertex buffer index")?;
+                    let &(l_start, l_len) =
+                        layout_spans.get(buf.layout).context("buffer layout index")?;
+                    let raw_layout = &layout_members[l_start..l_start + l_len];
+                    let layout: &[Member] = match placed.get(&(buf.layout, buf.size)) {
+                        Some(&existing) => existing,
+                        None => {
+                            budget.take(raw_layout.len())?;
+                            let leaked: &[Member] = place_in(raw_layout, buf.size, arena).leak();
+                            placed.insert((buf.layout, buf.size), leaked);
+                            leaked
                         }
-                        if w[0] != w[1] && w[1] != w[2] && w[0] != w[2] {
-                            triangles.push(if flip {
-                                [w[2], w[1], w[0]]
+                    };
+                    let n = buf.count.min(count);
+                    // Every reference re-reads its vertices, so charge that work too.
+                    budget.take(n.saturating_mul(layout.len().max(1)))?;
+                    if n > 0
+                        && !has_indices
+                        && layout
+                            .iter()
+                            .any(|mem| mem.semantic == 2 && matches!(mem.kind, 0x11 | 0x2F | 0x18))
+                    {
+                        has_indices = true;
+                    }
+                    resolved_bufs.push((data_offset + buf.offset, buf.size, n, layout));
+                }
+
+                let mut verts = vec![Vertex::default(); count];
+                let mut normal_w = if has_indices {
+                    None
+                } else {
+                    Some(arena.alloc_slice_zeroed::<i32>(count))
+                };
+                let mut uv_filled = 0usize;
+                for &(buf_start, stride, n, layout) in &resolved_bufs {
+                    if n == 0 {
+                        continue;
+                    }
+                    let buf_data = &data[buf_start..buf_start + n * stride];
+                    uv_filled = decode_vertex_buffer(
+                        buf_data,
+                        stride,
+                        n,
+                        layout,
+                        uv_filled,
+                        inv_uv_factor,
+                        &mut verts[..n],
+                        normal_w.as_deref_mut().map(|nw| &mut nw[..n]),
+                    );
+                }
+
+                // Vertex bone indices index the mesh's bone table up to Dark
+                // Souls II (0x20010); later versions index the skeleton.
+                if !has_indices {
+                    let nw = normal_w.as_deref().unwrap_or(&[]);
+                    for (v, &w) in verts.iter_mut().zip(nw.iter()) {
+                        v.bones = [w as u16, 0, 0, 0];
+                        v.weights = [1.0, 0.0, 0.0, 0.0];
+                    }
+                } else if per_mesh {
+                    let bone_slice = &data[m.bone_offset..m.bone_offset + m.bone_count * 4];
+                    for v in &mut verts {
+                        if v.weights == [0.0; 4] {
+                            v.weights[0] = 1.0;
+                        }
+                        for k in 0..4 {
+                            let local = v.bones[k] as usize;
+                            let global = if local < m.bone_count {
+                                read_i32_le(bone_slice, local * 4)
                             } else {
-                                [w[0], w[1], w[2]]
-                            });
+                                -1
+                            };
+                            if global < 0 || global as usize >= bones_len {
+                                v.bones[k] = 0;
+                                v.weights[k] = 0.0;
+                            } else {
+                                v.bones[k] = global as u16;
+                            }
                         }
-                        flip = !flip;
                     }
                 } else {
-                    for t in indices.chunks_exact(3) {
-                        triangles.push([t[0], t[1], t[2]]);
+                    for v in &mut verts {
+                        if v.weights == [0.0; 4] {
+                            v.weights[0] = 1.0;
+                        }
+                        for k in 0..4 {
+                            if (v.bones[k] as usize) >= bones_len {
+                                v.bones[k] = 0;
+                                v.weights[k] = 0.0;
+                            }
+                        }
                     }
                 }
-                triangles.retain(|t| t.iter().all(|i| (*i as usize) < count));
-            }
-            let (material, mtd, tex_index, tex_count) =
-                materials.get(m.material).cloned().unwrap_or_default();
-            let mesh_textures = textures
-                .get(tex_index..)
-                .map(|t| &t[..tex_count.min(t.len())])
-                .unwrap_or_default();
-            // Meshes copy their material's strings and textures: charge those copies.
-            budget.take(
-                material.len()
-                    + mtd.len()
-                    + mesh_textures
+
+                // Highest detail face set: no LOD / motion blur flags.
+                let mut fs_first: Option<&FaceSet> = None;
+                let mut fs_lod0: Option<&FaceSet> = None;
+                for k in 0..m.fs_count {
+                    let idx = read_i32_le(data, m.fs_offset + k * 4) as usize;
+                    if let Some(f) = face_sets.get(idx) {
+                        if k == 0 {
+                            fs_first = Some(f);
+                        }
+                        if f.flags == 0 {
+                            fs_lod0 = Some(f);
+                            break;
+                        }
+                    }
+                }
+                let triangles = if let Some(fs) = fs_lod0.or(fs_first) {
+                    budget.take(fs.count)?;
+                    let base = data_offset + fs.offset;
+                    match fs.index_size {
+                        16 => decode_triangles(
+                            &data[base..base + fs.count * 2],
+                            fs.count,
+                            16,
+                            fs.strip,
+                            count,
+                        ),
+                        32 => decode_triangles(
+                            &data[base..base + fs.count * 4],
+                            fs.count,
+                            32,
+                            fs.strip,
+                            count,
+                        ),
+                        _ => Vec::new(),
+                    }
+                } else {
+                    Vec::new()
+                };
+
+                let (material, mtd, tex_index, tex_count) =
+                    materials.get(m.material).copied().unwrap_or(("", "", 0, 0));
+                let mesh_textures = textures
+                    .get(tex_index..)
+                    .map(|t| &t[..tex_count.min(t.len())])
+                    .unwrap_or_default();
+                // Meshes copy their material's strings and textures: charge those copies.
+                budget.take(
+                    material.len()
+                        + mtd.len()
+                        + mesh_textures
+                            .iter()
+                            .map(|&(kind, path)| 1 + kind.len() + path.len())
+                            .sum::<usize>(),
+                )?;
+                meshes.push(Mesh {
+                    material: material.to_owned(),
+                    mtd: mtd.to_owned(),
+                    textures: mesh_textures
                         .iter()
-                        .map(|(kind, path)| 1 + kind.len() + path.len())
-                        .sum::<usize>(),
-            )?;
-            meshes.push(Mesh {
-                material,
-                mtd,
-                textures: mesh_textures.to_vec(),
-                dynamic: m.dynamic,
-                default_bone: m.default_bone,
-                vertices: verts,
-                triangles,
-            });
-        }
-        Ok(Self {
-            version,
-            bones,
-            dummies,
-            meshes,
-            bounds,
+                        .map(|&(kind, path)| (kind.to_owned(), path.to_owned()))
+                        .collect(),
+                    dynamic: m.dynamic,
+                    default_bone: m.default_bone,
+                    vertices: verts,
+                    triangles,
+                });
+            }
+            Ok(Self {
+                version,
+                bones,
+                dummies,
+                meshes,
+                bounds,
+            })
         })
     }
 
     /// Model-space bind matrices of the bones (parents may come after children).
     pub fn bind_pose(&self) -> Vec<Mat4> {
-        world_matrices(
-            &self.bones.iter().map(|b| b.parent).collect::<Vec<_>>(),
-            |i| self.bones[i].local(),
-        )
+        scratch_small(|arena| {
+            let mut parents = arena.vec_with_capacity(self.bones.len());
+            for b in &self.bones {
+                parents.push(b.parent);
+            }
+            world_matrices(&parents, |i| self.bones[i].local())
+        })
     }
 
     pub fn triangle_count(&self) -> usize {
@@ -609,37 +1369,39 @@ impl Flver {
 }
 
 /// Resolve local matrices into model space for any parent order.
-#[veyveytool_arena::scratch]
 pub fn world_matrices(parents: &[i16], local: impl Fn(usize) -> Mat4) -> Vec<Mat4> {
     let n = parents.len();
-    #[scratch]
-    let mut out = vec![None::<Mat4>; n];
-    #[scratch]
-    let mut chain = Vec::new();
-    for start in 0..n {
-        chain.clear();
-        let mut i = start;
-        while out[i].is_none() && !chain.contains(&i) {
-            chain.push(i);
-            match usize::try_from(parents[i]).ok().filter(|p| *p < n) {
-                Some(p) => i = p,
-                None => break,
+    let mut out = vec![Mat4::IDENTITY; n];
+    scratch_small(|arena| {
+        let done = arena.alloc_slice_zeroed::<u8>(n);
+        let mut chain: ArenaVec<usize> = arena.vec();
+        for start in 0..n {
+            if done[start] != 0 {
+                continue;
+            }
+            chain.clear();
+            let mut i = start;
+            while done[i] == 0 && !chain.contains(&i) {
+                chain.push(i);
+                match usize::try_from(parents[i]).ok().filter(|p| *p < n) {
+                    Some(p) => i = p,
+                    None => break,
+                }
+            }
+            for &c in chain.iter().rev() {
+                let parent = usize::try_from(parents[c])
+                    .ok()
+                    .filter(|&p| p < n && done[p] != 0)
+                    .map(|p| out[p]);
+                out[c] = match parent {
+                    Some(pm) => pm * local(c),
+                    None => local(c),
+                };
+                done[c] = 1;
             }
         }
-        for &c in chain.iter().rev() {
-            let parent = usize::try_from(parents[c])
-                .ok()
-                .filter(|p| *p < n)
-                .and_then(|p| out[p]);
-            out[c] = Some(match parent {
-                Some(pm) => pm * local(c),
-                None => local(c),
-            });
-        }
-    }
-    out.into_iter()
-        .map(|m| m.unwrap_or(Mat4::IDENTITY))
-        .collect()
+    });
+    out
 }
 
 #[cfg(test)]
@@ -770,5 +1532,139 @@ mod tests {
     fn empty_model_parses() {
         let flver = Flver::parse(&header()).unwrap();
         assert!(flver.meshes.is_empty() && flver.bones.is_empty());
+    }
+
+    #[test]
+    fn simd_vertex_and_index_decoders_match_scalar() {
+        use super::*;
+        // Build 35 vertices with position + i8 weights + u8 bones + i16 UVs (stride 24)
+        let n = 35usize;
+        let stride = 24usize;
+        let mut buf = vec![0u8; n * stride];
+        for i in 0..n {
+            let base = i * stride;
+            buf[base..base + 4].copy_from_slice(&(i as f32 * 1.25).to_le_bytes());
+            buf[base + 4..base + 8].copy_from_slice(&(-(i as f32) * 0.5).to_le_bytes());
+            buf[base + 8..base + 12].copy_from_slice(&(i as f32 + 3.0).to_le_bytes());
+            buf[base + 12] = (i as i8).wrapping_mul(3) as u8;
+            buf[base + 13] = (127 - i as i8) as u8;
+            buf[base + 14] = (-50 + i as i8) as u8;
+            buf[base + 15] = 0;
+            buf[base + 16] = i as u8;
+            buf[base + 17] = (i + 1) as u8;
+            buf[base + 18] = (i + 2) as u8;
+            buf[base + 19] = (i + 3) as u8;
+            buf[base + 20..base + 22].copy_from_slice(&((i as i16) * 100 - 500).to_le_bytes());
+            buf[base + 22..base + 24].copy_from_slice(&((i as i16) * -75 + 200).to_le_bytes());
+        }
+        let layout = [
+            Member { kind: 0x02, semantic: 0, offset: 0 },
+            Member { kind: 0x10, semantic: 1, offset: 12 },
+            Member { kind: 0x11, semantic: 2, offset: 16 },
+            Member { kind: 0x15, semantic: 5, offset: 20 },
+        ];
+        let mut verts = vec![Vertex::default(); n];
+        decode_vertex_buffer(&buf, stride, n, &layout, 0, 1.0 / 2048.0, &mut verts, None);
+        for i in 0..n {
+            let base = i * stride;
+            assert_eq!(verts[i].position, Vec3::new(i as f32 * 1.25, -(i as f32) * 0.5, i as f32 + 3.0));
+            for k in 0..4 {
+                assert_eq!(
+                    verts[i].weights[k].to_bits(),
+                    (buf[base + 12 + k] as i8 as f32 / 127.0).to_bits()
+                );
+                assert_eq!(verts[i].bones[k], buf[base + 16 + k] as u16);
+            }
+            assert_eq!(verts[i].uv[0].to_bits(), (((i as i16) * 100 - 500) as f32 / 2048.0).to_bits());
+            assert_eq!(verts[i].uv[1].to_bits(), (((i as i16) * -75 + 200) as f32 / 2048.0).to_bits());
+        }
+
+        // Test 16-bit strip with restart (0xFFFF), degenerate, and out-of-range indices
+        let strip_idx: Vec<u16> = vec![
+            0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 0xFFFF,
+            2, 3, 4, 4, 5, 6, 99, 7, 8, 9,
+        ];
+        let strip_bytes: Vec<u8> = strip_idx.iter().flat_map(|v| v.to_le_bytes()).collect();
+        let got = decode_triangles(&strip_bytes, strip_idx.len(), 16, true, 20);
+        // Reference scalar
+        let mut expected = Vec::new();
+        let mut flip = false;
+        for w in strip_idx.windows(3) {
+            if w.contains(&0xFFFF) {
+                flip = false;
+                continue;
+            }
+            if w[0] != w[1] && w[1] != w[2] && w[0] != w[2] {
+                expected.push(if flip {
+                    [w[2] as u32, w[1] as u32, w[0] as u32]
+                } else {
+                    [w[0] as u32, w[1] as u32, w[2] as u32]
+                });
+            }
+            flip = !flip;
+        }
+        expected.retain(|t| t.iter().all(|&i| (i as usize) < 20));
+        assert_eq!(got, expected);
+
+        // Test 16-bit list (> 8 triangles to hit AVX2 bulk + tail)
+        let list_idx: Vec<u16> = (0..30u16).map(|v| if v == 25 { 99 } else { v % 20 }).collect();
+        let list_bytes: Vec<u8> = list_idx.iter().flat_map(|v| v.to_le_bytes()).collect();
+        let got_list = decode_triangles(&list_bytes, list_idx.len(), 16, false, 20);
+        let expected_list: Vec<[u32; 3]> = list_idx
+            .chunks_exact(3)
+            .map(|c| [c[0] as u32, c[1] as u32, c[2] as u32])
+            .filter(|t| t.iter().all(|&i| (i as usize) < 20))
+            .collect();
+        assert_eq!(got_list, expected_list);
+
+        // Test u8 weights, i16 weights, u16 bones, f32 UV, normal_w
+        let mut verts2 = vec![Vertex::default(); 5];
+        let mut w_u8_buf = vec![0u8; 5 * 4];
+        for i in 0..5 {
+            w_u8_buf[i * 4..i * 4 + 4].copy_from_slice(&[i as u8 * 50, 255, 0, 128]);
+        }
+        decode_weights_u8(&w_u8_buf, 4, 0, &mut verts2);
+        for i in 0..5 {
+            assert_eq!(verts2[i].weights[0].to_bits(), ((i as u8 * 50) as f32 / 255.0).to_bits());
+            assert_eq!(verts2[i].weights[1], 1.0);
+        }
+
+        let mut w_i16_buf = vec![0u8; 5 * 8];
+        for i in 0..5 {
+            let vals: [i16; 4] = [i as i16 * 1000, -16384, 32767, 0];
+            for k in 0..4 {
+                w_i16_buf[i * 8 + k * 2..i * 8 + k * 2 + 2].copy_from_slice(&vals[k].to_le_bytes());
+            }
+        }
+        decode_weights_i16(&w_i16_buf, 8, 0, &mut verts2);
+        for i in 0..5 {
+            assert_eq!(verts2[i].weights[0].to_bits(), ((i as i16 * 1000) as f32 / 32767.0).to_bits());
+            assert_eq!(verts2[i].weights[2], 1.0);
+        }
+
+        let mut nw = vec![0i32; 5];
+        decode_normal_w(&w_u8_buf, 4, 0, 0x10, &mut nw);
+        assert_eq!(nw, vec![128; 5]);
+    }
+
+    #[test]
+    fn world_matrices_handles_out_of_order_and_cycles() {
+        use super::*;
+        // Bone 0 has parent 2, bone 1 has parent 0, bone 2 has no parent, bone 3<->4 cycle
+        let parents = [2, 0, -1, 4, 3];
+        let locals = [
+            Mat4::from_translation(Vec3::new(1.0, 0.0, 0.0)),
+            Mat4::from_translation(Vec3::new(0.0, 2.0, 0.0)),
+            Mat4::from_translation(Vec3::new(0.0, 0.0, 3.0)),
+            Mat4::from_translation(Vec3::new(10.0, 0.0, 0.0)),
+            Mat4::from_translation(Vec3::new(0.0, 20.0, 0.0)),
+        ];
+        let world = world_matrices(&parents, |i| locals[i]);
+        assert_eq!(world[2], locals[2]);
+        assert_eq!(world[0], locals[2] * locals[0]);
+        assert_eq!(world[1], locals[2] * locals[0] * locals[1]);
+        // Cycle: starts at 3 -> pushes [3, 4], reverses -> 4 has parent 3 (not done -> None), then 3 has parent 4 (done)
+        assert_eq!(world[4], locals[4]);
+        assert_eq!(world[3], locals[4] * locals[3]);
     }
 }
