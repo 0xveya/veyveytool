@@ -111,12 +111,93 @@ pub enum RegionShape {
     Box { width: f32, depth: f32, height: f32 },
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum RegionKind {
+    Trigger,
+    Spawn,
+    Invasion,
+    Environment,
+    Other,
+}
+
+impl RegionKind {
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Trigger => "Trigger",
+            Self::Spawn => "Spawn",
+            Self::Invasion => "Invasion",
+            Self::Environment => "Environment",
+            Self::Other => "Region",
+        }
+    }
+
+    pub fn color(self) -> [f32; 4] {
+        match self {
+            Self::Trigger => [0.28, 0.84, 0.94, 0.90],
+            Self::Spawn => [0.95, 0.76, 0.28, 0.90],
+            Self::Invasion => [0.94, 0.36, 0.44, 0.90],
+            Self::Environment => [0.64, 0.55, 0.94, 0.72],
+            Self::Other => [0.38, 0.78, 0.72, 0.80],
+        }
+    }
+}
+
+fn classify_region(name: &str, shape: &RegionShape) -> RegionKind {
+    let lower = name.to_ascii_lowercase();
+    if lower.contains("invad") || lower.contains("pvp") || lower.contains("multi") {
+        RegionKind::Invasion
+    } else if lower.contains("sfx")
+        || lower.contains("sound")
+        || lower.contains("bgm")
+        || lower.contains("env")
+        || lower.contains("wind")
+        || lower.contains("light")
+        || lower.contains("cam")
+        || lower.contains("hit")
+    {
+        RegionKind::Environment
+    } else if lower.contains("spawn")
+        || lower.contains("start")
+        || lower.contains("bonfire")
+        || lower.contains("grace")
+        || lower.contains("player")
+        || matches!(shape, RegionShape::Point)
+    {
+        RegionKind::Spawn
+    } else if lower.contains("event")
+        || lower.contains("trig")
+        || lower.contains("boss")
+        || lower.contains("fog")
+        || lower.contains("warp")
+        || lower.contains("kill")
+        || lower.contains("area")
+        || lower.contains("logic")
+        || lower.contains("door")
+    {
+        RegionKind::Trigger
+    } else {
+        // Non-point MSB regions in FromSoftware maps are predominantly event/trigger volumes.
+        RegionKind::Trigger
+    }
+}
+
 #[derive(Clone, Debug)]
 pub struct MapRegion {
     pub name: String,
+    pub kind: RegionKind,
     pub position: Vec3,
     pub rotation_deg: Vec3,
     pub shape: RegionShape,
+}
+
+#[derive(Clone, Debug)]
+pub struct MapEnemy {
+    pub name: String,
+    pub model_name: String,
+    pub display_name: String,
+    pub is_boss: bool,
+    pub position: Vec3,
+    pub rotation_deg: Vec3,
 }
 
 #[derive(Clone, Debug, Default)]
@@ -129,6 +210,7 @@ pub struct MapLoadStats {
     pub unique_models: usize,
     pub instances: usize,
     pub triangles: usize,
+    pub enemies: usize,
     pub regions: usize,
 }
 
@@ -138,6 +220,7 @@ pub struct MapScene {
     pub detail: MapDetail,
     pub meshes: Vec<MapMesh>,
     pub instances: Vec<MapInstance>,
+    pub enemies: Vec<MapEnemy>,
     pub regions: Vec<MapRegion>,
     pub bounds: (Vec3, Vec3),
     pub stats: MapLoadStats,
@@ -347,8 +430,9 @@ fn parse_msb(data: &[u8], title: Title) -> Result<ParsedMsb> {
                 let kind = u32_at(data, base + part_type_off)?;
                 let layer = match kind {
                     0 => MapLayers::MAP_PIECES,
-                    1 | 9 | 13 => MapLayers::OBJECTS,
-                    2 | 10 => MapLayers::ENEMIES,
+                    // Skip DummyObject/DummyAsset (9) — invisible cutscene/event placeholders.
+                    1 | 13 => MapLayers::OBJECTS,
+                    2 => MapLayers::ENEMIES,
                     5 | 11 => MapLayers::COLLISIONS,
                     _ => continue,
                 };
@@ -413,8 +497,10 @@ fn parse_msb(data: &[u8], title: Title) -> Result<ParsedMsb> {
                 };
                 let name_off = offset(data, base, wide).unwrap_or(0);
                 let name = decode_msb_string(data, base.saturating_add(name_off), wide);
+                let kind = classify_region(&name, &shape);
                 regions.push(MapRegion {
                     name,
+                    kind,
                     position,
                     rotation_deg,
                     shape,
@@ -561,13 +647,18 @@ fn unit_box_mesh(layer: u32) -> MapMesh {
     }
 }
 
-/// Extract the lowercase texture stem from a FLVER material texture path.
+/// Extract the lowercase texture stem from a FLVER material texture path or `.tpf.dcx` entry name.
 fn texture_stem(path: &str) -> String {
-    let base = path.rsplit(['\\', '/']).next().unwrap_or(path);
+    let base = path
+        .rsplit(['\\', '/'])
+        .next()
+        .unwrap_or(path)
+        .to_ascii_lowercase();
+    let base = base.strip_suffix(".dcx").unwrap_or(&base);
     base.rsplit_once('.')
         .map(|(b, _)| b)
         .unwrap_or(base)
-        .to_ascii_lowercase()
+        .to_owned()
 }
 
 /// Load a map's texture packs in parallel (for [`MapDetail::FullRes`]) into a
@@ -588,16 +679,12 @@ fn load_map_textures(
     };
     let mut tpf_paths: Vec<String> = Vec::new();
     match title {
-        Title::DarkSoulsRemastered | Title::DarkSoulsPtde | Title::DarkSouls3 => {
+        Title::DarkSoulsRemastered
+        | Title::DarkSoulsPtde
+        | Title::DarkSouls3
+        | Title::EldenRing => {
             for p in source.list(&format!("/map/{area}/")) {
-                if p.ends_with(".tpf.dcx") || p.ends_with(".tpf") {
-                    tpf_paths.push(p);
-                }
-            }
-        }
-        Title::EldenRing => {
-            for p in source.list(&format!("/map/{area}/")) {
-                if p.ends_with(".tpf.dcx") || p.ends_with(".tpfbhd") {
+                if p.ends_with(".tpf.dcx") || p.ends_with(".tpf") || p.ends_with(".tpfbhd") {
                     tpf_paths.push(p);
                 }
             }
@@ -805,16 +892,22 @@ impl Catalog {
                             .meshes
                             .into_iter()
                             .filter(|m| !m.triangles.is_empty())
-                            .map(|m| {
+                            .filter_map(|m| {
                                 let aabb = aabb_of_positions(&m.positions);
-                                MapMesh {
+                                // Drop skybox/cloud/fog cards or exotic compressed assets from Objects layer.
+                                if *layer == MapLayers::OBJECTS
+                                    && (aabb.1 - aabb.0).length() > 160.0
+                                {
+                                    return None;
+                                }
+                                Some(MapMesh {
                                     positions: m.positions,
                                     uvs: Vec::new(),
                                     triangles: m.triangles,
                                     aabb,
                                     texture: None,
                                     layer: *layer,
-                                }
+                                })
                             })
                             .collect();
                         Some(ParsedModel::Simplified(meshes))
@@ -828,11 +921,23 @@ impl Catalog {
                             }
                             let mut positions = Vec::with_capacity(m.vertices.len());
                             let mut uvs = Vec::with_capacity(m.vertices.len());
+                            let mut valid = true;
                             for v in &m.vertices {
-                                positions.push(v.position.to_array());
+                                let p = v.position;
+                                if !(p.is_finite() && p.abs().max_element() < 10_000.0) {
+                                    valid = false;
+                                    break;
+                                }
+                                positions.push(p.to_array());
                                 uvs.push(v.uv);
                             }
+                            if !valid {
+                                continue;
+                            }
                             let aabb = aabb_of_positions(&positions);
+                            if *layer == MapLayers::OBJECTS && (aabb.1 - aabb.0).length() > 160.0 {
+                                continue;
+                            }
                             // Pick diffuse/albedo texture stem (direct FLVER texture or ER MATBIN).
                             let diffuse = m
                                 .textures
@@ -915,14 +1020,36 @@ impl Catalog {
         let enemy_marker_mesh = meshes.len();
         meshes.push(unit_box_mesh(MapLayers::ENEMIES));
 
-        // 6. Build placed instances & overall world bounds.
+        // Build chr model -> (display_name, is_boss) index for friendly enemy pins.
+        let mut chr_names: FxHashMap<String, (String, bool)> = FxHashMap::default();
+        for e in &self.enemies {
+            let model = e.model().to_ascii_lowercase();
+            let name = e.name();
+            chr_names
+                .entry(model)
+                .and_modify(|(existing, boss)| {
+                    if e.boss && !*boss {
+                        *existing = name.clone();
+                        *boss = true;
+                    }
+                })
+                .or_insert((name, e.boss));
+        }
+
+        // 6. Build placed instances, enemy placements & overall world bounds.
         let mut instances = Vec::with_capacity(parsed.parts.len());
+        let mut enemies: Vec<MapEnemy> = Vec::new();
         let mut world_min = Vec3::splat(f32::INFINITY);
         let mut world_max = Vec3::splat(f32::NEG_INFINITY);
         let mut total_triangles = 0usize;
 
         for part in parsed.parts {
             if part.layer == MapLayers::ENEMIES {
+                let model_lower = part.model_name.to_ascii_lowercase();
+                let (display_name, is_boss) = chr_names
+                    .get(&model_lower)
+                    .cloned()
+                    .unwrap_or_else(|| (part.model_name.clone(), false));
                 let transform = msb_transform(part.position, part.rotation_deg, Vec3::ONE);
                 let world_aabb = transform_aabb(meshes[enemy_marker_mesh].aabb, transform);
                 instances.push(MapInstance {
@@ -930,8 +1057,20 @@ impl Catalog {
                     layer: MapLayers::ENEMIES,
                     transform,
                     world_aabb,
-                    color: layer_color(MapLayers::ENEMIES),
+                    color: if is_boss {
+                        [0.96, 0.72, 0.24, 1.0]
+                    } else {
+                        layer_color(MapLayers::ENEMIES)
+                    },
+                    name: part.name.clone(),
+                });
+                enemies.push(MapEnemy {
                     name: part.name,
+                    model_name: part.model_name,
+                    display_name,
+                    is_boss,
+                    position: part.position,
+                    rotation_deg: part.rotation_deg,
                 });
                 continue;
             }
@@ -980,6 +1119,7 @@ impl Catalog {
             unique_models: unique_keys.len(),
             instances: instances.len(),
             triangles: total_triangles,
+            enemies: enemies.len(),
             regions: parsed.regions.len(),
         };
 
@@ -988,6 +1128,7 @@ impl Catalog {
             detail,
             meshes,
             instances,
+            enemies,
             regions: parsed.regions,
             bounds: (world_min, world_max),
             stats,

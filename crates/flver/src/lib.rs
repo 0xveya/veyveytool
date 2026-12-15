@@ -186,8 +186,8 @@ fn place(layout: &[(u32, u32)], stride: usize) -> Vec<Member> {
 fn member_size(kind: u32) -> usize {
     match kind {
         0xF0 => 1,
-        0x10 | 0x11 | 0x12 | 0x13 | 0x15 | 0x2F => 4,
-        0x01 | 0x16 | 0x18 | 0x1A | 0x2E => 8,
+        0x00 | 0x10 | 0x11 | 0x12 | 0x13 | 0x14 | 0x15 | 0x17 | 0x1B | 0x2C | 0x2F => 4,
+        0x01 | 0x16 | 0x18 | 0x19 | 0x1A | 0x2D | 0x2E => 8,
         0x02 => 12,
         0x03 => 16,
         _ => 0,
@@ -1302,7 +1302,7 @@ impl Flver {
                 );
                 budget.take(count)?;
 
-                // Select face set: lowest-detail non-motion-blur LOD when `lowest_lod`, else LOD0.
+                // Select face set: skip EdgeCompressed (0x4000_0000) and MotionBlur (0x8000_0000).
                 let mut chosen: Option<&FaceSet> = None;
                 let mut best_lod: u32 = 0;
                 for k in 0..m.fs_count {
@@ -1310,13 +1310,12 @@ impl Flver {
                     let Some(f) = face_sets.get(idx) else {
                         continue;
                     };
-                    if f.count < 3 {
+                    if f.count < 3 || (f.flags & 0xC000_0000) != 0 {
                         continue;
                     }
                     if lowest_lod {
-                        // Skip motion-blur face sets (bit 31 / 0x8000_0000); prefer highest LOD bits (1 or 2).
                         let lod = f.flags & 0x3;
-                        if (f.flags & 0x8000_0000) == 0 && (chosen.is_none() || lod > best_lod) {
+                        if chosen.is_none() || lod > best_lod {
                             chosen = Some(f);
                             best_lod = lod;
                         }
@@ -1356,17 +1355,30 @@ impl Flver {
                     continue;
                 }
 
-                // Tight position extraction directly into `[f32; 3]`.
+                // Tight position extraction directly into `[f32; 3]`, rejecting exotic/corrupt buffers.
                 let mut positions = Vec::with_capacity(count);
                 let stride = buf.size;
                 let mut p = data_offset + buf.offset + poff;
+                let mut valid = true;
                 for _ in 0..count {
-                    positions.push([
-                        read_f32_le(data, p),
-                        read_f32_le(data, p + 4),
-                        read_f32_le(data, p + 8),
-                    ]);
+                    let x = read_f32_le(data, p);
+                    let y = read_f32_le(data, p + 4);
+                    let z = read_f32_le(data, p + 8);
+                    if !(x.is_finite()
+                        && y.is_finite()
+                        && z.is_finite()
+                        && x.abs() < 10_000.0
+                        && y.abs() < 10_000.0
+                        && z.abs() < 10_000.0)
+                    {
+                        valid = false;
+                        break;
+                    }
+                    positions.push([x, y, z]);
                     p += stride;
+                }
+                if !valid {
+                    continue;
                 }
                 meshes.push(StaticMesh {
                     positions,
@@ -1700,13 +1712,15 @@ impl Flver {
                     }
                 }
 
-                // Highest detail face set: no LOD / motion blur flags.
+                // Highest detail face set: skip EdgeCompressed (0x4000_0000) and MotionBlur.
                 let mut fs_first: Option<&FaceSet> = None;
                 let mut fs_lod0: Option<&FaceSet> = None;
                 for k in 0..m.fs_count {
                     let idx = read_i32_le(data, m.fs_offset + k * 4) as usize;
-                    if let Some(f) = face_sets.get(idx) {
-                        if k == 0 {
+                    if let Some(f) = face_sets.get(idx)
+                        && (f.flags & 0x4000_0000) == 0
+                    {
+                        if fs_first.is_none() {
                             fs_first = Some(f);
                         }
                         if f.flags == 0 {

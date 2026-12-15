@@ -354,6 +354,14 @@ fn entries(game: GameEdition) -> Vec<Entry> {
                 (darksouls2::resources::bonfires::BONFIRES[entry.resource].map_id as u32)
                     .to_be_bytes(),
             ),
+            (GameEdition::DarkSouls3, Library::Bosses) => {
+                let id = darksouls3::resources::bosses::BOSSES[entry.resource].bonfire_id;
+                Some([(id / 100_000) as u8, ((id / 10_000) % 10) as u8, 0, 0])
+            }
+            (GameEdition::DarkSouls3, _) => {
+                let id = darksouls3::resources::bonfires::BONFIRES[entry.resource].bonfire_id;
+                Some([(id / 100_000) as u8, ((id / 10_000) % 10) as u8, 0, 0])
+            }
             (GameEdition::EldenRing, Library::Bosses) => Some(
                 eldenring::resources::bosses::BOSSES[entry.resource]
                     .block_id
@@ -455,6 +463,46 @@ const DS1_BOSS_FLAGS: &[(&str, u32)] = &[
 
 pub fn destinations(game: GameEdition) -> Vec<Destination> {
     entries(game).into_iter().map(|e| e.destination).collect()
+}
+
+/// Build a validated [`WarpTarget::Point`] for an arbitrary native position in
+/// `map` (area, block, region, index) by picking the closest coordinate-bearing
+/// anchor destination on that map.
+pub fn point_for_map(
+    game: GameEdition,
+    map: [u8; 4],
+    coordinates: [f64; 3],
+    yaw_rad: f64,
+) -> Option<WarpTarget> {
+    let anchor = destinations(game)
+        .into_iter()
+        .filter(|d| d.map == Some(map) && d.coordinates.is_some() && d.orientation.is_some())
+        .min_by(|a, b| {
+            let dist = |c: [f64; 3]| {
+                (0..3)
+                    .map(|k| (c[k] - coordinates[k]).powi(2))
+                    .sum::<f64>()
+            };
+            dist(a.coordinates.unwrap()).total_cmp(&dist(b.coordinates.unwrap()))
+        })?;
+    let orientation = match anchor.orientation {
+        Some(Orientation::Yaw { .. }) => Orientation::Yaw { radians: yaw_rad },
+        Some(Orientation::Quaternion { .. }) => {
+            let half = yaw_rad * 0.5;
+            Orientation::Quaternion {
+                xyzw: [0.0, half.sin(), 0.0, half.cos()],
+            }
+        }
+        None => return None,
+    };
+    let target = WarpTarget::Point {
+        anchor_id: anchor.id,
+        frame: anchor.frame,
+        coordinates,
+        orientation,
+    };
+    validate(game, &target).ok()?;
+    Some(target)
 }
 
 fn resolve(game: GameEdition, target: &WarpTarget) -> Result<Entry> {
@@ -668,6 +716,25 @@ pub(crate) async fn execute(game: GameEdition, target: &WarpTarget) -> Result<()
             }
             eldenring::travel::warp_to_block_id(original.block_id, p, angle, original.is_night)
                 .await
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn point_for_map_resolves_and_validates_across_games() {
+        for (game, map) in [
+            (GameEdition::DarkSoulsRemastered, [10, 1, 0, 0]),
+            (GameEdition::DarkSouls3, [30, 0, 0, 0]),
+            (GameEdition::EldenRing, [10, 0, 0, 0]),
+        ] {
+            let target = point_for_map(game, map, [12.5, 4.0, -30.25], 0.5)
+                .unwrap_or_else(|| panic!("expected point warp anchor for {game:?} {map:?}"));
+            assert!(matches!(target, WarpTarget::Point { .. }));
+            validate(game, &target).expect("generated point warp must validate");
         }
     }
 }

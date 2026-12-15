@@ -8,12 +8,14 @@ use std::cell::RefCell;
 use std::rc::Rc;
 use std::sync::{Arc, Condvar, Mutex};
 use veyveytool_gpu::map::{
-    LineVertex, MapGpu, MapInstanceInput, MapMeshInput, MapRenderStats, build_grid_lines,
-    push_wire_box, push_wire_sphere,
+    LineVertex, MapGpu, MapInstanceInput, MapMeshInput, MapRenderStats, MapShading,
+    build_grid_lines, push_wire_box, push_wire_sphere,
 };
 use veyveytool_inspector::Title;
-use veyveytool_inspector::map3d::{MapDetail, MapInfo, MapLayers, MapScene, RegionShape, msb_transform};
-use veyveytool_inspector::model::Camera;
+use veyveytool_inspector::map3d::{
+    MapDetail, MapInfo, MapLayers, MapScene, RegionKind, RegionShape, msb_transform,
+};
+use veyveytool_inspector::model::{Camera, Vec3};
 
 const MAX_MAP_FRAME: [f32; 2] = [2560.0, 1600.0];
 
@@ -22,8 +24,7 @@ struct RenderKey {
     scene_id: u64,
     camera: Camera,
     layers: u32,
-    textured: bool,
-    wireframe: bool,
+    shading: MapShading,
     show_grid: bool,
     show_regions: bool,
     size: [u32; 2],
@@ -116,8 +117,8 @@ impl Default for MapPipeline {
                             .collect();
                         let grid_lines = build_grid_lines(req.scene.bounds);
                         let mut region_lines: Vec<LineVertex> = Vec::new();
-                        let region_color = [0.28, 0.84, 0.94, 0.85];
                         for reg in &req.scene.regions {
+                            let region_color = reg.kind.color();
                             match reg.shape {
                                 RegionShape::Box {
                                     width,
@@ -127,7 +128,7 @@ impl Default for MapPipeline {
                                     let tf = msb_transform(
                                         reg.position,
                                         reg.rotation_deg,
-                                        veyveytool_inspector::model::Vec3::ONE,
+                                        Vec3::ONE,
                                     );
                                     push_wire_box(
                                         &mut region_lines,
@@ -155,8 +156,7 @@ impl Default for MapPipeline {
                                     );
                                     push_wire_sphere(
                                         &mut region_lines,
-                                        reg.position
-                                            + veyveytool_inspector::model::Vec3::Y * height,
+                                        reg.position + Vec3::Y * height,
                                         radius,
                                         region_color,
                                     );
@@ -166,7 +166,7 @@ impl Default for MapPipeline {
                                         &mut region_lines,
                                         reg.position,
                                         0.75,
-                                        [0.95, 0.82, 0.30, 0.9],
+                                        region_color,
                                     );
                                 }
                             }
@@ -180,8 +180,7 @@ impl Default for MapPipeline {
                         req.key.size[0],
                         req.key.size[1],
                         req.key.layers,
-                        req.key.textured,
-                        req.key.wireframe,
+                        req.key.shading,
                         req.key.show_grid,
                         req.key.show_regions,
                     );
@@ -256,11 +255,31 @@ enum SceneLoad {
     Failed(String),
 }
 
+#[derive(Clone, Debug, PartialEq)]
+pub(super) enum Map3dSelection {
+    Enemy {
+        map_id: String,
+        index: usize,
+    },
+    Region {
+        map_id: String,
+        index: usize,
+    },
+    Note {
+        map_id: String,
+        coordinates: [f64; 3],
+        label: String,
+    },
+}
+
 pub(super) struct Map3dState {
     pub(super) selected_map: HashMap<Title, String>,
     pub(super) detail: MapDetail,
+    pub(super) shading: MapShading,
     pub(super) layers: MapLayers,
     pub(super) show_markers: bool,
+    pub(super) selected: Option<Map3dSelection>,
+    pending_focus: Option<(Title, String, Vec3)>,
     scenes: HashMap<(Title, String, bool), SceneLoad>,
     next_scene_id: u64,
     camera: Camera,
@@ -276,8 +295,11 @@ impl Default for Map3dState {
         Self {
             selected_map: HashMap::new(),
             detail: MapDetail::Simplified,
+            shading: MapShading::MatCap,
             layers: MapLayers::DEFAULT,
             show_markers: true,
+            selected: None,
+            pending_focus: None,
             scenes: HashMap::new(),
             next_scene_id: 1,
             camera: Camera::fit((Default::default(), Default::default())),
@@ -295,14 +317,19 @@ pub(super) enum Map3dAction {
     Toggle3d(Game),
     SelectMap(Title, String),
     SetDetail(MapDetail),
+    SetShading(MapShading),
     ToggleLayer(u32),
     ToggleMarkers,
     ToggleOrtho,
     FitCamera,
+    Select(Game, Option<Map3dSelection>),
+    FocusPoint([f32; 3]),
+    OpenAt(Game, String, [f32; 3], Option<Map3dSelection>),
+    PinNoteAtCamera(Game),
 }
 
 /// Parse a FromSoftware map id like `"m10_01_00_00"` into `[10, 1, 0, 0]`.
-fn parse_map_id_bytes(id: &str) -> Option<[u8; 4]> {
+pub(super) fn parse_map_id_bytes(id: &str) -> Option<[u8; 4]> {
     let rest = id.strip_prefix('m').or_else(|| id.strip_prefix('M'))?;
     let mut parts = rest.split('_');
     let a = parts.next()?.parse::<u8>().ok()?;
@@ -310,6 +337,20 @@ fn parse_map_id_bytes(id: &str) -> Option<[u8; 4]> {
     let c = parts.next()?.parse::<u8>().ok()?;
     let d = parts.next()?.parse::<u8>().ok()?;
     Some([a, b, c, d])
+}
+
+pub(super) fn format_map_id(id: [u8; 4]) -> String {
+    format!("m{:02}_{:02}_{:02}_{:02}", id[0], id[1], id[2], id[3])
+}
+
+fn region_pin_rgb(kind: RegionKind) -> u32 {
+    match kind {
+        RegionKind::Trigger => 0x47d6f0,
+        RegionKind::Spawn => 0xf2c247,
+        RegionKind::Invasion => 0xf05c6e,
+        RegionKind::Environment => 0xa38cf0,
+        RegionKind::Other => 0x5ec7b5,
+    }
 }
 
 pub(super) fn game_to_title(game: Game) -> Option<Title> {
@@ -332,9 +373,22 @@ impl Desktop {
             Map3dAction::SelectMap(title, id) => {
                 self.maps.map3d.selected_map.insert(title, id);
                 self.maps.map3d.camera_for = None;
+                self.maps.map3d.selected = None;
             }
             Map3dAction::SetDetail(detail) => {
                 self.maps.map3d.detail = detail;
+                self.maps.map3d.shading = match detail {
+                    MapDetail::Simplified => MapShading::MatCap,
+                    MapDetail::FullRes { .. } => MapShading::Textured,
+                };
+            }
+            Map3dAction::SetShading(shading) => {
+                self.maps.map3d.shading = shading;
+                if shading == MapShading::Textured
+                    && matches!(self.maps.map3d.detail, MapDetail::Simplified)
+                {
+                    self.maps.map3d.detail = MapDetail::FullRes { max_texture: 512 };
+                }
             }
             Map3dAction::ToggleLayer(flag) => {
                 self.maps.map3d.layers.toggle(flag);
@@ -347,6 +401,54 @@ impl Desktop {
             }
             Map3dAction::FitCamera => {
                 self.maps.map3d.camera_for = None;
+            }
+            Map3dAction::Select(game, selection) => {
+                self.map_view(game).selected = None;
+                self.maps.map3d.selected = selection;
+            }
+            Map3dAction::FocusPoint(p) => {
+                self.maps.map3d.camera.target = Vec3::from_array(p);
+                self.maps.map3d.camera.distance = self.maps.map3d.camera.distance.clamp(8.0, 32.0);
+            }
+            Map3dAction::OpenAt(game, map_id, coords, selection) => {
+                self.map_view(game).view_3d = true;
+                if let Some(title) = game_to_title(game) {
+                    self.maps.map3d.selected_map.insert(title, map_id.clone());
+                    let target = Vec3::from_array(coords);
+                    if self.maps.map3d.camera_for.as_ref() == Some(&(title, map_id.clone())) {
+                        self.maps.map3d.camera.target = target;
+                        self.maps.map3d.camera.distance =
+                            self.maps.map3d.camera.distance.clamp(8.0, 32.0);
+                    } else {
+                        self.maps.map3d.pending_focus = Some((title, map_id, target));
+                    }
+                }
+                if let Some(sel) = selection {
+                    self.map_view(game).selected = None;
+                    self.maps.map3d.selected = Some(sel);
+                }
+            }
+            Map3dAction::PinNoteAtCamera(game) => {
+                if let Some(title) = game_to_title(game)
+                    && let Some(map_id) = self.maps.map3d.selected_map.get(&title).cloned()
+                {
+                    let t = self.maps.map3d.camera.target;
+                    let coordinates = [
+                        (f64::from(t.x) * 10.0).round() / 10.0,
+                        (f64::from(t.y) * 10.0).round() / 10.0,
+                        (f64::from(t.z) * 10.0).round() / 10.0,
+                    ];
+                    let label = format!(
+                        "{map_id} ({:.1}, {:.1}, {:.1})",
+                        coordinates[0], coordinates[1], coordinates[2]
+                    );
+                    self.map_view(game).selected = None;
+                    self.maps.map3d.selected = Some(Map3dSelection::Note {
+                        map_id,
+                        coordinates,
+                        label,
+                    });
+                }
             }
         }
         cx.notify();
@@ -457,7 +559,24 @@ impl Desktop {
 
         let detail = self.maps.map3d.detail;
         let is_simplified = matches!(detail, MapDetail::Simplified);
+        let shading = self.maps.map3d.shading;
         let layers = self.maps.map3d.layers;
+
+        let mut shading_row = row().gap_1();
+        for mode in MapShading::ALL {
+            shading_row = shading_row.child(
+                self.button(
+                    format!("map3d-shade-{mode:?}"),
+                    mode.label(),
+                    Action::Map3d(Map3dAction::SetShading(mode)),
+                    true,
+                    cx,
+                )
+                .small()
+                .ghost()
+                .selected(shading == mode),
+            );
+        }
 
         row()
             .gap_2()
@@ -515,6 +634,7 @@ impl Desktop {
                         .selected(!is_simplified),
                     ),
             )
+            .child(shading_row)
             .child(
                 row()
                     .gap_1()
@@ -557,26 +677,15 @@ impl Desktop {
                     .child(
                         self.button(
                             "map3d-layer-regions",
-                            "Regions",
+                            "Triggers",
                             Action::Map3d(Map3dAction::ToggleLayer(MapLayers::REGIONS)),
                             true,
                             cx,
                         )
                         .small()
                         .ghost()
-                        .selected(layers.has(MapLayers::REGIONS)),
-                    )
-                    .child(
-                        self.button(
-                            "map3d-layer-wire",
-                            "Wireframe",
-                            Action::Map3d(Map3dAction::ToggleLayer(MapLayers::WIREFRAME)),
-                            true,
-                            cx,
-                        )
-                        .small()
-                        .ghost()
-                        .selected(layers.has(MapLayers::WIREFRAME)),
+                        .selected(layers.has(MapLayers::REGIONS))
+                        .tooltip("Triggers, event volumes, spawns and regions"),
                     )
                     .child(
                         self.button(
@@ -614,6 +723,18 @@ impl Desktop {
                         .ghost()
                         .selected(self.maps.map3d.camera.ortho),
                     ),
+            )
+            .child(
+                self.button(
+                    "map3d-pin-note",
+                    "Pin note",
+                    Action::Map3d(Map3dAction::PinNoteAtCamera(game)),
+                    current_map.is_some(),
+                    cx,
+                )
+                .small()
+                .ghost()
+                .tooltip("Attach a note to the current 3D focus coordinates"),
             )
             .child(
                 self.button(
@@ -686,12 +807,21 @@ impl Desktop {
 
         if self.maps.map3d.camera_for.as_ref() != Some(&(title, map_id.clone())) {
             self.maps.map3d.camera = Camera::fit(scene.bounds);
+            if let Some((t, m, target)) = self.maps.map3d.pending_focus.take() {
+                if t == title && m == map_id {
+                    self.maps.map3d.camera.target = target;
+                    self.maps.map3d.camera.distance =
+                        self.maps.map3d.camera.distance.clamp(8.0, 32.0);
+                } else {
+                    self.maps.map3d.pending_focus = Some((t, m, target));
+                }
+            }
             self.maps.map3d.camera_for = Some((title, map_id.clone()));
         }
 
         let camera = self.maps.map3d.camera;
         let layers = self.maps.map3d.layers;
-        let textured = full_res;
+        let shading = self.maps.map3d.shading;
         let pipeline = self.maps.map3d.pipeline.clone();
         let presentation = self.maps.map3d.presentation.clone();
         let painted_bounds = self.maps.map3d.bounds.clone();
@@ -706,46 +836,91 @@ impl Desktop {
             selected: bool,
             coords: [f32; 3],
         }
-        // Project matching 2D map places (bonfires, bosses, items, progress) & live player into 3D!
+        struct NotePin3d {
+            coordinates: [f64; 3],
+            label: String,
+            preview: String,
+            selected: bool,
+        }
+        // Project matching 2D map places (bonfires, bosses, items, progress),
+        // saved location notes, enemy positions, triggers & live player into 3D.
         let map_bytes = parse_map_id_bytes(&scene.map_id);
+        let edition = veyveytool_core::maps::GameEdition::from(game);
+        let active_sel = self.maps.map3d.selected.clone();
         let mut projected_markers: Vec<Marker3d> = Vec::new();
-        if self.maps.map3d.show_markers
-            && let Some(target_map) = map_bytes
-            && let Some(geometry) = self.geometry(game)
-        {
-            let visible = self.visible_places(game, &geometry);
-            let visible_set: std::collections::HashSet<usize> = visible.into_iter().collect();
-            let selected_place = self.map_view(game).selected;
-            for &(place_idx, ref dest) in &geometry.anchors {
-                if !visible_set.contains(&place_idx) {
-                    continue;
+        let mut note_pins: Vec<NotePin3d> = Vec::new();
+        if self.maps.map3d.show_markers {
+            if let Some(target_map) = map_bytes
+                && let Some(geometry) = self.geometry(game)
+            {
+                let visible = self.visible_places(game, &geometry);
+                let visible_set: std::collections::HashSet<usize> = visible.into_iter().collect();
+                let selected_place = self.map_view(game).selected;
+                for &(place_idx, ref dest) in &geometry.anchors {
+                    if !visible_set.contains(&place_idx) {
+                        continue;
+                    }
+                    if dest.map != Some(target_map) {
+                        continue;
+                    }
+                    let Some(coords) = dest.coordinates else {
+                        continue;
+                    };
+                    let place = &geometry.pack.places[place_idx];
+                    let done = matches!(
+                        self.effective(&geometry, place_idx),
+                        Some(
+                            veyveytool_core::maps::ProgressState::Dead
+                                | veyveytool_core::maps::ProgressState::Collected
+                                | veyveytool_core::maps::ProgressState::Unlocked
+                        )
+                    );
+                    let goal = self.manual(&geometry, place_idx).1;
+                    let selected = selected_place == Some(place_idx);
+                    projected_markers.push(Marker3d {
+                        idx: place_idx,
+                        name: place.name.clone(),
+                        color: super::map::tint(place.icon),
+                        done,
+                        goal,
+                        selected,
+                        coords: [coords[0] as f32, coords[1] as f32, coords[2] as f32],
+                    });
                 }
-                if dest.map != Some(target_map) {
-                    continue;
+            }
+            if let Some(instance) = self.maps.instances.active(edition) {
+                for note in &instance.notes {
+                    if let veyveytool_core::maps::AnnotationTarget::Position { position } =
+                        &note.target
+                        && position.space_id == scene.map_id
+                    {
+                        let title_label = if note.label.is_empty() {
+                            format!(
+                                "{:.1}, {:.1}, {:.1}",
+                                position.coordinates[0],
+                                position.coordinates[1],
+                                position.coordinates[2]
+                            )
+                        } else {
+                            note.label.clone()
+                        };
+                        let preview = note.note.lines().next().unwrap_or_default().to_string();
+                        let selected = matches!(
+                            &active_sel,
+                            Some(Map3dSelection::Note {
+                                map_id: m,
+                                coordinates: c,
+                                ..
+                            }) if m == &scene.map_id && *c == position.coordinates
+                        );
+                        note_pins.push(NotePin3d {
+                            coordinates: position.coordinates,
+                            label: title_label,
+                            preview,
+                            selected,
+                        });
+                    }
                 }
-                let Some(coords) = dest.coordinates else {
-                    continue;
-                };
-                let place = &geometry.pack.places[place_idx];
-                let done = matches!(
-                    self.effective(&geometry, place_idx),
-                    Some(
-                        veyveytool_core::maps::ProgressState::Dead
-                            | veyveytool_core::maps::ProgressState::Collected
-                            | veyveytool_core::maps::ProgressState::Unlocked
-                    )
-                );
-                let goal = self.manual(&geometry, place_idx).1;
-                let selected = selected_place == Some(place_idx);
-                projected_markers.push(Marker3d {
-                    idx: place_idx,
-                    name: place.name.clone(),
-                    color: super::map::tint(place.icon),
-                    done,
-                    goal,
-                    selected,
-                    coords: [coords[0] as f32, coords[1] as f32, coords[2] as f32],
-                });
             }
         }
         let live_player: Option<[f32; 3]> = if self.snapshot.game == Some(game)
@@ -762,9 +937,9 @@ impl Desktop {
         let render_stats = presentation.borrow().stats;
         let load_stats = &scene.stats;
         let readout = format!(
-            "{} · {} · {:.0} ms load (io {:.0} / parse {:.0}{}) · {:.1} ms frame · {}k tris ({} draws)",
+            "{} · {} · {:.0} ms load (io {:.0} / parse {:.0}{}) · {:.1} ms frame · {}k tris · {} enemies · {} triggers",
             scene.map_id,
-            if full_res { "Full res" } else { "Simplified" },
+            shading.label(),
             load_stats.total_ms,
             load_stats.io_ms,
             load_stats.parse_ms,
@@ -775,7 +950,8 @@ impl Desktop {
             },
             render_stats.frame_ms,
             render_stats.visible_triangles / 1000,
-            render_stats.draw_calls,
+            load_stats.enemies,
+            load_stats.regions,
         );
         let _ = window;
 
@@ -799,8 +975,7 @@ impl Desktop {
                             | MapLayers::OBJECTS
                             | MapLayers::ENEMIES
                             | MapLayers::COLLISIONS),
-                    textured,
-                    wireframe: layers.has(MapLayers::WIREFRAME),
+                    shading,
                     show_grid: layers.has(MapLayers::GRID),
                     show_regions: layers.has(MapLayers::REGIONS),
                     size: [w, h],
@@ -958,6 +1133,188 @@ impl Desktop {
                         let sy = (0.5 - ny * 0.5) * h;
                         Some((sx, sy))
                     };
+                    // Enemy position pins (toggleable with Enemies layer).
+                    if layers.has(MapLayers::ENEMIES) {
+                        let cam_eye = camera.target;
+                        let mut ordered: Vec<(usize, f32)> = scene
+                            .enemies
+                            .iter()
+                            .enumerate()
+                            .map(|(i, e)| (i, e.position.distance_squared(cam_eye)))
+                            .collect();
+                        ordered.sort_by(|a, b| a.1.total_cmp(&b.1));
+                        for (idx, _) in ordered.into_iter().take(120) {
+                            let enemy = &scene.enemies[idx];
+                            let pos = enemy.position + Vec3::Y * 1.4;
+                            if let Some((sx, sy)) = project(pos.to_array()) {
+                                let selected = matches!(
+                                    &active_sel,
+                                    Some(Map3dSelection::Enemy { map_id: m, index })
+                                        if m == &scene.map_id && *index == idx
+                                );
+                                let sz = if selected {
+                                    11.0
+                                } else if enemy.is_boss {
+                                    9.5
+                                } else {
+                                    7.5
+                                };
+                                let tip = if enemy.display_name == enemy.model_name {
+                                    format!("{} · {}", enemy.display_name, enemy.name)
+                                } else {
+                                    format!("{} ({})", enemy.display_name, enemy.model_name)
+                                };
+                                let sel_map = scene.map_id.clone();
+                                pins.push(
+                                    div()
+                                        .id(SharedString::from(format!("map3d-enemy-{idx}")))
+                                        .absolute()
+                                        .left(px(sx - sz * 0.5))
+                                        .top(px(sy - sz * 0.5))
+                                        .size(px(sz))
+                                        .rounded_full()
+                                        .bg(rgb(if enemy.is_boss { 0xf5b83d } else { 0xe5534b }))
+                                        .border_1()
+                                        .border_color(rgb(if selected { 0xffffff } else { 0x160a0a }))
+                                        .cursor_pointer()
+                                        .tooltip(move |window, cx| {
+                                            gpui::component::tooltip::Tooltip::new(tip.clone())
+                                                .build(window, cx)
+                                        })
+                                        .on_click(cx.listener(move |this, _, _, cx| {
+                                            cx.stop_propagation();
+                                            this.map3d_action(
+                                                Map3dAction::Select(
+                                                    game,
+                                                    Some(Map3dSelection::Enemy {
+                                                        map_id: sel_map.clone(),
+                                                        index: idx,
+                                                    }),
+                                                ),
+                                                cx,
+                                            );
+                                        }))
+                                        .into_any_element(),
+                                );
+                            }
+                        }
+                    }
+                    // Trigger / Region pins (toggleable with Triggers layer).
+                    if layers.has(MapLayers::REGIONS) {
+                        let cam_eye = camera.target;
+                        let mut ordered: Vec<(usize, f32)> = scene
+                            .regions
+                            .iter()
+                            .enumerate()
+                            .map(|(i, r)| (i, r.position.distance_squared(cam_eye)))
+                            .collect();
+                        ordered.sort_by(|a, b| a.1.total_cmp(&b.1));
+                        for (idx, _) in ordered.into_iter().take(90) {
+                            let reg = &scene.regions[idx];
+                            if let Some((sx, sy)) = project(reg.position.to_array()) {
+                                let selected = matches!(
+                                    &active_sel,
+                                    Some(Map3dSelection::Region { map_id: m, index })
+                                        if m == &scene.map_id && *index == idx
+                                );
+                                let sz = if selected { 10.0 } else { 7.5 };
+                                let label_name = if reg.name.is_empty() {
+                                    format!("{} #{idx}", reg.kind.label())
+                                } else {
+                                    format!("{} · {}", reg.name, reg.kind.label())
+                                };
+                                let sel_map = scene.map_id.clone();
+                                pins.push(
+                                    div()
+                                        .id(SharedString::from(format!("map3d-reg-{idx}")))
+                                        .absolute()
+                                        .left(px(sx - sz * 0.5))
+                                        .top(px(sy - sz * 0.5))
+                                        .size(px(sz))
+                                        .rounded(px(2.0))
+                                        .bg(rgb(region_pin_rgb(reg.kind)))
+                                        .border_1()
+                                        .border_color(rgb(if selected { 0xffffff } else { 0x090c10 }))
+                                        .cursor_pointer()
+                                        .tooltip(move |window, cx| {
+                                            gpui::component::tooltip::Tooltip::new(
+                                                label_name.clone(),
+                                            )
+                                            .build(window, cx)
+                                        })
+                                        .on_click(cx.listener(move |this, _, _, cx| {
+                                            cx.stop_propagation();
+                                            this.map3d_action(
+                                                Map3dAction::Select(
+                                                    game,
+                                                    Some(Map3dSelection::Region {
+                                                        map_id: sel_map.clone(),
+                                                        index: idx,
+                                                    }),
+                                                ),
+                                                cx,
+                                            );
+                                        }))
+                                        .into_any_element(),
+                                );
+                            }
+                        }
+                    }
+                    // Saved location-referenced notes on this map.
+                    for (idx, note) in note_pins.into_iter().enumerate() {
+                        let p = [
+                            note.coordinates[0] as f32,
+                            note.coordinates[1] as f32,
+                            note.coordinates[2] as f32,
+                        ];
+                        if let Some((sx, sy)) = project(p) {
+                            let sz = if note.selected { 12.0 } else { 9.5 };
+                            let tip = if note.preview.is_empty() {
+                                note.label.clone()
+                            } else {
+                                format!("{} — {}", note.label, note.preview)
+                            };
+                            let sel_map = scene.map_id.clone();
+                            let coords = note.coordinates;
+                            let lbl = note.label;
+                            pins.push(
+                                div()
+                                    .id(SharedString::from(format!("map3d-note-{idx}")))
+                                    .absolute()
+                                    .left(px(sx - sz * 0.5))
+                                    .top(px(sy - sz * 0.5))
+                                    .size(px(sz))
+                                    .rounded(px(2.5))
+                                    .bg(rgb(0xf0c27a))
+                                    .border_1()
+                                    .border_color(rgb(if note.selected {
+                                        0xffffff
+                                    } else {
+                                        0x1a1408
+                                    }))
+                                    .cursor_pointer()
+                                    .tooltip(move |window, cx| {
+                                        gpui::component::tooltip::Tooltip::new(tip.clone())
+                                            .build(window, cx)
+                                    })
+                                    .on_click(cx.listener(move |this, _, _, cx| {
+                                        cx.stop_propagation();
+                                        this.map3d_action(
+                                            Map3dAction::Select(
+                                                game,
+                                                Some(Map3dSelection::Note {
+                                                    map_id: sel_map.clone(),
+                                                    coordinates: coords,
+                                                    label: lbl.clone(),
+                                                }),
+                                            ),
+                                            cx,
+                                        );
+                                    }))
+                                    .into_any_element(),
+                            );
+                        }
+                    }
                     for Marker3d {
                         idx,
                         name,
@@ -1039,5 +1396,245 @@ impl Desktop {
                     .child(muted(readout).text_size(px(11.))),
             )
             .into_any_element()
+    }
+
+    /// Detail panel for a selected 3D enemy, trigger/region, or pinned location note.
+    pub(super) fn map3d_selection_detail(
+        &mut self,
+        game: Game,
+        selection: &Map3dSelection,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let edition = veyveytool_core::maps::GameEdition::from(game);
+        let title = game_to_title(game);
+        let full_res = matches!(self.maps.map3d.detail, MapDetail::FullRes { .. });
+
+        let lookup_scene = |map_id: &str| -> Option<Arc<MapScene>> {
+            let t = title?;
+            for res_flag in [full_res, !full_res] {
+                if let Some(SceneLoad::Ready(_, s)) =
+                    self.maps.map3d.scenes.get(&(t, map_id.to_owned(), res_flag))
+                {
+                    return Some(s.clone());
+                }
+            }
+            None
+        };
+
+        let (heading, subtitle, map_id, coords, yaw_rad, accent_color, note_label) = match selection
+        {
+            Map3dSelection::Enemy { map_id, index } => {
+                let Some(scene) = lookup_scene(map_id) else {
+                    return column().p_3().child(muted("Map scene not loaded")).into_any_element();
+                };
+                let Some(enemy) = scene.enemies.get(*index) else {
+                    return column().p_3().child(muted("Enemy not found")).into_any_element();
+                };
+                let kind = if enemy.is_boss { "Boss" } else { "Enemy" };
+                let sub = format!("{kind} · {} · {} · {map_id}", enemy.model_name, enemy.name);
+                let c = [
+                    f64::from(enemy.position.x),
+                    f64::from(enemy.position.y),
+                    f64::from(enemy.position.z),
+                ];
+                let lbl = format!("{} ({})", enemy.display_name, enemy.model_name);
+                (
+                    enemy.display_name.clone(),
+                    sub,
+                    map_id.clone(),
+                    c,
+                    f64::from(enemy.rotation_deg.y).to_radians(),
+                    if enemy.is_boss { 0xf5b83d } else { 0xe5534b },
+                    lbl,
+                )
+            }
+            Map3dSelection::Region { map_id, index } => {
+                let Some(scene) = lookup_scene(map_id) else {
+                    return column().p_3().child(muted("Map scene not loaded")).into_any_element();
+                };
+                let Some(reg) = scene.regions.get(*index) else {
+                    return column().p_3().child(muted("Trigger not found")).into_any_element();
+                };
+                let shape_desc = match reg.shape {
+                    RegionShape::Point => "Point".to_string(),
+                    RegionShape::Sphere { radius } => format!("Sphere r={radius:.1}m"),
+                    RegionShape::Cylinder { radius, height } => {
+                        format!("Cylinder r={radius:.1}m h={height:.1}m")
+                    }
+                    RegionShape::Box {
+                        width,
+                        depth,
+                        height,
+                    } => format!("Box {width:.1}×{depth:.1}×{height:.1}m"),
+                };
+                let name = if reg.name.is_empty() {
+                    format!("{} #{index}", reg.kind.label())
+                } else {
+                    reg.name.clone()
+                };
+                let sub = format!("{} · {shape_desc} · {map_id}", reg.kind.label());
+                let c = [
+                    f64::from(reg.position.x),
+                    f64::from(reg.position.y),
+                    f64::from(reg.position.z),
+                ];
+                (
+                    name.clone(),
+                    sub,
+                    map_id.clone(),
+                    c,
+                    f64::from(reg.rotation_deg.y).to_radians(),
+                    region_pin_rgb(reg.kind),
+                    name,
+                )
+            }
+            Map3dSelection::Note {
+                map_id,
+                coordinates,
+                label,
+            } => (
+                label.clone(),
+                format!("Location note · {map_id}"),
+                map_id.clone(),
+                *coordinates,
+                0.0,
+                0xf0c27a,
+                label.clone(),
+            ),
+        };
+
+        let coords_f32 = [coords[0] as f32, coords[1] as f32, coords[2] as f32];
+        let attached_here = self.snapshot.connection.is_some() && self.snapshot.game == Some(game);
+        let warp_target = parse_map_id_bytes(&map_id).and_then(|bytes| {
+            veyveytool_core::maps::warp::point_for_map(edition, bytes, coords, yaw_rad)
+        });
+
+        let mut body = column().gap_3().p_3();
+        body = body.child(
+            row()
+                .gap_2()
+                .items_center()
+                .child(div().size(px(12.)).rounded_full().bg(rgb(accent_color)))
+                .child(
+                    column()
+                        .min_w_0()
+                        .flex_1()
+                        .child(label(heading).font_weight(FontWeight::SEMIBOLD).truncate())
+                        .child(muted(subtitle).truncate()),
+                ),
+        );
+        body = body.child(
+            row()
+                .h(px(ROW_HEIGHT))
+                .gap_2()
+                .child(label("Coordinates").flex_1())
+                .child(muted(format!(
+                    "{:.1}, {:.1}, {:.1}",
+                    coords[0], coords[1], coords[2]
+                ))),
+        );
+
+        let mut actions = row().gap_2();
+        if let Some(target) = warp_target {
+            let ready = attached_here && self.ready();
+            actions = actions.child(
+                self.button(
+                    format!("map3d-warp-{map_id}-{:.1}-{:.1}", coords[0], coords[2]),
+                    "Warp here",
+                    Action::Map(super::map::MapAction::WarpTarget(game, target)),
+                    ready,
+                    cx,
+                )
+                .primary()
+                .icon(icon("travel"))
+                .flex_1()
+                .tooltip(if ready {
+                    "Warp directly to these native map coordinates"
+                } else {
+                    "Attach to the game to warp"
+                }),
+            );
+        } else {
+            actions = actions.child(
+                Button::new("map3d-warp-unavailable")
+                    .label("Warp unavailable")
+                    .disabled(true)
+                    .flex_1()
+                    .tooltip("No coordinate warp anchor is registered for this map"),
+            );
+        }
+        actions = actions.child(
+            self.button(
+                "map3d-focus-selected",
+                "Focus",
+                Action::Map3d(Map3dAction::FocusPoint(coords_f32)),
+                true,
+                cx,
+            )
+            .ghost(),
+        );
+        body = body.child(actions);
+
+        // Persistent location-referenced note in the active MapInstance (`data.sqlite`).
+        let target = veyveytool_core::maps::AnnotationTarget::Position {
+            position: veyveytool_core::maps::Position {
+                space_id: map_id.clone(),
+                coordinates: coords,
+                accuracy: veyveytool_core::maps::Accuracy::FilePlacement,
+            },
+        };
+        let instance_id = self.maps.instances.active_mut(edition).id;
+        let key = format!("{instance_id}|{target:?}");
+        if !self.maps.notes.contains_key(&key) {
+            let text = self
+                .maps
+                .instances
+                .active(edition)
+                .and_then(|i| i.note(&target))
+                .map(|n| n.note.clone())
+                .unwrap_or_default();
+            let state = cx.new(|cx| {
+                let mut state = gpui::component::input::TextareaState::new(window, cx)
+                    .placeholder("Notes for this location. Link places with [[Name]].");
+                state.set_value(text, window, cx);
+                state
+            });
+            let note_target = target.clone();
+            let save_label = note_label.clone();
+            let subscription = cx.subscribe_in(&state, window, move |this, state, event, _, cx| {
+                if let InputEvent::Change = event {
+                    let value = state.read(cx).value().to_string();
+                    this.maps
+                        .instances
+                        .active_mut(edition)
+                        .edit(&note_target, |n| {
+                            n.note = value;
+                            if n.label.is_empty() {
+                                n.label = save_label.clone();
+                            }
+                        });
+                    this.schedule_instances_save(cx);
+                    this.refresh_note_tokens(state, &[edition], cx);
+                }
+            });
+            self.refresh_note_tokens(&state, &[edition], cx);
+            self.maps.notes.insert(
+                key.clone(),
+                NotesEntry {
+                    state,
+                    _subscription: subscription,
+                },
+            );
+        }
+        let state = self.maps.notes[&key].state.clone();
+        body = body.child(
+            column()
+                .gap_1()
+                .child(super::widgets::card_title("Location note"))
+                .child(self.note_editor(&state, cx).h(px(140.))),
+        );
+
+        body.into_any_element()
     }
 }

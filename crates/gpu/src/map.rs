@@ -9,11 +9,41 @@ use std::sync::Arc;
 use veyveytool_viewport::glam::{Mat4, Vec3, Vec4};
 use veyveytool_viewport::{Camera, Texture};
 
+/// Visual shading mode for the 3D Map Viewer (inspired by Blender's viewport
+/// shading modes for separating foreground and background architecture).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum MapShading {
+    /// Blender-style studio clay MatCap with rim lighting and atmospheric depth separation.
+    #[default]
+    MatCap,
+    /// Full-resolution albedo textures (falling back to MatCap on untextured meshes).
+    Textured,
+    /// Foreground-to-background depth ramp with surface bevels for vertical dungeons.
+    Depth,
+    /// Hidden-line wireframe: solid dark depth pre-pass occludes back geometry so edges stay clean.
+    Wireframe,
+}
+
+impl MapShading {
+    pub const ALL: [Self; 4] = [Self::MatCap, Self::Textured, Self::Depth, Self::Wireframe];
+
+    pub const fn label(self) -> &'static str {
+        match self {
+            Self::MatCap => "MatCap",
+            Self::Textured => "Textured",
+            Self::Depth => "Depth",
+            Self::Wireframe => "Wireframe",
+        }
+    }
+}
+
 const MAP_SHADER: &str = r#"
 struct MapGlobals {
     vp: mat4x4<f32>,
-    sun: vec4<f32>,
-    flags: vec4<f32>, // x = textured (0 or 1), y = wireframe tint
+    eye: vec4<f32>,    // xyz = camera world position, w = fog scale (1 / view_dist)
+    sun: vec4<f32>,    // xyz = sun dir, w = mode (0=MatCap, 1=Textured, 2=Depth, 3=WireSolid, 4=WireEdge)
+    right: vec4<f32>,  // xyz = camera right basis (for view-space MatCap)
+    up: vec4<f32>,     // xyz = camera up basis
 };
 
 @group(0) @binding(0) var<uniform> globals: MapGlobals;
@@ -52,26 +82,86 @@ fn vs_map(
 
 @fragment
 fn fs_map(in: VOut) -> @location(0) vec4<f32> {
-    if (globals.flags.y > 0.5) {
-        return vec4<f32>(in.color.rgb * 1.15, 1.0);
-    }
+    let mode = i32(globals.sun.w + 0.5);
+    let bg = vec3<f32>(0.075, 0.082, 0.098);
+    let to_eye = globals.eye.xyz - in.world_pos;
+    let dist = length(to_eye);
+    let view_dir = to_eye / max(dist, 0.0001);
+    let fog_t = clamp(1.0 - exp(-dist * globals.eye.w), 0.0, 0.72);
+
+    // Screen-space flat normal flipped to face the camera (handles double-sided FromSoft meshes).
     let dx = dpdx(in.world_pos);
     let dy = dpdy(in.world_pos);
-    let n = normalize(cross(dx, dy));
-    let sun = normalize(globals.sun.xyz);
-    let ndl = abs(dot(n, sun));
-    let hemi = 0.5 + 0.5 * clamp(n.y, -1.0, 1.0);
-    let shade = 0.30 + 0.52 * ndl + 0.18 * hemi;
+    var n = normalize(cross(dx, dy));
+    if (dot(n, view_dir) < 0.0) {
+        n = -n;
+    }
 
-    var base = in.color.rgb;
-    if (globals.flags.x > 0.5 && in.has_tex > 0.5) {
+    // Pass 1 of Hidden-Line Wireframe: dark solid occluder with subtle bevel.
+    if (mode == 3) {
+        let bevel = 0.09 + 0.07 * max(dot(n, normalize(globals.sun.xyz)), 0.0);
+        return vec4<f32>(mix(vec3<f32>(bevel, bevel * 1.05, bevel * 1.15), bg, fog_t * 0.6), 1.0);
+    }
+
+    // Pass 2 of Hidden-Line Wireframe: crisp layer-colored edges fading gently into distance.
+    if (mode == 4) {
+        let edge = mix(in.color.rgb * 1.15, vec3<f32>(0.22, 0.25, 0.30), fog_t * 0.8);
+        return vec4<f32>(clamp(edge, vec3<f32>(0.0), vec3<f32>(1.0)), 1.0);
+    }
+
+    // View-space normal for Blender-style clay MatCap.
+    let nx = dot(n, globals.right.xyz);
+    let ny = dot(n, globals.up.xyz);
+    let nz = clamp(dot(n, view_dir), 0.0, 1.0);
+
+    // Depth-separation mode: foreground warm cream/amber -> midground teal -> background slate-indigo.
+    if (mode == 2) {
+        let cam_d = max(globals.right.w, 12.0);
+        let d = clamp((dist / cam_d - 0.52) / 0.88, 0.0, 1.0);
+        let near_c = vec3<f32>(0.98, 0.84, 0.62);
+        let mid_c  = vec3<f32>(0.32, 0.68, 0.76);
+        let far_c  = vec3<f32>(0.15, 0.20, 0.36);
+        var ramp = mix(near_c, mid_c, clamp(d * 2.0, 0.0, 1.0));
+        if (d > 0.5) {
+            ramp = mix(mid_c, far_c, (d - 0.5) * 2.0);
+        }
+        let lit = ramp * (0.44 + 0.56 * (0.5 + 0.5 * ny) * (0.68 + 0.32 * nz));
+        return vec4<f32>(clamp(lit, vec3<f32>(0.0), vec3<f32>(1.0)), 1.0);
+    }
+
+    // Textured mode (Full Res) when mesh has a decoded texture.
+    if (mode == 1 && in.has_tex > 0.5) {
         let texel = textureSample(albedo_tex, albedo_samp, in.uv);
         if (texel.a < 0.35) {
             discard;
         }
-        base = texel.rgb;
+        let sun = normalize(globals.sun.xyz);
+        let ndl = max(dot(n, sun), 0.0);
+        let hemi = 0.5 + 0.5 * clamp(n.y, -1.0, 1.0);
+        let shade = 0.34 + 0.50 * ndl + 0.16 * hemi;
+        let col = mix(texel.rgb * shade, bg, fog_t * 0.55);
+        return vec4<f32>(clamp(col, vec3<f32>(0.0), vec3<f32>(1.0)), 1.0);
     }
-    return vec4<f32>(clamp(base * shade, vec3<f32>(0.0), vec3<f32>(1.0)), 1.0);
+
+    // Blender Studio Clay MatCap (default / Simplified / untextured fallback):
+    // Warm upper-left key + cool lower-right bounce + subtle Fresnel rim + depth fog!
+    let key_l = normalize(vec3<f32>(-0.45, 0.62, 0.64));
+    let fill_l = normalize(vec3<f32>(0.65, -0.30, 0.55));
+    let vn = normalize(vec3<f32>(nx, ny, max(nz, 0.001)));
+    let diff_key = max(dot(vn, key_l), 0.0);
+    let diff_fill = max(dot(vn, fill_l), 0.0);
+    let spec = pow(max(dot(vn, normalize(key_l + vec3<f32>(0.0, 0.0, 1.0))), 0.0), 18.0);
+    let rim = pow(1.0 - nz, 2.4);
+
+    let warm_clay = in.color.rgb * vec3<f32>(1.06, 1.01, 0.96);
+    let cool_bounce = vec3<f32>(0.18, 0.24, 0.34);
+    let shaded = warm_clay * (0.24 + 0.68 * diff_key)
+        + cool_bounce * (0.28 * diff_fill + 0.20 * (0.5 - 0.5 * ny))
+        + vec3<f32>(0.22, 0.21, 0.19) * spec
+        + vec3<f32>(0.26, 0.30, 0.36) * rim * 0.55;
+
+    let final_c = mix(shaded, bg, fog_t * 0.72);
+    return vec4<f32>(clamp(final_c, vec3<f32>(0.0), vec3<f32>(1.0)), 1.0);
 }
 
 struct LineOut {
@@ -97,8 +187,10 @@ fn fs_line(in: LineOut) -> @location(0) vec4<f32> {
 #[derive(Clone, Copy, bytemuck::Pod, bytemuck::Zeroable)]
 struct MapGlobals {
     vp: [[f32; 4]; 4],
+    eye: [f32; 4],
     sun: [f32; 4],
-    flags: [f32; 4],
+    right: [f32; 4],
+    up: [f32; 4],
 }
 
 #[repr(C)]
@@ -185,10 +277,13 @@ pub struct MapGpu {
     device: wgpu::Device,
     queue: wgpu::Queue,
     solid_pipeline: wgpu::RenderPipeline,
+    occlude_pipeline: wgpu::RenderPipeline,
     wire_pipeline: Option<wgpu::RenderPipeline>,
     line_pipeline: wgpu::RenderPipeline,
     globals_buf: wgpu::Buffer,
     globals_bg: wgpu::BindGroup,
+    wire_globals_buf: wgpu::Buffer,
+    wire_globals_bg: wgpu::BindGroup,
     texture_layout: wgpu::BindGroupLayout,
     sampler: wgpu::Sampler,
     blank_bg: wgpu::BindGroup,
@@ -314,6 +409,20 @@ impl MapGpu {
                 resource: globals_buf.as_entire_binding(),
             }],
         });
+        let wire_globals_buf = device.create_buffer(&wgpu::BufferDescriptor {
+            label: Some("map_wire_globals_buf"),
+            size: std::mem::size_of::<MapGlobals>() as u64,
+            usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
+            mapped_at_creation: false,
+        });
+        let wire_globals_bg = device.create_bind_group(&wgpu::BindGroupDescriptor {
+            label: Some("map_wire_globals_bg"),
+            layout: &globals_layout,
+            entries: &[wgpu::BindGroupEntry {
+                binding: 0,
+                resource: wire_globals_buf.as_entire_binding(),
+            }],
+        });
 
         let sampler = device.create_sampler(&wgpu::SamplerDescriptor {
             label: Some("map_linear"),
@@ -330,7 +439,11 @@ impl MapGpu {
             immediate_size: 0,
         });
 
-        let make_mesh_pipeline = |polygon_mode: wgpu::PolygonMode, label: &str| {
+        let make_mesh_pipeline = |polygon_mode: wgpu::PolygonMode,
+                                  depth_write: bool,
+                                  depth_compare: wgpu::CompareFunction,
+                                  bias: wgpu::DepthBiasState,
+                                  label: &str| {
             device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
                 label: Some(label),
                 layout: Some(&map_layout),
@@ -376,10 +489,10 @@ impl MapGpu {
                 },
                 depth_stencil: Some(wgpu::DepthStencilState {
                     format: wgpu::TextureFormat::Depth32Float,
-                    depth_write_enabled: Some(true),
-                    depth_compare: Some(wgpu::CompareFunction::Less),
+                    depth_write_enabled: Some(depth_write),
+                    depth_compare: Some(depth_compare),
                     stencil: Default::default(),
-                    bias: Default::default(),
+                    bias,
                 }),
                 multisample: Default::default(),
                 multiview_mask: None,
@@ -387,9 +500,34 @@ impl MapGpu {
             })
         };
 
-        let solid_pipeline = make_mesh_pipeline(wgpu::PolygonMode::Fill, "map_solid");
-        let wire_pipeline = supports_wire
-            .then(|| make_mesh_pipeline(wgpu::PolygonMode::Line, "map_wire"));
+        let solid_pipeline = make_mesh_pipeline(
+            wgpu::PolygonMode::Fill,
+            true,
+            wgpu::CompareFunction::Less,
+            Default::default(),
+            "map_solid",
+        );
+        // Depth-biased solid pass for hidden-line wireframe occlusion (prevents z-fighting with edges).
+        let occlude_pipeline = make_mesh_pipeline(
+            wgpu::PolygonMode::Fill,
+            true,
+            wgpu::CompareFunction::Less,
+            wgpu::DepthBiasState {
+                constant: 2,
+                slope_scale: 1.5,
+                clamp: 0.0,
+            },
+            "map_wire_occlude",
+        );
+        let wire_pipeline = supports_wire.then(|| {
+            make_mesh_pipeline(
+                wgpu::PolygonMode::Line,
+                false,
+                wgpu::CompareFunction::LessEqual,
+                Default::default(),
+                "map_wire",
+            )
+        });
 
         let line_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
             label: Some("map_line_layout"),
@@ -448,10 +586,13 @@ impl MapGpu {
             device,
             queue,
             solid_pipeline,
+            occlude_pipeline,
             wire_pipeline,
             line_pipeline,
             globals_buf,
             globals_bg,
+            wire_globals_buf,
+            wire_globals_bg,
             texture_layout,
             sampler,
             blank_bg,
@@ -668,8 +809,7 @@ impl MapGpu {
         width: u32,
         height: u32,
         visible_layers: u32,
-        textured: bool,
-        wireframe: bool,
+        shading: MapShading,
         show_grid: bool,
         show_regions: bool,
     ) -> Result<(Vec<u8>, MapRenderStats)> {
@@ -681,22 +821,45 @@ impl MapGpu {
         let vp = camera.view_proj(width as f32 / height as f32);
         let planes = frustum_planes(vp);
 
+        // Compute camera world position and view basis for Blender-style MatCap & depth fog.
+        let (sy, cy) = camera.yaw.sin_cos();
+        let (sp, cp) = camera.pitch.sin_cos();
+        let eye_offset = Vec3::new(cp * sy, sp, cp * cy) * camera.distance;
+        let eye = camera.target + eye_offset;
+        let forward = (camera.target - eye).normalize_or_zero();
+        let right = forward.cross(Vec3::Y).normalize_or_zero();
+        let up = right.cross(forward).normalize_or_zero();
+        let fog_scale = 1.0 / (camera.distance * 2.4).max(40.0);
+
+        let wire_hidden_line = shading == MapShading::Wireframe && self.wire_pipeline.is_some();
+        let mode_id = match shading {
+            MapShading::MatCap => 0.0,
+            MapShading::Textured => 1.0,
+            MapShading::Depth => 2.0,
+            MapShading::Wireframe => if wire_hidden_line { 3.0 } else { 0.0 },
+        };
+
         let globals = MapGlobals {
             vp: vp.to_cols_array_2d(),
-            sun: [0.45, 0.82, 0.36, 0.0],
-            flags: [
-                if textured { 1.0 } else { 0.0 },
-                if wireframe && self.wire_pipeline.is_some() {
-                    1.0
-                } else {
-                    0.0
-                },
-                0.0,
-                0.0,
-            ],
+            eye: [eye.x, eye.y, eye.z, fog_scale],
+            sun: [0.45, 0.82, 0.36, mode_id],
+            right: [right.x, right.y, right.z, camera.distance.max(12.0)],
+            up: [up.x, up.y, up.z, 0.0],
         };
         self.queue
             .write_buffer(&self.globals_buf, 0, bytemuck::bytes_of(&globals));
+
+        if wire_hidden_line {
+            let wire_globals = MapGlobals {
+                sun: [0.45, 0.82, 0.36, 4.0],
+                ..globals
+            };
+            self.queue.write_buffer(
+                &self.wire_globals_buf,
+                0,
+                bytemuck::bytes_of(&wire_globals),
+            );
+        }
 
         let mut stats = MapRenderStats {
             gpu: true,
@@ -821,17 +984,17 @@ impl MapGpu {
                 if !draw_ranges.is_empty()
                     && let Some((inst_buf, _)) = &self.instance_buf
                 {
-                    let pipeline = if wireframe {
-                        self.wire_pipeline.as_ref().unwrap_or(&self.solid_pipeline)
+                    let base_pipeline = if wire_hidden_line {
+                        &self.occlude_pipeline
                     } else {
                         &self.solid_pipeline
                     };
-                    pass.set_pipeline(pipeline);
+                    pass.set_pipeline(base_pipeline);
                     pass.set_bind_group(0, &self.globals_bg, &[]);
                     pass.set_vertex_buffer(0, scene.vbuf.slice(..));
                     pass.set_vertex_buffer(1, inst_buf.slice(..));
                     pass.set_index_buffer(scene.ibuf.slice(..), wgpu::IndexFormat::Uint32);
-                    for (mesh_idx, start, end) in draw_ranges {
+                    for &(mesh_idx, start, end) in &draw_ranges {
                         let slot = &scene.slots[mesh_idx];
                         let bg = slot.bind_group.as_ref().unwrap_or(&self.blank_bg);
                         pass.set_bind_group(1, bg, &[]);
@@ -840,6 +1003,20 @@ impl MapGpu {
                             slot.base_vertex,
                             start..end,
                         );
+                    }
+                    // Pass 2 of hidden-line wireframe: draw crisp edges ONLY on visible front faces!
+                    if wire_hidden_line && let Some(wire_pipe) = &self.wire_pipeline {
+                        pass.set_pipeline(wire_pipe);
+                        pass.set_bind_group(0, &self.wire_globals_bg, &[]);
+                        pass.set_bind_group(1, &self.blank_bg, &[]);
+                        for &(mesh_idx, start, end) in &draw_ranges {
+                            let slot = &scene.slots[mesh_idx];
+                            pass.draw_indexed(
+                                slot.first_index..slot.first_index + slot.index_count,
+                                slot.base_vertex,
+                                start..end,
+                            );
+                        }
                     }
                 }
 

@@ -823,8 +823,51 @@ impl Desktop {
     }
 
     /// Save typed map notes once typing pauses.
-    fn schedule_instances_save(&mut self, cx: &mut Context<Self>) {
+    pub(super) fn schedule_instances_save(&mut self, cx: &mut Context<Self>) {
         self.schedule_save(super::saver::SaveTarget::MapInstances, cx);
+    }
+
+    fn execute_map_warp(
+        &mut self,
+        game: Game,
+        edition: GameEdition,
+        target: WarpTarget,
+        cx: &mut Context<Self>,
+    ) {
+        match self
+            .snapshot
+            .pid
+            .filter(|_| self.snapshot.game == Some(game))
+        {
+            Some(pid) => {
+                let request = Request::MapWarp(maps::warp::WarpRequest {
+                    game: edition,
+                    expected_pid: pid,
+                    target,
+                });
+                if self.mock.is_some() {
+                    self.request(request);
+                } else {
+                    // Bring the game forward first (off the UI thread):
+                    // you are going there, and DS2 only runs the warp
+                    // while its window is in front.
+                    self.status = "Warping…".into();
+                    cx.spawn(async move |this, cx| {
+                        cx.background_executor()
+                            .spawn(async move {
+                                let _ = veyveytool_core::agent::focus_game(game);
+                            })
+                            .await;
+                        let _ = this.update(cx, |this, cx| {
+                            this.request(request);
+                            cx.notify();
+                        });
+                    })
+                    .detach();
+                }
+            }
+            None => self.status = format!("Attach to {game} to warp"),
+        }
     }
 
     pub(super) fn map_action(
@@ -836,8 +879,14 @@ impl Desktop {
         match action {
             MapAction::Select(game, index, center) => {
                 let geometry = self.geometry(game);
+                #[cfg(feature = "viewer3d")]
+                {
+                    self.maps.map3d.selected = None;
+                }
                 let view = self.map_view(game);
                 view.selected = index;
+                #[cfg(feature = "viewer3d")]
+                let in_3d = view.view_3d;
                 if center
                     && let (Some(index), Some(geometry)) = (index, geometry)
                     && let Some(target) = geometry.places.get(index)
@@ -852,6 +901,19 @@ impl Desktop {
                     view.auto = false;
                     if view.scale < 3. {
                         view.scale = view.scale.max(3.);
+                    }
+                    #[cfg(feature = "viewer3d")]
+                    if in_3d
+                        && let Some((_, dest)) =
+                            geometry.anchors.iter().find(|(i, _)| *i == index)
+                        && let (Some(map_bytes), Some(coords)) = (dest.map, dest.coordinates)
+                    {
+                        let map_id = super::map3d::format_map_id(map_bytes);
+                        let p = [coords[0] as f32, coords[1] as f32, coords[2] as f32];
+                        self.map3d_action(
+                            super::map3d::Map3dAction::OpenAt(game, map_id, p, None),
+                            cx,
+                        );
                     }
                 }
             }
@@ -952,40 +1014,10 @@ impl Desktop {
                 let Some(target) = geometry.warp(index) else {
                     return;
                 };
-                match self
-                    .snapshot
-                    .pid
-                    .filter(|_| self.snapshot.game == Some(game))
-                {
-                    Some(pid) => {
-                        let request = Request::MapWarp(maps::warp::WarpRequest {
-                            game: geometry.game,
-                            expected_pid: pid,
-                            target,
-                        });
-                        if self.mock.is_some() {
-                            self.request(request);
-                        } else {
-                            // Bring the game forward first (off the UI thread):
-                            // you are going there, and DS2 only runs the warp
-                            // while its window is in front.
-                            self.status = "Warping…".into();
-                            cx.spawn(async move |this, cx| {
-                                cx.background_executor()
-                                    .spawn(async move {
-                                        let _ = veyveytool_core::agent::focus_game(game);
-                                    })
-                                    .await;
-                                let _ = this.update(cx, |this, cx| {
-                                    this.request(request);
-                                    cx.notify();
-                                });
-                            })
-                            .detach();
-                        }
-                    }
-                    None => self.status = format!("Attach to {game} to warp"),
-                }
+                self.execute_map_warp(game, geometry.game, target, cx);
+            }
+            MapAction::WarpTarget(game, target) => {
+                self.execute_map_warp(game, GameEdition::from(game), target, cx);
             }
             MapAction::Mark(game, index, state) => {
                 let Some(geometry) = self.geometry(game) else {
@@ -2076,9 +2108,23 @@ impl Desktop {
             return muted("This map could not be loaded.").into_any_element();
         };
         let selected = self.map_view(game).selected;
-        let body = match selected.filter(|i| *i < geometry.pack.places.len()) {
-            Some(index) => self.place_detail(game, &geometry, index, window, cx),
-            None => self.map_overview(game, &geometry, cx),
+        #[cfg(feature = "viewer3d")]
+        let sel_3d = self.maps.map3d.selected.clone();
+        let body = {
+            #[cfg(feature = "viewer3d")]
+            if let Some(sel) = sel_3d.as_ref() {
+                self.map3d_selection_detail(game, sel, window, cx)
+            } else {
+                match selected.filter(|i| *i < geometry.pack.places.len()) {
+                    Some(index) => self.place_detail(game, &geometry, index, window, cx),
+                    None => self.map_overview(game, &geometry, cx),
+                }
+            }
+            #[cfg(not(feature = "viewer3d"))]
+            match selected.filter(|i| *i < geometry.pack.places.len()) {
+                Some(index) => self.place_detail(game, &geometry, index, window, cx),
+                None => self.map_overview(game, &geometry, cx),
+            }
         };
         div()
             .id(SharedString::from(format!("map-detail-{game:?}")))
@@ -2222,6 +2268,114 @@ impl Desktop {
                 list = list.child(section);
             }
         }
+        // Location-referenced notes pinned to native map coordinates.
+        if let Some(active) = self.maps.instances.active(edition) {
+            let loc_notes: Vec<(String, [f64; 3], String, String)> = active
+                .notes
+                .iter()
+                .filter_map(|n| {
+                    let AnnotationTarget::Position { position } = &n.target else {
+                        return None;
+                    };
+                    let title = if n.label.is_empty() {
+                        format!(
+                            "{} ({:.1}, {:.1}, {:.1})",
+                            position.space_id,
+                            position.coordinates[0],
+                            position.coordinates[1],
+                            position.coordinates[2]
+                        )
+                    } else {
+                        n.label.clone()
+                    };
+                    let preview = n.note.lines().next().unwrap_or_default().to_string();
+                    Some((
+                        position.space_id.clone(),
+                        position.coordinates,
+                        title,
+                        preview,
+                    ))
+                })
+                .collect();
+            if !loc_notes.is_empty() {
+                let mut section = column().gap_1().child(card_title("Location notes"));
+                for (i, (map_id, coords, title, preview)) in loc_notes.into_iter().enumerate() {
+                    let subtitle = if preview.is_empty() {
+                        format!(
+                            "{map_id} · {:.1}, {:.1}, {:.1}",
+                            coords[0], coords[1], coords[2]
+                        )
+                    } else {
+                        format!("{map_id} · {preview}")
+                    };
+                    #[cfg(feature = "viewer3d")]
+                    let open_action = Action::Map3d(super::map3d::Map3dAction::OpenAt(
+                        game,
+                        map_id.clone(),
+                        [coords[0] as f32, coords[1] as f32, coords[2] as f32],
+                        Some(super::map3d::Map3dSelection::Note {
+                            map_id: map_id.clone(),
+                            coordinates: coords,
+                            label: title.clone(),
+                        }),
+                    ));
+                    #[cfg(feature = "viewer3d")]
+                    let warp_target = super::map3d::parse_map_id_bytes(&map_id).and_then(|bytes| {
+                        maps::warp::point_for_map(edition, bytes, coords, 0.0)
+                    });
+                    #[cfg(not(feature = "viewer3d"))]
+                    let warp_target: Option<WarpTarget> = None;
+                    let attached_here =
+                        self.snapshot.connection.is_some() && self.snapshot.game == Some(game);
+                    let row_item = row()
+                        .gap_1()
+                        .items_center()
+                        .child({
+                            #[cfg(feature = "viewer3d")]
+                            {
+                                self.button(
+                                    format!("loc-note-{game:?}-{i}"),
+                                    "",
+                                    open_action,
+                                    true,
+                                    cx,
+                                )
+                                .ghost()
+                                .small()
+                                .flex_1()
+                                .child(
+                                    column()
+                                        .w_full()
+                                        .min_w_0()
+                                        .child(label(title).truncate())
+                                        .child(muted(subtitle).truncate()),
+                                )
+                            }
+                            #[cfg(not(feature = "viewer3d"))]
+                            {
+                                column()
+                                    .flex_1()
+                                    .min_w_0()
+                                    .child(label(title).truncate())
+                                    .child(muted(subtitle).truncate())
+                            }
+                        })
+                        .children(warp_target.map(|target| {
+                            self.icon_button(
+                                format!("loc-note-warp-{game:?}-{i}"),
+                                "travel",
+                                "Warp to this location",
+                                Action::Map(MapAction::WarpTarget(game, target)),
+                                attached_here && self.ready(),
+                                cx,
+                            )
+                            .small()
+                        }));
+                    section = section.child(row_item);
+                }
+                list = list.child(section);
+            }
+        }
         let goals: Vec<usize> = (0..geometry.pack.places.len())
             .filter(|i| self.manual(geometry, *i).1)
             .collect();
@@ -2340,6 +2494,39 @@ impl Desktop {
                 ),
         );
         let warp = geometry.warp(index).is_some();
+        #[cfg(feature = "viewer3d")]
+        if let Some((_, dest)) = geometry.anchors.iter().find(|(i, _)| *i == index)
+            && let (Some(map_bytes), Some(coords)) = (dest.map, dest.coordinates)
+        {
+            let map_id = super::map3d::format_map_id(map_bytes);
+            let p = [coords[0] as f32, coords[1] as f32, coords[2] as f32];
+            let in_3d = self.map_view(game).view_3d;
+            body = body.child(
+                row()
+                    .h(px(ROW_HEIGHT))
+                    .gap_2()
+                    .items_center()
+                    .child(
+                        muted(format!(
+                            "{map_id} · {:.1}, {:.1}, {:.1}",
+                            coords[0], coords[1], coords[2]
+                        ))
+                        .flex_1()
+                        .truncate(),
+                    )
+                    .child(
+                        self.button(
+                            format!("map-open-3d-{game:?}-{index}"),
+                            if in_3d { "Focus 3D" } else { "View in 3D" },
+                            Action::Map3d(super::map3d::Map3dAction::OpenAt(game, map_id, p, None)),
+                            true,
+                            cx,
+                        )
+                        .small()
+                        .ghost(),
+                    ),
+            );
+        }
         if warp || place.kind == "boss" {
             let ready = warp && attached_here && self.ready();
             body = body.child(
@@ -2660,6 +2847,7 @@ pub(super) enum MapAction {
     FindMe(Game),
     Find(Game),
     Warp(Game, usize),
+    WarpTarget(Game, WarpTarget),
     Mark(Game, usize, Option<ProgressState>),
     Goal(Game, usize),
     Instance(Game, u64),
