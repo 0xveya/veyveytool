@@ -8,6 +8,11 @@ use std::path::{Path, PathBuf};
 pub trait Source: Send + Sync {
     /// Raw bytes of a game path such as `/chr/c2240.anibnd.dcx`.
     fn read(&self, path: &str) -> Result<Vec<u8>>;
+    /// Read many game paths in parallel (sorted by archive offset when backed by BDT archives).
+    fn read_batch(&self, paths: &[&str]) -> Vec<Result<Vec<u8>>> {
+        use rayon::prelude::*;
+        paths.par_iter().map(|p| self.read(p)).collect()
+    }
     /// Known paths under a prefix, sorted.
     fn list(&self, prefix: &str) -> Vec<String>;
     fn exists(&self, path: &str) -> bool;
@@ -89,6 +94,9 @@ impl Source for veyveytool_unpacker::GameFiles {
     fn read(&self, path: &str) -> Result<Vec<u8>> {
         veyveytool_unpacker::GameFiles::read(self, path)
     }
+    fn read_batch(&self, paths: &[&str]) -> Vec<Result<Vec<u8>>> {
+        veyveytool_unpacker::GameFiles::read_batch(self, paths)
+    }
     fn list(&self, prefix: &str) -> Vec<String> {
         veyveytool_unpacker::GameFiles::list(self, prefix)
     }
@@ -97,8 +105,33 @@ impl Source for veyveytool_unpacker::GameFiles {
     }
 }
 
+/// Ensure the process-wide `session.sqlite` compressed cache backend is wired
+/// into the unpacker (idempotent; no-op if already installed or unavailable).
+#[cfg(all(feature = "archives", feature = "sqlite-cache"))]
+pub fn ensure_sqlite_cache() {
+    struct SessionCache;
+    impl veyveytool_unpacker::CacheBackend for SessionCache {
+        fn get(&self, kind: &str, key: &str) -> Option<Vec<u8>> {
+            veyveytool_storage::session()
+                .ok()?
+                .cache_get(kind, key)
+                .ok()?
+        }
+        fn put(&self, kind: &str, key: &str, source: &str, raw: &[u8]) {
+            if let Ok(session) = veyveytool_storage::session() {
+                let _ = session.cache_put(kind, key, source, raw);
+            }
+        }
+    }
+    if veyveytool_unpacker::cache_backend().is_none() {
+        veyveytool_unpacker::install_cache_backend(std::sync::Arc::new(SessionCache));
+    }
+}
+
 /// Open the right source for `title` in `dir`.
 pub fn open(title: Title, dir: &Path) -> Result<Box<dyn Source>> {
+    #[cfg(all(feature = "archives", feature = "sqlite-cache"))]
+    ensure_sqlite_cache();
     match title {
         Title::DarkSoulsRemastered => Ok(Box::new(Loose::open(dir))),
         #[cfg(feature = "archives")]

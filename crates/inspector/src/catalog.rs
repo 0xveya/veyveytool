@@ -6,7 +6,7 @@ use std::path::{Path, PathBuf};
 use veyveytool_luadec::{Attack, FunctionView};
 use veyveytool_tae::Tae;
 
-#[derive(Clone, Debug, serde::Serialize)]
+#[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
 pub struct Enemy {
     /// Catalog-local encounter identity. Never used as a model/cache key.
     pub id: u32,
@@ -154,6 +154,71 @@ pub struct Catalog {
     pub(crate) common_effects: std::sync::OnceLock<crate::effects::CommonEffectsCache>,
 }
 
+#[cfg(feature = "sqlite-cache")]
+#[derive(serde::Serialize, serde::Deserialize)]
+struct CachedCatalog {
+    version: u32,
+    enemies: Vec<Enemy>,
+    diagnostics: Vec<String>,
+    scripts: BTreeMap<u32, (String, String)>,
+    goals: BTreeMap<String, (String, String)>,
+    esd_models: BTreeSet<u32>,
+}
+
+#[cfg(feature = "sqlite-cache")]
+const CATALOG_CACHE_VERSION: u32 = 1;
+
+#[cfg(feature = "sqlite-cache")]
+fn catalog_cache_key(title: Title, dir: &Path) -> Option<(String, String)> {
+    if std::env::var_os("VEYVEYTOOL_NO_CATALOG_CACHE").is_some() {
+        return None;
+    }
+    let canon = std::fs::canonicalize(dir).unwrap_or_else(|_| dir.to_path_buf());
+    let source = canon.to_string_lossy().into_owned();
+    let mut h = 0xcbf2_9ce4_8422_2325u64;
+    let mix = |h: &mut u64, bytes: &[u8]| {
+        for &b in bytes {
+            *h ^= u64::from(b);
+            *h = h.wrapping_mul(0x0100_0000_01b3);
+        }
+    };
+    mix(&mut h, &CATALOG_CACHE_VERSION.to_le_bytes());
+    mix(&mut h, format!("{title:?}").as_bytes());
+    mix(&mut h, source.as_bytes());
+
+    // Fingerprint key game files/dirs (archives, regulation, loose mapstudio/script/param dirs).
+    let probes = [
+        "Data0.bhd",
+        "Data1.bhd",
+        "Data2.bhd",
+        "Data3.bhd",
+        "DLC.bhd",
+        "DLC1.bhd",
+        "DLC2.bhd",
+        "GameDataEbl.bhd",
+        "LqChrEbl.bhd",
+        "regulation.bin",
+        "Data0.bdt",
+        "map/MapStudio",
+        "script",
+        "param/GameParam",
+    ];
+    for rel in probes {
+        let p = canon.join(rel);
+        if let Ok(meta) = std::fs::metadata(&p) {
+            let modified = meta
+                .modified()
+                .ok()
+                .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
+                .unwrap_or_default();
+            mix(&mut h, rel.as_bytes());
+            mix(&mut h, &meta.len().to_le_bytes());
+            mix(&mut h, &modified.as_secs().to_le_bytes());
+        }
+    }
+    Some((format!("{h:016x}"), source))
+}
+
 impl Catalog {
     pub fn open(dir: &Path) -> Result<Self> {
         let title = Title::detect(dir)
@@ -163,6 +228,31 @@ impl Catalog {
 
     pub fn open_as(title: Title, dir: &Path) -> Result<Self> {
         let source = source::open(title, dir)?;
+        #[cfg(feature = "sqlite-cache")]
+        let cache_info = catalog_cache_key(title, dir);
+        #[cfg(feature = "sqlite-cache")]
+        if let Some((ref key, _)) = cache_info
+            && let Ok(session) = veyveytool_storage::session()
+            && let Ok(Some(bytes)) = session.cache_get("catalog", key)
+            && let Ok(cached) = serde_json::from_slice::<CachedCatalog>(&bytes)
+            && cached.version == CATALOG_CACHE_VERSION
+        {
+            return Ok(Self {
+                title,
+                dir: dir.to_path_buf(),
+                source,
+                enemies: cached.enemies,
+                diagnostics: cached.diagnostics,
+                scripts: cached.scripts,
+                goals: cached.goals,
+                esd_models: cached.esd_models,
+                params: Default::default(),
+                #[cfg(feature = "viewer3d")]
+                matbins: Default::default(),
+                #[cfg(feature = "viewer3d")]
+                common_effects: Default::default(),
+            });
+        }
         let params_cell: std::sync::OnceLock<
             std::result::Result<std::sync::Arc<veyveytool_params::GameParams>, String>,
         > = Default::default();
@@ -237,6 +327,22 @@ impl Catalog {
             &placements,
         );
         catalog.diagnostics = diagnostics;
+        #[cfg(feature = "sqlite-cache")]
+        if let Some((ref key, ref src)) = cache_info
+            && let Ok(session) = veyveytool_storage::session()
+        {
+            let payload = CachedCatalog {
+                version: CATALOG_CACHE_VERSION,
+                enemies: catalog.enemies.clone(),
+                diagnostics: catalog.diagnostics.clone(),
+                scripts: catalog.scripts.clone(),
+                goals: catalog.goals.clone(),
+                esd_models: catalog.esd_models.clone(),
+            };
+            if let Ok(bytes) = serde_json::to_vec(&payload) {
+                let _ = session.cache_put("catalog", key, src, &bytes);
+            }
+        }
         Ok(catalog)
     }
 

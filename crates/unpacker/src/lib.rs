@@ -17,8 +17,28 @@ use rustc_hash::FxHashMap;
 use std::borrow::Cow;
 use std::collections::HashMap;
 use std::fs::File;
-use std::io::{Read, Seek, SeekFrom};
+use std::io::{Read, Seek, SeekFrom, Write};
 use std::path::{Path, PathBuf};
+use std::sync::{Arc, OnceLock};
+
+/// Pluggable compressed cache backend (e.g. `veyveytool-storage`'s `session.sqlite`).
+pub trait CacheBackend: Send + Sync {
+    fn get(&self, kind: &str, key: &str) -> Option<Vec<u8>>;
+    fn put(&self, kind: &str, key: &str, source: &str, raw: &[u8]);
+}
+
+static CACHE_BACKEND: OnceLock<Arc<dyn CacheBackend>> = OnceLock::new();
+
+/// Register a process-wide cache backend (e.g. SQLite `session.sqlite` blob cache).
+/// First caller wins; subsequent calls are ignored.
+pub fn install_cache_backend(backend: Arc<dyn CacheBackend>) {
+    let _ = CACHE_BACKEND.set(backend);
+}
+
+/// Look up a cached blob via the registered backend, if any.
+pub fn cache_backend() -> Option<&'static dyn CacheBackend> {
+    CACHE_BACKEND.get().map(|b| &**b)
+}
 
 /// A FromSoftware PC release whose files the unpacker understands.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, serde::Serialize)]
@@ -353,11 +373,13 @@ fn bhd_cache_dir() -> Option<PathBuf> {
         .filter(|v| !v.is_empty())
         .map(PathBuf::from)
         .or_else(|| std::env::var_os("HOME").map(|h| PathBuf::from(h).join(".cache")))?;
-    Some(base.join("veyveytool").join("bhd-v1"))
+    Some(base.join("veyveytool").join("bhd-v2"))
 }
 
-fn bhd_cache_path(header_path: &Path, pem: &str) -> Option<PathBuf> {
-    let dir = bhd_cache_dir()?;
+fn bhd_cache_key(header_path: &Path, pem: &str) -> Option<(String, String)> {
+    if std::env::var_os("VEYVEYTOOL_NO_BHD_CACHE").is_some() {
+        return None;
+    }
     let meta = std::fs::metadata(header_path).ok()?;
     let canon = std::fs::canonicalize(header_path).unwrap_or_else(|_| header_path.to_path_buf());
     let modified = meta
@@ -372,22 +394,61 @@ fn bhd_cache_path(header_path: &Path, pem: &str) -> Option<PathBuf> {
             *h = h.wrapping_mul(0x0100_0000_01b3);
         }
     };
-    mix(&mut h, canon.to_string_lossy().as_bytes());
+    let source = canon.to_string_lossy().into_owned();
+    mix(&mut h, source.as_bytes());
     mix(&mut h, &meta.len().to_le_bytes());
     mix(&mut h, &modified.as_secs().to_le_bytes());
     mix(&mut h, &modified.subsec_nanos().to_le_bytes());
     mix(&mut h, pem.as_bytes());
-    Some(dir.join(format!("{h:016x}.bhd5")))
+    Some((format!("{h:016x}"), source))
 }
 
-fn write_cache_atomic(path: &Path, data: &[u8]) {
-    let Some(parent) = path.parent() else { return };
-    if std::fs::create_dir_all(parent).is_err() {
+fn read_bhd_cache<'a>(
+    key: &str,
+    arena: &'a veyveytool_arena::Arena,
+) -> Option<veyveytool_arena::ArenaVec<'a, u8>> {
+    if let Some(backend) = cache_backend() {
+        let raw = backend.get("bhd5", key)?;
+        let mut out = veyveytool_arena::ArenaVec::with_capacity_in(raw.len(), arena);
+        out.extend_from_slice(&raw);
+        return Some(out);
+    }
+    let path = bhd_cache_dir()?.join(format!("{key}.bhd5z"));
+    let compressed = read_file_into_arena(&path, arena).ok()?;
+    let mut dec = flate2::read::DeflateDecoder::new(compressed.as_slice());
+    let mut out = veyveytool_arena::ArenaVec::with_capacity_in(compressed.len() * 3, arena);
+    let mut chunk = [0u8; 32 * 1024];
+    loop {
+        let n = dec.read(&mut chunk).ok()?;
+        if n == 0 {
+            break;
+        }
+        out.extend_from_slice(&chunk[..n]);
+    }
+    Some(out)
+}
+
+fn write_bhd_cache(key: &str, source: &str, data: &[u8]) {
+    if let Some(backend) = cache_backend() {
+        backend.put("bhd5", key, source, data);
         return;
     }
+    let Some(dir) = bhd_cache_dir() else { return };
+    if std::fs::create_dir_all(&dir).is_err() {
+        return;
+    }
+    let path = dir.join(format!("{key}.bhd5z"));
+    let mut enc = flate2::write::DeflateEncoder::new(
+        Vec::with_capacity(data.len() / 2),
+        flate2::Compression::fast(),
+    );
+    if enc.write_all(data).is_err() {
+        return;
+    }
+    let Ok(compressed) = enc.finish() else { return };
     let tmp = path.with_extension(format!("tmp.{}", std::process::id()));
-    if std::fs::write(&tmp, data).is_ok() {
-        let _ = std::fs::rename(&tmp, path);
+    if std::fs::write(&tmp, &compressed).is_ok() {
+        let _ = std::fs::rename(&tmp, &path);
     }
 }
 
@@ -479,18 +540,18 @@ impl Archive {
                     let pem = keys
                         .key_cow(game, game_dir, &name)
                         .with_context(|| format!("no RSA key for {name}"))?;
-                    let cache_path = bhd_cache_path(header_path, &pem);
-                    if let Some(ref cp) = cache_path
-                        && let Ok(cached) = read_file_into_arena(cp, arena)
+                    let cache_info = bhd_cache_key(header_path, &pem);
+                    if let Some((ref key, _)) = cache_info
+                        && let Some(cached) = read_bhd_cache(key, arena)
                         && cached.starts_with(b"BHD5")
                     {
                         decrypted = cached;
                     } else {
                         decrypted = crypto::RsaKey::from_pem(&pem)?.decrypt_in(&raw, arena)?;
-                        if let Some(ref cp) = cache_path
+                        if let Some((ref key, ref source)) = cache_info
                             && decrypted.starts_with(b"BHD5")
                         {
-                            write_cache_atomic(cp, &decrypted);
+                            write_bhd_cache(key, source, &decrypted);
                         }
                     }
                     &decrypted
@@ -880,6 +941,78 @@ impl GameFiles {
                 archive.read_entry_fast(&archive.header.entries[entry])
             }
         }
+    }
+
+    /// Read many files in parallel, sorting archive entries by `(archive, offset)`
+    /// for sequential disk/page-cache reads and issuing OS read-ahead hints.
+    pub fn read_batch(&self, paths: &[&str]) -> Vec<Result<Vec<u8>>> {
+        use rayon::prelude::*;
+        if paths.is_empty() {
+            return Vec::new();
+        }
+        enum Job {
+            Missing(String),
+            Loose(PathBuf),
+            Archive {
+                archive: usize,
+                entry: usize,
+                offset: u64,
+            },
+        }
+        let mut jobs: Vec<(usize, Job)> = paths
+            .iter()
+            .enumerate()
+            .map(|(idx, &path)| {
+                let job = match self.locate(path) {
+                    None => Job::Missing(path.to_owned()),
+                    Some(Location::Loose(p)) => Job::Loose(p),
+                    Some(Location::Archive { archive, entry }) => {
+                        let offset = self.archives[archive].header.entries[entry].offset;
+                        Job::Archive {
+                            archive,
+                            entry,
+                            offset,
+                        }
+                    }
+                };
+                (idx, job)
+            })
+            .collect();
+
+        // Sort archive jobs by `(archive, offset)` for sequential `.bdt` access.
+        jobs.sort_unstable_by_key(|(_, job)| match job {
+            Job::Archive {
+                archive, offset, ..
+            } => (0u8, *archive, *offset),
+            Job::Loose(_) => (1u8, 0, 0),
+            Job::Missing(_) => (2u8, 0, 0),
+        });
+
+        let results: Vec<(usize, Result<Vec<u8>>)> = jobs
+            .into_par_iter()
+            .map(|(idx, job)| {
+                let res = match job {
+                    Job::Missing(path) => Err(anyhow::anyhow!("{path} not found")),
+                    Job::Loose(real) => {
+                        std::fs::read(&real).with_context(|| format!("read {}", real.display()))
+                    }
+                    Job::Archive { archive, entry, .. } => {
+                        let arch = &self.archives[archive];
+                        arch.read_entry_fast(&arch.header.entries[entry])
+                    }
+                };
+                (idx, res)
+            })
+            .collect();
+
+        let mut ordered: Vec<Option<Result<Vec<u8>>>> = (0..paths.len()).map(|_| None).collect();
+        for (idx, res) in results {
+            ordered[idx] = Some(res);
+        }
+        ordered
+            .into_iter()
+            .map(|slot| slot.expect("every batch index filled"))
+            .collect()
     }
 
     /// Known paths starting with `prefix` (loose files and dictionary names

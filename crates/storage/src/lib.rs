@@ -35,14 +35,17 @@ use std::{
 };
 
 mod acts;
+mod cache;
 mod events;
 mod items;
 mod labels;
 mod legacy;
 mod notes;
+mod pins;
 mod session;
 
 pub use acts::ActName;
+pub use cache::{CacheKindStats, CacheStats, DEFAULT_CACHE_BUDGET_BYTES};
 pub use events::{EVENT_HISTORY_LIMIT, EventRow};
 pub use items::{
     BROWSER_LAYOUTS, Collection, Item, LAYOUT_PRESETS, List, ListKey, MAP_INSTANCES, PANE_LAYOUTS,
@@ -70,6 +73,11 @@ const MIGRATIONS: &[(i64, &str, &str)] = &[
         3,
         "event history",
         include_str!("../migrations/data/0003_event_history.sql"),
+    ),
+    (
+        4,
+        "pinned entities",
+        include_str!("../migrations/data/0004_pinned_entities.sql"),
     ),
 ];
 

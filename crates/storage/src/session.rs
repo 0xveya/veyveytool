@@ -9,18 +9,25 @@ use super::*;
 
 pub const SESSION_FILE: &str = "session.sqlite";
 
-const SESSION_MIGRATIONS: &[(i64, &str, &str)] = &[(
-    1,
-    "session",
-    include_str!("../migrations/session/0001_session.sql"),
-)];
+const SESSION_MIGRATIONS: &[(i64, &str, &str)] = &[
+    (
+        1,
+        "session",
+        include_str!("../migrations/session/0001_session.sql"),
+    ),
+    (
+        2,
+        "cache",
+        include_str!("../migrations/session/0002_cache.sql"),
+    ),
+];
 
 /// Legacy files and the session key each becomes.
 const LEGACY: &[(&str, &str)] = &[("detached-panes.toml", "detached-panes")];
 
 pub struct Session {
-    runtime: Runtime,
-    pool: SqlitePool,
+    pub(crate) runtime: Runtime,
+    pub(crate) pool: SqlitePool,
     warnings: Vec<String>,
 }
 

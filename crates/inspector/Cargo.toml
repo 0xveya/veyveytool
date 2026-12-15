@@ -7,13 +7,15 @@ license = "GPL-3.0-or-later"
 description = "Enemy and boss inspector: AI scripts, flowcharts and animation events read straight from installed FromSoftware games"
 
 [features]
-default = ["archives", "oodle", "bundled-keys", "viewer3d"]
+default = ["archives", "oodle", "bundled-keys", "viewer3d", "sqlite-cache"]
 # Read archived games (DS2, DS3, Sekiro, Elden Ring) through the unpacker.
 # Without it only loose installs such as Dark Souls Remastered are read.
 archives = ["dep:veyveytool-unpacker"]
 # Oodle Kraken for Sekiro/Elden Ring files and BinderKeys data in the binary.
 oodle = ["veyveytool-formats/oodle", "veyveytool-formats/zstd", "veyveytool-params/oodle"]
 bundled-keys = ["veyveytool-unpacker?/bundled-keys"]
+# Compressed, LRU-bounded BHD5 + Catalog cache stored in session.sqlite.
+sqlite-cache = ["dep:veyveytool-storage", "dep:serde_json"]
 # 3D models posed by their Havok (FLVER + HKX) or morpheme (Dark Souls II) animations.
 viewer3d = ["dep:veyveytool-viewport", "dep:veyveytool-havok", "dep:veyveytool-textures", "dep:veyveytool-morpheme", "dep:veyveytool-fxr", "dep:veyveytool-sfx"]
 
@@ -24,7 +26,9 @@ memchr = "2"
 rayon = "1"
 rustc-hash = "2"
 serde = { version = "1", features = ["derive"] }
+serde_json = { version = "1", optional = true }
 veyveytool-arena = { path = "../arena" }
+veyveytool-storage = { path = "../storage", optional = true }
 veyveytool-formats = { path = "../formats", default-features = false }
 veyveytool-luadec = { path = "../luadec" }
 veyveytool-fight = { path = "../fight" }

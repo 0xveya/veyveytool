@@ -755,3 +755,54 @@ fn event_history_keeps_the_newest_rows() {
     assert_eq!(kept.len(), EVENT_HISTORY_LIMIT);
     assert_eq!(kept[0].flag, 25);
 }
+
+#[test]
+fn session_cache_compresses_tracks_hits_and_replaces_stale_source() {
+    let dir = tempfile::tempdir().unwrap();
+    let session = Session::open(dir.path(), None).unwrap();
+    // Highly compressible BHD5-like payload (64 KiB)
+    let raw = vec![0x42u8; 65_536];
+    let stored = session
+        .cache_put("bhd5", "k1", "/games/er/Data0.bhd", &raw)
+        .unwrap();
+    assert!(stored > 0 && stored < raw.len() / 10, "expected deflate compression, got {stored}");
+    let got = session.cache_get("bhd5", "k1").unwrap().unwrap();
+    assert_eq!(got, raw);
+    let stats = session.cache_stats().unwrap();
+    assert_eq!(stats.entries, 1);
+    assert_eq!(stats.raw_bytes, raw.len() as u64);
+    assert_eq!(stats.stored_bytes, stored as u64);
+    assert_eq!(stats.hits, 2); // 1 initial put + 1 get
+
+    // Updating the same source with a new key (e.g. game patch) evicts the old key automatically.
+    session
+        .cache_put("bhd5", "k2", "/games/er/Data0.bhd", &raw)
+        .unwrap();
+    assert!(session.cache_get("bhd5", "k1").unwrap().is_none());
+    assert!(session.cache_get("bhd5", "k2").unwrap().is_some());
+    assert_eq!(session.cache_stats().unwrap().entries, 1);
+}
+
+#[test]
+fn pinned_entities_round_trip_per_game() {
+    let dir = tempfile::tempdir().unwrap();
+    let storage = Storage::open(dir.path(), None).unwrap();
+    assert!(storage.pinned_entities("elden-ring").unwrap().is_empty());
+    storage
+        .set_pinned_entity("elden-ring", "c2190:npc1:think2:Radagon", true)
+        .unwrap();
+    storage
+        .set_pinned_entity("ds3", "c1410:npc1:think2:Iudex Gundyr", true)
+        .unwrap();
+    assert!(
+        storage
+            .pinned_entities("elden-ring")
+            .unwrap()
+            .contains("c2190:npc1:think2:Radagon")
+    );
+    assert_eq!(storage.pinned_entities("ds3").unwrap().len(), 1);
+    storage
+        .set_pinned_entity("elden-ring", "c2190:npc1:think2:Radagon", false)
+        .unwrap();
+    assert!(storage.pinned_entities("elden-ring").unwrap().is_empty());
+}
