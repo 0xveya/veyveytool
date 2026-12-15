@@ -142,43 +142,136 @@ impl RegionKind {
     }
 }
 
-fn classify_region(name: &str, shape: &RegionShape) -> RegionKind {
-    let lower = name.to_ascii_lowercase();
-    if lower.contains("invad") || lower.contains("pvp") || lower.contains("multi") {
-        RegionKind::Invasion
-    } else if lower.contains("sfx")
-        || lower.contains("sound")
-        || lower.contains("bgm")
+fn has_non_ascii(s: &str) -> bool {
+    !s.is_ascii()
+}
+
+fn humanize_region(raw: &str, shape: &RegionShape, idx: usize) -> Option<(String, RegionKind)> {
+    let trimmed = raw.trim();
+    // Skip unused FromSoftware developer placeholder regions.
+    if trimmed.contains("未使用") || trimmed.to_ascii_lowercase().contains("unused") {
+        return None;
+    }
+    let lower = trimmed.to_ascii_lowercase();
+
+    // Classify + translate Japanese dev region tags into readable English labels.
+    if trimmed.contains("侵入") || lower.contains("invad") || lower.contains("pvp") || lower.contains("multi") {
+        let name = if has_non_ascii(trimmed) {
+            format!("Invasion zone #{idx}")
+        } else {
+            trimmed.replace('_', " ")
+        };
+        return Some((name, RegionKind::Invasion));
+    }
+    if trimmed.contains("ボス") || lower.contains("boss") {
+        let name = if trimmed.contains("召喚") || trimmed.contains("バディ") {
+            "Boss summon zone".to_string()
+        } else if trimmed.contains("霧") || lower.contains("fog") {
+            "Boss fog gate".to_string()
+        } else if has_non_ascii(trimmed) {
+            format!("Boss trigger #{idx}")
+        } else {
+            trimmed.replace('_', " ")
+        };
+        return Some((name, RegionKind::Trigger));
+    }
+    if trimmed.contains("即死") || trimmed.contains("落下") || lower.contains("kill") {
+        return Some((
+            if has_non_ascii(trimmed) {
+                format!("Kill trigger #{idx}")
+            } else {
+                trimmed.replace('_', " ")
+            },
+            RegionKind::Trigger,
+        ));
+    }
+    if trimmed.contains("ワープ") || trimmed.contains("接続") || lower.contains("warp") {
+        return Some((
+            if has_non_ascii(trimmed) {
+                format!("Area transition #{idx}")
+            } else {
+                trimmed.replace('_', " ")
+            },
+            RegionKind::Trigger,
+        ));
+    }
+    if trimmed.contains("発見領域") || trimmed.contains("地図ポイント") {
+        return Some((format!("Map discovery #{idx}"), RegionKind::Trigger));
+    }
+    if trimmed.contains("巡回") || trimmed.contains("敵") {
+        return Some((format!("Enemy trigger #{idx}"), RegionKind::Trigger));
+    }
+    if trimmed.contains("召喚") || trimmed.contains("バディ") {
+        return Some((format!("Spirit summon zone #{idx}"), RegionKind::Spawn));
+    }
+    if trimmed.contains("祝福") || trimmed.contains("篝火") || trimmed.contains("開始") || lower.contains("bonfire") || lower.contains("grace") || lower.contains("spawn") || lower.contains("start") || lower.contains("player") {
+        return Some((
+            if has_non_ascii(trimmed) {
+                format!("Spawn point #{idx}")
+            } else {
+                trimmed.replace('_', " ")
+            },
+            RegionKind::Spawn,
+        ));
+    }
+    if trimmed.contains("血文字") || trimmed.contains("メッセージ") {
+        return Some((format!("NPC message #{idx}"), RegionKind::Other));
+    }
+    if trimmed.contains("BGM") || trimmed.contains("サウンド") || lower.contains("bgm") || lower.contains("sound") {
+        return Some((
+            if has_non_ascii(trimmed) {
+                format!("BGM / Sound zone #{idx}")
+            } else {
+                trimmed.replace('_', " ")
+            },
+            RegionKind::Environment,
+        ));
+    }
+    if trimmed.contains("マップ名") {
+        return Some((format!("Area banner #{idx}"), RegionKind::Environment));
+    }
+    if trimmed.contains("フォグ")
+        || trimmed.contains("屋外")
+        || trimmed.contains("環境")
+        || trimmed.contains("GD_")
+        || lower.contains("sfx")
         || lower.contains("env")
         || lower.contains("wind")
         || lower.contains("light")
         || lower.contains("cam")
         || lower.contains("hit")
     {
-        RegionKind::Environment
-    } else if lower.contains("spawn")
-        || lower.contains("start")
-        || lower.contains("bonfire")
-        || lower.contains("grace")
-        || lower.contains("player")
-        || matches!(shape, RegionShape::Point)
-    {
-        RegionKind::Spawn
-    } else if lower.contains("event")
-        || lower.contains("trig")
-        || lower.contains("boss")
-        || lower.contains("fog")
-        || lower.contains("warp")
-        || lower.contains("kill")
-        || lower.contains("area")
-        || lower.contains("logic")
-        || lower.contains("door")
-    {
-        RegionKind::Trigger
-    } else {
-        // Non-point MSB regions in FromSoftware maps are predominantly event/trigger volumes.
-        RegionKind::Trigger
+        return Some((
+            if has_non_ascii(trimmed) {
+                format!("Atmosphere zone #{idx}")
+            } else {
+                trimmed.replace('_', " ")
+            },
+            RegionKind::Environment,
+        ));
     }
+    if trimmed.contains("扉") || trimmed.contains("門") || trimmed.contains("昇降") || lower.contains("door") || lower.contains("gate") || lower.contains("elevator") {
+        return Some((
+            if has_non_ascii(trimmed) {
+                format!("Gate / Door trigger #{idx}")
+            } else {
+                trimmed.replace('_', " ")
+            },
+            RegionKind::Trigger,
+        ));
+    }
+
+    let kind = if matches!(shape, RegionShape::Point) {
+        RegionKind::Spawn
+    } else {
+        RegionKind::Trigger
+    };
+    let name = if trimmed.is_empty() || has_non_ascii(trimmed) {
+        format!("{} #{idx}", kind.label())
+    } else {
+        trimmed.replace('_', " ")
+    };
+    Some((name, kind))
 }
 
 #[derive(Clone, Debug)]
@@ -496,15 +589,16 @@ fn parse_msb(data: &[u8], title: Title) -> Result<ParsedMsb> {
                     _ => RegionShape::Point,
                 };
                 let name_off = offset(data, base, wide).unwrap_or(0);
-                let name = decode_msb_string(data, base.saturating_add(name_off), wide);
-                let kind = classify_region(&name, &shape);
-                regions.push(MapRegion {
-                    name,
-                    kind,
-                    position,
-                    rotation_deg,
-                    shape,
-                });
+                let raw_name = decode_msb_string(data, base.saturating_add(name_off), wide);
+                if let Some((name, kind)) = humanize_region(&raw_name, &shape, regions.len() + 1) {
+                    regions.push(MapRegion {
+                        name,
+                        kind,
+                        position,
+                        rotation_deg,
+                        shape,
+                    });
+                }
             }
         }
 
@@ -1046,6 +1140,10 @@ impl Catalog {
         for part in parsed.parts {
             if part.layer == MapLayers::ENEMIES {
                 let model_lower = part.model_name.to_ascii_lowercase();
+                // Skip invisible player-rig / dummy utility characters (c0000, c1000).
+                if model_lower == "c0000" || model_lower == "c1000" {
+                    continue;
+                }
                 let (display_name, is_boss) = chr_names
                     .get(&model_lower)
                     .cloned()

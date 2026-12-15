@@ -15,7 +15,7 @@ use veyveytool_inspector::Title;
 use veyveytool_inspector::map3d::{
     MapDetail, MapInfo, MapLayers, MapScene, RegionKind, RegionShape, msb_transform,
 };
-use veyveytool_inspector::model::{Camera, Vec3};
+use veyveytool_inspector::model::{Camera, Vec3, View};
 
 const MAX_MAP_FRAME: [f32; 2] = [2560.0, 1600.0];
 
@@ -246,6 +246,7 @@ enum MapDrag {
     Orbit,
     Pan,
     Zoom,
+    Axis(usize, bool),
 }
 
 #[derive(Clone)]
@@ -279,6 +280,7 @@ pub(super) struct Map3dState {
     pub(super) layers: MapLayers,
     pub(super) show_markers: bool,
     pub(super) show_labels: bool,
+    pub(super) show_gizmo: bool,
     pub(super) selected: Option<Map3dSelection>,
     hovered_pin: Option<String>,
     pending_focus: Option<(Title, String, Vec3)>,
@@ -301,6 +303,7 @@ impl Default for Map3dState {
             layers: MapLayers::DEFAULT,
             show_markers: true,
             show_labels: false,
+            show_gizmo: true,
             selected: None,
             hovered_pin: None,
             pending_focus: None,
@@ -316,6 +319,22 @@ impl Default for Map3dState {
     }
 }
 
+impl Map3dState {
+    fn snap_axis(&mut self, axis: usize) {
+        let (front, back) = match axis {
+            0 => (View::Right, View::Left),
+            1 => (View::Top, View::Bottom),
+            _ => (View::Front, View::Back),
+        };
+        let mut preset = self.camera;
+        preset.set_view(front);
+        let opposite = (self.camera.yaw - preset.yaw).sin().abs() < 0.01
+            && (self.camera.yaw - preset.yaw).cos() > 0.99
+            && (self.camera.pitch - preset.pitch).abs() < 0.01;
+        self.camera.set_view(if opposite { back } else { front });
+    }
+}
+
 #[derive(Clone, Debug)]
 pub(super) enum Map3dAction {
     Toggle3d(Game),
@@ -325,6 +344,7 @@ pub(super) enum Map3dAction {
     ToggleLayer(u32),
     ToggleMarkers,
     ToggleLabels,
+    ToggleGizmo,
     ToggleOrtho,
     FitCamera,
     Select(Game, Option<Map3dSelection>),
@@ -403,6 +423,9 @@ impl Desktop {
             }
             Map3dAction::ToggleLabels => {
                 self.maps.map3d.show_labels = !self.maps.map3d.show_labels;
+            }
+            Map3dAction::ToggleGizmo => {
+                self.maps.map3d.show_gizmo = !self.maps.map3d.show_gizmo;
             }
             Map3dAction::ToggleOrtho => {
                 self.maps.map3d.camera.ortho = !self.maps.map3d.camera.ortho;
@@ -565,30 +588,8 @@ impl Desktop {
                 })
         };
 
-        let detail = self.maps.map3d.detail;
-        let is_simplified = matches!(detail, MapDetail::Simplified);
-        let shading = self.maps.map3d.shading;
-        let layers = self.maps.map3d.layers;
-
-        let mut shading_row = row().gap_1();
-        for mode in MapShading::ALL {
-            shading_row = shading_row.child(
-                self.button(
-                    format!("map3d-shade-{mode:?}"),
-                    mode.label(),
-                    Action::Map3d(Map3dAction::SetShading(mode)),
-                    true,
-                    cx,
-                )
-                .small()
-                .ghost()
-                .selected(shading == mode),
-            );
-        }
-
         row()
             .gap_2()
-            .flex_wrap()
             .child(
                 row()
                     .gap_1()
@@ -612,162 +613,438 @@ impl Desktop {
                     ),
             )
             .child(map_picker)
-            .child(
-                row()
-                    .gap_1()
-                    .child(
-                        self.button(
-                            "map3d-simplified",
-                            "Simplified",
-                            Action::Map3d(Map3dAction::SetDetail(MapDetail::Simplified)),
-                            true,
-                            cx,
+    }
+
+    /// Floating Blender-style viewport overlay (top-left): Settings gear dropdown
+    /// for all layers/overlays, shading sphere cluster, and quick Pin Note button.
+    fn map3d_viewport_toolbar(&self, game: Game, cx: &Context<Self>) -> AnyElement {
+        let desktop = cx.entity();
+        let m = &self.maps.map3d;
+        let is_simplified = matches!(m.detail, MapDetail::Simplified);
+        let accent = self.appearance.accent();
+
+        let view_items: Vec<(&'static str, bool, Map3dAction)> = vec![
+            (
+                "Map pieces",
+                m.layers.has(MapLayers::MAP_PIECES),
+                Map3dAction::ToggleLayer(MapLayers::MAP_PIECES),
+            ),
+            (
+                "Objects",
+                m.layers.has(MapLayers::OBJECTS),
+                Map3dAction::ToggleLayer(MapLayers::OBJECTS),
+            ),
+            (
+                "Enemies",
+                m.layers.has(MapLayers::ENEMIES),
+                Map3dAction::ToggleLayer(MapLayers::ENEMIES),
+            ),
+            (
+                "Triggers",
+                m.layers.has(MapLayers::REGIONS),
+                Map3dAction::ToggleLayer(MapLayers::REGIONS),
+            ),
+            (
+                "Grid",
+                m.layers.has(MapLayers::GRID),
+                Map3dAction::ToggleLayer(MapLayers::GRID),
+            ),
+            ("Markers", m.show_markers, Map3dAction::ToggleMarkers),
+            ("Labels", m.show_labels, Map3dAction::ToggleLabels),
+            ("Gizmo", m.show_gizmo, Map3dAction::ToggleGizmo),
+            ("Orthographic", m.camera.ortho, Map3dAction::ToggleOrtho),
+        ];
+
+        let view_desktop = desktop.clone();
+        let settings_btn = Button::new("map3d-view-settings")
+            .ghost()
+            .small()
+            .icon(icon("settings"))
+            .tooltip("Layers, grid, gizmo and view options")
+            .accessibility_label("View")
+            .dropdown_menu_with_anchor(Anchor::TopLeft, move |mut menu, _, _| {
+                for (name, checked, action) in &view_items {
+                    menu = menu.item(
+                        Self::menu_action(
+                            &view_desktop,
+                            (*name).to_owned(),
+                            Action::Map3d(action.clone()),
                         )
-                        .small()
-                        .ghost()
-                        .selected(is_simplified),
+                        .checked(*checked),
+                    );
+                }
+                menu = menu
+                    .separator()
+                    .item(
+                        Self::menu_action(
+                            &view_desktop,
+                            "Simplified (instant)",
+                            Action::Map3d(Map3dAction::SetDetail(MapDetail::Simplified)),
+                        )
+                        .checked(is_simplified),
                     )
-                    .child(
-                        self.button(
-                            "map3d-fullres",
-                            "Full res",
+                    .item(
+                        Self::menu_action(
+                            &view_desktop,
+                            "Full res (textured)",
                             Action::Map3d(Map3dAction::SetDetail(MapDetail::FullRes {
                                 max_texture: 512,
                             })),
-                            true,
-                            cx,
                         )
-                        .small()
-                        .ghost()
-                        .selected(!is_simplified),
-                    ),
+                        .checked(!is_simplified),
+                    )
+                    .separator()
+                    .item(Self::menu_action(
+                        &view_desktop,
+                        "Frame map",
+                        Action::Map3d(Map3dAction::FitCamera),
+                    ));
+                menu.min_w(px(190.))
+            });
+
+        // Blender-style viewport shading sphere buttons (Wireframe, MatCap, Depth, Textured).
+        let shading = m.shading;
+        let sphere_modes = [
+            (MapShading::Wireframe, "Wireframe · hidden-line edges"),
+            (MapShading::MatCap, "MatCap · Blender studio clay"),
+            (MapShading::Depth, "Depth · foreground / background separation"),
+            (MapShading::Textured, "Textured · full-res map textures"),
+        ];
+        let mut shading_pill = row()
+            .gap_1()
+            .px_1p5()
+            .py_0p5()
+            .items_center()
+            .rounded_md()
+            .bg(rgba(0x09090bd9));
+        for (mode, tip) in sphere_modes {
+            let active = shading == mode;
+            let sphere: AnyElement = match mode {
+                MapShading::Wireframe => div()
+                    .relative()
+                    .size(px(14.))
+                    .rounded_full()
+                    .border_1()
+                    .border_color(rgb(if active { 0xffffff } else { 0xa8a4b2 }))
+                    .child(
+                        div()
+                            .absolute()
+                            .left(px(5.5))
+                            .top(px(0.))
+                            .w(px(1.))
+                            .h(px(12.))
+                            .bg(rgb(if active { 0xffffff } else { 0x8e8a98 })),
+                    )
+                    .child(
+                        div()
+                            .absolute()
+                            .left(px(0.))
+                            .top(px(5.5))
+                            .w(px(12.))
+                            .h(px(1.))
+                            .bg(rgb(if active { 0xffffff } else { 0x8e8a98 })),
+                    )
+                    .into_any_element(),
+                MapShading::MatCap => div()
+                    .relative()
+                    .size(px(14.))
+                    .rounded_full()
+                    .bg(rgb(0xa39c96))
+                    .border_1()
+                    .border_color(rgb(if active { 0xffffff } else { 0x5c5856 }))
+                    .child(
+                        div()
+                            .absolute()
+                            .left(px(2.5))
+                            .top(px(2.))
+                            .size(px(5.))
+                            .rounded_full()
+                            .bg(rgb(0xe8e2db)),
+                    )
+                    .into_any_element(),
+                MapShading::Depth => div()
+                    .relative()
+                    .size(px(14.))
+                    .rounded_full()
+                    .overflow_hidden()
+                    .bg(rgb(0x2d6878))
+                    .border_1()
+                    .border_color(rgb(if active { 0xffffff } else { 0x457d8c }))
+                    .child(
+                        div()
+                            .absolute()
+                            .left(px(0.))
+                            .top(px(0.))
+                            .w(px(7.))
+                            .h(px(14.))
+                            .bg(rgb(0xe8c48e)),
+                    )
+                    .into_any_element(),
+                MapShading::Textured => div()
+                    .relative()
+                    .size(px(14.))
+                    .rounded_full()
+                    .overflow_hidden()
+                    .bg(rgb(0x4f6853))
+                    .border_1()
+                    .border_color(rgb(if active { 0xffffff } else { 0x6f8772 }))
+                    .child(
+                        div()
+                            .absolute()
+                            .left(px(0.))
+                            .top(px(0.))
+                            .w(px(7.))
+                            .h(px(7.))
+                            .bg(rgb(0x8fa876)),
+                    )
+                    .child(
+                        div()
+                            .absolute()
+                            .left(px(7.))
+                            .top(px(7.))
+                            .w(px(7.))
+                            .h(px(7.))
+                            .bg(rgb(0x8fa876)),
+                    )
+                    .into_any_element(),
+            };
+            shading_pill = shading_pill.child(
+                div()
+                    .id(SharedString::from(format!("map3d-sphere-{mode:?}")))
+                    .p(px(3.))
+                    .rounded(px(4.))
+                    .when(active, |d| d.bg(rgba((accent << 8) | 0x38)))
+                    .hover(|d| d.bg(rgb(HOVER)))
+                    .cursor_pointer()
+                    .tooltip(move |window, cx| {
+                        gpui::component::tooltip::Tooltip::new(tip).build(window, cx)
+                    })
+                    .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+                    .on_click(cx.listener(move |this, _, _, cx| {
+                        cx.stop_propagation();
+                        this.map3d_action(Map3dAction::SetShading(mode), cx);
+                    }))
+                    .child(sphere),
+            );
+        }
+
+        let pin_note = self
+            .icon_button(
+                "map3d-pin-note-btn",
+                "pin",
+                "Pin a location note at the current 3D focus point",
+                Action::Map3d(Map3dAction::PinNoteAtCamera(game)),
+                true,
+                cx,
             )
-            .child(shading_row)
+            .small();
+
+        row()
+            .absolute()
+            .top_2()
+            .left_2()
+            .gap_1p5()
+            .items_center()
             .child(
                 row()
                     .gap_1()
-                    .child(
-                        self.button(
-                            "map3d-layer-pieces",
-                            "Map pieces",
-                            Action::Map3d(Map3dAction::ToggleLayer(MapLayers::MAP_PIECES)),
-                            true,
-                            cx,
-                        )
-                        .small()
-                        .ghost()
-                        .selected(layers.has(MapLayers::MAP_PIECES)),
-                    )
-                    .child(
-                        self.button(
-                            "map3d-layer-objects",
-                            "Objects",
-                            Action::Map3d(Map3dAction::ToggleLayer(MapLayers::OBJECTS)),
-                            true,
-                            cx,
-                        )
-                        .small()
-                        .ghost()
-                        .selected(layers.has(MapLayers::OBJECTS)),
-                    )
-                    .child(
-                        self.button(
-                            "map3d-layer-enemies",
-                            "Enemies",
-                            Action::Map3d(Map3dAction::ToggleLayer(MapLayers::ENEMIES)),
-                            true,
-                            cx,
-                        )
-                        .small()
-                        .ghost()
-                        .selected(layers.has(MapLayers::ENEMIES)),
-                    )
-                    .child(
-                        self.button(
-                            "map3d-layer-regions",
-                            "Triggers",
-                            Action::Map3d(Map3dAction::ToggleLayer(MapLayers::REGIONS)),
-                            true,
-                            cx,
-                        )
-                        .small()
-                        .ghost()
-                        .selected(layers.has(MapLayers::REGIONS))
-                        .tooltip("Triggers, event volumes, spawns and regions"),
-                    )
-                    .child(
-                        self.button(
-                            "map3d-layer-grid",
-                            "Grid",
-                            Action::Map3d(Map3dAction::ToggleLayer(MapLayers::GRID)),
-                            true,
-                            cx,
-                        )
-                        .small()
-                        .ghost()
-                        .selected(layers.has(MapLayers::GRID)),
-                    )
-                    .child(
-                        self.button(
-                            "map3d-layer-markers",
-                            "Markers",
-                            Action::Map3d(Map3dAction::ToggleMarkers),
-                            true,
-                            cx,
-                        )
-                        .small()
-                        .ghost()
-                        .selected(self.maps.map3d.show_markers),
-                    )
-                    .child(
-                        self.button(
-                            "map3d-layer-labels",
-                            "Labels",
-                            Action::Map3d(Map3dAction::ToggleLabels),
-                            true,
-                            cx,
-                        )
-                        .small()
-                        .ghost()
-                        .selected(self.maps.map3d.show_labels)
-                        .tooltip("Show floating names above items, enemies, triggers and notes"),
-                    )
-                    .child(
-                        self.button(
-                            "map3d-ortho",
-                            "Ortho",
-                            Action::Map3d(Map3dAction::ToggleOrtho),
-                            true,
-                            cx,
-                        )
-                        .small()
-                        .ghost()
-                        .selected(self.maps.map3d.camera.ortho),
-                    ),
+                    .rounded_md()
+                    .bg(rgba(0x09090bd9))
+                    .child(settings_btn)
+                    .child(pin_note),
             )
-            .child(
-                self.button(
-                    "map3d-pin-note",
-                    "Pin note",
-                    Action::Map3d(Map3dAction::PinNoteAtCamera(game)),
-                    current_map.is_some(),
+            .child(shading_pill)
+            .into_any_element()
+    }
+
+    /// Floating Blender-style orientation gizmo + camera drag tools (top-right),
+    /// matching the Boss 3D viewer's gold UX.
+    fn map3d_navigation_gizmo(
+        &self,
+        live_player: Option<[f32; 3]>,
+        cx: &Context<Self>,
+    ) -> AnyElement {
+        let bounds = self.maps.map3d.bounds.borrow();
+        let width = f32::from(bounds.size.width);
+        let height = f32::from(bounds.size.height);
+        if height > 0. && height < 150. {
+            return div().into_any_element();
+        }
+        let scale = if width < 420. || height < 300. {
+            0.75
+        } else {
+            1.
+        };
+        let camera = self.maps.map3d.camera;
+        let show_gizmo = self.maps.map3d.show_gizmo;
+        let mut gizmo_el: Option<AnyElement> = None;
+        if show_gizmo {
+            let forward = (camera.target - camera.eye()).normalize_or_zero();
+            let right = Vec3::new(camera.yaw.cos(), 0.0, -camera.yaw.sin());
+            let up = right.cross(forward);
+            let axes = [
+                ("X", Vec3::NEG_X, 0xe36b7a),
+                ("Y", Vec3::Y, 0x7ecb85),
+                ("Z", Vec3::Z, 0x73a9ed),
+            ];
+            let points = axes.map(|(_, dir, color)| {
+                (
+                    (48.0 + dir.dot(right) * 30.0) * scale,
+                    (48.0 - dir.dot(up) * 30.0) * scale,
+                    color,
+                )
+            });
+            let mut gizmo = div()
+                .id("map3d-axis-gizmo")
+                .relative()
+                .w(px(96. * scale))
+                .h(px(96. * scale))
+                .cursor_grab()
+                .child(
+                    canvas(
+                        move |bounds, _, _| bounds,
+                        move |bounds, _, window, _| {
+                            for (x, y, color) in points {
+                                let mut line = PathBuilder::stroke(px(2.));
+                                line.move_to(
+                                    bounds.origin + point(px(48. * scale), px(48. * scale)),
+                                );
+                                line.line_to(bounds.origin + point(px(x), px(y)));
+                                if let Ok(path) = line.build() {
+                                    window.paint_path(path, rgb(color));
+                                }
+                            }
+                        },
+                    )
+                    .size_full(),
+                );
+            let mut order = [0usize, 1, 2];
+            order.sort_by(|a, b| axes[*b].1.dot(forward).total_cmp(&axes[*a].1.dot(forward)));
+            for i in order {
+                let (name, _, color) = axes[i];
+                let (x, y, _) = points[i];
+                gizmo = gizmo.child(
+                    div()
+                        .id(SharedString::from(format!("map3d-axis-{name}")))
+                        .absolute()
+                        .left(px(x - 10. * scale))
+                        .top(px(y - 10. * scale))
+                        .size(px(20. * scale))
+                        .rounded_full()
+                        .bg(rgb(color))
+                        .text_color(rgb(BG))
+                        .text_size(px(11. * scale))
+                        .font_weight(FontWeight::BOLD)
+                        .flex()
+                        .items_center()
+                        .justify_center()
+                        .child(name)
+                        .cursor_pointer()
+                        .tooltip(move |window, cx| {
+                            gpui::component::tooltip::Tooltip::new(match i {
+                                0 => "Right / left · drag to orbit",
+                                1 => "Top / bottom · drag to orbit",
+                                _ => "Front / back · drag to orbit",
+                            })
+                            .build(window, cx)
+                        })
+                        .on_mouse_down(
+                            MouseButton::Left,
+                            cx.listener(move |this, e: &MouseDownEvent, _, cx| {
+                                this.maps.map3d.drag =
+                                    Some((e.position, MapDrag::Axis(i, false)));
+                                cx.stop_propagation();
+                            }),
+                        ),
+                );
+            }
+            gizmo_el = Some(gizmo.into_any_element());
+        }
+
+        let drag_tool = |id: &'static str, glyph: &str, tip: &'static str, drag: MapDrag| {
+            div()
+                .id(id)
+                .rounded_md()
+                .bg(rgba(0x09090bb3))
+                .cursor_grab()
+                .child(
+                    Button::new(format!("{id}-btn"))
+                        .ghost()
+                        .small()
+                        .icon(icon(glyph))
+                        .accessibility_label(tip)
+                        .tooltip(tip),
+                )
+                .capture_any_mouse_down(cx.listener(move |this, e: &MouseDownEvent, _, cx| {
+                    if e.button != MouseButton::Left {
+                        return;
+                    }
+                    this.maps.map3d.drag = Some((e.position, drag));
+                    cx.stop_propagation();
+                }))
+        };
+
+        let tools = row()
+            .justify_end()
+            .gap_1()
+            .children(live_player.map(|p| {
+                self.icon_button(
+                    "map3d-find-me",
+                    "person",
+                    "Center on the player",
+                    Action::Map3d(Map3dAction::FocusPoint(p)),
+                    true,
                     cx,
                 )
                 .small()
-                .ghost()
-                .tooltip("Attach a note to the current 3D focus coordinates"),
+                .bg(rgba(0x09090bb3))
+            }))
+            .child(drag_tool("map3d-pan-tool", "pan", "Pan · drag", MapDrag::Pan))
+            .child(drag_tool(
+                "map3d-zoom-tool",
+                "search",
+                "Zoom · drag",
+                MapDrag::Zoom,
+            ))
+            .child(
+                self.icon_button(
+                    "map3d-ortho-btn",
+                    "target",
+                    if camera.ortho {
+                        "Orthographic (click for perspective)"
+                    } else {
+                        "Perspective (click for orthographic)"
+                    },
+                    Action::Map3d(Map3dAction::ToggleOrtho),
+                    true,
+                    cx,
+                )
+                .small()
+                .selected(camera.ortho)
+                .bg(rgba(0x09090bb3)),
             )
             .child(
-                self.button(
-                    "map3d-fit",
-                    "Fit",
+                self.icon_button(
+                    "map3d-frame-btn",
+                    "fullscreen",
+                    "Frame map",
                     Action::Map3d(Map3dAction::FitCamera),
                     true,
                     cx,
                 )
                 .small()
-                .ghost(),
-            )
+                .bg(rgba(0x09090bb3)),
+            );
+
+        column()
+            .absolute()
+            .top_2()
+            .right_2()
+            .items_end()
+            .gap_1()
+            .children(gizmo_el)
+            .child(tools)
+            .into_any_element()
     }
 
     pub(super) fn map3d_canvas(
@@ -1083,8 +1360,11 @@ impl Desktop {
             )
             .on_mouse_up(
                 MouseButton::Left,
-                cx.listener(|this, _, _, _| {
-                    this.maps.map3d.drag = None;
+                cx.listener(|this, _, _, cx| {
+                    if let Some((_, MapDrag::Axis(axis, false))) = this.maps.map3d.drag.take() {
+                        this.maps.map3d.snap_axis(axis);
+                        cx.notify();
+                    }
                 }),
             )
             .on_mouse_up(
@@ -1099,14 +1379,25 @@ impl Desktop {
                 };
                 let dx = f32::from(e.position.x - last.x);
                 let dy = f32::from(e.position.y - last.y);
-                this.maps.map3d.drag = Some((e.position, kind));
                 match kind {
-                    MapDrag::Orbit => this.maps.map3d.camera.orbit(dx, dy),
+                    MapDrag::Orbit => {
+                        this.maps.map3d.drag = Some((e.position, kind));
+                        this.maps.map3d.camera.orbit(dx, dy);
+                    }
+                    MapDrag::Axis(axis, moved) => {
+                        let moved = moved || dx.abs() + dy.abs() > 3.0;
+                        if moved {
+                            this.maps.map3d.drag = Some((e.position, MapDrag::Axis(axis, true)));
+                            this.maps.map3d.camera.orbit(dx, dy);
+                        }
+                    }
                     MapDrag::Pan => {
+                        this.maps.map3d.drag = Some((e.position, kind));
                         let h = f32::from(this.maps.map3d.bounds.borrow().size.height).max(1.0);
                         this.maps.map3d.camera.pan(dx, dy, h);
                     }
                     MapDrag::Zoom => {
+                        this.maps.map3d.drag = Some((e.position, kind));
                         this.maps.map3d.camera.zoom(-dy * 0.04);
                     }
                 }
@@ -1199,16 +1490,83 @@ impl Desktop {
                             );
                         };
                     // Enemy position pins (toggleable with Enemies layer).
+                    // Prioritized after tracked map places & notes so item/bonfire names win label slots.
+                    for Marker3d {
+                        idx,
+                        name,
+                        kind,
+                        color,
+                        done,
+                        goal,
+                        selected,
+                        coords,
+                    } in projected_markers
+                    {
+                        if let Some((sx, sy)) = project(coords) {
+                            let pin_key = format!("map3d-pin-{idx}");
+                            let hovered = hovered_pin.as_deref() == Some(pin_key.as_str());
+                            let tip = format!("{name} · {kind}");
+                            if hovered || selected {
+                                push_tag(sx, sy, &tip, color, true);
+                            } else if show_labels {
+                                push_tag(sx, sy, &name, color, false);
+                            }
+                            let hover_id = pin_key.clone();
+                            pins.push(
+                                div()
+                                    .id(SharedString::from(pin_key))
+                                    .absolute()
+                                    .left(px(sx - 5.0))
+                                    .top(px(sy - 5.0))
+                                    .size(px(if selected || hovered { 12.0 } else { 9.0 }))
+                                    .rounded_full()
+                                    .bg(rgb(if done { 0x3fb950 } else { color }))
+                                    .border_1()
+                                    .border_color(rgb(if selected || hovered {
+                                        0xffffff
+                                    } else if goal {
+                                        0xf0c040
+                                    } else {
+                                        0x09090b
+                                    }))
+                                    .when(done && !selected && !hovered, |d| d.opacity(0.55))
+                                    .cursor_pointer()
+                                    .on_hover(cx.listener(move |this, is_over: &bool, _, cx| {
+                                        if *is_over {
+                                            this.maps.map3d.hovered_pin = Some(hover_id.clone());
+                                        } else if this.maps.map3d.hovered_pin.as_deref()
+                                            == Some(hover_id.as_str())
+                                        {
+                                            this.maps.map3d.hovered_pin = None;
+                                        }
+                                        cx.notify();
+                                    }))
+                                    .tooltip(move |window, cx| {
+                                        gpui::component::tooltip::Tooltip::new(tip.clone())
+                                            .build(window, cx)
+                                    })
+                                    .on_click(cx.listener(move |this, _, window, cx| {
+                                        cx.stop_propagation();
+                                        this.map_action(
+                                            super::map::MapAction::Select(game, Some(idx), false),
+                                            window,
+                                            cx,
+                                        );
+                                    }))
+                                    .into_any_element(),
+                            );
+                        }
+                    }
                     if layers.has(MapLayers::ENEMIES) {
                         let cam_eye = camera.target;
-                        let mut ordered: Vec<(usize, f32)> = scene
+                        let mut ordered: Vec<(usize, bool, f32)> = scene
                             .enemies
                             .iter()
                             .enumerate()
-                            .map(|(i, e)| (i, e.position.distance_squared(cam_eye)))
+                            .map(|(i, e)| (i, e.is_boss, e.position.distance_squared(cam_eye)))
                             .collect();
-                        ordered.sort_by(|a, b| a.1.total_cmp(&b.1));
-                        for (idx, _) in ordered.into_iter().take(120) {
+                        ordered.sort_by(|a, b| b.1.cmp(&a.1).then_with(|| a.2.total_cmp(&b.2)));
+                        for (idx, _, _) in ordered.into_iter().take(120) {
                             let enemy = &scene.enemies[idx];
                             let pos = enemy.position + Vec3::Y * 1.4;
                             if let Some((sx, sy)) = project(pos.to_array()) {
@@ -1318,7 +1676,7 @@ impl Desktop {
                                 let label_name = format!("{short_name} · {}", reg.kind.label());
                                 if hovered || selected {
                                     push_tag(sx, sy, &label_name, accent, true);
-                                } else if show_labels {
+                                } else if show_labels && reg.kind != RegionKind::Environment {
                                     push_tag(sx, sy, &short_name, accent, false);
                                 }
                                 let sel_map = scene.map_id.clone();
@@ -1446,72 +1804,6 @@ impl Desktop {
                             );
                         }
                     }
-                    for Marker3d {
-                        idx,
-                        name,
-                        kind,
-                        color,
-                        done,
-                        goal,
-                        selected,
-                        coords,
-                    } in projected_markers
-                    {
-                        if let Some((sx, sy)) = project(coords) {
-                            let pin_key = format!("map3d-pin-{idx}");
-                            let hovered = hovered_pin.as_deref() == Some(pin_key.as_str());
-                            let tip = format!("{name} · {kind}");
-                            if hovered || selected {
-                                push_tag(sx, sy, &tip, color, true);
-                            } else if show_labels {
-                                push_tag(sx, sy, &name, color, false);
-                            }
-                            let hover_id = pin_key.clone();
-                            pins.push(
-                                div()
-                                    .id(SharedString::from(pin_key))
-                                    .absolute()
-                                    .left(px(sx - 5.0))
-                                    .top(px(sy - 5.0))
-                                    .size(px(if selected || hovered { 12.0 } else { 9.0 }))
-                                    .rounded_full()
-                                    .bg(rgb(if done { 0x3fb950 } else { color }))
-                                    .border_1()
-                                    .border_color(rgb(if selected || hovered {
-                                        0xffffff
-                                    } else if goal {
-                                        0xf0c040
-                                    } else {
-                                        0x09090b
-                                    }))
-                                    .when(done && !selected && !hovered, |d| d.opacity(0.55))
-                                    .cursor_pointer()
-                                    .on_hover(cx.listener(move |this, is_over: &bool, _, cx| {
-                                        if *is_over {
-                                            this.maps.map3d.hovered_pin = Some(hover_id.clone());
-                                        } else if this.maps.map3d.hovered_pin.as_deref()
-                                            == Some(hover_id.as_str())
-                                        {
-                                            this.maps.map3d.hovered_pin = None;
-                                        }
-                                        cx.notify();
-                                    }))
-                                    .tooltip(move |window, cx| {
-                                        gpui::component::tooltip::Tooltip::new(tip.clone())
-                                            .build(window, cx)
-                                    })
-                                    .on_click(cx.listener(move |this, _, window, cx| {
-                                        cx.stop_propagation();
-                                        this.map_action(
-                                            super::map::MapAction::Select(game, Some(idx), false),
-                                            window,
-                                            cx,
-                                        );
-                                    }))
-                                    .into_any_element(),
-                            );
-                        }
-                    }
                     pins.extend(floating_tags);
                     if let Some(p) = live_player
                         && let Some((sx, sy)) = project(p)
@@ -1533,6 +1825,8 @@ impl Desktop {
                 }
                 pins
             })
+            .child(self.map3d_viewport_toolbar(game, cx))
+            .child(self.map3d_navigation_gizmo(live_player, cx))
             .child(
                 div()
                     .absolute()
