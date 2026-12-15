@@ -4,6 +4,30 @@ What changed, newest first. veyveytool uses [ZeroVer](https://0ver.org):
 versions stay `0.MINOR.PATCH`. Settings → Updates lists the individual commits
 since your build.
 
+## 0.2.27 — 2026-12-15
+
+### Added
+- **3D map**: the Map tab has a 2D / 3D switch. The 3D view shows the real
+  level geometry with the same places, items, bonfires, bosses and notes as
+  the 2D map, plus enemy spawns and event triggers. Hover anything to see
+  what it is, turn on Labels to float names above every pin, and warp to a
+  point straight from the 3D view.
+- The 3D map works like the boss 3D view: a settings gear for layers (map
+  pieces, objects, enemies, triggers, grid, markers, labels, gizmo), shading
+  spheres for Wireframe, MatCap, Depth and Textured, an XYZ gizmo, and the
+  Blender numpad keys (1/3/7, 5, period).
+- While attached, the 3D map opens on the map you're standing in. Press P
+  (or numpad 0) to look down at your character from above.
+- Cut ceilings (C, or the settings gear) hides roofs and upper floors above
+  the view so you can see inside buildings, tunnels and archways.
+- Pin bosses and enemies in Bosses & AI. Pinned ones stay at the top of the
+  list across restarts.
+
+### Changed
+- Unpacked game files are cached compressed with a size cap, so the cache
+  takes far less disk space and old entries are cleared out on their own.
+- Archive decryption uses AVX-512 on CPUs that have it.
+
 ## 0.2.26 — 2026-12-15
 
 ### Changed

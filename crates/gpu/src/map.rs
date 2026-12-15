@@ -37,13 +37,16 @@ impl MapShading {
     }
 }
 
+/// Section-cut height that never discards anything.
+const NO_CLIP: f32 = 1.0e30;
+
 const MAP_SHADER: &str = r#"
 struct MapGlobals {
     vp: mat4x4<f32>,
     eye: vec4<f32>,    // xyz = camera world position, w = fog scale (1 / view_dist)
     sun: vec4<f32>,    // xyz = sun dir, w = mode (0=MatCap, 1=Textured, 2=Depth, 3=WireSolid, 4=WireEdge)
     right: vec4<f32>,  // xyz = camera right basis (for view-space MatCap)
-    up: vec4<f32>,     // xyz = camera up basis
+    up: vec4<f32>,     // xyz = camera up basis, w = section cut height (world Y)
 };
 
 @group(0) @binding(0) var<uniform> globals: MapGlobals;
@@ -82,6 +85,10 @@ fn vs_map(
 
 @fragment
 fn fs_map(in: VOut) -> @location(0) vec4<f32> {
+    // Section cut: hide ceilings and upper floors above the slice height.
+    if (in.world_pos.y > globals.up.w) {
+        discard;
+    }
     let mode = i32(globals.sun.w + 0.5);
     let bg = vec3<f32>(0.075, 0.082, 0.098);
     let to_eye = globals.eye.xyz - in.world_pos;
@@ -293,6 +300,7 @@ pub struct MapGpu {
     adapter: String,
     scratch_buckets: Vec<Vec<usize>>,
     scratch_raw: Vec<InstanceRaw>,
+    clip_above: f32,
 }
 
 /// Extract 6 Gribb-Hartmann frustum planes (`a*x + b*y + c*z + d >= 0` inside)
@@ -602,7 +610,14 @@ impl MapGpu {
             adapter: format!("{} ({:?})", info.name, info.backend),
             scratch_buckets: Vec::new(),
             scratch_raw: Vec::new(),
+            clip_above: NO_CLIP,
         })
+    }
+
+    /// Hide all map geometry above this world height (a Blender-style section
+    /// cut for looking into interiors from above); `None` shows everything.
+    pub fn set_clip_above(&mut self, y: Option<f32>) {
+        self.clip_above = y.filter(|y| y.is_finite()).unwrap_or(NO_CLIP);
     }
 
     pub fn adapter(&self) -> &str {
@@ -850,7 +865,7 @@ impl MapGpu {
             eye: [eye.x, eye.y, eye.z, fog_scale],
             sun: [0.45, 0.82, 0.36, mode_id],
             right: [right.x, right.y, right.z, camera.distance.max(12.0)],
-            up: [up.x, up.y, up.z, 0.0],
+            up: [up.x, up.y, up.z, self.clip_above],
         };
         self.queue
             .write_buffer(&self.globals_buf, 0, bytemuck::bytes_of(&globals));

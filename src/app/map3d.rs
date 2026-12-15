@@ -18,6 +18,11 @@ use veyveytool_inspector::map3d::{
 use veyveytool_inspector::model::{Camera, Vec3, View};
 
 const MAX_MAP_FRAME: [f32; 2] = [2560.0, 1600.0];
+/// Meters above the camera target kept visible when the section cut is on.
+const SECTION_CUT_ABOVE: f32 = 3.0;
+/// Overhead three-quarter angle and distance used when framing the player.
+const PLAYER_VIEW_PITCH: f32 = 0.9;
+const PLAYER_VIEW_DISTANCE: f32 = 18.0;
 
 #[derive(Clone, PartialEq)]
 struct RenderKey {
@@ -27,6 +32,7 @@ struct RenderKey {
     shading: MapShading,
     show_grid: bool,
     show_regions: bool,
+    clip_above: Option<f32>,
     size: [u32; 2],
 }
 
@@ -172,6 +178,7 @@ impl Default for MapPipeline {
                         uploaded_scene_id = Some(req.key.scene_id);
                     }
 
+                    dev.set_clip_above(req.key.clip_above);
                     let res = dev.render(
                         &req.key.camera,
                         req.key.size[0],
@@ -278,9 +285,12 @@ pub(super) struct Map3dState {
     pub(super) show_markers: bool,
     pub(super) show_labels: bool,
     pub(super) show_gizmo: bool,
+    /// Hide geometry a few meters above the camera target to see into interiors.
+    pub(super) section_cut: bool,
     pub(super) selected: Option<Map3dSelection>,
     hovered_pin: Option<String>,
-    pending_focus: Option<(Title, String, Vec3)>,
+    /// Map to focus once its scene loads; `true` frames it as the player.
+    pending_focus: Option<(Title, String, Vec3, bool)>,
     scenes: HashMap<(Title, String, bool), SceneLoad>,
     next_scene_id: u64,
     camera: Camera,
@@ -302,6 +312,7 @@ impl Default for Map3dState {
             show_markers: true,
             show_labels: false,
             show_gizmo: true,
+            section_cut: false,
             selected: None,
             hovered_pin: None,
             pending_focus: None,
@@ -353,6 +364,7 @@ pub(super) enum Map3dAction {
     ToggleMarkers,
     ToggleLabels,
     ToggleGizmo,
+    ToggleSectionCut,
     ToggleOrtho,
     FitCamera,
     Select(Game, Option<Map3dSelection>),
@@ -360,6 +372,33 @@ pub(super) enum Map3dAction {
     JumpToPlayer(Game),
     OpenAt(Game, String, [f32; 3], Option<Map3dSelection>),
     PinNoteAtCamera(Game),
+}
+
+/// The viewport camera works in a Z-mirrored space (its view matrix flips Z so
+/// FromSoftware's left-handed coordinates render the right way round). Convert a
+/// game-space point to camera space or back; the mapping is its own inverse.
+fn game_to_view(p: Vec3) -> Vec3 {
+    Vec3::new(p.x, p.y, -p.z)
+}
+
+/// An elevated three-quarter view that frames a whole map of these game-space bounds.
+fn fit_map(bounds: (Vec3, Vec3)) -> Camera {
+    let (lo, hi) = bounds;
+    let extent = (hi - lo).max_element().max(1.0);
+    let mut camera = Camera::fit(bounds);
+    camera.target = game_to_view((lo + hi) * 0.5);
+    camera.yaw = 0.7;
+    camera.pitch = 0.75;
+    camera.distance = (extent * 0.8).clamp(20.0, 260.0);
+    camera
+}
+
+/// Look down at the player from an overhead three-quarter angle, close enough
+/// to read the surroundings but above most walls and archways.
+fn frame_player(camera: &mut Camera, target: Vec3) {
+    camera.target = game_to_view(target) + Vec3::Y * 1.0;
+    camera.pitch = PLAYER_VIEW_PITCH;
+    camera.distance = PLAYER_VIEW_DISTANCE;
 }
 
 /// Match a live player's `[area, block, region, index]` map ID to an available MSB map.
@@ -449,6 +488,9 @@ impl Desktop {
             Map3dAction::ToggleGizmo => {
                 self.maps.map3d.show_gizmo = !self.maps.map3d.show_gizmo;
             }
+            Map3dAction::ToggleSectionCut => {
+                self.maps.map3d.section_cut = !self.maps.map3d.section_cut;
+            }
             Map3dAction::ToggleOrtho => {
                 self.maps.map3d.camera.ortho = !self.maps.map3d.camera.ortho;
             }
@@ -460,7 +502,7 @@ impl Desktop {
                 self.maps.map3d.selected = selection;
             }
             Map3dAction::FocusPoint(p) => {
-                self.maps.map3d.camera.target = Vec3::from_array(p);
+                self.maps.map3d.camera.target = game_to_view(Vec3::from_array(p));
                 self.maps.map3d.camera.distance = self.maps.map3d.camera.distance.clamp(8.0, 32.0);
             }
             Map3dAction::JumpToPlayer(game) => {
@@ -478,11 +520,9 @@ impl Desktop {
                     let target = Vec3::from_array(player.coords);
                     self.maps.map3d.selected_map.insert(title, map_id.clone());
                     if self.maps.map3d.camera_for.as_ref() == Some(&(title, map_id.clone())) {
-                        self.maps.map3d.camera.target = target;
-                        self.maps.map3d.camera.distance =
-                            self.maps.map3d.camera.distance.clamp(8.0, 28.0);
+                        frame_player(&mut self.maps.map3d.camera, target);
                     } else {
-                        self.maps.map3d.pending_focus = Some((title, map_id, target));
+                        self.maps.map3d.pending_focus = Some((title, map_id, target, true));
                     }
                 } else {
                     self.status = "Player position is not available yet".into();
@@ -494,11 +534,11 @@ impl Desktop {
                     self.maps.map3d.selected_map.insert(title, map_id.clone());
                     let target = Vec3::from_array(coords);
                     if self.maps.map3d.camera_for.as_ref() == Some(&(title, map_id.clone())) {
-                        self.maps.map3d.camera.target = target;
+                        self.maps.map3d.camera.target = game_to_view(target);
                         self.maps.map3d.camera.distance =
                             self.maps.map3d.camera.distance.clamp(8.0, 32.0);
                     } else {
-                        self.maps.map3d.pending_focus = Some((title, map_id, target));
+                        self.maps.map3d.pending_focus = Some((title, map_id, target, false));
                     }
                 }
                 if let Some(sel) = selection {
@@ -510,7 +550,7 @@ impl Desktop {
                 if let Some(title) = game_to_title(game)
                     && let Some(map_id) = self.maps.map3d.selected_map.get(&title).cloned()
                 {
-                    let t = self.maps.map3d.camera.target;
+                    let t = game_to_view(self.maps.map3d.camera.target);
                     let coordinates = [
                         (f64::from(t.x) * 10.0).round() / 10.0,
                         (f64::from(t.y) * 10.0).round() / 10.0,
@@ -712,6 +752,7 @@ impl Desktop {
             ("Markers", m.show_markers, Map3dAction::ToggleMarkers),
             ("Labels", m.show_labels, Map3dAction::ToggleLabels),
             ("Gizmo", m.show_gizmo, Map3dAction::ToggleGizmo),
+            ("Cut ceilings", m.section_cut, Map3dAction::ToggleSectionCut),
             ("Orthographic", m.camera.ortho, Map3dAction::ToggleOrtho),
         ];
 
@@ -1164,7 +1205,7 @@ impl Desktop {
                 && resolve_player_map_id(&maps, p.map).as_deref() == Some(initial.as_str())
             {
                 self.maps.map3d.pending_focus =
-                    Some((title, initial.clone(), Vec3::from_array(p.coords)));
+                    Some((title, initial.clone(), Vec3::from_array(p.coords), true));
             }
             self.maps.map3d.selected_map.insert(title, initial.clone());
             initial
@@ -1187,20 +1228,25 @@ impl Desktop {
         };
 
         if self.maps.map3d.camera_for.as_ref() != Some(&(title, map_id.clone())) {
-            self.maps.map3d.camera = Camera::fit(scene.bounds);
-            if let Some((t, m, target)) = self.maps.map3d.pending_focus.take() {
+            self.maps.map3d.camera = fit_map(scene.bounds);
+            if let Some((t, m, target, player)) = self.maps.map3d.pending_focus.take() {
                 if t == title && m == map_id {
-                    self.maps.map3d.camera.target = target;
-                    self.maps.map3d.camera.distance =
-                        self.maps.map3d.camera.distance.clamp(8.0, 32.0);
+                    if player {
+                        frame_player(&mut self.maps.map3d.camera, target);
+                    } else {
+                        self.maps.map3d.camera.target = game_to_view(target);
+                        self.maps.map3d.camera.distance =
+                            self.maps.map3d.camera.distance.clamp(8.0, 32.0);
+                    }
                 } else {
-                    self.maps.map3d.pending_focus = Some((t, m, target));
+                    self.maps.map3d.pending_focus = Some((t, m, target, player));
                 }
             }
             self.maps.map3d.camera_for = Some((title, map_id.clone()));
         }
 
         let camera = self.maps.map3d.camera;
+        let section_cut = self.maps.map3d.section_cut;
         let layers = self.maps.map3d.layers;
         let shading = self.maps.map3d.shading;
         let pipeline = self.maps.map3d.pipeline.clone();
@@ -1357,6 +1403,7 @@ impl Desktop {
                     shading,
                     show_grid: layers.has(MapLayers::GRID),
                     show_regions: layers.has(MapLayers::REGIONS),
+                    clip_above: section_cut.then_some(camera.target.y + SECTION_CUT_ABOVE),
                     size: [w, h],
                 };
                 let mut shown = presentation.borrow_mut();
@@ -1419,6 +1466,10 @@ impl Desktop {
                 let handled = match key.trim_start_matches("numpad") {
                     "p" | "P" | "0" => {
                         this.map3d_action(Map3dAction::JumpToPlayer(game), cx);
+                        true
+                    }
+                    "c" | "C" if !ctrl => {
+                        this.map3d_action(Map3dAction::ToggleSectionCut, cx);
                         true
                     }
                     "home" | "." | "period" | "decimal" => {
@@ -1684,7 +1735,7 @@ impl Desktop {
                         }
                     }
                     if layers.has(MapLayers::ENEMIES) {
-                        let cam_eye = camera.target;
+                        let cam_eye = game_to_view(camera.target);
                         let mut ordered: Vec<(usize, bool, f32)> = scene
                             .enemies
                             .iter()
@@ -1783,7 +1834,7 @@ impl Desktop {
                     }
                     // Trigger / Region pins (toggleable with Triggers layer).
                     if layers.has(MapLayers::REGIONS) {
-                        let cam_eye = camera.target;
+                        let cam_eye = game_to_view(camera.target);
                         let mut ordered: Vec<(usize, f32)> = scene
                             .regions
                             .iter()
@@ -2263,5 +2314,35 @@ impl Desktop {
         );
 
         body.into_any_element()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{Camera, Vec3, fit_map, frame_player, game_to_view};
+
+    fn screen_center_offset(camera: &Camera, game_point: Vec3) -> f32 {
+        let clip = camera.view_proj(1.5) * game_point.extend(1.0);
+        (clip.truncate() / clip.w).truncate().length()
+    }
+
+    #[test]
+    fn player_framing_centers_game_space_point() {
+        let player = Vec3::new(0.1, -10.0, -59.2);
+        let mut camera = Camera::fit((Vec3::splat(-1.0), Vec3::splat(1.0)));
+        frame_player(&mut camera, player);
+        assert!(screen_center_offset(&camera, player + Vec3::Y) < 1e-3);
+    }
+
+    #[test]
+    fn map_fit_centers_bounds() {
+        let bounds = (
+            Vec3::new(-150.0, -40.0, -260.0),
+            Vec3::new(90.0, 60.0, 30.0),
+        );
+        let camera = fit_map(bounds);
+        let center = (bounds.0 + bounds.1) * 0.5;
+        assert!(screen_center_offset(&camera, center) < 1e-3);
+        assert_eq!(game_to_view(game_to_view(center)), center);
     }
 }
