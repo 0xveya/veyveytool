@@ -319,18 +319,19 @@ impl Rig {
 
     /// Model-space matrices of the FLVER bones at `time` (bind pose without
     /// an animation). Root motion is not included.
-    #[veyveytool_arena::scratch]
+    #[veyveytool_arena::scratch(frame, arena = arena)]
     pub fn bones_at(&self, anim: Option<&Animation>, time: f32) -> Vec<Mat4> {
         // The bind pose is the model's own: some skeletons keep their
         // reference pose elsewhere (Dark Souls III's Ancient Wyvern).
-        let hk = match (anim, &self.skeleton) {
-            (Some(a), Some(s)) => Some(s.world(&a.pose(s, time))),
-            _ => None,
-        };
-        let Some(hk) = hk else {
+        let (Some(a), Some(s)) = (anim, &self.skeleton) else {
             // Computed once in `Rig::new` (same as `flver.bind_pose()`).
             return self.bind.clone();
         };
+        let nb = s.bones.len();
+        let mut pose = veyveytool_arena::filled(arena, veyveytool_havok::Transform::IDENTITY, nb);
+        a.pose_into(s, time, &mut pose);
+        let mut hk = veyveytool_arena::filled(arena, Mat4::IDENTITY, nb);
+        s.world_into(&pose, &mut hk);
         // Bones the skeleton drives take its matrices; the rest follow their
         // FLVER parent with their own local transform.
         #[scratch]

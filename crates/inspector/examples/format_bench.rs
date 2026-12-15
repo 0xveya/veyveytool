@@ -203,11 +203,11 @@ fn main() -> anyhow::Result<()> {
                             let mut out = Vec::with_capacity(anim_fs.len());
                             let mut ck = 0u64;
                             for af in &anim_fs {
-                                if let Ok(h) = veyveytool_havok::parse(&af.data, None) {
-                                    if let Some(a) = h.animation {
-                                        ck = hash_mix(ck, a.frame_count() as u64);
-                                        out.push(a);
-                                    }
+                                if let Ok(h) = veyveytool_havok::parse(&af.data, None)
+                                    && let Some(a) = h.animation
+                                {
+                                    ck = hash_mix(ck, a.frame_count() as u64);
+                                    out.push(a);
                                 }
                             }
                             (out, ck)
@@ -251,53 +251,63 @@ fn main() -> anyhow::Result<()> {
                     .into_iter()
                     .find(|p| p.ends_with(".anibnd.dcx") && (p.contains("c3070") || p.contains("c2010")))
                     .or_else(|| src.list("/morpheme4/chr/").into_iter().find(|p| p.ends_with(".anibnd.dcx")));
-                if let Some(path) = ani_path {
-                    if let Ok(raw) = src.read(&path) {
-                        if let Ok(files) = bnd::read(&raw) {
-                            if let Some(nmb) = files.iter().find(|f| f.name.to_lowercase().ends_with(".nmb")) {
-                                let net = bench("morpheme::network (DS2 .nmb)", 2, 10, || {
-                                    let n = veyveytool_morpheme::network(&nmb.data).unwrap();
-                                    let ck = n.skeleton.bones.len() as u64;
-                                    (n, ck)
-                                });
-                                let nsas: Vec<_> = files.iter().filter(|f| f.name.to_lowercase().ends_with(".nsa")).take(30).collect();
-                                if !nsas.is_empty() {
-                                    bench(&format!("morpheme::animation x{} (DS2 .nsa)", nsas.len()), 1, 5, || {
-                                        let mut ck = 0u64;
-                                        for f in &nsas {
-                                            if let Ok(a) = veyveytool_morpheme::animation(&f.data, &net) {
-                                                let pose = a.pose(&net.skeleton, a.duration * 0.5);
-                                                ck = hash_mix(ck, a.frame_count() as u64);
-                                                ck = hash_mix(ck, pose[0].rotation.x.to_bits() as u64);
-                                            }
-                                        }
-                                        ((), ck)
-                                    });
+                if let Some(path) = ani_path
+                    && let Ok(raw) = src.read(&path)
+                    && let Ok(files) = bnd::read(&raw)
+                    && let Some(nmb) = files.iter().find(|f| f.name.to_lowercase().ends_with(".nmb"))
+                {
+                    let net = bench("morpheme::network (DS2 .nmb)", 2, 10, || {
+                        let n = veyveytool_morpheme::network(&nmb.data).unwrap();
+                        let ck = n.skeleton.bones.len() as u64;
+                        (n, ck)
+                    });
+                    let nsas: Vec<_> = files
+                        .iter()
+                        .filter(|f| f.name.to_lowercase().ends_with(".nsa"))
+                        .take(30)
+                        .collect();
+                    if !nsas.is_empty() {
+                        bench(
+                            &format!("morpheme::animation x{} (DS2 .nsa)", nsas.len()),
+                            1,
+                            5,
+                            || {
+                                let mut ck = 0u64;
+                                for f in &nsas {
+                                    if let Ok(a) = veyveytool_morpheme::animation(&f.data, &net) {
+                                        let pose = a.pose(&net.skeleton, a.duration * 0.5);
+                                        ck = hash_mix(ck, a.frame_count() as u64);
+                                        ck = hash_mix(ck, pose[0].rotation.x.to_bits() as u64);
+                                    }
                                 }
-                            }
-                        }
+                                ((), ck)
+                            },
+                        );
                     }
                 }
                 // ESD parse + functions
                 let esds = src.list("/ezstate/");
-                let esd_path = esds.iter().find(|p| p.contains("ai333000") || p.contains("ai307000") || p.ends_with(".esd")).cloned();
-                if let Some(path) = esd_path {
-                    if let Ok(raw) = src.read(&path) {
-                        let raw = dcx::decompress(&raw)?;
-                        let esd = bench("esd::parse (DS2)", 2, 10, || {
-                            let e = veyveytool_esd::parse(&raw).unwrap();
-                            let ck = e.groups.len() as u64;
-                            (e, ck)
-                        });
-                        bench("esd::functions (DS2)", 1, 5, || {
-                            let fns = veyveytool_esd::functions(&esd, &|id| id >= 1000);
-                            let mut ck = fns.len() as u64;
-                            for f in &fns {
-                                ck = hash_mix(ck, f.source().len() as u64);
-                            }
-                            (fns, ck)
-                        });
-                    }
+                let esd_path = esds
+                    .iter()
+                    .find(|p| p.contains("ai333000") || p.contains("ai307000") || p.ends_with(".esd"))
+                    .cloned();
+                if let Some(path) = esd_path
+                    && let Ok(raw) = src.read(&path)
+                {
+                    let raw = dcx::decompress(&raw)?;
+                    let esd = bench("esd::parse (DS2)", 2, 10, || {
+                        let e = veyveytool_esd::parse(&raw).unwrap();
+                        let ck = e.groups.len() as u64;
+                        (e, ck)
+                    });
+                    bench("esd::functions (DS2)", 1, 5, || {
+                        let fns = veyveytool_esd::functions(&esd, &|id| id >= 1000);
+                        let mut ck = fns.len() as u64;
+                        for f in &fns {
+                            ck = hash_mix(ck, f.source().len() as u64);
+                        }
+                        (fns, ck)
+                    });
                 }
             }
 
@@ -391,11 +401,11 @@ fn main() -> anyhow::Result<()> {
                             let mut out = Vec::with_capacity(anim_fs.len());
                             let mut ck = 0u64;
                             for af in &anim_fs {
-                                if let Ok(h) = veyveytool_havok::parse(&af.data, comp) {
-                                    if let Some(a) = h.animation {
-                                        ck = hash_mix(ck, a.frame_count() as u64);
-                                        out.push(a);
-                                    }
+                                if let Ok(h) = veyveytool_havok::parse(&af.data, comp)
+                                    && let Some(a) = h.animation
+                                {
+                                    ck = hash_mix(ck, a.frame_count() as u64);
+                                    out.push(a);
                                 }
                             }
                             (out, ck)

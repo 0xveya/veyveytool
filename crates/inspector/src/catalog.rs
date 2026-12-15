@@ -149,6 +149,9 @@ pub struct Catalog {
     /// Elden Ring material definition -> albedo texture (from MATBINs).
     #[cfg(feature = "viewer3d")]
     pub(crate) matbins: std::sync::OnceLock<std::collections::HashMap<String, String>>,
+    /// Elden Ring cached common-effects binder buffers + lazy FXR/TPF index.
+    #[cfg(feature = "viewer3d")]
+    pub(crate) common_effects: std::sync::OnceLock<crate::effects::CommonEffectsCache>,
 }
 
 impl Catalog {
@@ -160,20 +163,30 @@ impl Catalog {
 
     pub fn open_as(title: Title, dir: &Path) -> Result<Self> {
         let source = source::open(title, dir)?;
-        let (scripts, goals) = index_scripts(&*source);
-        let esd_models = source
-            .list("/ezstate/")
-            .iter()
-            .filter(|path| path.ends_with(".esd"))
-            .filter_map(|path| {
-                path.rsplit('/')
-                    .next()?
-                    .strip_prefix("ai")?
-                    .get(..4)?
-                    .parse()
-                    .ok()
-            })
-            .collect();
+        // Run script indexing, MSB placements, and ESD scanning in parallel.
+        let ((scripts, goals), ((placements, mut diagnostics), esd_models)) = rayon::join(
+            || index_scripts(&*source),
+            || {
+                rayon::join(
+                    || crate::encounters::placements(&*source, title),
+                    || {
+                        source
+                            .list("/ezstate/")
+                            .iter()
+                            .filter(|path| path.ends_with(".esd"))
+                            .filter_map(|path| {
+                                path.rsplit('/')
+                                    .next()?
+                                    .strip_prefix("ai")?
+                                    .get(..4)?
+                                    .parse()
+                                    .ok()
+                            })
+                            .collect()
+                    },
+                )
+            },
+        );
         let mut catalog = Self {
             title,
             dir: dir.to_path_buf(),
@@ -186,8 +199,9 @@ impl Catalog {
             params: Default::default(),
             #[cfg(feature = "viewer3d")]
             matbins: Default::default(),
+            #[cfg(feature = "viewer3d")]
+            common_effects: Default::default(),
         };
-        let (placements, mut diagnostics) = crate::encounters::placements(&*catalog.source, title);
         let params = catalog.params();
         if params.is_none()
             && matches!(
@@ -408,21 +422,25 @@ impl Catalog {
         if !self.source.exists(&path) {
             return Ok(None);
         }
-        let files = veyveytool_formats::bnd::read(&self.source.read(&path)?)?;
-        let mut best: Option<Tae> = None;
-        for file in files
-            .iter()
-            .filter(|f| f.name.to_lowercase().ends_with(".tae"))
-        {
-            let tae = veyveytool_tae::parse(&file.data)
-                .with_context(|| format!("parse {}", file.file_name()))?;
-            if best
-                .as_ref()
-                .is_none_or(|b| tae.animations.len() > b.animations.len())
-            {
-                best = Some(tae);
+        let raw = self.source.read(&path)?;
+        let best = veyveytool_formats::bnd::with_entries(&raw, |entries| {
+            let mut best: Option<Tae> = None;
+            for entry in entries {
+                if !entry.ends_with_ascii_ci(b".tae") {
+                    continue;
+                }
+                let data = entry.data_cow()?;
+                let tae = veyveytool_tae::parse(&data)
+                    .with_context(|| format!("parse {}", entry.name()))?;
+                if best
+                    .as_ref()
+                    .is_none_or(|b| tae.animations.len() > b.animations.len())
+                {
+                    best = Some(tae);
+                }
             }
-        }
+            Ok(best)
+        })?;
         Ok(best.map(|t| (t, path)))
     }
 }
@@ -506,51 +524,64 @@ fn goal_refs(script: &Script) -> Vec<String> {
 /// battle id -> (binder, file) for every `XXXXXX_battle.lua` in the game's
 /// script binders, and `GOAL_*` -> the file whose main chunk registers it.
 fn index_scripts(source: &dyn Source) -> (BTreeMap<u32, Located>, BTreeMap<String, Located>) {
-    let mut out = BTreeMap::new();
-    let mut goals = BTreeMap::new();
-    for binder in source.list("/script/") {
-        if !binder.contains(".luabnd") {
-            continue;
-        }
-        let Ok(files) = source
-            .read(&binder)
-            .and_then(|b| veyveytool_formats::bnd::read(&b))
-        else {
-            continue;
-        };
-        for file in files {
-            let name = file.file_name().to_owned();
-            if let Ok(chunk) = veyveytool_luadec::chunk::parse(&file.data) {
-                let strings: Vec<&str> = chunk
-                    .main
-                    .constants
-                    .iter()
-                    .filter_map(|c| match c {
-                        veyveytool_luadec::Constant::String(s) => Some(s.as_str()),
-                        _ => None,
-                    })
-                    .collect();
-                if strings
-                    .iter()
-                    .any(|s| s.starts_with("REGISTER_GOAL") || *s == "RegisterTableGoal")
-                {
-                    for goal in strings
-                        .iter()
-                        .filter(|s| s.starts_with("GOAL_") && !s.starts_with("GOAL_COMMON"))
+    use rayon::prelude::*;
+    let binders: Vec<String> = source
+        .list("/script/")
+        .into_iter()
+        .filter(|b| b.contains(".luabnd"))
+        .collect();
+
+    type BinderScripts = (Vec<(u32, Located)>, Vec<(String, Located)>);
+    let per_binder: Vec<BinderScripts> = binders
+        .into_par_iter()
+        .filter_map(|binder| {
+            let raw = source.read(&binder).ok()?;
+            let mut local_out = Vec::new();
+            let mut local_goals = Vec::new();
+            let _ = veyveytool_formats::bnd::with_entries(&raw, |entries| {
+                for entry in entries {
+                    let full_name = entry.name();
+                    let base = full_name.rsplit(['\\', '/']).next().unwrap_or(&full_name);
+                    let mut name_owned: Option<String> = None;
+                    if let Ok(data) = entry.data_cow()
+                        && (memchr::memmem::find(&data, b"REGISTER_GOAL").is_some()
+                            || memchr::memmem::find(&data, b"RegisterTableGoal").is_some())
+                        && let Ok(strings) = veyveytool_luadec::chunk::main_string_constants(&data)
+                        && strings
+                            .iter()
+                            .any(|s| s.starts_with("REGISTER_GOAL") || s == "RegisterTableGoal")
                     {
-                        goals
-                            .entry((*goal).to_owned())
-                            .or_insert((binder.clone(), name.clone()));
+                        let n = name_owned.get_or_insert_with(|| base.to_owned()).clone();
+                        for goal in strings
+                            .into_iter()
+                            .filter(|s| s.starts_with("GOAL_") && !s.starts_with("GOAL_COMMON"))
+                        {
+                            local_goals.push((goal, (binder.clone(), n.clone())));
+                        }
+                    }
+                    if let Some(id) = base
+                        .strip_suffix("_battle.lua")
+                        .or_else(|| base.strip_suffix("_battle.hks"))
+                        .and_then(|id| id.parse::<u32>().ok())
+                    {
+                        let n = name_owned.unwrap_or_else(|| base.to_owned());
+                        local_out.push((id, (binder.clone(), n)));
                     }
                 }
-            }
-            if let Some(id) = name
-                .strip_suffix("_battle.lua")
-                .or_else(|| name.strip_suffix("_battle.hks"))
-                .and_then(|id| id.parse::<u32>().ok())
-            {
-                out.entry(id).or_insert((binder.clone(), name));
-            }
+                Ok(())
+            });
+            Some((local_out, local_goals))
+        })
+        .collect();
+
+    let mut out = BTreeMap::new();
+    let mut goals = BTreeMap::new();
+    for (local_out, local_goals) in per_binder {
+        for (goal, loc) in local_goals {
+            goals.entry(goal).or_insert(loc);
+        }
+        for (id, loc) in local_out {
+            out.entry(id).or_insert(loc);
         }
     }
     (out, goals)
@@ -885,33 +916,51 @@ fn encounters(
         .filter_map(|path| model_of(&path, title))
         .filter(|chr| *chr >= 1000)
         .collect();
+    let mut npcs_by_chr: rustc_hash::FxHashMap<u32, Vec<crate::encounters::Placement>> =
+        Default::default();
+    if let Some(params) = params {
+        let div = if title == Title::EldenRing {
+            10_000
+        } else {
+            100
+        };
+        for npc in params.npcs() {
+            if npc.row >= 0
+                && let Some(think) = npc.think.filter(|t| *t > 0)
+            {
+                let chr = npc.row as u32 / div;
+                npcs_by_chr
+                    .entry(chr)
+                    .or_default()
+                    .push(crate::encounters::Placement {
+                        chr,
+                        npc: npc.row,
+                        think,
+                    });
+            }
+        }
+    }
     let mut enemies = Vec::new();
     for chr in models.iter().copied() {
+        let lo = crate::encounters::Placement {
+            chr,
+            npc: i32::MIN,
+            think: i32::MIN,
+        };
+        let hi = crate::encounters::Placement {
+            chr,
+            npc: i32::MAX,
+            think: i32::MAX,
+        };
         let mut bound: Vec<_> = placements
-            .iter()
-            .filter(|p| p.chr == chr && p.think > 0)
+            .range(lo..=hi)
+            .filter(|p| p.think > 0)
             .copied()
             .collect();
         if bound.is_empty()
-            && let Some(params) = params
+            && let Some(list) = npcs_by_chr.get(&chr)
         {
-            let div = if title == Title::EldenRing {
-                10_000
-            } else {
-                100
-            };
-            bound.extend(
-                params
-                    .npcs()
-                    .filter(|npc| npc.row >= 0 && npc.row as u32 / div == chr)
-                    .filter_map(|npc| {
-                        Some(crate::encounters::Placement {
-                            chr,
-                            npc: npc.row,
-                            think: npc.think.filter(|think| *think > 0)?,
-                        })
-                    }),
-            );
+            bound.extend_from_slice(list);
         }
         let base_names = names
             .get(&chr)
@@ -966,11 +1015,9 @@ fn encounters(
                     .into_iter()
                     .collect()
             } else {
-                scripts
-                    .keys()
-                    .copied()
-                    .filter(|id| id / 100 == chr)
-                    .collect()
+                let start = chr.saturating_mul(100);
+                let end = start.saturating_add(100);
+                scripts.range(start..end).map(|(&id, _)| id).collect()
             };
             // Aliases are independent rows even when no placement data is available.
             for name in if labels.is_empty() {

@@ -60,7 +60,7 @@ pub struct Model {
     pub params: Option<(std::sync::Arc<GameParams>, i32)>,
     pub source: String,
     files: BTreeMap<u64, AnimFile>,
-    compendiums: Vec<Vec<u8>>,
+    compendiums: Vec<veyveytool_havok::Compendium>,
     /// Dark Souls II: the morpheme rig its clips decode against.
     morpheme: Option<veyveytool_morpheme::Network>,
     pub notes: Vec<String>,
@@ -95,11 +95,8 @@ impl Model {
         if let Some(net) = &self.morpheme {
             return Ok(Some(veyveytool_morpheme::animation(&file.data, net)?));
         }
-        let comp = file
-            .compendium
-            .and_then(|c| self.compendiums.get(c))
-            .map(Vec::as_slice);
-        Ok(veyveytool_havok::parse(&file.data, comp)?.animation)
+        let comp = file.compendium.and_then(|c| self.compendiums.get(c));
+        Ok(veyveytool_havok::parse_with_compendium(&file.data, comp)?.animation)
     }
 
     /// What an animation event's behavior judge id invokes (attack hits).
@@ -153,24 +150,53 @@ impl Model {
     ) {
         let now = root_motion(animation, time).inverse();
         let length = animation.map_or(time, |a| a.duration).max(time);
-        // Poses are sampled at 30 fps and shared by every particle.
-        let poses: std::cell::RefCell<HashMap<(i16, i32), Vec<Mat4>>> = Default::default();
-        let at = |dmy: i16, clip: f32| -> Vec<Mat4> {
+        // Poses are sampled at 30 fps and shared by every particle; cache skeleton FK
+        // by frame so multiple dummy polys on the same frame never recompute bones_at.
+        let frame_bones: std::cell::RefCell<rustc_hash::FxHashMap<i32, (Mat4, Vec<Mat4>)>> =
+            Default::default();
+        let poses: std::cell::RefCell<rustc_hash::FxHashMap<(i16, i32), Vec<Mat4>>> =
+            Default::default();
+        let at_idx = |dmy: i16, clip: f32, k: usize| -> Mat4 {
             let frame = (clip.clamp(0.0, length) * 30.0).round() as i32;
-            poses
-                .borrow_mut()
-                .entry((dmy, frame))
-                .or_insert_with(|| {
+            let mut poses_map = poses.borrow_mut();
+            let list = poses_map.entry((dmy, frame)).or_insert_with(|| {
+                let mut fb = frame_bones.borrow_mut();
+                let (root, bones) = fb.entry(frame).or_insert_with(|| {
                     let t = frame as f32 / 30.0;
-                    let bones = self.rig.bones_at(animation, t);
-                    let root = now * root_motion(animation, t);
-                    self.rig
-                        .dummy_basis(&bones, dmy)
-                        .into_iter()
-                        .map(|m| root * m)
-                        .collect()
-                })
-                .clone()
+                    (
+                        now * root_motion(animation, t),
+                        self.rig.bones_at(animation, t),
+                    )
+                });
+                let r = *root;
+                self.rig
+                    .dummy_basis(bones, dmy)
+                    .into_iter()
+                    .map(|m| r * m)
+                    .collect()
+            });
+            list.get(k).copied().unwrap_or(Mat4::IDENTITY)
+        };
+        let count_at = |dmy: i16, clip: f32| -> usize {
+            let frame = (clip.clamp(0.0, length) * 30.0).round() as i32;
+            let mut poses_map = poses.borrow_mut();
+            let list = poses_map.entry((dmy, frame)).or_insert_with(|| {
+                let mut fb = frame_bones.borrow_mut();
+                let (root, bones) = fb.entry(frame).or_insert_with(|| {
+                    let t = frame as f32 / 30.0;
+                    (
+                        now * root_motion(animation, t),
+                        self.rig.bones_at(animation, t),
+                    )
+                });
+                let r = *root;
+                self.rig
+                    .dummy_basis(bones, dmy)
+                    .into_iter()
+                    .map(|m| r * m)
+                    .collect()
+            });
+            list.len()
         };
         for (n, e) in events
             .iter()
@@ -186,9 +212,9 @@ impl Model {
             if age > (e.end - e.start).max(0.0) + 6.0 {
                 continue;
             }
-            for k in 0..at(dmy, e.start).len().min(4) {
+            for k in 0..count_at(dmy, e.start).min(4) {
                 let start = e.start;
-                let place = |t: f32| at(dmy, start + t).get(k).copied().unwrap_or(Mat4::IDENTITY);
+                let place = |t: f32| at_idx(dmy, start + t, k);
                 effects.play(
                     id,
                     age,
@@ -559,25 +585,49 @@ fn fly(
 
 impl Catalog {
     /// Elden Ring's material definitions (`allmaterial*.matbinbnd.dcx`): matbin base
-    /// name -> albedo texture base name. Read once.
+    /// name -> albedo texture base name. Read once in parallel with zero-copy binder views.
     pub fn matbins(&self) -> &std::collections::HashMap<String, String> {
+        use rayon::prelude::*;
         self.matbins.get_or_init(|| {
-            let mut out = std::collections::HashMap::new();
-            let files = [
+            let paths = [
                 "/material/allmaterial.matbinbnd.dcx",
                 "/material/allmaterial_dlc01.matbinbnd.dcx",
                 "/material/allmaterial_dlc02.matbinbnd.dcx",
-            ]
-            .iter()
-            .filter_map(|p| self.source().read(p).and_then(binder).ok())
-            .flatten();
-            for f in files {
-                let name = f.file_name().to_lowercase();
-                let Some(base) = name.strip_suffix(".matbin") else {
-                    continue;
-                };
-                if let Some(albedo) = veyveytool_textures::matbin_albedo(&f.data) {
-                    out.insert(base.to_owned(), albedo);
+            ];
+            let batches: Vec<Vec<(String, String)>> = paths
+                .par_iter()
+                .filter_map(|p| {
+                    let raw = self.source().read(p).ok()?;
+                    let mut pairs = Vec::new();
+                    let _ = bnd::with_entries(&raw, |entries| {
+                        pairs.reserve(entries.len());
+                        for e in entries {
+                            if !e.ends_with_ascii_ci(b".matbin") {
+                                continue;
+                            }
+                            let Ok(bytes) = e.data_cow() else { continue };
+                            if let Some(albedo) = veyveytool_textures::matbin_albedo(&bytes) {
+                                let name = e.name();
+                                let base = name
+                                    .rsplit(['\\', '/'])
+                                    .next()
+                                    .unwrap_or(&name)
+                                    .to_lowercase();
+                                if let Some(stem) = base.strip_suffix(".matbin") {
+                                    pairs.push((stem.to_owned(), albedo));
+                                }
+                            }
+                        }
+                        Ok(())
+                    });
+                    Some(pairs)
+                })
+                .collect();
+            let total: usize = batches.iter().map(Vec::len).sum();
+            let mut out = std::collections::HashMap::with_capacity(total);
+            for batch in batches {
+                for (k, v) in batch {
+                    out.insert(k, v);
                 }
             }
             out
@@ -629,7 +679,7 @@ fn map_textures(src: &dyn crate::Source, wanted: &[String]) -> Vec<(String, Vec<
         let lower: Vec<u8> = header.iter().map(u8::to_ascii_lowercase).collect();
         if !needles
             .iter()
-            .any(|n| lower.windows(n.len()).any(|w| w == n.as_slice()))
+            .any(|n| memchr::memmem::find(&lower, n).is_some())
         {
             continue;
         }
@@ -637,28 +687,24 @@ fn map_textures(src: &dyn crate::Source, wanted: &[String]) -> Vec<(String, Vec<
         let Ok(body) = src.read(&body_path) else {
             continue;
         };
-        let Ok(files) = bnd::read_split(&header, &body) else {
-            continue;
-        };
-        for f in files {
-            let entry = f.name.to_lowercase();
-            if !wanted.iter().any(|w| entry.contains(w.as_str())) {
-                continue;
-            }
-            let data = if f.data.starts_with(b"DCX") {
-                veyveytool_formats::dcx::decompress(&f.data).unwrap_or_default()
-            } else {
-                f.data
-            };
-            if let Ok(list) = veyveytool_textures::tpf(&data) {
-                for (n, bytes) in list {
-                    let n = n.to_lowercase();
-                    if wanted.contains(&n) && !out.iter().any(|(k, _)| *k == n) {
-                        out.push((n, bytes));
+        let _ = bnd::with_split_entries(&header, &body, |entries| {
+            for e in entries {
+                let entry = e.name().to_lowercase();
+                if !wanted.iter().any(|w| entry.contains(w.as_str())) {
+                    continue;
+                }
+                let Ok(data) = e.data_cow() else { continue };
+                if let Ok(list) = veyveytool_textures::tpf(&data) {
+                    for (n, bytes) in list {
+                        let n = n.to_lowercase();
+                        if wanted.contains(&n) && !out.iter().any(|(k, _)| *k == n) {
+                            out.push((n, bytes));
+                        }
                     }
                 }
             }
-        }
+            Ok(())
+        });
     }
     out
 }
@@ -689,23 +735,51 @@ impl Catalog {
                 ],
             )
         };
-        let model_files = binder(
-            src.read(&flver_path)
-                .with_context(|| format!("read {flver_path}"))?,
-        )?;
-        let flver_data = model_files
-            .iter()
-            .find(|f| {
-                let n = f.name.to_lowercase();
-                (n.ends_with(".flver") || n.ends_with(".flv"))
-                    && veyveytool_viewport::Flver::is(&f.data)
-            })
-            .map(|f| f.data.clone())
-            .context("no FLVER in the model binder")?;
-        let flver = veyveytool_viewport::Flver::parse(&flver_data)?;
+        let model_raw = src
+            .read(&flver_path)
+            .with_context(|| format!("read {flver_path}"))?;
+        let (flver, mut packs) = bnd::with_entries(&model_raw, |entries| {
+            let mut flver = None;
+            let mut packs = Vec::new();
+            let mut chrtpfbhd: Option<Vec<u8>> = None;
+            for e in entries {
+                if flver.is_none()
+                    && (e.ends_with_ascii_ci(b".flver") || e.ends_with_ascii_ci(b".flv"))
+                {
+                    let data = e.data_cow()?;
+                    if veyveytool_viewport::Flver::is(&data) {
+                        flver = Some(veyveytool_viewport::Flver::parse(&data)?);
+                        continue;
+                    }
+                }
+                if e.ends_with_ascii_ci(b".chrtpfbhd") {
+                    chrtpfbhd = Some(e.data_vec()?);
+                } else {
+                    let n = e.name().to_lowercase();
+                    if n.contains(".tpf") {
+                        packs.push(e.data_vec()?);
+                    }
+                }
+            }
+            if let Some(header) = chrtpfbhd
+                && let Ok(body) = src.read(&format!("/chr/{name}.chrtpfbdt"))
+            {
+                let _ = bnd::with_split_entries(&header, &body, |split| {
+                    for e in split {
+                        if e.name().to_lowercase().contains(".tpf")
+                            && let Ok(bytes) = e.data_vec()
+                        {
+                            packs.push(bytes);
+                        }
+                    }
+                    Ok(())
+                });
+            }
+            let flver = flver.context("no FLVER in the model binder")?;
+            Ok((flver, packs))
+        })?;
         // Textures: packs in the model binder, then the first texture binder.
         let mut dds = std::collections::HashMap::new();
-        let mut packs = texture_packs(src, &name, &model_files);
         // Models that borrow another model's textures (DSR's Asylum Demon
         // uses c2239's): load that model's packs too.
         let mut borrowed: Vec<String> = Vec::new();
@@ -843,48 +917,92 @@ impl Catalog {
                 Err(e) => notes.push(format!("{path}: {e:#}")),
             }
         } else {
+            use rayon::prelude::*;
             let mut binders = vec![format!("/chr/{name}.anibnd.dcx")];
             binders.extend(
                 src.list(&format!("/chr/{name}_div"))
                     .into_iter()
                     .filter(|p| p.ends_with(".anibnd.dcx")),
             );
+            let existing: Vec<String> = binders.into_iter().filter(|p| src.exists(p)).collect();
+            struct AniBinderOut {
+                compendium: Option<veyveytool_havok::Compendium>,
+                skeleton: Option<Vec<u8>>,
+                anims: Vec<(u64, Vec<u8>)>,
+                note: Option<String>,
+            }
+            let parsed_binders: Vec<AniBinderOut> = existing
+                .into_par_iter()
+                .map(|path| {
+                    let raw = match src.read(&path) {
+                        Ok(r) => r,
+                        Err(e) => {
+                            return AniBinderOut {
+                                compendium: None,
+                                skeleton: None,
+                                anims: Vec::new(),
+                                note: Some(format!("{path}: {e:#}")),
+                            };
+                        }
+                    };
+                    let mut compendium = None;
+                    let mut skel_data = None;
+                    let mut anims = Vec::new();
+                    let res = bnd::with_entries(&raw, |entries| {
+                        for e in entries {
+                            if e.ends_with_ascii_ci(b".compendium") {
+                                if let Ok(data) = e.data_cow()
+                                    && let Ok(c) = veyveytool_havok::parse_compendium(&data)
+                                {
+                                    compendium = Some(c);
+                                }
+                            } else if e.ends_with_ascii_ci(b"skeleton.hkx") {
+                                if let Ok(data) = e.data_vec() {
+                                    skel_data = Some(data);
+                                }
+                            } else if e.ends_with_ascii_ci(b".hkx")
+                                && let Some(id) = animation_id(&e.name())
+                                && let Ok(data) = e.data_vec()
+                            {
+                                anims.push((id, data));
+                            }
+                        }
+                        Ok(())
+                    });
+                    AniBinderOut {
+                        compendium,
+                        skeleton: skel_data,
+                        anims,
+                        note: res.err().map(|e| format!("{path}: {e:#}")),
+                    }
+                })
+                .collect();
+
             let mut pending_skeleton = None;
-            for path in binders {
-                if !src.exists(&path) {
+            for b in parsed_binders {
+                if let Some(n) = b.note {
+                    notes.push(n);
                     continue;
                 }
-                let entries = match src.read(&path).and_then(binder) {
-                    Ok(e) => e,
-                    Err(e) => {
-                        notes.push(format!("{path}: {e:#}"));
-                        continue;
-                    }
-                };
-                let comp = entries
-                    .iter()
-                    .find(|f| f.name.to_lowercase().ends_with(".compendium"))
-                    .map(|f| {
-                        compendiums.push(f.data.clone());
-                        compendiums.len() - 1
+                let comp = b.compendium.map(|c| {
+                    compendiums.push(c);
+                    compendiums.len() - 1
+                });
+                if let Some(s) = b.skeleton {
+                    pending_skeleton = Some((s, comp));
+                }
+                for (id, data) in b.anims {
+                    files.entry(id).or_insert(AnimFile {
+                        data,
+                        compendium: comp,
                     });
-                for f in entries {
-                    let lower = f.name.to_lowercase();
-                    if lower.ends_with("skeleton.hkx") {
-                        pending_skeleton = Some((f.data, comp));
-                    } else if let Some(id) = animation_id(&lower) {
-                        files.entry(id).or_insert(AnimFile {
-                            data: f.data,
-                            compendium: comp,
-                        });
-                    }
                 }
             }
             if let Some((data, comp)) = pending_skeleton {
-                let comp_bytes = comp.and_then(|c| compendiums.get(c)).map(Vec::as_slice);
-                // Elden Ring's skeleton sits next to the first compendium.
-                let comp_bytes = comp_bytes.or(compendiums.first().map(Vec::as_slice));
-                match veyveytool_havok::parse(&data, comp_bytes) {
+                let comp_ref = comp
+                    .and_then(|c| compendiums.get(c))
+                    .or_else(|| compendiums.first());
+                match veyveytool_havok::parse_with_compendium(&data, comp_ref) {
                     Ok(h) => skeleton = h.skeleton,
                     Err(e) => notes.push(format!("Skeleton: {e:#}")),
                 }
@@ -894,12 +1012,14 @@ impl Catalog {
             }
         }
         let mut rig = Rig::new(flver, skeleton);
+        static EMPTY_HINTS: std::sync::OnceLock<HashMap<String, String>> =
+            std::sync::OnceLock::new();
         let hints = if self.title == Title::EldenRing {
-            self.matbins().clone()
+            self.matbins()
         } else {
-            Default::default()
+            EMPTY_HINTS.get_or_init(HashMap::new)
         };
-        if rig.attach_textures_with(&dds, &name, quality.max_size(), &hints) == 0 && !dds.is_empty()
+        if rig.attach_textures_with(&dds, &name, quality.max_size(), hints) == 0 && !dds.is_empty()
         {
             notes.push("No textures matched the model's materials.".into());
         }

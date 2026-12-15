@@ -9,7 +9,7 @@ use std::time::Instant;
 use sha2::{Digest, Sha256};
 pub use veyveytool_gpu::Frames;
 use veyveytool_inspector::model::{Animation, Camera, Model, Overlay, Renderer, root_motion};
-use veyveytool_inspector::{Catalog, Category, EnemyData, describe};
+use veyveytool_inspector::{Catalog, Category, EnemyData};
 
 /// Bump when rendering, framing, resolution or the background changes.
 pub const RENDERER_VERSION: u32 = 2;
@@ -52,7 +52,7 @@ pub fn representative(data: &EnemyData, animation: u64) -> Moment {
                 .and_then(|a| {
                     a.events
                         .iter()
-                        .filter(|e| describe(e, tae.flavor).1 == Category::Hitbox)
+                        .filter(|e| veyveytool_inspector::tae::category(e, tae.flavor) == Category::Hitbox)
                         .filter(|e| {
                             e.start.is_finite()
                                 && e.end.is_finite()

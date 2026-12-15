@@ -14,7 +14,23 @@ pub trait Source: Send + Sync {
 }
 
 pub fn normalize(path: &str) -> String {
-    let mut path = path.trim().to_lowercase().replace('\\', "/");
+    let trimmed = path.trim();
+    if trimmed.is_ascii() {
+        let needs_slash = !trimmed.starts_with('/') && !trimmed.starts_with('\\');
+        let mut out = String::with_capacity(trimmed.len() + usize::from(needs_slash));
+        if needs_slash {
+            out.push('/');
+        }
+        for b in trimmed.bytes() {
+            out.push(match b {
+                b'\\' => '/',
+                b'A'..=b'Z' => (b + 32) as char,
+                _ => b as char,
+            });
+        }
+        return out;
+    }
+    let mut path = trimmed.to_lowercase().replace('\\', "/");
     if !path.starts_with('/') {
         path.insert(0, '/');
     }
