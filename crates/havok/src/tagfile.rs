@@ -2,7 +2,11 @@
 //! Ring) and type compendiums (`TCM0`). Objects are read reflectively: every
 //! type carries its fields' names and offsets, so callers ask for fields by
 //! name. Layout knowledge follows SoulsAssetPipeline's Havoc reader (GPL-3.0).
+use crate::Transform;
 use anyhow::{Context, Result, bail, ensure};
+use glam::Vec4;
+use std::borrow::Cow;
+use veyveytool_arena::{ArenaVec, scratch_small};
 
 #[derive(Clone, Debug, Default)]
 pub struct Type {
@@ -12,7 +16,8 @@ pub struct Type {
     format: u64,
     sub: Option<usize>,
     size: u64,
-    fields: Vec<Field>,
+    fields_start: u32,
+    fields_len: u16,
 }
 
 #[derive(Clone, Debug)]
@@ -36,9 +41,53 @@ pub struct Obj {
     pub pos: usize,
 }
 
+#[derive(Clone, Debug, Default)]
+struct TypeTable {
+    types: Vec<Type>,
+    fields: Vec<Field>,
+}
+
+/// Parsed `TCM0` compendium types, reusable across all `.hkx` files that share
+/// the same compendium without reparsing or cloning type metadata.
+#[derive(Clone, Debug)]
+pub struct Compendium {
+    table: TypeTable,
+}
+
+impl Compendium {
+    pub fn parse(data: &[u8]) -> Result<Self> {
+        let root = section(data, 0)?;
+        ensure!(&root.tag == b"TCM0", "not a Havok compendium");
+        for s in SectionIter::new(data, &root) {
+            let s = s?;
+            if &s.tag == b"TYPE" {
+                return Ok(Self {
+                    table: read_type_table(data, &s)?,
+                });
+            }
+        }
+        bail!("compendium without types")
+    }
+}
+
+enum TypeStore<'a> {
+    Owned(TypeTable),
+    Borrowed(&'a TypeTable),
+}
+
+impl TypeStore<'_> {
+    #[inline]
+    fn table(&self) -> &TypeTable {
+        match self {
+            TypeStore::Owned(t) => t,
+            TypeStore::Borrowed(t) => t,
+        }
+    }
+}
+
 pub struct Tagfile<'a> {
     data: &'a [u8],
-    types: Vec<Type>,
+    types: TypeStore<'a>,
     items: Vec<Item>,
 }
 
@@ -57,32 +106,122 @@ struct Section {
     leaf: bool,
 }
 
+#[inline]
 fn section(data: &[u8], at: usize) -> Result<Section> {
     ensure!(at + 8 <= data.len(), "truncated tagfile section at {at:#x}");
-    let word = u32::from_be_bytes(data[at..at + 4].try_into()?);
+    let word = u32::from_be_bytes([data[at], data[at + 1], data[at + 2], data[at + 3]]);
     let len = (word & 0x3FFF_FFFF) as usize;
     ensure!(
         len >= 8 && at + len <= data.len(),
         "bad tagfile section length"
     );
     Ok(Section {
-        tag: data[at + 4..at + 8].try_into()?,
+        tag: [data[at + 4], data[at + 5], data[at + 6], data[at + 7]],
         start: at + 8,
         end: at + len,
         leaf: word & 0xC000_0000 != 0,
     })
 }
 
-fn children(data: &[u8], parent: &Section) -> Result<Vec<Section>> {
-    let mut out = Vec::new();
-    let mut at = parent.start;
-    while at < parent.end {
-        let s = section(data, at)?;
-        at = s.end;
-        out.push(s);
-    }
-    Ok(out)
+struct SectionIter<'a> {
+    data: &'a [u8],
+    at: usize,
+    end: usize,
 }
+
+impl<'a> SectionIter<'a> {
+    #[inline]
+    fn new(data: &'a [u8], parent: &Section) -> Self {
+        Self {
+            data,
+            at: parent.start,
+            end: parent.end,
+        }
+    }
+}
+
+impl Iterator for SectionIter<'_> {
+    type Item = Result<Section>;
+
+    #[inline]
+    fn next(&mut self) -> Option<Self::Item> {
+        if self.at >= self.end {
+            return None;
+        }
+        match section(self.data, self.at) {
+            Ok(s) => {
+                self.at = s.end;
+                Some(Ok(s))
+            }
+            Err(e) => {
+                self.at = self.end;
+                Some(Err(e))
+            }
+        }
+    }
+}
+
+/// Fast top-level `TCRF` probe without scanning payload bytes.
+pub(crate) fn has_tcrf_section(data: &[u8]) -> bool {
+    if let Ok(root) = section(data, 0)
+        && &root.tag == b"TAG0"
+    {
+        for s in SectionIter::new(data, &root) {
+            match s {
+                Ok(s) if &s.tag == b"TCRF" => return true,
+                Ok(_) => {}
+                Err(_) => break,
+            }
+        }
+        return false;
+    }
+    let limit = data.len().min(4096 + 3);
+    memchr::memmem::find(&data[..limit], b"TCRF").is_some()
+}
+
+/// 32-entry `(extra_bytes, mask)` lookup table indexed by `first >> 3` for Havok packed ints.
+/// Entry `0x1F` is handled separately because `first & 7 == 0` uses 5 extra bytes while
+/// `first & 7 != 0` reads 8 trailing bytes directly.
+const PACKED_TABLE: [(u8, u64); 32] = [
+    (0, 0x7F),
+    (0, 0x7F),
+    (0, 0x7F),
+    (0, 0x7F),
+    (0, 0x7F),
+    (0, 0x7F),
+    (0, 0x7F),
+    (0, 0x7F),
+    (0, 0x7F),
+    (0, 0x7F),
+    (0, 0x7F),
+    (0, 0x7F),
+    (0, 0x7F),
+    (0, 0x7F),
+    (0, 0x7F),
+    (0, 0x7F),
+    // 0x10..=0x17: 1 extra byte
+    (1, 0x3FFF),
+    (1, 0x3FFF),
+    (1, 0x3FFF),
+    (1, 0x3FFF),
+    (1, 0x3FFF),
+    (1, 0x3FFF),
+    (1, 0x3FFF),
+    (1, 0x3FFF),
+    // 0x18..=0x1B: 2 extra bytes
+    (2, 0x1F_FFFF),
+    (2, 0x1F_FFFF),
+    (2, 0x1F_FFFF),
+    (2, 0x1F_FFFF),
+    // 0x1C: 3 extra bytes
+    (3, 0x7FF_FFFF),
+    // 0x1D: 4 extra bytes
+    (4, 0x7FF_FFFF_FFFF),
+    // 0x1E: 7 extra bytes
+    (7, 0x7FF_FFFF_FFFF_FFFF),
+    // 0x1F: special-cased (5 or 8 extra bytes)
+    (5, 0xFF_FFFF_FFFF),
+];
 
 struct Cursor<'a> {
     data: &'a [u8],
@@ -90,167 +229,178 @@ struct Cursor<'a> {
 }
 
 impl Cursor<'_> {
+    #[inline(always)]
     fn u8(&mut self) -> Result<u8> {
         let b = *self.data.get(self.pos).context("truncated type section")?;
         self.pos += 1;
         Ok(b)
     }
 
+    #[inline(always)]
     fn packed(&mut self) -> Result<u64> {
-        let first = self.u8()? as u64;
-        if first & 0x80 == 0 {
-            return Ok(first);
-        }
-        let more = |c: &mut Self, n: usize, v: u64| -> Result<u64> {
-            let mut v = v;
-            for _ in 0..n {
-                v = (v << 8) | c.u8()? as u64;
-            }
-            Ok(v)
-        };
-        Ok(match first >> 3 {
-            0x10..=0x17 => more(self, 1, first)? & 0x3FFF,
-            0x18..=0x1B => more(self, 2, first)? & 0x1F_FFFF,
-            0x1C => more(self, 3, first)? & 0x7FF_FFFF,
-            0x1D => more(self, 4, first)? & 0x7FF_FFFF_FFFF,
-            0x1E => more(self, 7, first)? & 0x7FF_FFFF_FFFF_FFFF,
-            0x1F if first & 7 == 0 => more(self, 5, first)? & 0xFF_FFFF_FFFF,
-            0x1F => more(self, 8, 0)?,
-            _ => bail!("bad packed int {first:#x}"),
-        })
-    }
-
-    fn cstr(&mut self, end: usize) -> Result<String> {
         let start = self.pos;
-        while self.pos < end && self.data[self.pos] != 0 {
-            self.pos += 1;
+        let first = *self.data.get(start).context("truncated type section")?;
+        if first < 0x80 {
+            self.pos = start + 1;
+            return Ok(first as u64);
         }
-        let s = String::from_utf8_lossy(&self.data[start..self.pos]).into_owned();
-        self.pos += 1;
-        Ok(s)
+        let prefix = (first >> 3) as usize;
+        if prefix == 0x1F && (first & 7) != 0 {
+            let end = start + 9;
+            ensure!(end <= self.data.len(), "truncated type section");
+            // SAFETY: `start + 1..start + 9` is in bounds.
+            let raw = unsafe { *(self.data.as_ptr().add(start + 1) as *const [u8; 8]) };
+            self.pos = end;
+            return Ok(u64::from_be_bytes(raw));
+        }
+        let (extra, mask) = PACKED_TABLE[prefix];
+        let total = 1 + extra as usize;
+        let end = start + total;
+        ensure!(end <= self.data.len(), "truncated type section");
+        if start + 8 <= self.data.len() {
+            // SAFETY: `start..start + 8` is in bounds.
+            let raw = unsafe { *(self.data.as_ptr().add(start) as *const [u8; 8]) };
+            let val = u64::from_be_bytes(raw) >> (64 - total * 8);
+            self.pos = end;
+            return Ok(val & mask);
+        }
+        let mut v = first as u64;
+        for i in 1..total {
+            v = (v << 8) | self.data[start + i] as u64;
+        }
+        self.pos = end;
+        Ok(v & mask)
     }
 }
 
-fn read_types(data: &[u8], type_section: &Section) -> Result<Vec<Type>> {
-    let mut types: Vec<Type> = Vec::new();
-    let mut type_strings = Vec::new();
-    let mut field_strings = Vec::new();
-    for sub in children(data, type_section)? {
-        let mut c = Cursor {
-            data,
-            pos: sub.start,
-        };
-        let index = |v: u64| -> Option<usize> { (v as usize).checked_sub(1) };
-        match &sub.tag {
-            b"TSTR" | b"TST1" => {
-                while c.pos < sub.end {
-                    type_strings.push(c.cstr(sub.end)?);
+fn scan_cstrs<'a>(slice: &'a [u8], out: &mut ArenaVec<'_, Cow<'a, str>>) {
+    let mut start = 0usize;
+    for end in memchr::memchr_iter(0, slice) {
+        out.push(String::from_utf8_lossy(&slice[start..end]));
+        start = end + 1;
+    }
+    if start < slice.len() {
+        out.push(String::from_utf8_lossy(&slice[start..]));
+    }
+}
+
+fn read_type_table(data: &[u8], type_section: &Section) -> Result<TypeTable> {
+    scratch_small(|arena| {
+        let mut types: Vec<Type> = Vec::new();
+        let mut fields: Vec<Field> = Vec::new();
+        let mut type_strings: ArenaVec<Cow<'_, str>> = arena.vec();
+        let mut field_strings: ArenaVec<Cow<'_, str>> = arena.vec();
+        for sub in SectionIter::new(data, type_section) {
+            let sub = sub?;
+            let mut c = Cursor {
+                data,
+                pos: sub.start,
+            };
+            let index = |v: u64| -> Option<usize> { (v as usize).checked_sub(1) };
+            match &sub.tag {
+                b"TSTR" | b"TST1" => {
+                    scan_cstrs(&data[sub.start..sub.end], &mut type_strings);
                 }
-            }
-            b"FSTR" | b"FST1" => {
-                while c.pos < sub.end {
-                    field_strings.push(c.cstr(sub.end)?);
+                b"FSTR" | b"FST1" => {
+                    scan_cstrs(&data[sub.start..sub.end], &mut field_strings);
                 }
-            }
-            b"TNAM" | b"TNA1" => {
-                let count = c.packed()? as usize;
-                types = vec![Type::default(); count];
-                for ty in types.iter_mut() {
-                    ty.name = type_strings
-                        .get(c.packed()? as usize)
-                        .cloned()
-                        .unwrap_or_default();
-                    let mut templates = c.packed()?;
-                    if templates >= 0x40 {
-                        templates &= 0x3F;
-                    }
-                    for _ in 0..templates {
+                b"TNAM" | b"TNA1" => {
+                    let count = c.packed()? as usize;
+                    types = Vec::with_capacity(count);
+                    for _ in 0..count {
+                        let name_idx = c.packed()? as usize;
                         let name = type_strings
-                            .get(c.packed()? as usize)
-                            .cloned()
+                            .get(name_idx)
+                            .map(|s| s.as_ref().to_owned())
                             .unwrap_or_default();
-                        // `t…` parameters name a type, the rest are values.
-                        let _ = name;
-                        c.packed()?;
+                        let mut templates = c.packed()?;
+                        if templates >= 0x40 {
+                            templates &= 0x3F;
+                        }
+                        for _ in 0..templates {
+                            c.packed()?;
+                            c.packed()?;
+                        }
+                        types.push(Type {
+                            name,
+                            ..Type::default()
+                        });
                     }
                 }
-            }
-            b"TBOD" | b"TBDY" => {
-                while c.pos < sub.end {
-                    let Some(ti) = index(c.packed()?) else {
-                        continue;
-                    };
-                    let parent = index(c.packed()?);
-                    let flags = c.packed()?;
-                    let mut ty = types.get(ti).cloned().context("type index")?;
-                    ty.parent = parent;
-                    ty.flags = flags;
-                    if flags & HAS_FORMAT != 0 {
-                        ty.format = c.packed()?;
-                    }
-                    if flags & HAS_SUBTYPE != 0 {
-                        ty.sub = index(c.packed()?);
-                    }
-                    if flags & HAS_VERSION != 0 {
-                        c.packed()?;
-                    }
-                    if flags & HAS_SIZE != 0 {
-                        ty.size = c.packed()?;
-                        c.packed()?; // alignment
-                    }
-                    if flags & HAS_ABSTRACT != 0 {
-                        c.packed()?;
-                    }
-                    if flags & HAS_FIELDS != 0 {
-                        let mut b = c.u8()? as u64;
-                        if b == 0xC3 {
-                            b = c.u8()? as u64;
-                            if b == 0 {
-                                b = c.packed()?;
+                b"TBOD" | b"TBDY" => {
+                    while c.pos < sub.end {
+                        let Some(ti) = index(c.packed()?) else {
+                            continue;
+                        };
+                        let parent = index(c.packed()?);
+                        let flags = c.packed()?;
+                        let ty = types.get_mut(ti).context("type index")?;
+                        ty.parent = parent;
+                        ty.flags = flags;
+                        if flags & HAS_FORMAT != 0 {
+                            ty.format = c.packed()?;
+                        }
+                        if flags & HAS_SUBTYPE != 0 {
+                            ty.sub = index(c.packed()?);
+                        }
+                        if flags & HAS_VERSION != 0 {
+                            c.packed()?;
+                        }
+                        if flags & HAS_SIZE != 0 {
+                            ty.size = c.packed()?;
+                            c.packed()?; // alignment
+                        }
+                        if flags & HAS_ABSTRACT != 0 {
+                            c.packed()?;
+                        }
+                        if flags & HAS_FIELDS != 0 {
+                            let mut b = c.u8()? as u64;
+                            if b == 0xC3 {
+                                b = c.u8()? as u64;
+                                if b == 0 {
+                                    b = c.packed()?;
+                                }
+                            }
+                            let count = (b & 0x3F) as usize;
+                            let f_start = fields.len();
+                            fields.reserve(count);
+                            for _ in 0..count {
+                                let name_idx = c.packed()? as usize;
+                                let name = field_strings
+                                    .get(name_idx)
+                                    .map(|s| s.as_ref().to_owned())
+                                    .unwrap_or_default();
+                                c.packed()?; // field flags
+                                let offset = c.packed()? as usize;
+                                let fty = index(c.packed()?);
+                                fields.push(Field {
+                                    name,
+                                    offset,
+                                    ty: fty,
+                                });
+                            }
+                            ty.fields_start = f_start as u32;
+                            ty.fields_len = (fields.len() - f_start) as u16;
+                        }
+                        if flags & HAS_INTERFACES != 0 {
+                            let n = c.packed()?;
+                            for _ in 0..n {
+                                c.packed()?;
+                                c.packed()?;
                             }
                         }
-                        let count = b & 0x3F;
-                        for _ in 0..count {
-                            let name = field_strings
-                                .get(c.packed()? as usize)
-                                .cloned()
-                                .unwrap_or_default();
-                            c.packed()?; // field flags
-                            let offset = c.packed()? as usize;
-                            let fty = index(c.packed()?);
-                            ty.fields.push(Field {
-                                name,
-                                offset,
-                                ty: fty,
-                            });
-                        }
                     }
-                    if flags & HAS_INTERFACES != 0 {
-                        let n = c.packed()?;
-                        for _ in 0..n {
-                            c.packed()?;
-                            c.packed()?;
-                        }
-                    }
-                    types[ti] = ty;
                 }
+                _ => {}
             }
-            _ => {}
         }
-    }
-    Ok(types)
+        Ok(TypeTable { types, fields })
+    })
 }
 
 /// Types of a `TCM0` compendium (Elden Ring keeps them out of each `.hkx`).
 pub fn compendium_types(data: &[u8]) -> Result<Vec<Type>> {
-    let root = section(data, 0)?;
-    ensure!(&root.tag == b"TCM0", "not a Havok compendium");
-    for s in children(data, &root)? {
-        if &s.tag == b"TYPE" {
-            return read_types(data, &s);
-        }
-    }
-    bail!("compendium without types")
+    Ok(Compendium::parse(data)?.table.types)
 }
 
 impl<'a> Tagfile<'a> {
@@ -259,22 +409,46 @@ impl<'a> Tagfile<'a> {
     }
 
     pub fn parse(data: &'a [u8], compendium: Option<&[u8]>) -> Result<Self> {
+        let owned_comp = match compendium {
+            Some(c) => Some(Compendium::parse(c)?.table),
+            None => None,
+        };
+        Self::parse_inner(
+            data,
+            match owned_comp {
+                Some(t) => TypeStore::Owned(t),
+                None => TypeStore::Owned(TypeTable::default()),
+            },
+        )
+    }
+
+    /// Parse a tagfile borrowing a pre-parsed [`Compendium`] without cloning or reparsing types.
+    pub fn parse_with_compendium(
+        data: &'a [u8],
+        compendium: Option<&'a Compendium>,
+    ) -> Result<Self> {
+        let initial = match compendium {
+            Some(c) => TypeStore::Borrowed(&c.table),
+            None => TypeStore::Owned(TypeTable::default()),
+        };
+        Self::parse_inner(data, initial)
+    }
+
+    fn parse_inner(data: &'a [u8], mut types: TypeStore<'a>) -> Result<Self> {
         let root = section(data, 0)?;
         ensure!(&root.tag == b"TAG0", "not a Havok tagfile");
-        let mut types = match compendium {
-            Some(c) => compendium_types(c)?,
-            None => Vec::new(),
-        };
         let mut data_start = 0;
         let mut item_section = None;
         let mut needs_compendium = false;
-        for s in children(data, &root)? {
+        for s in SectionIter::new(data, &root) {
+            let s = s?;
             match &s.tag {
                 b"DATA" => data_start = s.start,
-                b"TYPE" => types = read_types(data, &s)?,
+                b"TYPE" => types = TypeStore::Owned(read_type_table(data, &s)?),
                 b"TCRF" => needs_compendium = true,
                 b"INDX" if !s.leaf => {
-                    for sub in children(data, &s)? {
+                    for sub in SectionIter::new(data, &s) {
+                        let sub = sub?;
                         if &sub.tag == b"ITEM" {
                             item_section = Some((sub.start, sub.end));
                         }
@@ -284,40 +458,55 @@ impl<'a> Tagfile<'a> {
             }
         }
         ensure!(
-            !(needs_compendium && types.is_empty()),
+            !(needs_compendium && types.table().types.is_empty()),
             "this tagfile needs its .compendium"
         );
         let (start, end) = item_section.context("tagfile without items")?;
-        let mut items = Vec::new();
-        let mut at = start;
-        while at + 12 <= end {
-            let word = u32::from_le_bytes(data[at..at + 4].try_into()?);
-            let pos = u32::from_le_bytes(data[at + 4..at + 8].try_into()?) as usize;
-            let count = u32::from_le_bytes(data[at + 8..at + 12].try_into()?) as usize;
+        let chunks = data[start..end].as_chunks::<12>().0;
+        let mut items = Vec::with_capacity(chunks.len());
+        for chunk in chunks {
+            let word = u32::from_le_bytes([chunk[0], chunk[1], chunk[2], chunk[3]]);
+            let pos = u32::from_le_bytes([chunk[4], chunk[5], chunk[6], chunk[7]]) as usize;
+            let count = u32::from_le_bytes([chunk[8], chunk[9], chunk[10], chunk[11]]) as usize;
             let ti = (word & 0xFF_FFFF) as usize;
             items.push(Item {
                 ty: ti.checked_sub(1),
                 pos: data_start + pos,
                 count,
             });
-            at += 12;
         }
         Ok(Self { data, types, items })
     }
 
-    pub fn ty(&self, i: usize) -> &Type {
-        &self.types[i]
+    #[inline]
+    fn type_table(&self) -> &TypeTable {
+        self.types.table()
     }
 
+    #[inline]
+    pub fn ty(&self, i: usize) -> &Type {
+        &self.type_table().types[i]
+    }
+
+    #[inline]
     fn parent(&self, t: usize) -> Option<usize> {
-        self.types[t].parent.filter(|p| *p != t)
+        self.type_table().types[t].parent.filter(|p| *p != t)
+    }
+
+    #[inline]
+    fn fields_of(&self, t: usize) -> &[Field] {
+        let table = self.type_table();
+        let ty = &table.types[t];
+        let start = ty.fields_start as usize;
+        &table.fields[start..start + ty.fields_len as usize]
     }
 
     pub fn format(&self, t: usize) -> u64 {
+        let types = &self.type_table().types;
         let mut t = t;
         for _ in 0..64 {
-            if self.types[t].flags & HAS_FORMAT != 0 {
-                return self.types[t].format;
+            if types[t].flags & HAS_FORMAT != 0 {
+                return types[t].format;
             }
             match self.parent(t) {
                 Some(p) => t = p,
@@ -328,10 +517,11 @@ impl<'a> Tagfile<'a> {
     }
 
     pub fn size(&self, t: usize) -> usize {
+        let types = &self.type_table().types;
         let mut t = t;
         for _ in 0..64 {
-            if self.types[t].flags & HAS_SIZE != 0 {
-                return self.types[t].size as usize;
+            if types[t].flags & HAS_SIZE != 0 {
+                return types[t].size as usize;
             }
             match self.parent(t) {
                 Some(p) => t = p,
@@ -343,10 +533,11 @@ impl<'a> Tagfile<'a> {
 
     /// `name` is the type or one of its ancestors.
     pub fn is_a(&self, t: usize, name: &str) -> bool {
+        let types = &self.type_table().types;
         let mut t = Some(t);
         for _ in 0..64 {
             match t {
-                Some(i) if self.types[i].name == name => return true,
+                Some(i) if types[i].name == name => return true,
                 Some(i) => t = self.parent(i),
                 None => return false,
             }
@@ -354,33 +545,129 @@ impl<'a> Tagfile<'a> {
         false
     }
 
-    pub fn field(&self, obj: Obj, name: &str) -> Option<(Option<usize>, usize)> {
-        let mut t = Some(obj.ty);
+    /// Resolve a field's `(field_type, relative_offset)` on type `ty` once.
+    pub fn field_offset(&self, ty: usize, name: &str) -> Option<(Option<usize>, usize)> {
+        let mut t = Some(ty);
         for _ in 0..64 {
             let i = t?;
-            if let Some(f) = self.types[i].fields.iter().find(|f| f.name == name) {
-                return Some((f.ty, obj.pos + f.offset));
+            if let Some(f) = self.fields_of(i).iter().find(|f| f.name == name) {
+                return Some((f.ty, f.offset));
             }
             t = self.parent(i);
         }
         None
     }
 
-    pub fn bytes(&self, pos: usize, n: usize) -> Option<&'a [u8]> {
-        self.data.get(pos..pos + n)
+    pub fn field(&self, obj: Obj, name: &str) -> Option<(Option<usize>, usize)> {
+        let (fty, off) = self.field_offset(obj.ty, name)?;
+        Some((fty, obj.pos + off))
     }
 
+    #[inline]
+    pub fn bytes(&self, pos: usize, n: usize) -> Option<&'a [u8]> {
+        self.data.get(pos..pos.checked_add(n)?)
+    }
+
+    #[inline]
     pub fn u32_at(&self, pos: usize) -> Option<u32> {
-        Some(u32::from_le_bytes(self.bytes(pos, 4)?.try_into().ok()?))
+        let b = self.bytes(pos, 4)?;
+        Some(u32::from_le_bytes([b[0], b[1], b[2], b[3]]))
     }
+    #[inline]
     pub fn i16_at(&self, pos: usize) -> Option<i16> {
-        Some(i16::from_le_bytes(self.bytes(pos, 2)?.try_into().ok()?))
+        let b = self.bytes(pos, 2)?;
+        Some(i16::from_le_bytes([b[0], b[1]]))
     }
+    #[inline]
     pub fn f32_at(&self, pos: usize) -> Option<f32> {
-        Some(f32::from_le_bytes(self.bytes(pos, 4)?.try_into().ok()?))
+        let b = self.bytes(pos, 4)?;
+        Some(f32::from_le_bytes([b[0], b[1], b[2], b[3]]))
     }
     pub fn floats_at(&self, pos: usize, n: usize) -> Option<Vec<f32>> {
-        (0..n).map(|i| self.f32_at(pos + i * 4)).collect()
+        let raw = self.bytes(pos, n.checked_mul(4)?)?;
+        Some(
+            raw.as_chunks::<4>()
+                .0
+                .iter()
+                .map(|c| f32::from_le_bytes(*c))
+                .collect(),
+        )
+    }
+
+    #[inline]
+    pub fn vec4_at(&self, pos: usize) -> Option<Vec4> {
+        let b = self.bytes(pos, 16)?;
+        Some(Vec4::new(
+            f32::from_le_bytes([b[0], b[1], b[2], b[3]]),
+            f32::from_le_bytes([b[4], b[5], b[6], b[7]]),
+            f32::from_le_bytes([b[8], b[9], b[10], b[11]]),
+            f32::from_le_bytes([b[12], b[13], b[14], b[15]]),
+        ))
+    }
+
+    #[inline]
+    pub fn transform_at(&self, pos: usize) -> Option<Transform> {
+        let b: &[u8; 48] = self.bytes(pos, 48)?.try_into().ok()?;
+        Some(Transform::from_bytes_le(b))
+    }
+
+    pub fn transforms_at(&self, pos: usize, count: usize) -> Vec<Transform> {
+        let Some(avail) = self.data.len().checked_sub(pos) else {
+            return Vec::new();
+        };
+        let n = count.min(avail / 48);
+        let raw = &self.data[pos..pos + n * 48];
+        raw.as_chunks::<48>()
+            .0
+            .iter()
+            .map(Transform::from_bytes_le)
+            .collect()
+    }
+
+    pub fn vec4s_at(&self, pos: usize, count: usize) -> Vec<Vec4> {
+        let Some(avail) = self.data.len().checked_sub(pos) else {
+            return Vec::new();
+        };
+        let n = count.min(avail / 16);
+        let raw = &self.data[pos..pos + n * 16];
+        raw.as_chunks::<16>()
+            .0
+            .iter()
+            .map(|b| {
+                Vec4::new(
+                    f32::from_le_bytes([b[0], b[1], b[2], b[3]]),
+                    f32::from_le_bytes([b[4], b[5], b[6], b[7]]),
+                    f32::from_le_bytes([b[8], b[9], b[10], b[11]]),
+                    f32::from_le_bytes([b[12], b[13], b[14], b[15]]),
+                )
+            })
+            .collect()
+    }
+
+    pub fn i16s_at(&self, pos: usize, count: usize) -> Vec<i16> {
+        let Some(avail) = self.data.len().checked_sub(pos) else {
+            return Vec::new();
+        };
+        let n = count.min(avail / 2);
+        let raw = &self.data[pos..pos + n * 2];
+        raw.as_chunks::<2>()
+            .0
+            .iter()
+            .map(|b| i16::from_le_bytes(*b))
+            .collect()
+    }
+
+    pub fn u32s_at(&self, pos: usize, count: usize) -> Vec<u32> {
+        let Some(avail) = self.data.len().checked_sub(pos) else {
+            return Vec::new();
+        };
+        let n = count.min(avail / 4);
+        let raw = &self.data[pos..pos + n * 4];
+        raw.as_chunks::<4>()
+            .0
+            .iter()
+            .map(|b| u32::from_le_bytes(*b))
+            .collect()
     }
 
     pub fn u32(&self, obj: Obj, name: &str) -> Option<u32> {
@@ -394,6 +681,7 @@ impl<'a> Tagfile<'a> {
         Some(self.field(obj, name)?.1)
     }
 
+    #[inline]
     fn item_ref(&self, pos: usize) -> Option<Item> {
         let i = self.u32_at(pos)? as usize;
         if i == 0 {
@@ -429,11 +717,28 @@ impl<'a> Tagfile<'a> {
         })
     }
 
-    pub fn string(&self, obj: Obj, name: &str) -> Option<String> {
-        let item = self.array(obj, name)?;
+    /// Read a string field directly at its pre-resolved field position `pos`.
+    #[inline]
+    pub fn string_at(&self, pos: usize) -> Option<String> {
+        let item = self.item_ref(pos)?;
         let bytes = self.bytes(item.pos, item.count)?;
-        let end = bytes.iter().position(|b| *b == 0).unwrap_or(bytes.len());
+        let end = memchr::memchr(0, bytes).unwrap_or(bytes.len());
         Some(String::from_utf8_lossy(&bytes[..end]).into_owned())
+    }
+
+    pub fn string(&self, obj: Obj, name: &str) -> Option<String> {
+        self.string_at(self.field(obj, name)?.1)
+    }
+
+    /// First object whose type (or an ancestor) is `name`, without allocating.
+    pub fn first_object(&self, name: &str) -> Option<Obj> {
+        for item in &self.items {
+            let Some(ty) = item.ty else { continue };
+            if item.count > 0 && self.is_a(ty, name) {
+                return Some(Obj { ty, pos: item.pos });
+            }
+        }
+        None
     }
 
     /// Objects whose type (or an ancestor) is `name`.
@@ -446,5 +751,66 @@ impl<'a> Tagfile<'a> {
             }
         }
         out
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn packed_reference(data: &[u8]) -> Result<(u64, usize)> {
+        let mut pos = 0usize;
+        let mut next = || -> Result<u8> {
+            let b = *data.get(pos).context("eof")?;
+            pos += 1;
+            Ok(b)
+        };
+        let first = next()? as u64;
+        if first & 0x80 == 0 {
+            return Ok((first, pos));
+        }
+        let mut more = |n: usize, mut v: u64| -> Result<u64> {
+            for _ in 0..n {
+                v = (v << 8) | next()? as u64;
+            }
+            Ok(v)
+        };
+        let val = match first >> 3 {
+            0x10..=0x17 => more(1, first)? & 0x3FFF,
+            0x18..=0x1B => more(2, first)? & 0x1F_FFFF,
+            0x1C => more(3, first)? & 0x7FF_FFFF,
+            0x1D => more(4, first)? & 0x7FF_FFFF_FFFF,
+            0x1E => more(7, first)? & 0x7FF_FFFF_FFFF_FFFF,
+            0x1F if first & 7 == 0 => more(5, first)? & 0xFF_FFFF_FFFF,
+            0x1F => more(8, 0)?,
+            _ => bail!("bad"),
+        };
+        Ok((val, pos))
+    }
+
+    #[test]
+    fn packed_fast_matches_reference_all_prefixes() {
+        let payload = [0x12u8, 0x34, 0x56, 0x78, 0x9A, 0xBC, 0xDE, 0xF0, 0x11, 0x22];
+        for first in 0..=255u8 {
+            // Test both with full 8+ bytes remaining (fast path) and exact minimal length (tail path).
+            let mut full = vec![first];
+            full.extend_from_slice(&payload);
+            let (ref_val, ref_len) = packed_reference(&full).unwrap();
+
+            let mut c_full = Cursor {
+                data: &full,
+                pos: 0,
+            };
+            assert_eq!(c_full.packed().unwrap(), ref_val, "first={first:#x} full");
+            assert_eq!(c_full.pos, ref_len, "first={first:#x} full len");
+
+            let exact = &full[..ref_len];
+            let mut c_exact = Cursor {
+                data: exact,
+                pos: 0,
+            };
+            assert_eq!(c_exact.packed().unwrap(), ref_val, "first={first:#x} exact");
+            assert_eq!(c_exact.pos, ref_len, "first={first:#x} exact len");
+        }
     }
 }

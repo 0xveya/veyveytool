@@ -13,9 +13,11 @@ pub mod tagfile;
 
 use anyhow::{Context, Result, bail};
 pub use glam::{Mat4, Quat, Vec3, Vec4};
-use packfile::Packfile;
+use packfile::{Packfile, PackfileView};
 pub use spline::SplineAnimation;
+pub use tagfile::Compendium;
 use tagfile::{Obj, Tagfile};
+use veyveytool_arena::{scratch_frame, scratch_small};
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Transform {
@@ -31,28 +33,36 @@ impl Transform {
         scale: Vec3::ONE,
     };
 
+    #[inline]
     pub fn matrix(&self) -> Mat4 {
         Mat4::from_scale_rotation_translation(self.scale, self.rotation, self.translation)
     }
 
-    fn from_floats(f: &[f32]) -> Self {
-        let q = Quat::from_xyzw(f[4], f[5], f[6], f[7]);
+    #[inline]
+    pub(crate) fn from_bytes_le(b: &[u8; 48]) -> Self {
+        let f = |i: usize| {
+            let off = i * 4;
+            f32::from_le_bytes([b[off], b[off + 1], b[off + 2], b[off + 3]])
+        };
+        let q = Quat::from_xyzw(f(4), f(5), f(6), f(7));
         Self {
-            translation: Vec3::new(f[0], f[1], f[2]),
+            translation: Vec3::new(f(0), f(1), f(2)),
             rotation: if q.length_squared() > 1e-8 {
                 q.normalize()
             } else {
                 Quat::IDENTITY
             },
-            scale: Vec3::new(f[8], f[9], f[10]),
+            scale: Vec3::new(f(8), f(9), f(10)),
         }
     }
 
+    #[inline]
     pub fn lerp(&self, other: &Self, t: f32) -> Self {
-        let mut b = other.rotation;
-        if self.rotation.dot(b) < 0.0 {
-            b = -b;
-        }
+        let b = if self.rotation.dot(other.rotation) < 0.0 {
+            -other.rotation
+        } else {
+            other.rotation
+        };
         Self {
             translation: self.translation.lerp(other.translation, t),
             rotation: self.rotation.lerp(b, t).normalize(),
@@ -125,6 +135,7 @@ impl Animation {
         }
     }
 
+    #[inline]
     fn bone_of(&self, track: usize) -> Option<usize> {
         if self.track_to_bone.is_empty() {
             Some(track)
@@ -133,24 +144,30 @@ impl Animation {
         }
     }
 
-    /// Local bone transforms of `skeleton` at `time` seconds; bones without a
-    /// track keep their reference pose.
-    pub fn pose(&self, skeleton: &Skeleton, time: f32) -> Vec<Transform> {
-        let mut pose: Vec<Transform> = skeleton.bones.iter().map(|b| b.reference).collect();
+    /// Writes local bone transforms of `skeleton` at `time` seconds into `out`
+    /// without allocating. Bones without a track keep their reference pose.
+    pub fn pose_into(&self, skeleton: &Skeleton, time: f32, out: &mut [Transform]) {
+        let count = skeleton.bones.len().min(out.len());
+        let out = &mut out[..count];
+        for (dst, bone) in out.iter_mut().zip(&skeleton.bones) {
+            *dst = bone.reference;
+        }
         let frame_time = if self.frame_duration > 0.0 {
             self.frame_duration
         } else {
             self.duration / self.frame_count().saturating_sub(1).max(1) as f32
         };
         let frame = time.max(0.0) / frame_time.max(1e-6);
-        let reference = |track: usize| {
-            self.bone_of(track)
-                .and_then(|b| skeleton.bones.get(b))
-                .map(|b| b.reference)
-                .unwrap_or(Transform::IDENTITY)
-        };
-        let tracks = match &self.tracks {
-            Tracks::Spline(s) => s.sample(frame, &reference),
+        match &self.tracks {
+            Tracks::Spline(s) => {
+                s.sample_into_impl(
+                    frame,
+                    out,
+                    &self.track_to_bone,
+                    &skeleton.bones,
+                    self.additive,
+                );
+            }
             Tracks::Interleaved { frames, transforms } => {
                 let n = self.track_count.max(1);
                 let last = frames.saturating_sub(1);
@@ -158,42 +175,57 @@ impl Animation {
                 let a = (f as usize).min(last);
                 let b = (a + 1).min(last);
                 let t = f - a as f32;
-                (0..n)
-                    .map(|i| {
-                        let ta = transforms
-                            .get(a * n + i)
-                            .copied()
-                            .unwrap_or(Transform::IDENTITY);
-                        let tb = transforms.get(b * n + i).copied().unwrap_or(ta);
+                let row_a = a * n;
+                let row_b = b * n;
+                let additive = self.additive;
+                for track in 0..n {
+                    let Some(bone) = self.bone_of(track) else {
+                        continue;
+                    };
+                    let Some(slot) = out.get_mut(bone) else {
+                        continue;
+                    };
+                    let ta = transforms
+                        .get(row_a + track)
+                        .copied()
+                        .unwrap_or(Transform::IDENTITY);
+                    let tb = transforms.get(row_b + track).copied().unwrap_or(ta);
+                    let sampled = if a == b || t == 0.0 {
+                        ta
+                    } else {
                         ta.lerp(&tb, t)
-                    })
-                    .collect()
-            }
-        };
-        for (track, t) in tracks.into_iter().enumerate() {
-            if let Some(slot) = self.bone_of(track).and_then(|b| pose.get_mut(b)) {
-                *slot = if self.additive {
-                    Transform {
-                        translation: slot.translation + t.translation,
-                        rotation: (slot.rotation * t.rotation).normalize(),
-                        scale: slot.scale * t.scale,
-                    }
-                } else {
-                    t
-                };
+                    };
+                    *slot = if additive {
+                        Transform {
+                            translation: slot.translation + sampled.translation,
+                            rotation: (slot.rotation * sampled.rotation).normalize(),
+                            scale: slot.scale * sampled.scale,
+                        }
+                    } else {
+                        sampled
+                    };
+                }
             }
         }
-        pose
+    }
+
+    /// Local bone transforms of `skeleton` at `time` seconds; bones without a
+    /// track keep their reference pose.
+    pub fn pose(&self, skeleton: &Skeleton, time: f32) -> Vec<Transform> {
+        let mut out = vec![Transform::IDENTITY; skeleton.bones.len()];
+        self.pose_into(skeleton, time, &mut out);
+        out
     }
 }
 
 impl Skeleton {
-    /// Model-space matrices of a local pose.
-    /// World transforms for a local pose. Parents may come after their children.
-    /// A bone whose parent is itself or outside the skeleton is a root, and so is
-    /// every bone on a parent loop; bones hanging off a loop chain to it normally.
-    pub fn world(&self, pose: &[Transform]) -> Vec<Mat4> {
-        let n = self.bones.len();
+    /// Model-space matrices of a local pose written directly into `out` (zero
+    /// global allocations). Parents may come after their children. A bone whose
+    /// parent is itself or outside the skeleton is a root, and so is every bone
+    /// on a parent loop; bones hanging off a loop chain to it normally.
+    pub fn world_into(&self, pose: &[Transform], out: &mut [Mat4]) {
+        let n = self.bones.len().min(out.len());
+        let out = &mut out[..n];
         let local = |i: usize| pose.get(i).unwrap_or(&self.bones[i].reference).matrix();
         let parent = |i: usize| {
             usize::try_from(self.bones[i].parent)
@@ -202,53 +234,62 @@ impl Skeleton {
         };
         // Fast path: every parent precedes its child (the usual Havok order).
         if (0..n).all(|i| parent(i).is_none_or(|p| p < i)) {
-            let mut out: Vec<Mat4> = Vec::with_capacity(n);
             for i in 0..n {
-                let m = match parent(i) {
+                out[i] = match parent(i) {
                     Some(p) => out[p] * local(i),
                     None => local(i),
                 };
-                out.push(m);
             }
-            return out;
+            return;
         }
-        let mut out: Vec<Option<Mat4>> = vec![None; n];
-        let mut chain = Vec::new();
-        // Position of each bone in the current walk (usize::MAX when not on it),
-        // so loop detection stays linear.
-        let mut on_chain = vec![usize::MAX; n];
-        for start in 0..n {
-            // Walk up to a resolved ancestor or a root, then resolve back down.
-            let mut at = Some(start);
-            while let Some(i) = at {
-                if out[i].is_some() {
-                    break;
+        scratch_frame(|arena| {
+            let resolved = arena.alloc_slice_zeroed::<u8>(n);
+            let mut chain = arena.vec_with_capacity::<usize>(n.min(64));
+            let on_chain = arena.alloc_slice_fill(usize::MAX, n);
+            for start in 0..n {
+                if resolved[start] != 0 {
+                    continue;
                 }
-                if on_chain[i] != usize::MAX {
-                    for bone in chain.drain(on_chain[i]..) {
-                        out[bone] = Some(local(bone));
-                        on_chain[bone] = usize::MAX;
+                let mut at = Some(start);
+                while let Some(i) = at {
+                    if resolved[i] != 0 {
+                        break;
                     }
-                    break;
+                    if on_chain[i] != usize::MAX {
+                        for bone in chain.drain(on_chain[i]..) {
+                            out[bone] = local(bone);
+                            resolved[bone] = 1;
+                            on_chain[bone] = usize::MAX;
+                        }
+                        break;
+                    }
+                    on_chain[i] = chain.len();
+                    chain.push(i);
+                    at = parent(i);
                 }
-                on_chain[i] = chain.len();
-                chain.push(i);
-                at = parent(i);
+                let mut above = at.filter(|&i| resolved[i] != 0).map(|i| out[i]);
+                while let Some(i) = chain.pop() {
+                    on_chain[i] = usize::MAX;
+                    let m = match above {
+                        Some(p) => p * local(i),
+                        None => local(i),
+                    };
+                    out[i] = m;
+                    resolved[i] = 1;
+                    above = Some(m);
+                }
             }
-            let mut above = at.and_then(|i| out[i]);
-            while let Some(i) = chain.pop() {
-                on_chain[i] = usize::MAX;
-                let m = match above {
-                    Some(p) => p * local(i),
-                    None => local(i),
-                };
-                out[i] = Some(m);
-                above = Some(m);
-            }
-        }
-        out.into_iter()
-            .map(|m| m.unwrap_or(Mat4::IDENTITY))
-            .collect()
+        });
+    }
+
+    /// Model-space matrices of a local pose.
+    /// World transforms for a local pose. Parents may come after their children.
+    /// A bone whose parent is itself or outside the skeleton is a root, and so is
+    /// every bone on a parent loop; bones hanging off a loop chain to it normally.
+    pub fn world(&self, pose: &[Transform]) -> Vec<Mat4> {
+        let mut out = vec![Mat4::IDENTITY; self.bones.len()];
+        self.world_into(pose, &mut out);
+        out
     }
 
     pub fn find(&self, name: &str) -> Option<usize> {
@@ -262,12 +303,29 @@ pub struct Hkx {
     pub animation: Option<Animation>,
 }
 
+/// Parse a `TCM0` compendium once so it can be reused across many `.hkx` files
+/// via [`parse_with_compendium`].
+pub fn parse_compendium(data: &[u8]) -> Result<Compendium> {
+    Compendium::parse(data)
+}
+
+/// Parse an `.hkx` borrowing an already-parsed [`Compendium`] (zero type reparsing).
+pub fn parse_with_compendium(data: &[u8], compendium: Option<&Compendium>) -> Result<Hkx> {
+    if Tagfile::is(data) {
+        from_tagfile(&Tagfile::parse_with_compendium(data, compendium)?)
+    } else if Packfile::is(data) {
+        scratch_small(|arena| from_packfile(&PackfileView::parse_in(data, arena)?, arena))
+    } else {
+        bail!("not a Havok file")
+    }
+}
+
 /// Parse an `.hkx`; Elden Ring tagfiles need their `.compendium`.
 pub fn parse(data: &[u8], compendium: Option<&[u8]>) -> Result<Hkx> {
     if Tagfile::is(data) {
         from_tagfile(&Tagfile::parse(data, compendium)?)
     } else if Packfile::is(data) {
-        from_packfile(&Packfile::parse(data)?)
+        scratch_small(|arena| from_packfile(&PackfileView::parse_in(data, arena)?, arena))
     } else {
         bail!("not a Havok file")
     }
@@ -275,61 +333,56 @@ pub fn parse(data: &[u8], compendium: Option<&[u8]>) -> Result<Hkx> {
 
 /// Does this tagfile reference a compendium for its types?
 pub fn needs_compendium(data: &[u8]) -> bool {
-    Tagfile::is(data) && data.windows(4).take(4096).any(|w| w == b"TCRF")
+    Tagfile::is(data) && tagfile::has_tcrf_section(data)
 }
 
 fn from_tagfile(t: &Tagfile) -> Result<Hkx> {
     let mut out = Hkx::default();
-    if let Some(s) = t.objects("hkaSkeleton").first() {
-        let parents: Vec<i16> = t
-            .array(*s, "parentIndices")
-            .map(|item| {
-                (0..item.count)
-                    .filter_map(|i| t.i16_at(item.pos + i * 2))
-                    .collect()
-            })
+    if let Some(s) = t.first_object("hkaSkeleton") {
+        let parents = t
+            .array(s, "parentIndices")
+            .map(|item| t.i16s_at(item.pos, item.count))
             .unwrap_or_default();
-        let poses: Vec<Transform> = t
-            .array(*s, "referencePose")
-            .map(|item| {
-                (0..item.count)
-                    .filter_map(|i| t.floats_at(item.pos + i * 48, 12))
-                    .map(|f| Transform::from_floats(&f))
-                    .collect()
-            })
+        let poses = t
+            .array(s, "referencePose")
+            .map(|item| t.transforms_at(item.pos, item.count))
             .unwrap_or_default();
-        let bones = t
-            .array(*s, "bones")
-            .map(|item| t.elements(item))
-            .unwrap_or_default();
-        out.skeleton = Some(Skeleton {
-            name: t.string(*s, "name").unwrap_or_default(),
-            bones: bones
-                .iter()
-                .enumerate()
-                .map(|(i, b)| Bone {
-                    name: t.string(*b, "name").unwrap_or_default(),
+        let bones = if let Some(item) = t.array(s, "bones")
+            && let Some(bone_ty) = item.ty
+        {
+            let bone_size = t.size(bone_ty);
+            let name_off = t.field_offset(bone_ty, "name").map(|(_, off)| off);
+            let mut list = Vec::with_capacity(item.count);
+            for i in 0..item.count {
+                let bone_pos = item.pos + i * bone_size;
+                let name = name_off
+                    .and_then(|off| t.string_at(bone_pos + off))
+                    .unwrap_or_default();
+                list.push(Bone {
+                    name,
                     parent: parents.get(i).copied().unwrap_or(-1) as i32,
                     reference: poses.get(i).copied().unwrap_or(Transform::IDENTITY),
-                })
-                .collect(),
+                });
+            }
+            list
+        } else {
+            Vec::new()
+        };
+        out.skeleton = Some(Skeleton {
+            name: t.string(s, "name").unwrap_or_default(),
+            bones,
         });
     }
-    let binding = t.objects("hkaAnimationBinding").first().copied();
+    let binding = t.first_object("hkaAnimationBinding");
     let anim = binding
         .and_then(|b| t.ptr(b, "animation"))
-        .or_else(|| t.objects("hkaAnimation").first().copied());
+        .or_else(|| t.first_object("hkaAnimation"));
     if let Some(a) = anim {
-        let ty = t.ty(a.ty).name.clone();
         let tracks_n = t.u32(a, "numberOfTransformTracks").unwrap_or(0) as usize;
         let duration = t.f32(a, "duration").unwrap_or(0.0);
         let u32s = |o: Obj, name: &str| -> Vec<u32> {
             t.array(o, name)
-                .map(|item| {
-                    (0..item.count)
-                        .filter_map(|i| t.u32_at(item.pos + i * 4))
-                        .collect()
-                })
+                .map(|item| t.u32s_at(item.pos, item.count))
                 .unwrap_or_default()
         };
         let (tracks, frame_duration) = if t.is_a(a.ty, "hkaSplineCompressedAnimation") {
@@ -350,32 +403,22 @@ fn from_tagfile(t: &Tagfile) -> Result<Hkx> {
             )
         } else if t.is_a(a.ty, "hkaInterleavedUncompressedAnimation") {
             let item = t.array(a, "transforms").context("transforms")?;
-            let transforms: Vec<Transform> = (0..item.count)
-                .filter_map(|i| t.floats_at(item.pos + i * 48, 12))
-                .map(|f| Transform::from_floats(&f))
-                .collect();
+            let transforms = t.transforms_at(item.pos, item.count);
             let frames = transforms.len() / tracks_n.max(1);
             (Tracks::Interleaved { frames, transforms }, 0.0)
         } else {
-            bail!("unsupported animation type {ty}");
+            bail!("unsupported animation type {}", t.ty(a.ty).name);
         };
         let track_to_bone = binding
             .and_then(|b| t.array(b, "transformTrackToBoneIndices"))
-            .map(|item| {
-                (0..item.count)
-                    .filter_map(|i| t.i16_at(item.pos + i * 2))
-                    .collect()
-            })
+            .map(|item| t.i16s_at(item.pos, item.count))
             .unwrap_or_default();
         let additive = binding.and_then(|b| t.u32(b, "blendHint")).unwrap_or(0) & 0xFF != 0;
         let root_motion = t.ptr(a, "extractedMotion").and_then(|m| {
             let item = t.array(m, "referenceFrameSamples")?;
             Some(RootMotion {
                 duration: t.f32(m, "duration").unwrap_or(duration),
-                samples: (0..item.count)
-                    .filter_map(|i| t.floats_at(item.pos + i * 16, 4))
-                    .map(|f| Vec4::new(f[0], f[1], f[2], f[3]))
-                    .collect(),
+                samples: t.vec4s_at(item.pos, item.count),
             })
         });
         out.animation = Some(Animation {
@@ -395,7 +438,10 @@ fn t_bytes<'a>(t: &Tagfile<'a>, pos: usize, n: usize) -> Result<&'a [u8]> {
     t.bytes(pos, n).context("array out of range")
 }
 
-fn from_packfile(p: &Packfile) -> Result<Hkx> {
+fn from_packfile<'a>(
+    p: &PackfileView<'_, 'a>,
+    arena: &'a veyveytool_arena::Arena,
+) -> Result<Hkx> {
     let mut out = Hkx::default();
     let ptr = p.pointer;
     let arr = p.array_len();
@@ -409,26 +455,23 @@ fn from_packfile(p: &Packfile) -> Result<Hkx> {
         let (ba, bn) = p.array(bones_at).unwrap_or((0, 0));
         let (ta, tn) = p.array(pose_at).unwrap_or((0, 0));
         let bone_size = if ptr == 8 { 16 } else { 8 };
-        out.skeleton = Some(Skeleton {
-            name,
-            bones: (0..bn)
-                .map(|i| Bone {
-                    name: p.cstring(ba + i * bone_size).unwrap_or_default(),
-                    parent: if i < pn {
-                        p.i16(pa + i * 2).unwrap_or(-1) as i32
-                    } else {
-                        -1
-                    },
-                    reference: if i < tn {
-                        p.floats(ta + i * 48, 12)
-                            .map(|f| Transform::from_floats(&f))
-                            .unwrap_or(Transform::IDENTITY)
-                    } else {
-                        Transform::IDENTITY
-                    },
-                })
-                .collect(),
-        });
+        let mut bones = Vec::with_capacity(bn);
+        for i in 0..bn {
+            bones.push(Bone {
+                name: p.cstring(ba + i * bone_size).unwrap_or_default(),
+                parent: if i < pn {
+                    p.i16(pa + i * 2).unwrap_or(-1) as i32
+                } else {
+                    -1
+                },
+                reference: if i < tn {
+                    p.transform(ta + i * 48).unwrap_or(Transform::IDENTITY)
+                } else {
+                    Transform::IDENTITY
+                },
+            });
+        }
+        out.skeleton = Some(Skeleton { name, bones });
     }
     let binding = p.find("hkaAnimationBinding");
     let (anim, class) = [
@@ -451,17 +494,14 @@ fn from_packfile(p: &Packfile) -> Result<Hkx> {
             let frame_duration = p.f32(after + 24).unwrap_or(0.0);
             let arrays = after + if ptr == 8 { 32 } else { 28 };
             let (bo, bon) = p.array(arrays).unwrap_or((0, 0));
-            let offsets: Vec<u32> = (0..bon).filter_map(|i| p.u32(bo + i * 4)).collect();
+            let offsets = p.u32s_in(bo, bon, arena);
             let (da, dn) = p.array(arrays + arr * 4).context("spline data")?;
             let bytes = p.bytes(da, dn).context("spline data")?;
             let s = SplineAnimation::parse(bytes, tracks_n, blocks, &offsets, frames, per_block)?;
             (Tracks::Spline(s), frame_duration)
         } else {
             let (ta, tn) = p.array(after).unwrap_or((0, 0));
-            let transforms: Vec<Transform> = (0..tn)
-                .filter_map(|i| p.floats(ta + i * 48, 12))
-                .map(|f| Transform::from_floats(&f))
-                .collect();
+            let transforms = p.transforms(ta, tn);
             let frames = transforms.len() / tracks_n.max(1);
             (Tracks::Interleaved { frames, transforms }, 0.0)
         };
@@ -469,7 +509,7 @@ fn from_packfile(p: &Packfile) -> Result<Hkx> {
             Some(b) => {
                 let at = b + base + ptr * 2;
                 let (ia, n) = p.array(at).unwrap_or((0, 0));
-                let map = (0..n).filter_map(|i| p.i16(ia + i * 2)).collect();
+                let map = p.i16s(ia, n);
                 let hint_at = if ptr == 8 { at + arr * 3 } else { at + arr * 2 };
                 (map, p.u32(hint_at).unwrap_or(0) & 0xFF != 0)
             }
@@ -482,10 +522,7 @@ fn from_packfile(p: &Packfile) -> Result<Hkx> {
             let (sa, sn) = p.array(samples_at)?;
             Some(RootMotion {
                 duration,
-                samples: (0..sn)
-                    .filter_map(|i| p.floats(sa + i * 16, 4))
-                    .map(|f| Vec4::new(f[0], f[1], f[2], f[3]))
-                    .collect(),
+                samples: p.vec4s(sa, sn),
             })
         });
         out.animation = Some(Animation {
@@ -541,6 +578,10 @@ mod tests {
         let m = parent_first.bones[1].reference.matrix();
         let l = parent_first.bones[2].reference.matrix();
         assert!(close(&a, &[r, r * m, r * m * l]));
+
+        let mut reuse = vec![Mat4::ZERO; 3];
+        child_first.world_into(&[], &mut reuse);
+        assert!(close(&reuse, &b));
     }
 
     #[test]
@@ -553,5 +594,59 @@ mod tests {
             &world,
             &[local(0), local(1), local(1) * local(2), local(3)]
         ));
+    }
+
+    #[test]
+    fn pose_into_interleaved_and_additive() {
+        let skel = skeleton(vec![bone(-1, 1.0), bone(0, 2.0)]);
+        let t0 = Transform {
+            translation: Vec3::new(0.0, 0.0, 0.0),
+            rotation: Quat::IDENTITY,
+            scale: Vec3::ONE,
+        };
+        let t1 = Transform {
+            translation: Vec3::new(2.0, 4.0, 6.0),
+            rotation: Quat::from_rotation_y(std::f32::consts::FRAC_PI_2),
+            scale: Vec3::splat(2.0),
+        };
+        let anim = Animation {
+            duration: 1.0,
+            frame_duration: 1.0,
+            track_count: 1,
+            tracks: Tracks::Interleaved {
+                frames: 2,
+                transforms: vec![t0, t1],
+            },
+            track_to_bone: vec![1],
+            additive: false,
+            root_motion: None,
+        };
+        let mut out = vec![Transform::IDENTITY; 2];
+        anim.pose_into(&skel, 0.5, &mut out);
+        assert_eq!(out[0], skel.bones[0].reference);
+        assert!((out[1].translation - Vec3::new(1.0, 2.0, 3.0)).length() < 1e-5);
+        assert!((out[1].scale - Vec3::splat(1.5)).length() < 1e-5);
+        assert_eq!(anim.pose(&skel, 0.5), out);
+    }
+
+    #[test]
+    fn needs_compendium_detects_tcrf_section() {
+        let mut buf = Vec::new();
+        // TAG0 root with 2 children: SDKV (8 bytes) + TCRF (8 bytes) -> total 24 bytes
+        buf.extend_from_slice(&24u32.to_be_bytes());
+        buf.extend_from_slice(b"TAG0");
+        buf.extend_from_slice(&(0x4000_0008u32).to_be_bytes());
+        buf.extend_from_slice(b"SDKV");
+        buf.extend_from_slice(&(0x4000_0008u32).to_be_bytes());
+        buf.extend_from_slice(b"TCRF");
+        assert!(needs_compendium(&buf));
+
+        // Without TCRF
+        let mut buf2 = Vec::new();
+        buf2.extend_from_slice(&16u32.to_be_bytes());
+        buf2.extend_from_slice(b"TAG0");
+        buf2.extend_from_slice(&(0x4000_0008u32).to_be_bytes());
+        buf2.extend_from_slice(b"SDKV");
+        assert!(!needs_compendium(&buf2));
     }
 }
