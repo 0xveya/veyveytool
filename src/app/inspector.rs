@@ -59,6 +59,8 @@ pub(super) struct InspectorState {
     generation: u64,
     catalogs: HashMap<Title, Load<Arc<Catalog>>>,
     selected: HashMap<Title, u32>,
+    pinned: HashMap<Title, std::collections::BTreeSet<String>>,
+    pinned_loaded: std::collections::HashSet<Title>,
     data: HashMap<(Title, u32), Load<Arc<EnemyData>>>,
     script: usize,
     function: Option<usize>,
@@ -125,6 +127,8 @@ impl Default for InspectorState {
             generation: 0,
             catalogs: HashMap::new(),
             selected: HashMap::new(),
+            pinned: HashMap::new(),
+            pinned_loaded: std::collections::HashSet::new(),
             data: HashMap::new(),
             script: 0,
             function: None,
@@ -216,6 +220,7 @@ pub(super) enum AiMode {
 #[derive(Clone, Debug)]
 pub(super) enum InspectorAction {
     Select(Title, u32),
+    TogglePin(Title, String),
     BossesOnly(bool),
     Script(usize),
     Function(usize),
@@ -713,6 +718,28 @@ impl Desktop {
         let title = self.inspector_title(self.context());
         match action {
             A::Select(title, chr) => self.select_enemy(title, chr, cx),
+            A::TogglePin(title, key) => {
+                let entry = self.inspector.pinned.entry(title).or_default();
+                let now_pinned = if entry.contains(&key) {
+                    entry.remove(&key);
+                    false
+                } else {
+                    entry.insert(key.clone());
+                    true
+                };
+                let game_id = title.short().to_owned();
+                cx.spawn(async move |_, cx| {
+                    let _ = cx
+                        .background_executor()
+                        .spawn(async move {
+                            if let Ok(storage) = veyveytool_storage::global() {
+                                let _ = storage.set_pinned_entity(&game_id, &key, now_pinned);
+                            }
+                        })
+                        .await;
+                })
+                .detach();
+            }
             A::BossesOnly(on) => self.inspector.bosses_only = on,
             A::Script(index) => {
                 self.inspector.script = index;
@@ -1251,6 +1278,7 @@ impl Desktop {
         self.ensure_notes(cx);
         self.ensure_catalog(title, cx);
         self.ensure_labels(cx);
+        self.ensure_pinned(title, cx);
         if !matches!(pane, InspectorPane::Ai | InspectorPane::Enemies)
             && !self.inspector.selected.contains_key(&title)
         {
@@ -1283,6 +1311,45 @@ impl Desktop {
             .small()
             .ghost()
             .selected(selected)
+    }
+
+    #[cfg(feature = "viewer3d")]
+    pub(super) fn ensure_catalog_for(&mut self, title: Title, cx: &mut Context<Self>) {
+        self.ensure_catalog(title, cx);
+    }
+
+    #[cfg(feature = "viewer3d")]
+    pub(super) fn inspector_catalog_arc(&self, title: Title) -> Option<Arc<Catalog>> {
+        match self.inspector.catalogs.get(&title) {
+            Some(Load::Ready(catalog)) => Some(catalog.clone()),
+            _ => None,
+        }
+    }
+
+    fn ensure_pinned(&mut self, title: Title, cx: &mut Context<Self>) {
+        if !self.inspector.pinned_loaded.insert(title) {
+            return;
+        }
+        let game_id = title.short().to_owned();
+        cx.spawn(async move |this, cx| {
+            let loaded = cx
+                .background_executor()
+                .spawn(async move {
+                    veyveytool_storage::global()
+                        .and_then(|s| s.pinned_entities(&game_id))
+                        .unwrap_or_default()
+                })
+                .await;
+            let _ = this.update(cx, |this, cx| {
+                this.inspector
+                    .pinned
+                    .entry(title)
+                    .or_default()
+                    .extend(loaded);
+                cx.notify();
+            });
+        })
+        .detach();
     }
 
     fn enemies_view(
@@ -1321,97 +1388,188 @@ impl Desktop {
         let filter = self.workspace.ensure(context).filter.to_lowercase();
         let selected = self.inspector.selected.get(&title).copied();
         let bosses_only = self.inspector.bosses_only;
-        let mut list = column();
-        let mut shown = 0;
+        let pinned_set = self
+            .inspector
+            .pinned
+            .get(&title)
+            .cloned()
+            .unwrap_or_default();
+
+        let mut pinned_hits = Vec::new();
+        let mut boss_hits = Vec::new();
+        let mut enemy_hits = Vec::new();
         for hit in catalog.search(&filter) {
             let enemy = hit.enemy;
-            if bosses_only && ((!enemy.boss && filter.is_empty()) || !catalog.has_ai(enemy)) {
+            let key = enemy.key();
+            let is_pinned = pinned_set.contains(&key);
+            if bosses_only
+                && !is_pinned
+                && ((!enemy.boss && filter.is_empty()) || !catalog.has_ai(enemy))
+            {
                 continue;
             }
-            shown += 1;
-            let chr = enemy.id;
-            let is_selected = selected == Some(chr);
-            let notes = self
-                .inspector
-                .notes
-                .for_encounter(title.short(), enemy.chr, &enemy.key())
-                .len();
-            let name = hit.name;
-            let duplicate_name = catalog
-                .enemies
-                .iter()
-                .filter(|other| other.names.contains(&name))
-                .count()
-                > 1;
-            let hint = if duplicate_name {
-                enemy
-                    .npc_param
-                    .map(|npc| format!("NPC {npc}"))
-                    .unwrap_or_else(|| enemy.model())
+            if is_pinned {
+                pinned_hits.push((hit, key, true));
+            } else if enemy.boss {
+                boss_hits.push((hit, key, false));
             } else {
-                String::new()
-            };
+                enemy_hits.push((hit, key, false));
+            }
+        }
+        let shown = pinned_hits.len() + boss_hits.len() + enemy_hits.len();
+        let mut list = column();
+        type GroupedHit<'a> = (veyveytool_inspector::SearchMatch<'a>, String, bool);
+        let groups: [(&str, Vec<GroupedHit<'_>>); 3] = [
+            ("Pinned", pinned_hits),
+            ("Bosses", boss_hits),
+            ("Enemies", enemy_hits),
+        ];
+        for (group_label, hits) in groups {
+            if hits.is_empty() {
+                continue;
+            }
             list = list.child(
-                div()
-                    .id(SharedString::from(format!("enemy-{chr}")))
+                row()
                     .flex_shrink_0()
                     .px_3()
-                    .py_1p5()
+                    .py_1()
+                    .bg(rgb(SURFACE))
                     .border_b_1()
                     .border_color(rgb(DIVIDER))
-                    .when(is_selected, |s| {
-                        s.bg(rgb(HOVER))
-                            .border_l_2()
-                            .border_color(rgb(self.appearance.accent()))
-                    })
-                    .hover(|s| s.bg(rgb(HOVER)))
+                    .child(
+                        muted(group_label)
+                            .text_size(px(11.))
+                            .font_weight(FontWeight::SEMIBOLD),
+                    )
+                    .child(div().flex_1())
+                    .child(muted(format!("{}", hits.len())).text_size(px(10.))),
+            );
+            for (hit, entity_key, is_pinned) in hits {
+                let enemy = hit.enemy;
+                let chr = enemy.id;
+                let is_selected = selected == Some(chr);
+                let notes = self
+                    .inspector
+                    .notes
+                    .for_encounter(title.short(), enemy.chr, &entity_key)
+                    .len();
+                let name = hit.name;
+                let duplicate_name = catalog
+                    .enemies
+                    .iter()
+                    .filter(|other| other.names.contains(&name))
+                    .count()
+                    > 1;
+                let hint = if duplicate_name {
+                    enemy
+                        .npc_param
+                        .map(|npc| format!("NPC {npc}"))
+                        .unwrap_or_else(|| enemy.model())
+                } else {
+                    String::new()
+                };
+                let accent = self.appearance.accent();
+                let pin_key = entity_key.clone();
+                let pin_btn = div()
+                    .id(SharedString::from(format!("pin-enemy-{group_label}-{chr}")))
+                    .px_1()
+                    .py_0p5()
+                    .rounded(px(4.))
                     .cursor_pointer()
-                    .when(!catalog.has_ai(enemy), |d| {
-                        d.opacity(0.55).tooltip(|window, cx| {
-                            gpui::component::tooltip::Tooltip::new("No AI script").build(window, cx)
+                    .hover(|s| s.bg(rgb(BORDER)))
+                    .tooltip(move |window, cx| {
+                        gpui::component::tooltip::Tooltip::new(if is_pinned {
+                            "Unpin"
+                        } else {
+                            "Pin to top"
                         })
+                        .build(window, cx)
                     })
                     .on_click(cx.listener(move |this, _, window, cx| {
-                        this.inspector_action(InspectorAction::Select(title, chr), window, cx)
+                        cx.stop_propagation();
+                        this.inspector_action(
+                            InspectorAction::TogglePin(title, pin_key.clone()),
+                            window,
+                            cx,
+                        );
                     }))
                     .child(
-                        row()
-                            .gap_2()
-                            .child(label(name).flex_1().truncate().text_size(px(13.)))
-                            .when(duplicate_name, |r| r.child(muted(hint).text_size(px(10.))))
-                            .when(enemy.boss, |r| {
-                                r.child(muted("boss").text_size(px(11.)).text_color(rgb(0xe5534b)))
+                        icon("pin")
+                            .size(px(12.))
+                            .text_color(if is_pinned { rgb(accent) } else { rgb(0x6e6a78) }),
+                    );
+
+                list = list.child(
+                    div()
+                        .id(SharedString::from(format!("enemy-{group_label}-{chr}")))
+                        .flex_shrink_0()
+                        .px_3()
+                        .py_1p5()
+                        .border_b_1()
+                        .border_color(rgb(DIVIDER))
+                        .when(is_selected, |s| {
+                            s.bg(rgb(HOVER))
+                                .border_l_2()
+                                .border_color(rgb(accent))
+                        })
+                        .hover(|s| s.bg(rgb(HOVER)))
+                        .cursor_pointer()
+                        .when(!catalog.has_ai(enemy), |d| {
+                            d.opacity(0.55).tooltip(|window, cx| {
+                                gpui::component::tooltip::Tooltip::new("No AI script")
+                                    .build(window, cx)
                             })
-                            .when(notes > 0, |r| {
-                                r.child(muted(format!("{notes} ✎")).text_size(px(11.)))
-                            }),
-                    )
-                    .child(
-                        muted(format!(
-                            "{}{}{}",
-                            enemy.model(),
-                            enemy
-                                .npc_param
-                                .map(|npc| format!(" · NPC {npc}"))
-                                .unwrap_or_default(),
-                            if enemy.battle_ids.is_empty() {
-                                String::new()
-                            } else {
-                                format!(
-                                    " · AI {}",
-                                    enemy
-                                        .battle_ids
-                                        .iter()
-                                        .map(u32::to_string)
-                                        .collect::<Vec<_>>()
-                                        .join(", ")
-                                )
-                            }
-                        ))
-                        .text_size(px(10.))
-                        .text_color(rgb(0x85818e)),
-                    ),
-            );
+                        })
+                        .on_click(cx.listener(move |this, _, window, cx| {
+                            this.inspector_action(InspectorAction::Select(title, chr), window, cx)
+                        }))
+                        .child(
+                            row()
+                                .gap_2()
+                                .items_center()
+                                .child(label(name).flex_1().truncate().text_size(px(13.)))
+                                .when(duplicate_name, |r| {
+                                    r.child(muted(hint).text_size(px(10.)))
+                                })
+                                .when(enemy.boss, |r| {
+                                    r.child(
+                                        muted("boss")
+                                            .text_size(px(11.))
+                                            .text_color(rgb(0xe5534b)),
+                                    )
+                                })
+                                .when(notes > 0, |r| {
+                                    r.child(muted(format!("{notes} ✎")).text_size(px(11.)))
+                                })
+                                .child(pin_btn),
+                        )
+                        .child(
+                            muted(format!(
+                                "{}{}{}",
+                                enemy.model(),
+                                enemy
+                                    .npc_param
+                                    .map(|npc| format!(" · NPC {npc}"))
+                                    .unwrap_or_default(),
+                                if enemy.battle_ids.is_empty() {
+                                    String::new()
+                                } else {
+                                    format!(
+                                        " · AI {}",
+                                        enemy
+                                            .battle_ids
+                                            .iter()
+                                            .map(u32::to_string)
+                                            .collect::<Vec<_>>()
+                                            .join(", ")
+                                    )
+                                }
+                            ))
+                            .text_size(px(10.))
+                            .text_color(rgb(0x85818e)),
+                        ),
+                );
+            }
         }
         if shown == 0 {
             list = list.child(

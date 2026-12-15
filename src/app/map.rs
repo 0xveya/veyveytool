@@ -56,6 +56,9 @@ pub(super) struct View {
     pub(super) show_trail: bool,
     /// Canvas size of the last automatic fit.
     fit_size: [f32; 2],
+    /// Show the 3D environment viewer instead of the 2D schematic.
+    #[cfg(feature = "viewer3d")]
+    pub(super) view_3d: bool,
 }
 
 impl Default for View {
@@ -76,6 +79,8 @@ impl Default for View {
             fit_size: [0.; 2],
             trail: Vec::new(),
             show_trail: true,
+            #[cfg(feature = "viewer3d")]
+            view_3d: false,
         }
     }
 }
@@ -105,7 +110,7 @@ pub(super) struct Geometry {
     min: [f32; 2],
     max: [f32; 2],
     /// Linked destinations by place index, for map membership and coordinates.
-    anchors: Vec<(usize, maps::warp::Destination)>,
+    pub(super) anchors: Vec<(usize, maps::warp::Destination)>,
     /// Boss places the pack doesn't link, matched by name to a Travel boss warp.
     boss_warps: HashMap<usize, String>,
     /// What notes attach to for each place, with the place's name.
@@ -457,10 +462,12 @@ pub(super) struct MapState {
     pub(super) links: HashMap<String, Option<links::Target>>,
     /// Notes were re-attached after a map update; save on the next chance.
     pub(super) reattached: bool,
+    #[cfg(feature = "viewer3d")]
+    pub(super) map3d: super::map3d::Map3dState,
 }
 
 /// Category colour of a marker.
-fn tint(icon: MarkerIcon) -> u32 {
+pub(super) fn tint(icon: MarkerIcon) -> u32 {
     match icon {
         MarkerIcon::Bonfire | MarkerIcon::Lamp | MarkerIcon::Grace => 0xf0a04b,
         MarkerIcon::Boss => 0xe5534b,
@@ -589,7 +596,7 @@ pub(super) fn link_id(target: &links::Target) -> String {
 }
 
 impl Desktop {
-    fn geometry(&mut self, game: Game) -> Option<Rc<Geometry>> {
+    pub(super) fn geometry(&mut self, game: Game) -> Option<Rc<Geometry>> {
         if let Some(geometry) = self
             .maps
             .geometry
@@ -633,7 +640,7 @@ impl Desktop {
         geometry.pack.annotation_target(&place.id).ok()
     }
 
-    fn manual(&self, geometry: &Geometry, index: usize) -> (Option<ProgressState>, bool) {
+    pub(super) fn manual(&self, geometry: &Geometry, index: usize) -> (Option<ProgressState>, bool) {
         let Some(target) = Self::annotation(geometry, index) else {
             return (None, false);
         };
@@ -657,7 +664,7 @@ impl Desktop {
             .map(|o| &o.state)
     }
 
-    fn effective(&self, geometry: &Geometry, index: usize) -> Option<ProgressState> {
+    pub(super) fn effective(&self, geometry: &Geometry, index: usize) -> Option<ProgressState> {
         let (manual, _) = self.manual(geometry, index);
         manual.or(match self.observed(geometry, index) {
             Some(ObservationState::Known { state }) => Some(*state),
@@ -680,7 +687,7 @@ impl Desktop {
     }
 
     /// Indices of the places that pass the current filters.
-    fn visible_places(&self, game: Game, geometry: &Geometry) -> Vec<usize> {
+    pub(super) fn visible_places(&self, game: Game, geometry: &Geometry) -> Vec<usize> {
         let view = self.maps.views.get(veyveytool_core::route::game_id(game));
         let query = self
             .workspace
@@ -1202,6 +1209,10 @@ impl Desktop {
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let game = context.game;
+        #[cfg(feature = "viewer3d")]
+        if self.map_view(game).view_3d {
+            return self.map3d_canvas(game, window, cx);
+        }
         let Some(geometry) = self.geometry(game) else {
             return muted("This map could not be loaded.").into_any_element();
         };
@@ -1787,6 +1798,10 @@ impl Desktop {
 
     /// Map toolbar controls shown in the Practice toolbar for the Map feature.
     pub(super) fn map_toolbar(&mut self, game: Game, cx: &mut Context<Self>) -> Div {
+        #[cfg(feature = "viewer3d")]
+        if self.map_view(game).view_3d {
+            return self.map3d_toolbar(game, cx);
+        }
         let Some(geometry) = self.geometry(game) else {
             return row();
         };
@@ -1966,9 +1981,35 @@ impl Desktop {
                     menu.min_w(px(240.))
                 })
         };
-        row()
+        let bar = row()
             .gap_2()
-            .flex_wrap()
+            .flex_wrap();
+        #[cfg(feature = "viewer3d")]
+        let bar = bar.when(super::map3d::game_to_title(game).is_some(), |r| {
+            r.child(
+                row()
+                    .gap_1()
+                    .child(
+                        Button::new("map-toggle-2d-active")
+                            .small()
+                            .ghost()
+                            .selected(true)
+                            .label("2D"),
+                    )
+                    .child(
+                        self.button(
+                            "map-toggle-3d",
+                            "3D",
+                            Action::Map3d(super::map3d::Map3dAction::Toggle3d(game)),
+                            true,
+                            cx,
+                        )
+                        .small()
+                        .ghost(),
+                    ),
+            )
+        });
+        bar
             .child(self.icon_button(
                 "map-find",
                 "search",

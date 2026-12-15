@@ -3,6 +3,8 @@ mod capture;
 #[cfg(feature = "inspector")]
 mod inspector;
 mod map;
+#[cfg(feature = "viewer3d")]
+mod map3d;
 mod mock;
 mod panes;
 mod saver;
@@ -204,6 +206,8 @@ enum Action {
     PopOut(FeatureContext, Pane),
     Dock(FeatureContext, Pane),
     Map(map::MapAction),
+    #[cfg(feature = "viewer3d")]
+    Map3d(map3d::Map3dAction),
     PickLink(map::LinkTarget),
     InsertLink(map::LinkTarget, String),
     EditScope(map::ScopeTarget),
@@ -1711,6 +1715,8 @@ impl Desktop {
                 }
             }
             Action::Map(action) => return self.map_action(action, window, cx),
+            #[cfg(feature = "viewer3d")]
+            Action::Map3d(action) => return self.map3d_action(action, cx),
             Action::PickLink(target) => self.pick_link(target, window, cx),
             Action::InsertLink(target, text) => self.insert_link(target, text, window, cx),
             Action::EditScope(target) => self.begin_scope_edit(target),

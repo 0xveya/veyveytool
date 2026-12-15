@@ -1,0 +1,1043 @@
+//! 3D Map Viewer pane inside the Map tab: unpacks an installed game's MSB
+//! environment via `veyveytool_inspector::map3d` and renders it with
+//! `veyveytool_gpu::map::MapGpu` (instanced, frustum-culled, toggleable layers,
+//! Simplified vs Full-Res modes) on a dedicated background worker thread.
+use super::*;
+use gpui::component::menu::DropdownMenu as _;
+use std::cell::RefCell;
+use std::rc::Rc;
+use std::sync::{Arc, Condvar, Mutex};
+use veyveytool_gpu::map::{
+    LineVertex, MapGpu, MapInstanceInput, MapMeshInput, MapRenderStats, build_grid_lines,
+    push_wire_box, push_wire_sphere,
+};
+use veyveytool_inspector::Title;
+use veyveytool_inspector::map3d::{MapDetail, MapInfo, MapLayers, MapScene, RegionShape, msb_transform};
+use veyveytool_inspector::model::Camera;
+
+const MAX_MAP_FRAME: [f32; 2] = [2560.0, 1600.0];
+
+#[derive(Clone, PartialEq)]
+struct RenderKey {
+    scene_id: u64,
+    camera: Camera,
+    layers: u32,
+    textured: bool,
+    wireframe: bool,
+    show_grid: bool,
+    show_regions: bool,
+    size: [u32; 2],
+}
+
+struct RenderReq {
+    key: RenderKey,
+    scene: Arc<MapScene>,
+}
+
+struct RenderFrame {
+    key: RenderKey,
+    pixels: Vec<u8>,
+    stats: MapRenderStats,
+}
+
+#[derive(Default)]
+struct WorkerState {
+    pending: Option<RenderReq>,
+    ready: Option<RenderFrame>,
+    busy: bool,
+    closed: bool,
+    error: Option<String>,
+}
+
+struct MapPipeline {
+    state: Arc<(Mutex<WorkerState>, Condvar)>,
+}
+
+impl Default for MapPipeline {
+    fn default() -> Self {
+        let state = Arc::new((Mutex::new(WorkerState::default()), Condvar::new()));
+        let worker = state.clone();
+        let _ = std::thread::Builder::new()
+            .name("map3d-gpu".into())
+            .spawn(move || {
+                let mut gpu: Option<MapGpu> = None;
+                let mut uploaded_scene_id: Option<u64> = None;
+                loop {
+                    let req = {
+                        let (mtx, cv) = &*worker;
+                        let mut st = mtx.lock().unwrap_or_else(|e| e.into_inner());
+                        while st.pending.is_none() && !st.closed {
+                            st = cv.wait(st).unwrap_or_else(|e| e.into_inner());
+                        }
+                        if st.closed {
+                            return;
+                        }
+                        st.busy = true;
+                        st.pending.take().expect("pending map render")
+                    };
+
+                    if gpu.is_none() {
+                        match MapGpu::new() {
+                            Ok(dev) => gpu = Some(dev),
+                            Err(err) => {
+                                let (mtx, _) = &*worker;
+                                let mut st = mtx.lock().unwrap_or_else(|e| e.into_inner());
+                                st.busy = false;
+                                st.error = Some(format!("{err:#}"));
+                                continue;
+                            }
+                        }
+                    }
+
+                    let Some(dev) = gpu.as_mut() else { continue };
+                    if uploaded_scene_id != Some(req.key.scene_id) {
+                        let meshes: Vec<MapMeshInput<'_>> = req
+                            .scene
+                            .meshes
+                            .iter()
+                            .map(|m| MapMeshInput {
+                                positions: &m.positions,
+                                uvs: &m.uvs,
+                                triangles: &m.triangles,
+                                texture: m.texture.as_ref(),
+                            })
+                            .collect();
+                        let instances: Vec<MapInstanceInput> = req
+                            .scene
+                            .instances
+                            .iter()
+                            .map(|inst| MapInstanceInput {
+                                mesh: inst.mesh,
+                                layer: inst.layer,
+                                transform: inst.transform,
+                                world_aabb: inst.world_aabb,
+                                color: inst.color,
+                            })
+                            .collect();
+                        let grid_lines = build_grid_lines(req.scene.bounds);
+                        let mut region_lines: Vec<LineVertex> = Vec::new();
+                        let region_color = [0.28, 0.84, 0.94, 0.85];
+                        for reg in &req.scene.regions {
+                            match reg.shape {
+                                RegionShape::Box {
+                                    width,
+                                    depth,
+                                    height,
+                                } => {
+                                    let tf = msb_transform(
+                                        reg.position,
+                                        reg.rotation_deg,
+                                        veyveytool_inspector::model::Vec3::ONE,
+                                    );
+                                    push_wire_box(
+                                        &mut region_lines,
+                                        tf,
+                                        width,
+                                        depth,
+                                        height,
+                                        region_color,
+                                    );
+                                }
+                                RegionShape::Sphere { radius } => {
+                                    push_wire_sphere(
+                                        &mut region_lines,
+                                        reg.position,
+                                        radius,
+                                        region_color,
+                                    );
+                                }
+                                RegionShape::Cylinder { radius, height } => {
+                                    push_wire_sphere(
+                                        &mut region_lines,
+                                        reg.position,
+                                        radius,
+                                        region_color,
+                                    );
+                                    push_wire_sphere(
+                                        &mut region_lines,
+                                        reg.position
+                                            + veyveytool_inspector::model::Vec3::Y * height,
+                                        radius,
+                                        region_color,
+                                    );
+                                }
+                                RegionShape::Point => {
+                                    push_wire_sphere(
+                                        &mut region_lines,
+                                        reg.position,
+                                        0.75,
+                                        [0.95, 0.82, 0.30, 0.9],
+                                    );
+                                }
+                            }
+                        }
+                        dev.upload_scene(&meshes, instances, &grid_lines, &region_lines);
+                        uploaded_scene_id = Some(req.key.scene_id);
+                    }
+
+                    let res = dev.render(
+                        &req.key.camera,
+                        req.key.size[0],
+                        req.key.size[1],
+                        req.key.layers,
+                        req.key.textured,
+                        req.key.wireframe,
+                        req.key.show_grid,
+                        req.key.show_regions,
+                    );
+                    let (mtx, _) = &*worker;
+                    let mut st = mtx.lock().unwrap_or_else(|e| e.into_inner());
+                    st.busy = false;
+                    match res {
+                        Ok((pixels, stats)) => {
+                            st.error = None;
+                            st.ready = Some(RenderFrame {
+                                key: req.key,
+                                pixels,
+                                stats,
+                            });
+                        }
+                        Err(err) => {
+                            st.error = Some(format!("{err:#}"));
+                        }
+                    }
+                }
+            });
+        Self { state }
+    }
+}
+
+impl MapPipeline {
+    fn submit(&self, req: RenderReq) {
+        let (mtx, cv) = &*self.state;
+        let mut st = mtx.lock().unwrap_or_else(|e| e.into_inner());
+        st.pending = Some(req);
+        cv.notify_one();
+    }
+
+    fn take(&self) -> (Option<RenderFrame>, bool, Option<String>) {
+        let (mtx, _) = &*self.state;
+        let mut st = mtx.lock().unwrap_or_else(|e| e.into_inner());
+        let frame = st.ready.take();
+        let active = st.busy || st.pending.is_some();
+        let err = st.error.clone();
+        (frame, active, err)
+    }
+}
+
+impl Drop for MapPipeline {
+    fn drop(&mut self) {
+        let (mtx, cv) = &*self.state;
+        let mut st = mtx.lock().unwrap_or_else(|e| e.into_inner());
+        st.closed = true;
+        cv.notify_one();
+    }
+}
+
+#[derive(Default)]
+struct MapPresentation {
+    scene_id: Option<u64>,
+    submitted: Option<RenderKey>,
+    image: Option<Arc<RenderImage>>,
+    stats: MapRenderStats,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum MapDrag {
+    Orbit,
+    Pan,
+    Zoom,
+}
+
+#[derive(Clone)]
+enum SceneLoad {
+    Loading,
+    Ready(u64, Arc<MapScene>),
+    Failed(String),
+}
+
+pub(super) struct Map3dState {
+    pub(super) selected_map: HashMap<Title, String>,
+    pub(super) detail: MapDetail,
+    pub(super) layers: MapLayers,
+    pub(super) show_markers: bool,
+    scenes: HashMap<(Title, String, bool), SceneLoad>,
+    next_scene_id: u64,
+    camera: Camera,
+    camera_for: Option<(Title, String)>,
+    drag: Option<(Point<Pixels>, MapDrag)>,
+    bounds: Rc<RefCell<Bounds<Pixels>>>,
+    pipeline: Rc<MapPipeline>,
+    presentation: Rc<RefCell<MapPresentation>>,
+}
+
+impl Default for Map3dState {
+    fn default() -> Self {
+        Self {
+            selected_map: HashMap::new(),
+            detail: MapDetail::Simplified,
+            layers: MapLayers::DEFAULT,
+            show_markers: true,
+            scenes: HashMap::new(),
+            next_scene_id: 1,
+            camera: Camera::fit((Default::default(), Default::default())),
+            camera_for: None,
+            drag: None,
+            bounds: Rc::new(RefCell::new(Bounds::default())),
+            pipeline: Rc::new(MapPipeline::default()),
+            presentation: Rc::new(RefCell::new(MapPresentation::default())),
+        }
+    }
+}
+
+#[derive(Clone, Debug)]
+pub(super) enum Map3dAction {
+    Toggle3d(Game),
+    SelectMap(Title, String),
+    SetDetail(MapDetail),
+    ToggleLayer(u32),
+    ToggleMarkers,
+    ToggleOrtho,
+    FitCamera,
+}
+
+/// Parse a FromSoftware map id like `"m10_01_00_00"` into `[10, 1, 0, 0]`.
+fn parse_map_id_bytes(id: &str) -> Option<[u8; 4]> {
+    let rest = id.strip_prefix('m').or_else(|| id.strip_prefix('M'))?;
+    let mut parts = rest.split('_');
+    let a = parts.next()?.parse::<u8>().ok()?;
+    let b = parts.next()?.parse::<u8>().ok()?;
+    let c = parts.next()?.parse::<u8>().ok()?;
+    let d = parts.next()?.parse::<u8>().ok()?;
+    Some([a, b, c, d])
+}
+
+pub(super) fn game_to_title(game: Game) -> Option<Title> {
+    match game {
+        Game::DarkSouls1 => Some(Title::DarkSoulsRemastered),
+        Game::DarkSouls2 => Some(Title::DarkSouls2Scholar),
+        Game::DarkSouls3 => Some(Title::DarkSouls3),
+        Game::EldenRing => Some(Title::EldenRing),
+        Game::Bloodborne => None,
+    }
+}
+
+impl Desktop {
+    pub(super) fn map3d_action(&mut self, action: Map3dAction, cx: &mut Context<Self>) {
+        match action {
+            Map3dAction::Toggle3d(game) => {
+                let view = self.map_view(game);
+                view.view_3d = !view.view_3d;
+            }
+            Map3dAction::SelectMap(title, id) => {
+                self.maps.map3d.selected_map.insert(title, id);
+                self.maps.map3d.camera_for = None;
+            }
+            Map3dAction::SetDetail(detail) => {
+                self.maps.map3d.detail = detail;
+            }
+            Map3dAction::ToggleLayer(flag) => {
+                self.maps.map3d.layers.toggle(flag);
+            }
+            Map3dAction::ToggleMarkers => {
+                self.maps.map3d.show_markers = !self.maps.map3d.show_markers;
+            }
+            Map3dAction::ToggleOrtho => {
+                self.maps.map3d.camera.ortho = !self.maps.map3d.camera.ortho;
+            }
+            Map3dAction::FitCamera => {
+                self.maps.map3d.camera_for = None;
+            }
+        }
+        cx.notify();
+    }
+
+    fn ensure_map3d_scene(
+        &mut self,
+        title: Title,
+        map_id: &str,
+        cx: &mut Context<Self>,
+    ) -> Option<(u64, Arc<MapScene>)> {
+        let full_res = matches!(self.maps.map3d.detail, MapDetail::FullRes { .. });
+        let key = (title, map_id.to_owned(), full_res);
+        match self.maps.map3d.scenes.get(&key) {
+            Some(SceneLoad::Ready(id, scene)) => return Some((*id, scene.clone())),
+            Some(SceneLoad::Loading | SceneLoad::Failed(_)) => return None,
+            None => {}
+        }
+        let catalog = self.inspector_catalog_arc(title)?;
+        let detail = self.maps.map3d.detail;
+        let map_id_owned = map_id.to_owned();
+        let scene_id = self.maps.map3d.next_scene_id;
+        self.maps.map3d.next_scene_id += 1;
+        self.maps.map3d.scenes.insert(key.clone(), SceneLoad::Loading);
+        let load_layers = MapLayers(MapLayers::MAP_PIECES | MapLayers::OBJECTS | MapLayers::ENEMIES);
+
+        cx.spawn(async move |this, cx| {
+            let loaded = cx
+                .background_executor()
+                .spawn(async move { catalog.load_map_scene(&map_id_owned, detail, load_layers) })
+                .await;
+            let _ = this.update(cx, |this, cx| {
+                match loaded {
+                    Ok(scene) => {
+                        this.maps
+                            .map3d
+                            .scenes
+                            .insert(key, SceneLoad::Ready(scene_id, Arc::new(scene)));
+                    }
+                    Err(err) => {
+                        this.maps
+                            .map3d
+                            .scenes
+                            .insert(key, SceneLoad::Failed(format!("{err:#}")));
+                    }
+                }
+                cx.notify();
+                cx.refresh_windows();
+            });
+        })
+        .detach();
+        None
+    }
+
+    pub(super) fn map3d_toolbar(&mut self, game: Game, cx: &mut Context<Self>) -> Div {
+        let desktop = cx.entity();
+        let Some(title) = game_to_title(game) else {
+            return row().gap_2().child(
+                self.button(
+                    "map-mode-2d",
+                    "2D",
+                    Action::Map3d(Map3dAction::Toggle3d(game)),
+                    true,
+                    cx,
+                )
+                .small()
+                .ghost(),
+            );
+        };
+        self.ensure_catalog_for(title, cx);
+        let maps: Vec<MapInfo> = self
+            .inspector_catalog_arc(title)
+            .map(|c| c.maps())
+            .unwrap_or_default();
+        let current_map = self
+            .maps
+            .map3d
+            .selected_map
+            .get(&title)
+            .cloned()
+            .or_else(|| maps.first().map(|m| m.id.clone()));
+
+        let map_picker = {
+            let desktop = desktop.clone();
+            let label_text = current_map
+                .clone()
+                .unwrap_or_else(|| "Select map".to_string());
+            let selected_now = current_map.clone();
+            Button::new("map3d-picker")
+                .small()
+                .ghost()
+                .label(label_text)
+                .dropdown_caret(true)
+                .dropdown_menu(move |mut menu, _, _| {
+                    for info in &maps {
+                        menu = menu.item(
+                            Desktop::menu_action(
+                                &desktop,
+                                info.id.clone(),
+                                Action::Map3d(Map3dAction::SelectMap(title, info.id.clone())),
+                            )
+                            .checked(selected_now.as_deref() == Some(info.id.as_str())),
+                        );
+                    }
+                    menu.max_h(px(420.)).min_w(px(200.))
+                })
+        };
+
+        let detail = self.maps.map3d.detail;
+        let is_simplified = matches!(detail, MapDetail::Simplified);
+        let layers = self.maps.map3d.layers;
+
+        row()
+            .gap_2()
+            .flex_wrap()
+            .child(
+                row()
+                    .gap_1()
+                    .child(
+                        self.button(
+                            "map-toggle-2d",
+                            "2D",
+                            Action::Map3d(Map3dAction::Toggle3d(game)),
+                            true,
+                            cx,
+                        )
+                        .small()
+                        .ghost(),
+                    )
+                    .child(
+                        Button::new("map-toggle-3d-active")
+                            .small()
+                            .ghost()
+                            .selected(true)
+                            .label("3D"),
+                    ),
+            )
+            .child(map_picker)
+            .child(
+                row()
+                    .gap_1()
+                    .child(
+                        self.button(
+                            "map3d-simplified",
+                            "Simplified",
+                            Action::Map3d(Map3dAction::SetDetail(MapDetail::Simplified)),
+                            true,
+                            cx,
+                        )
+                        .small()
+                        .ghost()
+                        .selected(is_simplified),
+                    )
+                    .child(
+                        self.button(
+                            "map3d-fullres",
+                            "Full res",
+                            Action::Map3d(Map3dAction::SetDetail(MapDetail::FullRes {
+                                max_texture: 512,
+                            })),
+                            true,
+                            cx,
+                        )
+                        .small()
+                        .ghost()
+                        .selected(!is_simplified),
+                    ),
+            )
+            .child(
+                row()
+                    .gap_1()
+                    .child(
+                        self.button(
+                            "map3d-layer-pieces",
+                            "Map pieces",
+                            Action::Map3d(Map3dAction::ToggleLayer(MapLayers::MAP_PIECES)),
+                            true,
+                            cx,
+                        )
+                        .small()
+                        .ghost()
+                        .selected(layers.has(MapLayers::MAP_PIECES)),
+                    )
+                    .child(
+                        self.button(
+                            "map3d-layer-objects",
+                            "Objects",
+                            Action::Map3d(Map3dAction::ToggleLayer(MapLayers::OBJECTS)),
+                            true,
+                            cx,
+                        )
+                        .small()
+                        .ghost()
+                        .selected(layers.has(MapLayers::OBJECTS)),
+                    )
+                    .child(
+                        self.button(
+                            "map3d-layer-enemies",
+                            "Enemies",
+                            Action::Map3d(Map3dAction::ToggleLayer(MapLayers::ENEMIES)),
+                            true,
+                            cx,
+                        )
+                        .small()
+                        .ghost()
+                        .selected(layers.has(MapLayers::ENEMIES)),
+                    )
+                    .child(
+                        self.button(
+                            "map3d-layer-regions",
+                            "Regions",
+                            Action::Map3d(Map3dAction::ToggleLayer(MapLayers::REGIONS)),
+                            true,
+                            cx,
+                        )
+                        .small()
+                        .ghost()
+                        .selected(layers.has(MapLayers::REGIONS)),
+                    )
+                    .child(
+                        self.button(
+                            "map3d-layer-wire",
+                            "Wireframe",
+                            Action::Map3d(Map3dAction::ToggleLayer(MapLayers::WIREFRAME)),
+                            true,
+                            cx,
+                        )
+                        .small()
+                        .ghost()
+                        .selected(layers.has(MapLayers::WIREFRAME)),
+                    )
+                    .child(
+                        self.button(
+                            "map3d-layer-grid",
+                            "Grid",
+                            Action::Map3d(Map3dAction::ToggleLayer(MapLayers::GRID)),
+                            true,
+                            cx,
+                        )
+                        .small()
+                        .ghost()
+                        .selected(layers.has(MapLayers::GRID)),
+                    )
+                    .child(
+                        self.button(
+                            "map3d-layer-markers",
+                            "Markers",
+                            Action::Map3d(Map3dAction::ToggleMarkers),
+                            true,
+                            cx,
+                        )
+                        .small()
+                        .ghost()
+                        .selected(self.maps.map3d.show_markers),
+                    )
+                    .child(
+                        self.button(
+                            "map3d-ortho",
+                            "Ortho",
+                            Action::Map3d(Map3dAction::ToggleOrtho),
+                            true,
+                            cx,
+                        )
+                        .small()
+                        .ghost()
+                        .selected(self.maps.map3d.camera.ortho),
+                    ),
+            )
+            .child(
+                self.button(
+                    "map3d-fit",
+                    "Fit",
+                    Action::Map3d(Map3dAction::FitCamera),
+                    true,
+                    cx,
+                )
+                .small()
+                .ghost(),
+            )
+    }
+
+    pub(super) fn map3d_canvas(
+        &mut self,
+        game: Game,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let Some(title) = game_to_title(game) else {
+            return column()
+                .size_full()
+                .items_center()
+                .justify_center()
+                .child(muted("3D map view is not available for this game."))
+                .into_any_element();
+        };
+        self.ensure_catalog_for(title, cx);
+        let Some(catalog) = self.inspector_catalog_arc(title) else {
+            return column()
+                .size_full()
+                .items_center()
+                .justify_center()
+                .child(muted(format!("Reading {}…", title.label())))
+                .into_any_element();
+        };
+        let maps = catalog.maps();
+        if maps.is_empty() {
+            return column()
+                .size_full()
+                .items_center()
+                .justify_center()
+                .child(muted("No MSB maps found in this game installation."))
+                .into_any_element();
+        }
+        let map_id = self
+            .maps
+            .map3d
+            .selected_map
+            .entry(title)
+            .or_insert_with(|| maps[0].id.clone())
+            .clone();
+
+        let full_res = matches!(self.maps.map3d.detail, MapDetail::FullRes { .. });
+        let scene_key = (title, map_id.clone(), full_res);
+        let loaded = self.ensure_map3d_scene(title, &map_id, cx);
+        let Some((scene_id, scene)) = loaded else {
+            let status = match self.maps.map3d.scenes.get(&scene_key) {
+                Some(SceneLoad::Failed(err)) => format!("Failed to load {map_id}: {err}"),
+                _ => format!("Unpacking {map_id}…"),
+            };
+            return column()
+                .size_full()
+                .items_center()
+                .justify_center()
+                .child(muted(status))
+                .into_any_element();
+        };
+
+        if self.maps.map3d.camera_for.as_ref() != Some(&(title, map_id.clone())) {
+            self.maps.map3d.camera = Camera::fit(scene.bounds);
+            self.maps.map3d.camera_for = Some((title, map_id.clone()));
+        }
+
+        let camera = self.maps.map3d.camera;
+        let layers = self.maps.map3d.layers;
+        let textured = full_res;
+        let pipeline = self.maps.map3d.pipeline.clone();
+        let presentation = self.maps.map3d.presentation.clone();
+        let painted_bounds = self.maps.map3d.bounds.clone();
+        let paint_scene = scene.clone();
+
+        struct Marker3d {
+            idx: usize,
+            name: String,
+            color: u32,
+            done: bool,
+            goal: bool,
+            selected: bool,
+            coords: [f32; 3],
+        }
+        // Project matching 2D map places (bonfires, bosses, items, progress) & live player into 3D!
+        let map_bytes = parse_map_id_bytes(&scene.map_id);
+        let mut projected_markers: Vec<Marker3d> = Vec::new();
+        if self.maps.map3d.show_markers
+            && let Some(target_map) = map_bytes
+            && let Some(geometry) = self.geometry(game)
+        {
+            let visible = self.visible_places(game, &geometry);
+            let visible_set: std::collections::HashSet<usize> = visible.into_iter().collect();
+            let selected_place = self.map_view(game).selected;
+            for &(place_idx, ref dest) in &geometry.anchors {
+                if !visible_set.contains(&place_idx) {
+                    continue;
+                }
+                if dest.map != Some(target_map) {
+                    continue;
+                }
+                let Some(coords) = dest.coordinates else {
+                    continue;
+                };
+                let place = &geometry.pack.places[place_idx];
+                let done = matches!(
+                    self.effective(&geometry, place_idx),
+                    Some(
+                        veyveytool_core::maps::ProgressState::Dead
+                            | veyveytool_core::maps::ProgressState::Collected
+                            | veyveytool_core::maps::ProgressState::Unlocked
+                    )
+                );
+                let goal = self.manual(&geometry, place_idx).1;
+                let selected = selected_place == Some(place_idx);
+                projected_markers.push(Marker3d {
+                    idx: place_idx,
+                    name: place.name.clone(),
+                    color: super::map::tint(place.icon),
+                    done,
+                    goal,
+                    selected,
+                    coords: [coords[0] as f32, coords[1] as f32, coords[2] as f32],
+                });
+            }
+        }
+        let live_player: Option<[f32; 3]> = if self.snapshot.game == Some(game)
+            && self.snapshot.connection.is_some()
+            && let Some(target_map) = map_bytes
+            && let Some(p) = &self.snapshot.player
+            && p.map == target_map
+        {
+            Some(p.coords)
+        } else {
+            None
+        };
+
+        let render_stats = presentation.borrow().stats;
+        let load_stats = &scene.stats;
+        let readout = format!(
+            "{} · {} · {:.0} ms load (io {:.0} / parse {:.0}{}) · {:.1} ms frame · {}k tris ({} draws)",
+            scene.map_id,
+            if full_res { "Full res" } else { "Simplified" },
+            load_stats.total_ms,
+            load_stats.io_ms,
+            load_stats.parse_ms,
+            if full_res {
+                format!(" / tex {:.0}", load_stats.texture_ms)
+            } else {
+                String::new()
+            },
+            render_stats.frame_ms,
+            render_stats.visible_triangles / 1000,
+            render_stats.draw_calls,
+        );
+        let _ = window;
+
+        let view_canvas = canvas(
+            move |bounds, _, _| bounds,
+            move |bounds, _, window, _| {
+                *painted_bounds.borrow_mut() = bounds;
+                let scale = window.scale_factor();
+                let fw = (f32::from(bounds.size.width) * scale).min(MAX_MAP_FRAME[0]);
+                let fh = (f32::from(bounds.size.height) * scale).min(MAX_MAP_FRAME[1]);
+                let w = fw as u32;
+                let h = fh as u32;
+                if w < 16 || h < 16 {
+                    return;
+                }
+                let key = RenderKey {
+                    scene_id,
+                    camera,
+                    layers: layers.0
+                        & (MapLayers::MAP_PIECES
+                            | MapLayers::OBJECTS
+                            | MapLayers::ENEMIES
+                            | MapLayers::COLLISIONS),
+                    textured,
+                    wireframe: layers.has(MapLayers::WIREFRAME),
+                    show_grid: layers.has(MapLayers::GRID),
+                    show_regions: layers.has(MapLayers::REGIONS),
+                    size: [w, h],
+                };
+                let mut shown = presentation.borrow_mut();
+                if shown.scene_id != Some(scene_id) {
+                    if let Some(old) = shown.image.take() {
+                        let _ = window.drop_image(old);
+                    }
+                    shown.scene_id = Some(scene_id);
+                }
+                if shown.submitted.as_ref() != Some(&key) {
+                    pipeline.submit(RenderReq {
+                        key: key.clone(),
+                        scene: paint_scene.clone(),
+                    });
+                    shown.submitted = Some(key.clone());
+                }
+                let (ready, active, _err) = pipeline.take();
+                if let Some(frame) = ready
+                    && frame.key.scene_id == scene_id
+                    && let Some(buf) = image::RgbaImage::from_raw(
+                        frame.key.size[0],
+                        frame.key.size[1],
+                        frame.pixels,
+                    )
+                {
+                    let img = Arc::new(RenderImage::new(vec![image::Frame::new(buf)]));
+                    if let Some(old) = shown.image.replace(img) {
+                        let _ = window.drop_image(old);
+                    }
+                    shown.stats = frame.stats;
+                }
+                if let Some(img) = &shown.image {
+                    let _ = window.paint_image(
+                        bounds,
+                        bounds,
+                        Corners::default(),
+                        img.clone(),
+                        0,
+                        false,
+                    );
+                }
+                if active {
+                    window.request_animation_frame();
+                }
+            },
+        )
+        .size_full();
+
+        div()
+            .id("map3d-viewport")
+            .relative()
+            .size_full()
+            .bg(rgb(SURFACE))
+            .overflow_hidden()
+            .on_mouse_down(
+                MouseButton::Left,
+                cx.listener(|this, e: &MouseDownEvent, _, _| {
+                    let kind = if e.modifiers.control {
+                        MapDrag::Zoom
+                    } else if e.modifiers.shift {
+                        MapDrag::Pan
+                    } else {
+                        MapDrag::Orbit
+                    };
+                    this.maps.map3d.drag = Some((e.position, kind));
+                }),
+            )
+            .on_mouse_down(
+                MouseButton::Middle,
+                cx.listener(|this, e: &MouseDownEvent, _, _| {
+                    let kind = if e.modifiers.control {
+                        MapDrag::Zoom
+                    } else if e.modifiers.shift {
+                        MapDrag::Pan
+                    } else {
+                        MapDrag::Orbit
+                    };
+                    this.maps.map3d.drag = Some((e.position, kind));
+                }),
+            )
+            .on_mouse_up(
+                MouseButton::Left,
+                cx.listener(|this, _, _, _| {
+                    this.maps.map3d.drag = None;
+                }),
+            )
+            .on_mouse_up(
+                MouseButton::Middle,
+                cx.listener(|this, _, _, _| {
+                    this.maps.map3d.drag = None;
+                }),
+            )
+            .on_mouse_move(cx.listener(|this, e: &MouseMoveEvent, _, cx| {
+                let Some((last, kind)) = this.maps.map3d.drag else {
+                    return;
+                };
+                let dx = f32::from(e.position.x - last.x);
+                let dy = f32::from(e.position.y - last.y);
+                this.maps.map3d.drag = Some((e.position, kind));
+                match kind {
+                    MapDrag::Orbit => this.maps.map3d.camera.orbit(dx, dy),
+                    MapDrag::Pan => {
+                        let h = f32::from(this.maps.map3d.bounds.borrow().size.height).max(1.0);
+                        this.maps.map3d.camera.pan(dx, dy, h);
+                    }
+                    MapDrag::Zoom => {
+                        this.maps.map3d.camera.zoom(-dy * 0.04);
+                    }
+                }
+                cx.notify();
+            }))
+            .on_scroll(cx.listener(|this, e: &ScrollEvent, _, cx| {
+                let delta = match e.delta {
+                    ScrollDelta::Lines(p) => p.y,
+                    ScrollDelta::Pixels(p) => f32::from(p.y) / 40.0,
+                };
+                let b = *this.maps.map3d.bounds.borrow();
+                let w = f32::from(b.size.width).max(1.0);
+                let h = f32::from(b.size.height).max(1.0);
+                this.maps.map3d.camera.zoom_at(
+                    delta,
+                    f32::from(e.position.x - b.origin.x),
+                    f32::from(e.position.y - b.origin.y),
+                    w,
+                    h,
+                );
+                cx.notify();
+            }))
+            .child(view_canvas)
+            .children({
+                // Project tracked 2D map places & live player position onto screen space.
+                let b = *self.maps.map3d.bounds.borrow();
+                let w = f32::from(b.size.width);
+                let h = f32::from(b.size.height);
+                let mut pins: Vec<AnyElement> = Vec::new();
+                if w > 16.0 && h > 16.0 {
+                    let vp = camera.view_proj(w / h);
+                    let project = |p: [f32; 3]| -> Option<(f32, f32)> {
+                        let c = vp.x_axis * p[0]
+                            + vp.y_axis * p[1]
+                            + vp.z_axis * p[2]
+                            + vp.w_axis;
+                        if c.w <= 0.01 {
+                            return None;
+                        }
+                        let nx = c.x / c.w;
+                        let ny = c.y / c.w;
+                        let nz = c.z / c.w;
+                        if !(0.0..=1.0).contains(&nz) || nx.abs() > 1.02 || ny.abs() > 1.02 {
+                            return None;
+                        }
+                        let sx = (nx * 0.5 + 0.5) * w;
+                        let sy = (0.5 - ny * 0.5) * h;
+                        Some((sx, sy))
+                    };
+                    for Marker3d {
+                        idx,
+                        name,
+                        color,
+                        done,
+                        goal,
+                        selected,
+                        coords,
+                    } in projected_markers
+                    {
+                        if let Some((sx, sy)) = project(coords) {
+                            let tip = name.clone();
+                            pins.push(
+                                div()
+                                    .id(SharedString::from(format!("map3d-pin-{idx}")))
+                                    .absolute()
+                                    .left(px(sx - 5.0))
+                                    .top(px(sy - 5.0))
+                                    .size(px(if selected { 12.0 } else { 9.0 }))
+                                    .rounded_full()
+                                    .bg(rgb(if done { 0x3fb950 } else { color }))
+                                    .border_1()
+                                    .border_color(rgb(if selected {
+                                        0xffffff
+                                    } else if goal {
+                                        0xf0c040
+                                    } else {
+                                        0x09090b
+                                    }))
+                                    .when(done && !selected, |d| d.opacity(0.55))
+                                    .cursor_pointer()
+                                    .tooltip(move |window, cx| {
+                                        gpui::component::tooltip::Tooltip::new(tip.clone())
+                                            .build(window, cx)
+                                    })
+                                    .on_click(cx.listener(move |this, _, window, cx| {
+                                        cx.stop_propagation();
+                                        this.map_action(
+                                            super::map::MapAction::Select(game, Some(idx), false),
+                                            window,
+                                            cx,
+                                        );
+                                    }))
+                                    .into_any_element(),
+                            );
+                        }
+                    }
+                    if let Some(p) = live_player
+                        && let Some((sx, sy)) = project(p)
+                    {
+                        pins.push(
+                            div()
+                                .id("map3d-live-player")
+                                .absolute()
+                                .left(px(sx - 6.0))
+                                .top(px(sy - 6.0))
+                                .size(px(12.0))
+                                .rounded_full()
+                                .bg(rgb(0x58a6ff))
+                                .border_2()
+                                .border_color(rgb(0xffffff))
+                                .into_any_element(),
+                        );
+                    }
+                }
+                pins
+            })
+            .child(
+                div()
+                    .absolute()
+                    .bottom_2()
+                    .left_2()
+                    .px_2()
+                    .py_1()
+                    .rounded(px(4.))
+                    .bg(rgba(0x111114cc))
+                    .border_1()
+                    .border_color(rgb(BORDER))
+                    .child(muted(readout).text_size(px(11.))),
+            )
+            .into_any_element()
+    }
+}
