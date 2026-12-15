@@ -106,9 +106,7 @@ fn parse_fxr_id(raw: bnd::RawName<'_>) -> Option<i32> {
     }
     let name = raw.decode();
     let base = name.rsplit(['\\', '/']).next().unwrap_or(&name);
-    let stem = base
-        .strip_prefix('f')
-        .or_else(|| base.strip_prefix('F'))?;
+    let stem = base.strip_prefix('f').or_else(|| base.strip_prefix('F'))?;
     let digits = stem
         .strip_suffix(".fxr")
         .or_else(|| stem.strip_suffix(".FXR"))?;
@@ -123,9 +121,7 @@ fn parse_tpf_tex_id(raw: bnd::RawName<'_>) -> Option<i32> {
     }
     let name = raw.decode();
     let base = name.rsplit(['\\', '/']).next().unwrap_or(&name);
-    let stem = base
-        .strip_prefix('s')
-        .or_else(|| base.strip_prefix('S'))?;
+    let stem = base.strip_prefix('s').or_else(|| base.strip_prefix('S'))?;
     let digits = stem.get(..stem.len().checked_sub(6)?)?;
     digits.parse::<i32>().ok()
 }
@@ -177,16 +173,16 @@ unsafe fn all_alpha_255_avx2(rgba: &[u8]) -> bool {
 unsafe fn set_alpha_max_rgb_avx2(rgba: &mut [u8]) {
     use std::arch::x86_64::*;
     let shuf_r = _mm256_setr_epi8(
-        0, 0, 0, 0, 4, 4, 4, 4, 8, 8, 8, 8, 12, 12, 12, 12,
-        0, 0, 0, 0, 4, 4, 4, 4, 8, 8, 8, 8, 12, 12, 12, 12,
+        0, 0, 0, 0, 4, 4, 4, 4, 8, 8, 8, 8, 12, 12, 12, 12, 0, 0, 0, 0, 4, 4, 4, 4, 8, 8, 8, 8, 12,
+        12, 12, 12,
     );
     let shuf_g = _mm256_setr_epi8(
-        1, 1, 1, 1, 5, 5, 5, 5, 9, 9, 9, 9, 13, 13, 13, 13,
-        1, 1, 1, 1, 5, 5, 5, 5, 9, 9, 9, 9, 13, 13, 13, 13,
+        1, 1, 1, 1, 5, 5, 5, 5, 9, 9, 9, 9, 13, 13, 13, 13, 1, 1, 1, 1, 5, 5, 5, 5, 9, 9, 9, 9, 13,
+        13, 13, 13,
     );
     let shuf_b = _mm256_setr_epi8(
-        2, 2, 2, 2, 6, 6, 6, 6, 10, 10, 10, 10, 14, 14, 14, 14,
-        2, 2, 2, 2, 6, 6, 6, 6, 10, 10, 10, 10, 14, 14, 14, 14,
+        2, 2, 2, 2, 6, 6, 6, 6, 10, 10, 10, 10, 14, 14, 14, 14, 2, 2, 2, 2, 6, 6, 6, 6, 10, 10, 10,
+        10, 14, 14, 14, 14,
     );
     let rgb_mask = _mm256_set1_epi32(0x00FF_FFFFu32 as i32);
     let a_mask = _mm256_set1_epi32(0xFF00_0000u32 as i32);

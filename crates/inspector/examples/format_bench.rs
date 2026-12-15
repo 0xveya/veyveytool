@@ -114,9 +114,9 @@ fn main() -> anyhow::Result<()> {
                 .flatten()
                 .map(|e| e.path())
                 .filter(|p| {
-                    p.extension()
-                        .and_then(|e| e.to_str())
-                        .is_some_and(|e| e.eq_ignore_ascii_case("bhd") || e.eq_ignore_ascii_case("bhd5"))
+                    p.extension().and_then(|e| e.to_str()).is_some_and(|e| {
+                        e.eq_ignore_ascii_case("bhd") || e.eq_ignore_ascii_case("bhd5")
+                    })
                 })
                 .collect();
             let t_io = Instant::now();
@@ -135,7 +135,11 @@ fn main() -> anyhow::Result<()> {
             );
             bench("unpacker::GameFiles::open", 0, 1, || {
                 let gf = veyveytool_unpacker::GameFiles::open_as(kind, &dir, &keys).unwrap();
-                let ck = gf.archives.iter().map(|a| a.header.entries.len() as u64).sum();
+                let ck = gf
+                    .archives
+                    .iter()
+                    .map(|a| a.header.entries.len() as u64)
+                    .sum();
                 (gf, ck)
             });
         }
@@ -143,7 +147,10 @@ fn main() -> anyhow::Result<()> {
         // 2. Full Catalog::open
         let catalog = bench("inspector::Catalog::open", 0, 1, || {
             let cat = Catalog::open_as(title, &dir).unwrap();
-            let ck = hash_mix(cat.enemies.len() as u64, cat.enemies.iter().filter(|e| e.boss).count() as u64);
+            let ck = hash_mix(
+                cat.enemies.len() as u64,
+                cat.enemies.iter().filter(|e| e.boss).count() as u64,
+            );
             (cat, ck)
         });
 
@@ -160,7 +167,11 @@ fn main() -> anyhow::Result<()> {
                         (d, ck)
                     });
                     bench("params::GameParams::from_binder (DSR)", 1, 3, || {
-                        let p = veyveytool_params::GameParams::from_binder(&raw, veyveytool_params::Layout::Ds1).unwrap();
+                        let p = veyveytool_params::GameParams::from_binder(
+                            &raw,
+                            veyveytool_params::Layout::Ds1,
+                        )
+                        .unwrap();
                         let ck = p.npcs().count() as u64;
                         (p, ck)
                     });
@@ -172,7 +183,10 @@ fn main() -> anyhow::Result<()> {
                         let ck = f.len() as u64;
                         (f, ck)
                     });
-                    if let Some(ff) = files.iter().find(|f| f.name.to_lowercase().ends_with(".flver")) {
+                    if let Some(ff) = files
+                        .iter()
+                        .find(|f| f.name.to_lowercase().ends_with(".flver"))
+                    {
                         let flver = bench("flver::Flver::parse (DSR c2240)", 2, 10, || {
                             let m = Flver::parse(&ff.data).unwrap();
                             let ck = hash_mix(m.meshes.len() as u64, m.triangle_count() as u64);
@@ -184,7 +198,10 @@ fn main() -> anyhow::Result<()> {
                             (bp, ck)
                         });
                     }
-                    if let Some(tf) = files.iter().find(|f| f.name.to_lowercase().ends_with(".tpf")) {
+                    if let Some(tf) = files
+                        .iter()
+                        .find(|f| f.name.to_lowercase().ends_with(".tpf"))
+                    {
                         let entries = bench("textures::tpf (DSR c2240)", 2, 20, || {
                             let e = veyveytool_textures::tpf(&tf.data).unwrap();
                             let ck = e.len() as u64;
@@ -203,7 +220,10 @@ fn main() -> anyhow::Result<()> {
                 }
                 if let Ok(anibnd_raw) = src.read("/chr/c2240.anibnd.dcx") {
                     let files = bnd::read(&anibnd_raw)?;
-                    if let Some(tae_f) = files.iter().find(|f| f.name.to_lowercase().ends_with(".tae")) {
+                    if let Some(tae_f) = files
+                        .iter()
+                        .find(|f| f.name.to_lowercase().ends_with(".tae"))
+                    {
                         bench("tae::parse + active_length (DSR c2240)", 2, 20, || {
                             let t = veyveytool_tae::parse(&tae_f.data).unwrap();
                             let mut ck = t.animations.len() as u64;
@@ -213,11 +233,17 @@ fn main() -> anyhow::Result<()> {
                             (t, ck)
                         });
                     }
-                    let skel_f = files.iter().find(|f| f.name.to_lowercase().ends_with("skeleton.hkx"));
-                    let anim_fs: Vec<_> = files.iter().filter(|f| {
-                        let l = f.name.to_lowercase();
-                        l.ends_with(".hkx") && !l.ends_with("skeleton.hkx")
-                    }).take(20).collect();
+                    let skel_f = files
+                        .iter()
+                        .find(|f| f.name.to_lowercase().ends_with("skeleton.hkx"));
+                    let anim_fs: Vec<_> = files
+                        .iter()
+                        .filter(|f| {
+                            let l = f.name.to_lowercase();
+                            l.ends_with(".hkx") && !l.ends_with("skeleton.hkx")
+                        })
+                        .take(20)
+                        .collect();
                     if let Some(sf) = skel_f {
                         let skel = bench("havok::parse packfile skel (DSR)", 2, 20, || {
                             let h = veyveytool_havok::parse(&sf.data, None).unwrap();
@@ -253,7 +279,11 @@ fn main() -> anyhow::Result<()> {
                 }
                 if let Ok(luabnd_raw) = src.read("/script/aicommon.luabnd.dcx") {
                     let files = bnd::read(&luabnd_raw)?;
-                    let luas: Vec<_> = files.iter().filter(|f| f.name.to_lowercase().ends_with(".lua")).take(15).collect();
+                    let luas: Vec<_> = files
+                        .iter()
+                        .filter(|f| f.name.to_lowercase().ends_with(".lua"))
+                        .take(15)
+                        .collect();
                     bench("luadec::decompile 15 chunks (DSR)", 1, 3, || {
                         let mut ck = 0u64;
                         for f in &luas {
@@ -277,7 +307,11 @@ fn main() -> anyhow::Result<()> {
                     let layers = veyveytool_inspector::map3d::MapLayers::DEFAULT;
                     let s = bench(&format!("map3d::load Simplified (DSR {id})"), 0, 1, || {
                         let sc = catalog
-                            .load_map_scene(&id, veyveytool_inspector::map3d::MapDetail::Simplified, layers)
+                            .load_map_scene(
+                                &id,
+                                veyveytool_inspector::map3d::MapDetail::Simplified,
+                                layers,
+                            )
                             .unwrap();
                         let ck = sc.stats.triangles as u64;
                         (sc, ck)
@@ -295,7 +329,9 @@ fn main() -> anyhow::Result<()> {
                         let sc = catalog
                             .load_map_scene(
                                 &id,
-                                veyveytool_inspector::map3d::MapDetail::FullRes { max_texture: 512 },
+                                veyveytool_inspector::map3d::MapDetail::FullRes {
+                                    max_texture: 512,
+                                },
                                 layers,
                             )
                             .unwrap();
@@ -319,12 +355,20 @@ fn main() -> anyhow::Result<()> {
                 let ani_path = src
                     .list("/morpheme4/chr/")
                     .into_iter()
-                    .find(|p| p.ends_with(".anibnd.dcx") && (p.contains("c3070") || p.contains("c2010")))
-                    .or_else(|| src.list("/morpheme4/chr/").into_iter().find(|p| p.ends_with(".anibnd.dcx")));
+                    .find(|p| {
+                        p.ends_with(".anibnd.dcx") && (p.contains("c3070") || p.contains("c2010"))
+                    })
+                    .or_else(|| {
+                        src.list("/morpheme4/chr/")
+                            .into_iter()
+                            .find(|p| p.ends_with(".anibnd.dcx"))
+                    });
                 if let Some(path) = ani_path
                     && let Ok(raw) = src.read(&path)
                     && let Ok(files) = bnd::read(&raw)
-                    && let Some(nmb) = files.iter().find(|f| f.name.to_lowercase().ends_with(".nmb"))
+                    && let Some(nmb) = files
+                        .iter()
+                        .find(|f| f.name.to_lowercase().ends_with(".nmb"))
                 {
                     let net = bench("morpheme::network (DS2 .nmb)", 2, 10, || {
                         let n = veyveytool_morpheme::network(&nmb.data).unwrap();
@@ -359,7 +403,9 @@ fn main() -> anyhow::Result<()> {
                 let esds = src.list("/ezstate/");
                 let esd_path = esds
                     .iter()
-                    .find(|p| p.contains("ai333000") || p.contains("ai307000") || p.ends_with(".esd"))
+                    .find(|p| {
+                        p.contains("ai333000") || p.contains("ai307000") || p.ends_with(".esd")
+                    })
                     .cloned();
                 if let Some(path) = esd_path
                     && let Ok(raw) = src.read(&path)
@@ -405,7 +451,11 @@ fn main() -> anyhow::Result<()> {
                     let layers = veyveytool_inspector::map3d::MapLayers::DEFAULT;
                     let s = bench(&format!("map3d::load Simplified (DS3 {id})"), 0, 1, || {
                         let sc = catalog
-                            .load_map_scene(&id, veyveytool_inspector::map3d::MapDetail::Simplified, layers)
+                            .load_map_scene(
+                                &id,
+                                veyveytool_inspector::map3d::MapDetail::Simplified,
+                                layers,
+                            )
                             .unwrap();
                         let ck = sc.stats.triangles as u64;
                         (sc, ck)
@@ -423,7 +473,9 @@ fn main() -> anyhow::Result<()> {
                         let sc = catalog
                             .load_map_scene(
                                 &id,
-                                veyveytool_inspector::map3d::MapDetail::FullRes { max_texture: 512 },
+                                veyveytool_inspector::map3d::MapDetail::FullRes {
+                                    max_texture: 512,
+                                },
                                 layers,
                             )
                             .unwrap();
@@ -446,19 +498,31 @@ fn main() -> anyhow::Result<()> {
                 // Regulation.bin AES-256-CBC + ZSTD + BND4 + PARAM
                 if let Ok(reg_raw) = std::fs::read(dir.join("regulation.bin")) {
                     let dec = bench("params::decrypt_regulation (ER)", 1, 3, || {
-                        let d = veyveytool_params::decrypt_regulation(&reg_raw, veyveytool_params::Layout::Er).unwrap();
+                        let d = veyveytool_params::decrypt_regulation(
+                            &reg_raw,
+                            veyveytool_params::Layout::Er,
+                        )
+                        .unwrap();
                         let ck = hash_bytes(&d);
                         (d, ck)
                     });
                     bench("params::GameParams::from_binder (ER)", 1, 3, || {
-                        let p = veyveytool_params::GameParams::from_binder(&dec, veyveytool_params::Layout::Er).unwrap();
+                        let p = veyveytool_params::GameParams::from_binder(
+                            &dec,
+                            veyveytool_params::Layout::Er,
+                        )
+                        .unwrap();
                         let ck = p.npcs().count() as u64;
                         (p, ck)
                     });
                 }
 
                 // ER FLVER + TPF/BC7 + Havok Tagfile + Compendium + Spline on Margit (c2110) or Radagon (c2190)
-                let chr_id = if src.exists("/chr/c2110.chrbnd.dcx") { 2110u32 } else { 2190u32 };
+                let chr_id = if src.exists("/chr/c2110.chrbnd.dcx") {
+                    2110u32
+                } else {
+                    2190u32
+                };
                 if let Ok(chrbnd_raw) = src.read(&format!("/chr/c{chr_id:04}.chrbnd.dcx")) {
                     let decomp = bench("formats::dcx::decompress (ER KRAK)", 1, 3, || {
                         let d = dcx::decompress(&chrbnd_raw).unwrap();
@@ -470,7 +534,10 @@ fn main() -> anyhow::Result<()> {
                         let ck = f.len() as u64;
                         (f, ck)
                     });
-                    if let Some(ff) = files.iter().find(|f| f.name.to_lowercase().ends_with(".flver")) {
+                    if let Some(ff) = files
+                        .iter()
+                        .find(|f| f.name.to_lowercase().ends_with(".flver"))
+                    {
                         bench("flver::Flver::parse (ER boss)", 1, 5, || {
                             let m = Flver::parse(&ff.data).unwrap();
                             let ck = hash_mix(m.meshes.len() as u64, m.triangle_count() as u64);
@@ -490,7 +557,10 @@ fn main() -> anyhow::Result<()> {
                     {
                         files.extend(div_files);
                     }
-                    if let Some(tae_f) = files.iter().find(|f| f.name.to_lowercase().ends_with(".tae")) {
+                    if let Some(tae_f) = files
+                        .iter()
+                        .find(|f| f.name.to_lowercase().ends_with(".tae"))
+                    {
                         bench("tae::parse + active_length (ER boss)", 2, 10, || {
                             let t = veyveytool_tae::parse(&tae_f.data).unwrap();
                             let mut ck = t.animations.len() as u64;
@@ -500,12 +570,21 @@ fn main() -> anyhow::Result<()> {
                             (t, ck)
                         });
                     }
-                    let comp = files.iter().find(|f| f.name.to_lowercase().ends_with(".compendium")).map(|f| f.data.as_slice());
-                    let skel_f = files.iter().find(|f| f.name.to_lowercase().ends_with("skeleton.hkx"));
-                    let anim_fs: Vec<_> = files.iter().filter(|f| {
-                        let l = f.name.to_lowercase();
-                        l.ends_with(".hkx") && !l.ends_with("skeleton.hkx")
-                    }).take(20).collect();
+                    let comp = files
+                        .iter()
+                        .find(|f| f.name.to_lowercase().ends_with(".compendium"))
+                        .map(|f| f.data.as_slice());
+                    let skel_f = files
+                        .iter()
+                        .find(|f| f.name.to_lowercase().ends_with("skeleton.hkx"));
+                    let anim_fs: Vec<_> = files
+                        .iter()
+                        .filter(|f| {
+                            let l = f.name.to_lowercase();
+                            l.ends_with(".hkx") && !l.ends_with("skeleton.hkx")
+                        })
+                        .take(20)
+                        .collect();
                     if let Some(sf) = skel_f {
                         let skel = bench("havok::parse tagfile skel (ER)", 1, 5, || {
                             let h = veyveytool_havok::parse(&sf.data, comp).unwrap();
@@ -558,18 +637,23 @@ fn main() -> anyhow::Result<()> {
                 // ER FXR + SFX on real commoneffects sample
                 if let Ok(sfx_raw) = src.read("/sfx/sfxbnd_commoneffects.ffxbnd.dcx") {
                     let files = bnd::read(&sfx_raw)?;
-                    let fxrs: Vec<_> = files.iter().filter(|f| f.name.to_lowercase().ends_with(".fxr")).take(200).collect();
-                    let parsed_fxrs: Vec<Arc<veyveytool_fxr::Fxr>> = bench("fxr::read x200 (ER commoneffects)", 1, 5, || {
-                        let mut out = Vec::with_capacity(fxrs.len());
-                        let mut ck = 0u64;
-                        for f in &fxrs {
-                            if let Ok(fx) = veyveytool_fxr::read(&f.data) {
-                                ck = hash_mix(ck, fx.id as u64);
-                                out.push(Arc::new(fx));
+                    let fxrs: Vec<_> = files
+                        .iter()
+                        .filter(|f| f.name.to_lowercase().ends_with(".fxr"))
+                        .take(200)
+                        .collect();
+                    let parsed_fxrs: Vec<Arc<veyveytool_fxr::Fxr>> =
+                        bench("fxr::read x200 (ER commoneffects)", 1, 5, || {
+                            let mut out = Vec::with_capacity(fxrs.len());
+                            let mut ck = 0u64;
+                            for f in &fxrs {
+                                if let Ok(fx) = veyveytool_fxr::read(&f.data) {
+                                    ck = hash_mix(ck, fx.id as u64);
+                                    out.push(Arc::new(fx));
+                                }
                             }
-                        }
-                        (out, ck)
-                    });
+                            (out, ck)
+                        });
                     bench("sfx::play x200 fxrs x5 ages (ER)", 1, 3, || {
                         let mut sprites = Vec::with_capacity(1024);
                         let mut ck = 0u64;
@@ -634,7 +718,11 @@ fn main() -> anyhow::Result<()> {
                     let layers = veyveytool_inspector::map3d::MapLayers::DEFAULT;
                     let s = bench(&format!("map3d::load Simplified (ER {id})"), 0, 1, || {
                         let sc = catalog
-                            .load_map_scene(&id, veyveytool_inspector::map3d::MapDetail::Simplified, layers)
+                            .load_map_scene(
+                                &id,
+                                veyveytool_inspector::map3d::MapDetail::Simplified,
+                                layers,
+                            )
                             .unwrap();
                         let ck = sc.stats.triangles as u64;
                         (sc, ck)
@@ -652,7 +740,9 @@ fn main() -> anyhow::Result<()> {
                         let sc = catalog
                             .load_map_scene(
                                 &id,
-                                veyveytool_inspector::map3d::MapDetail::FullRes { max_texture: 512 },
+                                veyveytool_inspector::map3d::MapDetail::FullRes {
+                                    max_texture: 512,
+                                },
                                 layers,
                             )
                             .unwrap();

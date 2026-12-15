@@ -1493,11 +1493,11 @@ impl Desktop {
                             cx,
                         );
                     }))
-                    .child(
-                        icon("pin")
-                            .size(px(12.))
-                            .text_color(if is_pinned { rgb(accent) } else { rgb(0x6e6a78) }),
-                    );
+                    .child(icon("pin").size(px(12.)).text_color(if is_pinned {
+                        rgb(accent)
+                    } else {
+                        rgb(0x6e6a78)
+                    }));
 
                 list = list.child(
                     div()
@@ -1508,9 +1508,7 @@ impl Desktop {
                         .border_b_1()
                         .border_color(rgb(DIVIDER))
                         .when(is_selected, |s| {
-                            s.bg(rgb(HOVER))
-                                .border_l_2()
-                                .border_color(rgb(accent))
+                            s.bg(rgb(HOVER)).border_l_2().border_color(rgb(accent))
                         })
                         .hover(|s| s.bg(rgb(HOVER)))
                         .cursor_pointer()
@@ -1528,14 +1526,10 @@ impl Desktop {
                                 .gap_2()
                                 .items_center()
                                 .child(label(name).flex_1().truncate().text_size(px(13.)))
-                                .when(duplicate_name, |r| {
-                                    r.child(muted(hint).text_size(px(10.)))
-                                })
+                                .when(duplicate_name, |r| r.child(muted(hint).text_size(px(10.))))
                                 .when(enemy.boss, |r| {
                                     r.child(
-                                        muted("boss")
-                                            .text_size(px(11.))
-                                            .text_color(rgb(0xe5534b)),
+                                        muted("boss").text_size(px(11.)).text_color(rgb(0xe5534b)),
                                     )
                                 })
                                 .when(notes > 0, |r| {

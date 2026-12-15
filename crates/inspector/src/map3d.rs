@@ -155,7 +155,11 @@ fn humanize_region(raw: &str, shape: &RegionShape, idx: usize) -> Option<(String
     let lower = trimmed.to_ascii_lowercase();
 
     // Classify + translate Japanese dev region tags into readable English labels.
-    if trimmed.contains("侵入") || lower.contains("invad") || lower.contains("pvp") || lower.contains("multi") {
+    if trimmed.contains("侵入")
+        || lower.contains("invad")
+        || lower.contains("pvp")
+        || lower.contains("multi")
+    {
         let name = if has_non_ascii(trimmed) {
             format!("Invasion zone #{idx}")
         } else {
@@ -204,7 +208,15 @@ fn humanize_region(raw: &str, shape: &RegionShape, idx: usize) -> Option<(String
     if trimmed.contains("召喚") || trimmed.contains("バディ") {
         return Some((format!("Spirit summon zone #{idx}"), RegionKind::Spawn));
     }
-    if trimmed.contains("祝福") || trimmed.contains("篝火") || trimmed.contains("開始") || lower.contains("bonfire") || lower.contains("grace") || lower.contains("spawn") || lower.contains("start") || lower.contains("player") {
+    if trimmed.contains("祝福")
+        || trimmed.contains("篝火")
+        || trimmed.contains("開始")
+        || lower.contains("bonfire")
+        || lower.contains("grace")
+        || lower.contains("spawn")
+        || lower.contains("start")
+        || lower.contains("player")
+    {
         return Some((
             if has_non_ascii(trimmed) {
                 format!("Spawn point #{idx}")
@@ -217,7 +229,11 @@ fn humanize_region(raw: &str, shape: &RegionShape, idx: usize) -> Option<(String
     if trimmed.contains("血文字") || trimmed.contains("メッセージ") {
         return Some((format!("NPC message #{idx}"), RegionKind::Other));
     }
-    if trimmed.contains("BGM") || trimmed.contains("サウンド") || lower.contains("bgm") || lower.contains("sound") {
+    if trimmed.contains("BGM")
+        || trimmed.contains("サウンド")
+        || lower.contains("bgm")
+        || lower.contains("sound")
+    {
         return Some((
             if has_non_ascii(trimmed) {
                 format!("BGM / Sound zone #{idx}")
@@ -250,7 +266,13 @@ fn humanize_region(raw: &str, shape: &RegionShape, idx: usize) -> Option<(String
             RegionKind::Environment,
         ));
     }
-    if trimmed.contains("扉") || trimmed.contains("門") || trimmed.contains("昇降") || lower.contains("door") || lower.contains("gate") || lower.contains("elevator") {
+    if trimmed.contains("扉")
+        || trimmed.contains("門")
+        || trimmed.contains("昇降")
+        || lower.contains("door")
+        || lower.contains("gate")
+        || lower.contains("elevator")
+    {
         return Some((
             if has_non_ascii(trimmed) {
                 format!("Gate / Door trigger #{idx}")
@@ -946,9 +968,13 @@ impl Catalog {
             if key_to_idx.contains_key(&key) {
                 continue;
             }
-            if let Some(path) =
-                resolve_model_path(self.source(), self.title, &map_info.id, part.layer, &part.model_name)
-            {
+            if let Some(path) = resolve_model_path(
+                self.source(),
+                self.title,
+                &map_info.id,
+                part.layer,
+                &part.model_name,
+            ) {
                 let idx = unique_keys.len();
                 key_to_idx.insert(key, idx);
                 unique_keys.push((part.layer, part.model_name.clone(), path));
@@ -1097,8 +1123,13 @@ impl Catalog {
                     }
                     model_mesh_ranges.push((start, meshes.len()));
                 }
-                let textures =
-                    load_map_textures(self.source(), self.title, &map_info.id, &needed, max_texture);
+                let textures = load_map_textures(
+                    self.source(),
+                    self.title,
+                    &map_info.id,
+                    &needed,
+                    max_texture,
+                );
                 for (mesh, stem) in meshes.iter_mut().zip(mesh_stems) {
                     if let Some(s) = stem
                         && let Some(tex) = textures.get(&s)

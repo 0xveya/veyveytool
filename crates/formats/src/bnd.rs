@@ -53,8 +53,7 @@ impl<'a> RawName<'a> {
         match self {
             Self::Empty => suffix.is_empty(),
             Self::Sjis(b) => {
-                b.len() >= suffix.len()
-                    && b[b.len() - suffix.len()..].eq_ignore_ascii_case(suffix)
+                b.len() >= suffix.len() && b[b.len() - suffix.len()..].eq_ignore_ascii_case(suffix)
             }
             Self::Utf16Le(b) => utf16le_ends_with_ascii_ci(b, suffix),
             Self::Utf16Be(b) => {
@@ -299,10 +298,7 @@ pub fn read_split(header: &[u8], body: &[u8]) -> Result<Vec<BinderFile>> {
 /// Run `f` with a zero-copy [`BinderEntry`] slice over a (possibly DCX-compressed) binder,
 /// decompressing the outer container directly into a streaming scratch [`Arena`] so transient
 /// binders incur zero global heap allocations.
-pub fn with_entries<R>(
-    data: &[u8],
-    f: impl FnOnce(&[BinderEntry<'_>]) -> Result<R>,
-) -> Result<R> {
+pub fn with_entries<R>(data: &[u8], f: impl FnOnce(&[BinderEntry<'_>]) -> Result<R>) -> Result<R> {
     veyveytool_arena::scratch_streaming(|arena| {
         let decomp = dcx::decompress_in(data, arena)?;
         let entries = BinderView::parse_in(&decomp, arena)?;
@@ -323,11 +319,7 @@ pub fn with_split_entries<R>(
     })
 }
 
-fn parse_view_into<'a>(
-    data: &'a [u8],
-    body: &'a [u8],
-    out: &mut impl EntrySink<'a>,
-) -> Result<()> {
+fn parse_view_into<'a>(data: &'a [u8], body: &'a [u8], out: &mut impl EntrySink<'a>) -> Result<()> {
     if data.starts_with(b"BND3") {
         parse_bnd3_into(data, body, b"BND3", out)
     } else if data.starts_with(b"BND4") {

@@ -248,9 +248,8 @@ fn swizzle_u32_bgra_to_rgba(pixels: &[u32], dst: &mut [u8]) {
     #[cfg(target_endian = "little")]
     {
         // SAFETY: `[u32]` on little-endian has byte layout `[b, g, r, a]` per element.
-        let bytes = unsafe {
-            std::slice::from_raw_parts(pixels.as_ptr() as *const u8, pixels.len() * 4)
-        };
+        let bytes =
+            unsafe { std::slice::from_raw_parts(pixels.as_ptr() as *const u8, pixels.len() * 4) };
         swizzle_bgra_to_rgba(bytes, dst);
     }
     #[cfg(not(target_endian = "little"))]
@@ -461,9 +460,7 @@ unsafe fn decode_bc2_ssse3(src: &[u8], w: usize, h: usize, rgba: &mut [u8]) {
                 let mut dst = unsafe { dptr.add(y0 * row_bytes + x0 * 4) };
                 for y in 0..4 {
                     let mask = unsafe {
-                        _mm_loadu_si128(
-                            BC1_SHUF[block[12 + y] as usize].as_ptr() as *const __m128i
-                        )
+                        _mm_loadu_si128(BC1_SHUF[block[12 + y] as usize].as_ptr() as *const __m128i)
                     };
                     let rgb = _mm_shuffle_epi8(pal, mask);
                     let ab0 = block[y * 2];
@@ -490,9 +487,7 @@ unsafe fn decode_bc2_ssse3(src: &[u8], w: usize, h: usize, rgba: &mut [u8]) {
                 let mut tmp = [0u8; 16];
                 for y in 0..copy_h {
                     let mask = unsafe {
-                        _mm_loadu_si128(
-                            BC1_SHUF[block[12 + y] as usize].as_ptr() as *const __m128i
-                        )
+                        _mm_loadu_si128(BC1_SHUF[block[12 + y] as usize].as_ptr() as *const __m128i)
                     };
                     let rgb = _mm_shuffle_epi8(pal, mask);
                     let ab0 = block[y * 2];
@@ -542,9 +537,7 @@ unsafe fn decode_bc3_ssse3(src: &[u8], w: usize, h: usize, rgba: &mut [u8]) {
                 let mut dst = unsafe { dptr.add(y0 * row_bytes + x0 * 4) };
                 for y in 0..4 {
                     let mask = unsafe {
-                        _mm_loadu_si128(
-                            BC1_SHUF[block[12 + y] as usize].as_ptr() as *const __m128i
-                        )
+                        _mm_loadu_si128(BC1_SHUF[block[12 + y] as usize].as_ptr() as *const __m128i)
                     };
                     let rgb = _mm_shuffle_epi8(pal, mask);
                     let r = (abits & 0xFFF) as u32;
@@ -568,9 +561,7 @@ unsafe fn decode_bc3_ssse3(src: &[u8], w: usize, h: usize, rgba: &mut [u8]) {
                 let mut tmp = [0u8; 16];
                 for y in 0..copy_h {
                     let mask = unsafe {
-                        _mm_loadu_si128(
-                            BC1_SHUF[block[12 + y] as usize].as_ptr() as *const __m128i
-                        )
+                        _mm_loadu_si128(BC1_SHUF[block[12 + y] as usize].as_ptr() as *const __m128i)
                     };
                     let rgb = _mm_shuffle_epi8(pal, mask);
                     let r = (abits & 0xFFF) as u32;
@@ -693,7 +684,8 @@ unsafe fn decode_bc5_ssse3(src: &[u8], w: usize, h: usize, rgba: &mut [u8]) {
                         (0x8080_0080u32 | (((g >> 6) & 7) << 8)) as i32,
                         (0x8080_0080u32 | (((g >> 9) & 7) << 8)) as i32,
                     );
-                    let rg = _mm_or_si128(_mm_shuffle_epi8(rpal, rmask), _mm_shuffle_epi8(gpal, gmask));
+                    let rg =
+                        _mm_or_si128(_mm_shuffle_epi8(rpal, rmask), _mm_shuffle_epi8(gpal, gmask));
                     let row = _mm_or_si128(rg, alpha_ff);
                     unsafe {
                         _mm_storeu_si128(dst as *mut __m128i, row);
@@ -721,7 +713,8 @@ unsafe fn decode_bc5_ssse3(src: &[u8], w: usize, h: usize, rgba: &mut [u8]) {
                         (0x8080_0080u32 | (((g >> 6) & 7) << 8)) as i32,
                         (0x8080_0080u32 | (((g >> 9) & 7) << 8)) as i32,
                     );
-                    let rg = _mm_or_si128(_mm_shuffle_epi8(rpal, rmask), _mm_shuffle_epi8(gpal, gmask));
+                    let rg =
+                        _mm_or_si128(_mm_shuffle_epi8(rpal, rmask), _mm_shuffle_epi8(gpal, gmask));
                     let row = _mm_or_si128(rg, alpha_ff);
                     unsafe { _mm_storeu_si128(tmp.as_mut_ptr() as *mut __m128i, row) };
                     let dst_off = (y0 + y) * row_bytes + x0 * 4;

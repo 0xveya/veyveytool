@@ -352,17 +352,13 @@ impl MontKey {
         let n: &[u64; K] = self.n[..K].try_into().expect("K limbs");
         let r: &[u64; K] = self.r[..K].try_into().expect("K limbs");
         let r2: &[u64; K] = self.r2[..K].try_into().expect("K limbs");
-        #[cfg(all(target_arch = "x86_64", target_feature = "bmi2", target_feature = "adx"))]
+        #[cfg(all(
+            target_arch = "x86_64",
+            target_feature = "bmi2",
+            target_feature = "adx"
+        ))]
         let res = unsafe {
-            modpow_fixed_bmi2_adx::<K>(
-                &c,
-                n,
-                r,
-                r2,
-                self.n0_inv,
-                &self.exp_limbs,
-                self.exp_bits,
-            )
+            modpow_fixed_bmi2_adx::<K>(&c, n, r, r2, self.n0_inv, &self.exp_limbs, self.exp_bits)
         };
         #[cfg(all(
             target_arch = "x86_64",
@@ -688,7 +684,11 @@ fn load_be_radix52<const L: usize>(block: &[u8]) -> [u64; L] {
         let bit_start = limb * 52;
         let word = bit_start >> 6;
         let shift = bit_start & 63;
-        let lo = if word < u64s.len() { u64s[word] >> shift } else { 0 };
+        let lo = if word < u64s.len() {
+            u64s[word] >> shift
+        } else {
+            0
+        };
         let hi = if shift > 12 && word + 1 < u64s.len() {
             u64s[word + 1] << (64 - shift)
         } else {
@@ -1246,7 +1246,10 @@ mod tests {
             block.insert(0, 0);
         }
         assert_eq!(key.decrypt(&block).unwrap(), vec![65]);
-        assert_eq!(key.decrypt(&block).unwrap(), bigint_decrypt_ref(&key, &block));
+        assert_eq!(
+            key.decrypt(&block).unwrap(),
+            bigint_decrypt_ref(&key, &block)
+        );
     }
 
     #[test]
@@ -1290,7 +1293,10 @@ mod tests {
             }
             let got = key.decrypt(&input).unwrap();
             let expected = bigint_decrypt_ref(&key, &input);
-            assert_eq!(got, expected, "mismatch for {bits}-bit key (small_exp={small_exp:?})");
+            assert_eq!(
+                got, expected,
+                "mismatch for {bits}-bit key (small_exp={small_exp:?})"
+            );
 
             // Also verify decrypt_in matches bit-for-bit.
             veyveytool_arena::scratch_streaming(|arena| {

@@ -125,11 +125,8 @@ impl Default for MapPipeline {
                                     depth,
                                     height,
                                 } => {
-                                    let tf = msb_transform(
-                                        reg.position,
-                                        reg.rotation_deg,
-                                        Vec3::ONE,
-                                    );
+                                    let tf =
+                                        msb_transform(reg.position, reg.rotation_deg, Vec3::ONE);
                                     push_wire_box(
                                         &mut region_lines,
                                         tf,
@@ -553,8 +550,12 @@ impl Desktop {
         let map_id_owned = map_id.to_owned();
         let scene_id = self.maps.map3d.next_scene_id;
         self.maps.map3d.next_scene_id += 1;
-        self.maps.map3d.scenes.insert(key.clone(), SceneLoad::Loading);
-        let load_layers = MapLayers(MapLayers::MAP_PIECES | MapLayers::OBJECTS | MapLayers::ENEMIES);
+        self.maps
+            .map3d
+            .scenes
+            .insert(key.clone(), SceneLoad::Loading);
+        let load_layers =
+            MapLayers(MapLayers::MAP_PIECES | MapLayers::OBJECTS | MapLayers::ENEMIES);
 
         cx.spawn(async move |this, cx| {
             let loaded = cx
@@ -766,7 +767,10 @@ impl Desktop {
         let sphere_modes = [
             (MapShading::Wireframe, "Wireframe · hidden-line edges"),
             (MapShading::MatCap, "MatCap · Blender studio clay"),
-            (MapShading::Depth, "Depth · foreground / background separation"),
+            (
+                MapShading::Depth,
+                "Depth · foreground / background separation",
+            ),
             (MapShading::Textured, "Textured · full-res map textures"),
         ];
         let mut shading_pill = row()
@@ -1011,8 +1015,7 @@ impl Desktop {
                         .on_mouse_down(
                             MouseButton::Left,
                             cx.listener(move |this, e: &MouseDownEvent, _, cx| {
-                                this.maps.map3d.drag =
-                                    Some((e.position, MapDrag::Axis(i, false)));
+                                this.maps.map3d.drag = Some((e.position, MapDrag::Axis(i, false)));
                                 cx.stop_propagation();
                             }),
                         ),
@@ -1059,7 +1062,12 @@ impl Desktop {
                 .small()
                 .bg(rgba(0x09090bb3))
             }))
-            .child(drag_tool("map3d-pan-tool", "pan", "Pan · drag", MapDrag::Pan))
+            .child(drag_tool(
+                "map3d-pan-tool",
+                "pan",
+                "Pan · drag",
+                MapDrag::Pan,
+            ))
             .child(drag_tool(
                 "map3d-zoom-tool",
                 "search",
@@ -1139,13 +1147,12 @@ impl Desktop {
                 .child(muted("No MSB maps found in this game installation."))
                 .into_any_element();
         }
-        let attached_player = if self.snapshot.game == Some(game)
-            && self.snapshot.connection.is_some()
-        {
-            self.snapshot.player
-        } else {
-            None
-        };
+        let attached_player =
+            if self.snapshot.game == Some(game) && self.snapshot.connection.is_some() {
+                self.snapshot.player
+            } else {
+                None
+            };
         let map_id = if let Some(existing) = self.maps.map3d.selected_map.get(&title) {
             existing.clone()
         } else {
@@ -1302,8 +1309,7 @@ impl Desktop {
         let has_live_player = attached_player.is_some();
         let live_player: Option<[f32; 3]> = attached_player.as_ref().and_then(|p| {
             let target_map = map_bytes?;
-            (p.map == target_map
-                || (p.map[0] == target_map[0] && p.map[1] == target_map[1]))
+            (p.map == target_map || (p.map[0] == target_map[0] && p.map[1] == target_map[1]))
                 .then_some(p.coords)
         });
 
@@ -1424,24 +1430,27 @@ impl Desktop {
                         true
                     }
                     "1" => {
-                        this.maps
-                            .map3d
-                            .camera
-                            .set_view(if ctrl { View::Back } else { View::Front });
+                        this.maps.map3d.camera.set_view(if ctrl {
+                            View::Back
+                        } else {
+                            View::Front
+                        });
                         true
                     }
                     "3" => {
-                        this.maps
-                            .map3d
-                            .camera
-                            .set_view(if ctrl { View::Left } else { View::Right });
+                        this.maps.map3d.camera.set_view(if ctrl {
+                            View::Left
+                        } else {
+                            View::Right
+                        });
                         true
                     }
                     "7" => {
-                        this.maps
-                            .map3d
-                            .camera
-                            .set_view(if ctrl { View::Bottom } else { View::Top });
+                        this.maps.map3d.camera.set_view(if ctrl {
+                            View::Bottom
+                        } else {
+                            View::Top
+                        });
                         true
                     }
                     _ => false,
@@ -1552,10 +1561,7 @@ impl Desktop {
                 if w > 16.0 && h > 16.0 {
                     let vp = camera.view_proj(w / h);
                     let project = |p: [f32; 3]| -> Option<(f32, f32)> {
-                        let c = vp.x_axis * p[0]
-                            + vp.y_axis * p[1]
-                            + vp.z_axis * p[2]
-                            + vp.w_axis;
+                        let c = vp.x_axis * p[0] + vp.y_axis * p[1] + vp.z_axis * p[2] + vp.w_axis;
                         if c.w <= 0.01 {
                             return None;
                         }
@@ -1572,43 +1578,43 @@ impl Desktop {
                     // Screen-space collision tracker for floating labels above pins.
                     let mut label_boxes: Vec<(f32, f32, f32, f32)> = Vec::new();
                     let mut floating_tags: Vec<AnyElement> = Vec::new();
-                    let mut push_tag =
-                        |sx: f32, sy: f32, text: &str, accent_hex: u32, force: bool| {
-                            let est_w = (text.chars().count() as f32 * 6.4 + 12.0).clamp(36.0, 220.0);
-                            let tag_h = 18.0f32;
-                            let x0 = (sx - est_w * 0.5).clamp(4.0, (w - est_w - 4.0).max(4.0));
-                            let y0 = (sy - 24.0).clamp(4.0, (h - tag_h - 4.0).max(4.0));
-                            let x1 = x0 + est_w;
-                            let y1 = y0 + tag_h;
-                            if !force
-                                && label_boxes.iter().any(|&(bx0, by0, bx1, by1)| {
-                                    x0 < bx1 + 2.0
-                                        && x1 + 2.0 > bx0
-                                        && y0 < by1 + 2.0
-                                        && y1 + 2.0 > by0
-                                })
-                            {
-                                return;
-                            }
-                            label_boxes.push((x0, y0, x1, y1));
-                            floating_tags.push(
-                                div()
-                                    .absolute()
-                                    .left(px(x0))
-                                    .top(px(y0))
-                                    .px(px(5.0))
-                                    .py(px(1.5))
-                                    .rounded(px(3.0))
-                                    .bg(rgba(if force { 0x111114ee } else { 0x111114c4 }))
-                                    .border_1()
-                                    .border_color(rgb(if force { accent_hex } else { BORDER }))
-                                    .text_size(px(10.5))
-                                    .text_color(rgb(if force { 0xf4f1f5 } else { 0xd0cdd6 }))
-                                    .whitespace_nowrap()
-                                    .child(text.to_owned())
-                                    .into_any_element(),
-                            );
-                        };
+                    let mut push_tag = |sx: f32,
+                                        sy: f32,
+                                        text: &str,
+                                        accent_hex: u32,
+                                        force: bool| {
+                        let est_w = (text.chars().count() as f32 * 6.4 + 12.0).clamp(36.0, 220.0);
+                        let tag_h = 18.0f32;
+                        let x0 = (sx - est_w * 0.5).clamp(4.0, (w - est_w - 4.0).max(4.0));
+                        let y0 = (sy - 24.0).clamp(4.0, (h - tag_h - 4.0).max(4.0));
+                        let x1 = x0 + est_w;
+                        let y1 = y0 + tag_h;
+                        if !force
+                            && label_boxes.iter().any(|&(bx0, by0, bx1, by1)| {
+                                x0 < bx1 + 2.0 && x1 + 2.0 > bx0 && y0 < by1 + 2.0 && y1 + 2.0 > by0
+                            })
+                        {
+                            return;
+                        }
+                        label_boxes.push((x0, y0, x1, y1));
+                        floating_tags.push(
+                            div()
+                                .absolute()
+                                .left(px(x0))
+                                .top(px(y0))
+                                .px(px(5.0))
+                                .py(px(1.5))
+                                .rounded(px(3.0))
+                                .bg(rgba(if force { 0x111114ee } else { 0x111114c4 }))
+                                .border_1()
+                                .border_color(rgb(if force { accent_hex } else { BORDER }))
+                                .text_size(px(10.5))
+                                .text_color(rgb(if force { 0xf4f1f5 } else { 0xd0cdd6 }))
+                                .whitespace_nowrap()
+                                .child(text.to_owned())
+                                .into_any_element(),
+                        );
+                    };
                     // Enemy position pins (toggleable with Enemies layer).
                     // Prioritized after tracked map places & notes so item/bonfire names win label slots.
                     for Marker3d {
@@ -1707,9 +1713,15 @@ impl Desktop {
                                 let accent = if enemy.is_boss { 0xf5b83d } else { 0xe5534b };
                                 let kind_str = if enemy.is_boss { "Boss" } else { "Enemy" };
                                 let tip = if enemy.display_name == enemy.model_name {
-                                    format!("{} · {} ({})", enemy.display_name, kind_str, enemy.name)
+                                    format!(
+                                        "{} · {} ({})",
+                                        enemy.display_name, kind_str, enemy.name
+                                    )
                                 } else {
-                                    format!("{} ({}) · {}", enemy.display_name, enemy.model_name, kind_str)
+                                    format!(
+                                        "{} ({}) · {}",
+                                        enemy.display_name, enemy.model_name, kind_str
+                                    )
                                 };
                                 if hovered || selected {
                                     push_tag(sx, sy, &tip, accent, true);
@@ -1734,16 +1746,19 @@ impl Desktop {
                                             0x160a0a
                                         }))
                                         .cursor_pointer()
-                                        .on_hover(cx.listener(move |this, is_over: &bool, _, cx| {
-                                            if *is_over {
-                                                this.maps.map3d.hovered_pin = Some(hover_id.clone());
-                                            } else if this.maps.map3d.hovered_pin.as_deref()
-                                                == Some(hover_id.as_str())
-                                            {
-                                                this.maps.map3d.hovered_pin = None;
-                                            }
-                                            cx.notify();
-                                        }))
+                                        .on_hover(cx.listener(
+                                            move |this, is_over: &bool, _, cx| {
+                                                if *is_over {
+                                                    this.maps.map3d.hovered_pin =
+                                                        Some(hover_id.clone());
+                                                } else if this.maps.map3d.hovered_pin.as_deref()
+                                                    == Some(hover_id.as_str())
+                                                {
+                                                    this.maps.map3d.hovered_pin = None;
+                                                }
+                                                cx.notify();
+                                            },
+                                        ))
                                         .tooltip(move |window, cx| {
                                             gpui::component::tooltip::Tooltip::new(tip.clone())
                                                 .build(window, cx)
@@ -1817,16 +1832,19 @@ impl Desktop {
                                             0x090c10
                                         }))
                                         .cursor_pointer()
-                                        .on_hover(cx.listener(move |this, is_over: &bool, _, cx| {
-                                            if *is_over {
-                                                this.maps.map3d.hovered_pin = Some(hover_id.clone());
-                                            } else if this.maps.map3d.hovered_pin.as_deref()
-                                                == Some(hover_id.as_str())
-                                            {
-                                                this.maps.map3d.hovered_pin = None;
-                                            }
-                                            cx.notify();
-                                        }))
+                                        .on_hover(cx.listener(
+                                            move |this, is_over: &bool, _, cx| {
+                                                if *is_over {
+                                                    this.maps.map3d.hovered_pin =
+                                                        Some(hover_id.clone());
+                                                } else if this.maps.map3d.hovered_pin.as_deref()
+                                                    == Some(hover_id.as_str())
+                                                {
+                                                    this.maps.map3d.hovered_pin = None;
+                                                }
+                                                cx.notify();
+                                            },
+                                        ))
                                         .tooltip(move |window, cx| {
                                             gpui::component::tooltip::Tooltip::new(
                                                 label_name.clone(),
@@ -2008,7 +2026,10 @@ impl Desktop {
             let t = title?;
             for res_flag in [full_res, !full_res] {
                 if let Some(SceneLoad::Ready(_, s)) =
-                    self.maps.map3d.scenes.get(&(t, map_id.to_owned(), res_flag))
+                    self.maps
+                        .map3d
+                        .scenes
+                        .get(&(t, map_id.to_owned(), res_flag))
                 {
                     return Some(s.clone());
                 }
@@ -2020,10 +2041,16 @@ impl Desktop {
         {
             Map3dSelection::Enemy { map_id, index } => {
                 let Some(scene) = lookup_scene(map_id) else {
-                    return column().p_3().child(muted("Map scene not loaded")).into_any_element();
+                    return column()
+                        .p_3()
+                        .child(muted("Map scene not loaded"))
+                        .into_any_element();
                 };
                 let Some(enemy) = scene.enemies.get(*index) else {
-                    return column().p_3().child(muted("Enemy not found")).into_any_element();
+                    return column()
+                        .p_3()
+                        .child(muted("Enemy not found"))
+                        .into_any_element();
                 };
                 let kind = if enemy.is_boss { "Boss" } else { "Enemy" };
                 let sub = format!("{kind} · {} · {} · {map_id}", enemy.model_name, enemy.name);
@@ -2045,10 +2072,16 @@ impl Desktop {
             }
             Map3dSelection::Region { map_id, index } => {
                 let Some(scene) = lookup_scene(map_id) else {
-                    return column().p_3().child(muted("Map scene not loaded")).into_any_element();
+                    return column()
+                        .p_3()
+                        .child(muted("Map scene not loaded"))
+                        .into_any_element();
                 };
                 let Some(reg) = scene.regions.get(*index) else {
-                    return column().p_3().child(muted("Trigger not found")).into_any_element();
+                    return column()
+                        .p_3()
+                        .child(muted("Trigger not found"))
+                        .into_any_element();
                 };
                 let shape_desc = match reg.shape {
                     RegionShape::Point => "Point".to_string(),

@@ -525,7 +525,12 @@ unsafe fn narrow_utf16le_ascii_sse2(slice: &[u8], out: &mut Vec<u8>) -> bool {
             return false;
         }
         let packed = _mm_packus_epi16(v, v);
-        unsafe { std::ptr::write_unaligned(dst.add(written) as *mut u64, _mm_cvtsi128_si64(packed) as u64) };
+        unsafe {
+            std::ptr::write_unaligned(
+                dst.add(written) as *mut u64,
+                _mm_cvtsi128_si64(packed) as u64,
+            )
+        };
         written += 8;
         i += 16;
     }
@@ -673,16 +678,22 @@ mod tests {
     fn utf16le_simd_ascii_and_unicode() {
         // Long ASCII (> 32 bytes to exercise AVX2, SSE2, and scalar tail)
         let ascii = "N:\\FRPG\\data\\INTERROOT_win64\\chr\\c2240\\c2240.flver";
-        let mut buf: Vec<u8> = ascii
-            .encode_utf16()
-            .flat_map(|u| u.to_le_bytes())
-            .collect();
+        let mut buf: Vec<u8> = ascii.encode_utf16().flat_map(|u| u.to_le_bytes()).collect();
         buf.extend_from_slice(&[0, 0, 9, 9]);
         let r = Reader::new(&buf);
         assert_eq!(r.utf16_at(0).unwrap(), ascii);
-        assert!(utf16le_ends_with_ascii_ci(r.utf16_bytes_at(0).unwrap(), b".FLVER"));
-        assert!(utf16le_file_name_eq_ascii_ci(r.utf16_bytes_at(0).unwrap(), b"C2240.FLVER"));
-        assert!(utf16le_contains_ascii(r.utf16_bytes_at(0).unwrap(), b"INTERROOT"));
+        assert!(utf16le_ends_with_ascii_ci(
+            r.utf16_bytes_at(0).unwrap(),
+            b".FLVER"
+        ));
+        assert!(utf16le_file_name_eq_ascii_ci(
+            r.utf16_bytes_at(0).unwrap(),
+            b"C2240.FLVER"
+        ));
+        assert!(utf16le_contains_ascii(
+            r.utf16_bytes_at(0).unwrap(),
+            b"INTERROOT"
+        ));
 
         // Non-ASCII Japanese string
         let jp = "テスト_c2240_アルトリウス";

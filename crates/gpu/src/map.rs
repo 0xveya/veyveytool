@@ -836,7 +836,13 @@ impl MapGpu {
             MapShading::MatCap => 0.0,
             MapShading::Textured => 1.0,
             MapShading::Depth => 2.0,
-            MapShading::Wireframe => if wire_hidden_line { 3.0 } else { 0.0 },
+            MapShading::Wireframe => {
+                if wire_hidden_line {
+                    3.0
+                } else {
+                    0.0
+                }
+            }
         };
 
         let globals = MapGlobals {
@@ -854,11 +860,8 @@ impl MapGpu {
                 sun: [0.45, 0.82, 0.36, 4.0],
                 ..globals
             };
-            self.queue.write_buffer(
-                &self.wire_globals_buf,
-                0,
-                bytemuck::bytes_of(&wire_globals),
-            );
+            self.queue
+                .write_buffer(&self.wire_globals_buf, 0, bytemuck::bytes_of(&wire_globals));
         }
 
         let mut stats = MapRenderStats {
@@ -874,7 +877,8 @@ impl MapGpu {
                 b.clear();
             }
             if self.scratch_buckets.len() < scene.slots.len() {
-                self.scratch_buckets.resize_with(scene.slots.len(), Vec::new);
+                self.scratch_buckets
+                    .resize_with(scene.slots.len(), Vec::new);
             }
             for (idx, inst) in scene.instances.iter().enumerate() {
                 if (inst.layer & visible_layers) == 0 {
@@ -1023,15 +1027,11 @@ impl MapGpu {
                 if show_grid || show_regions {
                     pass.set_pipeline(&self.line_pipeline);
                     pass.set_bind_group(0, &self.globals_bg, &[]);
-                    if show_grid
-                        && let Some((buf, count)) = &scene.grid_vbuf
-                    {
+                    if show_grid && let Some((buf, count)) = &scene.grid_vbuf {
                         pass.set_vertex_buffer(0, buf.slice(..));
                         pass.draw(0..*count, 0..1);
                     }
-                    if show_regions
-                        && let Some((buf, count)) = &scene.region_vbuf
-                    {
+                    if show_regions && let Some((buf, count)) = &scene.region_vbuf {
                         pass.set_vertex_buffer(0, buf.slice(..));
                         pass.draw(0..*count, 0..1);
                     }
@@ -1078,8 +1078,7 @@ impl MapGpu {
         let row = targets.row as usize;
         let mut bgra = vec![0u8; stride * height as usize];
         for y in 0..height as usize {
-            bgra[y * stride..(y + 1) * stride]
-                .copy_from_slice(&mapped[y * row..y * row + stride]);
+            bgra[y * stride..(y + 1) * stride].copy_from_slice(&mapped[y * row..y * row + stride]);
         }
         drop(mapped);
         targets.color_read.unmap();
@@ -1180,7 +1179,14 @@ pub fn build_grid_lines(bounds: (Vec3, Vec3)) -> Vec<LineVertex> {
 }
 
 /// Build wireframe line vertices for a box centered in XZ with base at Y=0.
-pub fn push_wire_box(out: &mut Vec<LineVertex>, transform: Mat4, w: f32, d: f32, h: f32, color: [f32; 4]) {
+pub fn push_wire_box(
+    out: &mut Vec<LineVertex>,
+    transform: Mat4,
+    w: f32,
+    d: f32,
+    h: f32,
+    color: [f32; 4],
+) {
     let hw = w * 0.5;
     let hd = d * 0.5;
     let pts = [
@@ -1195,9 +1201,18 @@ pub fn push_wire_box(out: &mut Vec<LineVertex>, transform: Mat4, w: f32, d: f32,
     ]
     .map(|p| transform.transform_point3(p).to_array());
     let edges = [
-        (0, 1), (1, 2), (2, 3), (3, 0),
-        (4, 5), (5, 6), (6, 7), (7, 4),
-        (0, 4), (1, 5), (2, 6), (3, 7),
+        (0, 1),
+        (1, 2),
+        (2, 3),
+        (3, 0),
+        (4, 5),
+        (5, 6),
+        (6, 7),
+        (7, 4),
+        (0, 4),
+        (1, 5),
+        (2, 6),
+        (3, 7),
     ];
     for (a, b) in edges {
         out.push(LineVertex { pos: pts[a], color });

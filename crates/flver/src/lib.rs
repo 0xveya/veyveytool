@@ -1619,8 +1619,9 @@ impl Flver {
                 for k in 0..m.vb_count {
                     let b = read_i32_le(data, m.vb_offset + k * 4) as usize;
                     let buf = buffers.get(b).context("vertex buffer index")?;
-                    let &(l_start, l_len) =
-                        layout_spans.get(buf.layout).context("buffer layout index")?;
+                    let &(l_start, l_len) = layout_spans
+                        .get(buf.layout)
+                        .context("buffer layout index")?;
                     let raw_layout = &layout_members[l_start..l_start + l_len];
                     let layout: &[Member] = match placed.get(&(buf.layout, buf.size)) {
                         Some(&existing) => existing,
@@ -1997,16 +1998,35 @@ mod tests {
             buf[base + 22..base + 24].copy_from_slice(&((i as i16) * -75 + 200).to_le_bytes());
         }
         let layout = [
-            Member { kind: 0x02, semantic: 0, offset: 0 },
-            Member { kind: 0x10, semantic: 1, offset: 12 },
-            Member { kind: 0x11, semantic: 2, offset: 16 },
-            Member { kind: 0x15, semantic: 5, offset: 20 },
+            Member {
+                kind: 0x02,
+                semantic: 0,
+                offset: 0,
+            },
+            Member {
+                kind: 0x10,
+                semantic: 1,
+                offset: 12,
+            },
+            Member {
+                kind: 0x11,
+                semantic: 2,
+                offset: 16,
+            },
+            Member {
+                kind: 0x15,
+                semantic: 5,
+                offset: 20,
+            },
         ];
         let mut verts = vec![Vertex::default(); n];
         decode_vertex_buffer(&buf, stride, n, &layout, 0, 1.0 / 2048.0, &mut verts, None);
         for i in 0..n {
             let base = i * stride;
-            assert_eq!(verts[i].position, Vec3::new(i as f32 * 1.25, -(i as f32) * 0.5, i as f32 + 3.0));
+            assert_eq!(
+                verts[i].position,
+                Vec3::new(i as f32 * 1.25, -(i as f32) * 0.5, i as f32 + 3.0)
+            );
             for k in 0..4 {
                 assert_eq!(
                     verts[i].weights[k].to_bits(),
@@ -2014,14 +2034,20 @@ mod tests {
                 );
                 assert_eq!(verts[i].bones[k], buf[base + 16 + k] as u16);
             }
-            assert_eq!(verts[i].uv[0].to_bits(), (((i as i16) * 100 - 500) as f32 / 2048.0).to_bits());
-            assert_eq!(verts[i].uv[1].to_bits(), (((i as i16) * -75 + 200) as f32 / 2048.0).to_bits());
+            assert_eq!(
+                verts[i].uv[0].to_bits(),
+                (((i as i16) * 100 - 500) as f32 / 2048.0).to_bits()
+            );
+            assert_eq!(
+                verts[i].uv[1].to_bits(),
+                (((i as i16) * -75 + 200) as f32 / 2048.0).to_bits()
+            );
         }
 
         // Test 16-bit strip with restart (0xFFFF), degenerate, and out-of-range indices
         let strip_idx: Vec<u16> = vec![
-            0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 0xFFFF,
-            2, 3, 4, 4, 5, 6, 99, 7, 8, 9,
+            0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 0xFFFF, 2, 3, 4, 4,
+            5, 6, 99, 7, 8, 9,
         ];
         let strip_bytes: Vec<u8> = strip_idx.iter().flat_map(|v| v.to_le_bytes()).collect();
         let got = decode_triangles(&strip_bytes, strip_idx.len(), 16, true, 20);
@@ -2046,7 +2072,9 @@ mod tests {
         assert_eq!(got, expected);
 
         // Test 16-bit list (> 8 triangles to hit AVX2 bulk + tail)
-        let list_idx: Vec<u16> = (0..30u16).map(|v| if v == 25 { 99 } else { v % 20 }).collect();
+        let list_idx: Vec<u16> = (0..30u16)
+            .map(|v| if v == 25 { 99 } else { v % 20 })
+            .collect();
         let list_bytes: Vec<u8> = list_idx.iter().flat_map(|v| v.to_le_bytes()).collect();
         let got_list = decode_triangles(&list_bytes, list_idx.len(), 16, false, 20);
         let expected_list: Vec<[u32; 3]> = list_idx
@@ -2064,7 +2092,10 @@ mod tests {
         }
         decode_weights_u8(&w_u8_buf, 4, 0, &mut verts2);
         for i in 0..5 {
-            assert_eq!(verts2[i].weights[0].to_bits(), ((i as u8 * 50) as f32 / 255.0).to_bits());
+            assert_eq!(
+                verts2[i].weights[0].to_bits(),
+                ((i as u8 * 50) as f32 / 255.0).to_bits()
+            );
             assert_eq!(verts2[i].weights[1], 1.0);
         }
 
@@ -2077,7 +2108,10 @@ mod tests {
         }
         decode_weights_i16(&w_i16_buf, 8, 0, &mut verts2);
         for i in 0..5 {
-            assert_eq!(verts2[i].weights[0].to_bits(), ((i as i16 * 1000) as f32 / 32767.0).to_bits());
+            assert_eq!(
+                verts2[i].weights[0].to_bits(),
+                ((i as i16 * 1000) as f32 / 32767.0).to_bits()
+            );
             assert_eq!(verts2[i].weights[2], 1.0);
         }
 

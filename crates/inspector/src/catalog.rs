@@ -257,37 +257,35 @@ impl Catalog {
             std::result::Result<std::sync::Arc<veyveytool_params::GameParams>, String>,
         > = Default::default();
         // Run script indexing, MSB placements, ESD scanning, and regulation/GameParam loading in parallel!
-        let (
-            ((scripts, goals), esd_models),
-            ((placements, mut diagnostics), loaded_params),
-        ) = rayon::join(
-            || {
-                rayon::join(
-                    || index_scripts(&*source),
-                    || {
-                        source
-                            .list("/ezstate/")
-                            .iter()
-                            .filter(|path| path.ends_with(".esd"))
-                            .filter_map(|path| {
-                                path.rsplit('/')
-                                    .next()?
-                                    .strip_prefix("ai")?
-                                    .get(..4)?
-                                    .parse()
-                                    .ok()
-                            })
-                            .collect()
-                    },
-                )
-            },
-            || {
-                rayon::join(
-                    || crate::encounters::placements(&*source, title),
-                    || crate::params::load_params(title, dir, &*source),
-                )
-            },
-        );
+        let (((scripts, goals), esd_models), ((placements, mut diagnostics), loaded_params)) =
+            rayon::join(
+                || {
+                    rayon::join(
+                        || index_scripts(&*source),
+                        || {
+                            source
+                                .list("/ezstate/")
+                                .iter()
+                                .filter(|path| path.ends_with(".esd"))
+                                .filter_map(|path| {
+                                    path.rsplit('/')
+                                        .next()?
+                                        .strip_prefix("ai")?
+                                        .get(..4)?
+                                        .parse()
+                                        .ok()
+                                })
+                                .collect()
+                        },
+                    )
+                },
+                || {
+                    rayon::join(
+                        || crate::encounters::placements(&*source, title),
+                        || crate::params::load_params(title, dir, &*source),
+                    )
+                },
+            );
         let _ = params_cell.set(loaded_params);
         let mut catalog = Self {
             title,

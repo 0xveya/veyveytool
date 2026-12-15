@@ -1429,7 +1429,10 @@ mod tests {
             fall += fall_speed * dt;
         }
         let expected = dir * along - Vec3::Y * fall;
-        assert!((fast - expected).length() < 1e-4, "{fast:?} vs {expected:?}");
+        assert!(
+            (fast - expected).length() < 1e-4,
+            "{fast:?} vs {expected:?}"
+        );
 
         // Animated (non-constant) travel path
         let mut anim_speed = Property::constant([0.0; 4], 1);

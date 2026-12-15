@@ -436,7 +436,10 @@ mod simd_x86 {
         let one = _mm256_set1_ps(1.0);
         let zero = _mm256_setzero_ps();
         let w2 = _mm256_sub_ps(
-            _mm256_sub_ps(_mm256_sub_ps(one, _mm256_mul_ps(c0, c0)), _mm256_mul_ps(c1, c1)),
+            _mm256_sub_ps(
+                _mm256_sub_ps(one, _mm256_mul_ps(c0, c0)),
+                _mm256_mul_ps(c1, c1),
+            ),
             _mm256_mul_ps(c2, c2),
         );
         let m = _mm256_xor_ps(
@@ -1214,27 +1217,51 @@ fn eval_vec4(curve: CurveRef, frame: f32, knots: &[u8], points: &[Vec4]) -> Vec4
         let k3 = ks[s + 3] as f32;
 
         // i = 1
-        let a10 = if k1 > k0 { (frame - k0) / (k1 - k0) } else { 0.0 };
+        let a10 = if k1 > k0 {
+            (frame - k0) / (k1 - k0)
+        } else {
+            0.0
+        };
         let n1 = 1.0 - a10;
         let n0 = a10;
 
         // i = 2
-        let a21 = if k1 > km1 { (frame - km1) / (k1 - km1) } else { 0.0 };
+        let a21 = if k1 > km1 {
+            (frame - km1) / (k1 - km1)
+        } else {
+            0.0
+        };
         let t21 = n1 * a21;
         let n2 = n1 - t21;
-        let a20 = if k2 > k0 { (frame - k0) / (k2 - k0) } else { 0.0 };
+        let a20 = if k2 > k0 {
+            (frame - k0) / (k2 - k0)
+        } else {
+            0.0
+        };
         let t20 = n0 * a20;
         let n1 = t21 + (n0 - t20);
         let n0 = t20;
 
         // i = 3
-        let a32 = if k1 > km2 { (frame - km2) / (k1 - km2) } else { 0.0 };
+        let a32 = if k1 > km2 {
+            (frame - km2) / (k1 - km2)
+        } else {
+            0.0
+        };
         let t32 = n2 * a32;
         let n3 = n2 - t32;
-        let a31 = if k2 > km1 { (frame - km1) / (k2 - km1) } else { 0.0 };
+        let a31 = if k2 > km1 {
+            (frame - km1) / (k2 - km1)
+        } else {
+            0.0
+        };
         let t31 = n1 * a31;
         let n2 = t32 + (n1 - t31);
-        let a30 = if k3 > k0 { (frame - k0) / (k3 - k0) } else { 0.0 };
+        let a30 = if k3 > k0 {
+            (frame - k0) / (k3 - k0)
+        } else {
+            0.0
+        };
         let t30 = n0 * a30;
         let n1 = t31 + (n0 - t30);
         let n0 = t30;
@@ -1244,7 +1271,11 @@ fn eval_vec4(curve: CurveRef, frame: f32, knots: &[u8], points: &[Vec4]) -> Vec4
     if deg == 1 && s >= 1 && s < p_len && s + 1 < ks.len() {
         let k0 = ks[s] as f32;
         let k1 = ks[s + 1] as f32;
-        let a = if k1 > k0 { (frame - k0) / (k1 - k0) } else { 0.0 };
+        let a = if k1 > k0 {
+            (frame - k0) / (k1 - k0)
+        } else {
+            0.0
+        };
         return pts[s] * a + pts[s - 1] * (1.0 - a);
     }
     let n = basis(s, deg, frame, ks);
@@ -1443,13 +1474,7 @@ impl SplineAnimation {
 
     /// Sample directly into `out` (indexed by `map`, or identity when `map` is empty),
     /// with zero temporary heap allocations.
-    pub fn sample_into(
-        &self,
-        frame: f32,
-        out: &mut [Transform],
-        map: &[i16],
-        reference: &[Bone],
-    ) {
+    pub fn sample_into(&self, frame: f32, out: &mut [Transform], map: &[i16], reference: &[Bone]) {
         self.sample_into_impl(frame, out, map, reference, false);
     }
 
@@ -1478,9 +1503,7 @@ impl SplineAnimation {
             let Some(slot) = out.get_mut(bone) else {
                 continue;
             };
-            let default_scale = reference
-                .get(bone)
-                .map_or(Vec3::ONE, |b| b.reference.scale);
+            let default_scale = reference.get(bone).map_or(Vec3::ONE, |b| b.reference.scale);
             let t = self.sample_track(tr, local, default_scale);
             if additive {
                 *slot = Transform {
@@ -1573,7 +1596,14 @@ mod tests {
         let cases: &[(&[u8], usize, usize)] = &[
             (&[0, 0, 0, 1, 2, 3, 4, 4, 4], 2, 6),
             (&[0, 0, 0, 5, 5, 10, 10, 10], 2, 5),
-            (&[0, 0, 0, 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 20, 20, 20], 3, 23),
+            (
+                &[
+                    0, 0, 0, 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19,
+                    20, 20, 20, 20,
+                ],
+                3,
+                23,
+            ),
         ];
         for &(knots, deg, n) in cases {
             for step in 0..=45 {

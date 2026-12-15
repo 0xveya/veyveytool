@@ -640,7 +640,11 @@ impl Desktop {
         geometry.pack.annotation_target(&place.id).ok()
     }
 
-    pub(super) fn manual(&self, geometry: &Geometry, index: usize) -> (Option<ProgressState>, bool) {
+    pub(super) fn manual(
+        &self,
+        geometry: &Geometry,
+        index: usize,
+    ) -> (Option<ProgressState>, bool) {
         let Some(target) = Self::annotation(geometry, index) else {
             return (None, false);
         };
@@ -904,8 +908,7 @@ impl Desktop {
                     }
                     #[cfg(feature = "viewer3d")]
                     if in_3d
-                        && let Some((_, dest)) =
-                            geometry.anchors.iter().find(|(i, _)| *i == index)
+                        && let Some((_, dest)) = geometry.anchors.iter().find(|(i, _)| *i == index)
                         && let (Some(map_bytes), Some(coords)) = (dest.map, dest.coordinates)
                     {
                         let map_id = super::map3d::format_map_id(map_bytes);
@@ -2013,9 +2016,7 @@ impl Desktop {
                     menu.min_w(px(240.))
                 })
         };
-        let bar = row()
-            .gap_2()
-            .flex_wrap();
+        let bar = row().gap_2().flex_wrap();
         #[cfg(feature = "viewer3d")]
         let bar = bar.when(super::map3d::game_to_title(game).is_some(), |r| {
             r.child(
@@ -2041,59 +2042,58 @@ impl Desktop {
                     ),
             )
         });
-        bar
-            .child(self.icon_button(
-                "map-find",
-                "search",
-                "Find a place · Link places in notes with [[Name]]",
-                Action::Map(MapAction::Find(game)),
+        bar.child(self.icon_button(
+            "map-find",
+            "search",
+            "Find a place · Link places in notes with [[Name]]",
+            Action::Map(MapAction::Find(game)),
+            true,
+            cx,
+        ))
+        .child(categories)
+        .child(areas)
+        .child(segments)
+        .child(
+            self.button(
+                "map-routes",
+                "Routes",
+                Action::Map(MapAction::Routes(game)),
                 true,
                 cx,
-            ))
-            .child(categories)
-            .child(areas)
-            .child(segments)
-            .child(
-                self.button(
-                    "map-routes",
-                    "Routes",
-                    Action::Map(MapAction::Routes(game)),
-                    true,
-                    cx,
-                )
+            )
+            .small()
+            .ghost()
+            .selected(all_routes)
+            .tooltip("Show every route, or only the selected place's"),
+        )
+        .child({
+            let desktop = desktop.clone();
+            Button::new("map-trail")
                 .small()
                 .ghost()
-                .selected(all_routes)
-                .tooltip("Show every route, or only the selected place's"),
-            )
-            .child({
-                let desktop = desktop.clone();
-                Button::new("map-trail")
-                    .small()
-                    .ghost()
-                    .label("Trail")
-                    .selected(
-                        self.maps
-                            .views
-                            .get(veyveytool_core::route::game_id(game))
-                            .is_some_and(|v| v.show_trail),
-                    )
-                    .tooltip("Show where you walked this session")
-                    .dropdown_caret(true)
-                    .dropdown_menu(move |menu, _, _| {
-                        menu.item(Desktop::menu_action(
-                            &desktop,
-                            "Show or hide trail",
-                            Action::Map(MapAction::Trail(game)),
-                        ))
-                        .item(Desktop::menu_action(
-                            &desktop,
-                            "Clear trail",
-                            Action::Map(MapAction::ClearTrail(game)),
-                        ))
-                    })
-            })
-            .child(instance_menu)
+                .label("Trail")
+                .selected(
+                    self.maps
+                        .views
+                        .get(veyveytool_core::route::game_id(game))
+                        .is_some_and(|v| v.show_trail),
+                )
+                .tooltip("Show where you walked this session")
+                .dropdown_caret(true)
+                .dropdown_menu(move |menu, _, _| {
+                    menu.item(Desktop::menu_action(
+                        &desktop,
+                        "Show or hide trail",
+                        Action::Map(MapAction::Trail(game)),
+                    ))
+                    .item(Desktop::menu_action(
+                        &desktop,
+                        "Clear trail",
+                        Action::Map(MapAction::ClearTrail(game)),
+                    ))
+                })
+        })
+        .child(instance_menu)
     }
 
     /// The location pane body: the selected place, or an overview.
@@ -2320,9 +2320,8 @@ impl Desktop {
                         }),
                     ));
                     #[cfg(feature = "viewer3d")]
-                    let warp_target = super::map3d::parse_map_id_bytes(&map_id).and_then(|bytes| {
-                        maps::warp::point_for_map(edition, bytes, coords, 0.0)
-                    });
+                    let warp_target = super::map3d::parse_map_id_bytes(&map_id)
+                        .and_then(|bytes| maps::warp::point_for_map(edition, bytes, coords, 0.0));
                     #[cfg(not(feature = "viewer3d"))]
                     let warp_target: Option<WarpTarget> = None;
                     let attached_here =

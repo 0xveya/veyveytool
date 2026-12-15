@@ -219,9 +219,21 @@ fn function(r: &mut Reader, layout: &Layout) -> Result<Function> {
     let raw_code = r.bytes(n.checked_mul(4).context("code table overflow")?)?;
     let mut code = Vec::with_capacity(n);
     if r.big_endian {
-        code.extend(raw_code.as_chunks::<4>().0.iter().map(|&c| u32::from_be_bytes(c)));
+        code.extend(
+            raw_code
+                .as_chunks::<4>()
+                .0
+                .iter()
+                .map(|&c| u32::from_be_bytes(c)),
+        );
     } else {
-        code.extend(raw_code.as_chunks::<4>().0.iter().map(|&c| u32::from_le_bytes(c)));
+        code.extend(
+            raw_code
+                .as_chunks::<4>()
+                .0
+                .iter()
+                .map(|&c| u32::from_le_bytes(c)),
+        );
     }
     Ok(Function {
         source,

@@ -461,10 +461,7 @@ fn t_bytes<'a>(t: &Tagfile<'a>, pos: usize, n: usize) -> Result<&'a [u8]> {
     t.bytes(pos, n).context("array out of range")
 }
 
-fn from_packfile<'a>(
-    p: &PackfileView<'_, 'a>,
-    arena: &'a veyveytool_arena::Arena,
-) -> Result<Hkx> {
+fn from_packfile<'a>(p: &PackfileView<'_, 'a>, arena: &'a veyveytool_arena::Arena) -> Result<Hkx> {
     let mut out = Hkx::default();
     let ptr = p.pointer;
     let arr = p.array_len();

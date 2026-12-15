@@ -765,7 +765,10 @@ fn session_cache_compresses_tracks_hits_and_replaces_stale_source() {
     let stored = session
         .cache_put("bhd5", "k1", "/games/er/Data0.bhd", &raw)
         .unwrap();
-    assert!(stored > 0 && stored < raw.len() / 10, "expected deflate compression, got {stored}");
+    assert!(
+        stored > 0 && stored < raw.len() / 10,
+        "expected deflate compression, got {stored}"
+    );
     let got = session.cache_get("bhd5", "k1").unwrap().unwrap();
     assert_eq!(got, raw);
     let stats = session.cache_stats().unwrap();

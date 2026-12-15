@@ -44,10 +44,7 @@ impl Parse for ScratchArgs {
                     let val: Ident = input.parse()?;
                     arena_ident = Some(val);
                 } else {
-                    return Err(syn::Error::new(
-                        key.span(),
-                        "expected `arena = <ident>`",
-                    ));
+                    return Err(syn::Error::new(key.span(), "expected `arena = <ident>`"));
                 }
             } else {
                 let mapped = match key.to_string().as_str() {
@@ -330,7 +327,9 @@ fn parse_vec_macro(mac: &Macro) -> Option<VecMacro> {
             Ok(List(items.into_iter().collect()))
         }
     }
-    mac.parse_body::<List>().ok().map(|List(v)| VecMacro::List(v))
+    mac.parse_body::<List>()
+        .ok()
+        .map(|List(v)| VecMacro::List(v))
 }
 
 /// Rewrites top-level `Vec<T>`, `String`, `HashMap<K, V>`, `HashSet<T>` type annotations.
@@ -355,10 +354,8 @@ fn retype(ty: &mut Type) {
         "HashMap" => {
             if let syn::PathArguments::AngleBracketed(args) = &seg.arguments {
                 let mut iter = args.args.iter();
-                if let (
-                    Some(syn::GenericArgument::Type(k)),
-                    Some(syn::GenericArgument::Type(v)),
-                ) = (iter.next(), iter.next())
+                if let (Some(syn::GenericArgument::Type(k)), Some(syn::GenericArgument::Type(v))) =
+                    (iter.next(), iter.next())
                 {
                     let (k, v) = (k.clone(), v.clone());
                     *ty = parse_quote!(::veyveytool_arena::ArenaHashMap<'_, #k, #v>);

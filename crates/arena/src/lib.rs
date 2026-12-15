@@ -68,7 +68,9 @@ macro_rules! impl_zeroable {
     };
 }
 
-impl_zeroable!(u8, i8, u16, i16, u32, i32, u64, i64, u128, i128, usize, isize, f32, f64);
+impl_zeroable!(
+    u8, i8, u16, i16, u32, i32, u64, i64, u128, i128, usize, isize, f32, f64
+);
 unsafe impl<T: Zeroable, const N: usize> Zeroable for [T; N] {}
 
 /// How an [`Arena`] obtains backing memory for chunks.
@@ -213,7 +215,10 @@ pub struct Mark {
 enum Storage {
     #[allow(dead_code)]
     Mmap(memmap2::MmapRaw),
-    Heap { ptr: NonNull<u8>, layout: Layout },
+    Heap {
+        ptr: NonNull<u8>,
+        layout: Layout,
+    },
 }
 
 impl Drop for Storage {
@@ -276,7 +281,11 @@ impl Chunk {
                 // SAFETY: `base..base+len` is a live anonymous private mapping and no
                 // references into it exist (called only from `&mut Arena`).
                 let rc = unsafe {
-                    libc::madvise(self.base as *mut libc::c_void, self.len, libc::MADV_DONTNEED)
+                    libc::madvise(
+                        self.base as *mut libc::c_void,
+                        self.len,
+                        libc::MADV_DONTNEED,
+                    )
                 };
                 if rc == 0 {
                     self.os_zeroed = true;
@@ -339,7 +348,8 @@ impl Arena {
         let size = bytes.max(4096).next_power_of_two();
         let config = ArenaConfig::parser().geometric(size, size.max(16 << 20));
         let arena = Self::with_config(config);
-        let _ = arena.add_chunk(Layout::from_size_align(bytes.max(1), 64).unwrap_or(Layout::new::<u8>()));
+        let _ = arena
+            .add_chunk(Layout::from_size_align(bytes.max(1), 64).unwrap_or(Layout::new::<u8>()));
         arena
     }
 
@@ -598,8 +608,7 @@ impl Arena {
     #[inline(always)]
     fn is_last(&self, ptr: NonNull<u8>, size: usize) -> bool {
         let start = ptr.as_ptr() as usize;
-        start >= self.base.get()
-            && start.checked_add(size) == Some(self.cursor.get())
+        start >= self.base.get() && start.checked_add(size) == Some(self.cursor.get())
     }
 
     // ---- Typed & container allocation helpers ----
@@ -833,8 +842,11 @@ unsafe impl Allocator for &Arena {
                 if end > prev_hw {
                     self.high_water.set(end);
                 }
-                self.bytes_allocated
-                    .set(self.bytes_allocated.get().saturating_add(new.size() - old.size()));
+                self.bytes_allocated.set(
+                    self.bytes_allocated
+                        .get()
+                        .saturating_add(new.size() - old.size()),
+                );
                 let dirty_end = if self.os_zeroed.get() {
                     prev_hw.min(end)
                 } else {

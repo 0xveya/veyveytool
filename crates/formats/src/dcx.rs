@@ -82,8 +82,8 @@ fn parse_header(data: &[u8]) -> Result<Header<'_>> {
     let dcs = find_chunk(data, b"DCS\0", &[0x14]).context("DCX without a DCS chunk")?;
     let uncompressed = reader.u32_at(dcs + 4)? as usize;
     let compressed = reader.u32_at(dcs + 8)? as usize;
-    let dca = find_chunk(data, b"DCA\0", &[0x44, 0x40, 0x3C, 0x2C])
-        .context("DCX without a DCA chunk")?;
+    let dca =
+        find_chunk(data, b"DCA\0", &[0x44, 0x40, 0x3C, 0x2C]).context("DCX without a DCA chunk")?;
     let start = dca + reader.u32_at(dca + 4)? as usize;
     let end = start.saturating_add(compressed).min(data.len());
     let payload = &data[start.min(data.len())..end];
@@ -180,7 +180,11 @@ fn inflate_into(payload: &[u8], expected: usize, out: &mut Vec<u8>) -> Result<()
             let before_in = dec.total_in();
             let before_out = dec.total_out();
             let status = dec
-                .decompress_uninit(input, out.spare_capacity_mut(), flate2::FlushDecompress::None)
+                .decompress_uninit(
+                    input,
+                    out.spare_capacity_mut(),
+                    flate2::FlushDecompress::None,
+                )
                 .context("inflate DCX payload")?;
             let read = (dec.total_in() - before_in) as usize;
             let written = (dec.total_out() - before_out) as usize;
@@ -224,7 +228,11 @@ fn inflate_arena(payload: &[u8], expected: usize, out: &mut ArenaVec<'_, u8>) ->
             let before_in = dec.total_in();
             let before_out = dec.total_out();
             let status = dec
-                .decompress_uninit(input, out.spare_capacity_mut(), flate2::FlushDecompress::None)
+                .decompress_uninit(
+                    input,
+                    out.spare_capacity_mut(),
+                    flate2::FlushDecompress::None,
+                )
                 .context("inflate DCX payload")?;
             let read = (dec.total_in() - before_in) as usize;
             let written = (dec.total_out() - before_out) as usize;

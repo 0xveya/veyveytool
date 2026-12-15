@@ -450,7 +450,8 @@ mod simd_x86 {
         let len = t.bone.len();
         let mut i = 0usize;
         while i + 8 <= len {
-            let s = unsafe { _mm256_loadu_si256(frame_bytes.as_ptr().add(i * 4) as *const __m256i) };
+            let s =
+                unsafe { _mm256_loadu_si256(frame_bytes.as_ptr().add(i * 4) as *const __m256i) };
             let ix = _mm256_srli_epi32::<21>(s);
             let iy = _mm256_and_si256(_mm256_srli_epi32::<10>(s), mask11);
             let iz = _mm256_and_si256(s, mask10);
@@ -562,9 +563,12 @@ mod simd_x86 {
                 uy[k] = u16::from_le_bytes([frame_bytes[off + 2], frame_bytes[off + 3]]) as i32;
                 uz[k] = u16::from_le_bytes([frame_bytes[off + 4], frame_bytes[off + 5]]) as i32;
             }
-            let fx = _mm256_cvtepi32_ps(unsafe { _mm256_loadu_si256(ux.as_ptr() as *const __m256i) });
-            let fy = _mm256_cvtepi32_ps(unsafe { _mm256_loadu_si256(uy.as_ptr() as *const __m256i) });
-            let fz = _mm256_cvtepi32_ps(unsafe { _mm256_loadu_si256(uz.as_ptr() as *const __m256i) });
+            let fx =
+                _mm256_cvtepi32_ps(unsafe { _mm256_loadu_si256(ux.as_ptr() as *const __m256i) });
+            let fy =
+                _mm256_cvtepi32_ps(unsafe { _mm256_loadu_si256(uy.as_ptr() as *const __m256i) });
+            let fz =
+                _mm256_cvtepi32_ps(unsafe { _mm256_loadu_si256(uz.as_ptr() as *const __m256i) });
 
             let dx = _mm256_add_ps(
                 _mm256_mul_ps(fx, unsafe { _mm256_loadu_ps(r.ext_x.as_ptr().add(i)) }),
@@ -1038,8 +1042,8 @@ pub fn animation(data: &[u8], net: &Network) -> Result<Animation> {
                                 let b = dr_tables.bone[i];
                                 if b != u32::MAX {
                                     let p = row_start + i * 6;
-                                    let dx = r.u16(p)? as f32 * dr_tables.ext_x[i]
-                                        + dr_tables.min_x[i];
+                                    let dx =
+                                        r.u16(p)? as f32 * dr_tables.ext_x[i] + dr_tables.min_x[i];
                                     let dy = r.u16(p + 2)? as f32 * dr_tables.ext_y[i]
                                         + dr_tables.min_y[i];
                                     let dz = r.u16(p + 4)? as f32 * dr_tables.ext_z[i]
@@ -1155,9 +1159,8 @@ mod tests {
                     let q = tqa(v);
                     let m = v.length_squared();
                     let s = 2.0 / (m + 1.0);
-                    let q_ref =
-                        Quat::from_xyzw(s * v.x, s * v.y, s * v.z, (1.0 - m) / (1.0 + m))
-                            .normalize();
+                    let q_ref = Quat::from_xyzw(s * v.x, s * v.y, s * v.z, (1.0 - m) / (1.0 + m))
+                        .normalize();
                     assert!((q.length() - 1.0).abs() < 1e-6);
                     assert!(
                         (Vec4::from(q) - Vec4::from(q_ref)).abs().max_element() < 1e-6,
@@ -1171,7 +1174,9 @@ mod tests {
     #[test]
     fn simd_dynamic_trans_and_rot_match_scalar() {
         let count = 21usize;
-        let bone: Vec<u32> = (0..count).map(|i| if i == 5 { u32::MAX } else { i as u32 }).collect();
+        let bone: Vec<u32> = (0..count)
+            .map(|i| if i == 5 { u32::MAX } else { i as u32 })
+            .collect();
         let eff_min_x: Vec<f32> = (0..count).map(|i| -1.0 + i as f32 * 0.1).collect();
         let eff_min_y: Vec<f32> = (0..count).map(|i| -0.5 + i as f32 * 0.07).collect();
         let eff_min_z: Vec<f32> = (0..count).map(|i| 0.2 - i as f32 * 0.05).collect();
@@ -1263,10 +1268,14 @@ mod tests {
     #[test]
     fn synthetic_nsa_decodes_static_and_dynamic() {
         let mut buf = vec![0u8; 0x300];
-        let write_u16 = |b: &mut [u8], p: usize, v: u16| b[p..p + 2].copy_from_slice(&v.to_le_bytes());
-        let write_u32 = |b: &mut [u8], p: usize, v: u32| b[p..p + 4].copy_from_slice(&v.to_le_bytes());
-        let write_u64 = |b: &mut [u8], p: usize, v: u64| b[p..p + 8].copy_from_slice(&v.to_le_bytes());
-        let write_f32 = |b: &mut [u8], p: usize, v: f32| b[p..p + 4].copy_from_slice(&v.to_le_bytes());
+        let write_u16 =
+            |b: &mut [u8], p: usize, v: u16| b[p..p + 2].copy_from_slice(&v.to_le_bytes());
+        let write_u32 =
+            |b: &mut [u8], p: usize, v: u32| b[p..p + 4].copy_from_slice(&v.to_le_bytes());
+        let write_u64 =
+            |b: &mut [u8], p: usize, v: u64| b[p..p + 8].copy_from_slice(&v.to_le_bytes());
+        let write_f32 =
+            |b: &mut [u8], p: usize, v: f32| b[p..p + 4].copy_from_slice(&v.to_le_bytes());
 
         // Header
         write_f32(&mut buf, 0x28, 1.0); // duration

@@ -52,7 +52,9 @@ pub fn representative(data: &EnemyData, animation: u64) -> Moment {
                 .and_then(|a| {
                     a.events
                         .iter()
-                        .filter(|e| veyveytool_inspector::tae::category(e, tae.flavor) == Category::Hitbox)
+                        .filter(|e| {
+                            veyveytool_inspector::tae::category(e, tae.flavor) == Category::Hitbox
+                        })
                         .filter(|e| {
                             e.start.is_finite()
                                 && e.end.is_finite()

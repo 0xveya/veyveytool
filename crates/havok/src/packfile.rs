@@ -449,7 +449,12 @@ impl<'a, 'arena> PackfileView<'a, 'arena> {
             .map(|b| i16::from_le_bytes(*b))
             .collect()
     }
-    pub(crate) fn u32s_in(&self, p: usize, count: usize, arena: &'arena Arena) -> ArenaVec<'arena, u32> {
+    pub(crate) fn u32s_in(
+        &self,
+        p: usize,
+        count: usize,
+        arena: &'arena Arena,
+    ) -> ArenaVec<'arena, u32> {
         let Some(avail) = self.data.len().checked_sub(p) else {
             return arena.vec();
         };

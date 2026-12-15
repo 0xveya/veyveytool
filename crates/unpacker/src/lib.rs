@@ -572,8 +572,8 @@ impl Archive {
         };
         let data_name = format!("{}.bdt", &name[..name.len().saturating_sub(ext_len)]);
         let data_path = header_path.with_file_name(&data_name);
-        let data_file = File::open(&data_path)
-            .with_context(|| format!("{} not found", data_path.display()))?;
+        let data_file =
+            File::open(&data_path).with_context(|| format!("{} not found", data_path.display()))?;
         let data_len = data_file
             .metadata()
             .with_context(|| format!("stat {}", data_path.display()))?

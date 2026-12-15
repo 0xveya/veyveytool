@@ -478,11 +478,7 @@ pub fn point_for_map(
         .into_iter()
         .filter(|d| d.map == Some(map) && d.coordinates.is_some() && d.orientation.is_some())
         .min_by(|a, b| {
-            let dist = |c: [f64; 3]| {
-                (0..3)
-                    .map(|k| (c[k] - coordinates[k]).powi(2))
-                    .sum::<f64>()
-            };
+            let dist = |c: [f64; 3]| (0..3).map(|k| (c[k] - coordinates[k]).powi(2)).sum::<f64>();
             dist(a.coordinates.unwrap()).total_cmp(&dist(b.coordinates.unwrap()))
         })?;
     let orientation = match anchor.orientation {

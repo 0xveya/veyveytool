@@ -282,11 +282,7 @@ pub fn parse(data: &[u8]) -> Result<Esd> {
             let count = r.var(at, 2)?;
             let n_states = count.clamp(0, 10_000) as usize;
             let mut states = BTreeMap::new();
-            let states_base = if n_states > 0 {
-                r.at(states_at)?
-            } else {
-                0
-            };
+            let states_base = if n_states > 0 { r.at(states_at)? } else { 0 };
             for i in 0..n_states {
                 let s = states_base + i * state_size;
                 let conds_at = r.var(s, 1)?;
@@ -299,7 +295,8 @@ pub fn parse(data: &[u8]) -> Result<Esd> {
                     let mut list = Vec::with_capacity(cn);
                     for k in 0..cn {
                         let off = r.var(cb + k * stride, 0)?;
-                        let (c, _) = r.condition(off, 0, &cond_refs, &mut cond_cache, &mut cond_pool)?;
+                        let (c, _) =
+                            r.condition(off, 0, &cond_refs, &mut cond_cache, &mut cond_pool)?;
                         list.push(c);
                     }
                     list
@@ -962,38 +959,38 @@ pub fn functions(esd: &Esd, is_animation: &dyn Fn(u32) -> bool) -> Vec<FunctionV
                 passes.extend(c.pass.iter());
 
                 if c.subconditions.is_empty() || c.target.is_some() {
-                    let target_block =
-                        match c.target.and_then(|t| state_ids.binary_search(&t).ok()) {
-                            Some(t) if passes.is_empty() => t,
-                            Some(t) => {
-                                let id = blocks.len();
-                                blocks.push(Block {
-                                    id,
-                                    start: 0,
-                                    end: 0,
-                                    stmts: passes
-                                        .iter()
-                                        .map(|cmd| command(arena, cmd, is_animation))
-                                        .collect(),
-                                    exit: Exit::Goto(t),
-                                });
-                                id
-                            }
-                            None => {
-                                let id = blocks.len();
-                                blocks.push(Block {
-                                    id,
-                                    start: 0,
-                                    end: 0,
-                                    stmts: passes
-                                        .iter()
-                                        .map(|cmd| command(arena, cmd, is_animation))
-                                        .collect(),
-                                    exit: Exit::Return,
-                                });
-                                id
-                            }
-                        };
+                    let target_block = match c.target.and_then(|t| state_ids.binary_search(&t).ok())
+                    {
+                        Some(t) if passes.is_empty() => t,
+                        Some(t) => {
+                            let id = blocks.len();
+                            blocks.push(Block {
+                                id,
+                                start: 0,
+                                end: 0,
+                                stmts: passes
+                                    .iter()
+                                    .map(|cmd| command(arena, cmd, is_animation))
+                                    .collect(),
+                                exit: Exit::Goto(t),
+                            });
+                            id
+                        }
+                        None => {
+                            let id = blocks.len();
+                            blocks.push(Block {
+                                id,
+                                start: 0,
+                                end: 0,
+                                stmts: passes
+                                    .iter()
+                                    .map(|cmd| command(arena, cmd, is_animation))
+                                    .collect(),
+                                exit: Exit::Return,
+                            });
+                            id
+                        }
+                    };
                     let cond = if check_buf.is_empty() {
                         "true".to_owned()
                     } else {

@@ -766,7 +766,11 @@ fn read_modifier(r: &Reader, at: usize) -> Result<Modifier> {
     let spread = |from: usize| {
         let mut v = [0.0; 4];
         for (k, slot) in v.iter_mut().enumerate() {
-            *slot = field_f32(field_bytes, count, from + if c == 1 { 0 } else { k.min(c - 1) });
+            *slot = field_f32(
+                field_bytes,
+                count,
+                from + if c == 1 { 0 } else { k.min(c - 1) },
+            );
         }
         v
     };
@@ -873,7 +877,10 @@ mod tests {
                 let salt = [0, -1, 123456, i32::MIN];
                 let v = unit4(seed, m, salt).to_array();
                 for i in 0..4 {
-                    assert_eq!(v[i].to_bits(), unit(seed, m, i as u32, salt[i] as u32).to_bits());
+                    assert_eq!(
+                        v[i].to_bits(),
+                        unit(seed, m, i as u32, salt[i] as u32).to_bits()
+                    );
                 }
             }
         }

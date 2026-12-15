@@ -77,7 +77,12 @@ impl FunctionView {
             return body;
         }
         let mut out = String::with_capacity(body.len() + self.name.len() + 64);
-        let _ = writeln!(&mut out, "function {}({})", self.name, self.params.join(", "));
+        let _ = writeln!(
+            &mut out,
+            "function {}({})",
+            self.name,
+            self.params.join(", ")
+        );
         for line in body.lines() {
             out.push_str("    ");
             out.push_str(line);
@@ -222,7 +227,10 @@ fn is_ident(s: &str) -> bool {
     if !(first.is_ascii_alphabetic() || first == b'_') {
         return false;
     }
-    if !bytes[1..].iter().all(|&c| c.is_ascii_alphanumeric() || c == b'_') {
+    if !bytes[1..]
+        .iter()
+        .all(|&c| c.is_ascii_alphanumeric() || c == b'_')
+    {
         return false;
     }
     !matches!(
@@ -1116,11 +1124,7 @@ impl<'arena> Sim<'_, '_, 'arena> {
 /// `goal:AddSubGoal(GOAL_COMMON_Attack, 10, 3000, ...)`, and attack-range ids
 /// (3000-9999) passed to helpers such as `Approach_and_Attack_Act` or listed
 /// in act tables, with locals like `AttID = 3005` resolved.
-fn attacks_of_in(
-    text: &str,
-    values: &ArenaHashMap<'_, String, f64>,
-    arena: &Arena,
-) -> Vec<Attack> {
+fn attacks_of_in(text: &str, values: &ArenaHashMap<'_, String, f64>, arena: &Arena) -> Vec<Attack> {
     if !text.as_bytes().iter().any(|&b| b == b'(' || b == b'{') {
         return Vec::new();
     }
@@ -1431,8 +1435,8 @@ impl Graph {
             // into `out`, which places lower label IDs first at identical `at`.
             inserts.sort_by_key(|&(at, _, l)| (at, l));
 
-            let est_bytes: usize = out.iter().map(|(d, l)| d * 4 + l.len() + 1).sum::<usize>()
-                + inserts.len() * 16;
+            let est_bytes: usize =
+                out.iter().map(|(d, l)| d * 4 + l.len() + 1).sum::<usize>() + inserts.len() * 16;
             let mut text = String::with_capacity(est_bytes);
             let mut ins_idx = 0usize;
             for (line_idx, (depth, line)) in out.iter().enumerate() {
