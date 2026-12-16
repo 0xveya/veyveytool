@@ -7,6 +7,7 @@ use gpui::component::{
 
 #[derive(Clone, Copy, Debug)]
 pub(super) enum Selection {
+    Camera(camera::Choice),
     Category,
     Modifier,
     Affinity,
@@ -183,6 +184,7 @@ impl Desktop {
                         .as_ref()
                         .and_then(|value| options.iter().position(|o| o == value));
                     match kind {
+                        Selection::Camera(choice) => this.camera.choose(choice, index),
                         Selection::Category => {
                             let f = this.workspace.ensure(context);
                             f.category = value.clone();

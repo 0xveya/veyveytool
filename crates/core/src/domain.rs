@@ -31,6 +31,7 @@ pub enum Section {
     Target,
     Travel,
     Map,
+    Camera,
     Inspector,
     Items,
     Events,
@@ -41,11 +42,12 @@ pub enum Section {
 }
 
 impl Section {
-    pub const ALL: [Self; 11] = [
+    pub const ALL: [Self; 12] = [
         Self::Player,
         Self::Target,
         Self::Travel,
         Self::Map,
+        Self::Camera,
         Self::Inspector,
         Self::Items,
         Self::Events,
@@ -61,6 +63,7 @@ impl Section {
             Self::Target => "Target",
             Self::Travel => "Travel",
             Self::Map => "Map",
+            Self::Camera => "Camera",
             Self::Inspector => "Bosses & AI",
             Self::Items => "Items",
             Self::Events => "Events",
@@ -77,6 +80,7 @@ impl Section {
             Self::Target => "Inspect the locked-on target",
             Self::Travel => "Bosses and checkpoints",
             Self::Map => "Bonfires, bosses, items and routes",
+            Self::Camera => "Free camera, saved shots and keyframe paths",
             Self::Inspector => "Boss AI flowcharts, attack timelines and strategy notes",
             Self::Items => "Catalog and spawn options",
             Self::Events => "Flags and event log",
@@ -89,6 +93,7 @@ impl Section {
 
     pub fn available(self, game: Game) -> bool {
         match self {
+            Self::Camera => game == Game::EldenRing,
             Self::Items => game != Game::Bloodborne,
             Self::AttachOptions => !crate::catalog::attach_options(game).is_empty(),
             Self::Inspector => cfg!(feature = "inspector") && game != Game::Bloodborne,

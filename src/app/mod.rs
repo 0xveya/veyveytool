@@ -3,6 +3,7 @@ mod fields;
 mod keyboard;
 mod palette;
 
+mod camera;
 mod canvas;
 mod capture;
 #[cfg(feature = "inspector")]
@@ -130,6 +131,7 @@ impl AssetSource for Assets {
 
 #[derive(Clone)]
 enum Action {
+    Camera(camera::Edit),
     #[cfg(feature = "inspector")]
     GameFolder(inspector::FolderAction),
     Go(Destination),
@@ -228,6 +230,7 @@ enum Action {
 }
 #[derive(Clone, Copy, Debug)]
 enum Field {
+    Camera(camera::Draft),
     Palette,
     Filter,
     Control(usize),
@@ -433,6 +436,7 @@ pub(super) struct Desktop {
     workspace: Workspace,
     client: Client,
     snapshot: Snapshot,
+    camera: camera::Editor,
     pending: Option<u64>,
     pins: Sidebar,
     bindings: Bindings,
@@ -836,6 +840,7 @@ fn section_icon(section: Section) -> &'static str {
         Section::Target => "target",
         Section::Travel => "travel",
         Section::Map => "map",
+        Section::Camera => "image",
         Section::Inspector => "flow",
         Section::Items => "items",
         Section::Events => "events",
@@ -858,6 +863,7 @@ impl Desktop {
             workspace,
             client,
             snapshot: Snapshot::default(),
+            camera: camera::Editor::default(),
             pending: None,
             pins,
             bindings,
@@ -970,6 +976,13 @@ impl Desktop {
                 input.clear();
             }
             mock.apply(&mut self.snapshot, game);
+            if matches!(request, Request::Detach) && self.snapshot.camera.is_some() {
+                if let Err(error) = self.client.send(Request::Detach) {
+                    self.set_status(error.to_string(), true);
+                    return;
+                }
+                self.snapshot.camera = None;
+            }
             self.set_status(
                 if status == "Mock: action simulated" {
                     format!("Mock: {acknowledgement}")

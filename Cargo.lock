@@ -8438,6 +8438,7 @@ dependencies = [
  "serde_json",
  "tempfile",
  "tokio",
+ "veyveytool-camera",
  "veyveytool-controller",
  "veyveytool-core",
  "veyveytool-formats",

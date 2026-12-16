@@ -42,6 +42,7 @@ impl Desktop {
                             }
                         }
                         InputEvent::PressEnter { .. } => match field {
+                            Field::Camera(draft) => this.camera_edit(camera::Edit::Submit(draft)),
                             Field::Palette => {
                                 if let Some(palette) = &this.palette {
                                     this.action(Action::PaletteRun(palette.selected), window, cx);
@@ -189,6 +190,10 @@ impl Desktop {
             return;
         }
         match field {
+            Field::Camera(draft) => {
+                self.camera.drafts.insert(draft, value);
+                return;
+            }
             Field::PresetName => {
                 if let Some(draft) = &mut self.preset_name {
                     *draft = value;

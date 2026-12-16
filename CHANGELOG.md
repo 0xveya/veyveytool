@@ -7,6 +7,9 @@ since your build.
 ## 0.2.34 — 2026-12-16
 
 ### Added
+- Elden Ring’s **Camera** tab lets you frame shots with a controller, adjust
+  lighting, save camera spots and play back keyframed paths in the world or
+  relative to your character.
 - Turn on **Auto-update and restart** in Settings → Updates to install updates
   in the background using your selected Source or Binary mode. The app checks
   when you turn it on, at startup, and hourly, then saves before restarting.

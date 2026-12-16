@@ -160,7 +160,11 @@ impl Desktop {
                     context,
                     Field::Filter,
                     self.workspace.feature().filter.clone(),
-                    "Search",
+                    if context.section == Section::Camera {
+                        "Search bindings"
+                    } else {
+                        "Search"
+                    },
                     window,
                     cx,
                 )

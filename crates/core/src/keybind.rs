@@ -251,8 +251,16 @@ fn update(config: &Config) -> Result<()> {
 }
 
 pub fn feature(section: crate::domain::Section) -> Shortcut {
+    // Camera has its own mnemonic so existing feature numbers stay stable.
+    if section == crate::domain::Section::Camera {
+        return Shortcut {
+            modifiers: Modifiers::ALT | Modifiers::SHIFT,
+            key: 'c',
+        };
+    }
     let index = crate::domain::Section::ALL
         .iter()
+        .filter(|s| **s != crate::domain::Section::Camera)
         .position(|entry| *entry == section)
         .expect("known feature");
     Shortcut {

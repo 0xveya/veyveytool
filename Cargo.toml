@@ -35,6 +35,7 @@ bundled-keys = ["veyveytool-unpacker?/bundled-keys", "veyveytool-inspector?/bund
 anyhow = "1"
 clap = { version = "4.6", features = ["derive"] }
 tokio = { version = "1", features = ["rt-multi-thread", "time", "net"] }
+veyveytool-camera = { path = "crates/camera" }
 veyveytool-core = { path = "crates/core", default-features = false }
 veyveytool-update = { path = "crates/update" }
 veyveytool-storage = { path = "crates/storage" }

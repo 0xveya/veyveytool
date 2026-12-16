@@ -72,7 +72,14 @@ pub enum InspectorPane {
     Model,
 }
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize, Serialize)]
+pub enum CameraPane {
+    Controls,
+    Paths,
+    Bindings,
+}
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize, Serialize)]
 pub enum Pane {
+    Camera(CameraPane),
     Control(ControlPane),
     Browser(BrowserPane),
     Map(MapPane),
@@ -91,6 +98,9 @@ impl Pane {
             Self::Control(ControlPane::Target(TargetPanel::Resistances)) => "Resistances",
             Self::Browser(BrowserPane::List) => "List",
             Self::Browser(BrowserPane::Detail) => "Details",
+            Self::Camera(CameraPane::Controls) => "Camera",
+            Self::Camera(CameraPane::Paths) => "Keyframe paths",
+            Self::Camera(CameraPane::Bindings) => "Bindings",
             Self::Map(MapPane::Canvas) => "Map",
             Self::Map(MapPane::Detail) => "Location",
             Self::Inspector(InspectorPane::Enemies) => "Bosses and enemies",
@@ -217,6 +227,19 @@ impl Feature {
     pub fn default_layout(&self) -> Layout<Pane> {
         use ControlPane::*;
         let pane = |value| Layout::Pane { value };
+        if self.context.section == Section::Camera {
+            return Layout::Split {
+                horizontal: false,
+                ratio: 0.30,
+                a: Box::new(pane(Pane::Camera(CameraPane::Controls))),
+                b: Box::new(Layout::Split {
+                    horizontal: false,
+                    ratio: 0.57,
+                    a: Box::new(pane(Pane::Camera(CameraPane::Paths))),
+                    b: Box::new(pane(Pane::Camera(CameraPane::Bindings))),
+                }),
+            };
+        }
         if self.context.section == Section::Inspector {
             return Layout::Split {
                 horizontal: false,
