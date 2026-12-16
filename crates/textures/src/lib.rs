@@ -280,7 +280,9 @@ const fn rgba32(r: u8, g: u8, b: u8, a: u8) -> u32 {
     u32::from_le_bytes([r, g, b, a])
 }
 
-/// Exact BC1 4-entry RGBA palette matching `texture2ddecoder::decode_bc1_block`.
+/// Exact BC1/DXT1 4-entry RGBA palette (`q0 <= q1` index 3 is 1-bit transparent
+/// black `rgba(0, 0, 0, 0)`, matching `texture2ddecoder::decode_bc1a_block` and
+/// Direct3D `BC1_UNORM`; BC2/BC3 pass `alpha = 0` and OR in their own alpha).
 #[inline(always)]
 fn bc1_palette(block: &[u8], alpha: u8) -> [u32; 4] {
     let q0 = u16::from_le_bytes([block[0], block[1]]);
@@ -313,7 +315,7 @@ fn bc1_palette(block: &[u8], alpha: u8) -> [u32; 4] {
             ((b0 + b1) >> 1) as u8,
             alpha,
         );
-        let c3 = rgba32(0, 0, 0, alpha);
+        let c3 = rgba32(0, 0, 0, 0);
         [c0, c1, c2, c3]
     }
 }
@@ -1157,10 +1159,10 @@ mod tests {
             let (pw, ph) = (w as usize, h as usize);
             let padded = (w.div_ceil(4) * 4 * h.div_ceil(4) * 4) as usize;
 
-            // BC1
+            // BC1 (with 1-bit punch-through alpha, matching BC1_UNORM / DXT1a)
             let data8 = synthetic_blocks(blocks, 8);
             let mut ref_px = vec![0u32; padded];
-            texture2ddecoder::decode_bc1(&data8, pw, ph, &mut ref_px).unwrap();
+            texture2ddecoder::decode_bc1a(&data8, pw, ph, &mut ref_px).unwrap();
             let tex = decode_dds("bc1", &make_dds_fourcc(b"DXT1", w, h, &data8), 1024).unwrap();
             assert_eq!(tex.rgba, ref_swizzle(&ref_px, pw * ph), "BC1 {w}x{h}");
 
@@ -1311,5 +1313,27 @@ mod tests {
         let packed = veyveytool_formats::dcx::compress_dflt(&buf);
         let first_dcx = tpf_first(&packed).unwrap().unwrap();
         assert_eq!(first_dcx, first);
+    }
+
+    #[test]
+    fn bc1_punch_through_alpha_decodes_index_3_as_transparent() {
+        // q0 <= q1 selects 1-bit punch-through alpha mode in BC1/DXT1:
+        // indices 0, 1, 2 are opaque (a=255) and index 3 is transparent black (0,0,0,0).
+        let mut block = [0u8; 8];
+        // q0 = 0x001F (blue), q1 = 0xF800 (red) -> q0 <= q1
+        block[0..2].copy_from_slice(&0x001Fu16.to_le_bytes());
+        block[2..4].copy_from_slice(&0xF800u16.to_le_bytes());
+        // Row 0: pixels 0,1,2,3 -> indices 0, 1, 2, 3 = 0b11_10_01_00 = 0xE4
+        block[4] = 0xE4;
+        block[5] = 0xFF; // all transparent
+        block[6] = 0x00; // all c0 (opaque)
+        block[7] = 0xE4;
+        let tex = decode_dds("dxt1a", &make_dds_fourcc(b"DXT1", 4, 4, &block), 64).unwrap();
+        assert_eq!(tex.rgba[3], 255, "index 0 must be opaque");
+        assert_eq!(tex.rgba[7], 255, "index 1 must be opaque");
+        assert_eq!(tex.rgba[11], 255, "index 2 must be opaque");
+        assert_eq!(&tex.rgba[12..16], &[0, 0, 0, 0], "index 3 must be transparent black");
+        // Row 1 (bytes 16..32) must be fully transparent.
+        assert!(tex.rgba[16..32].iter().all(|&b| b == 0));
     }
 }

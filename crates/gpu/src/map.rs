@@ -1191,8 +1191,9 @@ fn upload_texture(
     })
 }
 
-/// The texture and its box-filtered mip levels down to 1x1, so distant
-/// surfaces sample a smooth average instead of shimmering noise.
+/// The texture and its alpha-weighted box-filtered mip levels down to 1x1, so
+/// distant surfaces sample smoothly without transparent black pixels bleeding
+/// dark halos into cutout foliage/vines.
 fn mip_chain(tex: &Texture) -> Vec<(u32, u32, std::borrow::Cow<'_, [u8]>)> {
     let (mut w, mut h) = (tex.width.max(1), tex.height.max(1));
     let mut levels = vec![(w, h, std::borrow::Cow::Borrowed(&tex.rgba[..]))];
@@ -1207,10 +1208,34 @@ fn mip_chain(tex: &Texture) -> Vec<(u32, u32, std::borrow::Cow<'_, [u8]>)> {
             for x in 0..nw {
                 let (x0, y0) = ((x * 2).min(w - 1), (y * 2).min(h - 1));
                 let (x1, y1) = ((x0 + 1).min(w - 1), (y0 + 1).min(h - 1));
-                for c in 0..4 {
-                    let at = |px: u32, py: u32| u32::from(src[((py * w + px) * 4 + c) as usize]);
-                    let sum = at(x0, y0) + at(x1, y0) + at(x0, y1) + at(x1, y1);
-                    out[((y * nw + x) * 4 + c) as usize] = ((sum + 2) / 4) as u8;
+                let coords = [(x0, y0), (x1, y0), (x0, y1), (x1, y1)];
+                let mut sum_a = 0u32;
+                let mut sum_r = 0u32;
+                let mut sum_g = 0u32;
+                let mut sum_b = 0u32;
+                for (px, py) in coords {
+                    let i = ((py * w + px) * 4) as usize;
+                    let a = u32::from(src[i + 3]);
+                    sum_a += a;
+                    sum_r += u32::from(src[i]) * a;
+                    sum_g += u32::from(src[i + 1]) * a;
+                    sum_b += u32::from(src[i + 2]) * a;
+                }
+                let dst = ((y * nw + x) * 4) as usize;
+                if sum_a > 0 {
+                    out[dst] = ((sum_r + sum_a / 2) / sum_a) as u8;
+                    out[dst + 1] = ((sum_g + sum_a / 2) / sum_a) as u8;
+                    out[dst + 2] = ((sum_b + sum_a / 2) / sum_a) as u8;
+                    out[dst + 3] = ((sum_a + 2) / 4) as u8;
+                } else {
+                    for c in 0..3 {
+                        let sum: u32 = coords
+                            .iter()
+                            .map(|&(px, py)| u32::from(src[((py * w + px) * 4 + c) as usize]))
+                            .sum();
+                        out[dst + c as usize] = ((sum + 2) / 4) as u8;
+                    }
+                    out[dst + 3] = 0;
                 }
             }
         }

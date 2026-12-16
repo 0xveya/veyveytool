@@ -1345,6 +1345,16 @@ impl Catalog {
                             if m.triangles.is_empty() {
                                 continue;
                             }
+                            // DS2 embeds invisible shadow-caster proxy meshes (`Shadow.mtd`,
+                            // `Shadow_Alp_1bit.mtd`) and additive light-shaft cards (`_Add.mtd`)
+                            // that aren't opaque scene geometry.
+                            let mtd_stem = texture_stem(&m.mtd);
+                            if mtd_stem == "shadow"
+                                || mtd_stem.starts_with("shadow_")
+                                || mtd_stem.ends_with("_add")
+                            {
+                                continue;
+                            }
                             let mut positions = Vec::with_capacity(m.vertices.len());
                             let mut uvs = Vec::with_capacity(m.vertices.len());
                             let mut valid = true;

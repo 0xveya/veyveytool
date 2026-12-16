@@ -1482,9 +1482,20 @@ fn mannequin(feet: Vec3, facing: Vec3) -> Vec<(Vec3, Vec3, Vec3)> {
     tris
 }
 
-/// Whether `overlay` shows `mesh` (mask groups, effect meshes).
+/// DS2 embeds invisible shadow-caster proxy meshes (`Shadow.mtd`,
+/// `Shadow_Alp_1bit.mtd`) inside character and map FLVERs; they never render
+/// to the color buffer in-game.
+pub fn is_shadow_proxy(mtd: &str) -> bool {
+    let file = mtd.rsplit(['/', '\\']).next().unwrap_or(mtd);
+    let stem = file.strip_suffix(".mtd").or_else(|| file.strip_suffix(".MTD")).unwrap_or(file);
+    let lower = stem.to_ascii_lowercase();
+    lower == "shadow" || lower.starts_with("shadow_")
+}
+
+/// Whether `overlay` shows `mesh` (mask groups, effect meshes, shadow proxies).
 pub fn visible(mesh: &Mesh, overlay: &Overlay) -> bool {
-    !(mesh.mask().is_some_and(|m| !overlay.masks.contains(&m))
+    !(is_shadow_proxy(&mesh.mtd)
+        || mesh.mask().is_some_and(|m| !overlay.masks.contains(&m))
         || (!overlay.effects && is_effect(&mesh.material)))
 }
 

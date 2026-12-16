@@ -4,6 +4,15 @@ What changed, newest first. veyveytool uses [ZeroVer](https://0ver.org):
 versions stay `0.MINOR.PATCH`. Settings → Updates lists the individual commits
 since your build.
 
+## 0.2.30 — 2026-12-16
+
+### Fixed
+- **Dark Souls II transparency & alpha cutouts**: fixed DXT1/BC1 1-bit
+  punch-through alpha decoding so trees, leaves, vines, grass, hair, and cloth
+  edges render transparently instead of solid black squares, used alpha-weighted
+  mipmaps to stop dark halos at distance, and hid DS2's invisible shadow-caster
+  proxy and additive light-shaft meshes.
+
 ## 0.2.29 — 2026-12-16
 
 ### Added
