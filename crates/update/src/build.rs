@@ -1,0 +1,414 @@
+//! Source update checking, Cargo/mise builds, changelog parsing, and atomic binary swap.
+use crate::fs::{
+    TempTarget, cache_dir, lock, probe_dir_writable, quiet_command, remove_dir_force, retry_io,
+};
+use crate::git::{explain, git, non_interactive, remote_head, sync_clone};
+use crate::{Change, Provenance, Status, Step, unsupported};
+use anyhow::{Context, Result, bail, ensure};
+use std::path::{Path, PathBuf};
+use std::process::{Command, Stdio};
+
+/// Compares the build with the remote branch. `history` also fetches the cache
+/// clone to list the commits in between (slower; skip it for a quick probe).
+pub fn check(provenance: &Provenance, history: bool) -> Result<Status> {
+    check_with(provenance, history, &cache_dir()?)
+}
+
+pub(crate) fn check_with(provenance: &Provenance, history: bool, dir: &Path) -> Result<Status> {
+    if let Some(reason) = unsupported(provenance) {
+        bail!("{reason}");
+    }
+    let head = remote_head(&provenance.remote, &provenance.branch)?;
+    if head == provenance.commit {
+        return Ok(Status::UpToDate);
+    }
+    if !history {
+        return Ok(Status::Available {
+            commit: head,
+            changes: Vec::new(),
+            version: None,
+            changelog: None,
+        });
+    }
+    let _lock = lock(dir)?;
+    let fetched = sync_clone(dir, &provenance.remote, &provenance.branch, true)?;
+    let known = git(
+        Some(dir),
+        &[
+            "merge-base",
+            "--is-ancestor",
+            "--",
+            &provenance.commit,
+            &fetched,
+        ],
+    )
+    .is_ok();
+    if !known {
+        return Ok(Status::Diverged {
+            remote_commit: fetched,
+        });
+    }
+    let log = git(
+        Some(dir),
+        &[
+            "log",
+            "--format=%H%x09%cs%x09%s",
+            "--end-of-options",
+            &format!("{}..{fetched}", provenance.commit),
+        ],
+    )?;
+    let changes = log
+        .lines()
+        .filter_map(|line| {
+            let mut parts = line.splitn(3, '\t');
+            Some(Change {
+                commit: parts.next()?.to_owned(),
+                date: parts.next()?.to_owned(),
+                subject: parts.next()?.to_owned(),
+            })
+        })
+        .collect();
+    let version = git(Some(dir), &["show", &format!("{fetched}:Cargo.toml")])
+        .ok()
+        .and_then(|manifest| package_version(&manifest));
+    let changelog = git(Some(dir), &["show", &format!("{fetched}:CHANGELOG.md")])
+        .ok()
+        .and_then(|text| changes_since(&text, &provenance.version));
+    Ok(Status::Available {
+        commit: fetched,
+        changes,
+        version,
+        changelog,
+    })
+}
+
+/// The `## ` sections of a changelog above the one for `installed` (or the
+/// newest section when `installed` isn't listed).
+pub fn changes_since(changelog: &str, installed: &str) -> Option<String> {
+    let start = changelog.find("\n## ")? + 1;
+    let body = &changelog[start..];
+    let installed_heading = format!("## {installed} ");
+    let end = body
+        .match_indices("\n## ")
+        .map(|(i, _)| i + 1)
+        .find(|&i| {
+            body[i..].starts_with(&installed_heading)
+                || body[i..].trim_end() == format!("## {installed}")
+        })
+        .or_else(|| body.match_indices("\n## ").map(|(i, _)| i + 1).next())
+        .unwrap_or(body.len());
+    let text = body[..end].trim();
+    (!text.is_empty()).then(|| text.to_owned())
+}
+
+/// `version` of the `[package]` table in a Cargo manifest.
+pub fn package_version(manifest: &str) -> Option<String> {
+    let mut in_package = false;
+    for line in manifest.lines() {
+        let line = line.trim();
+        if line.starts_with('[') {
+            in_package = line == "[package]";
+        } else if in_package
+            && let Some(rest) = line.strip_prefix("version")
+            && let Some(value) = rest.trim_start().strip_prefix('=')
+        {
+            return Some(value.trim().trim_matches('"').to_owned());
+        }
+    }
+    None
+}
+
+/// How to get Rust on this platform, for "cargo not found".
+fn rust_install_hint() -> &'static str {
+    if cfg!(windows) {
+        "Install Rust from https://rustup.rs (it also asks for the Visual Studio Build Tools), \
+         then update again"
+    } else {
+        "Install Rust with rustup (https://rustup.rs) or your package manager, or install mise, \
+         then update again"
+    }
+}
+
+/// Roughly how many crates a build compiles: the packages in `Cargo.lock`.
+fn crate_count(dir: &Path) -> usize {
+    std::fs::read_to_string(dir.join("Cargo.lock"))
+        .map(|lock| lock.matches("[[package]]").count())
+        .unwrap_or(0)
+}
+
+/// Builds `commit` in the cache clone and replaces `executable` with the result.
+/// The previous binary stays next to it as `<name>.old`. Returns the new
+/// binary's path (equal to `executable`).
+pub fn update(
+    provenance: &Provenance,
+    commit: &str,
+    executable: &Path,
+    progress: &mut dyn FnMut(Step),
+) -> Result<PathBuf> {
+    if let Some(reason) = unsupported(provenance) {
+        bail!("{reason}");
+    }
+    ensure!(
+        commit.len() >= 7 && commit.chars().all(|c| c.is_ascii_hexdigit()),
+        "Not a commit id: {commit}"
+    );
+    progress(Step::Fetching);
+    let dir = cache_dir()?;
+    let _lock = lock(&dir)?;
+    let fetched = sync_clone(&dir, &provenance.remote, &provenance.branch, true)?;
+    // Only commits on the branch, newer than this build, are installed.
+    git(
+        Some(&dir),
+        &["merge-base", "--is-ancestor", "--", commit, &fetched],
+    )
+    .with_context(|| format!("{commit} is not on {}", provenance.branch))?;
+    git(
+        Some(&dir),
+        &[
+            "merge-base",
+            "--is-ancestor",
+            "--",
+            &provenance.commit,
+            commit,
+        ],
+    )
+    .with_context(|| format!("{commit} is not newer than this build"))?;
+    git(Some(&dir), &["checkout", "--quiet", "--detach", commit])?;
+    // Earlier versions kept build output in the update clone; it is not reused.
+    let _ = remove_dir_force(&dir.join("target"));
+    preflight(&dir, executable)?;
+    fetch_dependencies(&dir, progress)?;
+    // Compile in a temporary folder that is deleted afterwards, success or not.
+    let target = TempTarget::new(commit, dir.parent())?;
+    let built = build(&dir, &target.0, progress)?;
+    progress(Step::Installing);
+    install(&built, executable)?;
+    drop(target);
+    Ok(executable.to_owned())
+}
+
+/// Whether to run cargo through mise: the checkout uses it, mise is
+/// installed, and `mise x -- cargo` actually works (a broken or partial mise
+/// setup falls back to the system cargo instead of failing the update).
+fn use_mise(dir: &Path) -> bool {
+    if !dir.join("mise.toml").is_file() {
+        return false;
+    }
+    // Trust the update clone's config like the user's own checkout.
+    let trusted = quiet_command("mise")
+        .args(["trust", "-q"])
+        .current_dir(dir)
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .status()
+        .is_ok_and(|s| s.success());
+    trusted
+        && quiet_command("mise")
+            .args(["x", "--", "cargo", "--version"])
+            .current_dir(dir)
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .status()
+            .is_ok_and(|s| s.success())
+}
+
+/// Make sure a working cargo is there and the install folder is writable
+/// before the long download and build.
+pub(crate) fn preflight(dir: &Path, executable: &Path) -> Result<()> {
+    if let Some(install_dir) = executable.parent() {
+        probe_dir_writable(install_dir).with_context(|| {
+            format!(
+                "Can't replace {} because {} isn't writable. Move veyveytool to a folder you own (not Program Files), then update again",
+                executable.display(),
+                install_dir.display()
+            )
+        })?;
+    }
+    let mut version = cargo(dir);
+    version
+        .arg("--version")
+        .stdout(Stdio::null())
+        .stderr(Stdio::piped());
+    match version.output() {
+        Ok(output) if output.status.success() => Ok(()),
+        Ok(output) => {
+            let stderr = String::from_utf8_lossy(&output.stderr);
+            match explain(&stderr) {
+                Some(help) => bail!("cargo doesn't work: {help}"),
+                None => bail!(
+                    "cargo doesn't work ({}). {}",
+                    stderr.trim(),
+                    rust_install_hint()
+                ),
+            }
+        }
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
+            bail!(
+                "Rust (cargo) isn't installed or not on PATH. {}",
+                rust_install_hint()
+            )
+        }
+        Err(error) => Err(error).context("Run cargo"),
+    }
+}
+
+/// `cargo`, through mise when the checkout uses it and mise works.
+fn cargo(dir: &Path) -> Command {
+    static MISE: std::sync::Mutex<Option<(PathBuf, bool)>> = std::sync::Mutex::new(None);
+    let mise = {
+        let mut cached = MISE.lock().unwrap_or_else(|e| e.into_inner());
+        match &*cached {
+            Some((cached_dir, mise)) if cached_dir == dir => *mise,
+            _ => {
+                let mise = use_mise(dir);
+                *cached = Some((dir.to_owned(), mise));
+                mise
+            }
+        }
+    };
+    let mut command = if mise {
+        let mut c = quiet_command("mise");
+        c.args(["x", "--", "cargo"]);
+        c
+    } else {
+        quiet_command("cargo")
+    };
+    // Private git dependencies (gubtool-fork) are fetched by the git CLI, with
+    // the user's SSH keys and credential helpers, never by cargo's built-in git.
+    command
+        .current_dir(dir)
+        .env("CARGO_NET_GIT_FETCH_WITH_CLI", "true")
+        .stdin(Stdio::null());
+    non_interactive(&mut command);
+    command
+}
+
+/// `cargo fetch --locked`: downloads crates and the private git dependencies
+/// first, so access problems are explained before a long build starts.
+pub(crate) fn fetch_dependencies(dir: &Path, progress: &mut dyn FnMut(Step)) -> Result<()> {
+    progress(Step::FetchingDependencies);
+    let output = cargo(dir)
+        .args(["fetch", "--locked"])
+        .output()
+        .context("Run cargo (install Rust with rustup or mise)")?;
+    if !output.status.success() {
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        let tail: Vec<&str> = stderr
+            .lines()
+            .rev()
+            .take(12)
+            .collect::<Vec<_>>()
+            .into_iter()
+            .rev()
+            .collect();
+        match explain(&stderr) {
+            Some(help) => bail!(
+                "Fetching dependencies failed (gubtool-fork is a private git dependency): {help}\n{}",
+                tail.join("\n")
+            ),
+            None => bail!("Fetching dependencies failed:\n{}", tail.join("\n")),
+        }
+    }
+    Ok(())
+}
+
+/// `cargo build --release --locked`, through mise when the checkout uses it.
+pub(crate) fn build(dir: &Path, target: &Path, progress: &mut dyn FnMut(Step)) -> Result<PathBuf> {
+    let mut command = cargo(dir);
+    // The output directory is ours, so a stray CARGO_TARGET_DIR can't make us
+    // install an older artifact; private git dependencies use the user's git.
+    let total = crate_count(dir);
+    let mut compiled = 0;
+    command
+        .args(["build", "--release", "--locked"])
+        .env("CARGO_TARGET_DIR", target)
+        .stdout(Stdio::null())
+        .stderr(Stdio::piped());
+    // Whatever was built before must not pass for this build's output.
+    let name = if cfg!(windows) {
+        "veyveytool.exe"
+    } else {
+        "veyveytool"
+    };
+    let built = target.join("release").join(name);
+    let _ = std::fs::remove_file(&built);
+    let mut child = command
+        .spawn()
+        .context("Run cargo (install Rust with rustup or mise)")?;
+    let stderr = child.stderr.take().context("cargo output")?;
+    let mut tail: std::collections::VecDeque<String> = std::collections::VecDeque::new();
+    use std::io::BufRead;
+    for line in std::io::BufReader::new(stderr).lines() {
+        let line = line?;
+        let trimmed = line.trim_start();
+        if trimmed.starts_with("Compiling ") || trimmed.starts_with("Fresh ") {
+            compiled += 1;
+        }
+        progress(Step::Building {
+            line: line.clone(),
+            compiled,
+            total: total.max(compiled),
+        });
+        if tail.len() == 20 {
+            tail.pop_front();
+        }
+        tail.push_back(line);
+    }
+    let status = child.wait()?;
+    if !status.success() {
+        let tail = tail.into_iter().collect::<Vec<_>>().join("\n");
+        match explain(&tail) {
+            Some(help) => {
+                bail!("The build failed; the installed version is unchanged. {help}\n{tail}")
+            }
+            None => bail!("The build failed; the installed version is unchanged:\n{tail}"),
+        }
+    }
+    ensure!(built.is_file(), "The build produced no {}", built.display());
+    Ok(built)
+}
+
+/// Copies `built` next to `executable`, then swaps it in, keeping `<name>.old`.
+pub fn install(built: &Path, executable: &Path) -> Result<()> {
+    let backup = executable.with_extension("old");
+    ensure!(
+        executable
+            .extension()
+            .is_none_or(|e| e != "old" && e != "new")
+            && backup != executable,
+        "{} is a backup or staging file (another instance updated it?); restart veyveytool first",
+        executable.display()
+    );
+    let staged = executable.with_extension("new");
+    let _ = std::fs::remove_file(&staged);
+    retry_io(|| std::fs::copy(built, &staged))
+        .with_context(|| format!("Copy the new build to {}", staged.display()))?;
+    retry_io(|| std::fs::File::open(&staged)?.sync_all())?;
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::set_permissions(&staged, std::fs::Permissions::from_mode(0o755))?;
+    }
+    let mut backup = backup;
+    if executable.exists() {
+        // A running executable can be renamed (Unix and Windows), not
+        // overwritten on Windows. An older backup that is still running
+        // (Windows won't delete it) gets left alone under its name.
+        if backup.exists() && std::fs::remove_file(&backup).is_err() {
+            let stamp = std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map_or(0, |d| d.as_secs());
+            backup = executable.with_extension(format!("old-{stamp}"));
+        }
+        retry_io(|| std::fs::rename(executable, &backup))
+            .with_context(|| format!("Move the current binary to {}", backup.display()))?;
+    }
+    if let Err(error) = retry_io(|| std::fs::rename(&staged, executable)) {
+        // Put the old one back so the install keeps working.
+        let _ = std::fs::rename(&backup, executable);
+        let _ = std::fs::remove_file(&staged);
+        return Err(error).with_context(|| format!("Install {}", executable.display()));
+    }
+    Ok(())
+}

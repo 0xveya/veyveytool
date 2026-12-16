@@ -1,0 +1,310 @@
+use crate::build::check_with;
+use crate::diagnostics::{test_dir_lifecycle, test_install_swap};
+use crate::fs::{choose_cache_dir_from, quiet_command, remove_dir_force};
+use crate::git::git;
+use crate::*;
+use anyhow::Result;
+use std::path::{Path, PathBuf};
+use std::process::Stdio;
+
+#[test]
+fn explains_build_and_os_failures() {
+    for (text, needle) in [
+        ("error: linker `link.exe` not found", "Build Tools"),
+        ("error: linker `cc` not found", "C compiler"),
+        ("No space left on device (os error 28)", "disk is full"),
+        (
+            "The process cannot access the file because it is being used by another process. (os error 32)",
+            "in use",
+        ),
+        ("Access is denied. (os error 5)", "denied access"),
+        (
+            "error: rustup could not choose a version of cargo to run",
+            "rustup default stable",
+        ),
+    ] {
+        let help = explain(text).unwrap_or_else(|| panic!("no help for {text:?}"));
+        assert!(help.contains(needle), "{text:?} -> {help}");
+    }
+    assert!(explain("error[E0308]: mismatched types").is_none());
+}
+
+#[test]
+fn install_replaces_the_previous_backup() {
+    let dir = tempfile::tempdir().unwrap();
+    let exe = dir.path().join("veyveytool");
+    let built = dir.path().join("built");
+    std::fs::write(&exe, b"old").unwrap();
+    std::fs::write(&built, b"new").unwrap();
+    install(&built, &exe).unwrap();
+    assert_eq!(std::fs::read(&exe).unwrap(), b"new");
+    assert_eq!(std::fs::read(exe.with_extension("old")).unwrap(), b"old");
+    // Again: the previous backup is replaced, no staging file is left.
+    std::fs::write(&built, b"newer").unwrap();
+    install(&built, &exe).unwrap();
+    assert_eq!(std::fs::read(&exe).unwrap(), b"newer");
+    assert_eq!(std::fs::read(exe.with_extension("old")).unwrap(), b"new");
+    assert!(!exe.with_extension("new").exists());
+}
+
+fn run_git(dir: &Path, args: &[&str]) {
+    let status = quiet_command("git")
+        .args(args)
+        .current_dir(dir)
+        .env("GIT_AUTHOR_NAME", "t")
+        .env("GIT_AUTHOR_EMAIL", "t@t")
+        .env("GIT_COMMITTER_NAME", "t")
+        .env("GIT_COMMITTER_EMAIL", "t@t")
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .status()
+        .unwrap();
+    assert!(status.success(), "git {args:?}");
+}
+
+#[test]
+fn check_lists_new_commits_from_a_remote() -> Result<()> {
+    let temp = tempfile::tempdir()?;
+    let remote = temp.path().join("remote");
+    std::fs::create_dir(&remote)?;
+    run_git(&remote, &["init", "-q", "-b", "master"]);
+    run_git(&remote, &["commit", "-q", "--allow-empty", "-m", "first"]);
+    let first = git(Some(&remote), &["rev-parse", "HEAD"])?;
+    run_git(&remote, &["commit", "-q", "--allow-empty", "-m", "second"]);
+    run_git(&remote, &["commit", "-q", "--allow-empty", "-m", "third"]);
+    let head = git(Some(&remote), &["rev-parse", "HEAD"])?;
+    let provenance = Provenance {
+        kind: "source".into(),
+        version: "0.1.0".into(),
+        commit: first.clone(),
+        dirty: false,
+        remote: remote.to_string_lossy().into_owned(),
+        branch: "master".into(),
+        source: PathBuf::new(),
+    };
+    // Quick probe: just the head.
+    assert_eq!(
+        check(&provenance, false)?,
+        Status::Available {
+            commit: head.clone(),
+            changes: Vec::new(),
+            version: None,
+            changelog: None,
+        }
+    );
+    let up_to_date = Provenance {
+        commit: head.clone(),
+        ..provenance.clone()
+    };
+    assert_eq!(check(&up_to_date, false)?, Status::UpToDate);
+    // With history: the commits after the installed one, newest first.
+    let cache = temp.path().join("cache");
+    match check_with(&provenance, true, &cache)? {
+        Status::Available {
+            commit, changes, ..
+        } => {
+            assert_eq!(commit, head);
+            let subjects: Vec<_> = changes.iter().map(|c| c.subject.as_str()).collect();
+            assert_eq!(subjects, ["third", "second"]);
+        }
+        other => panic!("{other:?}"),
+    }
+    // A commit the remote doesn't have (local work) is reported, not guessed.
+    let local = Provenance {
+        commit: "0123456789abcdef0123456789abcdef01234567".into(),
+        ..provenance.clone()
+    };
+    assert!(matches!(
+        check_with(&local, true, &cache)?,
+        Status::Diverged { .. }
+    ));
+    assert!(unsupported(&Provenance::default()).is_some());
+    // Option-looking remotes and Cargo's git cache are refused, never run.
+    for remote in [
+        "--upload-pack=touch /tmp/pwned",
+        "file:///home/u/.cargo/git/db/x",
+    ] {
+        let bad = Provenance {
+            remote: remote.into(),
+            ..provenance.clone()
+        };
+        assert!(unsupported(&bad).is_some(), "{remote}");
+        assert!(check(&bad, false).is_err());
+    }
+    assert!(remote_head("--upload-pack=x", "master").is_err());
+    let release = Provenance {
+        kind: "release".into(),
+        ..provenance.clone()
+    };
+    assert!(
+        unsupported(&release)
+            .unwrap()
+            .contains("no releases are published")
+    );
+    assert!(remote_head(&provenance.remote, "missing").is_err());
+    Ok(())
+}
+
+#[test]
+fn install_swaps_and_keeps_a_backup() -> Result<()> {
+    let temp = tempfile::tempdir()?;
+    let exe = temp.path().join("veyveytool");
+    let built = temp.path().join("built");
+    std::fs::write(&exe, b"old")?;
+    std::fs::write(&built, b"new")?;
+    install(&built, &exe)?;
+    assert_eq!(std::fs::read(&exe)?, b"new");
+    assert_eq!(std::fs::read(exe.with_extension("old"))?, b"old");
+    // Never "install" over a backup (what current_exe() names after another
+    // instance updated the binary).
+    assert!(install(&built, &exe.with_extension("old")).is_err());
+    assert_eq!(std::fs::read(exe.with_extension("old"))?, b"old");
+    Ok(())
+}
+
+#[test]
+fn changelog_sections_newer_than_the_installed_version() {
+    let log = "# Changelog\n\nintro\n\n## 0.1.3 — c\n- three\n\n## 0.1.2 — b\n- two\n\n## 0.1.1 — a\n- one\n";
+    assert_eq!(
+        changes_since(log, "0.1.1").unwrap(),
+        "## 0.1.3 — c\n- three\n\n## 0.1.2 — b\n- two"
+    );
+    assert_eq!(
+        changes_since(log, "0.0.9").unwrap(),
+        "## 0.1.3 — c\n- three"
+    );
+}
+
+#[test]
+fn package_version_reads_the_package_table() {
+    let manifest = "[workspace]\nversion = \"9\"\n[package]\nname = \"veyveytool\"\nversion = \"0.1.2\"\n[dependencies]\nx = { version = \"1\" }";
+    assert_eq!(package_version(manifest).as_deref(), Some("0.1.2"));
+    assert_eq!(package_version("[dependencies]\nversion = \"1\""), None);
+}
+
+#[test]
+fn git_failures_get_plain_explanations() {
+    assert!(
+        explain("git@github.com: Permission denied (publickey).")
+            .unwrap()
+            .contains("SSH key")
+    );
+    assert!(
+        explain("Host key verification failed.")
+            .unwrap()
+            .contains("known_hosts")
+    );
+    assert!(
+        explain("ERROR: Repository not found.")
+            .unwrap()
+            .contains("no access")
+    );
+    assert!(
+        explain("ssh: Could not resolve hostname github.com")
+            .unwrap()
+            .contains("network")
+    );
+    assert!(
+        explain(
+            "fatal: could not read Username for 'https://github.com': terminal prompts disabled"
+        )
+        .unwrap()
+        .contains("credential helper")
+    );
+    assert!(
+        explain("fatal: detected dubious ownership in repository at 'C:/foo'")
+            .unwrap()
+            .contains("another Windows account")
+    );
+    assert!(explain("something else").is_none());
+}
+
+#[test]
+fn remove_dir_force_clears_readonly_git_packfiles() -> Result<()> {
+    let temp = tempfile::tempdir()?;
+    let repo = temp.path().join("update-source");
+    let pack = repo.join(".git").join("objects").join("pack");
+    std::fs::create_dir_all(&pack)?;
+    let idx = pack.join("pack-1234.idx");
+    std::fs::write(&idx, b"packdata")?;
+    let mut perms = std::fs::metadata(&idx)?.permissions();
+    perms.set_readonly(true);
+    std::fs::set_permissions(&idx, perms)?;
+
+    remove_dir_force(&repo)?;
+    assert!(!repo.exists());
+    Ok(())
+}
+
+#[test]
+fn sanitize_remote_strips_embedded_credentials() {
+    assert_eq!(
+        sanitize_remote("https://user:ghp_secret@github.com/0xveya/veyveytool.git"),
+        "https://***@github.com/0xveya/veyveytool.git"
+    );
+    assert_eq!(
+        sanitize_remote("https://ghp_token@github.com/0xveya/veyveytool.git"),
+        "https://***@github.com/0xveya/veyveytool.git"
+    );
+    assert_eq!(
+        sanitize_remote("git@github.com:0xveya/veyveytool.git"),
+        "git@github.com:0xveya/veyveytool.git"
+    );
+    assert_eq!(
+        sanitize_remote("https://github.com/0xveya/veyveytool.git"),
+        "https://github.com/0xveya/veyveytool.git"
+    );
+}
+
+#[test]
+fn choose_cache_dir_skips_unwritable_parent_and_falls_back() -> Result<()> {
+    let temp = tempfile::tempdir()?;
+    // Use a regular file as a fake parent so create_dir_all / probe fails
+    // reliably even when tests run as root.
+    let blocked_parent = temp.path().join("not-a-dir");
+    std::fs::write(&blocked_parent, b"blocker")?;
+    let bad = blocked_parent.join("update-source");
+    let good = temp.path().join("good").join("update-source");
+    let chosen = choose_cache_dir_from(&[bad, good.clone()])?;
+    assert_eq!(chosen, good);
+    Ok(())
+}
+
+#[test]
+fn diagnostics_report_includes_context_and_redacts_tokens() {
+    let p = Provenance {
+        kind: "source".into(),
+        version: "0.2.29".into(),
+        commit: "abcdef1234567890".into(),
+        dirty: false,
+        remote: "https://ghp_supersecret@github.com/0xveya/veyveytool.git".into(),
+        branch: "master".into(),
+        source: PathBuf::new(),
+    };
+    let report = diagnostics(&p, "Fetching", None, "Access is denied (os error 5)");
+    assert!(report.contains("0.2.29"));
+    assert!(report.contains("abcdef1"));
+    assert!(report.contains("failed step: Fetching"));
+    assert!(report.contains("Access is denied (os error 5)"));
+    assert!(report.contains("https://***@github.com/0xveya/veyveytool.git"));
+    assert!(!report.contains("ghp_supersecret"));
+}
+
+#[test]
+fn self_test_creates_and_removes_dirs_cleanly() -> Result<()> {
+    let temp = tempfile::tempdir()?;
+    let exe = temp.path().join("veyveytool");
+    std::fs::write(&exe, b"real-binary")?;
+    let dir_msg = test_dir_lifecycle(temp.path(), "unit")?;
+    assert!(dir_msg.contains("read-only cleanup OK"));
+    let swap_msg = test_install_swap(temp.path())?;
+    assert!(swap_msg.contains("cleanup OK"));
+    // Real binary untouched and no stray `.vt-selftest-*` files left behind.
+    assert_eq!(std::fs::read(&exe)?, b"real-binary");
+    let leftovers: Vec<_> = std::fs::read_dir(temp.path())?
+        .flatten()
+        .filter(|e| e.file_name().to_string_lossy().contains("selftest"))
+        .collect();
+    assert!(leftovers.is_empty(), "leftovers: {leftovers:?}");
+    Ok(())
+}
