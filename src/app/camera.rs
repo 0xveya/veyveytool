@@ -584,7 +584,7 @@ impl Desktop {
             body = self.photo_speed(body, c, window, cx);
         }
         if caps.time_of_day {
-            body = self.photo_time(body, c, window, cx);
+            body = self.photo_time(body, c, caps.simulated_lighting, window, cx);
         }
         self.photo_library(context, v, body, window, cx)
     }
@@ -640,6 +640,7 @@ impl Desktop {
         &mut self,
         mut body: Div,
         c: veyveytool_core::camera::Controls,
+        simulated: bool,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Div {
@@ -661,10 +662,32 @@ impl Desktop {
                 .tooltip(clock_text(*preset)),
             );
         }
+        let overriding = c.sun.is_some();
+        if simulated {
+            // No sun or clock to change: tint the game through the overlay.
+            return body.child(
+                section("Simulated lighting")
+                    .child(self.photo_slider(Track::Sun, hour, window, cx))
+                    .child(
+                        row().gap_2().child(time_presets.flex_1()).child(
+                            self.button(
+                                "photo-sun",
+                                "Off",
+                                command(C::TimeOfDay(None)),
+                                overriding,
+                                cx,
+                            )
+                            .small()
+                            .ghost()
+                            .selected(!overriding)
+                            .tooltip("This game has no time of day; the overlay tints the screen instead"),
+                        ),
+                    ),
+            );
+        }
         let clock = c
             .clock
             .map_or("--:--".into(), |(h, m)| format!("{h:02}:{m:02}"));
-        let overriding = c.sun.is_some();
         body = body.child(
             section("Time of day")
                 .child(self.photo_slider(Track::Sun, hour, window, cx))

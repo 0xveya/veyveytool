@@ -1,4 +1,5 @@
 //! Typed game commands for frontends and user-defined shortcuts.
+pub mod camera;
 
 pub use {
     bloodborne, darksouls1, darksouls2, darksouls3, eldenring,

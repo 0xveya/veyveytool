@@ -67,7 +67,7 @@ const SUN_DIRTY: i32 = 0x100;
 
 #[derive(Clone, Copy)]
 struct Sites {
-    base: u64,
+    pid: u32,
     copy: u64,
     manager: u64,
     pause: u64,
@@ -78,15 +78,16 @@ struct Sites {
 static SITES: Mutex<Option<Sites>> = Mutex::new(None);
 
 fn sites() -> Result<Sites> {
-    let base = attached::module_base();
+    crate::mem::ensure_game()?;
+    let pid = attached::pid()?.as_u32();
     let mut cached = SITES.lock().unwrap();
     if let Some(sites) = *cached
-        && sites.base == base
+        && sites.pid == pid
     {
         return Ok(sites);
     }
     let sites = Sites {
-        base,
+        pid,
         copy: scan(&CAMERA_COPY)?,
         manager: scan(&CAMERA_MANAGER)?,
         pause: scan(&ENGINE_PAUSE)?,
@@ -105,7 +106,7 @@ pub fn manager_pointer() -> Result<u64> {
     Ok(sites()?.manager)
 }
 
-fn camera_address() -> Result<u64> {
+pub fn camera_address() -> Result<u64> {
     let manager = read::<u64>(sites()?.manager)?;
     ensure!(manager != 0, "camera unavailable");
     let camera = read::<u64>(manager + 0x8)?;

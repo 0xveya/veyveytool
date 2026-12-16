@@ -57,7 +57,8 @@ impl Session {
             "game": crate::route::game_id(view.game),
             "capabilities": {
                 "hud": caps.hud, "pause": caps.pause, "speed": caps.speed,
-                "time_of_day": caps.time_of_day, "invisibility": caps.invisibility,
+                "time_of_day": caps.time_of_day, "simulated_lighting": caps.simulated_lighting,
+                "invisibility": caps.invisibility,
             },
             "enabled": view.enabled,
             "pose": pose_json(view.pose),

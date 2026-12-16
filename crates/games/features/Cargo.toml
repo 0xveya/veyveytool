@@ -12,3 +12,4 @@ darksouls2 = { path = "../darksouls2" }
 darksouls3 = { path = "../darksouls3" }
 bloodborne = { path = "../bloodborne" }
 eldenring = { path = "../eldenring" }
+anyhow = "1"

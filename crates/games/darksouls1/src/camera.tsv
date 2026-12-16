@@ -1,3 +1,5 @@
 symbol	name	origin	offset	mode	pattern
 RENDER_COPY	RenderCameraCopy	0x24fd8f	0	Absolute	48 8b 4e 68 f3 0f 10 41 50 ? ? ? ? ? f3 0f 10 49 54 f3 0f 11 4f 54
 CAMERA_MANAGER	CameraManager	0x231370	3	Relative:4	48 8b 05 ? ? ? ? 48 63 d1 48 8b 44 d0 08 c3
+FRAME_DELTA	FrameDelta	0x15cec9	4	Absolute	f3 0f 10 35 ? ? ? ? 0f 28 ce 48 8b 0d ? ? ? ? e8 ? ? ? ? 8b 0d
+FRAME_DEFAULT	FrameDefault	0x161289	4	Relative:4	f3 0f 10 0d ? ? ? ? e8 ? ? ? ? 4c 8d 5c 24 70 49 8b 5b 38 49 8b 6b 40 49 8b

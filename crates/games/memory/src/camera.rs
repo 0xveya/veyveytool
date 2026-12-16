@@ -161,3 +161,18 @@ pub fn toggle_stores(base: u64, stores: &[(u64, &[u8])], on: bool) -> Result<()>
     }
     Ok(())
 }
+
+/// Optional controls resolve independently of the camera itself.
+pub fn cached_scan(pattern: &'static AobScan) -> Result<u64> {
+    use std::sync::Mutex;
+    static SITES: Mutex<Vec<(u32, &'static str, u64)>> = Mutex::new(Vec::new());
+    let pid = attached::pid()?.as_u32();
+    let mut sites = SITES.lock().unwrap();
+    sites.retain(|(owner, _, _)| *owner == pid);
+    if let Some((_, _, address)) = sites.iter().find(|(_, key, _)| *key == pattern.name) {
+        return Ok(*address);
+    }
+    let at = scan(pattern)?;
+    sites.push((pid, pattern.name, at));
+    Ok(at)
+}

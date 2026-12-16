@@ -26,36 +26,25 @@ pub struct Capabilities {
     pub pause: bool,
     pub speed: bool,
     pub time_of_day: bool,
+    /// Time of day is an overlay tint, not the game's lighting or clock.
+    pub simulated_lighting: bool,
     pub invisibility: bool,
 }
 
 impl Capabilities {
-    /// None when the game has no camera support.
+    /// None when the game has no camera support. Pause falls back to a zero
+    /// game speed and time of day to simulated lighting, so every supported
+    /// game has every control.
     pub fn of(game: Game) -> Option<Self> {
-        match game {
-            Game::EldenRing => Some(Self {
-                hud: true,
-                pause: true,
-                speed: true,
-                time_of_day: true,
-                invisibility: true,
-            }),
-            Game::DarkSouls1 => Some(Self {
-                hud: true,
-                ..Self::default()
-            }),
-            Game::DarkSouls2 => Some(Self {
-                invisibility: true,
-                ..Self::default()
-            }),
-            Game::DarkSouls3 => Some(Self {
-                hud: true,
-                speed: true,
-                invisibility: true,
-                ..Self::default()
-            }),
-            _ => None,
-        }
+        let api = veyveytool_games::camera::for_game(game)?;
+        Some(Self {
+            hud: true,
+            pause: true,
+            speed: true,
+            time_of_day: true,
+            simulated_lighting: api.clock.is_none(),
+            invisibility: true,
+        })
     }
 }
 
@@ -455,6 +444,10 @@ impl Session {
         self.backend.input = input;
         let events = self.tool.tick(&mut self.backend, dt)?;
         self.events(events);
+        // Simulated lighting outlives the free camera, like a sun override.
+        if !self.tool.enabled() {
+            self.backend.overlay(&[])?;
+        }
         Ok(())
     }
 }
@@ -607,50 +600,29 @@ mod tests {
     }
 
     #[test]
-    fn games_without_extras_refuse_them_but_still_play_shared_paths() -> Result<()> {
+    fn dark_souls_simulates_lighting_and_pauses_by_speed() -> Result<()> {
         let mut s = Session::new(Game::DarkSouls1, CameraData::default(), true);
         s.apply(Enable(true))?;
-        for command in [
-            Pause,
-            Advance,
-            ToggleSpeed,
-            Speed(0.5),
-            Clock(6, 0),
-            TimeOfDay(Some(6.)),
-        ] {
-            assert!(
-                s.apply(command.clone()).is_err(),
-                "{command:?} should be refused"
-            );
-        }
-        s.apply(Hud)?;
-        let view = s.snapshot();
-        assert_eq!(view.game, Game::DarkSouls1);
-        assert_eq!(Some(view.capabilities), Capabilities::of(Game::DarkSouls1));
-        assert_eq!(view.controls.clock, None);
-        assert!(!view.controls.hud);
-        // A path keyed in Elden Ring keeps its time and speed tracks here.
-        s.apply(Edit(Action::AddPath))?;
-        s.apply(Edit(Action::AddNode))?;
-        s.apply(Edit(Action::AddNode))?;
-        let mut path = s.tool.active_path().cloned().context("path")?;
-        path.set_value(0, Channel::TimeOfDay, Some(6.))?;
-        path.set_value(1, Channel::GameSpeed, Some(0.5))?;
-        s.apply(ImportPath(path))?;
-        s.apply(Edit(Action::PlayPause))?;
-        for _ in 0..10 {
-            s.tick(Input::default(), 0.05)?;
+        let caps = s.snapshot().capabilities;
+        assert_eq!(Some(caps), Capabilities::of(Game::DarkSouls1));
+        assert!(caps.pause && caps.speed && caps.hud && caps.invisibility);
+        assert!(caps.time_of_day && caps.simulated_lighting);
+        // No world clock: lighting is a tint and never touches game time.
+        assert!(s.apply(Clock(6, 0)).is_err());
+        assert_eq!(s.snapshot().controls.clock, None);
+        s.apply(TimeOfDay(Some(22.)))?;
+        assert_eq!(s.snapshot().controls.sun, Some(22.));
+        assert!(s.backend.tint().is_some_and(|[_, _, _, a]| a > 100));
+        s.apply(TimeOfDay(Some(12.)))?;
+        assert_eq!(s.backend.tint(), None);
+        for command in [Pause, Advance, Speed(0.5), Hud, Invisible] {
+            s.apply(command)?;
         }
         let view = s.snapshot();
-        assert!(!view.controls.speed_enabled && view.controls.sun.is_none());
+        assert!(view.controls.speed_enabled && !view.controls.hud && view.controls.invisible);
+        assert!(!Capabilities::of(Game::EldenRing).unwrap().simulated_lighting);
         assert_eq!(key(Game::DarkSouls1), "dark-souls-1");
         assert!(!supported(Game::Bloodborne));
-        // Dark Souls II keeps its HUD but can hide the player.
-        let mut s = Session::new(Game::DarkSouls2, CameraData::default(), true);
-        s.apply(Enable(true))?;
-        assert!(s.apply(Hud).is_err());
-        s.apply(Invisible)?;
-        assert!(s.snapshot().controls.invisible && s.snapshot().controls.hud);
         Ok(())
     }
 

@@ -39,7 +39,7 @@ const POSITION: u64 = 0x80;
 
 #[derive(Clone, Copy)]
 struct Sites {
-    base: u64,
+    pid: u32,
     update: u64,
     manager: u64,
 }
@@ -51,15 +51,15 @@ fn sites() -> Result<Sites> {
         attached::game()? == Game::DarkSouls3,
         "not attached to Dark Souls III"
     );
-    let base = attached::module_base();
+    let pid = attached::pid()?.as_u32();
     let mut cached = SITES.lock().unwrap();
     if let Some(sites) = *cached
-        && sites.base == base
+        && sites.pid == pid
     {
         return Ok(sites);
     }
     let sites = Sites {
-        base,
+        pid,
         update: scan(&CAMERA_UPDATE)?,
         manager: scan(&CAMERA_MANAGER)?,
     };
@@ -73,7 +73,7 @@ pub fn manager_pointer() -> Result<u64> {
     Ok(sites()?.manager)
 }
 
-fn camera_address() -> Result<u64> {
+pub fn camera_address() -> Result<u64> {
     let manager = read::<u64>(sites()?.manager)?;
     ensure!(manager != 0, "camera unavailable");
     let camera = read::<u64>(manager + 0x8)?;

@@ -42,7 +42,7 @@ const HUD: u64 = 0x11;
 
 #[derive(Clone, Copy)]
 struct Sites {
-    base: u64,
+    pid: u32,
     copy: u64,
     manager: u64,
 }
@@ -51,15 +51,15 @@ static SITES: Mutex<Option<Sites>> = Mutex::new(None);
 
 fn sites() -> Result<Sites> {
     mem::ensure_game()?;
-    let base = attached::module_base();
+    let pid = attached::pid()?.as_u32();
     let mut cached = SITES.lock().unwrap();
     if let Some(sites) = *cached
-        && sites.base == base
+        && sites.pid == pid
     {
         return Ok(sites);
     }
     let sites = Sites {
-        base,
+        pid,
         copy: scan(&RENDER_COPY)?,
         manager: scan(&CAMERA_MANAGER)?,
     };
@@ -67,7 +67,7 @@ fn sites() -> Result<Sites> {
     Ok(sites)
 }
 
-fn camera_address() -> Result<u64> {
+pub fn camera_address() -> Result<u64> {
     let manager = read::<u64>(sites()?.manager)?;
     ensure!(manager != 0, "camera unavailable");
     let camera = read::<u64>(manager + 0x10)?;
@@ -136,4 +136,98 @@ pub fn restore() -> Result<()> {
 /// at `*(*pointer + 0x10)`. For overlays that follow the camera themselves.
 pub fn manager_pointer() -> Result<u64> {
     Ok(sites()?.manager)
+}
+// DSR passes a fixed 1/60 s step to the game managers. Only redirect the
+// main loop's load. Other systems share the original constant.
+#[derive(Clone, Copy)]
+struct FrameStep {
+    pid: u32,
+    operand: u64,
+    normal: i32,
+    custom: i32,
+    seconds: u64,
+}
+
+fn frame_step() -> Result<FrameStep> {
+    static STEP: Mutex<Option<FrameStep>> = Mutex::new(None);
+    mem::ensure_game()?;
+    let pid = attached::pid()?.as_u32();
+    let mut cached = STEP.lock().unwrap();
+    if let Some(step) = *cached
+        && step.pid == pid
+    {
+        return Ok(step);
+    }
+    let operand = scan(&FRAME_DELTA)?;
+    let normal = scan(&FRAME_DEFAULT)?;
+    ensure!(
+        read::<f32>(normal)? == 1.0 / 60.0,
+        "Unexpected DSR frame time"
+    );
+    let seconds = mem::read_cave()?.address + 0xb00;
+    let step = FrameStep {
+        pid,
+        operand,
+        normal: i32::try_from(normal as i64 - (operand + 4) as i64)?,
+        custom: i32::try_from(seconds as i64 - (operand + 4) as i64)?,
+        seconds,
+    };
+    *cached = Some(step);
+    Ok(step)
+}
+
+impl FrameStep {
+    fn active(self) -> Result<bool> {
+        let current = read::<i32>(self.operand)?;
+        ensure!(
+            current == self.normal || current == self.custom,
+            "Unexpected DSR frame time source"
+        );
+        Ok(current == self.custom)
+    }
+}
+
+pub fn game_speed() -> Result<f32> {
+    let step = frame_step()?;
+    if !step.active()? {
+        return Ok(1.);
+    }
+    let speed = read::<f32>(step.seconds)? * 60.;
+    ensure!((0.0..=5.0).contains(&speed), "Unexpected DSR game speed");
+    Ok(speed)
+}
+
+pub fn set_game_speed(speed: f32) -> Result<()> {
+    ensure!((0.0..=5.0).contains(&speed), "Invalid DSR game speed");
+    let step = frame_step()?;
+    let active = step.active()?;
+    if speed == 1. {
+        if active {
+            write(step.operand, step.normal)?;
+        }
+    } else {
+        write(step.seconds, speed / 60.)?;
+        if !active {
+            write(step.operand, step.custom)?;
+        }
+    }
+    Ok(())
+}
+/// The player model's fade multiplier. Hidden and Silent affect enemy perception.
+pub fn player_opacity() -> Result<f32> {
+    let value = read::<f32>(crate::player::pointer()? + crate::offsets::low(0x328))?;
+    ensure!(
+        (0.0..=1.0).contains(&value),
+        "Player opacity is unavailable"
+    );
+    Ok(value)
+}
+
+pub fn set_player_opacity(value: f32) -> Result<()> {
+    ensure!((0.0..=1.0).contains(&value), "Invalid player opacity");
+    write(
+        crate::player::pointer()? + crate::offsets::low(0x328),
+        value,
+    )?;
+    Ok(())
 }

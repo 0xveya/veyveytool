@@ -23,6 +23,10 @@ use {
 };
 
 macros::addresses!("src/camera.tsv");
+mod hud;
+mod speed;
+pub use hud::{HUD_OFF, hud_mode, set_hud_hidden, set_hud_mode};
+pub use speed::{set_speed as set_game_speed, speed as game_speed};
 
 pub use veyveytool_memory::camera::Camera;
 
@@ -48,7 +52,7 @@ const PLAYER_POSITION: u64 = 0x90;
 
 #[derive(Clone, Copy)]
 struct Sites {
-    base: u64,
+    pid: u32,
     copy: u64,
 }
 
@@ -63,15 +67,15 @@ fn sites() -> Result<Sites> {
         !attached::is_32(),
         "the camera needs Scholar of the First Sin (64-bit)"
     );
-    let base = attached::module_base();
+    let pid = attached::pid()?.as_u32();
     let mut cached = SITES.lock().unwrap();
     if let Some(sites) = *cached
-        && sites.base == base
+        && sites.pid == pid
     {
         return Ok(sites);
     }
     let sites = Sites {
-        base,
+        pid,
         copy: scan(&CAMERA_COPY)?,
     };
     *cached = Some(sites);
@@ -85,7 +89,7 @@ fn manager() -> Result<u64> {
     Ok(manager.into())
 }
 
-fn camera_address() -> Result<u64> {
+pub fn camera_address() -> Result<u64> {
     let manager = manager()?;
     let active = read::<i32>(manager + ACTIVE)?;
     ensure!((0..4).contains(&active), "camera unavailable");

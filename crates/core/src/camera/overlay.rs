@@ -16,27 +16,21 @@ const TTL_MS: u32 = 1000;
 const MIN_INTERVAL: Duration = Duration::from_millis(1000 / 90);
 const RETRY: Duration = Duration::from_secs(5);
 
-/// The live render camera: Elden Ring's `CSCameraImp` → current `CSPersCam`
-/// (+0x08), DS3's `SprjCameraImp` (+0x08), DSR's camera manager (+0x10); rows
-/// right/up/forward/position at +0x10 and vertical FoV (radians) at +0x50.
+/// The live render camera, as the game's camera table describes it. Games
+/// whose camera moves between slots (Dark Souls II) are resolved again on
+/// every publish.
 fn remote_camera(game: Game) -> Result<RemoteCamera> {
-    let (base, current) = match game {
-        Game::EldenRing => (
-            veyveytool_games::eldenring::camera::manager_pointer()?,
-            0x08,
-        ),
-        Game::DarkSouls1 => (
-            veyveytool_games::darksouls1::camera::manager_pointer()?,
-            0x10,
-        ),
-        _ => anyhow::bail!("No overlay camera for this game"),
-    };
+    let api = veyveytool_games::camera::for_game(game)
+        .ok_or_else(|| anyhow::anyhow!("No overlay camera for this game"))?;
+    let remote = &api.remote;
+    let mut offsets = [0; 4];
+    offsets[..remote.offsets.len()].copy_from_slice(remote.offsets);
     Ok(RemoteCamera {
-        base,
-        offsets: [current, 0, 0, 0],
-        offset_count: 2,
-        matrix_offset: 0x10,
-        fov_offset: Some(0x50),
+        base: (remote.base)()?,
+        offsets,
+        offset_count: remote.offsets.len() as u32,
+        matrix_offset: remote.matrix,
+        fov_offset: Some(remote.fov),
         fov_in_degrees: false,
         fov: 1.,
         near: 0.1,
@@ -54,8 +48,8 @@ pub(super) struct GameOverlay {
     game: Game,
     link: Link,
     pub status: String,
-    camera: Option<RemoteCamera>,
     drawn: Vec<Marker>,
+    tint: Option<[u8; 4]>,
     published: Option<Instant>,
     frame: Option<u32>,
     control: u32,
@@ -67,8 +61,8 @@ impl GameOverlay {
             game,
             link: Link::Idle(None),
             status: "Not loaded".into(),
-            camera: None,
             drawn: Vec::new(),
+            tint: None,
             published: None,
             frame: None,
             control: p::CONTROL_SAMPLE_INPUT,
@@ -90,10 +84,15 @@ fn style(style: Style) -> (Color, f32) {
 }
 
 /// Markers use the camera crate's space; the game's world is Z-mirrored.
-fn frame(markers: &[Marker], camera: RemoteCamera) -> Frame {
+/// The tint (simulated lighting) goes under everything else.
+fn frame(markers: &[Marker], tint: Option<[u8; 4]>, camera: RemoteCamera) -> Frame {
     let mut f = Frame::new();
     f.projection = Projection::Remote(camera);
     f.ttl_ms = TTL_MS;
+    if let Some([r, g, b, a]) = tint {
+        // ImGui clips to the window, so this covers any resolution.
+        f.fill_rect([0., 0.], [16384., 16384.], Color::rgba(r, g, b, a), 0.);
+    }
     for marker in markers {
         match marker {
             Marker::Line { from, to, style: s } => {
@@ -299,37 +298,36 @@ impl GameOverlay {
         }
     }
 
-    pub fn draw(&mut self, markers: &[Marker]) {
+    pub fn draw(&mut self, markers: &[Marker], tint: Option<[u8; 4]>) {
         let now = Instant::now();
-        let changed = self.drawn != markers;
+        let changed = self.drawn != markers || self.tint != tint;
+        let visible = !markers.is_empty() || tint.is_some();
         let due = self.published.is_none_or(|t| {
             let age = now - t;
-            (changed && age >= MIN_INTERVAL) || (!markers.is_empty() && age >= KEEPALIVE)
+            (changed && age >= MIN_INTERVAL) || (visible && age >= KEEPALIVE)
         });
         if !due {
             return;
         }
-        if self.camera.is_none() {
-            match remote_camera(self.game) {
-                Ok(camera) => self.camera = Some(camera),
-                Err(error) => {
-                    self.status = format!("{error:#}");
-                    return;
-                }
+        let camera = match remote_camera(self.game) {
+            Ok(camera) => camera,
+            Err(error) => {
+                self.status = format!("{error:#}");
+                return;
             }
-        }
-        let camera = self.camera.expect("set above");
+        };
         let Some(overlay) = self.poll() else {
             return;
         };
-        let result = if markers.is_empty() {
-            overlay.clear()
+        let result = if visible {
+            overlay.publish(&frame(markers, tint, camera))
         } else {
-            overlay.publish(&frame(markers, camera))
+            overlay.clear()
         };
         match result {
             Ok(()) => {
                 markers.clone_into(&mut self.drawn);
+                self.tint = tint;
                 self.published = Some(now);
             }
             Err(error) => self.fail(error.into()),
@@ -345,6 +343,7 @@ impl GameOverlay {
         }
         self.control = p::CONTROL_SAMPLE_INPUT;
         self.drawn.clear();
+        self.tint = None;
         self.published = None;
     }
 }
@@ -393,8 +392,9 @@ mod tests {
             to: Vec3::ZERO,
             style: Style::Path,
         }];
-        let f = frame(&markers, camera);
+        let f = frame(&markers, None, camera);
         assert_eq!(f.len(), 1);
+        assert_eq!(frame(&markers, Some([0, 0, 40, 120]), camera).len(), 2);
         assert_eq!(mirror(Vec3::new(1., 2., 3.)), [1., 2., -3.]);
     }
 }

@@ -1,146 +1,20 @@
 //! FromSoftware cameras use +Z forward. Mirror world Z (including player
 //! coordinates), then negate the look column since the lens looks down -Z.
-//! Every supported game keeps its render camera in the same layout, so only
-//! the patch sites and the extras (pause, speed, time of day) differ.
+//! Every supported game keeps its render camera in the same layout; the
+//! per-game sites and extras come from [`veyveytool_games::camera`].
 use super::*;
-use anyhow::bail;
-use shared::command::{ToggleCommand, ValueCommand};
+use anyhow::Context as _;
 use std::time::{Duration, Instant};
 use veyveytool_games::{
     Game, attached,
-    darksouls1::camera as ds1,
-    darksouls2::{camera as ds2, player as ds2_player},
-    darksouls3::{camera as ds3, player as ds3_player, utility::GameSpeed as Ds3GameSpeed},
-    eldenring::{camera as er, player, utility::GameSpeed},
+    camera::{self as api, CameraApi},
 };
-
-/// The game-specific half: where the camera lives and how to free it.
-mod game {
-    use super::*;
-
-    pub fn camera(game: Game) -> Result<er::Camera> {
-        match game {
-            Game::EldenRing => er::camera(),
-            Game::DarkSouls1 => ds1::camera(),
-            Game::DarkSouls3 => ds3::camera(),
-            Game::DarkSouls2 => ds2::camera(),
-            _ => bail!("No camera support for this game"),
-        }
-    }
-
-    pub fn set_camera(game: Game, [r, u, f, c]: [[f32; 3]; 4], fov: f32) -> Result<()> {
-        match game {
-            Game::EldenRing => er::set_camera(r, u, f, c, fov),
-            Game::DarkSouls1 => ds1::set_camera(r, u, f, c, fov),
-            Game::DarkSouls3 => ds3::set_camera(r, u, f, c, fov),
-            Game::DarkSouls2 => ds2::set_camera(r, u, f, c, fov),
-            _ => bail!("No camera support for this game"),
-        }
-    }
-
-    pub fn set_free_camera(game: Game, on: bool) -> Result<()> {
-        match game {
-            Game::EldenRing => er::set_free_camera(on),
-            Game::DarkSouls1 => ds1::set_free_camera(on),
-            Game::DarkSouls3 => ds3::set_free_camera(on),
-            Game::DarkSouls2 => ds2::set_free_camera(on),
-            _ => Ok(()),
-        }
-    }
-
-    pub fn hud_hidden(game: Game) -> Result<bool> {
-        match game {
-            Game::EldenRing => er::hud_hidden(),
-            Game::DarkSouls1 => ds1::hud_hidden(),
-            Game::DarkSouls3 => ds3::hud_hidden(),
-            _ => Ok(false),
-        }
-    }
-
-    pub fn set_hud_hidden(game: Game, on: bool) -> Result<()> {
-        match game {
-            Game::EldenRing => er::set_hud_hidden(on),
-            Game::DarkSouls1 => ds1::set_hud_hidden(on),
-            Game::DarkSouls3 => ds3::set_hud_hidden(on),
-            _ => Ok(()),
-        }
-    }
-
-    /// The player's position in camera space and facing angle, where angle 0
-    /// faces game -Z (map angle π faces +Z in Elden Ring's convention).
-    pub fn player(game: Game) -> Result<(Vec3, f32)> {
-        match game {
-            Game::EldenRing => Ok((player::physics_coords()?.into(), player::map_angle()?)),
-            Game::DarkSouls1 => {
-                let (position, angle) = ds1::player()?;
-                Ok((position.into(), angle))
-            }
-            Game::DarkSouls3 => {
-                let (position, angle) = ds3::player()?;
-                Ok((position.into(), angle))
-            }
-            Game::DarkSouls2 => {
-                let (position, angle) = ds2::player()?;
-                Ok((position.into(), angle))
-            }
-            _ => bail!("No camera support for this game"),
-        }
-    }
-
-    pub fn speed(game: Game) -> Result<f32> {
-        match game {
-            Game::DarkSouls3 => Ok(Ds3GameSpeed.get()?),
-            _ => Ok(GameSpeed.get()?),
-        }
-    }
-
-    pub fn set_speed(game: Game, speed: f32) -> Result<()> {
-        match game {
-            Game::DarkSouls3 => Ds3GameSpeed.set(speed),
-            _ => GameSpeed.set(speed),
-        }
-    }
-
-    /// Whether the player is (hidden, silent).
-    pub fn stealth(game: Game) -> Result<(bool, bool)> {
-        match game {
-            Game::DarkSouls3 => Ok((ds3_player::Hidden.is()?, ds3_player::Silent.is()?)),
-            Game::DarkSouls2 => Ok((ds2_player::Hidden.is()?, ds2_player::Silent.is()?)),
-            _ => Ok((player::Hidden.is()?, player::Silent.is()?)),
-        }
-    }
-
-    pub fn set_stealth(game: Game, (hidden, silent): (bool, bool)) -> Result<()> {
-        match game {
-            Game::DarkSouls3 => ds3_player::Hidden
-                .set(hidden)
-                .and_then(|_| ds3_player::Silent.set(silent)),
-            Game::DarkSouls2 => ds2_player::Hidden
-                .set(hidden)
-                .and_then(|_| ds2_player::Silent.set(silent)),
-            _ => player::Hidden
-                .set(hidden)
-                .and_then(|_| player::Silent.set(silent)),
-        }
-    }
-
-    /// Undo every patch, including Elden Ring's time of day.
-    pub fn restore(game: Game) -> Result<()> {
-        match game {
-            Game::EldenRing => er::restore(),
-            Game::DarkSouls1 => ds1::restore(),
-            Game::DarkSouls3 => ds3::restore(),
-            Game::DarkSouls2 => ds2::restore(),
-            _ => Ok(()),
-        }
-    }
-}
 
 fn mirror(v: Vec3) -> Vec3 {
     Vec3::new(v.x, v.y, -v.z)
 }
 
-fn basis(c: er::Camera) -> Mat3 {
+fn basis(c: api::Camera) -> Mat3 {
     Mat3::from_cols(
         mirror(c.right.into()),
         mirror(c.up.into()),
@@ -148,7 +22,7 @@ fn basis(c: er::Camera) -> Mat3 {
     )
 }
 
-fn read_pose(c: er::Camera) -> Result<Pose> {
+fn read_pose(c: api::Camera) -> Result<Pose> {
     let matrix = basis(c);
     ensure!(
         (matrix.determinant() - 1.).abs() < 0.01 && c.fov > 0.,
@@ -174,35 +48,70 @@ fn rows(p: Pose) -> [[f32; 3]; 4] {
 pub(super) struct Backend {
     mock: bool,
     pub game: Game,
+    api: Option<&'static CameraApi>,
     pub caps: Capabilities,
     pub controls: Controls,
     pub input: Input,
     pub blocked: Option<Device>,
     pub markers: Vec<Marker>,
+    /// What the game had before the camera changed it, to give it back.
     original_speed: Option<f32>,
-    original_flags: Option<(bool, bool)>,
+    original_hud: Option<bool>,
+    original_hidden: Option<bool>,
     repause: Option<Instant>,
     aspect: f32,
     #[cfg(feature = "overlay")]
     pub overlay: Option<super::overlay::GameOverlay>,
 }
 
+/// A full-screen tint that stands in for the sun in games without a
+/// lighting override: warm at dawn and dusk, dark blue at night, none at
+/// midday. RGBA.
+pub fn simulated_light(hour: f32) -> Option<[u8; 4]> {
+    let h = hour.rem_euclid(24.);
+    // (hour, r, g, b, alpha), interpolated around the clock.
+    const KEYS: [(f32, f32, f32, f32, f32); 7] = [
+        (0., 10., 18., 60., 150.),
+        (5., 20., 28., 80., 120.),
+        (7., 255., 150., 80., 60.),
+        (10., 255., 240., 220., 0.),
+        (16., 255., 240., 220., 0.),
+        (18.5, 255., 120., 60., 70.),
+        (21., 10., 18., 60., 140.),
+    ];
+    // The first key is at midnight, so `h` always has one before it; after
+    // the last key, blend back to midnight's.
+    let n = KEYS.iter().position(|k| k.0 > h).unwrap_or(KEYS.len());
+    let a = KEYS[n - 1];
+    let b = match KEYS.get(n) {
+        Some(&b) => b,
+        None => (24., KEYS[0].1, KEYS[0].2, KEYS[0].3, KEYS[0].4),
+    };
+    let t = (h - a.0) / (b.0 - a.0);
+    let mix = |x: f32, y: f32| (x + (y - x) * t).round() as u8;
+    let alpha = mix(a.4, b.4);
+    (alpha > 0).then(|| [mix(a.1, b.1), mix(a.2, b.2), mix(a.3, b.3), alpha])
+}
+
 impl Backend {
     pub fn new(game: Game, mock: bool) -> Self {
         let caps = Capabilities::of(game).unwrap_or_default();
+        let api = api::for_game(game);
         Self {
             mock,
             game,
+            api,
             caps,
             controls: Controls {
-                clock: caps.time_of_day.then_some((12, 0)),
+                clock: api.and_then(|a| a.clock.as_ref()).map(|_| (12, 0)),
                 ..Controls::default()
             },
             input: Input::default(),
             blocked: None,
             markers: Vec::new(),
             original_speed: None,
-            original_flags: None,
+            original_hud: None,
+            original_hidden: None,
             repause: None,
             aspect: 16. / 9.,
             #[cfg(feature = "overlay")]
@@ -210,16 +119,33 @@ impl Backend {
         }
     }
 
+    /// The game's camera table, unless running against no game at all.
+    fn live(&self) -> Result<Option<&'static CameraApi>> {
+        if self.mock {
+            return Ok(None);
+        }
+        self.api
+            .context("No camera support for this game")
+            .map(Some)
+    }
+
     /// Give the game everything back, including the time of day.
     pub fn restore(&mut self) -> Result<()> {
         let camera = self.release_camera();
-        let sun = if self.mock {
-            Ok(())
-        } else {
-            game::restore(self.game)
+        let sun = self.release_sun();
+        let patches = match self.live()? {
+            Some(api) => (api.restore)(),
+            None => Ok(()),
         };
+        camera.and(sun).and(patches)
+    }
+
+    fn release_sun(&mut self) -> Result<()> {
         self.controls.sun = None;
-        camera.and(sun)
+        match self.live()?.and_then(|a| a.clock.as_ref()) {
+            Some(clock) => (clock.light)(None),
+            None => Ok(()),
+        }
     }
 
     /// Turn the free camera off: the game gets its camera, pause, HUD, speed
@@ -233,21 +159,20 @@ impl Backend {
         if let Some(overlay) = &mut self.overlay {
             overlay.release();
         }
-        let patches = if self.mock {
-            Ok(())
-        } else {
-            let pause = if self.caps.pause {
-                er::set_paused(false)
-            } else {
-                Ok(())
-            };
-            let hud = if self.caps.hud {
-                game::set_hud_hidden(self.game, false)
-            } else {
-                Ok(())
-            };
-            game::set_free_camera(self.game, false).and(pause).and(hud)
-        };
+        let mut result = Ok(());
+        if let Some(api) = self.live()? {
+            if let Some(pause) = &api.pause
+                && self.controls.paused
+            {
+                result = result.and((pause.write)(false));
+            }
+            if let Some(hidden) = self.original_hud.take() {
+                result = result.and((api.hud_hidden.write)(hidden));
+            }
+            result = result.and((api.free)(false));
+        }
+        self.original_hud = None;
+        self.controls.paused = false;
         let speed = self.restore_speed();
         let flags = self.restore_flags();
         self.controls = Controls {
@@ -255,38 +180,74 @@ impl Backend {
             sun: self.controls.sun,
             ..Controls::default()
         };
-        patches.and(speed).and(flags)
+        result.and(speed).and(flags)
+    }
+
+    /// Whether pause is a zero game speed rather than an engine pause.
+    fn speed_pause(&self) -> bool {
+        self.api.is_some_and(|a| a.pause.is_none())
+    }
+
+    /// Write the speed the controls ask for: zero while a speed pause holds,
+    /// the override when one is on, otherwise what the game had.
+    fn apply_speed(&mut self) -> Result<()> {
+        let Some(api) = self.live()? else {
+            return Ok(());
+        };
+        let wanted = if self.controls.paused && self.speed_pause() {
+            Some(0.)
+        } else if self.controls.speed_enabled {
+            Some(self.controls.speed)
+        } else {
+            None
+        };
+        match (wanted, self.original_speed) {
+            (Some(speed), original) => {
+                if original.is_none() {
+                    self.original_speed = Some((api.speed.read)()?);
+                }
+                (api.speed.write)(speed)
+            }
+            (None, Some(original)) => {
+                (api.speed.write)(original)?;
+                self.original_speed = None;
+                Ok(())
+            }
+            (None, None) => Ok(()),
+        }
     }
 
     fn restore_speed(&mut self) -> Result<()> {
-        if let Some(value) = self.original_speed {
-            game::set_speed(self.game, value)?;
-            self.original_speed = None;
-        }
         self.controls.speed_enabled = false;
+        if !self.speed_pause() || !self.controls.paused {
+            return self.apply_speed();
+        }
         Ok(())
     }
 
     fn restore_flags(&mut self) -> Result<()> {
-        if let Some(flags) = self.original_flags {
-            game::set_stealth(self.game, flags)?;
-            self.original_flags = None;
+        if let (Some(hidden), Some(api)) = (self.original_hidden, self.live()?) {
+            (api.hide_player.write)(hidden)?;
         }
+        self.original_hidden = None;
         self.controls.invisible = false;
         Ok(())
     }
 
     pub fn refresh(&mut self) {
-        if !self.mock && self.caps.time_of_day {
-            self.controls.clock = er::clock().ok().map(|(h, m, _)| (h, m));
+        if let Ok(Some(clock)) = self.live().map(|a| a.and_then(|a| a.clock.as_ref())) {
+            self.controls.clock = (clock.read)().ok().map(|(h, m, _)| (h, m));
         }
     }
 
     pub fn clock(&mut self, h: u8, m: u8) -> Result<()> {
-        ensure!(self.caps.time_of_day, "This game has no clock");
+        ensure!(
+            !self.caps.simulated_lighting,
+            "This game has no world clock; its lighting is simulated"
+        );
         ensure!(h < 24 && m < 60, "Use a time from 00:00 to 23:59");
-        if !self.mock {
-            er::set_clock(h, m, 0)?;
+        if let Some(clock) = self.live()?.and_then(|a| a.clock.as_ref()) {
+            (clock.set)(h, m, 0)?;
         }
         self.controls.clock = Some((h, m));
         Ok(())
@@ -314,6 +275,14 @@ impl Backend {
         }
         Ok(())
     }
+
+    /// The tint to draw over the game, while simulated lighting is on.
+    pub fn tint(&self) -> Option<[u8; 4]> {
+        self.controls
+            .sun
+            .filter(|_| self.caps.simulated_lighting)
+            .and_then(simulated_light)
+    }
 }
 
 impl CameraBackend for Backend {
@@ -324,20 +293,23 @@ impl CameraBackend for Backend {
         self.pose()
     }
     fn pose(&self) -> Result<Pose> {
-        if self.mock {
-            return Ok(Pose::default());
+        match self.live()? {
+            Some(api) => read_pose((api.read)()?),
+            None => Ok(Pose::default()),
         }
-        read_pose(game::camera(self.game)?)
     }
     fn enable_camera(&mut self, enabled: bool) -> Result<()> {
         if !enabled {
             return self.release_camera();
         }
-        if !self.mock {
-            self.aspect = game::camera(self.game)?.aspect;
-            self.controls.paused = self.caps.pause && er::paused()?;
-            self.controls.hud = !(self.caps.hud && game::hud_hidden(self.game)?);
-            if let Err(error) = game::set_free_camera(self.game, true) {
+        if let Some(api) = self.live()? {
+            self.aspect = (api.read)()?.aspect;
+            self.controls.paused = match &api.pause {
+                Some(pause) => (pause.read)()?,
+                None => false,
+            };
+            self.controls.hud = !(api.hud_hidden.read)()?;
+            if let Err(error) = (api.free)(true) {
                 self.release_camera()?;
                 return Err(error);
             }
@@ -345,20 +317,20 @@ impl CameraBackend for Backend {
         Ok(())
     }
     fn write_pose(&mut self, pose: Pose) -> Result<()> {
-        if self.mock {
-            return Ok(());
+        match self.live()? {
+            Some(api) => (api.write)(rows(pose), pose.fov),
+            None => Ok(()),
         }
-        game::set_camera(self.game, rows(pose), pose.fov)
     }
     fn player(&self) -> Result<Option<Transform>> {
-        if self.mock {
+        let Some(api) = self.live()? else {
             return Ok(Some(Transform::default()));
-        }
+        };
         // Physics coordinates share the camera's space; map coordinates are
         // per map block. The map angle is π from the facing direction.
-        let (position, angle) = game::player(self.game)?;
+        let (position, angle) = (api.player)()?;
         Ok(Some(Transform {
-            position: mirror(position),
+            position: mirror(position.into()),
             orientation: Quat::from_rotation_y(std::f32::consts::PI - angle),
         }))
     }
@@ -366,21 +338,22 @@ impl CameraBackend for Backend {
         Ok(self.controls.paused)
     }
     fn set_paused(&mut self, paused: bool) -> Result<()> {
-        ensure!(self.caps.pause, "This game can't be paused yet");
-        if !self.mock {
-            er::set_paused(paused)?;
-        }
         self.repause = None;
+        let was = self.controls.paused;
         self.controls.paused = paused;
-        Ok(())
+        let result = match self.live()?.and_then(|a| a.pause.as_ref()) {
+            Some(pause) => (pause.write)(paused),
+            None => self.apply_speed(),
+        };
+        if result.is_err() {
+            self.controls.paused = was;
+        }
+        result
     }
     fn skip_frames(&mut self, count: u32) -> Result<()> {
-        ensure!(self.caps.pause, "This game can't be paused yet");
         ensure!(self.controls.paused, "Pause the game before advancing");
-        // No frame counter in the backend yet. Use ER's nominal 60 Hz.
-        if !self.mock {
-            er::set_paused(false)?;
-        }
+        // No frame counter in the backend yet. Use the nominal 60 Hz.
+        self.set_paused(false)?;
         self.repause = Some(Instant::now() + Duration::from_secs_f64(count as f64 / 60.));
         Ok(())
     }
@@ -392,23 +365,11 @@ impl CameraBackend for Backend {
     }
     fn set_speed(&mut self, speed: f32) -> Result<()> {
         ensure!(speed.is_finite(), "Invalid game speed");
-        // Paths keep their speed track when shared between games.
-        if !self.caps.speed {
-            return Ok(());
-        }
-        let speed = speed.clamp(0.01, 5.);
-        if !self.mock {
-            if self.original_speed.is_none() {
-                self.original_speed = Some(game::speed(self.game)?);
-            }
-            game::set_speed(self.game, speed)?;
-        }
-        self.controls.speed = speed;
+        self.controls.speed = speed.clamp(0.01, 5.);
         self.controls.speed_enabled = true;
-        Ok(())
+        self.apply_speed()
     }
     fn toggle_speed(&mut self) -> Result<bool> {
-        ensure!(self.caps.speed, "This game has no speed control yet");
         if self.controls.speed_enabled {
             self.restore_speed()?;
         } else {
@@ -417,17 +378,17 @@ impl CameraBackend for Backend {
         Ok(self.controls.speed_enabled)
     }
     fn toggle_hud(&mut self) -> Result<bool> {
-        ensure!(self.caps.hud, "This game's HUD can't be hidden yet");
-        if !self.mock {
-            game::set_hud_hidden(self.game, self.controls.hud)?;
+        let shown = !self.controls.hud;
+        if let Some(api) = self.live()? {
+            if self.original_hud.is_none() {
+                self.original_hud = Some((api.hud_hidden.read)()?);
+            }
+            (api.hud_hidden.write)(!shown)?;
         }
-        self.controls.hud = !self.controls.hud;
-        Ok(self.controls.hud)
+        self.controls.hud = shown;
+        Ok(shown)
     }
     fn time_of_day(&self) -> Result<Option<f32>> {
-        if !self.caps.time_of_day {
-            return Ok(None);
-        }
         Ok(self
             .controls
             .sun
@@ -435,40 +396,30 @@ impl CameraBackend for Backend {
     }
     fn set_time_of_day(&mut self, hours: f32) -> Result<()> {
         ensure!((0.0..=24.).contains(&hours), "Invalid lighting hour");
-        if !self.caps.time_of_day {
-            return Ok(());
-        }
-        if !self.mock {
-            er::set_sun_hour(Some(hours))?;
+        if let Some(clock) = self.live()?.and_then(|a| a.clock.as_ref()) {
+            (clock.light)(Some(hours))?;
         }
         self.controls.sun = Some(hours);
         Ok(())
     }
     fn toggle_time_override(&mut self) -> Result<bool> {
-        ensure!(self.caps.time_of_day, "This game has no time of day");
         if self.controls.sun.is_some() {
-            if !self.mock {
-                er::set_sun_hour(None)?;
-            }
-            self.controls.sun = None;
+            self.release_sun()?;
         } else {
             self.set_time_of_day(self.time_of_day()?.unwrap_or(12.))?;
         }
         Ok(self.controls.sun.is_some())
     }
     fn set_effect(&mut self, effect: Effect, enabled: bool) -> Result<()> {
-        ensure!(
-            effect == Effect::Invisibility && self.caps.invisibility,
-            "Unsupported camera effect"
-        );
+        ensure!(effect == Effect::Invisibility, "Unsupported camera effect");
         if !enabled {
             return self.restore_flags();
         }
-        if !self.mock {
-            if self.original_flags.is_none() {
-                self.original_flags = Some(game::stealth(self.game)?);
+        if let Some(api) = self.live()? {
+            if self.original_hidden.is_none() {
+                self.original_hidden = Some((api.hide_player.read)()?);
             }
-            if let Err(error) = game::set_stealth(self.game, (true, true)) {
+            if let Err(error) = (api.hide_player.write)(true) {
                 self.restore_flags()?;
                 return Err(error);
             }
@@ -492,8 +443,11 @@ impl CameraBackend for Backend {
     }
     fn overlay(&mut self, markers: &[Marker]) -> Result<()> {
         #[cfg(feature = "overlay")]
-        if let Some(overlay) = &mut self.overlay {
-            overlay.draw(markers);
+        {
+            let tint = self.tint();
+            if let Some(overlay) = &mut self.overlay {
+                overlay.draw(markers, tint);
+            }
         }
         markers.clone_into(&mut self.markers);
         Ok(())
@@ -504,11 +458,23 @@ impl CameraBackend for Backend {
 mod tests {
     use super::*;
     #[test]
+    fn simulated_light_follows_the_day() {
+        assert_eq!(simulated_light(12.), None);
+        let night = simulated_light(0.).unwrap();
+        let late = simulated_light(23.).unwrap();
+        let dawn = simulated_light(7.).unwrap();
+        assert!(night[3] > 100 && night[2] > night[0]);
+        assert!(late[3] > 100 && (late[3] as i32 - night[3] as i32).abs() < 30);
+        assert!(dawn[0] > dawn[2]);
+        assert_eq!(simulated_light(24.), simulated_light(0.));
+    }
+
+    #[test]
     fn live_basis_round_trips() {
         // The displayed sample was rounded to three decimals. The game's
         // basis vectors are unit length, so remove that rounding error first.
         let unit = |v: Vec3| v.normalize().to_array();
-        let camera = er::Camera {
+        let camera = api::Camera {
             right: unit(Vec3::new(-0.592, 0., -0.806)),
             up: Vec3::Y.to_array(),
             forward: unit(Vec3::new(0.806, 0., -0.592)),
@@ -532,7 +498,7 @@ mod tests {
             ..pose
         };
         let [right, up, forward, position] = rows(tilted);
-        let back = read_pose(er::Camera {
+        let back = read_pose(api::Camera {
             right,
             up,
             forward,

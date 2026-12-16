@@ -39,6 +39,9 @@ pub enum CaveAddr {
     TargetActHook = 0x1240,      // 0x98
     DisableAiHook = 0x1340,      //
 
+    CameraDelta = 0x1400,
+    CameraSpeed = 0x1420,
+
     RunThreadAsm = 0x2001, // 0x60
 
     DllPath = 0x3000,        // 0x208

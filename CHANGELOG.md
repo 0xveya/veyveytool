@@ -6,9 +6,19 @@ since your build.
 
 ## 0.4.0 — 2026-12-16
 
+### Added
+- Every Camera control now works in Dark Souls Remastered, Dark Souls II and
+  Dark Souls III: hide HUD, pause and frame step, game speed, hide player and
+  in-game path markers.
+- **Simulated lighting** in the Dark Souls games: the time-of-day slider tints
+  the screen through the overlay, since those games have no sun to move. Your
+  game clock is left alone.
+
 ### Changed
 - Practice commands and the in-game overlay now run without a separate UDP helper. Bloodborne support remains incomplete.
 - Attaching to a game finds its code about ten times faster.
+- Ending a camera shot gives back the HUD and game speed you had before,
+  including Dark Souls II's automatic HUD mode.
 
 ### Fixed
 - A code signature near the end of a game's executable could resolve past
