@@ -16,12 +16,24 @@ const TTL_MS: u32 = 1000;
 const MIN_INTERVAL: Duration = Duration::from_millis(1000 / 90);
 const RETRY: Duration = Duration::from_secs(5);
 
-/// Elden Ring's live camera: `CSCameraImp` → current `CSPersCam` (+0x08),
-/// rows right/up/forward/position at +0x10 and vertical FoV (radians) at +0x50.
-fn remote_camera() -> Result<RemoteCamera> {
+/// The live render camera: Elden Ring's `CSCameraImp` → current `CSPersCam`
+/// (+0x08), DS3's `SprjCameraImp` (+0x08), DSR's camera manager (+0x10); rows
+/// right/up/forward/position at +0x10 and vertical FoV (radians) at +0x50.
+fn remote_camera(game: Game) -> Result<RemoteCamera> {
+    let (base, current) = match game {
+        Game::EldenRing => (
+            gubtool_bindings::eldenring::camera::manager_pointer()?,
+            0x08,
+        ),
+        Game::DarkSouls1 => (
+            gubtool_bindings::darksouls1::camera::manager_pointer()?,
+            0x10,
+        ),
+        _ => anyhow::bail!("No overlay camera for this game"),
+    };
     Ok(RemoteCamera {
-        base: gubtool_bindings::eldenring::camera::manager_pointer()?,
-        offsets: [0x08, 0, 0, 0],
+        base,
+        offsets: [current, 0, 0, 0],
         offset_count: 2,
         matrix_offset: 0x10,
         fov_offset: Some(0x50),
@@ -39,6 +51,7 @@ enum Link {
 }
 
 pub(super) struct GameOverlay {
+    game: Game,
     link: Link,
     pub status: String,
     camera: Option<RemoteCamera>,
@@ -48,9 +61,10 @@ pub(super) struct GameOverlay {
     control: u32,
 }
 
-impl Default for GameOverlay {
-    fn default() -> Self {
+impl GameOverlay {
+    pub fn new(game: Game) -> Self {
         Self {
+            game,
             link: Link::Idle(None),
             status: "Not loaded".into(),
             camera: None,
@@ -192,10 +206,11 @@ impl GameOverlay {
                     return None;
                 }
                 let (send, receive) = std::sync::mpsc::sync_channel(1);
+                let game = self.game;
                 let started = std::thread::Builder::new()
                     .name("veyveytool-overlay-load".into())
                     .spawn(move || {
-                        let _ = send.send(connect(Game::EldenRing));
+                        let _ = send.send(connect(game));
                     });
                 match started {
                     Ok(_) => {
@@ -295,7 +310,7 @@ impl GameOverlay {
             return;
         }
         if self.camera.is_none() {
-            match remote_camera() {
+            match remote_camera(self.game) {
                 Ok(camera) => self.camera = Some(camera),
                 Err(error) => {
                     self.status = format!("{error:#}");

@@ -30,6 +30,19 @@ enum Drag {
     },
 }
 
+/// The tracks this game can animate.
+fn channels(caps: veyveytool_core::camera::Capabilities) -> Vec<Channel> {
+    Channel::ALL
+        .iter()
+        .copied()
+        .filter(|c| match c {
+            Channel::TimeOfDay => caps.time_of_day,
+            Channel::GameSpeed => caps.speed,
+            _ => true,
+        })
+        .collect()
+}
+
 pub(super) struct Timeline {
     pub channel: Channel,
     drag: Option<Drag>,
@@ -539,7 +552,8 @@ impl Desktop {
         let path_paint = path.clone();
         let channel = self.camera.timeline.channel;
         let time = (v.playback.state != State::Stopped).then_some(v.playback.time());
-        let height = RULER + TRACK * Channel::ALL.len() as f32 + 6.;
+        let rows = channels(v.capabilities);
+        let height = RULER + TRACK * rows.len() as f32 + 6.;
         let paint = canvas(
             |_, _, _| (),
             move |bounds, _, window, cx| {
@@ -575,7 +589,7 @@ impl Desktop {
                     t += step;
                 }
                 // Tracks.
-                for (row, &ch) in Channel::ALL.iter().enumerate() {
+                for (row, &ch) in rows.iter().enumerate() {
                     let y0 = top + RULER + row as f32 * TRACK;
                     let mid = y0 + TRACK * 0.5;
                     if ch == channel {
@@ -711,7 +725,11 @@ impl Desktop {
                 window.paint_quad(fill(bounds, rgb(BG)));
                 window.with_content_mask(Some(ContentMask { bounds }), |window| {
                     // Value grid and labels.
-                    let step = grid_step(graph.hi - graph.lo);
+                    // Motion is measured in keys; only whole keys get a line.
+                    let step = match channel {
+                        Channel::Motion => grid_step(graph.hi - graph.lo).max(1.),
+                        _ => grid_step(graph.hi - graph.lo),
+                    };
                     let mut g = (graph.lo / step).ceil() * step;
                     while g <= graph.hi {
                         let gy = y(g);
@@ -893,7 +911,12 @@ impl Desktop {
             self.camera.timeline.drag = Some(Drag::Playhead);
             return;
         }
-        let Some(&channel) = Channel::ALL.get(row.max(0.) as usize) else {
+        let rows = self
+            .snapshot
+            .camera
+            .as_ref()
+            .map_or_else(|| Channel::ALL.to_vec(), |v| channels(v.capabilities));
+        let Some(&channel) = rows.get(row.max(0.) as usize) else {
             return;
         };
         if x < left + GUTTER {

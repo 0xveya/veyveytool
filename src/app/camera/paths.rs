@@ -264,6 +264,7 @@ impl Desktop {
     ) -> Div {
         let node = p.nodes()[i];
         let c = v.controls;
+        let caps = v.capabilities;
         let now_hour = c.sun.or(c.clock.map(|(h, m)| h as f32 + m as f32 / 60.));
         let now_speed = c.speed_enabled.then_some(c.speed);
         let optional = |this: &mut Self,
@@ -333,24 +334,28 @@ impl Desktop {
                     ),
             )
             .child(self.photo_slider(Track::KeyFov, node.frame.pose.fov.to_degrees(), window, cx))
-            .child(optional(
-                self,
-                "key-time",
-                "Time",
-                node.frame.time_of_day.map(super::clock_text),
-                Channel::TimeOfDay,
-                now_hour,
-                cx,
-            ))
-            .child(optional(
-                self,
-                "key-speed",
-                "Speed",
-                node.frame.game_speed.map(|s| format!("{s:.2}×")),
-                Channel::GameSpeed,
-                now_speed,
-                cx,
-            ))
+            .when(caps.time_of_day, |d| {
+                d.child(optional(
+                    self,
+                    "key-time",
+                    "Time",
+                    node.frame.time_of_day.map(super::clock_text),
+                    Channel::TimeOfDay,
+                    now_hour,
+                    cx,
+                ))
+            })
+            .when(caps.speed, |d| {
+                d.child(optional(
+                    self,
+                    "key-speed",
+                    "Speed",
+                    node.frame.game_speed.map(|s| format!("{s:.2}×")),
+                    Channel::GameSpeed,
+                    now_speed,
+                    cx,
+                ))
+            })
             .child(
                 div()
                     .id("key-tension")

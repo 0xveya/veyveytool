@@ -80,7 +80,7 @@ pub enum Step {
     Pad {
         presses: Vec<crate::input::PadPress>,
     },
-    /// Drive the Elden Ring camera tool (`on`, `move`, `node`, `play`, ...).
+    /// Drive the camera tool (`on`, `move`, `node`, `play`, ...).
     Camera {
         game: Game,
         action: String,
@@ -114,9 +114,11 @@ Batch steps, one per line (# starts a comment):
   overlay <game> test [seconds] [camera ADDRESS [FOV]]
                                     load the in-game overlay and draw a test pattern
                                     (also: status, clear, input, block keyboard|mouse|all|off, eject)
-  camera er [action ...]           drive the camera tool and print its state:
-                                    on, off, pause, step, hud, invisible, speed X|off,
-                                    sun H|off, time H|off, clock HH:MM, fov DEG,
+  camera <ds1|ds2|ds3|er> [action ...]
+                                    drive the camera tool and print its state:
+                                    on, off, fov DEG; hud (not ds2);
+                                    invisible (not ds1); speed X|off (ds3, er);
+                                    er only: pause, step, sun H|off, time H|off, clock HH:MM,
                                     move RIGHT UP FWD,
                                     turn YAW [PITCH], new-path, node, replace-node,
                                     delete-node, select-node N, play, pause-path, stop,

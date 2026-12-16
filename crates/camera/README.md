@@ -4,7 +4,7 @@ Game-independent free camera, keyframe paths and overlay marker geometry.
 Uses a right-handed, Y-up, local `-Z` forward basis with seconds and radians;
 game backends convert to and from their own coordinate system.
 
-Depended on by `veyveytool-core` (the Elden Ring camera worker in
+Depended on by `veyveytool-core` (the camera worker in
 `crates/core/src/camera*`), `veyveytool-storage` (SQLite persistence of paths,
 saved poses, quick slots and config) and the root `veyveytool` app (the Camera
 tab UI). Depends on `veyveytool-controller` for normalized gamepad `Button`s.

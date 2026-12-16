@@ -1,5 +1,7 @@
-//! Elden Ring photo mode. The game worker owns the session and database;
-//! its frame thread only handles real-time input and playback.
+//! Photo mode for Dark Souls Remastered, Dark Souls II (Scholar of the First
+//! Sin), Dark Souls III and Elden Ring. The game worker owns
+//! the session and database; its frame thread only handles real-time input
+//! and playback.
 mod agent;
 mod backend;
 #[cfg(feature = "overlay")]
@@ -7,6 +9,7 @@ mod overlay;
 
 use anyhow::{Context, Result, ensure};
 use backend::Backend;
+use gubtool_bindings::Game;
 use std::{
     collections::BTreeMap,
     sync::Arc,
@@ -16,7 +19,54 @@ use tokio::sync::Mutex;
 use veyveytool_camera::*;
 use veyveytool_storage::{CameraData, Storage};
 
-pub const GAME: &str = "elden-ring";
+/// What a game's camera can do besides the free camera, FoV and HUD.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Capabilities {
+    pub hud: bool,
+    pub pause: bool,
+    pub speed: bool,
+    pub time_of_day: bool,
+    pub invisibility: bool,
+}
+
+impl Capabilities {
+    /// None when the game has no camera support.
+    pub fn of(game: Game) -> Option<Self> {
+        match game {
+            Game::EldenRing => Some(Self {
+                hud: true,
+                pause: true,
+                speed: true,
+                time_of_day: true,
+                invisibility: true,
+            }),
+            Game::DarkSouls1 => Some(Self {
+                hud: true,
+                ..Self::default()
+            }),
+            Game::DarkSouls2 => Some(Self {
+                invisibility: true,
+                ..Self::default()
+            }),
+            Game::DarkSouls3 => Some(Self {
+                hud: true,
+                speed: true,
+                invisibility: true,
+                ..Self::default()
+            }),
+            _ => None,
+        }
+    }
+}
+
+pub fn supported(game: Game) -> bool {
+    Capabilities::of(game).is_some()
+}
+
+/// The storage and share-code key for a game's camera data.
+pub fn key(game: Game) -> &'static str {
+    crate::route::game_id(game)
+}
 const FRAME: Duration = Duration::from_nanos(1_000_000_000 / 180);
 
 /// Gamepad input read outside the game. Keyboard and mouse come from the
@@ -63,6 +113,8 @@ impl Default for Controls {
 }
 
 pub struct Snapshot {
+    pub game: Game,
+    pub capabilities: Capabilities,
     pub enabled: bool,
     pub controls: Controls,
     pub pose: Pose,
@@ -129,14 +181,15 @@ enum Write {
 }
 
 impl Write {
-    fn write(&self, db: &Storage) -> Result<()> {
+    fn write(&self, db: &Storage, game: Game) -> Result<()> {
+        let key = key(game);
         match self {
-            Self::Path(p) => db.save_camera_path(GAME, p),
-            Self::RemovePath(name) => db.delete_camera_path(GAME, name),
-            Self::Spot(name, p) => db.save_camera_pose(GAME, name, *p),
-            Self::RemoveSpot(name) => db.delete_camera_pose(GAME, name),
-            Self::Slot(slot, p) => db.save_camera_slot(GAME, *slot, Some(*p)),
-            Self::Config(c) => db.save_camera_config(GAME, c),
+            Self::Path(p) => db.save_camera_path(key, p),
+            Self::RemovePath(name) => db.delete_camera_path(key, name),
+            Self::Spot(name, p) => db.save_camera_pose(key, name, *p),
+            Self::RemoveSpot(name) => db.delete_camera_pose(key, name),
+            Self::Slot(slot, p) => db.save_camera_slot(key, *slot, Some(*p)),
+            Self::Config(c) => db.save_camera_config(key, c),
         }
     }
 }
@@ -151,7 +204,7 @@ pub(crate) struct Session {
 }
 
 impl Session {
-    fn new(data: CameraData, mock: bool) -> Self {
+    fn new(game: Game, data: CameraData, mock: bool) -> Self {
         let mut tool = CameraTool::default();
         tool.config = data.config;
         tool.slots = data.slots;
@@ -160,7 +213,7 @@ impl Session {
         }
         Self {
             tool,
-            backend: Backend::new(mock),
+            backend: Backend::new(game, mock),
             spots: data.poses,
             pending: vec![],
             error: None,
@@ -171,6 +224,8 @@ impl Session {
     fn snapshot(&mut self) -> Snapshot {
         self.backend.refresh();
         Snapshot {
+            game: self.backend.game,
+            capabilities: self.backend.caps,
             enabled: self.tool.enabled(),
             controls: self.backend.controls,
             pose: self.tool.controller.pose(),
@@ -221,7 +276,14 @@ impl Session {
                 | NodeCurve(..)
                 | NodePreset(..)
         );
+        let caps = b.caps;
         match command {
+            Speed(_) | ToggleSpeed if !caps.speed => {
+                anyhow::bail!("This game has no speed control yet")
+            }
+            Sun(_) | ToggleSun | Clock(..) | TimeOfDay(_) if !caps.time_of_day => {
+                anyhow::bail!("This game has no time of day")
+            }
             Enable(on) => self.tool.set_enabled(b, on)?,
             Bindings(bindings) => {
                 self.tool.config.bindings = bindings;
@@ -403,9 +465,13 @@ pub(crate) struct Worker {
 }
 
 impl Worker {
-    pub fn start(mock: bool) -> Result<Self> {
-        let data = veyveytool_storage::global()?.camera(GAME)?;
-        Self::spawn(Session::new(data, mock))
+    pub fn start(game: Game, mock: bool) -> Result<Self> {
+        ensure!(
+            supported(game),
+            "The camera tool doesn't support this game yet"
+        );
+        let data = veyveytool_storage::global()?.camera(key(game))?;
+        Self::spawn(Session::new(game, data, mock))
     }
 
     fn spawn(session: Session) -> Result<Self> {
@@ -456,9 +522,10 @@ impl Worker {
         snapshot.camera = Some(Arc::new(state.snapshot()));
         let pending = std::mem::take(&mut state.pending);
         let error = state.error.take();
+        let game = state.backend.game;
         drop(state);
         for (i, save) in pending.iter().enumerate() {
-            if let Err(error) = save.write(veyveytool_storage::global()?) {
+            if let Err(error) = save.write(veyveytool_storage::global()?, game) {
                 self.session
                     .lock()
                     .await
@@ -481,12 +548,13 @@ impl Worker {
             Ok(())
         };
         let pending = std::mem::take(&mut state.pending);
+        let game = state.backend.game;
         drop(state);
         self.thread
             .join()
             .map_err(|_| anyhow::anyhow!("Camera worker failed"))?;
         for save in pending {
-            save.write(veyveytool_storage::global()?)?;
+            save.write(veyveytool_storage::global()?, game)?;
         }
         restore
     }
@@ -501,7 +569,7 @@ mod tests {
     fn editor_and_pad_share_the_persisted_library() -> Result<()> {
         let tmp = tempfile::tempdir()?;
         let db = Storage::open(tmp.path(), None)?;
-        let mut s = Session::new(CameraData::default(), true);
+        let mut s = Session::new(Game::EldenRing, CameraData::default(), true);
         s.apply(Enable(true))?;
         s.apply(Save("Wide".into()))?;
         s.apply(RenameSpot("Wide".into(), "Bridge".into()))?;
@@ -528,13 +596,61 @@ mod tests {
         assert!(view.controls.hud && !view.controls.invisible && !view.controls.paused);
         assert!(view.markers.is_empty() && !view.controls.speed_enabled);
         for write in s.pending {
-            write.write(&db)?;
+            write.write(&db, Game::EldenRing)?;
         }
-        let loaded = db.camera(GAME)?;
+        let loaded = db.camera(key(Game::EldenRing))?;
         assert_eq!(loaded.paths[0].duration(), 4.);
         assert_eq!(loaded.paths[0].nodes()[1].ease, 0.7);
         assert_eq!(loaded.poses["Bridge"], loaded.slots[&Slot::Two]);
         assert!(!loaded.poses.contains_key("Wide"));
+        Ok(())
+    }
+
+    #[test]
+    fn games_without_extras_refuse_them_but_still_play_shared_paths() -> Result<()> {
+        let mut s = Session::new(Game::DarkSouls1, CameraData::default(), true);
+        s.apply(Enable(true))?;
+        for command in [
+            Pause,
+            Advance,
+            ToggleSpeed,
+            Speed(0.5),
+            Clock(6, 0),
+            TimeOfDay(Some(6.)),
+        ] {
+            assert!(
+                s.apply(command.clone()).is_err(),
+                "{command:?} should be refused"
+            );
+        }
+        s.apply(Hud)?;
+        let view = s.snapshot();
+        assert_eq!(view.game, Game::DarkSouls1);
+        assert_eq!(Some(view.capabilities), Capabilities::of(Game::DarkSouls1));
+        assert_eq!(view.controls.clock, None);
+        assert!(!view.controls.hud);
+        // A path keyed in Elden Ring keeps its time and speed tracks here.
+        s.apply(Edit(Action::AddPath))?;
+        s.apply(Edit(Action::AddNode))?;
+        s.apply(Edit(Action::AddNode))?;
+        let mut path = s.tool.active_path().cloned().context("path")?;
+        path.set_value(0, Channel::TimeOfDay, Some(6.))?;
+        path.set_value(1, Channel::GameSpeed, Some(0.5))?;
+        s.apply(ImportPath(path))?;
+        s.apply(Edit(Action::PlayPause))?;
+        for _ in 0..10 {
+            s.tick(Input::default(), 0.05)?;
+        }
+        let view = s.snapshot();
+        assert!(!view.controls.speed_enabled && view.controls.sun.is_none());
+        assert_eq!(key(Game::DarkSouls1), "dark-souls-1");
+        assert!(!supported(Game::Bloodborne));
+        // Dark Souls II keeps its HUD but can hide the player.
+        let mut s = Session::new(Game::DarkSouls2, CameraData::default(), true);
+        s.apply(Enable(true))?;
+        assert!(s.apply(Hud).is_err());
+        s.apply(Invisible)?;
+        assert!(s.snapshot().controls.invisible && s.snapshot().controls.hud);
         Ok(())
     }
 
@@ -544,7 +660,7 @@ mod tests {
             .enable_all()
             .build()?
             .block_on(async {
-                let mut session = Session::new(CameraData::default(), true);
+                let mut session = Session::new(Game::EldenRing, CameraData::default(), true);
                 session.apply(Enable(true))?;
                 let mut path = CameraPath::default();
                 path.add(Frame::default());
@@ -576,7 +692,7 @@ mod tests {
 
     #[test]
     fn session_records_and_plays_per_keyframe_game_speed() -> Result<()> {
-        let mut s = Session::new(CameraData::default(), true);
+        let mut s = Session::new(Game::EldenRing, CameraData::default(), true);
         s.apply(Enable(true))?;
         s.apply(Speed(0.25))?;
         s.apply(Edit(Action::AddNode))?;
@@ -598,7 +714,7 @@ mod tests {
 
     #[test]
     fn time_of_day_survives_camera_off_and_on_until_released() -> Result<()> {
-        let mut s = Session::new(CameraData::default(), true);
+        let mut s = Session::new(Game::EldenRing, CameraData::default(), true);
         s.apply(TimeOfDay(Some(18.5)))?;
         s.apply(Enable(true))?;
         s.apply(Enable(false))?;
@@ -612,7 +728,7 @@ mod tests {
 
     #[test]
     fn timeline_commands_edit_and_save_the_path() -> Result<()> {
-        let mut s = Session::new(CameraData::default(), true);
+        let mut s = Session::new(Game::EldenRing, CameraData::default(), true);
         s.apply(Enable(true))?;
         s.apply(Edit(Action::AddNode))?;
         s.apply(Edit(Action::AddNode))?;
@@ -621,8 +737,10 @@ mod tests {
         s.apply(RetimeNode(1, 0.5))?;
         s.apply(NodeValue(1, Channel::Fov, Some(0.4)))?;
         s.apply(NodePreset(1, Channel::Fov, CurvePreset::Smooth))?;
-        let mut pose = Pose::default();
-        pose.position = Vec3::new(3., 1., 2.);
+        let pose = Pose {
+            position: Vec3::new(3., 1., 2.),
+            ..Pose::default()
+        };
         s.apply(NodePose(2, pose))?;
         let path = s.snapshot().path.unwrap();
         assert_eq!(path.nodes()[1].time, 0.5);
@@ -646,7 +764,7 @@ mod tests {
         let db = Storage::open(tmp.path(), None)?;
         let file = tmp.path().join("my shot.json");
 
-        let mut exporter = Session::new(CameraData::default(), true);
+        let mut exporter = Session::new(Game::EldenRing, CameraData::default(), true);
         exporter.apply(Enable(true))?;
         exporter.apply(Edit(Action::AddPath))?;
         exporter.apply(RenamePath("Path 1".into(), "Erdtree Pan".into()))?;
@@ -667,7 +785,7 @@ mod tests {
         assert_eq!(exported_state["path"]["name"], "Erdtree Pan");
         assert_eq!(exported_state["path"]["constant_speed"], true);
 
-        let mut importer = Session::new(CameraData::default(), true);
+        let mut importer = Session::new(Game::EldenRing, CameraData::default(), true);
         let first = importer.agent(&format!("import {}", file.display()))?;
         assert_eq!(first["path"]["name"], "Erdtree Pan");
         assert_eq!(first["path"]["nodes"], 2);
@@ -683,9 +801,9 @@ mod tests {
 
         // Persist via Write path and reload from SQLite.
         for write in importer.pending.drain(..) {
-            write.write(&db)?;
+            write.write(&db, Game::EldenRing)?;
         }
-        let loaded = db.camera(GAME)?;
+        let loaded = db.camera(key(Game::EldenRing))?;
         assert_eq!(loaded.paths.len(), 2);
         let orig = exporter.snapshot().path.unwrap();
         let reloaded = loaded

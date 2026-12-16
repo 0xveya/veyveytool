@@ -368,17 +368,17 @@ impl State {
         );
         if camera_agent && self.camera.is_none() {
             ensure!(
-                self.game == Game::EldenRing && self.snapshot.connection.is_some(),
-                "Attach to Elden Ring first"
+                self.snapshot.connection.is_some(),
+                "Attach to the game first"
             );
-            self.camera = Some(crate::camera::Worker::start(false)?);
+            self.camera = Some(crate::camera::Worker::start(self.game, false)?);
         }
         let mut guard = self.camera_guard().await;
         match request {
             Request::External { command, reply, .. } if camera_agent => {
                 let result = guard
                     .as_mut()
-                    .context("Attach to Elden Ring first")
+                    .context("Attach to the game first")
                     .and_then(|camera| camera.agent(command.value.as_deref().unwrap_or("state")))
                     .map(|value| value.to_string())
                     .map_err(|error| format!("{error:#}"));
@@ -388,17 +388,17 @@ impl State {
             Request::Camera(command) => {
                 guard
                     .as_mut()
-                    .context("Attach to Elden Ring first")?
+                    .context("Attach to the game first")?
                     .apply(command)?;
                 Ok(String::new())
             }
             Request::OpenCamera { preview } => {
                 ensure!(
-                    self.game == Game::EldenRing && self.snapshot.connection.is_some() != preview,
-                    "Attach to Elden Ring first"
+                    self.snapshot.connection.is_some() != preview,
+                    "Attach to the game first"
                 );
                 if self.camera.is_none() {
-                    self.camera = Some(crate::camera::Worker::start(preview)?);
+                    self.camera = Some(crate::camera::Worker::start(self.game, preview)?);
                 }
                 Ok(String::new())
             }

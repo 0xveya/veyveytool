@@ -11,7 +11,7 @@ use veyveytool_camera::{
     share_size_note, unique_path_name,
 };
 use veyveytool_core::{
-    camera::{Command as C, GAME as CAMERA_GAME, Snapshot as View},
+    camera::{Capabilities, Command as C, Snapshot as View, key as camera_key},
     workspace::CameraPane,
 };
 use widgets::card_title;
@@ -120,6 +120,14 @@ impl Desktop {
     }
 
     pub(super) fn camera_edit(&mut self, edit: Edit, cx: &mut Context<Self>) {
+        let share_key = camera_key(
+            self.snapshot
+                .camera
+                .as_ref()
+                .map_or(self.snapshot.game.unwrap_or(Game::EldenRing), |view| {
+                    view.game
+                }),
+        );
         let request = match edit {
             Edit::Open => {
                 self.camera.opening = true;
@@ -138,7 +146,7 @@ impl Desktop {
                     self.set_status("Select a path to export".into(), true);
                     return;
                 };
-                match SharedPath::new(CAMERA_GAME, path.clone(), None).to_code() {
+                match SharedPath::new(share_key, path.clone(), None).to_code() {
                     Ok(code) => {
                         let note = share_size_note(&code);
                         cx.write_to_clipboard(ClipboardItem::new_string(code));
@@ -160,7 +168,7 @@ impl Desktop {
                     self.set_status("Clipboard is empty".into(), true);
                     return;
                 }
-                match SharedPath::from_text(&text, CAMERA_GAME) {
+                match SharedPath::from_text(&text, share_key) {
                     Ok(shared) => self.import_camera_path(shared.path),
                     Err(error) => {
                         self.set_status(format!("Import camera path: {error:#}"), true);
@@ -179,7 +187,7 @@ impl Desktop {
                     self.set_status("Select a path to export".into(), true);
                     return;
                 };
-                let json = match SharedPath::new(CAMERA_GAME, path.clone(), None).to_json() {
+                let json = match SharedPath::new(share_key, path.clone(), None).to_json() {
                     Ok(json) => json,
                     Err(error) => {
                         self.set_status(format!("Export camera path: {error:#}"), true);
@@ -239,7 +247,7 @@ impl Desktop {
                                 if let Some(file) = paths.into_iter().next() {
                                     let parsed = std::fs::read_to_string(&file)
                                         .map_err(anyhow::Error::from)
-                                        .and_then(|text| SharedPath::from_text(&text, CAMERA_GAME));
+                                        .and_then(|text| SharedPath::from_text(&text, share_key));
                                     match parsed {
                                         Ok(shared) => this.import_camera_path(shared.path),
                                         Err(error) => this.set_status(
@@ -344,12 +352,12 @@ impl Desktop {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        if context.game != Game::EldenRing
-            || self.snapshot.game != Some(Game::EldenRing)
+        if !veyveytool_core::camera::supported(context.game)
+            || self.snapshot.game != Some(context.game)
             || self.snapshot.connection.is_none()
         {
             self.camera.opening = false;
-            return muted("Elden Ring is not attached.")
+            return muted(format!("{} is not attached.", context.game))
                 .p_3()
                 .into_any_element();
         }
@@ -523,31 +531,38 @@ impl Desktop {
             let p = v.pose.position;
             head = head.child(muted(format!("{:.1}  {:.1}  {:.1}", p.x, p.y, -p.z)));
         }
-        let toggles = bar()
-            .child(
-                self.button("photo-pause", "Pause", command(C::Pause), true, cx)
-                    .small()
-                    .icon(icon("pause"))
-                    .selected(c.paused)
-                    .tooltip("Freeze the game world"),
-            )
-            .child(
-                self.icon_button(
-                    "photo-step",
-                    "skip-next",
-                    "Advance one frame",
-                    command(C::Advance),
-                    c.paused,
-                    cx,
+        let caps: Capabilities = v.capabilities;
+        let mut toggles = bar();
+        if caps.pause {
+            toggles = toggles
+                .child(
+                    self.button("photo-pause", "Pause", command(C::Pause), true, cx)
+                        .small()
+                        .icon(icon("pause"))
+                        .selected(c.paused)
+                        .tooltip("Freeze the game world"),
                 )
-                .small(),
-            )
-            .child(
+                .child(
+                    self.icon_button(
+                        "photo-step",
+                        "skip-next",
+                        "Advance one frame",
+                        command(C::Advance),
+                        c.paused,
+                        cx,
+                    )
+                    .small(),
+                );
+        }
+        if caps.hud {
+            toggles = toggles.child(
                 self.button("photo-hud", "Hide HUD", command(C::Hud), true, cx)
                     .small()
                     .selected(!c.hud),
-            )
-            .child(
+            );
+        }
+        if caps.invisibility {
+            toggles = toggles.child(
                 self.button(
                     "photo-hidden",
                     "Hide player",
@@ -559,11 +574,28 @@ impl Desktop {
                 .selected(c.invisible)
                 .tooltip("Make your character invisible and silent"),
             );
+        }
         let mut body = column().gap_3().child(head).child(toggles);
         if v.enabled {
             body = body.child(self.photo_slider(Track::Fov, v.pose.fov.to_degrees(), window, cx));
         }
 
+        if caps.speed {
+            body = self.photo_speed(body, c, window, cx);
+        }
+        if caps.time_of_day {
+            body = self.photo_time(body, c, window, cx);
+        }
+        self.photo_library(context, v, body, window, cx)
+    }
+
+    fn photo_speed(
+        &mut self,
+        mut body: Div,
+        c: veyveytool_core::camera::Controls,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Div {
         let mut speed_presets = bar();
         for (i, preset) in [0.1f32, 0.25, 0.5, 1.].into_iter().enumerate() {
             speed_presets = speed_presets.child(
@@ -601,7 +633,16 @@ impl Desktop {
                 )
                 .child(self.photo_slider(Track::Speed, c.speed, window, cx)),
         );
+        body
+    }
 
+    fn photo_time(
+        &mut self,
+        mut body: Div,
+        c: veyveytool_core::camera::Controls,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Div {
         let clock_hour = c.clock.map(|(h, m)| h as f32 + m as f32 / 60.);
         let hour = c.sun.or(clock_hour).unwrap_or(12.);
         let mut time_presets = bar();
@@ -665,7 +706,17 @@ impl Desktop {
                         ),
                 ),
         );
-        let _ = context;
+        body
+    }
+
+    fn photo_library(
+        &mut self,
+        context: FeatureContext,
+        v: &View,
+        body: Div,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Div {
         let mut slots = section("Quick slots");
         for (i, slot) in [Slot::One, Slot::Two, Slot::Three].into_iter().enumerate() {
             let saved = v.slots.contains(&slot);

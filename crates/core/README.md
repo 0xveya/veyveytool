@@ -23,16 +23,18 @@ bindings and command catalog exposed here.
   `veyveytool-map-macros`), `[[links]]` in notes (partial links need every
   word; map places rank ahead of catalog items), travel warps and progress
   tracking.
-- `camera`: Elden Ring photo-mode worker (`Worker`, `Session`, `Command`,
-  `Snapshot`, `Controls`) driving `veyveytool-camera` on a 180 Hz frame
-  thread, reading controllers via `veyveytool-controller::PadReader`,
-  persisting paths/spots/slots/config in `data.sqlite`, and (with feature
-  `overlay`) publishing world-space keyframe markers and sampling/blocking
-  in-game keyboard and mouse input through `veyveytool-overlay-host`.
+- `camera`: photo-mode worker for Elden Ring, DSR, DS2 SotFS and DS3
+  (`Worker`, `Session`, `Command`, `Snapshot`, `Controls`) driving
+  `veyveytool-camera` on a 180 Hz frame thread (per-game `Capabilities` gate
+  HUD, pause, speed, time of day and invisibility), reading controllers via
+  `veyveytool-controller::PadReader`, persisting paths/spots/slots/config in
+  `data.sqlite`, and (with feature `overlay`) publishing world-space keyframe
+  markers and sampling/blocking in-game keyboard and mouse input through
+  `veyveytool-overlay-host`.
 - `overlay` (feature `overlay`): in-game drawing helpers and test patterns
   behind `veyveytool agent overlay <game> ...`.
 - `agent`: the JSON-per-step automation CLI behind `veyveytool agent`
-  (including `camera er ...` and `overlay <game> ...`).
+  (including `camera <er|ds1|ds2|ds3> ...` and `overlay <game> ...`).
 - `input`: virtual keyboard (uinput on Linux, `SendInput` scancodes on
   Windows) and virtual gamepad (Linux) for `agent key`/`pad` and DSR lock-on.
 - `startup_spawn`: new-game item spawn config (`startup-spawn.toml`).

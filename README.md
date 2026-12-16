@@ -31,7 +31,7 @@ A GPUI desktop workspace for offline Souls practice. The UI-independent APIs liv
 ## Crates
 
 - [veyveytool-core](crates/core/README.md): game actions, catalogs, search, workspace
-  state, act names, layout presets, Elden Ring camera worker, agent CLI and persisted settings.
+  state, act names, layout presets, camera worker, agent CLI and persisted settings.
 - [veyveytool-camera](crates/camera/README.md): game-independent free camera,
   world and player-relative keyframe paths, spline playback and overlay marker
   geometry (right-handed, Y-up, `-Z` forward).
@@ -221,9 +221,20 @@ in-viewport controls reference.
 
 ## Camera and in-game overlay
 
-Elden Ring's **Camera** tab (Practice → **Camera**, `Alt+Shift+C`) provides a
-free camera, shot library and keyframe path editor driven on a dedicated worker
-thread:
+The **Camera** tab (Practice → **Camera**, `Alt+Shift+C`) provides a free
+camera, shot library and keyframe path editor driven on a dedicated worker
+thread. It works in Elden Ring, Dark Souls Remastered, Dark Souls II: Scholar of
+the First Sin and Dark Souls III; extras depend on the game:
+
+| Game | Hide HUD | Pause / step | Game speed | Time of day | Hide player | In-game markers |
+|---|---|---|---|---|---|---|
+| Elden Ring | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
+| Dark Souls Remastered | ✓ | | | | | ✓ |
+| Dark Souls II: SotFS | | | | | ✓ | |
+| Dark Souls III | ✓ | | ✓ | | ✓ | ✓ |
+
+Paths that animate time of day or game speed still play in games without those
+extras; the unsupported tracks are skipped.
 
 - **Controls:** toggle free camera, pause or step frames, toggle HUD and player
   invisibility, adjust game speed, override sun lighting and set the in-game
@@ -469,7 +480,7 @@ Everything new is behind Cargo features (all on by default):
 | `unpacker` | `veyveytool unpack` and archived games in the inspector (without it only DSR's loose files) |
 | `viewer3d` | the 3D model pane: models, textures, animations, hitboxes |
 | `oodle` | pure-Rust Oodle Kraken and Zstandard for Sekiro/Elden Ring files and regulation |
-| `overlay` | builds and embeds `veyveytool-overlay-dll` for in-game drawing (`veyveytool agent overlay` and Elden Ring camera markers); without a Windows Rust target the build still succeeds with a warning and without the DLL |
+| `overlay` | builds and embeds `veyveytool-overlay-dll` for in-game drawing (`veyveytool agent overlay` and camera markers); without a Windows Rust target the build still succeeds with a warning and without the DLL |
 | `bundled-keys` | BinderKeys keys and dictionaries in the binary (~1 MB) |
 
 `cargo build --no-default-features --features inspector` builds a DSR-only
@@ -557,7 +568,7 @@ veyveytool agent pad rs ls-up 2 a            # virtual gamepad (Linux; reaches P
 veyveytool agent flag ds1 3 off              # DS1 event flag: clear Bell Gargoyles' kill to respawn them
 veyveytool agent item ds1 "Homeward Bone" 5  # DS1 item spawn by catalog name or id
 veyveytool agent overlay er test             # load in-game overlay and draw test pattern (also: status, clear, input, block, eject)
-veyveytool agent camera er on                # drive Elden Ring camera tool (move, turn, fov, node, play, save, export, import, ...)
+veyveytool agent camera er on                # drive the camera tool: er|ds1|ds2|ds3 (move, turn, fov, node, play, save, export, import, ...)
 "focus ds1\nwarp ds1 Firelink Shrine\nstate ds1" | veyveytool agent batch
 veyveytool agent serve ds1                   # stay attached for fast calls
 ```
@@ -616,7 +627,7 @@ snapshots. The 3D view loads native placements from the installed game.
 
 Use **Esc** in Settings to return to the previous page. **Ctrl+O** and **Ctrl+I** move backward and forward through visited pages and Practice features; **Ctrl+Shift+K** fuzzy-searches this session's jump history.
 
-Practice tabs have fixed **Alt+Shift+1–9** / **Alt+Shift+0** shortcuts in their displayed order (Player, Target, Travel, Map, Bosses & AI, Items, Events, Utility, Attach options, Diagnostics, Help), and **Alt+Shift+C** for Elden Ring's **Camera** tab. Hold **Alt+Shift** to show them on the tabs. Sidebar pin shortcuts remain **Ctrl+1–9**.
+Practice tabs have fixed **Alt+Shift+1–9** / **Alt+Shift+0** shortcuts in their displayed order (Player, Target, Travel, Map, Bosses & AI, Items, Events, Utility, Attach options, Diagnostics, Help), and **Alt+Shift+C** for the **Camera** tab. Hold **Alt+Shift** to show them on the tabs. Sidebar pin shortcuts remain **Ctrl+1–9**.
 
 Jumps briefly flash the destination border. Navigation history remembers the last focused field, so jumping from a Health input to Travel and back restores that input and its draft. **Ctrl+K** also finds individual controls (including HP) and Settings sections; selecting a Settings section scrolls to it.
 

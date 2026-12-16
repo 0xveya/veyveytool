@@ -52,7 +52,13 @@ impl Session {
             })
         });
         let c = view.controls;
+        let caps = view.capabilities;
         json!({
+            "game": crate::route::game_id(view.game),
+            "capabilities": {
+                "hud": caps.hud, "pause": caps.pause, "speed": caps.speed,
+                "time_of_day": caps.time_of_day, "invisibility": caps.invisibility,
+            },
             "enabled": view.enabled,
             "pose": pose_json(view.pose),
             "game_camera": live,
@@ -224,7 +230,7 @@ impl Session {
             "export" => {
                 let file = rest.context("export PATH_FILE")?;
                 let path = self.tool.active_path().context("Select a path")?.clone();
-                let json = SharedPath::new(GAME, path, None).to_json()?;
+                let json = SharedPath::new(key(self.backend.game), path, None).to_json()?;
                 if let Some(parent) = std::path::Path::new(file).parent()
                     && !parent.as_os_str().is_empty()
                 {
@@ -237,7 +243,7 @@ impl Session {
                 let file = rest.context("import PATH_FILE")?;
                 let contents = std::fs::read_to_string(file)
                     .with_context(|| format!("Read camera path {file:?}"))?;
-                let shared = SharedPath::from_text(&contents, GAME)?;
+                let shared = SharedPath::from_text(&contents, key(self.backend.game))?;
                 self.apply(ImportPath(shared.path))?;
             }
             other => bail!(

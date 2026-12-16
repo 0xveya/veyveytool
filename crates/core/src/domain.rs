@@ -93,7 +93,7 @@ impl Section {
 
     pub fn available(self, game: Game) -> bool {
         match self {
-            Self::Camera => game == Game::EldenRing,
+            Self::Camera => crate::camera::supported(game),
             Self::Items => game != Game::Bloodborne,
             Self::AttachOptions => !crate::catalog::attach_options(game).is_empty(),
             Self::Inspector => cfg!(feature = "inspector") && game != Game::Bloodborne,

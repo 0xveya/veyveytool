@@ -7,6 +7,10 @@ since your build.
 ## Unreleased
 
 ### Added
+- The Camera tab now works in Dark Souls Remastered, Dark Souls II: Scholar
+  of the First Sin and Dark Souls III: free camera, FoV, saved shots and
+  keyframe paths, plus hide HUD, game speed and hide player where the game
+  supports them.
 - Camera keyframes have animation curves: each value (motion, FoV, time of
   day, game speed) can be Linear, Smooth, Ease in, Ease out, Hold or a
   custom Bézier curve with handles. Curves travel with shared paths.
