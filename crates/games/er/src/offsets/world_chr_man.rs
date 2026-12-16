@@ -27,13 +27,6 @@ pub mod player_ins_offsets {
         game_version::EldenRingVersion::{self, *},
     };
 
-    pub fn current_block_id() -> i32 {
-        match version::<EldenRingVersion>() {
-            Some(v) if v <= Version1_3_2 => 0x6c8,
-            Some(v) if v <= Version1_7_0 => 0x6c0,
-            _ => 0x6d0,
-        }
-    }
     pub fn current_map_coords() -> i32 {
         match version::<EldenRingVersion>() {
             Some(v) if v <= Version1_3_2 => 0x6b8,

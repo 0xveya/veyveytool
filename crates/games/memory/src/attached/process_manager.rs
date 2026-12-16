@@ -1,7 +1,7 @@
 use {
     crate::{
         attached::{
-            AttachError, GameProcess, ParseState,
+            GameProcess,
             parse::{VALID_COMMS, parse_process},
         },
         sys::Pid,
@@ -36,20 +36,6 @@ pub fn refresh_processes() {
             true
         }
     });
-}
-
-pub fn try_auto_attach() -> Option<Result<(), AttachError>> {
-    refresh_processes();
-    let valid_processes = GAME_PROCESSES.lock().unwrap();
-    for process in &*valid_processes {
-        match process.parse_state {
-            ParseState::Valid => {
-                return Some(process.attach());
-            }
-            ParseState::Invalid(_) => continue,
-        }
-    }
-    None
 }
 
 pub fn game_processes() -> MutexGuard<'static, Vec<GameProcess>> {

@@ -5,19 +5,14 @@ use {
             code_cave::{hook_cave::HookCaveAddr, misc_cave::CaveAddr},
             module_offsets::Hook,
         },
-        pointer_cache::ResolvedPtr,
         resources::ASM,
     },
     veyveytool_game::{toggle_command, unit_command, value_command, value_command_set},
     veyveytool_memory::{
-        address::{Address, ChainReadExt, POINTER},
+        address::{Address, POINTER},
         sys::{install_hook, sys_error::SysResult},
     },
 };
-
-fn lock_off() -> SysResult {
-    ResolvedPtr::LockTgtMan.get().add_offset(0x2821).write(0x1)
-}
 
 pub(crate) fn install_target_hook() -> SysResult {
     let mut fun = ASM.get_function("save_target");

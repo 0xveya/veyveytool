@@ -35,13 +35,6 @@ impl Bonfire {
     }
 }
 
-pub fn get_last_bonfire_id() -> SysResult<u32> {
-    ResolvedPtr::EventManager
-        .get()
-        .add_offset(event_manager_offsets::RESPAWN_BONFIRE)
-        .read::<u32>()
-}
-
 pub fn light_all_bonfires() -> anyhow::Result<()> {
     let mut fun = asm_function("bonfire_unlock_all");
 

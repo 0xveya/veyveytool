@@ -100,10 +100,6 @@ pub fn detach() {
     *attached_process() = None;
 }
 
-pub fn is_attached() -> bool {
-    attached_process().as_ref().is_some()
-}
-
 fn process_exists() -> SysResult<bool> {
     attached_process()
         .as_ref()

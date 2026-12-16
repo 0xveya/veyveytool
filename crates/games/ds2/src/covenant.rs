@@ -107,24 +107,3 @@ pub struct CovenantInfo {
     pub rank: Option<u8>,
     pub found: Option<bool>,
 }
-
-pub fn covenants_with_progress() -> [CovenantInfo; 10] {
-    let data = CovenantData::read();
-    [
-        CovenantInfo {
-            covenant: CovenantKind::None,
-            progress: None,
-            rank: None,
-            found: None,
-        },
-        data.assemble_covenant_info(CovenantKind::HeirsOfTheSun),
-        data.assemble_covenant_info(CovenantKind::BlueSentinels),
-        data.assemble_covenant_info(CovenantKind::BrotherhoodOfBlood),
-        data.assemble_covenant_info(CovenantKind::WayOfBlue),
-        data.assemble_covenant_info(CovenantKind::RatKing),
-        data.assemble_covenant_info(CovenantKind::BellKeepers),
-        data.assemble_covenant_info(CovenantKind::DragonRemnants),
-        data.assemble_covenant_info(CovenantKind::CompanyOfChampions),
-        data.assemble_covenant_info(CovenantKind::PilgrimsOfDark),
-    ]
-}

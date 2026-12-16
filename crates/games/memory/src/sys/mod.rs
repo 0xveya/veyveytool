@@ -23,7 +23,6 @@ use {
         sys::sys_error::SysResult,
     },
     veyveytool_memory::asm::AsmFolder,
-    std::sync::LazyLock,
 };
 
 static ASM32: AsmFolder = veyveytool_game_macros::asm_folder!("src/sys/resources/asm32", x86);
@@ -112,18 +111,6 @@ pub fn install_hook_and_patch_return_offset(
         hook_location,
         original_instruction_size,
     )
-}
-
-#[track_caller]
-pub fn install_hook_without_code(
-    code_location: impl Address,
-    hook_location: impl Address,
-    original_instruction_size: u64,
-) -> SysResult {
-    hook_location.validate_game()?;
-
-    let hookbytes = get_hook_bytes(code_location, hook_location, original_instruction_size)?;
-    write_bytes(hook_location, &hookbytes)
 }
 
 pub struct PointerChain<A: Address> {

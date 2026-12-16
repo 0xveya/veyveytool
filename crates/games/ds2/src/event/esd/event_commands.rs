@@ -48,7 +48,3 @@ pub(super) const fn PlaySfxAtPoint(param_1: i32) -> EventCommand {
 pub(super) const fn SetGroundMaterial(param_1: i32, param_2: i32, param_3: i32) -> EventCommand {
     EventCommand::new(132161, &[param_1, param_2, param_3])
 }
-
-pub(super) const fn CompareObjStateId(param_1: i32, param_2: i32, param_3: i32) -> EventCommand {
-    EventCommand::new(131653, &[param_1, param_2, param_3])
-}

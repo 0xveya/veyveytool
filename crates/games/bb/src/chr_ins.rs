@@ -95,17 +95,6 @@ impl ChrIns {
         CHR_NAMES.get(&chr_id).map_or("", |v| *v)
     }
 
-    pub fn get_angle(&mut self) -> SysResult<f32> {
-        self.get_ptr(ResolvedChrPtr::PhysicsModule)
-            .add_offset(0x1d4)
-            .read::<f32>()
-    }
-
-    pub fn get_coords(&mut self) -> SysResult<[f32; 3]> {
-        self.get_ptr(ResolvedChrPtr::PhysicsModule)
-            .add_offset(0x1e0)
-            .read::<[f32; 3]>()
-    }
 }
 
 impl ChrIns {

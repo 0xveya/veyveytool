@@ -1,6 +1,5 @@
 use veyveytool_game_macros::base_address;
 
-pub mod scan;
 mod r#struct;
 mod versions;
 

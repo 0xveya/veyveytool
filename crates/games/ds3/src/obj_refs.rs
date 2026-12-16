@@ -9,10 +9,6 @@ pub struct PlayerUpdater;
 type Player = ObjRef<ChrIns, PlayerPointerType, PlayerUpdater>;
 pub static PLAYER: LazyLock<Player> = LazyLock::new(Player::new);
 
-pub fn player() -> SysResult<ObjGuard<'static, ChrIns>> {
-    PLAYER.obj()
-}
-
 impl ObjUpdater<ChrIns> for PlayerUpdater {
     fn update(obj_ins: &mut Option<ChrIns>) {
         let ptr = ResolvedPtr::PlayerIns.get();

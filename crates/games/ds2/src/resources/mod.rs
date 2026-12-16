@@ -1,6 +1,5 @@
 use {
     veyveytool_memory::asm::{AsmFolder, AsmFunction},
-    std::sync::LazyLock,
     veyveytool_memory::attached::is_32,
 };
 

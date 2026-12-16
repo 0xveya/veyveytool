@@ -1,6 +1,6 @@
 use {
     crate::act_array::ActArray,
-    std::{any::TypeId, collections::HashMap, sync::LazyLock},
+    std::{any::TypeId, collections::HashMap},
 };
 
 pub trait ParseInput: Sized {
@@ -40,8 +40,6 @@ macro_rules! impl_for_other {
 
 impl_for_int!(u8, u16, u32, u64, usize, i8, i16, i32, i64, isize);
 impl_for_other!(f32, f64, ActArray);
-
-static REGISTRY: LazyLock<ParseRegistry> = LazyLock::new(ParseRegistry::init);
 
 pub struct ParseRegistry {
     registry: HashMap<TypeId, CanParseFn>,
@@ -88,10 +86,6 @@ impl ParseRegistry {
     }
 }
 
-pub fn can_input_be_parsed_from_type(type_id: TypeId, s: &str) -> bool {
-    REGISTRY.can_parse(type_id, s)
-}
-
 pub fn title_case_from_pascal_case(string: &str) -> String {
     let mut formatted = String::new();
 
@@ -100,19 +94,6 @@ pub fn title_case_from_pascal_case(string: &str) -> String {
             formatted.push(' ');
         }
         formatted.push(ch);
-    }
-
-    formatted
-}
-
-pub fn lower_snake_case_from_pascal_case(string: &str) -> String {
-    let mut formatted = String::new();
-
-    for (i, ch) in string.chars().enumerate() {
-        if i > 0 && ch.is_uppercase() {
-            formatted.push('_');
-        }
-        formatted.push(ch.to_ascii_lowercase());
     }
 
     formatted

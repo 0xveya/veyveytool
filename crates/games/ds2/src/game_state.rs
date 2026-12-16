@@ -113,14 +113,6 @@ pub enum StateFlag {
     FastQuitout = 0x1,
 }
 
-fn is_loading_screen() -> bool {
-    read_pointer(BasePointer::GameManagerImp)
-        .add_offset(game_manager_imp::LOADING_FLAG)
-        .read::<u8>()
-        .map(|val| val == 0x1)
-        .unwrap_or_default()
-}
-
 fn is_loaded() -> bool {
     read_pointer(BasePointer::GameManagerImp)
         .read_ptr(game_manager_imp::PLAYER_CTRL)

@@ -50,14 +50,4 @@ impl AsmFunction {
         }
     }
 
-    /// The offset of the relocation `name`, wherever it is.
-    #[track_caller]
-    pub fn reloc_find(&mut self, name: &'static str) -> u64 {
-        let pos = self
-            .relocations
-            .iter()
-            .position(|(symbol, _)| *symbol == name)
-            .unwrap_or_else(|| panic!("no relocation {name}"));
-        self.relocations.remove(pos).expect("found above").1
-    }
 }

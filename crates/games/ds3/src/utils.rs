@@ -1,5 +1,5 @@
 use {
-    crate::{pointer_cache::ResolvedPtr, resources::ASM},
+    crate::pointer_cache::ResolvedPtr,
     thiserror::Error,
     veyveytool_memory::{
         attached::version,

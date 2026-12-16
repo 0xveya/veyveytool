@@ -32,9 +32,6 @@ impl CommandRegistry {
             .map(|registration| registration.command)
     }
 
-    pub fn print_commands(&self) {
-        self.entries().iter().for_each(|r| println!("{}", r.name));
-    }
 }
 
 pub enum CommandAction {

@@ -42,10 +42,6 @@ pub fn rest() -> anyhow::Result<()> {
     execute_emevd_command(2004, 47, &[])
 }
 
-fn disable_title_card() -> anyhow::Result<()> {
-    execute_emevd_command(2012, 8, &[])
-}
-
 pub fn reset_character_position(entity_id: u32) -> anyhow::Result<()> {
     player_loaded_check()?;
     let mut param_data: [u8; 20] = [0x0; 20];

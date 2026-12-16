@@ -1,6 +1,6 @@
 use {
     crate::{
-        ai::{CoolTime, add_cool_time, get_cool_time_list},
+        ai::add_cool_time,
         emevd,
         mem::*,
         obj_refs::TARGET,
@@ -279,11 +279,6 @@ impl ChrIns {
         emevd::reset_character_position(self.entity_id()?)
     }
 
-    pub fn get_cool_times(&mut self) -> SysResult<Vec<CoolTime>> {
-        let ai_think = self.get_ptr(ResolvedChrPtr::AiThink)?;
-        get_cool_time_list(ai_think)
-    }
-
     pub fn add_cool_time(&mut self, animation_id: u32) -> anyhow::Result<()> {
         let ai_think = self.get_ptr(ResolvedChrPtr::AiThink)?;
         add_cool_time(ai_think, animation_id)
@@ -303,12 +298,6 @@ impl ChrIns {
             should_wait_for_completion,
             ignore_wait_for_transition,
         )
-    }
-
-    pub fn get_lua_timers(&mut self) -> SysResult<[f32; 16]> {
-        self.get_ptr(ResolvedChrPtr::AiThink)
-            .add_offset(ai_think_offsets::LUA_TIMERS_ARRAY)
-            .read::<[f32; 16]>()
     }
 
     pub fn set_as_target(self) -> SysResult {

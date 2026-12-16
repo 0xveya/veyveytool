@@ -177,8 +177,3 @@ pub fn get_area_id() -> SysResult<u32> {
     read::<u32>(Data::MapId)
 }
 
-pub enum ElanaSummon {
-    Pigs,
-    Skeletons,
-    Velstadt,
-}

@@ -2,22 +2,10 @@ use veyveytool_memory::address::Offset;
 
 pub const CHR_ID: Offset = Offset { x86: 0x0, x64: 0x0 };
 
-pub const ROTATION: Offset = Offset {
-    x86: 0x40,
-    x64: 0x60,
-};
-
-pub const ORIENTATION: Offset = Offset {
-    x86: 0x60,
-    x64: 0x80,
-};
-
 pub const STATS_PTR: Offset = Offset {
     x86: 0x378,
     x64: 0x490,
 };
-
-pub const HANDLE: Offset = Offset { x86: 0, x64: 0x270 };
 
 pub const PARAMS_PTR: Offset = Offset {
     x86: 0x20,
@@ -49,11 +37,6 @@ pub const POISE: Offset = Offset {
     x64: 0x218,
 };
 
-pub const MIN_POISE: Offset = Offset {
-    x86: 0x1b0,
-    x64: 0x21c,
-};
-
 pub const MAX_POISE: Offset = Offset {
     x86: 0x1b4,
     x64: 0x220,
@@ -62,11 +45,6 @@ pub const MAX_POISE: Offset = Offset {
 pub const POSTURE: Offset = Offset {
     x86: 0x14c,
     x64: 0x1b8,
-};
-
-pub const MIN_POSTURE: Offset = Offset {
-    x86: 0x150,
-    x64: 0x1bc,
 };
 
 pub const MAX_POSTURE: Offset = Offset {
@@ -92,11 +70,6 @@ pub mod stats_offsets {
     pub const SOULS: Offset = Offset {
         x86: 0xe8,
         x64: 0xec,
-    };
-
-    pub const SOUL_MEMORY: Offset = Offset {
-        x86: 0xf0,
-        x64: 0xf4,
     };
 
     pub const COVENANT: Offset = Offset {

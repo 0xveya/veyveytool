@@ -2,10 +2,7 @@ pub mod bonfires;
 pub mod bosses;
 pub mod chr_names;
 
-use {
-    veyveytool_memory::asm::AsmFolder,
-    std::{env, sync::LazyLock},
-};
+use veyveytool_memory::asm::AsmFolder;
 
 
 pub(crate) static ASM: AsmFolder =

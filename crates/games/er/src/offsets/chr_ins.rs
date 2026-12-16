@@ -6,9 +6,7 @@ use veyveytool_memory::{
 pub const HANDLE: i32 = 0x8;
 pub const BLOCK_ID: i32 = 0x38;
 pub const CHR_CTRL: i32 = 0x58;
-pub const NPC_PARAM_ID: i32 = 0x60;
 pub const CHR_ID: i32 = 0x64;
-pub const TEAM_TYPE: i32 = 0x6c;
 pub const SPECIAL_EFFECT: i32 = 0x178;
 
 pub fn entity_id() -> i32 {
@@ -74,8 +72,6 @@ pub mod ai_think_offsets {
         game_version::EldenRingVersion::{self, *},
     };
     pub const NPC_THINK_PARAM_ID: i32 = 0x28;
-    pub const LUA_TIMERS_ARRAY: i32 = 0x8c;
-    pub const LUA_NUMBERS_ARRAY: i32 = 0x6cc;
 
     pub fn last_act() -> i32 {
         match version::<EldenRingVersion>() {
@@ -91,21 +87,11 @@ pub mod ai_think_offsets {
         }
     }
 
-    pub fn ai_attack_comp() -> i32 {
-        match version::<EldenRingVersion>() {
-            Some(v) if v <= Version1_7_0 => 0xdf00,
-            _ => 0xdf10,
-        }
-    }
-
     pub mod attack_comp_offsets {
-        pub const COOLDOWN_COUNT: i32 = 0x14;
-        pub const COOLDOWN_LIST: i32 = 0x18;
     }
 }
 
 pub mod ride_offsets {
-    pub const IS_HORSE_WHISTLE_DISABLED: i32 = 0x164;
 }
 
 pub fn data_flags() -> i32 {

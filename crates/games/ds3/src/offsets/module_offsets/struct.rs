@@ -27,7 +27,6 @@ pub struct ModuleOffsets {
     pub sprj_flipper_imp: u64,
     pub get_item_quantity: u64,
     pub item_spawn: u64,
-    pub camera_reset: u64,
     pub camera_rotation: u64,
     pub ez_state_external_event_ctor: u64,
     pub execute_talk_command: u64,

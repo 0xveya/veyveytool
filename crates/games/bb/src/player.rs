@@ -198,6 +198,7 @@ pub struct PlayerGameData {
     pub insight: u32,
 }
 
+#[expect(dead_code, reason = "written to game memory as a whole")]
 struct LevelUpStruct {
     _pad: u64,
     level: i32,

@@ -109,20 +109,6 @@ impl ChrCtrl {
         read::<f32>(self.base + offsets::chr_ctrl::MAX_POSTURE)
     }
 
-    pub fn rot_quaternion(&mut self) -> SysResult<[f32; 4]> {
-        let [m00, m01, m02, _, m10, m11, m12, _, m20, m21, m22, _] =
-            read::<[f32; 12]>(self.base + offsets::chr_ctrl::ROTATION)?;
-
-        let matrix = glam::Mat3::from_cols(
-            glam::Vec3::new(m00, m01, m02),
-            glam::Vec3::new(m10, m11, m12),
-            glam::Vec3::new(m20, m21, m22),
-        );
-        let q = glam::Quat::from_mat3(&matrix);
-
-        Ok([q.x, q.y, q.z, q.w])
-    }
-
     pub fn name_from_chr_id(&mut self) -> &'static str {
         crate::resources::chr_names::CHR_NAMES
             .get(&self.chr_id().unwrap_or_default())

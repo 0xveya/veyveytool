@@ -1,5 +1,5 @@
 use {
-    crate::{address::Address, attached::is_32},
+    crate::address::Address,
     pelite::Pod,
     std::{fmt::Display, panic::Location},
 };
@@ -106,28 +106,6 @@ pub fn write_rel_i32(
 }
 
 #[track_caller]
-pub fn read_addr_from_slice(array: &mut [u8], offset: u64) -> Result<u64, SliceError> {
-    if is_32() {
-        read_from_slice::<u32>(array, offset).map(|addr| addr as u64)
-    } else {
-        read_from_slice::<u64>(array, offset)
-    }
-}
-
-#[track_caller]
-pub fn write_addr_to_slice(
-    array: &mut [u8],
-    offset: u64,
-    addr: impl Address,
-) -> Result<(), SliceError> {
-    if is_32() {
-        write_to_slice::<u32>(array, offset, addr.u64_address())
-    } else {
-        write_to_slice::<u64>(array, offset, addr.u64_address())
-    }
-}
-
-#[track_caller]
 pub fn get_hook_bytes(
     code_location: impl Address,
     hook_location: impl Address,
@@ -139,12 +117,6 @@ pub fn get_hook_bytes(
     bytes.extend_from_slice(&nops);
     write_rel_i32(&mut bytes, hook_location, 1, code_location, 4)?;
     Ok(bytes)
-}
-
-pub fn read_struct_from_slice<T>(bytes: &[u8]) -> T {
-    assert!(bytes.len() >= size_of::<T>());
-
-    unsafe { std::ptr::read_unaligned(bytes.as_ptr() as *const T) }
 }
 
 #[macro_export]

@@ -7,10 +7,7 @@ pub mod items;
 pub(crate) mod scan_patterns;
 pub mod talk_commands;
 
-use {
-    veyveytool_memory::asm::AsmFolder,
-    std::{env, sync::LazyLock},
-};
+use veyveytool_memory::asm::AsmFolder;
 
 
 pub(crate) static ASM: AsmFolder =

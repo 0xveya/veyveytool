@@ -69,12 +69,6 @@ pub mod damage_manager {
         }
     }
 
-    pub fn hitbox_view_b() -> i32 {
-        match version::<EldenRingVersion>() {
-            Some(v) if v <= Version2_7_1 => 0xa1,
-            _ => 0xa9,
-        }
-    }
 }
 
 pub mod cs_flipper_imp {
@@ -108,9 +102,6 @@ pub mod menu_man {
         game_version::EldenRingVersion::{self, *},
     };
 
-    pub const FLAG_ARRAY: i32 = 0x90;
-    pub const IS_LOADED: i32 = 0x94;
-
     pub fn is_fading() -> i32 {
         match version::<EldenRingVersion>() {
             Some(v) if v <= Version1_3_2 => 0x8e,
@@ -133,5 +124,4 @@ pub mod lock_tgt_man_imp {
 }
 
 pub mod lua_event_system {
-    pub const LUA_EVENT_PROXY: i32 = 0x8;
 }
