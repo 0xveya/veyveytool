@@ -233,6 +233,21 @@ impl CameraTool {
         Ok(events)
     }
 
+    /// Run a discrete editor command through the same path as a binding.
+    pub fn edit(&mut self, b: &mut impl CameraBackend, action: Action) -> Result<Vec<Event>> {
+        let player = if self
+            .active_path()
+            .is_some_and(|p| p.mode() == Mode::PlayerRelative)
+        {
+            b.player()?
+        } else {
+            None
+        };
+        let mut events = Vec::new();
+        self.dispatch(b, action, player, &mut events)?;
+        Ok(events)
+    }
+
     fn dispatch(
         &mut self,
         b: &mut impl CameraBackend,

@@ -5,6 +5,7 @@
 pub mod action;
 pub mod acts;
 pub mod agent;
+pub mod camera;
 pub mod catalog;
 pub mod config;
 pub mod connection;

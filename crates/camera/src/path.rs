@@ -52,6 +52,50 @@ impl CameraPath {
     pub fn mode(&self) -> Mode {
         self.mode
     }
+    /// Change the reference frame without moving any shot in the world.
+    pub fn set_mode(&mut self, mode: Mode, player: Option<Transform>) -> Result<()> {
+        if self.mode == mode {
+            return Ok(());
+        }
+        if !self.nodes.is_empty() {
+            let player = player.context("Player unavailable")?;
+            for node in &mut self.nodes {
+                let pose = node.frame.pose;
+                node.frame.pose = match mode {
+                    Mode::World => player.apply(pose),
+                    Mode::PlayerRelative => player.relative(pose),
+                };
+            }
+        }
+        self.mode = mode;
+        self.arc_times.take();
+        Ok(())
+    }
+
+    pub fn set_duration(&mut self, seconds: f32) -> Result<()> {
+        let duration = self.duration();
+        ensure!(
+            duration > 0. && seconds.is_finite() && seconds > 0.,
+            "Invalid duration"
+        );
+        let mut previous = 0.;
+        let times = self
+            .nodes
+            .iter()
+            .skip(1)
+            .map(|n| n.time / duration * seconds)
+            .collect::<Vec<_>>();
+        for &t in &times {
+            ensure!(t > previous, "Keyframe times must increase");
+            previous = t;
+        }
+        for (node, t) in self.nodes.iter_mut().skip(1).zip(times) {
+            node.time = t;
+        }
+        self.arc_times.take();
+        Ok(())
+    }
+
     pub fn nodes(&self) -> &[Node] {
         &self.nodes
     }

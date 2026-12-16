@@ -30,7 +30,7 @@ use std::{fmt, str::FromStr, time::Duration};
 #[cfg(feature = "listen")]
 mod listen;
 #[cfg(feature = "listen")]
-pub use listen::{Listener, Signal, listen};
+pub use listen::{Listener, PadReader, PadState, Signal, listen};
 mod record;
 pub use record::Recorder;
 

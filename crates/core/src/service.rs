@@ -10,6 +10,7 @@ use tokio::sync::{mpsc, watch};
 
 #[derive(Clone, Default)]
 pub struct Snapshot {
+    pub camera: Option<std::sync::Arc<crate::camera::Snapshot>>,
     pub search: Option<std::sync::Arc<crate::search::Index>>,
     pub player_loaded: bool,
     pub map: Option<crate::maps::tracking::LiveSnapshot>,
@@ -84,6 +85,10 @@ struct SpawnJob {
 }
 
 pub enum Request {
+    Camera(crate::camera::Command),
+    OpenCamera {
+        preview: bool,
+    },
     Game(Game),
     Scan,
     Attach(u32),
@@ -127,6 +132,7 @@ impl Request {
     /// Visible acknowledgement shared by the real and simulated backends.
     pub fn acknowledgement(&self, game: Game) -> String {
         match self {
+            Self::Camera(_) | Self::OpenCamera { .. } => String::new(),
             Self::Game(game) => format!("Selected {game}"),
             Self::Scan => "Scan complete: select a process to attach".into(),
             Self::Attach(pid) => format!("Attached to {game} ({pid})"),
@@ -222,6 +228,7 @@ pub fn start(game: Game) -> Result<(Client, watch::Receiver<Snapshot>)> {
             runtime.block_on(async move {
                 let mut state = State {
                     game,
+                    camera: None,
                     ds1_destination: None,
                     spawn_job: None,
                     map_watches: Vec::new(),
@@ -251,21 +258,20 @@ pub fn start(game: Game) -> Result<(Client, watch::Receiver<Snapshot>)> {
                 let mut settings_ticker = tokio::time::interval(std::time::Duration::from_secs(1));
                 settings_ticker.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
                 loop {
-                    if commands.is_closed() {
-                        break;
-                    }
+                    if commands.is_closed() { break; }
                     tokio::select! {
                         request = commands.recv() => {
                             let Some(request) = request else { break; };
                             if commands.is_closed(){break;}
+
                             // Agent queries never touch the window's status line;
                             // background map subscriptions only report errors.
                             let agent = matches!(
                                 &request,
                                 Request::External { command, .. } if command.name.starts_with('@')
                             );
-                            let watch = matches!(request, Request::WatchMap(_));
-                            match state.apply(request).await {
+                            let watch = matches!(request, Request::WatchMap(_) | Request::Camera(_) | Request::OpenCamera { .. });
+                            match state.serialized(request).await {
                                 Ok(_) if agent || watch => {}
                                 Ok(message) => state.snapshot.notify(message, false),
                                 Err(_) if agent => {}
@@ -274,13 +280,30 @@ pub fn start(game: Game) -> Result<(Client, watch::Receiver<Snapshot>)> {
                             state.snapshot.revision += 1;
                         }
                         _ = spawn_ticker.tick(), if state.spawn_job.is_some() => { state.spawn_one(); }
-                        _ = ticker.tick(), if state.snapshot.connection.is_some() && state.game != Game::DarkSouls1 => {
-                            state.poll();
+                        _ = ticker.tick(), if (state.snapshot.connection.is_some() || state.camera.is_some()) && state.game != Game::DarkSouls1 => {
+                            if state.snapshot.connection.is_some() {
+                                let guard = state.camera_guard().await;
+                                state.poll();
+                                drop(guard);
+                                if state.snapshot.connection.is_none()
+                                    && let Err(error) = state.stop_camera().await
+                                {
+                                    state.snapshot.notify(format!("Camera: {error:#}"), true);
+                                }
+                            }
                         }
                         _ = ds1_ticker.tick(), if state.snapshot.connection.is_some() && state.game == Game::DarkSouls1 => { state.poll(); }
                         _ = settings_ticker.tick() => { state.reload_startup_spawn(); }
                     }
+                    if let Some(camera) = &state.camera
+                        && let Err(error) = camera.publish(&mut state.snapshot).await
+                    {
+                        state.snapshot.notify(format!("Camera: {error:#}"), true);
+                    }
                     updates.send_replace(state.snapshot.clone());
+                }
+                if let Err(error) = state.stop_camera().await {
+                    eprintln!("Restore camera: {error:#}");
                 }
                 if state.snapshot.connection.is_some() {
                     attached::detach();
@@ -301,6 +324,7 @@ pub fn start(game: Game) -> Result<(Client, watch::Receiver<Snapshot>)> {
 }
 
 struct State {
+    camera: Option<crate::camera::Worker>,
     game: Game,
     snapshot: Snapshot,
     events: Option<events::Events>,
@@ -314,9 +338,57 @@ struct State {
     startup_spawn_modified: Option<std::time::SystemTime>,
 }
 impl State {
+    // Gubtool stores the attachment in a mutable global. Hold the frame
+    // worker's lock through the entire operation, including async warps.
+    async fn camera_guard(&self) -> Option<tokio::sync::OwnedMutexGuard<crate::camera::Session>> {
+        Some(self.camera.as_ref()?.session.clone().lock_owned().await)
+    }
+
+    async fn stop_camera(&mut self) -> Result<()> {
+        self.snapshot.camera = None;
+        if let Some(camera) = self.camera.take() {
+            camera.stop().await?;
+        }
+        Ok(())
+    }
+
+    async fn serialized(&mut self, request: Request) -> Result<String> {
+        if matches!(request, Request::Detach | Request::Game(_)) {
+            if !matches!(request, Request::Detach) {
+                ensure!(
+                    self.snapshot.connection.is_none(),
+                    "Detach before switching games"
+                );
+            }
+            self.stop_camera().await?;
+        }
+        let mut guard = self.camera_guard().await;
+        match request {
+            Request::Camera(command) => {
+                guard
+                    .as_mut()
+                    .context("Attach to Elden Ring first")?
+                    .apply(command)?;
+                Ok(String::new())
+            }
+            Request::OpenCamera { preview } => {
+                ensure!(
+                    self.game == Game::EldenRing && self.snapshot.connection.is_some() != preview,
+                    "Attach to Elden Ring first"
+                );
+                if self.camera.is_none() {
+                    self.camera = Some(crate::camera::Worker::start(preview)?);
+                }
+                Ok(String::new())
+            }
+            other => self.apply(other).await,
+        }
+    }
+
     async fn apply(&mut self, request: Request) -> Result<String> {
         let acknowledgement = request.acknowledgement(self.game);
         match request {
+            Request::Camera(_) | Request::OpenCamera { .. } => unreachable!(),
             Request::Game(game) => {
                 ensure!(
                     self.snapshot.connection.is_none(),
@@ -345,6 +417,7 @@ impl State {
                 self.snapshot.scanned = true;
             }
             Request::Attach(pid) => {
+                ensure!(self.camera.is_none(), "Close the camera preview first");
                 ensure!(
                     self.snapshot.connection.is_none(),
                     "Already attached to a game"

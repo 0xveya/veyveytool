@@ -1,6 +1,6 @@
 //! Game-independent camera. Right-handed, Y up, local -Z forward, seconds and radians.
 //! Backends convert to their game's basis and supply normalized orientations.
-pub use glam::{Quat, UVec2, Vec2, Vec3};
+pub use glam::{Mat3, Quat, UVec2, Vec2, Vec3};
 use serde::{Deserialize, Serialize};
 
 mod backend;

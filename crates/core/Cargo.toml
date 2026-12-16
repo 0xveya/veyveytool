@@ -26,7 +26,8 @@ veyveytool-hotkeys = { path = "../hotkeys" }
 veyveytool-map-macros = { path = "../map-macros" }
 veyveytool-ipc = { path = "../ipc" }
 veyveytool-storage = { path = "../storage" }
-veyveytool-controller = { path = "../controller" }
+veyveytool-controller = { path = "../controller", features = ["listen"] }
+veyveytool-camera = { path = "../camera" }
 veyveytool-workspaces = { path = "../workspaces" }
 toml = "1"
 

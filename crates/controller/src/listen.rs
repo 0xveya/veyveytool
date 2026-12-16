@@ -160,3 +160,58 @@ fn map(button: gilrs::Button) -> Option<Button> {
         _ => return None,
     })
 }
+
+/// Instantaneous state of the most recently active controller.
+#[derive(Default)]
+pub struct PadState {
+    pub buttons: Buttons,
+    pub sticks: [[f32; 2]; 2],
+    pub triggers: [f32; 2],
+}
+
+pub struct PadReader {
+    gilrs: gilrs::Gilrs,
+    active: Option<gilrs::GamepadId>,
+}
+
+impl PadReader {
+    pub fn open() -> Result<Self, String> {
+        let gilrs = gilrs::Gilrs::new().map_err(|error| format!("Read controllers: {error}"))?;
+        Ok(Self {
+            gilrs,
+            active: None,
+        })
+    }
+
+    pub fn poll(&mut self) -> PadState {
+        use gilrs::{Axis::*, Button as G, ev::AxisOrBtn};
+        while let Some(event) = self.gilrs.next_event() {
+            let pad = self.gilrs.gamepad(event.id);
+            if source_of(pad.name(), pad.vendor_id()) != Source::Synthetic {
+                self.active = Some(event.id);
+            }
+        }
+        let Some(pad) = self.active.and_then(|id| self.gilrs.connected_gamepad(id)) else {
+            return PadState::default();
+        };
+        let mut buttons = Buttons::EMPTY;
+        for (code, data) in pad.state().buttons() {
+            if data.is_pressed()
+                && let Some(AxisOrBtn::Btn(raw)) = pad.axis_or_btn_name(code)
+                && let Some(button) = map(raw)
+            {
+                buttons.insert(button);
+            }
+        }
+        let stick = |x, y| [pad.value(x), pad.value(y)];
+        let trigger = |b| pad.button_data(b).map_or(0., |d| d.value().clamp(0., 1.));
+        PadState {
+            buttons,
+            sticks: [
+                stick(LeftStickX, LeftStickY),
+                stick(RightStickX, RightStickY),
+            ],
+            triggers: [trigger(G::LeftTrigger2), trigger(G::RightTrigger2)],
+        }
+    }
+}

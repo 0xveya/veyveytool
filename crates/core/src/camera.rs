@@ -1,0 +1,516 @@
+//! Elden Ring photo mode. The game worker owns the session and database;
+//! its frame thread only handles real-time input and playback.
+mod backend;
+
+use anyhow::{Context, Result, ensure};
+use backend::Backend;
+use std::{
+    collections::BTreeMap,
+    sync::Arc,
+    time::{Duration, Instant},
+};
+use tokio::sync::Mutex;
+use veyveytool_camera::*;
+use veyveytool_storage::{CameraData, Storage};
+
+const GAME: &str = "elden-ring";
+const FRAME: Duration = Duration::from_nanos(1_000_000_000 / 180);
+
+/// TODO: consume the overlay's VK bitmap, mouse delta and XInput here and
+/// apply the requested device mask there. Gilrs alone cannot suppress input.
+pub trait InputSource {
+    fn sample(&mut self, block: Option<Device>) -> Result<Input>;
+}
+impl InputSource for veyveytool_controller::PadReader {
+    fn sample(&mut self, _: Option<Device>) -> Result<Input> {
+        let pad = self.poll();
+        Ok(Input {
+            gamepad: Gamepad {
+                buttons: pad.buttons.iter().collect(),
+                sticks: pad.sticks.map(Vec2::from),
+                triggers: pad.triggers,
+            },
+            ..Input::default()
+        })
+    }
+}
+
+#[derive(Clone, Copy)]
+pub struct Controls {
+    pub paused: bool,
+    pub hud: bool,
+    pub invisible: bool,
+    pub speed: f32,
+    pub speed_enabled: bool,
+    pub sun: Option<f32>,
+    pub clock: Option<(u8, u8)>,
+}
+impl Default for Controls {
+    fn default() -> Self {
+        Self {
+            paused: false,
+            hud: true,
+            invisible: false,
+            speed: 1.,
+            speed_enabled: false,
+            sun: None,
+            clock: Some((12, 0)),
+        }
+    }
+}
+
+pub struct Snapshot {
+    pub enabled: bool,
+    pub controls: Controls,
+    pub pose: Pose,
+    pub spots: Vec<String>,
+    pub slots: Vec<Slot>,
+    pub paths: Vec<String>,
+    pub path: Option<CameraPath>,
+    pub playback: Playback,
+    pub bindings: Bindings,
+    pub markers: Vec<Marker>,
+}
+
+#[derive(Clone, Debug)]
+pub enum Command {
+    Enable(bool),
+    Pause,
+    Advance,
+    Hud,
+    Invisible,
+    Speed(f32),
+    ToggleSpeed,
+    Fov(f32),
+    Sun(f32),
+    ToggleSun,
+    Clock(u8, u8),
+    Save(String),
+    Recall(String),
+    RenameSpot(String, String),
+    DeleteSpot(String),
+    SelectPath(String),
+    RenamePath(String, String),
+    Edit(Action),
+    SelectNode(usize),
+    Retime(f32),
+    Shape(f32, f32),
+    Mode(Mode),
+    Loop,
+    Constant,
+    Duration(f32),
+    Seek(f32),
+    Bindings(Bindings),
+}
+
+enum Write {
+    Path(CameraPath),
+    RemovePath(String),
+    Spot(String, Pose),
+    RemoveSpot(String),
+    Slot(Slot, Pose),
+    Config(Config),
+}
+
+impl Write {
+    fn write(&self, db: &Storage) -> Result<()> {
+        match self {
+            Self::Path(p) => db.save_camera_path(GAME, p),
+            Self::RemovePath(name) => db.delete_camera_path(GAME, name),
+            Self::Spot(name, p) => db.save_camera_pose(GAME, name, *p),
+            Self::RemoveSpot(name) => db.delete_camera_pose(GAME, name),
+            Self::Slot(slot, p) => db.save_camera_slot(GAME, *slot, Some(*p)),
+            Self::Config(c) => db.save_camera_config(GAME, c),
+        }
+    }
+}
+
+pub(crate) struct Session {
+    tool: CameraTool,
+    backend: Backend,
+    spots: BTreeMap<String, Pose>,
+    pending: Vec<Write>,
+    error: Option<String>,
+    stopped: bool,
+}
+
+impl Session {
+    fn new(data: CameraData, mock: bool) -> Self {
+        let mut tool = CameraTool::default();
+        tool.config = data.config;
+        tool.slots = data.slots;
+        for path in data.paths {
+            tool.add_path(path);
+        }
+        Self {
+            tool,
+            backend: Backend::new(mock),
+            spots: data.poses,
+            pending: vec![],
+            error: None,
+            stopped: false,
+        }
+    }
+
+    fn snapshot(&mut self) -> Snapshot {
+        self.backend.refresh();
+        Snapshot {
+            enabled: self.tool.enabled(),
+            controls: self.backend.controls,
+            pose: self.tool.controller.pose(),
+            spots: self.spots.keys().cloned().collect(),
+            slots: self.tool.slots.keys().copied().collect(),
+            paths: self.tool.paths().iter().map(|p| p.name.clone()).collect(),
+            path: self.tool.active_path().cloned(),
+            playback: self.tool.playback.clone(),
+            bindings: self.tool.config.bindings.clone(),
+            markers: self.backend.markers.clone(),
+        }
+    }
+
+    fn events(&mut self, events: Vec<Event>) {
+        for event in events {
+            match event {
+                Event::Saved(slot) => self.pending.push(Write::Slot(slot, self.tool.slots[&slot])),
+                Event::PathChanged => self.save_path(),
+                Event::PathDeleted(name) => self.pending.push(Write::RemovePath(name)),
+                _ => {}
+            }
+        }
+    }
+    fn save_path(&mut self) {
+        if let Some(path) = self.tool.active_path() {
+            self.pending.push(Write::Path(path.clone()));
+        }
+    }
+    fn path(&mut self) -> Result<&mut CameraPath> {
+        self.tool.active_path_mut().context("Select a path")
+    }
+
+    pub(crate) fn apply(&mut self, command: Command) -> Result<()> {
+        use Command::*;
+        let b = &mut self.backend;
+        let edit_path = matches!(
+            command,
+            Retime(_) | Shape(..) | Mode(_) | Loop | Constant | Duration(_)
+        );
+        match command {
+            Enable(on) => self.tool.set_enabled(b, on)?,
+            Bindings(bindings) => {
+                self.tool.config.bindings = bindings;
+                self.pending.push(Write::Config(self.tool.config.clone()));
+            }
+            Pause => b.set_paused(!b.paused()?)?,
+            Advance => b.skip_frames(1)?,
+            Hud => {
+                b.toggle_hud()?;
+            }
+            Invisible => b.set_effect(Effect::Invisibility, !b.controls.invisible)?,
+            ToggleSpeed => {
+                b.toggle_speed()?;
+            }
+            Speed(value) => b.set_speed(value)?,
+            ToggleSun => {
+                b.toggle_time_override()?;
+            }
+            Sun(hour) => b.set_time_of_day(hour)?,
+            Clock(h, m) => b.clock(h, m)?,
+            Save(name) => {
+                ensure!(
+                    !name.trim().is_empty() && !self.spots.contains_key(&name),
+                    "Choose a unique spot name"
+                );
+                let pose = if self.tool.enabled() {
+                    self.tool.controller.pose()
+                } else {
+                    b.game_pose()?
+                };
+                self.spots.insert(name.clone(), pose);
+                self.pending.push(Write::Spot(name, pose));
+            }
+            RenameSpot(old, name) => {
+                ensure!(
+                    !name.trim().is_empty() && !self.spots.contains_key(&name),
+                    "Choose a unique spot name"
+                );
+                let pose = self.spots.remove(&old).context("Spot no longer exists")?;
+                self.spots.insert(name.clone(), pose);
+                self.pending.push(Write::Spot(name, pose));
+                self.pending.push(Write::RemoveSpot(old));
+            }
+            DeleteSpot(name) => {
+                self.spots.remove(&name).context("Spot no longer exists")?;
+                self.pending.push(Write::RemoveSpot(name));
+            }
+            SelectPath(name) => {
+                let i = self
+                    .tool
+                    .paths()
+                    .iter()
+                    .position(|p| p.name == name)
+                    .context("Path no longer exists")?;
+                self.tool.select_path(i);
+            }
+            RenamePath(old, name) => {
+                ensure!(
+                    !name.trim().is_empty() && self.tool.paths().iter().all(|p| p.name != name),
+                    "Choose a unique path name"
+                );
+                ensure!(self.path()?.name == old, "Select the path again");
+                self.path()?.name = name;
+                self.save_path();
+                self.pending.push(Write::RemovePath(old));
+            }
+            Edit(action) => {
+                ensure!(
+                    self.tool.enabled() || matches!(action, Action::AddPath | Action::DeletePath),
+                    "Enable the camera first"
+                );
+                let events = self.tool.edit(b, action)?;
+                self.events(events);
+            }
+            Recall(name) => {
+                let pose = *self.spots.get(&name).context("Spot no longer exists")?;
+                self.tool.set_enabled(b, true)?;
+                self.tool.playback.stop();
+                self.tool.controller.set_pose(pose);
+            }
+            Fov(degrees) => {
+                ensure!(
+                    self.tool.enabled() && (1.0..=179.).contains(&degrees),
+                    "Enable the camera and choose a valid FoV"
+                );
+                self.tool.playback.stop();
+                let mut pose = self.tool.controller.pose();
+                pose.fov = degrees.to_radians();
+                self.tool.controller.set_pose(pose);
+            }
+            Seek(time) => {
+                ensure!(self.tool.enabled(), "Enable the camera first");
+                self.tool.seek(time);
+                self.tool.playback.pause();
+            }
+            SelectNode(i) => {
+                ensure!(self.tool.enabled(), "Enable the camera first");
+                let path = self.tool.active_path_mut().context("Select a path")?;
+                ensure!(path.select(i), "Node no longer exists");
+                let frame = path.nodes()[i].frame;
+                let basis = if path.mode() == veyveytool_camera::Mode::PlayerRelative {
+                    b.player()?.context("Player unavailable")?
+                } else {
+                    Transform::default()
+                };
+                self.tool.playback.stop();
+                self.tool.controller.set_pose(basis.apply(frame.pose));
+                if let Some(hour) = frame.time_of_day {
+                    b.set_time_of_day(hour)?;
+                }
+            }
+            Retime(time) => self.path()?.retime(time)?,
+            Shape(t, e) => self.path()?.shape(t, e)?,
+            Mode(mode) => {
+                let player = b.player()?;
+                self.path()?.set_mode(mode, player)?;
+            }
+            Loop => {
+                let p = self.path()?;
+                p.looping = !p.looping;
+            }
+            Constant => {
+                let p = self.path()?;
+                p.constant_speed = !p.constant_speed;
+            }
+            Duration(seconds) => self.path()?.set_duration(seconds)?,
+        }
+        if edit_path {
+            self.save_path();
+        }
+        Ok(())
+    }
+
+    fn tick(&mut self, input: Input, dt: f32) -> Result<()> {
+        self.backend.step()?;
+        self.backend.input = input;
+        let events = self.tool.tick(&mut self.backend, dt)?;
+        self.events(events);
+        Ok(())
+    }
+}
+
+pub(crate) struct Worker {
+    pub session: Arc<Mutex<Session>>,
+    thread: std::thread::JoinHandle<()>,
+}
+
+impl Worker {
+    pub fn start(mock: bool) -> Result<Self> {
+        let data = veyveytool_storage::global()?.camera(GAME)?;
+        Self::spawn(Session::new(data, mock))
+    }
+
+    fn spawn(session: Session) -> Result<Self> {
+        let session = Arc::new(Mutex::new(session));
+        let frames = Arc::downgrade(&session);
+        let runtime = tokio::runtime::Handle::current();
+        let thread = std::thread::Builder::new()
+            .name("veyveytool-camera".into())
+            .spawn(move || {
+                let _context = runtime.enter();
+                let mut reader = veyveytool_controller::PadReader::open()
+                    .map_err(|error| {
+                        if let Some(frames) = frames.upgrade() {
+                            frames.blocking_lock().error = Some(error);
+                        }
+                    })
+                    .ok();
+                let mut previous = Instant::now();
+                let mut block = None;
+                loop {
+                    let start = Instant::now();
+                    let input = reader
+                        .as_mut()
+                        .map_or_else(|| Ok(Input::default()), |source| source.sample(block));
+                    {
+                        let Some(frames) = frames.upgrade() else {
+                            break;
+                        };
+                        let mut state = frames.blocking_lock();
+                        if state.stopped {
+                            break;
+                        }
+                        let now = Instant::now();
+                        let dt = (now - previous).as_secs_f32().min(0.1);
+                        previous = now;
+                        if let Err(error) = input.and_then(|i| state.tick(i, dt)) {
+                            state.error = Some(format!("{error:#}"));
+                        }
+                        block = state.backend.blocked;
+                    }
+                    std::thread::sleep(FRAME.saturating_sub(start.elapsed()));
+                }
+            })?;
+        Ok(Self { session, thread })
+    }
+    pub async fn publish(&self, snapshot: &mut crate::service::Snapshot) -> Result<()> {
+        let mut state = self.session.lock().await;
+        snapshot.camera = Some(Arc::new(state.snapshot()));
+        let pending = std::mem::take(&mut state.pending);
+        let error = state.error.take();
+        drop(state);
+        for (i, save) in pending.iter().enumerate() {
+            if let Err(error) = save.write(veyveytool_storage::global()?) {
+                self.session
+                    .lock()
+                    .await
+                    .pending
+                    .splice(..0, pending.into_iter().skip(i));
+                return Err(error);
+            }
+        }
+        if let Some(error) = error {
+            anyhow::bail!("{error}");
+        }
+        Ok(())
+    }
+    pub async fn stop(self) -> Result<()> {
+        let mut state = self.session.lock().await;
+        state.stopped = true;
+        let restore = if state.backend.attached() {
+            state.backend.restore()
+        } else {
+            Ok(())
+        };
+        let pending = std::mem::take(&mut state.pending);
+        drop(state);
+        self.thread
+            .join()
+            .map_err(|_| anyhow::anyhow!("Camera worker failed"))?;
+        for save in pending {
+            save.write(veyveytool_storage::global()?)?;
+        }
+        restore
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use Command::*;
+
+    #[test]
+    fn editor_and_pad_share_the_persisted_library() -> Result<()> {
+        let tmp = tempfile::tempdir()?;
+        let db = Storage::open(tmp.path(), None)?;
+        let mut s = Session::new(CameraData::default(), true);
+        s.apply(Enable(true))?;
+        s.apply(Save("Wide".into()))?;
+        s.apply(RenameSpot("Wide".into(), "Bridge".into()))?;
+        s.apply(Edit(Action::Save(Slot::Two)))?;
+        s.apply(Edit(Action::AddNode))?;
+        s.apply(Fov(45.))?;
+        let mut input = Input::default();
+        input.gamepad.buttons.insert(Button::South);
+        s.tick(input, 0.01)?;
+        s.apply(Mode(veyveytool_camera::Mode::PlayerRelative))?;
+        s.apply(Duration(4.))?;
+        s.apply(Seek(2.))?;
+        s.tick(Input::default(), 0.01)?;
+        let view = s.snapshot();
+        assert!(!view.markers.is_empty());
+        assert!((view.pose.fov.to_degrees() - 52.5).abs() < 0.001);
+        s.apply(Shape(0.25, 0.7))?;
+        s.apply(Pause)?;
+        s.apply(Invisible)?;
+        s.apply(Hud)?;
+        s.apply(Speed(0.2))?;
+        s.apply(Enable(false))?;
+        let view = s.snapshot();
+        assert!(view.controls.hud && !view.controls.invisible && !view.controls.paused);
+        assert!(view.markers.is_empty() && !view.controls.speed_enabled);
+        for write in s.pending {
+            write.write(&db)?;
+        }
+        let loaded = db.camera(GAME)?;
+        assert_eq!(loaded.paths[0].duration(), 4.);
+        assert_eq!(loaded.paths[0].nodes()[1].ease, 0.7);
+        assert_eq!(loaded.poses["Bridge"], loaded.slots[&Slot::Two]);
+        assert!(!loaded.poses.contains_key("Wide"));
+        Ok(())
+    }
+
+    #[test]
+    fn frame_worker_serializes_and_stops_before_detach() -> Result<()> {
+        tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()?
+            .block_on(async {
+                let mut session = Session::new(CameraData::default(), true);
+                session.apply(Enable(true))?;
+                let mut path = CameraPath::default();
+                path.add(Frame::default());
+                path.add(Frame::default());
+                session.tool.add_path(path);
+                session.apply(Edit(Action::PlayPause))?;
+                let worker = Worker::spawn(session)?;
+                let shared = worker.session.clone();
+                let guard = shared.lock().await;
+                let position = guard.tool.playback.time();
+                tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+                assert_eq!(guard.tool.playback.time(), position);
+                drop(guard);
+                tokio::time::timeout(std::time::Duration::from_secs(2), async {
+                    while shared.lock().await.tool.playback.time() <= position {
+                        tokio::time::sleep(FRAME).await;
+                    }
+                })
+                .await?;
+                let mut snapshot = crate::service::Snapshot::default();
+                worker.publish(&mut snapshot).await?;
+                assert!(snapshot.camera.unwrap().enabled);
+                worker.stop().await?;
+                let guard = shared.lock().await;
+                assert!(guard.stopped && guard.backend.blocked.is_none());
+                Ok(())
+            })
+    }
+}
