@@ -1,0 +1,40 @@
+# veyveytool-overlay-dll
+
+The DLL veyveytool loads into a game to draw in it. It hooks the swap
+chain's `Present` with [hudhook](https://github.com/veeenu/hudhook) — DX12 when
+the game has `d3d12.dll` loaded, DX11 otherwise — and every frame redraws the
+newest valid frame from its exported buffer (`VEYVEYTOOL_OVERLAY`, see
+`veyveytool-overlay`) on Dear ImGui's background draw list.
+
+- Passive: no ImGui windows, `NoMouse` / no cursor changes, no `.ini` file.
+  Window messages pass through untouched unless the app sets a block flag.
+- Defensive: frames are fully validated before drawing; game memory for the
+  remote camera is read with `ReadProcessMemory` on its own process, so a bad
+  pointer draws nothing instead of crashing; the render callback is wrapped in
+  `catch_unwind`.
+- Writes an input sample each present (keys, mouse, XInput pad, foreground).
+- `CONTROL_EJECT` unhooks and unloads it at the next present.
+
+## Building
+
+Windows-only; on other hosts the crate compiles to an empty library so
+`cargo build --workspace` keeps working. The app embeds it through
+`veyveytool-overlay-host`'s `bundle-dll` feature (default `overlay` feature of
+the app), or build it alone:
+
+```sh
+mise run build:overlay-dll    # → target/overlay-dll/x86_64-pc-windows-gnu/release/veyveytool_overlay_dll.dll
+```
+
+From Linux this needs `rustup target add x86_64-pc-windows-gnu` and mingw-w64.
+The GNU build links libstdc++/winpthread statically, so the DLL only depends
+on system DLLs (and `d3dcompiler_47.dll`, present on Windows 10+ and in
+Proton). On a Windows MSVC toolchain it builds for the host target.
+
+## Credits
+
+Written with AI as part of [veyveytool](../../README.md#credits). Hooks and
+renderers by [hudhook](https://github.com/veeenu/hudhook) (MIT), drawing by
+[Dear ImGui](https://github.com/ocornut/imgui) through
+[imgui-rs](https://github.com/imgui-rs/imgui-rs); the approach follows
+veeenu's open-source FromSoftware practice tools.

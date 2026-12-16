@@ -1,0 +1,621 @@
+//! veyveytool's overlay DLL. Loaded into a game, it hooks the swap chain's
+//! `Present` through hudhook (DX11 or DX12) and redraws the newest frame the
+//! app published into [`VEYVEYTOOL_OVERLAY`] on Dear ImGui's background draw
+//! list. It never opens an ImGui window, never takes the mouse or keyboard
+//! unless the app asks it to block them, and draws nothing when the buffer
+//! holds anything it does not understand.
+//!
+//! Each present it also writes an input sample (see
+//! `veyveytool_overlay::input`) for the app's camera tool.
+#![cfg(windows)]
+#![allow(clippy::missing_safety_doc)]
+
+use hudhook::imgui::{self, Context, Io, Ui, sys};
+use hudhook::windows::Win32::Foundation::{HINSTANCE, HWND, LPARAM, WPARAM};
+use hudhook::{ImguiRenderLoop, MessageFilter, RenderContext};
+use std::cell::UnsafeCell;
+use std::sync::atomic::{AtomicBool, AtomicI32, Ordering, fence};
+use std::time::{Duration, Instant};
+use veyveytool_overlay::input::write_input;
+use veyveytool_overlay::protocol::{self as p, Backend, DllState, header};
+use veyveytool_overlay::render::{self, Painter};
+use veyveytool_overlay::{Color, InputState, Mat4, Pad, Poll, Projection, Reader, Vec2};
+use windows::Win32::System::Diagnostics::Debug::ReadProcessMemory;
+use windows::Win32::System::LibraryLoader::GetModuleHandleW;
+use windows::Win32::System::Performance::{QueryPerformanceCounter, QueryPerformanceFrequency};
+use windows::Win32::System::SystemServices::DLL_PROCESS_ATTACH;
+use windows::Win32::System::Threading::{GetCurrentProcess, GetCurrentProcessId};
+use windows::Win32::UI::Input::KeyboardAndMouse::GetAsyncKeyState;
+use windows::Win32::UI::Input::XboxController::{XINPUT_STATE, XInputGetState};
+use windows::Win32::UI::Input::{
+    GetRawInputData, HRAWINPUT, RAWINPUT, RAWINPUTHEADER, RID_INPUT, RIM_TYPEMOUSE,
+};
+use windows::Win32::UI::WindowsAndMessaging::{
+    GetForegroundWindow, GetWindowThreadProcessId, WM_INPUT, WM_MOUSEHWHEEL, WM_MOUSEWHEEL,
+};
+use windows::core::w;
+
+/// The shared buffer. The app finds it through this export: module base (from
+/// the process's module list) + the export's RVA (from the DLL file).
+#[repr(C, align(64))]
+pub struct Shared(UnsafeCell<[u8; p::BUFFER_SIZE]>);
+
+// SAFETY: every access goes through volatile reads/writes with fences, and
+// torn data is detected by the sequence protocol.
+unsafe impl Sync for Shared {}
+
+#[unsafe(no_mangle)]
+pub static VEYVEYTOOL_OVERLAY: Shared = Shared(UnsafeCell::new([0; p::BUFFER_SIZE]));
+
+fn base() -> *mut u8 {
+    VEYVEYTOOL_OVERLAY.0.get().cast()
+}
+
+/// Copy buffer bytes; anything outside the buffer reads as zero.
+fn read(offset: usize, out: &mut [u8]) {
+    for (i, byte) in out.iter_mut().enumerate() {
+        let at = offset.saturating_add(i);
+        // SAFETY: `at` is checked against the buffer size.
+        *byte = if at < p::BUFFER_SIZE {
+            unsafe { base().add(at).read_volatile() }
+        } else {
+            0
+        };
+    }
+    fence(Ordering::Acquire);
+}
+
+fn write(offset: usize, bytes: &[u8]) {
+    fence(Ordering::Release);
+    for (i, &byte) in bytes.iter().enumerate() {
+        let at = offset + i;
+        if at < p::BUFFER_SIZE {
+            // SAFETY: bounds checked; the buffer lives for the whole process.
+            unsafe { base().add(at).write_volatile(byte) };
+        }
+    }
+}
+
+fn read_u32(offset: usize) -> u32 {
+    let mut b = [0; 4];
+    read(offset, &mut b);
+    u32::from_le_bytes(b)
+}
+
+fn write_u32(offset: usize, v: u32) {
+    write(offset, &v.to_le_bytes());
+}
+
+fn init_header() {
+    let image = p::header_image(p::DEFAULT_SLOT_SIZE);
+    // Everything but the magic first, so a reader never sees a valid magic
+    // over a half-written header.
+    write(8, &image[8..]);
+    write(0, &image[..8]);
+}
+
+/// Read the game's own memory without risking an access violation.
+fn read_game(address: u64, out: &mut [u8]) -> bool {
+    if address == 0 {
+        return false;
+    }
+    let mut done = 0usize;
+    // SAFETY: ReadProcessMemory fails instead of faulting on bad addresses.
+    let ok = unsafe {
+        ReadProcessMemory(
+            GetCurrentProcess(),
+            address as _,
+            out.as_mut_ptr().cast(),
+            out.len(),
+            Some(&mut done),
+        )
+    };
+    ok.is_ok() && done == out.len()
+}
+
+fn read_game_u64(address: u64) -> Option<u64> {
+    let mut b = [0; 8];
+    read_game(address, &mut b).then(|| u64::from_le_bytes(b))
+}
+
+fn read_game_f32(address: u64) -> Option<f32> {
+    let mut b = [0; 4];
+    read_game(address, &mut b).then(|| f32::from_le_bytes(b))
+}
+
+// Mouse movement and wheel seen through the window procedure since the last
+// sample (raw input counts; 120 units per wheel notch).
+static RAW_DX: AtomicI32 = AtomicI32::new(0);
+static RAW_DY: AtomicI32 = AtomicI32::new(0);
+static RAW_SEEN: AtomicBool = AtomicBool::new(false);
+static WHEEL: AtomicI32 = AtomicI32::new(0);
+static HWHEEL: AtomicI32 = AtomicI32::new(0);
+
+struct DrawPainter<'ui> {
+    list: imgui::DrawListMut<'ui>,
+    raw: *mut sys::ImDrawList,
+    font: *mut sys::ImFont,
+}
+
+fn col(c: Color) -> imgui::ImColor32 {
+    imgui::ImColor32::from_bits(c.0)
+}
+
+impl Painter for DrawPainter<'_> {
+    fn line(&mut self, a: Vec2, b: Vec2, color: Color, thickness: f32) {
+        self.list
+            .add_line(a, b, col(color))
+            .thickness(thickness)
+            .build();
+    }
+
+    fn polyline(&mut self, points: &[Vec2], color: Color, thickness: f32, closed: bool) {
+        let mut pts = points.to_vec();
+        if closed && let Some(&first) = pts.first() {
+            pts.push(first);
+        }
+        self.list
+            .add_polyline(pts, col(color))
+            .thickness(thickness)
+            .build();
+    }
+
+    fn fill_convex(&mut self, points: &[Vec2], color: Color) {
+        self.list
+            .add_polyline(points.to_vec(), col(color))
+            .filled(true)
+            .build();
+    }
+
+    fn circle(
+        &mut self,
+        center: Vec2,
+        radius: f32,
+        color: Color,
+        thickness: f32,
+        segments: u32,
+        filled: bool,
+    ) {
+        self.list
+            .add_circle(center, radius, col(color))
+            .thickness(thickness)
+            .num_segments(segments)
+            .filled(filled)
+            .build();
+    }
+
+    fn rect(
+        &mut self,
+        min: Vec2,
+        max: Vec2,
+        color: Color,
+        thickness: f32,
+        rounding: f32,
+        filled: bool,
+    ) {
+        self.list
+            .add_rect(min, max, col(color))
+            .thickness(thickness)
+            .rounding(rounding)
+            .filled(filled)
+            .build();
+    }
+
+    fn text(&mut self, position: Vec2, color: Color, size: f32, text: &str) {
+        let range = text.as_bytes().as_ptr_range();
+        let shadow = Color::BLACK.with_alpha(color.to_rgba()[3] / 4 * 3);
+        for (offset, c) in [([1., 1.], shadow), ([0., 0.], color)] {
+            let pos = sys::ImVec2 {
+                x: position[0] + offset[0],
+                y: position[1] + offset[1],
+            };
+            // SAFETY: the draw list and font belong to the current frame.
+            unsafe {
+                sys::ImDrawList_AddText_FontPtr(
+                    self.raw,
+                    self.font,
+                    size,
+                    pos,
+                    c.0,
+                    range.start.cast(),
+                    range.end.cast(),
+                    0.,
+                    std::ptr::null(),
+                );
+            }
+        }
+    }
+
+    fn text_size(&self, size: f32, text: &str) -> Vec2 {
+        let range = text.as_bytes().as_ptr_range();
+        let mut out = sys::ImVec2 { x: 0., y: 0. };
+        // SAFETY: as above.
+        unsafe {
+            sys::ImFont_CalcTextSizeA(
+                &mut out,
+                self.font,
+                size,
+                f32::MAX,
+                0.,
+                range.start.cast(),
+                range.end.cast(),
+                std::ptr::null_mut(),
+            );
+        }
+        [out.x, out.y]
+    }
+}
+
+struct Overlay {
+    backend: Backend,
+    reader: Reader,
+    frames: u32,
+    /// When the current frame was first seen, for its TTL.
+    seen: Option<((u32, u32), Instant)>,
+    input_seq: u32,
+    last_cursor: Option<[f32; 2]>,
+    pad_index: Option<u32>,
+    next_pad_probe: Instant,
+    qpc_frequency: i64,
+}
+
+impl Overlay {
+    fn new(backend: Backend) -> Self {
+        let mut frequency = 0;
+        // SAFETY: plain out-parameter call.
+        let _ = unsafe { QueryPerformanceFrequency(&mut frequency) };
+        Self {
+            backend,
+            reader: Reader::new(),
+            frames: 0,
+            seen: None,
+            input_seq: 0,
+            last_cursor: None,
+            pad_index: None,
+            next_pad_probe: Instant::now(),
+            qpc_frequency: frequency,
+        }
+    }
+
+    fn sample_input(&mut self, io: &Io, control: u32) {
+        let mut state = InputState {
+            frame: self.frames,
+            qpc_frequency: self.qpc_frequency,
+            ..Default::default()
+        };
+        // SAFETY: plain Win32 calls with out-parameters.
+        unsafe {
+            let _ = QueryPerformanceCounter(&mut state.qpc);
+            let mut pid = 0;
+            GetWindowThreadProcessId(GetForegroundWindow(), Some(&mut pid));
+            if pid == GetCurrentProcessId() {
+                state.flags |= p::INPUT_FOREGROUND;
+            }
+        }
+        let cursor = io.mouse_pos;
+        let cursor = (cursor[0].is_finite() && cursor[0] > -1e6).then_some(cursor);
+        state.cursor = cursor.unwrap_or([-1., -1.]);
+        let (dx, dy) = (
+            RAW_DX.swap(0, Ordering::Relaxed),
+            RAW_DY.swap(0, Ordering::Relaxed),
+        );
+        if RAW_SEEN.load(Ordering::Relaxed) {
+            state.flags |= p::INPUT_MOUSE_RAW;
+            state.mouse_delta = [dx, dy];
+        } else if let (Some(now), Some(last)) = (cursor, self.last_cursor) {
+            state.mouse_delta = [
+                (now[0] - last[0]).round() as i32,
+                (now[1] - last[1]).round() as i32,
+            ];
+        }
+        self.last_cursor = cursor;
+        state.wheel = [
+            WHEEL.swap(0, Ordering::Relaxed) as f32 / 120.,
+            HWHEEL.swap(0, Ordering::Relaxed) as f32 / 120.,
+        ];
+        if control & p::CONTROL_SAMPLE_INPUT != 0 {
+            state.flags |= p::INPUT_SAMPLED;
+            for vk in 1..=254u8 {
+                // SAFETY: plain call.
+                if unsafe { GetAsyncKeyState(vk as i32) } as u16 & 0x8000 != 0 {
+                    state.set_key(vk, true);
+                }
+            }
+            // VK_LBUTTON, VK_RBUTTON, VK_MBUTTON, VK_XBUTTON1, VK_XBUTTON2.
+            for (bit, vk) in [1u8, 2, 4, 5, 6].into_iter().enumerate() {
+                if state.key(vk) {
+                    state.mouse_buttons |= 1 << bit;
+                }
+            }
+            state.pad = self.sample_pad();
+        }
+        write_input(&mut self.input_seq, &state, |offset, bytes| {
+            write(p::INPUT_OFFSET + offset, bytes)
+        });
+    }
+
+    /// The first connected pad. Probing empty slots is slow on Windows, so
+    /// they are retried once a second.
+    fn sample_pad(&mut self) -> Option<Pad> {
+        let poll = |index: u32| {
+            let mut state = XINPUT_STATE::default();
+            // SAFETY: plain out-parameter call.
+            (unsafe { XInputGetState(index, &mut state) } == 0).then_some(state)
+        };
+        let found = match self.pad_index {
+            Some(index) => poll(index).map(|s| (index, s)),
+            None => None,
+        };
+        let found = found.or_else(|| {
+            if Instant::now() < self.next_pad_probe {
+                return None;
+            }
+            self.next_pad_probe = Instant::now() + Duration::from_secs(1);
+            (0..4).find_map(|index| poll(index).map(|s| (index, s)))
+        });
+        self.pad_index = found.map(|(index, _)| index);
+        found.map(|(index, s)| {
+            let g = s.Gamepad;
+            Pad {
+                index,
+                buttons: g.wButtons.0,
+                left_trigger: g.bLeftTrigger,
+                right_trigger: g.bRightTrigger,
+                left_stick: [g.sThumbLX, g.sThumbLY],
+                right_stick: [g.sThumbRX, g.sThumbRY],
+            }
+        })
+    }
+
+    fn view_proj(projection: Projection, display: Vec2) -> Option<Mat4> {
+        let aspect = display[0] / display[1].max(1.);
+        match projection {
+            Projection::None => None,
+            Projection::Matrix(m) => Some(m),
+            Projection::Remote(remote) => {
+                let camera = remote.resolve(read_game_u64)?;
+                let mut raw = [0u8; 64];
+                if !read_game(camera.wrapping_add(remote.matrix_offset.into()), &mut raw) {
+                    return None;
+                }
+                let mut rows = [[0f32; 4]; 4];
+                for (i, v) in rows.iter_mut().flatten().enumerate() {
+                    *v = f32::from_le_bytes(raw[i * 4..i * 4 + 4].try_into().unwrap());
+                }
+                let fov = remote
+                    .fov_offset
+                    .and_then(|o| read_game_f32(camera.wrapping_add_signed(o.into())));
+                remote.view_proj(rows, fov, aspect)
+            }
+        }
+    }
+
+    fn draw(&mut self, ui: &Ui) {
+        let display = ui.io().display_size;
+        let state = match self.reader.poll(read) {
+            Poll::NoHeader | Poll::Empty => DllState::Idle,
+            Poll::Invalid(_) => DllState::Invalid,
+            Poll::Updated | Poll::Unchanged | Poll::Torn => DllState::Drawing,
+        };
+        let Some(image) = self.reader.frame().filter(|_| state == DllState::Drawing) else {
+            write_u32(header::DLL_STATE, state.to_u32());
+            write_u32(header::DLL_DRAWN, 0);
+            return;
+        };
+        let key = self.reader.key().unwrap_or_default();
+        let since = match self.seen {
+            Some((k, at)) if k == key => at,
+            _ => {
+                let now = Instant::now();
+                self.seen = Some((key, now));
+                now
+            }
+        };
+        let ttl = render::ttl_ms(image);
+        if ttl != 0 && since.elapsed() > Duration::from_millis(ttl.into()) {
+            write_u32(header::DLL_STATE, DllState::Expired.to_u32());
+            write_u32(header::DLL_DRAWN, 0);
+            return;
+        }
+        let view_proj = render::projection(image)
+            .ok()
+            .and_then(|pr| Self::view_proj(pr, display));
+        // SAFETY: inside a frame, the background list and font exist.
+        let (raw, font) = unsafe { (sys::igGetBackgroundDrawList(), sys::igGetFont()) };
+        let mut painter = DrawPainter {
+            list: ui.get_background_draw_list(),
+            raw,
+            font,
+        };
+        let (state, drawn) = match render::render(image, view_proj.as_ref(), display, &mut painter)
+        {
+            Ok(n) => (DllState::Drawing, n as u32),
+            Err(_) => (DllState::Invalid, 0),
+        };
+        write_u32(header::DLL_STATE, state.to_u32());
+        write_u32(header::DLL_DRAWN, drawn);
+    }
+}
+
+impl ImguiRenderLoop for Overlay {
+    fn initialize<'a>(&'a mut self, ctx: &mut Context, _render_context: &'a mut dyn RenderContext) {
+        ctx.set_ini_filename(None);
+        ctx.set_log_filename(None);
+        let io = ctx.io_mut();
+        io.config_flags |=
+            imgui::ConfigFlags::NO_MOUSE | imgui::ConfigFlags::NO_MOUSE_CURSOR_CHANGE;
+        io.mouse_draw_cursor = false;
+        // One larger atlas font scales down cleanly to any text size.
+        ctx.fonts().add_font(&[imgui::FontSource::DefaultFontData {
+            config: Some(imgui::FontConfig {
+                size_pixels: 26.,
+                ..Default::default()
+            }),
+        }]);
+    }
+
+    fn render(&mut self, ui: &mut Ui) {
+        let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            self.frames = self.frames.wrapping_add(1);
+            write_u32(header::DLL_FRAMES, self.frames);
+            write_u32(header::DLL_BACKEND, self.backend.to_u32());
+            let display = ui.io().display_size;
+            write(header::DISPLAY, &display[0].to_le_bytes());
+            write(header::DISPLAY + 4, &display[1].to_le_bytes());
+            let control = read_u32(header::CONTROL);
+            if control & p::CONTROL_EJECT != 0 {
+                write(header::MAGIC, &[0; 8]);
+                hudhook::eject();
+                return;
+            }
+            self.sample_input(ui.io(), control);
+            self.draw(ui);
+        }));
+        if result.is_err() {
+            write_u32(header::DLL_STATE, DllState::Invalid.to_u32());
+        }
+    }
+
+    fn before_wnd_proc(
+        &self,
+        _hwnd: HWND,
+        umsg: u32,
+        wparam: WPARAM,
+        lparam: LPARAM,
+    ) -> hudhook::BeforeWndProc {
+        match umsg {
+            WM_INPUT => {
+                let mut data = RAWINPUT::default();
+                let mut size = size_of::<RAWINPUT>() as u32;
+                // SAFETY: reading the message's own raw input data.
+                let read = unsafe {
+                    GetRawInputData(
+                        HRAWINPUT(lparam.0 as _),
+                        RID_INPUT,
+                        Some((&mut data as *mut RAWINPUT).cast()),
+                        &mut size,
+                        size_of::<RAWINPUTHEADER>() as u32,
+                    )
+                };
+                if read != u32::MAX && data.header.dwType == RIM_TYPEMOUSE.0 {
+                    // SAFETY: the header says this is mouse data.
+                    let mouse = unsafe { data.data.mouse };
+                    // MOUSE_MOVE_ABSOLUTE (tablets, remote desktop) is not a delta.
+                    if mouse.usFlags.0 & 1 == 0 {
+                        RAW_DX.fetch_add(mouse.lLastX, Ordering::Relaxed);
+                        RAW_DY.fetch_add(mouse.lLastY, Ordering::Relaxed);
+                        RAW_SEEN.store(true, Ordering::Relaxed);
+                    }
+                }
+            }
+            WM_MOUSEWHEEL => {
+                WHEEL.fetch_add((wparam.0 >> 16) as u16 as i16 as i32, Ordering::Relaxed);
+            }
+            WM_MOUSEHWHEEL => {
+                HWHEEL.fetch_add((wparam.0 >> 16) as u16 as i16 as i32, Ordering::Relaxed);
+            }
+            _ => {}
+        }
+        hudhook::BeforeWndProc::Continue
+    }
+
+    fn message_filter(&self, _io: &Io) -> MessageFilter {
+        let control = read_u32(header::CONTROL);
+        let mut filter = MessageFilter::empty();
+        if control & p::CONTROL_BLOCK_KEYBOARD != 0 {
+            filter |= MessageFilter::InputKeyboard;
+        }
+        if control & p::CONTROL_BLOCK_MOUSE != 0 {
+            filter |= MessageFilter::InputMouse | MessageFilter::InputRaw;
+        }
+        filter
+    }
+}
+
+/// DLL names the game's own executable imports, read from its mapped image.
+fn exe_imports() -> Vec<String> {
+    // SAFETY: the main module's headers and import directory stay mapped for
+    // the process lifetime; every offset is checked against SizeOfImage.
+    unsafe {
+        let Ok(module) = GetModuleHandleW(windows::core::PCWSTR::null()) else {
+            return Vec::new();
+        };
+        let base = module.0 as *const u8;
+        let u32_at = |at: usize| base.add(at).cast::<u32>().read_unaligned();
+        if base.cast::<u16>().read_unaligned() != 0x5a4d {
+            return Vec::new();
+        }
+        let nt = u32_at(0x3c) as usize;
+        let optional = nt + 24;
+        if u32_at(nt) != 0x4550 || base.add(optional).cast::<u16>().read_unaligned() != 0x20b {
+            return Vec::new();
+        }
+        let image_size = u32_at(optional + 56) as usize;
+        let imports = u32_at(optional + 120) as usize;
+        let mut names = Vec::new();
+        let mut at = imports;
+        while imports != 0 && at + 20 <= image_size && names.len() < 512 {
+            let name = u32_at(at + 12) as usize;
+            if name == 0 || name >= image_size {
+                break;
+            }
+            let bytes = std::slice::from_raw_parts(base.add(name), (image_size - name).min(256));
+            let end = bytes.iter().position(|&b| b == 0).unwrap_or(bytes.len());
+            names.push(String::from_utf8_lossy(&bytes[..end]).to_ascii_lowercase());
+            at += 20;
+        }
+        names
+    }
+}
+
+/// The API the game renders with: what its executable imports (Proton loads
+/// `d3d12.dll` into DX11 games too), else what is loaded.
+fn backend() -> Backend {
+    let imports = exe_imports();
+    if imports.iter().any(|n| n == "d3d11.dll") {
+        return Backend::Dx11;
+    }
+    if imports.iter().any(|n| n == "d3d12.dll") {
+        return Backend::Dx12;
+    }
+    // SAFETY: plain lookups of already loaded modules.
+    let loaded = |name: windows::core::PCWSTR| unsafe { GetModuleHandleW(name) }.is_ok();
+    if loaded(w!("d3d11.dll")) || !loaded(w!("d3d12.dll")) {
+        Backend::Dx11
+    } else {
+        Backend::Dx12
+    }
+}
+
+fn start(module: HINSTANCE) {
+    let backend = backend();
+    write_u32(header::DLL_BACKEND, backend.to_u32());
+    let builder = hudhook::Hudhook::builder().with_hmodule(module);
+    let builder = match backend {
+        Backend::Dx12 => {
+            builder.with::<hudhook::hooks::dx12::ImguiDx12Hooks>(Overlay::new(backend))
+        }
+        _ => builder.with::<hudhook::hooks::dx11::ImguiDx11Hooks>(Overlay::new(backend)),
+    };
+    if builder.build().apply().is_err() {
+        write(header::MAGIC, &[0; 8]);
+        hudhook::eject();
+    }
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "system" fn DllMain(
+    module: HINSTANCE,
+    reason: u32,
+    _: *mut std::ffi::c_void,
+) -> i32 {
+    if reason == DLL_PROCESS_ATTACH {
+        init_header();
+        let raw = module.0 as usize;
+        // Hooks are installed off the loader lock.
+        std::thread::spawn(move || {
+            let _ = std::panic::catch_unwind(|| start(HINSTANCE(raw as _)));
+        });
+    }
+    1
+}

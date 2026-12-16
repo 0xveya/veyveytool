@@ -1,0 +1,27 @@
+[package]
+name = "veyveytool-overlay-host"
+version = "0.1.0"
+edition = "2024"
+publish = false
+license = "GPL-3.0-or-later"
+description = "Loads veyveytool's overlay DLL into an attached game through gubtool and connects to its draw-list buffer"
+build = "build.rs"
+
+[features]
+default = []
+# Build `veyveytool-overlay-dll` for Windows from build.rs and embed it. Fails
+# soft: without a Windows target the app still builds, just without the DLL.
+bundle-dll = []
+
+[dependencies]
+anyhow = "1"
+dirs = "6"
+gubtool-core.workspace = true
+gubtool-bindings.workspace = true
+veyveytool-overlay = { path = "../overlay" }
+
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.61", features = [
+    "Win32_Foundation",
+    "Win32_System_Diagnostics_ToolHelp",
+] }

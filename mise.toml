@@ -1,5 +1,5 @@
 [tools]
-rust = { version = "stable", components = ["rustfmt", "clippy"] }
+rust = { version = "stable", components = ["rustfmt", "clippy"], targets = ["x86_64-pc-windows-gnu"] }
 
 [tasks.run]
 run = "cargo run --locked --"
@@ -22,6 +22,13 @@ run = "cargo build --release --locked"
 description = "Test format/crypto crates compiled with native SIMD target features"
 env = { RUSTFLAGS = "-C target-cpu=native" }
 run = "cargo test --locked -p veyveytool-formats -p veyveytool-unpacker -p veyveytool-params -p veyveytool-flver -p veyveytool-textures -p veyveytool-havok -p veyveytool-morpheme"
+
+[tasks."build:overlay-dll"]
+description = "Build the in-game overlay DLL (64-bit Windows, needs mingw-w64) into target/overlay-dll"
+run = "cargo build --locked -p veyveytool-overlay-host --features bundle-dll"
+
+[tasks."test:overlay"]
+run = "cargo test --locked -p veyveytool-overlay -p veyveytool-overlay-host"
 
 [tasks."check:core"]
 run = "cargo check --locked -p veyveytool-core"

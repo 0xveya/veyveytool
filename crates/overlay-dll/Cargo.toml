@@ -1,0 +1,29 @@
+[package]
+name = "veyveytool-overlay-dll"
+version = "0.1.0"
+edition = "2024"
+publish = false
+license = "GPL-3.0-or-later"
+description = "The overlay DLL loaded into games: draws veyveytool's draw lists with Dear ImGui through hudhook's DX11/DX12 present hooks and samples input"
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+# Everything exists only on Windows: on other hosts this crate builds as an
+# empty library so `cargo build --workspace` keeps working.
+[target.'cfg(windows)'.dependencies]
+veyveytool-overlay = { path = "../overlay" }
+hudhook = { version = "0.9.3", default-features = false, features = ["dx11", "dx12"] }
+windows = { version = "0.62", features = [
+    "Win32_Foundation",
+    "Win32_System_Diagnostics_Debug",
+    "Win32_System_LibraryLoader",
+    "Win32_System_Performance",
+    "Win32_System_SystemServices",
+    "Win32_System_Threading",
+    "Win32_UI_Input",
+    "Win32_UI_Input_KeyboardAndMouse",
+    "Win32_UI_Input_XboxController",
+    "Win32_UI_WindowsAndMessaging",
+    "Win32_Graphics_Gdi",
+] }
