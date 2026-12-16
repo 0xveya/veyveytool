@@ -231,9 +231,10 @@ thread:
 - **Quick slots and saved spots:** three quick camera slots plus named camera
   spots saved per game in `data.sqlite`.
 - **Keyframe paths:** create world-space or player-relative paths, add/insert/
-  replace/reorder/retime keyframes, tune per-node spline tension and easing,
-  toggle looping and constant-speed (arc-length) playback, and scrub or play
-  back the timeline.
+  replace/reorder/retime keyframes (capturing pose, FoV, time of day and game
+  speed), tune per-node spline tension and easing, toggle looping and
+  constant-speed (arc-length) playback, scrub or play back the timeline, and
+  export/import paths as `.json` files or `vvcam1:…` share codes.
 - **Bindings:** native editor for keyboard/mouse and controller camera
   bindings, persisted in `data.sqlite`.
 
@@ -556,7 +557,7 @@ veyveytool agent pad rs ls-up 2 a            # virtual gamepad (Linux; reaches P
 veyveytool agent flag ds1 3 off              # DS1 event flag: clear Bell Gargoyles' kill to respawn them
 veyveytool agent item ds1 "Homeward Bone" 5  # DS1 item spawn by catalog name or id
 veyveytool agent overlay er test             # load in-game overlay and draw test pattern (also: status, clear, input, block, eject)
-veyveytool agent camera er on                # drive Elden Ring camera tool (move, turn, fov, node, play, save, ...)
+veyveytool agent camera er on                # drive Elden Ring camera tool (move, turn, fov, node, play, save, export, import, ...)
 "focus ds1\nwarp ds1 Firelink Shrine\nstate ds1" | veyveytool agent batch
 veyveytool agent serve ds1                   # stay attached for fast calls
 ```

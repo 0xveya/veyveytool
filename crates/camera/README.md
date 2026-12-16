@@ -19,9 +19,12 @@ tab UI). Depends on `veyveytool-controller` for normalized gamepad `Button`s.
 - **Paths (`CameraPath`, `Node`, `Frame`, `Mode`, `Playback`, `State`)**:
   keyframe timelines in `Mode::World` or `Mode::PlayerRelative` space.
   Evaluates centripetal Catmull-Rom position splines, unit-sphere quaternion
-  Hermite rotations, smoothstep FoV and wrapped 24-hour time-of-day tracks,
-  with per-node `tension`/`ease`, looping and optional arc-length
-  `constant_speed` playback.
+  Hermite rotations, smoothstep FoV, wrapped 24-hour time-of-day and game
+  speed tracks, with per-node `tension`/`ease`, looping and optional
+  arc-length `constant_speed` playback.
+- **Sharing (`SharedPath`)**: versioned JSON (`to_json`/`from_json`) and
+  deflated base64url share codes (`vvcam1:…`, `to_code`/`from_code`) with
+  format, version, game and payload-size validation.
 - **Input and config (`Input`, `Gamepad`, `Device`, `Bindings`, `Action`,
   `Chord`, `Settings`, `Config`, `Slot`)**: physical-key edge tracking and
   chord matching for keyboard/mouse and controller bindings, plus three quick
