@@ -13,6 +13,9 @@ since your build.
 - The Camera tab has a **Timeline**: play, stop and loop, one track per
   animated value, drag keys to retime them, and a graph editor where you
   drag keys and Bézier handles directly.
+- The 3D map shows the active camera path, its keys, what the selected key
+  frames and where the free camera is. Drag keys to move them (Shift for
+  height) and view the scene from a key or the camera.
 
 ### Changed
 - The Camera tab is reorganised: one **Time of day** slider with presets

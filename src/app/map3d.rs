@@ -2,6 +2,7 @@
 //! environment via `veyveytool_inspector::map3d` and renders it with
 //! `veyveytool_gpu::map::MapGpu` (instanced, frustum-culled, toggleable layers,
 //! Simplified vs Full-Res modes) on a dedicated background worker thread.
+mod camera_path;
 mod controls;
 mod navigation;
 mod selection;
@@ -21,7 +22,7 @@ use veyveytool_inspector::Title;
 use veyveytool_inspector::map3d::{
     MapDetail, MapInfo, MapLayers, MapScene, RegionKind, project_segment,
 };
-use veyveytool_inspector::model::{Camera, Vec3, View};
+use veyveytool_inspector::model::{Camera, Mat4, Vec3, View};
 
 const MAX_MAP_FRAME: [f32; 2] = [2560.0, 1600.0];
 /// Default height-slice step in meters (`[`/`]` and `{`/`}`).
@@ -296,6 +297,8 @@ pub(super) struct Map3dState {
     camera: Camera,
     camera_for: Option<(Title, String)>,
     drag: Option<(Point<Pixels>, MapDrag)>,
+    /// A camera-path key being moved in the map.
+    camera_drag: Option<camera_path::KeyDrag>,
     /// Active sticky Shift+Middle pan hold: `(last_cursor, last_edge_pan_tick)`.
     /// Stays in pan mode while Middle is held and glides continuously when the
     /// cursor is held near or past a viewport edge.
@@ -392,6 +395,7 @@ impl Default for Map3dState {
             camera: Camera::fit((Default::default(), Default::default())),
             camera_for: None,
             drag: None,
+            camera_drag: None,
             pan_hold: None,
             press: None,
             zoom_pivot: None,
@@ -483,6 +487,8 @@ pub(super) enum Map3dAction {
     JumpToPlayer(Game),
     OpenAt(Game, String, [f32; 3], Option<Map3dSelection>),
     PinNoteAtCamera(Game),
+    /// Look through a camera-path key, or the live free camera with `None`.
+    LookThrough(Option<usize>),
 }
 
 /// The viewport camera works in a Z-mirrored space (its view matrix flips Z so

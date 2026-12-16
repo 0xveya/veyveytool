@@ -73,6 +73,8 @@ pub struct Snapshot {
     pub playback: Playback,
     pub bindings: Bindings,
     pub markers: Vec<Marker>,
+    /// The player in camera space, for placing paths on maps.
+    pub player: Option<Transform>,
 }
 
 #[derive(Clone, Debug)]
@@ -179,6 +181,7 @@ impl Session {
             playback: self.tool.playback.clone(),
             bindings: self.tool.config.bindings.clone(),
             markers: self.backend.markers.clone(),
+            player: self.backend.player().ok().flatten(),
         }
     }
 

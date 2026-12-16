@@ -209,6 +209,8 @@ impl Desktop {
                 }
             }
         }
+        let camera_scene =
+            self.map3d_camera_scene(game, live_player_coords(&attached_player, map_bytes));
         let has_live_player = attached_player.is_some();
         let live_player: Option<[f32; 3]> = attached_player.as_ref().and_then(|p| {
             let target_map = map_bytes?;
@@ -696,6 +698,10 @@ impl Desktop {
             .on_mouse_up(
                 MouseButton::Left,
                 cx.listener(move |this, e: &MouseUpEvent, _, cx| {
+                    if this.map3d_camera_drop(cx) {
+                        cx.notify();
+                        return;
+                    }
                     let drag = this.maps.map3d.drag.take();
                     this.maps.map3d.pan_hold = None;
                     let press = this.maps.map3d.press.take();
@@ -747,6 +753,15 @@ impl Desktop {
                 }),
             )
             .on_mouse_move(cx.listener(move |this, e: &MouseMoveEvent, _, cx| {
+                if this.maps.map3d.camera_drag.is_some() {
+                    if e.pressed_button.is_none() {
+                        this.map3d_camera_drop(cx);
+                        cx.notify();
+                    } else if this.map3d_camera_drag_move(e.position) {
+                        cx.notify();
+                    }
+                    return;
+                }
                 if this.canvas_pan.is_some() || this.canvas_drag.is_some() {
                     this.maps.map3d.cancel_drag();
                     return;
@@ -1245,9 +1260,17 @@ impl Desktop {
                                 .into_any_element(),
                         );
                     }
+                    if let Some(scene) = &camera_scene {
+                        pins.extend(self.map3d_camera_layer(scene, vp, w, h, cx));
+                    }
                 }
                 pins
             })
+            .children(
+                camera_scene
+                    .as_ref()
+                    .and_then(|scene| self.map3d_camera_controls(scene, cx)),
+            )
             .child(self.map3d_viewport_toolbar(game, cx))
             .child(self.map3d_navigation_gizmo(game, has_live_player, cx))
             .children((cut_top.is_some() || cut_bottom.is_some()).then(|| {
@@ -1355,4 +1378,14 @@ impl Desktop {
             .children(picker_overlay)
             .into_any_element()
     }
+}
+
+/// The attached player's coordinates while they stand in the shown map.
+fn live_player_coords(
+    player: &Option<veyveytool_core::maps::tracking::PlayerPosition>,
+    map: Option<[u8; 4]>,
+) -> Option<[f32; 3]> {
+    let p = player.as_ref()?;
+    let target = map?;
+    (p.map == target || (p.map[0] == target[0] && p.map[1] == target[1])).then_some(p.coords)
 }
