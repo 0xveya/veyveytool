@@ -2,7 +2,7 @@ use super::*;
 
 impl State {
     /// Agent commands: `@state`, `@progress`, `@warp <target>`, `@flag <id> [on|off]`
-    /// and `@item <quantity> <name or id>`.
+    /// `@item <quantity> <name or id>` and `@overlay <action>`.
     async fn agent(&mut self, command: &crate::ipc::Command) -> Result<String> {
         let game: crate::maps::GameEdition = self.game.into();
         let value = match command.name.as_str() {
@@ -107,6 +107,14 @@ impl State {
                     .spawn()?;
                 serde_json::json!({ "spawned": item.name, "id": item.id, "quantity": quantity })
             }
+            #[cfg(feature = "overlay")]
+            "@overlay" => crate::overlay::agent(
+                self.game,
+                command.value.as_deref().unwrap_or("status"),
+                self.snapshot.player.map(|p| p.coords),
+            )?,
+            #[cfg(not(feature = "overlay"))]
+            "@overlay" => anyhow::bail!("This build has no in-game overlay (feature `overlay`)"),
             other => anyhow::bail!("Unknown agent command {other}"),
         };
         Ok(value.to_string())

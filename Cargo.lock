@@ -8570,6 +8570,7 @@ dependencies = [
  "veyveytool-hotkeys",
  "veyveytool-ipc",
  "veyveytool-map-macros",
+ "veyveytool-overlay-host",
  "veyveytool-storage",
  "veyveytool-workspaces",
  "windows-sys 0.61.2",

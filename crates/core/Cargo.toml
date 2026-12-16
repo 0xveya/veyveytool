@@ -9,6 +9,10 @@ license = "GPL-3.0-or-later"
 default = ["inspector"]
 # The boss/enemy inspector section (AI flowcharts, timelines, notes).
 inspector = []
+# `agent overlay`: load the in-game overlay DLL and draw test patterns.
+overlay = ["dep:veyveytool-overlay-host"]
+# Also build and embed the overlay DLL (needs a Windows Rust target).
+overlay-bundle = ["overlay", "veyveytool-overlay-host/bundle-dll"]
 
 [dependencies]
 bitflags = "2"
@@ -30,6 +34,7 @@ veyveytool-controller = { path = "../controller", features = ["listen"] }
 veyveytool-camera = { path = "../camera" }
 veyveytool-workspaces = { path = "../workspaces" }
 toml = "1"
+veyveytool-overlay-host = { path = "../overlay-host", optional = true }
 
 [dev-dependencies]
 tempfile = "3"

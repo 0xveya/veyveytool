@@ -80,6 +80,11 @@ pub enum Step {
     Pad {
         presses: Vec<crate::input::PadPress>,
     },
+    /// Draw inside the game through the overlay DLL (`test`, `status`, ...).
+    Overlay {
+        game: Game,
+        action: String,
+    },
     Sleep(Duration),
 }
 
@@ -101,6 +106,9 @@ Batch steps, one per line (# starts a comment):
   pad <button> [seconds] ...        virtual gamepad (Linux), e.g. pad rs ls-up 2 a
                                     (a b x y lb rb lt rt back start ls rs up down
                                     left right ls-up/down/left/right rs-…)
+  overlay <game> test [seconds] [camera ADDRESS [FOV]]
+                                    load the in-game overlay and draw a test pattern
+                                    (also: status, clear, input, block keyboard|mouse|all|off, eject)
   sleep <milliseconds>
 Games: ds1, ds2, ds3, bb, er. Quote arguments with spaces: warp ds1 \"Asylum Demon\"";
 
@@ -234,6 +242,17 @@ pub fn parse(line: &str) -> Result<Option<Step>> {
         },
         "pad" => Step::Pad {
             presses: crate::input::parse_pad(&words[1..])?,
+        },
+        "overlay" => Step::Overlay {
+            game: game()?,
+            action: {
+                let action = words.get(2).map_or("status", String::as_str);
+                ensure!(
+                    ["test", "status", "clear", "input", "block", "eject"].contains(&action),
+                    "overlay {action}: use test, status, clear, input, block or eject"
+                );
+                words[2..].join(" ")
+            },
         },
         "sleep" => Step::Sleep(Duration::from_millis(
             arg(1, "milliseconds")?.parse::<u64>()?.min(600_000),
@@ -462,6 +481,12 @@ impl Session {
             Step::Pad { presses } => {
                 crate::input::send_pad(presses)?;
                 json!({ "pressed": presses.len() })
+            }
+            Step::Overlay { game, action } => {
+                let action = if action.is_empty() { "status" } else { action };
+                // Proton runs injected code while the game window is in front.
+                let _ = focus(*game);
+                serde_json::from_str(&self.command(*game, "@overlay", Some(action.to_owned()))?)?
             }
             Step::Sleep(duration) => {
                 std::thread::sleep(*duration);
@@ -742,5 +767,24 @@ mod tests {
             })
         );
         assert!(parse("item ds1").is_err());
+    }
+
+    #[test]
+    fn overlay_steps_parse() {
+        assert_eq!(
+            parse("overlay ds1 test 30").unwrap(),
+            Some(Step::Overlay {
+                game: Game::DarkSouls1,
+                action: "test 30".into()
+            })
+        );
+        assert_eq!(
+            parse("overlay er").unwrap(),
+            Some(Step::Overlay {
+                game: Game::EldenRing,
+                action: "".into()
+            })
+        );
+        assert!(parse("overlay ds1 explode").is_err());
     }
 }

@@ -4,6 +4,14 @@ What changed, newest first. veyveytool uses [ZeroVer](https://0ver.org):
 versions stay `0.MINOR.PATCH`. Settings → Updates lists the individual commits
 since your build.
 
+## Unreleased
+
+### Added
+- veyveytool can now draw inside the game (lines, shapes, markers and text
+  in the world and on screen) through a small overlay it loads into the
+  game. `veyveytool agent overlay <game> test` shows a test pattern; the
+  camera tool will use it for keyframe markers and paths.
+
 ## 0.2.34 — 2026-12-16
 
 ### Added

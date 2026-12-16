@@ -19,6 +19,8 @@ pub mod input;
 pub mod ipc;
 pub mod library;
 pub mod maps;
+#[cfg(feature = "overlay")]
+pub mod overlay;
 pub mod presets;
 pub mod route;
 pub mod target;

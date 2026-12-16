@@ -53,6 +53,7 @@ cargo check --locked --no-default-features --features inspector,unpacker
 cargo check --locked --no-default-features --features inspector,unpacker,oodle
 cargo check --locked --no-default-features --features viewer3d
 cargo check --locked --no-default-features --features viewer3d,unpacker,oodle
+cargo check --locked --no-default-features --features overlay
 cargo check --locked
 """
 
