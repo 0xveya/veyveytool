@@ -1,0 +1,130 @@
+use super::*;
+
+impl Desktop {
+    pub(super) fn shortcut_groups(&self) -> Vec<(&'static str, Vec<(String, String)>)> {
+        let mut groups: Vec<_> = [
+            (
+                "Navigation",
+                vec![
+                    ("Command palette", "Ctrl+K"),
+                    ("Collapse / expand sidebar", "Ctrl+B"),
+                    ("Back / forward", "Ctrl+O / Ctrl+I"),
+                    ("Search jump history", "Ctrl+Shift+K"),
+                    ("Return from Settings", "Esc"),
+                    ("Theme picker", "F12"),
+                ],
+            ),
+            (
+                "Practice",
+                vec![
+                    ("Find in feature", "Ctrl+F or /"),
+                    ("Pinned features", "Ctrl+1–9"),
+                    ("Practice tabs", "Alt+Shift+1–9"),
+                    ("Previous / next section", "Ctrl+PgUp / PgDn"),
+                    ("Feature tabs", "Ctrl+Tab"),
+                    ("Next / previous pane", "Ctrl+F6 / Ctrl+Shift+F6"),
+                    ("Browser panes", "F6"),
+                    ("Pop out / dock pane", "Ctrl+Shift+O"),
+                    ("Fullscreen pane (under the pointer)", "Ctrl+Space"),
+                    ("Cancel dragging", "Esc"),
+                    ("Help", "F1"),
+                ],
+            ),
+        ]
+        .into_iter()
+        .map(|(heading, shortcuts)| {
+            (
+                heading,
+                shortcuts
+                    .into_iter()
+                    .map(|(label, shortcut)| (label.to_owned(), shortcut.to_owned()))
+                    .collect::<Vec<_>>(),
+            )
+        })
+        .collect();
+        for tab in [Tab::Home, Tab::Practice, Tab::Settings] {
+            if let Some(shortcut) = self.bindings.for_tab(tab) {
+                groups[0].1.push((tab.label().into(), shortcut.to_string()));
+            }
+        }
+        groups
+    }
+
+    pub(super) fn help_view(&self, window: &Window) -> AnyElement {
+        let wide = f32::from(window.viewport_size().width) >= 1000.;
+        let mut columns = div()
+            .flex()
+            .w_full()
+            .max_w(px(1800.))
+            .gap_4()
+            .p_4()
+            .when(!wide, |style| style.flex_col());
+        // Plain sections, no card outlines.
+        for (heading, shortcuts) in self.shortcut_groups() {
+            let mut group = column()
+                .flex_1()
+                .min_w_0()
+                .gap_1()
+                .child(card_title(heading).pb_1());
+            for (description, shortcut) in shortcuts {
+                group = group.child(
+                    row()
+                        .min_h(px(28.))
+                        .gap_4()
+                        .child(label(description).flex_1())
+                        .child(kbd(shortcut)),
+                );
+            }
+            columns = columns.child(group);
+        }
+        div()
+            .id("help-scroll")
+            .flex_1()
+            .min_h_0()
+            .overflow_y_scroll()
+            .child(columns)
+            .into_any_element()
+    }
+
+    pub(super) fn diagnostics_view(&self) -> AnyElement {
+        let line = |name: &str, value: String| {
+            row()
+                .min_h(px(28.))
+                .gap_4()
+                .child(muted(name.to_owned()).w(px(140.)).flex_shrink_0())
+                .child(label(value))
+        };
+        let mut process = column().gap_1().child(card_title("Process").pb_1());
+        if self.snapshot.connection.is_some() {
+            for (name, value) in &self.snapshot.diagnostics {
+                process = process.child(line(name, value.clone()));
+            }
+        } else {
+            process = process.child(muted("Not attached"));
+        }
+        let build = super::super::updates::provenance();
+        let build = column()
+            .gap_1()
+            .child(card_title("Build").pb_1())
+            .child(line(
+                "Commit",
+                if build.dirty {
+                    format!("{} · with local changes", build.short())
+                } else {
+                    build.short().to_owned()
+                },
+            ))
+            .child(line("Version", env!("CARGO_PKG_VERSION").to_owned()))
+            .child(line("Branch", build.branch.clone()))
+            .child(line("Remote", build.remote.clone()));
+        column()
+            .flex_1()
+            .min_h_0()
+            .max_w(px(720.))
+            .gap_6()
+            .p_1()
+            .child(process)
+            .child(build)
+            .into_any_element()
+    }
+}

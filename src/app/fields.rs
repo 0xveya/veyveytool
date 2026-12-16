@@ -1,0 +1,294 @@
+use super::*;
+
+impl Desktop {
+    pub(super) fn field_key(
+        &self,
+        context: FeatureContext,
+        field: Field,
+        window: &Window,
+    ) -> String {
+        format!(
+            "{:?}-{:?}-{:?}-{:?}",
+            context.game,
+            context.section,
+            field,
+            window.window_handle().window_id()
+        )
+    }
+
+    pub(super) fn input(
+        &mut self,
+        context: FeatureContext,
+        field: Field,
+        value: String,
+        placeholder: &'static str,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Input {
+        let key = self.field_key(context, field, window);
+        if !self.inputs.contains_key(&key) {
+            let state = cx.new(|cx| {
+                let mut state = InputState::new(window, cx).placeholder(placeholder);
+                state.set_value(value.clone(), window, cx);
+                state
+            });
+            let subscription =
+                cx.subscribe_in(&state, window, move |this, state, event, window, cx| {
+                    match event {
+                        InputEvent::Change => {
+                            this.edit(context, field, state.read(cx).value().to_string());
+                            if matches!(field, Field::WorkspaceName(_)) {
+                                this.schedule_custom_save(cx);
+                            }
+                        }
+                        InputEvent::PressEnter { .. } => match field {
+                            Field::Palette => {
+                                if let Some(palette) = &this.palette {
+                                    this.action(Action::PaletteRun(palette.selected), window, cx);
+                                }
+                            }
+                            Field::Filter if context.section == Section::Map => {
+                                this.select_first_map_match(context.game, window, cx);
+                            }
+                            Field::Control(index) => {
+                                this.action(Action::Control(context, index, false), window, cx)
+                            }
+                            Field::Hotkey => this.action(Action::ConfirmHotkey(false), window, cx),
+                            Field::ActName => this.action(Action::ConfirmAct, window, cx),
+                            Field::PresetName => {
+                                this.action(Action::ConfirmPreset(context), window, cx)
+                            }
+                            Field::ImagePath(id) => {
+                                this.action(Action::ConfirmImage(id), window, cx)
+                            }
+                            _ => {}
+                        },
+                        InputEvent::Focus => {
+                            if matches!(
+                                field,
+                                Field::Control(_)
+                                    | Field::Quantity
+                                    | Field::Upgrade
+                                    | Field::EventId
+                                    | Field::HotkeyValue(_)
+                            ) && state.read(cx).value().parse::<f64>().is_ok()
+                            {
+                                let state = state.clone();
+                                cx.defer_in(window, move |_, window, cx| {
+                                    state.update(cx, |state, cx| state.select_all(window, cx));
+                                });
+                            }
+                            if let Field::Control(index) = field {
+                                this.workspace.ensure(context).focused_field = Some(index);
+                                if this.context() == context {
+                                    this.workspace.history[this.workspace.cursor].focused_field =
+                                        Some(index);
+                                }
+                            }
+                        }
+                        _ => {}
+                    }
+                    cx.notify();
+                });
+            self.inputs.insert(
+                key.clone(),
+                InputEntry {
+                    state,
+                    placeholder: placeholder.into(),
+                    _subscription: subscription,
+                },
+            );
+        }
+        let state = &self.inputs[&key].state;
+        if state.read(cx).value().as_ref() != value {
+            state.update(cx, |state, cx| state.set_value(value, window, cx));
+        }
+        Input::new(state)
+    }
+
+    pub(super) fn focus_field(
+        &mut self,
+        field: Field,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let context = self.context();
+        let value = match field {
+            Field::ActName => self
+                .act_edit
+                .as_ref()
+                .map(|(_, _, value)| value.clone())
+                .unwrap_or_default(),
+            Field::Hotkey => self
+                .hotkey_edit
+                .as_ref()
+                .map(|(_, value, _)| value.clone())
+                .unwrap_or_default(),
+            Field::Palette => self
+                .palette
+                .as_ref()
+                .map(|p| p.query.clone())
+                .unwrap_or_default(),
+            Field::Control(index) => self
+                .workspace
+                .feature()
+                .inputs
+                .get(index)
+                .cloned()
+                .unwrap_or_default(),
+            Field::PresetName => self.preset_name.clone().unwrap_or_default(),
+            Field::ImagePath(_) => self
+                .image_edit
+                .as_ref()
+                .map(|(_, path)| path.clone())
+                .unwrap_or_default(),
+            Field::WorkspaceName(id) => self
+                .custom
+                .get(id)
+                .map(|w| w.name.clone())
+                .unwrap_or_default(),
+            Field::HotkeyValue(index) => self
+                .hotkeys
+                .entries
+                .get(index)
+                .and_then(|h| h.value.clone())
+                .unwrap_or_default(),
+            _ => self.workspace.feature().filter.clone(),
+        };
+        let placeholder = match field {
+            Field::ActName => "Act name (empty to reset)",
+            Field::PresetName => "Layout name",
+            Field::ImagePath(_) => "Path to a PNG, JPG, GIF or SVG",
+            Field::WorkspaceName(_) => "Workspace name",
+            Field::HotkeyValue(_) => "Value",
+            Field::Hotkey => "Ctrl+Alt+F1 (empty to unbind)",
+            Field::Palette => "Search features, games, commands…",
+            Field::Control(_) => "Value",
+            _ => "Search",
+        };
+        let _ = self.input(context, field, value, placeholder, window, cx);
+        let key = self.field_key(context, field, window);
+        self.inputs[&key].state.update(cx, |state, cx| {
+            state.focus(window, cx);
+            state.select_all(window, cx);
+        });
+    }
+
+    pub(super) fn edit(&mut self, context: FeatureContext, field: Field, value: String) {
+        if matches!(field, Field::ActName) {
+            if let Some((_, _, draft)) = &mut self.act_edit {
+                *draft = value;
+            }
+            return;
+        }
+        if matches!(field, Field::Hotkey) {
+            if let Some((_, draft, conflict)) = &mut self.hotkey_edit {
+                *draft = value;
+                *conflict = false;
+            }
+            return;
+        }
+        match field {
+            Field::PresetName => {
+                if let Some(draft) = &mut self.preset_name {
+                    *draft = value;
+                }
+                return;
+            }
+            Field::ImagePath(_) => {
+                if let Some((_, draft)) = &mut self.image_edit {
+                    *draft = value;
+                }
+                return;
+            }
+            Field::WorkspaceName(id) => {
+                if let Some(workspace) = self.custom.get_mut(id) {
+                    workspace.name = value.chars().take(60).collect();
+                }
+                return;
+            }
+            Field::ScopeName | Field::ScopeRun | Field::ScopeCategory | Field::ScopeTags => {
+                if let Some(edit) = &mut self.scope_edit {
+                    match field {
+                        Field::ScopeName => edit.name = value,
+                        Field::ScopeRun => edit.run = value,
+                        Field::ScopeCategory => edit.category = value,
+                        _ => edit.tags = value,
+                    }
+                }
+                return;
+            }
+            Field::HotkeyValue(index) => {
+                if let Some(hotkey) = self.hotkeys.entries.get_mut(index) {
+                    hotkey.value = (!value.trim().is_empty()).then(|| value.trim().into());
+                }
+                if let Err(error) = self.hotkeys.save() {
+                    self.set_status(format!("Save hotkeys: {error:#}"), true);
+                }
+                return;
+            }
+            _ => {}
+        }
+        if matches!(field, Field::Palette) {
+            if let Some(palette) = &mut self.palette {
+                palette.query = value;
+                palette.selected = 0;
+                palette.first_visible = 0;
+                if let Some(scroll) = self.scrolls.get("palette") {
+                    scroll.set_offset(point(px(0.), px(0.)));
+                }
+                palette.pick();
+                palette.matched = if palette.only_items {
+                    Vec::new()
+                } else if palette.history {
+                    self.workspace
+                        .history
+                        .iter()
+                        .enumerate()
+                        .filter(|(_, l)| search::fuzzy_matches(&l.label(), &palette.query))
+                        .map(|(i, _)| i)
+                        .rev()
+                        .collect()
+                } else {
+                    palette.index.search(&palette.query)
+                };
+            }
+            return;
+        }
+        let feature = self.workspace.ensure(context);
+        match field {
+            Field::Filter => {
+                feature.filter = value;
+                feature.refilter();
+                if let Some(scroll) = self.lists.get(&format!("{context:?}")) {
+                    scroll.scroll_to_item(0, ScrollStrategy::Top);
+                }
+            }
+            Field::Control(index) => {
+                if let Some(input) = feature.inputs.get_mut(index) {
+                    *input = value;
+                }
+            }
+            Field::EventId => feature.event_id = value,
+            Field::Quantity => feature.quantity = value,
+            Field::Upgrade => feature.upgrade = value,
+            _ => {}
+        }
+    }
+
+    pub(super) fn event_action(&mut self, context: FeatureContext, value: Option<bool>) {
+        match self
+            .workspace
+            .ensure(context)
+            .event_id
+            .trim()
+            .parse::<u32>()
+        {
+            Ok(id) => self.request(Request::Ds1Practice(match value {
+                Some(state) => veyveytool_core::ds1_practice::Action::WriteEvent(id, state),
+                None => veyveytool_core::ds1_practice::Action::ReadEvent(id),
+            })),
+            Err(error) => self.set_status(format!("Invalid event flag ID: {error}"), true),
+        }
+    }
+}

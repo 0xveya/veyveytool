@@ -1,0 +1,585 @@
+use super::*;
+
+impl Desktop {
+    pub(super) fn practice_view(
+        &mut self,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let context = self.context();
+        let compact =
+            window.viewport_size().width < px(900.) || window.viewport_size().height < px(600.);
+        let mut tabs = row().gap_1().flex_shrink_0();
+        for section in Section::ALL
+            .into_iter()
+            .filter(|s| s.available(context.game))
+        {
+            if section == Section::AttachOptions {
+                tabs = tabs.child(div().w(px(1.)).h(px(18.)).mx_1().bg(rgb(BORDER)));
+            }
+            tabs = tabs.child(
+                self.button(
+                    format!("tab-{section:?}"),
+                    if self.modifiers.alt && self.modifiers.shift {
+                        format!(
+                            "{}  {}",
+                            section.label(),
+                            veyveytool_core::keybind::feature(section)
+                        )
+                    } else {
+                        section.label().into()
+                    },
+                    Action::Go(Destination::Feature(section)),
+                    true,
+                    cx,
+                )
+                .ghost()
+                .selected(section == context.section),
+            );
+        }
+        let attached = self.snapshot.connection.is_some();
+        let (status, status_color) = if attached {
+            if context.game == Game::DarkSouls1 && !self.snapshot.ds1_ready {
+                ("Loading", 0xe0b25c)
+            } else {
+                ("Attached", 0x5cc98a)
+            }
+        } else {
+            ("Not attached", 0x6b6873)
+        };
+        let connection = row()
+            .flex_shrink_0()
+            .gap_2()
+            .child(
+                div()
+                    .w(px(if compact { 168. } else { 208. }))
+                    .flex_shrink_0()
+                    .child(self.game_picker(cx)),
+            )
+            .child(
+                row()
+                    .flex_shrink_0()
+                    .gap_2()
+                    .px_1()
+                    .child(div().size(px(8.)).rounded_full().bg(rgb(status_color)))
+                    .child(muted(status))
+                    .when(self.mock.is_some() && attached, |s| {
+                        s.child(muted("Mock").text_size(px(11.)))
+                    }),
+            )
+            .child(
+                self.button(
+                    "practice-scan",
+                    if attached { "Detach" } else { "Attach" },
+                    if attached {
+                        Action::Detach
+                    } else {
+                        Action::Scan
+                    },
+                    self.pending.is_none(),
+                    cx,
+                )
+                .when(!attached, |s| s.icon(icon("refresh")))
+                .accessibility_label(if attached { "Detach" } else { "Attach" }),
+            );
+        // Narrow windows give the tab strip the whole header and move the
+        // connection controls down into the toolbar.
+        let (header_connection, toolbar_connection) = if compact {
+            (None, Some(connection))
+        } else {
+            (Some(connection), None)
+        };
+        let header = page_header()
+            .gap_2()
+            .child(
+                div()
+                    .relative()
+                    .flex_1()
+                    .min_w_0()
+                    .h_full()
+                    .child(
+                        div()
+                            .id("practice-tabs")
+                            .size_full()
+                            .flex()
+                            .items_center()
+                            .overflow_x_scroll()
+                            .child(tabs.pr_6()),
+                    )
+                    // Fade the trailing edge so clipped tabs read as scrollable.
+                    .child(div().absolute().top_0().right_0().h_full().w(px(28.)).bg(
+                        linear_gradient(
+                            90.,
+                            linear_color_stop(rgba(BG << 8), 0.),
+                            linear_color_stop(rgb(BG), 1.),
+                        ),
+                    )),
+            )
+            .when(compact, |header| {
+                use gpui::component::menu::DropdownMenu as _;
+                let desktop = cx.entity();
+                header.child(
+                    Button::new("practice-more")
+                        .ghost()
+                        .label("More")
+                        .dropdown_caret(true)
+                        .dropdown_menu(move |mut menu, _, _| {
+                            for section in Section::ALL
+                                .into_iter()
+                                .filter(|s| s.available(context.game))
+                            {
+                                menu = menu.item(
+                                    Self::menu_action(
+                                        &desktop,
+                                        section.label(),
+                                        Action::Go(Destination::Feature(section)),
+                                    )
+                                    .checked(section == context.section),
+                                );
+                            }
+                            menu
+                        }),
+                )
+            })
+            .children(header_connection);
+        let mut page = column()
+            .flex_1()
+            .min_h_0()
+            .gap_3()
+            .p_4()
+            .when(compact, |s| s.gap_2().p_3());
+        if self.snapshot.scanned && !attached {
+            page = page.child(self.attach_feedback(cx));
+        }
+        let search = div()
+            .w(px(SEARCH_WIDTH))
+            .flex_shrink_1()
+            .min_w(px(140.))
+            .child(
+                self.input(
+                    context,
+                    Field::Filter,
+                    self.workspace.feature().filter.clone(),
+                    "Search",
+                    window,
+                    cx,
+                )
+                .prefix(icon("search").text_color(rgb(MUTED))),
+            );
+        let mut toolbar = row().flex_shrink_0().flex_wrap().gap_2();
+        let segment = |this: &Self, id: &'static str, text: &str, action: Action, on: bool| {
+            this.button(id, text.to_owned(), action, true, cx)
+                .ghost()
+                .selected(on)
+        };
+        let has_layout = match context.section {
+            Section::Travel | Section::Items => {
+                let library = self.workspace.feature().library;
+                let (a, b, a_label, b_label) = if context.section == Section::Travel {
+                    (
+                        Library::Checkpoints,
+                        Library::Bosses,
+                        library::checkpoint_label(context.game),
+                        "Bosses",
+                    )
+                } else {
+                    (Library::Items, Library::Categories, "Items", "Categories")
+                };
+                toolbar = toolbar.child(search).child(
+                    row()
+                        .gap_1()
+                        .child(segment(
+                            self,
+                            "library-a",
+                            a_label,
+                            Action::Library(context, a),
+                            library == a,
+                        ))
+                        .child(segment(
+                            self,
+                            "library-b",
+                            b_label,
+                            Action::Library(context, b),
+                            library == b,
+                        )),
+                );
+                true
+            }
+            Section::Events => {
+                let log = self.workspace.feature().show_event_log;
+                toolbar = toolbar.child(search).child(
+                    row()
+                        .gap_1()
+                        .child(segment(
+                            self,
+                            "event-flags",
+                            "Flags",
+                            Action::ShowLog(false),
+                            !log,
+                        ))
+                        .child(segment(
+                            self,
+                            "event-log",
+                            "Event log",
+                            Action::ShowLog(true),
+                            log,
+                        )),
+                );
+                !log
+            }
+            Section::Map => {
+                let game = context.game;
+                let map_toolbar = self.map_toolbar(game, cx);
+                toolbar = toolbar.child(search).child(map_toolbar);
+                true
+            }
+            Section::Diagnostics | Section::Help => false,
+            _ => {
+                toolbar = toolbar.child(search);
+                true
+            }
+        };
+        let pinned = self.pins.contains(context.section);
+        toolbar = toolbar
+            .child(div().flex_1())
+            .children(toolbar_connection)
+            .child(
+                self.icon_button(
+                    "pin-current",
+                    "pin",
+                    if pinned {
+                        "Unpin from sidebar"
+                    } else {
+                        "Pin to sidebar"
+                    },
+                    Action::Pin(PinEdit::Toggle(context.section)),
+                    true,
+                    cx,
+                )
+                .when(pinned, |s| {
+                    s.icon(icon("pin").text_color(rgb(self.appearance.accent())))
+                }),
+            )
+            .when(has_layout, |s| s.child(self.layouts_menu(context, cx)));
+        if has_layout && self.preset_name.is_some() {
+            let draft = self.preset_name.clone().unwrap_or_default();
+            toolbar = toolbar.child(
+                row()
+                    .w_full()
+                    .gap_2()
+                    .child(muted("Save layout as"))
+                    .child(
+                        div().w(px(220.)).child(
+                            self.input(
+                                context,
+                                Field::PresetName,
+                                draft,
+                                "Layout name",
+                                window,
+                                cx,
+                            )
+                            .small(),
+                        ),
+                    )
+                    .child(
+                        self.button(
+                            "preset-save",
+                            "Save",
+                            Action::ConfirmPreset(context),
+                            true,
+                            cx,
+                        )
+                        .small()
+                        .primary(),
+                    )
+                    .child(
+                        self.button("preset-cancel", "Cancel", Action::CancelPreset, true, cx)
+                            .small()
+                            .ghost(),
+                    ),
+            );
+        }
+        page = page.child(toolbar);
+        if let Some(target) = self
+            .scope_edit
+            .as_ref()
+            .map(|e| e.target)
+            .filter(|t| matches!(t, super::super::map::ScopeTarget::MapInstance(_)))
+            && context.section == Section::Map
+            && let Some(editor) = self.scope_editor(target, window, cx)
+        {
+            page = page.child(editor);
+        }
+        let body = match context.section {
+            Section::Help => self.help_view(window),
+            Section::Diagnostics => self.diagnostics_view(),
+            Section::Events if self.workspace.feature().show_event_log => self.events_view(cx),
+            _ => self.layout_view(context, window, cx),
+        };
+        column()
+            .flex_1()
+            .min_h_0()
+            .child(header)
+            .child(page.child(body))
+            .into_any_element()
+    }
+
+    pub(super) fn custom_view(
+        &mut self,
+        id: u64,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let Some(workspace) = self.custom.get(id).cloned() else {
+            return div().into_any_element();
+        };
+        let desktop = cx.entity();
+        let icon_menu = {
+            let desktop = desktop.clone();
+            let has_image = workspace.image.is_some();
+            Button::new("custom-icon")
+                .ghost()
+                .accessibility_label("Workspace icon")
+                .tooltip("Change icon")
+                .child(workspace_icon(&workspace))
+                .dropdown_menu(move |mut menu, _, _| {
+                    for glyph in WORKSPACE_GLYPHS {
+                        menu = menu.item(
+                            Desktop::menu_action(
+                                &desktop,
+                                glyph_label(glyph),
+                                Action::SetGlyph(id, glyph),
+                            )
+                            .icon(icon(glyph)),
+                        );
+                    }
+                    menu = menu
+                        .separator()
+                        .item(
+                            Desktop::menu_action(&desktop, "Paste image", Action::PasteImage(id))
+                                .icon(icon("paste")),
+                        )
+                        .item(
+                            Desktop::menu_action(
+                                &desktop,
+                                "Use an image file…",
+                                Action::EditImage(id),
+                            )
+                            .icon(icon("image")),
+                        );
+                    if has_image {
+                        menu = menu.item(Desktop::menu_action(
+                            &desktop,
+                            "Remove image",
+                            Action::ClearImage(id),
+                        ));
+                    }
+                    menu
+                })
+        };
+        let add_pane = self
+            .button("custom-add", "Add pane", Action::PanePicker(id), true, cx)
+            .icon(icon("add"))
+            .tooltip("Fuzzy-search and add a pane to this workspace");
+        let confirming = self.confirm_delete == Some(id);
+        let header = page_header()
+            .gap_2()
+            .child(icon_menu)
+            .child(
+                div().w(px(260.)).child(
+                    self.input(
+                        self.context(),
+                        Field::WorkspaceName(id),
+                        workspace.name.clone(),
+                        "Workspace name",
+                        window,
+                        cx,
+                    )
+                    .appearance(false),
+                ),
+            )
+            .child({
+                let scope = workspace.scope();
+                let text = scope.label();
+                self.button(
+                    "custom-scope",
+                    if text.is_empty() {
+                        "Add run or tags".to_string()
+                    } else {
+                        text
+                    },
+                    Action::EditScope(super::super::map::ScopeTarget::Workspace(id)),
+                    true,
+                    cx,
+                )
+                .ghost()
+                .small()
+                .when(scope.multi_game(), |b| {
+                    b.icon(icon("dashboard").size(px(14.)))
+                })
+                .tooltip("Which run, category and tags this workspace belongs to")
+            })
+            .child({
+                let desktop = desktop.clone();
+                Button::new("custom-game")
+                    .ghost()
+                    .small()
+                    .label(
+                        workspace
+                            .game()
+                            .map(|g| veyveytool_core::custom::game_label(g).to_string())
+                            .unwrap_or_else(|| "Any game".into()),
+                    )
+                    .dropdown_caret(true)
+                    .tooltip("Which game this workspace appears for")
+                    .dropdown_menu(move |mut menu, _, _| {
+                        menu = menu.item(Desktop::menu_action(
+                            &desktop,
+                            "Any game",
+                            Action::SetWorkspaceGame(id, None),
+                        ));
+                        for game in veyveytool_core::custom::GAMES {
+                            menu = menu.item(Desktop::menu_action(
+                                &desktop,
+                                game.to_string(),
+                                Action::SetWorkspaceGame(id, Some(game)),
+                            ));
+                        }
+                        menu
+                    })
+            })
+            .child(div().flex_1())
+            .child({
+                let desktop = desktop.clone();
+                let canvas = workspace.canvas.enabled;
+                let zoom = workspace.canvas.zoom;
+                Button::new("custom-arrangement")
+                    .ghost()
+                    .small()
+                    .label(if canvas {
+                        format!("Canvas · {:.0}%", zoom * 100.)
+                    } else {
+                        "Tiled".to_string()
+                    })
+                    .dropdown_caret(true)
+                    .tooltip("Arrange panes as tiles or as a scrollable, zoomable canvas")
+                    .dropdown_menu_with_anchor(Anchor::TopRight, move |mut menu, _, _| {
+                        menu = menu
+                            .item(
+                                Desktop::menu_action(
+                                    &desktop,
+                                    "Tiled",
+                                    Action::CanvasMode(id, false),
+                                )
+                                .checked(!canvas),
+                            )
+                            .item(
+                                Desktop::menu_action(
+                                    &desktop,
+                                    "Canvas",
+                                    Action::CanvasMode(id, true),
+                                )
+                                .checked(canvas),
+                            );
+                        if canvas {
+                            menu = menu
+                                .separator()
+                                .item(Desktop::menu_action(
+                                    &desktop,
+                                    "Zoom in",
+                                    Action::CanvasZoom(id, 1.25),
+                                ))
+                                .item(Desktop::menu_action(
+                                    &desktop,
+                                    "Zoom out",
+                                    Action::CanvasZoom(id, 0.8),
+                                ))
+                                .item(Desktop::menu_action(
+                                    &desktop,
+                                    "Overview",
+                                    Action::CanvasZoom(id, 0.4 / zoom),
+                                ))
+                                .item(Desktop::menu_action(
+                                    &desktop,
+                                    "Actual size",
+                                    Action::CanvasZoom(id, 0.),
+                                ));
+                        }
+                        menu.min_w(px(260.))
+                    })
+            })
+            .child(add_pane)
+            .child(self.icon_button(
+                "custom-share",
+                "copy",
+                "Copy share code (paste it in Discord)",
+                Action::ExportCustom(id),
+                true,
+                cx,
+            ))
+            .child(
+                self.icon_button(
+                    "custom-delete",
+                    "delete",
+                    if confirming {
+                        "Click again to delete"
+                    } else {
+                        "Delete workspace"
+                    },
+                    Action::DeleteCustom(id),
+                    true,
+                    cx,
+                )
+                .when(confirming, |s| s.danger()),
+            );
+        let mut page = column().flex_1().min_h_0().gap_3().p_4();
+        if let Some((_, path)) = self.image_edit.clone().filter(|(edit, _)| *edit == id) {
+            page = page.child(
+                row()
+                    .gap_2()
+                    .child(muted("Icon image"))
+                    .child(
+                        div().w(px(420.)).child(
+                            self.input(
+                                self.context(),
+                                Field::ImagePath(id),
+                                path,
+                                "Path to a PNG, JPG, GIF or SVG",
+                                window,
+                                cx,
+                            )
+                            .small(),
+                        ),
+                    )
+                    .child(
+                        self.button(
+                            "image-save",
+                            "Use image",
+                            Action::ConfirmImage(id),
+                            true,
+                            cx,
+                        )
+                        .small()
+                        .primary(),
+                    )
+                    .child(
+                        self.button("image-cancel", "Cancel", Action::OpenCustom(id), true, cx)
+                            .small()
+                            .ghost(),
+                    ),
+            );
+        }
+        if let Some(editor) =
+            self.scope_editor(super::super::map::ScopeTarget::Workspace(id), window, cx)
+        {
+            page = page.child(editor);
+        }
+        page = page.child(self.custom_layout_view(id, window, cx));
+        column()
+            .flex_1()
+            .min_h_0()
+            .child(header)
+            .child(page)
+            .into_any_element()
+    }
+}

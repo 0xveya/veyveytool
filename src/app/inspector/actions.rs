@@ -1,0 +1,566 @@
+use super::*;
+
+impl Desktop {
+    pub(in crate::app) fn inspector_action(
+        &mut self,
+        action: InspectorAction,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        use InspectorAction as A;
+        let title = self.inspector_title(self.context());
+        match action {
+            A::Select(title, chr) => self.select_enemy(title, chr, cx),
+            A::TogglePin(title, key) => {
+                let entry = self.inspector.pinned.entry(title).or_default();
+                let now_pinned = if entry.contains(&key) {
+                    entry.remove(&key);
+                    false
+                } else {
+                    entry.insert(key.clone());
+                    true
+                };
+                let game_id = title.short().to_owned();
+                cx.spawn(async move |_, cx| {
+                    let _ = cx
+                        .background_executor()
+                        .spawn(async move {
+                            if let Ok(storage) = veyveytool_storage::global() {
+                                let _ = storage.set_pinned_entity(&game_id, &key, now_pinned);
+                            }
+                        })
+                        .await;
+                })
+                .detach();
+            }
+            A::BossesOnly(on) => self.inspector.bosses_only = on,
+            A::Script(index) => {
+                self.inspector.script = index;
+                self.inspector.function = None;
+            }
+            A::Function(index) => {
+                self.inspector.function = Some(index);
+                if matches!(self.inspector.ai_mode, AiMode::Fight | AiMode::Tree) {
+                    self.inspector.ai_mode = AiMode::Flow;
+                }
+            }
+            A::AiMode(mode) => self.inspector.ai_mode = mode,
+            A::Label(edit) => self.label_edit(edit, window, cx),
+            A::CopyLua(key, original) => {
+                if let Some(document) = self.inspector.lua.get(&key) {
+                    cx.write_to_clipboard(ClipboardItem::new_string(if original {
+                        document.original_text().to_string()
+                    } else {
+                        document.text.to_string()
+                    }));
+                    self.set_status("Copied the reconstructed Lua script".into(), false);
+                }
+            }
+            A::SaveLua(key, battle, original) => {
+                if let Some(document) = self.inspector.lua.get(&key) {
+                    let text = if original {
+                        document.original_text().to_string()
+                    } else {
+                        document.text.to_string()
+                    };
+                    self.set_status("Saving Lua…".into(), false);
+                    cx.spawn(async move |this, cx| {
+                        let result = cx
+                            .background_executor()
+                            .spawn(async move {
+                                let home = std::env::var_os("HOME")
+                                    .or_else(|| std::env::var_os("USERPROFILE"))
+                                    .ok_or_else(|| {
+                                        anyhow::anyhow!("Home directory is unavailable")
+                                    })?;
+                                crate::tools::save_lua(
+                                    &std::path::PathBuf::from(home).join("Downloads"),
+                                    battle,
+                                    &text,
+                                )
+                            })
+                            .await;
+                        let _ = this.update(cx, |this, cx| {
+                            match result {
+                                Ok(path) => this
+                                    .set_status(format!("Saved Lua to {}", path.display()), false),
+                                Err(error) => this.set_status(format!("Save Lua: {error:#}"), true),
+                            }
+                            cx.notify();
+                        });
+                    })
+                    .detach();
+                }
+            }
+            A::FitGraph(key) => {
+                if let Some(view) = self.inspector.graph_views.get_mut(&key) {
+                    view.fit();
+                }
+            }
+            A::ExpandNode(key, node) => {
+                if let Some(geometry) = self.inspector.flow_geometry.get_mut(&key) {
+                    *geometry = Arc::new(geometry.toggle(node, cx));
+                }
+            }
+            A::PlayAct(act) => {
+                if let Some(title) = title
+                    && let Some(data) = self.current(title)
+                {
+                    let script = self
+                        .inspector
+                        .script
+                        .min(data.scripts.len().saturating_sub(1));
+                    if !data.scripts.is_empty() {
+                        let chain = self
+                            .fight_for(title, &data, script)
+                            .plan(act, &self.situation())
+                            .first()
+                            .map(|outcome| {
+                                outcome
+                                    .steps
+                                    .iter()
+                                    .filter_map(veyveytool_inspector::fight::Step::animation)
+                                    .map(u64::from)
+                                    .collect()
+                            })
+                            .unwrap_or_default();
+                        self.inspector_action(A::PlaySequence(chain), window, cx);
+                    }
+                }
+            }
+            A::PlaySequence(list) => {
+                let mut list: std::collections::VecDeque<u64> = list.into();
+                if let Some(first) = list.pop_front() {
+                    self.inspector.animation = Some(first);
+                    self.inspector.playhead = 0.;
+                    self.inspector.playing = Some((std::time::Instant::now(), 0.));
+                    self.inspector.sequence = list;
+                    self.inspector.chain.clear();
+                }
+            }
+            #[cfg(feature = "viewer3d")]
+            A::CopyGif(animations) => self.copy_gif(animations, cx),
+            A::FocusAct(act) => self.inspector.tree_focus = act,
+            A::NameAct(key, act) => {
+                self.inspector.tree_focus = Some(act);
+                self.action(Action::EditAct(key, act), window, cx);
+            }
+            A::ChooseGif(act) => {
+                self.inspector.ai_mode = AiMode::Tree;
+                self.inspector.tree_focus = Some(act);
+            }
+            A::BossHp(hp) => self.inspector.boss_hp = hp.clamp(0.0, 1.0),
+            A::Memory(i, v) => {
+                self.inspector.memory.insert(i, v);
+            }
+            A::Flag(key, on) => {
+                self.inspector.flags.insert(key, on);
+            }
+            A::Animation(id) => {
+                self.inspector.sequence.clear();
+                self.inspector.chain.clear();
+                self.inspector.animation = Some(id);
+                self.inspector.playhead = 0.;
+                self.inspector.playing = Some((std::time::Instant::now(), 0.));
+            }
+            A::AttacksOnly(on) => self.inspector.attacks_only = on,
+            A::Play => {
+                self.inspector.playing = Some((std::time::Instant::now(), self.inspector.playhead));
+            }
+            A::Pause => self.inspector.playing = None,
+            A::Stand(d) => self.inspector.stand = d.clamp(0.0, 30.0),
+            A::StandAngle(a) => self.inspector.angle = a.rem_euclid(360.0),
+            #[cfg(feature = "viewer3d")]
+            A::View3d(action) => self.view3d_action(action, cx),
+            A::Seek(t) => {
+                self.inspector.playhead = t.max(0.);
+                if self.inspector.playing.is_some() {
+                    self.inspector.playing =
+                        Some((std::time::Instant::now(), self.inspector.playhead));
+                }
+            }
+            A::OpenBattle(battle_id, act) => {
+                let context = self.context();
+                if let Some(title) = self.inspector_title(context) {
+                    self.action(
+                        Action::Go(Destination::Feature(Section::Inspector)),
+                        window,
+                        cx,
+                    );
+                    let Some(chr) = self.encounter_for_battle(title, battle_id) else {
+                        return;
+                    };
+                    if self.inspector.selected.get(&title) != Some(&chr) {
+                        self.select_enemy(title, chr, cx);
+                    }
+                    if let Some(data) = self.current(title)
+                        && let Some(script) =
+                            data.scripts.iter().position(|s| s.battle_id == battle_id)
+                    {
+                        self.inspector.script = script;
+                        self.inspector.function = act.and_then(|act| {
+                            data.scripts[script]
+                                .acts
+                                .iter()
+                                .find(|a| a.number == act)
+                                .map(|a| a.function)
+                        });
+                    }
+                }
+            }
+            A::Reload(title) => self.invalidate_installation(title, cx),
+            A::NewNote(mut targets) => {
+                if let Some(data) = title.and_then(|title| self.current(title)) {
+                    targets.retain(|target| !matches!(target, NoteTarget::Boss { .. }));
+                    targets.push(NoteTarget::Encounter {
+                        chr: data.enemy.chr,
+                        key: data.enemy.key(),
+                    });
+                }
+                if !self.ensure_notes(cx) {
+                    self.notes_not_ready();
+                    return;
+                }
+                let Some(title) = title else { return };
+                let name = self
+                    .current(title)
+                    .map(|d| d.enemy.names.first().cloned().unwrap_or(d.enemy.model()))
+                    .unwrap_or_default();
+                let heading = match targets
+                    .iter()
+                    .find(|t| matches!(t, NoteTarget::Attack { .. }))
+                {
+                    Some(NoteTarget::Attack { animation, .. }) => {
+                        format!("{name}: attack {animation}")
+                    }
+                    _ => format!("{name} strategy"),
+                };
+                let id = self
+                    .inspector
+                    .notes
+                    .create(title.short(), &heading, targets);
+                self.inspector.note = Some(id);
+                self.save_now(super::super::saver::SaveTarget::StrategyNotes, cx);
+            }
+            A::OpenNote(id) => self.inspector.note = Some(id),
+            A::CloseNote => self.inspector.note = None,
+            A::DeleteNote(id) => {
+                self.inspector.notes.remove(id);
+                self.inspector.body.remove(&id);
+                if self.inspector.note == Some(id) {
+                    self.inspector.note = None;
+                }
+                self.status = "Deleted the note".into();
+                self.save_now(super::super::saver::SaveTarget::StrategyNotes, cx);
+            }
+            A::Attach(id, target) => {
+                self.inspector.notes.edit(id, |n| {
+                    if !n.targets.contains(&target) {
+                        n.targets.push(target);
+                    }
+                });
+                self.save_now(super::super::saver::SaveTarget::StrategyNotes, cx);
+            }
+            A::Detach(id, index) => {
+                self.inspector.notes.edit(id, |n| {
+                    if index < n.targets.len() {
+                        n.targets.remove(index);
+                    }
+                });
+                self.save_now(super::super::saver::SaveTarget::StrategyNotes, cx);
+            }
+            A::AddImage(id) => {
+                let path = self.inspector.image_draft.trim().to_owned();
+                if path.is_empty() || !std::path::Path::new(&path).exists() {
+                    self.status =
+                        "Enter the path of an existing image, or copy one and use Paste".into();
+                } else {
+                    match self.add_image_files(id, &[std::path::PathBuf::from(&path)], cx) {
+                        Ok(_) => {
+                            self.inspector.image_draft.clear();
+                            self.inspector.inputs.remove("image");
+                        }
+                        Err(error) => self.set_status(format!("{error:#}"), true),
+                    }
+                }
+            }
+            A::PasteImage(id) => {
+                let item = cx.read_from_clipboard();
+                let image = item.as_ref().and_then(|item| {
+                    item.entries().iter().find_map(|entry| match entry {
+                        ClipboardEntry::Image(image) => Some(image.clone()),
+                        _ => None,
+                    })
+                });
+                // Pasted pictures and pasted file paths are both copied into
+                // the managed media folder, named by content.
+                let saved = match image {
+                    Some(image) => crate::tools::notes_path().and_then(|(_, media)| {
+                        let ext = match image.format {
+                            ImageFormat::Png => "png",
+                            ImageFormat::Jpeg => "jpg",
+                            ImageFormat::Gif => "gif",
+                            ImageFormat::Webp => "webp",
+                            ImageFormat::Bmp => "bmp",
+                            _ => anyhow::bail!(
+                                "That image type isn't supported; paste a PNG or JPEG"
+                            ),
+                        };
+                        veyveytool_notes::store_media(&media, &image.bytes, ext)
+                    }),
+                    None => match item.and_then(|i| i.text()) {
+                        Some(text) if std::path::Path::new(text.trim()).exists() => {
+                            crate::tools::notes_path().and_then(|(_, media)| {
+                                veyveytool_notes::import_image(
+                                    &media,
+                                    std::path::Path::new(text.trim()),
+                                )
+                            })
+                        }
+                        _ => Err(anyhow::anyhow!("The clipboard holds no image")),
+                    },
+                };
+                match saved {
+                    Ok(path) => {
+                        self.inspector.notes.edit(id, |n| {
+                            n.media.push(Media::Image {
+                                path,
+                                caption: String::new(),
+                            })
+                        });
+                        self.status = "Added the image".into();
+                        self.save_now(super::super::saver::SaveTarget::StrategyNotes, cx);
+                    }
+                    Err(error) => self.set_status(format!("{error:#}"), true),
+                }
+            }
+            A::AddVideo(id) => {
+                let source = self.inspector.video_draft.trim().to_owned();
+                let start =
+                    veyveytool_notes::parse_timestamp(&self.inspector.time_draft).unwrap_or(0);
+                if source.is_empty() {
+                    self.status = "Paste a video URL or file path first".into();
+                } else {
+                    self.inspector.notes.edit(id, |n| {
+                        n.media.push(Media::Video {
+                            source,
+                            start,
+                            caption: String::new(),
+                        })
+                    });
+                    self.inspector.video_draft.clear();
+                    self.inspector.time_draft.clear();
+                    self.inspector.inputs.remove("video");
+                    self.inspector.inputs.remove("time");
+                    self.save_now(super::super::saver::SaveTarget::StrategyNotes, cx);
+                }
+            }
+            A::RemoveMedia(id, index) => {
+                self.inspector.notes.edit(id, |n| {
+                    if index < n.media.len() {
+                        n.media.remove(index);
+                    }
+                });
+                self.save_now(super::super::saver::SaveTarget::StrategyNotes, cx);
+            }
+            A::OpenMedia(id, index, at) => {
+                let media = self
+                    .inspector
+                    .notes
+                    .get(id)
+                    .and_then(|n| n.media.get(index).cloned());
+                match media {
+                    Some(Media::Video { source, start, .. }) if !source.starts_with("http") => {
+                        let seconds = at.unwrap_or(start);
+                        let mpv = std::process::Command::new("mpv")
+                            .arg(format!("--start={seconds}"))
+                            .arg(&source)
+                            .spawn();
+                        if mpv.is_err() {
+                            cx.open_url(&format!("file://{source}"));
+                        }
+                    }
+                    Some(media @ Media::Video { .. }) => {
+                        if let Some(url) = media.video_url(at) {
+                            cx.open_url(&url);
+                        }
+                    }
+                    Some(Media::Image { path, .. }) => {
+                        let real = crate::tools::resolve_media(&path);
+                        if real.exists() {
+                            cx.open_url(&format!("file://{}", real.display()));
+                        } else {
+                            self.set_status(format!("Image missing: {}", real.display()), true);
+                        }
+                    }
+                    None => {}
+                }
+            }
+            A::InsertReference(id, text) => {
+                self.inspector.notes.edit(id, |n| {
+                    if !n.body.is_empty() && !n.body.ends_with([' ', '\n']) {
+                        n.body.push(' ');
+                    }
+                    n.body.push_str(&text);
+                });
+                if let (Some(entry), Some(note)) =
+                    (self.inspector.body.get(&id), self.inspector.notes.get(id))
+                {
+                    let body = note.body.clone();
+                    entry
+                        .state
+                        .update(cx, |state, cx| state.set_value(body, window, cx));
+                }
+                self.save_now(super::super::saver::SaveTarget::StrategyNotes, cx);
+            }
+            A::ExportNotes(title, chr) => {
+                let ids: Vec<u64> = self
+                    .inspector
+                    .notes
+                    .notes
+                    .iter()
+                    .filter(|n| n.game == title.short() && chr.is_none_or(|c| n.about_boss(c)))
+                    .map(|n| n.id)
+                    .collect();
+                let result = crate::tools::notes_path().and_then(|(dir, media)| {
+                    anyhow::ensure!(!ids.is_empty(), "No notes to export");
+                    let _ = media;
+                    let dirs = crate::tools::media_dirs();
+                    let refs: Vec<&std::path::Path> = dirs.iter().map(|d| d.as_path()).collect();
+                    let mut bundle = self.inspector.notes.export(&ids, &refs)?;
+                    bundle.labels = self.inspector.labels.book.clone();
+                    bundle
+                        .labels
+                        .entries
+                        .retain(|entry| entry.key.game == title.short());
+                    let dir = dir.join("exports");
+                    std::fs::create_dir_all(&dir)?;
+                    let name = match chr {
+                        Some(c) => format!("notes-{}-c{c:04}.json", title.short()),
+                        None => format!("notes-{}.json", title.short()),
+                    };
+                    let path = dir.join(name);
+                    std::fs::write(&path, bundle.to_json()?)?;
+                    Ok((path, bundle.notes.len(), bundle.files.len()))
+                });
+                match result {
+                    Ok((path, notes, images)) => {
+                        cx.write_to_clipboard(ClipboardItem::new_string(
+                            path.display().to_string(),
+                        ));
+                        self.status = format!(
+                            "Exported {notes} notes and {images} images to {} (path copied)",
+                            path.display()
+                        );
+                    }
+                    Err(error) => self.set_status(format!("Export notes: {error:#}"), true),
+                }
+            }
+            A::ImportNotes => {
+                if !self.ensure_notes(cx) {
+                    self.notes_not_ready();
+                    return;
+                }
+                let text = cx
+                    .read_from_clipboard()
+                    .and_then(|i| i.text())
+                    .unwrap_or_default();
+                let text = text.trim().to_owned();
+                let json = if text.starts_with('{') {
+                    Ok(text.clone())
+                } else {
+                    std::fs::read_to_string(&text).map_err(|_| {
+                        anyhow::anyhow!("Copy a notes bundle file path or its JSON first")
+                    })
+                };
+                self.import_notes_json(json, cx);
+            }
+        }
+        cx.notify();
+    }
+
+    /// Merge a notes bundle (JSON text) into the strategy notes.
+    pub(super) fn import_notes_json(
+        &mut self,
+        json: anyhow::Result<String>,
+        cx: &mut Context<Self>,
+    ) {
+        let result = (|| -> anyhow::Result<(usize, veyveytool_labels::Merge)> {
+            let bundle = veyveytool_notes::Bundle::from_json(&json?)?;
+            let (_, media) = crate::tools::notes_path()?;
+            self.inspector
+                .notes
+                .import_with_labels(bundle, &media, &mut self.inspector.labels.book)
+        })();
+        match result {
+            Ok((changed, labels)) => {
+                self.inspector.body.clear();
+                self.save_now(super::super::saver::SaveTarget::StrategyNotes, cx);
+                self.save_labels(cx);
+                self.inspector.lua.clear();
+                self.inspector.flow_geometry.clear();
+                self.status = format!(
+                    "Imported {changed} notes · {} names · {} conflicts kept local",
+                    labels.added,
+                    labels.conflicts.len()
+                );
+            }
+            Err(error) => self.set_status(format!("Import notes: {error:#}"), true),
+        }
+        cx.notify();
+    }
+
+    /// Copy image files into the managed media folder and attach them to
+    /// note `id`. Returns how many were added.
+    pub(super) fn add_image_files(
+        &mut self,
+        id: u64,
+        paths: &[std::path::PathBuf],
+        cx: &mut Context<Self>,
+    ) -> anyhow::Result<usize> {
+        let (_, media) = crate::tools::notes_path()?;
+        let names = paths
+            .iter()
+            .map(|path| veyveytool_notes::import_image(&media, path))
+            .collect::<anyhow::Result<Vec<String>>>()?;
+        self.inspector.notes.edit(id, |n| {
+            for name in &names {
+                n.media.push(Media::Image {
+                    path: name.clone(),
+                    caption: String::new(),
+                });
+            }
+        });
+        self.status = match names.len() {
+            1 => "Added the image".into(),
+            n => format!("Added {n} images"),
+        };
+        self.save_now(super::super::saver::SaveTarget::StrategyNotes, cx);
+        Ok(names.len())
+    }
+
+    /// Files dropped on a note: images are copied in and attached, a `.json`
+    /// notes bundle is imported; anything else is refused with the reason.
+    pub(super) fn drop_on_note(
+        &mut self,
+        id: u64,
+        paths: &[std::path::PathBuf],
+        cx: &mut Context<Self>,
+    ) {
+        let (bundles, files): (Vec<_>, Vec<_>) = paths.iter().cloned().partition(|p| {
+            p.extension()
+                .is_some_and(|e| e.eq_ignore_ascii_case("json"))
+        });
+        for bundle in bundles {
+            let json = std::fs::read_to_string(&bundle)
+                .map_err(|e| anyhow::anyhow!("read {}: {e}", bundle.display()));
+            self.import_notes_json(json, cx);
+        }
+        if !files.is_empty()
+            && let Err(error) = self.add_image_files(id, &files, cx)
+        {
+            self.set_status(format!("{error:#}"), true);
+        }
+        cx.notify();
+    }
+}
