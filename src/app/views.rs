@@ -1886,12 +1886,10 @@ impl Desktop {
             .into_any_element()
     }
     fn custom_view(&mut self, id: u64, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
-        use veyveytool_core::{custom::Slot, workspace::Feature};
         let Some(workspace) = self.custom.get(id).cloned() else {
             return div().into_any_element();
         };
         let desktop = cx.entity();
-        let game = self.context().game;
         let icon_menu = {
             let desktop = desktop.clone();
             let has_image = workspace.image.is_some();
@@ -1935,91 +1933,10 @@ impl Desktop {
                     menu
                 })
         };
-        fn sections(game: Game) -> impl Iterator<Item = Section> {
-            Section::ALL.into_iter().filter(move |s| {
-                s.available(game) && !matches!(s, Section::Help | Section::Diagnostics)
-            })
-        }
-        fn panes(context: FeatureContext) -> Vec<Pane> {
-            Feature::new(context).default_layout().values()
-        }
-        let add_menu = {
-            let desktop = desktop.clone();
-            Button::new("custom-add")
-                .icon(icon("add"))
-                .label("Add pane")
-                .dropdown_menu_with_anchor(Anchor::TopRight, move |mut menu, window, cx| {
-                    for section in sections(game) {
-                        let context = FeatureContext { game, section };
-                        let desktop = desktop.clone();
-                        menu = menu.submenu(section.label(), window, cx, move |mut menu, _, _| {
-                            for pane in panes(context) {
-                                menu = menu.item(Desktop::menu_action(
-                                    &desktop,
-                                    pane.label(),
-                                    Action::AddSlot(id, Slot::pane(context, pane)),
-                                ));
-                            }
-                            menu
-                        });
-                    }
-                    menu = menu.separator().item(Desktop::menu_action(
-                        &desktop,
-                        "Notes",
-                        Action::AddSlot(id, Slot::Notes),
-                    ));
-                    let others: Vec<Game> = veyveytool_core::custom::GAMES
-                        .into_iter()
-                        .filter(|g| *g != game)
-                        .collect();
-                    let desktop = desktop.clone();
-                    menu.separator().submenu(
-                        "Other games",
-                        window,
-                        cx,
-                        move |mut menu, window, cx| {
-                            for other in &others {
-                                let other = *other;
-                                let desktop = desktop.clone();
-                                menu = menu.submenu(
-                                    other.to_string(),
-                                    window,
-                                    cx,
-                                    move |mut menu, window, cx| {
-                                        for section in sections(other) {
-                                            let context = FeatureContext {
-                                                game: other,
-                                                section,
-                                            };
-                                            let desktop = desktop.clone();
-                                            menu = menu.submenu(
-                                                section.label(),
-                                                window,
-                                                cx,
-                                                move |mut menu, _, _| {
-                                                    for pane in panes(context) {
-                                                        menu = menu.item(Desktop::menu_action(
-                                                            &desktop,
-                                                            pane.label(),
-                                                            Action::AddSlot(
-                                                                id,
-                                                                Slot::pane(context, pane),
-                                                            ),
-                                                        ));
-                                                    }
-                                                    menu
-                                                },
-                                            );
-                                        }
-                                        menu
-                                    },
-                                );
-                            }
-                            menu
-                        },
-                    )
-                })
-        };
+        let add_pane = self
+            .button("custom-add", "Add pane", Action::PanePicker(id), true, cx)
+            .icon(icon("add"))
+            .tooltip("Fuzzy-search and add a pane to this workspace");
         let confirming = self.confirm_delete == Some(id);
         let header = page_header()
             .gap_2()
@@ -2147,15 +2064,7 @@ impl Desktop {
                         menu.min_w(px(260.))
                     })
             })
-            .child(self.icon_button(
-                "custom-find-pane",
-                "search",
-                "Find a pane to add",
-                Action::PanePicker(id),
-                true,
-                cx,
-            ))
-            .child(add_menu)
+            .child(add_pane)
             .child(self.icon_button(
                 "custom-share",
                 "copy",
@@ -2559,6 +2468,16 @@ impl Desktop {
                 (offset + index, title, detail)
             }));
         }
+        let total_items = palette.items.len();
+        let shown_items = offset;
+        let query_empty = query.trim().is_empty();
+        let count_badge = only_items.then(|| {
+            if query_empty {
+                format!("{total_items}")
+            } else {
+                format!("{shown_items}/{total_items}")
+            }
+        });
         let input = self.input(
             self.context(),
             Field::Palette,
@@ -2627,14 +2546,18 @@ impl Desktop {
                         .rounded_lg()
                         .shadow_lg()
                         .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+                        .on_mouse_down(MouseButton::Middle, |_, _, cx| cx.stop_propagation())
+                        .on_scroll(|_, _, cx| cx.stop_propagation())
                         .child(
                             row()
                                 .gap_2()
+                                .items_center()
                                 .p_3()
                                 .border_b_1()
                                 .border_color(rgb(BORDER))
                                 .child(icon("search"))
-                                .child(div().flex_1().child(input)),
+                                .child(div().flex_1().child(input))
+                                .children(count_badge.map(|c| muted(c).text_size(px(11.)))),
                         )
                         .child(
                             div()

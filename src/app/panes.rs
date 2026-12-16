@@ -2494,14 +2494,31 @@ impl Desktop {
             .child(icon("dashboard").size(px(28.)).text_color(rgb(MUTED)))
             .child(label("This workspace is empty"))
             .child(
-                self.button(
-                    "custom-empty-notes",
-                    "Add notes",
-                    Action::AddSlot(id, Slot::Notes),
-                    true,
-                    cx,
-                )
-                .small(),
+                row()
+                    .gap_2()
+                    .child(
+                        self.button(
+                            "custom-empty-add",
+                            "Add pane",
+                            Action::PanePicker(id),
+                            true,
+                            cx,
+                        )
+                        .icon(icon("add"))
+                        .small()
+                        .primary(),
+                    )
+                    .child(
+                        self.button(
+                            "custom-empty-notes",
+                            "Add notes",
+                            Action::AddSlot(id, Slot::Notes),
+                            true,
+                            cx,
+                        )
+                        .small()
+                        .ghost(),
+                    ),
             )
             .into_any_element()
     }

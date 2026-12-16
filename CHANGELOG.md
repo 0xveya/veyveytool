@@ -7,6 +7,10 @@ since your build.
 ## 0.2.31 — 2026-12-16
 
 ### Changed
+- **Fuzzy picker for adding workspace panes**: clicking **Add pane** in a custom
+  workspace now opens a ranked fuzzy picker directly (matching pane names,
+  sections, and game aliases like `er`, `ds1`, `ds2`, `ds3` with live match
+  counts) instead of navigating nested submenus.
 - **3D map sticky Shift+Middle pan**: holding `Shift+Middle` on the 3D map
   locks into pan for the entire hold (even outside the viewport) and smoothly
   glides faster when held near or past a viewport edge to cross large maps

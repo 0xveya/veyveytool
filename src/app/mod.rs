@@ -290,8 +290,6 @@ impl Palette {
                 None => words.push(word),
             }
         }
-        let query = words.join(" ");
-        let query = query.as_str();
         let game_ok = |item: &PickItem| {
             games.iter().all(|wanted| {
                 item.game.is_some_and(|game| {
@@ -306,23 +304,121 @@ impl Palette {
                 })
             })
         };
-        self.picked = if self.query.trim().is_empty() && !self.only_items {
-            Vec::new()
+        if self.query.trim().is_empty() && !self.only_items {
+            self.picked = Vec::new();
+            return;
+        }
+        let tokens: Vec<String> = words
+            .iter()
+            .map(|w| w.to_ascii_lowercase())
+            .filter(|w| !w.is_empty())
+            .collect();
+        let mut scored: Vec<(i32, usize)> = Vec::new();
+        for (index, item) in self.items.iter().enumerate() {
+            if !game_ok(item) {
+                continue;
+            }
+            if tokens.is_empty() {
+                scored.push((0, index));
+                continue;
+            }
+            let title_l = item.title.to_ascii_lowercase();
+            let detail_l = item.detail.to_ascii_lowercase();
+            let game_alias = item.game.map_or("", |g| match g {
+                Game::DarkSouls1 => "ds1 dsr dark souls 1 remastered",
+                Game::DarkSouls2 => "ds2 sotfs dark souls 2 scholar",
+                Game::DarkSouls3 => "ds3 dark souls 3",
+                Game::EldenRing => "er elden ring",
+                Game::Bloodborne => "bb bloodborne",
+            });
+            let combined = if game_alias.is_empty() {
+                format!("{title_l} {detail_l}")
+            } else {
+                format!("{title_l} {detail_l} {game_alias}")
+            };
+            let mut total = 0i32;
+            let mut ok = true;
+            for tok in &tokens {
+                let best = [
+                    fuzzy_score_field(&title_l, tok).map(|s| s + 60),
+                    fuzzy_score_field(&detail_l, tok),
+                    fuzzy_score_field(&combined, tok),
+                ]
+                .into_iter()
+                .flatten()
+                .max();
+                if let Some(s) = best {
+                    total += s;
+                } else {
+                    ok = false;
+                    break;
+                }
+            }
+            if ok {
+                scored.push((total, index));
+            }
+        }
+        if !tokens.is_empty() {
+            scored.sort_by(|a, b| b.0.cmp(&a.0).then_with(|| a.1.cmp(&b.1)));
+        }
+        self.picked = scored.into_iter().map(|(_, index)| index).collect();
+    }
+}
+
+/// Rank a single lowercase query token against a lowercase field (exact > prefix
+/// > word-start > substring > subsequence).
+fn fuzzy_score_field(haystack: &str, needle: &str) -> Option<i32> {
+    if needle.is_empty() {
+        return Some(0);
+    }
+    if haystack == needle {
+        return Some(1000);
+    }
+    if haystack.starts_with(needle) {
+        let extra = (haystack.len().saturating_sub(needle.len()) as i32).min(100);
+        return Some(500 - extra);
+    }
+    if let Some(pos) = haystack.find(needle) {
+        let boundary = pos == 0
+            || haystack[..pos]
+                .chars()
+                .next_back()
+                .is_some_and(|c| matches!(c, ' ' | '_' | '-' | '/' | '·'));
+        let base = if boundary { 350 } else { 200 };
+        return Some(base - (pos as i32).min(80));
+    }
+    let mut need = needle.chars().peekable();
+    let mut score = 40i32;
+    let mut consecutive = 0i32;
+    let mut prev_sep = true;
+    let mut gap = 0i32;
+    let mut started = false;
+    for ch in haystack.chars() {
+        let is_sep = matches!(ch, ' ' | '_' | '-' | '/' | '·');
+        if need.peek() == Some(&ch) {
+            need.next();
+            score += 20 + consecutive * 14;
+            if prev_sep {
+                score += 18;
+            }
+            if started {
+                score -= (gap * 2).min(16);
+            }
+            started = true;
+            consecutive += 1;
+            gap = 0;
         } else {
-            self.items
-                .iter()
-                .enumerate()
-                .filter(|(_, item)| {
-                    game_ok(item)
-                        && (query.is_empty()
-                            || search::fuzzy_matches(
-                                &format!("{} {}", item.title, item.detail),
-                                query,
-                            ))
-                })
-                .map(|(index, _)| index)
-                .collect()
-        };
+            consecutive = 0;
+            if started {
+                gap += 1;
+            }
+        }
+        prev_sep = is_sep;
+    }
+    if need.peek().is_none() {
+        Some(score.max(10))
+    } else {
+        None
     }
 }
 
