@@ -74,7 +74,18 @@ impl Backend {
         }
     }
 
+    /// Give the game everything back, including the time of day.
     pub fn restore(&mut self) -> Result<()> {
+        let camera = self.release_camera();
+        let sun = if self.mock { Ok(()) } else { er::restore() };
+        self.controls.sun = None;
+        camera.and(sun)
+    }
+
+    /// Turn the free camera off: the game gets its camera, pause, HUD, speed
+    /// and player back. A time-of-day override stays until it is released,
+    /// so lighting a scene survives switching the camera off and on.
+    fn release_camera(&mut self) -> Result<()> {
         self.repause = None;
         self.blocked = None;
         self.markers.clear();
@@ -82,11 +93,18 @@ impl Backend {
         if let Some(overlay) = &mut self.overlay {
             overlay.release();
         }
-        let patches = if self.mock { Ok(()) } else { er::restore() };
+        let patches = if self.mock {
+            Ok(())
+        } else {
+            er::set_free_camera(false)
+                .and(er::set_paused(false))
+                .and(er::set_hud_hidden(false))
+        };
         let speed = self.restore_speed();
         let flags = self.restore_flags();
         self.controls = Controls {
             clock: self.controls.clock,
+            sun: self.controls.sun,
             ..Controls::default()
         };
         patches.and(speed).and(flags)
@@ -164,14 +182,14 @@ impl CameraBackend for Backend {
     }
     fn enable_camera(&mut self, enabled: bool) -> Result<()> {
         if !enabled {
-            return self.restore();
+            return self.release_camera();
         }
         if !self.mock {
             self.aspect = er::camera()?.aspect;
             self.controls.paused = er::paused()?;
             self.controls.hud = !er::hud_hidden()?;
             if let Err(error) = er::set_free_camera(true) {
-                self.restore()?;
+                self.release_camera()?;
                 return Err(error);
             }
         }
