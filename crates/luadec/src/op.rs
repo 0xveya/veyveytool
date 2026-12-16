@@ -43,7 +43,7 @@ pub enum Op {
 
 impl Op {
     #[inline(always)]
-    fn from(code: u32) -> Self {
+    pub(crate) fn from(code: u32) -> Self {
         use Op::*;
         const ALL: [Op; 35] = [
             Move, LoadK, LoadBool, LoadNil, GetUpval, GetGlobal, GetTable, SetGlobal, SetUpval,
@@ -107,6 +107,21 @@ impl Decoder {
             bx_mask,
             max_sbx: (bx_mask >> 1) as i64,
         }
+    }
+
+    #[inline(always)]
+    pub(crate) fn fields(&self) -> (u32, u32, u32, u32, u32, u32, u32, u32, u32) {
+        (
+            self.op_mask,
+            self.c_shift,
+            self.c_mask,
+            self.b_shift,
+            self.b_mask,
+            self.a_shift,
+            self.a_mask,
+            self.bx_mask,
+            self.max_sbx as u32,
+        )
     }
 
     #[inline(always)]

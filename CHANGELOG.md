@@ -16,6 +16,9 @@ since your build.
   and Frame All (`Home`) / Frame Selected (`F`) viewport buttons.
 
 ### Changed
+- **Faster Lua AI decompilation**: Lua 5.0 bytecode decoding, control-flow
+  scanning, and attack extraction now use AVX-512 SIMD on CPUs that support it
+  (with AVX2 fallback) alongside a more compact instruction representation.
 - **Instant Raw Lua view**: opening and scrolling large boss AI scripts in
   Bosses & AI → Code → Raw Lua is now instant and smooth instead of stalling on
   large scripts, highlighting and resolving symbols lazily for visible lines.

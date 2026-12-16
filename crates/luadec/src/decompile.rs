@@ -1,7 +1,8 @@
 //! Symbolic decompilation of Lua 5.0 functions into a control-flow graph,
 //! plus a goto-tolerant structurer that turns the graph into pseudo-Lua.
 use crate::chunk::{Chunk, Constant, Function};
-use crate::op::{Decoder, Ins, MAXSTACK, Op};
+use crate::op::{Decoder, MAXSTACK, Op};
+use crate::simd::{self, CompactIns};
 use serde::Serialize;
 use std::collections::HashMap;
 use std::fmt::Write as _;
@@ -218,7 +219,9 @@ fn params(f: &Function) -> Vec<String> {
 
 struct Ctx<'a, 'arena> {
     f: &'a Function,
-    ins: ArenaVec<'arena, Ins>,
+    ins: ArenaVec<'arena, CompactIns>,
+    flow_bits: &'arena [u64],
+    locals_sorted: bool,
     /// `arg0..` for parameters when debug names were stripped (DS3, ER).
     stripped: Vec<String>,
 }
@@ -232,10 +235,7 @@ fn is_ident(s: &str) -> bool {
     if !(first.is_ascii_alphabetic() || first == b'_') {
         return false;
     }
-    if !bytes[1..]
-        .iter()
-        .all(|&c| c.is_ascii_alphanumeric() || c == b'_')
-    {
+    if !simd::all_ident_tail(&bytes[1..]) {
         return false;
     }
     !matches!(
@@ -265,9 +265,43 @@ fn is_ident(s: &str) -> bool {
 }
 
 #[inline]
+fn looks_numeric(s: &str) -> bool {
+    s.as_bytes()
+        .first()
+        .is_some_and(|&b| b.is_ascii_digit() || matches!(b, b'-' | b'+' | b'.'))
+}
+
+#[inline]
+fn write_i64_fast(n: i64) -> String {
+    match n {
+        0 => return "0".into(),
+        1 => return "1".into(),
+        2 => return "2".into(),
+        -1 => return "-1".into(),
+        _ => {}
+    }
+    let mut buf = [0u8; 24];
+    let neg = n < 0;
+    let mut u = n.unsigned_abs();
+    let mut i = buf.len();
+    while u > 0 {
+        i -= 1;
+        buf[i] = b'0' + (u % 10) as u8;
+        u /= 10;
+    }
+    if neg {
+        i -= 1;
+        buf[i] = b'-';
+    }
+    // SAFETY: `buf[i..]` contains only ASCII digits and optional '-'.
+    let s = unsafe { std::str::from_utf8_unchecked(&buf[i..]) };
+    s.to_owned()
+}
+
+#[inline]
 fn number(n: f64) -> String {
     if n.fract() == 0.0 && n.abs() < 1e15 {
-        format!("{}", n as i64)
+        write_i64_fast(n as i64)
     } else {
         format!("{n}")
     }
@@ -304,11 +338,28 @@ impl<'a, 'arena> Ctx<'a, 'arena> {
         } else {
             Vec::new()
         };
-        let mut ins = arena.vec_with_capacity(f.code.len());
-        for &w in &f.code {
-            ins.push(decoder.decode(w));
+        let n = f.code.len();
+        let zero = CompactIns {
+            op: 0,
+            _pad: 0,
+            a: 0,
+            b: 0,
+            c: 0,
+            bx: 0,
+            sbx: 0,
+        };
+        let mut ins = veyveytool_arena::filled(arena, zero, n);
+        let flow_words = n.div_ceil(64);
+        let flow_bits = arena.alloc_slice_zeroed::<u64>(flow_words);
+        simd::decode_batch_and_flow_mask(&f.code, &decoder, ins.as_mut_slice(), flow_bits);
+        let locals_sorted = f.locals.windows(2).all(|w| w[0].start <= w[1].start);
+        Self {
+            f,
+            ins,
+            flow_bits,
+            locals_sorted,
+            stripped,
         }
-        Self { f, ins, stripped }
     }
 
     #[inline]
@@ -318,7 +369,13 @@ impl<'a, 'arena> Ctx<'a, 'arena> {
         }
         let mut index = 0;
         for local in &self.f.locals {
-            if local.start <= pc && pc < local.end {
+            if local.start > pc {
+                if self.locals_sorted {
+                    break;
+                }
+                continue;
+            }
+            if pc < local.end {
                 if index == reg {
                     return Some(&local.name);
                 }
@@ -335,7 +392,13 @@ impl<'a, 'arena> Ctx<'a, 'arena> {
         }
         let mut index = 0;
         for local in &self.f.locals {
-            if local.start <= pc && pc < local.end {
+            if local.start > pc {
+                if self.locals_sorted {
+                    break;
+                }
+                continue;
+            }
+            if pc < local.end {
                 if index == reg {
                     return local.start == pc;
                 }
@@ -355,10 +418,10 @@ impl<'a, 'arena> Ctx<'a, 'arena> {
 
     /// Instructions consumed by a CLOSURE for its upvalues.
     #[inline]
-    fn closure_tail(&self, ins: &Ins) -> usize {
+    fn closure_tail(&self, ins: &CompactIns) -> usize {
         self.f
             .functions
-            .get(ins.bx)
+            .get(ins.bx as usize)
             .map_or(0, |f| f.upvalue_count as usize)
     }
 
@@ -367,12 +430,12 @@ impl<'a, 'arena> Ctx<'a, 'arena> {
     #[inline]
     fn flow(&self, pc: usize) -> Option<(SmallSucc<usize>, usize)> {
         let ins = self.ins[pc];
-        let jump = |from: usize, sbx: i64| (from as i64 + 1 + sbx).max(0) as usize;
-        match ins.op {
+        let jump = |from: usize, sbx: i32| (from as i64 + 1 + i64::from(sbx)).max(0) as usize;
+        match Op::from(u32::from(ins.op)) {
             Op::Jmp => Some((SmallSucc::one(jump(pc, ins.sbx)), pc + 1)),
             Op::Eq | Op::Lt | Op::Le | Op::Test => {
                 let next = self.ins.get(pc + 1)?;
-                if next.op == Op::Jmp {
+                if Op::from(u32::from(next.op)) == Op::Jmp {
                     Some((SmallSucc::two(pc + 2, jump(pc + 1, next.sbx)), pc + 2))
                 } else {
                     Some((SmallSucc::two(pc + 1, pc + 2), pc + 1))
@@ -391,8 +454,8 @@ impl<'a, 'arena> Ctx<'a, 'arena> {
     fn read_later(&self, reg: usize, pc: usize) -> bool {
         let rk = |x: usize| x < MAXSTACK && x == reg;
         for ins in self.ins.iter().skip(pc + 1) {
-            let (a, b, c) = (ins.a, ins.b, ins.c);
-            let (reads, writes) = match ins.op {
+            let (a, b, c) = (usize::from(ins.a), usize::from(ins.b), usize::from(ins.c));
+            let (reads, writes) = match Op::from(u32::from(ins.op)) {
                 Op::Move | Op::Unm | Op::Not => (b == reg, a == reg),
                 Op::LoadK
                 | Op::LoadBool
@@ -431,32 +494,40 @@ impl<'a, 'arena> Ctx<'a, 'arena> {
         if n > 0 {
             is_leader[0] = 1;
         }
-        let mut pc = 0;
-        while pc < n {
-            if self.ins[pc].op == Op::Closure {
-                pc += 1 + self.closure_tail(&self.ins[pc]);
-                continue;
-            }
-            if let Some((succ, end)) = self.flow(pc) {
-                for &s in succ.as_slice() {
-                    if s < n {
-                        is_leader[s] = 1;
+        // Scan only the control-flow / closure instructions marked by the
+        // SIMD batch decoder, skipping ~85% of straight-line bytecode words.
+        let mut min_pc = 0usize;
+        for (word_idx, &word) in self.flow_bits.iter().enumerate() {
+            let mut bits = word;
+            let base = word_idx * 64;
+            while bits != 0 {
+                let pc = base + bits.trailing_zeros() as usize;
+                bits &= bits - 1;
+                if pc >= n {
+                    break;
+                }
+                if pc < min_pc {
+                    continue;
+                }
+                if Op::from(u32::from(self.ins[pc].op)) == Op::Closure {
+                    min_pc = pc + 1 + self.closure_tail(&self.ins[pc]);
+                    continue;
+                }
+                if let Some((succ, end)) = self.flow(pc) {
+                    for &s in succ.as_slice() {
+                        if s < n {
+                            is_leader[s] = 1;
+                        }
                     }
+                    if end < n {
+                        is_leader[end] = 1;
+                    }
+                    min_pc = end;
                 }
-                if end < n {
-                    is_leader[end] = 1;
-                }
-                pc = end;
-            } else {
-                pc += 1;
             }
         }
         let mut starts = arena.vec::<usize>();
-        for (i, &flag) in is_leader.iter().enumerate() {
-            if flag != 0 {
-                starts.push(i);
-            }
-        }
+        simd::collect_nonzero_indices(is_leader, &mut starts);
         let block_of = |pc: usize| starts.partition_point(|s| *s <= pc).saturating_sub(1);
         let mut names = HashMap::new();
         let mut values: ArenaHashMap<'arena, String, f64> = arena.map();
@@ -616,17 +687,16 @@ impl<'arena> Sim<'_, '_, 'arena> {
             }
             let text = self.render(&val).0;
             let declared = self.ctx.declared_at(reg, pc + 1);
-            match text.parse::<f64>() {
-                Ok(value) => {
-                    if let Some(existing) = self.values.get_mut(name) {
-                        *existing = value;
-                    } else {
-                        self.values.insert(name.to_owned(), value);
-                    }
+            if looks_numeric(&text)
+                && let Ok(value) = text.parse::<f64>()
+            {
+                if let Some(existing) = self.values.get_mut(name) {
+                    *existing = value;
+                } else {
+                    self.values.insert(name.to_owned(), value);
                 }
-                Err(_) => {
-                    self.values.remove(name);
-                }
+            } else {
+                self.values.remove(name);
             }
             let _ = self.reg_take(reg);
             self.emit(if declared {
@@ -688,12 +758,13 @@ impl<'arena> Sim<'_, '_, 'arena> {
         self.emit(text);
     }
 
-    fn call_text(&mut self, ins: &Ins, pc: usize) -> String {
-        let a = ins.a;
-        let last = if ins.b == 0 {
+    fn call_text(&mut self, ins: &CompactIns, pc: usize) -> String {
+        let a = usize::from(ins.a);
+        let b = usize::from(ins.b);
+        let last = if b == 0 {
             self.multret.unwrap_or(a)
         } else {
-            a + ins.b - 1
+            a + b - 1
         };
         let (callee, first) = match self.reg_get(a).map(|s| &s.val) {
             Some(Val::Method(obj, name)) => (format!("{obj}:{name}"), a + 2),
@@ -733,8 +804,10 @@ impl<'arena> Sim<'_, '_, 'arena> {
         let mut pc = start;
         while pc < end {
             let ins = self.ctx.ins[pc];
-            let (a, b, c) = (ins.a, ins.b, ins.c);
-            match ins.op {
+            let (a, b, c) = (usize::from(ins.a), usize::from(ins.b), usize::from(ins.c));
+            let bx = ins.bx as usize;
+            let op = Op::from(u32::from(ins.op));
+            match op {
                 Op::Move => {
                     let v = self.read(b, pc);
                     self.write(a, pc, Val::Expr(v.0, v.1), false);
@@ -744,7 +817,7 @@ impl<'arena> Sim<'_, '_, 'arena> {
                         .ctx
                         .f
                         .constants
-                        .get(ins.bx)
+                        .get(bx)
                         .map_or("?".into(), constant);
                     self.write(a, pc, Val::Expr(text, ATOM), false);
                 }
@@ -775,7 +848,7 @@ impl<'arena> Sim<'_, '_, 'arena> {
                     self.write(a, pc, Val::Expr(name, ATOM), false);
                 }
                 Op::GetGlobal => {
-                    let name = match self.ctx.f.constants.get(ins.bx) {
+                    let name = match self.ctx.f.constants.get(bx) {
                         Some(Constant::String(s)) => s.clone(),
                         other => format!("_G[{}]", other.map_or("?".into(), constant)),
                     };
@@ -787,7 +860,7 @@ impl<'arena> Sim<'_, '_, 'arena> {
                     self.write(a, pc, Val::Expr(text, ATOM), false);
                 }
                 Op::SetGlobal => {
-                    let name = match self.ctx.f.constants.get(ins.bx) {
+                    let name = match self.ctx.f.constants.get(bx) {
                         Some(Constant::String(s)) => s.clone(),
                         _ => "?".into(),
                     };
@@ -885,7 +958,7 @@ impl<'arena> Sim<'_, '_, 'arena> {
                     );
                 }
                 Op::Add | Op::Sub | Op::Mul | Op::Div | Op::Pow => {
-                    let (sym, prec) = match ins.op {
+                    let (sym, prec) = match op {
                         Op::Add => ("+", ADD),
                         Op::Sub => ("-", ADD),
                         Op::Mul => ("*", MUL),
@@ -898,7 +971,7 @@ impl<'arena> Sim<'_, '_, 'arena> {
                 }
                 Op::Unm | Op::Not => {
                     let v = paren(self.read(b, pc), UNARY);
-                    let text = if ins.op == Op::Unm {
+                    let text = if op == Op::Unm {
                         format!("-{v}")
                     } else {
                         format!("not {v}")
@@ -916,7 +989,7 @@ impl<'arena> Sim<'_, '_, 'arena> {
                     self.write(a, pc, Val::Expr(out, CONCAT), false);
                 }
                 Op::Jmp => {
-                    let target = (pc as i64 + 1 + ins.sbx).max(0) as usize;
+                    let target = (pc as i64 + 1 + i64::from(ins.sbx)).max(0) as usize;
                     return self.finish(Exit::Goto(block_of(target.min(n.saturating_sub(1)))));
                 }
                 Op::Eq | Op::Lt | Op::Le => {
@@ -924,7 +997,7 @@ impl<'arena> Sim<'_, '_, 'arena> {
                     self.bind_live(c, pc);
                     let l = paren(self.rk(b, pc), CMP + 1);
                     let r = paren(self.rk(c, pc), CMP + 1);
-                    let sym = match (ins.op, a != 0) {
+                    let sym = match (op, a != 0) {
                         (Op::Eq, false) => "==",
                         (Op::Eq, true) => "~=",
                         (Op::Lt, false) => "<",
@@ -1014,7 +1087,7 @@ impl<'arena> Sim<'_, '_, 'arena> {
                     let var = self.read(a, pc).0;
                     let limit = self.read(a + 1, pc).0;
                     let step = self.read(a + 2, pc).0;
-                    let body = (pc as i64 + 1 + ins.sbx).max(0) as usize;
+                    let body = (pc as i64 + 1 + i64::from(ins.sbx)).max(0) as usize;
                     let cond = if step == "1" {
                         format!("for {var} … {limit}")
                     } else {
@@ -1043,14 +1116,14 @@ impl<'arena> Sim<'_, '_, 'arena> {
                     });
                 }
                 Op::TForPrep => {
-                    let target = (pc as i64 + 1 + ins.sbx).max(0) as usize;
+                    let target = (pc as i64 + 1 + i64::from(ins.sbx)).max(0) as usize;
                     return self.finish(Exit::Goto(block_of(target.min(n - 1))));
                 }
                 Op::SetList | Op::SetListO => {
-                    let last = if ins.op == Op::SetListO {
+                    let last = if op == Op::SetListO {
                         self.multret.unwrap_or(a)
                     } else {
-                        a + (ins.bx % 32) + 1
+                        a + (bx % 32) + 1
                     };
                     let mut items = self.arena.vec_with_capacity(last.saturating_sub(a));
                     for r in a + 1..=last {
@@ -1069,7 +1142,7 @@ impl<'arena> Sim<'_, '_, 'arena> {
                 }
                 Op::Close => {}
                 Op::Closure => {
-                    self.write(a, pc, Val::Closure(ins.bx), false);
+                    self.write(a, pc, Val::Closure(bx), false);
                     pc += self.ctx.closure_tail(&ins);
                 }
                 Op::Unknown(code) => self.emit(format!("-- unknown opcode {code}")),
@@ -1130,17 +1203,19 @@ impl<'arena> Sim<'_, '_, 'arena> {
 /// (3000-9999) passed to helpers such as `Approach_and_Attack_Act` or listed
 /// in act tables, with locals like `AttID = 3005` resolved.
 fn attacks_of_in(text: &str, values: &ArenaHashMap<'_, String, f64>, arena: &Arena) -> Vec<Attack> {
-    if !text.as_bytes().iter().any(|&b| b == b'(' || b == b'{') {
+    if !simd::contains_paren_or_brace(text.as_bytes()) {
         return Vec::new();
     }
     let mut out = Vec::new();
     let mut args = arena.vec::<&str>();
     let resolve = |arg: &str| -> Option<u32> {
         let arg = arg.trim();
-        let value = arg
-            .parse::<f64>()
-            .ok()
-            .or_else(|| values.get(arg).copied())?;
+        let value = if looks_numeric(arg) {
+            arg.parse::<f64>().ok()
+        } else {
+            None
+        }
+        .or_else(|| values.get(arg).copied())?;
         (value.fract() == 0.0 && (0.0..1e9).contains(&value)).then_some(value as u32)
     };
     let mut rest = text;
@@ -1159,10 +1234,11 @@ fn attacks_of_in(text: &str, values: &ArenaHashMap<'_, String, f64>, arena: &Are
             || name.contains("Attack")
             || (name.starts_with("Att") && !name.starts_with("Attr"));
         if sub_goal || is_attack_call {
-            let close = matching(&rest[open..]).map_or(rest.len(), |c| open + c);
+            let close =
+                simd::find_matching_bracket(rest[open..].as_bytes()).map_or(rest.len(), |c| open + c);
             let inner = &rest[open + 1..close.min(rest.len())];
             args.clear();
-            split_args_into(inner, &mut args);
+            simd::split_args_into(inner, &mut args);
             if sub_goal {
                 if let (Some(&goal), Some(anim)) =
                     (args.first(), args.get(2).and_then(|a| resolve(a)))
@@ -1193,46 +1269,6 @@ fn attacks_of_in(text: &str, values: &ArenaHashMap<'_, String, f64>, arena: &Are
     }
     out.dedup();
     out
-}
-
-/// Index of the bracket closing the one at `s[0]`.
-fn matching(s: &str) -> Option<usize> {
-    let mut depth = 0i32;
-    let mut quoted = false;
-    for (i, b) in s.bytes().enumerate() {
-        match b {
-            b'"' => quoted = !quoted,
-            b'(' | b'{' | b'[' if !quoted => depth += 1,
-            b')' | b'}' | b']' if !quoted => {
-                depth -= 1;
-                if depth == 0 {
-                    return Some(i);
-                }
-            }
-            _ => {}
-        }
-    }
-    None
-}
-
-fn split_args_into<'a>(s: &'a str, out: &mut ArenaVec<'_, &'a str>) {
-    let (mut depth, mut start) = (0i32, 0usize);
-    let mut quoted = false;
-    for (i, b) in s.bytes().enumerate() {
-        match b {
-            b'"' => quoted = !quoted,
-            b'(' | b'{' | b'[' if !quoted => depth += 1,
-            b')' | b'}' | b']' if !quoted => depth -= 1,
-            b',' if depth == 0 && !quoted => {
-                out.push(&s[start..i]);
-                start = i + 1;
-            }
-            _ => {}
-        }
-    }
-    if !s[start..].trim().is_empty() {
-        out.push(&s[start..]);
-    }
 }
 
 const INDENT: &str = "                                                                ";

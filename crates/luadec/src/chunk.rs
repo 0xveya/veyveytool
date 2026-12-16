@@ -154,7 +154,12 @@ fn string(r: &mut Reader, layout: &Layout) -> Result<Option<String>> {
         return Ok(None);
     }
     let bytes = r.bytes(len)?;
-    Ok(Some(shift_jis(&bytes[..len - 1])))
+    let slice = &bytes[..len - 1];
+    if slice.is_ascii() {
+        // SAFETY: ASCII bytes are always valid UTF-8.
+        return Ok(Some(unsafe { String::from_utf8_unchecked(slice.to_vec()) }));
+    }
+    Ok(Some(shift_jis(slice)))
 }
 
 #[inline]
@@ -217,8 +222,15 @@ fn function(r: &mut Reader, layout: &Layout) -> Result<Function> {
     }
     let n = count(r)?;
     let raw_code = r.bytes(n.checked_mul(4).context("code table overflow")?)?;
-    let mut code = Vec::with_capacity(n);
-    if r.big_endian {
+    let mut code: Vec<u32> = Vec::with_capacity(n);
+    if !r.big_endian && cfg!(target_endian = "little") {
+        // SAFETY: `raw_code.len() == n * 4` and `code` has capacity `n`; copying
+        // bytes into uninitialized `u32` elements on little-endian matches `from_le_bytes`.
+        unsafe {
+            std::ptr::copy_nonoverlapping(raw_code.as_ptr(), code.as_mut_ptr().cast::<u8>(), n * 4);
+            code.set_len(n);
+        }
+    } else if r.big_endian {
         code.extend(
             raw_code
                 .as_chunks::<4>()

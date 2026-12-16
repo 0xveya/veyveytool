@@ -9,6 +9,7 @@
 pub mod chunk;
 mod decompile;
 pub mod op;
+mod simd;
 
 pub use chunk::{Chunk, Constant, Function};
 pub use decompile::{Attack, Block, Edge, Exit, FunctionView, Graph, Stmt};
