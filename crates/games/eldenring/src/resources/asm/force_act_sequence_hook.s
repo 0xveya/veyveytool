@@ -13,7 +13,7 @@ movabs r8, OFFSET act_array
 mov eax, DWORD PTR [r8+rdx*4]
 inc edx
 mov DWORD PTR [rcx], edx
-cmp edx, 0xB
+cmp edx, OFFSET act_count
 jne skip_set_flag
 mov BYTE PTR [r9], 0x0
 skip_set_flag:

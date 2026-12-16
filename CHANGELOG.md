@@ -13,6 +13,10 @@ since your build.
 - **Simulated lighting** in the Dark Souls games: the time-of-day slider tints
   the screen through the overlay, since those games have no sun to move. Your
   game clock is left alone.
+- Elden Ring practice controls from TarnishedTool: no hit, no gravity (also on
+  Torrent), set FP and stamina, heal, RFBS, apply or remove a special effect;
+  enemy speed, no attack, no move, targeting view and play animation; and
+  all-enemy no death, no damage, no hit, no attack, no move and disable AI.
 
 ### Changed
 - Practice commands and the in-game overlay now run without a separate UDP helper. Bloodborne support remains incomplete.
@@ -21,6 +25,10 @@ since your build.
   including Dark Souls II's automatic HUD mode.
 
 ### Fixed
+- Elden Ring's forced act sequence now plays sequences shorter than ten acts
+  instead of padding them with act 0, and no longer starts half-written.
+- An Elden Ring talk command with no arguments no longer reads stale ones.
+- A character ID that isn't loaded gives an error instead of a null pointer.
 - A code signature near the end of a game's executable could resolve past
   the end of the file.
 

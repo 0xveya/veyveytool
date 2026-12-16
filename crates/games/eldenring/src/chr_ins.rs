@@ -23,6 +23,9 @@ use {
     strum::EnumIter,
     veyveytool_memory::{
         address::{ChainReadExt, POINTER, Pointer},
+        attached::version,
+        game_version::EldenRingVersion::{self, Version1_7_0},
+        slice_ops::read_from_slice,
         sys::{call::Arg, read, read_pointer, sys_error::SysResult, write_address},
     },
 };
@@ -33,7 +36,40 @@ pub struct ChrIns {
     pub pointers: PointerCache<ResolvedChrPtr>,
 }
 
+/// One active effect, including its remaining time and state category.
+#[derive(Clone, Copy, Debug)]
+pub struct ActiveEffect {
+    pub id: u32,
+    pub time_left: f32,
+    pub duration: f32,
+    pub state_info: u16,
+}
+
 impl ChrIns {
+    pub(crate) fn flags(&self) -> SysResult<Pointer> {
+        let version = version::<EldenRingVersion>().ok_or(veyveytool_memory::sys::sys_error::SysError::NotAttached)?;
+        Ok(self.base + if version <= Version1_7_0 { 0x520 } else { 0x530 })
+    }
+
+    /// The game's live effect chain. A stale cycle must not block the poller.
+    pub fn active_effects(&mut self) -> anyhow::Result<Vec<ActiveEffect>> {
+        let mut node = self.get_ptr(ResolvedChrPtr::SpecialEffect).read_ptr(speffect_offsets::HEAD)?;
+        let mut effects = Vec::new();
+        while !node.is_null() {
+            ensure!(effects.len() < 1024, "Invalid special effect chain");
+            let data = read::<[u8; 0x4c]>(node)?;
+            let param = read_from_slice::<u64>(&data, speffect_entry::PARAM_DATA as u64)?;
+            effects.push(ActiveEffect {
+                id: read_from_slice(&data, speffect_entry::ID as u64)?,
+                time_left: read_from_slice(&data, speffect_entry::TIME_LEFT as u64)?,
+                duration: read_from_slice(&data, speffect_entry::DURATION as u64)?,
+                state_info: read::<u16>(param + 0x156)?,
+            });
+            node = Pointer::new(read_from_slice(&data, speffect_entry::NEXT as u64)?, node.game);
+        }
+        Ok(effects)
+    }
+
     pub fn get_current_hp(&mut self) -> SysResult<i32> {
         self.get_ptr(ResolvedChrPtr::DataModule)
             .add_offset(data_offsets::HEALTH)
@@ -344,6 +380,7 @@ impl ChrIns {
         run_custom_function(fun)?;
 
         let pointer = read_pointer(CaveAddr::LookedUpEntityId)?;
+        ensure!(!pointer.is_null(), "Character {entity_id} is not loaded");
         Ok(Self::new(pointer))
     }
 

@@ -1,7 +1,8 @@
 pub use crate::obj_refs::target;
 use {
     crate::{
-        offsets::{code_cave::CaveAddr, lock_tgt_man_imp, module_offsets::Hook},
+        chr_ins::ResolvedChrPtr,
+        offsets::{chr_ins::CHR_RESIST_MODULE, code_cave::CaveAddr, lock_tgt_man_imp, module_offsets::Hook},
         phase_transition,
         pointer_cache::ResolvedPtr,
         resources::ASM,
@@ -10,8 +11,6 @@ use {
     shared::{act_array::ActArray, toggle_command, unit_command, value_command, value_command_set},
     veyveytool_memory::{
         address::{Address, ChainReadExt, POINTER},
-        attached::version,
-        game_version::EldenRingVersion::{self, *},
         sys::{install_hook, read, sys_error::SysResult, write, write_bytes},
     },
 };
@@ -79,12 +78,9 @@ value_command_set!(RepeatAction, u8 (cli_name = "target-repeat-action") {
 
 value_command_set!(ForceActSequence, ActArray (cli_name = "target-force-act-sequence") {
     set(val): {
-        let orig_instr_off = {
-            match version::<EldenRingVersion>() {
-                Some(v) if v <= Version1_6_0 => 0xe9b1,
-                _ => 0xe9c1,
-            }
-        };
+        let bytes = val.as_dword_le_bytes();
+        anyhow::ensure!((4..=40).contains(&bytes.len()), "Use 1 to 10 acts");
+        let orig_instr_off = crate::offsets::chr_ins::ai_think_offsets::force_act();
 
         let location = CaveAddr::ForceActSequenceHook;
         let npc_think_param_id = target()?.npc_think_param_id()?;
@@ -96,12 +92,14 @@ value_command_set!(ForceActSequence, ActArray (cli_name = "target-force-act-sequ
         fun.patch::<POINTER>("current_idx", CaveAddr::CurrentActIdx);
         fun.patch::<POINTER>("act_array", CaveAddr::ActArray);
         fun.patch::<DWORD>("orig_instr_off", orig_instr_off);
+        fun.patch::<DWORD>("act_count", (bytes.len() / 4) as u32);
         fun.patch_rel32("hook_loc", location, Hook::GetForceActIdx.add(7), 4);
 
-        write_bytes(CaveAddr::ActArray, &val.as_dword_le_bytes())?;
-        write::<i32>(CaveAddr::CurrentActIdx, 0x0)?;
-        write::<u8>(CaveAddr::ActSeqeunceShouldRun, 0x1)?;
-        Ok(install_hook(&fun.bytes, location, Hook::GetForceActIdx, 7)?)
+        write::<u8>(CaveAddr::ActSeqeunceShouldRun, 0)?;
+        write_bytes(CaveAddr::ActArray, &bytes)?;
+        write::<i32>(CaveAddr::CurrentActIdx, 0)?;
+        install_hook(&fun.bytes, location, Hook::GetForceActIdx, 7)?;
+        Ok(write::<u8>(CaveAddr::ActSeqeunceShouldRun, 1)?)
     }
 });
 
@@ -159,3 +157,72 @@ toggle_command!(RepeatLastAction (cli_name = "target-repeat-last-action") {
         Ok(target()?.set_repeat_last_act(state)?)
     }
 });
+
+value_command!(Speed, f32 (cli_name = "target-speed") {
+    get: { target()?.get_animation_speed() }
+    set(value): {
+        anyhow::ensure!(value.is_finite() && value >= 0., "Enter a nonnegative target speed");
+        Ok(target()?.set_animation_speed(value)?)
+    }
+});
+
+toggle_command!(NoAttack (cli_name = "target-no-attack") {
+    is: { target()?.flags().is_bit_set(1 << 4) }
+    set(state): { Ok(target()?.flags().set_bit(1 << 4, state)?) }
+});
+
+toggle_command!(NoMove (cli_name = "target-no-move") {
+    is: { target()?.flags().is_bit_set(1 << 5) }
+    set(state): { Ok(target()?.flags().set_bit(1 << 5, state)?) }
+});
+
+fn targeting_flags() -> SysResult<veyveytool_memory::address::Pointer> {
+    target()?.get_ptr(ResolvedChrPtr::AiThink).read_ptr(0xc480).add_offset(0xc9)
+}
+
+toggle_command!(TargetingView (cli_name = "target-targeting-view") {
+    is: { targeting_flags().is_bit_set(1 << 3) }
+    set(state): { Ok(targeting_flags().set_bit(1 << 3, state)?) }
+});
+
+value_command_set!(RequestAnimation, i32 (cli_name = "target-animation") {
+    set(id): {
+        anyhow::ensure!(id >= 0, "Enter a nonnegative animation ID");
+        Ok(target()?.get_ptr(ResolvedChrPtr::AiThink).add_offset(0xc428).write(id)?)
+    }
+});
+
+#[derive(Clone, Copy, Debug)]
+pub struct Resistance {
+    pub current: i32,
+    pub max: i32,
+    pub immune: bool,
+}
+
+/// Poison, rot, bleed, frost, sleep, in status-meter order.
+pub fn resistances() -> SysResult<[Resistance; 5]> {
+    let mut chr = target()?;
+    let meters = chr.get_ptr(ResolvedChrPtr::Modules).read_ptr(CHR_RESIST_MODULE)
+        .add_offset(0x10).read::<[i32; 13]>()?;
+    let npc = chr.get_ptr(ResolvedChrPtr::AiThink).read_ptr(0x18)?;
+    let poison_rot = read::<[i32; 2]>(npc + 0x64)?;
+    let others = read::<[i32; 4]>(npc + 0x178)?;
+    let meter = |index: usize, immune| Resistance {
+        current: meters[index],
+        max: meters[index + 7],
+        immune,
+    };
+    Ok([
+        meter(0, poison_rot[0] == 90000),
+        meter(1, poison_rot[1] == 90010),
+        meter(2, others[0] == 90020),
+        meter(4, others[2] == 90040),
+        meter(5, others[3] == 90300),
+    ])
+}
+
+/// Raw damage multipliers in standard, slash, strike, thrust, magic, fire,
+/// lightning and holy order.
+pub fn defenses() -> SysResult<[f32; 8]> {
+    target()?.get_ptr(ResolvedChrPtr::AiThink).read_ptr(0x18).add_offset(0x1a4).read()
+}

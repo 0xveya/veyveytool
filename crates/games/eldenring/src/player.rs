@@ -4,11 +4,13 @@ pub use crate::{
 };
 use {
     crate::{
+        chr_ins::ResolvedChrPtr,
         emevd,
         game_state::{self, StateFlag},
         is_player_loaded,
         mem::*,
         offsets::{
+            chr_ins::{data_offsets, physics_offsets},
             code_cave::CaveAddr,
             game_man,
             module_offsets::{BasePointer, Data, Function, Hook, Patch},
@@ -19,7 +21,7 @@ use {
         utils::{dlc_check, player_loaded_check},
     },
     assemble::patch::{BYTE, DWORD},
-    shared::{command::StatCommand, toggle_command, unit_command, value_command},
+    shared::{command::StatCommand, toggle_command, unit_command, value_command, value_command_set},
     std::sync::{LazyLock, Mutex, MutexGuard},
     strum::Display,
     veyveytool_memory::{
@@ -64,6 +66,70 @@ impl_chr_dbg!(InfiniteArrows, ChrDbgOffset::InfiniteArrows);
 impl_chr_dbg!(InfiniteConsumables, ChrDbgOffset::InfiniteConsumables);
 impl_chr_dbg!(Hidden, ChrDbgOffset::Hidden);
 impl_chr_dbg!(Silent, ChrDbgOffset::Silent);
+impl_chr_dbg!(AllNoDeath, ChrDbgOffset::AllNoDeath);
+impl_chr_dbg!(AllNoDamage, ChrDbgOffset::AllNoDamage);
+impl_chr_dbg!(AllNoHit, ChrDbgOffset::AllNoHit);
+impl_chr_dbg!(AllNoAttack, ChrDbgOffset::AllNoAttack);
+impl_chr_dbg!(AllNoMove, ChrDbgOffset::AllNoMove);
+impl_chr_dbg!(AllDisableAi, ChrDbgOffset::AllDisableAi);
+
+toggle_command!(NoHit {
+    is: { player()?.flags().is_bit_set(1 << 3) }
+    set(state): { Ok(player()?.flags().set_bit(1 << 3, state)?) }
+});
+
+toggle_command!(NoGravity {
+    is: {
+        player()?.get_ptr(ResolvedChrPtr::PhysicsModule)
+            .add_offset(physics_offsets::NO_GRAVITY).read::<u8>().map(|v| v != 0)
+    }
+    set(state): {
+        player()?.get_ptr(ResolvedChrPtr::PhysicsModule)
+            .add_offset(physics_offsets::NO_GRAVITY).write(u8::from(state))?;
+        if let Ok(mut horse) = torrent() {
+            horse.get_ptr(ResolvedChrPtr::PhysicsModule)
+                .add_offset(physics_offsets::NO_GRAVITY).write(u8::from(state))?;
+        }
+        Ok(())
+    }
+});
+
+macro_rules! resource {
+    ($name:ident, $display:literal, $current:ident, $max:ident) => {
+        value_command!($name, i32 (display = $display) {
+            get: {
+                player()?.get_ptr(ResolvedChrPtr::DataModule).add_offset(data_offsets::$current).read()
+            }
+            set(value): {
+                let data = player()?.get_ptr(ResolvedChrPtr::DataModule);
+                let max = data.add_offset(data_offsets::$max).read::<i32>()?;
+                anyhow::ensure!((0..=max).contains(&value), "Enter a value between 0 and {max}");
+                Ok(data.add_offset(data_offsets::$current).write(value)?)
+            }
+        });
+    };
+}
+
+resource!(Fp, "FP", FP, MAX_FP);
+resource!(Stamina, "Stamina", SP, MAX_SP);
+
+unit_command!(Heal {
+    let mut chr = player()?;
+    let max = chr.get_max_hp()?;
+    Ok(chr.set_hp(max)?)
+});
+
+unit_command!(Rfbs (display = "RFBS") {
+    Ok(set_rfbs_hp()?)
+});
+
+value_command_set!(ApplyEffect, u32 {
+    set(id): { player()?.set_speffect(id) }
+});
+
+value_command_set!(RemoveEffect, u32 {
+    set(id): { player()?.remove_speffect(id) }
+});
 
 toggle_command!(NoDamage {
     is: {

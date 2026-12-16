@@ -24,9 +24,6 @@ pub enum ParseActArrayError {
 
 impl ActArray {
     pub fn as_dword_le_bytes(&self) -> Vec<u8> {
-        let mut acts = self.acts.clone();
-        acts.resize(MAX_ACTS_AMOUNT, 0);
-
         self.acts
             .iter()
             .flat_map(|&x| (x as u32).to_le_bytes())
