@@ -18,6 +18,12 @@ Use a combination of computer use and the `veyveytool agent` CLI. Don't rely on 
   - `batch FILE|-` runs several steps in one process (a new virtual gamepad needs ~4 s before the game sees it, so keep pad steps in one batch).
 - Typical loop: drive the UI with clicks, confirm the effect with `agent state`/`progress`, and take a screenshot of the result. Report what was verified live and what was only unit-tested.
 
+## Version control (jj)
+
+- Make one `jj` change per logical step (`jj describe -m "..."` then `jj new`) instead of bundling unrelated work into a single working-copy change.
+- Keep each change self-contained, tested, and carrying its own `CHANGELOG.md` line when user-visible.
+- When pushing to git, advance `master` (`jj bookmark set master -r @-`) and run `jj git push`.
+
 ## Changelog
 
 Every user-visible change gets a line in `CHANGELOG.md` under the current version heading (Added / Changed / Fixed), in the same jj change as the code. Write it for players, not for developers.
