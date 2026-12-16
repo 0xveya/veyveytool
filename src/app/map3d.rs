@@ -271,6 +271,7 @@ pub(super) struct Map3dState {
     /// Height slice: hide ceilings above `cut_top` and/or lower floors below `cut_bottom`.
     pub(super) cut_top: Option<f32>,
     pub(super) cut_bottom: Option<f32>,
+    pub(super) show_help: bool,
     pub(super) map_picker_open: bool,
     map_picker_title: Option<Title>,
     map_picker_input: Option<Entity<InputState>>,
@@ -364,6 +365,7 @@ impl Default for Map3dState {
             show_gizmo: true,
             cut_top: None,
             cut_bottom: None,
+            show_help: false,
             map_picker_open: false,
             map_picker_title: None,
             map_picker_input: None,
@@ -441,6 +443,8 @@ pub(super) enum Map3dAction {
     SelectMap(Title, String),
     ToggleMapPicker,
     CloseMapPicker,
+    ToggleHelp,
+    CloseHelp,
     SetDetail(MapDetail),
     SetShading(MapShading),
     ToggleLayer(u32),
@@ -608,6 +612,7 @@ impl Desktop {
                 let open = !self.maps.map3d.map_picker_open;
                 self.maps.map3d.map_picker_open = open;
                 if open {
+                    self.maps.map3d.show_help = false;
                     self.maps.map3d.map_picker_query.clear();
                     self.maps.map3d.map_picker_cursor = 0;
                     self.maps.map3d.map_picker_focus_pending = true;
@@ -615,6 +620,15 @@ impl Desktop {
             }
             Map3dAction::CloseMapPicker => {
                 self.maps.map3d.map_picker_open = false;
+            }
+            Map3dAction::ToggleHelp => {
+                self.maps.map3d.show_help = !self.maps.map3d.show_help;
+                if self.maps.map3d.show_help {
+                    self.maps.map3d.map_picker_open = false;
+                }
+            }
+            Map3dAction::CloseHelp => {
+                self.maps.map3d.show_help = false;
             }
             Map3dAction::SetDetail(detail) => {
                 self.maps.map3d.detail = detail;
@@ -1437,6 +1451,17 @@ impl Desktop {
             )
             .small();
 
+        let help_btn = Button::new("map3d-help-btn")
+            .ghost()
+            .small()
+            .selected(m.show_help)
+            .label("?")
+            .tooltip("3D map controls · ?")
+            .accessibility_label("3D map controls")
+            .on_click(cx.listener(|this, _, _, cx| {
+                this.map3d_action(Map3dAction::ToggleHelp, cx);
+            }));
+
         row()
             .absolute()
             .top_2()
@@ -1453,6 +1478,12 @@ impl Desktop {
                     .child(pin_note),
             )
             .child(shading_pill)
+            .child(
+                div()
+                    .rounded_md()
+                    .bg(rgba(0x09090bd9))
+                    .child(help_btn),
+            )
             .into_any_element()
     }
 
@@ -2084,6 +2115,7 @@ impl Desktop {
         // Floating edge-hover tooltip for the trigger volume under the cursor.
         let region_hover_callout: Option<AnyElement> = if layers.has(MapLayers::REGIONS)
             && !self.maps.map3d.map_picker_open
+            && !self.maps.map3d.show_help
             && let Some((idx, cursor_local)) = self.maps.map3d.hovered_region
             && let Some(reg) = scene.regions.get(idx)
         {
@@ -2182,6 +2214,22 @@ impl Desktop {
                 let handled = match key.trim_start_matches("numpad") {
                     "escape" if this.maps.map3d.map_picker_open => {
                         this.map3d_action(Map3dAction::CloseMapPicker, cx);
+                        true
+                    }
+                    "escape" if this.maps.map3d.show_help => {
+                        this.map3d_action(Map3dAction::CloseHelp, cx);
+                        true
+                    }
+                    "?" | "f1" => {
+                        this.map3d_action(Map3dAction::ToggleHelp, cx);
+                        true
+                    }
+                    "/" if shift => {
+                        this.map3d_action(Map3dAction::ToggleHelp, cx);
+                        true
+                    }
+                    "h" | "H" if !ctrl && !alt => {
+                        this.map3d_action(Map3dAction::ToggleHelp, cx);
                         true
                     }
                     "m" | "M" if !ctrl && !alt => {
@@ -2386,6 +2434,7 @@ impl Desktop {
                     if !this.maps.map3d.layers.has(MapLayers::REGIONS)
                         || this.maps.map3d.hovered_pin.is_some()
                         || this.maps.map3d.map_picker_open
+                        || this.maps.map3d.show_help
                     {
                         if this.maps.map3d.hovered_region.take().is_some() {
                             cx.notify();
@@ -3015,8 +3064,161 @@ impl Desktop {
                     .child(muted(readout).text_size(px(11.))),
             )
             .children(region_hover_callout)
+            .children(self.map3d_help_overlay(cx))
             .children(picker_overlay)
             .into_any_element()
+    }
+
+    /// Floating keyboard & mouse controls cheat-sheet toggled by `?` / `F1` / `H`.
+    fn map3d_help_overlay(&self, cx: &Context<Self>) -> Option<AnyElement> {
+        if !self.maps.map3d.show_help {
+            return None;
+        }
+        let key_row = |keys: &'static str, desc: &'static str| {
+            row()
+                .gap_2()
+                .items_center()
+                .justify_between()
+                .py(px(2.))
+                .child(
+                    div()
+                        .px(px(5.))
+                        .py(px(1.))
+                        .rounded(px(3.))
+                        .bg(rgba(0xffffff12))
+                        .border_1()
+                        .border_color(rgb(BORDER))
+                        .text_size(px(11.))
+                        .text_color(rgb(0xe8e4ec))
+                        .whitespace_nowrap()
+                        .child(keys),
+                )
+                .child(muted(desc).text_size(px(11.5)).whitespace_nowrap())
+        };
+
+        let camera_col = column()
+            .flex_1()
+            .gap(px(3.))
+            .child(
+                label("Camera")
+                    .text_size(px(11.5))
+                    .font_weight(FontWeight::SEMIBOLD)
+                    .pb_1(),
+            )
+            .child(key_row("Left drag", "Orbit"))
+            .child(key_row("Shift + drag", "Pan"))
+            .child(key_row("Ctrl + drag", "Zoom"))
+            .child(key_row("Wheel", "Zoom to cursor"))
+            .child(key_row("Ctrl / Shift + Wheel", "Pan H / V"))
+            .child(key_row("Double-click", "Center on surface"))
+            .child(key_row("Home", "Frame all"))
+            .child(key_row("F / .", "Frame selected"))
+            .child(key_row("P / 0", "Jump to player"))
+            .child(key_row("1 / 3 / 7 (+Ctrl)", "Axis views"))
+            .child(key_row("5", "Orthographic"));
+
+        let slice_col = column()
+            .flex_1()
+            .gap(px(3.))
+            .child(
+                label("Slicing & Map")
+                    .text_size(px(11.5))
+                    .font_weight(FontWeight::SEMIBOLD)
+                    .pb_1(),
+            )
+            .child(key_row("C", "Cut ceilings"))
+            .child(key_row("B / Shift+C", "Cut floors"))
+            .child(key_row("[ / ]", "Ceiling down / up"))
+            .child(key_row("Shift+[ / ]", "Floor down / up"))
+            .child(key_row("Ctrl / Alt + slice", "0.5 m / 12 m step"))
+            .child(key_row("Alt + Wheel", "Ceiling slice"))
+            .child(key_row("Alt+Shift + Wheel", "Floor slice"))
+            .child(key_row("\\", "Reset cuts"))
+            .child(key_row("T", "Toggle triggers"))
+            .child(key_row("M / Ctrl+P", "Fuzzy map picker"))
+            .child(key_row("? / F1 / H", "Controls"));
+
+        let mut legend = row().flex_wrap().gap_x_3().gap_y_1().pt_2().border_t_1().border_color(rgb(BORDER));
+        for kind in [
+            RegionKind::Boss,
+            RegionKind::Hazard,
+            RegionKind::Transition,
+            RegionKind::Spawn,
+            RegionKind::Invasion,
+            RegionKind::Enemy,
+            RegionKind::Trigger,
+            RegionKind::Environment,
+            RegionKind::Other,
+        ] {
+            legend = legend.child(
+                row()
+                    .gap(px(5.))
+                    .items_center()
+                    .child(div().size(px(8.)).rounded_full().bg(rgb(kind.rgb_hex())))
+                    .child(muted(kind.label()).text_size(px(11.))),
+            );
+        }
+
+        let card = div()
+            .id("map3d-help-card")
+            .w(px(560.))
+            .max_w(px(620.))
+            .p_3()
+            .rounded_lg()
+            .bg(rgb(SURFACE))
+            .border_1()
+            .border_color(rgb(BORDER))
+            .shadow_lg()
+            .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+            .on_mouse_down(MouseButton::Middle, |_, _, cx| cx.stop_propagation())
+            .on_scroll(|_, _, cx| cx.stop_propagation())
+            .child(
+                row()
+                    .items_center()
+                    .justify_between()
+                    .pb_2()
+                    .mb_2()
+                    .border_b_1()
+                    .border_color(rgb(BORDER))
+                    .child(label("3D Map Controls").font_weight(FontWeight::SEMIBOLD))
+                    .child(
+                        Button::new("map3d-help-close")
+                            .xsmall()
+                            .ghost()
+                            .label("×")
+                            .tooltip("Close · Esc")
+                            .on_click(cx.listener(|this, _, window, cx| {
+                                cx.stop_propagation();
+                                this.maps.map3d.show_help = false;
+                                this.maps.map3d.focus_in(window, cx);
+                                cx.notify();
+                            })),
+                    ),
+            )
+            .child(row().gap_4().items_start().child(camera_col).child(slice_col))
+            .child(div().mt_3().child(legend));
+
+        Some(
+            div()
+                .id("map3d-help-backdrop")
+                .absolute()
+                .inset_0()
+                .flex()
+                .items_center()
+                .justify_center()
+                .bg(rgba(0x00000055))
+                .on_mouse_down(
+                    MouseButton::Left,
+                    cx.listener(|this, _, window, cx| {
+                        cx.stop_propagation();
+                        this.maps.map3d.show_help = false;
+                        this.maps.map3d.focus_in(window, cx);
+                        cx.notify();
+                    }),
+                )
+                .child(card)
+                .into_any_element(),
+        )
     }
 
     /// Floating fuzzy-searchable map picker overlay inside the 3D viewport.

@@ -7,6 +7,9 @@ since your build.
 ## 0.2.30 — 2026-12-16
 
 ### Added
+- **3D map controls overlay**: click the `?` button in the 3D viewport (or
+  press `?`, `F1`, or `H`) to open a quick reference for camera, height
+  slicing, map picker, and trigger color legend.
 - **Color-coded, edge-hoverable 3D triggers**: MSB trigger volumes are now
   color-coded by kind (Boss, Hazard/Kill, Transition/Gate, Spawn, Invasion,
   Enemy/Patrol, Environment, Trigger), can be hovered and clicked directly along
