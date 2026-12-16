@@ -13,7 +13,7 @@ pub mod spatial;
 pub mod tracking;
 pub mod warp;
 
-/// Shared marker identities; the desktop and previews use the same local assets.
+/// Shared marker identities for local map assets.
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
 pub enum MarkerIcon {

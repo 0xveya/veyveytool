@@ -2,7 +2,6 @@
 
 The data behind the desktop's Map tab. The serialized contracts are in
 `crates/core/src/maps.rs`; `catalog.json` lists generated packs and hashes.
-`map-preview.html` explores all five games with the real data outside the app.
 Category icons, filters, manual marks, goals, notes per map instance and
 attachment-scoped automatic observation are implemented; marks and notes are
 stored in `data.sqlite`. Each note remembers its place's name, so when a pack
@@ -156,19 +155,11 @@ landmarks, native geometry and map connections. The 13 SVG assets in
 `assets/map-icons` are original filled glyphs sized for map pins. They work
 offline and are category symbols, not game artwork.
 
-The preview starts with the checkpoint category selected. Use **Category** for
-Bonfires/Lamps/Graces, Items, Bosses or the other categories; **Marks** filters
-unmarked, completed or goal records, and **Find** searches names. These filters
-apply to both visible icons and the Location list. Connected route buttons
-navigate to the same linked records and preserve route direction. The selected
-location's routes can be highlighted independently of the other routes.
-
 Manual killed/collected/unlocked marks and the goal toggle are independent.
 Names linked to the same catalog destination share notes and manual marks
 across schematic and native-coordinate views. `MapPack::annotation_target`
 supplies this canonical identity for future persistence; unlinked locations
-keep their `PlaceRef`. Automatic evidence remains a separate record. The
-preview's notes and marks are session-local and have no game-memory connection.
+keep their `PlaceRef`. Automatic evidence remains a separate record.
 
 ## Automatic observations
 
@@ -202,8 +193,7 @@ displayed through `ObservationState::effective` while preserving the original
 automatic state. Automatic reads do not write flags or mark a manual goal done.
 
 The live observation path is implemented but has not been exercised against
-running games here. The HTML preview reports its offline state explicitly; the
-native desktop Maps renderer and its subscriptions are not connected yet.
+running games here.
 
 ## Spatial and warp primitives
 
@@ -245,14 +235,6 @@ not implement a boss's conditional approach or quest prerequisites. It does not
 mark a boss dead, pick up an item or complete a route. Hook/loading behavior and
 new point warps have not been tested against running games in this session.
 
-The interactive preview opens on Bloodborne and includes DS3 and the other three
-games. It shows sourced schematic outlines/routes and a separate native-coordinate
-view with an explicit height. Native views show destination points, not terrain.
-Click a pin or choose it from the keyboard-accessible location list; stage a
-named target or click the native view to stage a point. The output is a target
-draft; the live caller adds the current PID. Preview notes and goal/collected/
-killed marks are session-local and have no game-memory connection.
-
 ## Future save/run and UI integration
 
 `TrackingScope` reserves save identity, character identity, NG cycle and optional
@@ -290,9 +272,3 @@ for every pack before writing it. `catalog.json` records each pack's SHA-256.
 formats, Bloodborne native clicks, attachment rejection, projection, stacked-floor
 ray hits, affine inversion, marker language, subscription validation, unknown
 read failures and shared annotation/observation identities. Core lint passes.
-The HTML preview was inspected
-at desktop and mobile widths; its real DOM interactions were exercised for
-all five games: named targets, explicit-height clicks, staged requests, notes
-and goal marks, checkpoint/item category icons, search/state/category filters,
-cross-view marks and connected-route navigation. This does not substitute for
-live game-memory verification.

@@ -632,34 +632,6 @@ fn read_native(directory: &Path) -> Result<BTreeMap<String, NativeMap>> {
     Ok(records)
 }
 
-fn write_preview(root: &Path, packs: &[MapPack]) -> Result<()> {
-    let data:Vec<_>=packs.iter().filter(|p|p.id.starts_with("dsmap:")).map(|pack| {
-        let areas:Vec<_>=pack.layers.iter().filter(|l|l.floor_id.is_none()).map(|layer|serde_json::json!({"id":layer.space_id,"name":layer.name,"outline":layer.geometry.iter().find(|g|g.kind=="outline").map(|g|&g.points)})).collect();
-        let places:Vec<_>=pack.places.iter().filter_map(|p|p.positions.first().map(|position|serde_json::json!({"id":p.id,"name":p.name,"kind":p.kind,"icon":p.icon,"area":p.area_id,"floor":p.floor_id,"xyz":position.coordinates,"space":position.space_id,"warp":p.warp}))).collect();
-        let routes:Vec<_>=pack.routes.iter().map(|r|serde_json::json!({"id":r.id,"kind":r.kind,"from":r.from,"to":r.to,"one_way":r.one_way,"via":r.via})).collect();
-        serde_json::json!({"game":pack.game,"areas":areas,"places":places,"spaces":pack.spaces,"routes":routes,"destinations":warp::destinations(pack.game)})
-    }).collect();
-    let serialized = serde_json::to_string(&data)?.replace('<', "\\u003c");
-    let icons: Vec<_> = MarkerIcon::ALL
-        .into_iter()
-        .map(|icon| (icon, icon.svg()))
-        .collect();
-    let html = include_str!("map-preview.html")
-        .replace("__MAP_DATA__", &serialized)
-        .replace(
-            "__MAP_ICONS__",
-            &serde_json::to_string(&icons)?.replace('<', "\\u003c"),
-        );
-    ensure!(html.len() < 1_000_000, "Preview exceeds size limit");
-    fs::write(
-        root.join("map-preview.html"),
-        format!(
-            "<!doctype html><html><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width,initial-scale=1\"></head><body>{html}</body></html>"
-        ),
-    )?;
-    Ok(())
-}
-
 fn main() -> Result<()> {
     let mut args = env::args().skip(1);
     let mut nuxe = None;
@@ -705,7 +677,6 @@ fn main() -> Result<()> {
         packs.extend(native_packs(read_native(&native)?)?);
     }
     fs::create_dir_all(root.join("packs"))?;
-    write_preview(&root, &packs)?;
     let mut catalog = Vec::new();
     for pack in packs {
         let file = root
