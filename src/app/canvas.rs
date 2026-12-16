@@ -2,8 +2,9 @@
 //! canvas, like shapes in Excalidraw, and the view pans and zooms over them
 //! (motion after DriftWM: time-based easing for jumps, direct 1:1 drags).
 //!
-//! - Pan: hold the middle mouse button and drag (Alt+middle works over any
-//!   pane, even the 3D view), scroll over empty space, or Shift+scroll.
+//! - Pan: hold the middle mouse button and drag anywhere on the canvas (never
+//!   moves 3D viewports), scroll over empty space, or Shift+scroll over empty
+//!   space. Shift+middle over a map pane still pans inside the map.
 //! - Zoom: Alt+scroll anywhere (Ctrl+scroll or a pinch work too), around the
 //!   pointer. Far out, panes turn into an overview of cards.
 //! - Panes: drag a header to move it (or the whole selection); drag an edge
@@ -424,6 +425,14 @@ impl Desktop {
 
     fn begin_pan(&mut self, id: u64, position: Point<Pixels>) {
         self.canvas_jump = None;
+        #[cfg(feature = "viewer3d")]
+        {
+            self.maps.map3d.cancel_drag();
+        }
+        #[cfg(all(feature = "inspector", feature = "viewer3d"))]
+        {
+            self.inspector.cancel_3d_drag();
+        }
         let camera = self.camera(id);
         self.canvas_pan = Some(CanvasPan {
             id,
@@ -831,7 +840,9 @@ impl Desktop {
         };
         let capture = viewport.clone();
         let desktop = cx.entity().downgrade();
-        // Alt+wheel and Alt+middle reach the canvas before any pane does.
+        // Alt+wheel and Middle-drag (without Shift, or with Alt) reach the canvas
+        // before any pane does so panning a workspace never moves a 3D viewport.
+        // Shift+middle without Alt passes through to map panes for sticky pan.
         let hooks = canvas(
             move |bounds, _, _| bounds,
             move |bounds, _, window, _| {
@@ -856,7 +867,7 @@ impl Desktop {
                 window.on_mouse_event(move |event: &MouseDownEvent, phase, _, cx| {
                     if phase != DispatchPhase::Capture
                         || event.button != MouseButton::Middle
-                        || !event.modifiers.alt
+                        || (event.modifiers.shift && !event.modifiers.alt)
                         || !bounds.contains(&event.position)
                     {
                         return;

@@ -99,6 +99,10 @@ enum Drag {
 }
 
 impl View3d {
+    pub(super) fn cancel_drag(&mut self) {
+        self.drag = None;
+    }
+
     pub(super) fn invalidate(&self) {
         self.frames.close();
         self.cancel_export();
@@ -874,6 +878,10 @@ impl Desktop {
                 }),
             )
             .on_mouse_move(cx.listener(|this, e: &MouseMoveEvent, _, cx| {
+                if this.canvas_pan.is_some() || this.canvas_drag.is_some() {
+                    this.inspector.view3d.drag = None;
+                    return;
+                }
                 let v = &mut this.inspector.view3d;
                 let Some((from, kind)) = v.drag else {
                     return;

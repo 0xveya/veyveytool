@@ -6,7 +6,17 @@ since your build.
 
 ## 0.2.31 — 2026-12-16
 
+### Changed
+- **3D map sticky Shift+Middle pan**: holding `Shift+Middle` on the 3D map
+  locks into pan for the entire hold (even outside the viewport) and smoothly
+  glides faster when held near or past a viewport edge to cross large maps
+  quickly; 2D maps also support middle-button panning.
+
 ### Fixed
+- **Workspace panning no longer moves 3D viewports**: middle-mouse panning in a
+  custom canvas workspace now captures cleanly and never orbits or pans a 3D map
+  or 3D model pane underneath, and scrolling inside a 3D map pane no longer
+  drifts the workspace canvas.
 - **Windows updater "Access is denied (os error 5)" during binary swap**:
   flushing the staged `.new` binary before renaming now opens the handle with
   write access instead of read-only (Windows' `FlushFileBuffers` always rejects

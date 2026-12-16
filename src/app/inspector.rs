@@ -180,6 +180,11 @@ impl Default for InspectorState {
 }
 
 impl InspectorState {
+    #[cfg(feature = "viewer3d")]
+    pub(super) fn cancel_3d_drag(&mut self) {
+        self.view3d.cancel_drag();
+    }
+
     /// Installation, encounter and actual script, never just the shared model.
     fn source_key(&self, title: Title, data: &EnemyData, script: usize) -> String {
         let source = &data.scripts[script];

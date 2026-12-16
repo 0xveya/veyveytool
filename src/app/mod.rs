@@ -2705,6 +2705,13 @@ impl Desktop {
                 if this.canvas_pointer(event.position) {
                     cx.notify();
                 }
+                #[cfg(feature = "viewer3d")]
+                if this.canvas_pan.is_none()
+                    && this.canvas_drag.is_none()
+                    && this.map3d_drag_move(event)
+                {
+                    cx.notify();
+                }
             }))
             .on_mouse_up(
                 MouseButton::Left,
@@ -2722,11 +2729,19 @@ impl Desktop {
             )
             .on_mouse_up(
                 MouseButton::Middle,
-                cx.listener(|this, _: &MouseUpEvent, _, cx| this.canvas_pan_end(cx)),
+                cx.listener(|this, _: &MouseUpEvent, _, cx| {
+                    this.canvas_pan_end(cx);
+                    #[cfg(feature = "viewer3d")]
+                    this.maps.map3d.cancel_drag();
+                }),
             )
             .on_mouse_up_out(
                 MouseButton::Middle,
-                cx.listener(|this, _: &MouseUpEvent, _, cx| this.canvas_pan_end(cx)),
+                cx.listener(|this, _: &MouseUpEvent, _, cx| {
+                    this.canvas_pan_end(cx);
+                    #[cfg(feature = "viewer3d")]
+                    this.maps.map3d.cancel_drag();
+                }),
             )
             .when(
                 self.canvas_pan.is_some()

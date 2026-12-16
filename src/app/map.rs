@@ -1701,13 +1701,32 @@ impl Desktop {
                     cx.stop_propagation();
                 }),
             )
+            .on_mouse_down(
+                MouseButton::Middle,
+                cx.listener(move |this, event: &MouseDownEvent, _, cx| {
+                    if this.canvas_pan.is_some() {
+                        return;
+                    }
+                    let view = this.map_view(game);
+                    view.glide = None;
+                    view.drag = Some((event.position, view.center, true));
+                    cx.stop_propagation();
+                }),
+            )
             .on_mouse_move(cx.listener(move |this, event: &MouseMoveEvent, _, cx| {
+                if this.canvas_pan.is_some() || this.canvas_drag.is_some() {
+                    this.map_view(game).drag = None;
+                    return;
+                }
                 let hovered = pick_move(this, event.position);
                 let view = this.map_view(game);
                 let mut changed = view.hovered != hovered;
                 view.hovered = hovered;
                 if let Some((start, center, moved)) = &mut view.drag {
-                    if event.pressed_button != Some(MouseButton::Left) {
+                    if !matches!(
+                        event.pressed_button,
+                        Some(MouseButton::Left | MouseButton::Middle)
+                    ) {
                         view.drag = None;
                     } else {
                         let delta = event.position - *start;
@@ -1729,6 +1748,13 @@ impl Desktop {
                     cx.notify();
                 }
             }))
+            .on_mouse_up(
+                MouseButton::Middle,
+                cx.listener(move |this, _: &MouseUpEvent, _, cx| {
+                    this.map_view(game).drag = None;
+                    cx.notify();
+                }),
+            )
             .on_mouse_up(
                 MouseButton::Left,
                 cx.listener(move |this, event: &MouseUpEvent, window, cx| {
