@@ -4,6 +4,15 @@ What changed, newest first. veyveytool uses [ZeroVer](https://0ver.org):
 versions stay `0.MINOR.PATCH`. Settings → Updates lists the individual commits
 since your build.
 
+## 0.3.1 — 2026-12-16
+
+### Added
+- Camera keyframes record the active game speed override and smoothly
+  interpolate it during playback.
+- Share Elden Ring camera paths as `.json` files or compact share codes
+  (`vvcam1:…`) from the **Keyframe paths** pane, keeping keyframes, path
+  settings, time of day and game speed.
+
 ## 0.3.0 — 2026-12-16
 
 ### Added
@@ -16,11 +25,6 @@ since your build.
 - The Elden Ring camera shows your keyframes, what each one frames and the
   path between them right in the game, and takes its keyboard and mouse
   controls from the game window.
-- Camera keyframes record the active game speed override and smoothly
-  interpolate it during playback.
-- Share Elden Ring camera paths as `.json` files or compact share codes
-  (`vvcam1:…`) from the **Keyframe paths** pane, keeping keyframes, path
-  settings, time of day and game speed.
 
 ## 0.2.34 — 2026-12-16
 
