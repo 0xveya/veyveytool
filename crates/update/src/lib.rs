@@ -346,8 +346,7 @@ fn clear_readonly_recursive(path: &Path) {
 /// Verify `dir` exists (creating it if needed) and that the current user can
 /// actually create, write, and delete files inside it.
 fn ensure_writable_dir(dir: &Path) -> Result<()> {
-    std::fs::create_dir_all(dir)
-        .with_context(|| format!("Create folder {}", dir.display()))?;
+    std::fs::create_dir_all(dir).with_context(|| format!("Create folder {}", dir.display()))?;
     probe_dir_writable(dir)
 }
 
@@ -374,13 +373,9 @@ fn cache_dir_candidates() -> Vec<PathBuf> {
     {
         candidates.push(PathBuf::from(custom));
     }
-    for base in [
-        dirs::data_local_dir(),
-        dirs::cache_dir(),
-        dirs::data_dir(),
-    ]
-    .into_iter()
-    .flatten()
+    for base in [dirs::data_local_dir(), dirs::cache_dir(), dirs::data_dir()]
+        .into_iter()
+        .flatten()
     {
         candidates.push(base.join("veyveytool").join("update-source"));
     }
@@ -1032,9 +1027,7 @@ fn dir_status(path: &Path) -> String {
     } else {
         "missing".into()
     };
-    format!(
-        "exists={exists}, git={has_git}, {writable}"
-    )
+    format!("exists={exists}, git={has_git}, {writable}")
 }
 
 /// Build a copy-pasteable troubleshooting report for a failed update check or
@@ -1089,7 +1082,12 @@ pub fn diagnostics(
     }
     let _ = writeln!(out, "cache candidates:");
     for candidate in cache_dir_candidates() {
-        let _ = writeln!(out, "  - {} [{}]", candidate.display(), dir_status(&candidate));
+        let _ = writeln!(
+            out,
+            "  - {} [{}]",
+            candidate.display(),
+            dir_status(&candidate)
+        );
     }
     let temp = std::env::temp_dir();
     let _ = writeln!(out, "temp dir: {} [{}]", temp.display(), dir_status(&temp));
@@ -1152,14 +1150,16 @@ fn test_dir_lifecycle(parent: &Path, label: &str) -> Result<String> {
     perms.set_readonly(true);
     std::fs::set_permissions(&ro_file, perms)
         .with_context(|| format!("Set read-only on {}", ro_file.display()))?;
-    remove_dir_force(&dir)
-        .with_context(|| format!("Remove test folder {}", dir.display()))?;
+    remove_dir_force(&dir).with_context(|| format!("Remove test folder {}", dir.display()))?;
     ensure!(
         !dir.exists(),
         "Test folder still exists after removal: {}",
         dir.display()
     );
-    Ok(format!("{} (create, read-only cleanup OK)", parent.display()))
+    Ok(format!(
+        "{} (create, read-only cleanup OK)",
+        parent.display()
+    ))
 }
 
 /// Exercise atomic staging + rename + backup cleanup in `install_dir` without
@@ -1179,7 +1179,10 @@ fn test_install_swap(install_dir: &Path) -> Result<String> {
         retry_io(|| std::fs::File::open(&staged)?.sync_all())?;
         retry_io(|| std::fs::rename(&active, &backup))?;
         retry_io(|| std::fs::rename(&staged, &active))?;
-        ensure!(std::fs::read(&active)? == b"new", "swapped content mismatch");
+        ensure!(
+            std::fs::read(&active)? == b"new",
+            "swapped content mismatch"
+        );
         ensure!(std::fs::read(&backup)? == b"old", "backup content mismatch");
         Ok(())
     };
@@ -1188,7 +1191,10 @@ fn test_install_swap(install_dir: &Path) -> Result<String> {
     let _ = std::fs::remove_file(&active);
     let _ = std::fs::remove_file(&backup);
     result.with_context(|| format!("Swap test in {}", install_dir.display()))?;
-    Ok(format!("{} (stage, rename, cleanup OK)", install_dir.display()))
+    Ok(format!(
+        "{} (stage, rename, cleanup OK)",
+        install_dir.display()
+    ))
 }
 
 /// Non-destructive end-to-end updater test: exercises creating and removing
@@ -1344,7 +1350,11 @@ pub fn self_test(provenance: &Provenance, executable: Option<&Path>) -> SelfTest
         .join("\n");
     let diagnostics = diagnostics(
         provenance,
-        if ok { "SelfTest (passed)" } else { "SelfTest (failed)" },
+        if ok {
+            "SelfTest (passed)"
+        } else {
+            "SelfTest (failed)"
+        },
         executable,
         &summary,
     );

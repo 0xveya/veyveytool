@@ -556,10 +556,7 @@ unsafe fn find_matching_bracket_avx512(bytes: &[u8]) -> Option<usize> {
         } else {
             let k = (1u64 << rem) - 1;
             // SAFETY: masked load suppresses faults outside `0..rem`.
-            (
-                unsafe { _mm512_maskz_loadu_epi8(k, ptr.add(i).cast()) },
-                k,
-            )
+            (unsafe { _mm512_maskz_loadu_epi8(k, ptr.add(i).cast()) }, k)
         };
         let m_quote = _mm512_cmpeq_epi8_mask(v, v_quote) & active;
         let m_open = (_mm512_cmpeq_epi8_mask(v, v_lp)
@@ -743,10 +740,7 @@ unsafe fn split_args_avx512<'a>(s: &'a str, out: &mut ArenaVec<'_, &'a str>) {
         } else {
             let k = (1u64 << rem) - 1;
             // SAFETY: masked load suppresses faults outside `0..rem`.
-            (
-                unsafe { _mm512_maskz_loadu_epi8(k, ptr.add(i).cast()) },
-                k,
-            )
+            (unsafe { _mm512_maskz_loadu_epi8(k, ptr.add(i).cast()) }, k)
         };
 
         let m_quote = _mm512_cmpeq_epi8_mask(v, v_quote) & active;

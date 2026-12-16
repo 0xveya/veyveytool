@@ -813,12 +813,7 @@ impl<'arena> Sim<'_, '_, 'arena> {
                     self.write(a, pc, Val::Expr(v.0, v.1), false);
                 }
                 Op::LoadK => {
-                    let text = self
-                        .ctx
-                        .f
-                        .constants
-                        .get(bx)
-                        .map_or("?".into(), constant);
+                    let text = self.ctx.f.constants.get(bx).map_or("?".into(), constant);
                     self.write(a, pc, Val::Expr(text, ATOM), false);
                 }
                 Op::LoadBool => {
@@ -1234,8 +1229,8 @@ fn attacks_of_in(text: &str, values: &ArenaHashMap<'_, String, f64>, arena: &Are
             || name.contains("Attack")
             || (name.starts_with("Att") && !name.starts_with("Attr"));
         if sub_goal || is_attack_call {
-            let close =
-                simd::find_matching_bracket(rest[open..].as_bytes()).map_or(rest.len(), |c| open + c);
+            let close = simd::find_matching_bracket(rest[open..].as_bytes())
+                .map_or(rest.len(), |c| open + c);
             let inner = &rest[open + 1..close.min(rest.len())];
             args.clear();
             simd::split_args_into(inner, &mut args);
@@ -1499,9 +1494,11 @@ impl Graph {
             // into `out`, which places lower label IDs first at identical `at`.
             inserts.sort_by_key(|&(at, _, l)| (at, l));
 
-            let est_bytes: usize =
-                out.iter().map(|(d, l)| d * 4 + l.as_str().len() + 1).sum::<usize>()
-                    + inserts.len() * 16;
+            let est_bytes: usize = out
+                .iter()
+                .map(|(d, l)| d * 4 + l.as_str().len() + 1)
+                .sum::<usize>()
+                + inserts.len() * 16;
             text.reserve(est_bytes);
             let mut ins_idx = 0usize;
             for (line_idx, (depth, line)) in out.iter().enumerate() {
@@ -1623,7 +1620,10 @@ impl Graph {
                                 {
                                     emitted[no] = 1;
                                     starts[no] = Some((out.len(), depth));
-                                    out.push((depth, EmitLine::Owned(format!("elseif {cond} then"))));
+                                    out.push((
+                                        depth,
+                                        EmitLine::Owned(format!("elseif {cond} then")),
+                                    ));
                                     self.emit(
                                         *yes,
                                         join,

@@ -647,11 +647,7 @@ pub fn run(
                     // Consume the pre-warmed storage load immediately if it
                     // finished during GPU/window init (zero blank frames);
                     // otherwise await it off the UI thread.
-                    if let Some(rx) = stored_rx
-                        .lock()
-                        .unwrap_or_else(|e| e.into_inner())
-                        .take()
-                    {
+                    if let Some(rx) = stored_rx.lock().unwrap_or_else(|e| e.into_inner()).take() {
                         match rx.try_recv() {
                             Ok(result) => desktop.storage_opened(result, cx),
                             Err(std::sync::mpsc::TryRecvError::Empty) => {

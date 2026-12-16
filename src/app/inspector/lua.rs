@@ -77,21 +77,11 @@ impl Document {
             .unwrap_or("")
     }
 
-    fn cached_row(
-        &self,
-        index: usize,
-        title: Title,
-        data: &EnemyData,
-        script: usize,
-    ) -> CachedRow {
+    fn cached_row(&self, index: usize, title: Title, data: &EnemyData, script: usize) -> CachedRow {
         if let Some(row) = self.row_cache.borrow().get(&index) {
             return row.clone();
         }
-        let (range, fn_index) = self
-            .lines
-            .get(index)
-            .cloned()
-            .unwrap_or((0..0, 0));
+        let (range, fn_index) = self.lines.get(index).cloned().unwrap_or((0..0, 0));
         let slice = self.text.as_ref().get(range).unwrap_or("");
         let line_tokens = tokens(slice);
         let highlights = spans_for_range(&line_tokens, &(0..slice.len()));
@@ -476,8 +466,9 @@ impl Desktop {
                                         *hovered_slot.borrow_mut() = sym;
                                     })
                                     .tooltip(move |ix, window, cx| {
-                                        let symbol =
-                                            symbols_tooltip.iter().find(|s| s.span.contains(&ix))?;
+                                        let symbol = symbols_tooltip
+                                            .iter()
+                                            .find(|s| s.span.contains(&ix))?;
                                         Some(
                                             gpui::component::tooltip::Tooltip::new(format!(
                                                 "{:?} · {}",
@@ -592,8 +583,10 @@ impl Desktop {
                                     } else {
                                         menu = menu
                                             .item(
-                                                gpui::component::menu::PopupMenuItem::new("Rename…")
-                                                    .disabled(true),
+                                                gpui::component::menu::PopupMenuItem::new(
+                                                    "Rename…",
+                                                )
+                                                .disabled(true),
                                             )
                                             .item(
                                                 gpui::component::menu::PopupMenuItem::new(
@@ -789,10 +782,8 @@ mod tests {
         let from = text.len();
         text.push_str("function foo()\n    return 2\nend\n");
         push_line_ranges(&text, from, 1, &mut ranges);
-        let lines: Vec<(&str, usize)> = ranges
-            .iter()
-            .map(|(r, f)| (&text[r.clone()], *f))
-            .collect();
+        let lines: Vec<(&str, usize)> =
+            ranges.iter().map(|(r, f)| (&text[r.clone()], *f)).collect();
         assert_eq!(
             lines,
             vec![

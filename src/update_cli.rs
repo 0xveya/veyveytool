@@ -76,7 +76,12 @@ pub fn run(action: Action) -> Result<()> {
             let msg = format!("{error:#}");
             eprintln!(
                 "\n--- copy-paste diagnostics ---\n{}--- end diagnostics ---",
-                veyveytool_update::diagnostics(&provenance, "Checking", executable.as_deref(), &msg)
+                veyveytool_update::diagnostics(
+                    &provenance,
+                    "Checking",
+                    executable.as_deref(),
+                    &msg
+                )
             );
             return Err(error);
         }
@@ -124,39 +129,40 @@ pub fn run(action: Action) -> Result<()> {
     }
     let executable = executable.ok_or_else(|| anyhow::anyhow!("Can't find the running binary"))?;
     let mut last_step = "Fetching";
-    let installed = match veyveytool_update::update(&provenance, &commit, &executable, &mut |step| {
-        last_step = match &step {
-            Step::Fetching => "Fetching",
-            Step::FetchingDependencies => "FetchingDependencies",
-            Step::Building { .. } => "Building",
-            Step::Installing => "Installing",
-        };
-        match step {
-            Step::Fetching => println!("fetching…"),
-            Step::FetchingDependencies => {
-                println!("fetching dependencies (git CLI for gubtool-fork)…")
-            }
-            Step::Building { line, .. } => {
-                if line.trim_start().starts_with("Compiling veyveytool ")
-                    || line.contains("Finished")
-                    || line.contains("error")
-                {
-                    println!("  {}", line.trim());
+    let installed =
+        match veyveytool_update::update(&provenance, &commit, &executable, &mut |step| {
+            last_step = match &step {
+                Step::Fetching => "Fetching",
+                Step::FetchingDependencies => "FetchingDependencies",
+                Step::Building { .. } => "Building",
+                Step::Installing => "Installing",
+            };
+            match step {
+                Step::Fetching => println!("fetching…"),
+                Step::FetchingDependencies => {
+                    println!("fetching dependencies (git CLI for gubtool-fork)…")
                 }
+                Step::Building { line, .. } => {
+                    if line.trim_start().starts_with("Compiling veyveytool ")
+                        || line.contains("Finished")
+                        || line.contains("error")
+                    {
+                        println!("  {}", line.trim());
+                    }
+                }
+                Step::Installing => println!("installing…"),
             }
-            Step::Installing => println!("installing…"),
-        }
-    }) {
-        Ok(installed) => installed,
-        Err(error) => {
-            let msg = format!("{error:#}");
-            eprintln!(
-                "\n--- copy-paste diagnostics ---\n{}--- end diagnostics ---",
-                veyveytool_update::diagnostics(&provenance, last_step, Some(&executable), &msg)
-            );
-            return Err(error);
-        }
-    };
+        }) {
+            Ok(installed) => installed,
+            Err(error) => {
+                let msg = format!("{error:#}");
+                eprintln!(
+                    "\n--- copy-paste diagnostics ---\n{}--- end diagnostics ---",
+                    veyveytool_update::diagnostics(&provenance, last_step, Some(&executable), &msg)
+                );
+                return Err(error);
+            }
+        };
     println!(
         "installed {} at {}",
         commit.get(..7).unwrap_or(&commit),
