@@ -3,7 +3,7 @@ use crate::binary::{check_binary, update_binary};
 use crate::config::{UpdateConfig, UpdateMode};
 use crate::fs::{
     TempTarget, cache_dir, ensure_writable_dir, lock, probe_dir_writable, quiet_command,
-    remove_dir_force, retry_io,
+    remove_dir_force, retry_io, sync_file,
 };
 use crate::git::{explain, git, non_interactive, remote_head, sync_clone};
 use crate::{Change, Provenance, Status, Step, unsupported};
@@ -470,7 +470,7 @@ pub fn install(built: &Path, executable: &Path) -> Result<()> {
     let _ = std::fs::remove_file(&staged);
     retry_io(|| std::fs::copy(built, &staged))
         .with_context(|| format!("Copy the new build to {}", staged.display()))?;
-    retry_io(|| std::fs::File::open(&staged)?.sync_all())?;
+    sync_file(&staged).with_context(|| format!("Flush staged build {}", staged.display()))?;
     #[cfg(unix)]
     {
         use std::os::unix::fs::PermissionsExt;

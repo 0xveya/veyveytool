@@ -3,7 +3,7 @@ use crate::binary::probe_binary_source;
 use crate::config::{UpdateConfig, UpdateMode};
 use crate::fs::{
     TempTarget, cache_dir, cache_dir_candidates, ensure_writable_dir, probe_dir_writable,
-    quiet_command, remove_dir_force, retry_io,
+    quiet_command, remove_dir_force, retry_io, sync_file,
 };
 use crate::git::{git, remote_head, sanitize_remote};
 use crate::{Provenance, SelfTestCheck, SelfTestReport, unsupported};
@@ -213,11 +213,11 @@ pub(crate) fn test_install_swap(install_dir: &Path) -> Result<String> {
     let _ = std::fs::remove_file(&backup);
 
     let run = || -> Result<()> {
-        std::fs::write(&active, b"old")?;
-        std::fs::write(&staged, b"new")?;
-        retry_io(|| std::fs::File::open(&staged)?.sync_all())?;
-        retry_io(|| std::fs::rename(&active, &backup))?;
-        retry_io(|| std::fs::rename(&staged, &active))?;
+        std::fs::write(&active, b"old").context("write active probe")?;
+        std::fs::write(&staged, b"new").context("write staged probe")?;
+        sync_file(&staged).context("flush staged probe")?;
+        retry_io(|| std::fs::rename(&active, &backup)).context("rename active to backup")?;
+        retry_io(|| std::fs::rename(&staged, &active)).context("rename staged to active")?;
         ensure!(
             std::fs::read(&active)? == b"new",
             "swapped content mismatch"

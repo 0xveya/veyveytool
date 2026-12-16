@@ -4,6 +4,15 @@ What changed, newest first. veyveytool uses [ZeroVer](https://0ver.org):
 versions stay `0.MINOR.PATCH`. Settings → Updates lists the individual commits
 since your build.
 
+## 0.2.31 — 2026-12-16
+
+### Fixed
+- **Windows updater "Access is denied (os error 5)" during binary swap**:
+  flushing the staged `.new` binary before renaming now opens the handle with
+  write access instead of read-only (Windows' `FlushFileBuffers` always rejects
+  read-only handles with `ERROR_ACCESS_DENIED`), fixing both real updates and
+  `Test update` on Windows.
+
 ## 0.2.30 — 2026-12-16
 
 ### Added

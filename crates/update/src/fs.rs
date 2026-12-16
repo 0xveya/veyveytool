@@ -39,6 +39,18 @@ pub(crate) fn retry_io<T>(mut op: impl FnMut() -> std::io::Result<T>) -> std::io
     op()
 }
 
+/// Flush a file's contents to disk. Opens with write access because Windows'
+/// `FlushFileBuffers` (called by `File::sync_all`) fails with
+/// `ERROR_ACCESS_DENIED` (os error 5) on a read-only `File::open` handle.
+pub(crate) fn sync_file(path: &Path) -> std::io::Result<()> {
+    retry_io(|| {
+        std::fs::OpenOptions::new()
+            .write(true)
+            .open(path)?
+            .sync_all()
+    })
+}
+
 /// Serializes use of the shared update clone across processes (fetch, checkout
 /// and build must see one commit).
 pub(crate) fn lock(dir: &Path) -> Result<std::fs::File> {
