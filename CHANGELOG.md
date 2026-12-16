@@ -4,7 +4,7 @@ What changed, newest first. veyveytool uses [ZeroVer](https://0ver.org):
 versions stay `0.MINOR.PATCH`. Settings → Updates lists the individual commits
 since your build.
 
-## Unreleased
+## 0.3.2 — 2026-12-16
 
 ### Added
 - The Camera tab now works in Dark Souls Remastered, Dark Souls II: Scholar
