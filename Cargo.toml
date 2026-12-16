@@ -90,6 +90,7 @@ members = [
     "crates/storage",
     "crates/fxr",
     "crates/sfx",
+    "crates/overlay",
 ]
 resolver = "3"
 

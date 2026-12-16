@@ -1,0 +1,9 @@
+[package]
+name = "veyveytool-overlay"
+version = "0.1.0"
+edition = "2024"
+publish = false
+license = "GPL-3.0-or-later"
+description = "In-game draw lists: a versioned shared-memory protocol between veyveytool and its overlay DLL, world-to-screen projection and a renderer-independent painter"
+
+[dependencies]
