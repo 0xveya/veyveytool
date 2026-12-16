@@ -44,7 +44,7 @@ impl Gauge {
 pub fn read(game: Game) -> Option<Target> {
     match game {
         Game::DarkSouls1 => {
-            use shared::command::ValueCommand;
+            use veyveytool_game::command::ValueCommand;
             darksouls1::target::pointer().ok()?;
             let resistances = darksouls1::target::resistances().ok();
             Some(Target {

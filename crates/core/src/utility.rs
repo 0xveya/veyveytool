@@ -144,7 +144,7 @@ pub fn open(game: Game, tool: Tool, index: usize) -> Result<()> {
     }
 }
 
-pub const DS1_MENUS: &[(&str, &dyn shared::command::UnitCommand)] = &[
+pub const DS1_MENUS: &[(&str, &dyn veyveytool_game::command::UnitCommand)] = &[
     ("Bottomless Box", &darksouls1::utility::BottomlessBox),
     ("Bonfire Menu", &darksouls1::utility::BonfireMenu),
     ("Level Up", &darksouls1::utility::LevelUpMenu),

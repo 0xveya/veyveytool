@@ -47,7 +47,7 @@ macro_rules! declare_game_memory {
 
         static CALL: std::sync::Mutex<()> = std::sync::Mutex::new(());
 
-        pub fn run_custom_function(fun: assemble::AsmFunction) -> anyhow::Result<()> {
+        pub fn run_custom_function(fun: veyveytool_memory::asm::AsmFunction) -> anyhow::Result<()> {
             let _guard = CALL.lock().unwrap();
             anyhow::ensure!(
                 fun.bytes.last() == Some(&0xc3) && fun.bytes.len() <= 0x4f0,

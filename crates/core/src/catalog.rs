@@ -41,7 +41,7 @@ pub fn controls(game: Game, section: Section) -> &'static [Command] {
 
 mod darksouls1_controls {
     use super::{Command, ValCmd, darksouls1};
-    use shared::command::{StatCommand, ValueCommand};
+    use veyveytool_game::command::{StatCommand, ValueCommand};
 
     struct Stat(&'static dyn ValueCommand<u32>);
     impl std::fmt::Display for Stat {

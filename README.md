@@ -642,7 +642,7 @@ Keep the game offline, select it in Practice, and use **Attach**. Native
 integration was tested with Steam DSR 1.03.1 under Proton. Older supported layouts
 were not runtime-tested; Disable Events is available only on the verified 1.03.1
 layout. Prepare to Die Edition is not supported. The backend's
-[feature inventory and limits](crates/games/darksouls1/FEATURE_PARITY.md)
+[feature inventory and limits](crates/games/ds1/FEATURE_PARITY.md)
 also describes boss approach and phase constraints; a warp does not complete an
 encounter's prerequisites.
 

@@ -395,7 +395,7 @@ impl Runtime {
     }
 
     pub fn apply(&mut self, action: Action) -> Result<()> {
-        use shared::command::ValueCommand;
+        use veyveytool_game::command::ValueCommand;
         use veyveytool_games::darksouls1 as ds1;
         self.notice = None;
         if matches!(
@@ -496,7 +496,7 @@ impl Runtime {
     }
 
     fn set_target_polling(&mut self, enabled: bool) -> Result<()> {
-        use shared::command::ToggleCommand;
+        use veyveytool_game::command::ToggleCommand;
         use veyveytool_games::{Game, attached, darksouls1::target};
         let mut settings = self.settings.clone();
         settings.target_polling = enabled;
@@ -521,7 +521,7 @@ impl Runtime {
         toggle_value: Option<&str>,
         operation: impl FnOnce() -> Result<()>,
     ) -> Result<()> {
-        use shared::command::{ToggleCommand, ValueCommand};
+        use veyveytool_game::command::{ToggleCommand, ValueCommand};
         use veyveytool_games::{Command, darksouls1 as ds1};
         let key = command.key();
         if key == Some("save-target-hook") {
@@ -644,7 +644,7 @@ impl Runtime {
 
     /// Clear damage protection before a serialized travel call can block polling.
     pub fn begin_transition(&mut self, wait_for_unready: bool) -> Result<()> {
-        use shared::command::ToggleCommand;
+        use veyveytool_game::command::ToggleCommand;
         if veyveytool_games::darksouls1::noclip::NoClip.is()? {
             veyveytool_games::darksouls1::noclip::NoClip.set(false)?;
         }
@@ -662,7 +662,7 @@ impl Runtime {
     }
 
     pub fn poll(&mut self) -> Result<()> {
-        use shared::command::{ToggleCommand, ValueCommand};
+        use veyveytool_game::command::{ToggleCommand, ValueCommand};
         use veyveytool_games::{Command, Game, commands, darksouls1 as ds1};
         let snapshot = ds1::state::snapshot()?;
         let transition = self.tracker.observe(snapshot);

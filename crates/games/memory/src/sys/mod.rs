@@ -3,7 +3,7 @@ pub mod import_macro;
 pub mod pid;
 pub mod sys_error;
 
-use assemble::AsmFunction;
+use veyveytool_memory::asm::AsmFunction;
 pub use pid::*;
 
 #[cfg(unix)]
@@ -22,16 +22,12 @@ use {
         slice_ops::get_hook_bytes,
         sys::sys_error::SysResult,
     },
-    assemble::AsmFolder,
+    veyveytool_memory::asm::AsmFolder,
     std::sync::LazyLock,
 };
 
-static ASM_LIB32_BYTES: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/sys32.bin"));
-static ASM_LIB64_BYTES: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/sys64.bin"));
-static ASM32: LazyLock<AsmFolder> =
-    LazyLock::new(|| bincode::deserialize(ASM_LIB32_BYTES).unwrap());
-static ASM64: LazyLock<AsmFolder> =
-    LazyLock::new(|| bincode::deserialize(ASM_LIB64_BYTES).unwrap());
+static ASM32: AsmFolder = veyveytool_game_macros::asm_folder!("src/sys/resources/asm32", x86);
+static ASM64: AsmFolder = veyveytool_game_macros::asm_folder!("src/sys/resources/asm64");
 
 #[track_caller]
 pub fn read<T>(address: impl Address) -> SysResult<T> {
@@ -156,8 +152,3 @@ impl<A: Address> PointerChain<A> {
     }
 }
 
-pub fn print_asm_sizes() {
-    println!("Core");
-    ASM64.print_function_sizes();
-    println!("\n");
-}

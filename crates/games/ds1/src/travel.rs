@@ -1,0 +1,265 @@
+use {
+    crate::{
+        mem,
+        offsets::{self, Offset},
+        player,
+    },
+    veyveytool_game::{unit_command, value_command},
+    std::sync::Mutex,
+    veyveytool_memory::{
+        address::ChainReadExt,
+        sys::{self, call::Arg, sys_error::SysResult},
+    },
+};
+
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Position {
+    pub coords: [f32; 3],
+    pub angle: f32,
+    pub block: u32,
+}
+
+fn block() -> SysResult<u32> {
+    player::pointer()
+        .read_ptr(offsets::low(0x370))
+        .read_ptr(0x10)
+        .add_offset(0x288)
+        .read()
+}
+
+pub fn position() -> SysResult<Position> {
+    let physics = player::physics()?;
+    Ok(Position {
+        coords: sys::read(physics + 0x10u64)?,
+        angle: sys::read(physics + 4u64)?,
+        block: block()?,
+    })
+}
+
+pub fn set_position(position: Position) -> anyhow::Result<()> {
+    mem::ensure_game()?;
+    anyhow::ensure!(
+        position.coords.iter().all(|value| value.is_finite()) && position.angle.is_finite(),
+        "position must be finite"
+    );
+    anyhow::ensure!(
+        block()? == position.block,
+        "position belongs to a different map; warp there before restoring"
+    );
+    let physics = player::physics()?;
+    let havok = mem::non_null(Ok(physics).read_ptr(0x38))
+        .read_ptr(0x80)
+        .read_ptr(0x30)
+        .add_offset(0x30)?;
+    sys::write(havok, position.coords)?;
+    sys::write(physics + 0x10u64, position.coords)?;
+    Ok(sys::write(physics + 4u64, position.angle)?)
+}
+
+struct SavedPosition {
+    pid: u32,
+    position: Position,
+}
+static SAVED: Mutex<[Option<SavedPosition>; 2]> = Mutex::new([None, None]);
+
+pub(crate) fn clear_saved_positions() {
+    *SAVED.lock().unwrap() = [None, None];
+}
+
+pub fn save_position(slot: usize) -> anyhow::Result<()> {
+    anyhow::ensure!(slot < 2, "position slot must be 0 or 1");
+    SAVED.lock().unwrap()[slot] = Some(SavedPosition {
+        pid: veyveytool_memory::attached::pid()?.as_u32(),
+        position: position()?,
+    });
+    Ok(())
+}
+
+pub fn restore_position(slot: usize) -> anyhow::Result<()> {
+    anyhow::ensure!(slot < 2, "position slot must be 0 or 1");
+    let guard = SAVED.lock().unwrap();
+    let saved = guard[slot]
+        .as_ref()
+        .ok_or_else(|| anyhow::anyhow!("position slot is empty"))?;
+    anyhow::ensure!(
+        saved.pid == veyveytool_memory::attached::pid()?.as_u32(),
+        "position belongs to a previous game process"
+    );
+    let position = saved.position;
+    drop(guard);
+    if block()? == position.block {
+        return set_position(position);
+    }
+    let bonfire = BLOCK_BONFIRES
+        .iter()
+        .find(|(block, _)| *block == position.block)
+        .map(|(_, bonfire)| *bonfire)
+        .ok_or_else(|| anyhow::anyhow!("no bonfire for saved map"))?;
+    warp_with_coords(bonfire, position.coords, position.angle)
+}
+
+pub fn warp(bonfire: u32) -> anyhow::Result<()> {
+    mem::ensure_game()?;
+    use veyveytool_game::command::ToggleCommand;
+    player::pointer()?;
+    if crate::noclip::NoClip.is()? {
+        crate::noclip::NoClip.set(false)?;
+    }
+    crate::repeat_act::disable()?;
+    let game = mem::non_null(sys::read_pointer(Offset::GameMan.get()?))?;
+    sys::write(game + (0xb34 - offsets::game_man_shift()), bonfire)?;
+    let event = mem::non_null(sys::read_pointer(Offset::EventMan.get()?))?;
+    mem::with_cave(|cave| {
+        sys::write(cave + 0x2000u64, 0u64)?;
+        mem::call_with(cave, Offset::Warp.get()?, &[Arg::Ptr(event), Arg::U32(1)])
+    })
+}
+
+value_command!(LastBonfire, u32 {
+    get: { mem::non_null(sys::read_pointer(Offset::GameMan.get()?)).add_offset(0xb34 - offsets::game_man_shift()).read() }
+    set(val): { Ok(mem::non_null(sys::read_pointer(Offset::GameMan.get()?)).add_offset(0xb34 - offsets::game_man_shift()).write(val)?) }
+});
+
+veyveytool_game::value_command_set!(Warp, u32 { set(val): { warp(val) } });
+
+unit_command!(SavePosition { save_position(0) });
+unit_command!(RestorePosition { restore_position(0) });
+unit_command!(SavePosition2 { save_position(1) });
+unit_command!(RestorePosition2 { restore_position(1) });
+
+unit_command!(UnlockBonfireWarps {
+    let flags = mem::non_null(mem::non_null(sys::read_pointer(Offset::EventFlagMan.get()?)).read_ptr(0))?;
+    // These packed flags use least-significant-bit numbering, unlike event IDs.
+    sys::set_bit(flags + 0x5bu64, (1 << 1) | (1 << 5), true)?;
+    let address = flags + 0x18u64;
+    let mut value = sys::read::<u32>(address)?;
+    for bit in [13, 20, 15, 8, 18, 9, 21, 22, 16, 7, 5, 3, 12, 10, 6, 17, 4, 19, 23, 14, 11] { value |= 1 << bit; }
+    Ok(sys::write(address, value)?)
+});
+
+/// Warps to a bonfire and overrides its spawn coordinates during the loading transition.
+pub fn warp_with_coords(bonfire: u32, coords: [f32; 3], angle: f32) -> anyhow::Result<()> {
+    use veyveytool_game::command::ToggleCommand;
+    mem::ensure_game()?;
+    anyhow::ensure!(
+        coords.iter().all(|value| value.is_finite()) && angle.is_finite(),
+        "position must be finite"
+    );
+    if crate::noclip::NoClip.is()? {
+        crate::noclip::NoClip.set(false)?;
+    }
+    wait_for_load(true)?;
+    player::pointer()?;
+    crate::repeat_act::disable()?;
+    mem::with_cave(|cave| {
+        sys::write(cave + 0x2000u64, 0u64)?;
+        let coordinates = cave + 0x1800u64;
+        let rotation = cave + 0x1810u64;
+        sys::write(coordinates, [coords[0], coords[1], coords[2], 1.0])?;
+        sys::write(rotation, [0.0f32, angle, 0.0, 0.0])?;
+        let hooks = [
+            (
+                Offset::WarpCoords,
+                cave + 0x1840u64,
+                coordinates,
+                0xa80 - offsets::game_man_shift(),
+            ),
+            (
+                Offset::WarpAngle,
+                cave + 0x18c0u64,
+                rotation,
+                0xa90 - offsets::game_man_shift(),
+            ),
+        ];
+        for (index, (hook, code, data, field)) in hooks.iter().enumerate() {
+            let (original, bytes) = warp_hook(*code, hook.get()?, *data, *field)?;
+            if let Err(error) = mem::set_hook(*code, hook.get()?, &original, &bytes, true) {
+                for (hook, code, data, field) in hooks[..index].iter().rev() {
+                    let (original, _) = warp_hook(*code, hook.get()?, *data, *field)?;
+                    mem::set_hook(*code, hook.get()?, &original, &[], false)?;
+                }
+                return Err(error);
+            }
+        }
+        let result = (|| {
+            let game = mem::non_null(sys::read_pointer(Offset::GameMan.get()?))?;
+            sys::write(game + (0xb34 - offsets::game_man_shift()), bonfire)?;
+            let event = mem::non_null(sys::read_pointer(Offset::EventMan.get()?))?;
+            mem::call_with(cave, Offset::Warp.get()?, &[Arg::Ptr(event), Arg::U32(1)])?;
+            wait_for_load(false)?;
+            wait_for_load(true)
+        })();
+        for (hook, code, data, field) in hooks.iter().rev() {
+            let (original, _) = warp_hook(*code, hook.get()?, *data, *field)?;
+            mem::set_hook(*code, hook.get()?, &original, &[], false)?;
+        }
+        result
+    })
+}
+
+fn warp_hook(
+    code: veyveytool_memory::address::Pointer,
+    hook: veyveytool_memory::address::Pointer,
+    data: veyveytool_memory::address::Pointer,
+    field: u64,
+) -> anyhow::Result<(Vec<u8>, Vec<u8>)> {
+    let field = u32::try_from(field)?;
+    let mut original = vec![0x66, 0x0f, 0x7f, 0x80];
+    original.extend_from_slice(&field.to_le_bytes());
+    // Preserve flags and XMM15 around the replacement of the game's MOVDQA store.
+    let mut bytes = vec![
+        0x9c, 0x48, 0x83, 0xec, 0x10, 0x44, 0x0f, 0x11, 0x3c, 0x24, 0x44, 0x0f, 0x10, 0x3d, 0, 0,
+        0, 0, 0x44, 0x0f, 0x11, 0xb8,
+    ];
+    bytes.extend_from_slice(&field.to_le_bytes());
+    bytes.extend_from_slice(&[
+        0x44, 0x0f, 0x10, 0x3c, 0x24, 0x48, 0x83, 0xc4, 0x10, 0x9d, 0xe9, 0, 0, 0, 0,
+    ]);
+    mem::relocate(&mut bytes, code, &[(14, 18, data), (37, 41, hook + 8u64)])?;
+    Ok((original, bytes))
+}
+
+fn wait_for_load(loaded: bool) -> anyhow::Result<()> {
+    let start = std::time::Instant::now();
+    while start.elapsed() < std::time::Duration::from_secs(20) {
+        let menu = crate::utility::menu()?;
+        let is_loaded = sys::read::<u32>(menu + 0x258u64)? != 0;
+        let is_fading = sys::read::<u32>(menu + 0xb8u64)? != 0;
+        if is_loaded == loaded && (!loaded || !is_fading) {
+            return Ok(());
+        }
+        std::thread::sleep(std::time::Duration::from_millis(5));
+    }
+    anyhow::bail!(
+        "timed out waiting for DSR to {}",
+        if loaded { "load" } else { "unload" }
+    )
+}
+
+impl crate::resources::WarpLocation {
+    pub fn warp(&self) -> anyhow::Result<()> {
+        match self.coords {
+            Some(coords) => warp_with_coords(self.bonfire, coords, self.angle),
+            None => warp(self.bonfire),
+        }
+    }
+}
+
+const BLOCK_BONFIRES: &[(u32, u32)] = &[
+    (218234880, 1322961),
+    (234881024, 1402961),
+    (234946560, 1412962),
+    (251723776, 1512961),
+    (268435456, 1602961),
+    (201326592, 1202961),
+    (167772160, 1002960),
+    (167903232, 1022960),
+    (302055424, 1812960),
+    (201392128, 1212962),
+    (184549376, 1102960),
+    (251658240, 1502961),
+    (218103808, 1302960),
+    (218169344, 1312960),
+    (285212672, 1702960),
+    (167837696, 1012962),
+];

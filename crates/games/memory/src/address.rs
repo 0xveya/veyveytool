@@ -7,10 +7,7 @@ use {
             sys_error::{SysError, SysResult},
         },
     },
-    assemble::{
-        AsmFunction,
-        patch::{Patch, PatchSize},
-    },
+    crate::asm::{AsmFunction, Patch, PatchSize},
     std::ops::Add,
 };
 
@@ -206,7 +203,7 @@ impl Patch<POINTER> for u64 {
         } else {
             &self.to_le_bytes()
         };
-        assemble::patch::patch_asm_fun(fun, relocation, bytes);
+        veyveytool_memory::asm::patch_asm_fun(fun, relocation, bytes);
     }
 }
 
@@ -217,6 +214,6 @@ impl Patch<POINTER> for Pointer {
         } else {
             &self.address.to_le_bytes()
         };
-        assemble::patch::patch_asm_fun(fun, relocation, bytes);
+        veyveytool_memory::asm::patch_asm_fun(fun, relocation, bytes);
     }
 }

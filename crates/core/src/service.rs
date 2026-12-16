@@ -453,7 +453,7 @@ impl State {
                 self.snapshot.map = None;
                 self.map_last_poll = None;
                 if self.game == Game::DarkSouls1 {
-                    shared::command::ToggleCommand::set(
+                    veyveytool_game::command::ToggleCommand::set(
                         &darksouls1::target::SaveTargetHook,
                         self.ds1.settings.target_polling,
                     )?;

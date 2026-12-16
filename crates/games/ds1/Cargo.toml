@@ -1,0 +1,13 @@
+[package]
+name = "veyveytool-ds1"
+version = "0.0.1"
+edition = "2024"
+publish = false
+
+[dependencies]
+anyhow = { version = "1.0.102", features = ["std"] }
+pelite = "0.10.0"
+linkme = "0.3.37"
+veyveytool-memory.workspace = true
+veyveytool-game = { path = "../game" }
+veyveytool-game-macros = { path = "../macros" }

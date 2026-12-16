@@ -5,7 +5,7 @@
 //! silently stops recording). The history keeps the newest
 //! [`EVENT_HISTORY_LIMIT`] rows per game, is stored in `data.sqlite` as it
 //! grows, and is loaded again when the game is attached later.
-use shared::{command::ToggleCommand, event_log::EventLogger};
+use veyveytool_game::{command::ToggleCommand, event_log::EventLogger};
 use std::sync::Arc;
 use veyveytool_games::{Game, bloodborne, darksouls1, darksouls2, darksouls3, eldenring};
 pub use veyveytool_storage::{EVENT_HISTORY_LIMIT, EventRow};

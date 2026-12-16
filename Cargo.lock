@@ -318,16 +318,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "assemble"
-version = "0.0.1"
-dependencies = [
- "bincode",
- "object 0.39.1",
- "pelite",
- "serde",
-]
-
-[[package]]
 name = "async-broadcast"
 version = "0.7.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -615,15 +605,6 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "2af50177e190e07a26ab74f8b1efbfe2ef87da2116221318cb1c2e82baf7de06"
 
 [[package]]
-name = "bincode"
-version = "1.3.3"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "b1f45e9417d87227c7a56d22e471c6206462cba514c7590c09aff4cf6d1ddcad"
-dependencies = [
- "serde",
-]
-
-[[package]]
 name = "bit-set"
 version = "0.10.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -742,26 +723,6 @@ dependencies = [
  "futures-io",
  "futures-lite",
  "piper",
-]
-
-[[package]]
-name = "bloodborne"
-version = "0.0.1"
-dependencies = [
- "anyhow",
- "assemble",
- "bincode",
- "config",
- "linkme",
- "macros",
- "pelite",
- "phf 0.13.1",
- "rayon",
- "shared",
- "strum",
- "thiserror 2.0.21",
- "tokio",
- "veyveytool-memory",
 ]
 
 [[package]]
@@ -1042,16 +1003,6 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "4ca0197aee26d1ae37445ee532fefce43251d24cc7c166799f4d46817f1d3973"
 dependencies = [
  "crossbeam-utils",
-]
-
-[[package]]
-name = "config"
-version = "0.0.1"
-dependencies = [
- "anyhow",
- "serde",
- "toml 1.2.2+spec-1.1.0",
- "veyveytool-memory",
 ]
 
 [[package]]
@@ -1371,61 +1322,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "darksouls1"
-version = "0.0.1"
-dependencies = [
- "anyhow",
- "linkme",
- "macros",
- "pelite",
- "shared",
- "veyveytool-memory",
-]
-
-[[package]]
-name = "darksouls2"
-version = "0.0.1"
-dependencies = [
- "anyhow",
- "assemble",
- "bincode",
- "config",
- "glam",
- "linkme",
- "macros",
- "once_cell",
- "pelite",
- "phf 0.13.1",
- "rayon",
- "shared",
- "strum",
- "thiserror 2.0.21",
- "tokio",
- "veyveytool-memory",
-]
-
-[[package]]
-name = "darksouls3"
-version = "0.0.1"
-dependencies = [
- "anyhow",
- "assemble",
- "bincode",
- "config",
- "linkme",
- "macros",
- "once_cell",
- "pelite",
- "phf 0.13.1",
- "rayon",
- "shared",
- "strum",
- "thiserror 2.0.21",
- "tokio",
- "veyveytool-memory",
-]
-
-[[package]]
 name = "data-url"
 version = "0.3.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1646,28 +1542,6 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "0e9c71c2167ca323c882b99918929403426e2373ea17242ff5653e0d5e1058be"
 dependencies = [
  "serde",
-]
-
-[[package]]
-name = "eldenring"
-version = "0.0.1"
-dependencies = [
- "anyhow",
- "assemble",
- "bincode",
- "clap",
- "config",
- "linkme",
- "macros",
- "once_cell",
- "pelite",
- "phf 0.13.1",
- "rayon",
- "shared",
- "strum",
- "thiserror 2.0.21",
- "tokio",
- "veyveytool-memory",
 ]
 
 [[package]]
@@ -4515,14 +4389,6 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "dae608c151f68243f2b000364e1f7b186d9c29845f7d2d85bd31b9ad77ad552b"
 
 [[package]]
-name = "macros"
-version = "0.0.1"
-dependencies = [
- "quote",
- "syn 3.0.10",
-]
-
-[[package]]
 name = "malloc_buf"
 version = "0.0.6"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -6993,20 +6859,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "shared"
-version = "0.0.1"
-dependencies = [
- "anyhow",
- "chrono",
- "const-str",
- "linkme",
- "serde",
- "strum",
- "thiserror 2.0.21",
- "veyveytool-memory",
-]
-
-[[package]]
 name = "shellexpand"
 version = "3.1.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -8452,6 +8304,23 @@ dependencies = [
 ]
 
 [[package]]
+name = "veyveytool-bb"
+version = "0.0.1"
+dependencies = [
+ "anyhow",
+ "linkme",
+ "pelite",
+ "phf 0.13.1",
+ "rayon",
+ "strum",
+ "thiserror 2.0.21",
+ "tokio",
+ "veyveytool-game",
+ "veyveytool-game-macros",
+ "veyveytool-memory",
+]
+
+[[package]]
 name = "veyveytool-camera"
 version = "0.1.0"
 dependencies = [
@@ -8485,12 +8354,12 @@ dependencies = [
  "evdev",
  "serde",
  "serde_json",
- "shared",
  "tempfile",
  "tokio",
  "toml 1.2.2+spec-1.1.0",
  "veyveytool-camera",
  "veyveytool-controller",
+ "veyveytool-game",
  "veyveytool-games",
  "veyveytool-hotkeys",
  "veyveytool-ipc",
@@ -8499,6 +8368,74 @@ dependencies = [
  "veyveytool-storage",
  "veyveytool-workspaces",
  "windows-sys 0.61.2",
+]
+
+[[package]]
+name = "veyveytool-ds1"
+version = "0.0.1"
+dependencies = [
+ "anyhow",
+ "linkme",
+ "pelite",
+ "veyveytool-game",
+ "veyveytool-game-macros",
+ "veyveytool-memory",
+]
+
+[[package]]
+name = "veyveytool-ds2"
+version = "0.0.1"
+dependencies = [
+ "anyhow",
+ "glam",
+ "linkme",
+ "once_cell",
+ "pelite",
+ "phf 0.13.1",
+ "rayon",
+ "strum",
+ "thiserror 2.0.21",
+ "tokio",
+ "veyveytool-game",
+ "veyveytool-game-macros",
+ "veyveytool-memory",
+]
+
+[[package]]
+name = "veyveytool-ds3"
+version = "0.0.1"
+dependencies = [
+ "anyhow",
+ "linkme",
+ "once_cell",
+ "pelite",
+ "phf 0.13.1",
+ "rayon",
+ "strum",
+ "thiserror 2.0.21",
+ "tokio",
+ "veyveytool-game",
+ "veyveytool-game-macros",
+ "veyveytool-memory",
+]
+
+[[package]]
+name = "veyveytool-er"
+version = "0.0.1"
+dependencies = [
+ "anyhow",
+ "clap",
+ "linkme",
+ "once_cell",
+ "pelite",
+ "phf 0.13.1",
+ "rayon",
+ "strum",
+ "thiserror 2.0.21",
+ "tokio",
+ "veyveytool-game",
+ "veyveytool-game-macros",
+ "veyveytool-memory",
 ]
 
 [[package]]
@@ -8553,16 +8490,40 @@ dependencies = [
 ]
 
 [[package]]
+name = "veyveytool-game"
+version = "0.0.1"
+dependencies = [
+ "anyhow",
+ "chrono",
+ "const-str",
+ "linkme",
+ "serde",
+ "strum",
+ "thiserror 2.0.21",
+ "toml 1.2.2+spec-1.1.0",
+ "veyveytool-memory",
+]
+
+[[package]]
+name = "veyveytool-game-macros"
+version = "0.0.1"
+dependencies = [
+ "object 0.39.1",
+ "quote",
+ "syn 3.0.10",
+]
+
+[[package]]
 name = "veyveytool-games"
 version = "0.0.1"
 dependencies = [
  "anyhow",
- "bloodborne",
- "darksouls1",
- "darksouls2",
- "darksouls3",
- "eldenring",
- "shared",
+ "veyveytool-bb",
+ "veyveytool-ds1",
+ "veyveytool-ds2",
+ "veyveytool-ds3",
+ "veyveytool-er",
+ "veyveytool-game",
  "veyveytool-memory",
 ]
 
@@ -8680,8 +8641,6 @@ name = "veyveytool-memory"
 version = "0.0.1"
 dependencies = [
  "anyhow",
- "assemble",
- "bincode",
  "libc",
  "memchr",
  "nix 0.31.4",
@@ -8691,6 +8650,7 @@ dependencies = [
  "thiserror 2.0.21",
  "toml 1.2.2+spec-1.1.0",
  "veyveytool-arena",
+ "veyveytool-game-macros",
  "windows 0.62.2",
 ]
 

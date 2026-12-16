@@ -7,7 +7,6 @@ publish = false
 
 [dependencies]
 anyhow = { version = "1.0.102", features = ["std"] }
-bincode = "1"
 memchr = "2"
 pelite = "0.10.0"
 serde = { version = "1.0.228", features = ["derive"] }
@@ -15,7 +14,7 @@ thiserror = "2.0.18"
 toml = "1.0.6"
 rayon = "1.12.0"
 
-assemble = { path = "../assemble" }
+veyveytool-game-macros = { path = "../macros" }
 veyveytool-arena = { path = "../../arena" }
 
 [target.'cfg(windows)'.dependencies]
@@ -35,5 +34,3 @@ windows = { version = "0.62.2", features = [
 libc = "0.2.186"
 nix = { version = "0.31.1", features = ["ptrace", "uio", "signal"] }
 
-[build-dependencies]
-assemble = { path = "../assemble" }

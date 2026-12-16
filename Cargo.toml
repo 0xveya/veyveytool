@@ -63,8 +63,15 @@ windows-sys = { version = "0.61", features = ["Win32_System_Console"] }
 
 [workspace]
 members = [
-    "crates/games/*",
-    "crates/games/shared/macros",
+    "crates/games",
+    "crates/games/memory",
+    "crates/games/macros",
+    "crates/games/game",
+    "crates/games/ds1",
+    "crates/games/ds2",
+    "crates/games/ds3",
+    "crates/games/er",
+    "crates/games/bb",
     "crates/core",
     "crates/map-macros",
     "crates/hotkeys",
@@ -103,9 +110,9 @@ members = [
 resolver = "3"
 
 [workspace.dependencies]
-veyveytool-games = { path = "crates/games/features" }
+veyveytool-games = { path = "crates/games" }
 veyveytool-memory = { path = "crates/games/memory" }
-shared = { path = "crates/games/shared" }
+veyveytool-game = { path = "crates/games/game" }
 
 # GPUI layout, text shaping and painting are extremely slow without
 # optimizations; keep our own crates quick to rebuild but optimize dependencies

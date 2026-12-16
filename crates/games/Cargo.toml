@@ -1,0 +1,15 @@
+[package]
+name = "veyveytool-games"
+version = "0.0.1"
+edition = "2024"
+publish = false
+
+[dependencies]
+veyveytool-memory.workspace = true
+veyveytool-game = { path = "game" }
+veyveytool-ds1 = { path = "ds1" }
+veyveytool-ds2 = { path = "ds2" }
+veyveytool-ds3 = { path = "ds3" }
+veyveytool-bb = { path = "bb" }
+veyveytool-er = { path = "er" }
+anyhow = "1"
