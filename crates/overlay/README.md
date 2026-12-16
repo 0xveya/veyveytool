@@ -2,7 +2,8 @@
 
 Drawing inside games: the protocol between veyveytool and its overlay DLL
 (`veyveytool-overlay-dll`), with no dependencies and no OS code, so the app,
-the DLL and the tests share it.
+the DLL and the tests share it. Depended on by `veyveytool-overlay-dll` and
+`veyveytool-overlay-host` (which re-exports it as `veyveytool_overlay_host::overlay`).
 
 - **Buffer** (`protocol`): a fixed, versioned, little-endian layout that lives
   in the game (the DLL exports it as `VEYVEYTOOL_OVERLAY`): a 256-byte header
@@ -38,6 +39,14 @@ Conventions: matrices are row-major and multiply column vectors; clip space is
 Direct3D's (`0 ≤ z ≤ w`); screen space is pixels from the window's top left.
 `Camera` takes an explicit forward vector, so left- and right-handed games
 both work (`from_fromsoft`, `from_rotation_rh`).
+
+## Testing
+
+```sh
+mise run test:overlay
+```
+
+Or run `cargo test --locked -p veyveytool-overlay` directly.
 
 ## Credits
 

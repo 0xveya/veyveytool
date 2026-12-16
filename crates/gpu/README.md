@@ -23,6 +23,13 @@ not at startup, and falls back to the CPU renderer when none opens (or with
 `VEYVEYTOOL_RENDERER=cpu`) or a GPU frame fails; the 3D view's FPS counter
 shows which one is drawing.
 
+`map` (`pub mod map`) provides an instanced 3D map/environment renderer on
+`wgpu` with CPU fallback: unique meshes upload once into shared vertex/index
+buffers, per-frame CPU frustum culling and layer bitmask filtering pack visible
+instances into a dynamic instance buffer, and the map shader supports
+`MapShading` (`MatCap`, `Textured`, `Depth`, `Wireframe`) plus ceiling and
+floor Y section-cut clipping and 3D wireframe overlays (triggers, pins, grid).
+
 `compare <chrbnd> <anibnd> <anim> <out prefix> [width height frames]` (`ZONES=1`
 adds two act zones) renders one frame both ways, times them, saves both PNGs and reports differing pixels.
 Measured with DSR's Asylum Demon (ms per frame, CPU → GPU + overlays):

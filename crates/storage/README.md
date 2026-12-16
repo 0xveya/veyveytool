@@ -5,9 +5,12 @@ through SQLx (`sqlite` feature, which builds `libsqlite3-sys` with `bundled`).
 Queries are handwritten SQL; there is no ORM and no separate SQLite library to
 ship.
 
-- **Session:** `session.sqlite` next to it holds disposable per-machine state
-  (detached pane windows, canvas views) as JSON by key (`session()`,
-  `Session::get/set/load`). It has its own migrations; a damaged one is moved
+- **Session and cache:** `session.sqlite` next to it holds disposable
+  per-machine state (detached pane windows, canvas views) as JSON by key
+  (`session()`, `Session::get/set/load`) and `cache_blob`, a compressed,
+  LRU size-bounded cache for decrypted BHD5 headers, parsed game catalogs and
+  map indices (`CacheStats`, `CacheKindStats`, `DEFAULT_CACHE_BUDGET_BYTES`).
+  It has its own migrations (`migrations/session/`); a damaged one is moved
   aside as `session.sqlite.broken-<time>` and started fresh instead of
   blocking the app. `detached-panes.toml` is imported once.
 - **Location:** `<data dir>/veyveytool/data.sqlite`, which is
@@ -15,10 +18,16 @@ ship.
   Backups go in `backups/` next to it.
 - **Tables:** strategy notes (`note` with ordered `note_target`, `note_media`
   and `note_tag`), AI symbol names (`symbol_label`), act names (`act_name`),
-  `item`, `event_record` and `legacy_import`.
+  `item`, `event_record`, `pinned_entity`, `name_alias` / `name_alias_source`,
+  `camera` and `legacy_import`.
   - `event_record` keeps event-log history per game (`events`,
     `append_events`, `clear_events`, `exclude_event`), pruned to the newest
     `EVENT_HISTORY_LIMIT` rows.
+  - `pinned_entity` keeps pinned bosses and enemies in Bosses & AI per game.
+  - `name_alias` / `name_alias_source` store seeded Smithbox readable names
+    and user-added aliases (`NameAlias`).
+  - `camera` stores per-game camera paths, saved poses, quick slots and config
+    (`CameraData`, `camera`, `save_camera_*`, `delete_camera_*`).
   - `item` holds app-shaped state the app serializes itself as JSON: one row
     per workspace, layout preset, saved pane layout or map instance, grouped
     by `Collection` and ordered by `position`.
@@ -63,6 +72,9 @@ let mut notes = storage.notes()?;
 notes.notes[0].body.push_str("\nRoll left");
 storage.save_notes(&notes)?;
 ```
+
+Run `cargo test --locked -p veyveytool-storage` to test migrations, legacy
+imports, diffs and session caching.
 
 ## Credits
 

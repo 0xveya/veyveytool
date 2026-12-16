@@ -34,7 +34,8 @@ Examples: `render_png <chrbnd> <anibnd> <anim> <out prefix> [div anibnd]`
 (`TEXBND`, `HIT`, `FRACS`, `MASKS` environment variables);
 `render_bench <chrbnd> <anibnd> <anim> [frames] [width height]` times posing and
 drawing in a release build and reports heap allocations per frame and RSS
-(`BENCH=pose` or `BENCH=draw` for one half).
+(`BENCH=pose` or `BENCH=draw` for one half); `textures` inspects model texture
+resolution.
 
 ## Credits
 

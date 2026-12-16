@@ -47,18 +47,22 @@ let fired = r.event(Event {
 - **Reading controllers** (feature `listen`): `listen(bindings, timing, sender)`
   reads every controller through gilrs (evdev on Linux, XInput and
   Windows.Gaming.Input on Windows) on a background thread and sends
-  `Signal::Fired(id)`, raw `Signal::Event`s and `Signal::Failed`. Steam
-  Input's virtual pads (Valve's vendor id) are `Source::Virtual`; a pad whose
-  name contains "veyveytool" is `Source::Synthetic`. Dropping the `Listener`
-  stops it.
+  `Signal::Fired(id)`, raw `Signal::Event`s and `Signal::Failed`. `PadReader`
+  polls instantaneous `PadState` (buttons, both sticks and both triggers) from
+  the most recently active non-synthetic controller, used by `veyveytool-core`'s
+  camera worker. Steam Input's virtual pads (Valve's vendor id) are
+  `Source::Virtual`; a pad whose name contains "veyveytool" is
+  `Source::Synthetic`. Dropping the `Listener` stops it.
 - **Recording**: `Recorder` turns presses into a `Gesture` once every button
   has been let go for `step_gap`, for binding fields.
 - **Text**: `Gesture` parses and prints `"Select, R1+R2"`; button names accept
   common aliases (RB, LT, Cross, Back...).
 
 `cargo run -p veyveytool-controller --features listen --example watch -- "R1+R2"`
-prints what a controller sends and what it triggers. The desktop app uses this
-for controller hotkeys in Settings → Global hotkeys.
+prints what a controller sends and what it triggers; run unit tests with
+`cargo test --locked -p veyveytool-controller`. The desktop app uses this
+for controller hotkeys in Settings → Global hotkeys and for gamepad camera
+control.
 
 ## Credits
 

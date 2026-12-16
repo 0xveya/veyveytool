@@ -1,10 +1,12 @@
 # veyveytool-overlay-dll
 
 The DLL veyveytool loads into a game to draw in it. It hooks the swap
-chain's `Present` with [hudhook](https://github.com/veeenu/hudhook) — DX12 when
-the game has `d3d12.dll` loaded, DX11 otherwise — and every frame redraws the
-newest valid frame from its exported buffer (`VEYVEYTOOL_OVERLAY`, see
-`veyveytool-overlay`) on Dear ImGui's background draw list.
+chain's `Present` with [hudhook](https://github.com/veeenu/hudhook) — picking
+DX11 or DX12 from the game executable's PE imports first (because Proton loads
+`d3d12.dll` into DX11 games too), falling back to loaded modules — and every
+frame redraws the newest valid frame from its exported buffer
+(`VEYVEYTOOL_OVERLAY`, see [`veyveytool-overlay`](../overlay/README.md)) on
+Dear ImGui's background draw list.
 
 - Passive: no ImGui windows, `NoMouse` / no cursor changes, no `.ini` file.
   Window messages pass through untouched unless the app sets a block flag.

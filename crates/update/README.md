@@ -1,35 +1,49 @@
 # veyveytool-update
 
-Update checks and source updates for a build that knows its provenance (the
-app's `build.rs` stamps the commit, dirty state, origin remote, branch and
-source checkout).
+Update checks, source builds and binary swaps for a build that knows its
+provenance (the app's `build.rs` stamps the commit, dirty state, origin remote,
+branch and source checkout).
 
-- `check(provenance, history)`: asks the remote for the branch head with `git`
-  itself, so private repositories work through the user's SSH keys or
-  credential helper (prompts are disabled, so it never hangs). With `history`
-  it fetches a cache clone in the data directory and lists the commits in
-  between, the new version (from the fetched `Cargo.toml`) and the
-  `CHANGELOG.md` sections since the installed version. A build that isn't on
-  the branch is reported as `Diverged`, never offered a "downgrade".
-- `update(provenance, commit, executable, progress)`: in that cache clone it
-  first runs `cargo fetch --locked` (git dependencies through the git CLI, so a
-  private gubtool-fork uses the same credentials and fails early with a clear
-  reason), then `cargo build --release --locked` (through mise when the
-  checkout uses it) into a temporary target folder that is always deleted
-  afterwards, copies the result next to the running binary and swaps it
-  in, keeping `<name>.old`. A failed build leaves the installed binary
-  untouched; the user's own checkout is never touched. Progress arrives as
-  `Step`s (fetching, fetching dependencies, build output lines with
-  compiled/total crate counts from `Cargo.lock`, installing).
-- `explain(stderr)`: a plain reason and fix for the git failures people hit
-  with a private repository (no access, no SSH key, unknown host...).
-- `unsupported(provenance)`: why a build can't update itself (for example a
-  release build: downloading release binaries isn't implemented yet).
-- `changes_since` and `package_version`: the changelog excerpt and version
-  parsing used by `check`.
+- **Configuration (`UpdateConfig`, `UpdateMode`)**: persisted in `update.toml`
+  (`load_config`, `save_config`, `config_path`, overridable with
+  `VEYVEYTOOL_UPDATE_CONFIG`). Selects `UpdateMode::Source` (with optional
+  `repo_dir` to keep `target/` across incremental updates) or
+  `UpdateMode::Binary` (`binary_path`: a local file, a folder containing
+  `veyveytool[.exe]`, or an HTTP(S) URL), plus `auto_update`.
+- `check(provenance, history)` / `check_with_config(provenance, history, config)`:
+  in Source mode asks the remote for the branch head with `git` itself, so
+  private repositories work through the user's SSH keys or credential helper
+  (prompts disabled). With `history` it fetches a cache clone (or configured
+  `repo_dir`) and lists the commits in between, the new version (from the
+  fetched `Cargo.toml`) and the `CHANGELOG.md` sections since the installed
+  version. A build that isn't on the branch is reported as `Diverged`, never
+  offered a "downgrade". In Binary mode checks the configured binary source.
+- `update(provenance, commit, executable, progress)` / `update_with_config` /
+  `update_if_changed`: in Source mode runs `cargo fetch --locked` (git
+  dependencies through the git CLI, so a private gubtool-fork uses the same
+  credentials and fails early with a clear reason), then
+  `cargo build --release --locked` (through mise when available, falling back
+  to system cargo) into a temporary target folder (or `<repo_dir>/target`, or
+  a separate build folder when running out of `<repo_dir>/target/release`),
+  and swaps the new binary in, keeping `<name>.old`. In Binary mode downloads
+  or copies the configured binary and swaps it in. A failed build leaves the
+  installed binary untouched. Progress arrives as `Step`s (fetching, fetching
+  dependencies, build output lines with compiled/total crate counts from
+  `Cargo.lock`, installing).
+- `self_test` / `self_test_with_config` and `diagnostics` /
+  `diagnostics_with_config`: probe directory permissions, git, cargo,
+  remote/binary access and binary swap mechanics in temporary folders without
+  installing, producing a credential-sanitized troubleshooting report.
+- `explain(stderr)` / `sanitize_remote`: plain reasons and fixes for git
+  failures on private repositories, and credential stripping.
+- `unsupported(provenance)` / `unsupported_for(provenance, config)`: why a
+  build can't update itself under the active mode.
+- `changes_since`, `package_version` and `cache_dir` (prefers Local AppData on
+  Windows and probes writability).
 
 Everything blocks (network, builds): call it off the UI thread. The desktop
-shows it in Settings → Updates.
+exposes it in Settings → Updates and the CLI in `veyveytool update`. Example:
+`update`; run tests with `cargo test --locked -p veyveytool-update`.
 
 ## Credits
 

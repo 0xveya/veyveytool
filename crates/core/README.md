@@ -19,19 +19,37 @@ bindings and command catalog exposed here.
   workspace over `veyveytool-ipc` (Unix-domain sockets / named pipes) with a
   per-workspace token. Forwarding reports `NoResident` / `NoMatch` / `Done`;
   any other error means the outcome is unknown, and nothing is retried.
-- `maps`: embedded map packs, `[[links]]` in notes (partial links need every
+- `maps`: embedded map packs (compiled from `data/maps/tables/` via
+  `veyveytool-map-macros`), `[[links]]` in notes (partial links need every
   word; map places rank ahead of catalog items), travel warps and progress
   tracking.
-- `agent`: the JSON-per-step automation CLI behind `veyveytool agent`.
+- `camera`: Elden Ring photo-mode worker (`Worker`, `Session`, `Command`,
+  `Snapshot`, `Controls`) driving `veyveytool-camera` on a 180 Hz frame
+  thread, reading controllers via `veyveytool-controller::PadReader`,
+  persisting paths/spots/slots/config in `data.sqlite`, and (with feature
+  `overlay`) publishing world-space keyframe markers and sampling/blocking
+  in-game keyboard and mouse input through `veyveytool-overlay-host`.
+- `overlay` (feature `overlay`): in-game drawing helpers and test patterns
+  behind `veyveytool agent overlay <game> ...`.
+- `agent`: the JSON-per-step automation CLI behind `veyveytool agent`
+  (including `camera er ...` and `overlay <game> ...`).
+- `input`: virtual keyboard (uinput on Linux, `SendInput` scancodes on
+  Windows) and virtual gamepad (Linux) for `agent key`/`pad` and DSR lock-on.
+- `startup_spawn`: new-game item spawn config (`startup-spawn.toml`).
 - `acts`: act names per game and enemy, with share-code import and export.
 - `presets`, `custom`: named layout presets and custom workspaces (built on `veyveytool-workspaces`).
-- Act names, presets, custom workspaces, saved layouts and map instances are
-  stored in `data.sqlite` through `veyveytool-storage`; their `load`/`save`
-  calls block on the database, so frontends call them off the UI thread.
+- Act names, presets, custom workspaces, saved layouts, map instances, camera
+  data and event log history are stored in `data.sqlite` through
+  `veyveytool-storage`; their `load`/`save` calls block on the database, so
+  frontends call them off the UI thread.
 - `desktop_hotkeys`: cross-game global hotkeys (built on `veyveytool-hotkeys`),
   each with an optional controller gesture (`pad`, recognized by
   `veyveytool-controller`; `pad_bindings` validates them).
 - `game`: the full upstream Gubtool API.
+
+Features: `inspector` (default; enables the Bosses & AI section), `overlay`
+(pulls in `veyveytool-overlay-host`), and `overlay-bundle` (enables `overlay`
+and `veyveytool-overlay-host/bundle-dll`).
 
 ```rust,no_run
 use veyveytool_core::{game::Game, service::{self, Request}};

@@ -28,6 +28,15 @@ DSR, single-file archive reads for the rest via `veyveytool-unpacker`).
   cached `CommonEffectsCache` common and DLC binders, following references)
   with their textures; `Model::active_at` plays them as particles on their
   dummy polys and bullets.
+- `map3d` (feature `viewer3d`): 3D map/environment scene loader across DSR,
+  DS2, DS3 and Elden Ring. Reads MSB placements and trigger regions, batches
+  archive reads sorted by `(archive, offset)` via `Source::read_batch`, and
+  parses deduplicated FLVERs in `MapDetail::Simplified` (lowest LOD, no
+  textures) or `MapDetail::FullRes` (LOD0 + parallel mip-capped DDS textures)
+  with `MapLayers` bitmask filtering.
+- `sqlite-cache` (default feature): stores compressed, LRU-bounded BHD5
+  headers, catalogs and map indices in `session.sqlite` through
+  `veyveytool-storage`.
 - Name tables: `data/ds2s.tsv` and `data/er.tsv` from the gubtool fork
   (GPL-3.0); `data/ds1r.tsv` and `data/ds3.tsv` are boss tables written for
   this project.
@@ -35,8 +44,8 @@ DSR, single-file archive reads for the rest via `veyveytool-unpacker`).
   [veyveytool-names](../names/README.md) (Smithbox tables).
 
 Examples: `inspect <game dir> [enemy]` (`DUMP=1` for pseudo-Lua), `model <game
-dir> <chr>`, and `format_bench` (real-game format parser and AI-tab benchmark
-suite). The CLI equivalent is `veyveytool inspect … [--check | --tree | --render ID | --gif ID,… | --extract PATH]`.
+dir> <chr>`, `sfx`, and `format_bench` (real-game format parser and AI-tab
+benchmark suite). The CLI equivalent is `veyveytool inspect … [--check | --tree | --render ID | --gif ID,… | --extract PATH]`.
 
 ## Credits
 

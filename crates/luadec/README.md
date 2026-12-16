@@ -5,7 +5,7 @@ Lua 5.0 bytecode decompiler for FromSoftware AI scripts (Demon's Souls, Dark Sou
 ## Features & performance
 
 - **Header-only fast scanning (`chunk::main_string_constants`):** skips lines, locals, upvalues, child functions, and bytecode to extract only top-level string constants during script indexing, plus bulk `u32` bytecode loading and SIMD ASCII/Shift-JIS string decoding.
-- **Precomputed instruction decoder (`op::Decoder`):** computes bitmasks and shifts once per chunk.
+- **Precomputed instruction decoder (`op::Decoder`) & SIMD kernels (`simd`):** computes bitmasks and shifts once per chunk, and uses compile-time or runtime-dispatched AVX-512 (with AVX2 and scalar fallbacks) to batch-decode bytecode into 16-byte `CompactIns`, extract CFG leader bitmasks, and scan decompiled expressions.
 - **Arena-backed symbolic decompilation & CFG structuring (`decompile`):** runs inside `veyveytool_arena::scratch_parser` with flat reusable register slots (replacing per-block `BTreeMap`s), zero-allocation stack `SmallSucc` for CFG edges, Cooper-Harvey-Kennedy O(E) flat-array immediate post-dominators (`ipdom`), fast-rejected attack extraction, and single-pass pseudo-Lua source emission.
 
 Examples: `luadec <script.lua>`, `luabnd <luabnd>`.

@@ -10,6 +10,7 @@ A GPUI desktop workspace for offline Souls practice. The UI-independent APIs liv
 - [Crates](#crates)
 - [Quick start](#quick-start)
 - [Map](#map)
+- [Camera and in-game overlay](#camera-and-in-game-overlay)
 - [Workspaces and layouts](#workspaces-and-layouts)
 - [Act names](#act-names)
 - [Bosses & AI](#bosses--ai)
@@ -30,7 +31,20 @@ A GPUI desktop workspace for offline Souls practice. The UI-independent APIs liv
 ## Crates
 
 - [veyveytool-core](crates/core/README.md): game actions, catalogs, search, workspace
-  state, act names, layout presets and persisted settings.
+  state, act names, layout presets, Elden Ring camera worker, agent CLI and persisted settings.
+- [veyveytool-camera](crates/camera/README.md): game-independent free camera,
+  world and player-relative keyframe paths, spline playback and overlay marker
+  geometry (right-handed, Y-up, `-Z` forward).
+- [veyveytool-overlay](crates/overlay/README.md): dependency-free draw-list and
+  input protocol shared between the app and its in-game overlay DLL.
+- [veyveytool-overlay-dll](crates/overlay-dll/README.md): Windows-only DX11/DX12
+  hudhook + Dear ImGui overlay DLL loaded into games to draw primitives and
+  sample/block in-game input.
+- [veyveytool-overlay-host](crates/overlay-host/README.md): loads and connects
+  to `veyveytool-overlay-dll` through gubtool's worker (Linux/Proton and Windows)
+  and optionally builds/embeds it (`bundle-dll`).
+- [veyveytool-map-macros](crates/map-macros/README.md): proc-macro compiling
+  the offline schematic map TSVs (`data/maps/tables/`) into static typed rows.
 - [veyveytool-workspaces](crates/workspaces/README.md): the pane layout tree, user-built
   workspaces over any pane type, free-form canvas frames, and compact `vey1:`
   share codes.
@@ -39,14 +53,15 @@ A GPUI desktop workspace for offline Souls practice. The UI-independent APIs liv
 - [veyveytool-formats](crates/formats/README.md): SIMD byte reader, DCX (`zlib-rs` deflate, pure-Rust Oodle Kraken
   and Zstandard), zero-copy lazy `BinderView`, BND3/BND4 and split BHF3/BDT binders.
 - [veyveytool-unpacker](crates/unpacker/README.md): a cross-platform Rust port of
-  [nuxe](https://github.com/0xveya/Nuxe) for BHD5/BDT archives (BMI2/ADX Montgomery RSA headers with atomic cache,
+  [nuxe](https://github.com/0xveya/Nuxe) for BHD5/BDT archives (AVX-512 IFMA and BMI2/ADX Montgomery RSA headers with atomic cache,
   8-way AES-NI payloads, lock-free `pread`, BinderKeys dictionaries, selective unpacking).
 - [veyveytool-luadec](crates/luadec/README.md): a Lua 5.0 decompiler for DS1/DSR, DS3 and
-  Elden Ring AI scripts, with control-flow graphs and header-only constant scanning.
+  Elden Ring AI scripts, with AVX-512/AVX2 SIMD decoding, control-flow graphs and header-only constant scanning.
 - [veyveytool-tae](crates/tae/README.md): TAE animation events (hitboxes, i-frames,
   cancel windows) for DS1 through Elden Ring.
-- [veyveytool-inspector](crates/inspector/README.md): installed-game discovery and the
-  boss/enemy catalog: parallel startup, cached common effects, AI scripts, acts, attacks and animations per model.
+- [veyveytool-inspector](crates/inspector/README.md): installed-game discovery, 3D map
+  scene loading and the boss/enemy catalog (parallel startup, SQLite-cached archive
+  indexes, cached common effects, AI scripts, acts, attacks and animations per model).
 - [veyveytool-notes](crates/notes/README.md): strategy notes with `[[attack:3000]]`
   references, images, videos and shareable bundles.
 - [veyveytool-fight](crates/fight/README.md): act odds by distance, angle and HP, act
@@ -74,19 +89,21 @@ A GPUI desktop workspace for offline Souls practice. The UI-independent APIs liv
   map, object, part and event flag IDs (from Smithbox), stored in the database.
 - [veyveytool-ipc](crates/ipc/README.md): same-user IPC over Unix-domain
   sockets and named pipes, with framing, size limits and deadlines.
-- [veyveytool-update](crates/update/README.md): update checks against the git
-  remote (private repositories included) and source updates with a backup.
-- [veyveytool-gpu](crates/gpu/README.md): the 3D view's mesh and effect passes
-  on the GPU (wgpu), with the CPU renderer as fallback.
+- [veyveytool-update](crates/update/README.md): update checks against a git
+  remote (private repositories included), Source and Binary update modes,
+  self-tests, diagnostics and binary swap with a backup.
+- [veyveytool-gpu](crates/gpu/README.md): GPU mesh and effect passes for the 3D
+  model view and instanced 3D map renderer (`wgpu`), with CPU fallbacks.
 - [veyveytool-fxr](crates/fxr/README.md): Elden Ring FXR effect files (zero-copy parsing, O(1) schema lookup, SIMD keyframed properties).
 - [veyveytool-sfx](crates/sfx/README.md): plays an effect at any moment as
   textured particle sprites on scratch arenas.
 - [veyveytool-storage](crates/storage/README.md): user data in `data.sqlite`
-  (bundled SQLite through SQLx): notes, symbol and act names, workspaces,
-  layouts and map notes, with migrations, backups and a one-time import of the
-  older files.
-- [veyveytool-controller](crates/controller/README.md): controller hotkeys,
-  recognizing chords (R1+R2) and sequences (R1 twice) from button events.
+  (bundled SQLite through SQLx): notes, symbol and act names, pins, name
+  aliases, camera data, event history, workspaces, layouts and map notes, plus
+  `session.sqlite` for window state and compressed LRU caches.
+- [veyveytool-controller](crates/controller/README.md): controller hotkeys
+  (chords such as R1+R2 and sequences such as R1 twice) and live gamepad
+  polling (`PadReader`) for the camera tool.
 - [veyveytool-arena](crates/arena/README.md) and
   [veyveytool-arena-macros](crates/arena-macros/README.md): customizable, inline-cursor bump arenas
   (`ArenaConfig` presets, mmap/heap backing, zeroed-page fast path, `ArenaVec`/`ArenaString`/`ArenaHashMap`/`ArenaHashSet`,
@@ -191,6 +208,44 @@ place, boss or item; `[[DS2: Majula]]` picks a game. Links turn into chips:
 click one to open the map at that place, or Practice → Items for an item. The
 **+** button in a notes pane inserts a link from a fuzzy picker.
 
+The Map tab also has a **2D / 3D** switch. The **3D map** loads native level
+geometry, objects, enemy spawns and color-coded, edge-hoverable MSB trigger
+volumes straight from installed copies of Dark Souls Remastered, Dark Souls II
+SotFS, Dark Souls III and Elden Ring. It supports **Wireframe**, **MatCap**,
+**Depth** and **Textured** shading modes, a fuzzy map picker (**M** /
+**Ctrl+P**), ceiling and floor height slicing (**C** / **B** with `[` / `]`),
+floating pin labels, Blender-style navigation (including sticky `Shift+Middle`
+panning, `Home` / `F` framing and **P** to look down at your character while
+attached), and warping from the 3D view. Press **?**, **F1** or **H** for the
+in-viewport controls reference.
+
+## Camera and in-game overlay
+
+Elden Ring's **Camera** tab (Practice → **Camera**, `Alt+Shift+C`) provides a
+free camera, shot library and keyframe path editor driven on a dedicated worker
+thread:
+
+- **Controls:** toggle free camera, pause or step frames, toggle HUD and player
+  invisibility, adjust game speed, override sun lighting and set the in-game
+  clock, and adjust vertical FoV.
+- **Quick slots and saved spots:** three quick camera slots plus named camera
+  spots saved per game in `data.sqlite`.
+- **Keyframe paths:** create world-space or player-relative paths, add/insert/
+  replace/reorder/retime keyframes, tune per-node spline tension and easing,
+  toggle looping and constant-speed (arc-length) playback, and scrub or play
+  back the timeline.
+- **Bindings:** native editor for keyboard/mouse and controller camera
+  bindings, persisted in `data.sqlite`.
+
+When built with the default `overlay` feature, veyveytool embeds a small
+Windows DX11/DX12 overlay DLL (`veyveytool-overlay-dll`) and loads it into the
+game through gubtool's worker (`veyveytool-overlay-host`). The Elden Ring
+camera uses it to draw keyframes, camera frustums, node labels, the spline path
+and the playhead directly inside the game world, and to sample and block
+in-game keyboard and mouse input while the free camera holds them. Outside
+Camera, `veyveytool agent overlay <game> test` loads the overlay and draws a
+screen- and world-space test pattern.
+
 ## Workspaces and layouts
 
 The **Layouts** button in a feature's toolbar saves the current pane
@@ -261,8 +316,10 @@ III and Elden Ring through single-file reads from their encrypted archives.
 Every Steam copy is found on Linux, Windows and macOS, and Settings → **Game
 folders** adds others (Lutris, standalone) and picks which copy each game uses.
 
-- **Bosses and enemies**: every character model, bosses first, with names and
-  battle script ids. The toolbar search filters by name or `c2240`.
+- **Bosses and enemies**: every character model, bosses first, with readable
+  names (from Smithbox) and battle script ids. Pin bosses or enemies to keep
+  them at the top of the list across restarts. The toolbar search filters by
+  name or `c2240`.
 - **At this position** (default AI view): what the boss does where you stand. Set your
   distance and side (in front, right, behind, left; also Shift-drag in the 3D
   view) and its HP, and see one line per act with its odds and what happens
@@ -297,7 +354,8 @@ folders** adds others (Lutris, standalone) and picks which copy each game uses.
   yes/no branches in plain English ("you are 8 m or farther?", "Act 7 ·
   relative weight 80"), with the same pan, zoom and fit. **Code** groups the
   technical views: **Lua flowchart** (nodes collapse to three lines; click to
-  expand) and **Pseudo-Lua** show the decompiled code
+  expand), **Pseudo-Lua** and **Raw Lua** (virtualized whole-script view) show
+  the decompiled code
   (DS1, DS3 and Elden Ring AI is Lua 5.0). Sub-goals in other scripts (DS3's
   `Gunda_battle.lua`) are followed. Attack lines are orange; click one to
   open its timeline. Dark Souls II AI is ezstate, not Lua: each state group
@@ -321,7 +379,10 @@ with exported notes.
   BehaviorParam → AtkParam_Npc on the model's dummy polys; DSR GameParam,
   DS3 `Data0.bdt` and Elden Ring `regulation.bin` are read directly), plus
   projectiles in amber (BulletParam, from their spawn dummy along its
-  direction while they fly) and common behaviors in violet. A stand-in player shows where you
+  direction while they fly) and common behaviors in violet. In Elden Ring,
+  real visual effects read from FXR files (sparks, light shafts, flashes and
+  glows attached to weapons, bodies and bullets) play on the GPU (`Effects` in
+  the 3D view menu; mesh-based effects toggle under `Effect meshes`). A stand-in player shows where you
   stand; distance rings and the enemy's front cone help judge spacing.
   Navigation follows Blender: middle- (or left-) drag orbits, Shift+drag
   pans, Ctrl+drag zooms, the wheel zooms (Ctrl/Shift+wheel pan), numpad (or
@@ -407,6 +468,7 @@ Everything new is behind Cargo features (all on by default):
 | `unpacker` | `veyveytool unpack` and archived games in the inspector (without it only DSR's loose files) |
 | `viewer3d` | the 3D model pane: models, textures, animations, hitboxes |
 | `oodle` | pure-Rust Oodle Kraken and Zstandard for Sekiro/Elden Ring files and regulation |
+| `overlay` | builds and embeds `veyveytool-overlay-dll` for in-game drawing (`veyveytool agent overlay` and Elden Ring camera markers); without a Windows Rust target the build still succeeds with a warning and without the DLL |
 | `bundled-keys` | BinderKeys keys and dictionaries in the binary (~1 MB) |
 
 `cargo build --no-default-features --features inspector` builds a DSR-only
@@ -493,6 +555,8 @@ veyveytool agent key ds2 w 2 shift+w 1 e     # hold keys on a virtual keyboard
 veyveytool agent pad rs ls-up 2 a            # virtual gamepad (Linux; reaches Proton games directly)
 veyveytool agent flag ds1 3 off              # DS1 event flag: clear Bell Gargoyles' kill to respawn them
 veyveytool agent item ds1 "Homeward Bone" 5  # DS1 item spawn by catalog name or id
+veyveytool agent overlay er test             # load in-game overlay and draw test pattern (also: status, clear, input, block, eject)
+veyveytool agent camera er on                # drive Elden Ring camera tool (move, turn, fov, node, play, save, ...)
 "focus ds1\nwarp ds1 Firelink Shrine\nstate ds1" | veyveytool agent batch
 veyveytool agent serve ds1                   # stay attached for fast calls
 ```
@@ -551,7 +615,7 @@ snapshots. The 3D view loads native placements from the installed game.
 
 Use **Esc** in Settings to return to the previous page. **Ctrl+O** and **Ctrl+I** move backward and forward through visited pages and Practice features; **Ctrl+Shift+K** fuzzy-searches this session's jump history.
 
-Practice tabs have fixed **Alt+Shift+1–9** shortcuts in their displayed order: Player, Target, Travel, Items, Events, Utility, Attach options, Diagnostics, Help. Hold **Alt+Shift** to show them on the tabs. Sidebar pin shortcuts remain **Ctrl+1–9**.
+Practice tabs have fixed **Alt+Shift+1–9** / **Alt+Shift+0** shortcuts in their displayed order (Player, Target, Travel, Map, Bosses & AI, Items, Events, Utility, Attach options, Diagnostics, Help), and **Alt+Shift+C** for Elden Ring's **Camera** tab. Hold **Alt+Shift** to show them on the tabs. Sidebar pin shortcuts remain **Ctrl+1–9**.
 
 Jumps briefly flash the destination border. Navigation history remembers the last focused field, so jumping from a Health input to Travel and back restores that input and its draft. **Ctrl+K** also finds individual controls (including HP) and Settings sections; selecting a Settings section scrolls to it.
 
@@ -652,15 +716,27 @@ closes.
 
 What changed is in [`CHANGELOG.md`](CHANGELOG.md).
 
-Settings → **Updates** shows the commit this build came from and checks the
-GitHub repository for a newer one with your own git credentials, so it works
-while the repository is private. **Check for updates** lists the new commits;
-**Update** builds the latest commit in a separate checkout in the data folder
-(your own checkout is never touched), swaps the binary and keeps the old one as
-`veyveytool.old`, and **Restart** opens the new version. A failed build leaves
-the installed binary as it was. A quick check runs shortly after startup and
-puts a dot on Settings when an update is waiting. A build made from local,
-unpushed work says so instead of offering an update.
+Settings → **Updates** shows the commit and version this build came from and
+supports two update modes (saved in `update.toml`, also configurable with
+`veyveytool update config`):
+
+- **Source mode:** checks the GitHub repository for a newer commit using your
+  own git credentials (so private repositories work). **Check for updates**
+  lists the new commits and changelog; **Update** builds in a temporary folder
+  (or in a configured **Repo folder**, keeping `target/` across updates for
+  incremental Cargo builds), swaps the binary keeping `veyveytool.old`, and
+  **Restart** opens the new version. A failed build leaves the installed binary
+  untouched. A build made from local, unpushed work reports itself as diverged
+  instead of offering a downgrade.
+- **Binary mode:** points at a local binary, a folder containing `veyveytool`,
+  or an HTTP(S) URL to swap in prebuilt updates.
+
+Turn on **Auto-update and restart** to check at startup and hourly and install
+updates in the background. **Test update** (`veyveytool update test`) probes
+permissions, git, cargo, remote/binary access and swap mechanics in temporary
+folders without installing, and **Copy diagnostics** copies a
+credential-sanitized troubleshooting report. From the CLI:
+`veyveytool update check | install | test | config`.
 
 ## License
 
@@ -712,6 +788,7 @@ References and data:
 | [texture2ddecoder](https://crates.io/crates/texture2ddecoder), [oozextract](https://crates.io/crates/oozextract), [ruzstd](https://crates.io/crates/ruzstd), [zlib-rs](https://crates.io/crates/zlib-rs) | BC6H/BC7 textures, Oodle Kraken, Zstandard, SIMD deflate (MIT/Apache-2.0) |
 | [allocator-api2](https://crates.io/crates/allocator-api2), [hashbrown](https://crates.io/crates/hashbrown), [memchr](https://crates.io/crates/memchr), [rayon](https://crates.io/crates/rayon), [glam](https://crates.io/crates/glam) | Stable custom allocators, arena maps, SIMD byte scanning, data parallelism, SIMD math (MIT/Apache-2.0) |
 | [ESDLang](https://github.com/thefifthmatt/ESDLang) | ESD bytecode opcode reference (`crates/esd`) |
+| [hudhook](https://github.com/veeenu/hudhook), [Dear ImGui](https://github.com/ocornut/imgui) / [imgui-rs](https://github.com/imgui-rs/imgui-rs) | In-game DX11/DX12 swap-chain hooks and background draw list (`crates/overlay-dll`, MIT) |
 
 FromSoftware owns the games and their data; veyveytool reads installed copies
 and ships no game files.

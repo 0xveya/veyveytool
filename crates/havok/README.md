@@ -11,4 +11,4 @@ Example: `hkxdump <hkx> [compendium] [time]`.
 ## Credits
 
 Written with AI as part of [veyveytool](../../README.md#credits).
-- [SoulsAssetPipeline](https://github.com/Meowmaritus/SoulsAssetPipeline) (GPL-3.0, Meowmaritus) — Havoc tagfile reader, HKX packfile classes, and `SplineCompressedAnimation` decompression.
+- [SoulsAssetPipeline](https://github.com/Meowmaritus/SoulsAssetPipeline) (GPL-3.0, Meowmaritus) — Havok tagfile reader, HKX packfile classes, and `SplineCompressedAnimation` decompression.

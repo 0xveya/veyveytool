@@ -6,12 +6,12 @@ first visit builds a `MapPack` and resolves the remaining destination aliases.
 The 3D viewer reads native placements and geometry from the game installation.
 Game files lack the hand-drawn layouts and route links used by the offline tab.
 
-Category icons, filters, manual marks, goals, notes per map instance and
-attachment-scoped automatic observation are implemented; marks and notes are
-stored in `data.sqlite`. Each note remembers its place's name, so when a pack
-update gives a place a new id the note follows it (by unique name within the
-game); notes whose place is gone are kept and listed under "Not on the map".
-The Elden Ring overlay remains future work.
+Category icons, filters, manual marks, goals, notes per map instance, 2D/3D
+views and attachment-scoped automatic observation are implemented; marks and
+notes are stored in `data.sqlite`. Each note remembers its place's name, so
+when a pack update gives a place a new id the note follows it (by unique name
+within the game); notes whose place is gone are kept and listed under "Not on
+the map". An in-game map HUD overlay remains future work.
 
 ## Sources checked on 2026-12-01
 
@@ -87,11 +87,11 @@ the area containing that point.
 mise run maps:gather
 ```
 
-To read local DSR files and extract just the DS2 MSBs using the `map-placements`
-bookmark of `~/coding/nuxe`:
+To read local DSR files and extract just the DS2 MSBs using a local `nuxe`
+binary:
 
 ```nu
-mise run maps:gather -- --nuxe /home/veya/coding/nuxe/build/linux/x86_64/release/nuxe --ds1 '/mnt/data/SteamLibrary/steamapps/common/DARK SOULS REMASTERED' --ds2 '/mnt/data/SteamLibrary/steamapps/common/Dark Souls II Scholar of the First Sin/Game'
+mise run maps:gather -- --nuxe <path/to/nuxe> --ds1 '<DARK SOULS REMASTERED dir>' --ds2 '<Dark Souls II Scholar of the First Sin/Game dir>'
 ```
 
 Either game path can be omitted. `--ds1` takes the game root; `--ds2` takes its
@@ -176,10 +176,11 @@ keep their `PlaceRef`. Automatic evidence remains a separate record.
 ## Automatic observations
 
 `maps::tracking` implements read-only observations from the backend's existing
-verified catalog bindings: DS2 boss death flags and bonfire lighting, Bloodborne
-boss death flags, and Elden Ring boss death flags and grace unlocks. Failed reads
-and missing bindings produce an explicit unknown state. The reader deliberately
-avoids backend boolean helpers that turn failed reads into an alive result.
+verified catalog bindings: DSR boss death flags, DS2 boss death flags and
+bonfire lighting, Bloodborne boss death flags, and Elden Ring boss death flags
+and grace unlocks. Failed reads and missing bindings produce an explicit
+unknown state. The reader deliberately avoids backend boolean helpers that turn
+failed reads into an alive result.
 
 The consumer subscribes only the visible linked records:
 
@@ -198,14 +199,11 @@ Observations clear during loading or on detach, process loss, game changes and
 reattachment. They are attachment-scoped; no save identity is claimed.
 
 Individual pickup flags, ordinary enemy respawn semantics, Bloodborne lamp
-activation, and DSR/DS3 completion mappings still need verified data/readers.
+activation, and DS3 completion mappings still need verified data/readers.
 Inventory quantities cannot identify a particular world pickup. Unknown values
 must not be treated as alive, uncollected or complete. Manual overrides can be
 displayed through `ObservationState::effective` while preserving the original
 automatic state. Automatic reads do not write flags or mark a manual goal done.
-
-The live observation path is implemented but has not been exercised against
-running games here.
 
 ## Spatial and warp primitives
 
@@ -244,32 +242,29 @@ backend's coordinate warp implementation and the chosen anchor's transition
 context: DS3 retains DLC checks, DS2 retains the Flexile ship behavior, and
 Elden Ring retains DLC checks and the anchor's night setting. A point warp does
 not implement a boss's conditional approach or quest prerequisites. It does not
-mark a boss dead, pick up an item or complete a route. Hook/loading behavior and
-new point warps have not been tested against running games in this session.
+mark a boss dead, pick up an item or complete a route.
 
-## Future save/run and UI integration
+## Save/run scope
 
 `TrackingScope` reserves save identity, character identity, NG cycle and optional
 run identity. A copied save's path is not a reliable identity. Static packs must
-remain immutable when a run changes. `Annotation` reserves notes, manual marks,
-free-position pins and goals linked to `PlaceRef`. Automatic `TrackingSnapshot`
-observations remain separate from manual annotations. No persistence is wired.
+remain immutable when a run changes. `Annotation` stores notes, manual marks,
+free-position pins and goals linked to `PlaceRef` (persisted per map instance
+in `data.sqlite` through `veyveytool-storage`). Automatic `TrackingSnapshot`
+observations remain separate from manual annotations.
 
-`tracking_snapshot` is an explicit unavailable stub until saves and runs exist.
-It must not return an empty success that looks like everything is alive or
-uncollected. A future implementation needs timestamped, scoped observations and
-unknown state on detach, load or stale data. Respawning enemies, permanent boss
-flags, inventory counts and one-time pickups have different semantics. Verify
-bindings per edition/build and treat absence of evidence as unknown.
+`tracking_snapshot` remains an explicit unavailable stub until save/run
+identities exist; it must not return an empty success that looks like
+everything is alive or uncollected. Respawning enemies, permanent boss flags,
+inventory counts and one-time pickups have different semantics; verify bindings
+per edition/build and treat absence of evidence as unknown.
 
-The next UI change can add a Maps tab, select game/pack/floor, and render the
-offline layers and linked place details. Notes, checklist entries and goals can
-navigate to the same `PlaceRef`. Once save/run identities exist, selecting one
-should filter annotations and observations by that exact scope. Read live player
+The desktop Map tab renders the 2D schematic and 3D native views, filters
+categories/areas/marks, links place details and notes, and reads live player
 position and verified flags through the existing serialized Gubtool service
-worker. Map rendering must not create another game attachment. Player/map-space
-alignment and cross-map transforms need runtime checks before showing a live pin.
-The Elden Ring HUD overlay remains deferred.
+worker without creating a second attachment. Once save/run identities exist,
+selecting one will scope annotations and observations to that run. An in-game
+map HUD overlay remains deferred.
 
 ## Verification
 
