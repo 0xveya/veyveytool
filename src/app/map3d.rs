@@ -10,11 +10,11 @@ use std::sync::{Arc, Condvar, Mutex};
 use std::time::{Duration, Instant};
 use veyveytool_gpu::map::{
     LineVertex, MapGpu, MapInstanceInput, MapMeshInput, MapRenderStats, MapShading,
-    build_grid_lines, push_wire_box, push_wire_sphere,
+    build_grid_lines,
 };
 use veyveytool_inspector::Title;
 use veyveytool_inspector::map3d::{
-    MapDetail, MapInfo, MapLayers, MapScene, RegionKind, RegionShape, msb_transform,
+    MapDetail, MapInfo, MapLayers, MapScene, RegionKind, project_segment,
 };
 use veyveytool_inspector::model::{Camera, Vec3, View};
 
@@ -145,54 +145,16 @@ impl Default for MapPipeline {
                         let grid_lines = build_grid_lines(req.scene.bounds);
                         let mut region_lines: Vec<LineVertex> = Vec::new();
                         for reg in &req.scene.regions {
-                            let region_color = reg.kind.color();
-                            match reg.shape {
-                                RegionShape::Box {
-                                    width,
-                                    depth,
-                                    height,
-                                } => {
-                                    let tf =
-                                        msb_transform(reg.position, reg.rotation_deg, Vec3::ONE);
-                                    push_wire_box(
-                                        &mut region_lines,
-                                        tf,
-                                        width,
-                                        depth,
-                                        height,
-                                        region_color,
-                                    );
-                                }
-                                RegionShape::Sphere { radius } => {
-                                    push_wire_sphere(
-                                        &mut region_lines,
-                                        reg.position,
-                                        radius,
-                                        region_color,
-                                    );
-                                }
-                                RegionShape::Cylinder { radius, height } => {
-                                    push_wire_sphere(
-                                        &mut region_lines,
-                                        reg.position,
-                                        radius,
-                                        region_color,
-                                    );
-                                    push_wire_sphere(
-                                        &mut region_lines,
-                                        reg.position + Vec3::Y * height,
-                                        radius,
-                                        region_color,
-                                    );
-                                }
-                                RegionShape::Point => {
-                                    push_wire_sphere(
-                                        &mut region_lines,
-                                        reg.position,
-                                        0.75,
-                                        region_color,
-                                    );
-                                }
+                            let color = reg.kind.color();
+                            for (a, b) in reg.wire_segments() {
+                                region_lines.push(LineVertex {
+                                    pos: a.to_array(),
+                                    color,
+                                });
+                                region_lines.push(LineVertex {
+                                    pos: b.to_array(),
+                                    color,
+                                });
                             }
                         }
                         dev.upload_scene(&meshes, instances, &grid_lines, &region_lines);
@@ -319,6 +281,8 @@ pub(super) struct Map3dState {
     map_picker_scroll: ScrollHandle,
     pub(super) selected: Option<Map3dSelection>,
     hovered_pin: Option<String>,
+    /// Trigger volume currently hovered by its wireframe edge (`(region_index, viewport_local_pos)`).
+    hovered_region: Option<(usize, Point<Pixels>)>,
     /// Map to focus once its scene loads; `true` frames it as the player.
     pending_focus: Option<(Title, String, Vec3, bool)>,
     scenes: HashMap<(Title, String, bool), SceneLoad>,
@@ -410,6 +374,7 @@ impl Default for Map3dState {
             map_picker_scroll: ScrollHandle::new(),
             selected: None,
             hovered_pin: None,
+            hovered_region: None,
             pending_focus: None,
             scenes: HashMap::new(),
             next_scene_id: 1,
@@ -613,16 +578,6 @@ pub(super) fn format_map_id(id: [u8; 4]) -> String {
     format!("m{:02}_{:02}_{:02}_{:02}", id[0], id[1], id[2], id[3])
 }
 
-fn region_pin_rgb(kind: RegionKind) -> u32 {
-    match kind {
-        RegionKind::Trigger => 0x47d6f0,
-        RegionKind::Spawn => 0xf2c247,
-        RegionKind::Invasion => 0xf05c6e,
-        RegionKind::Environment => 0xa38cf0,
-        RegionKind::Other => 0x5ec7b5,
-    }
-}
-
 pub(super) fn game_to_title(game: Game) -> Option<Title> {
     match game {
         Game::DarkSouls1 => Some(Title::DarkSoulsRemastered),
@@ -644,6 +599,7 @@ impl Desktop {
                 self.maps.map3d.selected_map.insert(title, id);
                 self.maps.map3d.camera_for = None;
                 self.maps.map3d.selected = None;
+                self.maps.map3d.hovered_region = None;
                 self.maps.map3d.cut_top = None;
                 self.maps.map3d.cut_bottom = None;
                 self.maps.map3d.map_picker_open = false;
@@ -677,6 +633,9 @@ impl Desktop {
             }
             Map3dAction::ToggleLayer(flag) => {
                 self.maps.map3d.layers.toggle(flag);
+                if flag == MapLayers::REGIONS && !self.maps.map3d.layers.has(MapLayers::REGIONS) {
+                    self.maps.map3d.hovered_region = None;
+                }
             }
             Map3dAction::ToggleMarkers => {
                 self.maps.map3d.show_markers = !self.maps.map3d.show_markers;
@@ -1232,7 +1191,7 @@ impl Desktop {
                 Map3dAction::ToggleLayer(MapLayers::ENEMIES),
             ),
             (
-                "Triggers",
+                "Triggers (T)",
                 m.layers.has(MapLayers::REGIONS),
                 Map3dAction::ToggleLayer(MapLayers::REGIONS),
             ),
@@ -2024,7 +1983,175 @@ impl Desktop {
         .size_full();
         let scroll_scene = scene.clone();
         let click_scene = scene.clone();
+        let move_scene = scene.clone();
+        let up_scene = scene.clone();
 
+        // Highlight canvas for hovered / selected trigger wireframes (instant 0ms response).
+        let highlight_overlay: Option<AnyElement> = if layers.has(MapLayers::REGIONS) {
+            let hovered_idx = self.maps.map3d.hovered_region.map(|(i, _)| i).or_else(|| {
+                self.maps
+                    .map3d
+                    .hovered_pin
+                    .as_deref()
+                    .and_then(|k| k.strip_prefix("map3d-reg-"))
+                    .and_then(|s| s.parse::<usize>().ok())
+            });
+            let selected_idx = match &active_sel {
+                Some(Map3dSelection::Region { map_id: m, index }) if m == &scene.map_id => {
+                    Some(*index)
+                }
+                _ => None,
+            };
+            if hovered_idx.is_some() || selected_idx.is_some() {
+                let mut draw_list: Vec<(Vec<(Vec3, Vec3)>, u32, bool)> = Vec::new();
+                if let Some(idx) = selected_idx
+                    && Some(idx) != hovered_idx
+                    && let Some(reg) = scene.regions.get(idx)
+                {
+                    draw_list.push((reg.wire_segments(), reg.kind.rgb_hex(), false));
+                }
+                if let Some(idx) = hovered_idx
+                    && let Some(reg) = scene.regions.get(idx)
+                {
+                    draw_list.push((reg.wire_segments(), reg.kind.rgb_hex(), true));
+                }
+                if !draw_list.is_empty() {
+                    Some(
+                        div()
+                            .absolute()
+                            .inset_0()
+                            .child(
+                                canvas(
+                                    move |bounds, _, _| bounds,
+                                    move |bounds, _, window, _| {
+                                        let w = f32::from(bounds.size.width);
+                                        let h = f32::from(bounds.size.height);
+                                        if w <= 16.0 || h <= 16.0 {
+                                            return;
+                                        }
+                                        let vp = camera.view_proj(w / h);
+                                        for (segs, hex, is_hover) in &draw_list {
+                                            for &(a, b) in segs {
+                                                let Some((p0, p1, _)) =
+                                                    project_segment(vp, [w, h], a, b)
+                                                else {
+                                                    continue;
+                                                };
+                                                let a_pt = bounds.origin
+                                                    + point(px(p0[0]), px(p0[1]));
+                                                let b_pt = bounds.origin
+                                                    + point(px(p1[0]), px(p1[1]));
+                                                if *is_hover {
+                                                    let mut glow = PathBuilder::stroke(px(4.0));
+                                                    glow.move_to(a_pt);
+                                                    glow.line_to(b_pt);
+                                                    if let Ok(path) = glow.build() {
+                                                        window.paint_path(
+                                                            path,
+                                                            rgba((*hex << 8) | 0x66),
+                                                        );
+                                                    }
+                                                }
+                                                let mut line = PathBuilder::stroke(px(
+                                                    if *is_hover { 2.2 } else { 2.0 },
+                                                ));
+                                                line.move_to(a_pt);
+                                                line.line_to(b_pt);
+                                                if let Ok(path) = line.build() {
+                                                    window.paint_path(
+                                                        path,
+                                                        rgb(if *is_hover { 0xffffff } else { *hex }),
+                                                    );
+                                                }
+                                            }
+                                        }
+                                    },
+                                )
+                                .size_full(),
+                            )
+                            .into_any_element(),
+                    )
+                } else {
+                    None
+                }
+            } else {
+                None
+            }
+        } else {
+            None
+        };
+
+        // Floating edge-hover tooltip for the trigger volume under the cursor.
+        let region_hover_callout: Option<AnyElement> = if layers.has(MapLayers::REGIONS)
+            && !self.maps.map3d.map_picker_open
+            && let Some((idx, cursor_local)) = self.maps.map3d.hovered_region
+            && let Some(reg) = scene.regions.get(idx)
+        {
+            let b = *self.maps.map3d.bounds.borrow();
+            let w = f32::from(b.size.width).max(320.0);
+            let h = f32::from(b.size.height).max(200.0);
+            let accent = reg.kind.rgb_hex();
+            let title_text = if reg.name.is_empty() {
+                format!("{} #{idx}", reg.kind.label())
+            } else {
+                reg.name.clone()
+            };
+            let mut meta = reg.shape_label();
+            if let Some(msb_ty) = reg.msb_type {
+                meta = format!("{msb_ty} · {meta}");
+            }
+            if let Some(eid) = reg.entity_id {
+                meta = format!("{meta} · ID {eid}");
+            }
+            let est_w = 240.0f32;
+            let est_h = 46.0f32;
+            let lx = (f32::from(cursor_local.x) + 14.0).min((w - est_w - 8.0).max(8.0));
+            let ly = (f32::from(cursor_local.y) - 10.0)
+                .clamp(8.0, (h - est_h - 8.0).max(8.0));
+            Some(
+                div()
+                    .absolute()
+                    .left(px(lx))
+                    .top(px(ly))
+                    .max_w(px(280.))
+                    .px_2()
+                    .py(px(5.))
+                    .rounded(px(5.))
+                    .bg(rgba(0x111114ee))
+                    .border_1()
+                    .border_color(rgb(accent))
+                    .shadow_md()
+                    .child(
+                        row()
+                            .gap(px(6.))
+                            .items_center()
+                            .child(div().size(px(8.)).rounded_full().bg(rgb(accent)))
+                            .child(
+                                label(title_text)
+                                    .text_size(px(11.5))
+                                    .font_weight(FontWeight::SEMIBOLD)
+                                    .truncate(),
+                            )
+                            .child(
+                                div()
+                                    .px(px(5.))
+                                    .py(px(1.))
+                                    .rounded(px(3.))
+                                    .bg(rgba((accent << 8) | 0x2a))
+                                    .text_size(px(10.))
+                                    .text_color(rgb(accent))
+                                    .whitespace_nowrap()
+                                    .child(reg.kind.label()),
+                            ),
+                    )
+                    .child(muted(meta).text_size(px(10.5)).truncate())
+                    .into_any_element(),
+            )
+        } else {
+            None
+        };
+
+        let edge_hovered = self.maps.map3d.hovered_region.is_some();
         let focus_handle = self.maps.map3d.focus_handle(cx);
         div()
             .id("map3d-viewport")
@@ -2033,6 +2160,13 @@ impl Desktop {
             .size_full()
             .bg(rgb(SURFACE))
             .overflow_hidden()
+            .when(edge_hovered, |el| el.cursor_pointer())
+            .on_hover(cx.listener(|this, is_over: &bool, _, cx| {
+                if !*is_over && this.maps.map3d.hovered_region.is_some() {
+                    this.maps.map3d.hovered_region = None;
+                    cx.notify();
+                }
+            }))
             .on_key_down(cx.listener(move |this, e: &KeyDownEvent, _, cx| {
                 let key = e.keystroke.key.as_str();
                 let ctrl = e.keystroke.modifiers.control;
@@ -2072,6 +2206,10 @@ impl Desktop {
                     }
                     "b" | "B" if !ctrl => {
                         this.map3d_action(Map3dAction::ToggleCutBottom(game), cx);
+                        true
+                    }
+                    "t" | "T" if !ctrl && !alt => {
+                        this.map3d_action(Map3dAction::ToggleLayer(MapLayers::REGIONS), cx);
                         true
                     }
                     "[" | "pagedown" if !shift => {
@@ -2195,14 +2333,42 @@ impl Desktop {
             )
             .on_mouse_up(
                 MouseButton::Left,
-                cx.listener(move |this, _, _, cx| {
+                cx.listener(move |this, e: &MouseUpEvent, _, cx| {
                     let drag = this.maps.map3d.drag.take();
                     let press = this.maps.map3d.press.take();
                     match drag {
                         Some((_, MapDrag::Axis(axis, false))) => this.maps.map3d.snap_axis(axis),
-                        // A click on empty space (no drag) clears the selection.
+                        // A non-drag click selects a trigger if on an edge, otherwise clears selection.
                         Some((_, MapDrag::Orbit)) if matches!(press, Some((_, false))) => {
-                            this.map3d_action(Map3dAction::Select(game, None), cx);
+                            let picked = if this.maps.map3d.layers.has(MapLayers::REGIONS) {
+                                let b = *this.maps.map3d.bounds.borrow();
+                                let w = f32::from(b.size.width);
+                                let h = f32::from(b.size.height);
+                                if w > 16.0 && h > 16.0 {
+                                    let vp = this.maps.map3d.camera.view_proj(w / h);
+                                    let cx_px = f32::from(e.position.x - b.origin.x);
+                                    let cy_px = f32::from(e.position.y - b.origin.y);
+                                    up_scene.pick_region_edge(vp, [w, h], [cx_px, cy_px], 9.0)
+                                } else {
+                                    None
+                                }
+                            } else {
+                                None
+                            };
+                            if let Some(index) = picked {
+                                this.map3d_action(
+                                    Map3dAction::Select(
+                                        game,
+                                        Some(Map3dSelection::Region {
+                                            map_id: up_scene.map_id.clone(),
+                                            index,
+                                        }),
+                                    ),
+                                    cx,
+                                );
+                            } else {
+                                this.map3d_action(Map3dAction::Select(game, None), cx);
+                            }
                         }
                         _ => {}
                     }
@@ -2215,10 +2381,35 @@ impl Desktop {
                     this.maps.map3d.drag = None;
                 }),
             )
-            .on_mouse_move(cx.listener(|this, e: &MouseMoveEvent, _, cx| {
+            .on_mouse_move(cx.listener(move |this, e: &MouseMoveEvent, _, cx| {
                 let Some((last, kind)) = this.maps.map3d.drag else {
+                    if !this.maps.map3d.layers.has(MapLayers::REGIONS)
+                        || this.maps.map3d.hovered_pin.is_some()
+                        || this.maps.map3d.map_picker_open
+                    {
+                        if this.maps.map3d.hovered_region.take().is_some() {
+                            cx.notify();
+                        }
+                        return;
+                    }
+                    let b = *this.maps.map3d.bounds.borrow();
+                    let w = f32::from(b.size.width);
+                    let h = f32::from(b.size.height);
+                    if w <= 16.0 || h <= 16.0 {
+                        return;
+                    }
+                    let local_x = f32::from(e.position.x - b.origin.x);
+                    let local_y = f32::from(e.position.y - b.origin.y);
+                    let vp = this.maps.map3d.camera.view_proj(w / h);
+                    let hit = move_scene.pick_region_edge(vp, [w, h], [local_x, local_y], 9.0);
+                    let next = hit.map(|idx| (idx, point(px(local_x), px(local_y))));
+                    if this.maps.map3d.hovered_region != next {
+                        this.maps.map3d.hovered_region = next;
+                        cx.notify();
+                    }
                     return;
                 };
+                this.maps.map3d.hovered_region = None;
                 // The button was released somewhere we never heard about
                 // (over a pin, a menu, outside the window): stop dragging.
                 if e.pressed_button.is_none() {
@@ -2266,6 +2457,7 @@ impl Desktop {
                 cx.notify();
             }))
             .child(view_canvas)
+            .children(highlight_overlay)
             .children({
                 // Project tracked 2D map places & live player position onto screen space.
                 let b = *self.maps.map3d.bounds.borrow();
@@ -2524,7 +2716,7 @@ impl Desktop {
                                         if m == &scene.map_id && *index == idx
                                 );
                                 let sz = if selected || hovered { 10.0 } else { 7.5 };
-                                let accent = region_pin_rgb(reg.kind);
+                                let accent = reg.kind.rgb_hex();
                                 let short_name = if reg.name.is_empty() {
                                     format!("{} #{idx}", reg.kind.label())
                                 } else {
@@ -2822,6 +3014,7 @@ impl Desktop {
                     .border_color(rgb(BORDER))
                     .child(muted(readout).text_size(px(11.))),
             )
+            .children(region_hover_callout)
             .children(picker_overlay)
             .into_any_element()
     }
@@ -3086,8 +3279,8 @@ impl Desktop {
             None
         };
 
-        let (heading, subtitle, map_id, coords, yaw_rad, accent_color, note_label) = match selection
-        {
+        let (heading, subtitle, map_id, coords, yaw_rad, accent_color, note_label, region_meta) =
+            match selection {
             Map3dSelection::Enemy { map_id, index } => {
                 let Some(scene) = lookup_scene(map_id) else {
                     return column()
@@ -3117,6 +3310,7 @@ impl Desktop {
                     f64::from(enemy.rotation_deg.y).to_radians(),
                     if enemy.is_boss { 0xf5b83d } else { 0xe5534b },
                     lbl,
+                    None,
                 )
             }
             Map3dSelection::Region { map_id, index } => {
@@ -3132,37 +3326,50 @@ impl Desktop {
                         .child(muted("Trigger not found"))
                         .into_any_element();
                 };
-                let shape_desc = match reg.shape {
-                    RegionShape::Point => "Point".to_string(),
-                    RegionShape::Sphere { radius } => format!("Sphere r={radius:.1}m"),
-                    RegionShape::Cylinder { radius, height } => {
-                        format!("Cylinder r={radius:.1}m h={height:.1}m")
-                    }
-                    RegionShape::Box {
-                        width,
-                        depth,
-                        height,
-                    } => format!("Box {width:.1}×{depth:.1}×{height:.1}m"),
-                };
+                let shape_desc = reg.shape_label();
                 let name = if reg.name.is_empty() {
                     format!("{} #{index}", reg.kind.label())
                 } else {
                     reg.name.clone()
                 };
-                let sub = format!("{} · {shape_desc} · {map_id}", reg.kind.label());
+                let sub = match reg.msb_type {
+                    Some(msb_ty) => format!("{} ({msb_ty}) · {map_id}", reg.kind.label()),
+                    None => format!("{} · {map_id}", reg.kind.label()),
+                };
                 let c = [
                     f64::from(reg.position.x),
                     f64::from(reg.position.y),
                     f64::from(reg.position.z),
                 ];
+                let mut rows: Vec<(String, String, Option<String>)> = vec![
+                    ("Shape".into(), shape_desc, None),
+                ];
+                if let Some(eid) = reg.entity_id {
+                    let s = eid.to_string();
+                    rows.push(("Entity ID".into(), s.clone(), Some(s)));
+                }
+                if !reg.raw_name.is_empty() && reg.raw_name != name {
+                    rows.push(("MSB name".into(), reg.raw_name.clone(), Some(reg.raw_name.clone())));
+                }
+                if reg.rotation_deg.length_squared() > 0.01 {
+                    rows.push((
+                        "Rotation".into(),
+                        format!(
+                            "{:.1}°, {:.1}°, {:.1}°",
+                            reg.rotation_deg.x, reg.rotation_deg.y, reg.rotation_deg.z
+                        ),
+                        None,
+                    ));
+                }
                 (
                     name.clone(),
                     sub,
                     map_id.clone(),
                     c,
                     f64::from(reg.rotation_deg.y).to_radians(),
-                    region_pin_rgb(reg.kind),
+                    reg.kind.rgb_hex(),
                     name,
+                    Some((reg.kind.label(), rows)),
                 )
             }
             Map3dSelection::Note {
@@ -3177,6 +3384,7 @@ impl Desktop {
                 0.0,
                 0xf0c27a,
                 label.clone(),
+                None,
             ),
         };
 
@@ -3198,18 +3406,66 @@ impl Desktop {
                         .flex_1()
                         .child(label(heading).font_weight(FontWeight::SEMIBOLD).truncate())
                         .child(muted(subtitle).truncate()),
-                ),
+                )
+                .children(region_meta.as_ref().map(|(kind_lbl, _)| {
+                    div()
+                        .px(px(6.))
+                        .py(px(2.))
+                        .rounded(px(4.))
+                        .bg(rgba((accent_color << 8) | 0x26))
+                        .text_size(px(11.))
+                        .text_color(rgb(accent_color))
+                        .whitespace_nowrap()
+                        .child(*kind_lbl)
+                })),
         );
+        let coords_text = format!("{:.1}, {:.1}, {:.1}", coords[0], coords[1], coords[2]);
         body = body.child(
             row()
                 .h(px(ROW_HEIGHT))
                 .gap_2()
+                .items_center()
                 .child(label("Coordinates").flex_1())
-                .child(muted(format!(
-                    "{:.1}, {:.1}, {:.1}",
-                    coords[0], coords[1], coords[2]
-                ))),
+                .child(muted(coords_text.clone()))
+                .child(
+                    self.button(
+                        "map3d-copy-coords",
+                        "",
+                        Action::Go(Destination::Copy(coords_text)),
+                        true,
+                        cx,
+                    )
+                    .xsmall()
+                    .ghost()
+                    .icon(icon("copy"))
+                    .tooltip("Copy coordinates"),
+                ),
         );
+        if let Some((_, rows)) = region_meta {
+            for (i, (k, v, copy_val)) in rows.into_iter().enumerate() {
+                body = body.child(
+                    row()
+                        .h(px(ROW_HEIGHT))
+                        .gap_2()
+                        .items_center()
+                        .child(label(k).flex_1())
+                        .child(muted(v).truncate())
+                        .children(copy_val.map(|val| {
+                            self.button(
+                                format!("map3d-reg-copy-{i}"),
+                                "",
+                                Action::Go(Destination::Copy(val)),
+                                true,
+                                cx,
+                            )
+                            .xsmall()
+                            .ghost()
+                            .icon(icon("copy"))
+                            .tooltip("Copy value")
+                        })),
+                );
+            }
+        }
 
         let mut actions = row().gap_2();
         if let Some(target) = warp_target {

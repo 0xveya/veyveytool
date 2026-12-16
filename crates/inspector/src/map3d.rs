@@ -115,32 +115,56 @@ pub enum RegionShape {
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum RegionKind {
-    Trigger,
+    Boss,
+    Hazard,
+    Transition,
     Spawn,
     Invasion,
+    Enemy,
     Environment,
+    Trigger,
     Other,
 }
 
 impl RegionKind {
     pub fn label(self) -> &'static str {
         match self {
-            Self::Trigger => "Trigger",
+            Self::Boss => "Boss",
+            Self::Hazard => "Hazard",
+            Self::Transition => "Transition",
             Self::Spawn => "Spawn",
             Self::Invasion => "Invasion",
+            Self::Enemy => "Enemy",
             Self::Environment => "Environment",
+            Self::Trigger => "Trigger",
             Self::Other => "Region",
         }
     }
 
     pub fn color(self) -> [f32; 4] {
         match self {
-            Self::Trigger => [0.28, 0.84, 0.94, 0.90],
-            Self::Spawn => [0.95, 0.76, 0.28, 0.90],
-            Self::Invasion => [0.94, 0.36, 0.44, 0.90],
+            Self::Boss => [0.97, 0.72, 0.24, 0.95],
+            Self::Hazard => [0.97, 0.32, 0.29, 0.95],
+            Self::Transition => [0.35, 0.65, 1.00, 0.92],
+            Self::Spawn => [0.90, 0.82, 0.42, 0.92],
+            Self::Invasion => [0.94, 0.36, 0.56, 0.92],
+            Self::Enemy => [0.94, 0.53, 0.24, 0.92],
             Self::Environment => [0.64, 0.55, 0.94, 0.72],
-            Self::Other => [0.38, 0.78, 0.72, 0.80],
+            Self::Trigger => [0.28, 0.84, 0.94, 0.90],
+            Self::Other => [0.38, 0.78, 0.72, 0.82],
         }
+    }
+
+    pub fn rgb_hex(self) -> u32 {
+        let [r, g, b, _] = self.color();
+        (((r * 255.0).round() as u32) << 16)
+            | (((g * 255.0).round() as u32) << 8)
+            | ((b * 255.0).round() as u32)
+    }
+
+    /// True for large ambient/audio/lighting boxes so gameplay triggers win edge hover ties.
+    pub fn is_ambient(self) -> bool {
+        matches!(self, Self::Environment)
     }
 }
 
@@ -148,7 +172,75 @@ fn has_non_ascii(s: &str) -> bool {
     !s.is_ascii()
 }
 
-fn humanize_region(raw: &str, shape: &RegionShape, idx: usize) -> Option<(String, RegionKind)> {
+/// Decode the MSB `POINT_PARAM_ST` subtype ID for games that store one (DS3 / Elden Ring).
+fn msb_region_type(title: Title, raw_type: u32) -> Option<(&'static str, RegionKind)> {
+    match title {
+        Title::DarkSouls3 => match raw_type {
+            0 => Some(("Invasion point", RegionKind::Invasion)),
+            1 => Some(("Env map point", RegionKind::Environment)),
+            2 => Some(("Sound", RegionKind::Environment)),
+            3 => Some(("SFX", RegionKind::Environment)),
+            4 => Some(("Wind SFX", RegionKind::Environment)),
+            5 => Some(("Spawn point", RegionKind::Spawn)),
+            6 => Some(("Message", RegionKind::Other)),
+            7 => Some(("Env map box", RegionKind::Environment)),
+            8 => Some(("Wind area", RegionKind::Environment)),
+            9 => Some(("Connection", RegionKind::Transition)),
+            10 => Some(("Patrol route", RegionKind::Enemy)),
+            11 => Some(("Buddy summon", RegionKind::Spawn)),
+            12 => Some(("Muffling box", RegionKind::Environment)),
+            13 => Some(("Muffling portal", RegionKind::Environment)),
+            14 | 255 => Some(("Event", RegionKind::Trigger)),
+            _ => None,
+        },
+        Title::EldenRing => match raw_type {
+            0 => Some(("Invasion point", RegionKind::Invasion)),
+            1 => Some(("Env map point", RegionKind::Environment)),
+            2 => Some(("Sound", RegionKind::Environment)),
+            3 => Some(("SFX", RegionKind::Environment)),
+            4 => Some(("Wind SFX", RegionKind::Environment)),
+            5 => Some(("Spawn point", RegionKind::Spawn)),
+            6 => Some(("Message", RegionKind::Other)),
+            7 => Some(("Env map box", RegionKind::Environment)),
+            8 => Some(("Wind area", RegionKind::Environment)),
+            9 => Some(("Connection", RegionKind::Transition)),
+            10 | 16 => Some(("Patrol route", RegionKind::Enemy)),
+            11 => Some(("Spirit summon", RegionKind::Spawn)),
+            12 => Some(("Muffling box", RegionKind::Environment)),
+            13 => Some(("Muffling portal", RegionKind::Environment)),
+            14 => Some(("Sound region", RegionKind::Environment)),
+            15 => Some(("Muffling plane", RegionKind::Environment)),
+            17 => Some(("Map point", RegionKind::Trigger)),
+            18 => Some(("Weather override", RegionKind::Environment)),
+            19 => Some(("Auto draw group", RegionKind::Environment)),
+            20 => Some(("Group defeat reward", RegionKind::Enemy)),
+            21 => Some(("Map discovery", RegionKind::Trigger)),
+            22 => Some(("Map participation", RegionKind::Trigger)),
+            23 => Some(("Hitset", RegionKind::Environment)),
+            24 => Some(("Fast travel restriction", RegionKind::Transition)),
+            25 => Some(("Weather asset", RegionKind::Environment)),
+            26 => Some(("Play area", RegionKind::Transition)),
+            27 => Some(("Env map output", RegionKind::Environment)),
+            28 => Some(("Spiritspring jump", RegionKind::Transition)),
+            29 => Some(("Dummy", RegionKind::Other)),
+            30 => Some(("Fall kill override", RegionKind::Hazard)),
+            31 => Some(("Navmesh cut", RegionKind::Environment)),
+            32 => Some(("Map name banner", RegionKind::Environment)),
+            33 => Some(("Spiritspring landing", RegionKind::Transition)),
+            34 => Some(("Torrent restriction", RegionKind::Transition)),
+            255 => Some(("Event", RegionKind::Trigger)),
+            _ => None,
+        },
+        _ => None,
+    }
+}
+
+fn humanize_region(
+    raw: &str,
+    shape: &RegionShape,
+    msb_hint: Option<(&'static str, RegionKind)>,
+    idx: usize,
+) -> Option<(String, RegionKind)> {
     let trimmed = raw.trim();
     // Skip unused FromSoftware developer placeholder regions.
     if trimmed.contains("未使用") || trimmed.to_ascii_lowercase().contains("unused") {
@@ -171,24 +263,29 @@ fn humanize_region(raw: &str, shape: &RegionShape, idx: usize) -> Option<(String
     }
     if trimmed.contains("ボス") || lower.contains("boss") {
         let name = if trimmed.contains("召喚") || trimmed.contains("バディ") {
-            "Boss summon zone".to_string()
+            format!("Boss summon zone #{idx}")
         } else if trimmed.contains("霧") || lower.contains("fog") {
-            "Boss fog gate".to_string()
+            format!("Boss fog gate #{idx}")
         } else if has_non_ascii(trimmed) {
             format!("Boss trigger #{idx}")
         } else {
             trimmed.replace('_', " ")
         };
-        return Some((name, RegionKind::Trigger));
+        return Some((name, RegionKind::Boss));
     }
-    if trimmed.contains("即死") || trimmed.contains("落下") || lower.contains("kill") {
+    if trimmed.contains("即死")
+        || trimmed.contains("落下")
+        || lower.contains("kill")
+        || lower.contains("death")
+        || lower.contains("fall")
+    {
         return Some((
             if has_non_ascii(trimmed) {
-                format!("Kill trigger #{idx}")
+                format!("Kill / Fall hazard #{idx}")
             } else {
                 trimmed.replace('_', " ")
             },
-            RegionKind::Trigger,
+            RegionKind::Hazard,
         ));
     }
     if trimmed.contains("ワープ") || trimmed.contains("接続") || lower.contains("warp") {
@@ -198,17 +295,54 @@ fn humanize_region(raw: &str, shape: &RegionShape, idx: usize) -> Option<(String
             } else {
                 trimmed.replace('_', " ")
             },
-            RegionKind::Trigger,
+            RegionKind::Transition,
+        ));
+    }
+    if trimmed.contains("扉")
+        || trimmed.contains("門")
+        || trimmed.contains("昇降")
+        || lower.contains("door")
+        || lower.contains("gate")
+        || lower.contains("elevator")
+        || lower.contains("ladder")
+        || lower.contains("portal")
+    {
+        return Some((
+            if has_non_ascii(trimmed) {
+                format!("Gate / Door trigger #{idx}")
+            } else {
+                trimmed.replace('_', " ")
+            },
+            RegionKind::Transition,
         ));
     }
     if trimmed.contains("発見領域") || trimmed.contains("地図ポイント") {
         return Some((format!("Map discovery #{idx}"), RegionKind::Trigger));
     }
-    if trimmed.contains("巡回") || trimmed.contains("敵") {
-        return Some((format!("Enemy trigger #{idx}"), RegionKind::Trigger));
+    if trimmed.contains("巡回")
+        || trimmed.contains("敵")
+        || lower.contains("patrol")
+        || lower.contains("enemy")
+        || lower.contains("aggro")
+    {
+        return Some((
+            if has_non_ascii(trimmed) {
+                format!("Enemy trigger #{idx}")
+            } else {
+                trimmed.replace('_', " ")
+            },
+            RegionKind::Enemy,
+        ));
     }
-    if trimmed.contains("召喚") || trimmed.contains("バディ") {
-        return Some((format!("Spirit summon zone #{idx}"), RegionKind::Spawn));
+    if trimmed.contains("召喚") || trimmed.contains("バディ") || lower.contains("summon") {
+        return Some((
+            if has_non_ascii(trimmed) {
+                format!("Spirit summon zone #{idx}")
+            } else {
+                trimmed.replace('_', " ")
+            },
+            RegionKind::Spawn,
+        ));
     }
     if trimmed.contains("祝福")
         || trimmed.contains("篝火")
@@ -228,8 +362,15 @@ fn humanize_region(raw: &str, shape: &RegionShape, idx: usize) -> Option<(String
             RegionKind::Spawn,
         ));
     }
-    if trimmed.contains("血文字") || trimmed.contains("メッセージ") {
-        return Some((format!("NPC message #{idx}"), RegionKind::Other));
+    if trimmed.contains("血文字") || trimmed.contains("メッセージ") || lower.contains("message") {
+        return Some((
+            if has_non_ascii(trimmed) {
+                format!("NPC message #{idx}")
+            } else {
+                trimmed.replace('_', " ")
+            },
+            RegionKind::Other,
+        ));
     }
     if trimmed.contains("BGM")
         || trimmed.contains("サウンド")
@@ -258,6 +399,7 @@ fn humanize_region(raw: &str, shape: &RegionShape, idx: usize) -> Option<(String
         || lower.contains("light")
         || lower.contains("cam")
         || lower.contains("hit")
+        || lower.contains("muffl")
     {
         return Some((
             if has_non_ascii(trimmed) {
@@ -268,30 +410,20 @@ fn humanize_region(raw: &str, shape: &RegionShape, idx: usize) -> Option<(String
             RegionKind::Environment,
         ));
     }
-    if trimmed.contains("扉")
-        || trimmed.contains("門")
-        || trimmed.contains("昇降")
-        || lower.contains("door")
-        || lower.contains("gate")
-        || lower.contains("elevator")
-    {
-        return Some((
-            if has_non_ascii(trimmed) {
-                format!("Gate / Door trigger #{idx}")
-            } else {
-                trimmed.replace('_', " ")
-            },
-            RegionKind::Trigger,
-        ));
-    }
 
-    let kind = if matches!(shape, RegionShape::Point) {
-        RegionKind::Spawn
-    } else {
-        RegionKind::Trigger
-    };
+    let kind = msb_hint.map(|(_, k)| k).unwrap_or_else(|| {
+        if matches!(shape, RegionShape::Point) {
+            RegionKind::Spawn
+        } else {
+            RegionKind::Trigger
+        }
+    });
     let name = if trimmed.is_empty() || has_non_ascii(trimmed) {
-        format!("{} #{idx}", kind.label())
+        if let Some((msb_label, _)) = msb_hint {
+            format!("{msb_label} #{idx}")
+        } else {
+            format!("{} #{idx}", kind.label())
+        }
     } else {
         trimmed.replace('_', " ")
     };
@@ -301,10 +433,222 @@ fn humanize_region(raw: &str, shape: &RegionShape, idx: usize) -> Option<(String
 #[derive(Clone, Debug)]
 pub struct MapRegion {
     pub name: String,
+    pub raw_name: String,
     pub kind: RegionKind,
+    pub msb_type: Option<&'static str>,
+    pub entity_id: Option<u32>,
     pub position: Vec3,
     pub rotation_deg: Vec3,
     pub shape: RegionShape,
+}
+
+impl MapRegion {
+    pub fn shape_label(&self) -> String {
+        match self.shape {
+            RegionShape::Point => "Point".to_string(),
+            RegionShape::Sphere { radius } => format!("Sphere r={radius:.1} m"),
+            RegionShape::Cylinder { radius, height } => {
+                format!("Cylinder r={radius:.1} m, h={height:.1} m")
+            }
+            RegionShape::Box {
+                width,
+                depth,
+                height,
+            } => format!("Box {width:.1} × {depth:.1} × {height:.1} m"),
+        }
+    }
+
+    /// Rough volume estimate used to break edge-pick ties in favor of tighter triggers.
+    pub fn approx_volume(&self) -> f32 {
+        match self.shape {
+            RegionShape::Point => 1.0,
+            RegionShape::Sphere { radius } => (4.0 / 3.0) * std::f32::consts::PI * radius.powi(3),
+            RegionShape::Cylinder { radius, height } => {
+                std::f32::consts::PI * radius * radius * height
+            }
+            RegionShape::Box {
+                width,
+                depth,
+                height,
+            } => width * depth * height,
+        }
+    }
+
+    /// 3D wireframe edge segments in game space, shared between GPU rendering,
+    /// hover edge picking, and highlight drawing.
+    pub fn wire_segments(&self) -> Vec<(Vec3, Vec3)> {
+        let mut out = Vec::new();
+        match self.shape {
+            RegionShape::Box {
+                width,
+                depth,
+                height,
+            } => {
+                let tf = msb_transform(self.position, self.rotation_deg, Vec3::ONE);
+                let hw = width * 0.5;
+                let hd = depth * 0.5;
+                let pts = [
+                    Vec3::new(-hw, 0.0, -hd),
+                    Vec3::new(hw, 0.0, -hd),
+                    Vec3::new(hw, 0.0, hd),
+                    Vec3::new(-hw, 0.0, hd),
+                    Vec3::new(-hw, height, -hd),
+                    Vec3::new(hw, height, -hd),
+                    Vec3::new(hw, height, hd),
+                    Vec3::new(-hw, height, hd),
+                ]
+                .map(|p| tf.transform_point3(p));
+                const EDGES: [(usize, usize); 12] = [
+                    (0, 1),
+                    (1, 2),
+                    (2, 3),
+                    (3, 0),
+                    (4, 5),
+                    (5, 6),
+                    (6, 7),
+                    (7, 4),
+                    (0, 4),
+                    (1, 5),
+                    (2, 6),
+                    (3, 7),
+                ];
+                out.reserve(EDGES.len());
+                for (a, b) in EDGES {
+                    out.push((pts[a], pts[b]));
+                }
+            }
+            RegionShape::Cylinder { radius, height } => {
+                const SEG: usize = 16;
+                let tf = msb_transform(self.position, self.rotation_deg, Vec3::ONE);
+                out.reserve(SEG * 2 + 4);
+                for i in 0..SEG {
+                    let a0 = (i as f32 / SEG as f32) * std::f32::consts::TAU;
+                    let a1 = ((i + 1) as f32 / SEG as f32) * std::f32::consts::TAU;
+                    let (s0, c0) = a0.sin_cos();
+                    let (s1, c1) = a1.sin_cos();
+                    let b0 = tf.transform_point3(Vec3::new(c0 * radius, 0.0, s0 * radius));
+                    let b1 = tf.transform_point3(Vec3::new(c1 * radius, 0.0, s1 * radius));
+                    let t0 = tf.transform_point3(Vec3::new(c0 * radius, height, s0 * radius));
+                    let t1 = tf.transform_point3(Vec3::new(c1 * radius, height, s1 * radius));
+                    out.push((b0, b1));
+                    out.push((t0, t1));
+                    if i % 4 == 0 {
+                        out.push((b0, t0));
+                    }
+                }
+            }
+            RegionShape::Sphere { radius } => {
+                const SEG: usize = 16;
+                let c = self.position;
+                out.reserve(SEG * 3);
+                for i in 0..SEG {
+                    let a0 = (i as f32 / SEG as f32) * std::f32::consts::TAU;
+                    let a1 = ((i + 1) as f32 / SEG as f32) * std::f32::consts::TAU;
+                    let (s0, c0) = a0.sin_cos();
+                    let (s1, c1) = a1.sin_cos();
+                    out.push((
+                        Vec3::new(c.x + c0 * radius, c.y, c.z + s0 * radius),
+                        Vec3::new(c.x + c1 * radius, c.y, c.z + s1 * radius),
+                    ));
+                    out.push((
+                        Vec3::new(c.x + c0 * radius, c.y + s0 * radius, c.z),
+                        Vec3::new(c.x + c1 * radius, c.y + s1 * radius, c.z),
+                    ));
+                    out.push((
+                        Vec3::new(c.x, c.y + s0 * radius, c.z + c0 * radius),
+                        Vec3::new(c.x, c.y + s1 * radius, c.z + c1 * radius),
+                    ));
+                }
+            }
+            RegionShape::Point => {
+                let c = self.position;
+                let r = 0.75;
+                out.reserve(3);
+                out.push((c - Vec3::X * r, c + Vec3::X * r));
+                out.push((c - Vec3::Y * r, c + Vec3::Y * r));
+                out.push((c - Vec3::Z * r, c + Vec3::Z * r));
+            }
+        }
+        out
+    }
+
+    /// Bounding sphere `(center, radius)` in game space for fast pick culling.
+    pub fn bounding_sphere(&self) -> (Vec3, f32) {
+        match self.shape {
+            RegionShape::Point => (self.position, 0.8),
+            RegionShape::Sphere { radius } => (self.position, radius),
+            RegionShape::Cylinder { radius, height } => {
+                let tf = msb_transform(self.position, self.rotation_deg, Vec3::ONE);
+                let center = tf.transform_point3(Vec3::new(0.0, height * 0.5, 0.0));
+                (center, (radius * radius + (height * 0.5).powi(2)).sqrt())
+            }
+            RegionShape::Box {
+                width,
+                depth,
+                height,
+            } => {
+                let tf = msb_transform(self.position, self.rotation_deg, Vec3::ONE);
+                let center = tf.transform_point3(Vec3::new(0.0, height * 0.5, 0.0));
+                let r = ((width * 0.5).powi(2) + (depth * 0.5).powi(2) + (height * 0.5).powi(2))
+                    .sqrt();
+                (center, r)
+            }
+        }
+    }
+}
+
+/// Project a 3D game-space segment into 2D viewport pixels, clipping against the
+/// near plane (`w > 0.01`) so edges crossing behind the camera stay well-behaved.
+/// Returns `((x0, y0), (x1, y1), min_ndc_z)`.
+pub fn project_segment(
+    vp: Mat4,
+    viewport: [f32; 2],
+    a: Vec3,
+    b: Vec3,
+) -> Option<([f32; 2], [f32; 2], f32)> {
+    const W_MIN: f32 = 0.01;
+    let mut ca = vp * a.extend(1.0);
+    let mut cb = vp * b.extend(1.0);
+    if ca.w <= W_MIN && cb.w <= W_MIN {
+        return None;
+    }
+    if ca.w <= W_MIN {
+        let t = (W_MIN - ca.w) / (cb.w - ca.w);
+        ca = ca + (cb - ca) * t;
+    } else if cb.w <= W_MIN {
+        let t = (W_MIN - cb.w) / (ca.w - cb.w);
+        cb = cb + (ca - cb) * t;
+    }
+    let na = ca.truncate() / ca.w;
+    let nb = cb.truncate() / cb.w;
+    if (na.z < 0.0 && nb.z < 0.0) || (na.z > 1.0 && nb.z > 1.0) {
+        return None;
+    }
+    if (na.x < -1.1 && nb.x < -1.1)
+        || (na.x > 1.1 && nb.x > 1.1)
+        || (na.y < -1.1 && nb.y < -1.1)
+        || (na.y > 1.1 && nb.y > 1.1)
+    {
+        return None;
+    }
+    let [w, h] = viewport;
+    let p0 = [(na.x * 0.5 + 0.5) * w, (0.5 - na.y * 0.5) * h];
+    let p1 = [(nb.x * 0.5 + 0.5) * w, (0.5 - nb.y * 0.5) * h];
+    Some((p0, p1, na.z.min(nb.z).clamp(0.0, 1.0)))
+}
+
+fn dist_sq_point_segment_2d(p: [f32; 2], a: [f32; 2], b: [f32; 2]) -> (f32, f32) {
+    let abx = b[0] - a[0];
+    let aby = b[1] - a[1];
+    let len_sq = abx * abx + aby * aby;
+    let t = if len_sq > 1e-6 {
+        (((p[0] - a[0]) * abx + (p[1] - a[1]) * aby) / len_sq).clamp(0.0, 1.0)
+    } else {
+        0.0
+    };
+    let dx = p[0] - (a[0] + abx * t);
+    let dy = p[1] - (a[1] + aby * t);
+    (dx * dx + dy * dy, t)
 }
 
 #[derive(Clone, Debug)]
@@ -406,6 +750,59 @@ impl MapScene {
             }
         }
         best.is_finite().then_some(best)
+    }
+
+    /// Hit-test trigger/region wireframe edges in screen space (`cursor` in viewport pixels).
+    /// Returns the index of the best region whose wireframe edge lies within `max_dist_px`
+    /// of the cursor, preferring gameplay triggers over overlapping ambient/environment boxes.
+    pub fn pick_region_edge(
+        &self,
+        vp: Mat4,
+        viewport: [f32; 2],
+        cursor: [f32; 2],
+        max_dist_px: f32,
+    ) -> Option<usize> {
+        if viewport[0] <= 1.0 || viewport[1] <= 1.0 || max_dist_px <= 0.0 {
+            return None;
+        }
+        let max_sq = max_dist_px * max_dist_px;
+        let mut best: Option<(usize, f32, f32, f32)> = None; // (idx, score_px, volume, z)
+
+        for (idx, reg) in self.regions.iter().enumerate() {
+            let mut min_d_sq = f32::INFINITY;
+            let mut min_z = 1.0f32;
+            for (a, b) in reg.wire_segments() {
+                if let Some((p0, p1, z)) = project_segment(vp, viewport, a, b) {
+                    let (d_sq, _) = dist_sq_point_segment_2d(cursor, p0, p1);
+                    if d_sq < min_d_sq {
+                        min_d_sq = d_sq;
+                        min_z = z;
+                    }
+                }
+            }
+            if min_d_sq > max_sq {
+                continue;
+            }
+            let d_px = min_d_sq.sqrt();
+            // Slightly penalize large ambient/environment zones so overlapping
+            // boss/hazard/warp/event triggers win when cursors sit near both edges.
+            let score = d_px + if reg.kind.is_ambient() { 3.5 } else { 0.0 };
+            let vol = reg.approx_volume();
+            let better = match best {
+                None => true,
+                Some((_, b_score, b_vol, b_z)) => {
+                    if (score - b_score).abs() < 1.5 {
+                        vol < b_vol * 0.9 || ((vol - b_vol).abs() <= b_vol * 0.1 && min_z < b_z)
+                    } else {
+                        score < b_score
+                    }
+                }
+            };
+            if better {
+                best = Some((idx, score, vol, min_z));
+            }
+        }
+        best.map(|(idx, _, _, _)| idx)
     }
 
     /// Remove distant-scenery shells (DS2 wraps maps in kilometers-wide
@@ -758,11 +1155,32 @@ fn parse_msb(data: &[u8], title: Title) -> Result<ParsedMsb> {
             } else {
                 16
             };
-            let shape_data_off_field = if wide { 0x48 } else { 0x30 };
+            let shape_data_off_field = if ds2 {
+                0x30
+            } else if wide {
+                0x48
+            } else {
+                0x30
+            };
+            let entity_data_off_field = if ds2 {
+                None
+            } else if wide {
+                Some(0x50)
+            } else {
+                Some(0x34)
+            };
             for i in 0..count - 1 {
                 let base = offset(data, entries + i * width, wide)?;
-                let Ok(shape_type) = u32_at(data, base + shape_type_off) else {
-                    continue;
+                let shape_type = if ds2 {
+                    match data.get(base + 0x0A) {
+                        Some(&b) => u32::from(b),
+                        None => continue,
+                    }
+                } else {
+                    let Ok(st) = u32_at(data, base + shape_type_off) else {
+                        continue;
+                    };
+                    st
                 };
                 let Ok(position) = vec3_at(data, base + pos_off) else {
                     continue;
@@ -772,34 +1190,59 @@ fn parse_msb(data: &[u8], title: Title) -> Result<ParsedMsb> {
                 };
                 let shape_rel = offset(data, base + shape_data_off_field, wide).unwrap_or(0);
                 let shape_at = base.saturating_add(shape_rel);
+                let finite_pos = |v: f32, fallback: f32| {
+                    if v.is_finite() && v > 0.0 && v < 10_000.0 {
+                        v.max(0.25)
+                    } else {
+                        fallback
+                    }
+                };
                 let shape = match shape_type {
-                    // MSB2 points keep their shape elsewhere; show them as points.
-                    _ if ds2 => RegionShape::Point,
-                    1 | 2 if shape_rel > 0 => RegionShape::Sphere {
-                        radius: f32_at(data, shape_at).unwrap_or(1.0).max(0.25),
+                    1 | 2 if shape_rel > 0 && shape_at + 4 <= data.len() => RegionShape::Sphere {
+                        radius: finite_pos(f32_at(data, shape_at).unwrap_or(1.0), 1.0),
                     },
-                    3 if shape_rel > 0 => RegionShape::Cylinder {
-                        radius: f32_at(data, shape_at).unwrap_or(1.0).max(0.25),
-                        height: f32_at(data, shape_at + 4).unwrap_or(2.0).max(0.25),
+                    3 if shape_rel > 0 && shape_at + 8 <= data.len() => RegionShape::Cylinder {
+                        radius: finite_pos(f32_at(data, shape_at).unwrap_or(1.0), 1.0),
+                        height: finite_pos(f32_at(data, shape_at + 4).unwrap_or(2.0), 2.0),
                     },
-                    4 if shape_rel > 0 => RegionShape::Box {
-                        width: f32_at(data, shape_at).unwrap_or(2.0).max(0.25),
-                        depth: f32_at(data, shape_at + 4).unwrap_or(2.0).max(0.25),
+                    4 if shape_rel > 0 && shape_at + 8 <= data.len() => RegionShape::Box {
+                        width: finite_pos(f32_at(data, shape_at).unwrap_or(2.0), 2.0),
+                        depth: finite_pos(f32_at(data, shape_at + 4).unwrap_or(2.0), 2.0),
                         height: 0.5,
                     },
-                    5 if shape_rel > 0 => RegionShape::Box {
-                        width: f32_at(data, shape_at).unwrap_or(2.0).max(0.25),
-                        depth: f32_at(data, shape_at + 4).unwrap_or(2.0).max(0.25),
-                        height: f32_at(data, shape_at + 8).unwrap_or(2.0).max(0.25),
+                    5 if shape_rel > 0 && shape_at + 12 <= data.len() => RegionShape::Box {
+                        width: finite_pos(f32_at(data, shape_at).unwrap_or(2.0), 2.0),
+                        depth: finite_pos(f32_at(data, shape_at + 4).unwrap_or(2.0), 2.0),
+                        height: finite_pos(f32_at(data, shape_at + 8).unwrap_or(2.0), 2.0),
                     },
                     _ => RegionShape::Point,
                 };
+                let msb_hint = if !ds2 && wide {
+                    u32_at(data, base + 8)
+                        .ok()
+                        .and_then(|raw_ty| msb_region_type(title, raw_ty))
+                } else {
+                    None
+                };
+                let entity_id = entity_data_off_field.and_then(|off_field| {
+                    let rel = offset(data, base + off_field, wide).ok()?;
+                    if rel == 0 {
+                        return None;
+                    }
+                    let id = u32_at(data, base.saturating_add(rel)).ok()?;
+                    (id > 0 && id < i32::MAX as u32).then_some(id)
+                });
                 let name_off = offset(data, base, wide).unwrap_or(0);
                 let raw_name = decode_msb_string(data, base.saturating_add(name_off), wide);
-                if let Some((name, kind)) = humanize_region(&raw_name, &shape, regions.len() + 1) {
+                if let Some((name, kind)) =
+                    humanize_region(&raw_name, &shape, msb_hint, regions.len() + 1)
+                {
                     regions.push(MapRegion {
                         name,
+                        raw_name,
                         kind,
+                        msb_type: msb_hint.map(|(lbl, _)| lbl),
+                        entity_id,
                         position,
                         rotation_deg,
                         shape,
@@ -1657,6 +2100,64 @@ mod alias_tests {
         );
         assert_eq!(super::aet_texture_pack("systex_dummy"), None);
         assert_eq!(super::aet_texture_pack("aat500_furblurnoise_01_a"), None);
+    }
+
+    #[test]
+    fn region_kinds_and_edge_picking() {
+        use super::*;
+        use crate::model::Camera;
+
+        let (_, k_boss) = humanize_region("ボス霧", &RegionShape::Point, None, 1).unwrap();
+        let (_, k_hazard) = humanize_region("即死エリア", &RegionShape::Point, None, 2).unwrap();
+        let (_, k_trans) = humanize_region("door_trigger", &RegionShape::Point, None, 3).unwrap();
+        let (_, k_enemy) = humanize_region("patrol_01", &RegionShape::Point, None, 4).unwrap();
+        let (_, k_env) = humanize_region("BGM_zone", &RegionShape::Point, None, 5).unwrap();
+        assert_eq!(k_boss, RegionKind::Boss);
+        assert_eq!(k_hazard, RegionKind::Hazard);
+        assert_eq!(k_trans, RegionKind::Transition);
+        assert_eq!(k_enemy, RegionKind::Enemy);
+        assert_eq!(k_env, RegionKind::Environment);
+        assert_ne!(k_boss.rgb_hex(), k_hazard.rgb_hex());
+        assert_ne!(k_boss.rgb_hex(), k_trans.rgb_hex());
+        assert_ne!(k_hazard.rgb_hex(), k_env.rgb_hex());
+
+        let box_reg = MapRegion {
+            name: "Boss fog gate #1".into(),
+            raw_name: "ボス霧".into(),
+            kind: RegionKind::Boss,
+            msb_type: Some("Event"),
+            entity_id: Some(10002500),
+            position: Vec3::ZERO,
+            rotation_deg: Vec3::ZERO,
+            shape: RegionShape::Box {
+                width: 4.0,
+                depth: 4.0,
+                height: 4.0,
+            },
+        };
+        let scene = MapScene {
+            map_id: "m10_00_00_00".into(),
+            detail: MapDetail::Simplified,
+            meshes: Vec::new(),
+            instances: Vec::new(),
+            enemies: Vec::new(),
+            regions: vec![box_reg.clone()],
+            bounds: (Vec3::splat(-5.0), Vec3::splat(5.0)),
+            stats: MapLoadStats::default(),
+        };
+        let mut cam = Camera::fit((Vec3::splat(-5.0), Vec3::splat(5.0)));
+        cam.target = Vec3::new(0.0, 2.0, 0.0);
+        cam.distance = 20.0;
+        let viewport = [800.0, 600.0];
+        let vp = cam.view_proj(viewport[0] / viewport[1]);
+
+        // Project the first box edge and aim 2 px off its midpoint: must hit region 0.
+        let (a, b) = box_reg.wire_segments()[0];
+        let (p0, p1, _) = project_segment(vp, viewport, a, b).expect("edge projects on screen");
+        let mid = [(p0[0] + p1[0]) * 0.5 + 2.0, (p0[1] + p1[1]) * 0.5];
+        assert_eq!(scene.pick_region_edge(vp, viewport, mid, 9.0), Some(0));
+        // Far corner of the viewport should not hit.
+        assert_eq!(scene.pick_region_edge(vp, viewport, [5.0, 5.0], 9.0), None);
     }
 
     #[test]

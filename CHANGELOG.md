@@ -7,6 +7,13 @@ since your build.
 ## 0.2.30 — 2026-12-16
 
 ### Added
+- **Color-coded, edge-hoverable 3D triggers**: MSB trigger volumes are now
+  color-coded by kind (Boss, Hazard/Kill, Transition/Gate, Spawn, Invasion,
+  Enemy/Patrol, Environment, Trigger), can be hovered and clicked directly along
+  their wireframe edges (highlighting the volume and showing a live hover
+  callout), toggled with `T`, and inspected with full details (category, MSB
+  subtype, shape & dimensions, entity ID, raw MSB name, rotation, and copyable
+  coordinates).
 - **Fuzzy 3D map picker**: clicking the map selector in 3D mode (or pressing
   `M` / `Ctrl+P`) opens a searchable picker that fuzzy-matches map names and
   map IDs with arrow-key and Enter selection.
