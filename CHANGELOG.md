@@ -6,6 +6,14 @@ since your build.
 
 ## 0.2.30 — 2026-12-16
 
+### Added
+- **3D map ceiling & floor slicing**: slice maps from the top or bottom even
+  without a game attached — press `C` to cut ceilings, `B` (or `Shift+C`) to cut
+  lower floors from the bottom up, `[`/`]` (or `PageDown`/`PageUp`) to move the
+  ceiling cut, `Shift+[`/`Shift+]` (`{`/`}`) to move the floor cut (hold `Ctrl`
+  for 0.5 m steps or `Alt` for 12 m steps), `Alt+scroll` (`Alt+Shift+scroll` for
+  floor), and `\` to reset, with live `−`/`+`/`Reset` controls shown while active.
+
 ### Fixed
 - **Dark Souls II transparency & alpha cutouts**: fixed DXT1/BC1 1-bit
   punch-through alpha decoding so trees, leaves, vines, grass, hair, and cloth

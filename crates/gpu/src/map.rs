@@ -49,8 +49,9 @@ struct MapGlobals {
     vp: mat4x4<f32>,
     eye: vec4<f32>,    // xyz = camera world position, w = fog scale (1 / view_dist)
     sun: vec4<f32>,    // xyz = sun dir, w = mode (0=MatCap, 1=Textured, 2=Depth, 3=WireSolid, 4=WireEdge)
-    right: vec4<f32>,  // xyz = camera right basis (for view-space MatCap)
-    up: vec4<f32>,     // xyz = camera up basis, w = section cut height (world Y)
+    right: vec4<f32>,  // xyz = camera right basis (for view-space MatCap), w = camera distance
+    up: vec4<f32>,     // xyz = camera up basis
+    clip: vec4<f32>,   // x = clip below (world Y), y = clip above (world Y)
 };
 
 @group(0) @binding(0) var<uniform> globals: MapGlobals;
@@ -89,8 +90,8 @@ fn vs_map(
 
 @fragment
 fn fs_map(in: VOut) -> @location(0) vec4<f32> {
-    // Section cut: hide ceilings and upper floors above the slice height.
-    if (in.world_pos.y > globals.up.w) {
+    // Height slice: hide ceilings above `clip.y` and/or lower floors below `clip.x`.
+    if (in.world_pos.y > globals.clip.y || in.world_pos.y < globals.clip.x) {
         discard;
     }
     let mode = i32(globals.sun.w + 0.5);
@@ -202,6 +203,7 @@ struct MapGlobals {
     sun: [f32; 4],
     right: [f32; 4],
     up: [f32; 4],
+    clip: [f32; 4],
 }
 
 #[repr(C)]
@@ -306,6 +308,7 @@ pub struct MapGpu {
     adapter: String,
     scratch_buckets: Vec<Vec<usize>>,
     scratch_raw: Vec<InstanceRaw>,
+    clip_below: f32,
     clip_above: f32,
 }
 
@@ -618,6 +621,7 @@ impl MapGpu {
             adapter: format!("{} ({:?})", info.name, info.backend),
             scratch_buckets: Vec::new(),
             scratch_raw: Vec::new(),
+            clip_below: -NO_CLIP,
             clip_above: NO_CLIP,
         })
     }
@@ -626,6 +630,12 @@ impl MapGpu {
     /// cut for looking into interiors from above); `None` shows everything.
     pub fn set_clip_above(&mut self, y: Option<f32>) {
         self.clip_above = y.filter(|y| y.is_finite()).unwrap_or(NO_CLIP);
+    }
+
+    /// Hide geometry below `below` and/or above `above` (`None` disables either side).
+    pub fn set_clip_range(&mut self, below: Option<f32>, above: Option<f32>) {
+        self.clip_below = below.filter(|y| y.is_finite()).unwrap_or(-NO_CLIP);
+        self.clip_above = above.filter(|y| y.is_finite()).unwrap_or(NO_CLIP);
     }
 
     pub fn adapter(&self) -> &str {
@@ -881,7 +891,8 @@ impl MapGpu {
             eye: [eye.x, eye.y, eye.z, fog_scale],
             sun: [0.45, 0.82, 0.36, mode_id],
             right: [right.x, right.y, right.z, camera.distance.max(12.0)],
-            up: [up.x, up.y, up.z, self.clip_above],
+            up: [up.x, up.y, up.z, 0.0],
+            clip: [self.clip_below, self.clip_above, 0.0, 0.0],
         };
         self.queue
             .write_buffer(&self.globals_buf, 0, bytemuck::bytes_of(&globals));
@@ -919,6 +930,9 @@ impl MapGpu {
                     continue;
                 }
                 let (lo, hi) = inst.world_aabb;
+                if lo.y > self.clip_above || hi.y < self.clip_below {
+                    continue;
+                }
                 let radius = (hi - lo).length() * 0.5;
                 let depth = if camera.ortho {
                     1.0

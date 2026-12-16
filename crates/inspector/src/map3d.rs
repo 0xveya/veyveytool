@@ -345,20 +345,26 @@ pub struct MapScene {
 
 impl MapScene {
     /// The nearest surface a game-space ray hits among instances on `layers`,
-    /// ignoring anything above `clip_above` (the section cut). Returns the
+    /// ignoring anything outside `[clip_below, clip_above]`. Returns the
     /// distance along `dir` (which need not be normalized).
     pub fn raycast(
         &self,
         origin: Vec3,
         dir: Vec3,
         layers: u32,
+        clip_below: Option<f32>,
         clip_above: Option<f32>,
     ) -> Option<f32> {
         let mut candidates: Vec<(f32, usize)> = self
             .instances
             .iter()
             .enumerate()
-            .filter(|(_, inst)| inst.layer & layers != 0 && inst.layer != MapLayers::ENEMIES)
+            .filter(|(_, inst)| {
+                inst.layer & layers != 0
+                    && inst.layer != MapLayers::ENEMIES
+                    && clip_above.is_none_or(|y| inst.world_aabb.0.y <= y)
+                    && clip_below.is_none_or(|y| inst.world_aabb.1.y >= y)
+            })
             .filter_map(|(i, inst)| ray_aabb(origin, dir, inst.world_aabb).map(|t| (t, i)))
             .collect();
         candidates.sort_by(|a, b| a.0.total_cmp(&b.0));
@@ -389,7 +395,11 @@ impl MapScene {
                     Vec3::from_array(*b),
                     Vec3::from_array(*c),
                 ) && t < best
-                    && clip_above.is_none_or(|y| (origin + dir * t).y <= y)
+                    && {
+                        let hit_y = (origin + dir * t).y;
+                        clip_above.is_none_or(|y| hit_y <= y)
+                            && clip_below.is_none_or(|y| hit_y >= y)
+                    }
                 {
                     best = t;
                 }
@@ -1629,11 +1639,14 @@ mod alias_tests {
         };
         let down = Vec3::new(0.0, -1.0, 0.0);
         let origin = Vec3::new(0.0, 10.0, 0.0);
-        let t = scene.raycast(origin, down, u32::MAX, None).unwrap();
+        let t = scene.raycast(origin, down, u32::MAX, None, None).unwrap();
         assert!((t - 5.0).abs() < 1e-4);
-        let t = scene.raycast(origin, down, u32::MAX, Some(3.0)).unwrap();
+        let t = scene
+            .raycast(origin, down, u32::MAX, None, Some(3.0))
+            .unwrap();
         assert!((t - 10.0).abs() < 1e-4);
-        assert_eq!(scene.raycast(origin, -down, u32::MAX, None), None);
+        assert_eq!(scene.raycast(origin, down, u32::MAX, Some(6.0), None), None);
+        assert_eq!(scene.raycast(origin, -down, u32::MAX, None, None), None);
     }
 
     #[test]

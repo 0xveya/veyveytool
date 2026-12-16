@@ -19,8 +19,10 @@ use veyveytool_inspector::map3d::{
 use veyveytool_inspector::model::{Camera, Vec3, View};
 
 const MAX_MAP_FRAME: [f32; 2] = [2560.0, 1600.0];
-/// Meters above the camera target kept visible when the section cut is on.
-const SECTION_CUT_ABOVE: f32 = 3.0;
+/// Default height-slice step in meters (`[`/`]` and `{`/`}`).
+const SLICE_STEP: f32 = 3.0;
+const SLICE_STEP_FINE: f32 = 0.5;
+const SLICE_STEP_COARSE: f32 = 12.0;
 /// Overhead three-quarter angle and distance used when framing the player.
 const PLAYER_VIEW_PITCH: f32 = 0.9;
 const PLAYER_VIEW_DISTANCE: f32 = 18.0;
@@ -50,6 +52,7 @@ struct RenderKey {
     shading: MapShading,
     show_grid: bool,
     show_regions: bool,
+    clip_below: Option<f32>,
     clip_above: Option<f32>,
     size: [u32; 2],
 }
@@ -196,7 +199,7 @@ impl Default for MapPipeline {
                         uploaded_scene_id = Some(req.key.scene_id);
                     }
 
-                    dev.set_clip_above(req.key.clip_above);
+                    dev.set_clip_range(req.key.clip_below, req.key.clip_above);
                     let res = dev.render(
                         &req.key.camera,
                         req.key.size[0],
@@ -303,8 +306,9 @@ pub(super) struct Map3dState {
     pub(super) show_markers: bool,
     pub(super) show_labels: bool,
     pub(super) show_gizmo: bool,
-    /// Hide geometry a few meters above the camera target to see into interiors.
-    pub(super) section_cut: bool,
+    /// Height slice: hide ceilings above `cut_top` and/or lower floors below `cut_bottom`.
+    pub(super) cut_top: Option<f32>,
+    pub(super) cut_bottom: Option<f32>,
     pub(super) selected: Option<Map3dSelection>,
     hovered_pin: Option<String>,
     /// Map to focus once its scene loads; `true` frames it as the player.
@@ -386,7 +390,8 @@ impl Default for Map3dState {
             show_markers: true,
             show_labels: false,
             show_gizmo: true,
-            section_cut: false,
+            cut_top: None,
+            cut_bottom: None,
             selected: None,
             hovered_pin: None,
             pending_focus: None,
@@ -459,7 +464,11 @@ pub(super) enum Map3dAction {
     ToggleMarkers,
     ToggleLabels,
     ToggleGizmo,
-    ToggleSectionCut,
+    ToggleCutTop(Game),
+    ToggleCutBottom(Game),
+    NudgeCutTop(Game, f32),
+    NudgeCutBottom(Game, f32),
+    ResetCuts,
     ToggleOrtho,
     FitCamera,
     FrameSelected(Game),
@@ -507,6 +516,7 @@ fn fit_scene(scene: &MapScene) -> Camera {
                 origin,
                 dir,
                 MapLayers::MAP_PIECES | MapLayers::OBJECTS,
+                None,
                 None,
             )
             .filter(|t| *t < eye.distance(origin))
@@ -616,6 +626,8 @@ impl Desktop {
                 self.maps.map3d.selected_map.insert(title, id);
                 self.maps.map3d.camera_for = None;
                 self.maps.map3d.selected = None;
+                self.maps.map3d.cut_top = None;
+                self.maps.map3d.cut_bottom = None;
             }
             Map3dAction::SetDetail(detail) => {
                 self.maps.map3d.detail = detail;
@@ -644,8 +656,70 @@ impl Desktop {
             Map3dAction::ToggleGizmo => {
                 self.maps.map3d.show_gizmo = !self.maps.map3d.show_gizmo;
             }
-            Map3dAction::ToggleSectionCut => {
-                self.maps.map3d.section_cut = !self.maps.map3d.section_cut;
+            Map3dAction::ToggleCutTop(game) => {
+                if self.maps.map3d.cut_top.is_some() {
+                    self.maps.map3d.cut_top = None;
+                } else {
+                    let (lo_y, hi_y) = self.map3d_y_bounds(game);
+                    let initial = if self.snapshot.game == Some(game)
+                        && let Some(player) = self.snapshot.player.as_ref()
+                    {
+                        player.coords[1] as f32 + 3.0
+                    } else {
+                        let target_y = self.maps.map3d.camera.target.y + 3.0;
+                        if target_y > lo_y + 1.0 && target_y < hi_y - 1.0 {
+                            target_y
+                        } else {
+                            lo_y + (hi_y - lo_y) * 0.65
+                        }
+                    };
+                    let min_allowed = self
+                        .maps
+                        .map3d
+                        .cut_bottom
+                        .map_or(lo_y - 5.0, |b| b + 0.5);
+                    self.maps.map3d.cut_top = Some(initial.max(min_allowed));
+                }
+            }
+            Map3dAction::ToggleCutBottom(game) => {
+                if self.maps.map3d.cut_bottom.is_some() {
+                    self.maps.map3d.cut_bottom = None;
+                } else {
+                    let (lo_y, hi_y) = self.map3d_y_bounds(game);
+                    let initial = lo_y + (hi_y - lo_y) * 0.25;
+                    let max_allowed = self.maps.map3d.cut_top.map_or(hi_y + 5.0, |t| t - 0.5);
+                    self.maps.map3d.cut_bottom = Some(initial.min(max_allowed));
+                }
+            }
+            Map3dAction::NudgeCutTop(game, delta) => {
+                let (lo_y, hi_y) = self.map3d_y_bounds(game);
+                let cur = self.maps.map3d.cut_top.unwrap_or(hi_y);
+                let next = (cur + delta).clamp(lo_y - 5.0, hi_y + 5.0);
+                if next >= hi_y + 2.0 && delta > 0.0 {
+                    self.maps.map3d.cut_top = None;
+                } else {
+                    let min_allowed = self
+                        .maps
+                        .map3d
+                        .cut_bottom
+                        .map_or(lo_y - 5.0, |b| b + 0.5);
+                    self.maps.map3d.cut_top = Some(next.max(min_allowed));
+                }
+            }
+            Map3dAction::NudgeCutBottom(game, delta) => {
+                let (lo_y, hi_y) = self.map3d_y_bounds(game);
+                let cur = self.maps.map3d.cut_bottom.unwrap_or(lo_y);
+                let next = (cur + delta).clamp(lo_y - 5.0, hi_y + 5.0);
+                if next <= lo_y - 2.0 && delta < 0.0 {
+                    self.maps.map3d.cut_bottom = None;
+                } else {
+                    let max_allowed = self.maps.map3d.cut_top.map_or(hi_y + 5.0, |t| t - 0.5);
+                    self.maps.map3d.cut_bottom = Some(next.min(max_allowed));
+                }
+            }
+            Map3dAction::ResetCuts => {
+                self.maps.map3d.cut_top = None;
+                self.maps.map3d.cut_bottom = None;
             }
             Map3dAction::ToggleOrtho => {
                 self.maps.map3d.camera.ortho = !self.maps.map3d.camera.ortho;
@@ -749,6 +823,36 @@ impl Desktop {
         cx.notify();
     }
 
+    /// Playable vertical (Y) bounds of the currently loaded 3D map scene.
+    fn map3d_y_bounds(&self, game: Game) -> (f32, f32) {
+        let Some(title) = game_to_title(game) else {
+            return (-50.0, 50.0);
+        };
+        let full_res = matches!(self.maps.map3d.detail, MapDetail::FullRes { .. });
+        let map_id = self.maps.map3d.selected_map.get(&title).cloned().or_else(|| {
+            self.maps
+                .map3d
+                .camera_for
+                .as_ref()
+                .filter(|(t, _)| *t == title)
+                .map(|(_, id)| id.clone())
+        });
+        if let Some(id) = map_id {
+            for res in [full_res, !full_res] {
+                if let Some(SceneLoad::Ready(_, scene)) =
+                    self.maps.map3d.scenes.get(&(title, id.clone(), res))
+                {
+                    let (lo, hi) = scene.framing_bounds();
+                    if lo.y.is_finite() && hi.y.is_finite() && hi.y > lo.y {
+                        return (lo.y, hi.y);
+                    }
+                }
+            }
+        }
+        let y = self.maps.map3d.camera.target.y;
+        (y - 30.0, y + 30.0)
+    }
+
     /// Game-space position of the selected 3D enemy, trigger, note or map place.
     fn map3d_selection_point(&mut self, game: Game) -> Option<Vec3> {
         let title = game_to_title(game)?;
@@ -827,12 +931,46 @@ impl Desktop {
     }
 
     /// Wheel and trackpad input over the viewport: zoom (toward the surface
-    /// under the cursor by default), or pan with Ctrl (sideways) / Shift (up and down).
+    /// under the cursor by default), Alt+wheel adjusts ceiling/floor slice,
+    /// or pan with Ctrl (sideways) / Shift (up and down).
     fn map3d_scroll(&mut self, e: &ScrollEvent, scene: &MapScene) {
         let (dx, dy) = match e.delta {
             ScrollDelta::Lines(p) => (p.x, p.y),
             ScrollDelta::Pixels(p) => (f32::from(p.x) / 40.0, f32::from(p.y) / 40.0),
         };
+        if e.modifiers.alt && dy != 0.0 {
+            let step = dy.signum()
+                * if e.modifiers.control {
+                    SLICE_STEP_FINE
+                } else {
+                    SLICE_STEP
+                };
+            let (lo_y, hi_y) = scene.framing_bounds();
+            let (lo_y, hi_y) = (lo_y.y, hi_y.y);
+            let m = &mut self.maps.map3d;
+            if e.modifiers.shift {
+                let cur = m.cut_bottom.unwrap_or(lo_y);
+                let next = (cur + step).clamp(lo_y - 5.0, hi_y + 5.0);
+                if next <= lo_y - 2.0 && step < 0.0 {
+                    m.cut_bottom = None;
+                } else {
+                    let max_allowed = m.cut_top.map_or(hi_y + 5.0, |t| t - 0.5);
+                    m.cut_bottom = Some(next.min(max_allowed));
+                }
+            } else {
+                let cur = m.cut_top.unwrap_or(hi_y);
+                let next = (cur + step).clamp(lo_y - 5.0, hi_y + 5.0);
+                if next >= hi_y + 2.0 && step > 0.0 {
+                    m.cut_top = None;
+                } else {
+                    let min_allowed = m.cut_bottom.map_or(lo_y - 5.0, |b| b + 0.5);
+                    m.cut_top = Some(next.max(min_allowed));
+                }
+            }
+            m.zoom_pivot = None;
+            m.mark_moved();
+            return;
+        }
         let b = *self.maps.map3d.bounds.borrow();
         let w = f32::from(b.size.width).max(1.0);
         let h = f32::from(b.size.height).max(1.0);
@@ -864,11 +1002,8 @@ impl Desktop {
         });
         let pivot = reuse.map(|(_, p)| p).or_else(|| {
             let (origin, dir) = screen_ray(&m.camera, f32::from(local.x), f32::from(local.y), w, h);
-            let clip = m
-                .section_cut
-                .then_some(m.camera.target.y + SECTION_CUT_ABOVE);
             scene
-                .raycast(origin, dir, m.layers.0, clip)
+                .raycast(origin, dir, m.layers.0, m.cut_bottom, m.cut_top)
                 .map(|t| origin + dir * t)
                 .or_else(|| target_plane_point(&m.camera, origin, dir))
         });
@@ -892,10 +1027,7 @@ impl Desktop {
         let local = position - b.origin;
         let m = &mut self.maps.map3d;
         let (origin, dir) = screen_ray(&m.camera, f32::from(local.x), f32::from(local.y), w, h);
-        let clip = m
-            .section_cut
-            .then_some(m.camera.target.y + SECTION_CUT_ABOVE);
-        if let Some(t) = scene.raycast(origin, dir, m.layers.0, clip) {
+        if let Some(t) = scene.raycast(origin, dir, m.layers.0, m.cut_bottom, m.cut_top) {
             let hit = origin + dir * t;
             let eye = game_to_view(m.camera.eye());
             m.camera.target = game_to_view(hit);
@@ -1107,10 +1239,12 @@ impl Desktop {
             ("Markers", m.show_markers, Map3dAction::ToggleMarkers),
             ("Labels", m.show_labels, Map3dAction::ToggleLabels),
             ("Gizmo", m.show_gizmo, Map3dAction::ToggleGizmo),
-            ("Cut ceilings", m.section_cut, Map3dAction::ToggleSectionCut),
+            ("Cut ceilings (C)", m.cut_top.is_some(), Map3dAction::ToggleCutTop(game)),
+            ("Cut floors (B)", m.cut_bottom.is_some(), Map3dAction::ToggleCutBottom(game)),
             ("Orthographic", m.camera.ortho, Map3dAction::ToggleOrtho),
         ];
 
+        let has_cuts = m.cut_top.is_some() || m.cut_bottom.is_some();
         let nav = m.nav;
         let view_desktop = desktop.clone();
         let settings_btn = Button::new("map3d-view-settings")
@@ -1129,6 +1263,13 @@ impl Desktop {
                         )
                         .checked(*checked),
                     );
+                }
+                if has_cuts {
+                    menu = menu.item(Self::menu_action(
+                        &view_desktop,
+                        "Reset height cuts (\\)",
+                        Action::Map3d(Map3dAction::ResetCuts),
+                    ));
                 }
                 menu = menu
                     .separator()
@@ -1656,7 +1797,8 @@ impl Desktop {
         }
 
         let camera = self.maps.map3d.camera;
-        let section_cut = self.maps.map3d.section_cut;
+        let cut_top = self.maps.map3d.cut_top;
+        let cut_bottom = self.maps.map3d.cut_bottom;
         let layers = self.maps.map3d.layers;
         let shading = self.maps.map3d.shading;
         let pipeline = self.maps.map3d.pipeline.clone();
@@ -1819,7 +1961,8 @@ impl Desktop {
                     shading,
                     show_grid: layers.has(MapLayers::GRID),
                     show_regions: layers.has(MapLayers::REGIONS),
-                    clip_above: section_cut.then_some(camera.target.y + SECTION_CUT_ABOVE),
+                    clip_below: cut_bottom,
+                    clip_above: cut_top,
                     size: [w, h],
                 };
                 let mut shown = presentation.borrow_mut();
@@ -1881,13 +2024,58 @@ impl Desktop {
             .on_key_down(cx.listener(move |this, e: &KeyDownEvent, _, cx| {
                 let key = e.keystroke.key.as_str();
                 let ctrl = e.keystroke.modifiers.control;
+                let shift = e.keystroke.modifiers.shift;
+                let alt = e.keystroke.modifiers.alt;
+                let step = if alt {
+                    SLICE_STEP_COARSE
+                } else if ctrl {
+                    SLICE_STEP_FINE
+                } else {
+                    SLICE_STEP
+                };
                 let handled = match key.trim_start_matches("numpad") {
                     "p" | "P" | "0" => {
                         this.map3d_action(Map3dAction::JumpToPlayer(game), cx);
                         true
                     }
                     "c" | "C" if !ctrl => {
-                        this.map3d_action(Map3dAction::ToggleSectionCut, cx);
+                        if shift {
+                            this.map3d_action(Map3dAction::ToggleCutBottom(game), cx);
+                        } else {
+                            this.map3d_action(Map3dAction::ToggleCutTop(game), cx);
+                        }
+                        true
+                    }
+                    "b" | "B" if !ctrl => {
+                        this.map3d_action(Map3dAction::ToggleCutBottom(game), cx);
+                        true
+                    }
+                    "[" | "pagedown" if !shift => {
+                        this.map3d_action(Map3dAction::NudgeCutTop(game, -step), cx);
+                        true
+                    }
+                    "]" | "pageup" if !shift => {
+                        this.map3d_action(Map3dAction::NudgeCutTop(game, step), cx);
+                        true
+                    }
+                    "{" => {
+                        this.map3d_action(Map3dAction::NudgeCutBottom(game, -step), cx);
+                        true
+                    }
+                    "}" => {
+                        this.map3d_action(Map3dAction::NudgeCutBottom(game, step), cx);
+                        true
+                    }
+                    "[" | "pagedown" if shift => {
+                        this.map3d_action(Map3dAction::NudgeCutBottom(game, -step), cx);
+                        true
+                    }
+                    "]" | "pageup" if shift => {
+                        this.map3d_action(Map3dAction::NudgeCutBottom(game, step), cx);
+                        true
+                    }
+                    "\\" => {
+                        this.map3d_action(Map3dAction::ResetCuts, cx);
                         true
                     }
                     "home" => {
@@ -2510,6 +2698,93 @@ impl Desktop {
             })
             .child(self.map3d_viewport_toolbar(game, cx))
             .child(self.map3d_navigation_gizmo(game, has_live_player, cx))
+            .children((cut_top.is_some() || cut_bottom.is_some()).then(|| {
+                row()
+                    .absolute()
+                    .bottom_2()
+                    .right_2()
+                    .gap_2()
+                    .items_center()
+                    .px_2()
+                    .py_1()
+                    .rounded(px(4.))
+                    .bg(rgba(0x111114dd))
+                    .border_1()
+                    .border_color(rgb(BORDER))
+                    .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+                    .children(cut_top.map(|y| {
+                        row()
+                            .gap_1()
+                            .items_center()
+                            .child(muted(format!("Ceiling ≤ {y:.1}m")).text_size(px(11.)))
+                            .child(
+                                self.button(
+                                    "map3d-cut-top-down",
+                                    "−",
+                                    Action::Map3d(Map3dAction::NudgeCutTop(game, -SLICE_STEP)),
+                                    true,
+                                    cx,
+                                )
+                                .xsmall()
+                                .ghost()
+                                .tooltip("Lower ceiling cut · ["),
+                            )
+                            .child(
+                                self.button(
+                                    "map3d-cut-top-up",
+                                    "+",
+                                    Action::Map3d(Map3dAction::NudgeCutTop(game, SLICE_STEP)),
+                                    true,
+                                    cx,
+                                )
+                                .xsmall()
+                                .ghost()
+                                .tooltip("Raise ceiling cut · ]"),
+                            )
+                    }))
+                    .children(cut_bottom.map(|y| {
+                        row()
+                            .gap_1()
+                            .items_center()
+                            .child(muted(format!("Floor ≥ {y:.1}m")).text_size(px(11.)))
+                            .child(
+                                self.button(
+                                    "map3d-cut-bot-down",
+                                    "−",
+                                    Action::Map3d(Map3dAction::NudgeCutBottom(game, -SLICE_STEP)),
+                                    true,
+                                    cx,
+                                )
+                                .xsmall()
+                                .ghost()
+                                .tooltip("Lower floor cut · Shift+["),
+                            )
+                            .child(
+                                self.button(
+                                    "map3d-cut-bot-up",
+                                    "+",
+                                    Action::Map3d(Map3dAction::NudgeCutBottom(game, SLICE_STEP)),
+                                    true,
+                                    cx,
+                                )
+                                .xsmall()
+                                .ghost()
+                                .tooltip("Raise floor cut · Shift+]"),
+                            )
+                    }))
+                    .child(
+                        self.button(
+                            "map3d-cut-reset",
+                            "Reset",
+                            Action::Map3d(Map3dAction::ResetCuts),
+                            true,
+                            cx,
+                        )
+                        .xsmall()
+                        .ghost()
+                        .tooltip("Clear ceiling and floor cuts · \\"),
+                    )
+            }))
             .child(
                 div()
                     .absolute()
