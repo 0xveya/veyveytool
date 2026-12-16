@@ -94,6 +94,14 @@ pub struct Merge {
 }
 
 impl Book {
+    /// True if any rename exists for `(game, script)` — lets callers skip
+    /// full-document rewriting when a script has no custom labels.
+    pub fn has_script_entries(&self, game: &str, script: &str) -> bool {
+        self.entries
+            .iter()
+            .any(|e| e.key.game == game && e.key.script == script)
+    }
+
     pub fn name(&self, key: &Key) -> Option<&str> {
         self.entries
             .iter()

@@ -70,25 +70,30 @@ pub struct FunctionView {
 }
 
 impl FunctionView {
+    /// Append pseudo-Lua for the whole function directly into `out`.
+    pub fn write_source_into(&self, out: &mut String) {
+        if self.depth == 0 {
+            self.graph.write_source_into(out, 0);
+            return;
+        }
+        out.push_str("function ");
+        out.push_str(&self.name);
+        out.push('(');
+        for (i, param) in self.params.iter().enumerate() {
+            if i > 0 {
+                out.push_str(", ");
+            }
+            out.push_str(param);
+        }
+        out.push_str(")\n");
+        self.graph.write_source_into(out, 1);
+        out.push_str("end\n");
+    }
+
     /// Pseudo-Lua for the whole function.
     pub fn source(&self) -> String {
-        let body = self.graph.source();
-        if self.depth == 0 {
-            return body;
-        }
-        let mut out = String::with_capacity(body.len() + self.name.len() + 64);
-        let _ = writeln!(
-            &mut out,
-            "function {}({})",
-            self.name,
-            self.params.join(", ")
-        );
-        for line in body.lines() {
-            out.push_str("    ");
-            out.push_str(line);
-            out.push('\n');
-        }
-        out.push_str("end\n");
+        let mut out = String::with_capacity(self.graph.blocks.len() * 64 + 64);
+        self.write_source_into(&mut out);
         out
     }
 }
@@ -1232,6 +1237,21 @@ fn split_args_into<'a>(s: &'a str, out: &mut ArenaVec<'_, &'a str>) {
 
 const INDENT: &str = "                                                                ";
 
+enum EmitLine<'a> {
+    Ref(&'a str),
+    Owned(String),
+}
+
+impl EmitLine<'_> {
+    #[inline(always)]
+    fn as_str(&self) -> &str {
+        match self {
+            Self::Ref(s) => s,
+            Self::Owned(s) => s.as_str(),
+        }
+    }
+}
+
 #[inline]
 fn push_indent(out: &mut String, depth: usize) {
     let mut spaces = depth * 4;
@@ -1378,6 +1398,14 @@ impl Graph {
     /// Readable pseudo-Lua. Structured `if`/`else` where the graph allows,
     /// labels and `goto` for loops and anything irreducible.
     pub fn source(&self) -> String {
+        let mut text = String::new();
+        self.write_source_into(&mut text, 0);
+        text
+    }
+
+    /// Append readable pseudo-Lua directly into `text` with `base_indent` extra
+    /// indentation levels, avoiding per-statement String clones and double copies.
+    pub fn write_source_into(&self, text: &mut String, base_indent: usize) {
         let n = self.blocks.len();
         veyveytool_arena::scratch_small(|arena| {
             let ipdom = self.ipdom_in(arena);
@@ -1387,14 +1415,14 @@ impl Graph {
                     preds[to] += 1;
                 }
             }
-            let mut out: ArenaVec<'_, (usize, String)> = arena.vec_with_capacity(n * 3);
+            let mut out: ArenaVec<'_, (usize, EmitLine<'_>)> = arena.vec_with_capacity(n * 3);
             let emitted = arena.alloc_slice_zeroed::<u8>(n);
             let labels = arena.alloc_slice_zeroed::<u8>(n);
             let mut starts = veyveytool_arena::filled(arena, None::<(usize, usize)>, n);
             self.emit(
                 0,
                 None,
-                0,
+                base_indent,
                 &ipdom,
                 preds,
                 &mut out,
@@ -1412,7 +1440,7 @@ impl Graph {
                     self.emit(
                         id,
                         None,
-                        0,
+                        base_indent,
                         &ipdom,
                         preds,
                         &mut out,
@@ -1436,39 +1464,39 @@ impl Graph {
             inserts.sort_by_key(|&(at, _, l)| (at, l));
 
             let est_bytes: usize =
-                out.iter().map(|(d, l)| d * 4 + l.len() + 1).sum::<usize>() + inserts.len() * 16;
-            let mut text = String::with_capacity(est_bytes);
+                out.iter().map(|(d, l)| d * 4 + l.as_str().len() + 1).sum::<usize>()
+                    + inserts.len() * 16;
+            text.reserve(est_bytes);
             let mut ins_idx = 0usize;
             for (line_idx, (depth, line)) in out.iter().enumerate() {
                 while ins_idx < inserts.len() && inserts[ins_idx].0 == line_idx {
                     let (_, ldepth, label) = inserts[ins_idx];
-                    push_indent(&mut text, ldepth);
-                    let _ = writeln!(&mut text, "::L{label}::");
+                    push_indent(text, ldepth);
+                    let _ = writeln!(text, "::L{label}::");
                     ins_idx += 1;
                 }
-                push_indent(&mut text, *depth);
-                text.push_str(line);
+                push_indent(text, *depth);
+                text.push_str(line.as_str());
                 text.push('\n');
             }
             while ins_idx < inserts.len() {
                 let (_, ldepth, label) = inserts[ins_idx];
-                push_indent(&mut text, ldepth);
-                let _ = writeln!(&mut text, "::L{label}::");
+                push_indent(text, ldepth);
+                let _ = writeln!(text, "::L{label}::");
                 ins_idx += 1;
             }
-            text
         })
     }
 
     #[allow(clippy::too_many_arguments)]
-    fn emit(
-        &self,
+    fn emit<'a>(
+        &'a self,
         first: usize,
         stop: Option<usize>,
         depth: usize,
         ipdom: &[Option<usize>],
         preds: &[usize],
-        out: &mut ArenaVec<'_, (usize, String)>,
+        out: &mut ArenaVec<'_, (usize, EmitLine<'a>)>,
         emitted: &mut [u8],
         labels: &mut [u8],
         starts: &mut [Option<(usize, usize)>],
@@ -1480,21 +1508,21 @@ impl Graph {
             }
             if emitted[id] != 0 {
                 labels[id] = 1;
-                out.push((depth, format!("goto L{id}")));
+                out.push((depth, EmitLine::Owned(format!("goto L{id}"))));
                 return;
             }
             emitted[id] = 1;
             starts[id] = Some((out.len(), depth));
             let block = &self.blocks[id];
             for stmt in &block.stmts {
-                out.push((depth, stmt.text.clone()));
+                out.push((depth, EmitLine::Ref(stmt.text.as_str())));
             }
             match &block.exit {
                 Exit::Return => return,
                 Exit::Goto(t) => {
                     if self.is_back(id, *t) {
                         labels[*t] = 1;
-                        out.push((depth, format!("goto L{t}")));
+                        out.push((depth, EmitLine::Owned(format!("goto L{t}"))));
                         return;
                     }
                     current = Some(*t);
@@ -1503,19 +1531,19 @@ impl Graph {
                     let (yes, no) = (*yes, *no);
                     if self.is_back(id, yes) || self.is_back(id, no) {
                         // Loop footer (for/repeat): jump back while it holds.
-                        let (back, cont, cond) = if self.is_back(id, yes) {
-                            (yes, no, cond.clone())
+                        let (back, cont, line) = if self.is_back(id, yes) {
+                            (yes, no, format!("if {cond} then goto L{yes} end"))
                         } else {
-                            (no, yes, format!("not ({cond})"))
+                            (no, yes, format!("if not ({cond}) then goto L{no} end"))
                         };
                         labels[back] = 1;
-                        out.push((depth, format!("if {cond} then goto L{back} end")));
+                        out.push((depth, EmitLine::Owned(line)));
                         current = Some(cont);
                         continue;
                     }
                     let join = ipdom[id];
                     if Some(yes) == join {
-                        out.push((depth, format!("if not ({cond}) then")));
+                        out.push((depth, EmitLine::Owned(format!("if not ({cond}) then"))));
                         self.emit(
                             no,
                             join,
@@ -1528,7 +1556,7 @@ impl Graph {
                             starts,
                         );
                     } else {
-                        out.push((depth, format!("if {cond} then")));
+                        out.push((depth, EmitLine::Owned(format!("if {cond} then"))));
                         self.emit(
                             yes,
                             join,
@@ -1559,7 +1587,7 @@ impl Graph {
                                 {
                                     emitted[no] = 1;
                                     starts[no] = Some((out.len(), depth));
-                                    out.push((depth, format!("elseif {cond} then")));
+                                    out.push((depth, EmitLine::Owned(format!("elseif {cond} then"))));
                                     self.emit(
                                         *yes,
                                         join,
@@ -1574,7 +1602,7 @@ impl Graph {
                                     no = *other;
                                 }
                                 _ => {
-                                    out.push((depth, "else".into()));
+                                    out.push((depth, EmitLine::Ref("else")));
                                     self.emit(
                                         no,
                                         join,
@@ -1591,7 +1619,7 @@ impl Graph {
                             }
                         }
                     }
-                    out.push((depth, "end".into()));
+                    out.push((depth, EmitLine::Ref("end")));
                     current = join;
                 }
             }

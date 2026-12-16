@@ -756,7 +756,7 @@ impl Desktop {
             A::CopyLua(key, original) => {
                 if let Some(document) = self.inspector.lua.get(&key) {
                     cx.write_to_clipboard(ClipboardItem::new_string(if original {
-                        document.original.clone()
+                        document.original_text().to_string()
                     } else {
                         document.text.to_string()
                     }));
@@ -766,7 +766,7 @@ impl Desktop {
             A::SaveLua(key, battle, original) => {
                 if let Some(document) = self.inspector.lua.get(&key) {
                     let text = if original {
-                        document.original.clone()
+                        document.original_text().to_string()
                     } else {
                         document.text.to_string()
                     };

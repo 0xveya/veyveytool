@@ -16,6 +16,9 @@ since your build.
   and Frame All (`Home`) / Frame Selected (`F`) viewport buttons.
 
 ### Changed
+- **Instant Raw Lua view**: opening and scrolling large boss AI scripts in
+  Bosses & AI → Code → Raw Lua is now instant and smooth instead of stalling on
+  large scripts, highlighting and resolving symbols lazily for visible lines.
 - **3D map performance & framing**: zooming out now scales the far plane so
   entire dungeons and overworld areas stay visible, Simplified mode actually
   picks the lowest LOD mesh instead of full detail, sub-pixel distant clutter

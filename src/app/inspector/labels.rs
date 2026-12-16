@@ -32,6 +32,18 @@ pub(super) fn scope(
     script: usize,
     function: Option<usize>,
 ) -> Scope {
+    scope_with_source(title, data, script, function, None)
+}
+
+/// Like [`scope`], reusing already-materialized function source text when the
+/// caller has it so `FunctionView::source()` is not run twice.
+pub(super) fn scope_with_source(
+    title: Title,
+    data: &EnemyData,
+    script: usize,
+    function: Option<usize>,
+    precomputed_source: Option<&str>,
+) -> Scope {
     let source = &data.scripts[script];
     let mut scope = Scope {
         game: title.short().into(),
@@ -64,8 +76,15 @@ pub(super) fn scope(
             if let Some(locals) = cache.borrow().get(&key) {
                 return locals.clone();
             }
-            let text = source.functions[i].source();
-            let locals: Vec<String> = veyveytool_labels::symbols(&scope, &text)
+            let owned;
+            let text = match precomputed_source {
+                Some(text) => text,
+                None => {
+                    owned = source.functions[i].source();
+                    &owned
+                }
+            };
+            let locals: Vec<String> = veyveytool_labels::symbols(&scope, text)
                 .into_iter()
                 .filter(|s| s.key.kind == Kind::Local)
                 .map(|s| s.key.raw)
