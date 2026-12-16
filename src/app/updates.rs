@@ -3,7 +3,9 @@
 //! and cargo work runs on the background executor.
 use super::*;
 use gpui::component::ElementExt as _;
-use veyveytool_update::{Change, SelfTestReport, Status, Step};
+use veyveytool_update::{
+    Change, SelfTestReport, Status, Step, UpdateConfig, UpdateMode,
+};
 use widgets::{card, card_title};
 
 /// Where this process's binary was when it started (taken once, early).
@@ -41,6 +43,13 @@ pub(super) struct Updates {
     pub confirm_restart: bool,
     /// Show every changelog version, not just the newest few.
     pub changelog_all: bool,
+    /// Persistent updater settings (`update.toml`): source/binary mode and paths.
+    pub config: UpdateConfig,
+    pub config_loaded: bool,
+    repo_input: Option<Entity<InputState>>,
+    repo_sub: Option<Subscription>,
+    binary_input: Option<Entity<InputState>>,
+    binary_sub: Option<Subscription>,
 }
 
 impl Updates {
@@ -54,11 +63,108 @@ impl Updates {
 }
 
 impl Desktop {
-    /// Asks the remote in the background; `history` also lists the changelog.
+    fn ensure_update_config(&mut self) {
+        if !self.updates.config_loaded {
+            self.updates.config = veyveytool_update::load_config();
+            self.updates.config_loaded = true;
+        }
+    }
+
+    fn save_update_config(&mut self, cx: &mut Context<Self>) {
+        match veyveytool_update::save_config(&self.updates.config) {
+            Ok(()) => {
+                self.updates.status = None;
+                self.updates.check_diagnostics = None;
+                self.updates.test_report = None;
+                self.set_status("Saved update settings".into(), false);
+            }
+            Err(err) => {
+                self.set_status(format!("Couldn't save update settings: {err:#}"), true);
+            }
+        }
+        cx.notify();
+    }
+
+    fn set_update_mode(&mut self, mode: UpdateMode, cx: &mut Context<Self>) {
+        self.ensure_update_config();
+        if self.updates.config.mode == mode {
+            return;
+        }
+        self.updates.config.mode = mode;
+        self.save_update_config(cx);
+    }
+
+    fn apply_repo_dir(&mut self, value: String, cx: &mut Context<Self>) {
+        self.ensure_update_config();
+        let trimmed = value.trim();
+        self.updates.config.repo_dir = (!trimmed.is_empty()).then(|| std::path::PathBuf::from(trimmed));
+        self.save_update_config(cx);
+    }
+
+    fn apply_binary_path(&mut self, value: String, cx: &mut Context<Self>) {
+        self.ensure_update_config();
+        let trimmed = value.trim();
+        self.updates.config.binary_path = (!trimmed.is_empty()).then(|| trimmed.to_owned());
+        self.save_update_config(cx);
+    }
+
+    fn browse_update_repo_dir(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let picker = cx.prompt_for_paths(PathPromptOptions {
+            files: false,
+            directories: true,
+            multiple: false,
+            prompt: Some("Choose git repository folder for updates".into()),
+        });
+        let input = self.updates.repo_input.clone();
+        cx.spawn_in(window, async move |this, cx| {
+            if let Ok(Ok(Some(paths))) = picker.await
+                && let Some(dir) = paths.into_iter().next()
+            {
+                let text = dir.to_string_lossy().into_owned();
+                let _ = this.update_in(cx, |this, window, cx| {
+                    if let Some(st) = &input {
+                        st.update(cx, |st, cx| st.set_value(text.clone(), window, cx));
+                    }
+                    this.apply_repo_dir(text, cx);
+                });
+            }
+        })
+        .detach();
+    }
+
+    fn browse_update_binary_path(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let picker = cx.prompt_for_paths(PathPromptOptions {
+            files: true,
+            directories: true,
+            multiple: false,
+            prompt: Some("Choose binary file or folder".into()),
+        });
+        let input = self.updates.binary_input.clone();
+        cx.spawn_in(window, async move |this, cx| {
+            if let Ok(Ok(Some(paths))) = picker.await
+                && let Some(path) = paths.into_iter().next()
+            {
+                let text = path.to_string_lossy().into_owned();
+                let _ = this.update_in(cx, |this, window, cx| {
+                    if let Some(st) = &input {
+                        st.update(cx, |st, cx| st.set_value(text.clone(), window, cx));
+                    }
+                    this.apply_binary_path(text, cx);
+                });
+            }
+        })
+        .detach();
+    }
+
+    /// Asks the remote (or checks configured binary) in the background; `history`
+    /// also lists the changelog.
     pub(super) fn check_updates(&mut self, history: bool, cx: &mut Context<Self>) {
         if self.updates.checking || self.updates.installing {
             return;
         }
+        self.ensure_update_config();
+        let config = self.updates.config.clone();
+        let mode = config.mode;
         self.updates.checking = true;
         self.updates.check_diagnostics = None;
         cx.notify();
@@ -68,12 +174,18 @@ impl Desktop {
             let (result, diag) = cx
                 .background_executor()
                 .spawn(async move {
-                    match veyveytool_update::check(&provenance, history) {
+                    match veyveytool_update::check_with_config(
+                        &provenance,
+                        &config,
+                        exe.as_deref(),
+                        history,
+                    ) {
                         Ok(status) => (Ok(status), None),
                         Err(e) => {
                             let msg = format!("{e:#}");
-                            let diag = veyveytool_update::diagnostics(
+                            let diag = veyveytool_update::diagnostics_with_config(
                                 &provenance,
+                                &config,
                                 "Checking",
                                 exe.as_deref(),
                                 &msg,
@@ -85,8 +197,9 @@ impl Desktop {
                 .await;
             let _ = this.update(cx, |this, cx| {
                 this.updates.checking = false;
-                this.updates.history = history && result.is_ok();
-                let confirm = !history && matches!(result, Ok(Status::Available { .. }));
+                this.updates.history = (history || mode == UpdateMode::Binary) && result.is_ok();
+                let confirm =
+                    !history && mode == UpdateMode::Source && matches!(result, Ok(Status::Available { .. }));
                 this.updates.status = Some(result);
                 this.updates.check_diagnostics = diag;
                 if confirm {
@@ -104,6 +217,8 @@ impl Desktop {
         if self.updates.testing || self.updates.installing {
             return;
         }
+        self.ensure_update_config();
+        let config = self.updates.config.clone();
         self.updates.testing = true;
         self.updates.test_report = None;
         cx.notify();
@@ -112,7 +227,9 @@ impl Desktop {
         cx.spawn(async move |this, cx| {
             let report = cx
                 .background_executor()
-                .spawn(async move { veyveytool_update::self_test(&provenance, exe.as_deref()) })
+                .spawn(async move {
+                    veyveytool_update::self_test_with_config(&provenance, &config, exe.as_deref())
+                })
                 .await;
             let _ = this.update(cx, |this, cx| {
                 this.updates.testing = false;
@@ -133,6 +250,8 @@ impl Desktop {
             self.updates.install_error = Some("Can't find the running binary".into());
             return;
         };
+        self.ensure_update_config();
+        let config = self.updates.config.clone();
         self.updates.installing = true;
         self.updates.install_error = None;
         self.updates.install_diagnostics = None;
@@ -140,7 +259,11 @@ impl Desktop {
         cx.notify();
         let provenance = provenance();
         let (sender, receiver) = std::sync::mpsc::channel::<Step>();
-        let short = commit.get(..7).unwrap_or(&commit).to_owned();
+        let short = if config.mode == UpdateMode::Binary {
+            "binary".to_owned()
+        } else {
+            commit.get(..7).unwrap_or(&commit).to_owned()
+        };
         let outcome: std::sync::Arc<
             std::sync::Mutex<Option<Result<std::path::PathBuf, (String, String)>>>,
         > = Default::default();
@@ -148,8 +271,12 @@ impl Desktop {
         cx.background_executor()
             .spawn(async move {
                 let mut step_name = "Fetching";
-                let result =
-                    veyveytool_update::update(&provenance, &commit, &executable, &mut |step| {
+                let result = veyveytool_update::update_with_config(
+                    &provenance,
+                    &config,
+                    &commit,
+                    &executable,
+                    &mut |step| {
                         step_name = match &step {
                             Step::Fetching => "Fetching",
                             Step::FetchingDependencies => "FetchingDependencies",
@@ -157,11 +284,13 @@ impl Desktop {
                             Step::Installing => "Installing",
                         };
                         let _ = sender.send(step);
-                    });
+                    },
+                );
                 let packaged = result.map_err(|error| {
                     let msg = format!("{error:#}");
-                    let diag = veyveytool_update::diagnostics(
+                    let diag = veyveytool_update::diagnostics_with_config(
                         &provenance,
+                        &config,
                         step_name,
                         Some(&executable),
                         &msg,
@@ -239,10 +368,67 @@ impl Desktop {
     pub(super) fn updates_view(
         &mut self,
         scroll: ScrollHandle,
+        window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Stateful<Div> {
+        self.ensure_update_config();
         let provenance = provenance();
+        if self.updates.repo_input.is_none() {
+            let initial = self
+                .updates
+                .config
+                .repo_dir
+                .as_ref()
+                .map(|p| p.to_string_lossy().into_owned())
+                .unwrap_or_default();
+            let input = cx.new(|cx| {
+                let mut st = InputState::new(window, cx).placeholder("Auto (clean cache build)");
+                if !initial.is_empty() {
+                    st.set_value(initial, window, cx);
+                }
+                st
+            });
+            let sub = cx.subscribe_in(&input, window, |this, state, event, _, cx| {
+                if matches!(event, InputEvent::PressEnter { .. }) {
+                    let val = state.read(cx).value().to_string();
+                    this.apply_repo_dir(val, cx);
+                }
+            });
+            self.updates.repo_input = Some(input);
+            self.updates.repo_sub = Some(sub);
+        }
+        if self.updates.binary_input.is_none() {
+            let initial = self
+                .updates
+                .config
+                .binary_path
+                .clone()
+                .unwrap_or_default();
+            let input = cx.new(|cx| {
+                let mut st =
+                    InputState::new(window, cx).placeholder("Binary file, folder, or https:// URL");
+                if !initial.is_empty() {
+                    st.set_value(initial, window, cx);
+                }
+                st
+            });
+            let sub = cx.subscribe_in(&input, window, |this, state, event, _, cx| {
+                if matches!(event, InputEvent::PressEnter { .. }) {
+                    let val = state.read(cx).value().to_string();
+                    this.apply_binary_path(val, cx);
+                }
+            });
+            self.updates.binary_input = Some(input);
+            self.updates.binary_sub = Some(sub);
+        }
+
+        let mode = self.updates.config.mode;
+        let repo_input = self.updates.repo_input.clone();
+        let binary_input = self.updates.binary_input.clone();
+        let has_repo = self.updates.config.normalized_repo_dir().is_some();
+        let has_binary = self.updates.config.normalized_binary_path().is_some();
         let state = &self.updates;
+        let busy = state.checking || state.installing;
         let mut view = card()
             .id("settings-updates")
             .on_prepaint(self.settings_anchor("Updates", scroll, cx))
@@ -261,7 +447,7 @@ impl Desktop {
                             })
                             .disabled(state.testing || state.installing)
                             .tooltip(
-                                "Create and remove temporary test folders to verify update permissions, git, and cargo without installing",
+                                "Create and remove temporary test folders to verify update permissions, git, cargo, or binary source without installing",
                             )
                             .on_click(cx.listener(|this, _, _, cx| this.test_updates(cx))),
                     )
@@ -274,7 +460,7 @@ impl Desktop {
                                 "Check for updates"
                             },
                             Action::CheckUpdates,
-                            !state.checking && !state.installing,
+                            !busy,
                             cx,
                         )
                         .small(),
@@ -295,18 +481,146 @@ impl Desktop {
                 .child(muted(installed)),
         );
         view = view.child(
-            row().gap_4().child(label("Release binary").flex_1()).child(
-                Button::new("updates-release")
-                    .small()
-                    .ghost()
-                    .label("Download latest release")
-                    .disabled(true)
-                    .tooltip("Not available yet: no releases are published"),
-            ),
+            row()
+                .gap_2()
+                .items_center()
+                .child(label("Mode").flex_1())
+                .child(
+                    Button::new("updates-mode-source")
+                        .small()
+                        .ghost()
+                        .selected(mode == UpdateMode::Source)
+                        .disabled(busy)
+                        .label("Source")
+                        .tooltip("Build updates from git source (configure a repo folder for incremental compilation)")
+                        .on_click(cx.listener(|this, _, _, cx| {
+                            this.set_update_mode(UpdateMode::Source, cx);
+                        })),
+                )
+                .child(
+                    Button::new("updates-mode-binary")
+                        .small()
+                        .ghost()
+                        .selected(mode == UpdateMode::Binary)
+                        .disabled(busy)
+                        .label("Binary")
+                        .tooltip("Swap in a prebuilt binary from a local file, folder, or HTTP(S) URL")
+                        .on_click(cx.listener(|this, _, _, cx| {
+                            this.set_update_mode(UpdateMode::Binary, cx);
+                        })),
+                ),
         );
-        if let Some(reason) = veyveytool_update::unsupported(&provenance) {
-            return view.child(muted(reason));
+        match mode {
+            UpdateMode::Source => {
+                if let Some(input) = repo_input {
+                    let save_input = input.clone();
+                    let clear_input = input.clone();
+                    view = view.child(
+                        row()
+                            .gap_2()
+                            .items_center()
+                            .child(label("Repo folder").w(px(96.)).flex_shrink_0())
+                            .child(Input::new(&input).small().flex_1())
+                            .child(
+                                Button::new("updates-repo-browse")
+                                    .small()
+                                    .ghost()
+                                    .disabled(busy)
+                                    .label("Browse")
+                                    .tooltip("Pick a git checkout folder (keeps target/ for incremental builds)")
+                                    .on_click(cx.listener(|this, _, window, cx| {
+                                        this.browse_update_repo_dir(window, cx);
+                                    })),
+                            )
+                            .child(
+                                Button::new("updates-repo-save")
+                                    .small()
+                                    .ghost()
+                                    .disabled(busy)
+                                    .label("Save")
+                                    .tooltip("Use this repo folder for incremental source updates")
+                                    .on_click(cx.listener(move |this, _, _, cx| {
+                                        let val = save_input.read(cx).value().to_string();
+                                        this.apply_repo_dir(val, cx);
+                                    })),
+                            )
+                            .when(has_repo, |r| {
+                                r.child(
+                                    Button::new("updates-repo-clear")
+                                        .small()
+                                        .ghost()
+                                        .disabled(busy)
+                                        .label("Auto")
+                                        .tooltip("Reset to automatic managed cache folder")
+                                        .on_click(cx.listener(move |this, _, window, cx| {
+                                            clear_input.update(cx, |st, cx| {
+                                                st.set_value("", window, cx);
+                                            });
+                                            this.apply_repo_dir(String::new(), cx);
+                                        })),
+                                )
+                            }),
+                    );
+                }
+            }
+            UpdateMode::Binary => {
+                if let Some(input) = binary_input {
+                    let save_input = input.clone();
+                    let clear_input = input.clone();
+                    view = view.child(
+                        row()
+                            .gap_2()
+                            .items_center()
+                            .child(label("Binary source").w(px(96.)).flex_shrink_0())
+                            .child(Input::new(&input).small().flex_1())
+                            .child(
+                                Button::new("updates-binary-browse")
+                                    .small()
+                                    .ghost()
+                                    .disabled(busy)
+                                    .label("Browse")
+                                    .tooltip("Pick a local binary file or folder containing veyveytool")
+                                    .on_click(cx.listener(|this, _, window, cx| {
+                                        this.browse_update_binary_path(window, cx);
+                                    })),
+                            )
+                            .child(
+                                Button::new("updates-binary-save")
+                                    .small()
+                                    .ghost()
+                                    .disabled(busy)
+                                    .label("Save")
+                                    .tooltip("Save binary file, folder, or HTTP(S) URL")
+                                    .on_click(cx.listener(move |this, _, _, cx| {
+                                        let val = save_input.read(cx).value().to_string();
+                                        this.apply_binary_path(val, cx);
+                                    })),
+                            )
+                            .when(has_binary, |r| {
+                                r.child(
+                                    Button::new("updates-binary-clear")
+                                        .small()
+                                        .ghost()
+                                        .disabled(busy)
+                                        .label("Clear")
+                                        .on_click(cx.listener(move |this, _, window, cx| {
+                                            clear_input.update(cx, |st, cx| {
+                                                st.set_value("", window, cx);
+                                            });
+                                            this.apply_binary_path(String::new(), cx);
+                                        })),
+                                )
+                            }),
+                    );
+                }
+            }
         }
+        let state = &self.updates;
+        let unsupported_reason = veyveytool_update::unsupported_for(&provenance, &state.config);
+        if let Some(reason) = &unsupported_reason {
+            view = view.child(muted(reason.clone()));
+        }
+        if unsupported_reason.is_none() {
         match &state.status {
             None => {}
             Some(Err(error)) => {
@@ -355,22 +669,30 @@ impl Desktop {
                 version,
                 changelog,
             })) => {
-                let short = match version {
-                    Some(version) => format!("{version} · {}", commit.get(..7).unwrap_or(commit)),
-                    None => commit.get(..7).unwrap_or(commit).to_owned(),
-                };
-                let count = if self.updates.history {
-                    format!(
-                        "{short} · {} new {}",
-                        changes.len(),
-                        if changes.len() == 1 {
-                            "commit"
-                        } else {
-                            "commits"
-                        }
-                    )
+                let count = if mode == UpdateMode::Binary {
+                    version
+                        .clone()
+                        .unwrap_or_else(|| "Binary ready".to_owned())
                 } else {
-                    format!("{short} · new")
+                    let short = match version {
+                        Some(version) => {
+                            format!("{version} · {}", commit.get(..7).unwrap_or(commit))
+                        }
+                        None => commit.get(..7).unwrap_or(commit).to_owned(),
+                    };
+                    if self.updates.history {
+                        format!(
+                            "{short} · {} new {}",
+                            changes.len(),
+                            if changes.len() == 1 {
+                                "commit"
+                            } else {
+                                "commits"
+                            }
+                        )
+                    } else {
+                        format!("{short} · new")
+                    }
                 };
                 view = view.child(
                     row()
@@ -468,10 +790,17 @@ impl Desktop {
                         )
                         .small()
                         .primary()
-                        .tooltip("Builds this commit in a separate checkout, then replaces the binary (the old one is kept as .old)"),
+                        .tooltip(if mode == UpdateMode::Binary {
+                            "Swaps in the configured binary (the old one is kept as .old)"
+                        } else if has_repo {
+                            "Builds this commit incrementally in your configured repo folder, then replaces the binary (the old one is kept as .old)"
+                        } else {
+                            "Builds this commit in a separate checkout, then replaces the binary (the old one is kept as .old)"
+                        }),
                     );
                 }
             }
+        }
         }
         if state.installing
             && let Some(step) = &state.progress

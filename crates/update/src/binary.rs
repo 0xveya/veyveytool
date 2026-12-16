@@ -1,0 +1,249 @@
+//! Binary-mode updates: check and atomically install from a local file,
+//! a folder containing `veyveytool[.exe]`, or a direct HTTP(S) download URL.
+use crate::build::install;
+use crate::config::is_url;
+use crate::fs::{probe_dir_writable, quiet_command};
+use crate::git::sanitize_remote;
+use crate::{Status, Step};
+use anyhow::{Context, Result, bail, ensure};
+use std::io::Read;
+use std::path::{Path, PathBuf};
+use std::process::Stdio;
+
+pub(crate) fn binary_filename() -> &'static str {
+    if cfg!(windows) {
+        "veyveytool.exe"
+    } else {
+        "veyveytool"
+    }
+}
+
+/// Resolve a local binary source: either an explicit file path, or a directory
+/// containing `veyveytool[.exe]`.
+pub(crate) fn resolve_local_binary(raw: &str) -> Result<PathBuf> {
+    let path = PathBuf::from(raw);
+    if path.is_dir() {
+        let primary = path.join(binary_filename());
+        if primary.is_file() {
+            return Ok(primary);
+        }
+        let fallback = path.join("veyveytool");
+        if fallback.is_file() {
+            return Ok(fallback);
+        }
+        bail!(
+            "No {} found inside {}",
+            binary_filename(),
+            path.display()
+        );
+    }
+    ensure!(
+        path.is_file(),
+        "Binary source does not exist or is not a file: {}",
+        path.display()
+    );
+    Ok(path)
+}
+
+/// True when two files have identical size and byte contents.
+pub(crate) fn files_identical(a: &Path, b: &Path) -> Result<bool> {
+    let meta_a = std::fs::metadata(a)?;
+    let meta_b = std::fs::metadata(b)?;
+    if meta_a.len() != meta_b.len() {
+        return Ok(false);
+    }
+    let mut fa = std::fs::File::open(a)?;
+    let mut fb = std::fs::File::open(b)?;
+    let mut buf_a = [0u8; 64 * 1024];
+    let mut buf_b = [0u8; 64 * 1024];
+    loop {
+        let na = fa.read(&mut buf_a)?;
+        if na == 0 {
+            return Ok(true);
+        }
+        fb.read_exact(&mut buf_b[..na])?;
+        if buf_a[..na] != buf_b[..na] {
+            return Ok(false);
+        }
+    }
+}
+
+/// Check whether a configured binary source has an installable update.
+pub(crate) fn check_binary(source: &str, executable: Option<&Path>) -> Result<Status> {
+    if is_url(source) {
+        let out = quiet_command("curl")
+            .args([
+                "-fsIL",
+                "--connect-timeout",
+                "10",
+                "--max-time",
+                "20",
+                "--",
+                source,
+            ])
+            .stdin(Stdio::null())
+            .output();
+        match out {
+            Ok(output) if output.status.success() => {
+                let headers = String::from_utf8_lossy(&output.stdout);
+                let size_note = headers
+                    .lines()
+                    .rev()
+                    .find_map(|l| {
+                        let (k, v) = l.split_once(':')?;
+                        k.eq_ignore_ascii_case("content-length")
+                            .then(|| v.trim().parse::<u64>().ok())
+                            .flatten()
+                    })
+                    .map(|bytes| format!("{:.1} MB · ", bytes as f64 / (1024.0 * 1024.0)))
+                    .unwrap_or_default();
+                return Ok(Status::Available {
+                    commit: "binary".into(),
+                    changes: Vec::new(),
+                    version: Some(format!("{size_note}{}", sanitize_remote(source))),
+                    changelog: None,
+                });
+            }
+            Ok(output) => {
+                let stderr = String::from_utf8_lossy(&output.stderr);
+                bail!(
+                    "Couldn't reach binary URL {}: {}",
+                    sanitize_remote(source),
+                    stderr.trim()
+                );
+            }
+            Err(err) if err.kind() == std::io::ErrorKind::NotFound => {
+                bail!("curl isn't installed (or not on PATH) to download binary URLs")
+            }
+            Err(err) => return Err(err).context("Run curl"),
+        }
+    }
+
+    let file = resolve_local_binary(source)?;
+    if let Some(exe) = executable
+        && exe.is_file()
+        && files_identical(&file, exe).unwrap_or(false)
+    {
+        return Ok(Status::UpToDate);
+    }
+    let bytes = std::fs::metadata(&file)?.len();
+    let label = if bytes >= 1024 * 1024 {
+        format!("{:.1} MB · {}", bytes as f64 / (1024.0 * 1024.0), file.display())
+    } else {
+        format!("{bytes} B · {}", file.display())
+    };
+    Ok(Status::Available {
+        commit: "binary".into(),
+        changes: Vec::new(),
+        version: Some(label),
+        changelog: None,
+    })
+}
+
+/// Download (if URL) or copy (if local file/folder) and atomically swap into `executable`.
+pub(crate) fn update_binary(
+    source: &str,
+    executable: &Path,
+    progress: &mut dyn FnMut(Step),
+) -> Result<PathBuf> {
+    if let Some(install_dir) = executable.parent() {
+        probe_dir_writable(install_dir).with_context(|| {
+            format!(
+                "Can't replace {} because {} isn't writable. Move veyveytool to a folder you own (not Program Files), then update again",
+                executable.display(),
+                install_dir.display()
+            )
+        })?;
+    }
+
+    if is_url(source) {
+        progress(Step::Fetching);
+        let parent = executable
+            .parent()
+            .context("Running executable has no parent directory")?;
+        let dl_path = parent.join(format!(".vt-download-{}.tmp", std::process::id()));
+        let _ = std::fs::remove_file(&dl_path);
+        let out = quiet_command("curl")
+            .args([
+                "-fSL",
+                "--connect-timeout",
+                "15",
+                "--output",
+            ])
+            .arg(&dl_path)
+            .args(["--", source])
+            .stdin(Stdio::null())
+            .output();
+        let ok = match out {
+            Ok(output) if output.status.success() => true,
+            Ok(output) => {
+                let _ = std::fs::remove_file(&dl_path);
+                let stderr = String::from_utf8_lossy(&output.stderr);
+                bail!(
+                    "Download failed from {}: {}",
+                    sanitize_remote(source),
+                    stderr.trim()
+                );
+            }
+            Err(err) if err.kind() == std::io::ErrorKind::NotFound => {
+                bail!("curl isn't installed (or not on PATH) to download binary URLs")
+            }
+            Err(err) => {
+                let _ = std::fs::remove_file(&dl_path);
+                return Err(err).context("Run curl");
+            }
+        };
+        ensure!(ok && dl_path.is_file(), "Download produced no file");
+        let len = std::fs::metadata(&dl_path)?.len();
+        if len == 0 {
+            let _ = std::fs::remove_file(&dl_path);
+            bail!("Downloaded binary from {} is empty", sanitize_remote(source));
+        }
+        progress(Step::Installing);
+        let res = install(&dl_path, executable);
+        let _ = std::fs::remove_file(&dl_path);
+        res?;
+        return Ok(executable.to_owned());
+    }
+
+    progress(Step::Fetching);
+    let file = resolve_local_binary(source)?;
+    if let (Ok(src_canon), Ok(dst_canon)) = (
+        std::fs::canonicalize(&file),
+        std::fs::canonicalize(executable),
+    ) {
+        ensure!(
+            src_canon != dst_canon,
+            "Binary source {} is the same file as the running executable",
+            file.display()
+        );
+    }
+    progress(Step::Installing);
+    install(&file, executable)?;
+    Ok(executable.to_owned())
+}
+
+/// Non-destructive check of a binary source for `self_test`.
+pub(crate) fn probe_binary_source(source: &str) -> Result<String> {
+    if is_url(source) {
+        let out = quiet_command("curl")
+            .args(["-fsIL", "--connect-timeout", "10", "--max-time", "15", "--", source])
+            .stdin(Stdio::null())
+            .output();
+        match out {
+            Ok(output) if output.status.success() => Ok(format!("{} (reachable)", sanitize_remote(source))),
+            Ok(output) => {
+                let stderr = String::from_utf8_lossy(&output.stderr);
+                bail!("{}: {}", sanitize_remote(source), stderr.trim())
+            }
+            Err(err) if err.kind() == std::io::ErrorKind::NotFound => {
+                bail!("curl not found on PATH")
+            }
+            Err(err) => Err(err).context("Run curl"),
+        }
+    } else {
+        let file = resolve_local_binary(source)?;
+        let bytes = std::fs::metadata(&file)?.len();
+        Ok(format!("{} ({bytes} B, readable)", file.display()))
+    }
+}

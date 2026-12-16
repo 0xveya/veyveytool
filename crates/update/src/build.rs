@@ -1,6 +1,9 @@
 //! Source update checking, Cargo/mise builds, changelog parsing, and atomic binary swap.
+use crate::binary::{check_binary, update_binary};
+use crate::config::{UpdateConfig, UpdateMode};
 use crate::fs::{
-    TempTarget, cache_dir, lock, probe_dir_writable, quiet_command, remove_dir_force, retry_io,
+    TempTarget, cache_dir, ensure_writable_dir, lock, probe_dir_writable, quiet_command,
+    remove_dir_force, retry_io,
 };
 use crate::git::{explain, git, non_interactive, remote_head, sync_clone};
 use crate::{Change, Provenance, Status, Step, unsupported};
@@ -11,10 +14,41 @@ use std::process::{Command, Stdio};
 /// Compares the build with the remote branch. `history` also fetches the cache
 /// clone to list the commits in between (slower; skip it for a quick probe).
 pub fn check(provenance: &Provenance, history: bool) -> Result<Status> {
-    check_with(provenance, history, &cache_dir()?)
+    check_with_config(provenance, &UpdateConfig::default(), None, history)
 }
 
+/// Check for updates using the user's [`UpdateConfig`] (source repo dir or binary mode).
+pub fn check_with_config(
+    provenance: &Provenance,
+    config: &UpdateConfig,
+    executable: Option<&Path>,
+    history: bool,
+) -> Result<Status> {
+    match config.mode {
+        UpdateMode::Binary => {
+            let source = config
+                .normalized_binary_path()
+                .context("Set a binary file, folder, or URL in Settings → Updates")?;
+            check_binary(&source, executable)
+        }
+        UpdateMode::Source => match config.normalized_repo_dir() {
+            Some(repo) => check_with_opts(provenance, history, &repo, false),
+            None => check_with_opts(provenance, history, &cache_dir()?, true),
+        },
+    }
+}
+
+#[cfg(test)]
 pub(crate) fn check_with(provenance: &Provenance, history: bool, dir: &Path) -> Result<Status> {
+    check_with_opts(provenance, history, dir, true)
+}
+
+fn check_with_opts(
+    provenance: &Provenance,
+    history: bool,
+    dir: &Path,
+    allow_reclone: bool,
+) -> Result<Status> {
     if let Some(reason) = unsupported(provenance) {
         bail!("{reason}");
     }
@@ -31,7 +65,7 @@ pub(crate) fn check_with(provenance: &Provenance, history: bool, dir: &Path) -> 
         });
     }
     let _lock = lock(dir)?;
-    let fetched = sync_clone(dir, &provenance.remote, &provenance.branch, true)?;
+    let fetched = sync_clone(dir, &provenance.remote, &provenance.branch, allow_reclone)?;
     let known = git(
         Some(dir),
         &[
@@ -145,6 +179,37 @@ pub fn update(
     executable: &Path,
     progress: &mut dyn FnMut(Step),
 ) -> Result<PathBuf> {
+    update_with_config(
+        provenance,
+        &UpdateConfig::default(),
+        commit,
+        executable,
+        progress,
+    )
+}
+
+/// Apply an update according to [`UpdateConfig`]:
+/// - In `Source` mode with `repo_dir` set, builds inside `repo_dir` and keeps
+///   `<repo_dir>/target` across updates so Cargo compiles incrementally.
+/// - In `Source` mode with `repo_dir` unset, builds in a clean managed cache
+///   clone and removes the temporary target directory afterwards.
+/// - In `Binary` mode, copies/downloads from `binary_path` and swaps it in.
+pub fn update_with_config(
+    provenance: &Provenance,
+    config: &UpdateConfig,
+    commit: &str,
+    executable: &Path,
+    progress: &mut dyn FnMut(Step),
+) -> Result<PathBuf> {
+    match config.mode {
+        UpdateMode::Binary => {
+            let source = config
+                .normalized_binary_path()
+                .context("Set a binary file, folder, or URL in Settings → Updates")?;
+            return update_binary(&source, executable, progress);
+        }
+        UpdateMode::Source => {}
+    }
     if let Some(reason) = unsupported(provenance) {
         bail!("{reason}");
     }
@@ -153,9 +218,22 @@ pub fn update(
         "Not a commit id: {commit}"
     );
     progress(Step::Fetching);
-    let dir = cache_dir()?;
+    let custom_repo = config.normalized_repo_dir();
+    let incremental = custom_repo.is_some();
+    let dir = match custom_repo {
+        Some(path) => path,
+        None => cache_dir()?,
+    };
     let _lock = lock(&dir)?;
-    let fetched = sync_clone(&dir, &provenance.remote, &provenance.branch, true)?;
+    if incremental && dir.join(".git").is_dir() {
+        let status = git(Some(&dir), &["status", "--porcelain"])?;
+        ensure!(
+            status.trim().is_empty(),
+            "Configured repo folder {} has uncommitted changes; commit or stash them, or point to a dedicated update folder",
+            dir.display()
+        );
+    }
+    let fetched = sync_clone(&dir, &provenance.remote, &provenance.branch, !incremental)?;
     // Only commits on the branch, newer than this build, are installed.
     git(
         Some(&dir),
@@ -174,16 +252,24 @@ pub fn update(
     )
     .with_context(|| format!("{commit} is not newer than this build"))?;
     git(Some(&dir), &["checkout", "--quiet", "--detach", commit])?;
-    // Earlier versions kept build output in the update clone; it is not reused.
-    let _ = remove_dir_force(&dir.join("target"));
     preflight(&dir, executable)?;
     fetch_dependencies(&dir, progress)?;
-    // Compile in a temporary folder that is deleted afterwards, success or not.
-    let target = TempTarget::new(commit, dir.parent())?;
-    let built = build(&dir, &target.0, progress)?;
-    progress(Step::Installing);
-    install(&built, executable)?;
-    drop(target);
+    if incremental {
+        // Keep `<repo>/target` across updates so Cargo performs fast incremental builds.
+        let target_dir = dir.join("target");
+        ensure_writable_dir(&target_dir)?;
+        let built = build(&dir, &target_dir, progress)?;
+        progress(Step::Installing);
+        install(&built, executable)?;
+    } else {
+        // Managed cache mode: compile in a temporary folder removed afterwards.
+        let _ = remove_dir_force(&dir.join("target"));
+        let target = TempTarget::new(commit, dir.parent())?;
+        let built = build(&dir, &target.0, progress)?;
+        progress(Step::Installing);
+        install(&built, executable)?;
+        drop(target);
+    }
     Ok(executable.to_owned())
 }
 

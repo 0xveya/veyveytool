@@ -7,6 +7,12 @@ since your build.
 ## 0.2.30 — 2026-12-16
 
 ### Added
+- **Configurable update repo path & binary mode**: Settings → Updates (and
+  `veyveytool update config`) now let you switch between **Source** and
+  **Binary** update modes. In Source mode, setting a **Repo folder** keeps its
+  `target/` directory across updates so Cargo compiles incrementally instead of
+  rebuilding from scratch. In Binary mode, point at a local binary, a folder
+  containing `veyveytool`, or an HTTP(S) URL to swap in prebuilt updates.
 - **3D map controls overlay**: click the `?` button in the 3D viewport (or
   press `?`, `F1`, or `H`) to open a quick reference for camera, height
   slicing, map picker, and trigger color legend.

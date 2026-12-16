@@ -1,9 +1,11 @@
 //! Shareable troubleshooting diagnostics and non-destructive updater self-test.
+use crate::binary::probe_binary_source;
+use crate::config::{UpdateConfig, UpdateMode};
 use crate::fs::{
-    TempTarget, cache_dir, cache_dir_candidates, probe_dir_writable, quiet_command,
-    remove_dir_force, retry_io,
+    TempTarget, cache_dir, cache_dir_candidates, ensure_writable_dir, probe_dir_writable,
+    quiet_command, remove_dir_force, retry_io,
 };
-use crate::git::{remote_head, sanitize_remote};
+use crate::git::{git, remote_head, sanitize_remote};
 use crate::{Provenance, SelfTestCheck, SelfTestReport, unsupported};
 use anyhow::{Context, Result, ensure};
 use std::path::{Path, PathBuf};
@@ -63,6 +65,17 @@ pub fn diagnostics(
     executable: Option<&Path>,
     error: &str,
 ) -> String {
+    diagnostics_with_config(provenance, &UpdateConfig::default(), step, executable, error)
+}
+
+/// [`diagnostics`] with the active [`UpdateConfig`] included.
+pub fn diagnostics_with_config(
+    provenance: &Provenance,
+    config: &UpdateConfig,
+    step: &str,
+    executable: Option<&Path>,
+    error: &str,
+) -> String {
     use std::fmt::Write as _;
     let mut out = String::new();
     let _ = writeln!(out, "veyveytool update diagnostics");
@@ -74,6 +87,18 @@ pub fn diagnostics(
         provenance.kind,
         provenance.dirty
     );
+    let _ = writeln!(out, "mode: {}", config.mode.as_str());
+    if let Some(repo) = config.normalized_repo_dir() {
+        let _ = writeln!(
+            out,
+            "configured repo_dir: {} [{}] (incremental builds)",
+            repo.display(),
+            dir_status(&repo)
+        );
+    }
+    if let Some(bin) = config.normalized_binary_path() {
+        let _ = writeln!(out, "configured binary_path: {}", sanitize_remote(&bin));
+    }
     let _ = writeln!(
         out,
         "platform: {} / {}",
@@ -205,141 +230,275 @@ pub(crate) fn test_install_swap(install_dir: &Path) -> Result<String> {
     ))
 }
 
-/// Non-destructive end-to-end updater test: exercises creating and removing
-/// directories (including read-only `.git`-style files) in the update cache and
-/// temp build folder, tests binary swap permissions in the install folder, and
-/// checks `git`, `cargo`, and remote reachability. Leaves no temporary files
-/// behind.
+/// Non-destructive end-to-end updater test with default config.
 pub fn self_test(provenance: &Provenance, executable: Option<&Path>) -> SelfTestReport {
-    let mut checks = Vec::new();
-    let mut cache_parent: Option<PathBuf> = None;
+    self_test_with_config(provenance, &UpdateConfig::default(), executable)
+}
 
-    // 1. Update cache checkout folder (create, read-only file, remove).
-    match cache_dir() {
-        Ok(dir) => {
-            if let Some(parent) = dir.parent() {
-                cache_parent = Some(parent.to_path_buf());
-                match test_dir_lifecycle(parent, "cache") {
+/// Non-destructive end-to-end updater test respecting [`UpdateConfig`]:
+/// - In `Source` mode: tests the configured repo dir (or auto cache dir),
+///   incremental `<repo>/target` (or temp build dir), install swap permissions,
+///   `git`, `cargo`, and remote reachability.
+/// - In `Binary` mode: verifies the configured binary source is readable or
+///   reachable and tests install swap permissions.
+pub fn self_test_with_config(
+    provenance: &Provenance,
+    config: &UpdateConfig,
+    executable: Option<&Path>,
+) -> SelfTestReport {
+    let mut checks = Vec::new();
+
+    match config.mode {
+        UpdateMode::Binary => {
+            match config.normalized_binary_path() {
+                Some(src) => match probe_binary_source(&src) {
                     Ok(detail) => checks.push(SelfTestCheck {
-                        name: "Update checkout folder".into(),
+                        name: "Binary source".into(),
                         ok: true,
                         detail,
                     }),
+                    Err(err) => checks.push(SelfTestCheck {
+                        name: "Binary source".into(),
+                        ok: false,
+                        detail: format!("{err:#}"),
+                    }),
+                },
+                None => checks.push(SelfTestCheck {
+                    name: "Binary source".into(),
+                    ok: false,
+                    detail: "No binary file, folder, or URL configured".into(),
+                }),
+            }
+            if let Some(exe) = executable {
+                match exe.parent() {
+                    Some(dir) => match test_install_swap(dir) {
+                        Ok(detail) => checks.push(SelfTestCheck {
+                            name: "Install folder permissions".into(),
+                            ok: true,
+                            detail,
+                        }),
+                        Err(err) => checks.push(SelfTestCheck {
+                            name: "Install folder permissions".into(),
+                            ok: false,
+                            detail: format!("{err:#}"),
+                        }),
+                    },
+                    None => checks.push(SelfTestCheck {
+                        name: "Install folder permissions".into(),
+                        ok: false,
+                        detail: format!("{} has no parent folder", exe.display()),
+                    }),
+                }
+            }
+        }
+        UpdateMode::Source => {
+            let mut cache_parent: Option<PathBuf> = None;
+
+            if let Some(repo_dir) = config.normalized_repo_dir() {
+                // 1. Configured repo folder (non-destructive: never deletes the checkout).
+                let repo_check = if repo_dir.exists() {
+                    probe_dir_writable(&repo_dir).and_then(|()| {
+                        let note = if repo_dir.join(".git").is_dir() {
+                            let dirty = git(Some(&repo_dir), &["status", "--porcelain"])
+                                .map(|s| !s.trim().is_empty())
+                                .unwrap_or(false);
+                            if dirty {
+                                anyhow::bail!(
+                                    "{} has uncommitted changes (commit/stash or pick a dedicated folder)",
+                                    repo_dir.display()
+                                );
+                            }
+                            "git checkout clean & writable"
+                        } else {
+                            "writable"
+                        };
+                        Ok(format!("{} ({note})", repo_dir.display()))
+                    })
+                } else if let Some(parent) = repo_dir.parent() {
+                    test_dir_lifecycle(parent, "repo").map(|_| {
+                        format!("{} (parent writable, will clone on update)", repo_dir.display())
+                    })
+                } else {
+                    Err(anyhow::anyhow!("{} has no parent directory", repo_dir.display()))
+                };
+                match repo_check {
+                    Ok(detail) => checks.push(SelfTestCheck {
+                        name: "Configured repo folder".into(),
+                        ok: true,
+                        detail,
+                    }),
+                    Err(err) => checks.push(SelfTestCheck {
+                        name: "Configured repo folder".into(),
+                        ok: false,
+                        detail: format!("{err:#}"),
+                    }),
+                }
+
+                // 2. Incremental build target folder (`<repo_dir>/target`).
+                let target = repo_dir.join("target");
+                let target_check = if target.exists() {
+                    test_dir_lifecycle(&target, "inc-target").map(|_| {
+                        format!("{} (incremental cache writable)", target.display())
+                    })
+                } else if repo_dir.exists() {
+                    test_dir_lifecycle(&repo_dir, "inc-target").map(|_| {
+                        format!(
+                            "{} (will persist for incremental builds)",
+                            target.display()
+                        )
+                    })
+                } else {
+                    match repo_dir.parent().map(ensure_writable_dir) {
+                        Some(Ok(())) => Ok(format!(
+                            "{} (will persist for incremental builds)",
+                            target.display()
+                        )),
+                        Some(Err(err)) => Err(err),
+                        None => Err(anyhow::anyhow!("No parent directory for {}", target.display())),
+                    }
+                };
+                match target_check {
+                    Ok(detail) => checks.push(SelfTestCheck {
+                        name: "Incremental build folder".into(),
+                        ok: true,
+                        detail,
+                    }),
+                    Err(err) => checks.push(SelfTestCheck {
+                        name: "Incremental build folder".into(),
+                        ok: false,
+                        detail: format!("{err:#}"),
+                    }),
+                }
+            } else {
+                // 1. Update cache checkout folder (create, read-only file, remove).
+                match cache_dir() {
+                    Ok(dir) => {
+                        if let Some(parent) = dir.parent() {
+                            cache_parent = Some(parent.to_path_buf());
+                            match test_dir_lifecycle(parent, "cache") {
+                                Ok(detail) => checks.push(SelfTestCheck {
+                                    name: "Update checkout folder".into(),
+                                    ok: true,
+                                    detail,
+                                }),
+                                Err(err) => checks.push(SelfTestCheck {
+                                    name: "Update checkout folder".into(),
+                                    ok: false,
+                                    detail: format!("{err:#}"),
+                                }),
+                            }
+                        } else {
+                            checks.push(SelfTestCheck {
+                                name: "Update checkout folder".into(),
+                                ok: false,
+                                detail: format!("{} has no parent directory", dir.display()),
+                            });
+                        }
+                    }
                     Err(err) => checks.push(SelfTestCheck {
                         name: "Update checkout folder".into(),
                         ok: false,
                         detail: format!("{err:#}"),
                     }),
                 }
-            } else {
+
+                // 2. Temporary build target folder (TempTarget create + remove).
+                match TempTarget::new("selftest", cache_parent.as_deref()) {
+                    Ok(target) => {
+                        let path = target.0.clone();
+                        let detail = test_dir_lifecycle(&path, "build");
+                        drop(target);
+                        match detail {
+                            Ok(_) if !path.exists() => checks.push(SelfTestCheck {
+                                name: "Temp build folder".into(),
+                                ok: true,
+                                detail: format!("{} (created and removed OK)", path.display()),
+                            }),
+                            Ok(_) => checks.push(SelfTestCheck {
+                                name: "Temp build folder".into(),
+                                ok: false,
+                                detail: format!("{} was not removed on cleanup", path.display()),
+                            }),
+                            Err(err) => checks.push(SelfTestCheck {
+                                name: "Temp build folder".into(),
+                                ok: false,
+                                detail: format!("{err:#}"),
+                            }),
+                        }
+                    }
+                    Err(err) => checks.push(SelfTestCheck {
+                        name: "Temp build folder".into(),
+                        ok: false,
+                        detail: format!("{err:#}"),
+                    }),
+                }
+            }
+
+            // 3. Install folder swap permissions (never touches the real executable).
+            if let Some(exe) = executable {
+                match exe.parent() {
+                    Some(dir) => match test_install_swap(dir) {
+                        Ok(detail) => checks.push(SelfTestCheck {
+                            name: "Install folder permissions".into(),
+                            ok: true,
+                            detail,
+                        }),
+                        Err(err) => checks.push(SelfTestCheck {
+                            name: "Install folder permissions".into(),
+                            ok: false,
+                            detail: format!("{err:#}"),
+                        }),
+                    },
+                    None => checks.push(SelfTestCheck {
+                        name: "Install folder permissions".into(),
+                        ok: false,
+                        detail: format!("{} has no parent folder", exe.display()),
+                    }),
+                }
+            }
+
+            // 4. Git and Cargo tools.
+            let git_ver = tool_version("git", &["--version"]);
+            let git_ok = git_ver.starts_with("git ");
+            checks.push(SelfTestCheck {
+                name: "Git".into(),
+                ok: git_ok,
+                detail: git_ver,
+            });
+
+            let cargo_ver = tool_version("cargo", &["--version"]);
+            let cargo_ok = cargo_ver.starts_with("cargo ");
+            checks.push(SelfTestCheck {
+                name: "Cargo".into(),
+                ok: cargo_ok,
+                detail: cargo_ver,
+            });
+
+            // 5. Remote access (only when provenance has a supported git remote).
+            if let Some(reason) = unsupported(provenance) {
                 checks.push(SelfTestCheck {
-                    name: "Update checkout folder".into(),
-                    ok: false,
-                    detail: format!("{} has no parent directory", dir.display()),
+                    name: "Remote access".into(),
+                    ok: true,
+                    detail: format!("skipped ({reason})"),
                 });
+            } else {
+                match remote_head(&provenance.remote, &provenance.branch) {
+                    Ok(commit) => checks.push(SelfTestCheck {
+                        name: "Remote access".into(),
+                        ok: true,
+                        detail: format!(
+                            "{} ({})",
+                            sanitize_remote(&provenance.remote),
+                            commit.get(..7).unwrap_or(&commit)
+                        ),
+                    }),
+                    Err(err) => checks.push(SelfTestCheck {
+                        name: "Remote access".into(),
+                        ok: false,
+                        detail: format!("{err:#}"),
+                    }),
+                }
             }
-        }
-        Err(err) => checks.push(SelfTestCheck {
-            name: "Update checkout folder".into(),
-            ok: false,
-            detail: format!("{err:#}"),
-        }),
-    }
-
-    // 2. Temporary build target folder (TempTarget create + remove).
-    match TempTarget::new("selftest", cache_parent.as_deref()) {
-        Ok(target) => {
-            let path = target.0.clone();
-            let detail = test_dir_lifecycle(&path, "build");
-            drop(target);
-            match detail {
-                Ok(_) if !path.exists() => checks.push(SelfTestCheck {
-                    name: "Temp build folder".into(),
-                    ok: true,
-                    detail: format!("{} (created and removed OK)", path.display()),
-                }),
-                Ok(_) => checks.push(SelfTestCheck {
-                    name: "Temp build folder".into(),
-                    ok: false,
-                    detail: format!("{} was not removed on cleanup", path.display()),
-                }),
-                Err(err) => checks.push(SelfTestCheck {
-                    name: "Temp build folder".into(),
-                    ok: false,
-                    detail: format!("{err:#}"),
-                }),
-            }
-        }
-        Err(err) => checks.push(SelfTestCheck {
-            name: "Temp build folder".into(),
-            ok: false,
-            detail: format!("{err:#}"),
-        }),
-    }
-
-    // 3. Install folder swap permissions (never touches the real executable).
-    if let Some(exe) = executable {
-        match exe.parent() {
-            Some(dir) => match test_install_swap(dir) {
-                Ok(detail) => checks.push(SelfTestCheck {
-                    name: "Install folder permissions".into(),
-                    ok: true,
-                    detail,
-                }),
-                Err(err) => checks.push(SelfTestCheck {
-                    name: "Install folder permissions".into(),
-                    ok: false,
-                    detail: format!("{err:#}"),
-                }),
-            },
-            None => checks.push(SelfTestCheck {
-                name: "Install folder permissions".into(),
-                ok: false,
-                detail: format!("{} has no parent folder", exe.display()),
-            }),
-        }
-    }
-
-    // 4. Git and Cargo tools.
-    let git_ver = tool_version("git", &["--version"]);
-    let git_ok = git_ver.starts_with("git ");
-    checks.push(SelfTestCheck {
-        name: "Git".into(),
-        ok: git_ok,
-        detail: git_ver,
-    });
-
-    let cargo_ver = tool_version("cargo", &["--version"]);
-    let cargo_ok = cargo_ver.starts_with("cargo ");
-    checks.push(SelfTestCheck {
-        name: "Cargo".into(),
-        ok: cargo_ok,
-        detail: cargo_ver,
-    });
-
-    // 5. Remote access (only when provenance has a supported git remote).
-    if let Some(reason) = unsupported(provenance) {
-        checks.push(SelfTestCheck {
-            name: "Remote access".into(),
-            ok: true,
-            detail: format!("skipped ({reason})"),
-        });
-    } else {
-        match remote_head(&provenance.remote, &provenance.branch) {
-            Ok(commit) => checks.push(SelfTestCheck {
-                name: "Remote access".into(),
-                ok: true,
-                detail: format!(
-                    "{} ({})",
-                    sanitize_remote(&provenance.remote),
-                    commit.get(..7).unwrap_or(&commit)
-                ),
-            }),
-            Err(err) => checks.push(SelfTestCheck {
-                name: "Remote access".into(),
-                ok: false,
-                detail: format!("{err:#}"),
-            }),
         }
     }
 
@@ -356,8 +515,9 @@ pub fn self_test(provenance: &Provenance, executable: Option<&Path>) -> SelfTest
         })
         .collect::<Vec<_>>()
         .join("\n");
-    let diagnostics = diagnostics(
+    let diagnostics = diagnostics_with_config(
         provenance,
+        config,
         if ok {
             "SelfTest (passed)"
         } else {

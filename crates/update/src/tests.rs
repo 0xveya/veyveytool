@@ -308,3 +308,111 @@ fn self_test_creates_and_removes_dirs_cleanly() -> Result<()> {
     assert!(leftovers.is_empty(), "leftovers: {leftovers:?}");
     Ok(())
 }
+
+#[test]
+fn config_round_trips_windows_paths_and_modes() -> Result<()> {
+    use crate::config::{load_config_from, save_config_to};
+    let temp = tempfile::tempdir()?;
+    let path = temp.path().join("update.toml");
+    let cfg = UpdateConfig {
+        mode: UpdateMode::Binary,
+        repo_dir: Some(PathBuf::from(r"C:\Users\friend\dev\veyveytool")),
+        binary_path: Some(r"\\nas\builds\veyveytool.exe".into()),
+    };
+    save_config_to(&path, &cfg)?;
+    let loaded = load_config_from(&path)?;
+    assert_eq!(loaded, cfg);
+    Ok(())
+}
+
+#[test]
+fn binary_mode_checks_and_installs_from_file_or_folder() -> Result<()> {
+    let temp = tempfile::tempdir()?;
+    let install_dir = temp.path().join("installed");
+    let drop_dir = temp.path().join("drop");
+    std::fs::create_dir_all(&install_dir)?;
+    std::fs::create_dir_all(&drop_dir)?;
+
+    let exe = install_dir.join(crate::binary::binary_filename());
+    let src_bin = drop_dir.join(crate::binary::binary_filename());
+    std::fs::write(&exe, b"old-binary-v1")?;
+    std::fs::write(&src_bin, b"new-binary-v2")?;
+
+    let cfg = UpdateConfig {
+        mode: UpdateMode::Binary,
+        repo_dir: None,
+        binary_path: Some(drop_dir.to_string_lossy().into_owned()),
+    };
+    // Works even for a release build without git provenance!
+    let prov = Provenance {
+        kind: "release".into(),
+        ..Default::default()
+    };
+    assert!(unsupported_for(&prov, &cfg).is_none());
+    let status = check_with_config(&prov, &cfg, Some(&exe), true)?;
+    assert!(matches!(status, Status::Available { .. }));
+
+    let mut steps = Vec::new();
+    let installed = update_with_config(&prov, &cfg, "binary", &exe, &mut |s| {
+        steps.push(format!("{s:?}"));
+    })?;
+    assert_eq!(installed, exe);
+    assert_eq!(std::fs::read(&exe)?, b"new-binary-v2");
+    assert_eq!(std::fs::read(exe.with_extension("old"))?, b"old-binary-v1");
+
+    // Now identical -> UpToDate!
+    assert_eq!(
+        check_with_config(&prov, &cfg, Some(&exe), true)?,
+        Status::UpToDate
+    );
+
+    // Self-test in Binary mode passes and leaves no leftovers.
+    let report = self_test_with_config(&prov, &cfg, Some(&exe));
+    assert!(report.ok, "binary self-test failed: {:?}", report.checks);
+    Ok(())
+}
+
+#[test]
+fn configured_repo_dir_self_test_checks_incremental_target_without_deleting() -> Result<()> {
+    let temp = tempfile::tempdir()?;
+    let repo = temp.path().join("my-repo");
+    let target = repo.join("target");
+    std::fs::create_dir_all(&target)?;
+    run_git(&repo, &["init", "-q", "-b", "master"]);
+    run_git(&repo, &["commit", "-q", "--allow-empty", "-m", "init"]);
+    // Simulate an existing Cargo incremental artifact inside `target/`.
+    std::fs::write(target.join(".fingerprint-sentinel"), b"keep-me")?;
+    // Ignore target/ so repo is clean.
+    std::fs::write(repo.join(".gitignore"), "target/\n")?;
+    run_git(&repo, &["add", ".gitignore"]);
+    run_git(&repo, &["commit", "-q", "-m", "ignore target"]);
+
+    let cfg = UpdateConfig {
+        mode: UpdateMode::Source,
+        repo_dir: Some(repo.clone()),
+        binary_path: None,
+    };
+    let report = self_test_with_config(&Provenance::default(), &cfg, None);
+    assert!(
+        report
+            .checks
+            .iter()
+            .any(|c| c.name == "Configured repo folder" && c.ok),
+        "{:?}",
+        report.checks
+    );
+    assert!(
+        report
+            .checks
+            .iter()
+            .any(|c| c.name == "Incremental build folder" && c.ok),
+        "{:?}",
+        report.checks
+    );
+    // Sentinel inside target/ must still exist!
+    assert_eq!(
+        std::fs::read(target.join(".fingerprint-sentinel"))?,
+        b"keep-me"
+    );
+    Ok(())
+}

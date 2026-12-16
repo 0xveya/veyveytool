@@ -12,15 +12,20 @@
 //!
 //! Everything here blocks (network, builds): call it off the UI thread.
 
+mod binary;
 mod build;
+mod config;
 mod diagnostics;
 mod fs;
 mod git;
 #[cfg(test)]
 mod tests;
 
-pub use build::{changes_since, check, install, package_version, update};
-pub use diagnostics::{diagnostics, self_test};
+pub use build::{
+    changes_since, check, check_with_config, install, package_version, update, update_with_config,
+};
+pub use config::{UpdateConfig, UpdateMode, config_path, load_config, save_config};
+pub use diagnostics::{diagnostics, diagnostics_with_config, self_test, self_test_with_config};
 pub use fs::cache_dir;
 pub use git::{explain, remote_head, sanitize_remote};
 
@@ -106,6 +111,20 @@ pub struct SelfTestReport {
     pub ok: bool,
     pub checks: Vec<SelfTestCheck>,
     pub diagnostics: String,
+}
+
+/// Why updates can't work for this build with the active [`UpdateConfig`], if they can't.
+pub fn unsupported_for(provenance: &Provenance, config: &UpdateConfig) -> Option<String> {
+    match config.mode {
+        UpdateMode::Binary => {
+            if config.normalized_binary_path().is_none() {
+                Some("Set a binary file, folder, or URL to use Binary updates".into())
+            } else {
+                None
+            }
+        }
+        UpdateMode::Source => unsupported(provenance),
+    }
 }
 
 /// Why updates can't work for this build, if they can't.
