@@ -24,6 +24,9 @@ pub enum Action {
     /// Build the newest commit in the update checkout and replace this binary
     /// (the old one stays as `<name>.old`).
     Install,
+    /// Create and remove temporary test folders to verify update permissions,
+    /// git, cargo, and remote access without installing.
+    Test,
 }
 
 pub fn run(action: Action) -> Result<()> {
@@ -44,10 +47,29 @@ pub fn run(action: Action) -> Result<()> {
         },
         provenance.branch
     );
+    let executable = std::env::current_exe().ok();
+    if matches!(action, Action::Test) {
+        let report = veyveytool_update::self_test(&provenance, executable.as_deref());
+        for check in &report.checks {
+            println!(
+                "[{}] {}: {}",
+                if check.ok { "OK" } else { "FAIL" },
+                check.name,
+                check.detail
+            );
+        }
+        if !report.ok {
+            eprintln!(
+                "\n--- copy-paste diagnostics ---\n{}--- end diagnostics ---",
+                report.diagnostics
+            );
+            anyhow::bail!("Update self-test failed");
+        }
+        return Ok(());
+    }
     if let Some(reason) = veyveytool_update::unsupported(&provenance) {
         anyhow::bail!("{reason}");
     }
-    let executable = std::env::current_exe().ok();
     let status = match veyveytool_update::check(&provenance, true) {
         Ok(status) => status,
         Err(error) => {

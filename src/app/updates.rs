@@ -3,7 +3,7 @@
 //! and cargo work runs on the background executor.
 use super::*;
 use gpui::component::ElementExt as _;
-use veyveytool_update::{Change, Status, Step};
+use veyveytool_update::{Change, SelfTestReport, Status, Step};
 use widgets::{card, card_title};
 
 /// Where this process's binary was when it started (taken once, early).
@@ -33,6 +33,10 @@ pub(super) struct Updates {
     pub install_error: Option<String>,
     /// Copy-pasteable diagnostics from the last failed update install.
     pub install_diagnostics: Option<String>,
+    /// Running the non-destructive updater self-test.
+    pub testing: bool,
+    /// Result of the last updater self-test.
+    pub test_report: Option<SelfTestReport>,
     /// "Restart to update" was clicked once; the next click restarts.
     pub confirm_restart: bool,
     /// Show every changelog version, not just the newest few.
@@ -89,6 +93,30 @@ impl Desktop {
                     // The head moved: fetch the history to tell an update from local work.
                     this.check_updates(true, cx);
                 }
+                cx.notify();
+            });
+        })
+        .detach();
+    }
+
+    /// Non-destructive self-test of update folders, permissions, git, and cargo.
+    pub(super) fn test_updates(&mut self, cx: &mut Context<Self>) {
+        if self.updates.testing || self.updates.installing {
+            return;
+        }
+        self.updates.testing = true;
+        self.updates.test_report = None;
+        cx.notify();
+        let provenance = provenance();
+        let exe = launch_path();
+        cx.spawn(async move |this, cx| {
+            let report = cx
+                .background_executor()
+                .spawn(async move { veyveytool_update::self_test(&provenance, exe.as_deref()) })
+                .await;
+            let _ = this.update(cx, |this, cx| {
+                this.updates.testing = false;
+                this.updates.test_report = Some(report);
                 cx.notify();
             });
         })
@@ -219,20 +247,38 @@ impl Desktop {
             .id("settings-updates")
             .on_prepaint(self.settings_anchor("Updates", scroll, cx))
             .child(
-                row().gap_2().child(card_title("Updates").flex_1()).child(
-                    self.button(
-                        "updates-check",
-                        if state.checking {
-                            "Checking…"
-                        } else {
-                            "Check for updates"
-                        },
-                        Action::CheckUpdates,
-                        !state.checking && !state.installing,
-                        cx,
+                row()
+                    .gap_2()
+                    .child(card_title("Updates").flex_1())
+                    .child(
+                        Button::new("updates-test")
+                            .small()
+                            .ghost()
+                            .label(if state.testing {
+                                "Testing…"
+                            } else {
+                                "Test update"
+                            })
+                            .disabled(state.testing || state.installing)
+                            .tooltip(
+                                "Create and remove temporary test folders to verify update permissions, git, and cargo without installing",
+                            )
+                            .on_click(cx.listener(|this, _, _, cx| this.test_updates(cx))),
                     )
-                    .small(),
-                ),
+                    .child(
+                        self.button(
+                            "updates-check",
+                            if state.checking {
+                                "Checking…"
+                            } else {
+                                "Check for updates"
+                            },
+                            Action::CheckUpdates,
+                            !state.checking && !state.installing,
+                            cx,
+                        )
+                        .small(),
+                    ),
             );
         let version = env!("CARGO_PKG_VERSION");
         let installed = if provenance.commit.is_empty() {
@@ -454,6 +500,48 @@ impl Desktop {
                     ),
                 );
             }
+        }
+        if let Some(report) = &state.test_report {
+            let mut box_view = column().gap_1().pt_1();
+            for check in &report.checks {
+                box_view = box_view.child(
+                    row()
+                        .gap_2()
+                        .items_start()
+                        .child(
+                            icon(if check.ok { "check" } else { "close" })
+                                .size(px(14.))
+                                .text_color(rgb(if check.ok {
+                                    self.appearance.accent()
+                                } else {
+                                    0xf85149
+                                })),
+                        )
+                        .child(label(check.name.clone()).text_size(px(12.)).flex_shrink_0())
+                        .child(
+                            muted(check.detail.clone())
+                                .text_size(px(11.))
+                                .when(!check.ok, |m| m.text_color(rgb(0xf85149)))
+                                .flex_1(),
+                        ),
+                );
+            }
+            let diag = report.diagnostics.clone();
+            box_view = box_view.child(
+                row().pt_1().child(
+                    Button::new("updates-test-copy-diag")
+                        .xsmall()
+                        .ghost()
+                        .label("Copy diagnostics")
+                        .tooltip("Copy test results and environment details to share")
+                        .on_click(cx.listener(move |this, _, _, cx| {
+                            cx.write_to_clipboard(ClipboardItem::new_string(diag.clone()));
+                            this.set_status("Copied update diagnostics".into(), false);
+                            cx.notify();
+                        })),
+                ),
+            );
+            view = view.child(box_view);
         }
         view
     }

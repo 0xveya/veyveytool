@@ -1121,6 +1121,240 @@ pub fn diagnostics(
     out
 }
 
+/// One check performed by [`self_test`].
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct SelfTestCheck {
+    pub name: String,
+    pub ok: bool,
+    pub detail: String,
+}
+
+/// Result of [`self_test`]: per-step outcomes plus a copy-pasteable diagnostics report.
+#[derive(Clone, Debug)]
+pub struct SelfTestReport {
+    pub ok: bool,
+    pub checks: Vec<SelfTestCheck>,
+    pub diagnostics: String,
+}
+
+/// Exercise a directory with create/write/read-only-file/remove (like a git
+/// clone and cleanup on Windows), leaving nothing behind.
+fn test_dir_lifecycle(parent: &Path, label: &str) -> Result<String> {
+    let dir = parent.join(format!(".vt-selftest-{label}-{}", std::process::id()));
+    let _ = remove_dir_force(&dir);
+    let nested = dir.join(".git").join("objects").join("pack");
+    std::fs::create_dir_all(&nested)
+        .with_context(|| format!("Create test folder {}", nested.display()))?;
+    let ro_file = nested.join("probe.idx");
+    std::fs::write(&ro_file, b"selftest")
+        .with_context(|| format!("Write test file {}", ro_file.display()))?;
+    let mut perms = std::fs::metadata(&ro_file)?.permissions();
+    perms.set_readonly(true);
+    std::fs::set_permissions(&ro_file, perms)
+        .with_context(|| format!("Set read-only on {}", ro_file.display()))?;
+    remove_dir_force(&dir)
+        .with_context(|| format!("Remove test folder {}", dir.display()))?;
+    ensure!(
+        !dir.exists(),
+        "Test folder still exists after removal: {}",
+        dir.display()
+    );
+    Ok(format!("{} (create, read-only cleanup OK)", parent.display()))
+}
+
+/// Exercise atomic staging + rename + backup cleanup in `install_dir` without
+/// touching the real running binary.
+fn test_install_swap(install_dir: &Path) -> Result<String> {
+    let pid = std::process::id();
+    let staged = install_dir.join(format!(".vt-selftest-{pid}.new"));
+    let active = install_dir.join(format!(".vt-selftest-{pid}.bin"));
+    let backup = install_dir.join(format!(".vt-selftest-{pid}.old"));
+    let _ = std::fs::remove_file(&staged);
+    let _ = std::fs::remove_file(&active);
+    let _ = std::fs::remove_file(&backup);
+
+    let run = || -> Result<()> {
+        std::fs::write(&active, b"old")?;
+        std::fs::write(&staged, b"new")?;
+        retry_io(|| std::fs::File::open(&staged)?.sync_all())?;
+        retry_io(|| std::fs::rename(&active, &backup))?;
+        retry_io(|| std::fs::rename(&staged, &active))?;
+        ensure!(std::fs::read(&active)? == b"new", "swapped content mismatch");
+        ensure!(std::fs::read(&backup)? == b"old", "backup content mismatch");
+        Ok(())
+    };
+    let result = run();
+    let _ = std::fs::remove_file(&staged);
+    let _ = std::fs::remove_file(&active);
+    let _ = std::fs::remove_file(&backup);
+    result.with_context(|| format!("Swap test in {}", install_dir.display()))?;
+    Ok(format!("{} (stage, rename, cleanup OK)", install_dir.display()))
+}
+
+/// Non-destructive end-to-end updater test: exercises creating and removing
+/// directories (including read-only `.git`-style files) in the update cache and
+/// temp build folder, tests binary swap permissions in the install folder, and
+/// checks `git`, `cargo`, and remote reachability. Leaves no temporary files
+/// behind.
+pub fn self_test(provenance: &Provenance, executable: Option<&Path>) -> SelfTestReport {
+    let mut checks = Vec::new();
+    let mut cache_parent: Option<PathBuf> = None;
+
+    // 1. Update cache checkout folder (create, read-only file, remove).
+    match cache_dir() {
+        Ok(dir) => {
+            if let Some(parent) = dir.parent() {
+                cache_parent = Some(parent.to_path_buf());
+                match test_dir_lifecycle(parent, "cache") {
+                    Ok(detail) => checks.push(SelfTestCheck {
+                        name: "Update checkout folder".into(),
+                        ok: true,
+                        detail,
+                    }),
+                    Err(err) => checks.push(SelfTestCheck {
+                        name: "Update checkout folder".into(),
+                        ok: false,
+                        detail: format!("{err:#}"),
+                    }),
+                }
+            } else {
+                checks.push(SelfTestCheck {
+                    name: "Update checkout folder".into(),
+                    ok: false,
+                    detail: format!("{} has no parent directory", dir.display()),
+                });
+            }
+        }
+        Err(err) => checks.push(SelfTestCheck {
+            name: "Update checkout folder".into(),
+            ok: false,
+            detail: format!("{err:#}"),
+        }),
+    }
+
+    // 2. Temporary build target folder (TempTarget create + remove).
+    match TempTarget::new("selftest", cache_parent.as_deref()) {
+        Ok(target) => {
+            let path = target.0.clone();
+            let detail = test_dir_lifecycle(&path, "build");
+            drop(target);
+            match detail {
+                Ok(_) if !path.exists() => checks.push(SelfTestCheck {
+                    name: "Temp build folder".into(),
+                    ok: true,
+                    detail: format!("{} (created and removed OK)", path.display()),
+                }),
+                Ok(_) => checks.push(SelfTestCheck {
+                    name: "Temp build folder".into(),
+                    ok: false,
+                    detail: format!("{} was not removed on cleanup", path.display()),
+                }),
+                Err(err) => checks.push(SelfTestCheck {
+                    name: "Temp build folder".into(),
+                    ok: false,
+                    detail: format!("{err:#}"),
+                }),
+            }
+        }
+        Err(err) => checks.push(SelfTestCheck {
+            name: "Temp build folder".into(),
+            ok: false,
+            detail: format!("{err:#}"),
+        }),
+    }
+
+    // 3. Install folder swap permissions (never touches the real executable).
+    if let Some(exe) = executable {
+        match exe.parent() {
+            Some(dir) => match test_install_swap(dir) {
+                Ok(detail) => checks.push(SelfTestCheck {
+                    name: "Install folder permissions".into(),
+                    ok: true,
+                    detail,
+                }),
+                Err(err) => checks.push(SelfTestCheck {
+                    name: "Install folder permissions".into(),
+                    ok: false,
+                    detail: format!("{err:#}"),
+                }),
+            },
+            None => checks.push(SelfTestCheck {
+                name: "Install folder permissions".into(),
+                ok: false,
+                detail: format!("{} has no parent folder", exe.display()),
+            }),
+        }
+    }
+
+    // 4. Git and Cargo tools.
+    let git_ver = tool_version("git", &["--version"]);
+    let git_ok = git_ver.starts_with("git ");
+    checks.push(SelfTestCheck {
+        name: "Git".into(),
+        ok: git_ok,
+        detail: git_ver,
+    });
+
+    let cargo_ver = tool_version("cargo", &["--version"]);
+    let cargo_ok = cargo_ver.starts_with("cargo ");
+    checks.push(SelfTestCheck {
+        name: "Cargo".into(),
+        ok: cargo_ok,
+        detail: cargo_ver,
+    });
+
+    // 5. Remote access (only when provenance has a supported git remote).
+    if let Some(reason) = unsupported(provenance) {
+        checks.push(SelfTestCheck {
+            name: "Remote access".into(),
+            ok: true,
+            detail: format!("skipped ({reason})"),
+        });
+    } else {
+        match remote_head(&provenance.remote, &provenance.branch) {
+            Ok(commit) => checks.push(SelfTestCheck {
+                name: "Remote access".into(),
+                ok: true,
+                detail: format!(
+                    "{} ({})",
+                    sanitize_remote(&provenance.remote),
+                    commit.get(..7).unwrap_or(&commit)
+                ),
+            }),
+            Err(err) => checks.push(SelfTestCheck {
+                name: "Remote access".into(),
+                ok: false,
+                detail: format!("{err:#}"),
+            }),
+        }
+    }
+
+    let ok = checks.iter().all(|c| c.ok);
+    let summary = checks
+        .iter()
+        .map(|c| {
+            format!(
+                "[{}] {}: {}",
+                if c.ok { "OK" } else { "FAIL" },
+                c.name,
+                c.detail
+            )
+        })
+        .collect::<Vec<_>>()
+        .join("\n");
+    let diagnostics = diagnostics(
+        provenance,
+        if ok { "SelfTest (passed)" } else { "SelfTest (failed)" },
+        executable,
+        &summary,
+    );
+    SelfTestReport {
+        ok,
+        checks,
+        diagnostics,
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1406,5 +1640,24 @@ mod tests {
         assert!(report.contains("Access is denied (os error 5)"));
         assert!(report.contains("https://***@github.com/0xveya/veyveytool.git"));
         assert!(!report.contains("ghp_supersecret"));
+    }
+
+    #[test]
+    fn self_test_creates_and_removes_dirs_cleanly() -> Result<()> {
+        let temp = tempfile::tempdir()?;
+        let exe = temp.path().join("veyveytool");
+        std::fs::write(&exe, b"real-binary")?;
+        let dir_msg = test_dir_lifecycle(temp.path(), "unit")?;
+        assert!(dir_msg.contains("read-only cleanup OK"));
+        let swap_msg = test_install_swap(temp.path())?;
+        assert!(swap_msg.contains("cleanup OK"));
+        // Real binary untouched and no stray `.vt-selftest-*` files left behind.
+        assert_eq!(std::fs::read(&exe)?, b"real-binary");
+        let leftovers: Vec<_> = std::fs::read_dir(temp.path())?
+            .flatten()
+            .filter(|e| e.file_name().to_string_lossy().contains("selftest"))
+            .collect();
+        assert!(leftovers.is_empty(), "leftovers: {leftovers:?}");
+        Ok(())
     }
 }

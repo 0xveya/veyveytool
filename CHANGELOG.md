@@ -7,10 +7,12 @@ since your build.
 ## 0.2.29 — 2026-12-16
 
 ### Added
-- **Update failure diagnostics**: when checking for or installing an update
-  fails in Settings → Updates (or `veyveytool update`), a **Copy diagnostics**
-  button copies a shareable troubleshooting report (paths, writability, tool
-  versions, and error output with credentials stripped).
+- **Update self-test & failure diagnostics**: Settings → Updates now has a
+  **Test update** button (also `veyveytool update test`) that creates and cleans
+  up temporary test folders (including read-only files and binary-swap probes)
+  to verify permissions, git, cargo, and remote access without installing. When
+  a check, test, or update fails, **Copy diagnostics** copies a shareable
+  troubleshooting report with credentials stripped.
 - **Dark Souls II 3D map**: DS2 maps now load level geometry, objects, and
   textures in the 3D map view, with distant skybox shells filtered out so the
   camera frames the playable area cleanly.
