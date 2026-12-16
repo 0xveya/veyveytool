@@ -12,7 +12,6 @@ use {
     std::sync::Mutex,
     veyveytool_memory::{
         address::ChainReadExt,
-        aob_scanner::pattern::{AddressingMode, AobScan},
         attached,
         camera::{is_patched, read_camera, scan, toggle_bytes, write_camera},
         game_version::Game,
@@ -20,28 +19,9 @@ use {
     },
 };
 
+macros::addresses!("src/camera.tsv");
+
 pub use veyveytool_memory::camera::Camera;
-
-/// `SprjCameraImp` update: `push rdi; sub rsp,60h; mov eax,[rcx+28h];
-/// mov rdi,rcx; test al,20h; jz …; mov rcx,[rcx+20h]; …`. The patched bytes
-/// are wildcarded so the scan also finds an active free camera.
-const CAMERA_UPDATE: AobScan = AobScan {
-    name: "CameraUpdate",
-    pattern: "40 57 48 83 ec 60 ? ? ? ? ? ? ? ? ? ? 48 8b 49 20 48 89 5c 24 70 48 8b 5f 08",
-    scan_origin: 0x989f90,
-    offset: 6,
-    scan_mode: AddressingMode::Absolute,
-};
-
-const CAMERA_MANAGER: AobScan = AobScan {
-    name: "CameraManager",
-    pattern: "48 8b 0d ? ? ? ? 48 8d 97 d0 00 00 00 e8 ? ? ? ? 90",
-    scan_origin: 0x93afd7,
-    offset: 3,
-    scan_mode: AddressingMode::Relative {
-        bytes_to_next_instr: 4,
-    },
-};
 
 /// `mov eax,[rcx+28h]; mov rdi,rcx; test al,20h; jz +61h`.
 const UPDATE_ORIGINAL: [u8; 10] = [0x8b, 0x41, 0x28, 0x48, 0x8b, 0xf9, 0xa8, 0x20, 0x74, 0x61];

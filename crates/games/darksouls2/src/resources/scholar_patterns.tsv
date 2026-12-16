@@ -1,0 +1,51 @@
+symbol	name	origin	offset	mode	pattern
+GAME_MANAGER_IMP	GameManagerImp	0x498a34	5	Relative:4	74 ? 48 8b 1d ? ? ? ? 48 85 db 74 ? 48 8b 9b 60 06 00 00
+KATANA_MAIN_APP	KatanaMainApp	0x17ea	14	Relative:4	0f 29 74 24 ? 89 83 90 00 00 00 48 8b 05 ? ? ? ? 48 8b 48 40 e8 ? ? ? ?
+GIVE_SOULS	GiveSouls()	0x38ab44	-4	Absolute	48 8b 01 48 85 c0 74 ? 48 8b 80 b8 00 00 00 48 85 c0 74 ? 49 b8 00 00 00 00 00 00 00 08
+WARP	Warp()	0x184830	0	Absolute	40 53 48 83 ec 60 8b 02 48 8b d9 89 01 8b 42 04 89 41 04 8b 42 08 89 41 08
+ITEM_SPAWN	ItemSpawn()	0x1a7470	0	Absolute	48 89 5c 24 18 56 57 41 56 48 83 ec 30 45 8b f1 41 8b f0 48 8b da 48 8b f9 e8 ? ? ? ?
+BUILD_ITEM_DIALOGUE	BuildItemDialogue()	0x198cef	1	Relative:4	e8 ? ? ? ? 48 8d 54 24 ? 48 8b cf e8 ? ? ? ? b0 01
+SHOW_ITEM_DIALOGUE	ShowItemDialogue()	0x198cef	14	Relative:4	e8 ? ? ? ? 48 8d 54 24 ? 48 8b cf e8 ? ? ? ? b0 01
+CURRENT_ITEM_QUANTITY_CHECK	CurrentItemQuantityCheck()	0x1b5369	17	Relative:4	f6 c1 01 74 ? 4c 8d 45 f4 48 8d 55 40 48 8b cf e8 ? ? ? ?
+SET_EVENT	SetEvent()	0x4750b5	-5	Absolute	57 48 83 ec 20 8b fa 45 0f b6 d8 b8 59 17 b7 d1
+MAP_ENTITY_FROM_MAP_ID_AND_OBJ_ID	MapEntityFromAreaIdAndObjId()	0x3c1b90	0	Absolute	40 57 48 83 ec 20 48 8b 05 ? ? ? ? 8b fa 4c 8b 40 38 4d 85 c0 75 ?
+GET_STATE_ACT_COMPONENT	GetStateActComponent()	0x1c65c0	19	Relative:4	40 53 48 83 ec 20 8b da 48 8b d1 48 81 c1 b8 00 00 00 e8 ? ? ? ? 0f b6 d3
+MAKE_SOUND	MakeSound()	0x10e19f	-15	Absolute	57 48 83 ec 20 41 0f b6 f9 49 8b f0 48 8b d9 48 85 d2 74 ? 48 83 ba ? ? ? ? 00 74 ?
+BONFIRE_REST	BonfireRest()	0x17aa30	0	Absolute	40 53 48 83 ec 20 83 79 38 00 48 8b d9 75 ? 85 d2 74 ? 48 83 79 30 00 75 ? e8 ? ? ? ?
+BONFIRE_UNLOCK	BonfireUnlock()	0x17e32a	-10	Absolute	41 0f b6 f8 48 8b d9 e8 ? ? ? ? 48 85 c0 74 ?
+OPEN_MENU	OpenMenu()	0x199020	0	Absolute	48 89 5c 24 10 48 89 6c 24 18 56 48 83 ec 20 48 83 7a 28 00
+MENU_CHR_STATE	MenuChrState()	0x5013e0	0	Absolute	4c 63 ca 41 83 f9 14
+LEVEL_UP	LevelUp()	0x38b1a0	0	Absolute	48 85 d2 0f 84 ? ? ? ? 48 89 5c 24 18 57 48 81 ec 20 01 00 00 48 8b 05 ? ? ? ? 48 33 c4
+LEVEL_LOOKUP	LevelLookup()	0x38d140	-0x5c	Absolute	d1 ee 48 8b cd 8b d6 e8 ? ? ? ? 48 8b d8 eb e3 48 8b cb 0f b7 01
+CHR_SET_ACTION	ChrSetAction()	0x424952	0x25	VfTableRelative:0x80	48 89 5c 24 08 48 89 6c 24 10 48 89 74 24 18 57 48 83 ec 20 49 8b d8 48 8b fa 48 8b f1
+EZ_STATE_EXTERNAL_EVENT_CTOR	EzStateExternalEventCtor()	0x9951b0	0	Absolute	48 8d 05 ? ? ? ? 48 89 01 c7 41 10 02 00 00 00 89 51 08 48 c7 81 00 02 00 00 00 00 00 00 48 8b c1 c3
+EZ_STATE_EXECUTE_EVENT	EzStateExecuteEvent()	0x461f20	0	Absolute	48 89 5c 24 20 55 56 57 41 54 41 55 41 56 41 57 48 8d ac 24 d0 f0 ff ff b8 30 10 00 00
+APPLY_SPEFFECT	ApplySpeffect()	0x145ee3	10	Relative:4	88 5d e4 66 c7 45 e5 04 00 e8 ? ? ? ?
+SET_SHARED_FLAG	SetSharedFlag	0x41f360	18	Absolute	83 fa 07 77 ? 48 63 c2 44 38 84 08 ? ? ? ? 74 ? 44 88 84 08 ? ? ? ?
+LOCKED_TARGET_POINTER	LockedTargetPointer	0x49d192	0	Absolute	48 89 bb c0 00 00 00 eb ?
+CREDITS_SKIP	CreditsSkip	0x59a60	4	Absolute	4c 8b dc 53 48 81 ec 20 02 00 00 8b 41 ? 48 8b d9 ff c8 83 f8 06
+SKIP_LOGOS	SkipLogos	0xfd930	4	Relative:4	33 c0 38 05 ? ? ? ? c6 05 ? ? ? ? 01 0f 95 c0 89 41 10
+FASTER_MENU	FasterMenu	0x105460	19	Absolute	40 57 48 81 ec 60 01 00 00 48 8b 05 ? ? ? ? 48 33 c4 48 89 84 24 ? ? ? ? 83 79 ? 00 48 8b f9 7e ?
+EVENT_LOG	EventLog	0x4750c0	0	Absolute	b8 59 17 b7 d1 44 8b d7 48 8b f1 f7 e2 44 8b ca
+PLAYER_NO_DAMAGE	PlayerNoDamage	0x16a3a0	-6	Absolute	49 8b 0e e8 ? ? ? ? 84 c0 74 ? 83 bb ? ? ? ? 00 7f ? 83 3f 01
+INFINITE_POISE	InfinitePoise	0x1365c6	20	Absolute	ff 90 ? ? ? ? 33 db 44 8d 43 ? 84 c0 0f 84 ? ? ? ? 39 9d ? ? ? ? 0f 95 c1
+INFINITE_STAMINA	InfiniteStamina	0x333639	1	Absolute	0f 83 ? ? ? ? 48 8b 0b f3 0f 10 89 ? ? ? ? f3 0f 5c ce 0f 2f ca
+INFINITE_CONSUMABLES	InfiniteConsumables	0x1af2b4	25	Absolute	3b c6 0f 86 ? ? ? ? 44 8b ce 4c 8b c3 48 8b d5 48 8b cf e8 ? ? ? ?
+INFINITE_DURABILITY	InfiniteDurability	0x34b669	20	Absolute	4b 8d 0c 76 44 8b c7 41 8b d6 48 03 cf 48 8d 04 c9 48 8b cb f3 0f 11 b4 c3 94 00 00 00
+INFINITE_CASTS	InfiniteCasts	0x1aef00	0	Absolute	88 4d ? 49 8b ce e8 ? ? ? ? 8b c7 48 83 c4 20 41 5e 5f 5e 5d 5b c3
+NO_SOUL_GAIN	NoSoulGain	0x202489	17	Absolute	66 41 0f 6e ce 0f 5b c9 f3 0f 59 c1 f3 48 0f 2c d0 e8 ? ? ? ?
+NO_HOLLOWING	NoHollowing	0x38bae5	20	Absolute	48 8d 44 24 ? 4c 8d 44 24 ? 80 fa 20 49 0f 4e c0 0f b6 00 88 81 ? ? ? ? c3
+NO_SOUL_LOSS	NoSoulLoss	0x26afb0	35	Absolute	c6 47 ? 01 48 8b 86 ? ? ? ? 8b 88 ? ? ? ? 89 4f ? 48 8b 86 ? ? ? ? 38 90 ? ? ? ? 75 ? 89 90 ? ? ? ?
+PLAYER_HIDDEN	PlayerHidden	0x43bf1f	11	Absolute	49 8b f1 44 0f b6 fa 4d 85 c9 0f 84 ? ? ? ? 48 85 ff 0f 84 ? ? ? ?
+PLAYER_SILENT	PlayerSilent	0x10e306	0	Absolute	e8 ? ? ? ? 84 c0 74 ? 48 8b 83 10 14 00 00 48 85 c0 74 ? 48 89 07
+MENU_TRANSITION	MenuTransition	0xef614	0	Absolute	75 ? 48 8b 4f ? 33 d2 48 8b 01 ff 10 c7 47 ? 04 00 00 00 48 83 c4 40 5f c3
+NO_ROLL	NoRoll	0x38e97e	16	Absolute	48 8b 48 18 e8 ? ? ? ? 32 c0 48 83 c4 28 c3 b0 01 48 83 c4 28 c3
+NO_BACKSTEP	NoBackstep	0x38ea22	19	Absolute	e8 ? ? ? ? 32 c0 48 83 c4 28 c3 e8 ? ? ? ? 84 c0 0f 95 c0 48 83 c4 28 c3
+MAP_ID	MapId	0x1da784	2	Relative:4	8b 15 ? ? ? ? 8b c2 25 00 00 00 ff 3d 00 00 00 32
+KERNEL32_CREATE_THREAD	KERNEL32.DLL::CreateThread	0x6dd262	25	Relative:4	48 8d 44 24 68 48 8b f9 48 89 44 24 28 33 c9 c7 44 24 20 00 00 00 00
+KERNEL32_CLOSE_HANDLE	KERNEL32.DLL::CloseHandle	0xc52d2a	6	Relative:4	48 8b 4d e7 ff 15 ? ? ? ? 8b 45 ? 44 8b 45 ? 48 8b 4d ?
+KERNEL32_SLEEP	KERNEL32.DLL::Sleep	0x870d3f	15	Relative:4	f7 e9 c1 fa 06 8b ca c1 e9 1f 03 ca
+KERNEL32_LOAD_LIBRARY_W	KERNEL32.DLL::LoadLibraryW	0xacea90	9	Relative:4	48 8d 0d ? ? ? ? ff 15 ? ? ? ? 48 8b f0 48 8d 0d ? ? ? ? ff 15 ? ? ? ?
+DISABLE_AI	DisableAi	0x423394	3	Absolute	48 8b 03 48 8b d7 48 8b cb ff 50 38 48 8b 5b ? 48 85 db 75 ?
+TRIGGER_NG	TriggerNg()	0xd8780	0	Absolute	48 83 ec 28 48 8b 0d ? ? ? ? 48 8b 01 ff 90 98 00 00 00 48 8b 0d ? ? ? ?
+RESET_ENEMY	ResetEnemy()	0x4129f0	0	Absolute	48 89 5c 24 08 57 48 83 ec 20 48 8b f9 48 83 e9 80 0f b7 da e8 ? ? ? ? 66 3b c3

@@ -21,63 +21,13 @@ use {
     anyhow::{Result, bail, ensure},
     std::sync::Mutex,
     veyveytool_memory::{
-        aob_scanner::pattern::{AddressingMode, AobScan},
         attached,
         camera::{is_patched, read_camera, scan, toggle_bytes, toggle_stores, write_camera},
         sys::{install_hook, read, write, write_bytes},
     },
 };
 
-const CAMERA_COPY: AobScan = AobScan {
-    name: "CameraCopy",
-    pattern: "8b 41 28 4c 8b c9 a8 20 74 ? 48 8b 51 20 4c 8b 41 08",
-    scan_origin: 0x3bb3e0,
-    offset: 0,
-    scan_mode: AddressingMode::Absolute,
-};
-
-const CAMERA_MANAGER: AobScan = AobScan {
-    name: "CameraManager",
-    pattern: "48 8b 0d ? ? ? ? 48 8d 97 e0 00 00 00 e8 ? ? ? ? 90",
-    scan_origin: 0x29964a,
-    offset: 3,
-    scan_mode: AddressingMode::Relative {
-        bytes_to_next_instr: 4,
-    },
-};
-
-const ENGINE_PAUSE: AobScan = AobScan {
-    name: "EnginePause",
-    pattern: "c1 e8 12 a8 01 ? ? 48 8b 0d ? ? ? ? c6 05 ? ? ? ? 01 48 85 c9 74 05",
-    scan_origin: 0x555778,
-    offset: 5,
-    scan_mode: AddressingMode::Absolute,
-};
-
-const HUD_OPACITY: AobScan = AobScan {
-    name: "HudOpacity",
-    pattern: "41 0f 28 00 48 8b c2 41 0f 28 48 ? 0f 29 02 0f 29 4a",
-    scan_origin: 0x1163c40,
-    offset: 0,
-    scan_mode: AddressingMode::Absolute,
-};
-
-/// The same getter after [`set_hud_hidden`], for a tool that attaches later.
-const HUD_OPACITY_HIDDEN: AobScan = AobScan {
-    name: "HudOpacityHidden",
-    pattern: "0f 57 c0 48 89 d0 0f 29 02 0f 29 42 10 c3 02 0f 29 4a 10 c3",
-    scan_origin: 0x1163c40,
-    offset: 0,
-    scan_mode: AddressingMode::Absolute,
-};
-
-const SUN_HOUR_WRITE: AobScan = AobScan {
-    name: "SunHourWrite",
-    pattern: "? ? ? ? ? ? ? 48 8d 54 24 10 48 0f 46 c2 8b 00 89 81 04 01 00 00",
-    scan_origin: 0xab9138,
-    offset: 0,
-    scan_mode: AddressingMode::Absolute,
-};
+macros::addresses!("src/camera.tsv");
 
 /// (offset from the copy routine, original store). Two branches copy a
 /// source camera into the current one; both get their FoV and row stores

@@ -1376,6 +1376,7 @@ version = "0.0.1"
 dependencies = [
  "anyhow",
  "linkme",
+ "macros",
  "pelite",
  "shared",
  "veyveytool-memory",

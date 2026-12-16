@@ -1,0 +1,3 @@
+symbol	name	origin	offset	mode	pattern
+CAMERA_UPDATE	CameraUpdate	0x989f90	6	Absolute	40 57 48 83 ec 60 ? ? ? ? ? ? ? ? ? ? 48 8b 49 20 48 89 5c 24 70 48 8b 5f 08
+CAMERA_MANAGER	CameraManager	0x93afd7	3	Relative:4	48 8b 0d ? ? ? ? 48 8d 97 d0 00 00 00 e8 ? ? ? ? 90

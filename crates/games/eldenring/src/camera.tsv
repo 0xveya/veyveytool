@@ -1,0 +1,7 @@
+symbol	name	origin	offset	mode	pattern
+CAMERA_COPY	CameraCopy	0x3bb3e0	0	Absolute	8b 41 28 4c 8b c9 a8 20 74 ? 48 8b 51 20 4c 8b 41 08
+CAMERA_MANAGER	CameraManager	0x29964a	3	Relative:4	48 8b 0d ? ? ? ? 48 8d 97 e0 00 00 00 e8 ? ? ? ? 90
+ENGINE_PAUSE	EnginePause	0x555778	5	Absolute	c1 e8 12 a8 01 ? ? 48 8b 0d ? ? ? ? c6 05 ? ? ? ? 01 48 85 c9 74 05
+HUD_OPACITY	HudOpacity	0x1163c40	0	Absolute	41 0f 28 00 48 8b c2 41 0f 28 48 ? 0f 29 02 0f 29 4a
+HUD_OPACITY_HIDDEN	HudOpacityHidden	0x1163c40	0	Absolute	0f 57 c0 48 89 d0 0f 29 02 0f 29 42 10 c3 02 0f 29 4a 10 c3
+SUN_HOUR_WRITE	SunHourWrite	0xab9138	0	Absolute	? ? ? ? ? ? ? 48 8d 54 24 10 48 0f 46 c2 8b 00 89 81 04 01 00 00

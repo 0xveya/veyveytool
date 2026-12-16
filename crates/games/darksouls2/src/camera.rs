@@ -15,7 +15,6 @@ use {
     std::sync::Mutex,
     veyveytool_memory::{
         address::ChainReadExt,
-        aob_scanner::pattern::{AddressingMode, AobScan},
         attached,
         camera::{is_patched, nop, read_rows, scan, toggle_bytes, write_rows},
         game_version::Game,
@@ -23,19 +22,9 @@ use {
     },
 };
 
-pub use veyveytool_memory::camera::Camera;
+macros::addresses!("src/camera.tsv");
 
-/// The manager's per-frame copy of the operator matrix: the four stack
-/// stores before `lea rcx,[rdi+50h]; lea rdx,[rbp-69h]; …; add rcx,rax`.
-/// Patched bytes are wildcarded so the scan also finds an active free camera.
-const CAMERA_COPY: AobScan = AobScan {
-    name: "CameraCopy",
-    pattern: "0f 28 05 ? ? ? ? 66 0f 7f 4d a7 48 c1 e0 04 ? ? ? ? 48 8d 55 97 0f 28 0d ? ? ? ? \
-              66 0f 7f 45 b7 ? ? ? 66 0f 7f 4d c7 0f 28 53 20 0f 28 4b 30",
-    scan_origin: 0x49297b,
-    offset: 0x10,
-    scan_mode: AddressingMode::Absolute,
-};
+pub use veyveytool_memory::camera::Camera;
 
 /// (offset from the copy site, original, patched).
 const PATCHES: [(u64, &[u8], &[u8]); 3] = [

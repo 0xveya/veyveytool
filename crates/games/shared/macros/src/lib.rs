@@ -299,3 +299,97 @@ pub fn derive_game_object(input: TokenStream) -> TokenStream {
     }
     .into()
 }
+
+/// Generate typed offsets or scan descriptors from a crate-relative TSV file.
+#[proc_macro]
+pub fn addresses(input: TokenStream) -> TokenStream {
+    let path = parse_macro_input!(input as LitStr);
+    address_table(&path).unwrap_or_else(|e| e.to_compile_error().into())
+}
+
+fn address_table(path: &LitStr) -> Result<TokenStream> {
+    let file = std::path::PathBuf::from(std::env::var_os("CARGO_MANIFEST_DIR").unwrap())
+        .join(path.value());
+    let source = std::fs::read_to_string(&file).map_err(|e| Error::new(path.span(), e))?;
+    let mut lines = source.lines();
+    let header: Vec<_> = lines.next().unwrap_or("").split('\t').collect();
+    let mut output =
+        quote! { const _: &str = include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/", #path)); };
+    let mut variants = Vec::new();
+    let mut arms = Vec::new();
+    let ident = |s: &&str| syn::parse_str::<Ident>(s);
+    let integer = |s: &&str| syn::parse_str::<LitInt>(s);
+    for (i, line) in lines.enumerate() {
+        let row: Vec<_> = line.split('\t').collect();
+        let error =
+            |msg: &str| Error::new(path.span(), format!("{}:{}: {msg}", path.value(), i + 2));
+        if row.len() != header.len() || row.iter().any(|cell| cell.is_empty()) {
+            return Err(error("missing or extra field"));
+        }
+        let symbol = ident(&row[0]).map_err(|_| error("invalid symbol"))?;
+        match header.as_slice() {
+            ["version", fields @ ..] => {
+                let fields = fields.iter().map(ident).collect::<Result<Vec<_>>>()?;
+                let values = row[1..].iter().map(integer).collect::<Result<Vec<_>>>()?;
+                output.extend(quote!{ pub const #symbol: ModuleOffsets = ModuleOffsets { #(#fields: #values),* }; });
+            }
+            ["offset", versions @ ..] => {
+                let versions = versions.iter().map(ident).collect::<Result<Vec<_>>>()?;
+                let values = row[1..].iter().map(integer).collect::<Result<Vec<_>>>()?;
+                arms.push(quote!{ Self::#symbol => match version { #(DarkSouls1Version::#versions => #values),* } });
+                variants.push(symbol);
+            }
+            ["symbol", "name", "origin", "offset", "mode", "pattern"] => {
+                let name = row[1];
+                let origin = integer(&row[2])?;
+                let offset = match row[3].strip_prefix("-0x") {
+                    Some(hex) => i64::from_str_radix(hex, 16).map(|v| -v),
+                    None => match row[3].strip_prefix("0x") {
+                        Some(hex) => i64::from_str_radix(hex, 16),
+                        None => row[3].parse(),
+                    },
+                }
+                .map_err(|_| error("invalid offset"))?;
+                let mode = match row[4].split_once(':').unwrap_or((row[4], "")) {
+                    ("Absolute", "") => quote!(Absolute),
+                    ("Direct32", "") => quote!(Direct32),
+                    ("Relative", n) => {
+                        let n = integer(&n)?;
+                        quote!(Relative {bytes_to_next_instr: #n})
+                    }
+                    ("VfTableRelative", n) => {
+                        let n = integer(&n)?;
+                        quote!(VfTableRelative {table_offset: #n})
+                    }
+                    _ => return Err(error("invalid addressing mode")),
+                };
+                let pattern = row[5];
+                if !pattern.split_whitespace().any(|b| b != "?")
+                    || pattern
+                        .split_whitespace()
+                        .any(|b| b != "?" && u8::from_str_radix(b, 16).is_err())
+                {
+                    return Err(error("invalid byte pattern"));
+                }
+                let types = quote!(veyveytool_memory::aob_scanner::pattern);
+                output.extend(quote! {
+                    pub const #symbol: #types::AobScan = #types::AobScan {
+                        name:#name, scan_origin:#origin, offset:#offset, pattern:#pattern,
+                        scan_mode: #types::AddressingMode::#mode,
+                    };
+                });
+            }
+            _ => return Err(error("unknown address table header")),
+        }
+    }
+    if !variants.is_empty() {
+        output.extend(quote! {
+            #[derive(Clone, Copy)]
+            pub(crate) enum Offset { #(#variants),* }
+            impl Offset {
+                fn rva(self, version: DarkSouls1Version) -> u64 { match self { #(#arms),* } }
+            }
+        });
+    }
+    Ok(output.into())
+}

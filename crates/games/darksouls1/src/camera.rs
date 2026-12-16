@@ -13,35 +13,15 @@ use {
     std::sync::Mutex,
     veyveytool_memory::{
         address::ChainReadExt,
-        aob_scanner::pattern::{AddressingMode, AobScan},
         attached,
         camera::{is_patched, read_camera, scan, toggle_bytes, toggle_stores, write_camera},
         sys::{self, read, write},
     },
 };
 
+macros::addresses!("src/camera.tsv");
+
 pub use veyveytool_memory::camera::Camera;
-
-/// `mov rcx,[rsi+68]` and the chase camera → render camera lens and row
-/// copies; the FoV store is wildcarded so the scan also finds a patched site.
-const RENDER_COPY: AobScan = AobScan {
-    name: "RenderCameraCopy",
-    pattern: "48 8b 4e 68 f3 0f 10 41 50 ? ? ? ? ? f3 0f 10 49 54 f3 0f 11 4f 54",
-    scan_origin: 0x24fd8f,
-    offset: 0,
-    scan_mode: AddressingMode::Absolute,
-};
-
-/// `mov rax,[CameraManager]; movsxd rdx,ecx; mov rax,[rax+rdx*8+8]; ret`.
-const CAMERA_MANAGER: AobScan = AobScan {
-    name: "CameraManager",
-    pattern: "48 8b 05 ? ? ? ? 48 63 d1 48 8b 44 d0 08 c3",
-    scan_origin: 0x231370,
-    offset: 3,
-    scan_mode: AddressingMode::Relative {
-        bytes_to_next_instr: 4,
-    },
-};
 
 /// (offset from the copy site, original store): FoV, then rows R, U, F, C.
 const CAMERA_STORES: [(u64, &[u8]); 5] = [

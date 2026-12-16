@@ -1,0 +1,2 @@
+symbol	name	origin	offset	mode	pattern
+CAMERA_COPY	CameraCopy	0x49297b	0x10	Absolute	0f 28 05 ? ? ? ? 66 0f 7f 4d a7 48 c1 e0 04 ? ? ? ? 48 8d 55 97 0f 28 0d ? ? ? ? 66 0f 7f 45 b7 ? ? ? 66 0f 7f 4d c7 0f 28 53 20 0f 28 4b 30

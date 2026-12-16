@@ -1,0 +1,58 @@
+symbol	name	origin	offset	mode	pattern
+WORLD_CHR_MAN	WorldChrMan	0x6d016f	29	Relative:4	41 8b f0 48 8b da 48 8b f9 4c 8b b5 e8 00 00 00 4c 8b bd f0 00 00 00 45 33 e4
+FIELD_AREA	FieldArea	0x61e36b	3	Relative:4	48 8b 3d ? ? ? ? 49 8b d8 48 8b f2 48 8b e9 48 85 ff 0f 84 b3 00 00 00
+GAME_MAN	GameMan	0x67aa97	-4	Relative:4	0f 28 01 0f 11 80 b0 0a 00 00 c3
+GAME_DATA_MAN	GameDataMan	0x55fab3	-24	Relative:4	0f 84 27 01 00 00 f6 41
+MENU_MAN	MenuMan	0x7adc94	6	Relative:4	0f 45 f8 48 8b 0d ? ? ? ? 48 85 c9 75 2e
+WORLD_AREA_TIME_IMPL	WorldAreaTimeImpl	0x5ff8f0	20	Relative:4	48 83 ec 18 48 c7 04 24 fe ff ff ff 80 39 00 74 ? 48 8b 15 ? ? ? ? 48 85 d2 74 ?
+CHR_DBG_FLAGS	ChrDbgFlags	0x437619	2	Relative:5	80 3d ? ? ? ? 00 0f 85 6c
+CS_EMK_SYSTEM	CSEmkSystem	0x583056	10	Relative:4	0f 11 80 8c
+VIRTUAL_MEMORY_FLAG	CSFD4VirtualMemoryFlag	0xd441a6	3	Relative:4	48 8b 3d ? ? ? ? 48 85 ff 74 53
+DAMAGE_MANAGER	DamageManager	0x445e69	42	Relative:4	48 3b df 0f 84 87 01
+MAP_ITEM_MAN_IMPL	MapItemManImpl	0x57bc27	31	Relative:4	44 8b 4f ? 48 8d 57 ? 44 8b 47 ? 48 8b 49 ? e8 ? ? ? ? 0f b6 d8 84 c0 74 49 48 8b 0d ? ? ? ?
+DL_USER_INPUT_MANAGER_IMPL	DLUserInputManagerImpl	0x1f264bb	-14	Relative:4	0f b6 80 8e 08 00 00 b9
+CS_FLIPPER_IMP	CSFlipperImp	0x2631e6	15	Relative:4	f3 0f 10 b7 14 01 00 00 85
+CS_DLC_IMP	CSDlcImp	0x255b9a	10	Relative:4	c6 80 f1 00 00 00 00 48 8b 0d ? ? ? ? 48 85 c9
+MAP_DBG_FLAGS	MapDbgFlags	0x9bb4b1	11	Relative:3	48 81 c2 d8 02 00 00 44 0f b6 ? ? ? ? 03
+WORLD_CHR_MAN_DBG	WorldChrManDbg	0x6d016f	-19	Relative:4	80 78 67 00 0f 84 6b 02 00 00 f6 87 c8 01 00 00 01 75 10 48 8b cf
+LOCK_TGT_MAN_IMP	LockTgtManImp	0x3925a9	14	Relative:4	48 8b c8 e8 ? ? ? ? 45 32 ff 48 8b 0d ? ? ? ? 48 85 c9 75 ? 48 8d 0d ? ? ? ? e8 ? ? ? ? 4c 8b c8 4c 8d 05 ? ? ? ?
+GRACE_WARP	GraceWarp()	0x599ce4	-20	Absolute	c7 44 24 30 10 27 00 00 48 8b cf
+BLOCK_WARP	BlockWarp()	0x5f7bb0	0	Absolute	48 83 ec 48 48 c7 44 24 28 fe ff ff ff e8 ? ? ? ?
+GET_PLAYER_ITEM_QUANTITY_BY_ID	GetPlayerItemQuantityById()	0x774890	0	Absolute	40 57 48 83 ec 30 48 c7 44 24 20 fe ff ff ff 48 89 5c 24 58 48 8b f9 48 8d 44 24 48 48 89 44 24 50
+ITEM_SPAWN	ItemSpawn()	0x55c774	12	Relative:4	4c 8d 45 34
+GIVE_RUNES	GiveRunes()	0xa376af	11	Relative:4	74 12 8b 53 6c
+GET_EVENT	GetEvent()	0x5c7072	1	Relative:4	e8 ? ? ? ? 85 c0 40 0f 95 c6 40 84 ed 48 8b 6c 24 30
+SET_EVENT	SetEvent()	0x5ee435	-37	Absolute	49 8b 50 08 45 2b d1 80 7a 19 00 75
+SET_SPEFFECT	SetSpeffect()	0x4fb080	9	Relative:4	85 d2 78 09 48 8b
+REMOVE_SPEFFECT	RemoveSpeffect()	0x5605b9	13	Relative:4	0f b6 d0 42
+GET_CHR_INS_BY_ENTITY_ID	GetChrInsByEntityId()	0x6e9982	8	Relative:4	48 8d 93 34 02
+EMEVD_SWITCH	EmevdSwitch()	0x57ed60	-29	Relative:4	8b 8b c0 00 00 00 89 4b
+EMK_EVENT_INS_CTOR	EmkEventInsCtor()	0x583915	-45	Relative:4	75 0c 0f b7 47
+EXTERNAL_EVENT_TEMP_CTOR	ExternalEventTempCtor()	0x1ffad9d	-13	Absolute	c7 41 10 02 00 00 00 89 51
+EXECUTE_TALK_COMMAND	ExecuteTalkCommand()	0xe6576f	-79	Absolute	89 7d 80 48 8b 02 48 8b ca
+ADD_COOL_TIME	AddCoolTime()	0x2c6390	0	Absolute	48 89 5c 24 08 57 48 83 ec 20 48 8b d9 33 c0 48 8b 09 8b fa 48 85 c9 74 ? 48 8b 01
+LOCKED_TARGET_POINTER	LockedTargetPointer	0x708c54	2	Absolute	74 17 48 8b 8f 88
+TARGET_NO_STAGGER	TargetNoStagger	0x47b397	46	Absolute	48 85 c0 74 1a 48 8b 00 48 85 c0 74 12
+PLAYER_NO_GRAB	PlayerNoGrab	0x446a7b	0	Absolute	41 8b 56 44 48 8d 4c
+PLAYER_INFINITE_POISE	PlayerInfinitePoise	0x442db0	16	Absolute	eb 03 ? ? ? 48 8b ce e8 ? ? ? ? 48 8b c8 4c 8b
+WARP_COORD_WRITE	WarpCoordWrite	0x66d4da	0	Absolute	0f 11 80 a0 0a
+WARP_ANGLE_WRITE	WarpAngleWrite	0x66d4ba	0	Absolute	0f 11 80 b0 0a 00 00 c3
+GET_FORCE_ACT_IDX	GetForceActIdx	0x56ba77e	4	Absolute	48 8b 41 08 0f be 80 ? ? 00 00 48 8d 64 24 08
+SET_REQUESTED_ACTION	SetRequestedAction	0x4050c0	2	Absolute	74 05 49 09 41 10
+NO_TIME_PASS_ON_DEATH	NoTimePassOnDeath	0x5fc3ff	0	Absolute	4c 8b 74 24 70 48 8b 6c 24 78 4d 39 6f 08
+NO_LOGO	NoLogo	0xaddf65	24	Absolute	48 85 d2 74 07 c6 82
+FPS_CAP	FpsCap	0xe4474f	0	Absolute	c7 43 ? 89 88 88 3c
+MUTE_MUSIC	MuteMusic	0xd8bdce	12	Absolute	48 8b f8 48 85 c0 0f 84 ? ? ? ? 0f b6 48 04
+PAUSE_WORLD	PauseWorld	0xaca765	0	Absolute	0f 84 87 00 00 00 c6 83
+TORRENT_DISABLED_UNDERWOLD	TorrentDisabledUnderworld	0xcbd206	4	Absolute	80 78 36 00 0f
+WHISTLE_DISABLED	WhistleDisabled	0x6f7e4b	4	Absolute	80 79 36 00 0f 95 c0 48 83 c4 28 c3
+OPEN_MAP	OpenMap	0x7dd2a8	2	Absolute	84 c0 74 2e c7
+CLOSE_MAP	CloseMap	0x9a382c	14	Absolute	48 8b 03 48 8b cb 48 8b 94 24 ? 00 00 00 ff 50 ? 48 8d 8b ? 27 00 00
+CAN_FAST_TRAVEL	CanFastTravel	0x7b3494	12	Absolute	74 14 ba 16
+NO_RUNE_LOSS_ON_DEATH	NoRuneLossOnDeath	0x5fc135	0x43	Absolute	48 89 6C 24 78 41 8B F5 44 89 6C 24 28 45 0F B6 E0 4C 89 74 24 70 48 8B FA 4C 8B F9
+DISABLE_AREA_WELCOME_MESSAGE	DisableAreaWelcomeMessage	0x771dd2	0	Absolute	48 8b cb e8 ? ? ? ? 83 bb ? ? ? ? 00 7e 13 80 bb ? ? ? ? 00 75 ? c7 83 ? ? ? ? ff ff ff ff
+KERNEL32_CREATE_THREAD	KERNEL32.DLL::CreateThread	0x21ef794	13	Relative:4	ba 00 00 02 00 89 74 24 20 33 c9
+KERNEL32_CLOSE_HANDLE	KERNEL32.DLL::CloseHandle	0x2235b61	33	Relative:4	e8 ? ? ? ? 48 8b 8f 70 2b 00 00 33 d2 ff 15
+KERNEL32_LOAD_LIBRARY_W	KERNEL32.DLL::LoadLibraryW	0x170b1ea	2	Relative:4	ff 15 ? ? ? ? 48 89 43 30 48 85 c0 75 0d
+LUA_EVENT_SYSTEM	LuaEventSystem	0xa5d740	13	Relative:4	ff 92 40 01 00 00 84 c0 74 ? 48 8b 0d ? ? ? ? 48 85 c9 74 ? 48 83 c4 30 5b
+BAD_QUIT_MESSAGE	BadQuitMessage	0x824d89	45	Absolute	48 33 c4 48 89 45 ? 48 8b fa 48 8b f1 48 89 55 ? 45 33 f6 44 89 74 24 ? 48 8b 01 83 78 04 07 0f 85 ? ? ? ? e8 ? ? ? ?
