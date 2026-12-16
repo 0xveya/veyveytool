@@ -1,0 +1,380 @@
+//! Camera controls. Key names follow the desktop shortcut editor.
+use super::*;
+use std::collections::BTreeSet;
+pub use veyveytool_controller::Button;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum Device {
+    KeyboardMouse,
+    Gamepad,
+    Both,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum Axis {
+    Left,
+    Right,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+/// Speeds are per 60 Hz frame. Smoothing factors range from 0 to 1,
+/// with 1 giving immediate response. Shake frequencies are in Hz.
+pub struct Settings {
+    pub device: Device,
+    pub movement_speed: f32,
+    pub fast_multiplier: f32,
+    pub slow_multiplier: f32,
+    pub up_multiplier: f32,
+    pub rotation_speed: f32,
+    pub mouse_sensitivity: f32,
+    pub invert_y: bool,
+    pub zoom_speed: f32,
+    pub movement_smoothing: f32,
+    pub rotation_smoothing: f32,
+    pub zoom_smoothing: f32,
+    pub shake_frequency_movement: f32,
+    pub shake_frequency_rotation: f32,
+    pub shake_movement_strength: f32,
+    pub shake_rotation_strength: f32,
+    pub move_stick: Axis,
+    pub look_stick: Axis,
+    pub up_trigger: Axis,
+    pub down_trigger: Axis,
+    pub skip_frames: u32,
+}
+impl Default for Settings {
+    fn default() -> Self {
+        Self {
+            device: Device::Both,
+            movement_speed: 0.03,
+            fast_multiplier: 5.,
+            slow_multiplier: 0.1,
+            up_multiplier: 0.7,
+            rotation_speed: 0.02,
+            mouse_sensitivity: 0.2,
+            invert_y: false,
+            zoom_speed: 0.002,
+            movement_smoothing: 1.,
+            rotation_smoothing: 1.,
+            zoom_smoothing: 1.,
+            shake_frequency_movement: 0.,
+            shake_frequency_rotation: 0.,
+            shake_movement_strength: 0.,
+            shake_rotation_strength: 0.,
+            move_stick: Axis::Left,
+            look_stick: Axis::Right,
+            up_trigger: Axis::Left,
+            down_trigger: Axis::Right,
+            skip_frames: 1,
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+pub enum Key {
+    Char(char),
+    F(u8),
+    Num(u8),
+    NumAdd,
+    NumSubtract,
+    NumMultiply,
+    NumDivide,
+    NumDecimal,
+    Insert,
+    Delete,
+    Home,
+    End,
+    PageUp,
+    PageDown,
+    Up,
+    Down,
+    Left,
+    Right,
+    Space,
+    Pause,
+    ScrollLock,
+}
+
+#[derive(Clone, Copy, Default, PartialEq, Eq, Debug, Serialize, Deserialize)]
+pub struct Modifiers {
+    pub alt: bool,
+    pub ctrl: bool,
+    pub shift: bool,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Serialize, Deserialize)]
+pub enum Chord {
+    Key(Key, Modifiers),
+    Pad(Button, Option<Button>),
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, PartialOrd, Ord)]
+pub enum Slot {
+    One,
+    Two,
+    Three,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+pub enum Action {
+    ToggleCamera,
+    ToggleInput,
+    ToggleLock,
+    ToggleHud,
+    TogglePause,
+    SkipFrames,
+    DecreaseFov,
+    IncreaseFov,
+    ResetFov,
+    MoveLeft,
+    MoveRight,
+    MoveForward,
+    MoveBackward,
+    MoveUp,
+    MoveDown,
+    TurnUp,
+    TurnDown,
+    TurnLeft,
+    TurnRight,
+    TiltLeft,
+    TiltRight,
+    ResetTilt,
+    QuarterRollLeft,
+    QuarterRollRight,
+    Faster,
+    Slower,
+    MovePlayer,
+    AddPath,
+    DeletePath,
+    AddNode,
+    ReplaceNode,
+    InsertBefore,
+    InsertAfter,
+    DeleteNode,
+    FirstNode,
+    LastNode,
+    NextNode,
+    PreviousNode,
+    PlayPause,
+    Stop,
+    ToggleSpeed,
+    DecreaseSpeed,
+    IncreaseSpeed,
+    Earlier,
+    Later,
+    ToggleTimeOverride,
+    Save(Slot),
+    Recall(Slot),
+}
+
+impl Action {
+    fn continuous_camera(self) -> bool {
+        use Action::*;
+        matches!(
+            self,
+            DecreaseFov
+                | IncreaseFov
+                | MoveLeft
+                | MoveRight
+                | MoveForward
+                | MoveBackward
+                | MoveUp
+                | MoveDown
+                | TurnUp
+                | TurnDown
+                | TurnLeft
+                | TurnRight
+                | TiltLeft
+                | TiltRight
+        )
+    }
+    pub fn held(self) -> bool {
+        use Action::*;
+        self.continuous_camera()
+            || matches!(
+                self,
+                Faster | Slower | MovePlayer | Earlier | Later | DecreaseSpeed | IncreaseSpeed
+            )
+    }
+}
+
+/// Sticks are deadzone-corrected, positive right/up. Triggers range from 0 to 1.
+#[derive(Clone, Debug, Default)]
+pub struct Gamepad {
+    pub buttons: BTreeSet<Button>,
+    pub sticks: [Vec2; 2],
+    pub triggers: [f32; 2],
+}
+
+#[derive(Clone, Debug, Default)]
+pub struct Input {
+    pub keys: BTreeSet<Key>,
+    pub modifiers: Modifiers,
+    /// Pixels since the previous tick, positive right/down.
+    pub mouse_delta: Vec2,
+    pub gamepad: Gamepad,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Bindings(pub Vec<(Action, Chord)>);
+
+impl Default for Bindings {
+    fn default() -> Self {
+        use Action::*;
+        use Key::*;
+        let plain = Modifiers::default();
+        let key = |k| Chord::Key(k, plain);
+        let ctrl = |k| {
+            Chord::Key(
+                k,
+                Modifiers {
+                    ctrl: true,
+                    ..plain
+                },
+            )
+        };
+        let alt = |k| Chord::Key(k, Modifiers { alt: true, ..plain });
+        let shift = |k| {
+            Chord::Key(
+                k,
+                Modifiers {
+                    shift: true,
+                    ..plain
+                },
+            )
+        };
+        let pad = |b| Chord::Pad(b, None);
+        let x = |b| Chord::Pad(b, Some(Button::West));
+        Self(vec![
+            (ToggleCamera, key(Insert)),
+            (ToggleInput, key(NumDecimal)),
+            (ToggleLock, key(Home)),
+            (DecreaseFov, key(NumSubtract)),
+            (IncreaseFov, key(NumAdd)),
+            (ResetFov, key(NumMultiply)),
+            (MoveLeft, key(Num(4))),
+            (MoveRight, key(Num(6))),
+            (MoveForward, key(Num(8))),
+            (MoveBackward, key(Num(5))),
+            (MoveUp, key(Num(7))),
+            (MoveDown, key(Num(9))),
+            (TurnUp, key(Up)),
+            (TurnDown, key(Down)),
+            (TurnLeft, key(Left)),
+            (TurnRight, key(Right)),
+            (TiltLeft, key(Num(1))),
+            (TiltRight, key(Num(3))),
+            (ResetTilt, key(Num(2))),
+            (QuarterRollLeft, alt(Num(1))),
+            (QuarterRollRight, alt(Num(3))),
+            (ToggleHud, key(Delete)),
+            (TogglePause, key(Num(0))),
+            (SkipFrames, key(PageDown)),
+            (PlayPause, key(F(7))),
+            (Stop, key(F(8))),
+            (AddPath, key(F(4))),
+            (DeletePath, ctrl(F(4))),
+            (AddNode, key(F(10))),
+            (ReplaceNode, ctrl(F(10))),
+            (InsertBefore, alt(F(10))),
+            (InsertAfter, shift(F(10))),
+            (DeleteNode, ctrl(F(9))),
+            (FirstNode, ctrl(Home)),
+            (LastNode, ctrl(End)),
+            (NextNode, ctrl(PageDown)),
+            (PreviousNode, ctrl(PageUp)),
+            (ToggleSpeed, alt(Char('\\'))),
+            (DecreaseSpeed, alt(Char('['))),
+            (IncreaseSpeed, alt(Char(']'))),
+            (Earlier, key(Char(','))),
+            (Later, key(Char('.'))),
+            (Save(Slot::One), ctrl(F(1))),
+            (Save(Slot::Two), ctrl(F(2))),
+            (Save(Slot::Three), ctrl(F(3))),
+            (Recall(Slot::One), key(F(1))),
+            (Recall(Slot::Two), key(F(2))),
+            (Recall(Slot::Three), key(F(3))),
+            (Faster, pad(Button::North)),
+            (Slower, pad(Button::West)),
+            (DecreaseFov, pad(Button::Up)),
+            (IncreaseFov, pad(Button::Down)),
+            (ResetFov, pad(Button::East)),
+            (TiltLeft, pad(Button::Left)),
+            (TiltRight, pad(Button::Right)),
+            (AddNode, pad(Button::South)),
+            (NextNode, pad(Button::R1)),
+            (PreviousNode, pad(Button::L1)),
+            (PlayPause, pad(Button::Start)),
+            (Stop, pad(Button::Select)),
+            (ToggleSpeed, x(Button::L3)),
+            (DecreaseSpeed, x(Button::L1)),
+            (IncreaseSpeed, x(Button::R1)),
+            (MovePlayer, pad(Button::South)),
+        ])
+    }
+}
+
+pub type Actions = BTreeSet<Action>;
+
+impl Bindings {
+    /// Edges follow the physical key. Releasing Shift before F10 cannot add a second node.
+    pub fn actions(&self, input: &Input, previous: &Input, device: Device) -> Actions {
+        use Action::*;
+        let mut result = Actions::new();
+        for &(action, chord) in &self.0 {
+            let hit = match chord {
+                Chord::Key(key, mut modifiers) => {
+                    if !input.keys.contains(&key)
+                        || (!action.held() && previous.keys.contains(&key))
+                    {
+                        continue;
+                    }
+                    if modifiers != input.modifiers
+                        && self
+                            .0
+                            .iter()
+                            .any(|&(_, other)| other == Chord::Key(key, input.modifiers))
+                    {
+                        continue;
+                    }
+                    if action.continuous_camera() {
+                        if device == Device::Gamepad {
+                            continue;
+                        }
+                        modifiers.ctrl |= input.modifiers.ctrl;
+                        modifiers.alt |= input.modifiers.alt;
+                    } else if matches!(action, Earlier | Later) {
+                        modifiers.alt |= input.modifiers.alt;
+                    }
+                    modifiers == input.modifiers
+                }
+                Chord::Pad(button, modifier) => {
+                    let buttons = &input.gamepad.buttons;
+                    if device == Device::KeyboardMouse
+                        || !buttons.contains(&button)
+                        || (!action.held() && previous.gamepad.buttons.contains(&button))
+                    {
+                        continue;
+                    }
+                    match modifier {
+                        Some(m) => buttons.contains(&m),
+                        None => !self.0.iter().any(|&(_, c)| {
+                            matches!(c, Chord::Pad(b, Some(m)) if b == button && buttons.contains(&m))
+                        }),
+                    }
+                }
+            };
+            if hit {
+                result.insert(action);
+            }
+        }
+        result
+    }
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct Config {
+    pub settings: Settings,
+    pub bindings: Bindings,
+}

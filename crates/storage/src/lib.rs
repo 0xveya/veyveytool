@@ -36,6 +36,8 @@ use std::{
 
 mod acts;
 mod cache;
+mod camera;
+pub use camera::CameraData;
 mod events;
 mod items;
 mod labels;
@@ -85,6 +87,11 @@ const MIGRATIONS: &[(i64, &str, &str)] = &[
         5,
         "name aliases",
         include_str!("../migrations/data/0005_name_aliases.sql"),
+    ),
+    (
+        6,
+        "camera",
+        include_str!("../migrations/data/0006_camera.sql"),
     ),
 ];
 

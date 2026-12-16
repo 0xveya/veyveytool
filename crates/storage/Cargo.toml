@@ -15,6 +15,7 @@ serde_json = "1"
 sqlx = { version = "0.8", default-features = false, features = ["runtime-tokio", "sqlite", "migrate"] }
 tokio = { version = "1", features = ["rt", "rt-multi-thread"] }
 toml = "1"
+veyveytool-camera = { path = "../camera" }
 veyveytool-labels = { path = "../labels" }
 veyveytool-notes = { path = "../notes" }
 

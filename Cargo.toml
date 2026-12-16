@@ -62,6 +62,7 @@ members = [
     "crates/map-macros",
     "crates/hotkeys",
     "crates/controller",
+    "crates/camera",
     "crates/workspaces",
     "crates/formats",
     "crates/unpacker",

@@ -1,0 +1,13 @@
+[package]
+name = "veyveytool-camera"
+version = "0.1.0"
+edition = "2024"
+publish = false
+license = "GPL-3.0-or-later"
+description = "Game-independent free camera, keyframe paths and overlay geometry"
+
+[dependencies]
+anyhow = "1"
+glam = { version = "0.33", features = ["serde"] }
+serde = { version = "1", features = ["derive"] }
+veyveytool-controller = { path = "../controller" }

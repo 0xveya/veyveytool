@@ -1,0 +1,560 @@
+use super::*;
+use Action::*;
+use Key::*;
+use std::f32::consts::FRAC_PI_2;
+
+fn near(a: f32, b: f32) {
+    assert!((a - b).abs() < 0.0001, "{a} != {b}")
+}
+fn frame(x: f32) -> Frame {
+    Frame {
+        pose: Pose {
+            position: Vec3::X * x,
+            ..Pose::default()
+        },
+        time_of_day: None,
+    }
+}
+fn path(xs: &[f32]) -> CameraPath {
+    let mut p = CameraPath::default();
+    for &x in xs {
+        p.add(frame(x));
+    }
+    p
+}
+fn keys(k: Key, m: Modifiers) -> Input {
+    Input {
+        keys: [k].into(),
+        modifiers: m,
+        ..Input::default()
+    }
+}
+const PLAIN: Modifiers = Modifiers {
+    alt: false,
+    ctrl: false,
+    shift: false,
+};
+const CTRL: Modifiers = Modifiers {
+    ctrl: true,
+    ..PLAIN
+};
+const ALT: Modifiers = Modifiers { alt: true, ..PLAIN };
+const SHIFT: Modifiers = Modifiers {
+    shift: true,
+    ..PLAIN
+};
+
+#[test]
+fn chords_fire_once_even_if_modifier_is_released_first() {
+    let bindings = Bindings::default();
+    let actions = |i: &Input, p: &Input| bindings.actions(i, p, Device::Both);
+    for (key, modifiers, action) in [
+        (F(10), CTRL, ReplaceNode),
+        (F(10), ALT, InsertBefore),
+        (F(10), SHIFT, InsertAfter),
+        (F(10), PLAIN, AddNode),
+        (PageDown, CTRL, NextNode),
+        (Home, CTRL, FirstNode),
+        (F(1), CTRL, Save(Slot::One)),
+        (F(2), CTRL, Save(Slot::Two)),
+        (F(3), CTRL, Save(Slot::Three)),
+        (F(1), PLAIN, Recall(Slot::One)),
+        (F(2), PLAIN, Recall(Slot::Two)),
+        (F(3), PLAIN, Recall(Slot::Three)),
+    ] {
+        let held = keys(key, modifiers);
+        assert_eq!(actions(&held, &Input::default()), [action].into());
+        assert!(actions(&held, &held).is_empty());
+        assert!(actions(&keys(key, PLAIN), &held).is_empty());
+    }
+    let held = keys(Num(8), ALT);
+    assert_eq!(actions(&held, &held), [MoveForward].into());
+}
+
+#[test]
+fn pad_chord_suppresses_navigation() {
+    let mut input = Input::default();
+    input.gamepad.buttons.insert(Button::R1);
+    let actions = |i: &Input| Bindings::default().actions(i, &Input::default(), Device::Both);
+    assert_eq!(actions(&input), [NextNode].into());
+    input.gamepad.buttons.insert(Button::West);
+    assert_eq!(actions(&input), [Slower, IncreaseSpeed].into());
+}
+
+#[test]
+fn modifiers_and_gamepad_axes() {
+    let s = Settings::default();
+    for (modifier, scale) in [(PLAIN, 1.), (ALT, 5.), (CTRL, 0.1)] {
+        let mut c = Controller::new(Pose::default());
+        let p = c.update(
+            &keys(Num(8), modifier),
+            &[MoveForward, MoveUp, TurnLeft].into(),
+            &s,
+            1. / 60.,
+        );
+        near(p.position.z, -0.03 * scale);
+        near(p.position.y, 0.021 * scale);
+        near(p.orientation.to_scaled_axis().y, 0.02 * scale.min(1.));
+    }
+    let mut input = Input::default();
+    input.gamepad.sticks[1] = Vec2::X;
+    input.gamepad.triggers[1] = 1.;
+    let s = Settings {
+        move_stick: Axis::Right,
+        look_stick: Axis::Left,
+        up_trigger: Axis::Right,
+        down_trigger: Axis::Left,
+        ..s
+    };
+    let p = Controller::new(Pose::default()).update(&input, &[Faster].into(), &s, 1. / 60.);
+    near(p.position.x, 0.15);
+    near(p.position.y, 0.105);
+    assert_eq!(p.orientation, Quat::IDENTITY);
+}
+
+#[test]
+fn smoothing_integrates_independently_of_frame_rate() {
+    let s = Settings {
+        movement_smoothing: 0.1,
+        rotation_smoothing: 0.2,
+        zoom_smoothing: 0.3,
+        ..Settings::default()
+    };
+    let run = |fps| {
+        let mut c = Controller::new(Pose::default());
+        for i in 0..fps {
+            let actions = if i < fps / 2 {
+                [MoveUp, TurnRight, IncreaseFov].into()
+            } else {
+                Actions::default()
+            };
+            c.update(&Input::default(), &actions, &s, 1. / fps as f32);
+        }
+        c.pose()
+    };
+    let (a, b) = (run(24), run(144));
+    near(a.position.y, b.position.y);
+    near(a.orientation.dot(b.orientation), 1.);
+    near(a.fov, b.fov);
+}
+
+#[test]
+fn lock_mouse_inversion_roll_and_zoom_reset() {
+    let mut c = Controller::new(Pose {
+        fov: 0.75,
+        ..Pose::default()
+    });
+    let s = Settings {
+        invert_y: true,
+        ..Settings::default()
+    };
+    let input = Input {
+        mouse_delta: Vec2::Y * 10.,
+        ..Input::default()
+    };
+    let p = c.update(&input, &[TiltRight, IncreaseFov].into(), &s, 1. / 60.);
+    assert!(p.fov > 0.75);
+    let (_, pitch, roll) = p.orientation.to_euler(glam::EulerRot::YXZ);
+    near(pitch, 0.04);
+    near(roll, -0.02);
+    assert_eq!(c.update(&input, &[ToggleLock, MoveUp].into(), &s, 1.), p);
+    let reset = c.update(&Input::default(), &[ResetTilt, ResetFov].into(), &s, 1.);
+    near(reset.fov, 0.75);
+    near(reset.orientation.to_euler(glam::EulerRot::YXZ).2, 0.);
+}
+
+#[test]
+fn shake_does_not_accumulate() {
+    let s = Settings {
+        shake_frequency_movement: 1.,
+        shake_frequency_rotation: 2.,
+        shake_movement_strength: 0.1,
+        shake_rotation_strength: 0.2,
+        ..Settings::default()
+    };
+    let mut c = Controller::new(Pose::default());
+    let p = c.output(&s, 0.125);
+    assert_ne!(p.position, Vec3::ZERO);
+    assert_ne!(p.orientation, Quat::IDENTITY);
+    assert_eq!(c.pose(), Pose::default());
+    assert_eq!(c.output(&Settings::default(), 0.125), Pose::default());
+}
+
+#[test]
+fn timeline_edits_preserve_selection_and_strict_order() {
+    let mut p = path(&[]);
+    assert_eq!(p.sample(0.), None);
+    assert!(!p.first());
+    p.insert_before(frame(1.));
+    assert_eq!(p.sample(99.), Some(frame(1.).pose));
+    p.insert_before(frame(0.));
+    p.insert_after(frame(0.5));
+    assert_eq!(p.active(), Some(1));
+    assert_eq!(p.node_time(1), Some(0.5));
+    assert!(p.retime(1.).is_err() && p.retime(f32::NAN).is_err());
+    p.retime(0.75).unwrap();
+    assert_eq!(p.sample(0.75), Some(frame(0.5).pose));
+    assert_eq!(p.replace(frame(2.)), Some(frame(0.5)));
+    assert!(p.move_active(2));
+    assert!(p.move_active(0));
+    assert_eq!(
+        p.nodes().iter().map(|n| n.time).collect::<Vec<_>>(),
+        [0., 0.75, 1.]
+    );
+    assert_eq!(
+        p.delete(),
+        Some(Node {
+            frame: frame(2.),
+            ..Node::default()
+        })
+    );
+    near(p.duration(), 0.25);
+    assert!(p.next_node() && !p.next_node() && p.previous_node());
+    p.last();
+    p.delete();
+    p.delete();
+    assert_eq!(p.active(), None);
+}
+
+#[test]
+fn spline_passes_through_knots_and_respects_shape() {
+    let mut p = path(&[0., 1., 2., 3.]);
+    p.select(2);
+    p.replace(Frame {
+        pose: Pose {
+            position: Vec3::Y,
+            ..Pose::default()
+        },
+        time_of_day: None,
+    });
+    let points = p.polyline(8);
+    assert_eq!(points.len(), 25);
+    for (i, n) in p.nodes().iter().enumerate() {
+        assert_eq!(points[i * 8], n.frame.pose.position);
+        assert_eq!(p.sample(n.time), Some(n.frame.pose));
+    }
+    let before = p.sample(1.25);
+    p.shape(1., 1.).unwrap();
+    assert_ne!(before, p.sample(1.25));
+    assert!(p.shape(-1., 0.).is_err());
+    assert_eq!(p.sample(-1.), Some(frame(0.).pose));
+    assert_eq!(p.sample(4.), Some(frame(3.).pose));
+}
+
+#[test]
+fn rotation_crosses_half_turn_without_flips() {
+    let mut p = CameraPath::default();
+    for (angle, sign) in [(160_f32, 1.), (175., -1.), (-175., 1.), (-160., -1.)] {
+        let mut f = frame(0.);
+        f.pose.orientation = Quat::from_rotation_y(angle.to_radians()) * sign;
+        p.add(f);
+    }
+    p.constant_speed = true;
+    let mut prev = p.sample(0.).unwrap().orientation;
+    for i in 1..=300 {
+        let q = p.sample(i as f32 / 100.).unwrap().orientation;
+        assert!(q.is_normalized() && prev.dot(q).abs() > 0.9999);
+        prev = q;
+    }
+    near((p.sample(1.5).unwrap().orientation * Vec3::NEG_Z).z, 1.);
+}
+
+#[test]
+fn clock_wraps_midnight_and_fov_is_smooth() {
+    let mut p = CameraPath::default();
+    for (x, h) in [(0., 23.), (1., 1.)] {
+        let mut f = frame(x);
+        f.time_of_day = Some(h);
+        f.pose.fov = 1. + x;
+        p.add(f);
+    }
+    let mid = p.frame(0.5).unwrap();
+    near(mid.time_of_day.unwrap(), 0.);
+    near(mid.pose.fov, 1.5);
+    assert!(p.sample(0.1).unwrap().fov < 1.1);
+    p.add(frame(2.));
+    assert_eq!(p.frame(1.5).unwrap().time_of_day, None);
+}
+
+#[test]
+fn constant_speed_rebuilds_after_geometry_changes() {
+    let mut p = path(&[0., 1., 10.]);
+    p.constant_speed = true;
+    near(p.node_time(1).unwrap(), 0.2);
+    for i in 0..=20 {
+        let x = p.sample(i as f32 / 10.).unwrap().position.x;
+        assert!((x - i as f32 / 2.).abs() < 0.003, "{x}");
+    }
+    p.replace(frame(2.));
+    near(p.node_time(1).unwrap(), 1.);
+    p.insert_before(frame(1.));
+    assert!(p.sample(1.).unwrap().position.is_finite());
+    p.delete();
+    near(p.node_time(1).unwrap(), 1.);
+}
+
+#[test]
+fn playback_seek_pause_loop_and_finish() {
+    let mut p = path(&[0., 1., 2.]);
+    let mut state = Playback::default();
+    state.speed = 2.;
+    state.play(&p);
+    state.advance(&p, 0.25);
+    near(state.time(), 0.5);
+    state.pause();
+    state.advance(&p, 1.);
+    near(state.time(), 0.5);
+    state.scrub(&p, -2.);
+    near(state.time(), 0.);
+    state.play(&p);
+    state.advance(&p, 4.);
+    assert_eq!(state.state, State::Paused);
+    near(state.time(), 2.);
+    p.looping = true;
+    state.play(&p);
+    state.advance(&p, 2.25);
+    near(state.time(), 0.5);
+    state.stop();
+    assert_eq!(state.state, State::Stopped);
+    state.seek(&p, 5.);
+    near(state.time(), 2.);
+}
+
+#[test]
+fn player_relative_capture_playback_and_overlay_share_basis() {
+    let mut p = CameraPath::new("Follow", Mode::PlayerRelative);
+    let start = Transform {
+        position: Vec3::X,
+        orientation: Quat::from_rotation_y(FRAC_PI_2),
+    };
+    let end = Transform {
+        position: Vec3::Y,
+        orientation: Quat::IDENTITY,
+    };
+    assert!(p.record(frame(0.), None).is_err());
+    p.add(p.record(frame(2.), Some(start)).unwrap());
+    assert_eq!(p.sample_world(0., None), None);
+    let world = p.sample_world(0., Some(end)).unwrap().pose;
+    assert!(world.position.abs_diff_eq(Vec3::Y + Vec3::Z, 0.00001));
+    assert!((world.orientation * Vec3::NEG_Z).abs_diff_eq(Vec3::X, 0.00001));
+    assert!(p.overlay(None, None, 1.).is_empty());
+    let markers = p.overlay(Some(end), Some(0.), 1.);
+    assert!(markers.contains(&Marker::Text {
+        position: world.position,
+        label: "1".into(),
+        style: Style::Active
+    }));
+    assert!(markers.contains(&Marker::Point {
+        position: world.position,
+        style: Style::Playhead
+    }));
+    assert_eq!(
+        markers
+            .iter()
+            .filter(|m| matches!(m, Marker::Line { .. }))
+            .count(),
+        8
+    );
+}
+
+#[test]
+fn projection_respects_aspect_view_and_clip_plane() {
+    let pose = Pose {
+        orientation: Quat::from_rotation_y(FRAC_PI_2),
+        fov: FRAC_PI_2,
+        ..Pose::default()
+    };
+    let screen = |p| project(pose, 2., UVec2::new(200, 100), p);
+    assert!(
+        screen(-Vec3::X)
+            .unwrap()
+            .abs_diff_eq(Vec2::new(100., 50.), 0.001)
+    );
+    assert!(
+        screen(Vec3::new(-1., 1., -2.))
+            .unwrap()
+            .abs_diff_eq(Vec2::new(200., 0.), 0.001)
+    );
+    assert_eq!(screen(Vec3::X), None);
+    assert_eq!(screen(Vec3::ZERO), None);
+}
+
+fn press(tool: &mut CameraTool, b: &mut MockBackend, k: Key, m: Modifiers) -> Vec<Event> {
+    b.input = keys(k, m);
+    let events = tool.tick(b, 0.).unwrap();
+    b.input = Input::default();
+    tool.tick(b, 0.).unwrap();
+    events
+}
+
+#[test]
+fn enable_save_move_recall_and_restore_input() {
+    let mut tool = CameraTool::default();
+    let mut b = MockBackend {
+        game_pose: frame(10.).pose,
+        ..Default::default()
+    };
+    assert_eq!(
+        press(&mut tool, &mut b, Insert, PLAIN),
+        [Event::Camera(true)]
+    );
+    assert!(b.enabled && tool.enabled());
+    assert_eq!(b.pose, b.game_pose);
+    assert_eq!(b.blocked, Some(Device::Both));
+    assert_eq!(
+        press(&mut tool, &mut b, F(1), CTRL),
+        [Event::Saved(Slot::One)]
+    );
+    b.input = keys(Num(6), PLAIN);
+    tool.tick(&mut b, 1.).unwrap();
+    near(b.pose.position.x, 11.8);
+    press(&mut tool, &mut b, F(1), PLAIN);
+    assert_eq!(b.pose, b.game_pose);
+    press(&mut tool, &mut b, NumDecimal, PLAIN);
+    assert_eq!(b.blocked, None);
+    press(&mut tool, &mut b, NumDecimal, PLAIN);
+    press(&mut tool, &mut b, Insert, PLAIN);
+    assert!(!b.enabled && !tool.enabled());
+    assert_eq!(b.blocked, None);
+}
+
+#[test]
+fn game_actions_work_without_free_camera() {
+    let mut tool = CameraTool::default();
+    tool.config.settings.skip_frames = 3;
+    let mut b = MockBackend {
+        time: Some(23.5),
+        ..Default::default()
+    };
+    b.input.keys = [Num(0), Delete, PageDown, Char('.')].into();
+    for _ in 0..2 {
+        tool.tick(&mut b, 0.5).unwrap();
+    }
+    assert!(b.paused && !b.hud);
+    assert_eq!(b.skipped, 3);
+    near(b.time.unwrap(), 0.5);
+    b.input = keys(Char(']'), ALT);
+    tool.tick(&mut b, 0.5).unwrap();
+    near(b.speed, 1.5);
+    press(&mut tool, &mut b, Char('\\'), ALT);
+    assert!(b.speed_enabled);
+    assert!(!b.enabled);
+}
+
+#[test]
+fn record_navigate_play_and_delete() {
+    let mut tool = CameraTool::default();
+    let mut b = MockBackend {
+        time: Some(23.),
+        ..Default::default()
+    };
+    press(&mut tool, &mut b, Insert, PLAIN);
+    press(&mut tool, &mut b, F(4), PLAIN);
+    press(&mut tool, &mut b, F(10), PLAIN);
+    b.input = keys(Num(6), PLAIN);
+    tool.tick(&mut b, 1.).unwrap();
+    b.time = Some(1.);
+    press(&mut tool, &mut b, F(10), PLAIN);
+    assert_eq!(tool.active_path().unwrap().nodes().len(), 2);
+    press(&mut tool, &mut b, Home, CTRL);
+    near(b.pose.position.x, 0.);
+    assert_eq!(b.time, Some(23.));
+    assert!(!tool.controller.locked);
+    press(&mut tool, &mut b, F(7), PLAIN);
+    tool.tick(&mut b, 0.5).unwrap();
+    near(b.pose.position.x, 0.9);
+    near(b.time.unwrap(), 0.);
+    assert!(b.markers.contains(&Marker::Point {
+        position: b.pose.position,
+        style: Style::Playhead
+    }));
+    assert!(b.markers.iter().any(|m| matches!(
+        m,
+        Marker::Line {
+            style: Style::Path,
+            ..
+        }
+    )));
+    press(&mut tool, &mut b, F(7), PLAIN);
+    tool.tick(&mut b, 2.).unwrap();
+    near(b.pose.position.x, 0.9);
+    press(&mut tool, &mut b, F(8), PLAIN);
+    press(&mut tool, &mut b, F(10), SHIFT);
+    assert_eq!(tool.active_path().unwrap().active(), Some(1));
+    press(&mut tool, &mut b, F(9), CTRL);
+    assert_eq!(tool.active_path().unwrap().nodes().len(), 2);
+    assert_eq!(
+        press(&mut tool, &mut b, F(4), CTRL),
+        [Event::PathDeleted("Path 1".into())]
+    );
+    assert!(tool.active_path().is_none() && b.markers.is_empty());
+}
+
+#[test]
+fn relative_playback_waits_for_player_and_resets_on_detach() {
+    let mut tool = CameraTool::default();
+    let mut b = MockBackend::default();
+    let mut p = CameraPath::new("Follow", Mode::PlayerRelative);
+    p.add(frame(0.));
+    p.add(frame(2.));
+    tool.add_path(p);
+    tool.set_enabled(&mut b, true).unwrap();
+    b.input = keys(F(7), PLAIN);
+    assert!(tool.tick(&mut b, 0.5).is_err());
+    near(tool.playback.time(), 0.);
+    b.player = Some(Transform {
+        position: Vec3::Y,
+        ..Default::default()
+    });
+    tool.tick(&mut b, 0.5).unwrap();
+    assert_eq!(b.pose.position, Vec3::X + Vec3::Y);
+    b.attached = false;
+    assert_eq!(tool.tick(&mut b, 0.).unwrap(), [Event::Detached]);
+    assert_eq!(tool.playback.state, State::Stopped);
+    assert!(!tool.enabled());
+}
+
+#[test]
+fn constant_speed_preserves_stationary_zoom_and_retimes_it() {
+    let mut p = path(&[0., 1., 1., 4.]);
+    p.constant_speed = true;
+    p.select(2);
+    let mut zoom = frame(1.);
+    zoom.pose.fov = 0.5;
+    p.replace(zoom);
+    near(p.node_time(1).unwrap(), 0.5);
+    near(p.node_time(2).unwrap(), 1.5);
+    let mid = p.sample(1.).unwrap();
+    near(mid.position.x, 1.);
+    near(mid.fov, (Pose::default().fov + 0.5) * 0.5);
+    p.retime(1.5).unwrap();
+    near(p.node_time(2).unwrap() - p.node_time(1).unwrap(), 0.5);
+}
+
+#[test]
+fn custom_chord_overrides_movement_modifier() {
+    let mut bindings = Bindings::default();
+    bindings
+        .0
+        .push((ToggleTimeOverride, Chord::Key(Num(8), CTRL)));
+    let input = keys(Num(8), CTRL);
+    assert_eq!(
+        bindings.actions(&input, &Input::default(), Device::Both),
+        [ToggleTimeOverride].into()
+    );
+    assert!(bindings.actions(&input, &input, Device::Both).is_empty());
+}
+
+#[test]
+fn quarter_roll_is_edge_triggered() {
+    let mut tool = CameraTool::default();
+    let mut b = MockBackend::default();
+    tool.set_enabled(&mut b, true).unwrap();
+    b.input = keys(Num(1), ALT);
+    for _ in 0..3 {
+        tool.tick(&mut b, 1. / 60.).unwrap();
+    }
+    near((b.pose.orientation * Vec3::X).y, 1.);
+    press(&mut tool, &mut b, Num(2), PLAIN);
+    near(b.pose.orientation.dot(Quat::IDENTITY), 1.);
+}
