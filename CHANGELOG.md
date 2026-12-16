@@ -4,9 +4,12 @@ What changed, newest first. veyveytool uses [ZeroVer](https://0ver.org):
 versions stay `0.MINOR.PATCH`. Settings → Updates lists the individual commits
 since your build.
 
-## Unreleased
+## 0.3.0 — 2026-12-16
 
 ### Added
+- Elden Ring’s **Camera** tab lets you frame shots with a controller, adjust
+  lighting, save camera spots and play back keyframed paths in the world or
+  relative to your character.
 - veyveytool can now draw inside the game (lines, shapes, markers and text
   in the world and on screen) through a small overlay it loads into the
   game. `veyveytool agent overlay <game> test` shows a test pattern.
@@ -17,9 +20,6 @@ since your build.
 ## 0.2.34 — 2026-12-16
 
 ### Added
-- Elden Ring’s **Camera** tab lets you frame shots with a controller, adjust
-  lighting, save camera spots and play back keyframed paths in the world or
-  relative to your character.
 - Turn on **Auto-update and restart** in Settings → Updates to install updates
   in the background using your selected Source or Binary mode. The app checks
   when you turn it on, at startup, and hourly, then saves before restarting.
