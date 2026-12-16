@@ -1,7 +1,11 @@
 # Map data
 
-The data behind the desktop's Map tab. The serialized contracts are in
-`crates/core/src/maps.rs`; `catalog.json` lists generated packs and hashes.
+The offline Map tab uses `tables/<game>/`. The `schematic!` macro compiles
+source metadata, layers, geometry, places and routes into typed rows. The
+first visit builds a `MapPack` and resolves the remaining destination aliases.
+The 3D viewer reads native placements and geometry from the game installation.
+Game files lack the hand-drawn layouts and route links used by the offline tab.
+
 Category icons, filters, manual marks, goals, notes per map instance and
 attachment-scoped automatic observation are implemented; marks and notes are
 stored in `data.sqlite`. Each note remembers its place's name, so when a pack
@@ -69,7 +73,15 @@ the separate [SoulsFormats](https://github.com/JKAnderson/SoulsFormats) reader.
 
 ## Regeneration
 
-From the repository root, using the recorded snapshots only:
+Run this from the repository root to regenerate the TSVs from the recorded
+DS Map snapshots. Commit the tables with their inputs. The JSON exports
+(`packs/`, `catalog.json` and `destinations.json`) and extracted `sources/native/`
+are local outputs. A fresh checkout builds without any of them.
+
+Empty fields represent missing values. Point arrays and route requirements
+use JSON array syntax within a single TSV field. Geometry follows layer order.
+A route endpoint without an XYZ offset names a place. With an offset it names
+the area containing that point.
 
 ```nu
 mise run maps:gather

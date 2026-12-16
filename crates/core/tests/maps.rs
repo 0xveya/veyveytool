@@ -3,10 +3,8 @@ use veyveytool_core::maps::{GameEdition, spatial::*, warp::*};
 
 #[test]
 fn real_map_aliases_share_annotation_and_observation_identity() {
-    use veyveytool_core::maps::{AnnotationTarget, MapPack};
-    let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("../../data/maps/packs/dsmap-bloodborne.json");
-    let pack: MapPack = serde_json::from_slice(&std::fs::read(path).unwrap()).unwrap();
+    use veyveytool_core::maps::{AnnotationTarget, library};
+    let pack = library::schematic(GameEdition::Bloodborne).unwrap();
     let place = pack
         .places
         .iter()

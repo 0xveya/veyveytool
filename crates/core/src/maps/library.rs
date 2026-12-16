@@ -4,23 +4,7 @@ use super::{GameEdition, MapPack, warp::WarpTarget};
 use anyhow::{Context, Result};
 use std::sync::OnceLock;
 
-fn source(game: GameEdition) -> &'static str {
-    match game {
-        GameEdition::DarkSoulsRemastered => {
-            include_str!("../../../../data/maps/packs/dsmap-ds1.json")
-        }
-        GameEdition::DarkSouls2Scholar => {
-            include_str!("../../../../data/maps/packs/dsmap-ds2.json")
-        }
-        GameEdition::DarkSouls3 => include_str!("../../../../data/maps/packs/dsmap-ds3.json"),
-        GameEdition::Bloodborne => {
-            include_str!("../../../../data/maps/packs/dsmap-bloodborne.json")
-        }
-        GameEdition::EldenRing => {
-            include_str!("../../../../data/maps/packs/dsmap-elden-ring.json")
-        }
-    }
-}
+mod tables;
 
 /// DS Map place → Gubtool DS1 warp location `(area, name)`. The generator
 /// links only unique exact names; DSR's backend uses short labels such as
@@ -140,7 +124,7 @@ fn link_by_name(game: GameEdition, pack: &mut MapPack) {
 }
 
 fn load(game: GameEdition) -> Result<MapPack> {
-    let mut pack: MapPack = serde_json::from_str(source(game)).context("Parse bundled map")?;
+    let mut pack = tables::pack(game)?;
     if game == GameEdition::DarkSoulsRemastered {
         for (place_id, area, name) in DS1_ALIASES {
             let destination = super::warp::ds1_destination_id(area, name)
@@ -161,7 +145,7 @@ fn load(game: GameEdition) -> Result<MapPack> {
     Ok(pack)
 }
 
-/// The schematic map for `game`, parsed and validated once.
+/// The schematic map for `game`, built and validated once.
 pub fn schematic(game: GameEdition) -> Result<&'static MapPack> {
     static PACKS: [OnceLock<Result<MapPack, String>>; 5] = [const { OnceLock::new() }; 5];
     let index = GameEdition::ALL

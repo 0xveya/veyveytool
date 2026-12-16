@@ -1,4 +1,6 @@
 //! Regenerate map packs from recorded browser data and optional local game files.
+#[path = "gather_maps/tables.rs"]
+mod tables;
 use anyhow::{Context, Result, bail, ensure};
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
 use std::{
@@ -670,7 +672,9 @@ fn main() -> Result<()> {
             .file_stem()
             .and_then(|s| s.to_str())
             .context("Invalid snapshot name")?;
-        packs.push(source_pack(id, read(&snapshot)?, &hash)?);
+        let pack = source_pack(id, read(&snapshot)?, &hash)?;
+        tables::write_tables(&root, id, &pack)?;
+        packs.push(pack);
     }
     let native = root.join("sources/native");
     if native.exists() {

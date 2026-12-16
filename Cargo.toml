@@ -59,6 +59,7 @@ windows-sys = { version = "0.61", features = ["Win32_System_Console"] }
 [workspace]
 members = [
     "crates/core",
+    "crates/map-macros",
     "crates/hotkeys",
     "crates/controller",
     "crates/workspaces",

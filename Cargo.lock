@@ -8500,6 +8500,7 @@ dependencies = [
  "veyveytool-controller",
  "veyveytool-hotkeys",
  "veyveytool-ipc",
+ "veyveytool-map-macros",
  "veyveytool-storage",
  "veyveytool-workspaces",
  "windows-sys 0.61.2",
@@ -8653,6 +8654,16 @@ dependencies = [
  "serde",
  "veyveytool-arena",
  "veyveytool-formats",
+]
+
+[[package]]
+name = "veyveytool-map-macros"
+version = "0.1.0"
+dependencies = [
+ "proc-macro2",
+ "quote",
+ "serde_json",
+ "syn 2.0.119",
 ]
 
 [[package]]

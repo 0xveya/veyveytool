@@ -1,0 +1,59 @@
+area	floor	center	name
+hunters-dream		[-272.0,200.0,-184.0]	Hunter's Dream
+central-yharnam		[0.0,20.0,0.0]	Central Yharnam
+central-yharnam	cy-canal		Canal & boar tunnel
+central-yharnam	cy-streets		Clinic, hunt & tomb
+central-yharnam	cy-bridge		Dark house & Great Bridge
+cathedral-ward		[207.2,30.0,-1.6]	Cathedral Ward
+cathedral-ward	cw-lower		Lower Cathedral Ward
+cathedral-ward	cw-ward		Oedon Chapel & the ward
+cathedral-ward	cw-grand-cathedral		Grand Cathedral
+upper-cathedral-ward		[273.6,65.0,-89.60000000000001]	Upper Cathedral Ward
+upper-cathedral-ward	ucw-altar		Lower altar cavern
+upper-cathedral-ward	ucw-orphanage		Orphanage & garden
+upper-cathedral-ward	ucw-balcony		Balcony & broken window
+old-yharnam		[83.2,-20.0,158.4]	Old Yharnam
+old-yharnam	oy-lower		Lower streets & boss approaches
+old-yharnam	oy-hall		Machine-gun terrace & ritual hall
+old-yharnam	oy-upper		Entrance roofs & tower top
+hemwick-charnel-lane		[192.8,44.0,-476.8]	Hemwick Charnel Lane
+hemwick-charnel-lane	hemwick-village		Village square & crossing
+hemwick-charnel-lane	hemwick-cliffs		Cliffs, stables & witch house
+forsaken-castle-cainhurst		[352.0,120.0,-480.0]	Forsaken Castle Cainhurst
+forsaken-castle-cainhurst	cainhurst-grounds		Snowy grounds & entrance hall
+forsaken-castle-cainhurst	cainhurst-library		Library & exterior ledges
+forsaken-castle-cainhurst	cainhurst-roofs		Rooftops & hidden chamber
+forbidden-woods		[43.2,-27.0,-268.8]	Forbidden Woods
+forbidden-woods	woods-depths		Snake woods & grave
+forbidden-woods	woods-village		Village, windmills & clinic branch
+byrgenwerth		[-92.8,-82.0,-400.8]	Byrgenwerth
+byrgenwerth	byr-lake		Moonside Lake
+byrgenwerth	byr-college		College & terrace
+byrgenwerth	byr-upper		Upper study
+yahargul-unseen-village		[249.6,-11.0,359.20000000000005]	Yahar'gul, Unseen Village
+yahargul-unseen-village	yg-prison		Prison & lower street
+yahargul-unseen-village	yg-chapel		Chapel & key detour
+yahargul-unseen-village	yg-upper		Blood Moon arrival & laser stairs
+lecture-building		[608.0,200.0,-16.0]	Lecture Building
+lecture-building	lb-1f		Lecture Building
+lecture-building	lb-2f		Lecture Building 2nd Floor
+nightmare-frontier		[608.0,180.0,176.0]	Nightmare Frontier
+nightmare-frontier	nf-swamp		Poison swamp & lower caves
+nightmare-frontier	nf-cliffs		Cliffs, tombstones & boss route
+nightmare-of-mensis		[560.0,260.0,-128.0]	Nightmare of Mensis
+nightmare-of-mensis	mensis-base		Mergo's Loft: Base
+nightmare-of-mensis	mensis-middle		Mergo's Loft: Middle
+nightmare-of-mensis	mensis-lunarium		Wet Nurse's Lunarium
+hunters-nightmare		[-160.0,160.0,256.0]	Hunter's Nightmare
+hunters-nightmare	hn-river		Blood river & cells
+hunters-nightmare	hn-streets		Hunter streets & church
+hunters-nightmare	hn-cathedral		Grand Cathedral branch
+research-hall		[-336.0,200.0,208.0]	Research Hall
+research-hall	rh-ground		Pool & lower wards
+research-hall	rh-wards		Patient balconies & garden door
+research-hall	rh-rafters		Rafters & stair mechanism
+research-hall	rh-clocktower		Astral Clocktower
+fishing-hamlet		[-448.0,140.0,304.0]	Fishing Hamlet
+fishing-hamlet	fh-caves		Lower caves, well bottom & coast
+fishing-hamlet	fh-hut		Lighthouse & flooded roofs
+fishing-hamlet	fh-village		Village plaza & well mouth
