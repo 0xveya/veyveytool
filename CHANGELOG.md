@@ -16,6 +16,8 @@ since your build.
 - The Elden Ring camera shows your keyframes, what each one frames and the
   path between them right in the game, and takes its keyboard and mouse
   controls from the game window.
+- Camera keyframes record the active game speed override and smoothly
+  interpolate it during playback.
 
 ## 0.2.34 — 2026-12-16
 

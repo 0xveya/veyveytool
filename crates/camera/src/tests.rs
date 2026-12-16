@@ -13,6 +13,7 @@ fn frame(x: f32) -> Frame {
             ..Pose::default()
         },
         time_of_day: None,
+        game_speed: None,
     }
 }
 fn path(xs: &[f32]) -> CameraPath {
@@ -226,6 +227,7 @@ fn spline_passes_through_knots_and_respects_shape() {
             ..Pose::default()
         },
         time_of_day: None,
+        game_speed: None,
     });
     let points = p.polyline(8);
     assert_eq!(points.len(), 25);
@@ -557,4 +559,47 @@ fn quarter_roll_is_edge_triggered() {
     near((b.pose.orientation * Vec3::X).y, 1.);
     press(&mut tool, &mut b, Num(2), PLAIN);
     near(b.pose.orientation.dot(Quat::IDENTITY), 1.);
+}
+
+#[test]
+fn game_speed_records_interpolates_and_applies_on_playback() {
+    let mut tool = CameraTool::default();
+    let mut b = MockBackend {
+        speed: 0.25,
+        ..Default::default()
+    };
+    // Speed override is off initially: keyframe should not capture speed.
+    press(&mut tool, &mut b, Insert, PLAIN);
+    press(&mut tool, &mut b, F(10), PLAIN);
+    assert_eq!(tool.active_path().unwrap().nodes()[0].frame.game_speed, None);
+
+    // Enable speed override and replace node 0, then add node 1 at 1.25x and node 2 with speed off.
+    b.speed_enabled = true;
+    press(&mut tool, &mut b, F(10), CTRL);
+    assert_eq!(
+        tool.active_path().unwrap().nodes()[0].frame.game_speed,
+        Some(0.25)
+    );
+    b.speed = 1.25;
+    press(&mut tool, &mut b, F(10), PLAIN);
+    b.speed_enabled = false;
+    press(&mut tool, &mut b, F(10), PLAIN);
+    let p = tool.active_path().unwrap();
+    assert_eq!(p.nodes()[1].frame.game_speed, Some(1.25));
+    assert_eq!(p.nodes()[2].frame.game_speed, None);
+
+    // Smooth interpolation between nodes 0 and 1; None between nodes 1 and 2.
+    near(p.frame(0.5).unwrap().game_speed.unwrap(), 0.75);
+    assert!(p.frame(0.1).unwrap().game_speed.unwrap() < 0.35);
+    assert_eq!(p.frame(1.5).unwrap().game_speed, None);
+
+    // Navigating to node 0 applies its recorded speed.
+    b.speed = 2.0;
+    press(&mut tool, &mut b, Home, CTRL);
+    near(b.speed, 0.25);
+
+    // Playback interpolates and applies game speed.
+    press(&mut tool, &mut b, F(7), PLAIN);
+    tool.tick(&mut b, 0.5).unwrap();
+    near(b.speed, 0.75);
 }

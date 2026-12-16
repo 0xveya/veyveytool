@@ -137,6 +137,7 @@ mod tests {
         path.add(Frame {
             pose,
             time_of_day: Some(23.),
+            game_speed: Some(0.5),
         });
         path.retime(7.)?;
         path.shape(0.1, 0.2)?;
@@ -201,6 +202,39 @@ mod tests {
         let data = other.camera("er")?;
         assert!(data.slots.is_empty() && data.paths.is_empty());
         assert_eq!(data.poses, BTreeMap::from([("2".into(), pose)]));
+        Ok(())
+    }
+
+    #[test]
+    fn camera_path_without_game_speed_loads_with_default_none() -> Result<()> {
+        let dir = tempfile::tempdir()?;
+        let db = Storage::open(dir.path(), None)?;
+        let legacy_json = r#"{
+            "name": "legacy",
+            "mode": "World",
+            "looping": false,
+            "constant_speed": false,
+            "nodes": [{
+                "time": 0.0,
+                "frame": {
+                    "pose": {
+                        "position": [1.0, 2.0, 3.0],
+                        "orientation": [0.0, 0.0, 0.0, 1.0],
+                        "fov": 1.0
+                    },
+                    "time_of_day": 14.5
+                },
+                "tension": 0.0,
+                "ease": 0.0
+            }],
+            "active": 0
+        }"#;
+        db.camera_row("er", "path", "legacy", Some(legacy_json.into()))?;
+        let loaded = db.camera("er")?;
+        assert_eq!(loaded.paths.len(), 1);
+        let node = &loaded.paths[0].nodes()[0];
+        assert_eq!(node.frame.time_of_day, Some(14.5));
+        assert_eq!(node.frame.game_speed, None);
         Ok(())
     }
 }

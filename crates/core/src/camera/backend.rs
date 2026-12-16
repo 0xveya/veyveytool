@@ -218,6 +218,9 @@ impl CameraBackend for Backend {
     fn speed(&self) -> Result<f32> {
         Ok(self.controls.speed)
     }
+    fn speed_enabled(&self) -> Result<bool> {
+        Ok(self.controls.speed_enabled)
+    }
     fn set_speed(&mut self, speed: f32) -> Result<()> {
         ensure!(speed.is_finite(), "Invalid game speed");
         let speed = speed.clamp(0.01, 5.);

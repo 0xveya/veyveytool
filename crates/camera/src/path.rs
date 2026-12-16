@@ -13,7 +13,10 @@ pub enum Mode {
 #[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct Frame {
     pub pose: Pose,
+    #[serde(default)]
     pub time_of_day: Option<f32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub game_speed: Option<f32>,
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, Deserialize)]
@@ -376,7 +379,15 @@ impl CameraPath {
             }
             _ => None,
         };
-        Some(Frame { pose, time_of_day })
+        let game_speed = match (a.frame.game_speed, b.frame.game_speed) {
+            (Some(x), Some(y)) => Some(x + (y - x) * s),
+            _ => None,
+        };
+        Some(Frame {
+            pose,
+            time_of_day,
+            game_speed,
+        })
     }
     pub fn sample_world(&self, time: f32, player: Option<Transform>) -> Option<Frame> {
         let mut frame = self.frame(time)?;

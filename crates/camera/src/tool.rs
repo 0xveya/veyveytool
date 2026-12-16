@@ -208,6 +208,9 @@ impl CameraTool {
             if let Some(hours) = frame.time_of_day {
                 b.set_time_of_day(hours)?;
             }
+            if let Some(speed) = frame.game_speed {
+                b.set_speed(speed)?;
+            }
             self.controller.output(&self.config.settings, dt)
         } else {
             let pose = self
@@ -298,6 +301,7 @@ impl CameraTool {
                 let frame = Frame {
                     pose: self.controller.pose(),
                     time_of_day: b.time_of_day()?,
+                    game_speed: b.speed_enabled()?.then(|| b.speed()).transpose()?,
                 };
                 let Some(path) = self.active_path_mut() else {
                     return Ok(());
@@ -337,6 +341,9 @@ impl CameraTool {
                     self.controller.set_pose(basis.apply(frame.pose));
                     if let Some(hours) = frame.time_of_day {
                         b.set_time_of_day(hours)?;
+                    }
+                    if let Some(speed) = frame.game_speed {
+                        b.set_speed(speed)?;
                     }
                 }
                 events.push(Event::PathChanged);

@@ -26,6 +26,8 @@ pub trait CameraBackend {
     fn skip_frames(&mut self, count: u32) -> Result<()>;
     /// Configured multiplier, including while the override is disabled.
     fn speed(&self) -> Result<f32>;
+    /// Whether the game speed override is currently enabled.
+    fn speed_enabled(&self) -> Result<bool>;
     fn set_speed(&mut self, speed: f32) -> Result<()>;
     fn toggle_speed(&mut self) -> Result<bool>;
     fn toggle_hud(&mut self) -> Result<bool>;
@@ -131,6 +133,9 @@ impl CameraBackend for MockBackend {
     }
     fn speed(&self) -> Result<f32> {
         Ok(self.speed)
+    }
+    fn speed_enabled(&self) -> Result<bool> {
+        Ok(self.speed_enabled)
     }
     fn set_speed(&mut self, speed: f32) -> Result<()> {
         self.speed = speed;

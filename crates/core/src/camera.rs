@@ -308,6 +308,9 @@ impl Session {
                 if let Some(hour) = frame.time_of_day {
                     b.set_time_of_day(hour)?;
                 }
+                if let Some(speed) = frame.game_speed {
+                    b.set_speed(speed)?;
+                }
             }
             Retime(time) => self.path()?.retime(time)?,
             Shape(t, e) => self.path()?.shape(t, e)?,
@@ -516,5 +519,27 @@ mod tests {
                 assert!(guard.stopped && guard.backend.blocked.is_none());
                 Ok(())
             })
+    }
+
+    #[test]
+    fn session_records_and_plays_per_keyframe_game_speed() -> Result<()> {
+        let mut s = Session::new(CameraData::default(), true);
+        s.apply(Enable(true))?;
+        s.apply(Speed(0.25))?;
+        s.apply(Edit(Action::AddNode))?;
+        s.apply(Speed(0.75))?;
+        s.apply(Edit(Action::AddNode))?;
+        let path = s.snapshot().path.unwrap();
+        assert_eq!(path.nodes()[0].frame.game_speed, Some(0.25));
+        assert_eq!(path.nodes()[1].frame.game_speed, Some(0.75));
+        s.apply(SelectNode(0))?;
+        assert!((s.snapshot().controls.speed - 0.25).abs() < 0.001);
+        s.apply(Seek(0.5))?;
+        s.tick(Input::default(), 0.01)?;
+        assert!((s.snapshot().controls.speed - 0.5).abs() < 0.001);
+        assert!(s.snapshot().controls.speed_enabled);
+        s.apply(Enable(false))?;
+        assert!(!s.snapshot().controls.speed_enabled);
+        Ok(())
     }
 }
