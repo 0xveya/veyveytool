@@ -1,0 +1,6 @@
+developer_instructions = """
+For changes you help write, end the jj description or Git commit message with
+a blank line and exactly one Co-authored-by: Codex <noreply@openai.com> trailer.
+Keep the configured author and any other contributors. Include the AI-Model
+trailers required by AGENTS.md for yourself and contributing subagents.
+"""
