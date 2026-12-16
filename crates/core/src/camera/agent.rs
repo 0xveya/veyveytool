@@ -1,0 +1,169 @@
+//! `veyveytool agent camera er …`: drive the camera tool from the command
+//! line and report what the game shows.
+use super::*;
+use anyhow::bail;
+use serde_json::{Value, json};
+
+fn game(v: Vec3) -> [f32; 3] {
+    [v.x, v.y, -v.z]
+}
+
+fn number(word: Option<&str>, what: &str) -> Result<f32> {
+    let value: f32 = word
+        .with_context(|| format!("needs {what}"))?
+        .parse()
+        .with_context(|| format!("{what} must be a number"))?;
+    ensure!(value.is_finite(), "{what} must be finite");
+    Ok(value)
+}
+
+fn pose_json(pose: Pose) -> Value {
+    json!({
+        "position": game(pose.position),
+        "forward": game(pose.orientation * Vec3::NEG_Z),
+        "fov": pose.fov.to_degrees(),
+    })
+}
+
+impl Session {
+    fn state_json(&mut self) -> Value {
+        let view = self.snapshot();
+        let live = self.backend.pose().ok().map(pose_json);
+        let player = self.backend.player().ok().flatten().map(|t| {
+            json!({
+                "position": game(t.position),
+                "forward": game(t.orientation * Vec3::NEG_Z),
+            })
+        });
+        let c = view.controls;
+        json!({
+            "enabled": view.enabled,
+            "pose": pose_json(view.pose),
+            "game_camera": live,
+            "player": player,
+            "controls": {
+                "paused": c.paused, "hud": c.hud, "invisible": c.invisible,
+                "speed": c.speed_enabled.then_some(c.speed), "sun": c.sun, "clock": c.clock,
+            },
+            "spots": view.spots,
+            "paths": view.paths,
+            "path": view.path.as_ref().map(|p| json!({
+                "name": p.name,
+                "nodes": p.nodes().len(),
+                "active": p.active(),
+                "duration": p.duration(),
+                "mode": format!("{:?}", p.mode()),
+                "looping": p.looping,
+            })),
+            "playback": {
+                "state": format!("{:?}", view.playback.state),
+                "time": view.playback.time(),
+            },
+            "markers": view.markers.len(),
+            "overlay": self.backend.overlay_status(),
+            "error": self.error.clone(),
+        })
+    }
+
+    fn nudge(&mut self, change: impl FnOnce(&mut Pose)) -> Result<()> {
+        ensure!(self.tool.enabled(), "Enable the camera first");
+        self.tool.playback.stop();
+        let mut pose = self.tool.controller.pose();
+        change(&mut pose);
+        self.tool.controller.set_pose(pose);
+        Ok(())
+    }
+
+    /// One agent step; always answers with the state afterwards.
+    pub(crate) fn agent(&mut self, args: &str) -> Result<Value> {
+        use Command::*;
+        let words: Vec<&str> = args.split_whitespace().collect();
+        let arg = |i: usize| words.get(i).copied();
+        let action = arg(0).unwrap_or("state");
+        match action {
+            "state" => {}
+            "on" | "off" => self.apply(Enable(action == "on"))?,
+            "pause" => self.apply(Pause)?,
+            "step" => self.apply(Advance)?,
+            "hud" => self.apply(Hud)?,
+            "invisible" => self.apply(Invisible)?,
+            "speed" if arg(1) == Some("off") => {
+                if self.backend.controls.speed_enabled {
+                    self.apply(ToggleSpeed)?;
+                }
+            }
+            "speed" => self.apply(Speed(number(arg(1), "a speed")?))?,
+            "sun" if arg(1) == Some("off") => {
+                if self.backend.controls.sun.is_some() {
+                    self.apply(ToggleSun)?;
+                }
+            }
+            "sun" => self.apply(Sun(number(arg(1), "an hour")?))?,
+            "clock" => {
+                let (h, m) = arg(1)
+                    .and_then(|t| t.split_once(':'))
+                    .context("clock HH:MM")?;
+                self.apply(Clock(h.parse()?, m.parse()?))?;
+            }
+            "fov" => self.apply(Fov(number(arg(1), "degrees")?))?,
+            "move" => {
+                let local = Vec3::new(
+                    number(arg(1), "right")?,
+                    number(arg(2), "up")?,
+                    -number(arg(3), "forward")?,
+                );
+                self.nudge(|p| p.position += p.orientation * local)?;
+            }
+            "turn" => {
+                let yaw = number(arg(1), "yaw degrees")?.to_radians();
+                let pitch = number(arg(2).or(Some("0")), "pitch degrees")?.to_radians();
+                self.nudge(|p| {
+                    p.orientation = (Quat::from_rotation_y(-yaw)
+                        * p.orientation
+                        * Quat::from_rotation_x(pitch))
+                    .normalize();
+                })?;
+            }
+            "new-path" => self.apply(Edit(Action::AddPath))?,
+            "delete-path" => self.apply(Edit(Action::DeletePath))?,
+            "select-path" => self.apply(SelectPath(words[1..].join(" ")))?,
+            "node" => self.apply(Edit(Action::AddNode))?,
+            "replace-node" => self.apply(Edit(Action::ReplaceNode))?,
+            "delete-node" => self.apply(Edit(Action::DeleteNode))?,
+            "select-node" => {
+                let n: usize = arg(1).context("select-node N")?.parse()?;
+                ensure!(n >= 1, "Nodes count from 1");
+                self.apply(SelectNode(n - 1))?;
+            }
+            "play" => {
+                if self.tool.playback.state != State::Playing {
+                    self.apply(Edit(Action::PlayPause))?;
+                }
+            }
+            "pause-path" => {
+                if self.tool.playback.state == State::Playing {
+                    self.apply(Edit(Action::PlayPause))?;
+                }
+            }
+            "stop" => self.apply(Edit(Action::Stop))?,
+            "seek" => self.apply(Seek(number(arg(1), "seconds")?))?,
+            "duration" => self.apply(Duration(number(arg(1), "seconds")?))?,
+            "loop" => self.apply(Loop)?,
+            "mode" => self.apply(Mode(match arg(1) {
+                Some("world") => veyveytool_camera::Mode::World,
+                Some("player") => veyveytool_camera::Mode::PlayerRelative,
+                _ => bail!("mode world|player"),
+            }))?,
+            "save" => self.apply(Save(words[1..].join(" ")))?,
+            "recall" => self.apply(Recall(words[1..].join(" ")))?,
+            "delete-spot" => self.apply(DeleteSpot(words[1..].join(" ")))?,
+            other => bail!(
+                "camera {other}: use state, on, off, pause, step, hud, invisible, speed, sun, \
+                 clock, fov, move, turn, new-path, delete-path, select-path, node, replace-node, \
+                 delete-node, select-node, play, pause-path, stop, seek, duration, loop, mode, \
+                 save, recall or delete-spot"
+            ),
+        }
+        Ok(self.state_json())
+    }
+}

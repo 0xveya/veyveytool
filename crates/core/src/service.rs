@@ -362,8 +362,29 @@ impl State {
             }
             self.stop_camera().await?;
         }
+        let camera_agent = matches!(
+            &request,
+            Request::External { command, .. } if command.name == "@camera"
+        );
+        if camera_agent && self.camera.is_none() {
+            ensure!(
+                self.game == Game::EldenRing && self.snapshot.connection.is_some(),
+                "Attach to Elden Ring first"
+            );
+            self.camera = Some(crate::camera::Worker::start(false)?);
+        }
         let mut guard = self.camera_guard().await;
         match request {
+            Request::External { command, reply, .. } if camera_agent => {
+                let result = guard
+                    .as_mut()
+                    .context("Attach to Elden Ring first")
+                    .and_then(|camera| camera.agent(command.value.as_deref().unwrap_or("state")))
+                    .map(|value| value.to_string())
+                    .map_err(|error| format!("{error:#}"));
+                let _ = reply.send(result.clone());
+                result.map_err(anyhow::Error::msg)
+            }
             Request::Camera(command) => {
                 guard
                     .as_mut()

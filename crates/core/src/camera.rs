@@ -1,6 +1,9 @@
 //! Elden Ring photo mode. The game worker owns the session and database;
 //! its frame thread only handles real-time input and playback.
+mod agent;
 mod backend;
+#[cfg(feature = "overlay")]
+mod overlay;
 
 use anyhow::{Context, Result, ensure};
 use backend::Backend;
@@ -16,8 +19,8 @@ use veyveytool_storage::{CameraData, Storage};
 const GAME: &str = "elden-ring";
 const FRAME: Duration = Duration::from_nanos(1_000_000_000 / 180);
 
-/// TODO: consume the overlay's VK bitmap, mouse delta and XInput here and
-/// apply the requested device mask there. Gilrs alone cannot suppress input.
+/// Gamepad input read outside the game. Keyboard and mouse come from the
+/// in-game overlay (see `overlay.rs`), which also blocks them.
 pub trait InputSource {
     fn sample(&mut self, block: Option<Device>) -> Result<Input>;
 }
@@ -328,7 +331,8 @@ impl Session {
         Ok(())
     }
 
-    fn tick(&mut self, input: Input, dt: f32) -> Result<()> {
+    fn tick(&mut self, mut input: Input, dt: f32) -> Result<()> {
+        self.backend.sample(&mut input);
         self.backend.step()?;
         self.backend.input = input;
         let events = self.tool.tick(&mut self.backend, dt)?;

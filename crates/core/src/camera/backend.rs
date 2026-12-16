@@ -1,4 +1,4 @@
-//! Elden Ring uses map-local +Z forward. Mirror world Z (including player
+//! Elden Ring uses +Z forward. Mirror world Z (including player
 //! coordinates), then negate the look column since the lens looks down -Z.
 use super::*;
 use gubtool_bindings::{
@@ -53,6 +53,8 @@ pub(super) struct Backend {
     original_flags: Option<(bool, bool)>,
     repause: Option<Instant>,
     aspect: f32,
+    #[cfg(feature = "overlay")]
+    pub overlay: Option<super::overlay::GameOverlay>,
 }
 
 impl Backend {
@@ -67,6 +69,8 @@ impl Backend {
             original_flags: None,
             repause: None,
             aspect: 16. / 9.,
+            #[cfg(feature = "overlay")]
+            overlay: (!mock).then(Default::default),
         }
     }
 
@@ -74,6 +78,10 @@ impl Backend {
         self.repause = None;
         self.blocked = None;
         self.markers.clear();
+        #[cfg(feature = "overlay")]
+        if let Some(overlay) = &mut self.overlay {
+            overlay.release();
+        }
         let patches = if self.mock { Ok(()) } else { er::restore() };
         let speed = self.restore_speed();
         let flags = self.restore_flags();
@@ -115,6 +123,22 @@ impl Backend {
         }
         self.controls.clock = Some((h, m));
         Ok(())
+    }
+
+    /// The overlay's state for the UI and agents.
+    pub fn overlay_status(&self) -> Option<String> {
+        #[cfg(feature = "overlay")]
+        return self.overlay.as_ref().map(|o| o.status.clone());
+        #[cfg(not(feature = "overlay"))]
+        None
+    }
+
+    /// Keyboard and mouse as the game window sees them.
+    pub fn sample(&mut self, _input: &mut Input) {
+        #[cfg(feature = "overlay")]
+        if let Some(overlay) = &mut self.overlay {
+            overlay.input(_input);
+        }
     }
 
     pub fn step(&mut self) -> Result<()> {
@@ -164,9 +188,11 @@ impl CameraBackend for Backend {
         if self.mock {
             return Ok(Some(Transform::default()));
         }
+        // Physics coordinates share the camera's space; map coordinates are
+        // per map block. The map angle is π from the facing direction.
         Ok(Some(Transform {
-            position: mirror(player::map_coords()?.into()),
-            orientation: Quat::from_rotation_y(-player::map_angle()?),
+            position: mirror(player::physics_coords()?.into()),
+            orientation: Quat::from_rotation_y(std::f32::consts::PI - player::map_angle()?),
         }))
     }
     fn paused(&self) -> Result<bool> {
@@ -270,13 +296,20 @@ impl CameraBackend for Backend {
     }
     fn block_input(&mut self, device: Option<Device>) -> Result<()> {
         self.blocked = device;
+        #[cfg(feature = "overlay")]
+        if let Some(overlay) = &mut self.overlay {
+            overlay.block(device);
+        }
         Ok(())
     }
     fn viewport(&self) -> UVec2 {
         UVec2::new((1080. * self.aspect) as u32, 1080)
     }
     fn overlay(&mut self, markers: &[Marker]) -> Result<()> {
-        // TODO: forward world markers to the in-game overlay, mirroring Z at that boundary.
+        #[cfg(feature = "overlay")]
+        if let Some(overlay) = &mut self.overlay {
+            overlay.draw(markers);
+        }
         markers.clone_into(&mut self.markers);
         Ok(())
     }

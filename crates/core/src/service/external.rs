@@ -2,7 +2,8 @@ use super::*;
 
 impl State {
     /// Agent commands: `@state`, `@progress`, `@warp <target>`, `@flag <id> [on|off]`
-    /// `@item <quantity> <name or id>` and `@overlay <action>`.
+    /// `@item <quantity> <name or id>` and `@overlay <action>` (`@camera` runs in
+    /// `serialized`, which owns the camera lock).
     async fn agent(&mut self, command: &crate::ipc::Command) -> Result<String> {
         let game: crate::maps::GameEdition = self.game.into();
         let value = match command.name.as_str() {

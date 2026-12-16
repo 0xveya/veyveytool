@@ -9,8 +9,10 @@ since your build.
 ### Added
 - veyveytool can now draw inside the game (lines, shapes, markers and text
   in the world and on screen) through a small overlay it loads into the
-  game. `veyveytool agent overlay <game> test` shows a test pattern; the
-  camera tool will use it for keyframe markers and paths.
+  game. `veyveytool agent overlay <game> test` shows a test pattern.
+- The Elden Ring camera shows your keyframes, what each one frames and the
+  path between them right in the game, and takes its keyboard and mouse
+  controls from the game window.
 
 ## 0.2.34 — 2026-12-16
 

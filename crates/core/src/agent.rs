@@ -80,6 +80,11 @@ pub enum Step {
     Pad {
         presses: Vec<crate::input::PadPress>,
     },
+    /// Drive the Elden Ring camera tool (`on`, `move`, `node`, `play`, ...).
+    Camera {
+        game: Game,
+        action: String,
+    },
     /// Draw inside the game through the overlay DLL (`test`, `status`, ...).
     Overlay {
         game: Game,
@@ -109,6 +114,13 @@ Batch steps, one per line (# starts a comment):
   overlay <game> test [seconds] [camera ADDRESS [FOV]]
                                     load the in-game overlay and draw a test pattern
                                     (also: status, clear, input, block keyboard|mouse|all|off, eject)
+  camera er [action ...]           drive the camera tool and print its state:
+                                    on, off, pause, step, hud, invisible, speed X|off,
+                                    sun H|off, clock HH:MM, fov DEG, move RIGHT UP FWD,
+                                    turn YAW [PITCH], new-path, node, replace-node,
+                                    delete-node, select-node N, play, pause-path, stop,
+                                    seek S, duration S, loop, mode world|player,
+                                    save NAME, recall NAME, delete-spot NAME
   sleep <milliseconds>
 Games: ds1, ds2, ds3, bb, er. Quote arguments with spaces: warp ds1 \"Asylum Demon\"";
 
@@ -242,6 +254,10 @@ pub fn parse(line: &str) -> Result<Option<Step>> {
         },
         "pad" => Step::Pad {
             presses: crate::input::parse_pad(&words[1..])?,
+        },
+        "camera" => Step::Camera {
+            game: game()?,
+            action: words[2..].join(" "),
         },
         "overlay" => Step::Overlay {
             game: game()?,
@@ -481,6 +497,11 @@ impl Session {
             Step::Pad { presses } => {
                 crate::input::send_pad(presses)?;
                 json!({ "pressed": presses.len() })
+            }
+            Step::Camera { game, action } => {
+                // Proton runs injected code while the game window is in front.
+                let _ = focus(*game);
+                serde_json::from_str(&self.command(*game, "@camera", Some(action.clone()))?)?
             }
             Step::Overlay { game, action } => {
                 let action = if action.is_empty() { "status" } else { action };
@@ -786,5 +807,12 @@ mod tests {
             })
         );
         assert!(parse("overlay ds1 explode").is_err());
+        assert_eq!(
+            parse("camera er move 0 1 -2").unwrap(),
+            Some(Step::Camera {
+                game: Game::EldenRing,
+                action: "move 0 1 -2".into()
+            })
+        );
     }
 }
