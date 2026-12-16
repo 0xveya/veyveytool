@@ -145,7 +145,7 @@ impl Settings {
     pub fn load() -> Result<Self> {
         let mut settings: Self = config::load(FILE)?;
         if let Some(item) = settings.legacy_auto_weapon.take() {
-            crate::startup_spawn::migrate_legacy(gubtool_bindings::Game::DarkSouls1, item)?;
+            crate::startup_spawn::migrate_legacy(veyveytool_games::Game::DarkSouls1, item)?;
             settings.save()?;
         }
         Ok(settings)
@@ -319,7 +319,7 @@ pub enum Action {
 pub struct Runtime {
     pub settings: Settings,
     pub session: Session,
-    tracker: gubtool_bindings::darksouls1::state::StateTracker,
+    tracker: veyveytool_games::darksouls1::state::StateTracker,
     pending_load: bool,
     pending_new_game: bool,
     pending_visible: Option<bool>,
@@ -362,7 +362,7 @@ impl Runtime {
     /// the keyboard after focusing the game, or the virtual gamepad's right
     /// stick) and wait for the target hook to capture the enemy.
     pub fn ensure_target(&mut self) -> Result<()> {
-        use gubtool_bindings::darksouls1::target;
+        use veyveytool_games::darksouls1::target;
         if target::pointer().is_ok() {
             return Ok(());
         }
@@ -370,7 +370,7 @@ impl Runtime {
             self.set_target_polling(true)?;
         }
         // Games ignore input while unfocused: bring the game forward first.
-        let _ = crate::agent::focus_game(gubtool_bindings::Game::DarkSouls1);
+        let _ = crate::agent::focus_game(veyveytool_games::Game::DarkSouls1);
         std::thread::sleep(std::time::Duration::from_millis(250));
         if self.settings.gamepad_lock_on {
             crate::input::send_pad(&crate::input::parse_pad(&["rs".to_owned()])?)?;
@@ -395,8 +395,8 @@ impl Runtime {
     }
 
     pub fn apply(&mut self, action: Action) -> Result<()> {
-        use gubtool_bindings::darksouls1 as ds1;
         use shared::command::ValueCommand;
+        use veyveytool_games::darksouls1 as ds1;
         self.notice = None;
         if matches!(
             action,
@@ -486,7 +486,7 @@ impl Runtime {
 
     pub fn execute_control(
         &mut self,
-        command: &'static gubtool_bindings::Command,
+        command: &'static veyveytool_games::Command,
         input: &str,
         clear: bool,
     ) -> Result<()> {
@@ -496,8 +496,8 @@ impl Runtime {
     }
 
     fn set_target_polling(&mut self, enabled: bool) -> Result<()> {
-        use gubtool_bindings::{Game, attached, darksouls1::target};
         use shared::command::ToggleCommand;
+        use veyveytool_games::{Game, attached, darksouls1::target};
         let mut settings = self.settings.clone();
         settings.target_polling = enabled;
         settings.sticky_flags.remove("save-target-hook");
@@ -517,12 +517,12 @@ impl Runtime {
 
     pub fn execute_prepared(
         &mut self,
-        command: &'static gubtool_bindings::Command,
+        command: &'static veyveytool_games::Command,
         toggle_value: Option<&str>,
         operation: impl FnOnce() -> Result<()>,
     ) -> Result<()> {
-        use gubtool_bindings::{Command, darksouls1 as ds1};
         use shared::command::{ToggleCommand, ValueCommand};
+        use veyveytool_games::{Command, darksouls1 as ds1};
         let key = command.key();
         if key == Some("save-target-hook") {
             let enabled = match toggle_value {
@@ -617,7 +617,7 @@ impl Runtime {
     }
 
     pub fn available_acts(&mut self) -> Result<Vec<u32>> {
-        use gubtool_bindings::darksouls1::target;
+        use veyveytool_games::darksouls1::target;
         // Targets without a battle AI component (some NPCs, an enemy while it
         // dies or despawns) have no battle id: gubtool reads through a null
         // pointer there (Windows reports os error 299 at 0xC0). That just
@@ -645,13 +645,13 @@ impl Runtime {
     /// Clear damage protection before a serialized travel call can block polling.
     pub fn begin_transition(&mut self, wait_for_unready: bool) -> Result<()> {
         use shared::command::ToggleCommand;
-        if gubtool_bindings::darksouls1::noclip::NoClip.is()? {
-            gubtool_bindings::darksouls1::noclip::NoClip.set(false)?;
+        if veyveytool_games::darksouls1::noclip::NoClip.is()? {
+            veyveytool_games::darksouls1::noclip::NoClip.set(false)?;
         }
         if self.settings.sticky_flags.remove("no-clip") {
             self.settings.save()?;
         }
-        gubtool_bindings::darksouls1::player::AllNoDamage.set(false)?;
+        veyveytool_games::darksouls1::player::AllNoDamage.set(false)?;
         self.pending_load = true;
         self.pending_transition = wait_for_unready.then(std::time::Instant::now);
         Ok(())
@@ -662,8 +662,8 @@ impl Runtime {
     }
 
     pub fn poll(&mut self) -> Result<()> {
-        use gubtool_bindings::{Command, Game, commands, darksouls1 as ds1};
         use shared::command::{ToggleCommand, ValueCommand};
+        use veyveytool_games::{Command, Game, commands, darksouls1 as ds1};
         let snapshot = ds1::state::snapshot()?;
         let transition = self.tracker.observe(snapshot);
         if transition.unloaded {

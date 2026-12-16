@@ -130,7 +130,7 @@ impl Presets {
 mod tests {
     use super::*;
     use crate::{domain::Section, workspace::Feature};
-    use gubtool_bindings::Game;
+    use veyveytool_games::Game;
 
     #[test]
     fn presets_store_resolve_and_share() {

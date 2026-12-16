@@ -67,7 +67,7 @@ pub fn render(settings: &Settings, executable: &Path) -> Result<String> {
         for (name, _) in SHORTCUTS {
             if let Some(value) = settings.hotkeys.get(*name) {
                 let combo = combination(value)?.context("Empty saved shortcut")?;
-                let argument = gubtool_bindings::commands(gubtool_bindings::Game::DarkSouls1)
+                let argument = veyveytool_games::commands(veyveytool_games::Game::DarkSouls1)
                     .get_command(name)
                     .and_then(crate::action::template_value);
                 output.push_str(&format!("    {combo} repeat=false allow-inhibiting=false {{ spawn {executable} \"command\" \"shortcut\" \"--game\" \"dsr\" {}{}; }}\n", quote(name)?, argument.map(|value| format!(" \"{value}\"")).unwrap_or_default()));

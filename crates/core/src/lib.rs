@@ -24,7 +24,7 @@ pub mod overlay;
 pub mod presets;
 pub mod route;
 pub mod target;
-pub use gubtool_bindings as game;
+pub use veyveytool_games as game;
 /// Toolkit-independent layouts and share codes, re-exported for compatibility.
 pub use veyveytool_workspaces::{layout, scope, share};
 pub mod appearance;

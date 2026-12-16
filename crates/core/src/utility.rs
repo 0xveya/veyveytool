@@ -1,6 +1,6 @@
 use anyhow::{Context, Result};
-use gubtool_bindings::{Game, darksouls1, darksouls2, darksouls3, eldenring};
 use std::fmt;
+use veyveytool_games::{Game, darksouls1, darksouls2, darksouls3, eldenring};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Tool {

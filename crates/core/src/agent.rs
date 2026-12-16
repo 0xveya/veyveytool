@@ -14,9 +14,9 @@ use crate::{
     service::{self, Request},
 };
 use anyhow::{Context, Result, bail, ensure};
-use gubtool_bindings::Game;
 use serde_json::{Value, json};
 use std::time::{Duration, Instant};
+use veyveytool_games::Game;
 
 /// One agent step, as typed on the command line or as a batch line.
 #[derive(Clone, Debug, PartialEq)]
@@ -587,8 +587,8 @@ pub fn focus_self() -> Result<()> {
 fn focus(game: Game) -> Result<Value> {
     // The process veyveytool is attached to, when that is this game: with
     // two copies running, the first one found may not be the right one.
-    let attached = (gubtool_bindings::attached::game().ok() == Some(game))
-        .then(|| gubtool_bindings::attached::pid().ok())
+    let attached = (veyveytool_games::attached::game().ok() == Some(game))
+        .then(|| veyveytool_games::attached::pid().ok())
         .flatten()
         .map(|pid| pid.as_u32());
     let pid = attached

@@ -1,6 +1,6 @@
 use crate::action::{argument, prepare};
 use anyhow::{Context, Result, ensure};
-use gubtool_bindings::{Game, attached, commands};
+use veyveytool_games::{Game, attached, commands};
 
 /// Compositor dispatch is foreground-only and always uses the resident session.
 pub fn shortcut(game: Game, pid: Option<u32>, name: &str, value: Option<String>) -> Result<()> {
@@ -183,16 +183,16 @@ pub fn run(game: Game, pid: Option<u32>, name: &str, value: Option<String>) -> R
         .build()?;
     let _context = runtime.enter();
     match game {
-        Game::DarkSouls1 => runtime.block_on(gubtool_bindings::darksouls1::attach())?,
-        Game::DarkSouls2 => gubtool_bindings::darksouls2::init(),
-        Game::DarkSouls3 => gubtool_bindings::darksouls3::init(),
-        Game::Bloodborne => gubtool_bindings::bloodborne::init(),
-        Game::EldenRing => gubtool_bindings::eldenring::init(),
+        Game::DarkSouls1 => runtime.block_on(veyveytool_games::darksouls1::attach())?,
+        Game::DarkSouls2 => veyveytool_games::darksouls2::init(),
+        Game::DarkSouls3 => veyveytool_games::darksouls3::init(),
+        Game::Bloodborne => veyveytool_games::bloodborne::init(),
+        Game::EldenRing => veyveytool_games::eldenring::init(),
     }
     ensure!(
         game != Game::DarkSouls1
             || name != "all-no-damage"
-            || gubtool_bindings::darksouls1::state::snapshot()?.ready,
+            || veyveytool_games::darksouls1::state::snapshot()?.ready,
         "Wait for loading/fade-in, or use a resident workspace for deferred All No Damage"
     );
     operation()

@@ -1,5 +1,5 @@
 use clap::ValueEnum;
-use gubtool_bindings::Game;
+use veyveytool_games::Game;
 
 #[derive(Clone, Copy, Debug, ValueEnum)]
 pub enum GameArg {

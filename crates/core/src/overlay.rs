@@ -1,9 +1,9 @@
 //! In-game drawing for agents and tests: `veyveytool agent overlay <game> …`.
 //! Runs inside the game worker, which owns the gubtool attachment.
 use anyhow::{Result, bail};
-use gubtool_bindings::Game;
 use serde_json::{Value, json};
 use std::time::Duration;
+use veyveytool_games::Game;
 use veyveytool_overlay_host::overlay::{
     Color, Frame, Overlay, Projection, RemoteCamera, protocol as p,
 };
@@ -15,7 +15,7 @@ use veyveytool_overlay_host::{GameMemory, connect, wait_rendering};
 fn camera(game: Game) -> Option<RemoteCamera> {
     match game {
         Game::EldenRing => Some(RemoteCamera {
-            base: gubtool_bindings::eldenring::camera::manager_pointer().ok()?,
+            base: veyveytool_games::eldenring::camera::manager_pointer().ok()?,
             offsets: [0x08, 0, 0, 0],
             offset_count: 2,
             matrix_offset: 0x10,
@@ -32,7 +32,7 @@ fn camera(game: Game) -> Option<RemoteCamera> {
 /// The player's position in the camera's space, when known.
 fn player(game: Game, fallback: Option<[f32; 3]>) -> Option<[f32; 3]> {
     match game {
-        Game::EldenRing => gubtool_bindings::eldenring::player::physics_coords().ok(),
+        Game::EldenRing => veyveytool_games::eldenring::player::physics_coords().ok(),
         _ => fallback,
     }
 }

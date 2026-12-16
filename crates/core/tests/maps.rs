@@ -200,7 +200,7 @@ fn map_warp_requires_the_requested_attached_process() {
         .unwrap();
     runtime.block_on(async {
         let (client, mut updates) =
-            veyveytool_core::service::start(gubtool_bindings::Game::Bloodborne).unwrap();
+            veyveytool_core::service::start(veyveytool_games::Game::Bloodborne).unwrap();
         client
             .send(veyveytool_core::service::Request::MapWarp(WarpRequest {
                 game: GameEdition::Bloodborne,

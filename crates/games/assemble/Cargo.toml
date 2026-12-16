@@ -1,0 +1,11 @@
+[package]
+name = "assemble"
+version = "0.0.1"
+edition = "2024"
+publish = false
+
+[dependencies]
+serde = { version = "1.0.228", features = ["derive"] }
+bincode = "1"
+object = "0.39.1"
+pelite = "0.10.0"

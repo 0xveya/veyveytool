@@ -1,7 +1,7 @@
 use super::{Action, Entry, Library, Operation};
 use anyhow::{Context, Result, bail};
-use gubtool_bindings::{Game, bloodborne, darksouls1, darksouls2, darksouls3, eldenring};
 use shared::command::UnitCommand;
+use veyveytool_games::{Game, bloodborne, darksouls1, darksouls2, darksouls3, eldenring};
 
 pub fn checkpoint_label(game: Game) -> &'static str {
     match game {

@@ -8,9 +8,9 @@
 
 use crate::{route::game_id, share};
 use anyhow::{Result, ensure};
-use gubtool_bindings::Game;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
+use veyveytool_games::Game;
 
 const KIND: &str = "acts";
 
@@ -42,7 +42,7 @@ pub fn enemy_key(game: Game, target: &crate::target::Target) -> String {
 /// [`enemy_key`]: the battle id in Dark Souls Remastered, otherwise the name
 /// the target view shows for that model (gubtool's chr name table).
 pub fn model_key(game: Game, battle_id: Option<u32>, chr: u32) -> Option<String> {
-    use gubtool_bindings::{darksouls2, eldenring};
+    use veyveytool_games::{darksouls2, eldenring};
     let name = match game {
         Game::DarkSouls1 => return battle_id.map(|id| id.to_string()),
         Game::DarkSouls2 => darksouls2::resources::chr_names::CHR_NAMES

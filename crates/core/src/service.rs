@@ -3,10 +3,10 @@ mod external;
 
 use crate::{catalog, connection, domain::Section, events, library, target, utility};
 use anyhow::{Context, Result, ensure};
-use gubtool_bindings::{
+use tokio::sync::{mpsc, watch};
+use veyveytool_games::{
     Command, Game, attached, bloodborne, darksouls1, darksouls2, darksouls3, eldenring,
 };
-use tokio::sync::{mpsc, watch};
 
 #[derive(Clone, Default)]
 pub struct Snapshot {
@@ -967,11 +967,6 @@ impl State {
                 .into(),
             ),
         ];
-        if let Ok(Some(port)) = attached::port() {
-            self.snapshot
-                .diagnostics
-                .push(("Worker port", port.to_string()));
-        }
     }
 
     fn poll_map(&mut self) {

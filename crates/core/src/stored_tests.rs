@@ -7,7 +7,7 @@ use crate::{
     presets::Presets,
     workspace::{Context, ControlPane, Feature, Pane, SavedLayouts},
 };
-use gubtool_bindings::Game;
+use veyveytool_games::Game;
 use veyveytool_storage::{LAYOUT_PRESETS, MAP_INSTANCES, Storage, WORKSPACES};
 
 fn json(value: &impl serde::Serialize) -> serde_json::Value {

@@ -4,8 +4,8 @@
 use super::GameEdition;
 use crate::library::{self, Library, Operation};
 use anyhow::{Context, Result, ensure};
-use gubtool_bindings::{Game, bloodborne, darksouls1, darksouls2, darksouls3, eldenring};
 use serde::{Deserialize, Serialize};
+use veyveytool_games::{Game, bloodborne, darksouls1, darksouls2, darksouls3, eldenring};
 
 pub const BACKEND_REVISION: &str = "8414387592e60bb41edc453d1d499b1cc6f70aa7";
 

@@ -7,9 +7,9 @@
 //! unrelated toggle) can never switch a disabled spawn back on.
 use crate::{config, route};
 use anyhow::{Result, bail, ensure};
-use gubtool_bindings::Game;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
+use veyveytool_games::Game;
 
 const FILE: &str = "startup-spawn.toml";
 /// CLI and resident command name: `veyveytool command run --game ds1 startup-spawn off`.
@@ -52,7 +52,7 @@ pub fn a_noun(game: Game) -> &'static str {
 
 /// The catalog name of a startup item, or `None` if the game cannot spawn it.
 pub fn item_name(game: Game, id: u32) -> Option<&'static str> {
-    use gubtool_bindings::darksouls1::resources::{ITEMS, ItemGroup};
+    use veyveytool_games::darksouls1::resources::{ITEMS, ItemGroup};
     match game {
         Game::DarkSouls1 => ITEMS
             .iter()
@@ -236,7 +236,7 @@ pub fn run_cli(game: Game, value: Option<&str>) -> Result<()> {
 
 /// Spawn the startup item into the attached game.
 pub(crate) fn spawn(game: Game, id: u32) -> Result<()> {
-    use gubtool_bindings::darksouls1::{item::Infusion, resources};
+    use veyveytool_games::darksouls1::{item::Infusion, resources};
     match game {
         Game::DarkSouls1 => resources::ITEMS
             .iter()
@@ -253,7 +253,7 @@ mod tests {
     use super::*;
 
     fn weapon() -> u32 {
-        use gubtool_bindings::darksouls1::resources::{ITEMS, ItemGroup};
+        use veyveytool_games::darksouls1::resources::{ITEMS, ItemGroup};
         ITEMS
             .iter()
             .find(|item| item.group == ItemGroup::Weapons)

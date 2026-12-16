@@ -4,15 +4,15 @@
 //! the patch sites and the extras (pause, speed, time of day) differ.
 use super::*;
 use anyhow::bail;
-use gubtool_bindings::{
+use shared::command::{ToggleCommand, ValueCommand};
+use std::time::{Duration, Instant};
+use veyveytool_games::{
     Game, attached,
     darksouls1::camera as ds1,
     darksouls2::{camera as ds2, player as ds2_player},
     darksouls3::{camera as ds3, player as ds3_player, utility::GameSpeed as Ds3GameSpeed},
     eldenring::{camera as er, player, utility::GameSpeed},
 };
-use shared::command::{ToggleCommand, ValueCommand};
-use std::time::{Duration, Instant};
 
 /// The game-specific half: where the camera lives and how to free it.
 mod game {

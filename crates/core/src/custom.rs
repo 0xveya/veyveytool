@@ -7,8 +7,8 @@ use crate::{
     workspace::{Context, Pane},
 };
 use anyhow::Result;
-use gubtool_bindings::Game;
 use serde::{Deserialize, Serialize};
+use veyveytool_games::Game;
 
 /// Games in a stable order so slots can store a compact, `Copy` game index.
 pub const GAMES: [Game; 5] = [

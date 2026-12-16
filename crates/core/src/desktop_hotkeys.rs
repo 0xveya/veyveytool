@@ -3,10 +3,10 @@
 
 use crate::{config, route::game_id};
 use anyhow::Result;
-use gubtool_bindings::Game;
 use serde::{Deserialize, Serialize};
 use std::path::Path;
 pub use veyveytool_controller::{Gesture, Recorder, Timing as PadTiming};
+use veyveytool_games::Game;
 pub use veyveytool_hotkeys::{Binding, Desktop, combination, from_keystroke, open_settings};
 #[cfg(windows)]
 pub use veyveytool_hotkeys::{Listener, listen, set_recording};
@@ -93,7 +93,7 @@ pub fn games_with(name: &str) -> Vec<String> {
     crate::custom::GAMES
         .into_iter()
         .filter(|game| {
-            gubtool_bindings::commands(*game)
+            veyveytool_games::commands(*game)
                 .get_command(name)
                 .is_some()
         })
@@ -107,7 +107,7 @@ pub fn display_name(name: &str) -> String {
     crate::custom::GAMES
         .into_iter()
         .find_map(|game| {
-            gubtool_bindings::commands(game)
+            veyveytool_games::commands(game)
                 .entries()
                 .iter()
                 .find(|entry| entry.name == name)
@@ -118,7 +118,7 @@ pub fn display_name(name: &str) -> String {
 
 /// Commands that can be bound for a game: (name, default value, description).
 pub fn commands(game: Game) -> Vec<(String, Option<String>, String)> {
-    let mut list: Vec<_> = gubtool_bindings::commands(game)
+    let mut list: Vec<_> = veyveytool_games::commands(game)
         .entries()
         .iter()
         .filter(|entry| crate::action::argument(entry.command).is_some())

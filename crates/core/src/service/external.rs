@@ -158,7 +158,7 @@ impl State {
             self.practice(action).await?;
             return Ok(String::new());
         }
-        let control = gubtool_bindings::commands(self.game)
+        let control = veyveytool_games::commands(self.game)
             .get_command(&command.name)
             .context("Unknown command; use command list")?;
         let operation = crate::action::prepare(control, command.value.clone())?;

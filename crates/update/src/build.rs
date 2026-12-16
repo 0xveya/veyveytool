@@ -394,17 +394,14 @@ fn cargo(dir: &Path) -> Command {
     } else {
         quiet_command("cargo")
     };
-    // Private git dependencies (gubtool-fork) are fetched by the git CLI, with
-    // the user's SSH keys and credential helpers, never by cargo's built-in git.
     command
         .current_dir(dir)
-        .env("CARGO_NET_GIT_FETCH_WITH_CLI", "true")
         .stdin(Stdio::null());
     non_interactive(&mut command);
     command
 }
 
-/// `cargo fetch --locked`: downloads crates and the private git dependencies
+/// `cargo fetch --locked`: downloads crates
 /// first, so access problems are explained before a long build starts.
 pub(crate) fn fetch_dependencies(dir: &Path, progress: &mut dyn FnMut(Step)) -> Result<()> {
     progress(Step::FetchingDependencies);
@@ -424,7 +421,7 @@ pub(crate) fn fetch_dependencies(dir: &Path, progress: &mut dyn FnMut(Step)) -> 
             .collect();
         match explain(&stderr) {
             Some(help) => bail!(
-                "Fetching dependencies failed (gubtool-fork is a private git dependency): {help}\n{}",
+                "Fetching dependencies failed: {help}\n{}",
                 tail.join("\n")
             ),
             None => bail!("Fetching dependencies failed:\n{}", tail.join("\n")),
@@ -438,7 +435,7 @@ pub(crate) fn build(dir: &Path, target: &Path, progress: &mut dyn FnMut(Step)) -
     let mut command = cargo(dir);
     let target = std::path::absolute(target)?;
     // The output directory is ours, so a stray CARGO_TARGET_DIR can't make us
-    // install an older artifact; private git dependencies use the user's git.
+    // install an older artifact.
     let total = crate_count(dir);
     let mut compiled = 0;
     command

@@ -1,5 +1,5 @@
 use crate::domain::Section;
-use gubtool_bindings::{
+use veyveytool_games::{
     Command, Game, OptCmd, ValCmd, bloodborne, darksouls1, darksouls2, darksouls3, eldenring,
 };
 

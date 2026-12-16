@@ -4,6 +4,11 @@ What changed, newest first. veyveytool uses [ZeroVer](https://0ver.org):
 versions stay `0.MINOR.PATCH`. Settings → Updates lists the individual commits
 since your build.
 
+## 0.4.0 — 2026-12-16
+
+### Changed
+- Practice commands and the in-game overlay now run without a separate UDP helper. Bloodborne support remains incomplete.
+
 ## 0.3.2 — 2026-12-16
 
 ### Added

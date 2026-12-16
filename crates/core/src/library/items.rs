@@ -1,6 +1,6 @@
 use super::{Action, Choice, Entry, Library};
 use anyhow::{Context, Result, bail, ensure};
-use gubtool_bindings::{
+use veyveytool_games::{
     Game, darksouls1 as ds1, darksouls2 as ds2, darksouls3 as ds3, eldenring as er,
 };
 

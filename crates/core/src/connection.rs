@@ -1,5 +1,5 @@
 use anyhow::{Context, Result};
-use gubtool_bindings::{
+use veyveytool_games::{
     Command, Game, OptCmd, ValCmd, attached, bloodborne, darksouls1, darksouls2, darksouls3,
     eldenring,
 };

@@ -1,0 +1,16 @@
+[package]
+name = "shared"
+version = "0.0.1"
+edition = "2024"
+publish = false
+
+[dependencies]
+anyhow = { version = "1.0.102", features = ["std"] }
+chrono = "0.4.44"
+serde = { version = "1.0.228", features = ["derive"] }
+thiserror = "2.0.18"
+linkme = "0.3.37"
+strum = { version = "0.28", features = ["derive"] }
+
+veyveytool-memory.workspace = true
+const-str = "1.1.0"

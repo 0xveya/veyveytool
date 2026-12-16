@@ -3,8 +3,8 @@
 //!
 //! A prefix picks the game in multi-game notes: `[[DS2: Majula]]`.
 use super::{GameEdition, MarkerIcon, PlaceRef, library};
-use gubtool_bindings::Game;
 use std::{ops::Range, sync::OnceLock};
+use veyveytool_games::Game;
 
 const MAX_LINKS: usize = 256;
 

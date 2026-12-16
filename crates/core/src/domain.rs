@@ -1,7 +1,7 @@
 //! Workspace routes shared by the CLI and desktop presentation.
 use clap::ValueEnum;
-use gubtool_bindings::Game;
 use serde::{Deserialize, Serialize};
+use veyveytool_games::Game;
 
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq, Ord, PartialOrd, ValueEnum)]
 pub enum Tab {

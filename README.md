@@ -41,7 +41,7 @@ A GPUI desktop workspace for offline Souls practice. The UI-independent APIs liv
   hudhook + Dear ImGui overlay DLL loaded into games to draw primitives and
   sample/block in-game input.
 - [veyveytool-overlay-host](crates/overlay-host/README.md): loads and connects
-  to `veyveytool-overlay-dll` through gubtool's worker (Linux/Proton and Windows)
+  to `veyveytool-overlay-dll` (Linux/Proton and Windows)
   and optionally builds/embeds it (`bundle-dll`).
 - [veyveytool-map-macros](crates/map-macros/README.md): proc-macro compiling
   the offline schematic map TSVs (`data/maps/tables/`) into static typed rows.
@@ -111,9 +111,7 @@ A GPUI desktop workspace for offline Souls practice. The UI-independent APIs liv
 
 ## Quick start
 
-Build with mise and GCC. Cargo fetches the pinned
-[gubtool-fork](https://github.com/0xveya/gubtool-fork) revision over SSH using your
-existing GitHub SSH authentication.
+Build with mise and GCC. The [game backends](crates/games) build from this checkout.
 
 ```nu
 mise run run -- open --game elden-ring --feature travel
@@ -127,7 +125,7 @@ Dev builds optimize dependencies (`[profile.dev.package."*"]`), because GPUI
 layout and painting are too slow unoptimized for smooth dragging. The first
 build after a clean takes longer; incremental builds of this crate stay fast.
 
-The Practice header shows the selected game and whether Gubtool is attached.
+The Practice header shows the selected game and whether the game is attached.
 Use the game picker and **Attach** to find and attach to a running process (the picker is locked while attached; Detach first to switch games). Open **Home** to
 pin or reorder features, or use the pin button in a feature's toolbar. The first
 nine sidebar pins have **Ctrl+1** through **Ctrl+9** shortcuts. Hold **Ctrl**
@@ -251,7 +249,7 @@ extras; the unsupported tracks are skipped.
 
 When built with the default `overlay` feature, veyveytool embeds a small
 Windows DX11/DX12 overlay DLL (`veyveytool-overlay-dll`) and loads it into the
-game through gubtool's worker (`veyveytool-overlay-host`). The Elden Ring
+game (`veyveytool-overlay-host`). The Elden Ring
 camera uses it to draw keyframes, camera frustums, node labels, the spline path
 and the playhead directly inside the game world, and to sample and block
 in-game keyboard and mouse input while the free camera holds them. Outside
@@ -609,8 +607,8 @@ is moved to the new file once, switched on as before.
 
 ## Gubtool tools
 
-Practice supports Dark Souls Remastered, Dark Souls II, Dark Souls III, Bloodborne via shadPS4, and
-Elden Ring. The native workspace includes the gameplay sections, attach
+Practice supports Dark Souls Remastered, Dark Souls II, Dark Souls III, and Elden Ring.
+Bloodborne support via shadPS4 is incomplete. The native workspace includes the gameplay sections, attach
 options where supported, and process diagnostics.
 
 ## App icon
@@ -643,7 +641,7 @@ Keep the game offline, select it in Practice, and use **Attach**. Native
 integration was tested with Steam DSR 1.03.1 under Proton. Older supported layouts
 were not runtime-tested; Disable Events is available only on the verified 1.03.1
 layout. Prepare to Die Edition is not supported. The backend's
-[feature inventory and limits](https://github.com/0xveya/gubtool-fork/blob/main/darksouls1/FEATURE_PARITY.md)
+[feature inventory and limits](crates/games/darksouls1/FEATURE_PARITY.md)
 also describes boss approach and phase constraints; a warp does not complete an
 encounter's prerequisites.
 
@@ -775,7 +773,7 @@ Code ported or adapted (GPL-3.0 unless noted):
 
 | Project | Used for |
 |---|---|
-| [gubtool](https://github.com/scolopendraa/gubtool) via [gubtool-fork](https://github.com/0xveya/gubtool-fork) | Game memory bindings, practice commands, travel catalogs, Dark Souls II and Elden Ring enemy names (`crates/core`, `crates/inspector/data`) |
+| [gubtool](https://github.com/scolopendraa/gubtool) via [gubtool-fork](https://github.com/0xveya/gubtool-fork) | Local game crates in `crates/games`, practice commands, travel catalogs, Dark Souls II and Elden Ring enemy names (`crates/core`, `crates/inspector/data`) |
 | [SilkySouls](https://github.com/borgCode/SilkySouls) (MIT, Shilkey/borgCode) | DSR practice tools in the gubtool fork: act repetition hooks, the 23 global hotkey actions |
 | [DSR-Gadget](https://github.com/JKAnderson/DSR-Gadget) | DSR memory layout references (gubtool fork) |
 | [fromsoftware-rs](https://github.com/vswarte/fromsoftware-rs) (no license declared) | Class layout reconstructions referenced by the gubtool fork |

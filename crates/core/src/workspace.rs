@@ -6,8 +6,8 @@ use crate::{
     library::{self, Library},
     route::game_id,
 };
-use gubtool_bindings::{Command, Game};
 use serde::{Deserialize, Serialize};
+use veyveytool_games::{Command, Game};
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Context {

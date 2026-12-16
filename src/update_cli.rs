@@ -227,7 +227,7 @@ pub fn run(action: Action) -> Result<()> {
             match step {
                 Step::Fetching => println!("fetching…"),
                 Step::FetchingDependencies => {
-                    println!("fetching dependencies (git CLI for gubtool-fork)…")
+                    println!("fetching dependencies…")
                 }
                 Step::Building { line, .. } => {
                     if line.trim_start().starts_with("Compiling veyveytool ")

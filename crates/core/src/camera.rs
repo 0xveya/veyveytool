@@ -9,7 +9,6 @@ mod overlay;
 
 use anyhow::{Context, Result, ensure};
 use backend::Backend;
-use gubtool_bindings::Game;
 use std::{
     collections::BTreeMap,
     sync::Arc,
@@ -17,6 +16,7 @@ use std::{
 };
 use tokio::sync::Mutex;
 use veyveytool_camera::*;
+use veyveytool_games::Game;
 use veyveytool_storage::{CameraData, Storage};
 
 /// What a game's camera can do besides the free camera, FoV and HUD.

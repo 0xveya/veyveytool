@@ -1,7 +1,7 @@
 use anyhow::{Context, Result, bail, ensure};
-use gubtool_bindings::{Command, CommandAction, OptCmd};
 use shared::command_registry::ToggleAction;
 use std::str::FromStr;
+use veyveytool_games::{Command, CommandAction, OptCmd};
 
 pub fn template_value(command: &Command) -> Option<&'static str> {
     match command {
@@ -25,7 +25,7 @@ pub fn prepare(
     command: &'static Command,
     value: Option<String>,
 ) -> Result<impl FnOnce() -> Result<()>> {
-    use gubtool_bindings::ValCmd;
+    use veyveytool_games::ValCmd;
     ensure!(argument(command).is_some(), "This entry has no action");
     ensure!(
         !matches!(command, Command::Unit(_)) || value.is_none(),

@@ -56,7 +56,7 @@ struct Open {
 enum Command {
     /// Open the desktop workspace.
     Open(Open),
-    /// Discover and run Gubtool actions headlessly for desktop hotkeys.
+    /// Discover and run practice actions headlessly for desktop hotkeys.
     #[command(name = "command")]
     GameActions {
         #[command(subcommand)]

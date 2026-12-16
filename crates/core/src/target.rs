@@ -1,4 +1,4 @@
-use gubtool_bindings::{Game, bloodborne, darksouls1, darksouls2, darksouls3, eldenring};
+use veyveytool_games::{Game, bloodborne, darksouls1, darksouls2, darksouls3, eldenring};
 #[derive(Clone, Default)]
 pub struct Target {
     pub name: String,

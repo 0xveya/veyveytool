@@ -1,9 +1,9 @@
 //! Travel and item catalogs and actions, independent of presentation.
 mod items;
 mod travel;
-use gubtool_bindings::Game;
 pub use items::{Options, ds1_category_requests};
 pub use travel::{checkpoint_label, ds1_warp_waits_for_load, status};
+use veyveytool_games::Game;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Library {

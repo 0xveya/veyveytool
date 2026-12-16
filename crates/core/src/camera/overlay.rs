@@ -2,8 +2,8 @@
 //! in the world, keyboard and mouse read inside the game, and input blocking
 //! while the free camera has the controls.
 use super::*;
-use gubtool_bindings::Game;
 use std::sync::mpsc::{Receiver, TryRecvError};
+use veyveytool_games::Game;
 use veyveytool_overlay_host::overlay::{
     Color, Frame, InputState, Overlay, Projection, RemoteCamera, protocol as p,
 };
@@ -22,11 +22,11 @@ const RETRY: Duration = Duration::from_secs(5);
 fn remote_camera(game: Game) -> Result<RemoteCamera> {
     let (base, current) = match game {
         Game::EldenRing => (
-            gubtool_bindings::eldenring::camera::manager_pointer()?,
+            veyveytool_games::eldenring::camera::manager_pointer()?,
             0x08,
         ),
         Game::DarkSouls1 => (
-            gubtool_bindings::darksouls1::camera::manager_pointer()?,
+            veyveytool_games::darksouls1::camera::manager_pointer()?,
             0x10,
         ),
         _ => anyhow::bail!("No overlay camera for this game"),

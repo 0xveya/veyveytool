@@ -2,9 +2,9 @@
 //! remain unknown; automatic evidence never overwrites manual annotations.
 use super::{GameEdition, PlaceRef, ProgressState, warp};
 use anyhow::{Context, Result};
-use gubtool_bindings::{bloodborne, darksouls1, darksouls2, eldenring};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
+use veyveytool_games::{bloodborne, darksouls1, darksouls2, eldenring};
 
 pub const MAX_WATCHES: usize = 256;
 
