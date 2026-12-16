@@ -4,6 +4,31 @@ What changed, newest first. veyveytool uses [ZeroVer](https://0ver.org):
 versions stay `0.MINOR.PATCH`. Settings → Updates lists the individual commits
 since your build.
 
+## 0.2.29 — 2026-12-16
+
+### Added
+- **Dark Souls II 3D map**: DS2 maps now load level geometry, objects, and
+  textures in the 3D map view, with distant skybox shells filtered out so the
+  camera frames the playable area cleanly.
+- **3D map navigation controls**: Blender-style zoom speed setting (Slow,
+  Normal, Fast, Very fast), zoom-to-mouse-position toggle, invert-zoom toggle,
+  Ctrl/Shift wheel panning, double-click to orbit around the clicked surface,
+  and Frame All (`Home`) / Frame Selected (`F`) viewport buttons.
+
+### Changed
+- **3D map performance & framing**: zooming out now scales the far plane so
+  entire dungeons and overworld areas stay visible, Simplified mode actually
+  picks the lowest LOD mesh instead of full detail, sub-pixel distant clutter
+  is skipped, and dragging renders smoothly at 60 FPS even in Full-Res mode.
+
+### Fixed
+- **Elden Ring 3D map textures**: map pieces and assets now load their
+  textures from `/asset/aet/` with mipmaps so Textured mode works properly
+  without distant shimmering.
+- **3D map pin clicks**: clicking an enemy, place, trigger, or note pin no
+  longer locks the camera into an orbit drag, and clicking empty space clears
+  the selection.
+
 ## 0.2.28 — 2026-12-15
 
 ### Changed

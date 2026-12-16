@@ -343,6 +343,151 @@ pub struct MapScene {
     pub stats: MapLoadStats,
 }
 
+impl MapScene {
+    /// The nearest surface a game-space ray hits among instances on `layers`,
+    /// ignoring anything above `clip_above` (the section cut). Returns the
+    /// distance along `dir` (which need not be normalized).
+    pub fn raycast(
+        &self,
+        origin: Vec3,
+        dir: Vec3,
+        layers: u32,
+        clip_above: Option<f32>,
+    ) -> Option<f32> {
+        let mut candidates: Vec<(f32, usize)> = self
+            .instances
+            .iter()
+            .enumerate()
+            .filter(|(_, inst)| inst.layer & layers != 0 && inst.layer != MapLayers::ENEMIES)
+            .filter_map(|(i, inst)| ray_aabb(origin, dir, inst.world_aabb).map(|t| (t, i)))
+            .collect();
+        candidates.sort_by(|a, b| a.0.total_cmp(&b.0));
+        let mut best = f32::INFINITY;
+        for (enter, index) in candidates {
+            if enter > best {
+                break;
+            }
+            let inst = &self.instances[index];
+            let Some(mesh) = self.meshes.get(inst.mesh) else {
+                continue;
+            };
+            let inverse = inst.transform.inverse();
+            let local_origin = inverse.transform_point3(origin);
+            let local_dir = inverse.transform_vector3(dir);
+            for &[a, b, c] in &mesh.triangles {
+                let (Some(a), Some(b), Some(c)) = (
+                    mesh.positions.get(a as usize),
+                    mesh.positions.get(b as usize),
+                    mesh.positions.get(c as usize),
+                ) else {
+                    continue;
+                };
+                if let Some(t) = ray_triangle(
+                    local_origin,
+                    local_dir,
+                    Vec3::from_array(*a),
+                    Vec3::from_array(*b),
+                    Vec3::from_array(*c),
+                ) && t < best
+                    && clip_above.is_none_or(|y| (origin + dir * t).y <= y)
+                {
+                    best = t;
+                }
+            }
+        }
+        best.is_finite().then_some(best)
+    }
+
+    /// Remove distant-scenery shells (DS2 wraps maps in kilometers-wide
+    /// backdrops) that would enclose the camera and hide the playable area.
+    fn drop_backdrops(&mut self) {
+        let (lo, hi) = self.framing_bounds();
+        let limit = ((hi - lo).length() * 4.0).max(800.0);
+        let before = self.instances.len();
+        self.instances.retain(|i| {
+            i.layer == MapLayers::ENEMIES || (i.world_aabb.1 - i.world_aabb.0).length() <= limit
+        });
+        if self.instances.len() == before {
+            return;
+        }
+        let mut min = Vec3::splat(f32::INFINITY);
+        let mut max = Vec3::splat(f32::NEG_INFINITY);
+        for i in self
+            .instances
+            .iter()
+            .filter(|i| i.layer & (MapLayers::MAP_PIECES | MapLayers::OBJECTS) != 0)
+        {
+            min = min.min(i.world_aabb.0);
+            max = max.max(i.world_aabb.1);
+        }
+        if min.x.is_finite() {
+            self.bounds = (min, max);
+        }
+        self.stats.instances = self.instances.len();
+    }
+
+    /// Bounds that frame the bulk of the map, ignoring a few far-flung
+    /// pieces (skyboxes, distant backdrops) that would shrink it to a dot.
+    pub fn framing_bounds(&self) -> (Vec3, Vec3) {
+        let boxes: Vec<(Vec3, Vec3)> = self
+            .instances
+            .iter()
+            .filter(|i| i.layer & (MapLayers::MAP_PIECES | MapLayers::OBJECTS) != 0)
+            .map(|i| i.world_aabb)
+            .filter(|(lo, hi)| (*hi - *lo).length() < 2_000.0)
+            .collect();
+        if boxes.len() < 8 {
+            return self.bounds;
+        }
+        let mut lo = Vec3::ZERO;
+        let mut hi = Vec3::ZERO;
+        for axis in 0..3 {
+            let mut mins: Vec<f32> = boxes.iter().map(|b| b.0[axis]).collect();
+            let mut maxs: Vec<f32> = boxes.iter().map(|b| b.1[axis]).collect();
+            mins.sort_by(f32::total_cmp);
+            maxs.sort_by(f32::total_cmp);
+            let cut = boxes.len() / 50;
+            lo[axis] = mins[cut];
+            hi[axis] = maxs[boxes.len() - 1 - cut];
+        }
+        (lo, hi)
+    }
+}
+
+/// Distance along the ray to where it enters the box (0 when it starts inside).
+fn ray_aabb(origin: Vec3, dir: Vec3, (lo, hi): (Vec3, Vec3)) -> Option<f32> {
+    let inv = dir.recip();
+    let t1 = (lo - origin) * inv;
+    let t2 = (hi - origin) * inv;
+    let near = t1.min(t2).max_element().max(0.0);
+    let far = t1.max(t2).min_element();
+    (near <= far && far.is_finite()).then_some(near)
+}
+
+/// Möller–Trumbore, double-sided.
+fn ray_triangle(origin: Vec3, dir: Vec3, a: Vec3, b: Vec3, c: Vec3) -> Option<f32> {
+    let e1 = b - a;
+    let e2 = c - a;
+    let p = dir.cross(e2);
+    let det = e1.dot(p);
+    if det.abs() < 1e-12 {
+        return None;
+    }
+    let inv = 1.0 / det;
+    let s = origin - a;
+    let u = s.dot(p) * inv;
+    if !(0.0..=1.0).contains(&u) {
+        return None;
+    }
+    let q = s.cross(e1);
+    let v = dir.dot(q) * inv;
+    if v < 0.0 || u + v > 1.0 {
+        return None;
+    }
+    let t = e2.dot(q) * inv;
+    (t > 1e-4).then_some(t)
+}
+
 #[derive(Clone, Debug)]
 struct MsbPart {
     name: String,
@@ -495,7 +640,10 @@ fn raw_eq_ascii(raw: &[u8], wide: bool, expected: &[u8]) -> bool {
 }
 
 fn parse_msb(data: &[u8], title: Title) -> Result<ParsedMsb> {
-    let wide = matches!(title, Title::DarkSouls3 | Title::EldenRing);
+    // DS2's MSB2 shares DS3's 64-bit offsets and UTF-16 names, with a
+    // narrower part header: type byte at 0x08, model at 0x0C, position at 0x10.
+    let ds2 = title == Title::DarkSouls2Scholar;
+    let wide = ds2 || matches!(title, Title::DarkSouls3 | Title::EldenRing);
     ensure!(!wide || data.starts_with(b"MSB "), "invalid MSB header");
     let width = if wide { 8 } else { 4 };
     let er = title == Title::EldenRing;
@@ -509,12 +657,20 @@ fn parse_msb(data: &[u8], title: Title) -> Result<ParsedMsb> {
     };
     let part_model_off = if er {
         20
+    } else if ds2 {
+        12
     } else if wide {
         16
     } else {
         12
     };
-    let part_pos_off = if wide { 0x20 } else { 0x14 };
+    let part_pos_off = if ds2 {
+        0x10
+    } else if wide {
+        0x20
+    } else {
+        0x14
+    };
 
     let mut table = if wide { 16 } else { 0 };
     let mut models: Vec<String> = Vec::new();
@@ -544,7 +700,15 @@ fn parse_msb(data: &[u8], title: Title) -> Result<ParsedMsb> {
             parts.reserve(count - 1);
             for i in 0..count - 1 {
                 let base = offset(data, entries + i * width, wide)?;
-                let kind = u32_at(data, base + part_type_off)?;
+                let kind = if ds2 {
+                    u32::from(
+                        *data
+                            .get(base + part_type_off)
+                            .context("truncated MSB part")?,
+                    )
+                } else {
+                    u32_at(data, base + part_type_off)?
+                };
                 let layer = match kind {
                     0 => MapLayers::MAP_PIECES,
                     // Skip DummyObject/DummyAsset (9) — invisible cutscene/event placeholders.
@@ -577,7 +741,13 @@ fn parse_msb(data: &[u8], title: Title) -> Result<ParsedMsb> {
         } else if raw_eq_ascii(name_raw, wide, b"POINT_PARAM_ST") {
             regions.reserve(count - 1);
             let shape_type_off = if wide { 16 } else { 12 };
-            let pos_off = if wide { 20 } else { 16 };
+            let pos_off = if ds2 {
+                0x10
+            } else if wide {
+                20
+            } else {
+                16
+            };
             let shape_data_off_field = if wide { 0x48 } else { 0x30 };
             for i in 0..count - 1 {
                 let base = offset(data, entries + i * width, wide)?;
@@ -593,6 +763,8 @@ fn parse_msb(data: &[u8], title: Title) -> Result<ParsedMsb> {
                 let shape_rel = offset(data, base + shape_data_off_field, wide).unwrap_or(0);
                 let shape_at = base.saturating_add(shape_rel);
                 let shape = match shape_type {
+                    // MSB2 points keep their shape elsewhere; show them as points.
+                    _ if ds2 => RegionShape::Point,
                     1 | 2 if shape_rel > 0 => RegionShape::Sphere {
                         radius: f32_at(data, shape_at).unwrap_or(1.0).max(0.25),
                     },
@@ -684,6 +856,7 @@ fn resolve_model_path(
                 vec![format!("/obj/{lower}.objbnd.dcx")]
             }
         }
+        (Title::DarkSouls2Scholar, MapLayers::OBJECTS) => vec![format!("/model/obj/{lower}.bnd")],
         (_, MapLayers::OBJECTS) => vec![
             format!("/obj/{lower}.objbnd.dcx"),
             format!("/obj/{lower}.objbnd"),
@@ -715,7 +888,10 @@ fn extract_flver_bytes(raw: &[u8]) -> Option<Vec<u8>> {
                 }
                 let name = entry.name();
                 let lower = name.to_ascii_lowercase();
-                if (lower.ends_with(".flver") || lower.ends_with(".flver.dcx"))
+                if (lower.ends_with(".flver")
+                    || lower.ends_with(".flver.dcx")
+                    || lower.ends_with(".flv")
+                    || lower.ends_with(".flv.dcx"))
                     && let Ok(inner) = dcx::decompress_in(entry.raw_data, arena)
                     && Flver::is(&inner)
                 {
@@ -779,6 +955,59 @@ fn texture_stem(path: &str) -> String {
         .to_owned()
 }
 
+/// Marks a DS2 map piece read from the map's split binder instead of a file.
+const DS2_PIECE: &str = "#ds2-piece:";
+
+/// The FLVER files of a DS2 map's pieces, keyed by lowercase model name
+/// (`m0000`), read from `/model/map/<map>.mapbhd` + `.mapbdt`.
+fn ds2_map_pieces(
+    source: &dyn Source,
+    map_id: &str,
+    wanted: &rustc_hash::FxHashSet<String>,
+) -> FxHashMap<String, Vec<u8>> {
+    let mut out = FxHashMap::default();
+    let paths = [
+        format!("/model/map/{map_id}.mapbhd"),
+        format!("/model/map/{map_id}.mapbdt"),
+    ];
+    let [Ok(bhd), Ok(bdt)]: [Result<Vec<u8>>; 2] = source
+        .read_batch(&[paths[0].as_str(), paths[1].as_str()])
+        .try_into()
+        .unwrap_or_else(|_| [Err(anyhow::anyhow!("")), Err(anyhow::anyhow!(""))])
+    else {
+        return out;
+    };
+    let _ = bnd::with_split_entries(&bhd, &bdt, |entries| {
+        for entry in entries {
+            let name = entry.name();
+            let file = name
+                .rsplit(['\\', '/'])
+                .next()
+                .unwrap_or(&name)
+                .to_ascii_lowercase();
+            if wanted.contains(&file)
+                && let Some(model) = file.strip_suffix(".flv.dcx")
+            {
+                out.insert(model.to_owned(), entry.raw_data.to_vec());
+            }
+        }
+        Ok(())
+    });
+    out
+}
+
+/// The texture pack of an Elden Ring asset texture (`aet210_012_a` ->
+/// `/asset/aet/aet210/aet210_012.tpf.dcx`).
+fn aet_texture_pack(stem: &str) -> Option<String> {
+    let group = stem.get(0..6)?;
+    let id = stem.get(7..10)?;
+    (group.starts_with("aet")
+        && group[3..].bytes().all(|b| b.is_ascii_digit())
+        && stem.as_bytes().get(6) == Some(&b'_')
+        && id.bytes().all(|b| b.is_ascii_digit()))
+    .then(|| format!("/asset/aet/{group}/{group}_{id}.tpf.dcx"))
+}
+
 /// Load a map's texture packs in parallel (for [`MapDetail::FullRes`]) into a
 /// lowercase stem -> `Arc<Texture>` dictionary, decoding at `max_texture` mip cap.
 fn load_map_textures(
@@ -807,7 +1036,25 @@ fn load_map_textures(
                 }
             }
         }
+        Title::DarkSouls2Scholar => {
+            let pack = format!("/model/map/t{}.tpfbhd", &map_id[1..]);
+            if source.exists(&pack) {
+                tpf_paths.push(pack);
+            }
+        }
         _ => {}
+    }
+
+    // Elden Ring assets keep their textures per asset: `aet210_012_a` lives in
+    // `/asset/aet/aet210/aet210_012.tpf.dcx`.
+    if title == Title::EldenRing {
+        let mut packs: Vec<String> = needed_stems
+            .iter()
+            .filter_map(|stem| aet_texture_pack(stem))
+            .collect();
+        packs.sort_unstable();
+        packs.dedup();
+        tpf_paths.extend(packs.into_iter().filter(|p| source.exists(p)));
     }
 
     // Read loose TPFs in one sorted batch.
@@ -869,7 +1116,8 @@ fn load_map_textures(
                         let ename = entry.name();
                         let stem = texture_stem(&ename);
                         if needed_stems.contains(&stem)
-                            && let Ok(tpf_entries) = veyveytool_textures::tpf(entry.raw_data)
+                            && let Ok(data) = entry.data_cow()
+                            && let Ok(tpf_entries) = veyveytool_textures::tpf(&data)
                         {
                             for (tname, dds) in tpf_entries {
                                 let tstem = texture_stem(&tname);
@@ -898,8 +1146,12 @@ fn load_map_textures(
 }
 
 impl Catalog {
-    /// List every MSB map available in this game installation, sorted by map id.
-    pub fn maps(&self) -> Vec<MapInfo> {
+    /// Every MSB map available in this game installation, sorted by map id.
+    pub fn maps(&self) -> Arc<[MapInfo]> {
+        self.maps.get_or_init(|| self.list_maps().into()).clone()
+    }
+
+    fn list_maps(&self) -> Vec<MapInfo> {
         let mut by_id = std::collections::BTreeMap::new();
         for path in self
             .source()
@@ -942,8 +1194,9 @@ impl Catalog {
         let target_id = map_id.to_ascii_lowercase();
         let map_info = self
             .maps()
-            .into_iter()
+            .iter()
             .find(|m| m.id == target_id)
+            .cloned()
             .with_context(|| format!("map {map_id} not found in {}", self.title.label()))?;
 
         // 1. Read & parse MSB.
@@ -986,10 +1239,58 @@ impl Catalog {
             }
         }
 
+        // DS2 keeps a map's pieces in one split binder: `m0000.flv.dcx` in
+        // `/model/map/m10_04_00_00.mapbhd` + `.mapbdt`.
+        let ds2_pieces =
+            if self.title == Title::DarkSouls2Scholar && load_layers.has(MapLayers::MAP_PIECES) {
+                let wanted: rustc_hash::FxHashSet<String> = parsed
+                    .parts
+                    .iter()
+                    .filter(|p| p.layer == MapLayers::MAP_PIECES)
+                    .map(|p| format!("{}.flv.dcx", p.model_name.to_ascii_lowercase()))
+                    .collect();
+                ds2_map_pieces(self.source(), &map_info.id, &wanted)
+            } else {
+                FxHashMap::default()
+            };
+        if !ds2_pieces.is_empty() {
+            for part in &parsed.parts {
+                if part.layer != MapLayers::MAP_PIECES {
+                    continue;
+                }
+                let key = (part.layer, part.model_name.to_ascii_lowercase());
+                if key_to_idx.contains_key(&key) || !ds2_pieces.contains_key(&key.1) {
+                    continue;
+                }
+                key_to_idx.insert(key.clone(), unique_keys.len());
+                unique_keys.push((
+                    part.layer,
+                    part.model_name.clone(),
+                    format!("{DS2_PIECE}{}", key.1),
+                ));
+            }
+        }
+
         // 3. Sorted parallel batch archive read!
         let io_t0 = Instant::now();
-        let batch_paths: Vec<&str> = unique_keys.iter().map(|(_, _, p)| p.as_str()).collect();
-        let raw_files = self.source().read_batch(&batch_paths);
+        let batch_paths: Vec<&str> = unique_keys
+            .iter()
+            .map(|(_, _, p)| p.as_str())
+            .filter(|p| !p.starts_with(DS2_PIECE))
+            .collect();
+        let mut read = self.source().read_batch(&batch_paths).into_iter();
+        let mut ds2_pieces = ds2_pieces;
+        let raw_files: Vec<Result<Vec<u8>>> = unique_keys
+            .iter()
+            .map(|(_, _, p)| match p.strip_prefix(DS2_PIECE) {
+                Some(model) => ds2_pieces
+                    .remove(model)
+                    .with_context(|| format!("{model} missing from the map binder")),
+                None => read
+                    .next()
+                    .unwrap_or_else(|| Err(anyhow::anyhow!("missing read"))),
+            })
+            .collect();
         let io_ms = io_t0.elapsed().as_secs_f64() * 1000.0;
 
         // 4. Parallel FLVER parsing across all unique map models!
@@ -1264,7 +1565,7 @@ impl Catalog {
             regions: parsed.regions.len(),
         };
 
-        Ok(MapScene {
+        let mut scene = MapScene {
             map_id: map_info.id,
             detail,
             meshes,
@@ -1273,13 +1574,67 @@ impl Catalog {
             regions: parsed.regions,
             bounds: (world_min, world_max),
             stats,
-        })
+        };
+        scene.drop_backdrops();
+        Ok(scene)
     }
 }
 
 #[cfg(test)]
 mod alias_tests {
     use crate::Title;
+
+    #[test]
+    fn raycast_hits_the_nearest_surface() {
+        use super::*;
+        let floor = MapMesh {
+            positions: vec![[-1.0, 0.0, -1.0], [1.0, 0.0, -1.0], [0.0, 0.0, 1.0]],
+            uvs: Vec::new(),
+            triangles: vec![[0, 1, 2]],
+            aabb: (Vec3::new(-1.0, 0.0, -1.0), Vec3::new(1.0, 0.0, 1.0)),
+            texture: None,
+            layer: MapLayers::MAP_PIECES,
+        };
+        let aabb = floor.aabb;
+        let instance = |y: f32| {
+            let transform = Mat4::from_translation(Vec3::new(0.0, y, 0.0));
+            MapInstance {
+                mesh: 0,
+                layer: MapLayers::MAP_PIECES,
+                transform,
+                world_aabb: transform_aabb(aabb, transform),
+                color: [1.0; 4],
+                name: String::new(),
+            }
+        };
+        let scene = MapScene {
+            map_id: String::new(),
+            detail: MapDetail::Simplified,
+            meshes: vec![floor],
+            instances: vec![instance(0.0), instance(5.0)],
+            enemies: Vec::new(),
+            regions: Vec::new(),
+            bounds: (Vec3::splat(-1.0), Vec3::splat(6.0)),
+            stats: MapLoadStats::default(),
+        };
+        let down = Vec3::new(0.0, -1.0, 0.0);
+        let origin = Vec3::new(0.0, 10.0, 0.0);
+        let t = scene.raycast(origin, down, u32::MAX, None).unwrap();
+        assert!((t - 5.0).abs() < 1e-4);
+        let t = scene.raycast(origin, down, u32::MAX, Some(3.0)).unwrap();
+        assert!((t - 10.0).abs() < 1e-4);
+        assert_eq!(scene.raycast(origin, -down, u32::MAX, None), None);
+    }
+
+    #[test]
+    fn elden_ring_asset_textures_resolve_to_their_pack() {
+        assert_eq!(
+            super::aet_texture_pack("aet210_012_a").as_deref(),
+            Some("/asset/aet/aet210/aet210_012.tpf.dcx")
+        );
+        assert_eq!(super::aet_texture_pack("systex_dummy"), None);
+        assert_eq!(super::aet_texture_pack("aat500_furblurnoise_01_a"), None);
+    }
 
     #[test]
     fn titles_name_rank_and_file_enemies_and_maps() {

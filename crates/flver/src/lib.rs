@@ -1314,7 +1314,8 @@ impl Flver {
                         continue;
                     }
                     if lowest_lod {
-                        let lod = f.flags & 0x3;
+                        // LodLevel1 = 0x0100_0000, LodLevel2 = 0x0200_0000.
+                        let lod = (f.flags >> 24) & 0x3;
                         if chosen.is_none() || lod > best_lod {
                             chosen = Some(f);
                             best_lod = lod;

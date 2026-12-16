@@ -4,9 +4,10 @@
 //! Simplified vs Full-Res modes) on a dedicated background worker thread.
 use super::*;
 use gpui::component::menu::DropdownMenu as _;
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 use std::sync::{Arc, Condvar, Mutex};
+use std::time::{Duration, Instant};
 use veyveytool_gpu::map::{
     LineVertex, MapGpu, MapInstanceInput, MapMeshInput, MapRenderStats, MapShading,
     build_grid_lines, push_wire_box, push_wire_sphere,
@@ -23,6 +24,23 @@ const SECTION_CUT_ABOVE: f32 = 3.0;
 /// Overhead three-quarter angle and distance used when framing the player.
 const PLAYER_VIEW_PITCH: f32 = 0.9;
 const PLAYER_VIEW_DISTANCE: f32 = 18.0;
+/// Closest and farthest the camera may orbit (meters).
+const MIN_DISTANCE: f32 = 0.3;
+const MAX_DISTANCE: f32 = 20_000.0;
+/// Zoom per scroll line at speed 1 (a wheel notch is 3 lines, about 17%,
+/// close to Blender's step).
+const ZOOM_PER_LINE: f32 = 0.06;
+/// Screen pixels one scroll line pans with Ctrl/Shift held.
+const PAN_PER_LINE: f32 = 20.0;
+/// Render at reduced resolution until the camera has been still this long.
+const SETTLE: Duration = Duration::from_millis(180);
+/// Zoom speeds offered in the view menu (Blender's zoom sensitivity).
+const ZOOM_SPEEDS: [(&str, f32); 4] = [
+    ("Slow", 0.5),
+    ("Normal", 1.0),
+    ("Fast", 2.0),
+    ("Very fast", 3.5),
+];
 
 #[derive(Clone, PartialEq)]
 struct RenderKey {
@@ -296,10 +314,66 @@ pub(super) struct Map3dState {
     camera: Camera,
     camera_for: Option<(Title, String)>,
     drag: Option<(Point<Pixels>, MapDrag)>,
+    /// Where the current left/middle press started and whether it has moved
+    /// far enough to count as a drag rather than a click.
+    press: Option<(Point<Pixels>, bool)>,
+    /// The surface point last zoomed toward, reused while the cursor stays put.
+    zoom_pivot: Option<(Point<Pixels>, Vec3)>,
+    /// When the camera last moved; frames render at half resolution until it settles.
+    moved_at: Rc<Cell<Option<Instant>>>,
+    pub(super) nav: MapNavigation,
+    nav_state: NavLoad,
     bounds: Rc<RefCell<Bounds<Pixels>>>,
     focus: Option<FocusHandle>,
     pipeline: Rc<MapPipeline>,
     presentation: Rc<RefCell<MapPresentation>>,
+}
+
+/// Blender-style navigation preferences, saved in `map3d.toml`.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(super) struct MapNavigation {
+    pub zoom_speed: f32,
+    pub invert_zoom: bool,
+    /// Zoom toward the surface under the cursor instead of the view center.
+    pub zoom_to_mouse: bool,
+}
+
+impl Default for MapNavigation {
+    fn default() -> Self {
+        Self {
+            zoom_speed: 1.0,
+            invert_zoom: false,
+            zoom_to_mouse: true,
+        }
+    }
+}
+
+impl MapNavigation {
+    fn from_json(value: &serde_json::Value) -> Self {
+        let d = Self::default();
+        Self {
+            zoom_speed: value["zoom_speed"]
+                .as_f64()
+                .map_or(d.zoom_speed, |v| (v as f32).clamp(0.1, 10.0)),
+            invert_zoom: value["invert_zoom"].as_bool().unwrap_or(d.invert_zoom),
+            zoom_to_mouse: value["zoom_to_mouse"].as_bool().unwrap_or(d.zoom_to_mouse),
+        }
+    }
+
+    fn to_json(self) -> serde_json::Value {
+        serde_json::json!({
+            "zoom_speed": self.zoom_speed,
+            "invert_zoom": self.invert_zoom,
+            "zoom_to_mouse": self.zoom_to_mouse,
+        })
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum NavLoad {
+    Unloaded,
+    Loading,
+    Loaded,
 }
 
 impl Default for Map3dState {
@@ -321,6 +395,11 @@ impl Default for Map3dState {
             camera: Camera::fit((Default::default(), Default::default())),
             camera_for: None,
             drag: None,
+            press: None,
+            zoom_pivot: None,
+            moved_at: Rc::new(Cell::new(None)),
+            nav: MapNavigation::default(),
+            nav_state: NavLoad::Unloaded,
             bounds: Rc::new(RefCell::new(Bounds::default())),
             focus: None,
             pipeline: Rc::new(MapPipeline::default()),
@@ -337,6 +416,22 @@ impl Map3dState {
     fn focus_in(&mut self, window: &mut Window, cx: &mut Context<Desktop>) {
         let handle = self.focus_handle(cx);
         window.focus(&handle, cx);
+    }
+
+    fn mark_moved(&self) {
+        self.moved_at.set(Some(Instant::now()));
+    }
+
+    /// Move the camera so `pivot` (game space) stays put on screen while the
+    /// distance scales by `ratio` (< 1 zooms in).
+    fn zoom_about(&mut self, pivot: Vec3, ratio: f32) {
+        let camera = &mut self.camera;
+        let distance = (camera.distance * ratio).clamp(MIN_DISTANCE, MAX_DISTANCE);
+        let k = distance / camera.distance;
+        let p = game_to_view(pivot);
+        camera.target = p + (camera.target - p) * k;
+        camera.distance = distance;
+        self.mark_moved();
     }
 
     fn snap_axis(&mut self, axis: usize) {
@@ -367,6 +462,10 @@ pub(super) enum Map3dAction {
     ToggleSectionCut,
     ToggleOrtho,
     FitCamera,
+    FrameSelected(Game),
+    SetZoomSpeed(f32),
+    ToggleInvertZoom,
+    ToggleZoomToMouse,
     Select(Game, Option<Map3dSelection>),
     FocusPoint([f32; 3]),
     JumpToPlayer(Game),
@@ -384,13 +483,70 @@ fn game_to_view(p: Vec3) -> Vec3 {
 /// An elevated three-quarter view that frames a whole map of these game-space bounds.
 fn fit_map(bounds: (Vec3, Vec3)) -> Camera {
     let (lo, hi) = bounds;
-    let extent = (hi - lo).max_element().max(1.0);
+    let radius = ((hi - lo).length() * 0.5).max(1.0);
     let mut camera = Camera::fit(bounds);
     camera.target = game_to_view((lo + hi) * 0.5);
     camera.yaw = 0.7;
     camera.pitch = 0.75;
-    camera.distance = (extent * 0.8).clamp(20.0, 260.0);
+    // The bounding sphere fits the vertical field of view.
+    camera.distance = (radius / (camera.fov * 0.5).sin()).clamp(20.0, MAX_DISTANCE);
     camera
+}
+
+/// [`fit_map`] for a loaded scene, steepened or pulled in when geometry
+/// (DS2's valley cliffs, a cave ceiling) sits between the view and the map.
+fn fit_scene(scene: &MapScene) -> Camera {
+    let mut camera = fit_map(scene.framing_bounds());
+    let center = game_to_view(camera.target);
+    let clear = |camera: &Camera| {
+        let eye = game_to_view(camera.eye());
+        let origin = center + Vec3::Y * 2.0;
+        let dir = (eye - origin).normalize_or_zero();
+        scene
+            .raycast(
+                origin,
+                dir,
+                MapLayers::MAP_PIECES | MapLayers::OBJECTS,
+                None,
+            )
+            .filter(|t| *t < eye.distance(origin))
+    };
+    // Otherwise the angle with the longest clear view, pulled in front of the obstruction.
+    let mut best = (0.0f32, 0.75f32);
+    for pitch in [0.75, 1.0, 1.25, 1.5] {
+        camera.pitch = pitch;
+        match clear(&camera) {
+            None => return camera,
+            Some(t) if t > best.0 => best = (t, pitch),
+            Some(_) => {}
+        }
+    }
+    camera.pitch = best.1;
+    camera.distance = (best.0 * 0.9).max(MIN_DISTANCE * 10.0);
+    camera
+}
+
+/// A game-space ray through a pixel of a `width` x `height` viewport.
+fn screen_ray(camera: &Camera, x: f32, y: f32, width: f32, height: f32) -> (Vec3, Vec3) {
+    let inv = camera.view_proj(width / height).inverse();
+    let nx = x / width * 2.0 - 1.0;
+    let ny = 1.0 - y / height * 2.0;
+    let near = inv.project_point3(Vec3::new(nx, ny, 0.0));
+    let far = inv.project_point3(Vec3::new(nx, ny, 1.0));
+    (near, (far - near).normalize_or_zero())
+}
+
+/// Where a ray crosses the plane through the camera target facing the camera,
+/// for zooming toward the cursor when nothing is under it.
+fn target_plane_point(camera: &Camera, origin: Vec3, dir: Vec3) -> Option<Vec3> {
+    let target = game_to_view(camera.target);
+    let normal = game_to_view(camera.eye()) - target;
+    let denom = dir.dot(normal);
+    if denom.abs() < 1e-6 {
+        return None;
+    }
+    let t = (target - origin).dot(normal) / denom;
+    (t > 0.0).then(|| origin + dir * t)
 }
 
 /// Look down at the player from an overhead three-quarter angle, close enough
@@ -496,6 +652,26 @@ impl Desktop {
             }
             Map3dAction::FitCamera => {
                 self.maps.map3d.camera_for = None;
+                self.maps.map3d.mark_moved();
+            }
+            Map3dAction::FrameSelected(game) => {
+                if let Some(point) = self.map3d_selection_point(game) {
+                    self.map3d_action(Map3dAction::FocusPoint(point.to_array()), cx);
+                } else {
+                    self.map3d_action(Map3dAction::FitCamera, cx);
+                }
+            }
+            Map3dAction::SetZoomSpeed(speed) => {
+                self.maps.map3d.nav.zoom_speed = speed;
+                self.save_map3d_navigation(cx);
+            }
+            Map3dAction::ToggleInvertZoom => {
+                self.maps.map3d.nav.invert_zoom = !self.maps.map3d.nav.invert_zoom;
+                self.save_map3d_navigation(cx);
+            }
+            Map3dAction::ToggleZoomToMouse => {
+                self.maps.map3d.nav.zoom_to_mouse = !self.maps.map3d.nav.zoom_to_mouse;
+                self.save_map3d_navigation(cx);
             }
             Map3dAction::Select(game, selection) => {
                 self.map_view(game).selected = None;
@@ -504,6 +680,7 @@ impl Desktop {
             Map3dAction::FocusPoint(p) => {
                 self.maps.map3d.camera.target = game_to_view(Vec3::from_array(p));
                 self.maps.map3d.camera.distance = self.maps.map3d.camera.distance.clamp(8.0, 32.0);
+                self.maps.map3d.mark_moved();
             }
             Map3dAction::JumpToPlayer(game) => {
                 if self.snapshot.game == Some(game)
@@ -570,6 +747,162 @@ impl Desktop {
             }
         }
         cx.notify();
+    }
+
+    /// Game-space position of the selected 3D enemy, trigger, note or map place.
+    fn map3d_selection_point(&mut self, game: Game) -> Option<Vec3> {
+        let title = game_to_title(game)?;
+        let full_res = matches!(self.maps.map3d.detail, MapDetail::FullRes { .. });
+        let scene = |map_id: &str| {
+            [full_res, !full_res].into_iter().find_map(|res| {
+                match self.maps.map3d.scenes.get(&(title, map_id.to_owned(), res)) {
+                    Some(SceneLoad::Ready(_, scene)) => Some(scene.clone()),
+                    _ => None,
+                }
+            })
+        };
+        match &self.maps.map3d.selected {
+            Some(Map3dSelection::Enemy { map_id, index }) => {
+                Some(scene(map_id)?.enemies.get(*index)?.position)
+            }
+            Some(Map3dSelection::Region { map_id, index }) => {
+                Some(scene(map_id)?.regions.get(*index)?.position)
+            }
+            Some(Map3dSelection::Note { coordinates, .. }) => Some(Vec3::new(
+                coordinates[0] as f32,
+                coordinates[1] as f32,
+                coordinates[2] as f32,
+            )),
+            None => {
+                let index = self
+                    .maps
+                    .views
+                    .get(veyveytool_core::route::game_id(game))?
+                    .selected?;
+                let geometry = self.geometry(game)?;
+                let (_, dest) = geometry.anchors.iter().find(|(i, _)| *i == index)?;
+                let c = dest.coordinates?;
+                Some(Vec3::new(c[0] as f32, c[1] as f32, c[2] as f32))
+            }
+        }
+    }
+
+    /// Load the saved navigation preferences once.
+    fn ensure_map3d_navigation(&mut self, cx: &mut Context<Self>) {
+        if self.maps.map3d.nav_state != NavLoad::Unloaded {
+            return;
+        }
+        self.maps.map3d.nav_state = NavLoad::Loading;
+        cx.spawn(async move |this, cx| {
+            let loaded = cx
+                .background_executor()
+                .spawn(async { config::load::<serde_json::Value>("map3d.toml") })
+                .await;
+            let _ = this.update(cx, |this, cx| {
+                this.maps.map3d.nav_state = NavLoad::Loaded;
+                match loaded {
+                    Ok(value) => this.maps.map3d.nav = MapNavigation::from_json(&value),
+                    Err(error) => this.status = format!("Load 3D map settings: {error:#}"),
+                }
+                cx.notify();
+            });
+        })
+        .detach();
+    }
+
+    fn save_map3d_navigation(&mut self, cx: &mut Context<Self>) {
+        let value = self.maps.map3d.nav.to_json();
+        cx.spawn(async move |this, cx| {
+            let result = cx
+                .background_executor()
+                .spawn(async move { config::save("map3d.toml", &value) })
+                .await;
+            if let Err(error) = result {
+                let _ = this.update(cx, |this, _| {
+                    this.set_status(format!("Save 3D map settings: {error:#}"), true);
+                });
+            }
+        })
+        .detach();
+    }
+
+    /// Wheel and trackpad input over the viewport: zoom (toward the surface
+    /// under the cursor by default), or pan with Ctrl (sideways) / Shift (up and down).
+    fn map3d_scroll(&mut self, e: &ScrollEvent, scene: &MapScene) {
+        let (dx, dy) = match e.delta {
+            ScrollDelta::Lines(p) => (p.x, p.y),
+            ScrollDelta::Pixels(p) => (f32::from(p.x) / 40.0, f32::from(p.y) / 40.0),
+        };
+        let b = *self.maps.map3d.bounds.borrow();
+        let w = f32::from(b.size.width).max(1.0);
+        let h = f32::from(b.size.height).max(1.0);
+        let m = &mut self.maps.map3d;
+        if e.modifiers.control || e.modifiers.shift {
+            let amount = if dy != 0.0 { dy } else { dx } * PAN_PER_LINE;
+            if e.modifiers.control {
+                m.camera.pan(amount, 0.0, h);
+            } else {
+                m.camera.pan(0.0, amount, h);
+            }
+            m.zoom_pivot = None;
+            m.mark_moved();
+            return;
+        }
+        let lines = if m.nav.invert_zoom { -dy } else { dy };
+        if lines == 0.0 {
+            return;
+        }
+        let ratio = (-lines * ZOOM_PER_LINE * m.nav.zoom_speed).exp();
+        if !m.nav.zoom_to_mouse {
+            let target = game_to_view(m.camera.target);
+            m.zoom_about(target, ratio);
+            return;
+        }
+        let local = e.position - b.origin;
+        let reuse = m.zoom_pivot.filter(|(at, _)| {
+            (f32::from(at.x - local.x)).abs() + (f32::from(at.y - local.y)).abs() < 3.0
+        });
+        let pivot = reuse.map(|(_, p)| p).or_else(|| {
+            let (origin, dir) = screen_ray(&m.camera, f32::from(local.x), f32::from(local.y), w, h);
+            let clip = m
+                .section_cut
+                .then_some(m.camera.target.y + SECTION_CUT_ABOVE);
+            scene
+                .raycast(origin, dir, m.layers.0, clip)
+                .map(|t| origin + dir * t)
+                .or_else(|| target_plane_point(&m.camera, origin, dir))
+        });
+        match pivot {
+            Some(p) => {
+                m.zoom_pivot = Some((local, p));
+                m.zoom_about(p, ratio);
+            }
+            None => {
+                let target = game_to_view(m.camera.target);
+                m.zoom_about(target, ratio);
+            }
+        }
+    }
+
+    /// Double-click: orbit around the surface under the cursor from now on.
+    fn map3d_center_on_cursor(&mut self, position: Point<Pixels>, scene: &MapScene) {
+        let b = *self.maps.map3d.bounds.borrow();
+        let w = f32::from(b.size.width).max(1.0);
+        let h = f32::from(b.size.height).max(1.0);
+        let local = position - b.origin;
+        let m = &mut self.maps.map3d;
+        let (origin, dir) = screen_ray(&m.camera, f32::from(local.x), f32::from(local.y), w, h);
+        let clip = m
+            .section_cut
+            .then_some(m.camera.target.y + SECTION_CUT_ABOVE);
+        if let Some(t) = scene.raycast(origin, dir, m.layers.0, clip) {
+            let hit = origin + dir * t;
+            let eye = game_to_view(m.camera.eye());
+            m.camera.target = game_to_view(hit);
+            m.camera.distance = eye.distance(hit).clamp(MIN_DISTANCE, MAX_DISTANCE);
+            m.zoom_pivot = None;
+            m.mark_moved();
+        }
     }
 
     fn ensure_map3d_scene(
@@ -641,7 +974,7 @@ impl Desktop {
             );
         };
         self.ensure_catalog_for(title, cx);
-        let maps: Vec<MapInfo> = self
+        let maps: Arc<[MapInfo]> = self
             .inspector_catalog_arc(title)
             .map(|c| c.maps())
             .unwrap_or_default();
@@ -676,7 +1009,7 @@ impl Desktop {
             // Several tiles can share a name (Elden Ring's overworld); show
             // the id only to tell those apart.
             let mut name_count: HashMap<&str, usize> = HashMap::new();
-            for m in &maps {
+            for m in maps.iter() {
                 if let Some(name) = &m.name {
                     *name_count.entry(name.as_str()).or_default() += 1;
                 }
@@ -778,6 +1111,7 @@ impl Desktop {
             ("Orthographic", m.camera.ortho, Map3dAction::ToggleOrtho),
         ];
 
+        let nav = m.nav;
         let view_desktop = desktop.clone();
         let settings_btn = Button::new("map3d-view-settings")
             .ghost()
@@ -816,11 +1150,44 @@ impl Desktop {
                         )
                         .checked(!is_simplified),
                     )
+                    .separator();
+                for (name, speed) in ZOOM_SPEEDS {
+                    menu = menu.item(
+                        Self::menu_action(
+                            &view_desktop,
+                            format!("Zoom speed: {name}"),
+                            Action::Map3d(Map3dAction::SetZoomSpeed(speed)),
+                        )
+                        .checked((nav.zoom_speed - speed).abs() < 0.01),
+                    );
+                }
+                menu = menu
+                    .item(
+                        Self::menu_action(
+                            &view_desktop,
+                            "Zoom to mouse position",
+                            Action::Map3d(Map3dAction::ToggleZoomToMouse),
+                        )
+                        .checked(nav.zoom_to_mouse),
+                    )
+                    .item(
+                        Self::menu_action(
+                            &view_desktop,
+                            "Invert zoom direction",
+                            Action::Map3d(Map3dAction::ToggleInvertZoom),
+                        )
+                        .checked(nav.invert_zoom),
+                    )
                     .separator()
                     .item(Self::menu_action(
                         &view_desktop,
-                        "Frame map",
+                        "Frame all (Home)",
                         Action::Map3d(Map3dAction::FitCamera),
+                    ))
+                    .item(Self::menu_action(
+                        &view_desktop,
+                        "Frame selected (F)",
+                        Action::Map3d(Map3dAction::FrameSelected(game)),
                     ));
                 menu.min_w(px(190.))
             });
@@ -971,6 +1338,7 @@ impl Desktop {
             .left_2()
             .gap_1p5()
             .items_center()
+            .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
             .child(
                 row()
                     .gap_1()
@@ -1004,6 +1372,12 @@ impl Desktop {
         };
         let camera = self.maps.map3d.camera;
         let show_gizmo = self.maps.map3d.show_gizmo;
+        let has_selection = self.maps.map3d.selected.is_some()
+            || self
+                .maps
+                .views
+                .get(veyveytool_core::route::game_id(game))
+                .is_some_and(|v| v.selected.is_some());
         let mut gizmo_el: Option<AnyElement> = None;
         if show_gizmo {
             let forward = (camera.target - camera.eye()).normalize_or_zero();
@@ -1154,11 +1528,23 @@ impl Desktop {
                 .selected(camera.ortho)
                 .bg(rgba(0x09090bb3)),
             )
+            .children(has_selection.then(|| {
+                self.icon_button(
+                    "map3d-frame-selected-btn",
+                    "fullscreen-exit",
+                    "Frame selected · F",
+                    Action::Map3d(Map3dAction::FrameSelected(game)),
+                    true,
+                    cx,
+                )
+                .small()
+                .bg(rgba(0x09090bb3))
+            }))
             .child(
                 self.icon_button(
                     "map3d-frame-btn",
                     "fullscreen",
-                    "Frame map",
+                    "Frame all · Home",
                     Action::Map3d(Map3dAction::FitCamera),
                     true,
                     cx,
@@ -1173,6 +1559,7 @@ impl Desktop {
             .right_2()
             .items_end()
             .gap_1()
+            .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
             .children(gizmo_el)
             .child(tools)
             .into_any_element()
@@ -1193,6 +1580,7 @@ impl Desktop {
                 .into_any_element();
         };
         self.ensure_catalog_for(title, cx);
+        self.ensure_map3d_navigation(cx);
         let Some(catalog) = self.inspector_catalog_arc(title) else {
             return column()
                 .size_full()
@@ -1250,7 +1638,7 @@ impl Desktop {
         };
 
         if self.maps.map3d.camera_for.as_ref() != Some(&(title, map_id.clone())) {
-            self.maps.map3d.camera = fit_map(scene.bounds);
+            self.maps.map3d.camera = fit_scene(&scene);
             if let Some((t, m, target, player)) = self.maps.map3d.pending_focus.take() {
                 if t == title && m == map_id {
                     if player {
@@ -1275,6 +1663,7 @@ impl Desktop {
         let presentation = self.maps.map3d.presentation.clone();
         let painted_bounds = self.maps.map3d.bounds.clone();
         let paint_scene = scene.clone();
+        let moved_at = self.maps.map3d.moved_at.clone();
 
         struct Marker3d {
             idx: usize,
@@ -1405,7 +1794,13 @@ impl Desktop {
             move |bounds, _, _| bounds,
             move |bounds, _, window, _| {
                 *painted_bounds.borrow_mut() = bounds;
-                let scale = window.scale_factor();
+                // Half resolution while the camera moves keeps dragging and
+                // zooming smooth; the full frame follows once it settles.
+                let moving = moved_at.get().is_some_and(|at| at.elapsed() < SETTLE);
+                if !moving {
+                    moved_at.set(None);
+                }
+                let scale = window.scale_factor() * if moving { 0.5 } else { 1.0 };
                 let fw = (f32::from(bounds.size.width) * scale).min(MAX_MAP_FRAME[0]);
                 let fh = (f32::from(bounds.size.height) * scale).min(MAX_MAP_FRAME[1]);
                 let w = fw as u32;
@@ -1466,12 +1861,14 @@ impl Desktop {
                         false,
                     );
                 }
-                if active {
+                if active || moving {
                     window.request_animation_frame();
                 }
             },
         )
         .size_full();
+        let scroll_scene = scene.clone();
+        let click_scene = scene.clone();
 
         let focus_handle = self.maps.map3d.focus_handle(cx);
         div()
@@ -1493,8 +1890,22 @@ impl Desktop {
                         this.map3d_action(Map3dAction::ToggleSectionCut, cx);
                         true
                     }
-                    "home" | "." | "period" | "decimal" => {
+                    "home" => {
                         this.map3d_action(Map3dAction::FitCamera, cx);
+                        true
+                    }
+                    "." | "period" | "decimal" | "f" | "F" => {
+                        this.map3d_action(Map3dAction::FrameSelected(game), cx);
+                        true
+                    }
+                    "+" | "=" | "add" | "plus" => {
+                        let target = game_to_view(this.maps.map3d.camera.target);
+                        this.maps.map3d.zoom_about(target, 0.8);
+                        true
+                    }
+                    "-" | "subtract" | "minus" => {
+                        let target = game_to_view(this.maps.map3d.camera.target);
+                        this.maps.map3d.zoom_about(target, 1.25);
                         true
                     }
                     "5" => {
@@ -1528,12 +1939,35 @@ impl Desktop {
                     _ => false,
                 };
                 if handled {
+                    this.maps.map3d.mark_moved();
                     cx.stop_propagation();
                     cx.notify();
                 }
             }))
             .on_mouse_down(
                 MouseButton::Left,
+                cx.listener(move |this, e: &MouseDownEvent, window, cx| {
+                    this.maps.map3d.focus_in(window, cx);
+                    if e.click_count >= 2 {
+                        this.maps.map3d.drag = None;
+                        this.maps.map3d.press = None;
+                        this.map3d_center_on_cursor(e.position, &click_scene);
+                        cx.notify();
+                        return;
+                    }
+                    let kind = if e.modifiers.control {
+                        MapDrag::Zoom
+                    } else if e.modifiers.shift {
+                        MapDrag::Pan
+                    } else {
+                        MapDrag::Orbit
+                    };
+                    this.maps.map3d.drag = Some((e.position, kind));
+                    this.maps.map3d.press = Some((e.position, false));
+                }),
+            )
+            .on_mouse_down(
+                MouseButton::Middle,
                 cx.listener(|this, e: &MouseDownEvent, window, cx| {
                     this.maps.map3d.focus_in(window, cx);
                     let kind = if e.modifiers.control {
@@ -1544,28 +1978,23 @@ impl Desktop {
                         MapDrag::Orbit
                     };
                     this.maps.map3d.drag = Some((e.position, kind));
-                }),
-            )
-            .on_mouse_down(
-                MouseButton::Middle,
-                cx.listener(|this, e: &MouseDownEvent, _, _| {
-                    let kind = if e.modifiers.control {
-                        MapDrag::Zoom
-                    } else if e.modifiers.shift {
-                        MapDrag::Pan
-                    } else {
-                        MapDrag::Orbit
-                    };
-                    this.maps.map3d.drag = Some((e.position, kind));
+                    this.maps.map3d.press = None;
                 }),
             )
             .on_mouse_up(
                 MouseButton::Left,
-                cx.listener(|this, _, _, cx| {
-                    if let Some((_, MapDrag::Axis(axis, false))) = this.maps.map3d.drag.take() {
-                        this.maps.map3d.snap_axis(axis);
-                        cx.notify();
+                cx.listener(move |this, _, _, cx| {
+                    let drag = this.maps.map3d.drag.take();
+                    let press = this.maps.map3d.press.take();
+                    match drag {
+                        Some((_, MapDrag::Axis(axis, false))) => this.maps.map3d.snap_axis(axis),
+                        // A click on empty space (no drag) clears the selection.
+                        Some((_, MapDrag::Orbit)) if matches!(press, Some((_, false))) => {
+                            this.map3d_action(Map3dAction::Select(game, None), cx);
+                        }
+                        _ => {}
                     }
+                    cx.notify();
                 }),
             )
             .on_mouse_up(
@@ -1578,6 +2007,18 @@ impl Desktop {
                 let Some((last, kind)) = this.maps.map3d.drag else {
                     return;
                 };
+                // The button was released somewhere we never heard about
+                // (over a pin, a menu, outside the window): stop dragging.
+                if e.pressed_button.is_none() {
+                    this.maps.map3d.drag = None;
+                    this.maps.map3d.press = None;
+                    return;
+                }
+                if let Some((origin, moved)) = &mut this.maps.map3d.press {
+                    *moved |= f32::from(e.position.x - origin.x).abs()
+                        + f32::from(e.position.y - origin.y).abs()
+                        > 3.0;
+                }
                 let dx = f32::from(e.position.x - last.x);
                 let dy = f32::from(e.position.y - last.y);
                 match kind {
@@ -1599,26 +2040,17 @@ impl Desktop {
                     }
                     MapDrag::Zoom => {
                         this.maps.map3d.drag = Some((e.position, kind));
-                        this.maps.map3d.camera.zoom(-dy * 0.04);
+                        let ratio = (dy * 0.01).exp();
+                        let target = game_to_view(this.maps.map3d.camera.target);
+                        this.maps.map3d.zoom_about(target, ratio);
                     }
                 }
+                this.maps.map3d.zoom_pivot = None;
+                this.maps.map3d.mark_moved();
                 cx.notify();
             }))
-            .on_scroll(cx.listener(|this, e: &ScrollEvent, _, cx| {
-                let delta = match e.delta {
-                    ScrollDelta::Lines(p) => p.y,
-                    ScrollDelta::Pixels(p) => f32::from(p.y) / 40.0,
-                };
-                let b = *this.maps.map3d.bounds.borrow();
-                let w = f32::from(b.size.width).max(1.0);
-                let h = f32::from(b.size.height).max(1.0);
-                this.maps.map3d.camera.zoom_at(
-                    delta,
-                    f32::from(e.position.x - b.origin.x),
-                    f32::from(e.position.y - b.origin.y),
-                    w,
-                    h,
-                );
+            .on_scroll(cx.listener(move |this, e: &ScrollEvent, _, cx| {
+                this.map3d_scroll(e, &scroll_scene);
                 cx.notify();
             }))
             .child(view_canvas)
@@ -1729,6 +2161,9 @@ impl Desktop {
                                     }))
                                     .when(done && !selected && !hovered, |d| d.opacity(0.55))
                                     .cursor_pointer()
+                                    .on_mouse_down(MouseButton::Left, |_, _, cx| {
+                                        cx.stop_propagation()
+                                    })
                                     .on_hover(cx.listener(move |this, is_over: &bool, _, cx| {
                                         if *is_over {
                                             this.maps.map3d.hovered_pin = Some(hover_id.clone());
@@ -1818,6 +2253,9 @@ impl Desktop {
                                             0x160a0a
                                         }))
                                         .cursor_pointer()
+                                        .on_mouse_down(MouseButton::Left, |_, _, cx| {
+                                            cx.stop_propagation()
+                                        })
                                         .on_hover(cx.listener(
                                             move |this, is_over: &bool, _, cx| {
                                                 if *is_over {
@@ -1904,6 +2342,9 @@ impl Desktop {
                                             0x090c10
                                         }))
                                         .cursor_pointer()
+                                        .on_mouse_down(MouseButton::Left, |_, _, cx| {
+                                            cx.stop_propagation()
+                                        })
                                         .on_hover(cx.listener(
                                             move |this, is_over: &bool, _, cx| {
                                                 if *is_over {
@@ -1982,6 +2423,9 @@ impl Desktop {
                                         0x1a1408
                                     }))
                                     .cursor_pointer()
+                                    .on_mouse_down(MouseButton::Left, |_, _, cx| {
+                                        cx.stop_propagation()
+                                    })
                                     .on_hover(cx.listener(move |this, is_over: &bool, _, cx| {
                                         if *is_over {
                                             this.maps.map3d.hovered_pin = Some(hover_id.clone());

@@ -488,12 +488,16 @@ impl Camera {
             Vec3::Y
         };
         let view = Mat4::look_at_rh(self.eye(), self.target, up);
+        // Keep whole maps in view when zoomed far out; the near plane grows
+        // with the distance so depth precision holds up.
+        let far = (self.distance * 8.0).max(500.0);
         let proj = if self.ortho {
             let h = self.distance * (self.fov * 0.5).tan();
             let w = h * aspect.max(0.1);
-            Mat4::orthographic_rh(-w, w, -h, h, -500.0, 500.0)
+            Mat4::orthographic_rh(-w, w, -h, h, -far, far)
         } else {
-            Mat4::perspective_rh(self.fov, aspect.max(0.1), 0.05, 500.0)
+            let near = (self.distance * 0.002).clamp(0.05, 5.0);
+            Mat4::perspective_rh(self.fov, aspect.max(0.1), near, far)
         };
         proj * view * Mat4::from_scale(Vec3::new(1.0, 1.0, -1.0))
     }

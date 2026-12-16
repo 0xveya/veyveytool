@@ -297,12 +297,12 @@ fn main() -> anyhow::Result<()> {
                         ((), ck)
                     });
                 }
-                let map_id = catalog
-                    .maps()
-                    .into_iter()
+                let maps = catalog.maps();
+                let map_id = maps
+                    .iter()
                     .find(|m| m.id == "m10_01_00_00")
-                    .or_else(|| catalog.maps().into_iter().next())
-                    .map(|m| m.id);
+                    .or_else(|| maps.first())
+                    .map(|m| m.id.clone());
                 if let Some(id) = map_id {
                     let layers = veyveytool_inspector::map3d::MapLayers::DEFAULT;
                     let s = bench(&format!("map3d::load Simplified (DSR {id})"), 0, 1, || {
@@ -441,12 +441,12 @@ fn main() -> anyhow::Result<()> {
                         (m, ck)
                     });
                 }
-                let ds3_map = catalog
-                    .maps()
-                    .into_iter()
+                let maps = catalog.maps();
+                let ds3_map = maps
+                    .iter()
                     .find(|m| m.id == "m30_00_00_00")
-                    .or_else(|| catalog.maps().into_iter().next())
-                    .map(|m| m.id);
+                    .or_else(|| maps.first())
+                    .map(|m| m.id.clone());
                 if let Some(id) = ds3_map {
                     let layers = veyveytool_inspector::map3d::MapLayers::DEFAULT;
                     let s = bench(&format!("map3d::load Simplified (DS3 {id})"), 0, 1, || {
@@ -708,12 +708,12 @@ fn main() -> anyhow::Result<()> {
                         });
                     }
                 }
-                let er_map = catalog
-                    .maps()
-                    .into_iter()
+                let maps = catalog.maps();
+                let er_map = maps
+                    .iter()
                     .find(|m| m.id == "m10_00_00_00")
-                    .or_else(|| catalog.maps().into_iter().next())
-                    .map(|m| m.id);
+                    .or_else(|| maps.first())
+                    .map(|m| m.id.clone());
                 if let Some(id) = er_map {
                     let layers = veyveytool_inspector::map3d::MapLayers::DEFAULT;
                     let s = bench(&format!("map3d::load Simplified (ER {id})"), 0, 1, || {

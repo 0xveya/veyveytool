@@ -160,6 +160,9 @@ pub struct Catalog {
     /// Elden Ring cached common-effects binder buffers + lazy FXR/TPF index.
     #[cfg(feature = "viewer3d")]
     pub(crate) common_effects: std::sync::OnceLock<crate::effects::CommonEffectsCache>,
+    /// MSB maps in the installation, listed once (the archive listing is slow).
+    #[cfg(feature = "viewer3d")]
+    pub(crate) maps: std::sync::OnceLock<std::sync::Arc<[crate::map3d::MapInfo]>>,
 }
 
 #[cfg(feature = "sqlite-cache")]
@@ -261,6 +264,8 @@ impl Catalog {
                 matbins: Default::default(),
                 #[cfg(feature = "viewer3d")]
                 common_effects: Default::default(),
+                #[cfg(feature = "viewer3d")]
+                maps: Default::default(),
             });
         }
         let params_cell: std::sync::OnceLock<
@@ -311,6 +316,8 @@ impl Catalog {
             matbins: Default::default(),
             #[cfg(feature = "viewer3d")]
             common_effects: Default::default(),
+            #[cfg(feature = "viewer3d")]
+            maps: Default::default(),
         };
         let params = catalog.params();
         if params.is_none()

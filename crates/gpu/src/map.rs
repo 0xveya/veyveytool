@@ -37,6 +37,10 @@ impl MapShading {
     }
 }
 
+/// Instances whose bounding sphere covers less than this many pixels (radius)
+/// are not drawn.
+const MIN_PIXEL_RADIUS: f32 = 1.0;
+
 /// Section-cut height that never discards anything.
 const NO_CLIP: f32 = 1.0e30;
 
@@ -249,6 +253,8 @@ pub struct MapRenderStats {
     pub visible_instances: usize,
     pub draw_calls: usize,
     pub visible_triangles: usize,
+    /// Instances skipped because they would cover about a pixel.
+    pub culled_small: usize,
     pub frame_ms: f64,
     pub gpu: bool,
 }
@@ -438,6 +444,8 @@ impl MapGpu {
             address_mode_v: wgpu::AddressMode::Repeat,
             mag_filter: wgpu::FilterMode::Linear,
             min_filter: wgpu::FilterMode::Linear,
+            mipmap_filter: wgpu::MipmapFilterMode::Linear,
+            anisotropy_clamp: 8,
             ..Default::default()
         });
 
@@ -836,15 +844,23 @@ impl MapGpu {
         let vp = camera.view_proj(width as f32 / height as f32);
         let planes = frustum_planes(vp);
 
-        // Compute camera world position and view basis for Blender-style MatCap & depth fog.
-        let (sy, cy) = camera.yaw.sin_cos();
-        let (sp, cp) = camera.pitch.sin_cos();
-        let eye_offset = Vec3::new(cp * sy, sp, cp * cy) * camera.distance;
-        let eye = camera.target + eye_offset;
-        let forward = (camera.target - eye).normalize_or_zero();
+        // Camera position and view basis for MatCap and depth fog. The camera
+        // works in a Z-mirrored space; instances and shading use game space.
+        let mirror = Vec3::new(1.0, 1.0, -1.0);
+        let view_eye = camera.eye();
+        let forward = (camera.target - view_eye).normalize_or_zero();
         let right = forward.cross(Vec3::Y).normalize_or_zero();
         let up = right.cross(forward).normalize_or_zero();
+        let (eye, right, up) = (view_eye * mirror, right * mirror, up * mirror);
         let fog_scale = 1.0 / (camera.distance * 2.4).max(40.0);
+        // Instances smaller than about a pixel on screen are skipped: far out,
+        // that is most of a legacy dungeon's clutter.
+        let half_height = if camera.ortho {
+            camera.distance * (camera.fov * 0.5).tan()
+        } else {
+            (camera.fov * 0.5).tan()
+        };
+        let pixels_per_unit = height as f32 * 0.5 / half_height.max(1e-4);
 
         let wire_hidden_line = shading == MapShading::Wireframe && self.wire_pipeline.is_some();
         let mode_id = match shading {
@@ -900,6 +916,17 @@ impl MapGpu {
                     continue;
                 }
                 if !aabb_in_frustum(inst.world_aabb, &planes) {
+                    continue;
+                }
+                let (lo, hi) = inst.world_aabb;
+                let radius = (hi - lo).length() * 0.5;
+                let depth = if camera.ortho {
+                    1.0
+                } else {
+                    ((lo + hi) * 0.5).distance(eye).max(radius).max(1e-3)
+                };
+                if radius * pixels_per_unit / depth < MIN_PIXEL_RADIUS {
+                    stats.culled_small += 1;
                     continue;
                 }
                 if let Some(bucket) = self.scratch_buckets.get_mut(inst.mesh) {
@@ -1110,6 +1137,7 @@ fn upload_texture(
     sampler: &wgpu::Sampler,
     tex: &Texture,
 ) -> wgpu::BindGroup {
+    let levels = mip_chain(tex);
     let size = wgpu::Extent3d {
         width: tex.width.max(1),
         height: tex.height.max(1),
@@ -1118,28 +1146,34 @@ fn upload_texture(
     let handle = device.create_texture(&wgpu::TextureDescriptor {
         label: Some(&tex.name),
         size,
-        mip_level_count: 1,
+        mip_level_count: levels.len() as u32,
         sample_count: 1,
         dimension: wgpu::TextureDimension::D2,
         format: wgpu::TextureFormat::Rgba8Unorm,
         usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
         view_formats: &[],
     });
-    queue.write_texture(
-        wgpu::TexelCopyTextureInfo {
-            texture: &handle,
-            mip_level: 0,
-            origin: wgpu::Origin3d::ZERO,
-            aspect: wgpu::TextureAspect::All,
-        },
-        &tex.rgba,
-        wgpu::TexelCopyBufferLayout {
-            offset: 0,
-            bytes_per_row: Some(tex.width.max(1) * 4),
-            rows_per_image: Some(tex.height.max(1)),
-        },
-        size,
-    );
+    for (level, (w, h, rgba)) in levels.iter().enumerate() {
+        queue.write_texture(
+            wgpu::TexelCopyTextureInfo {
+                texture: &handle,
+                mip_level: level as u32,
+                origin: wgpu::Origin3d::ZERO,
+                aspect: wgpu::TextureAspect::All,
+            },
+            rgba,
+            wgpu::TexelCopyBufferLayout {
+                offset: 0,
+                bytes_per_row: Some(w * 4),
+                rows_per_image: Some(*h),
+            },
+            wgpu::Extent3d {
+                width: *w,
+                height: *h,
+                depth_or_array_layers: 1,
+            },
+        );
+    }
     let view = handle.create_view(&Default::default());
     device.create_bind_group(&wgpu::BindGroupDescriptor {
         label: Some(&tex.name),
@@ -1155,6 +1189,35 @@ fn upload_texture(
             },
         ],
     })
+}
+
+/// The texture and its box-filtered mip levels down to 1x1, so distant
+/// surfaces sample a smooth average instead of shimmering noise.
+fn mip_chain(tex: &Texture) -> Vec<(u32, u32, std::borrow::Cow<'_, [u8]>)> {
+    let (mut w, mut h) = (tex.width.max(1), tex.height.max(1));
+    let mut levels = vec![(w, h, std::borrow::Cow::Borrowed(&tex.rgba[..]))];
+    if tex.rgba.len() < (w * h * 4) as usize {
+        return levels;
+    }
+    while w > 1 || h > 1 {
+        let (nw, nh) = ((w / 2).max(1), (h / 2).max(1));
+        let src = &levels.last().expect("base level").2;
+        let mut out = vec![0u8; (nw * nh * 4) as usize];
+        for y in 0..nh {
+            for x in 0..nw {
+                let (x0, y0) = ((x * 2).min(w - 1), (y * 2).min(h - 1));
+                let (x1, y1) = ((x0 + 1).min(w - 1), (y0 + 1).min(h - 1));
+                for c in 0..4 {
+                    let at = |px: u32, py: u32| u32::from(src[((py * w + px) * 4 + c) as usize]);
+                    let sum = at(x0, y0) + at(x1, y0) + at(x0, y1) + at(x1, y1);
+                    out[((y * nw + x) * 4 + c) as usize] = ((sum + 2) / 4) as u8;
+                }
+            }
+        }
+        levels.push((nw, nh, std::borrow::Cow::Owned(out)));
+        (w, h) = (nw, nh);
+    }
+    levels
 }
 
 /// Build ground-grid line vertices centered under `bounds`.
