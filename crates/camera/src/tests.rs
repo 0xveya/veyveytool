@@ -603,3 +603,168 @@ fn game_speed_records_interpolates_and_applies_on_playback() {
     tool.tick(&mut b, 0.5).unwrap();
     near(b.speed, 0.75);
 }
+
+fn rich_path() -> CameraPath {
+    let mut p = CameraPath::new("Malenia Intro", Mode::PlayerRelative);
+    p.looping = true;
+    p.constant_speed = true;
+    p.add(Frame {
+        pose: Pose {
+            position: Vec3::new(1.5, 2.25, -4.0),
+            orientation: Quat::from_rotation_y(0.75).normalize(),
+            fov: 55_f32.to_radians(),
+        },
+        time_of_day: Some(18.5),
+        game_speed: Some(0.35),
+    });
+    p.add(Frame {
+        pose: Pose {
+            position: Vec3::new(-2.0, 3.0, 1.25),
+            orientation: Quat::from_rotation_x(-0.25).normalize(),
+            fov: 38_f32.to_radians(),
+        },
+        time_of_day: Some(21.0),
+        game_speed: Some(1.0),
+    });
+    p.retime(3.5).unwrap();
+    p.shape(0.4, 0.8).unwrap();
+    p
+}
+
+#[test]
+fn shared_path_json_and_code_round_trip() {
+    let original = SharedPath::new(
+        "elden-ring",
+        rich_path(),
+        Some("Stand near the fog gate".into()),
+    );
+    assert_eq!(original.format, SHARE_FORMAT);
+    assert_eq!(original.version, SHARE_VERSION);
+    assert_eq!(original.game, "elden-ring");
+
+    let json = original.to_json().unwrap();
+    let from_json = SharedPath::from_json(&json, "elden-ring").unwrap();
+    assert_eq!(from_json, original);
+    assert_eq!(
+        SharedPath::from_text(&json, "elden-ring").unwrap(),
+        original
+    );
+
+    let code = original.to_code().unwrap();
+    assert!(code.starts_with(SHARE_PREFIX));
+    assert!(share_size_note(&code).contains("Discord"));
+    let pasted = format!("```\n{}\n  {} \n```", &code[..16], &code[16..]);
+    let from_code = SharedPath::from_code(&pasted, "elden-ring").unwrap();
+    assert_eq!(from_code, original);
+    assert_eq!(
+        SharedPath::from_text(&pasted, "elden-ring").unwrap(),
+        original
+    );
+}
+
+#[test]
+fn shared_path_rejects_wrong_game_and_unknown_versions() {
+    let shared = SharedPath::new("elden-ring", rich_path(), None);
+    let json = shared.to_json().unwrap();
+
+    let err = SharedPath::from_json(&json, "dark-souls-3")
+        .unwrap_err()
+        .to_string();
+    assert!(err.contains("elden-ring") && err.contains("dark-souls-3"), "{err}");
+
+    let future = json.replace("\"version\": 1", "\"version\": 99");
+    let err = SharedPath::from_json(&future, "elden-ring")
+        .unwrap_err()
+        .to_string();
+    assert!(err.contains("99") && err.contains("newer"), "{err}");
+
+    let v0 = json.replace("\"version\": 1", "\"version\": 0");
+    assert!(SharedPath::from_json(&v0, "elden-ring").is_err());
+
+    let bad_format = json.replace(SHARE_FORMAT, "other.format");
+    let err = SharedPath::from_json(&bad_format, "elden-ring")
+        .unwrap_err()
+        .to_string();
+    assert!(err.contains("Unsupported camera path format"), "{err}");
+
+    let err = SharedPath::from_code("vvcam2:AAAA", "elden-ring")
+        .unwrap_err()
+        .to_string();
+    assert!(err.contains("vvcam2") && err.contains("unsupported version"), "{err}");
+
+    assert!(SharedPath::from_code("vey1:layout:AAAA", "elden-ring").is_err());
+    assert!(SharedPath::from_code("vvcam1:!!!not-base64!!!", "elden-ring").is_err());
+
+    let huge_code = format!("{SHARE_PREFIX}{}", "A".repeat(MAX_CODE + 1));
+    assert!(
+        SharedPath::from_code(&huge_code, "elden-ring")
+            .unwrap_err()
+            .to_string()
+            .contains("too long")
+    );
+
+    // Payload that inflates past MAX_DECODED is refused before deserializing.
+    let bomb = SharedPath::new("elden-ring", CameraPath::default(), Some("a".repeat((1 << 20) + 64)));
+    let bomb_code = bomb.to_code().unwrap();
+    let err = SharedPath::from_code(&bomb_code, "elden-ring")
+        .unwrap_err()
+        .to_string();
+    assert!(err.contains("unpacks to more than"), "{err}");
+}
+
+#[test]
+fn shared_path_validates_keyframe_invariants() {
+    let mut base: serde_json::Value =
+        serde_json::from_str(&SharedPath::new("elden-ring", rich_path(), None).to_json().unwrap())
+            .unwrap();
+
+    // Out-of-bounds active index is normalized rather than panicking.
+    let mut oob_active = base.clone();
+    oob_active["path"]["active"] = serde_json::json!(99);
+    let parsed = SharedPath::from_json(&oob_active.to_string(), "elden-ring").unwrap();
+    assert_eq!(parsed.path.active(), Some(0));
+
+    // Non-zero first node time is rejected.
+    let mut bad_start = base.clone();
+    bad_start["path"]["nodes"][0]["time"] = serde_json::json!(0.5);
+    assert!(SharedPath::from_json(&bad_start.to_string(), "elden-ring").is_err());
+
+    // Non-increasing node times are rejected.
+    let mut bad_order = base.clone();
+    bad_order["path"]["nodes"][1]["time"] = serde_json::json!(0.0);
+    assert!(SharedPath::from_json(&bad_order.to_string(), "elden-ring").is_err());
+
+    // Zero quaternion is rejected.
+    let mut zero_quat = base.clone();
+    zero_quat["path"]["nodes"][0]["frame"]["pose"]["orientation"] =
+        serde_json::json!([0.0, 0.0, 0.0, 0.0]);
+    assert!(SharedPath::from_json(&zero_quat.to_string(), "elden-ring").is_err());
+
+    // Invalid game speed is rejected.
+    base["path"]["nodes"][0]["frame"]["game_speed"] = serde_json::json!(0.0);
+    assert!(SharedPath::from_json(&base.to_string(), "elden-ring").is_err());
+}
+
+#[test]
+fn import_path_deduplicates_names_and_activates() {
+    let mut tool = CameraTool::default();
+    assert_eq!(tool.import_path(CameraPath::new("Intro", Mode::World)), "Intro");
+    assert_eq!(tool.active_path().unwrap().name, "Intro");
+    assert_eq!(
+        tool.import_path(CameraPath::new("Intro", Mode::World)),
+        "Intro 2"
+    );
+    assert_eq!(tool.active_path().unwrap().name, "Intro 2");
+    assert_eq!(
+        tool.import_path(CameraPath::new("Intro", Mode::World)),
+        "Intro 3"
+    );
+    assert_eq!(
+        tool.import_path(CameraPath::new("   ", Mode::World)),
+        "Imported path"
+    );
+    assert_eq!(
+        tool.import_path(CameraPath::new("", Mode::World)),
+        "Imported path 2"
+    );
+}

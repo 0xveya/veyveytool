@@ -54,6 +54,7 @@ impl Session {
                 "duration": p.duration(),
                 "mode": format!("{:?}", p.mode()),
                 "looping": p.looping,
+                "constant_speed": p.constant_speed,
             })),
             "playback": {
                 "state": format!("{:?}", view.playback.state),
@@ -79,6 +80,11 @@ impl Session {
         use Command::*;
         let words: Vec<&str> = args.split_whitespace().collect();
         let arg = |i: usize| words.get(i).copied();
+        let rest = args
+            .trim()
+            .split_once(char::is_whitespace)
+            .map(|(_, tail)| tail.trim())
+            .filter(|tail| !tail.is_empty());
         let action = arg(0).unwrap_or("state");
         match action {
             "state" => {}
@@ -157,11 +163,30 @@ impl Session {
             "save" => self.apply(Save(words[1..].join(" ")))?,
             "recall" => self.apply(Recall(words[1..].join(" ")))?,
             "delete-spot" => self.apply(DeleteSpot(words[1..].join(" ")))?,
+            "export" => {
+                let file = rest.context("export PATH_FILE")?;
+                let path = self.tool.active_path().context("Select a path")?.clone();
+                let json = SharedPath::new(GAME, path, None).to_json()?;
+                if let Some(parent) = std::path::Path::new(file).parent()
+                    && !parent.as_os_str().is_empty()
+                {
+                    std::fs::create_dir_all(parent)?;
+                }
+                std::fs::write(file, json)
+                    .with_context(|| format!("Write camera path {file:?}"))?;
+            }
+            "import" => {
+                let file = rest.context("import PATH_FILE")?;
+                let contents = std::fs::read_to_string(file)
+                    .with_context(|| format!("Read camera path {file:?}"))?;
+                let shared = SharedPath::from_text(&contents, GAME)?;
+                self.apply(ImportPath(shared.path))?;
+            }
             other => bail!(
                 "camera {other}: use state, on, off, pause, step, hud, invisible, speed, sun, \
                  clock, fov, move, turn, new-path, delete-path, select-path, node, replace-node, \
                  delete-node, select-node, play, pause-path, stop, seek, duration, loop, mode, \
-                 save, recall or delete-spot"
+                 save, recall, delete-spot, export or import"
             ),
         }
         Ok(self.state_json())

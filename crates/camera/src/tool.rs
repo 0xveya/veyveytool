@@ -66,6 +66,14 @@ impl CameraTool {
         self.paths.push(path);
         self.select_path(self.paths.len() - 1);
     }
+    /// Add an imported path with a unique name, making it the active path.
+    pub fn import_path(&mut self, mut path: CameraPath) -> String {
+        let existing: Vec<&str> = self.paths.iter().map(|p| p.name.as_str()).collect();
+        let name = unique_path_name(&existing, &path.name);
+        path.name = name.clone();
+        self.add_path(path);
+        name
+    }
     pub fn delete_path(&mut self) -> Option<CameraPath> {
         let i = self.active?;
         self.playback.stop();

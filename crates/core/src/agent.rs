@@ -120,7 +120,8 @@ Batch steps, one per line (# starts a comment):
                                     turn YAW [PITCH], new-path, node, replace-node,
                                     delete-node, select-node N, play, pause-path, stop,
                                     seek S, duration S, loop, mode world|player,
-                                    save NAME, recall NAME, delete-spot NAME
+                                    save NAME, recall NAME, delete-spot NAME,
+                                    export PATH_FILE, import PATH_FILE
   sleep <milliseconds>
 Games: ds1, ds2, ds3, bb, er. Quote arguments with spaces: warp ds1 \"Asylum Demon\"";
 

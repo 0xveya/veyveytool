@@ -24,21 +24,39 @@ pub struct Node {
     pub time: f32,
     pub frame: Frame,
     /// 0 for full Catmull-Rom tangents, 1 for stationary tangents.
+    #[serde(default)]
     pub tension: f32,
     /// Blend linear time towards a smooth stop on both sides of this node.
+    #[serde(default)]
     pub ease: f32,
 }
 
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
 pub struct CameraPath {
     pub name: String,
+    #[serde(default)]
     mode: Mode,
+    #[serde(default)]
     pub looping: bool,
+    #[serde(default)]
     pub constant_speed: bool,
+    #[serde(default)]
     nodes: Vec<Node>,
+    #[serde(default)]
     active: Option<usize>,
     #[serde(skip)]
     arc_times: OnceLock<Vec<f32>>,
+}
+
+impl PartialEq for CameraPath {
+    fn eq(&self, other: &Self) -> bool {
+        self.name == other.name
+            && self.mode == other.mode
+            && self.looping == other.looping
+            && self.constant_speed == other.constant_speed
+            && self.nodes == other.nodes
+            && self.active == other.active
+    }
 }
 
 /// Number of chords per segment in the cached distance lookup.
@@ -107,6 +125,76 @@ impl CameraPath {
     }
     pub fn duration(&self) -> f32 {
         self.nodes.last().map_or(0., |n| n.time)
+    }
+
+    /// Validate imported keyframe data and normalize orientations/selection.
+    pub(crate) fn validate_and_normalize(&mut self) -> Result<()> {
+        const MAX_NODES: usize = 10_000;
+        ensure!(
+            self.nodes.len() <= MAX_NODES,
+            "Camera path has too many keyframes (limit {MAX_NODES})"
+        );
+        let mut previous_time = 0.0_f32;
+        for (i, node) in self.nodes.iter_mut().enumerate() {
+            ensure!(
+                node.time.is_finite() && node.time >= 0.0,
+                "Keyframe {} has an invalid time",
+                i + 1
+            );
+            if i == 0 {
+                ensure!(node.time == 0.0, "First keyframe must start at 0 s");
+            } else {
+                ensure!(
+                    node.time > previous_time,
+                    "Keyframe {} time must be greater than the previous keyframe",
+                    i + 1
+                );
+            }
+            previous_time = node.time;
+
+            let pose = &mut node.frame.pose;
+            ensure!(
+                pose.position.is_finite(),
+                "Keyframe {} has a non-finite position",
+                i + 1
+            );
+            ensure!(
+                pose.orientation.is_finite() && pose.orientation.length_squared() > 1e-6,
+                "Keyframe {} has an invalid orientation",
+                i + 1
+            );
+            pose.orientation = pose.orientation.normalize();
+            ensure!(
+                pose.fov.is_finite() && pose.fov > 0.0 && pose.fov < std::f32::consts::PI,
+                "Keyframe {} has an invalid field of view",
+                i + 1
+            );
+            ensure!(
+                (0.0..=1.0).contains(&node.tension) && (0.0..=1.0).contains(&node.ease),
+                "Keyframe {} tension and easing must be in [0, 1]",
+                i + 1
+            );
+            if let Some(hours) = node.frame.time_of_day {
+                ensure!(
+                    hours.is_finite() && (0.0..=24.0).contains(&hours),
+                    "Keyframe {} has an invalid time of day",
+                    i + 1
+                );
+            }
+            if let Some(speed) = node.frame.game_speed {
+                ensure!(
+                    speed.is_finite() && speed > 0.0,
+                    "Keyframe {} has an invalid game speed",
+                    i + 1
+                );
+            }
+        }
+        self.active = match self.active {
+            Some(i) if i < self.nodes.len() => Some(i),
+            _ => (!self.nodes.is_empty()).then_some(0),
+        };
+        self.arc_times.take();
+        Ok(())
     }
 
     /// Convert a world-space frame at capture time. Never assume a missing player is at the origin.

@@ -16,7 +16,7 @@ use tokio::sync::Mutex;
 use veyveytool_camera::*;
 use veyveytool_storage::{CameraData, Storage};
 
-const GAME: &str = "elden-ring";
+pub const GAME: &str = "elden-ring";
 const FRAME: Duration = Duration::from_nanos(1_000_000_000 / 180);
 
 /// Gamepad input read outside the game. Keyboard and mouse come from the
@@ -94,6 +94,7 @@ pub enum Command {
     DeleteSpot(String),
     SelectPath(String),
     RenamePath(String, String),
+    ImportPath(CameraPath),
     Edit(Action),
     SelectNode(usize),
     Retime(f32),
@@ -263,6 +264,10 @@ impl Session {
                 self.path()?.name = name;
                 self.save_path();
                 self.pending.push(Write::RemovePath(old));
+            }
+            ImportPath(path) => {
+                self.tool.import_path(path);
+                self.save_path();
             }
             Edit(action) => {
                 ensure!(
@@ -540,6 +545,73 @@ mod tests {
         assert!(s.snapshot().controls.speed_enabled);
         s.apply(Enable(false))?;
         assert!(!s.snapshot().controls.speed_enabled);
+        Ok(())
+    }
+
+    #[test]
+    fn agent_export_and_import_round_trip_and_persist() -> Result<()> {
+        let tmp = tempfile::tempdir()?;
+        let db = Storage::open(tmp.path(), None)?;
+        let file = tmp.path().join("my shot.json");
+
+        let mut exporter = Session::new(CameraData::default(), true);
+        exporter.apply(Enable(true))?;
+        exporter.apply(Edit(Action::AddPath))?;
+        exporter.apply(RenamePath("Path 1".into(), "Erdtree Pan".into()))?;
+        exporter.apply(Sun(19.5))?;
+        exporter.apply(Speed(0.4))?;
+        exporter.apply(Edit(Action::AddNode))?;
+        exporter.apply(Fov(42.))?;
+        exporter.apply(Sun(21.0))?;
+        exporter.apply(Speed(0.8))?;
+        exporter.apply(Edit(Action::AddNode))?;
+        exporter.apply(Shape(0.3, 0.6))?;
+        exporter.apply(Duration(5.0))?;
+        exporter.apply(Loop)?;
+        exporter.apply(Constant)?;
+        exporter.apply(Mode(veyveytool_camera::Mode::PlayerRelative))?;
+
+        let exported_state = exporter.agent(&format!("export {}", file.display()))?;
+        assert_eq!(exported_state["path"]["name"], "Erdtree Pan");
+        assert_eq!(exported_state["path"]["constant_speed"], true);
+
+        let mut importer = Session::new(CameraData::default(), true);
+        let first = importer.agent(&format!("import {}", file.display()))?;
+        assert_eq!(first["path"]["name"], "Erdtree Pan");
+        assert_eq!(first["path"]["nodes"], 2);
+        assert_eq!(first["path"]["duration"], 5.0);
+        assert_eq!(first["path"]["mode"], "PlayerRelative");
+        assert_eq!(first["path"]["looping"], true);
+        assert_eq!(first["path"]["constant_speed"], true);
+
+        // Importing the same path again gets a unique name and becomes active.
+        let second = importer.agent(&format!("import {}", file.display()))?;
+        assert_eq!(second["path"]["name"], "Erdtree Pan 2");
+        assert_eq!(importer.tool.paths().len(), 2);
+
+        // Persist via Write path and reload from SQLite.
+        for write in importer.pending.drain(..) {
+            write.write(&db)?;
+        }
+        let loaded = db.camera(GAME)?;
+        assert_eq!(loaded.paths.len(), 2);
+        let orig = exporter.snapshot().path.unwrap();
+        let reloaded = loaded
+            .paths
+            .iter()
+            .find(|p| p.name == "Erdtree Pan")
+            .unwrap();
+        assert_eq!(reloaded.mode(), orig.mode());
+        assert_eq!(reloaded.looping, orig.looping);
+        assert_eq!(reloaded.constant_speed, orig.constant_speed);
+        assert_eq!(reloaded.nodes(), orig.nodes());
+
+        // Wrong-game file is rejected cleanly.
+        let other_file = tmp.path().join("other.json");
+        let other = SharedPath::new("dark-souls-3", orig, None).to_json()?;
+        std::fs::write(&other_file, other)?;
+        assert!(importer.agent(&format!("import {}", other_file.display())).is_err());
+        assert_eq!(importer.tool.paths().len(), 2);
         Ok(())
     }
 }

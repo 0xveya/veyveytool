@@ -8,12 +8,14 @@ mod controller;
 mod input;
 mod overlay;
 mod path;
+mod share;
 mod tool;
 pub use backend::*;
 pub use controller::*;
 pub use input::*;
 pub use overlay::*;
 pub use path::*;
+pub use share::*;
 pub use tool::*;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, Deserialize)]
