@@ -8556,6 +8556,7 @@ dependencies = [
 name = "veyveytool-games"
 version = "0.0.1"
 dependencies = [
+ "anyhow",
  "bloodborne",
  "darksouls1",
  "darksouls2",
@@ -8682,12 +8683,14 @@ dependencies = [
  "assemble",
  "bincode",
  "libc",
+ "memchr",
  "nix 0.31.4",
  "pelite",
  "rayon",
  "serde",
  "thiserror 2.0.21",
  "toml 1.2.2+spec-1.1.0",
+ "veyveytool-arena",
  "windows 0.62.2",
 ]
 

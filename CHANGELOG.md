@@ -8,6 +8,11 @@ since your build.
 
 ### Changed
 - Practice commands and the in-game overlay now run without a separate UDP helper. Bloodborne support remains incomplete.
+- Attaching to a game finds its code about ten times faster.
+
+### Fixed
+- A code signature near the end of a game's executable could resolve past
+  the end of the file.
 
 ## 0.3.2 — 2026-12-16
 
