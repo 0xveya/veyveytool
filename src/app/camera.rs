@@ -5,9 +5,12 @@ use super::*;
 use bindings::BindingEdit;
 pub(super) use bindings::Choice;
 use gpui::component::slider::{Slider, SliderEvent, SliderState, SliderValue};
-use veyveytool_camera::{Action as A, Bindings as CameraBindings, Slot};
+use veyveytool_camera::{
+    Action as A, Bindings as CameraBindings, CameraPath, SharedPath, Slot, share_size_note,
+    unique_path_name,
+};
 use veyveytool_core::{
-    camera::{Command as C, Snapshot as View},
+    camera::{Command as C, GAME as CAMERA_GAME, Snapshot as View},
     workspace::CameraPane,
 };
 use widgets::card_title;
@@ -29,6 +32,10 @@ pub(super) enum Edit {
     Submit(Draft),
     Binding(Option<BindingEdit>),
     ApplyBinding,
+    CopyShareCode,
+    PasteShareCode,
+    ExportFile,
+    ImportFile,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Hash)]
@@ -65,8 +72,39 @@ fn section(title: &'static str) -> Div {
         .child(card_title(title))
 }
 
+fn safe_filename(name: &str) -> String {
+    let mut out = String::new();
+    let mut dash = false;
+    for ch in name.chars() {
+        if ch.is_ascii_alphanumeric() || ch == '_' || ch == '-' {
+            out.push(ch);
+            dash = false;
+        } else if !dash && !out.is_empty() {
+            out.push('-');
+            dash = true;
+        }
+    }
+    let trimmed = out.trim_matches('-');
+    if trimmed.is_empty() {
+        "camera-path".into()
+    } else {
+        trimmed.to_owned()
+    }
+}
+
 impl Desktop {
-    pub(super) fn camera_edit(&mut self, edit: Edit) {
+    fn import_camera_path(&mut self, path: CameraPath) {
+        let name = self.snapshot.camera.as_ref().map_or_else(
+            || unique_path_name(&[] as &[&str], &path.name),
+            |view| unique_path_name(&view.paths, &path.name),
+        );
+        match self.client.send(Request::Camera(C::ImportPath(path))) {
+            Ok(()) => self.set_status(format!("Imported camera path \"{name}\""), false),
+            Err(error) => self.set_status(error.to_string(), true),
+        }
+    }
+
+    pub(super) fn camera_edit(&mut self, edit: Edit, cx: &mut Context<Self>) {
         let request = match edit {
             Edit::Open => {
                 self.camera.opening = true;
@@ -75,6 +113,145 @@ impl Desktop {
                 }
             }
             Edit::Send(cmd) => Request::Camera(cmd),
+            Edit::CopyShareCode => {
+                let Some(path) = self
+                    .snapshot
+                    .camera
+                    .as_ref()
+                    .and_then(|view| view.path.as_ref())
+                else {
+                    self.set_status("Select a path to export".into(), true);
+                    return;
+                };
+                match SharedPath::new(CAMERA_GAME, path.clone(), None).to_code() {
+                    Ok(code) => {
+                        let note = share_size_note(&code);
+                        cx.write_to_clipboard(ClipboardItem::new_string(code));
+                        self.set_status(
+                            format!("Copied share code for \"{}\" · {note}", path.name),
+                            false,
+                        );
+                    }
+                    Err(error) => self.set_status(format!("Copy share code: {error:#}"), true),
+                }
+                return;
+            }
+            Edit::PasteShareCode => {
+                let text = cx
+                    .read_from_clipboard()
+                    .and_then(|item| item.text())
+                    .unwrap_or_default();
+                if text.trim().is_empty() {
+                    self.set_status("Clipboard is empty".into(), true);
+                    return;
+                }
+                match SharedPath::from_text(&text, CAMERA_GAME) {
+                    Ok(shared) => self.import_camera_path(shared.path),
+                    Err(error) => {
+                        self.set_status(format!("Import camera path: {error:#}"), true);
+                    }
+                }
+                return;
+            }
+            Edit::ExportFile => {
+                let Some(path) = self
+                    .snapshot
+                    .camera
+                    .as_ref()
+                    .and_then(|view| view.path.as_ref())
+                    .cloned()
+                else {
+                    self.set_status("Select a path to export".into(), true);
+                    return;
+                };
+                let json = match SharedPath::new(CAMERA_GAME, path.clone(), None).to_json() {
+                    Ok(json) => json,
+                    Err(error) => {
+                        self.set_status(format!("Export camera path: {error:#}"), true);
+                        return;
+                    }
+                };
+                let dir = veyveytool_storage::data_dir()
+                    .map(|d| d.join("exports"))
+                    .ok()
+                    .filter(|d| std::fs::create_dir_all(d).is_ok())
+                    .unwrap_or_else(|| std::env::current_dir().unwrap_or_default());
+                let suggested = format!("{}.json", safe_filename(&path.name));
+                let picker = cx.prompt_for_new_path(&dir, Some(&suggested));
+                cx.spawn(async move |this, cx| {
+                    let result = picker.await;
+                    let _ = this.update(cx, |this, cx| {
+                        match result {
+                            Ok(Ok(Some(file))) => match std::fs::write(&file, &json) {
+                                Ok(()) => this.set_status(
+                                    format!("Exported camera path to {}", file.display()),
+                                    false,
+                                ),
+                                Err(error) => {
+                                    this.set_status(format!("Export camera path: {error}"), true);
+                                }
+                            },
+                            Ok(Ok(None)) => {}
+                            Ok(Err(error)) => this.set_status(
+                                format!(
+                                    "File dialog unavailable ({error:#}); use Copy code instead"
+                                ),
+                                true,
+                            ),
+                            Err(_) => this.set_status(
+                                "File dialog unavailable; use Copy code instead".into(),
+                                true,
+                            ),
+                        }
+                        cx.notify();
+                    });
+                })
+                .detach();
+                return;
+            }
+            Edit::ImportFile => {
+                let picker = cx.prompt_for_paths(PathPromptOptions {
+                    files: true,
+                    directories: false,
+                    multiple: false,
+                    prompt: Some("Import camera path (.json)".into()),
+                });
+                cx.spawn(async move |this, cx| {
+                    let result = picker.await;
+                    let _ = this.update(cx, |this, cx| {
+                        match result {
+                            Ok(Ok(Some(paths))) => {
+                                if let Some(file) = paths.into_iter().next() {
+                                    let parsed = std::fs::read_to_string(&file)
+                                        .map_err(anyhow::Error::from)
+                                        .and_then(|text| {
+                                            SharedPath::from_text(&text, CAMERA_GAME)
+                                        });
+                                    match parsed {
+                                        Ok(shared) => this.import_camera_path(shared.path),
+                                        Err(error) => this.set_status(
+                                            format!("Import camera path: {error:#}"),
+                                            true,
+                                        ),
+                                    }
+                                }
+                            }
+                            Ok(Ok(None)) => {}
+                            Ok(Err(error)) => this.set_status(
+                                format!("File picker unavailable ({error:#}); use Paste instead"),
+                                true,
+                            ),
+                            Err(_) => this.set_status(
+                                "File picker unavailable; use Paste instead".into(),
+                                true,
+                            ),
+                        }
+                        cx.notify();
+                    });
+                })
+                .detach();
+                return;
+            }
             Edit::Rename(name) => {
                 self.camera
                     .drafts
@@ -175,7 +352,7 @@ impl Desktop {
         }
         let Some(view) = self.snapshot.camera.clone() else {
             if !self.camera.opening && self.pending.is_none() {
-                self.camera_edit(Edit::Open);
+                self.camera_edit(Edit::Open, cx);
             }
             return self
                 .button(
@@ -251,7 +428,7 @@ impl Desktop {
                     .step(step)
                     .default_value(value)
             });
-            let subscription = cx.subscribe(&state, move |this, _, event, _| {
+            let subscription = cx.subscribe(&state, move |this, _, event, cx| {
                 let SliderEvent::Change(SliderValue::Single(v)) = event else {
                     return;
                 };
@@ -280,7 +457,7 @@ impl Desktop {
                         }
                     }
                 };
-                this.camera_edit(Edit::Send(cmd));
+                this.camera_edit(Edit::Send(cmd), cx);
             });
             (state, subscription)
         });

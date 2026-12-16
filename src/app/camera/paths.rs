@@ -9,17 +9,44 @@ impl Desktop {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Div {
-        let mut paths = bar().child(
-            self.button(
-                "path-new",
-                "New path",
-                command(C::Edit(A::AddPath)),
-                true,
-                cx,
+        let mut paths = bar()
+            .child(
+                self.button(
+                    "path-new",
+                    "New path",
+                    command(C::Edit(A::AddPath)),
+                    true,
+                    cx,
+                )
+                .small()
+                .icon(icon("add")),
             )
-            .small()
-            .icon(icon("add")),
-        );
+            .child(
+                self.button(
+                    "path-import",
+                    "Import",
+                    Action::Camera(Edit::ImportFile),
+                    true,
+                    cx,
+                )
+                .small()
+                .ghost()
+                .icon(icon("open"))
+                .tooltip("Import a camera path from a .json file"),
+            )
+            .child(
+                self.button(
+                    "path-paste",
+                    "Paste",
+                    Action::Camera(Edit::PasteShareCode),
+                    true,
+                    cx,
+                )
+                .small()
+                .ghost()
+                .icon(icon("paste"))
+                .tooltip("Import a camera path from a share code or JSON in the clipboard"),
+            );
         for (i, name) in v.paths.iter().enumerate() {
             paths = paths.child(
                 self.button(
@@ -56,6 +83,32 @@ impl Desktop {
                             cx,
                         )
                         .small(),
+                    )
+                    .child(
+                        self.button(
+                            "path-copy-code",
+                            "Copy code",
+                            Action::Camera(Edit::CopyShareCode),
+                            true,
+                            cx,
+                        )
+                        .small()
+                        .ghost()
+                        .icon(icon("copy"))
+                        .tooltip("Copy a compact share code to the clipboard"),
+                    )
+                    .child(
+                        self.button(
+                            "path-export",
+                            "Export",
+                            Action::Camera(Edit::ExportFile),
+                            true,
+                            cx,
+                        )
+                        .small()
+                        .ghost()
+                        .icon(icon("saves"))
+                        .tooltip("Export this camera path to a .json file"),
                     )
                     .child(
                         self.icon_button(
@@ -262,6 +315,9 @@ impl Desktop {
                                     .flex_1()
                                     .truncate(),
                             )
+                            .when_some(node.frame.game_speed, |row, speed| {
+                                row.child(muted(format!("{speed:.2}×")))
+                            })
                             .child(label(format!("{:.1}°", pose.fov.to_degrees()))),
                     ),
             );

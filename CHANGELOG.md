@@ -18,6 +18,9 @@ since your build.
   controls from the game window.
 - Camera keyframes record the active game speed override and smoothly
   interpolate it during playback.
+- Share Elden Ring camera paths as `.json` files or compact share codes
+  (`vvcam1:…`) from the **Keyframe paths** pane, keeping keyframes, path
+  settings, time of day and game speed.
 
 ## 0.2.34 — 2026-12-16
 

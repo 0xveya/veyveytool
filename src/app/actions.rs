@@ -6,7 +6,7 @@ impl Desktop {
             self.confirm_progression = None;
         }
         match action {
-            Action::Camera(edit) => self.camera_edit(edit),
+            Action::Camera(edit) => self.camera_edit(edit, cx),
             Action::Go(destination) => {
                 let global_navigation = matches!(
                     destination,
