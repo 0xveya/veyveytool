@@ -118,7 +118,7 @@ pub(crate) fn check_binary(source: &str, executable: Option<&Path>) -> Result<St
     let file = resolve_local_binary(source)?;
     if let Some(exe) = executable
         && exe.is_file()
-        && files_identical(&file, exe).unwrap_or(false)
+        && files_identical(&file, exe)?
     {
         return Ok(Status::UpToDate);
     }
@@ -145,7 +145,7 @@ pub(crate) fn update_binary(
     source: &str,
     executable: &Path,
     progress: &mut dyn FnMut(Step),
-) -> Result<PathBuf> {
+) -> Result<Option<PathBuf>> {
     if let Some(install_dir) = executable.parent() {
         probe_dir_writable(install_dir).with_context(|| {
             format!(
@@ -197,11 +197,18 @@ pub(crate) fn update_binary(
                 sanitize_remote(source)
             );
         }
-        progress(Step::Installing);
-        let res = install(&dl_path, executable);
+        // A successful HTTP HEAD only confirms availability. Avoid swapping
+        // and restarting again on every launch for an unchanged download.
+        let res = files_identical(&dl_path, executable).and_then(|same| {
+            if same {
+                return Ok(None);
+            }
+            progress(Step::Installing);
+            install(&dl_path, executable)?;
+            Ok(Some(executable.to_owned()))
+        });
         let _ = std::fs::remove_file(&dl_path);
-        res?;
-        return Ok(executable.to_owned());
+        return res;
     }
 
     progress(Step::Fetching);
@@ -218,7 +225,7 @@ pub(crate) fn update_binary(
     }
     progress(Step::Installing);
     install(&file, executable)?;
-    Ok(executable.to_owned())
+    Ok(Some(executable.to_owned()))
 }
 
 /// Non-destructive check of a binary source for `self_test`.

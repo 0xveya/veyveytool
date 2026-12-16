@@ -1,4 +1,5 @@
 use super::*;
+use gpui::component::switch::Switch;
 
 impl Desktop {
     pub(in crate::app) fn updates_view(
@@ -59,7 +60,7 @@ impl Desktop {
         let has_repo = self.updates.config.normalized_repo_dir().is_some();
         let has_binary = self.updates.config.normalized_binary_path().is_some();
         let state = &self.updates;
-        let busy = state.checking || state.installing;
+        let busy = state.checking || state.installing || state.installed.is_some();
         let mut view = card()
             .id("settings-updates")
             .on_prepaint(self.settings_anchor("Updates", scroll, cx))
@@ -138,6 +139,23 @@ impl Desktop {
                         .tooltip("Swap in a prebuilt binary from a local file, folder, or HTTP(S) URL")
                         .on_click(cx.listener(|this, _, _, cx| {
                             this.set_update_mode(UpdateMode::Binary, cx);
+                        })),
+                ),
+        );
+        view = view.child(
+            row()
+                .gap_2()
+                .items_center()
+                .child(label("Auto-update and restart").flex_1())
+                .child(
+                    Switch::new("updates-auto")
+                        .small()
+                        .accessibility_label("Auto-update and restart")
+                        .tooltip("Check now, at startup and hourly. Install from the saved source in the background, save and restart. Only use sources you trust.")
+                        .checked(state.config.auto_update)
+                        .disabled(!state.config.auto_update && busy)
+                        .on_click(cx.listener(|this, _, window, cx| {
+                            this.toggle_auto_update(window, cx);
                         })),
                 ),
         );
@@ -313,19 +331,15 @@ impl Desktop {
                             }
                             None => commit.get(..7).unwrap_or(commit).to_owned(),
                         };
-                        if self.updates.history {
-                            format!(
-                                "{short} · {} new {}",
-                                changes.len(),
-                                if changes.len() == 1 {
-                                    "commit"
-                                } else {
-                                    "commits"
-                                }
-                            )
-                        } else {
-                            format!("{short} · new")
-                        }
+                        format!(
+                            "{short} · {} new {}",
+                            changes.len(),
+                            if changes.len() == 1 {
+                                "commit"
+                            } else {
+                                "commits"
+                            }
+                        )
                     };
                     view = view.child(
                         row()
@@ -394,9 +408,7 @@ impl Desktop {
                             muted(format!("… {} more", changes.len() - 12)).text_size(px(11.)),
                         );
                     }
-                    if !self.updates.history {
-                        // A head-only probe: confirm with a full check before offering it.
-                    } else if let Some(done) = &state.installed {
+                    if let Some(done) = &state.installed {
                         view = view.child(
                             row()
                                 .gap_2()

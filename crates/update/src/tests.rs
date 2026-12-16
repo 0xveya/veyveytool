@@ -316,6 +316,7 @@ fn config_round_trips_windows_paths_and_modes() -> Result<()> {
     let path = temp.path().join("update.toml");
     let cfg = UpdateConfig {
         mode: UpdateMode::Binary,
+        auto_update: true,
         repo_dir: Some(PathBuf::from(r"C:\Users\friend\dev\veyveytool")),
         binary_path: Some(r"\\nas\builds\veyveytool.exe".into()),
     };
@@ -340,8 +341,8 @@ fn binary_mode_checks_and_installs_from_file_or_folder() -> Result<()> {
 
     let cfg = UpdateConfig {
         mode: UpdateMode::Binary,
-        repo_dir: None,
         binary_path: Some(drop_dir.to_string_lossy().into_owned()),
+        ..Default::default()
     };
     // Works even for a release build without git provenance!
     let prov = Provenance {
@@ -390,7 +391,7 @@ fn configured_repo_dir_self_test_checks_incremental_target_without_deleting() ->
     let cfg = UpdateConfig {
         mode: UpdateMode::Source,
         repo_dir: Some(repo.clone()),
-        binary_path: None,
+        ..Default::default()
     };
     let report = self_test_with_config(&Provenance::default(), &cfg, None);
     assert!(

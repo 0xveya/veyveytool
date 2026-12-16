@@ -637,19 +637,9 @@ pub fn run(
                         });
                     })
                     .detach();
-                    // A quick look for updates once the window is up (head only;
-                    // Settings → Updates fetches the changelog).
-                    cx.spawn(async move |this, cx| {
-                        cx.background_executor()
-                            .timer(std::time::Duration::from_secs(3))
-                            .await;
-                        let _ = this.update(cx, |this, cx| {
-                            if this.mock.is_none() {
-                                this.check_updates(false, cx);
-                            }
-                        });
-                    })
-                    .detach();
+                    if !mock {
+                        updates::schedule_checks(window, cx);
+                    }
                     cx.spawn(async move |this, cx| {
                         while updates.changed().await.is_ok() {
                             let snapshot = updates.borrow_and_update().clone();

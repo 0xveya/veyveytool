@@ -1,6 +1,4 @@
-//! Updates: a quick background check at startup, a full check (with the
-//! changelog) from Settings, and building + installing the new commit. All git
-//! and cargo work runs on the background executor.
+//! Background checks, installation and restart for source and binary updates.
 mod view;
 
 use super::*;
@@ -16,6 +14,34 @@ pub(super) fn launch_path() -> Option<std::path::PathBuf> {
 
 pub(super) use crate::update_cli::provenance;
 
+pub(super) fn schedule_checks(window: &mut Window, cx: &mut Context<Desktop>) {
+    use std::time::Duration;
+    cx.spawn_in(window, async move |this, cx| {
+        let mut startup = true;
+        loop {
+            let delay = if startup { 3 } else { 3600 };
+            cx.background_executor()
+                .timer(Duration::from_secs(delay))
+                .await;
+            if this
+                .update_in(cx, |this, window, cx| {
+                    this.ensure_update_config();
+                    if startup || this.updates.config.auto_update {
+                        this.check_updates(true, window, cx);
+                    }
+                })
+                .is_err()
+            {
+                break;
+            }
+            startup = false;
+        }
+    })
+    .detach();
+}
+
+type InstallResult = Result<Option<std::path::PathBuf>, (String, String)>;
+
 #[derive(Default)]
 pub(super) struct Updates {
     pub checking: bool,
@@ -23,8 +49,6 @@ pub(super) struct Updates {
     pub status: Option<Result<Status, String>>,
     /// Copy-pasteable diagnostics from the last failed check.
     pub check_diagnostics: Option<String>,
-    /// Whether that check listed the changelog.
-    pub history: bool,
     pub installing: bool,
     /// The latest step (and build output line) while installing.
     pub progress: Option<Step>,
@@ -53,12 +77,8 @@ pub(super) struct Updates {
 }
 
 impl Updates {
-    /// A newer commit on the branch is confirmed (full check) and not yet installed.
-    /// A head-only probe can't tell a newer commit from a local, unpushed build.
     pub fn available(&self) -> bool {
-        self.history
-            && matches!(self.status, Some(Ok(Status::Available { .. })))
-            && self.installed.is_none()
+        matches!(self.status, Some(Ok(Status::Available { .. }))) && self.installed.is_none()
     }
 }
 
@@ -70,10 +90,13 @@ impl Desktop {
         }
     }
 
-    fn save_update_config(&mut self, cx: &mut Context<Self>) {
-        match veyveytool_update::save_config(&self.updates.config) {
+    fn save_update_config(&mut self, config: UpdateConfig, cx: &mut Context<Self>) {
+        match veyveytool_update::save_config(&config) {
             Ok(()) => {
-                self.updates.status = None;
+                self.updates.config = config;
+                if !self.updates.installing && self.updates.installed.is_none() {
+                    self.updates.status = None;
+                }
                 self.updates.check_diagnostics = None;
                 self.updates.test_report = None;
                 self.set_status("Saved update settings".into(), false);
@@ -85,28 +108,54 @@ impl Desktop {
         cx.notify();
     }
 
+    fn toggle_auto_update(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let mut config = self.updates.config.clone();
+        config.auto_update = !config.auto_update;
+        let enabling = config.auto_update;
+        self.save_update_config(config, cx);
+        if enabling && self.updates.config.auto_update {
+            self.check_updates(true, window, cx);
+        }
+    }
+
     fn set_update_mode(&mut self, mode: UpdateMode, cx: &mut Context<Self>) {
         self.ensure_update_config();
         if self.updates.config.mode == mode {
             return;
         }
-        self.updates.config.mode = mode;
-        self.save_update_config(cx);
+        self.save_update_config(
+            UpdateConfig {
+                mode,
+                ..self.updates.config.clone()
+            },
+            cx,
+        );
     }
 
     fn apply_repo_dir(&mut self, value: String, cx: &mut Context<Self>) {
         self.ensure_update_config();
         let trimmed = value.trim();
-        self.updates.config.repo_dir =
-            (!trimmed.is_empty()).then(|| std::path::PathBuf::from(trimmed));
-        self.save_update_config(cx);
+        let repo_dir = (!trimmed.is_empty()).then(|| std::path::PathBuf::from(trimmed));
+        self.save_update_config(
+            UpdateConfig {
+                repo_dir,
+                ..self.updates.config.clone()
+            },
+            cx,
+        );
     }
 
     fn apply_binary_path(&mut self, value: String, cx: &mut Context<Self>) {
         self.ensure_update_config();
         let trimmed = value.trim();
-        self.updates.config.binary_path = (!trimmed.is_empty()).then(|| trimmed.to_owned());
-        self.save_update_config(cx);
+        let binary_path = (!trimmed.is_empty()).then(|| trimmed.to_owned());
+        self.save_update_config(
+            UpdateConfig {
+                binary_path,
+                ..self.updates.config.clone()
+            },
+            cx,
+        );
     }
 
     fn browse_update_repo_dir(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -157,21 +206,28 @@ impl Desktop {
         .detach();
     }
 
-    /// Asks the remote (or checks configured binary) in the background; `history`
-    /// also lists the changelog.
-    pub(super) fn check_updates(&mut self, history: bool, cx: &mut Context<Self>) {
-        if self.updates.checking || self.updates.installing {
+    pub(super) fn check_updates(
+        &mut self,
+        background: bool,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if self.updates.checking
+            || self.updates.installing
+            || self.updates.installed.is_some()
+            || self.quitting
+        {
             return;
         }
         self.ensure_update_config();
         let config = self.updates.config.clone();
-        let mode = config.mode;
         self.updates.checking = true;
         self.updates.check_diagnostics = None;
         cx.notify();
         let provenance = provenance();
         let exe = launch_path();
-        cx.spawn(async move |this, cx| {
+        cx.spawn_in(window, async move |this, cx| {
+            let checked = config.clone();
             let (result, diag) = cx
                 .background_executor()
                 .spawn(async move {
@@ -179,7 +235,8 @@ impl Desktop {
                         &provenance,
                         &config,
                         exe.as_deref(),
-                        history,
+                        // Only fetch history when the head differs, to confirm ancestry.
+                        true,
                     ) {
                         Ok(status) => (Ok(status), None),
                         Err(e) => {
@@ -196,17 +253,20 @@ impl Desktop {
                     }
                 })
                 .await;
-            let _ = this.update(cx, |this, cx| {
+            let _ = this.update_in(cx, |this, window, cx| {
                 this.updates.checking = false;
-                this.updates.history = (history || mode == UpdateMode::Binary) && result.is_ok();
-                let confirm = !history
-                    && mode == UpdateMode::Source
-                    && matches!(result, Ok(Status::Available { .. }));
+                if this.updates.config != checked {
+                    cx.notify();
+                    return;
+                }
                 this.updates.status = Some(result);
                 this.updates.check_diagnostics = diag;
-                if confirm {
-                    // The head moved: fetch the history to tell an update from local work.
-                    this.check_updates(true, cx);
+                if background
+                    && checked.auto_update
+                    && !this.quitting
+                    && let Some(Ok(Status::Available { commit, .. })) = &this.updates.status
+                {
+                    this.install_update(commit.clone(), true, window, cx);
                 }
                 cx.notify();
             });
@@ -242,8 +302,14 @@ impl Desktop {
         .detach();
     }
 
-    pub(super) fn install_update(&mut self, commit: String, cx: &mut Context<Self>) {
-        if self.updates.installing {
+    pub(super) fn install_update(
+        &mut self,
+        commit: String,
+        automatic: bool,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if self.updates.installing || self.updates.checking || self.updates.installed.is_some() {
             return;
         }
         // The path this process started from: after another instance installs,
@@ -266,14 +332,12 @@ impl Desktop {
         } else {
             commit.get(..7).unwrap_or(&commit).to_owned()
         };
-        let outcome: std::sync::Arc<
-            std::sync::Mutex<Option<Result<std::path::PathBuf, (String, String)>>>,
-        > = Default::default();
+        let outcome: std::sync::Arc<std::sync::Mutex<Option<InstallResult>>> = Default::default();
         let finished = outcome.clone();
         cx.background_executor()
             .spawn(async move {
                 let mut step_name = "Fetching";
-                let result = veyveytool_update::update_with_config(
+                let result = veyveytool_update::update_if_changed(
                     &provenance,
                     &config,
                     &commit,
@@ -302,14 +366,14 @@ impl Desktop {
                 *finished.lock().unwrap_or_else(|e| e.into_inner()) = Some(packaged);
             })
             .detach();
-        cx.spawn(async move |this, cx| {
+        cx.spawn_in(window, async move |this, cx| {
             // Relay build output a few times a second until the job finishes.
             let result = loop {
                 cx.background_executor()
                     .timer(std::time::Duration::from_millis(250))
                     .await;
                 if let Some(step) = receiver.try_iter().last() {
-                    let _ = this.update(cx, |this, cx| {
+                    let _ = this.update_in(cx, |this, _, cx| {
                         this.updates.progress = Some(step);
                         cx.notify();
                     });
@@ -318,14 +382,22 @@ impl Desktop {
                     break result;
                 }
             };
-            let _ = this.update(cx, |this, cx| {
+            let _ = this.update_in(cx, |this, window, cx| {
                 this.updates.installing = false;
                 this.updates.progress = None;
                 match result {
-                    Ok(path) => {
+                    Ok(Some(path)) => {
                         this.updates.installed = Some(short);
                         this.updates.installed_path = Some(path);
+                        if automatic
+                            && this.updates.config.auto_update
+                            && !this.quitting
+                            && !this.discard_on_close
+                        {
+                            this.restart(window, cx);
+                        }
                     }
+                    Ok(None) => this.updates.status = Some(Ok(Status::UpToDate)),
                     Err((msg, diag)) => {
                         this.updates.install_error = Some(msg);
                         this.updates.install_diagnostics = Some(diag);

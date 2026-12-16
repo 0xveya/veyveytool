@@ -22,7 +22,8 @@ mod git;
 mod tests;
 
 pub use build::{
-    changes_since, check, check_with_config, install, package_version, update, update_with_config,
+    changes_since, check, check_with_config, install, package_version, update, update_if_changed,
+    update_with_config,
 };
 pub use config::{UpdateConfig, UpdateMode, config_path, load_config, save_config};
 pub use diagnostics::{diagnostics, diagnostics_with_config, self_test, self_test_with_config};

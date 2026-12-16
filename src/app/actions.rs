@@ -541,8 +541,8 @@ impl Desktop {
                 self.confirm_delete = None;
                 self.image_edit = None;
             }
-            Action::CheckUpdates => self.check_updates(true, cx),
-            Action::InstallUpdate(commit) => self.install_update(commit, cx),
+            Action::CheckUpdates => self.check_updates(false, window, cx),
+            Action::InstallUpdate(commit) => self.install_update(commit, false, window, cx),
             Action::RestartApp => self.restart(window, cx),
             Action::ConfirmRestart => {
                 self.updates.confirm_restart = true;

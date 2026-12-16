@@ -83,6 +83,7 @@ pub fn run(action: Action) -> Result<()> {
             veyveytool_update::save_config(&config)?;
         }
         println!("mode: {}", config.mode.as_str());
+        println!("auto_update: {}", config.auto_update);
         println!(
             "repo_dir: {}",
             config
@@ -211,7 +212,7 @@ pub fn run(action: Action) -> Result<()> {
     }
     let executable = executable.ok_or_else(|| anyhow::anyhow!("Can't find the running binary"))?;
     let mut last_step = "Fetching";
-    let installed = match veyveytool_update::update_with_config(
+    let installed = match veyveytool_update::update_if_changed(
         &provenance,
         &config,
         &commit,
@@ -240,7 +241,11 @@ pub fn run(action: Action) -> Result<()> {
             }
         },
     ) {
-        Ok(installed) => installed,
+        Ok(Some(installed)) => installed,
+        Ok(None) => {
+            println!("up to date");
+            return Ok(());
+        }
         Err(error) => {
             let msg = format!("{error:#}");
             eprintln!(

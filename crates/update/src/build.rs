@@ -222,6 +222,21 @@ pub fn update_with_config(
     executable: &Path,
     progress: &mut dyn FnMut(Step),
 ) -> Result<PathBuf> {
+    Ok(
+        update_if_changed(provenance, config, commit, executable, progress)?
+            .unwrap_or_else(|| executable.to_owned()),
+    )
+}
+
+/// Like [`update_with_config`], but returns `None` if a binary URL served the
+/// already installed file. Only restart after a swap.
+pub fn update_if_changed(
+    provenance: &Provenance,
+    config: &UpdateConfig,
+    commit: &str,
+    executable: &Path,
+    progress: &mut dyn FnMut(Step),
+) -> Result<Option<PathBuf>> {
     match config.mode {
         UpdateMode::Binary => {
             let source = config
@@ -289,7 +304,7 @@ pub fn update_with_config(
         install(&built, executable)?;
         drop(target);
     }
-    Ok(executable.to_owned())
+    Ok(Some(executable.to_owned()))
 }
 
 /// Whether to run cargo through mise: the checkout uses it, mise is

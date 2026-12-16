@@ -33,6 +33,8 @@ impl UpdateMode {
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct UpdateConfig {
     pub mode: UpdateMode,
+    /// Automatically install updates and restart the desktop app.
+    pub auto_update: bool,
     /// Git checkout folder for Source updates. When set, the updater builds
     /// here and keeps `<repo_dir>/target` across updates for incremental builds.
     pub repo_dir: Option<PathBuf>,
@@ -180,6 +182,7 @@ pub(crate) fn format_config_toml(config: &UpdateConfig) -> String {
     let mut out = String::new();
     out.push_str("# veyveytool updater settings\n");
     out.push_str(&format!("mode = {}\n", escape_toml(config.mode.as_str())));
+    out.push_str(&format!("auto_update = {}\n", config.auto_update));
     if let Some(dir) = &config.repo_dir {
         let text = dir.to_string_lossy();
         if !text.trim().is_empty() {
@@ -206,6 +209,7 @@ pub(crate) fn parse_config_toml(text: &str) -> Result<UpdateConfig> {
         };
         let value = unescape_toml(val);
         match key.trim() {
+            "auto_update" => cfg.auto_update = val.trim() == "true",
             "mode" if !value.is_empty() => {
                 if let Ok(m) = UpdateMode::parse(&value) {
                     cfg.mode = m;

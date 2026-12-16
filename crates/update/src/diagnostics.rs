@@ -95,6 +95,7 @@ pub fn diagnostics_with_config(
         provenance.dirty
     );
     let _ = writeln!(out, "mode: {}", config.mode.as_str());
+    let _ = writeln!(out, "auto_update: {}", config.auto_update);
     if let Some(repo) = config.normalized_repo_dir() {
         let _ = writeln!(
             out,
