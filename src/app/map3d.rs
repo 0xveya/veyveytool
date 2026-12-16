@@ -677,11 +677,7 @@ impl Desktop {
                             lo_y + (hi_y - lo_y) * 0.65
                         }
                     };
-                    let min_allowed = self
-                        .maps
-                        .map3d
-                        .cut_bottom
-                        .map_or(lo_y - 5.0, |b| b + 0.5);
+                    let min_allowed = self.maps.map3d.cut_bottom.map_or(lo_y - 5.0, |b| b + 0.5);
                     self.maps.map3d.cut_top = Some(initial.max(min_allowed));
                 }
             }
@@ -702,11 +698,7 @@ impl Desktop {
                 if next >= hi_y + 2.0 && delta > 0.0 {
                     self.maps.map3d.cut_top = None;
                 } else {
-                    let min_allowed = self
-                        .maps
-                        .map3d
-                        .cut_bottom
-                        .map_or(lo_y - 5.0, |b| b + 0.5);
+                    let min_allowed = self.maps.map3d.cut_bottom.map_or(lo_y - 5.0, |b| b + 0.5);
                     self.maps.map3d.cut_top = Some(next.max(min_allowed));
                 }
             }
@@ -833,14 +825,20 @@ impl Desktop {
             return (-50.0, 50.0);
         };
         let full_res = matches!(self.maps.map3d.detail, MapDetail::FullRes { .. });
-        let map_id = self.maps.map3d.selected_map.get(&title).cloned().or_else(|| {
-            self.maps
-                .map3d
-                .camera_for
-                .as_ref()
-                .filter(|(t, _)| *t == title)
-                .map(|(_, id)| id.clone())
-        });
+        let map_id = self
+            .maps
+            .map3d
+            .selected_map
+            .get(&title)
+            .cloned()
+            .or_else(|| {
+                self.maps
+                    .map3d
+                    .camera_for
+                    .as_ref()
+                    .filter(|(t, _)| *t == title)
+                    .map(|(_, id)| id.clone())
+            });
         if let Some(id) = map_id {
             for res in [full_res, !full_res] {
                 if let Some(SceneLoad::Ready(_, scene)) =
@@ -1217,8 +1215,16 @@ impl Desktop {
             ("Markers", m.show_markers, Map3dAction::ToggleMarkers),
             ("Labels", m.show_labels, Map3dAction::ToggleLabels),
             ("Gizmo", m.show_gizmo, Map3dAction::ToggleGizmo),
-            ("Cut ceilings (C)", m.cut_top.is_some(), Map3dAction::ToggleCutTop(game)),
-            ("Cut floors (B)", m.cut_bottom.is_some(), Map3dAction::ToggleCutBottom(game)),
+            (
+                "Cut ceilings (C)",
+                m.cut_top.is_some(),
+                Map3dAction::ToggleCutTop(game),
+            ),
+            (
+                "Cut floors (B)",
+                m.cut_bottom.is_some(),
+                Map3dAction::ToggleCutBottom(game),
+            ),
             ("Orthographic", m.camera.ortho, Map3dAction::ToggleOrtho),
         ];
 
@@ -1478,12 +1484,7 @@ impl Desktop {
                     .child(pin_note),
             )
             .child(shading_pill)
-            .child(
-                div()
-                    .rounded_md()
-                    .bg(rgba(0x09090bd9))
-                    .child(help_btn),
-            )
+            .child(div().rounded_md().bg(rgba(0x09090bd9)).child(help_btn))
             .into_any_element()
     }
 
@@ -2068,10 +2069,10 @@ impl Desktop {
                                                 else {
                                                     continue;
                                                 };
-                                                let a_pt = bounds.origin
-                                                    + point(px(p0[0]), px(p0[1]));
-                                                let b_pt = bounds.origin
-                                                    + point(px(p1[0]), px(p1[1]));
+                                                let a_pt =
+                                                    bounds.origin + point(px(p0[0]), px(p0[1]));
+                                                let b_pt =
+                                                    bounds.origin + point(px(p1[0]), px(p1[1]));
                                                 if *is_hover {
                                                     let mut glow = PathBuilder::stroke(px(4.0));
                                                     glow.move_to(a_pt);
@@ -2083,15 +2084,22 @@ impl Desktop {
                                                         );
                                                     }
                                                 }
-                                                let mut line = PathBuilder::stroke(px(
-                                                    if *is_hover { 2.2 } else { 2.0 },
-                                                ));
+                                                let mut line =
+                                                    PathBuilder::stroke(px(if *is_hover {
+                                                        2.2
+                                                    } else {
+                                                        2.0
+                                                    }));
                                                 line.move_to(a_pt);
                                                 line.line_to(b_pt);
                                                 if let Ok(path) = line.build() {
                                                     window.paint_path(
                                                         path,
-                                                        rgb(if *is_hover { 0xffffff } else { *hex }),
+                                                        rgb(if *is_hover {
+                                                            0xffffff
+                                                        } else {
+                                                            *hex
+                                                        }),
                                                     );
                                                 }
                                             }
@@ -2138,8 +2146,7 @@ impl Desktop {
             let est_w = 240.0f32;
             let est_h = 46.0f32;
             let lx = (f32::from(cursor_local.x) + 14.0).min((w - est_w - 8.0).max(8.0));
-            let ly = (f32::from(cursor_local.y) - 10.0)
-                .clamp(8.0, (h - est_h - 8.0).max(8.0));
+            let ly = (f32::from(cursor_local.y) - 10.0).clamp(8.0, (h - est_h - 8.0).max(8.0));
             Some(
                 div()
                     .absolute()
@@ -3138,7 +3145,13 @@ impl Desktop {
             .child(key_row("M / Ctrl+P", "Fuzzy map picker"))
             .child(key_row("? / F1 / H", "Controls"));
 
-        let mut legend = row().flex_wrap().gap_x_3().gap_y_1().pt_2().border_t_1().border_color(rgb(BORDER));
+        let mut legend = row()
+            .flex_wrap()
+            .gap_x_3()
+            .gap_y_1()
+            .pt_2()
+            .border_t_1()
+            .border_color(rgb(BORDER));
         for kind in [
             RegionKind::Boss,
             RegionKind::Hazard,
@@ -3195,7 +3208,13 @@ impl Desktop {
                             })),
                     ),
             )
-            .child(row().gap_4().items_start().child(camera_col).child(slice_col))
+            .child(
+                row()
+                    .gap_4()
+                    .items_start()
+                    .child(camera_col)
+                    .child(slice_col),
+            )
             .child(div().mt_3().child(legend));
 
         Some(
@@ -3235,39 +3254,42 @@ impl Desktop {
         }
         self.maps.map3d.map_picker_title = Some(title);
         if self.maps.map3d.map_picker_input.is_none() {
-            let input = cx.new(|cx| {
-                InputState::new(window, cx).placeholder("Search maps by name or ID…")
-            });
-            let sub = cx.subscribe_in(&input, window, |this, state, event, window, cx| match event {
-                InputEvent::Change => {
-                    this.maps.map3d.map_picker_query = state.read(cx).value().to_string();
-                    this.maps.map3d.map_picker_cursor = 0;
-                    cx.notify();
-                }
-                InputEvent::PressEnter { .. } => {
-                    let Some(active_title) = this.maps.map3d.map_picker_title else {
-                        return;
-                    };
-                    let Some(cat) = this.inspector_catalog_arc(active_title) else {
-                        return;
-                    };
-                    let maps = cat.maps();
-                    let matches = fuzzy_filter_maps(&maps, &this.maps.map3d.map_picker_query);
-                    let idx = this
-                        .maps
-                        .map3d
-                        .map_picker_cursor
-                        .min(matches.len().saturating_sub(1));
-                    if let Some(&map_idx) = matches.get(idx)
-                        && let Some(info) = maps.get(map_idx)
-                    {
-                        let id = info.id.clone();
-                        this.map3d_action(Map3dAction::SelectMap(active_title, id), cx);
-                        this.maps.map3d.focus_in(window, cx);
+            let input =
+                cx.new(|cx| InputState::new(window, cx).placeholder("Search maps by name or ID…"));
+            let sub = cx.subscribe_in(
+                &input,
+                window,
+                |this, state, event, window, cx| match event {
+                    InputEvent::Change => {
+                        this.maps.map3d.map_picker_query = state.read(cx).value().to_string();
+                        this.maps.map3d.map_picker_cursor = 0;
+                        cx.notify();
                     }
-                }
-                _ => {}
-            });
+                    InputEvent::PressEnter { .. } => {
+                        let Some(active_title) = this.maps.map3d.map_picker_title else {
+                            return;
+                        };
+                        let Some(cat) = this.inspector_catalog_arc(active_title) else {
+                            return;
+                        };
+                        let maps = cat.maps();
+                        let matches = fuzzy_filter_maps(&maps, &this.maps.map3d.map_picker_query);
+                        let idx = this
+                            .maps
+                            .map3d
+                            .map_picker_cursor
+                            .min(matches.len().saturating_sub(1));
+                        if let Some(&map_idx) = matches.get(idx)
+                            && let Some(info) = maps.get(map_idx)
+                        {
+                            let id = info.id.clone();
+                            this.map3d_action(Map3dAction::SelectMap(active_title, id), cx);
+                            this.maps.map3d.focus_in(window, cx);
+                        }
+                    }
+                    _ => {}
+                },
+            );
             self.maps.map3d.map_picker_input = Some(input);
             self.maps.map3d.map_picker_sub = Some(sub);
         }
@@ -3350,16 +3372,11 @@ impl Desktop {
                             );
                             this.maps.map3d.focus_in(window, cx);
                         }))
-                        .child(
-                            div()
-                                .size(px(6.))
-                                .rounded_full()
-                                .bg(if is_current {
-                                    rgb(accent)
-                                } else {
-                                    rgba(0x00000000)
-                                }),
-                        )
+                        .child(div().size(px(6.)).rounded_full().bg(if is_current {
+                            rgb(accent)
+                        } else {
+                            rgba(0x00000000)
+                        }))
                         .child(
                             label(display_name)
                                 .text_size(px(12.5))
@@ -3483,112 +3500,115 @@ impl Desktop {
 
         let (heading, subtitle, map_id, coords, yaw_rad, accent_color, note_label, region_meta) =
             match selection {
-            Map3dSelection::Enemy { map_id, index } => {
-                let Some(scene) = lookup_scene(map_id) else {
-                    return column()
-                        .p_3()
-                        .child(muted("Map scene not loaded"))
-                        .into_any_element();
-                };
-                let Some(enemy) = scene.enemies.get(*index) else {
-                    return column()
-                        .p_3()
-                        .child(muted("Enemy not found"))
-                        .into_any_element();
-                };
-                let kind = if enemy.is_boss { "Boss" } else { "Enemy" };
-                let sub = format!("{kind} · {} · {} · {map_id}", enemy.model_name, enemy.name);
-                let c = [
-                    f64::from(enemy.position.x),
-                    f64::from(enemy.position.y),
-                    f64::from(enemy.position.z),
-                ];
-                let lbl = format!("{} ({})", enemy.display_name, enemy.model_name);
-                (
-                    enemy.display_name.clone(),
-                    sub,
-                    map_id.clone(),
-                    c,
-                    f64::from(enemy.rotation_deg.y).to_radians(),
-                    if enemy.is_boss { 0xf5b83d } else { 0xe5534b },
-                    lbl,
-                    None,
-                )
-            }
-            Map3dSelection::Region { map_id, index } => {
-                let Some(scene) = lookup_scene(map_id) else {
-                    return column()
-                        .p_3()
-                        .child(muted("Map scene not loaded"))
-                        .into_any_element();
-                };
-                let Some(reg) = scene.regions.get(*index) else {
-                    return column()
-                        .p_3()
-                        .child(muted("Trigger not found"))
-                        .into_any_element();
-                };
-                let shape_desc = reg.shape_label();
-                let name = if reg.name.is_empty() {
-                    format!("{} #{index}", reg.kind.label())
-                } else {
-                    reg.name.clone()
-                };
-                let sub = match reg.msb_type {
-                    Some(msb_ty) => format!("{} ({msb_ty}) · {map_id}", reg.kind.label()),
-                    None => format!("{} · {map_id}", reg.kind.label()),
-                };
-                let c = [
-                    f64::from(reg.position.x),
-                    f64::from(reg.position.y),
-                    f64::from(reg.position.z),
-                ];
-                let mut rows: Vec<(String, String, Option<String>)> = vec![
-                    ("Shape".into(), shape_desc, None),
-                ];
-                if let Some(eid) = reg.entity_id {
-                    let s = eid.to_string();
-                    rows.push(("Entity ID".into(), s.clone(), Some(s)));
-                }
-                if !reg.raw_name.is_empty() && reg.raw_name != name {
-                    rows.push(("MSB name".into(), reg.raw_name.clone(), Some(reg.raw_name.clone())));
-                }
-                if reg.rotation_deg.length_squared() > 0.01 {
-                    rows.push((
-                        "Rotation".into(),
-                        format!(
-                            "{:.1}°, {:.1}°, {:.1}°",
-                            reg.rotation_deg.x, reg.rotation_deg.y, reg.rotation_deg.z
-                        ),
+                Map3dSelection::Enemy { map_id, index } => {
+                    let Some(scene) = lookup_scene(map_id) else {
+                        return column()
+                            .p_3()
+                            .child(muted("Map scene not loaded"))
+                            .into_any_element();
+                    };
+                    let Some(enemy) = scene.enemies.get(*index) else {
+                        return column()
+                            .p_3()
+                            .child(muted("Enemy not found"))
+                            .into_any_element();
+                    };
+                    let kind = if enemy.is_boss { "Boss" } else { "Enemy" };
+                    let sub = format!("{kind} · {} · {} · {map_id}", enemy.model_name, enemy.name);
+                    let c = [
+                        f64::from(enemy.position.x),
+                        f64::from(enemy.position.y),
+                        f64::from(enemy.position.z),
+                    ];
+                    let lbl = format!("{} ({})", enemy.display_name, enemy.model_name);
+                    (
+                        enemy.display_name.clone(),
+                        sub,
+                        map_id.clone(),
+                        c,
+                        f64::from(enemy.rotation_deg.y).to_radians(),
+                        if enemy.is_boss { 0xf5b83d } else { 0xe5534b },
+                        lbl,
                         None,
-                    ));
+                    )
                 }
-                (
-                    name.clone(),
-                    sub,
+                Map3dSelection::Region { map_id, index } => {
+                    let Some(scene) = lookup_scene(map_id) else {
+                        return column()
+                            .p_3()
+                            .child(muted("Map scene not loaded"))
+                            .into_any_element();
+                    };
+                    let Some(reg) = scene.regions.get(*index) else {
+                        return column()
+                            .p_3()
+                            .child(muted("Trigger not found"))
+                            .into_any_element();
+                    };
+                    let shape_desc = reg.shape_label();
+                    let name = if reg.name.is_empty() {
+                        format!("{} #{index}", reg.kind.label())
+                    } else {
+                        reg.name.clone()
+                    };
+                    let sub = match reg.msb_type {
+                        Some(msb_ty) => format!("{} ({msb_ty}) · {map_id}", reg.kind.label()),
+                        None => format!("{} · {map_id}", reg.kind.label()),
+                    };
+                    let c = [
+                        f64::from(reg.position.x),
+                        f64::from(reg.position.y),
+                        f64::from(reg.position.z),
+                    ];
+                    let mut rows: Vec<(String, String, Option<String>)> =
+                        vec![("Shape".into(), shape_desc, None)];
+                    if let Some(eid) = reg.entity_id {
+                        let s = eid.to_string();
+                        rows.push(("Entity ID".into(), s.clone(), Some(s)));
+                    }
+                    if !reg.raw_name.is_empty() && reg.raw_name != name {
+                        rows.push((
+                            "MSB name".into(),
+                            reg.raw_name.clone(),
+                            Some(reg.raw_name.clone()),
+                        ));
+                    }
+                    if reg.rotation_deg.length_squared() > 0.01 {
+                        rows.push((
+                            "Rotation".into(),
+                            format!(
+                                "{:.1}°, {:.1}°, {:.1}°",
+                                reg.rotation_deg.x, reg.rotation_deg.y, reg.rotation_deg.z
+                            ),
+                            None,
+                        ));
+                    }
+                    (
+                        name.clone(),
+                        sub,
+                        map_id.clone(),
+                        c,
+                        f64::from(reg.rotation_deg.y).to_radians(),
+                        reg.kind.rgb_hex(),
+                        name,
+                        Some((reg.kind.label(), rows)),
+                    )
+                }
+                Map3dSelection::Note {
+                    map_id,
+                    coordinates,
+                    label,
+                } => (
+                    label.clone(),
+                    format!("Location note · {map_id}"),
                     map_id.clone(),
-                    c,
-                    f64::from(reg.rotation_deg.y).to_radians(),
-                    reg.kind.rgb_hex(),
-                    name,
-                    Some((reg.kind.label(), rows)),
-                )
-            }
-            Map3dSelection::Note {
-                map_id,
-                coordinates,
-                label,
-            } => (
-                label.clone(),
-                format!("Location note · {map_id}"),
-                map_id.clone(),
-                *coordinates,
-                0.0,
-                0xf0c27a,
-                label.clone(),
-                None,
-            ),
-        };
+                    *coordinates,
+                    0.0,
+                    0xf0c27a,
+                    label.clone(),
+                    None,
+                ),
+            };
 
         let coords_f32 = [coords[0] as f32, coords[1] as f32, coords[2] as f32];
         let attached_here = self.snapshot.connection.is_some() && self.snapshot.game == Some(game);

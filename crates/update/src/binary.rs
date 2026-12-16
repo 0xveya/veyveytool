@@ -31,11 +31,7 @@ pub(crate) fn resolve_local_binary(raw: &str) -> Result<PathBuf> {
         if fallback.is_file() {
             return Ok(fallback);
         }
-        bail!(
-            "No {} found inside {}",
-            binary_filename(),
-            path.display()
-        );
+        bail!("No {} found inside {}", binary_filename(), path.display());
     }
     ensure!(
         path.is_file(),
@@ -128,7 +124,11 @@ pub(crate) fn check_binary(source: &str, executable: Option<&Path>) -> Result<St
     }
     let bytes = std::fs::metadata(&file)?.len();
     let label = if bytes >= 1024 * 1024 {
-        format!("{:.1} MB · {}", bytes as f64 / (1024.0 * 1024.0), file.display())
+        format!(
+            "{:.1} MB · {}",
+            bytes as f64 / (1024.0 * 1024.0),
+            file.display()
+        )
     } else {
         format!("{bytes} B · {}", file.display())
     };
@@ -164,12 +164,7 @@ pub(crate) fn update_binary(
         let dl_path = parent.join(format!(".vt-download-{}.tmp", std::process::id()));
         let _ = std::fs::remove_file(&dl_path);
         let out = quiet_command("curl")
-            .args([
-                "-fSL",
-                "--connect-timeout",
-                "15",
-                "--output",
-            ])
+            .args(["-fSL", "--connect-timeout", "15", "--output"])
             .arg(&dl_path)
             .args(["--", source])
             .stdin(Stdio::null())
@@ -197,7 +192,10 @@ pub(crate) fn update_binary(
         let len = std::fs::metadata(&dl_path)?.len();
         if len == 0 {
             let _ = std::fs::remove_file(&dl_path);
-            bail!("Downloaded binary from {} is empty", sanitize_remote(source));
+            bail!(
+                "Downloaded binary from {} is empty",
+                sanitize_remote(source)
+            );
         }
         progress(Step::Installing);
         let res = install(&dl_path, executable);
@@ -227,11 +225,21 @@ pub(crate) fn update_binary(
 pub(crate) fn probe_binary_source(source: &str) -> Result<String> {
     if is_url(source) {
         let out = quiet_command("curl")
-            .args(["-fsIL", "--connect-timeout", "10", "--max-time", "15", "--", source])
+            .args([
+                "-fsIL",
+                "--connect-timeout",
+                "10",
+                "--max-time",
+                "15",
+                "--",
+                source,
+            ])
             .stdin(Stdio::null())
             .output();
         match out {
-            Ok(output) if output.status.success() => Ok(format!("{} (reachable)", sanitize_remote(source))),
+            Ok(output) if output.status.success() => {
+                Ok(format!("{} (reachable)", sanitize_remote(source)))
+            }
             Ok(output) => {
                 let stderr = String::from_utf8_lossy(&output.stderr);
                 bail!("{}: {}", sanitize_remote(source), stderr.trim())

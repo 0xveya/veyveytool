@@ -71,9 +71,7 @@ pub(crate) fn is_url(s: &str) -> bool {
 }
 
 fn expand_tilde(raw: &str) -> PathBuf {
-    if let Some(rest) = raw
-        .strip_prefix("~/")
-        .or_else(|| raw.strip_prefix("~\\"))
+    if let Some(rest) = raw.strip_prefix("~/").or_else(|| raw.strip_prefix("~\\"))
         && let Some(home) = dirs::home_dir()
     {
         return home.join(rest);

@@ -3,9 +3,7 @@
 //! and cargo work runs on the background executor.
 use super::*;
 use gpui::component::ElementExt as _;
-use veyveytool_update::{
-    Change, SelfTestReport, Status, Step, UpdateConfig, UpdateMode,
-};
+use veyveytool_update::{Change, SelfTestReport, Status, Step, UpdateConfig, UpdateMode};
 use widgets::{card, card_title};
 
 /// Where this process's binary was when it started (taken once, early).
@@ -97,7 +95,8 @@ impl Desktop {
     fn apply_repo_dir(&mut self, value: String, cx: &mut Context<Self>) {
         self.ensure_update_config();
         let trimmed = value.trim();
-        self.updates.config.repo_dir = (!trimmed.is_empty()).then(|| std::path::PathBuf::from(trimmed));
+        self.updates.config.repo_dir =
+            (!trimmed.is_empty()).then(|| std::path::PathBuf::from(trimmed));
         self.save_update_config(cx);
     }
 
@@ -198,8 +197,9 @@ impl Desktop {
             let _ = this.update(cx, |this, cx| {
                 this.updates.checking = false;
                 this.updates.history = (history || mode == UpdateMode::Binary) && result.is_ok();
-                let confirm =
-                    !history && mode == UpdateMode::Source && matches!(result, Ok(Status::Available { .. }));
+                let confirm = !history
+                    && mode == UpdateMode::Source
+                    && matches!(result, Ok(Status::Available { .. }));
                 this.updates.status = Some(result);
                 this.updates.check_diagnostics = diag;
                 if confirm {
@@ -398,12 +398,7 @@ impl Desktop {
             self.updates.repo_sub = Some(sub);
         }
         if self.updates.binary_input.is_none() {
-            let initial = self
-                .updates
-                .config
-                .binary_path
-                .clone()
-                .unwrap_or_default();
+            let initial = self.updates.config.binary_path.clone().unwrap_or_default();
             let input = cx.new(|cx| {
                 let mut st =
                     InputState::new(window, cx).placeholder("Binary file, folder, or https:// URL");
@@ -579,7 +574,9 @@ impl Desktop {
                                     .ghost()
                                     .disabled(busy)
                                     .label("Browse")
-                                    .tooltip("Pick a local binary file or folder containing veyveytool")
+                                    .tooltip(
+                                        "Pick a local binary file or folder containing veyveytool",
+                                    )
                                     .on_click(cx.listener(|this, _, window, cx| {
                                         this.browse_update_binary_path(window, cx);
                                     })),
@@ -621,166 +618,167 @@ impl Desktop {
             view = view.child(muted(reason.clone()));
         }
         if unsupported_reason.is_none() {
-        match &state.status {
-            None => {}
-            Some(Err(error)) => {
-                view = view.child(
-                    label(format!("Couldn't check: {error}"))
-                        .text_color(rgb(0xf85149))
-                        .text_size(px(12.)),
-                );
-                if let Some(diag) = state.check_diagnostics.clone() {
+            match &state.status {
+                None => {}
+                Some(Err(error)) => {
                     view = view.child(
-                        row().child(
-                            Button::new("updates-check-copy-diag")
-                                .xsmall()
-                                .ghost()
-                                .label("Copy diagnostics")
-                                .tooltip("Copy troubleshooting details to share")
-                                .on_click(cx.listener(move |this, _, _, cx| {
-                                    cx.write_to_clipboard(ClipboardItem::new_string(diag.clone()));
-                                    this.set_status("Copied update diagnostics".into(), false);
-                                    cx.notify();
-                                })),
-                        ),
+                        label(format!("Couldn't check: {error}"))
+                            .text_color(rgb(0xf85149))
+                            .text_size(px(12.)),
                     );
-                }
-            }
-            Some(Ok(Status::UpToDate)) => {
-                view = view.child(
-                    row()
-                        .gap_4()
-                        .child(label("Latest").flex_1())
-                        .child(muted("Up to date")),
-                );
-            }
-            Some(Ok(Status::Diverged { remote_commit })) => {
-                view = view.child(row().gap_4().child(label("Latest").flex_1()).child(muted(
-                    format!(
-                        "{} · this build isn't on {}",
-                        remote_commit.get(..7).unwrap_or(remote_commit),
-                        provenance.branch
-                    ),
-                )));
-            }
-            Some(Ok(Status::Available {
-                commit,
-                changes,
-                version,
-                changelog,
-            })) => {
-                let count = if mode == UpdateMode::Binary {
-                    version
-                        .clone()
-                        .unwrap_or_else(|| "Binary ready".to_owned())
-                } else {
-                    let short = match version {
-                        Some(version) => {
-                            format!("{version} · {}", commit.get(..7).unwrap_or(commit))
-                        }
-                        None => commit.get(..7).unwrap_or(commit).to_owned(),
-                    };
-                    if self.updates.history {
-                        format!(
-                            "{short} · {} new {}",
-                            changes.len(),
-                            if changes.len() == 1 {
-                                "commit"
-                            } else {
-                                "commits"
-                            }
-                        )
-                    } else {
-                        format!("{short} · new")
-                    }
-                };
-                view = view.child(
-                    row()
-                        .gap_4()
-                        .child(label("Latest").flex_1())
-                        .child(muted(count)),
-                );
-                if let Some(changelog) = changelog {
-                    // The new version's CHANGELOG.md sections inline (no
-                    // nested scroll box: the page's wheel steals it), the
-                    // newest few unless "Show older versions" was clicked.
-                    let limit = (!self.updates.changelog_all).then_some(CHANGELOG_VERSIONS);
-                    let (notes, hidden) = changelog_view(changelog, limit);
-                    view = view.child(notes);
-                    if hidden > 0 {
+                    if let Some(diag) = state.check_diagnostics.clone() {
                         view = view.child(
                             row().child(
-                                Button::new("updates-changelog-all")
-                                    .label(format!(
-                                        "Show {hidden} older {}",
-                                        if hidden == 1 { "version" } else { "versions" }
-                                    ))
+                                Button::new("updates-check-copy-diag")
                                     .xsmall()
                                     .ghost()
-                                    .on_click(cx.listener(|this, _, _, cx| {
-                                        this.updates.changelog_all = true;
+                                    .label("Copy diagnostics")
+                                    .tooltip("Copy troubleshooting details to share")
+                                    .on_click(cx.listener(move |this, _, _, cx| {
+                                        cx.write_to_clipboard(ClipboardItem::new_string(
+                                            diag.clone(),
+                                        ));
+                                        this.set_status("Copied update diagnostics".into(), false);
                                         cx.notify();
                                     })),
                             ),
                         );
                     }
-                    view = view.child(card_title("Commits").text_size(px(12.)).pt_1());
-                } else if !changes.is_empty() {
-                    view = view.child(card_title("What's new").text_size(px(12.)).pt_1());
                 }
-                for Change {
+                Some(Ok(Status::UpToDate)) => {
+                    view = view.child(
+                        row()
+                            .gap_4()
+                            .child(label("Latest").flex_1())
+                            .child(muted("Up to date")),
+                    );
+                }
+                Some(Ok(Status::Diverged { remote_commit })) => {
+                    view = view.child(row().gap_4().child(label("Latest").flex_1()).child(muted(
+                        format!(
+                            "{} · this build isn't on {}",
+                            remote_commit.get(..7).unwrap_or(remote_commit),
+                            provenance.branch
+                        ),
+                    )));
+                }
+                Some(Ok(Status::Available {
                     commit,
-                    date,
-                    subject,
-                } in changes.iter().take(12)
-                {
+                    changes,
+                    version,
+                    changelog,
+                })) => {
+                    let count = if mode == UpdateMode::Binary {
+                        version.clone().unwrap_or_else(|| "Binary ready".to_owned())
+                    } else {
+                        let short = match version {
+                            Some(version) => {
+                                format!("{version} · {}", commit.get(..7).unwrap_or(commit))
+                            }
+                            None => commit.get(..7).unwrap_or(commit).to_owned(),
+                        };
+                        if self.updates.history {
+                            format!(
+                                "{short} · {} new {}",
+                                changes.len(),
+                                if changes.len() == 1 {
+                                    "commit"
+                                } else {
+                                    "commits"
+                                }
+                            )
+                        } else {
+                            format!("{short} · new")
+                        }
+                    };
                     view = view.child(
                         row()
-                            .gap_3()
-                            .child(
-                                muted(date.clone())
-                                    .text_size(px(11.))
-                                    .w(px(70.))
-                                    .flex_shrink_0(),
-                            )
-                            .child(
-                                label(subject.clone())
-                                    .text_size(px(12.))
-                                    .truncate()
-                                    .flex_1(),
-                            )
-                            .child(
-                                muted(commit.get(..7).unwrap_or(commit).to_owned())
-                                    .text_size(px(11.))
-                                    .flex_shrink_0(),
-                            ),
+                            .gap_4()
+                            .child(label("Latest").flex_1())
+                            .child(muted(count)),
                     );
-                }
-                if changes.len() > 12 {
-                    view = view
-                        .child(muted(format!("… {} more", changes.len() - 12)).text_size(px(11.)));
-                }
-                if !self.updates.history {
-                    // A head-only probe: confirm with a full check before offering it.
-                } else if let Some(done) = &state.installed {
-                    view = view.child(
-                        row()
-                            .gap_2()
-                            .child(label(format!("Installed {done}")).flex_1())
-                            .child(
-                                self.button(
-                                    "updates-restart",
-                                    "Restart",
-                                    Action::RestartApp,
-                                    true,
-                                    cx,
+                    if let Some(changelog) = changelog {
+                        // The new version's CHANGELOG.md sections inline (no
+                        // nested scroll box: the page's wheel steals it), the
+                        // newest few unless "Show older versions" was clicked.
+                        let limit = (!self.updates.changelog_all).then_some(CHANGELOG_VERSIONS);
+                        let (notes, hidden) = changelog_view(changelog, limit);
+                        view = view.child(notes);
+                        if hidden > 0 {
+                            view = view.child(
+                                row().child(
+                                    Button::new("updates-changelog-all")
+                                        .label(format!(
+                                            "Show {hidden} older {}",
+                                            if hidden == 1 { "version" } else { "versions" }
+                                        ))
+                                        .xsmall()
+                                        .ghost()
+                                        .on_click(cx.listener(|this, _, _, cx| {
+                                            this.updates.changelog_all = true;
+                                            cx.notify();
+                                        })),
+                                ),
+                            );
+                        }
+                        view = view.child(card_title("Commits").text_size(px(12.)).pt_1());
+                    } else if !changes.is_empty() {
+                        view = view.child(card_title("What's new").text_size(px(12.)).pt_1());
+                    }
+                    for Change {
+                        commit,
+                        date,
+                        subject,
+                    } in changes.iter().take(12)
+                    {
+                        view = view.child(
+                            row()
+                                .gap_3()
+                                .child(
+                                    muted(date.clone())
+                                        .text_size(px(11.))
+                                        .w(px(70.))
+                                        .flex_shrink_0(),
                                 )
-                                .small()
-                                .primary(),
-                            ),
-                    );
-                } else {
-                    view = view.child(
+                                .child(
+                                    label(subject.clone())
+                                        .text_size(px(12.))
+                                        .truncate()
+                                        .flex_1(),
+                                )
+                                .child(
+                                    muted(commit.get(..7).unwrap_or(commit).to_owned())
+                                        .text_size(px(11.))
+                                        .flex_shrink_0(),
+                                ),
+                        );
+                    }
+                    if changes.len() > 12 {
+                        view = view.child(
+                            muted(format!("… {} more", changes.len() - 12)).text_size(px(11.)),
+                        );
+                    }
+                    if !self.updates.history {
+                        // A head-only probe: confirm with a full check before offering it.
+                    } else if let Some(done) = &state.installed {
+                        view = view.child(
+                            row()
+                                .gap_2()
+                                .child(label(format!("Installed {done}")).flex_1())
+                                .child(
+                                    self.button(
+                                        "updates-restart",
+                                        "Restart",
+                                        Action::RestartApp,
+                                        true,
+                                        cx,
+                                    )
+                                    .small()
+                                    .primary(),
+                                ),
+                        );
+                    } else {
+                        view = view.child(
                         self.button(
                             "updates-install",
                             if state.installing { "Updating…" } else { "Update" },
@@ -798,9 +796,9 @@ impl Desktop {
                             "Builds this commit in a separate checkout, then replaces the binary (the old one is kept as .old)"
                         }),
                     );
+                    }
                 }
             }
-        }
         }
         if state.installing
             && let Some(step) = &state.progress

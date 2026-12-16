@@ -362,7 +362,8 @@ fn humanize_region(
             RegionKind::Spawn,
         ));
     }
-    if trimmed.contains("血文字") || trimmed.contains("メッセージ") || lower.contains("message") {
+    if trimmed.contains("血文字") || trimmed.contains("メッセージ") || lower.contains("message")
+    {
         return Some((
             if has_non_ascii(trimmed) {
                 format!("NPC message #{idx}")
@@ -589,8 +590,8 @@ impl MapRegion {
             } => {
                 let tf = msb_transform(self.position, self.rotation_deg, Vec3::ONE);
                 let center = tf.transform_point3(Vec3::new(0.0, height * 0.5, 0.0));
-                let r = ((width * 0.5).powi(2) + (depth * 0.5).powi(2) + (height * 0.5).powi(2))
-                    .sqrt();
+                let r =
+                    ((width * 0.5).powi(2) + (depth * 0.5).powi(2) + (height * 0.5).powi(2)).sqrt();
                 (center, r)
             }
         }

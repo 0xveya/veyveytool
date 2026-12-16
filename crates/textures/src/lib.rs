@@ -1332,7 +1332,11 @@ mod tests {
         assert_eq!(tex.rgba[3], 255, "index 0 must be opaque");
         assert_eq!(tex.rgba[7], 255, "index 1 must be opaque");
         assert_eq!(tex.rgba[11], 255, "index 2 must be opaque");
-        assert_eq!(&tex.rgba[12..16], &[0, 0, 0, 0], "index 3 must be transparent black");
+        assert_eq!(
+            &tex.rgba[12..16],
+            &[0, 0, 0, 0],
+            "index 3 must be transparent black"
+        );
         // Row 1 (bytes 16..32) must be fully transparent.
         assert!(tex.rgba[16..32].iter().all(|&b| b == 0));
     }

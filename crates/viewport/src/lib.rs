@@ -1487,7 +1487,10 @@ fn mannequin(feet: Vec3, facing: Vec3) -> Vec<(Vec3, Vec3, Vec3)> {
 /// to the color buffer in-game.
 pub fn is_shadow_proxy(mtd: &str) -> bool {
     let file = mtd.rsplit(['/', '\\']).next().unwrap_or(mtd);
-    let stem = file.strip_suffix(".mtd").or_else(|| file.strip_suffix(".MTD")).unwrap_or(file);
+    let stem = file
+        .strip_suffix(".mtd")
+        .or_else(|| file.strip_suffix(".MTD"))
+        .unwrap_or(file);
     let lower = stem.to_ascii_lowercase();
     lower == "shadow" || lower.starts_with("shadow_")
 }

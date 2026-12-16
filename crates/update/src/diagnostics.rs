@@ -65,7 +65,13 @@ pub fn diagnostics(
     executable: Option<&Path>,
     error: &str,
 ) -> String {
-    diagnostics_with_config(provenance, &UpdateConfig::default(), step, executable, error)
+    diagnostics_with_config(
+        provenance,
+        &UpdateConfig::default(),
+        step,
+        executable,
+        error,
+    )
 }
 
 /// [`diagnostics`] with the active [`UpdateConfig`] included.
@@ -316,10 +322,16 @@ pub fn self_test_with_config(
                     })
                 } else if let Some(parent) = repo_dir.parent() {
                     test_dir_lifecycle(parent, "repo").map(|_| {
-                        format!("{} (parent writable, will clone on update)", repo_dir.display())
+                        format!(
+                            "{} (parent writable, will clone on update)",
+                            repo_dir.display()
+                        )
                     })
                 } else {
-                    Err(anyhow::anyhow!("{} has no parent directory", repo_dir.display()))
+                    Err(anyhow::anyhow!(
+                        "{} has no parent directory",
+                        repo_dir.display()
+                    ))
                 };
                 match repo_check {
                     Ok(detail) => checks.push(SelfTestCheck {
@@ -337,15 +349,11 @@ pub fn self_test_with_config(
                 // 2. Incremental build target folder (`<repo_dir>/target`).
                 let target = repo_dir.join("target");
                 let target_check = if target.exists() {
-                    test_dir_lifecycle(&target, "inc-target").map(|_| {
-                        format!("{} (incremental cache writable)", target.display())
-                    })
+                    test_dir_lifecycle(&target, "inc-target")
+                        .map(|_| format!("{} (incremental cache writable)", target.display()))
                 } else if repo_dir.exists() {
                     test_dir_lifecycle(&repo_dir, "inc-target").map(|_| {
-                        format!(
-                            "{} (will persist for incremental builds)",
-                            target.display()
-                        )
+                        format!("{} (will persist for incremental builds)", target.display())
                     })
                 } else {
                     match repo_dir.parent().map(ensure_writable_dir) {
@@ -354,7 +362,10 @@ pub fn self_test_with_config(
                             target.display()
                         )),
                         Some(Err(err)) => Err(err),
-                        None => Err(anyhow::anyhow!("No parent directory for {}", target.display())),
+                        None => Err(anyhow::anyhow!(
+                            "No parent directory for {}",
+                            target.display()
+                        )),
                     }
                 };
                 match target_check {
