@@ -23,10 +23,21 @@ where
         *value = target;
         return target * frames;
     }
+    if frames <= 0. {
+        return target * 0.;
+    }
     let rate = -(-factor.max(0.000001)).ln_1p();
     let delta = (target - *value) * -(-rate * frames).exp_m1();
     *value += delta;
     target * frames - delta * rate.recip()
+}
+
+/// Smoothing decays exponentially and never reaches zero by itself; stop
+/// the residue so a released stick leaves the camera completely still.
+fn settle(v: &mut Vec3) {
+    if v.length_squared() < 1e-12 {
+        *v = Vec3::ZERO;
+    }
 }
 
 impl Default for Controller {
@@ -95,11 +106,12 @@ impl Controller {
             }
             if s.device != Device::KeyboardMouse && !down(MovePlayer) {
                 let pad = &input.gamepad;
-                let stick = pad.sticks[s.move_stick as usize];
-                let up =
-                    pad.triggers[s.up_trigger as usize] - pad.triggers[s.down_trigger as usize];
+                let stick = stick_deadzone(pad.sticks[s.move_stick as usize], s.stick_deadzone);
+                let trigger =
+                    |a: Axis| trigger_deadzone(pad.triggers[a as usize], s.trigger_deadzone);
+                let up = trigger(s.up_trigger) - trigger(s.down_trigger);
                 movement += Vec3::new(stick.x, up, -stick.y);
-                let look = pad.sticks[s.look_stick as usize];
+                let look = stick_deadzone(pad.sticks[s.look_stick as usize], s.stick_deadzone);
                 turn += Vec3::new(look.y, -look.x, 0.);
             }
             movement.y *= s.up_multiplier;
@@ -118,6 +130,8 @@ impl Controller {
                 s.rotation_smoothing,
                 frames,
             );
+            settle(&mut self.velocity);
+            settle(&mut self.angular);
             let q = self.pose.orientation;
             self.pose.position += q * Vec3::new(movement.x, 0., movement.z) + Vec3::Y * movement.y;
             self.pose.orientation = (Quat::from_rotation_y(rotation.y)

@@ -4,6 +4,13 @@ What changed, newest first. veyveytool uses [ZeroVer](https://0ver.org):
 versions stay `0.MINOR.PATCH`. Settings → Updates lists the individual commits
 since your build.
 
+## Unreleased
+
+### Fixed
+- The free camera no longer creeps or turns by itself: resting controller
+  sticks and triggers are ignored, smoothed movement comes to a full stop,
+  and without raw mouse input only a right-button drag turns the camera.
+
 ## 0.3.1 — 2026-12-16
 
 ### Added

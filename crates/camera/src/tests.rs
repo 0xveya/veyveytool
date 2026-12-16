@@ -571,7 +571,10 @@ fn game_speed_records_interpolates_and_applies_on_playback() {
     // Speed override is off initially: keyframe should not capture speed.
     press(&mut tool, &mut b, Insert, PLAIN);
     press(&mut tool, &mut b, F(10), PLAIN);
-    assert_eq!(tool.active_path().unwrap().nodes()[0].frame.game_speed, None);
+    assert_eq!(
+        tool.active_path().unwrap().nodes()[0].frame.game_speed,
+        None
+    );
 
     // Enable speed override and replace node 0, then add node 1 at 1.25x and node 2 with speed off.
     b.speed_enabled = true;
@@ -670,7 +673,10 @@ fn shared_path_rejects_wrong_game_and_unknown_versions() {
     let err = SharedPath::from_json(&json, "dark-souls-3")
         .unwrap_err()
         .to_string();
-    assert!(err.contains("elden-ring") && err.contains("dark-souls-3"), "{err}");
+    assert!(
+        err.contains("elden-ring") && err.contains("dark-souls-3"),
+        "{err}"
+    );
 
     let future = json.replace("\"version\": 1", "\"version\": 99");
     let err = SharedPath::from_json(&future, "elden-ring")
@@ -690,7 +696,10 @@ fn shared_path_rejects_wrong_game_and_unknown_versions() {
     let err = SharedPath::from_code("vvcam2:AAAA", "elden-ring")
         .unwrap_err()
         .to_string();
-    assert!(err.contains("vvcam2") && err.contains("unsupported version"), "{err}");
+    assert!(
+        err.contains("vvcam2") && err.contains("unsupported version"),
+        "{err}"
+    );
 
     assert!(SharedPath::from_code("vey1:layout:AAAA", "elden-ring").is_err());
     assert!(SharedPath::from_code("vvcam1:!!!not-base64!!!", "elden-ring").is_err());
@@ -704,7 +713,11 @@ fn shared_path_rejects_wrong_game_and_unknown_versions() {
     );
 
     // Payload that inflates past MAX_DECODED is refused before deserializing.
-    let bomb = SharedPath::new("elden-ring", CameraPath::default(), Some("a".repeat((1 << 20) + 64)));
+    let bomb = SharedPath::new(
+        "elden-ring",
+        CameraPath::default(),
+        Some("a".repeat((1 << 20) + 64)),
+    );
     let bomb_code = bomb.to_code().unwrap();
     let err = SharedPath::from_code(&bomb_code, "elden-ring")
         .unwrap_err()
@@ -714,9 +727,12 @@ fn shared_path_rejects_wrong_game_and_unknown_versions() {
 
 #[test]
 fn shared_path_validates_keyframe_invariants() {
-    let mut base: serde_json::Value =
-        serde_json::from_str(&SharedPath::new("elden-ring", rich_path(), None).to_json().unwrap())
-            .unwrap();
+    let mut base: serde_json::Value = serde_json::from_str(
+        &SharedPath::new("elden-ring", rich_path(), None)
+            .to_json()
+            .unwrap(),
+    )
+    .unwrap();
 
     // Out-of-bounds active index is normalized rather than panicking.
     let mut oob_active = base.clone();
@@ -748,7 +764,10 @@ fn shared_path_validates_keyframe_invariants() {
 #[test]
 fn import_path_deduplicates_names_and_activates() {
     let mut tool = CameraTool::default();
-    assert_eq!(tool.import_path(CameraPath::new("Intro", Mode::World)), "Intro");
+    assert_eq!(
+        tool.import_path(CameraPath::new("Intro", Mode::World)),
+        "Intro"
+    );
     assert_eq!(tool.active_path().unwrap().name, "Intro");
     assert_eq!(
         tool.import_path(CameraPath::new("Intro", Mode::World)),
@@ -767,4 +786,55 @@ fn import_path_deduplicates_names_and_activates() {
         tool.import_path(CameraPath::new("", Mode::World)),
         "Imported path 2"
     );
+}
+
+#[test]
+fn resting_sticks_and_triggers_never_move_the_camera() {
+    let mut input = Input::default();
+    // Typical worn-stick and trigger noise at rest.
+    input.gamepad.sticks = [Vec2::new(0.11, -0.09), Vec2::new(-0.07, 0.12)];
+    input.gamepad.triggers = [0.05, 0.03];
+    let s = Settings::default();
+    let start = Pose::default();
+    let mut c = Controller::new(start);
+    for _ in 0..10_000 {
+        c.update(&input, &Actions::default(), &s, 1. / 180.);
+    }
+    assert_eq!(c.pose(), start);
+}
+
+#[test]
+fn deadzone_rescales_to_full_tilt() {
+    assert_eq!(stick_deadzone(Vec2::new(0.1, 0.1), 0.18), Vec2::ZERO);
+    near(stick_deadzone(Vec2::X, 0.18).x, 1.);
+    near(stick_deadzone(Vec2::X * 0.59, 0.18).x, 0.5);
+    assert_eq!(trigger_deadzone(0.05, 0.08), 0.);
+    near(trigger_deadzone(1., 0.08), 1.);
+    assert_eq!(stick_deadzone(Vec2::NAN, 0.18), Vec2::ZERO);
+}
+
+#[test]
+fn smoothed_motion_comes_to_a_complete_stop() {
+    let s = Settings {
+        movement_smoothing: 0.05,
+        rotation_smoothing: 0.05,
+        ..Settings::default()
+    };
+    let mut c = Controller::new(Pose::default());
+    for _ in 0..30 {
+        c.update(
+            &Input::default(),
+            &[MoveForward, TurnLeft].into(),
+            &s,
+            1. / 60.,
+        );
+    }
+    for _ in 0..2_000 {
+        c.update(&Input::default(), &Actions::default(), &s, 1. / 60.);
+    }
+    let settled = c.pose();
+    for _ in 0..1_000 {
+        c.update(&Input::default(), &Actions::default(), &s, 1. / 60.);
+    }
+    assert_eq!(c.pose(), settled);
 }

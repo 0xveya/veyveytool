@@ -56,13 +56,12 @@ impl SharedPath {
             "Camera path file is larger than {} KB; refusing it",
             MAX_DECODED / 1024
         );
-        let header: Header =
-            serde_json::from_str(json).context("Invalid camera path JSON")?;
+        let header: Header = serde_json::from_str(json).context("Invalid camera path JSON")?;
         match header.format.as_deref() {
             Some(SHARE_FORMAT) => {}
-            Some(other) => bail!(
-                "Unsupported camera path format {other:?} (expected {SHARE_FORMAT:?})"
-            ),
+            Some(other) => {
+                bail!("Unsupported camera path format {other:?} (expected {SHARE_FORMAT:?})")
+            }
             None => bail!("Not a veyveytool camera path file (missing format field)"),
         }
         match header.version {
@@ -130,8 +129,8 @@ impl SharedPath {
                 MAX_DECODED / 1024
             );
         }
-        let json = String::from_utf8(json_bytes)
-            .context("The share code is incomplete or damaged")?;
+        let json =
+            String::from_utf8(json_bytes).context("The share code is incomplete or damaged")?;
         Self::from_json(&json, expected_game)
     }
 

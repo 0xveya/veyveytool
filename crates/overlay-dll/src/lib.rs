@@ -302,7 +302,10 @@ impl Overlay {
         if RAW_SEEN.load(Ordering::Relaxed) {
             state.flags |= p::INPUT_MOUSE_RAW;
             state.mouse_delta = [dx, dy];
-        } else if let (Some(now), Some(last)) = (cursor, self.last_cursor) {
+        } else if let (Some(now), Some(last), true) = (cursor, self.last_cursor, io.mouse_down[1]) {
+            // Without raw input the cursor is the only source, and games warp it
+            // back to the centre every frame; only a right-button drag counts as
+            // looking around, so a parked mouse never turns the camera.
             state.mouse_delta = [
                 (now[0] - last[0]).round() as i32,
                 (now[1] - last[1]).round() as i32,

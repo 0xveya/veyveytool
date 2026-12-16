@@ -42,6 +42,11 @@ pub struct Settings {
     pub up_trigger: Axis,
     pub down_trigger: Axis,
     pub skip_frames: u32,
+    /// Stick travel (0 to 1) ignored around the centre, so a resting stick
+    /// never moves the camera.
+    pub stick_deadzone: f32,
+    /// Trigger travel (0 to 1) ignored at rest.
+    pub trigger_deadzone: f32,
 }
 impl Default for Settings {
     fn default() -> Self {
@@ -67,6 +72,8 @@ impl Default for Settings {
             up_trigger: Axis::Left,
             down_trigger: Axis::Right,
             skip_frames: 1,
+            stick_deadzone: 0.18,
+            trigger_deadzone: 0.08,
         }
     }
 }
@@ -199,12 +206,35 @@ impl Action {
     }
 }
 
-/// Sticks are deadzone-corrected, positive right/up. Triggers range from 0 to 1.
+/// Raw controller state: sticks positive right/up, triggers from 0 to 1.
+/// The controller applies [`Settings::stick_deadzone`] and
+/// [`Settings::trigger_deadzone`].
 #[derive(Clone, Debug, Default)]
 pub struct Gamepad {
     pub buttons: BTreeSet<Button>,
     pub sticks: [Vec2; 2],
     pub triggers: [f32; 2],
+}
+
+/// Radial deadzone rescaled so output starts at 0 just past the edge and
+/// still reaches 1 at full tilt.
+pub fn stick_deadzone(stick: Vec2, deadzone: f32) -> Vec2 {
+    let length = stick.length();
+    if !length.is_finite() || length <= deadzone {
+        return Vec2::ZERO;
+    }
+    let deadzone = deadzone.clamp(0., 0.95);
+    let scaled = ((length - deadzone) / (1. - deadzone)).min(1.);
+    stick * (scaled / length)
+}
+
+/// Linear deadzone for a trigger, rescaled to 0..1.
+pub fn trigger_deadzone(value: f32, deadzone: f32) -> f32 {
+    let deadzone = deadzone.clamp(0., 0.95);
+    if !value.is_finite() || value <= deadzone {
+        return 0.;
+    }
+    ((value - deadzone) / (1. - deadzone)).min(1.)
 }
 
 #[derive(Clone, Debug, Default)]
