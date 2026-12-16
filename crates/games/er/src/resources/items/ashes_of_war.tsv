@@ -1,0 +1,117 @@
+id	name:str	dlc
+0x80030da4	Aspects of the Crucible: Wings	true
+0x8000eb28	Assassin's Gambit	
+0x8000fde8	Barbaric Roar	
+0x80009ca4	Barrage	
+0x80007594	Barricade Shield	
+0x8000feb0	Beast's Roar	
+0x80005654	Black Flame Tornado	
+0x80063da8	Blind Spot	true
+0x80064d48	Blinkbolt	true
+0x80005780	Blood Blade	
+0x80002a30	Blood Tax	
+0x800138e4	Bloodhound's Step	
+0x80004fb0	Bloody Slash	
+0x8000ff78	Braggart's Roar	
+0x80005528	Carian Grandeur	
+0x8000558c	Carian Greatsword	
+0x80007724	Carian Retaliation	
+0x800660d0	Carian Sovereignty	true
+0x80002904	Charge Forth	
+0x800058ac	Chilling Mist	
+0x8000ed1c	Cragblade	
+0x8000ea60	Determination	
+0x80065900	Divine Beast Frost Stomp	true
+0x80002bc0	Double Slash	
+0x80030d40	Dryleaf Whirlwind	true
+0x800052d0	Earthshaker	
+0x80009dd0	Enchanted Shot	
+0x80011170	Endure	
+0x800050dc	Eruption	
+0x8000c544	Flame of the Redmanes	
+0x80065130	Flame Skewer	true
+0x80065ce8	Flame Spear	true
+0x80005398	Flaming Strike	
+0x80067070	Ghostflame Call	true
+0x80002d50	Giant Hunt	
+0x80004e20	Glintblade Phalanx	
+0x80004f4c	Glintstone Pebble	
+0x80005334	Golden Land	
+0x800077ec	Golden Parry	
+0x8000c60c	Golden Slam	
+0x8000eb8c	Golden Vow	
+0x800051a4	Gravitas	
+0x8000c5a8	Ground Slam	
+0x8000c6d4	Hoarah Loux's Earthshaker	
+0x8000c3b4	Hoarfrost Stomp	
+0x80011238	Holy Ground	
+0x80004ee8	Ice Spear	
+0x80085ca0	Igon's Drake Hunt	true
+0x80002774	Impaling Thrust	
+0x8000c47c	Kick	
+0x80005014	Lifesteal Fist	
+0x8000c4e0	Lightning Ram	
+0x800054c4	Lightning Slash	
+0x80002710	Lion's Claw	
+0x80002e18	Loretta's Slash	
+0x80009d08	Mighty Shot	
+0x800078b4	No Skill	
+0x80064578	Overhead Stance	true
+0x80061e68	Palm Blast	true
+0x800075f8	Parry	
+0x800057e4	Phantom Slash	
+0x800027d8	Piercing Fang	
+0x80062250	Piercing Throw	true
+0x80002e7c	Poison Moth Flight	
+0x80005910	Poisonous Mist	
+0x80005140	Prayerful Strike	
+0x80002c24	Prelate's Charge	
+0x80013880	Quickstep	
+0x800631f0	Raging Beast	true
+0x80009e98	Rain of Arrows	
+0x80013948	Raptor of the Mists	
+0x80002a94	Repeating Thrust	
+0x80062e08	Rolling Sparks	true
+0x8000eac4	Royal Knight's Resolve	
+0x80004e84	Sacred Blade	
+0x8000ebf0	Sacred Order	
+0x800056b8	Sacred Ring of Light	
+0x800635d8	Savage Claws	true
+0x80065518	Savage Lion's Claw	true
+0x80062638	Scattershot Throw	true
+0x8000ecb8	Seppuku	
+0x8000ec54	Shared Order	
+0x80007530	Shield Bash	
+0x80007850	Shield Crash	
+0x800c3500	Shield Strike	true
+0x800664b8	Shriek of Sorrow	true
+0x80009e34	Sky Shot	
+0x80005848	Spectral Lance	
+0x80061a80	Spinning Gravity Thrust	true
+0x8000283c	Spinning Slash	
+0x80002b5c	Spinning Strikes	
+0x80002ee0	Spinning Weapon	
+0x80002cec	Square Off	
+0x800029cc	Stamp (Sweep)	
+0x80002968	Stamp (Upward Cut)	
+0x80002fa8	Storm Assault	
+0x80005208	Storm Blade	
+0x8000c418	Storm Stomp	
+0x80007788	Storm Wall	
+0x8000300c	Stormcaller	
+0x80064190	Swift Slash	true
+0x80003070	Sword Dance	
+0x8007b4a8	The Poison Flower Blooms Twice	true
+0x80007918	Thops's Barrier	
+0x80009c40	Through and Through	
+0x80005460	Thunderbolt	
+0x8000ff14	Troll's Roar	
+0x80002c88	Unsheathe	
+0x800055f0	Vacuum Slice	
+0x800111d4	Vow of the Indomitable	
+0x80062a20	Wall of Sparks	true
+0x8000fe4c	War Cry	
+0x8000c670	Waves of Darkness	
+0x80014c08	White Shadow's Lure	
+0x80002af8	Wild Strikes	
+0x80064960	Wing Stance	true

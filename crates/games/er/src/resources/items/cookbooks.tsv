@@ -1,0 +1,105 @@
+id	name:str	event_id	dlc
+0x400024b8	Ancient Dragon Apostle's Cookbook [1]	Some(68000)	false
+0x400024b9	Ancient Dragon Apostle's Cookbook [2]	Some(68010)	false
+0x400024bb	Ancient Dragon Apostle's Cookbook [3]	Some(68030)	false
+0x400024ba	Ancient Dragon Apostle's Cookbook [4]	Some(68020)	false
+0x401ea8ec	Ancient Dragon Knight's Cookbook [1]	Some(68740)	true
+0x401ea8f0	Ancient Dragon Knight's Cookbook [2]	Some(68780)	true
+0x401ea8fd	Antiquity Scholar's Cookbook [1]	Some(68910)	true
+0x401ea8f8	Antiquity Scholar's Cookbook [2]	Some(68860)	true
+0x40002468	Armorer's Cookbook [1]	Some(67200)	false
+0x40002469	Armorer's Cookbook [2]	Some(67210)	false
+0x40002470	Armorer's Cookbook [3]	Some(67280)	false
+0x4000246e	Armorer's Cookbook [4]	Some(67260)	false
+0x40002473	Armorer's Cookbook [5]	Some(67310)	false
+0x40002472	Armorer's Cookbook [6]	Some(67300)	false
+0x4000246d	Armorer's Cookbook [7]	Some(67250)	false
+0x401ea8f2	Battlefield Priest's Cookbook [1]	Some(68800)	true
+0x401ea8f4	Battlefield Priest's Cookbook [2]	Some(68820)	true
+0x401ea8fb	Battlefield Priest's Cookbook [3]	Some(68890)	true
+0x401ea8ff	Battlefield Priest's Cookbook [4]	Some(68930)	true
+0x400024cc	Fevor's Cookbook [1]	Some(68200)	false
+0x400024ce	Fevor's Cookbook [2]	Some(68220)	false
+0x400024cd	Fevor's Cookbook [3]	Some(68210)	false
+0x401ea8fe	Finger-Weaver's Cookbook [1]	Some(68920)	true
+0x401ea8dc	Finger-Weaver's Cookbook [2]	Some(68580)	true
+0x401ea8ef	Fire Knight's Cookbook [1]	Some(68770)	true
+0x401ea8fc	Fire Knight's Cookbook [2]	Some(68900)	true
+0x401ea8d6	Forager Brood Cookbook [1]	Some(68520)	true
+0x401ea8d7	Forager Brood Cookbook [2]	Some(68530)	true
+0x401ea8d8	Forager Brood Cookbook [3]	Some(68540)	true
+0x401ea8d9	Forager Brood Cookbook [4]	Some(68550)	true
+0x401ea8da	Forager Brood Cookbook [5]	Some(68560)	true
+0x401ea8d5	Forager Brood Cookbook [6]	Some(68510)	true
+0x401ea8f5	Forager Brood Cookbook [7]	Some(68830)	true
+0x400024e0	Frenzied's Cookbook [1]	Some(68400)	false
+0x400024e1	Frenzied's Cookbook [2]	Some(68410)	false
+0x4000247d	Glintstone Craftsman's Cookbook [1]	Some(67410)	false
+0x40002481	Glintstone Craftsman's Cookbook [2]	Some(67450)	false
+0x40002484	Glintstone Craftsman's Cookbook [3]	Some(67480)	false
+0x4000247c	Glintstone Craftsman's Cookbook [4]	Some(67400)	false
+0x4000247e	Glintstone Craftsman's Cookbook [5]	Some(67420)	false
+0x40002482	Glintstone Craftsman's Cookbook [6]	Some(67460)	false
+0x40002483	Glintstone Craftsman's Cookbook [7]	Some(67470)	false
+0x40002480	Glintstone Craftsman's Cookbook [8]	Some(67440)	false
+0x401ea900	Grave Keeper's Cookbook [1]	Some(68940)	true
+0x401ea8f7	Grave Keeper's Cookbook [2]	Some(68850)	true
+0x401ea8dd	Greater Potentate's Cookbook [1]	Some(68590)	true
+0x401ea8e3	Greater Potentate's Cookbook [10]	Some(68650)	true
+0x401ea8e4	Greater Potentate's Cookbook [11]	Some(68660)	true
+0x401ea8e0	Greater Potentate's Cookbook [12]	Some(68620)	true
+0x401ea8e8	Greater Potentate's Cookbook [13]	Some(68700)	true
+0x401ea8e9	Greater Potentate's Cookbook [14]	Some(68710)	true
+0x401ea8eb	Greater Potentate's Cookbook [2]	Some(68730)	true
+0x401ea8e7	Greater Potentate's Cookbook [3]	Some(68690)	true
+0x401ea8de	Greater Potentate's Cookbook [4]	Some(68600)	true
+0x401ea8df	Greater Potentate's Cookbook [5]	Some(68610)	true
+0x401ea8ea	Greater Potentate's Cookbook [6]	Some(68720)	true
+0x401ea8e1	Greater Potentate's Cookbook [7]	Some(68630)	true
+0x401ea8e6	Greater Potentate's Cookbook [8]	Some(68680)	true
+0x401ea8e2	Greater Potentate's Cookbook [9]	Some(68640)	true
+0x401ea8f3	Igon's Cookbook [1]	Some(68810)	true
+0x401ea8db	Igon's Cookbook [2]	Some(68570)	true
+0x401ea8f1	Loyal Knight's Cookbook	Some(68790)	true
+0x401ea8ed	Mad Craftsman's Cookbook [1]	Some(68750)	true
+0x401ea8e5	Mad Craftsman's Cookbook [2]	Some(68670)	true
+0x401ea8fa	Mad Craftsman's Cookbook [3]	Some(68880)	true
+0x40002491	Missionary's Cookbook [1]	Some(67610)	false
+0x40002490	Missionary's Cookbook [2]	Some(67600)	false
+0x40002495	Missionary's Cookbook [3]	Some(67650)	false
+0x40002494	Missionary's Cookbook [4]	Some(67640)	false
+0x40002493	Missionary's Cookbook [5]	Some(67630)	false
+0x40002461	Missionary's Cookbook [6]	Some(67130)	false
+0x400024cf	Missionary's Cookbook [7]	Some(68230)	false
+0x40002454	Nomadic Warrior's Cookbook [1]	Some(67000)	false
+0x40002457	Nomadic Warrior's Cookbook [10]	Some(67030)	false
+0x4000246a	Nomadic Warrior's Cookbook [11]	Some(67220)	false
+0x4000245a	Nomadic Warrior's Cookbook [12]	Some(67060)	false
+0x4000245c	Nomadic Warrior's Cookbook [13]	Some(67080)	false
+0x400024ab	Nomadic Warrior's Cookbook [14]	Some(67870)	false
+0x400024ae	Nomadic Warrior's Cookbook [15]	Some(67900)	false
+0x40002471	Nomadic Warrior's Cookbook [16]	Some(67290)	false
+0x4000245e	Nomadic Warrior's Cookbook [17]	Some(67100)	false
+0x4000246f	Nomadic Warrior's Cookbook [18]	Some(67270)	false
+0x4000245b	Nomadic Warrior's Cookbook [19]	Some(67070)	false
+0x4000245f	Nomadic Warrior's Cookbook [2]	Some(67110)	false
+0x4000246b	Nomadic Warrior's Cookbook [20]	Some(67230)	false
+0x40002460	Nomadic Warrior's Cookbook [21]	Some(67120)	false
+0x400024ad	Nomadic Warrior's Cookbook [22]	Some(67890)	false
+0x4000245d	Nomadic Warrior's Cookbook [23]	Some(67090)	false
+0x400024af	Nomadic Warrior's Cookbook [24]	Some(67910)	false
+0x40002455	Nomadic Warrior's Cookbook [3]	Some(67010)	false
+0x400024a4	Nomadic Warrior's Cookbook [4]	Some(67800)	false
+0x400024a7	Nomadic Warrior's Cookbook [5]	Some(67830)	false
+0x40002456	Nomadic Warrior's Cookbook [6]	Some(67020)	false
+0x40002459	Nomadic Warrior's Cookbook [7]	Some(67050)	false
+0x400024ac	Nomadic Warrior's Cookbook [8]	Some(67880)	false
+0x4000247f	Nomadic Warrior's Cookbook [9]	Some(67430)	false
+0x400024a8	Perfumer's Cookbook [1]	Some(67840)	false
+0x400024a9	Perfumer's Cookbook [2]	Some(67850)	false
+0x400024aa	Perfumer's Cookbook [3]	Some(67860)	false
+0x400024b0	Perfumer's Cookbook [4]	Some(67920)	false
+0x401ea8ee	St. Trina Disciple's Cookbook [1]	Some(68760)	true
+0x401ea901	St. Trina Disciple's Cookbook [2]	Some(68950)	true
+0x401ea8f6	St. Trina Disciple's Cookbook [3]	Some(68840)	true
+0x401ea8f9	Tibia's Cookbook	Some(68870)	true

@@ -1,0 +1,23 @@
+name:str	coords	angle	bonfire_id	death_flag
+Cleric Beast	[-155.24, -27.02, 34.28]	-2.35	0x24d197	12411700
+Father Gascoigne	[-50.92, -40.82, 70.04]	-2.41	0x24d197	12411800
+Blood-starved Beast	[-86.93, -126.45, 12.89]	2.27	0x2323e6	12301800
+Vicar Amelia	[51.01, 35.71, 310.49]	-2.65	0x24aa86	12401800
+Witches of Hemwick	[-329.77, 2.71, 697.62]	3.06	0x219d46	12201800
+Shadows of Yharnam	[-322.21, -185.82, 495.25]	0.82	0x293e66	12701800
+Rom, the Vacuous Spider	[-451.76, -175.42, 393.10]	1.14	0x30df86	13201800
+Martyr Logarius	[33.46, 112.15, -329.84]	-0.62	0x263126	12501800
+Darkbeast Paarl	[136.27, -119.73, -86.26]	2.02	0x2ac508	12301700
+The One Reborn	[380.10, -122.49, -215.03]	-0.81	0x2ac506	12801800
+Celestial Emissary	[-6.44, 55.35, 293.95]	-1.08	0x24f8a6	12421700
+Ebrietas, Daughter of the Cosmos	[93.63, 4.22, 386.28]	-2.60	0x24f8a6	12421800
+Amygdala	[-46.30, 1461.55, -69.45]	2.06	0x326626	13301800
+Micolash, Host of the Nightmare	[145.29, 1032.98, -14.84]	-1.60	0x27b7c6	12601850
+Mergo's Wet Nurse	[121.21, 1125.19, -37.97]	-1.65	0x27b7c8	12601800
+Gehrman, the First Hunter	[12.20, -10.21, -36.41]	-1.38	0x2016a6	12101800
+Moon Presence	[12.20, -10.21, -36.41]	-1.38	0x2016a6	12101850
+Ludwig the Accursed	[-407.84, 1503.79, -715.71]	0.04	0x33ecc6	13401800
+Laurence, the First Vicar	[-451.39, 1535.72, -293.72]	-2.69	0x33ecc6	13401850
+Living Failures	[-377.54, 1592.88, -824.55]	1.55	0x357366	13501850
+Lady Maria of the Astral Clocktower	[-450.86, 1595.57, -824.32]	1.55	0x357366	13501800
+Orphan of Kos	[-700.35, 1580.53, -905.58]	-0.11	0x36fa06	13601800

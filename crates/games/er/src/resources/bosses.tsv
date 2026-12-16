@@ -1,0 +1,208 @@
+name:str	main_area:str	is_initialize_dead_set	npc_param_ids	block_id	flags	fe_flags	coords	angle	is_night	boss_block_ids	dlc
+Beastman of Farum Azula	Limgrave	false	&[39701910]	520290304	&[ (31030800, false), (9233, false), (520330, false), (31035014, false), ]	&[(31030801, false)]	[-94.56, 89.93, 63.94]	2.5	false	&[520290304]	false
+Bell Bearing Hunter	Limgrave	true	&[31000033]	1009395200	&[(1042380850, false), (1042387410, false)]	&[]	[-2.71, 188.32, 102.02]	-0.87	true	&[1009395200]	false
+Black Knife Assassin	Limgrave	false	&[21000820]	504037376	&[(30110800, false), (9203, false), (520030, false)]	&[]	[-171.94, 177.79, 23.3]	1.47	false	&[504037376]	false
+Bloodhound Knight Darriwil	Limgrave	false	&[42900010]	1009525504	&[(1044350800, false), (530130, false)]	&[]	[-15.51, 104.36, -112.79]	0.8	false	&[1009525504]	false
+Crucible Knight	Limgrave	false	&[25000010]	1009394944	&[(1042370800, false), (530120, false)]	&[]	[-68.52, 158.16, 45.94]	-0.83	false	&[1009394944]	false
+Deathbird	Limgrave	true	&[31000033]	1009530112	&[(1042380800, false), (1042387400, false)]	&[]	[-43.66, 1023.38, 47.83]	-2.53	true	&[1009530112]	false
+Demi-Human Chiefs	Limgrave	true	&[41200910]	521076736	&[(31150800, false), (9234, false), (520340, false)]	&[(31150815, false)]	[20.1, -26.18, -72.41]	-0.02	false	&[521076736]	false
+Erdtree Burial Watchdog	Limgrave	false	&[42600110]	503447552	&[(30020800, false), (9202, false), (520020, false)]	&[]	[75.57, 95.04, 58.05]	-2.1	false	&[503447552]	false
+Flying Dragon Agheel	Limgrave	false	&[45000010]	1009460224	&[(1043360800, false), (530110, false)]	&[(1043360340, false)]	[-112.19, 66.72, 18.52]	-2.31	false	&[1009460224]	false
+Godrick the Grafted	Limgrave	false	&[47500014]	167772160	&[ (10000800, false), (10000720, false), (10002802, false), (9101, false), (9391, false), (9304, false), (71000, false), (3269, false), (3265, false), (61101, false), (510010, false), ]	&[(10000801, false)]	[-202.97, 81.87, 314.08]	2.42	false	&[167772160]	false
+Grave Warden Duelist	Limgrave	false	&[34001110]	503578624	&[(30040800, false), (9204, false), (520040, false)]	&[]	[-0.45, 46.44, 71.4]	2.49	false	&[503578624]	false
+Guardian Golem	Limgrave	false	&[46600910]	521207808	&[(31170800, false), (9235, false), (520350, false)]	&[]	[70.33, -9.42, 179.88]	-0.02	false	&[521207808]	false
+Mad Pumpkin Head	Limgrave	false	&[43400910]	1009525760	&[(1044360800, false), (76120, false)]	&[]	[17.95, 80.81, 51.57]	-0.06	false	&[1009525760]	false
+Margit, the Fell Omen	Limgrave	true	&[21300014]	167772160	&[ (10000850, false), (9100, false), (60510, false), (71001, false), ]	&[(10000851, false)]	[21.23, -7.15, -11.37]	1.48	false	&[167772160]	false
+Night's Cavalry	Limgrave	true	&[31500010]	1009460480	&[(1043370800, false), (1043377400, false)]	&[]	[53.21, 89.65, -120.5]	-2.46	true	&[1009460480]	false
+Patches	Limgrave	true	&[523090010]	520093696	&[ (31000800, false), (9232, false), (400183, false), (400189, false), (520320, false), (3683, false), (3680, false), (31002860, false), (31008820, false), (3686, false), (3682, true), (3685, true), ]	&[(31008521, false), (31003702, false), (31009210, false)]	[18.52, 46.98, 69.51]	-1.38	false	&[520093696]	false
+Soldier of Godrick	Limgrave	false	&[43113906]	301989888	&[(18000850, false)]	&[]	[-5.91, 9.09, 80.35]	0.78	false	&[301989888]	false
+Stonedigger Troll	Limgrave	false	&[46030910]	536936448	&[(32010800, false), (9261, false), (520610, false)]	&[(32018590, false), (32010801, false)]	[50.15, -29.96, 16.95]	0.93	false	&[536936448]	false
+Tibia Mariner	Limgrave	false	&[49500032]	1009592064	&[(1045390800, false), (530170, false)]	&[]	[-110.72, 95.81, -20.88]	-2.02	false	&[1009592064]	false
+Tree Sentinel	Limgrave	false	&[32510010]	1009394688	&[(1042360800, false), (530100, false)]	&[]	[-26.75, 78.72, -20.25]	-2.91	false	&[1009394688]	false
+Ulcerated Tree Spirit	Limgrave	false	&[46400950]	301989888	&[(18000800, false), (9128, false), (510280, false)]	&[]	[12.97, -111.58, 87.4]	-0.47	false	&[301989888]	false
+Ancient Hero of Zamor	Weeping Peninsula	false	&[71000012]	1009393920	&[(1042330800, false), (1042337100, false)]	&[]	[-107.9, 18.85, 106.41]	1.33	false	&[1009393920]	false
+Cemetery Shade	Weeping Peninsula	false	&[36640920]	503316480	&[(30000800, false), (9200, false), (520000, false)]	&[]	[-33.18, 46.24, 68.07]	-1.57	false	&[503316480]	false
+Deathbird	Weeping Peninsula	true	&[49800012]	1009524736	&[(1044320800, false), (1044327400, false)]	&[]	[-86.94, 50.65, 39.1]	0.45	true	&[1009524736]	false
+Erdtree Avatar	Weeping Peninsula	true	&[48100012]	1009459456	&[(1043330800, false), (65090, false), (65080, false)]	&[]	[-43.5, 82.93, 63.67]	0.23	false	&[1009459456]	false
+Erdtree Burial Watchdog	Weeping Peninsula	false	&[42600512]	503382016	&[(30010800, false), (9201, false), (520010, false)]	&[]	[-48.33, 23.44, -130.85]	-0.51	false	&[503382016]	false
+Leonine Misbegotten	Weeping Peninsula	false	&[34600913]	1009458688	&[ (1043300800, false), (9180, false), (510800, false), (76161, false), ]	&[]	[-12.57, -0.0, 37.03]	-0.15	false	&[1009458688]	false
+Miranda Blossom	Weeping Peninsula	false	&[44800912]	520224768	&[(31020800, false), (9230, false), (520300, false)]	&[]	[-295.25, -28.28, -25.62]	1.55	false	&[520224768]	false
+Night's Cavalry	Weeping Peninsula	true	&[31501012]	1009524992	&[(1044320850, false), (1044327410, false)]	&[]	[40.03, 36.12, -71.03]	0.08	true	&[1009524992]	false
+Runebear	Weeping Peninsula	false	&[46300912]	520159232	&[(31010800, false), (9231, false), (520310, false)]	&[(31010801, false)]	[-149.44, -40.5, -123.33]	1.01	false	&[520159232]	false
+Scaly Misbegotten	Weeping Peninsula	false	&[34510912]	536870912	&[(32000800, false), (9260, false), (520600, false)]	&[(32000590, false), (32000801, false)]	[87.8, -24.2, -55.85]	3.1	false	&[536870912]	false
+Adan, Thief of Fire	Liurnia of the Lakes	false	&[523560020]	1009133824	&[(1038410800, false), (530245, false)]	&[]	[-4.63, 256.16, -103.69]	-0.82	false	&[1009394688]	false
+Alecto, Black Knife Ringleader	Liurnia of the Lakes	false	&[21002922]	1008806400	&[(1033420800, false), (530265, false)]	&[]	[-30.77, 345.36, 67.15]	2.14	false	&[1008806400]	false
+Bell Bearing Hunter	Liurnia of the Lakes	true	&[31000042]	1009069568	&[(1037460800, false), (1037467400, false)]	&[]	[-32.12, 397.94, 13.23]	1.4	true	&[1009069568]	false
+Black Knife Assaassin	Liurnia of the Lakes	false	&[21000830]	503644160	&[(30050850, false), (9221, false), (520210, false)]	&[]	[-220.75, 411.51, 17.12]	1.45	false	&[503644160]	false
+Bloodhound Knight	Liurnia of the Lakes	false	&[42900920]	520421376	&[(31050800, false), (9237, false), (520370, false)]	&[(31050801, false)]	[-161.65, 154.66, 6.04]	0.19	false	&[520421376]	false
+Bols, Carian Knight	Liurnia of the Lakes	false	&[46010920]	1008807168	&[(1033450800, false), (530250, false)]	&[]	[-27.69, 243.03, -38.05]	1.52	false	&[1008807168]	false
+Cemetery Shade	Liurnia of the Lakes	false	&[36640040]	503644160	&[(30050800, false), (9205, false), (520050, false)]	&[]	[-165.18, 406.55, 120.58]	1.65	false	&[503644160]	false
+Cleanrot Knight	Liurnia of the Lakes	false	&[38000920]	520355840	&[(31040800, false), (9236, false), (520360, false)]	&[]	[60.09, 200.65, -165.59]	-1.79	false	&[520355840]	false
+Crystalian Duo (Spear & Staff)	Liurnia of the Lakes	true	&[33500930, 33501930]	520486912	&[(31060800, false), (9238, false), (520380, false)]	&[]	[163.71, 216.6, 101.76]	-1.63	false	&[520486912]	false
+Crystalian (Ringblade)	Liurnia of the Lakes	false	&[33500920]	537001984	&[(32020800, false), (9262, false), (520620, false)]	&[]	[23.46, 112.06, -3.61]	3.13	false	&[537001984]	false
+Death Rite Bird	Liurnia of the Lakes	true	&[49801020]	1009003776	&[(1036450800, false), (1036457400, false)]	&[]	[-35.33, 237.66, -6.22]	2.36	true	&[1009003776]	false
+Deathbird	Liurnia of the Lakes	true	&[49800020]	1009068800	&[(1037420800, false), (1037427400, false)]	&[]	[-123.38, 237.66, -120.99]	-0.99	true	&[1009068800]	false
+Erdtree Avatar (Northwest)	Liurnia of the Lakes	true	&[48100020]	1009135616	&[ (1038480800, false), (65290, false), (65300, false), (65310, false), ]	&[]	[20.92, 409.59, -89.99]	1.33	false	&[1009135616]	false
+Erdtree Avatar (Southeast)	Liurnia of the Lakes	true	&[48100920]	1008806656	&[(1033430800, false), (65040, false), (65160, false)]	&[]	[60.53, 284.65, -3.74]	2.63	false	&[1008806656]	false
+Erdtree Burial Watchdog	Liurnia of the Lakes	false	&[42601920]	503709696	&[(30060800, false), (9207, false), (520070, false)]	&[]	[18.78, 194.62, 5.14]	-0.11	false	&[503709696]	false
+Glintstone Dragon Adula	Liurnia of the Lakes	false	&[45021922]	1008937472	&[(1034420800, false), (530260, false)]	&[]	[-108.71, 404.6, 5.55]	0.75	false	&[1008937472]	false
+Glintstone Dragon Smarag	Liurnia of the Lakes	false	&[45020920]	1008872704	&[(1034450800, false), (530210, false)]	&[]	[-28.25, 237.66, 8.94]	2.63	false	&[1008872704]	false
+Grafted Scion	Liurnia of the Lakes	true	&[46900008]	167837696	&[(10010800, false), (9103, false), (510030, false)]	&[(10010801, false)]	[-18.43, 21.44, -35.56]	1.39	false	&[167837696]	false
+Magma Wyrm Makar	Liurnia of the Lakes	true	&[49100026]	655622144	&[(39200800, false), (9126, false), (510260, false)]	&[(39200801, false)]	[-42.37, 351.53, -1345.61]	1.97	false	&[655622144]	false
+Night's Cavalry (North)	Liurnia of the Lakes	true	&[31500020]	1009004544	&[(1036480800, false), (1036487400, false)]	&[]	[30.83, 323.72, -26.14]	2.57	true	&[1009004544]	false
+Night's Cavalry (South)	Liurnia of the Lakes	true	&[31500020]	1009134336	&[(1039430800, false), (1039437400, false)]	&[]	[104.96, 255.77, 9.4]	-1.19	true	&[1009134336]	false
+Omenkiller	Liurnia of the Lakes	false	&[48200920]	1008937472	&[(1035420800, false), (530225, false)]	&[]	[-91.18, 281.3, -22.8]	-1.33	false	&[1008937472]	false
+Onyx Lord	Liurnia of the Lakes	false	&[36001920]	1009005056	&[(1036500800, false), (530255, false)]	&[]	[94.93, 378.24, 17.17]	-1.35	false	&[1009005056]	false
+Red Wolf of Radagon	Liurnia of the Lakes	false	&[31811024]	234881024	&[ (14000850, false), (9117, false), (60440, false), (71401, false), ]	&[(14000851, false)]	[116.19, 110.49, -224.92]	-1.51	false	&[234881024]	false
+Rennala, Queen of the Full Moon	Liurnia of the Lakes	true	&[20310024]	234881024	&[ (14000800, false), (177, false), (197, false), (61118, false), (14000804, false), (14003915, false), (9118, false), (14000702, false), (14002800, false), ]	&[(14008556, false), (14000801, false)]	[92.89, 154.06, -44.76]	1.89	false	&[234881024]	false
+Royal Knight Loretta	Liurnia of the Lakes	false	&[32520921]	1008939520	&[ (1035500800, false), (9181, false), (510810, false), (76232, false), ]	&[(1035500801, false)]	[7.97, 429.77, 83.86]	2.13	false	&[1008939520]	false
+Royal Revenant	Liurnia of the Lakes	false	&[40200920]	1008873472	&[(1034480800, false)]	&[]	[53.78, 252.21, 93.66]	0.41	false	&[1008873472]	false
+Spiritcaller Snail	Liurnia of the Lakes	false	&[41402920]	503513088	&[(30030800, false), (9206, false), (520060, false)]	&[]	[80.45, 193.84, -5.37]	3.14	false	&[503513088]	false
+Tibia Mariner	Liurnia of the Lakes	false	&[49500010]	1009199872	&[(1039440800, false), (530240, false)]	&[]	[-61.59, 305.18, 116.16]	-3.14	false	&[1009199872]	false
+Ancient Dragon Lansseax	Altus Plateau	false	&[45102030]	1009332992	&[(1041520800, false), (530300, false)]	&[]	[29.88, 917.92, 118.46]	-2.73	false	&[1009332992]	false
+Ancient Hero of Zamor	Altus Plateau	false	&[71000030]	503840768	&[(30080800, false), (9208, false), (520080, false)]	&[]	[302.89, 742.52, 18.24]	-1.45	false	&[503840768]	false
+Bell Bearing Hunter	Altus Plateau	true	&[31000020]	1009464576	&[(1043530800, false), (1043537400, false)]	&[]	[-3.67, 993.12, 5.72]	1.07	true	&[1009464576]	false
+Black Knife Assassin (Sage's Cave)	Altus Plateau	false	&[21001010]	521338880	&[(31190800, false), (9242, false), (520420, false)]	&[]	[147.91, 625.75, -43.99]	2.94	false	&[521338880]	false
+Black Knife Assassin (Sainted Hero's Grave)	Altus Plateau	false	&[21000930]	1009267712	&[(1040520800, false), (530350, false)]	&[]	[100.08, 885.49, 6.59]	1.59	false	&[1009267712]	false
+Crucible Knight & Crucible Knight Ordovis	Altus Plateau	true	&[25001933, 25000933]	503971840	&[(30100800, false), (9210, false), (520100, false)]	&[]	[-104.09, 761.76, 319.38]	3.09	false	&[503971840]	false
+Crystalians Duo (Spear & Ringblade)	Altus Plateau	true	&[33501920, 33502920]	537198592	&[(32050800, false), (9265, false), (520650, false)]	&[(32058590, false), (32050801, false)]	[55.84, 778.1, -14.51]	-0.17	false	&[537198592]	false
+Demi-Human Queen Gilika	Altus Plateau	false	&[41301030]	1009136384	&[(1038510800, false)]	&[]	[-46.99, 770.8, 15.1]	-0.79	false	&[1009136384]	false
+Elemer of the Briar	Altus Plateau	false	&[31000931]	1009202688	&[ (1039540800, false), (9182, false), (510820, false), (76322, false), ]	&[]	[-28.42, 768.31, 55.91]	1.62	false	&[1009202688]	false
+Erdtree Burial Watchdog	Altus Plateau	false	&[42602932]	503775232	&[(30070800, false), (9212, false), (520120, false)]	&[]	[-127.05, 820.84, 201.82]	3.14	false	&[503775232]	false
+Fallingstar Beast	Altus Plateau	true	&[46801940]	1009332992	&[(1041500800, false), (530310, false)]	&[]	[60.58, 841.78, -99.15]	0.36	false	&[1009332992]	false
+Godefroy the Grafted	Altus Plateau	false	&[47500030]	1009201664	&[(1039500800, false), (1039507100, false)]	&[]	[-64.52, 708.5, -76.21]	0.1	false	&[1009201664]	false
+Godskin Apostle	Altus Plateau	false	&[35600030]	1009399552	&[(1042550800, false), (530325, false), (76313, false)]	&[]	[-48.25, 969.12, -23.98]	-0.67	false	&[1009399552]	false
+Necromancer Garris	Altus Plateau	false	&[523760930]	521338880	&[(31190850, false), (9249, false), (520490, false)]	&[]	[114.31, 628.38, -69.34]	3.08	false	&[521338880]	false
+Night's Cavalry	Altus Plateau	true	&[31501030]	1009201920	&[(1039510800, false), (1039517200, false)]	&[]	[-7.42, 751.93, -52.74]	0.0	true	&[1009201920]	false
+Omenkiller & Miranda the Blighted Bloom	Altus Plateau	true	&[44800930, 48200930]	521273344	&[(31180800, false), (9241, false), (520410, false)]	&[]	[-64.37, 790.75, 190.36]	1.49	false	&[521273344]	false
+Perfumer Tricia & Misbegotten Warrior	Altus Plateau	true	&[34600930, 37011930]	504102912	&[(30120800, false), (9211, false), (520110, false)]	&[]	[5.51, 618.64, 218.61]	-2.95	false	&[504102912]	false
+Sanguine Noble	Altus Plateau	false	&[35500930]	1009267968	&[(1040530800, false)]	&[]	[-79.14, 802.27, 58.34]	2.24	false	&[1009267968]	false
+Stonedigger Troll	Altus Plateau	false	&[46030930]	537133056	&[(32040800, false), (9263, false), (520630, false)]	&[]	[-284.36, 678.15, -98.27]	0.76	false	&[537133056]	false
+Tibia Mariner	Altus Plateau	false	&[49500020]	1009136640	&[(1038520800, false), (530385, false)]	&[]	[36.2, 792.04, -55.82]	2.1	false	&[1009136640]	false
+Tree Sentinel Duo	Altus Plateau	true	&[32511030, 32510030]	1009398528	&[(1041510800, false), (530335, false)]	&[]	[-134.07, 851.27, -40.65]	1.26	false	&[1009398528]	false
+Wormface	Altus Plateau	false	&[45800030]	1009267968	&[(1041530800, false), (65060, false), (65000, false)]	&[]	[124.23, 775.15, 8.42]	-1.88	false	&[1009267968]	false
+Deathbird	Capital Outskirts	true	&[49800033]	1009530112	&[(1044530800, false), (1044537300, false)]	&[]	[-56.57, 1026.71, 88.77]	-1.56	true	&[1009530112]	false
+Draconic Tree Sentinel	Capital Outskirts	false	&[32500033]	1009595392	&[(1045520800, false), (9290, false), (530315, false)]	&[]	[40.49, 1027.97, 28.55]	2.47	false	&[1009595392]	false
+Grave Warden Duelist	Capital Outskirts	false	&[34001133]	504168448	&[(30130800, false), (9213, false), (520130, false)]	&[]	[27.96, 954.72, 65.84]	2.07	false	&[504168448]	false
+Onyx Lord	Capital Outskirts	false	&[36001933]	571211776	&[(34120800, false), (9264, false), (520640, false)]	&[(34120801, false)]	[-51.89, 711.72, -162.71]	-0.03	false	&[571211776]	false
+Godfrey, First Elden Lord (Golden Shade)	Leyndell, Royal Capital	true	&[47200134]	184549376	&[(11000850, false), (9105, false), (60520, false)]	&[(11000851, false)]	[-131.37, 29.86, -419.72]	3.1	false	&[184549376]	false
+Morgott, the Omen King	Leyndell, Royal Capital	true	&[21300534]	184549376	&[ (11000800, false), (9104, false), (510040, false), (71100, false), (11000501, false), (11000500, false), (11005000, false), (11002500, false), ]	&[(11000801, false)]	[3.53, 64.98, -372.41]	-0.6	false	&[184549376]	false
+Fell Twins	Leyndell, Royal Capital	true	&[21403150, 21403050]	571342848	&[ (34140850, false), (9174, false), (510740, false), (34140865, false), ]	&[(34140851, false)]	[458.95, 30.34, -228.61]	-0.57	false	&[571342848]	false
+Abductor Virgins	Mt. Gelmir	true	&[44700938, 44701938]	268435456	&[ (16000860, false), (9129, false), (510290, false), (71606, false), ]	&[]	[232.15, -132.95, -230.29]	-0.09	false	&[268435456]	false
+Demi-Human Queen Maggie	Mt. Gelmir	false	&[41300032]	1009071104	&[(1037530800, false), (60450, false)]	&[]	[50.11, 906.26, 117.37]	2.15	false	&[1009071104]	false
+Demi-Human Queen Margot	Mt. Gelmir	false	&[41301932]	520683520	&[(31090800, false), (9240, false), (520400, false)]	&[]	[-91.8, 1013.21, -74.38]	-1.67	false	&[520683520]	false
+Full-Grown Fallingstar Beast	Mt. Gelmir	true	&[46800032]	1009006080	&[(1036540800, false)]	&[]	[69.47, 1058.17, -63.02]	-2.37	false	&[1009006080]	false
+Kindred of Rot	Mt. Gelmir	true	&[38100932, 38102932]	520552448	&[(31070800, false), (9239, false), (520390, false)]	&[]	[-149.2, 719.13, 245.7]	-1.9	false	&[520552448]	false
+Magma Wyrm	Mt. Gelmir	false	&[49100032]	1008940288	&[(1035530800, false), (530390, false)]	&[]	[-8.92, 823.91, -1.81]	-0.21	false	&[1008940288]	false
+Red Wolf of the Champion	Mt. Gelmir	false	&[31811032]	503906304	&[(30090800, false), (9209, false), (520090, false)]	&[]	[-142.97, 646.55, 52.91]	2.91	false	&[503906304]	false
+Ulcerated Tree Spirit	Mt. Gelmir	false	&[46400007]	1009071616	&[(1037540810, false), (65180, false), (65250, false)]	&[]	[-116.45, 887.61, -58.36]	-1.31	false	&[1009071616]	false
+Battlemage Hugues	Caelid	false	&[37040940]	1009854208	&[(1049390850, false), (1049397850, false)]	&[]	[-87.03, 164.37, 24.84]	0.33	false	&[1009854208]	false
+Cemetery Shade	Caelid	false	&[36640012]	504299520	&[(30150800, false), (9215, false), (520150, false)]	&[]	[108.59, 24.52, 237.53]	-2.38	false	&[504299520]	false
+Cleanrot Knight Duo	Caelid	true	&[38001940, 38000940]	521404416	&[(31200800, false), (9245, false), (520450, false)]	&[]	[171.09, 86.76, 127.45]	-2.77	false	&[521404416]	false
+Commander O'Neil	Caelid	false	&[30500140]	1009853952	&[(1049380800, false), (530405, false), (76412, false)]	&[]	[-49.99, 64.31, 84.61]	-0.62	false	&[1009853952]	false
+Crucible Knight & Misbegotten Warrior	Caelid	true	&[25000941, 34600941]	1009984512	&[ (1051360800, false), (9183, false), (510830, false), (76419, false), ]	&[]	[80.99, 91.84, -15.6]	3.12	false	&[1009984512]	false
+Death Rite Bird	Caelid	true	&[49801040]	1009853696	&[(1049370850, false), (1049377110, false)]	&[]	[46.18, 92.86, 31.7]	-1.09	true	&[1009853696]	false
+Decaying Ekzykes	Caelid	false	&[45010040]	1009788160	&[(1048370800, false), (530400, false)]	&[]	[-79.86, 114.67, 2.53]	-0.64	false	&[1009788160]	false
+Erdtree Burial Watchdog Duo	Caelid	true	&[42601940, 42600940]	504233984	&[(30140800, false), (9214, false), (520140, false)]	&[]	[-126.46, 73.52, -8.38]	0.02	false	&[504233984]	false
+Fallingstar Beast	Caelid	true	&[46801930]	537395200	&[(32080800, false), (9267, false), (520670, false)]	&[]	[-42.26, 124.56, 244.99]	1.38	false	&[537395200]	false
+Frenzied Duelist	Caelid	false	&[34000940]	521469952	&[(31210800, false), (9243, false), (520430, false)]	&[(31210801, false)]	[-129.57, 43.84, 73.57]	0.97	false	&[521469952]	false
+Mad Pumpkin Head Duo	Caelid	true	&[43400940, 43401940]	1009788928	&[(1048400800, false)]	&[]	[-114.74, 138.42, -109.37]	3.1	false	&[1009788928]	false
+Magma Wyrm	Caelid	false	&[49100940]	537329664	&[(32070800, false), (9266, false), (520660, false)]	&[]	[-13.1, 90.89, 129.11]	2.8	false	&[537329664]	false
+Night's Cavalry	Caelid	true	&[31501040]	1009788160	&[(1049370800, false), (1049377100, false)]	&[]	[74.54, 113.7, -55.36]	-2.75	true	&[1009788160]	false
+Nox Swordstress & Nox Monk	Caelid	true	&[33001940, 33000940]	1009854208	&[(1049390800, false), (1049397800, false), (76415, false)]	&[]	[96.34, 83.07, 60.64]	-3.13	false	&[1009854208]	false
+Putrid Avatar	Caelid	true	&[48110040]	1009723648	&[(1047400800, false), (65100, false), (65280, false)]	&[]	[-95.93, 127.66, -123.08]	0.25	false	&[1009723648]	false
+Starscourge Radahn	Caelid	true	&[47300040]	1009984768	&[ (1252380800, false), (1252382810, false), (9411, true), (3613, false), (3668, false), (76422, false), (9412, false), (9130, false), (510300, false), ]	&[(1252380801, false)]	[65.75, 0.75, -76.1]	-2.95	false	&[ 1010050560, 1010050816, 1009985280, 1009985536, 1010051072, 504365056, 1009985024, 1009919232, 1009919488, 1010115840, 1010116096, 1010116352, ]	false
+Godskin Noble	Volcano Manor	true	&[35700038]	268435456	&[ (16000850, false), (9121, false), (510210, false), (71601, false), ]	&[(16000851, false)]	[15.61, 6.54, -189.56]	-1.21	false	&[268435456]	false
+Rykard, Lord of Blasphemy	Volcano Manor	true	&[47101038]	268435456	&[ (16000800, false), (9122, false), (510220, false), (71600, false), (3109, false), (3110, false), (3111, false), ]	&[(16000801, false)]	[97.29, -439.51, -34.83]	0.02	false	&[268435456]	false
+Beastman of Farum Azula Duo	Greyoll's Dragonbarrow	true	&[39701942, 39702942]	520749056	&[(31100800, false), (9244, false), (520440, false)]	&[(31100801, false)]	[31.64, 125.32, 52.56]	-0.08	false	&[520749056]	false
+Bell Bearing Hunter	Greyoll's Dragonbarrow	true	&[31000010]	1009789184	&[(1048410800, false), (1048417800, false)]	&[]	[-86.98, 226.5, -89.11]	0.88	true	&[1009789184]	false
+Black Blade Kindred	Greyoll's Dragonbarrow	false	&[47700250]	1009986304	&[(1051430800, false), (530425, false)]	&[]	[-21.53, 343.24, -10.93]	-0.82	false	&[1009986304]	false
+Flying Dragon Greyll	Greyoll's Dragonbarrow	false	&[45000042]	1009986048	&[(1052410800, false), (530420, false)]	&[]	[127.7, 257.88, 45.54]	-0.08	false	&[1009986048]	false
+Godskin Apostle	Greyoll's Dragonbarrow	false	&[35600042]	571277312	&[(34130800, false), (9173, false), (510730, false)]	&[]	[77.47, 37.08, -59.88]	0.0	false	&[571277312]	false
+Night's Cavalry	Greyoll's Dragonbarrow	true	&[31500042]	1010051328	&[(1052410850, false), (1052417100, false)]	&[]	[17.34, 219.01, 37.85]	3.03	true	&[1010051328]	false
+Putrid Avatar	Greyoll's Dragonbarrow	true	&[48110042]	1009985536	&[(1051400800, false), (65110, false), (65260, false)]	&[]	[32.29, 213.72, 51.83]	-2.79	false	&[1009985536]	false
+Putrid Crystalian Trio	Greyoll's Dragonbarrow	true	&[33500940, 33501940, 33502940]	520814592	&[(31110800, false), (9246, false), (520460, false)]	&[]	[-128.02, 127.51, 151.03]	0.59	false	&[520814592]	false
+Putrid Tree Spirit	Greyoll's Dragonbarrow	false	&[46400942]	504365056	&[(30160800, false), (9216, false), (520160, false)]	&[]	[-97.6, -24.92, -89.66]	1.55	false	&[504365056]	false
+Black Blade Kindred	Forbidden Lands	false	&[47701242]	1009857536	&[(1049520800, false), (530505, false)]	&[]	[-23.33, 1043.93, 6.5]	-3.12	false	&[1009857536]	false
+Night's Cavalry	Forbidden Lands	true	&[31500050]	1009791744	&[(1048510800, false), (1048517700, false)]	&[]	[-113.47, 977.08, 59.23]	-1.04	true	&[1009791744]	false
+Stray Mimic Tear	Forbidden Lands	false	&[526100052]	504627200	&[(30200800, false), (9220, false), (520200, false)]	&[]	[-89.0, 1278.72, -240.31]	0.01	false	&[504627200]	false
+Ancient Hero of Zamor	Mountaintops of the Giants	false	&[71000950]	504430592	&[(30170800, false), (9217, false), (520170, false)]	&[]	[-34.94, 1452.02, -35.88]	-1.84	false	&[504430592]	false
+Borealis the Freezing Fog	Mountaintops of the Giants	false	&[45030050]	1010120960	&[(1254560800, false), (530510, false)]	&[]	[21.16, 1620.18, 37.46]	-0.93	false	&[1010120960]	false
+Commander Niall	Mountaintops of the Giants	false	&[30500051]	1009989888	&[ (1051570800, false), (9184, false), (510840, false), (76524, false), ]	&[(1051570801, false)]	[89.19, 1632.02, 175.78]	2.79	false	&[1009989888]	false
+Death Rite Bird	Mountaintops of the Giants	true	&[49801050]	1009924352	&[(1050570800, false), (530530, false)]	&[]	[108.95, 1635.57, -39.12]	0.88	true	&[1009924352]	false
+Erdtree Avatar	Mountaintops of the Giants	true	&[48100150]	1010055168	&[(1052560800, false), (65050, false), (65070, false)]	&[]	[-12.95, 1679.5, 104.34]	0.73	false	&[1010055168]	false
+Fire Giant	Mountaintops of the Giants	true	&[47601050]	1010054400	&[ (1252520800, false), (9131, false), (510310, false), (76509, false), ]	&[ (1252520801, false), (1252520804, false), (1052522810, false), ]	[17.79, 1809.41, -14.41]	-0.79	false	&[1010054400]	false
+Roundtable Knight Vyke	Mountaintops of the Giants	false	&[523040050]	1010120704	&[(1053560800, false), (530515, false)]	&[]	[-44.75, 1667.17, -92.46]	-2.12	false	&[1010120704]	false
+Spiritcaller Snail	Mountaintops of the Giants	false	&[41402950]	521535488	&[(31220800, false), (9248, false), (520480, false)]	&[]	[-51.9, 1579.07, -100.5]	-0.03	false	&[521535488]	false
+Ulcerated Tree Spirit	Mountaintops of the Giants	false	&[46400032]	504496128	&[(30180800, false), (9218, false), (520180, false)]	&[]	[-103.34, 1477.71, 157.6]	1.32	false	&[504496128]	false
+Astel, Stars of Darkness	Consecrated Snowfields	false	&[46200952]	537591808	&[(32110800, false), (9268, false), (520680, false)]	&[(32110590, false), (32110801, false)]	[49.54, 1207.97, 68.18]	-2.99	false	&[537591808]	false
+Death Rite Bird	Consecrated Snowfields	true	&[49801052]	1009793280	&[(1048570800, false), (1048577700, false)]	&[]	[-32.51, 1261.99, 100.6]	1.99	true	&[1009793280]	false
+Great Wyrm Theodorix	Consecrated Snowfields	false	&[49110052]	1009924096	&[(1050560800, false), (530550, false)]	&[]	[-53.3, 1255.08, -10.44]	-1.73	false	&[1009924096]	false
+Misbegotten Crusader	Consecrated Snowfields	false	&[34601952]	520880128	&[(31120800, false), (9247, false), (520470, false)]	&[]	[-26.85, 1194.36, 94.62]	-2.44	false	&[520880128]	false
+Night's Cavalry Duo	Consecrated Snowfields	true	&[31501052, 31500052]	1009792768	&[(1248550800, false), (1048557710, false)]	&[]	[93.41, 1266.51, 80.82]	-0.01	true	&[1009792768]	false
+Putrid Avatar	Consecrated Snowfields	true	&[48110052]	1009924352	&[(1050570850, false), (65130, false), (65170, false)]	&[]	[-92.51, 1386.87, -99.69]	-3.0	false	&[1009924352]	false
+Putrid Grave Warden Duelist	Consecrated Snowfields	false	&[34000952]	504561664	&[(30190800, false), (9219, false), (520190, false)]	&[]	[44.98, 1375.02, -154.33]	-1.22	false	&[504561664]	false
+Mohg, Lord of Blood	Mohgwyn Palace	false	&[48000068]	201654272	&[ (12050800, false), (9112, false), (510120, false), (71250, false), (12050700, false), (12050750, false), (12059261, false), (4440, false), (4445, false), ]	&[(12050801, false)]	[1614.64, -505.78, 1205.17]	1.98	false	&[201654272]	false
+Loretta, Knight of the Haligtree	Miquella's Haligtree	true	&[32520054]	251658240	&[ (15000850, false), (9119, false), (510190, false), (71505, false), ]	&[(15000851, false)]	[141.56, 431.78, 213.93]	-2.34	false	&[251658240]	false
+Malenia, Blade of Miquella	Miquella's Haligtree	true	&[21200056, 21202056]	251658240	&[ (15000800, false), (9120, false), (510200, false), (71500, false), ]	&[(15000801, false)]	[45.99, 54.64, 520.38]	0.92	false	&[251658240]	false
+Ancestor Spirit	Siofra River	true	&[46700964]	201850880	&[ (12080800, false), (12082800, false), (9132, false), (510320, false), (12085005, false), ]	&[]	[1432.25, -1735.82, 1052.02]	-1.57	false	&[201850880]	false
+Dragonkin Soldier	Siofra River	true	&[46500265]	201457664	&[(12020830, false), (530620, false)]	&[]	[1258.61, -748.32, 1662.64]	2.81	false	&[201457664]	false
+Dragonkin Soldier of Nokstella	Ainsel River	true	&[46500262, 46500960]	201392128	&[ (12010800, false), (9109, false), (510090, false), (71210, false), ]	&[(12010801, false)]	[-87.05, -224.35, 45.98]	2.47	false	&[201392128]	false
+Mimic Tear	Nokron, Eternal City	false	&[526100965]	201457664	&[(12020850, false), (9134, false), (71221, false)]	&[(12020851, false)]	[961.53, -617.44, 1166.31]	-1.05	false	&[201457664]	false
+Regal Ancestor Spirit	Nokron, Eternal City	true	&[46700065]	201916416	&[(12090800, false), (9133, false), (510330, false)]	&[]	[1217.28, -1538.17, 1814.91]	2.68	false	&[201916416]	false
+Valiant Gargoyles	Nokron, Eternal City	true	&[47700165, 47701165]	201457664	&[ (12020800, false), (9110, false), (510100, false), (71220, false), ]	&[(12020801, false)]	[1311.76, -618.7, 1871.87]	2.19	false	&[201457664]	false
+Crucible Knight Siluria	Deeproot Depths	false	&[25001066]	201523200	&[(12030390, false), (12037950, false)]	&[]	[-857.5, 93.01, -339.41]	2.17	false	&[201523200]	false
+Fia's Champions	Deeproot Depths	false	&[523610066]	201523200	&[ (12030800, false), (9135, false), (510350, false), (71230, false), (4138, false), (4139, false), (4128, false), ]	&[(12030801, false)]	[-475.3, 149.39, -329.01]	-2.69	false	&[201523200]	false
+Lichdragon Fortissax	Deeproot Depths	false	&[45110066]	201523200	&[ (12030850, false), (9111, false), (510110, false), (4130, true), (4131, false), ]	&[]	[-475.3, 149.39, -329.01]	-2.69	false	&[201523200]	false
+Astel, Naturalborn of the Void	Lake of Rot	false	&[46200062]	201588736	&[ (12040800, false), (9108, false), (510080, false), (71240, false), ]	&[]	[-103.14, -106.09, -245.48]	3.03	false	&[201588736]	false
+Dragonkin Soldier	Lake of Rot	true	&[46500262]	201392128	&[(12010850, false)]	&[]	[-155.06, -316.16, -301.71]	1.28	false	&[201392128]	false
+Dragonlord Placidusax	Crumbling Farum Azula	false	&[45200072]	218103808	&[ (13000830, false), (9115, false), (510150, false), (71301, false), ]	&[]	[53.68, -186.71, 405.86]	0.14	false	&[218103808]	false
+Godskin Duo	Crumbling Farum Azula	false	&[35600972]	218103808	&[ (13000850, false), (9114, false), (510140, false), (71302, false), ]	&[(13000851, false)]	[22.82, -38.97, 394.00]	2.81	false	&[218103808]	false
+Maliketh, the Black Blade	Crumbling Farum Azula	true	&[21101072]	218103808	&[ (13000800, false), (13003700, false), (13002805, false), (9365, false), (13009205, false), (13002120, false), (9116, false), (510160, false), (71300, false), ]	&[(13000801, false)]	[132.56, -32.8, 394.95]	-1.22	false	&[218103808]	false
+Esgar, Priest of Blood	Subterranean Shunning Grounds	false	&[523860000]	587202560	&[(35000850, false), (9222, false), (520220, false)]	&[]	[-183.41, -153.54, -286.83]	0.78	false	&[587202560]	false
+Mohg, the Omen	Subterranean Shunning Grounds	false	&[48001935]	587202560	&[ (35000800, false), (9125, false), (510250, false), (73500, false), ]	&[(35000801, false)]	[38.09, -298.7, -101.4]	-2.08	false	&[587202560]	false
+Radagon of the Golden Order & Elden Beast	Leyndell, Ashen Capital	true	&[22000078]	318767104	&[ (19000800, false), (9123, false), (510230, false), (19002810, false), (19001100, false), (19000804, false), (19005014, false), (19005013, false), (19005011, false), (19005000, false), (19002800, false), (71900, false), ]	&[]	[84.41, 79.07, -478.42]	-0.62	false	&[318767104]	false
+Godfrey, First Elden Lord (Hoarah Loux)	Leyndell, Ashen Capital	true	&[47210070]	184877056	&[ (11050800, false), (9107, false), (510070, false), (71120, false), ]	&[(11050801, false)]	[4.1, 64.98, -372.18]	-0.73	false	&[184877056]	false
+Sir Gideon Ofnir, the All-Knowing	Leyndell, Ashen Capital	true	&[523240070]	184877056	&[ (11050850, false), (9106, false), (510060, false), (71121, false), ]	&[(11050851, false)]	[-182.57, 29.87, -386.47]	-1.57	false	&[184877056]	false
+Blackgaol Knight	Gravesite Plain	true	&[524240080]	1026435328	&[(2046410800, false), (530820, false)]	&[]	[-152.02, 317.66, 54.72]	1.67	false	&[1026435328]	true
+Chief Bloodfiend	Gravesite Plain	true	&[50810990]	721420288	&[(43000800, false), (9280, false), (520800, false)]	&[]	[110.03, 117.2, 124.93]	-1.52	false	&[721420288]	true
+Demi-Human Swordmaster Onze	Gravesite Plain	true	&[58100980]	687865856	&[(41000800, false), (9275, false), (520750, false)]	&[]	[-184.6, 79.29, -170.69]	-0.46	false	&[687865856]	true
+Divine Beast Dancing Lion	Gravesite Plain	true	&[52100088]	335544320	&[ (20000800, false), (9140, false), (510400, false), (72000, false), ]	&[(20000544, false), (20000801, false)]	[-57.96, 118.12, 286.23]	-2.86	false	&[335544320]	true
+Ghostflame Dragon	Gravesite Plain	true	&[58600080]	1026435840	&[(2045440800, false), (530860, false), (530861, false)]	&[(2045440820, false)]	[-121.97, 267.82, 82.6]	2.33	false	&[1026435840]	true
+Lamenter	Gravesite Plain	true	&[524270084]	687996928	&[(41020800, false), (9277, false), (520770, false)]	&[]	[131.76, 20.81, 8.27]	-0.96	false	&[687996928]	true
+Rellana, Twin Moon Knight	Gravesite Plain	true	&[53000082]	1026567168	&[ (2048440800, false), (9190, false), (510900, false), (76823, false), ]	&[]	[-58.12, 427.01, 14.26]	-3.14	false	&[1026567168]	true
+Red Bear	Gravesite Plain	true	&[524210095]	1026436352	&[(2046450800, false), (530900, false)]	&[]	[98.24, 395.92, -62.7]	-0.62	false	&[1026436352]	true
+Black Knight Edreed	Scadu Atlus	true	&[58400690]	1026632448	&[(2049430850, false)]	&[]	[51.52, 396.48, -82.79]	-0.87	false	&[1026632448]	true
+Black Knight Garrew	Scadu Atlus	true	&[58400590]	1026501888	&[(2047450800, false)]	&[]	[-32.66, 354.07, -120.69]	0.72	false	&[1026501888]	true
+Commander Gaius	Scadu Atlus	true	&[50000092]	1026633728	&[ (2049480800, false), (9164, false), (510640, false), (76930, false), ]	&[(2049480801, false)]	[47.49, 583.85, -48.13]	-2.63	false	&[1026633984]	true
+Count Ymir, Mother of Fingers	Scadu Atlus	true	&[524200190]	1026764032	&[(2051450800, false), (400664, false)]	&[]	[-90.98, 472.02, 38.3]	0.02	false	&[1026764032]	true
+Curseblade Labirith	Scadu Atlus	true	&[50400190]	687931392	&[(41010800, false), (9276, false), (520760, false)]	&[]	[-173.37, 191.35, 70.14]	2.17	false	&[687931392]	true
+Death Knight (Twin Axes)	Scadu Atlus	true	&[50700081]	671088640	&[(40000800, false), (9270, false), (520700, false)]	&[]	[-397.88, 114.01, -34.1]	1.39	false	&[671088640]	true
+Dryleaf Dane	Scadu Atlus	true	&[524250190]	1026632704	&[ (2049440800, false), (400730, false), (2049449211, false), (4909, false), (2049442703, false), ]	&[]	[-54.73, 351.25, 119.46]	-1.09	false	&[1026632704]	true
+Ghostflame Dragon	Scadu Atlus	true	&[58600090]	1026632448	&[(2049430800, false), (530945, false)]	&[]	[-22.68, 405.52, 77.27]	-2.96	false	&[1026632448]	true
+Golden Hippopotamus	Scadu Atlus	true	&[50100098]	352321536	&[(21000850, false), (9144, false), (510440, false)]	&[]	[62.09, 157.06, 107.72]	-2.68	false	&[352321536]	true
+Messmer The Impaler	Scadu Atlus	true	&[51301099]	352387072	&[ (21010800, false), (9146, false), (510460, false), (72110, false), ]	&[(21018542, false), (21010801, false)]	[97.11, 351.76, 318.32]	2.86	false	&[352387072]	true
+Metyr, Mother of Fingers	Scadu Atlus	true	&[52000097]	1026764288	&[ (25000800, false), (9155, false), (510550, false), (72500, false), ]	&[]	[-103.69, 423.23, -109.0]	2.87	false	&[419430400]	true
+Rakshasa	Scadu Atlus	true	&[524230091]	1026763776	&[(2051440800, false), (530830, false)]	&[]	[-13.03, 162.91, 78.79]	-2.35	false	&[1026763776]	true
+Ralva the Great Red Bear	Scadu Atlus	true	&[58200990]	1026633216	&[(2049450800, false), (530930, false)]	&[]	[36.31, 405.9, -99.81]	-0.51	false	&[1026633216]	true
+Tree Sentinel (Shield)	Scadu Atlus	true	&[62510093]	1026699008	&[(2050480860, false), (530950, false)]	&[]	[-48.11, 553.42, 109.64]	-2.02	false	&[1026699008]	true
+Tree Sentinel (Torch)	Scadu Atlus	true	&[62511093]	1026699008	&[(2050470800, false), (530935, false)]	&[]	[-48.11, 553.42, 109.64]	-2.02	false	&[1026699008]	true
+Death Knight (Longhaft Axe)	Rauh Base	true	&[50701095]	671154176	&[ (40010800, false), (9271, false), (520710, false), (520711, false), ]	&[]	[168.46, 150.02, -117.1]	-0.68	false	&[671154176]	true
+Divine Beast Dancing Lion	Rauh Base	true	&[52100094]	1026436608	&[(2046460800, false), (530940, false)]	&[]	[-74.51, 533.8, 11.26]	-0.37	false	&[1026436608]	true
+Romina, Saint of the Bud	Rauh Base	true	&[50300094]	1026305536	&[ (2044450800, false), (9160, false), (510600, false), (76945, false), ]	&[]	[-46.26, 625.38, -77.72]	0.26	false	&[1026305536]	true
+Rugalea the Great Red Bear	Rauh Base	true	&[58200095]	1026305792	&[(2044470800, false), (2044477010, false)]	&[]	[0.24, 314.77, 108.36]	1.54	false	&[1026306048]	true
+Dancer of Ranah	Cerulean Coast	true	&[524220083]	1026434560	&[(2046380800, false), (530810, false)]	&[]	[-23.15, 8.46, -75.44]	0.06	false	&[1026434560]	true
+Ghostflame Dragon	Cerulean Coast	true	&[58600083]	1026565632	&[(2048380850, false), (530840, false)]	&[(2048380870, false)]	[-91.86, 23.02, 85.73]	0.09	false	&[1026565632]	true
+Putrescent Knight	Cerulean Coast	true	&[50200087]	369098752	&[ (22000800, false), (9148, false), (510480, false), (72200, false), ]	&[(22000802, false)]	[-53.1, 221.7, 140.04]	0.44	false	&[369098752]	true
+Death Rite Bird	Charo's Hidden Grave	true	&[62601084]	1026500352	&[(2047390800, false), (530855, false)]	&[]	[40.23, 86.82, 31.96]	-2.38	true	&[1026565888]	true
+Demi-Human Queen Marigga	Charo's Hidden Grave	true	&[57300083]	1026435072	&[(2046400800, false), (530845, false)]	&[]	[7.06, 20.09, -50.19]	2.0	false	&[1026435072]	true
+Ancient Dragon-Man	Jagged Peak	true	&[524070081]	721485824	&[ (43010800, false), (9281, false), (520810, false), (43018540, false), ]	&[]	[33.89, 94.09, 29.35]	-0.2	false	&[721485824]	true
+Ancient Dragon Senessax	Jagged Peak	true	&[53701185]	1026959104	&[(2054390850, false), (2053397000, false)]	&[]	[-42.69, 518.85, 78.03]	0.51	false	&[1026893568]	true
+Bayle the Dread	Jagged Peak	true	&[51200085]	1026959104	&[(2054390800, false), (9163, false), (510630, false)]	&[(2054390801, false)]	[75.72, 955.06, 84.12]	-0.76	false	&[1026959104]	true
+Jagged Peak Drake	Jagged Peak	true	&[55800084]	1026631936	&[(2049410800, false), (530850, false)]	&[]	[2.77, 70.53, -94.8]	-1.38	false	&[1026631936]	true
+Jagged Peak Drake (Duo Encounter)	Jagged Peak	true	&[55800985, 55800085]	1026828288	&[(2052400800, false), (530800, false), (4267, false)]	&[]	[-110.95, 295.58, 19.8]	-0.52	false	&[1026762752]	true
+Jori Elder Inquisitor	Abyssal Woods	true	&[53120086]	671219712	&[ (2052430800, false), (9161, false), (510610, false), (76862, false), ]	&[]	[196.65, -507.98, 114.71]	0.2	false	&[1026829056]	true
+Midra, Lord of Frenzied Flame	Abyssal Woods	true	&[50510086]	469762048	&[ (28000800, false), (9156, false), (510560, false), (72800, false), ]	&[(28000801, false)]	[-7.27, 16.12, -58.36]	0.19	false	&[469762048]	true
+Fallingstar Beast	Scaduview	true	&[63101093]	1026830336	&[(2052480800, false), (530960, false)]	&[]	[49.97, 479.8, 76.89]	2.87	false	&[1026830592]	true
+Scadutree Avatar	Scaduview	true	&[52300096]	352321536	&[ (2050480800, false), (9162, false), (510620, false), (76960, false), ]	&[(2050480801, false)]	[382.8, -239.5, 420.62]	-2.76	false	&[1026699264]	true
+Promised Consort Radahn	Enir-Ilim	true	&[52201089]	335609856	&[ (20010800, false), (9143, false), (510430, false), (72010, false), (20010199, false), (20012199, false), (20017981, false), (128, false), ]	&[(20010801, false)]	[-201.73, 298.91, -186.25]	2.0	false	&[335609856]	true

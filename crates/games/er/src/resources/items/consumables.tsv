@@ -1,0 +1,162 @@
+id	name:str	stack_size	max_storage	dlc
+0x401e8cb4	Ancient Dragon's Blessing	1	0	true
+0x40000d20	Baldachin's Blessing	1	0	
+0x40000d16	Bewitching Branch	10	600	
+0x401e8804	Blessing of Marika	1	600	
+0x400005a0	Blood Grease	10	600	
+0x40000334	Boiled Crab	99	600	
+0x4000033e	Boiled Prawn	10	600	
+0x401e9038	Bondstone	1	600	
+0x400006ae	Bone Dart	40	600	
+0x401e9007	Broken Rune	99	600	true
+0x401e90ce	Call of Tibia	10	600	
+0x401e9196	Charming Branch	10	600	
+0x400003c0	Clarifying Boluses	99	600	
+0x4000046a	Clarifying Cured Meat	10	999	
+0x40000532	Clarifying White Cured Meat	10	999	
+0x400006cc	Crystal Dart	40	600	
+0x40000bd6	Cuckoo Glintstone	10	600	
+0x40000474	Dappled Cured Meat	10	999	
+0x4000053c	Dappled White Cured Meat	10	999	
+0x401e88cc	Dragon Communion Flesh	10	999	
+0x401e8a48	Dragon Communion Grease	10	600	
+0x401e8b2e	Dragon Communion Harpoon	5	600	
+0x401e8a02	Dragonbolt Grease	10	600	
+0x401e88d1	Dragonscale Flesh	10	999	
+0x400005c8	Dragonwound Grease	10	600	
+0x40000604	Drawstring Blood Grease	30	600	
+0x401e8a66	Drawstring Dragonbolt Grease	30	600	
+0x401e8a8e	Drawstring Eternal Sleep Grease	30	600	
+0x400005dc	Drawstring Fire Grease	30	600	
+0x401e8a7a	Drawstring Golden Grease	30	600	
+0x400005fa	Drawstring Holy Grease	30	600	
+0x400005e6	Drawstring Lightning Grease	30	600	
+0x400005f0	Drawstring Magic Grease	30	600	
+0x401e8a5c	Drawstring Messmerfire Grease	30	600	
+0x40000618	Drawstring Poison Grease	30	600	
+0x40000636	Drawstring Rot Grease	30	600	
+0x401e8a70	Drawstring Royal Magic Grease	30	600	
+0x4000060e	Drawstring Soporific Grease	30	600	
+0x401e8a2a	Eternal Sleep Grease	10	600	
+0x400004ba	Exalted Flesh	10	999	
+0x40000726	Explosive Stone	20	600	
+0x40000727	Explosive Stone Clump	20	600	
+0x400006d6	Fan Daggers	40	600	
+0x401e8ac0	Festive Grease	10	600	
+0x401e88d6	Fingerprint Nostrum	10	999	
+0x401e90ec	Fire Coil	10	600	
+0x40000578	Fire Grease	10	600	
+0x401e90f6	Fire Spritestone	10	600	
+0x40000488	Fireproof Dried Liver	5	999	
+0x401e88ea	Fireproof Pickled Liver	5	999	
+0x400005be	Freezing Grease	10	600	
+0x40000cef	Frenzyflame Stone	10	600	
+0x4000032c	Frozen Raisin	30	600	
+0x40000096	Furlcalling Finger Remedy	999	0	
+0x40002710	Glass Shard	99	600	
+0x401e9100	Glinting Nail	10	600	
+0x40000bea	Glintstone Scrap	10	600	
+0x400007ee	Glowstone	99	600	
+0x401e8a16	Golden Grease	10	600	
+0x401e894e	Golden Horn Tender	10	999	
+0x40000b5d	Golden Rune [10]	99	600	
+0x40000b5e	Golden Rune [11]	99	600	
+0x40000b5f	Golden Rune [12]	99	600	
+0x40000b60	Golden Rune [13]	99	600	
+0x40000b54	Golden Rune [1]	99	600	
+0x40000b55	Golden Rune [2]	99	600	
+0x40000b56	Golden Rune [3]	99	600	
+0x40000b57	Golden Rune [4]	99	600	
+0x40000b58	Golden Rune [5]	99	600	
+0x40000b59	Golden Rune [6]	99	600	
+0x40000b5a	Golden Rune [7]	99	600	
+0x40000b5b	Golden Rune [8]	99	600	
+0x40000b5c	Golden Rune [9]	99	600	
+0x401e90e2	Golden Vow	10	600	
+0x400004b0	Gold-Pickled Fowl Foot	10	999	
+0x401e8931	Gourmet Scorpion Stew	1	1	
+0x401e8931	Gourmet Scorpion Stew	1	1	
+0x40000802	Grace Mimic	99	600	
+0x40000bfe	Gravity Stone Chunk	10	600	
+0x40000bf4	Gravity Stone Fan	10	600	
+0x40000b62	Hero's Rune [1]	99	600	
+0x40000b63	Hero's Rune [2]	99	600	
+0x40000b64	Hero's Rune [3]	99	600	
+0x40000b65	Hero's Rune [4]	99	600	
+0x40000b66	Hero's Rune [5]	99	600	
+0x40000596	Holy Grease	10	600	
+0x4000049c	Holyproof Dried Liver	5	999	
+0x401e88fe	Holyproof Pickled Liver	5	999	
+0x401e90ba	Horned Bairn	1	600	
+0x40000456	Immunizing Cured Meat	10	999	
+0x4000051e	Immunizing White Cured Meat	10	999	
+0x401e8b24	Innard Meat	40	600	
+0x40000460	Invigorating Cured Meat	10	999	
+0x40000528	Invigorating White Cured Meat	10	999	
+0x401e8cc8	Iris of Grace	99	600	
+0x401e8cd2	Iris of Occultation	99	600	
+0x400006c2	Kukri	30	600	
+0x40000bae	Lands Between Rune	99	600	
+0x40000beb	Large Glintstone Scrap	10	600	
+0x401e9006	Leda's Rune	99	600	true
+0x40000582	Lightning Grease	10	600	
+0x40000492	Lightningproof Dried Liver	5	999	
+0x401e88f4	Lightningproof Pickled Liver	5	999	
+0x40000b67	Lord's Rune	99	600	
+0x401e880e	Lulling Branch	10	600	
+0x4000058c	Magic Grease	10	600	
+0x401e9010	Marika's Rune	99	600	true
+0x401e89f8	Messmerfire Grease	10	600	
+0x40000384	Neutralizing Boluses	99	600	
+0x40000b61	Numen's Rune	99	600	
+0x401e8908	Opaline Pickled Liver	5	999	
+0x401e90c4	Perfumed Oil of Ranah	1	600	
+0x4000044c	Pickled Turtle Neck	10	999	
+0x400005b4	Poison Grease	10	600	
+0x400006b8	Poisonbone Dart	40	600	
+0x40000730	Poisoned Stone	20	600	
+0x40000731	Poisoned Stone Clump	20	600	
+0x401e8c50	Polter Stone	99	600	
+0x400003ac	Preserving Boluses	99	600	
+0x40000d21	Radiant Baldachin's Blessing	1	600	
+0x400007e4	Rainbow Stone	99	600	
+0x400004d3	Raw Meat Dumpling	3	999	
+0x400003b6	Rejuvenating Boluses	99	600	
+0x400005d2	Rot Grease	10	600	
+0x4000032a	Rowa Raisin	30	600	
+0x401e8a0c	Royal Magic Grease	10	600	
+0x400000be	Rune Arc	99	600	
+0x401e900f	Rune of an Unsung Hero	99	600	true
+0x401e893a	Sacred Bloody Flesh	10	999	
+0x401e8930	Scorpion Stew	1	1	
+0x401e8930	Scorpion Stew	1	1	
+0x40000cf8	Scriptstone	10	600	
+0x401e9008	Shadow Realm Rune [1]	99	600	true
+0x401e9009	Shadow Realm Rune [2]	99	600	true
+0x401e900a	Shadow Realm Rune [3]	99	600	true
+0x401e900b	Shadow Realm Rune [4]	99	600	true
+0x401e900c	Shadow Realm Rune [5]	99	600	true
+0x401e900d	Shadow Realm Rune [6]	99	600	true
+0x401e900e	Shadow Realm Rune [7]	99	600	true
+0x4000069a	Shield Grease	10	600	
+0x401e8944	Silver Horn Tender	10	999	
+0x400004a6	Silver-Pickled Fowl Foot	10	999	
+0x40000848	Soap	99	600	
+0x40000834	Soft Cotton	99	600	
+0x400005aa	Soporific Grease	10	600	
+0x4000047e	Spellproof Dried Liver	5	999	
+0x401e88e0	Spellproof Pickled Liver	5	999	
+0x401e87a0	Spirit Raisin	30	600	
+0x401e9039	Spritestone	10	600	
+0x4000038e	Stanching Boluses	99	600	
+0x4000050a	Starlight Shards	10	999	
+0x400003a2	Stimulating Boluses	99	600	
+0x40001f40	Stonesword Key	99	600	
+0x401e916e	Sunwarmth Stone	10	600	
+0x401e90d8	Surging Frenzied Flame	10	600	
+0x4000032b	Sweet Raisin	30	600	
+0x40000398	Thawfrost Boluses	99	600	
+0x401e8cdc	Thiollier's Concoction	99	600	
+0x400006a4	Throwing Dagger	40	600	
+0x40000cee	Warming Stone	10	600	
+0x401e8912	Well-Pickled Turtle Neck	10	999	

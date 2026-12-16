@@ -1,0 +1,27 @@
+id	name:str	stack_size	max_storage
+0x400003e8	Titanite Shard		
+0x400003e9	Large Titanite Shard		
+0x400003ea	Titanite Chunk		
+0x400003eb	Titanite Slab		
+0x400003fc	Titanite Scale		
+0x40000406	Twinkling Titanite		
+0x4000044c	Heavy Gem		
+0x40000456	Sharp Gem		
+0x40000460	Refined Gem		
+0x4000046a	Crystal Gem		
+0x40000474	Simple Gem		
+0x4000047e	Fire Gem		
+0x40000488	Chaos Gem		
+0x40000492	Lightning Gem		
+0x4000049c	Deep Gem		
+0x400004a6	Dark Gem		
+0x400004b0	Poison Gem		
+0x400004ba	Blood Gem		
+0x400004c4	Raw Gem		
+0x400004ce	Blessed Gem		
+0x400004d8	Hollow Gem		
+0x40000837	Farron Coal	1	1
+0x40000839	Giant's Coal	1	1
+0x4000083a	Profaned Coal	1	1
+0x40000838	Sage's Coal	1	1
+0x400004e2	Shriving Stone		

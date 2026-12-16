@@ -1,0 +1,287 @@
+name:str	id	upgrade_type	infusable	dlc
+Ancient Dragon Greatshield	0x13599d0	Some(2)	false	
+Anri's Straight Sword	0x2206f0	Some(2)	false	
+Aquamarine Dagger	0x116520	Some(2)	false	2
+Arbalest	0xd662d0	Some(1)	false	
+Archdeacon's Great Staff	0xc80af0	Some(2)	false	
+Arstor's Spear	0x8bec50	Some(2)	false	
+Astora Greatsword	0x5c9ef0	Some(1)	true	
+Astora Straight Sword	0x2191c0	Some(1)	true	
+Avelyn	0xd6ff10	Some(1)	false	
+Bandit's Knife	0xf6950	Some(1)	true	
+Barbed Straight Sword	0x21b8d0	Some(1)	true	
+Bastard Sword	0x5b8d80	Some(1)	true	
+Battle Axe	0x6af6d0	Some(1)	true	
+Black Blade	0x4cc070	Some(1)	true	
+Black Bow of Pharis	0xd7e970	Some(1)	false	
+Black Iron Greatshield	0x150ea00	Some(1)	true	
+Black Knight Glaive	0x9ae070	Some(2)	false	
+Black Knight Greataxe	0x9959d0	Some(2)	false	
+Black Knight Greatsword	0x5d8950	Some(2)	false	
+Black Knight Shield	0x141f5e0	Some(2)	false	
+Black Knight Sword	0x5f5e10	Some(2)	false	
+Blacksmith Hammer	0x7e57c0	Some(1)	true	
+Bloodlust	0x4ce780	Some(2)	false	
+Blue Wooden Shield	0x143f1b0	Some(1)	true	
+Bonewheel Shield	0x151ad50	Some(1)	true	
+Brigand Axe	0x6b1de0	Some(1)	true	
+Brigand Twindaggers	0xf50e60	Some(1)	true	
+Broadsword	0x1ed2a0	Some(1)	true	
+Broken Straight Sword	0x1ef9b0	Some(1)	true	
+Buckler	0x1312d00	Some(1)	true	
+Butcher Knife	0x6be130	Some(1)	true	
+Caduceus Round Shield	0x1341330	Some(1)	true	
+Caestus	0xa7ffd0	Some(1)	true	
+Caitha's Chime	0xca06c0	Some(2)	false	
+Canvas Talisman	0xca7bf0	Some(1)	false	
+Carthus Curved Greatsword	0x3df360	Some(1)	true	
+Carthus Curved Sword	0x3dcc50	Some(1)	true	
+Carthus Shield	0x14180b0	Some(1)	true	
+Carthus Shotel	0x3eb6b0	Some(1)	true	
+Cathedral Knight Greatshield	0x14fffa0	Some(1)	true	
+Cathedral Knight Greatsword	0x5e73b0	Some(1)	true	
+Chaos Blade	0x4c9960	Some(2)	false	
+Claw	0xa7d8c0	Some(1)	true	
+Claymore	0x5bdba0	Some(1)	true	
+Cleric's Candlestick	0x20f580	Some(1)	true	
+Cleric's Sacred Chime	0xc99190	Some(2)	false	
+Club	0x7a1200	Some(1)	true	
+Composite Bow	0xd5eda0	Some(1)	false	
+Corvian Greatknife	0x10a1d0	Some(1)	true	
+Court Sorcerer's Staff	0xc91c60	Some(1)	false	
+Crescent Axe	0x6b6c00	Some(1)	true	
+Crescent Moon Sword	0x3e8fa0	Some(2)	false	
+Crest Shield	0x1430750	Some(2)	false	
+Crimson Parma	0x134af70	Some(1)	true	
+Crow Quills	0xf66df0	Some(1)	true	1
+Crow Talons	0xa89c10	Some(1)	true	1
+Crucifix of the Mad King	0x8d4be0	Some(2)	false	2
+Crystal Chime	0xca2dd0	Some(2)	false	
+Crystal Sage's Rapier	0x2e6300	Some(2)	false	
+Curse Ward Greatshield	0x1518640	Some(2)	false	
+Dagger	0xf4240	Some(1)	true	
+Dancer's Enchanted Swords	0xf4c040	Some(2)	false	
+Dark Hand	0xa87500	Some(1)	true	
+Dark Sword	0x5f3700	Some(1)	true	
+Darkdrift	0x4d0e90	Some(2)	false	
+Darkmoon Longbow	0xd79b50	Some(2)	false	
+Demon's Fist	0xa84df0	Some(2)	false	
+Demon's Greataxe	0x6ca480	Some(2)	false	
+Demon's Scar	0x3f04d0	Some(2)	false	2
+Dragon Crest Shield	0x1432e60	Some(2)	false	
+Dragon Tooth	0x7e09a0	Some(2)	false	
+Dragonhead Greatshield	0x1452a30	Some(2)	false	
+Dragonhead Shield	0x135e7f0	Some(2)	false	0
+Dragonrider Bow	0xd6b0f0	Some(2)	false	
+Dragonslayer Greataxe	0x6c7d70	Some(2)	false	
+Dragonslayer Greatbow	0xcf8500	Some(2)	false	
+Dragonslayer Greatshield	0x1504dc0	Some(2)	false	
+Dragonslayer Spear	0x8cafa0	Some(2)	false	
+Dragonslayer Swordspear	0x8bc540	Some(2)	false	
+Dragonslayer's Axe	0x6c0840	Some(1)	true	
+Drakeblood Greatsword	0x609690	Some(1)	true	
+Drang Hammers	0xf61fd0	Some(1)	true	
+Drang Twinspears	0xf5aaa0	Some(1)	true	
+Earth Seeker	0x6d8ee0	Some(2)	false	1
+East-West Shield	0x142b930	Some(1)	true	
+Eastern Iron Shield	0x134d680	Some(1)	true	
+Eleonora	0x6ccb90	Some(2)	false	
+Elkhorn Round Shield	0x133c510	Some(1)	true	
+Estoc	0x2dc6c0	Some(1)	true	
+Ethereal Oak Shield	0x1450320	Some(2)	false	1
+Executioner's Greatsword	0x21dfe0	Some(1)	true	
+Exile Greatsword	0x5dd770	Some(1)	true	
+Falchion	0x3da540	Some(1)	true	
+Farron Greatsword	0x5e9ac0	Some(2)	false	
+Firelink Greatsword	0x60bda0	Some(2)	false	
+Flamberge	0x5db060	Some(1)	true	
+Follower Javelin	0x8cd6b0	Some(1)	true	1
+Follower Sabre	0x3eddc0	Some(1)	true	1
+Follower Shield	0x135c0e0	Some(1)	true	1
+Follower Torch	0x15f1ad0	Some(1)	true	1
+Four-Pronged Plow	0x8adae0	Some(1)	true	
+Frayed Blade	0x4d35a0	Some(2)	false	2
+Friede's Great Scythe	0x9b55a0	Some(2)	false	1
+Fume Ultra Greatsword	0x60e4b0	Some(2)	false	
+Gael's Greatsword	0x227c20	Some(2)	false	2
+Gargoyle Flame Hammer	0x7caa10	Some(1)	true	
+Gargoyle Flame Spear	0x8b01f0	Some(1)	true	
+Ghru Rotshield	0x13328d0	Some(1)	true	
+Giant Door Shield	0xf5f8c0	Some(1)	true	
+Glaive	0x98e4a0	Some(1)	true	
+Golden Falcon Shield	0x1354bb0	Some(1)	true	
+Golden Ritual Spear	0xc83200	Some(2)	false	
+Golden Wing Crest Shield	0x143caa0	Some(2)	false	
+Gotthard Twinswords	0xf53570	Some(1)	true	
+Grass Crest Shield	0x1437c80	Some(2)	false	
+Great Club	0x7b4a80	Some(1)	true	
+Great Corvian Scythe	0x99cf00	Some(1)	true	
+Great Mace	0x7bbfb0	Some(1)	true	
+Great Machete	0xf4e750	Some(1)	true	
+Great Scythe	0x989680	Some(1)	true	
+Great Wooden Hammer	0x7c8300	Some(1)	true	
+Greataxe	0x6b9310	Some(1)	true	
+Greatlance	0x8a8cc0	Some(1)	true	
+Greatshield of Glory	0x1515f30	Some(2)	false	
+Greatsword	0x5c50d0	Some(1)	true	
+Greatsword of Judgment	0x5e2590	Some(2)	false	
+Gundyr's Halberd	0x9a1d20	Some(2)	false	
+Halberd	0x990bb0	Some(1)	true	
+Hand Axe	0x6acfc0	Some(1)	true	
+Handmaid's Dagger	0x111700	Some(1)	true	
+Harald Curved Greatsword	0x6159e0	Some(1)	true	2
+Harpe	0x102ca0	Some(1)	true	
+Havel's Greatshield	0x13376f0	Some(2)	false	
+Hawkwood's Shield	0x1323e70	Some(1)	true	
+Heavy Crossbow	0xd74d30	Some(1)	false	
+Heretic's Staff	0xc8f550	Some(1)	false	
+Heysel Pick	0x7d6d60	Some(2)	false	
+Hollowslayer Greatsword	0x604870	Some(2)	false	
+Immolation Tinder	0x9b0780	Some(2)	false	
+Irithyll Rapier	0x2e8a10	Some(2)	false	
+Irithyll Straight Sword	0x20a760	Some(2)	false	
+Iron Round Shield	0x1326580	Some(1)	true	
+Izalith Staff	0xc96a80	Some(2)	false	
+Kite Shield	0x13301c0	Some(1)	true	
+Knight Shield	0x1410b80	Some(1)	true	
+Knight's Crossbow	0xd72620	Some(1)	false	
+Large Club	0x7afc60	Some(1)	true	
+Large Leather Shield	0x131c940	Some(1)	true	
+Leather Shield	0x1348860	Some(1)	true	
+Ledo's Great Hammer	0x7ef400	Some(2)	false	2
+Light Crossbow	0xd63bc0	Some(1)	false	
+Llewellyn Shield	0x134fd90	Some(1)	true	
+Long Sword	0x1eab90	Some(1)	true	
+Longbow	0xd689e0	Some(1)	false	
+Lorian's Greatsword	0x5f8520	Some(2)	false	
+Lothric Knight Greatshield	0x14fd890	Some(1)	true	
+Lothric Knight Greatsword	0x5d1420	Some(1)	true	
+Lothric Knight Long Spear	0x8ab3d0	Some(1)	true	
+Lothric Knight Shield	0x1409650	Some(1)	true	
+Lothric Knight Sword	0x1f6ee0	Some(1)	true	
+Lothric War Banner	0x8d24d0	Some(1)	true	2
+Lothric's Holy Sword	0x5fd340	Some(2)	false	
+Lucerne	0x98bd90	Some(1)	true	
+Mace	0x7a3910	Some(1)	true	
+Mail Breaker	0x2dedd0	Some(1)	true	
+Man Serpent Hatchet	0x6d19b0	Some(1)	true	
+Man-grub's Staff	0xc7e3e0	Some(2)	false	
+Manikin Claws	0xa826e0	Some(1)	true	
+Mendicant's Staff	0xc795c0	Some(2)	false	
+Millwood Battle Axe	0x6d67d0	Some(1)	true	1
+Millwood Greatbow	0xd85ea0	Some(2)	false	1
+Moaning Shield	0x15074d0	Some(2)	false	
+Moonlight Greatsword	0x606f80	Some(2)	false	
+Morion Blade	0x2143a0	Some(2)	false	
+Morne's Great Hammer	0x7e7ed0	Some(2)	false	
+Morning Star	0x7a6020	Some(1)	true	
+Murakumo	0x5cc600	Some(1)	true	
+Murky Hand Scythe	0x118c30	Some(1)	true	2
+Murky Longstaff	0xccc5e0	Some(2)	false	2
+Notched Whip	0xb7de50	Some(1)	true	
+Old King's Great Hammer	0x7cf830	Some(2)	false	
+Old Wolf Curved Sword	0x610bc0	Some(2)	false	
+Onikiri and Ubadachi	0xf58390	Some(1)	true	
+Onislayer Greatbow	0xd7c260	Some(2)	false	
+Onyx Blade	0x222e00	Some(2)	false	1
+Painting Guardian's Curved Sword	0x3e6890	Some(1)	true	
+Parrying Dagger	0xf9060	Some(1)	true	
+Partizan	0x89c970	Some(1)	true	
+Pickaxe	0x7de290	Some(1)	true	
+Pierce Shield	0x1429220	Some(1)	true	
+Pike	0x8c6180	Some(1)	true	
+Plank Shield	0x1346150	Some(1)	true	
+Pontiff Knight Curved Sword	0x3e1a70	Some(2)	false	
+Pontiff Knight Great Scythe	0x99a7f0	Some(2)	false	
+Pontiff Knight Shield	0x14159a0	Some(2)	false	
+Porcine Shield	0x1448df0	Some(1)	true	
+Preacher's Right Arm	0xcd1400	Some(2)	false	2
+Priest's Chime	0xc9b8a0	Some(2)	false	
+Profaned Greatsword	0x5e4ca0	Some(2)	false	
+Pyromancer's Parting Flame	0xcc9ed0	Some(1)	false	1
+Pyromancy Flame	0xcc77c0	Some(1)	false	
+Quakestone Hammer	0x7eccf0	Some(2)	false	1
+Rapier	0x2e14e0	Some(1)	true	
+Red Hilted Halberd	0x9ab960	Some(1)	true	
+Red and White Shield	0x1343a40	Some(1)	true	
+Reinforced Club	0x7a8730	Some(1)	true	
+Repeating Crossbow	0xd885b0	Some(2)	false	2
+Ricard's Rapier	0x2e3bf0	Some(1)	true	
+Ringed Knight Paired Greatswords	0xf69500	Some(2)	false	2
+Ringed Knight Spear	0x8cfdc0	Some(2)	false	2
+Ringed Knight Straight Sword	0x225510	Some(2)	false	2
+Rose of Ariandel	0xb82c70	Some(2)	false	1
+Rotten Ghru Curved Sword	0x205940	Some(1)	true	
+Rotten Ghru Dagger	0xfde80	Some(1)	true	
+Rotten Ghru Spear	0x8b2900	Some(1)	true	
+Round Shield	0x131a230	Some(1)	true	
+Sacred Bloom Shield	0x13572c0	Some(2)	false	
+Sacred Chime of Filianore	0xccecf0	Some(2)	false	2
+Sage's Crystal Staff	0xc8ce40	Some(2)	false	
+Saint Bident	0x8c1360	Some(1)	true	
+Saint's Talisman	0xcaca10	Some(2)	false	
+Saint-tree Bellvine	0xc9dfb0	Some(2)	false	
+Scholar's Candlestick	0x1053b0	Some(1)	true	
+Scimitar	0x3d7e30	Some(1)	true	
+Sellsword Twinblades	0xf42400	Some(1)	true	
+Shield of Want	0x144b500	Some(2)	false	
+Short Bow	0xd5c690	Some(1)	false	
+Shortsword	0x1e8480	Some(1)	true	
+Shotel	0x3d3010	Some(1)	true	
+Silver Eagle Kite Shield	0x14418c0	Some(1)	true	
+Silver Knight Shield	0x1424400	Some(2)	false	
+Small Leather Shield	0x1315410	Some(1)	true	
+Smough's Great Hammer	0x7e30b0	Some(2)	false	
+Sniper Crossbow	0xd83790	Some(1)	false	
+Soldering Iron	0x8b7720	Some(1)	true	
+Sorcerer's Staff	0xc747a0	Some(1)	false	
+Spear	0x895440	Some(1)	true	
+Spider Shield	0x1435570	Some(1)	true	
+Spiked Mace	0x7ea5e0	Some(1)	true	
+Spiked Shield	0x1426b10	Some(1)	true	
+Spirit Tree Crest Shield	0x14466e0	Some(2)	false	
+Splitleaf Greatsword	0x9b2e90	Some(1)	true	2
+Spotted Whip	0xb80560	Some(1)	true	
+Stone Greatshield	0x151d460	Some(1)	true	
+Stone Parma	0x1443fd0	Some(1)	true	
+Storm Curved Sword	0x3e4180	Some(2)	false	
+Storm Ruler	0x6132d0	Some(2)	false	
+Storyteller's Staff	0xc76eb0	Some(1)	false	
+Sunless Talisman	0xcaa300	Some(2)	false	
+Sunlight Shield	0x142e040	Some(1)	true	
+Sunlight Straight Sword	0x203230	Some(2)	false	
+Sunlight Talisman	0xca54e0	Some(2)	false	
+Sunset Shield	0x143a390	Some(1)	true	
+Tailbone Short Sword	0x107ac0	Some(2)	false	
+Tailbone Spear	0x8b5010	Some(2)	false	
+Talisman	0xc72090	Some(1)	false	
+Target Shield	0x1339e00	Some(1)	true	
+Thrall Axe	0x6c5660	Some(1)	true	
+Torch	0x15ef3c0	Some(1)	true	
+Twin Dragon Greatshield	0x1513820	Some(1)	true	
+Twin Princes' Greatsword	0x5fac30	Some(2)	false	
+Uchigatana	0x4c4b40	Some(1)	true	
+Valorheart	0xf646e0	Some(2)	false	1
+Vordt's Great Hammer	0x7cd120	Some(2)	false	
+Warden Twinblades	0xf47220	Some(1)	true	
+Wargod Wooden Shield	0x144dc10	Some(1)	true	
+Warpick	0x7dbb80	Some(1)	true	
+Warrior's Round Shield	0x133ec20	Some(1)	true	
+Washing Pole	0x4c7250	Some(1)	true	
+Whip	0xb71b00	Some(1)	true	
+White Birch Bow	0xd77440	Some(2)	false	2
+White Hair Talisman	0xcaf120	Some(2)	false	
+Winged Knight Halberd	0x99f610	Some(1)	true	
+Winged Knight Twinaxes	0xf49930	Some(1)	true	
+Winged Spear	0x897b50	Some(1)	true	
+Witch's Locks	0xb7b740	Some(2)	false	
+Witchtree Branch	0xc94370	Some(1)	false	
+Wolf Knight's Greatshield	0x1511110	Some(2)	false	
+Wolf Knight's Greatsword	0x602160	Some(2)	false	
+Wolnir's Holy Sword	0x5ffa50	Some(2)	false	
+Wooden Shield	0x132dab0	Some(1)	true	
+Yhorm's Great Machete	0x5f0ff0	Some(2)	false	
+Yhorm's Greatshield	0x150c2f0	Some(2)	false	
+Yorshka's Chime	0xc88020	Some(2)	false	
+Yorshka's Spear	0x8c3a70	Some(2)	false	0
+Zweihander	0x5c29c0	Some(1)	true	

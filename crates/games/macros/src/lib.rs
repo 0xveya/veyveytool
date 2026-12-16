@@ -499,3 +499,87 @@ fn assemble_folder(path: &LitStr, x86: bool) -> Result<TokenStream> {
     }}
     .into())
 }
+
+/// A static table from a crate-relative TSV file:
+/// `table!(Item, "src/resources/weapons.tsv", ..Item::weapon())`.
+///
+/// The header names the struct's fields. A `:str` suffix marks a text column;
+/// other cells are Rust expressions (`0x1f`, `Some(3)`, `[1., 2., 3.]`). An
+/// empty cell leaves the field to the optional `..base` expression. Expands to
+/// an array of struct literals in file order.
+#[proc_macro]
+pub fn table(input: TokenStream) -> TokenStream {
+    struct Args {
+        ty: Path,
+        path: LitStr,
+        base: Option<Expr>,
+    }
+    impl Parse for Args {
+        fn parse(input: ParseStream) -> Result<Self> {
+            let ty = input.parse()?;
+            input.parse::<Token![,]>()?;
+            let path = input.parse()?;
+            let base = if input.parse::<Option<Token![,]>>()?.is_some() {
+                input.parse::<Token![..]>()?;
+                Some(input.parse()?)
+            } else {
+                None
+            };
+            Ok(Self { ty, path, base })
+        }
+    }
+    let args = parse_macro_input!(input as Args);
+    struct_table(&args.ty, &args.path, args.base.as_ref())
+        .unwrap_or_else(|e| e.to_compile_error().into())
+}
+
+fn struct_table(ty: &Path, path: &LitStr, base: Option<&Expr>) -> Result<TokenStream> {
+    let file = std::path::PathBuf::from(std::env::var_os("CARGO_MANIFEST_DIR").unwrap())
+        .join(path.value());
+    let source = std::fs::read_to_string(&file).map_err(|e| Error::new(path.span(), e))?;
+    let mut lines = source.lines();
+    let mut columns = Vec::new();
+    for name in lines.next().unwrap_or("").split('\t') {
+        let (field, text) = match name.strip_suffix(":str") {
+            Some(field) => (field, true),
+            None => (name, false),
+        };
+        let field = syn::parse_str::<Ident>(field)
+            .map_err(|_| Error::new(path.span(), format!("invalid column {name}")))?;
+        columns.push((field, text));
+    }
+    let rest = base.map(|b| quote! { ..#b });
+    let mut rows = Vec::new();
+    for (i, line) in lines.enumerate().filter(|(_, l)| !l.is_empty()) {
+        let error =
+            |msg: &str| Error::new(path.span(), format!("{}:{}: {msg}", path.value(), i + 2));
+        let cells: Vec<_> = line.split('\t').collect();
+        if cells.len() != columns.len() {
+            return Err(error("wrong number of fields"));
+        }
+        let mut fields = Vec::new();
+        for ((field, text), cell) in columns.iter().zip(cells) {
+            if cell.is_empty() && !*text {
+                if base.is_none() {
+                    return Err(error(&format!("{field} is empty and there is no default")));
+                }
+                continue;
+            }
+            let value = if *text {
+                let value = cell.replace("\\t", "\t").replace("\\n", "\n");
+                quote! { #value }
+            } else {
+                let expr = syn::parse_str::<Expr>(cell)
+                    .map_err(|e| error(&format!("{field}: {e}")))?;
+                quote! { #expr }
+            };
+            fields.push(quote! { #field: #value });
+        }
+        rows.push(quote! { #ty { #(#fields,)* #rest } });
+    }
+    Ok(quote! {{
+        const _: &str = include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/", #path));
+        [#(#rows),*]
+    }}
+    .into())
+}

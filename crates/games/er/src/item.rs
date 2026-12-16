@@ -202,7 +202,8 @@ pub fn mass_spawn(category: ItemCategory, quantity: i64, upgrade: i64) -> anyhow
 
 impl Item {
     pub fn valid_aows(&self) -> Vec<Aow> {
-        AOW.into_iter()
+        AOW.iter()
+            .copied()
             .filter(|aow| aow.supports_item(*self))
             .collect()
     }
@@ -226,7 +227,8 @@ impl Item {
 impl Aow {
     pub fn valid_affinities(&self) -> Vec<Affinity> {
         AFFINITIES
-            .into_iter()
+            .iter()
+            .copied()
             .filter(|affinity| self.supports_affinity(*affinity))
             .collect()
     }

@@ -1,0 +1,217 @@
+id	name:str	stack_size	max_storage	event_id	dlc	tarnished_pack
+0x40001fad	Academy Glintstone Key (Player)	1	1	None		
+0x40001fee	Academy Glintstone Key (Thops)	1	1	None		
+0x400022a2	Academy Scroll	1	1	None		
+0x40001fe6	Amber Draught	1	1	None		
+0x40001fce	Amber Starlight	1	1	None		
+0x40000bb8	Ancestral Infant's Head	1	600	Some(12027090)		
+0x400022a1	Ancient Dragon Prayerbook	1	1	None		
+0x401ea3dc	Ancient Ruins Cross Message	1	1	Some(2047477000)	true	
+0x4000229b	Assassin's Prayerbook	1	1	None		
+0x40002313	Beast Eye	1	1	Some(400239)		
+0x40001fec	Black Knifeprint	1	1	None		
+0x401ea3d3	Black Syrup	1	1	Some(400642)	true	
+0x4000230e	Black Whetblade	1	1	Some(65720)		
+0x40000820	Blasphemous Claw	1	600	Some(400292)		
+0x40000066	Bloody Finger	1	0	Some(60270)		
+0x40000069	Blue Cipher Ring	1	0	Some(60290)		
+0x401e9038	Bondstone	1	600	None	true	
+0x40001faf	Carian Inverted Statue	1	1	None		
+0x401ea3db	Castle Cross Message	1	1	Some(2047447710)	true	
+0x40000852	Celestial Dew	99	600	None		
+0x4000200a	Champion's Song Painting	1	1	Some(580020)		
+0x40001feb	Chrysalids' Memento	1	1	None		
+0x40002292	Conspectus Scroll	1	1	None		
+0x4000251c	Cracked Pot	20	0	None		
+0x40002134	Crafting Kit	1	1	Some(60120)		
+0x401ea3c7	Cross Map	1	1	None	true	
+0x40001fff	Cursemark of Death	1	1	Some(34117500)		
+0x40001fe8	Dancer's Castanets	1	1	Some(400181)		
+0x40001fb9	Dark Moon Ring	1	1	Some(114)		
+0x4000082a	Deathroot	99	600	None		
+0x40001fa9	Dectus Medallion (Left)	1	1	Some(1046367500)		
+0x40001faa	Dectus Medallion (Right)	1	1	Some(1051397900)		
+0x40002007	Discarded Palace Key	1	1	Some(400159)		
+0x401ea48a	Domain of Dragons Painting	1	1	Some(580120)	true	
+0x400022a0	Dragon Cult Prayerbook	1	1	None		
+0x4000274c	Dragon Heart	99	600	None		
+0x40001fc6	Drawing-Room Key	1	1	Some(400072)		
+0x40000065	Duelist's Furled Finger	1	0	Some(60240)		
+0x40000b93	Elden Remembrance	99	600	None		
+0x4000006f	Festering Bloody Finger	99	99	None		
+0x40000067	Finger Severer	1	0	Some(60310)		
+0x40001fbe	Fingerprint Grape	1	1	None		
+0x40001fdf	Fingerslayer Blade	1	1	Some(12027080)		
+0x40002297	Fire Monks' Prayerbook	1	1	None		
+0x400000fa	Flask of Wondrous Physick	1	1	Some(60020)		
+0x4000200d	Flightless Bird Painting	1	1	Some(580050)		
+0x40000096	Furlcalling Finger Remedy	999	0	None		
+0x401ea3d9	Furnace Keeper's Note	1	1	Some(2049477000)	true	
+0x401ea3c6	Gaol Lower Level Key	1	1	None	true	
+0x401ea3c5	Gaol Upper Level Key	1	1	None	true	
+0x40002298	Giant's Prayerbook	1	1	None		
+0x4000230d	Glintstone Whetblade	1	1	Some(65680)		
+0x400000bf	Godrick's Great Rune (Activated)	1	0	Some(191)		
+0x40001fd4	Godrick's Great Rune (Deactivated)	1	1	Some(171)		
+0x40002299	Godskin Prayerbook	1	1	None		
+0x40001fe2	Gold Sewing Needle	1	1	Some(1037467000)		
+0x4000229e	Golden Order Principia	1	1	None		
+0x4000271a	Golden Seed	99	600	None		
+0x40001ffc	Golden Tailoring Tools	1	1	Some(60150)		
+0x40002760	Great Rune of the Unborn	1	0	Some(197)		
+0x40001fef	Haligtree Secret Medallion (Left)	1	1	Some(400280)		
+0x40001ff0	Haligtree Secret Medallion (Right)	1	1	Some(400130)		
+0x401ea3cb	Heart of Bayle	99	600	None	true	
+0x401ea99c	Hefty Cracked Pot	10	0	None	true	
+0x401ea3c8	Hole-Laden Necklace	1	1	Some(400660)	true	
+0x40002008	Homing Instinct Painting	1	1	Some(580000)		
+0x401e90ba	Horned Bairn	1	600	None	true	
+0x401ea3c3	Igon's Furled Finger	1	1	Some(400710)	true	
+0x40001ffa	Imbued Sword Key	99	1	None		
+0x401ea488	Incursion Painting	1	1	Some(580100)	true	
+0x40001fc3	Irina's Letter	1	1	Some(400080)		
+0x401e8cc8	Iris of Grace	99	600	None	true	
+0x401e8cd2	Iris of Occultation	99	600	None	true	
+0x4000230a	Iron Whetblade	1	1	Some(65610)		
+0x401ea3d7	Keep Wall Key	1	1	None	true	
+0x40001ffe	Knifeprint Clue	1	1	None		
+0x401e8c6e	Lamenter's Mask	1	600	None	true	
+0x40000816	Lantern	1	600	None		
+0x40001ff9	Larval Tear (Base Game)	99	600	None		
+0x401ea3e1	Larval Tear (DLC)	99	600	None	true	
+0x401ea3cf	Letter for Freyja	1	1	Some(400625)	true	
+0x40001fbf	Letter from Volcano Manor (Istvan)	1	1	Some(400073)		
+0x40001fc4	Letter from Volcano Manor (Rileigh)	1	1	Some(400074)		
+0x40001fed	Letter to Bernahl	1	1	Some(400290)		
+0x40001fe7	Letter to Patches	1	1	Some(400180)		
+0x40001fdb	Lord of Blood's Favor (Bloody)	1	1	Some(400033)		
+0x40001fda	Lord of Blood's Favor (White)	1	1	Some(400031)		
+0x40002756	Lost Ashes of War	99	600	None		
+0x400000c4	Malenia's Great Rune (Activated)	1	0	Some(196)		
+0x40001fd9	Malenia's Great Rune (Dectivated)	1	1	Some(176)		
+0x4000085c	Margit's Shackle	1	600	Some(110000)		
+0x40002006	Meeting Place Map	1	1	None		
+0x4000272e	Memory Stone	8	0	None		
+0x40001ff6	Mending Rune of Perfect Order	1	1	Some(9500)		
+0x40001ff7	Mending Rune of the Death-Prince	1	1	Some(9502)		
+0x40001ff8	Mending Rune of the Fell Curse	1	1	Some(9504)		
+0x401ea3d5	Messmer's Kindling	1	1	Some(510460)	true	
+0x401ea3e2	Message from Leda	1	1	Some(580600)	true	
+0x40000be0	Mimic's Veil	1	600	Some(10007970)		
+0x40001fd2	Miniature Ranni	1	1	Some(400394)		
+0x40001ffb	Miniature Ranni (Empty)	1	1	None		
+0x401ea3c0	Miquella's Great Rune	1	1	None	true	
+0x4000088e	Miquella's Needle	1	600	Some(400324)		
+0x400021d4	Mirage Riddle	1	1	None		
+0x400000c3	Mohg's Great Rune (Activated)	1	0	Some(195)		
+0x40001fd8	Mohg's Great Rune (Dectivated)	1	1	Some(175)		
+0x40000866	Mohg's Shackle	1	600	Some(35007310)		
+0x401ea3dd	Monk's Missive	1	1	Some(2048457510)	true	
+0x400000c1	Morgott's Great Rune (Activated)	1	0	Some(193)		
+0x40001fd6	Morgott's Great Rune (Dectivated)	1	1	Some(173)		
+0x401ea3cc	New Cross Map	1	1	None	true	
+0x40000bc2	Omen Bairn	1	600	Some(35007990)		
+0x40002526	Perfume Bottle	10	0	None		
+0x401e90c4	Perfumed Oil of Ranah	1	600	None	true	
+0x40000087	Phantom Great Rune	99	0	None		
+0x401ea3e4	Prayer Room Key	1	1	Some(400696)	true	
+0x401e8c64	Priestess Heart	1	600	None	true	
+0x4000200c	Prophecy Painting	1	1	Some(580040)		
+0x40000870	Pureblood Knight's Medal	1	600	Some(400032)		
+0x400000c0	Radahn's Great Rune (Activated)	1	0	Some(192)		
+0x40001fd5	Radahn's Great Rune (Dectivated)	1	1	Some(172)		
+0x40000070	Recusant Finger	1	0	Some(60260)		
+0x40001fc5	Red Letter	1	1	Some(400075)		
+0x4000230b	Red-Hot Whetblade	1	1	Some(65640)		
+0x4000200e	Redmane Painting	1	1	Some(580060)		
+0x40000bc3	Regal Omen Bairn	1	600	Some(290050)		
+0x401e8fdb	Remembrance of a God and a Lord	99	600	None	true	
+0x40000b8d	Remembrance of Hoarah Loux	99	600	None		
+0x401e8fde	Remembrance of Putrescence	99	600	None	true	
+0x40000b8c	Remembrance of the Black Blade	99	600	None		
+0x40000b89	Remembrance of the Blasphemous	99	600	None		
+0x40000b8b	Remembrance of the Blood Lord	99	600	None		
+0x401e8fd9	Remembrance of the Dancing Lion	99	600	None	true	
+0x40000b8e	Remembrance of the Dragonlord	99	600	None		
+0x40000b91	Remembrance of the Fire Giant	99	600	None		
+0x40000b8f	Remembrance of the Full Moon Queen	99	600	None		
+0x40000b86	Remembrance of the Grafted	99	600	None		
+0x401e8fd5	Remembrance of the Impaler	99	600	None	true	
+0x40000b90	Remembrance of the Lichdragon	99	600	None		
+0x401e8fdc	Remembrance of the Lord of Frenzied Flame	99	600	None	true	
+0x401e8fdd	Remembrance of the Mother of Fingers	99	600	None	true	
+0x40000b94	Remembrance of the Naturalborn	99	600	None		
+0x40000b88	Remembrance of the Omen King	99	600	None		
+0x40000b92	Remembrance of the Regal Ancestor	99	600	None		
+0x40000b8a	Remembrance of the Rot Goddess	99	600	None		
+0x401e8fd8	Remembrance of the Saint of the Bud	99	600	None	true	
+0x401e8fd6	Remembrance of the Shadow Sunflower	99	600	None	true	
+0x40000b87	Remembrance of the Starscourge	99	600	None		
+0x401e8fd7	Remembrance of the Twin Moon Knight	99	600	None	true	
+0x401e8fd4	Remembrance of the Wild Boar Rider	99	600	None	true	
+0x40002009	Resurrection Painting	1	1	Some(580010)		
+0x401eabf4	Revered Spirit Ash	99	600	None	true	
+0x4000251d	Ritual Pot	10	0	None		
+0x401e8c5a	Rock Heart	1	600	None	true	
+0x4000201f	Rogier's Letter	1	1	Some(400356)		
+0x40001fab	Rold Medallion	1	1	None		
+0x40002293	Royal House Scroll	1	1	None		
+0x401ea3d0	Ruins Map (1st)	1	1	Some(400660)	true	
+0x401ea3d1	Ruins Map (2nd)	1	1	Some(400661)	true	
+0x401ea3d2	Ruins Map (3rd)	1	1	Some(400662)	true	
+0x40001f4a	Rusty Key	1	1	None		
+0x40001fc2	Rya's Necklace	1	1	None		
+0x400000c2	Rykard's Great Rune (Activated)	1	0	Some(194)		
+0x40001fd7	Rykard's Great Rune (Dectivated)	1	1	Some(174)		
+0x40002724	Sacred Tear	99	600	None		
+0x4000230c	Sanctified Whetblade	1	1	Some(65660)		
+0x401eab90	Scadutree Fragment	99	600	None	true	
+0x40000cf8	Scriptstone	10	600	None	true	
+0x401ea3ce	Secret Rite Scroll	1	1	Some(21017340)	true	
+0x40002001	Seedbed Curse	99	1	None		
+0x40001fd0	Sellen's Primal Glintstone	1	1	Some(400100)		
+0x40001fe9	Sellian Sealbreaker	1	1	Some(400102)		
+0x40002312	Sellia's Secret	1	1	Some(400311)		
+0x40001fcf	Seluvis's Introduction	1	1	None		
+0x40001fe4	Seluvis's Potion	1	1	None		
+0x40001fc1	Serpent's Amnion	1	1	None		
+0x40002005	Sewer-Gaol Key	1	1	Some(400380)		
+0x40001fe1	Sewing Needle	1	1	None		
+0x400004d8	Shabriri Grape	99	999	None		
+0x4000006d	Small Golden Effigy	1	0	Some(60230)		
+0x4000006e	Small Red Effigy	1	0	Some(60250)		
+0x4000200b	Sorcerer Painting	1	1	Some(580030)		
+0x40000082	Spectral Steed Whistle	1	0	Some(60100)		
+0x40001fde	Spirit Calling Bell	1	1	Some(60110)		
+0x40001f40	Stonesword Key	99	600	None		
+0x401ea3de	Storehouse Cross Message	1	1	Some(21017180)	true	
+0x401ea3cd	Storeroom Key	1	1	Some(20007480)	true	
+0x40001fe3	Tailoring Tools	1	1	Some(60140)		
+0x40002738	Talisman Pouch (Enia)	3	0	Some(60500)		
+0x40002738	Talisman Pouch (Golden Shade Godfrey)	3	0	Some(60520)		
+0x40002738	Talisman Pouch (Margit/Morgott)	3	0	Some(60510)		
+0x40000064	Tarnished's Furled Finger	1	0	Some(60220)		
+0x4000006c	Taunter's Tongue	1	0	Some(60300)		
+0x400007f8	Telescope	1	600	None		
+0x401ea489	The Sacred Tower Painting	1	1	Some(580110)	true	
+0x40002002	The Stormhawk King	1	1	Some(10017010)		
+0x401e8cdc	Thiollier's Concoction	99	600	None	true	
+0x40001fc0	Tonic of Forgetfulness	1	1	None		
+0x401ea3e0	Torn Diary Page	1	1	None	true	
+0x401ea3e5	Tower of Shadow Message	1	1	Some(20007830)	true	
+0x4000229a	Two Fingers' Prayerbook	1	1	None		
+0x4000230f	Unalloyed Gold Needle (Broken)	1	1	Some(530405)		
+0x40002310	Unalloyed Gold Needle (Gowry)	1	1	Some(400310)		
+0x40002004	Unalloyed Gold Needle (Millicent)	1	1	Some(400321)		
+0x40002311	Valkyrie's Prosthesis	1	1	None		
+0x40001fc9	Volcano Manor Invitation	1	1	Some(400090)		
+0x40002314	Weathered Dagger	1	1	None		
+0x40002023	Weathered Map	1	1	None		
+0x401ea3c4	Well Depths Key	1	1	Some(20007510)	true	
+0x4000218e	Whetstone Knife	1	1	Some(60130)		
+0x40000068	White Cipher Ring	1	0	Some(60280)		
+0x40000c08	Wraith Calling Bell	1	600	Some(1037427900)		
+0x4000201d	Zorayas's Letter	1	1	Some(400091)		
+0x401eaa00	Spectral Steed Regalia: Tree Sentinel	1	1	Some(60101)		true
+0x401eaa0a	Spectral Steed Regalia: Carian Silver	1	1	Some(60102)		true
+0x401eaa14	Spectral Steed Regalia: Funeral Night	1	1	Some(60103)		true

@@ -64,7 +64,7 @@ impl Item {
 }
 
 pub static ITEMS: Lazy<Vec<Item>> = Lazy::new(|| {
-    let mut items = Vec::new();
+    let mut items: Vec<Item> = Vec::new();
     items.extend(ARMOR);
     items.extend(ARROWS);
     items.extend(ASHES_OF_WAR);

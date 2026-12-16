@@ -1,0 +1,69 @@
+id	name:str	stack_size	dlc
+0x02faf080	Arrows		
+0x02fb1790	Fire Arrow		
+0x02fb3ea0	Serpent Arrow		
+0x02fb65b0	Bone Arrow (Fletched)		
+0x02fb8cc0	St. Trina's Arrow		
+0x02fbdae0	Shattershard Arrow (Fletched)		
+0x02fc2900	Rainbow Stone Arrow (Fletched)		
+0x02fc5010	Golden Arrow		
+0x02fc7720	Dwelling Arrow		
+0x02fc9e30	Bone Arrow		
+0x02fcec50	Firebone Arrow (Fletched)		
+0x02fd1360	Firebone Arrow		
+0x02fd3a70	Poisonbone Arrow (Fletched)		
+0x02fd6180	Poisonbone Arrow		
+0x02fd8890	Sleepbone Arrow (Fletched)		
+0x02fdafa0	Sleepbone Arrow		
+0x02fdd6b0	Stormwing Bone Arrow		
+0x02fdfdc0	Lightningbone Arrow (Fletched)		
+0x02fe24d0	Lightningbone Arrow		
+0x02fe4be0	Rainbow Stone Arrow		
+0x02fe72f0	Shattershard Arrow		
+0x02fe9a00	Spiritflame Arrow		
+0x02fee820	Magicbone Arrow (Fletched)		
+0x02ff0f30	Magicbone Arrow		
+0x02ff3640	Haligbone Arrow (Fletched)		
+0x02ff5d50	Haligbone Arrow		
+0x02ff8460	Bloodbone Arrow (Fletched)		
+0x02ffab70	Bloodbone Arrow		
+0x02ffd280	Coldbone Arrow (Fletched)		
+0x02fff990	Coldbone Arrow		
+0x030020a0	Rotbone Arrow (Fletched)		
+0x030047b0	Rotbone Arrow		
+0x030a32c0	Great Arrow	30	
+0x030a59d0	Golem's Great Arrow	30	
+0x030a80e0	Golden Great Arrow	30	
+0x030aa7f0	Golem's Magic Arrow	30	
+0x030acf00	Radahn's Spear	30	
+0x030af610	Bone Great Arrow (Fletched)	30	
+0x030b1d20	Bone Great Arrow	30	
+0x03197500	Bolt		
+0x03199c10	Lightning Bolt		
+0x0319c320	Perfumer's Bolt		
+0x0319ea30	Black-Key Bolt		
+0x031a1140	Burred Bolt		
+0x031a3850	Meteor Bolt		
+0x031a5f60	Explosive Bolt		
+0x031a8670	Golden Bolt		
+0x031aad80	Lordsworn's Bolt		
+0x031ad490	Bone Bolt		
+0x031afba0	Firebone Bolt		
+0x031b22b0	Lightningbone Bolt		
+0x031b49c0	Magicbone Bolt		
+0x031b70d0	Haligbone Bolt		
+0x031b97e0	Poisonbone Bolt		
+0x031bbef0	Bloodbone Bolt		
+0x031be600	Coldbone Bolt		
+0x031c0d10	Rotbone Bolt		
+0x031c3420	Sleepbone Bolt		
+0x031c5b30	Flaming Bolt		
+0x0328b740	Ballista Bolt	20	
+0x0328de50	Lightning Greatbolt	20	
+0x03290560	Explosive Greatbolt	20	
+0x03292c70	Bone Ballista Bolt	20	
+0x03032de0	Piquebone Arrow (Fletched)		true
+0x030354f0	Piquebone Arrow		true
+0x0311d3e0	Igon's Harpoon	30	true
+0x03216440	Piquebone Bolt		true
+0x03305860	Rabbath's Greatbolt	20	true

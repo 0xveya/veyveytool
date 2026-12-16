@@ -1,0 +1,488 @@
+id	name:str	weapon_type	gem_mount_type	upgrade_type	dlc
+0x1fa9780	Academy Glintstone Staff	Some(57)	Some(2)	Some(0)	
+0x2ed830	Alabaster Lord's Sword	Some(5)	Some(0)	Some(1)	
+0x271c350	Albinauric Bow	Some(51)	Some(2)	Some(0)	
+0x1d9a200	Albinauric Shield	Some(67)	Some(2)	Some(0)	
+0x1fa7070	Albinauric Staff	Some(57)	Some(2)	Some(0)	
+0x44aa20	Ancient Meteoric Ore Greatsword	Some(7)	Some(0)	Some(1)	true
+0x2796470	Ansbach's Longbow	Some(51)	Some(0)	Some(1)	true
+0x1eba360	Ant's Skull Plate	Some(69)	Some(0)	Some(1)	
+0x4ce780	Antspur Rapier	Some(15)	Some(2)	Some(0)	
+0xbee330	Anvil Hammer	Some(41)	Some(0)	Some(1)	true
+0x2915940	Arbalest	Some(55)	Some(0)	Some(0)	
+0x1f98610	Astrologer's Staff	Some(57)	Some(2)	Some(0)	
+0x15fb710	Axe of Godfrey	Some(41)	Some(0)	Some(1)	
+0xe57e00	Axe of Godrick	Some(19)	Some(0)	Some(1)	
+0x1fb0cb0	Azur's Glintstone Staff	Some(57)	Some(0)	Some(1)	
+0x3d83120	Backhand Blade	Some(92)	Some(2)	Some(0)	true
+0x6b6c00	Bandit's Curved Sword	Some(9)	Some(2)	Some(0)	
+0x2eff40	Banished Knight's Greatsword	Some(5)	Some(2)	Some(0)	
+0x1131db0	Banished Knight's Halberd	Some(29)	Some(2)	Some(0)	
+0x1d97af0	Banished Knight's Shield	Some(67)	Some(2)	Some(0)	
+0x10b5580	Barbed Staff-Spear	Some(28)	Some(0)	Some(1)	true
+0x2dc6c0	Bastard Sword	Some(5)	Some(2)	Some(0)	
+0xc6d270	Bastard's Stars	Some(24)	Some(0)	Some(1)	
+0xd59f80	Battle Axe	Some(17)	Some(2)	Some(0)	
+0xb76920	Battle Hammer	Some(23)	Some(2)	Some(0)	
+0x4153a20	Beast Claw	Some(95)	Some(2)	Some(0)	true
+0x1dd4b80	Beast Crest Heater Shield	Some(67)	Some(2)	Some(0)	
+0xb964f0	Beastclaw Greathammer	Some(23)	Some(0)	Some(1)	
+0x7b4a80	Beastman's Cleaver	Some(11)	Some(2)	Some(0)	
+0x6af6d0	Beastman's Curved Sword	Some(9)	Some(2)	Some(0)	
+0x1caade0	Beastman's Jar-Shield	Some(67)	Some(2)	Some(0)	
+0x16f2060	Beast-Repellent Torch	Some(87)	Some(2)	Some(0)	
+0x272adb0	Black Bow	Some(51)	Some(0)	Some(1)	
+0xf6950	Black Knife	Some(1)	Some(0)	Some(1)	
+0x1de35e0	Black Leather Shield	Some(67)	Some(2)	Some(0)	
+0xbf0a40	Black Steel Greathammer	Some(23)	Some(2)	Some(0)	true
+0x1efe920	Black Steel Greatshield	Some(69)	Some(2)	Some(0)	true
+0xa05eb0	Black Steel Twinblade	Some(14)	Some(2)	Some(0)	true
+0x11b340	Blade of Calling	Some(1)	Some(0)	Some(1)	
+0x2fe9a0	Blasphemous Blade	Some(5)	Some(0)	Some(1)	
+0xbf3150	Bloodfiend's Arm	Some(41)	Some(2)	Some(0)	true
+0xfc6160	Bloodfiend's Fork	Some(25)	Some(2)	Some(0)	true
+0xfc8870	Bloodfiend's Sacred Spear	Some(28)	Some(0)	Some(1)	true
+0x14fffa0	Bloodhound Claws	Some(37)	Some(2)	Some(0)	
+0x7a8730	Bloodhound's Fang	Some(11)	Some(0)	Some(1)	
+0x116520	Bloodstained Dagger	Some(1)	Some(2)	Some(0)	
+0x5b8d80	Bloody Helice	Some(16)	Some(0)	Some(1)	
+0x1dd99a0	Blue Crest Heater Shield	Some(67)	Some(2)	Some(0)	
+0x1da8c60	Blue-Gold Kite Shield	Some(67)	Some(2)	Some(0)	
+0x1cb4a20	Blue-White Wooden Shield	Some(65)	Some(2)	Some(0)	
+0xf58390	Bolt of Gransax	Some(25)	Some(0)	Some(1)	
+0x269fb20	Bone Bow	Some(50)	Some(0)	Some(0)	true
+0xeca9f0	Bonny Butchering Knife	Some(19)	Some(0)	Some(1)	true
+0x1db0190	Brass Shield	Some(67)	Some(2)	Some(0)	
+0x1e90b50	Briar Greatshield	Some(69)	Some(2)	Some(0)	
+0xba0130	Brick Hammer	Some(23)	Some(2)	Some(0)	
+0x1ed2a0	Broadsword	Some(3)	Some(2)	Some(0)	
+0x1c9c380	Buckler	Some(65)	Some(2)	Some(0)	
+0xe6b680	Butchering Knife	Some(19)	Some(2)	Some(0)	
+0x1406f40	Caestus	Some(35)	Some(2)	Some(0)	
+0x1dcd650	Candletree Wooden Shield	Some(67)	Some(2)	Some(0)	
+0x21b8d0	Cane Sword	Some(3)	Some(2)	Some(0)	
+0x1fa2250	Carian Glintblade Staff	Some(57)	Some(2)	Some(0)	
+0x1fabe90	Carian Glintstone Staff	Some(57)	Some(2)	Some(0)	
+0x1dbebf0	Carian Knight's Shield	Some(67)	Some(2)	Some(0)	
+0x2143a0	Carian Knight's Sword	Some(3)	Some(0)	Some(1)	
+0x1f8e9d0	Carian Regal Scepter	Some(57)	Some(0)	Some(1)	
+0x269ad0	Carian Sorcery Sword	Some(15)	Some(0)	Some(0)	true
+0x3b9d3b0	Carian Thrusting Shield	Some(90)	Some(2)	Some(0)	true
+0xd689e0	Celebrant's Cleaver	Some(17)	Some(2)	Some(0)	
+0xf50e60	Celebrant's Rib-Rake	Some(25)	Some(2)	Some(0)	
+0x102ca0	Celebrant's Sickle	Some(1)	Some(2)	Some(0)	
+0xb916d0	Celebrant's Skull	Some(23)	Some(2)	Some(0)	
+0xc6f980	Chainlink Flail	Some(24)	Some(2)	Some(0)	
+0x3aa9170	Chilling Perfume Bottle	Some(89)	Some(2)	Some(0)	true
+0x10eff0	Cinquedea	Some(1)	Some(0)	Some(1)	
+0x1426b10	Cipher Pata	Some(35)	Some(0)	Some(1)	
+0x20768c0	Clawmark Seal	Some(61)	Some(0)	Some(0)	
+0x15752a0	Claws of Night	Some(37)	Some(0)	Some(1)	true
+0xf49930	Clayman's Harpoon	Some(25)	Some(2)	Some(0)	
+0x3085e0	Claymore	Some(5)	Some(2)	Some(0)	
+0x4c7250	Cleanrot Knight's Sword	Some(15)	Some(2)	Some(0)	
+0xf4c040	Cleanrot Spear	Some(25)	Some(0)	Some(1)	
+0x1421cf0	Clinging Bone	Some(35)	Some(0)	Some(1)	
+0xa7ffd0	Club	Some(21)	Some(2)	Some(0)	
+0x203230	Coded Sword	Some(3)	Some(0)	Some(1)	
+0x1ccd0c0	Coil Shield	Some(65)	Some(0)	Some(1)	
+0x11344c0	Commander's Standard	Some(29)	Some(0)	Some(1)	
+0x2631d50	Composite Bow	Some(50)	Some(2)	Some(0)	
+0xb9b310	Cranial Vessel Candlestand	Some(23)	Some(0)	Some(1)	
+0x291ce70	Crepus's Black-Key Crossbow	Some(55)	Some(0)	Some(1)	
+0xe556f0	Crescent Moon Axe	Some(19)	Some(2)	Some(0)	
+0x1eb5540	Crossed-Tree Towershield	Some(69)	Some(2)	Some(0)	
+0xf5d1b0	Cross-Naginata	Some(25)	Some(2)	Some(0)	
+0x1e8bd30	Crucible Hornshield	Some(69)	Some(0)	Some(1)	
+0x100590	Crystal Knife	Some(1)	Some(0)	Some(0)	
+0xf47220	Crystal Spear	Some(25)	Some(0)	Some(1)	
+0x1f82680	Crystal Staff	Some(57)	Some(0)	Some(1)	
+0x20ce70	Crystal Sword	Some(3)	Some(0)	Some(1)	
+0x1ec1890	Cuckoo Greatshield	Some(69)	Some(2)	Some(0)	
+0x3d87f40	Curseblade's Cirque	Some(92)	Some(0)	Some(1)	true
+0xa84df0	Curved Club	Some(21)	Some(2)	Some(0)	
+0xb85380	Curved Great Club	Some(23)	Some(2)	Some(0)	
+0xf4240	Dagger	Some(1)	Some(2)	Some(0)	
+0x72bf00	Dancing Blade of Ranah	Some(9)	Some(0)	Some(1)	true
+0x39b4f30	Dane's Footwork	Some(88)	Some(2)	Some(0)	true
+0x2f2650	Dark Moon Greatsword	Some(5)	Some(0)	Some(1)	
+0x3ab06a0	Deadly Poison Perfume Bottle	Some(89)	Some(0)	Some(1)	true
+0xec82e0	Death Knight's Longhaft Axe	Some(19)	Some(0)	Some(1)	true
+0xdd67b0	Death Knight's Twin Axes	Some(17)	Some(0)	Some(1)	true
+0xf5f8c0	Death Ritual Spear	Some(25)	Some(0)	Some(1)	
+0x30d400	Death's Poker	Some(5)	Some(0)	Some(1)	
+0x1f874a0	Demi-Human Queen's Staff	Some(57)	Some(2)	Some(0)	
+0x16694e0	Devonia's Hammer	Some(41)	Some(0)	Some(1)	true
+0xba2840	Devourer's Scepter	Some(23)	Some(0)	Some(1)	
+0x1f95f00	Digger's Staff	Some(57)	Some(2)	Some(0)	
+0x7a6020	Dismounter	Some(11)	Some(2)	Some(0)	
+0x1e89620	Distinguished Greatshield	Some(69)	Some(2)	Some(0)	
+0x2080500	Dragon Communion Seal	Some(61)	Some(0)	Some(1)	
+0x15fde20	Dragon Greatclaw	Some(41)	Some(0)	Some(1)	
+0x114cb60	Dragon Halberd	Some(29)	Some(0)	Some(1)	
+0x5c29c0	Dragon King's Cragblade	Some(16)	Some(0)	Some(1)	
+0x1e84800	Dragon Towershield	Some(69)	Some(2)	Some(0)	
+0x1e8e440	Dragonclaw Shield	Some(69)	Some(0)	Some(1)	
+0x3f6dcb0	Dragon-Hunter's Great Katana	Some(94)	Some(0)	Some(1)	true
+0x8a65b0	Dragonscale Blade	Some(13)	Some(0)	Some(1)	
+0x39b2820	Dryleaf Arts	Some(88)	Some(2)	Some(0)	true
+0x20e6da0	Dryleaf Seal	Some(61)	Some(0)	Some(0)	true
+0x3b9aca0	Dueling Shield	Some(90)	Some(2)	Some(0)	true
+0x15f9000	Duelist Greataxe	Some(41)	Some(2)	Some(0)	
+0x1ebf180	Eclipse Crest Greatshield	Some(69)	Some(2)	Some(0)	
+0x1ddc0b0	Eclipse Crest Heater Shield	Some(67)	Some(2)	Some(0)	
+0x6c5660	Eclipse Shotel	Some(9)	Some(0)	Some(1)	
+0x9959d0	Eleonora's Poleblade	Some(14)	Some(0)	Some(1)	
+0x15f68f0	Envoy's Greathorn	Some(41)	Some(0)	Some(1)	
+0xa95f60	Envoy's Horn	Some(21)	Some(0)	Some(1)	
+0xb98c00	Envoy's Long Horn	Some(23)	Some(0)	Some(1)	
+0x118c30	Erdsteel Dagger	Some(1)	Some(2)	Some(0)	
+0x2721170	Erdtree Bow	Some(51)	Some(0)	Some(1)	
+0x28153b0	Erdtree Greatbow	Some(53)	Some(0)	Some(1)	
+0x1e98080	Erdtree Greatshield	Some(69)	Some(0)	Some(1)	
+0x207ddf0	Erdtree Seal	Some(61)	Some(0)	Some(1)	
+0x4c4b40	Estoc	Some(15)	Some(2)	Some(0)	
+0xa037a0	Euporia	Some(14)	Some(0)	Some(1)	true
+0xe61a40	Executioner's Greataxe	Some(19)	Some(2)	Some(0)	
+0x6acfc0	Falchion	Some(9)	Some(2)	Some(0)	
+0x1602c40	Fallingstar Beast Jaw	Some(41)	Some(0)	Some(1)	
+0x7297f0	Falx	Some(9)	Some(0)	Some(1)	true
+0xc6ab60	Family Heads	Some(24)	Some(0)	Some(1)	
+0x206cc80	Finger Seal	Some(61)	Some(0)	Some(0)	
+0x1ea43d0	Fingerprint Stone Shield	Some(69)	Some(2)	Some(0)	
+0x44f840	Fire Knight's Greatsword	Some(7)	Some(2)	Some(0)	true
+0x20e94b0	Fire Knight's Seal	Some(61)	Some(0)	Some(0)	true
+0x170a70	Fire Knight's Shortsword	Some(1)	Some(2)	Some(0)	true
+0x3aa6a60	Firespark Perfume Bottle	Some(89)	Some(2)	Some(0)	true
+0xc68450	Flail	Some(24)	Some(2)	Some(0)	
+0x2e8a10	Flamberge	Some(5)	Some(2)	Some(0)	
+0x1dcfd60	Flame Crest Wooden Shield	Some(67)	Some(2)	Some(0)	
+0xaf79e0	Flowerstone Gavel	Some(21)	Some(0)	Some(1)	true
+0x6bba20	Flowing Curved Sword	Some(9)	Some(2)	Some(0)	
+0x2dedd0	Forked Greatsword	Some(5)	Some(2)	Some(0)	
+0xd5c690	Forked Hatchet	Some(17)	Some(2)	Some(0)	
+0xdddce0	Forked-Tongue Hatchet	Some(17)	Some(0)	Some(0)	true
+0x2082c10	Frenzied Flame Seal	Some(61)	Some(0)	Some(1)	
+0x3aab880	Frenzyflame Perfume Bottle	Some(89)	Some(2)	Some(0)	true
+0x81da30	Freyja's Greatsword	Some(11)	Some(2)	Some(0)	true
+0x4d0e90	Frozen Needle	Some(15)	Some(0)	Some(1)	
+0x2910b20	Full Moon Crossbow	Some(55)	Some(0)	Some(1)	
+0xe704a0	Gargoyle's Black Axe	Some(19)	Some(0)	Some(1)	
+0x99f610	Gargoyle's Black Blades	Some(14)	Some(0)	Some(1)	
+0x1151980	Gargoyle's Black Halberd	Some(29)	Some(0)	Some(1)	
+0x30fb10	Gargoyle's Blackblade	Some(5)	Some(0)	Some(1)	
+0xe6dd90	Gargoyle's Great Axe	Some(19)	Some(2)	Some(0)	
+0x30acf0	Gargoyle's Greatsword	Some(5)	Some(2)	Some(0)	
+0x114f270	Gargoyle's Halberd	Some(29)	Some(2)	Some(0)	
+0x99cf00	Gargoyle's Twinblade	Some(14)	Some(2)	Some(0)	
+0x166e300	Gazing Finger	Some(41)	Some(0)	Some(1)	true
+0x1f84d90	Gelmir Glintstone Staff	Some(57)	Some(2)	Some(0)	
+0x1607a60	Ghiza's Wheel	Some(41)	Some(0)	Some(1)	
+0x16ef950	Ghostflame Torch	Some(87)	Some(2)	Some(0)	
+0x160a170	Giant-Crusher	Some(41)	Some(2)	Some(0)	
+0x1321760	Giant's Red Braid	Some(39)	Some(0)	Some(1)	
+0x2071aa0	Giant's Seal	Some(61)	Some(0)	Some(0)	
+0x1ec66b0	Gilded Greatshield	Some(69)	Some(2)	Some(0)	
+0x1cbbf50	Gilded Iron Shield	Some(65)	Some(2)	Some(0)	
+0x1140810	Glaive	Some(29)	Some(2)	Some(0)	
+0x1053b0	Glintstone Kris	Some(1)	Some(0)	Some(1)	
+0x1f78a40	Glintstone Staff	Some(57)	Some(2)	Some(0)	
+0x98bd90	Godskin Peeler	Some(14)	Some(2)	Some(0)	
+0x5bb490	Godskin Stitcher	Some(16)	Some(2)	Some(0)	
+0x3e1a70	Godslayer's Greatsword	Some(7)	Some(0)	Some(1)	
+0x206f390	Godslayer's Seal	Some(61)	Some(0)	Some(0)	
+0x1e9a790	Golden Beast Crest Shield	Some(69)	Some(2)	Some(0)	
+0x1f95f0	Golden Epitaph	Some(3)	Some(0)	Some(1)	
+0x1ec3fa0	Golden Greatshield	Some(69)	Some(2)	Some(0)	
+0x113e100	Golden Halberd	Some(29)	Some(0)	Some(1)	
+0x1e11c10	Golden Lion Shield	Some(67)	Some(0)	Some(1)	
+0x305ed0	Golden Order Greatsword	Some(5)	Some(0)	Some(1)	
+0x207b6e0	Golden Order Seal	Some(61)	Some(0)	Some(1)	
+0x148aca0	Golem Fist	Some(35)	Some(2)	Some(0)	true
+0x2810590	Golem Greatbow	Some(53)	Some(0)	Some(1)	
+0x160c880	Golem's Halberd	Some(41)	Some(2)	Some(0)	
+0x3e8fa0	Grafted Blade Greatsword	Some(7)	Some(0)	Some(1)	
+0x14159a0	Grafted Dragon	Some(35)	Some(0)	Some(1)	
+0x12211d0	Grave Scythe	Some(31)	Some(2)	Some(0)	
+0x20741b0	Gravel Stone Seal	Some(61)	Some(0)	Some(0)	
+0x15f41e0	Great Club	Some(41)	Some(0)	Some(0)	
+0x5bdba0	Great Épée	Some(16)	Some(2)	Some(0)	
+0x3f6b5a0	Great Katana	Some(94)	Some(2)	Some(0)	true
+0x10a1d0	Great Knife	Some(1)	Some(2)	Some(0)	
+0xb80560	Great Mace	Some(23)	Some(2)	Some(0)	
+0xe52fe0	Great Omenkiller Cleaver	Some(19)	Some(2)	Some(0)	
+0xb9da20	Great Stars	Some(23)	Some(2)	Some(0)	
+0x1db28a0	Great Turtle Shell	Some(67)	Some(2)	Some(0)	
+0xe4e1c0	Greataxe	Some(19)	Some(2)	Some(0)	
+0x2817ac0	Greatbow	Some(53)	Some(2)	Some(0)	
+0xb74210	Greathorn Hammer	Some(23)	Some(2)	Some(0)	
+0x3d0900	Greatsword	Some(7)	Some(2)	Some(0)	
+0x358ef0	Greatsword of Damnation	Some(5)	Some(0)	Some(1)	true
+0x456d70	Greatsword of Radahn (Light)	Some(7)	Some(0)	Some(1)	true
+0x451f50	Greatsword of Radahn (Lord)	Some(7)	Some(0)	Some(1)	true
+0x362b30	Greatsword of Solitude	Some(5)	Some(0)	Some(1)	true
+0x6d19b0	Grossmesser	Some(9)	Some(2)	Some(0)	
+0x1145630	Guardian's Swordspear	Some(29)	Some(2)	Some(0)	
+0x112a880	Halberd	Some(29)	Some(2)	Some(0)	
+0x1ec8dc0	Haligtree Crest Greatshield	Some(69)	Some(2)	Some(0)	
+0x12238e0	Halo Scythe	Some(31)	Some(0)	Some(1)	
+0xa91140	Hammer	Some(21)	Some(2)	Some(0)	
+0xd5eda0	Hand Axe	Some(17)	Some(2)	Some(0)	
+0x29f6300	Hand Ballista	Some(56)	Some(0)	Some(0)	
+0x89a260	Hand of Malenia	Some(13)	Some(0)	Some(1)	
+0x262cf30	Harp Bow	Some(50)	Some(0)	Some(1)	
+0x1dd2470	Hawk Crest Wooden Shield	Some(67)	Some(2)	Some(0)	
+0x1de0ed0	Heater Shield	Some(67)	Some(2)	Some(0)	
+0x29095f0	Heavy Crossbow	Some(55)	Some(0)	Some(0)	
+0x2fc290	Helphen's Steeple	Some(5)	Some(0)	Some(1)	
+0xd72620	Highland Axe	Some(17)	Some(2)	Some(0)	
+0x14fb180	Hookclaws	Some(37)	Some(2)	Some(0)	
+0x271ea60	Horn Bow	Some(51)	Some(2)	Some(0)	
+0x820140	Horned Warrior's Greatsword	Some(11)	Some(0)	Some(1)	true
+0x72e610	Horned Warrior's Sword	Some(9)	Some(0)	Some(1)	true
+0x1dcaf40	Horse Crest Wooden Shield	Some(67)	Some(2)	Some(0)	
+0x131f050	Hoslow's Petal Whip	Some(39)	Some(2)	Some(0)	
+0x1cbe660	Ice Crest Shield	Some(65)	Some(2)	Some(0)	
+0xd6d800	Icerind Hatchet	Some(17)	Some(0)	Some(1)	
+0x1ea6ae0	Icon Shield	Some(69)	Some(0)	Some(1)	
+0x2887fa0	Igon's Greatbow	Some(53)	Some(2)	Some(0)	true
+0xf61fd0	Inquisitor's Girandole	Some(25)	Some(0)	Some(1)	
+0x1fe410	Inseparable Sword	Some(5)	Some(0)	Some(1)	
+0x1dde7c0	Inverted Hawk Heater Shield	Some(67)	Some(2)	Some(0)	
+0x1eb7c50	Inverted Hawk Towershield	Some(69)	Some(2)	Some(0)	
+0x14180b0	Iron Ball	Some(35)	Some(2)	Some(0)	
+0xd63bc0	Iron Cleaver	Some(17)	Some(2)	Some(0)	
+0x2e14e0	Iron Greatsword	Some(5)	Some(2)	Some(0)	
+0x1cb9840	Iron Roundshield	Some(65)	Some(2)	Some(0)	
+0xf66df0	Iron Spear	Some(25)	Some(2)	Some(0)	
+0x113e10	Ivory Sickle	Some(1)	Some(0)	Some(0)	
+0x29f8a10	Jar Cannon	Some(56)	Some(0)	Some(1)	
+0xd614b0	Jawbone Axe	Some(17)	Some(2)	Some(0)	
+0x1ea1cc0	Jellyfish Shield	Some(69)	Some(0)	Some(1)	
+0x141f5e0	Katar	Some(35)	Some(2)	Some(0)	
+0x1d905c0	Kite Shield	Some(67)	Some(2)	Some(0)	
+0x2e6300	Knight's Greatsword	Some(5)	Some(2)	Some(0)	
+0x175fe30	Lamenting Visage	Some(87)	Some(0)	Some(1)	true
+0x10450a0	Lance	Some(28)	Some(2)	Some(0)	
+0xb71b00	Large Club	Some(23)	Some(2)	Some(0)	
+0x1dc8830	Large Leather Shield	Some(67)	Some(2)	Some(0)	
+0x225510	Lazuli Glintstone Sword	Some(3)	Some(0)	Some(1)	
+0x4061ef0	Leda's Sword	Some(93)	Some(0)	Some(1)	true
+0x2906ee0	Light Crossbow	Some(55)	Some(0)	Some(0)	
+0x3aadf90	Lightning Perfume Bottle	Some(89)	Some(2)	Some(0)	true
+0x280de80	Lion Greatbow	Some(53)	Some(0)	Some(1)	
+0x35b600	Lizard Greatsword	Some(5)	Some(2)	Some(0)	true
+0x2719c40	Longbow	Some(51)	Some(2)	Some(0)	
+0xe5a510	Longhaft Axe	Some(19)	Some(2)	Some(0)	
+0x1e8480	Longsword	Some(3)	Some(2)	Some(0)	
+0x2e3bf0	Lordsworn's Greatsword	Some(5)	Some(2)	Some(0)	
+0x1ecdbe0	Lordsworn's Shield	Some(69)	Some(2)	Some(0)	
+0x1f20c0	Lordsworn's Straight Sword	Some(3)	Some(2)	Some(0)	
+0x1142f20	Loretta's War Sickle	Some(29)	Some(0)	Some(1)	
+0x112f6a0	Lucerne	Some(29)	Some(2)	Some(0)	
+0x1fb33c0	Lusat's Glintstone Staff	Some(57)	Some(0)	Some(1)	
+0xa7d8c0	Mace	Some(21)	Some(2)	Some(0)	
+0x1488590	Madding Hand	Some(35)	Some(0)	Some(1)	true
+0x6b9310	Magma Blade	Some(9)	Some(0)	Some(1)	
+0x131a230	Magma Whip Candlestick	Some(39)	Some(0)	Some(1)	
+0x7aae40	Magma Wyrm's Scalesword	Some(11)	Some(0)	Some(1)	
+0x16e360	Main-gauche	Some(1)	Some(2)	Some(0)	true
+0x3d5720	Maliketh's Black Blade	Some(7)	Some(0)	Some(1)	
+0x1eb2e30	Manor Towershield	Some(69)	Some(2)	Some(0)	
+0x1ca11a0	Man-Serpent's Shield	Some(65)	Some(2)	Some(0)	
+0x6ca480	Mantis Blade	Some(9)	Some(2)	Some(0)	
+0x3010b0	Marais Executioner's Sword	Some(5)	Some(0)	Some(1)	
+0xaa22b0	Marika's Hammer	Some(21)	Some(0)	Some(1)	
+0x1d92cd0	Marred Leather Shield	Some(67)	Some(2)	Some(0)	
+0x1d953e0	Marred Wooden Shield	Some(67)	Some(2)	Some(0)	
+0x1ff7980	Maternal Staff	Some(57)	Some(2)	Some(0)	true
+0x1e0a6e0	Messmer Soldier Shield	Some(67)	Some(2)	Some(0)	true
+0xdd8ec0	Messmer Soldier's Axe	Some(17)	Some(2)	Some(0)	true
+0x10b2e70	Messmer Soldier's Spear	Some(28)	Some(2)	Some(0)	true
+0x89c970	Meteoric Ore Blade	Some(13)	Some(0)	Some(1)	
+0x1fb5ad0	Meteorite Staff	Some(57)	Some(0)	Some(2)	
+0x405f7e0	Milady	Some(93)	Some(2)	Some(0)	true
+0x2191c0	Miquellan Knight's Sword	Some(3)	Some(0)	Some(1)	
+0x2628110	Misbegotten Shortbow	Some(50)	Some(2)	Some(0)	
+0xfb770	Miséricorde	Some(1)	Some(2)	Some(0)	
+0x1038d50	Mohgwyn's Sacred Spear	Some(28)	Some(0)	Some(1)	
+0x7b2370	Monk's Flameblade	Some(11)	Some(2)	Some(0)	
+0xa93850	Monk's Flamemace	Some(21)	Some(2)	Some(0)	
+0x454660	Moonrithyll's Knight Sword	Some(7)	Some(0)	Some(1)	true
+0x8a3ea0	Moonveil	Some(13)	Some(0)	Some(1)	
+0x7b98a0	Morgott's Cursed Sword	Some(11)	Some(0)	Some(1)	
+0xa89c10	Morning Star	Some(21)	Some(2)	Some(0)	
+0x897b50	Nagakiba	Some(13)	Some(2)	Some(0)	
+0x175d720	Nanaya's Torch	Some(87)	Some(0)	Some(1)	true
+0xc65d40	Nightrider Flail	Some(24)	Some(2)	Some(0)	
+0x1136bd0	Nightrider Glaive	Some(29)	Some(2)	Some(0)	
+0x4d35a0	Noble's Estoc	Some(15)	Some(2)	Some(0)	
+0x2206f0	Noble's Slender Sword	Some(3)	Some(2)	Some(0)	
+0xa9ad80	Nox Flowing Hammer	Some(21)	Some(0)	Some(1)	
+0x1fbd00	Nox Flowing Sword	Some(9)	Some(0)	Some(1)	
+0x1298be0	Obsidian Lamina	Some(31)	Some(0)	Some(1)	true
+0x7afc60	Omen Cleaver	Some(11)	Some(2)	Some(0)	
+0x1ea91f0	One-Eyed Shield	Some(69)	Some(0)	Some(1)	
+0x7a3910	Onyx Lord's Greatsword	Some(11)	Some(0)	Some(1)	
+0x2eb120	Ordovis's Greatsword	Some(5)	Some(0)	Some(1)	
+0x1f6ee0	Ornamental Straight Sword	Some(3)	Some(0)	Some(1)	
+0xf9060	Parrying Dagger	Some(1)	Some(2)	Some(0)	
+0xf4e750	Partisan	Some(25)	Some(2)	Some(0)	
+0x1483770	Pata	Some(35)	Some(2)	Some(0)	true
+0x1c9ea90	Perfumer's Shield	Some(65)	Some(2)	Some(0)	
+0x112cf90	Pest's Glaive	Some(29)	Some(2)	Some(0)	
+0xb93de0	Pickaxe	Some(23)	Some(2)	Some(0)	
+0xf53570	Pike	Some(25)	Some(2)	Some(0)	
+0x1ca5fc0	Pillory Shield	Some(65)	Some(2)	Some(0)	
+0x1485e80	Poisoned Hand	Some(35)	Some(0)	Some(1)	true
+0x11a70b0	Poleblade of the Bud	Some(29)	Some(0)	Some(1)	true
+0x15ef3c0	Prelate's Inferno Crozier	Some(41)	Some(2)	Some(0)	
+0x1fa4960	Prince of Death's Staff	Some(57)	Some(2)	Some(0)	
+0x27286a0	Pulley Bow	Some(51)	Some(0)	Some(1)	
+0x290e410	Pulley Crossbow	Some(55)	Some(0)	Some(1)	
+0x81b320	Putrescence Cleaver	Some(19)	Some(0)	Some(1)	true
+0x632ea0	Queelign's Greatsword	Some(16)	Some(2)	Some(0)	true
+0x2a70420	Rabbath's Cannon	Some(56)	Some(0)	Some(1)	true
+0x3f703c0	Rakshasa's Great Katana	Some(94)	Some(0)	Some(1)	true
+0x4c9960	Rapier	Some(15)	Some(2)	Some(0)	
+0x15026b0	Raptor Talons	Some(37)	Some(2)	Some(0)	
+0x4156130	Red Bear's Claw	Some(95)	Some(0)	Some(1)	true
+0x262a820	Red Branch Shortbow	Some(50)	Some(2)	Some(0)	
+0x1dd7290	Red Crest Heater Shield	Some(67)	Some(2)	Some(0)	
+0x1cad4f0	Red Thorn Roundshield	Some(65)	Some(2)	Some(0)	
+0x1ebca70	Redmane Greatshield	Some(69)	Some(2)	Some(0)	
+0xfde80	Reduvia	Some(1)	Some(0)	Some(1)	
+0x21dfe0	Regalia of Eochaid	Some(3)	Some(0)	Some(1)	
+0x4064600	Rellana's Twin Blades	Some(93)	Some(0)	Some(1)	true
+0x297c1e0	Repeating Crossbow	Some(55)	Some(0)	Some(1)	true
+0x1ca38b0	Rickety Shield	Some(65)	Some(2)	Some(0)	
+0x1cb7130	Rift Shield	Some(65)	Some(2)	Some(0)	
+0xa9d490	Ringed Finger	Some(21)	Some(0)	Some(1)	
+0xd662d0	Ripple Blade	Some(17)	Some(0)	Some(0)	
+0x11392e0	Ripple Crescent Halberd	Some(29)	Some(0)	Some(0)	
+0x89f080	Rivers of Blood	Some(13)	Some(0)	Some(1)	
+0x1cb2310	Riveted Wooden Shield	Some(65)	Some(2)	Some(0)	
+0x4cc070	Rogier's Rapier	Some(15)	Some(2)	Some(0)	
+0xd77440	Rosus' Axe	Some(17)	Some(0)	Some(1)	
+0xba4f50	Rotten Battle Hammer	Some(23)	Some(2)	Some(0)	
+0xf69500	Rotten Crystal Spear	Some(25)	Some(0)	Some(1)	
+0x1fba8f0	Rotten Crystal Staff	Some(57)	Some(0)	Some(1)	
+0x227c20	Rotten Crystal Sword	Some(3)	Some(0)	Some(1)	
+0x1613db0	Rotten Greataxe	Some(41)	Some(2)	Some(0)	
+0x16116a0	Rotten Staff	Some(41)	Some(0)	Some(1)	
+0x1da1730	Round Shield	Some(67)	Some(2)	Some(0)	
+0x3df360	Royal Greatsword	Some(7)	Some(0)	Some(1)	
+0x3e4180	Ruins Greatsword	Some(7)	Some(0)	Some(1)	
+0xe5cc20	Rusted Anchor	Some(19)	Some(2)	Some(0)	
+0x2f4d60	Sacred Relic Sword	Some(5)	Some(0)	Some(1)	
+0xd74d30	Sacrificial Axe	Some(17)	Some(2)	Some(0)	
+0x6c0840	Scavenger's Curved Sword	Some(9)	Some(2)	Some(0)	
+0xa98670	Scepter of the All-Knowing	Some(21)	Some(0)	Some(1)	
+0x6cf2a0	Scimitar	Some(9)	Some(2)	Some(0)	
+0x1da3e40	Scorpion Kite Shield	Some(67)	Some(2)	Some(0)	
+0x107ac0	Scorpion's Stinger	Some(1)	Some(0)	Some(1)	
+0x1cafc00	Scripture Wooden Shield	Some(65)	Some(2)	Some(0)	
+0x121eac0	Scythe	Some(31)	Some(2)	Some(0)	
+0x16f4770	Sentry's Torch	Some(87)	Some(0)	Some(1)	
+0x2723880	Serpent Bow	Some(51)	Some(0)	Some(1)	
+0x1e0f500	Serpent Crest Shield	Some(67)	Some(2)	Some(0)	
+0xcdfe60	Serpent Flail	Some(24)	Some(0)	Some(1)	true
+0x8a8cc0	Serpentbone Blade	Some(13)	Some(0)	Some(0)	
+0x6c7d70	Serpent-God's Curved Sword	Some(9)	Some(2)	Some(0)	
+0x103db70	Serpent-Hunter	Some(28)	Some(0)	Some(1)	
+0x166bbf0	Shadow Sunflower Blossom	Some(41)	Some(0)	Some(1)	true
+0x6b44f0	Shamshir	Some(9)	Some(2)	Some(0)	
+0x148d3b0	Shield of Night	Some(65)	Some(0)	Some(1)	
+0x1db9dd0	Shield of the Guilty	Some(65)	Some(2)	Some(0)	
+0xf42400	Short Spear	Some(25)	Some(2)	Some(0)	
+0x1eab90	Short Sword	Some(3)	Some(2)	Some(0)	
+0x2625a00	Shortbow	Some(50)	Some(2)	Some(0)	
+0x6b1de0	Shotel	Some(9)	Some(2)	Some(0)	
+0x103b460	Siluria's Tree	Some(28)	Some(0)	Some(1)	
+0x1d9f020	Silver Mirrorshield	Some(67)	Some(0)	Some(1)	
+0xdd40a0	Smithscript Axe	Some(17)	Some(2)	Some(0)	true
+0x3d85830	Smithscript Cirque	Some(92)	Some(2)	Some(0)	true
+0x3c8eee0	Smithscript Dagger	Some(91)	Some(2)	Some(0)	true
+0xbebc20	Smithscript Greathammer	Some(23)	Some(2)	Some(0)	true
+0x1d18bb0	Smithscript Shield	Some(65)	Some(0)	Some(0)	true
+0xfbc520	Smithscript Spear	Some(25)	Some(2)	Some(0)	true
+0x1cc0d70	Smoldering Shield	Some(65)	Some(0)	Some(0)	
+0x29020c0	Soldier's Crossbow	Some(55)	Some(0)	Some(0)	
+0xf44b10	Spear	Some(25)	Some(2)	Some(0)	
+0x10b0760	Spear of the Impaler	Some(28)	Some(0)	Some(1)	true
+0x1409650	Spiked Caestus	Some(35)	Some(2)	Some(0)	
+0xa8ea30	Spiked Club	Some(21)	Some(2)	Some(0)	
+0x1eae010	Spiked Palisade Shield	Some(69)	Some(2)	Some(0)	
+0xf646e0	Spiked Spear	Some(25)	Some(2)	Some(0)	
+0x1cca9b0	Spiralhorn Shield	Some(65)	Some(2)	Some(0)	
+0x20ebbc0	Spiraltree Seal	Some(61)	Some(0)	Some(0)	true
+0x11a49a0	Spirit Glaive	Some(29)	Some(0)	Some(1)	true
+0x7270e0	Spirit Sword	Some(9)	Some(0)	Some(1)	true
+0x297e8f0	Spread Crossbow	Some(55)	Some(0)	Some(0)	true
+0x16ed240	St. Trina's Torch	Some(87)	Some(0)	Some(1)	
+0x1fbd000	Staff of Loss	Some(57)	Some(2)	Some(0)	
+0x1600530	Staff of the Avatar	Some(41)	Some(0)	Some(1)	
+0x1ff5270	Staff of the Great Beyond	Some(57)	Some(0)	Some(1)	true
+0x1fb81e0	Staff of the Guilty	Some(57)	Some(2)	Some(0)	
+0x141a7c0	Star Fist	Some(35)	Some(2)	Some(0)	
+0x2673c0	Star-Lined Sword	Some(13)	Some(0)	Some(1)	true
+0x3dcc50	Starscourge Greatsword	Some(7)	Some(0)	Some(1)	
+0x16e8420	Steel-Wire Torch	Some(87)	Some(0)	Some(0)	
+0xa9fba0	Stone Club	Some(21)	Some(2)	Some(0)	
+0x26c1e0	Stone-Sheathed Sword	Some(3)	Some(0)	Some(1)	true
+0xd7c260	Stormhawk Axe	Some(17)	Some(0)	Some(1)	
+0x1d9c910	Sun Realm Shield	Some(67)	Some(2)	Some(0)	
+0xfc1340	Swift Spear	Some(25)	Some(2)	Some(0)	true
+0x3567e0	Sword Lance	Some(16)	Some(2)	Some(0)	true
+0x271000	Sword of Darkness	Some(3)	Some(0)	Some(1)	true
+0x26e8f0	Sword of Light	Some(3)	Some(0)	Some(1)	true
+0x3037c0	Sword of Milos	Some(5)	Some(0)	Some(1)	
+0x90f560	Sword of Night	Some(13)	Some(0)	Some(1)	true
+0x20a760	Sword of Night and Flame	Some(3)	Some(0)	Some(1)	
+0x216ab0	Sword of St. Trina	Some(3)	Some(0)	Some(1)	
+0x1481060	Thiollier's Hidden Needle	Some(35)	Some(0)	Some(1)	true
+0x1317b20	Thorned Whip	Some(39)	Some(2)	Some(0)	
+0x138ce20	Tooth Whip	Some(39)	Some(0)	Some(1)	true
+0x16e3600	Torch	Some(87)	Some(2)	Some(0)	
+0xf55c80	Torchpole	Some(25)	Some(0)	Some(0)	
+0x10477b0	Treespear	Some(28)	Some(0)	Some(0)	
+0x3eb6b0	Troll Knight's Sword	Some(7)	Some(0)	Some(1)	
+0x3d7e30	Troll's Golden Sword	Some(7)	Some(2)	Some(0)	
+0x160ef90	Troll's Hammer	Some(41)	Some(0)	Some(0)	
+0x1da6550	Twinbird Kite Shield	Some(67)	Some(2)	Some(0)	
+0x989680	Twinblade	Some(14)	Some(2)	Some(0)	
+0x990bb0	Twinned Knight Swords	Some(14)	Some(2)	Some(0)	
+0x895440	Uchigatana	Some(13)	Some(2)	Some(0)	
+0x1323e70	Urumi	Some(39)	Some(2)	Some(0)	
+0xa8c320	Varré's Bouquet	Some(21)	Some(0)	Some(1)	
+0x264cb0	Velvet Sword of St. Trina	Some(3)	Some(0)	Some(1)	true
+0x14fd890	Venomous Fang	Some(37)	Some(2)	Some(0)	
+0x1f03740	Verdigris Greatshield	Some(69)	Some(0)	Some(1)	
+0x1424400	Veteran's Prosthesis	Some(35)	Some(0)	Some(1)	
+0x1eab900	Visage Shield	Some(69)	Some(0)	Some(1)	
+0x113b9f0	Vulgar Militia Saw	Some(29)	Some(2)	Some(0)	
+0x114a450	Vulgar Militia Shotel	Some(29)	Some(2)	Some(0)	
+0x1042990	Vyke's War Spear	Some(28)	Some(0)	Some(1)	
+0x10c8e0	Wakizashi	Some(1)	Some(2)	Some(0)	
+0x222e00	Warhawk's Talon	Some(3)	Some(2)	Some(0)	
+0xe508d0	Warped Axe	Some(17)	Some(2)	Some(0)	
+0xa87500	Warpick	Some(21)	Some(2)	Some(0)	
+0x3d3010	Watchdog's Greatsword	Some(7)	Some(2)	Some(0)	
+0x15f1ad0	Watchdog's Staff	Some(41)	Some(0)	Some(1)	
+0x1f47d0	Weathered Straight Sword	Some(3)	Some(2)	Some(0)	
+0x1312d00	Whip	Some(39)	Some(2)	Some(0)	
+0x6be130	Wing of Astel	Some(9)	Some(0)	Some(1)	
+0xe68f70	Winged Greathorn	Some(19)	Some(0)	Some(1)	
+0x122d520	Winged Scythe	Some(31)	Some(0)	Some(1)	
+0x1e0cdf0	Wolf Crest Shield	Some(67)	Some(2)	Some(0)	
+0x1ecb4d0	Wooden Greatshield	Some(69)	Some(2)	Some(0)	
+0x7ad550	Zamor Curved Sword	Some(11)	Some(0)	Some(1)	
+0x3da540	Zweihander	Some(7)	Some(2)	Some(0)	
+3560000	Leontiel's Greatsword	Some(5)	Some(0)	Some(1)	
+8530000	Hefty Scimitar	Some(11)	Some(2)	Some(0)	
+13510000	Golden Order Flail	Some(24)	Some(0)	Some(1)	
+31540000	Silver Grooved Shield	Some(67)	Some(2)	Some(0)	
+62520000	Ritual Thrusting Shield	Some(90)	Some(2)	Some(0)	
+64530000	Reverse-Bladed Sword	Some(92)	Some(2)	Some(0)	
+66530000	Reed Great Katana	Some(94)	Some(2)	Some(0)	
+67530000	Idus Sword	Some(93)	Some(2)	Some(0)	

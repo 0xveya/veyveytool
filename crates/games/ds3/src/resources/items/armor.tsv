@@ -1,0 +1,367 @@
+id	name:str	dlc
+0x14c4b7e8	Alva Armor	
+0x14c4bbd0	Alva Gauntlets	
+0x14c4b400	Alva Helm	
+0x14c4bfb8	Alva Leggings	
+0x15d76068	Antiquated Dress	2
+0x15d76450	Antiquated Gloves	2
+0x11b2e408	Antiquated Plain Garb	2
+0x15d76838	Antiquated Skirt	2
+0x13ef1868	Archdeacon Holy Garb	
+0x13ef2038	Archdeacon Skirt	
+0x13ef1480	Archdeacon White Crown	
+0x129f6300	Aristocrat's Mask	
+0x15b8dbe8	Armor of Thorns	
+0x152f87a8	Armor of the Sun	
+0x11607e48	Assassin Armor	
+0x115efb90	Assassin Gloves	
+0x11607a60	Assassin Hood	
+0x115eff78	Assassin Trousers	
+0x11a39de0	Billed Mask	
+0x11a3a1c8	Black Dress	
+0x11a3a5b0	Black Gauntlets	
+0x115ef7a8	Black Hand Armor	
+0x115ef3c0	Black Hand Hat	
+0x155d4e68	Black Iron Armor	
+0x155d5250	Black Iron Gauntlets	
+0x155d4a80	Black Iron Helm	
+0x155d5638	Black Iron Leggings	
+0x1337fd68	Black Knight Armor	
+0x13380150	Black Knight Gauntlets	
+0x1337f980	Black Knight Helm	
+0x13380538	Black Knight Leggings	
+0x14a63368	Black Leather Armor	
+0x14a63b38	Black Leather Boots	
+0x14a63750	Black Leather Gloves	
+0x11a3a998	Black Leggings	
+0x14eadd88	Black Witch Garb	2
+0x14ead9a0	Black Witch Hat	2
+0x14eae558	Black Witch Trousers	2
+0x14fa1be0	Black Witch Veil	2
+0x14eae170	Black Witch Wrappings	2
+0x15095e20	Blindfold Mask	2
+0x1501c0e8	Brass Armor	
+0x1501c4d0	Brass Gauntlets	
+0x1501bd00	Brass Helm	
+0x1501c8b8	Brass Leggings	
+0x14800dc8	Brigand Armor	
+0x148011b0	Brigand Gauntlets	
+0x148009e0	Brigand Hood	
+0x14801598	Brigand Trousers	
+0x14692a68	Catarina Armor	
+0x14692e50	Catarina Gauntlets	
+0x14692680	Catarina Helm	
+0x14693238	Catarina Leggings	
+0x13029588	Cathedral Knight Armor	
+0x13029970	Cathedral Knight Gauntlets	
+0x130291a0	Cathedral Knight Helm	
+0x13029d58	Cathedral Knight Leggings	
+0x142c2168	Chain Armor	
+0x142c1d80	Chain Helm	
+0x142c2938	Chain Leggings	
+0x11cb4e08	Clandestine Coat	
+0x11d909a8	Cleric Blue Robe	
+0x11d90d90	Cleric Gloves	
+0x11d905c0	Cleric Hat	
+0x11d91178	Cleric Trousers	
+0x149e9a18	Conjurator Boots	
+0x149e8e60	Conjurator Hood	
+0x149e9630	Conjurator Manchettes	
+0x149e9248	Conjurator Robe	
+0x11945f88	Cornyx's Garb	
+0x11946758	Cornyx's Skirt	
+0x11946370	Cornyx's Wrap	
+0x11ba8910	Court Sorcerer Gloves	
+0x11ba8140	Court Sorcerer Hood	
+0x11ba8528	Court Sorcerer Robe	
+0x11ba8cf8	Court Sorcerer Trousers	
+0x14b571c0	Creighton's Steel Mask	
+0x15d75c80	Crown of Dusk	
+0x13c151a8	Dancer's Armor	
+0x13c14dc0	Dancer's Crown	
+0x13c15590	Dancer's Gauntlets	
+0x13c15978	Dancer's Leggings	
+0x133f9e88	Dark Armor	
+0x133fa270	Dark Gauntlets	
+0x133fa658	Dark Leggings	
+0x133f9aa0	Dark Mask	
+0x13f6b988	Deacon Robe	
+0x13f6c158	Deacon Skirt	
+0x14db9b48	Desert Pyromancer Garb	2
+0x14db9f30	Desert Pyromancer Gloves	2
+0x14db9760	Desert Pyromancer Hood	2
+0x14dba318	Desert Pyromancer Skirt	2
+0x12625de8	Deserter Armor	
+0x126265b8	Deserter Trousers	
+0x100f4a10	Dragon Arms	
+0x100f4628	Dragon Body	
+0x100f4240	Dragon Head	
+0x100f4df8	Dragon Legs	
+0x1365c428	Dragonscale Armor	
+0x1365cbf8	Dragonscale Waistcloth	
+0x158b1528	Dragonslayer Armor	
+0x158b1910	Dragonslayer Gauntlets	
+0x158b1140	Dragonslayer Helm	
+0x158b1cf8	Dragonslayer Leggings	
+0x153ec9e8	Drakeblood Armor	
+0x153ecdd0	Drakeblood Gauntlets	
+0x153ec600	Drakeblood Helm	
+0x153ed1b8	Drakeblood Leggings	
+0x154e0c28	Drang Armor	
+0x154e1010	Drang Gauntlets	
+0x154e13f8	Drang Shoes	
+0x14e33c68	Eastern Armor	
+0x14e34050	Eastern Gauntlets	
+0x14e33880	Eastern Helm	
+0x14e34438	Eastern Leggings	
+0x144aa5e8	Elite Knight Armor	
+0x144aa9d0	Elite Knight Gauntlets	
+0x144aa200	Elite Knight Helm	
+0x144aadb8	Elite Knight Leggings	
+0x14f27ea8	Embraced Armor of Favor	
+0x12dc73d0	Evangelist Gloves	
+0x12dc6c00	Evangelist Hat	
+0x12dc6fe8	Evangelist Robe	
+0x12dc77b8	Evangelist Trousers	
+0x119c00a8	Executioner Armor	
+0x119c0490	Executioner Gauntlets	
+0x119bfcc0	Executioner Helm	
+0x119c0878	Executioner Leggings	
+0x13473fa8	Exile Armor	
+0x13474390	Exile Gauntlets	
+0x13474778	Exile Leggings	
+0x13473bc0	Exile Mask	
+0x1121eea8	Fallen Knight Armor	
+0x1121f290	Fallen Knight Gauntlets	
+0x1121eac0	Fallen Knight Helm	
+0x1121f678	Fallen Knight Trousers	
+0x1459e828	Faraam Armor	
+0x1459eff8	Faraam Boots	
+0x1459ec10	Faraam Gauntlets	
+0x1459e440	Faraam Helm	
+0x140da0d0	Fire Keeper Gloves	
+0x140d9ce8	Fire Keeper Robe	
+0x140da4b8	Fire Keeper Skirt	
+0x13938ae8	Fire Witch Armor	
+0x13938ed0	Fire Witch Gauntlets	
+0x13938700	Fire Witch Helm	
+0x139392b8	Fire Witch Leggings	
+0x11407328	Firelink Armor	
+0x11407710	Firelink Gauntlets	
+0x11406f40	Firelink Helm	
+0x11407af8	Firelink Leggings	
+0x137ca788	Follower Armor	1
+0x137caf58	Follower Boots	1
+0x137cab70	Follower Gloves	1
+0x137ca3a0	Follower Helm	1
+0x14f28290	Gauntlets of Favor	
+0x15b8dfd0	Gauntlets of Thorns	
+0x1365c810	Golden Bracelets	
+0x1365c040	Golden Crown	
+0x12bde780	Grave Warden Hood	
+0x12bdeb68	Grave Warden Robe	
+0x12bdf338	Grave Warden Skirt	
+0x12bdef50	Grave Warden Wrap	
+0x13d093e8	Gundyr's Armor	
+0x13d097d0	Gundyr's Gauntlets	
+0x13d09000	Gundyr's Helm	
+0x13d09bb8	Gundyr's Leggings	
+0x13d83508	Harald Legion Armor	2
+0x13d838f0	Harald Legion Gauntlets	2
+0x13d83cd8	Harald Legion Leggings	2
+0x1470cb88	Hard Leather Armor	
+0x1470d358	Hard Leather Boots	
+0x1470cf70	Hard Leather Gauntlets	
+0x14786ca8	Havel's Armor	
+0x14787090	Havel's Gauntlets	
+0x147868c0	Havel's Helm	
+0x14787478	Havel's Leggings	
+0x14f27ac0	Helm of Favor	
+0x15b8d800	Helm of Thorns	
+0x114fb568	Herald Armor	
+0x114fb950	Herald Gloves	
+0x114fb180	Herald Helm	
+0x114fbd38	Herald Trousers	
+0x13aa6a60	Hood of Prayer	
+0x152f8b90	Iron Bracelets	
+0x1405fbc8	Iron Dragonslayer Armor	2
+0x1405ffb0	Iron Dragonslayer Gauntlets	2
+0x1405f7e0	Iron Dragonslayer Helm	2
+0x14060398	Iron Dragonslayer Leggings	2
+0x152f83c0	Iron Helm	
+0x152f8f78	Iron Leggings	
+0x129f6ad0	Jailer Gloves	
+0x129f66e8	Jailer Robe	
+0x129f6eb8	Jailer Trousers	
+0x15e6a2a8	Karla's Coat	
+0x15e6a690	Karla's Gloves	
+0x15e69ec0	Karla's Pointed Hat	
+0x15e6aa78	Karla's Trousers	
+0x11298fc8	Knight Armor	
+0x112993b0	Knight Gauntlets	
+0x11298be0	Knight Helm	
+0x11299798	Knight Leggings	
+0x11e84be8	Lapp's Armor	2
+0x11e84fd0	Lapp's Gauntlets	2
+0x11e84800	Lapp's Helm	2
+0x11e853b8	Lapp's Leggings	2
+0x1487aee8	Leather Armor	
+0x1487b6b8	Leather Boots	
+0x142c2550	Leather Gauntlets	
+0x1487b2d0	Leather Gloves	
+0x14f28678	Leggings of Favor	
+0x15b8e3b8	Leggings of Thorns	
+0x117d7c28	Leonhard's Garb	
+0x117d8010	Leonhard's Gauntlets	
+0x117d83f8	Leonhard's Trousers	
+0x148f57d8	Loincloth	
+0x11b2ebd8	Loincloth	
+0x13a2cd28	Lorian's Armor	
+0x13a2d110	Lorian's Gauntlets	
+0x13a2c940	Lorian's Helm	
+0x13a2d4f8	Lorian's Leggings	
+0x131978e8	Lothric Knight Armor	
+0x13197cd0	Lothric Knight Gauntlets	
+0x13197500	Lothric Knight Helm	
+0x131980b8	Lothric Knight Leggings	
+0x15204180	Lucatiel's Mask	
+0x14bd1ab0	Maiden Gloves	
+0x14bd12e0	Maiden Hood	
+0x14bd16c8	Maiden Robe	
+0x14bd1e98	Maiden Skirt	
+0x148f5008	Master's Attire	
+0x148f53f0	Master's Gloves	
+0x139b2c08	Millwood Knight Armor	1
+0x139b2ff0	Millwood Knight Gauntlets	1
+0x139b2820	Millwood Knight Helm	1
+0x139b33d8	Millwood Knight Leggings	1
+0x14b57990	Mirrah Chain Gloves	
+0x14b57d78	Mirrah Chain Leggings	
+0x14b575a8	Mirrah Chain Mail	
+0x15204950	Mirrah Gloves	
+0x15204d38	Mirrah Trousers	
+0x15204568	Mirrah Vest	
+0x1175db08	Morne's Armor	
+0x1175def0	Morne's Gauntlets	
+0x1175d720	Morne's Helm	
+0x1175e2d8	Morne's Leggings	
+0x143b63a8	Nameless Knight Armor	
+0x143b6790	Nameless Knight Gauntlets	
+0x143b5fc0	Nameless Knight Helm	
+0x143b6b78	Nameless Knight Leggings	
+0x116e39e8	Northern Armor	
+0x116e3dd0	Northern Gloves	
+0x116e3600	Northern Helm	
+0x116e41b8	Northern Trousers	
+0x11945ba0	Old Sage's Blindfold	
+0x1496f8f8	Old Sorcerer Boots	
+0x1496f128	Old Sorcerer Coat	
+0x1496f510	Old Sorcerer Gauntlets	
+0x1496ed40	Old Sorcerer Hat	
+0x135e2308	Ordained Dress	1
+0x135e1f20	Ordained Hood	1
+0x135e2ad8	Ordained Trousers	1
+0x1328bb28	Outrider Knight Armor	
+0x1328bf10	Outrider Knight Gauntlets	
+0x1328b740	Outrider Knight Helm	
+0x1328c2f8	Outrider Knight Leggings	
+0x156c9490	Painting Guardian Gloves	
+0x156c90a8	Painting Guardian Gown	
+0x156c8cc0	Painting Guardian Hood	
+0x156c9878	Painting Guardian Waistcloth	
+0x11852130	Pale Shade Gloves	
+0x11851d48	Pale Shade Robe	
+0x11852518	Pale Shade Trousers	
+0x1487ab00	Pharis's Hat	
+0x135681e8	Pontiff Knight Armor	
+0x13567e00	Pontiff Knight Crown	
+0x135685d0	Pontiff Knight Gauntlets	
+0x135689b8	Pontiff Knight Leggings	
+0x11ab3f00	Pyromancer Crown	
+0x11ab42e8	Pyromancer Garb	
+0x11ab4ab8	Pyromancer Trousers	
+0x11ab46d0	Pyromancer Wrap	
+0x148f4c20	Ragged Mask	
+0x13c8f2c8	Ringed Knight Armor	2
+0x13c8f6b0	Ringed Knight Gauntlets	2
+0x13c8eee0	Ringed Knight Hood	2
+0x13c8fa98	Ringed Knight Leggings	2
+0x13aa6e48	Robe of Prayer	
+0x14cc5908	Ruin Sentinel Armor	2
+0x14cc5cf0	Ruin Sentinel Gauntlets	2
+0x14cc5520	Ruin Sentinel Helm	2
+0x14cc60d8	Ruin Sentinel Leggings	2
+0x129020c0	Sage's Big Hat	
+0x12e41108	Scholar's Robe	
+0x12e40d20	Scholar's Shed Skin	
+0x11481448	Sellsword Armor	
+0x11481830	Sellsword Gauntlet	
+0x11481060	Sellsword Helm	
+0x11481c18	Sellsword Trousers	
+0x14d3fa28	Shadow Garb	
+0x14d3fe10	Shadow Gauntlets	
+0x14d401f8	Shadow Leggings	
+0x14d3f640	Shadow Mask	
+0x11c22648	Shira's Armor	2
+0x11c22260	Shira's Crown	2
+0x11c22a30	Shira's Gloves	2
+0x11c22e18	Shira's Trousers	2
+0x15110328	Silver Knight Armor	
+0x15110710	Silver Knight Gauntlets	
+0x1510ff40	Silver Knight Helm	
+0x15110af8	Silver Knight Leggings	
+0x117d7840	Silver Mask	
+0x13aa7618	Skirt of Prayer	
+0x134ee0c8	Slave Knight Armor	1
+0x134ee4b0	Slave Knight Gauntlets	1
+0x134edce0	Slave Knight Hood	1
+0x134ee898	Slave Knight Leggings	1
+0x159a5768	Smough's Armor	
+0x159a5b50	Smough's Gauntlets	
+0x159a5380	Smough's Helm	
+0x159a5f38	Smough's Leggings	
+0x11851960	Sneering Mask	
+0x11c9cb50	Sorcerer Gloves	
+0x11c9c380	Sorcerer Hood	
+0x11c9c768	Sorcerer Robe	
+0x11c9cf38	Sorcerer Trousers	
+0x1470c7a0	Standard Helm	
+0x12625a00	Steel Soldier Helm	
+0x11575688	Sunless Armor	
+0x11575a70	Sunless Gauntlets	
+0x11575e58	Sunless Leggings	
+0x115752a0	Sunless Veil	
+0x118cbe68	Sunset Armor	
+0x118cc250	Sunset Gauntlets	
+0x118cba80	Sunset Helm	
+0x118cc638	Sunset Leggings	
+0x14add0a0	Symbol of Avarice	
+0x12656740	Thief Mask	
+0x12d4cae0	Thrall Hood	
+0x13750668	Undead Legion Armor	
+0x13750a50	Undead Legion Gauntlet	
+0x13750280	Undead Legion Helm	
+0x13750e38	Undead Legion Leggings	
+0x113130e8	Vilhelm's Armor	1
+0x113134d0	Vilhelm's Gauntlets	1
+0x11312d00	Vilhelm's Helm	1
+0x113138b8	Vilhelm's Leggings	1
+0x11b2e7f0	Violet Wrappings	
+0x14153a20	White Preacher Head	2
+0x12ebb228	Winged Knight Armor	
+0x12ebb610	Winged Knight Gauntlets	
+0x12ebae40	Winged Knight Helm	
+0x12ebb9f8	Winged Knight Leggings	
+0x157bd2e8	Wolf Knight Armor	
+0x157bd6d0	Wolf Knight Gauntlets	
+0x157bcf00	Wolf Knight Helm	
+0x157bdab8	Wolf Knight Leggings	
+0x136d6160	Wolnir's Crown	
+0x12cd2da8	Worker Garb	
+0x12cd3190	Worker Gloves	
+0x12cd29c0	Worker Hat	
+0x12cd3578	Worker Trousers	
+0x116694e0	Xanthous Crown	
+0x11669cb0	Xanthous Gloves	
+0x116698c8	Xanthous Overcoat	
+0x1166a098	Xanthous Trousers	

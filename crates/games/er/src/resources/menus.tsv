@@ -1,0 +1,13 @@
+name:str	command_id	params	handle	dlc
+Blacksmith	24	&[0]	None	false
+Level Up	31	&[]	None	false
+Allot Flasks	105	&[]	None	false
+Memorize Spells	28	&[-1, -1]	None	false
+Ashes of War	48	&[]	None	false
+Great Runes	137	&[]	None	false
+Wondrous Physick Mix	130	&[]	None	false
+Sell Item	46	&[-1, -1]	Some(|| player::player().and_then(|mut chr| chr.handle()))	false
+Sort Chest	30	&[]	None	false
+Rebirth	113	&[]	None	false
+Alter Garments	142	&[11000, 111399]	None	false
+Cosmetics	81	&[0]	None	false

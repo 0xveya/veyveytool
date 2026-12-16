@@ -1,0 +1,44 @@
+name:str	command_id	params	handle	dlc
+Blackguard Big Boggart	22	&[100150, 100174]	None	false
+Borther Corhyn	22	&[100350, 100399]	None	false
+D, Hunter of the Dead	22	&[100125, 100149]	None	false
+Dragon Communion (Bayle)	135	&[102350, 102351]	None	true
+Dragon Communion (Caelid)	135	&[101950, 101974]	None	false
+Dragon Communion (Limgrave)	135	&[101975, 101999]	None	false
+Enia (Equipment)	148	&[101500, 101574]	None	false
+Enia (Remembrances)	111	&[101898, 101949]	None	false
+Gatekeeper Gostoc	22	&[100000, 100024]	None	false
+Gowry (Incantations)	22	&[100185, 100199]	None	false
+Gowry (Sorceries)	22	&[100175, 100184]	None	false
+Hermit Merchant (Leyndell)	22	&[100725, 100749]	None	false
+Imprisoned Merchant (Mohgwyn)	22	&[100975, 100999]	None	false
+Isolated Merchant (Dragonbarrow)	22	&[100875, 100899]	None	false
+Isolated Mechant (Liurnia)	22	&[100625, 100649]	None	false
+Knight Bernahl	22	&[100075, 100099]	None	false
+Merchant Kale	22	&[100500, 100524]	None	false
+Merchant (Academy of Raya Lucaria)	22	&[100675, 100699]	None	false
+Merchant (Ainsel)	22	&[100950, 100974]	None	false
+Merchant (Altus Plateau)	22	&[100750, 100774]	None	false
+Merchant (Caelid Highway North)	22	&[100800, 100824]	None	false
+Merchant (Coastal Cave)	22	&[100575, 100599]	None	false
+Merchant (East Limgrave)	22	&[100550, 100574]	None	false
+Merchant (East Weeping Peninsula)	22	&[100600, 100624]	None	false
+Merchant (Mountaintops)	22	&[100900, 100924]	None	false
+Merchant (Mt. Gelmir)	22	&[100775, 100799]	None	false
+Merchant (North Limgrave)	22	&[100525, 100549]	None	false
+Merchant (North Liurnia)	22	&[100700, 100724]	None	false
+Merchant (Siofra)	22	&[100925, 100949]	None	false
+Merchant (South Caelid)	22	&[100825, 100849]	None	false
+Merchant (Weeping Peninsula)	22	&[100650, 100674]	None	false
+Miriel (Incantations)	22	&[100425, 100474]	None	false
+Miriel (Sorceries)	22	&[100400, 100424]	None	false
+Moore	22	&[102250, 102289]	None	true
+Patches	22	&[100100, 100124]	None	false
+Pidia, Carian Servant	22	&[100325, 100349]	None	false
+Seluvis (Puppets)	144	&[100300, 100324]	None	false
+Seluvis (Sorceries)	22	&[100275, 100299]	None	false
+Sorcerer Rogier	22	&[100200, 100224]	None	false
+Sorceress Sellen	22	&[100050, 100074]	None	false
+Thiollier	22	&[102270, 102289]	None	true
+Twin Maiden Husks	22	&[101800, 101899]	None	false
+War Counselor Iji	22	&[100225, 100249]	None	false

@@ -1,0 +1,20 @@
+name:str	id	stack_size	dlc
+Dark Arrow	0x61d3c		
+Feather Arrow	0x61c10		
+Fire Arrow	0x61ae4		
+Large Arrow	0x61bac		
+Moonlight Arrow	0x61c74		
+Poison Arrow	0x61b48		
+Standard Arrow	0x61a80		
+Wood Arrow	0x61cd8		
+Dragonslayer Greatarrow	0x62250	50	
+Dragonslayer Lightning Arrow	0x62318	50	
+Millwood Greatarrow	0x623e0	30	1
+Onislayer Greatarrow	0x6237c	30	
+Exploding Bolt	0x62c78	30	
+Heavy Bolt	0x62a84		
+Lightning Bolt	0x62bb0		
+Sniper Bolt	0x62ae8		
+Splintering Bolt	0x62c14	60	
+Standard Bolt	0x62a20		
+Wood Bolt	0x62b4c		
