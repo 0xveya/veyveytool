@@ -163,12 +163,16 @@ fn worker_cave(game: Game) -> Result<(u64, u64, usize)> {
     })
 }
 
-/// Have gubtool load its worker with a harmless call that goes through it.
+/// Have gubtool start its worker in the game.
 fn wake_worker(game: Game) {
-    if game == Game::DarkSouls1 {
+    let _ = match game {
         // A plain event flag read runs a thunk on the worker.
-        let _ = gubtool_bindings::darksouls1::event::get_event(16);
-    }
+        Game::DarkSouls1 => gubtool_bindings::darksouls1::event::get_event(16).map(drop),
+        Game::EldenRing => gubtool_bindings::eldenring::worker_port().map(drop),
+        Game::DarkSouls3 => gubtool_bindings::darksouls3::worker_port().map(drop),
+        Game::DarkSouls2 => gubtool_bindings::darksouls2::worker_port().map(drop),
+        Game::Bloodborne => Ok(()),
+    };
 }
 
 /// Load a DLL into the attached game through gubtool's worker.

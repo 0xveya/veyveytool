@@ -10,12 +10,12 @@ use veyveytool_overlay_host::overlay::{
 use veyveytool_overlay_host::{GameMemory, connect, wait_rendering};
 
 /// Where the game keeps its live camera, when known: Elden Ring's
-/// `CSCameraImp` (`ptr(base + 0x3D699E8)`) → current `CSPersCam` at +0x08,
+/// `CSCameraImp` → current `CSPersCam` at +0x08,
 /// rows R/U/F/C at +0x10 and the vertical FoV in radians at +0x50 (1.16+).
 fn camera(game: Game) -> Option<RemoteCamera> {
     match game {
         Game::EldenRing => Some(RemoteCamera {
-            base: gubtool_bindings::attached::module_base() + 0x3D6_99E8,
+            base: gubtool_bindings::eldenring::camera::manager_pointer().ok()?,
             offsets: [0x08, 0, 0, 0],
             offset_count: 2,
             matrix_offset: 0x10,
@@ -32,7 +32,7 @@ fn camera(game: Game) -> Option<RemoteCamera> {
 /// The player's position in the camera's space, when known.
 fn player(game: Game, fallback: Option<[f32; 3]>) -> Option<[f32; 3]> {
     match game {
-        Game::EldenRing => gubtool_bindings::eldenring::player::map_coords().ok(),
+        Game::EldenRing => gubtool_bindings::eldenring::player::physics_coords().ok(),
         _ => fallback,
     }
 }
