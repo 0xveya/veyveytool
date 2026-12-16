@@ -441,6 +441,16 @@ pub fn run(
     mock: bool,
     enemy: Option<String>,
 ) -> anyhow::Result<()> {
+    // Begin opening SQLite storage and loading user stores immediately on a
+    // dedicated thread so all database I/O finishes in parallel with GPUI
+    // platform and GPU/window initialization (ready before frame #0).
+    let (stored_tx, stored_rx) = std::sync::mpsc::sync_channel(1);
+    let _ = std::thread::Builder::new()
+        .name("veyveytool-startup".into())
+        .spawn(move || {
+            let _ = stored_tx.send(saver::load_stored());
+        });
+
     let mock = mock || std::env::var_os("VEYVEYTOOL_MOCK").is_some_and(|v| v != "0");
     let game = game.unwrap_or(Game::EldenRing);
     let (client, mut updates) = service::start(game)?;
@@ -464,6 +474,7 @@ pub fn run(
         .unwrap_or_default();
     let failure = std::rc::Rc::new(std::cell::RefCell::new(None));
     let report = failure.clone();
+    let stored_rx = std::sync::Arc::new(std::sync::Mutex::new(Some(stored_rx)));
     gpui::application().with_assets(Assets).run(move |cx| {
         gpui::init(cx);
         Theme::change(ThemeMode::Dark, None, cx);
@@ -508,15 +519,19 @@ pub fn run(
                     let _ = updates::launch_path();
                     let focus = cx.focus_handle();
                     window.focus(&focus, cx);
-                    // Open data.sqlite (migrating and importing old files the
-                    // first time) and load what's stored in it, off the UI
-                    // thread. The window shows its content once this lands.
+                    // Seed/load DB-backed readable names in the background (the
+                    // bundled Smithbox tables are already active immediately).
                     cx.spawn(async move |this, cx| {
                         let result = cx
                             .background_executor()
-                            .spawn(async move { saver::load_stored() })
+                            .spawn(async move { saver::load_names_background() })
                             .await;
-                        let _ = this.update(cx, |this, cx| this.storage_opened(result, cx));
+                        let _ = this.update(cx, |this, cx| {
+                            if let Err(error) = result {
+                                this.set_status(format!("Readable names: {error:#}"), true);
+                            }
+                            cx.notify();
+                        });
                     })
                     .detach();
                     // A quick look for updates once the window is up (head only;
@@ -628,6 +643,42 @@ pub fn run(
                         desktop.mock = Some(state);
                         desktop.status =
                             "Mock mode: simulated attachment, no game memory is touched".into();
+                    }
+                    // Consume the pre-warmed storage load immediately if it
+                    // finished during GPU/window init (zero blank frames);
+                    // otherwise await it off the UI thread.
+                    if let Some(rx) = stored_rx
+                        .lock()
+                        .unwrap_or_else(|e| e.into_inner())
+                        .take()
+                    {
+                        match rx.try_recv() {
+                            Ok(result) => desktop.storage_opened(result, cx),
+                            Err(std::sync::mpsc::TryRecvError::Empty) => {
+                                cx.spawn(async move |this, cx| {
+                                    let result = cx
+                                        .background_executor()
+                                        .spawn(async move {
+                                            rx.recv().unwrap_or_else(|_| saver::load_stored())
+                                        })
+                                        .await;
+                                    let _ =
+                                        this.update(cx, |this, cx| this.storage_opened(result, cx));
+                                })
+                                .detach();
+                            }
+                            Err(std::sync::mpsc::TryRecvError::Disconnected) => {
+                                cx.spawn(async move |this, cx| {
+                                    let result = cx
+                                        .background_executor()
+                                        .spawn(async move { saver::load_stored() })
+                                        .await;
+                                    let _ =
+                                        this.update(cx, |this, cx| this.storage_opened(result, cx));
+                                })
+                                .detach();
+                            }
+                        }
                     }
                     desktop
                 })

@@ -35,38 +35,64 @@ pub(super) struct Stored {
 }
 
 /// Open storage (migrating and importing the first time) and load every
-/// store. Blocks; run it on the background executor.
+/// store. Blocks; run it on a background thread at startup so it overlaps with
+/// window and GPU initialization.
+///
+/// Readable-name seeding/loading runs separately via [`load_names_background`]
+/// because `veyveytool-names` already serves the bundled tables instantaneously
+/// before database overrides are installed.
 pub(super) fn load_stored() -> anyhow::Result<Stored> {
-    let storage = veyveytool_storage::global()?;
-    let mut warnings = storage.warnings().to_vec();
-    if let Err(error) = load_names(storage) {
-        warnings.push(format!("Readable names: {error:#}"));
-    }
-    // Session state is disposable: a problem resets it, it never blocks.
-    let session = veyveytool_storage::session();
-    if let Ok(session) = &session {
-        warnings.extend(session.warnings().iter().cloned());
-    }
-    let windows = match &session {
-        Ok(session) => session
-            .load("detached-panes")
-            .map(Option::unwrap_or_default),
-        Err(error) => Err(anyhow::anyhow!("{error:#}")),
-    };
-    let cameras = session
-        .ok()
-        .and_then(|s| s.load("canvas-cameras").ok().flatten())
-        .unwrap_or_default();
-    Ok(Stored {
-        warnings,
-        windows,
-        cameras,
-        acts: veyveytool_core::acts::ActBook::load(),
-        custom: veyveytool_core::custom::load(),
-        presets: veyveytool_core::presets::Presets::load(),
-        layouts: veyveytool_core::workspace::SavedLayouts::load(),
-        instances: veyveytool_core::maps::instances::Instances::load(),
+    std::thread::scope(|scope| {
+        // Open session.sqlite in parallel with data.sqlite.
+        let session_job = scope.spawn(|| {
+            let mut session_warnings = Vec::new();
+            let session = veyveytool_storage::session();
+            if let Ok(session) = &session {
+                session_warnings.extend(session.warnings().iter().cloned());
+            }
+            let windows = match &session {
+                Ok(session) => session
+                    .load("detached-panes")
+                    .map(Option::unwrap_or_default),
+                Err(error) => Err(anyhow::anyhow!("{error:#}")),
+            };
+            let cameras = session
+                .ok()
+                .and_then(|s| s.load("canvas-cameras").ok().flatten())
+                .unwrap_or_default();
+            (session_warnings, windows, cameras)
+        });
+
+        let storage = veyveytool_storage::global()?;
+        let mut warnings = storage.warnings().to_vec();
+        let acts = veyveytool_core::acts::ActBook::load();
+        let custom = veyveytool_core::custom::load();
+        let presets = veyveytool_core::presets::Presets::load();
+        let layouts = veyveytool_core::workspace::SavedLayouts::load();
+        let instances = veyveytool_core::maps::instances::Instances::load();
+
+        let (session_warnings, windows, cameras) = session_job
+            .join()
+            .unwrap_or_else(|_| (Vec::new(), Ok(Default::default()), Default::default()));
+        warnings.extend(session_warnings);
+
+        Ok(Stored {
+            warnings,
+            windows,
+            cameras,
+            acts,
+            custom,
+            presets,
+            layouts,
+            instances,
+        })
     })
+}
+
+/// Seed and load database-backed readable names off the startup critical path.
+pub(super) fn load_names_background() -> anyhow::Result<()> {
+    let storage = veyveytool_storage::global()?;
+    load_names(storage)
 }
 
 /// Copy the bundled readable-name tables into the database when they changed,
@@ -413,7 +439,12 @@ impl Desktop {
         for feature in &mut self.workspace.features {
             feature.load_layout(&self.layouts);
         }
-        self.restore_windows(windows, cx);
+        // Defer secondary detached windows so opening them never re-enters the
+        // main window's `open_window` callback and never delays frame #0.
+        cx.spawn(async move |this, cx| {
+            let _ = this.update(cx, |this, cx| this.restore_windows(windows, cx));
+        })
+        .detach();
         if !problems.is_empty() {
             self.set_status(problems.join("; "), true);
         }

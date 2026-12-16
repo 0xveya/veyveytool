@@ -16,6 +16,9 @@ since your build.
   and Frame All (`Home`) / Frame Selected (`F`) viewport buttons.
 
 ### Changed
+- **Faster app startup**: user data and session storage now open in parallel
+  while the window initializes, and readable-name table seeding runs in the
+  background so the app opens straight onto the workspace without a blank wait.
 - **Faster Lua AI decompilation**: Lua 5.0 bytecode decoding, control-flow
   scanning, and attack extraction now use AVX-512 SIMD on CPUs that support it
   (with AVX2 fallback) alongside a more compact instruction representation.
