@@ -109,9 +109,19 @@ pub fn unsupported(provenance: &Provenance) -> Option<String> {
 }
 
 fn git(dir: Option<&Path>, args: &[&str]) -> Result<String> {
+    git_with_cwd(dir, None, args)
+}
+
+fn git_with_cwd(dir: Option<&Path>, cwd: Option<&Path>, args: &[&str]) -> Result<String> {
     let mut command = quiet_command("git");
     if let Some(dir) = dir {
+        // The update clone is managed by veyveytool; avoid Windows "dubious
+        // ownership" failures when a user switches between elevated and normal runs.
+        command.args(["-c", "safe.directory=*"]);
         command.arg("-C").arg(dir);
+    }
+    if let Some(cwd) = cwd {
+        command.current_dir(cwd);
     }
     // Never block on a password prompt: fail with git's message instead.
     command.args(args).stdin(Stdio::null());
@@ -181,12 +191,36 @@ pub fn explain(stderr: &str) -> Option<&'static str> {
     } else if s.contains("access is denied") || s.contains("os error 5)") {
         "Windows denied access to a file. If veyveytool is installed in a protected folder \
          (Program Files), move it to a folder you own, or check your antivirus, then update again"
+    } else if s.contains("dubious ownership") {
+        "Git refused the update folder because it is owned by another Windows account (for \
+         example, an earlier run as Administrator). Delete the update folder or set \
+         VEYVEYTOOL_UPDATE_DIR to a writable folder, then update again"
     } else if s.contains("no default toolchain") || s.contains("rustup could not choose a version")
     {
         "rustup has no default Rust toolchain. Run `rustup default stable`, then update again"
     } else {
         return None;
     })
+}
+
+/// True when `stderr` indicates a remote/network/auth failure that recloning
+/// locally will never fix. Local permission/corruption errors return `false` so
+/// `sync_clone` can recover by recreating the cache clone.
+fn is_remote_error(stderr: &str) -> bool {
+    let s = stderr.to_ascii_lowercase();
+    s.contains("permission denied (publickey)")
+        || s.contains("host key verification failed")
+        || s.contains("repository not found")
+        || s.contains("could not read from remote repository")
+        || s.contains("could not resolve host")
+        || s.contains("network is unreachable")
+        || s.contains("connection timed out")
+        || s.contains("operation timed out")
+        || s.contains("connection refused")
+        || s.contains("terminal prompts disabled")
+        || s.contains("could not read username")
+        || s.contains("agent refused operation")
+        || s.contains("sign_and_send_pubkey")
 }
 
 /// How to get Rust on this platform, for "cargo not found".
@@ -272,37 +306,190 @@ pub fn remote_head(remote: &str, branch: &str) -> Result<String> {
     Ok(commit.to_owned())
 }
 
+/// Remove a directory tree even when Windows marks files inside it read-only
+/// (Git marks `.git/objects/pack/*.pack` and `*.idx` read-only on Windows,
+/// which makes `std::fs::remove_dir_all` fail with `Access is denied`).
+fn remove_dir_force(dir: &Path) -> std::io::Result<()> {
+    if !dir.exists() {
+        return Ok(());
+    }
+    clear_readonly_recursive(dir);
+    retry_io(|| std::fs::remove_dir_all(dir))
+}
+
+fn clear_readonly_recursive(path: &Path) {
+    if let Ok(meta) = std::fs::symlink_metadata(path) {
+        let mut perms = meta.permissions();
+        if perms.readonly() {
+            #[cfg(unix)]
+            {
+                use std::os::unix::fs::PermissionsExt;
+                perms.set_mode(perms.mode() | 0o200);
+            }
+            #[cfg(not(unix))]
+            {
+                #[allow(clippy::permissions_set_readonly_false)]
+                perms.set_readonly(false);
+            }
+            let _ = std::fs::set_permissions(path, perms);
+        }
+        if meta.file_type().is_dir()
+            && let Ok(entries) = std::fs::read_dir(path)
+        {
+            for entry in entries.flatten() {
+                clear_readonly_recursive(&entry.path());
+            }
+        }
+    }
+}
+
+/// Verify `dir` exists (creating it if needed) and that the current user can
+/// actually create, write, and delete files inside it.
+fn ensure_writable_dir(dir: &Path) -> Result<()> {
+    std::fs::create_dir_all(dir)
+        .with_context(|| format!("Create folder {}", dir.display()))?;
+    probe_dir_writable(dir)
+}
+
+/// Verify the current process can create and delete a file inside `dir`.
+fn probe_dir_writable(dir: &Path) -> Result<()> {
+    let probe = dir.join(format!(".vt-write-probe-{}", std::process::id()));
+    let _ = std::fs::remove_file(&probe);
+    std::fs::write(&probe, b"ok")
+        .with_context(|| format!("Folder is not writable: {}", dir.display()))?;
+    let _ = std::fs::remove_file(&probe);
+    Ok(())
+}
+
+/// Candidate locations for the update source clone, preferred first.
+///
+/// On Windows, `data_local_dir()` (`%LOCALAPPDATA%`) is preferred over
+/// `data_dir()` (`%APPDATA%`, which may be roaming/redirected/protected), and
+/// falls back through cache/data/temp directories if an earlier location isn't
+/// writable by the current user.
+fn cache_dir_candidates() -> Vec<PathBuf> {
+    let mut candidates = Vec::new();
+    if let Some(custom) = std::env::var_os("VEYVEYTOOL_UPDATE_DIR")
+        && !custom.is_empty()
+    {
+        candidates.push(PathBuf::from(custom));
+    }
+    for base in [
+        dirs::data_local_dir(),
+        dirs::cache_dir(),
+        dirs::data_dir(),
+    ]
+    .into_iter()
+    .flatten()
+    {
+        candidates.push(base.join("veyveytool").join("update-source"));
+    }
+    candidates.push(std::env::temp_dir().join("veyveytool-update-source"));
+
+    // Keep only absolute, deduplicated paths so a restricted CWD (like
+    // `C:\Windows\System32`) can never receive a relative clone.
+    let mut unique = Vec::new();
+    for path in candidates {
+        let abs = if path.is_absolute() {
+            path
+        } else if let Ok(cwd) = std::env::current_dir() {
+            cwd.join(path)
+        } else {
+            continue;
+        };
+        if !unique.contains(&abs) {
+            unique.push(abs);
+        }
+    }
+    unique
+}
+
+/// Pick the first candidate whose parent is writable and whose clone folder is
+/// either absent, writable, removable, or replaceable by a writable sibling.
+fn choose_cache_dir_from(candidates: &[PathBuf]) -> Result<PathBuf> {
+    let mut errors = Vec::new();
+    for candidate in candidates {
+        let Some(parent) = candidate.parent() else {
+            continue;
+        };
+        if let Err(err) = ensure_writable_dir(parent) {
+            errors.push(format!("{}: {err:#}", candidate.display()));
+            continue;
+        }
+        if !candidate.exists() {
+            return Ok(candidate.clone());
+        }
+        let git_dir = candidate.join(".git");
+        let dir_writable = probe_dir_writable(candidate).is_ok()
+            && (!git_dir.exists() || probe_dir_writable(&git_dir).is_ok());
+        if dir_writable {
+            return Ok(candidate.clone());
+        }
+        // Existing clone is not writable (for example, created during an earlier
+        // Administrator run on Windows): try clearing it, or use a fresh sibling
+        // inside the writable parent.
+        if remove_dir_force(candidate).is_ok() {
+            return Ok(candidate.clone());
+        }
+        let sibling = parent.join(format!(
+            "{}-user",
+            candidate
+                .file_name()
+                .and_then(|n| n.to_str())
+                .unwrap_or("update-source")
+        ));
+        if !sibling.exists() || probe_dir_writable(&sibling).is_ok() {
+            return Ok(sibling);
+        }
+        errors.push(format!(
+            "{}: existing folder is not writable or removable",
+            candidate.display()
+        ));
+    }
+    bail!(
+        "Couldn't find a writable folder for the update checkout ({}). \
+         Set VEYVEYTOOL_UPDATE_DIR to a folder you own, then update again",
+        errors.join("; ")
+    )
+}
+
 /// The clone updates are checked against and built in.
 pub fn cache_dir() -> Result<PathBuf> {
-    Ok(dirs::data_dir()
-        .context("Find the data directory")?
-        .join("veyveytool")
-        .join("update-source"))
+    choose_cache_dir_from(&cache_dir_candidates())
 }
 
 /// Clones or fetches `remote` into `dir` and returns the fetched branch head.
 fn sync_clone(dir: &Path, remote: &str, branch: &str) -> Result<String> {
+    sync_clone_inner(dir, remote, branch, true)
+}
+
+fn sync_clone_inner(dir: &Path, remote: &str, branch: &str, allow_reclone: bool) -> Result<String> {
     if dir.join(".git").is_dir() {
         let updated = git(Some(dir), &["remote", "set-url", "--", "origin", remote])
             .and_then(|_| git(Some(dir), &["fetch", "--quiet", "origin", branch]));
         if let Err(error) = updated {
-            // Network and access problems are reported as they are; anything
-            // else means the update's own clone is damaged (an interrupted
-            // fetch, a half-deleted folder): clone it again once.
-            if explain(&format!("{error:#}")).is_some() {
+            let msg = format!("{error:#}");
+            // Network and remote-auth problems are reported as they are; any
+            // local corruption, read-only packfile, or permission snag gets
+            // recloned once into a clean folder.
+            if !allow_reclone || is_remote_error(&msg) {
                 return Err(error);
             }
-            std::fs::remove_dir_all(dir)
+            remove_dir_force(dir)
                 .with_context(|| format!("Remove the damaged update clone {}", dir.display()))?;
-            return sync_clone(dir, remote, branch);
+            return sync_clone_inner(dir, remote, branch, false);
         }
     } else {
-        if let Some(parent) = dir.parent() {
-            std::fs::create_dir_all(parent)?;
+        if dir.exists() {
+            remove_dir_force(dir)
+                .with_context(|| format!("Clean incomplete update folder {}", dir.display()))?;
         }
+        let parent = dir.parent().context("Update directory has no parent")?;
+        ensure_writable_dir(parent)?;
         let dir_text = dir.to_str().context("Update directory path is not UTF-8")?;
-        git(
+        git_with_cwd(
             None,
+            Some(parent),
             &[
                 "clone", "--quiet", "--branch", branch, "--", remote, dir_text,
             ],
@@ -442,8 +629,34 @@ pub enum Step {
 struct TempTarget(PathBuf);
 
 impl TempTarget {
-    fn new(commit: &str) -> Result<Self> {
-        let temp = std::env::temp_dir();
+    fn new(commit: &str, cache_parent: Option<&Path>) -> Result<Self> {
+        let mut roots = vec![std::env::temp_dir()];
+        if let Some(parent) = cache_parent {
+            roots.push(parent.join("build-tmp"));
+        }
+        if let Some(cache) = dirs::cache_dir() {
+            roots.push(cache.join("veyveytool").join("build-tmp"));
+        }
+        if let Some(local) = dirs::data_local_dir() {
+            roots.push(local.join("veyveytool").join("build-tmp"));
+        }
+        let mut temp = None;
+        let mut errors = Vec::new();
+        for root in roots {
+            match ensure_writable_dir(&root) {
+                Ok(()) => {
+                    temp = Some(root);
+                    break;
+                }
+                Err(err) => errors.push(format!("{}: {err:#}", root.display())),
+            }
+        }
+        let temp = temp.with_context(|| {
+            format!(
+                "Couldn't find a writable temporary build folder ({})",
+                errors.join("; ")
+            )
+        })?;
         // Builds an earlier update left after a crash or power loss (only one
         // update runs at a time: the caller holds the update lock).
         if let Ok(entries) = std::fs::read_dir(&temp) {
@@ -453,14 +666,17 @@ impl TempTarget {
                     .to_string_lossy()
                     .starts_with("vt-update-")
                 {
-                    let _ = std::fs::remove_dir_all(entry.path());
+                    let _ = remove_dir_force(&entry.path());
                 }
             }
         }
         // Short, so deep build paths stay under Windows' path limits.
-        let path = temp.join(format!("vt-update-{}", commit.get(..8).unwrap_or(commit)));
-        let _ = std::fs::remove_dir_all(&path);
-        std::fs::create_dir_all(&path)
+        let short = commit.get(..8).unwrap_or(commit);
+        let mut path = temp.join(format!("vt-update-{short}"));
+        if path.exists() && remove_dir_force(&path).is_err() {
+            path = temp.join(format!("vt-update-{short}-{}", std::process::id()));
+        }
+        ensure_writable_dir(&path)
             .with_context(|| format!("Create the build folder {}", path.display()))?;
         Ok(Self(path))
     }
@@ -468,7 +684,7 @@ impl TempTarget {
 
 impl Drop for TempTarget {
     fn drop(&mut self) {
-        let _ = std::fs::remove_dir_all(&self.0);
+        let _ = remove_dir_force(&self.0);
     }
 }
 
@@ -518,11 +734,11 @@ pub fn update(
     .with_context(|| format!("{commit} is not newer than this build"))?;
     git(Some(&dir), &["checkout", "--quiet", "--detach", commit])?;
     // Earlier versions kept build output in the update clone; it is not reused.
-    let _ = std::fs::remove_dir_all(dir.join("target"));
-    preflight(&dir)?;
+    let _ = remove_dir_force(&dir.join("target"));
+    preflight(&dir, executable)?;
     fetch_dependencies(&dir, progress)?;
     // Compile in a temporary folder that is deleted afterwards, success or not.
-    let target = TempTarget::new(commit)?;
+    let target = TempTarget::new(commit, dir.parent())?;
     let built = build(&dir, &target.0, progress)?;
     progress(Step::Installing);
     install(&built, executable)?;
@@ -556,8 +772,18 @@ fn use_mise(dir: &Path) -> bool {
             .is_ok_and(|s| s.success())
 }
 
-/// Make sure a working cargo is there before the long download and build.
-fn preflight(dir: &Path) -> Result<()> {
+/// Make sure a working cargo is there and the install folder is writable
+/// before the long download and build.
+fn preflight(dir: &Path, executable: &Path) -> Result<()> {
+    if let Some(install_dir) = executable.parent() {
+        probe_dir_writable(install_dir).with_context(|| {
+            format!(
+                "Can't replace {} because {} isn't writable. Move veyveytool to a folder you own (not Program Files), then update again",
+                executable.display(),
+                install_dir.display()
+            )
+        })?;
+    }
     let mut version = cargo(dir);
     version
         .arg("--version")
@@ -744,6 +970,155 @@ pub fn install(built: &Path, executable: &Path) -> Result<()> {
         return Err(error).with_context(|| format!("Install {}", executable.display()));
     }
     Ok(())
+}
+
+/// Strip embedded credentials (`https://user:pass@host/...`) from a git remote
+/// URL before putting it into a shareable diagnostics report.
+pub fn sanitize_remote(remote: &str) -> String {
+    if let Some(scheme_end) = remote.find("://") {
+        let after_scheme = &remote[scheme_end + 3..];
+        let authority_end = after_scheme.find('/').unwrap_or(after_scheme.len());
+        let authority = &after_scheme[..authority_end];
+        if let Some(at) = authority.rfind('@') {
+            return format!(
+                "{}***@{}",
+                &remote[..scheme_end + 3],
+                &after_scheme[at + 1..]
+            );
+        }
+    }
+    remote.to_owned()
+}
+
+fn tool_version(program: &str, args: &[&str]) -> String {
+    match quiet_command(program)
+        .args(args)
+        .stdin(Stdio::null())
+        .output()
+    {
+        Ok(out) if out.status.success() => {
+            let stdout = String::from_utf8_lossy(&out.stdout);
+            stdout
+                .lines()
+                .next()
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+                .unwrap_or("ok")
+                .to_owned()
+        }
+        Ok(out) => {
+            let stderr = String::from_utf8_lossy(&out.stderr);
+            let first = stderr.lines().next().unwrap_or("").trim();
+            format!("exit {:?} ({first})", out.status.code())
+        }
+        Err(err) if err.kind() == std::io::ErrorKind::NotFound => "not found".into(),
+        Err(err) => format!("error ({err})"),
+    }
+}
+
+fn dir_status(path: &Path) -> String {
+    let exists = path.exists();
+    let has_git = path.join(".git").is_dir();
+    let target = if exists {
+        path
+    } else {
+        path.parent().unwrap_or(path)
+    };
+    let writable = if target.exists() {
+        match probe_dir_writable(target) {
+            Ok(()) => "writable".into(),
+            Err(err) => format!("NOT writable ({err:#})"),
+        }
+    } else {
+        "missing".into()
+    };
+    format!(
+        "exists={exists}, git={has_git}, {writable}"
+    )
+}
+
+/// Build a copy-pasteable troubleshooting report for a failed update check or
+/// install. Safe to share: strips credentials from remote URLs and never dumps
+/// secret environment variables.
+pub fn diagnostics(
+    provenance: &Provenance,
+    step: &str,
+    executable: Option<&Path>,
+    error: &str,
+) -> String {
+    use std::fmt::Write as _;
+    let mut out = String::new();
+    let _ = writeln!(out, "veyveytool update diagnostics");
+    let _ = writeln!(
+        out,
+        "version: {} (commit {}, kind={}, dirty={})",
+        provenance.version,
+        provenance.short(),
+        provenance.kind,
+        provenance.dirty
+    );
+    let _ = writeln!(
+        out,
+        "platform: {} / {}",
+        std::env::consts::OS,
+        std::env::consts::ARCH
+    );
+    let _ = writeln!(
+        out,
+        "remote: {} (branch: {})",
+        sanitize_remote(&provenance.remote),
+        provenance.branch
+    );
+    if let Some(exe) = executable {
+        let dir_note = match exe.parent() {
+            Some(parent) => match probe_dir_writable(parent) {
+                Ok(()) => "dir writable".to_owned(),
+                Err(err) => format!("dir NOT writable ({err:#})"),
+            },
+            None => "no parent dir".to_owned(),
+        };
+        let _ = writeln!(out, "executable: {} ({dir_note})", exe.display());
+    }
+    match std::env::current_dir() {
+        Ok(cwd) => {
+            let _ = writeln!(out, "cwd: {}", cwd.display());
+        }
+        Err(err) => {
+            let _ = writeln!(out, "cwd: error ({err})");
+        }
+    }
+    let _ = writeln!(out, "cache candidates:");
+    for candidate in cache_dir_candidates() {
+        let _ = writeln!(out, "  - {} [{}]", candidate.display(), dir_status(&candidate));
+    }
+    let temp = std::env::temp_dir();
+    let _ = writeln!(out, "temp dir: {} [{}]", temp.display(), dir_status(&temp));
+    let _ = write!(out, "env:");
+    for name in [
+        "LOCALAPPDATA",
+        "APPDATA",
+        "TEMP",
+        "TMP",
+        "CARGO_TARGET_DIR",
+        "VEYVEYTOOL_UPDATE_DIR",
+    ] {
+        let state = match std::env::var_os(name) {
+            Some(v) if !v.is_empty() => "set",
+            Some(_) => "empty",
+            None => "unset",
+        };
+        let _ = write!(out, " {name}={state}");
+    }
+    let _ = writeln!(out);
+    let _ = writeln!(out, "tools:");
+    let _ = writeln!(out, "  git: {}", tool_version("git", &["--version"]));
+    let _ = writeln!(out, "  cargo: {}", tool_version("cargo", &["--version"]));
+    let _ = writeln!(out, "  rustc: {}", tool_version("rustc", &["--version"]));
+    let _ = writeln!(out, "  mise: {}", tool_version("mise", &["--version"]));
+    let _ = writeln!(out, "failed step: {step}");
+    let _ = writeln!(out, "error:");
+    let _ = writeln!(out, "{error}");
+    out
 }
 
 #[cfg(test)]
@@ -954,6 +1329,82 @@ mod tests {
             .unwrap()
             .contains("credential helper")
         );
+        assert!(
+            explain("fatal: detected dubious ownership in repository at 'C:/foo'")
+                .unwrap()
+                .contains("another Windows account")
+        );
         assert!(explain("something else").is_none());
+    }
+
+    #[test]
+    fn remove_dir_force_clears_readonly_git_packfiles() -> Result<()> {
+        let temp = tempfile::tempdir()?;
+        let repo = temp.path().join("update-source");
+        let pack = repo.join(".git").join("objects").join("pack");
+        std::fs::create_dir_all(&pack)?;
+        let idx = pack.join("pack-1234.idx");
+        std::fs::write(&idx, b"packdata")?;
+        let mut perms = std::fs::metadata(&idx)?.permissions();
+        perms.set_readonly(true);
+        std::fs::set_permissions(&idx, perms)?;
+
+        remove_dir_force(&repo)?;
+        assert!(!repo.exists());
+        Ok(())
+    }
+
+    #[test]
+    fn sanitize_remote_strips_embedded_credentials() {
+        assert_eq!(
+            sanitize_remote("https://user:ghp_secret@github.com/0xveya/veyveytool.git"),
+            "https://***@github.com/0xveya/veyveytool.git"
+        );
+        assert_eq!(
+            sanitize_remote("https://ghp_token@github.com/0xveya/veyveytool.git"),
+            "https://***@github.com/0xveya/veyveytool.git"
+        );
+        assert_eq!(
+            sanitize_remote("git@github.com:0xveya/veyveytool.git"),
+            "git@github.com:0xveya/veyveytool.git"
+        );
+        assert_eq!(
+            sanitize_remote("https://github.com/0xveya/veyveytool.git"),
+            "https://github.com/0xveya/veyveytool.git"
+        );
+    }
+
+    #[test]
+    fn choose_cache_dir_skips_unwritable_parent_and_falls_back() -> Result<()> {
+        let temp = tempfile::tempdir()?;
+        // Use a regular file as a fake parent so create_dir_all / probe fails
+        // reliably even when tests run as root.
+        let blocked_parent = temp.path().join("not-a-dir");
+        std::fs::write(&blocked_parent, b"blocker")?;
+        let bad = blocked_parent.join("update-source");
+        let good = temp.path().join("good").join("update-source");
+        let chosen = choose_cache_dir_from(&[bad, good.clone()])?;
+        assert_eq!(chosen, good);
+        Ok(())
+    }
+
+    #[test]
+    fn diagnostics_report_includes_context_and_redacts_tokens() {
+        let p = Provenance {
+            kind: "source".into(),
+            version: "0.2.29".into(),
+            commit: "abcdef1234567890".into(),
+            dirty: false,
+            remote: "https://ghp_supersecret@github.com/0xveya/veyveytool.git".into(),
+            branch: "master".into(),
+            source: PathBuf::new(),
+        };
+        let report = diagnostics(&p, "Fetching", None, "Access is denied (os error 5)");
+        assert!(report.contains("0.2.29"));
+        assert!(report.contains("abcdef1"));
+        assert!(report.contains("failed step: Fetching"));
+        assert!(report.contains("Access is denied (os error 5)"));
+        assert!(report.contains("https://***@github.com/0xveya/veyveytool.git"));
+        assert!(!report.contains("ghp_supersecret"));
     }
 }

@@ -47,7 +47,18 @@ pub fn run(action: Action) -> Result<()> {
     if let Some(reason) = veyveytool_update::unsupported(&provenance) {
         anyhow::bail!("{reason}");
     }
-    let status = veyveytool_update::check(&provenance, true)?;
+    let executable = std::env::current_exe().ok();
+    let status = match veyveytool_update::check(&provenance, true) {
+        Ok(status) => status,
+        Err(error) => {
+            let msg = format!("{error:#}");
+            eprintln!(
+                "\n--- copy-paste diagnostics ---\n{}--- end diagnostics ---",
+                veyveytool_update::diagnostics(&provenance, "Checking", executable.as_deref(), &msg)
+            );
+            return Err(error);
+        }
+    };
     let commit = match &status {
         Status::UpToDate => {
             println!("up to date");
@@ -89,9 +100,16 @@ pub fn run(action: Action) -> Result<()> {
     if matches!(action, Action::Check) {
         return Ok(());
     }
-    let executable = std::env::current_exe()?;
-    let installed =
-        veyveytool_update::update(&provenance, &commit, &executable, &mut |step| match step {
+    let executable = executable.ok_or_else(|| anyhow::anyhow!("Can't find the running binary"))?;
+    let mut last_step = "Fetching";
+    let installed = match veyveytool_update::update(&provenance, &commit, &executable, &mut |step| {
+        last_step = match &step {
+            Step::Fetching => "Fetching",
+            Step::FetchingDependencies => "FetchingDependencies",
+            Step::Building { .. } => "Building",
+            Step::Installing => "Installing",
+        };
+        match step {
             Step::Fetching => println!("fetching…"),
             Step::FetchingDependencies => {
                 println!("fetching dependencies (git CLI for gubtool-fork)…")
@@ -105,7 +123,18 @@ pub fn run(action: Action) -> Result<()> {
                 }
             }
             Step::Installing => println!("installing…"),
-        })?;
+        }
+    }) {
+        Ok(installed) => installed,
+        Err(error) => {
+            let msg = format!("{error:#}");
+            eprintln!(
+                "\n--- copy-paste diagnostics ---\n{}--- end diagnostics ---",
+                veyveytool_update::diagnostics(&provenance, last_step, Some(&executable), &msg)
+            );
+            return Err(error);
+        }
+    };
     println!(
         "installed {} at {}",
         commit.get(..7).unwrap_or(&commit),

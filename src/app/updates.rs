@@ -19,6 +19,8 @@ pub(super) struct Updates {
     pub checking: bool,
     /// Result of the last check (`Err` keeps git's message).
     pub status: Option<Result<Status, String>>,
+    /// Copy-pasteable diagnostics from the last failed check.
+    pub check_diagnostics: Option<String>,
     /// Whether that check listed the changelog.
     pub history: bool,
     pub installing: bool,
@@ -29,6 +31,8 @@ pub(super) struct Updates {
     /// `current_exe()`, which points at the renamed `.old` on Linux).
     pub installed_path: Option<std::path::PathBuf>,
     pub install_error: Option<String>,
+    /// Copy-pasteable diagnostics from the last failed update install.
+    pub install_diagnostics: Option<String>,
     /// "Restart to update" was clicked once; the next click restarts.
     pub confirm_restart: bool,
     /// Show every changelog version, not just the newest few.
@@ -52,18 +56,35 @@ impl Desktop {
             return;
         }
         self.updates.checking = true;
+        self.updates.check_diagnostics = None;
         cx.notify();
         let provenance = provenance();
+        let exe = launch_path();
         cx.spawn(async move |this, cx| {
-            let result = cx
+            let (result, diag) = cx
                 .background_executor()
-                .spawn(async move { veyveytool_update::check(&provenance, history) })
+                .spawn(async move {
+                    match veyveytool_update::check(&provenance, history) {
+                        Ok(status) => (Ok(status), None),
+                        Err(e) => {
+                            let msg = format!("{e:#}");
+                            let diag = veyveytool_update::diagnostics(
+                                &provenance,
+                                "Checking",
+                                exe.as_deref(),
+                                &msg,
+                            );
+                            (Err(msg), Some(diag))
+                        }
+                    }
+                })
                 .await;
             let _ = this.update(cx, |this, cx| {
                 this.updates.checking = false;
                 this.updates.history = history && result.is_ok();
                 let confirm = !history && matches!(result, Ok(Status::Available { .. }));
-                this.updates.status = Some(result.map_err(|e| format!("{e:#}")));
+                this.updates.status = Some(result);
+                this.updates.check_diagnostics = diag;
                 if confirm {
                     // The head moved: fetch the history to tell an update from local work.
                     this.check_updates(true, cx);
@@ -86,21 +107,40 @@ impl Desktop {
         };
         self.updates.installing = true;
         self.updates.install_error = None;
+        self.updates.install_diagnostics = None;
         self.updates.progress = Some(Step::Fetching);
         cx.notify();
         let provenance = provenance();
         let (sender, receiver) = std::sync::mpsc::channel::<Step>();
         let short = commit.get(..7).unwrap_or(&commit).to_owned();
-        let outcome: std::sync::Arc<std::sync::Mutex<Option<anyhow::Result<std::path::PathBuf>>>> =
-            Default::default();
+        let outcome: std::sync::Arc<
+            std::sync::Mutex<Option<Result<std::path::PathBuf, (String, String)>>>,
+        > = Default::default();
         let finished = outcome.clone();
         cx.background_executor()
             .spawn(async move {
+                let mut step_name = "Fetching";
                 let result =
                     veyveytool_update::update(&provenance, &commit, &executable, &mut |step| {
+                        step_name = match &step {
+                            Step::Fetching => "Fetching",
+                            Step::FetchingDependencies => "FetchingDependencies",
+                            Step::Building { .. } => "Building",
+                            Step::Installing => "Installing",
+                        };
                         let _ = sender.send(step);
                     });
-                *finished.lock().unwrap_or_else(|e| e.into_inner()) = Some(result);
+                let packaged = result.map_err(|error| {
+                    let msg = format!("{error:#}");
+                    let diag = veyveytool_update::diagnostics(
+                        &provenance,
+                        step_name,
+                        Some(&executable),
+                        &msg,
+                    );
+                    (msg, diag)
+                });
+                *finished.lock().unwrap_or_else(|e| e.into_inner()) = Some(packaged);
             })
             .detach();
         cx.spawn(async move |this, cx| {
@@ -127,7 +167,10 @@ impl Desktop {
                         this.updates.installed = Some(short);
                         this.updates.installed_path = Some(path);
                     }
-                    Err(error) => this.updates.install_error = Some(format!("{error:#}")),
+                    Err((msg, diag)) => {
+                        this.updates.install_error = Some(msg);
+                        this.updates.install_diagnostics = Some(diag);
+                    }
                 }
                 cx.notify();
             });
@@ -226,6 +269,22 @@ impl Desktop {
                         .text_color(rgb(0xf85149))
                         .text_size(px(12.)),
                 );
+                if let Some(diag) = state.check_diagnostics.clone() {
+                    view = view.child(
+                        row().child(
+                            Button::new("updates-check-copy-diag")
+                                .xsmall()
+                                .ghost()
+                                .label("Copy diagnostics")
+                                .tooltip("Copy troubleshooting details to share")
+                                .on_click(cx.listener(move |this, _, _, cx| {
+                                    cx.write_to_clipboard(ClipboardItem::new_string(diag.clone()));
+                                    this.set_status("Copied update diagnostics".into(), false);
+                                    cx.notify();
+                                })),
+                        ),
+                    );
+                }
             }
             Some(Ok(Status::UpToDate)) => {
                 view = view.child(
@@ -379,6 +438,22 @@ impl Desktop {
                     .text_color(rgb(0xf85149))
                     .text_size(px(12.)),
             );
+            if let Some(diag) = state.install_diagnostics.clone() {
+                view = view.child(
+                    row().child(
+                        Button::new("updates-install-copy-diag")
+                            .xsmall()
+                            .ghost()
+                            .label("Copy diagnostics")
+                            .tooltip("Copy troubleshooting details to share")
+                            .on_click(cx.listener(move |this, _, _, cx| {
+                                cx.write_to_clipboard(ClipboardItem::new_string(diag.clone()));
+                                this.set_status("Copied update diagnostics".into(), false);
+                                cx.notify();
+                            })),
+                    ),
+                );
+            }
         }
         view
     }

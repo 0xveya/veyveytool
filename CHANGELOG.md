@@ -7,6 +7,10 @@ since your build.
 ## 0.2.29 — 2026-12-16
 
 ### Added
+- **Update failure diagnostics**: when checking for or installing an update
+  fails in Settings → Updates (or `veyveytool update`), a **Copy diagnostics**
+  button copies a shareable troubleshooting report (paths, writability, tool
+  versions, and error output with credentials stripped).
 - **Dark Souls II 3D map**: DS2 maps now load level geometry, objects, and
   textures in the 3D map view, with distant skybox shells filtered out so the
   camera frames the playable area cleanly.
@@ -31,6 +35,12 @@ since your build.
   is skipped, and dragging renders smoothly at 60 FPS even in Full-Res mode.
 
 ### Fixed
+- **Windows updates into unwritable folders**: updates now prefer Local AppData
+  instead of Roaming AppData, probe directory write permissions up front (with
+  automatic fallback if an existing update clone or temp folder is not
+  writable), clear read-only `.git` packfile attributes before recloning, avoid
+  git "dubious ownership" errors, and check install-folder write permissions
+  before compiling.
 - **Elden Ring 3D map textures**: map pieces and assets now load their
   textures from `/asset/aet/` with mipmaps so Textured mode works properly
   without distant shimmering.
