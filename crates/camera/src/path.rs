@@ -29,6 +29,9 @@ pub struct Node {
     /// Blend linear time towards a smooth stop on both sides of this node.
     #[serde(default)]
     pub ease: f32,
+    /// Per-value interpolation and handles; Auto keeps `ease` and smoothstep.
+    #[serde(default, skip_serializing_if = "Curves::is_default")]
+    pub curves: Curves,
 }
 
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
@@ -172,6 +175,11 @@ impl CameraPath {
             ensure!(
                 (0.0..=1.0).contains(&node.tension) && (0.0..=1.0).contains(&node.ease),
                 "Keyframe {} tension and easing must be in [0, 1]",
+                i + 1
+            );
+            ensure!(
+                node.curves.valid(),
+                "Keyframe {} has invalid curve handles",
                 i + 1
             );
             if let Some(hours) = node.frame.time_of_day {
@@ -346,6 +354,182 @@ impl CameraPath {
         Ok(())
     }
 
+    /// Retime keyframe `i` without changing the selection.
+    pub fn retime_at(&mut self, i: usize, time: f32) -> Result<()> {
+        ensure!(i < self.nodes.len(), "No such keyframe");
+        let active = self.active;
+        self.active = Some(i);
+        let result = self.retime(time);
+        self.active = active;
+        result
+    }
+
+    /// Move keyframe `i` to a new path-space pose (e.g. dragged on a map).
+    pub fn set_pose(&mut self, i: usize, pose: Pose) -> Result<()> {
+        ensure!(
+            pose.position.is_finite()
+                && pose.orientation.is_finite()
+                && pose.orientation.length_squared() > 1e-6
+                && pose.fov.is_finite()
+                && pose.fov > 0.
+                && pose.fov < std::f32::consts::PI,
+            "Invalid camera pose"
+        );
+        let node = self.nodes.get_mut(i).context("No such keyframe")?;
+        node.frame.pose = Pose {
+            orientation: pose.orientation.normalize(),
+            ..pose
+        };
+        self.arc_times.take();
+        Ok(())
+    }
+
+    /// A keyframe's value for a channel: radians for FoV, hours, a speed
+    /// multiplier, or the key's index for motion.
+    pub fn key_value(&self, i: usize, channel: Channel) -> Option<f32> {
+        let frame = self.nodes.get(i)?.frame;
+        match channel {
+            Channel::Motion => Some(i as f32),
+            Channel::Fov => Some(frame.pose.fov),
+            Channel::TimeOfDay => frame.time_of_day,
+            Channel::GameSpeed => frame.game_speed,
+        }
+    }
+
+    /// Set (or with `None`, clear) a keyframe's value. Motion and FoV
+    /// always have a value.
+    pub fn set_value(&mut self, i: usize, channel: Channel, value: Option<f32>) -> Result<()> {
+        let node = self.nodes.get_mut(i).context("No such keyframe")?;
+        match (channel, value) {
+            (Channel::Motion, _) => anyhow::bail!("Move the keyframe to change its motion"),
+            (Channel::Fov, Some(v)) => {
+                ensure!(
+                    v.is_finite() && v > 0. && v < std::f32::consts::PI,
+                    "Invalid field of view"
+                );
+                node.frame.pose.fov = v;
+            }
+            (Channel::Fov, None) => anyhow::bail!("Field of view is always keyed"),
+            (Channel::TimeOfDay, v) => {
+                if let Some(v) = v {
+                    ensure!(v.is_finite(), "Invalid time of day");
+                }
+                node.frame.time_of_day = v.map(|h| h.rem_euclid(24.));
+            }
+            (Channel::GameSpeed, v) => {
+                if let Some(v) = v {
+                    ensure!(v.is_finite() && v > 0., "Invalid game speed");
+                }
+                node.frame.game_speed = v.map(|s| s.clamp(0.01, 10.));
+            }
+        }
+        Ok(())
+    }
+
+    /// The animated value at a time, in the units of [`Self::key_value`].
+    /// Motion is the fractional keyframe index the camera has reached.
+    pub fn value_at(&self, time: f32, channel: Channel) -> Option<f32> {
+        if channel != Channel::Motion {
+            let frame = self.frame(time)?;
+            return match channel {
+                Channel::Fov => Some(frame.pose.fov),
+                Channel::TimeOfDay => frame.time_of_day,
+                Channel::GameSpeed => frame.game_speed,
+                Channel::Motion => unreachable!(),
+            };
+        }
+        if self.nodes.len() < 2 {
+            return (!self.nodes.is_empty()).then_some(0.);
+        }
+        if !time.is_finite() {
+            return None;
+        }
+        let (i, u, arc) = self.segment(time);
+        let (a, b) = (self.nodes[i], self.nodes[i + 1]);
+        let t = if arc || u <= 0. || u >= 1. {
+            u
+        } else {
+            curve::shape(&a, &b, Channel::Motion, u, curve::ease(&a, &b, u))
+        };
+        Some(i as f32 + t)
+    }
+
+    pub fn curve(&self, i: usize, channel: Channel) -> Option<Curve> {
+        Some(self.nodes.get(i)?.curves.get(channel))
+    }
+
+    pub fn set_curve(&mut self, i: usize, channel: Channel, curve: Curve) -> Result<()> {
+        ensure!(curve.valid(), "Handles must stay inside their segment");
+        *self
+            .nodes
+            .get_mut(i)
+            .context("No such keyframe")?
+            .curves
+            .get_mut(channel) = curve;
+        self.arc_times.take();
+        Ok(())
+    }
+
+    /// The outgoing handle that reproduces a key's current shape when its
+    /// segment is switched to Bézier.
+    fn bezier_out(&self, i: usize, channel: Channel) -> Handle {
+        let node = self.nodes[i];
+        let curve = node.curves.get(channel);
+        match curve.interpolation {
+            Interpolation::Bezier => curve.outgoing,
+            Interpolation::Linear | Interpolation::Hold => Handle::LINEAR,
+            Interpolation::Auto if channel == Channel::Motion && node.ease == 0. => Handle::LINEAR,
+            Interpolation::Auto => Handle::EASE,
+        }
+    }
+
+    /// Make the segment ending at key `i` honour key `i`'s incoming handle.
+    fn bezier_into(&mut self, i: usize, channel: Channel) {
+        let Some(prev) = i.checked_sub(1) else {
+            return;
+        };
+        let interpolation = self.nodes[prev].curves.get(channel).interpolation;
+        if matches!(interpolation, Interpolation::Auto | Interpolation::Linear) {
+            let outgoing = self.bezier_out(prev, channel);
+            let curve = self.nodes[prev].curves.get_mut(channel);
+            curve.interpolation = Interpolation::Bezier;
+            curve.outgoing = outgoing;
+        }
+    }
+
+    pub fn apply_preset(&mut self, i: usize, channel: Channel, preset: CurvePreset) -> Result<()> {
+        ensure!(i < self.nodes.len(), "No such keyframe");
+        match preset {
+            CurvePreset::Auto => *self.nodes[i].curves.get_mut(channel) = Curve::default(),
+            CurvePreset::Linear => {
+                *self.nodes[i].curves.get_mut(channel) = Curve {
+                    interpolation: Interpolation::Linear,
+                    ..Curve::default()
+                };
+            }
+            CurvePreset::Hold => {
+                self.nodes[i].curves.get_mut(channel).interpolation = Interpolation::Hold;
+            }
+            CurvePreset::Smooth | CurvePreset::EaseIn | CurvePreset::EaseOut => {
+                let ease_in = preset != CurvePreset::EaseOut;
+                let ease_out = preset != CurvePreset::EaseIn;
+                if ease_in {
+                    self.bezier_into(i, channel);
+                }
+                let curve = self.nodes[i].curves.get_mut(channel);
+                if ease_in {
+                    curve.incoming = Handle::EASE;
+                }
+                if ease_out {
+                    curve.interpolation = Interpolation::Bezier;
+                    curve.outgoing = Handle::EASE;
+                }
+            }
+        }
+        self.arc_times.take();
+        Ok(())
+    }
+
     fn neighbors(&self, i: usize) -> [Node; 4] {
         let last = self.nodes.len() - 1;
         [
@@ -405,13 +589,15 @@ impl CameraPath {
         Some(node.time)
     }
 
-    fn segment(&self, time: f32) -> (usize, f32) {
+    /// Segment index, raw fraction within it, and whether distance-based
+    /// timing produced it (curves then don't reshape motion).
+    fn segment(&self, time: f32) -> (usize, f32, bool) {
         let last = self.nodes.len() - 1;
         if time <= 0. {
-            return (0, 0.);
+            return (0, 0., false);
         }
         if time >= self.duration() {
-            return (last - 1, 1.);
+            return (last - 1, 1., false);
         }
         if self.constant_speed && !self.arc_times().is_empty() {
             let times = self.arc_times();
@@ -423,6 +609,7 @@ impl CameraPath {
             return (
                 step / STEPS,
                 ((step % STEPS) as f32 + fraction.clamp(0., 1.)) / STEPS as f32,
+                true,
             );
         }
         let i = self
@@ -431,8 +618,7 @@ impl CameraPath {
             .clamp(1, last)
             - 1;
         let (a, b) = (self.nodes[i], self.nodes[i + 1]);
-        let t = (time - a.time) / (b.time - a.time);
-        (i, t + t * (1. - t) * (b.ease * t - a.ease * (1. - t)))
+        (i, (time - a.time) / (b.time - a.time), false)
     }
 
     /// Sample in path space. Use sample_world for a live player-relative path.
@@ -446,29 +632,36 @@ impl CameraPath {
         if self.nodes.len() < 2 {
             return self.nodes.first().map(|n| n.frame);
         }
-        let (i, t) = self.segment(time);
+        let (i, u, arc) = self.segment(time);
         let segment = self.neighbors(i);
         let [_, a, b, _] = segment;
-        if t == 0. {
+        if u == 0. {
             return Some(a.frame);
         }
-        if t == 1. {
+        if u == 1. {
             return Some(b.frame);
         }
-        let s = t * t * (3. - 2. * t);
+        let t = if arc {
+            u
+        } else {
+            curve::shape(&a, &b, Channel::Motion, u, curve::ease(&a, &b, u))
+        };
+        let legacy = curve::legacy_scalar(t);
+        let s = |channel| curve::shape(&a, &b, channel, u, legacy);
         let pose = Pose {
             position: position(segment, t),
             orientation: rotation(segment, t),
-            fov: a.frame.pose.fov + (b.frame.pose.fov - a.frame.pose.fov) * s,
+            fov: (a.frame.pose.fov + (b.frame.pose.fov - a.frame.pose.fov) * s(Channel::Fov))
+                .clamp(0.001, std::f32::consts::PI - 0.001),
         };
         let time_of_day = match (a.frame.time_of_day, b.frame.time_of_day) {
-            (Some(x), Some(y)) => {
-                Some((x + ((y - x + 12.).rem_euclid(24.) - 12.) * s).rem_euclid(24.))
-            }
+            (Some(x), Some(y)) => Some(
+                (x + ((y - x + 12.).rem_euclid(24.) - 12.) * s(Channel::TimeOfDay)).rem_euclid(24.),
+            ),
             _ => None,
         };
         let game_speed = match (a.frame.game_speed, b.frame.game_speed) {
-            (Some(x), Some(y)) => Some(x + (y - x) * s),
+            (Some(x), Some(y)) => Some((x + (y - x) * s(Channel::GameSpeed)).max(0.01)),
             _ => None,
         };
         Some(Frame {

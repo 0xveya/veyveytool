@@ -105,6 +105,16 @@ pub enum Command {
     Duration(f32),
     Seek(f32),
     Bindings(Bindings),
+    /// Light the world for an hour (0..24), or follow the game clock again.
+    TimeOfDay(Option<f32>),
+    /// Move keyframe `n` in time without selecting it.
+    RetimeNode(usize, f32),
+    /// Move keyframe `n` to a world-space pose.
+    NodePose(usize, Pose),
+    /// Set or clear one animated value of keyframe `n`.
+    NodeValue(usize, Channel, Option<f32>),
+    NodeCurve(usize, Channel, Curve),
+    NodePreset(usize, Channel, CurvePreset),
 }
 
 enum Write {
@@ -196,7 +206,17 @@ impl Session {
         let b = &mut self.backend;
         let edit_path = matches!(
             command,
-            Retime(_) | Shape(..) | Mode(_) | Loop | Constant | Duration(_)
+            Retime(_)
+                | Shape(..)
+                | Mode(_)
+                | Loop
+                | Constant
+                | Duration(_)
+                | RetimeNode(..)
+                | NodePose(..)
+                | NodeValue(..)
+                | NodeCurve(..)
+                | NodePreset(..)
         );
         match command {
             Enable(on) => self.tool.set_enabled(b, on)?,
@@ -299,9 +319,12 @@ impl Session {
                 self.tool.playback.pause();
             }
             SelectNode(i) => {
-                ensure!(self.tool.enabled(), "Enable the camera first");
+                let enabled = self.tool.enabled();
                 let path = self.tool.active_path_mut().context("Select a path")?;
                 ensure!(path.select(i), "Node no longer exists");
+                if !enabled {
+                    return Ok(());
+                }
                 let frame = path.nodes()[i].frame;
                 let basis = if path.mode() == veyveytool_camera::Mode::PlayerRelative {
                     b.player()?.context("Player unavailable")?
@@ -318,6 +341,28 @@ impl Session {
                 }
             }
             Retime(time) => self.path()?.retime(time)?,
+            TimeOfDay(Some(hours)) => b.set_time_of_day(hours.rem_euclid(24.))?,
+            TimeOfDay(None) => {
+                if b.controls.sun.is_some() {
+                    b.toggle_time_override()?;
+                }
+            }
+            RetimeNode(i, time) => self.path()?.retime_at(i, time)?,
+            NodePose(i, pose) => {
+                let player = b.player()?;
+                let path = self.path()?;
+                let local = path.record(
+                    veyveytool_camera::Frame {
+                        pose,
+                        ..Default::default()
+                    },
+                    player,
+                )?;
+                path.set_pose(i, local.pose)?;
+            }
+            NodeValue(i, channel, value) => self.path()?.set_value(i, channel, value)?,
+            NodeCurve(i, channel, curve) => self.path()?.set_curve(i, channel, curve)?,
+            NodePreset(i, channel, preset) => self.path()?.apply_preset(i, channel, preset)?,
             Shape(t, e) => self.path()?.shape(t, e)?,
             Mode(mode) => {
                 let player = b.player()?;
@@ -549,6 +594,50 @@ mod tests {
     }
 
     #[test]
+    fn time_of_day_survives_camera_off_and_on_until_released() -> Result<()> {
+        let mut s = Session::new(CameraData::default(), true);
+        s.apply(TimeOfDay(Some(18.5)))?;
+        s.apply(Enable(true))?;
+        s.apply(Enable(false))?;
+        assert_eq!(s.snapshot().controls.sun, Some(18.5));
+        s.apply(TimeOfDay(Some(25.)))?;
+        assert_eq!(s.snapshot().controls.sun, Some(1.));
+        s.apply(TimeOfDay(None))?;
+        assert_eq!(s.snapshot().controls.sun, None);
+        Ok(())
+    }
+
+    #[test]
+    fn timeline_commands_edit_and_save_the_path() -> Result<()> {
+        let mut s = Session::new(CameraData::default(), true);
+        s.apply(Enable(true))?;
+        s.apply(Edit(Action::AddNode))?;
+        s.apply(Edit(Action::AddNode))?;
+        s.apply(Edit(Action::AddNode))?;
+        s.pending.clear();
+        s.apply(RetimeNode(1, 0.5))?;
+        s.apply(NodeValue(1, Channel::Fov, Some(0.4)))?;
+        s.apply(NodePreset(1, Channel::Fov, CurvePreset::Smooth))?;
+        let mut pose = Pose::default();
+        pose.position = Vec3::new(3., 1., 2.);
+        s.apply(NodePose(2, pose))?;
+        let path = s.snapshot().path.unwrap();
+        assert_eq!(path.nodes()[1].time, 0.5);
+        assert_eq!(path.nodes()[1].frame.pose.fov, 0.4);
+        assert_eq!(
+            path.curve(1, Channel::Fov).unwrap().interpolation,
+            Interpolation::Bezier
+        );
+        assert_eq!(path.nodes()[2].frame.pose.position, pose.position);
+        assert_eq!(s.pending.len(), 4);
+        // Keys can be selected (and so inspected) with the camera off.
+        s.apply(Enable(false))?;
+        s.apply(SelectNode(0))?;
+        assert_eq!(s.snapshot().path.unwrap().active(), Some(0));
+        Ok(())
+    }
+
+    #[test]
     fn agent_export_and_import_round_trip_and_persist() -> Result<()> {
         let tmp = tempfile::tempdir()?;
         let db = Storage::open(tmp.path(), None)?;
@@ -610,7 +699,11 @@ mod tests {
         let other_file = tmp.path().join("other.json");
         let other = SharedPath::new("dark-souls-3", orig, None).to_json()?;
         std::fs::write(&other_file, other)?;
-        assert!(importer.agent(&format!("import {}", other_file.display())).is_err());
+        assert!(
+            importer
+                .agent(&format!("import {}", other_file.display()))
+                .is_err()
+        );
         assert_eq!(importer.tool.paths().len(), 2);
         Ok(())
     }

@@ -838,3 +838,145 @@ fn smoothed_motion_comes_to_a_complete_stop() {
     }
     assert_eq!(c.pose(), settled);
 }
+
+fn fov_path(fovs: &[f32]) -> CameraPath {
+    let mut p = CameraPath::default();
+    for (i, &fov) in fovs.iter().enumerate() {
+        let mut f = frame(i as f32);
+        f.pose.fov = fov;
+        f.time_of_day = Some(6. + i as f32 * 6.);
+        p.add(f);
+    }
+    p
+}
+
+#[test]
+fn bezier_matches_linear_and_ease_shapes() {
+    for x in [0., 0.1, 0.25, 0.5, 0.75, 0.9, 1.] {
+        near(
+            bezier(
+                Handle::LINEAR,
+                Handle {
+                    x: 2. / 3.,
+                    y: 2. / 3.,
+                },
+                x,
+            ),
+            x,
+        );
+    }
+    let ease = |x| bezier(Handle::EASE, Handle { x: 2. / 3., y: 1. }, x);
+    near(ease(0.5), 0.5);
+    assert!(ease(0.1) < 0.1 && ease(0.9) > 0.9);
+    // Overshooting handles go past the target and come back.
+    let back = bezier(Handle { x: 0.3, y: 0. }, Handle { x: 0.7, y: 1.6 }, 0.8);
+    assert!(back > 1.);
+}
+
+#[test]
+fn auto_curves_keep_the_original_playback() {
+    let p = fov_path(&[1., 0.5]);
+    let mut q = p.clone();
+    q.apply_preset(0, Channel::Fov, CurvePreset::Auto).unwrap();
+    for t in [0.1, 0.4, 0.8] {
+        assert_eq!(p.frame(t), q.frame(t));
+    }
+    // Auto FoV is smoothstep of the (linear) motion.
+    let s = 0.25f32 * 0.25 * (3. - 2. * 0.25);
+    near(p.frame(0.25).unwrap().pose.fov, 1. - 0.5 * s);
+}
+
+#[test]
+fn presets_shape_each_channel_independently() {
+    let mut p = fov_path(&[1., 0.5, 1.]);
+    p.apply_preset(0, Channel::Fov, CurvePreset::Linear)
+        .unwrap();
+    near(p.frame(0.25).unwrap().pose.fov, 0.875);
+    // Motion is untouched by the FoV curve.
+    assert_eq!(
+        p.frame(0.25).unwrap().pose.position,
+        fov_path(&[1., 0.5, 1.]).frame(0.25).unwrap().pose.position
+    );
+    p.apply_preset(0, Channel::Fov, CurvePreset::Hold).unwrap();
+    near(p.frame(0.99).unwrap().pose.fov, 1.);
+    near(p.frame(1.).unwrap().pose.fov, 0.5);
+    // Ease in to key 1 converts key 0's segment to Bézier and slows the end.
+    p.apply_preset(0, Channel::Fov, CurvePreset::Linear)
+        .unwrap();
+    p.apply_preset(1, Channel::Fov, CurvePreset::EaseIn)
+        .unwrap();
+    assert_eq!(
+        p.curve(0, Channel::Fov).unwrap().interpolation,
+        Interpolation::Bezier
+    );
+    let near_end = p.frame(0.95).unwrap().pose.fov;
+    assert!((near_end - 0.5).abs() < 0.5 * 0.05, "{near_end}");
+    // Time of day still follows its own Auto curve.
+    near(p.frame(0.5).unwrap().time_of_day.unwrap(), 9.);
+}
+
+#[test]
+fn motion_curve_reshapes_progress_and_values_round_trip() {
+    let mut p = path(&[0., 1., 2.]);
+    near(p.value_at(0.5, Channel::Motion).unwrap(), 0.5);
+    p.apply_preset(0, Channel::Motion, CurvePreset::Smooth)
+        .unwrap();
+    p.apply_preset(1, Channel::Motion, CurvePreset::Smooth)
+        .unwrap();
+    let early = p.value_at(0.1, Channel::Motion).unwrap();
+    assert!(early < 0.1, "{early}");
+    near(p.value_at(1., Channel::Motion).unwrap(), 1.);
+    // Key 1 eases out into a linear arrival at key 2: a slow start.
+    let leaving = p.value_at(1.5, Channel::Motion).unwrap();
+    assert!(leaving > 1. && leaving < 1.5, "{leaving}");
+    p.set_value(1, Channel::Fov, Some(0.3)).unwrap();
+    near(p.key_value(1, Channel::Fov).unwrap(), 0.3);
+    p.set_value(1, Channel::GameSpeed, Some(0.5)).unwrap();
+    p.set_value(1, Channel::GameSpeed, None).unwrap();
+    assert_eq!(p.key_value(1, Channel::GameSpeed), None);
+    assert!(p.set_value(1, Channel::Motion, Some(1.)).is_err());
+    assert!(
+        p.set_curve(
+            0,
+            Channel::Fov,
+            Curve {
+                interpolation: Interpolation::Bezier,
+                outgoing: Handle { x: 1.5, y: 0. },
+                incoming: Handle::EASE,
+            }
+        )
+        .is_err()
+    );
+}
+
+#[test]
+fn curves_survive_sharing_and_old_paths_still_load() {
+    let mut p = fov_path(&[1., 0.5]);
+    p.apply_preset(1, Channel::Fov, CurvePreset::EaseIn)
+        .unwrap();
+    let code = SharedPath::new("elden-ring", p.clone(), None)
+        .to_code()
+        .unwrap();
+    let back = SharedPath::from_text(&code, "elden-ring").unwrap().path;
+    assert_eq!(back.nodes(), p.nodes());
+    let plain = serde_json::to_string(&fov_path(&[1., 0.5])).unwrap();
+    assert!(!plain.contains("curves"));
+}
+
+#[test]
+fn retime_and_move_keys_by_index() {
+    let mut p = path(&[0., 1., 2.]);
+    p.select(0);
+    p.retime_at(1, 0.4).unwrap();
+    assert_eq!(p.active(), Some(0));
+    near(p.nodes()[1].time, 0.4);
+    assert!(p.retime_at(1, 3.).is_err());
+    let mut pose = p.nodes()[2].frame.pose;
+    pose.position = Vec3::new(5., 1., -2.);
+    p.set_pose(2, pose).unwrap();
+    assert_eq!(
+        p.sample(p.duration()).unwrap().position,
+        Vec3::new(5., 1., -2.)
+    );
+    assert!(p.set_pose(2, Pose { fov: 0., ..pose }).is_err());
+}

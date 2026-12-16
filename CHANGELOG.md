@@ -6,7 +6,14 @@ since your build.
 
 ## Unreleased
 
+### Added
+- Camera keyframes have animation curves: each value (motion, FoV, time of
+  day, game speed) can be Linear, Smooth, Ease in, Ease out, Hold or a
+  custom Bézier curve with handles. Curves travel with shared paths.
+
 ### Fixed
+- A time-of-day override now stays when you turn the camera off and on,
+  until you switch back to the game's clock.
 - The free camera no longer creeps or turns by itself: resting controller
   sticks and triggers are ignored, smoothed movement comes to a full stop,
   and without raw mouse input only a right-button drag turns the camera.

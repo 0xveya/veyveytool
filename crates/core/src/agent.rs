@@ -116,12 +116,16 @@ Batch steps, one per line (# starts a comment):
                                     (also: status, clear, input, block keyboard|mouse|all|off, eject)
   camera er [action ...]           drive the camera tool and print its state:
                                     on, off, pause, step, hud, invisible, speed X|off,
-                                    sun H|off, clock HH:MM, fov DEG, move RIGHT UP FWD,
+                                    sun H|off, time H|off, clock HH:MM, fov DEG,
+                                    move RIGHT UP FWD,
                                     turn YAW [PITCH], new-path, node, replace-node,
                                     delete-node, select-node N, play, pause-path, stop,
                                     seek S, duration S, loop, mode world|player,
                                     save NAME, recall NAME, delete-spot NAME,
-                                    export PATH_FILE, import PATH_FILE
+                                    export PATH_FILE, import PATH_FILE,
+                                    retime-node N S, value N fov|time|speed V|none,
+                                    curve N motion|fov|time|speed
+                                      auto|linear|smooth|ease-in|ease-out|hold
   sleep <milliseconds>
 Games: ds1, ds2, ds3, bb, er. Quote arguments with spaces: warp ds1 \"Asylum Demon\"";
 

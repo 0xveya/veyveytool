@@ -5,6 +5,7 @@ use serde::{Deserialize, Serialize};
 
 mod backend;
 mod controller;
+mod curve;
 mod input;
 mod overlay;
 mod path;
@@ -12,6 +13,7 @@ mod share;
 mod tool;
 pub use backend::*;
 pub use controller::*;
+pub use curve::*;
 pub use input::*;
 pub use overlay::*;
 pub use path::*;

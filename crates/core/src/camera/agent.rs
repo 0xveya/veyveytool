@@ -17,6 +17,22 @@ fn number(word: Option<&str>, what: &str) -> Result<f32> {
     Ok(value)
 }
 
+fn channel(word: Option<&str>) -> Result<Channel> {
+    Ok(match word {
+        Some("motion") => Channel::Motion,
+        Some("fov") => Channel::Fov,
+        Some("time") => Channel::TimeOfDay,
+        Some("speed") => Channel::GameSpeed,
+        _ => bail!("channel motion|fov|time|speed"),
+    })
+}
+
+fn node_index(word: Option<&str>) -> Result<usize> {
+    let n: usize = word.context("needs a keyframe number")?.parse()?;
+    ensure!(n >= 1, "Keyframes count from 1");
+    Ok(n - 1)
+}
+
 fn pose_json(pose: Pose) -> Value {
     json!({
         "position": game(pose.position),
@@ -55,6 +71,16 @@ impl Session {
                 "mode": format!("{:?}", p.mode()),
                 "looping": p.looping,
                 "constant_speed": p.constant_speed,
+                "keys": p.nodes().iter().map(|n| json!({
+                    "time": n.time,
+                    "fov": n.frame.pose.fov.to_degrees(),
+                    "time_of_day": n.frame.time_of_day,
+                    "game_speed": n.frame.game_speed,
+                    "curves": Channel::ALL.iter().map(|&c| {
+                        let curve = n.curves.get(c);
+                        json!([format!("{c:?}"), format!("{:?}", curve.interpolation)])
+                    }).collect::<Vec<_>>(),
+                })).collect::<Vec<_>>(),
             })),
             "playback": {
                 "state": format!("{:?}", view.playback.state),
@@ -105,6 +131,38 @@ impl Session {
                 }
             }
             "sun" => self.apply(Sun(number(arg(1), "an hour")?))?,
+            "time" if arg(1) == Some("off") => self.apply(TimeOfDay(None))?,
+            "time" => self.apply(TimeOfDay(Some(number(arg(1), "an hour")?)))?,
+            "retime-node" => {
+                self.apply(RetimeNode(node_index(arg(1))?, number(arg(2), "seconds")?))?
+            }
+            "value" => {
+                let channel = channel(arg(2))?;
+                let value = match arg(3) {
+                    Some("none") => None,
+                    word => {
+                        let v = number(word, "a value")?;
+                        Some(if channel == Channel::Fov {
+                            v.to_radians()
+                        } else {
+                            v
+                        })
+                    }
+                };
+                self.apply(NodeValue(node_index(arg(1))?, channel, value))?;
+            }
+            "curve" => {
+                let preset = match arg(3) {
+                    Some("auto") => CurvePreset::Auto,
+                    Some("linear") => CurvePreset::Linear,
+                    Some("smooth") => CurvePreset::Smooth,
+                    Some("ease-in") => CurvePreset::EaseIn,
+                    Some("ease-out") => CurvePreset::EaseOut,
+                    Some("hold") => CurvePreset::Hold,
+                    _ => bail!("curve N CHANNEL auto|linear|smooth|ease-in|ease-out|hold"),
+                };
+                self.apply(NodePreset(node_index(arg(1))?, channel(arg(2))?, preset))?;
+            }
             "clock" => {
                 let (h, m) = arg(1)
                     .and_then(|t| t.split_once(':'))
@@ -184,8 +242,8 @@ impl Session {
             }
             other => bail!(
                 "camera {other}: use state, on, off, pause, step, hud, invisible, speed, sun, \
-                 clock, fov, move, turn, new-path, delete-path, select-path, node, replace-node, \
-                 delete-node, select-node, play, pause-path, stop, seek, duration, loop, mode, \
+                 time, clock, fov, retime-node, value, curve, move, turn, new-path, \
+                 delete-path, select-path, node, replace-node, delete-node, select-node, play, pause-path, stop, seek, duration, loop, mode, \
                  save, recall, delete-spot, export or import"
             ),
         }
