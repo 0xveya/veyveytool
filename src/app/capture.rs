@@ -15,6 +15,15 @@ pub(super) enum Capture {
 }
 
 impl Desktop {
+    pub(super) fn set_capture(&mut self, target: Option<Capture>) {
+        self.capture = target;
+        #[cfg(windows)]
+        veyveytool_core::desktop_hotkeys::set_recording(matches!(
+            target,
+            Some(Capture::Global(_) | Capture::Ds1(_))
+        ));
+    }
+
     /// A field that shows the shortcut and records a new one when clicked.
     pub(super) fn capture_field(
         &mut self,
@@ -79,11 +88,11 @@ impl Desktop {
                 "Click or press Enter/Space, then press the shortcut. Backspace clears it."
             })
             .on_click(cx.listener(move |this, _, window, cx| {
-                this.capture = if this.capture == Some(target) {
+                this.set_capture(if this.capture == Some(target) {
                     None
                 } else {
                     Some(target)
-                };
+                });
                 this.capture_error = None;
                 this.pad_recorder = (this.capture == Some(target) && pad).then(|| {
                     veyveytool_controller::Recorder::new(veyveytool_controller::Timing::default())
@@ -122,7 +131,7 @@ impl Desktop {
         let plain = !(held.control || held.alt || held.shift || held.platform);
         cx.stop_propagation();
         if key == "escape" && plain {
-            self.capture = None;
+            self.set_capture(None);
             self.capture_error = None;
             self.pad_recorder = None;
             window.focus(&self.focus, cx);
@@ -173,7 +182,7 @@ impl Desktop {
                     cx.notify();
                     return true;
                 }
-                self.capture = None;
+                self.set_capture(None);
                 self.capture_error = None;
                 if let Some(hotkey) = self.hotkeys.entries.get_mut(index) {
                     hotkey.combo = combo.clone();
@@ -211,7 +220,7 @@ impl Desktop {
                 }
             }
             Capture::Ds1(index) => {
-                self.capture = None;
+                self.set_capture(None);
                 self.capture_error = None;
                 self.hotkey_edit = Some((index, combo, false));
                 self.action(Action::ConfirmHotkey(false), window, cx);
@@ -257,7 +266,7 @@ impl Desktop {
             cx.notify();
             return;
         }
-        self.capture = None;
+        self.set_capture(None);
         self.capture_error = None;
         self.pad_recorder = None;
         let Some(hotkey) = self.hotkeys.entries.get_mut(index) else {

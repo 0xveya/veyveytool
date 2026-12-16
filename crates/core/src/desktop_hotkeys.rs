@@ -9,7 +9,7 @@ use std::path::Path;
 pub use veyveytool_controller::{Gesture, Recorder, Timing as PadTiming};
 pub use veyveytool_hotkeys::{Binding, Desktop, combination, from_keystroke, open_settings};
 #[cfg(windows)]
-pub use veyveytool_hotkeys::{Listener, listen};
+pub use veyveytool_hotkeys::{Listener, listen, set_recording};
 
 const FILE: &str = "global-hotkeys.toml";
 

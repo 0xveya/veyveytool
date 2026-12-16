@@ -1760,7 +1760,7 @@ impl Desktop {
                 }
                 // Start recording right away: the next key press is the shortcut.
                 self.capture_error = None;
-                self.capture = Some(capture::Capture::Global(index));
+                self.set_capture(Some(capture::Capture::Global(index)));
                 window.focus(&self.focus, cx);
             }
             Action::RemoveHotkey(index) => {
@@ -1769,7 +1769,7 @@ impl Desktop {
                     // Field states are keyed by row; rebuild them.
                     self.inputs.retain(|key, _| !key.contains("Hotkey"));
                 }
-                self.capture = None;
+                self.set_capture(None);
                 if let Err(error) = self.hotkeys.save() {
                     self.set_status(format!("Save hotkeys: {error:#}"), true);
                 }
@@ -2788,7 +2788,8 @@ impl Desktop {
             .on_mouse_down(
                 MouseButton::Left,
                 cx.listener(|this, _, _, cx| {
-                    if this.capture.take().is_some() {
+                    if this.capture.is_some() {
+                        this.set_capture(None);
                         this.pad_recorder = None;
                         cx.notify();
                     }

@@ -4,6 +4,12 @@ What changed, newest first. veyveytool uses [ZeroVer](https://0ver.org):
 versions stay `0.MINOR.PATCH`. Settings → Updates lists the individual commits
 since your build.
 
+## 0.2.32 — 2026-12-16
+
+### Fixed
+- Windows hotkeys track both sides of each modifier as you press and release
+  them. Recording a shortcut no longer runs an existing binding.
+
 ## 0.2.31 — 2026-12-16
 
 ### Changed

@@ -3,7 +3,7 @@
 //! [`Desktop::detect`] reads the session environment. [`apply`] then writes
 //! the bindings where that desktop expects them: a validated include for
 //! niri, a `source`d file for Hyprland, custom keybindings via `gsettings` for
-//! GNOME, Start-menu shortcuts with a shortcut key on Windows, and launchers
+//! GNOME, an in-process hook on Windows, and launchers
 //! plus the Shortcuts settings for KDE Plasma. Every change to a user config
 //! keeps a one-time backup, and `apply(.., remove = true, ..)` undoes it.
 //!
@@ -706,6 +706,10 @@ impl Drop for Listener {
     }
 }
 
+/// Let the shortcut editor receive existing bindings without running them.
+#[cfg(windows)]
+pub use win::recording as set_recording;
+
 #[cfg(windows)]
 mod win {
     use anyhow::{Result, bail};
@@ -715,7 +719,8 @@ mod win {
         System::LibraryLoader::GetModuleHandleW,
         UI::{
             Input::KeyboardAndMouse::{
-                GetAsyncKeyState, VK_CONTROL, VK_LWIN, VK_MENU, VK_RWIN, VK_SHIFT,
+                GetAsyncKeyState, VK_LCONTROL, VK_LMENU, VK_LSHIFT, VK_LWIN, VK_RCONTROL, VK_RMENU,
+                VK_RSHIFT, VK_RWIN,
             },
             WindowsAndMessaging::{
                 CallNextHookEx, DispatchMessageW, GetMessageW, HC_ACTION, KBDLLHOOKSTRUCT, MSG,
@@ -737,6 +742,17 @@ mod win {
         pub index: usize,
     }
 
+    const MODIFIERS: [(u16, u8); 8] = [
+        (VK_LCONTROL, CTRL),
+        (VK_RCONTROL, CTRL),
+        (VK_LMENU, ALT),
+        (VK_RMENU, ALT),
+        (VK_LSHIFT, SHIFT),
+        (VK_RSHIFT, SHIFT),
+        (VK_LWIN, WIN),
+        (VK_RWIN, WIN),
+    ];
+
     struct Table {
         generation: u64,
         entries: Vec<Entry>,
@@ -744,6 +760,8 @@ mod win {
         /// Trigger keys currently held after a match: swallow their repeats
         /// and key-up, and fire only once per press.
         held: Vec<u32>,
+        modifiers: [bool; MODIFIERS.len()],
+        recording: bool,
     }
 
     fn table() -> &'static Mutex<Table> {
@@ -754,6 +772,8 @@ mod win {
                 entries: Vec::new(),
                 sender: None,
                 held: Vec::new(),
+                modifiers: [false; MODIFIERS.len()],
+                recording: false,
             })
         })
     }
@@ -810,26 +830,10 @@ mod win {
         })
     }
 
-    fn down(vk: u16) -> bool {
-        // SAFETY: GetAsyncKeyState has no preconditions.
-        unsafe { GetAsyncKeyState(i32::from(vk)) as u16 & 0x8000 != 0 }
-    }
-
-    fn modifiers() -> u8 {
-        let mut mods = 0;
-        if down(VK_CONTROL) {
-            mods |= CTRL;
+    pub fn recording(active: bool) {
+        if let Ok(mut table) = table().lock() {
+            table.recording = active;
         }
-        if down(VK_MENU) {
-            mods |= ALT;
-        }
-        if down(VK_SHIFT) {
-            mods |= SHIFT;
-        }
-        if down(VK_LWIN) || down(VK_RWIN) {
-            mods |= WIN;
-        }
-        mods
     }
 
     unsafe extern "system" fn hook(code: i32, wparam: WPARAM, lparam: LPARAM) -> LRESULT {
@@ -840,7 +844,15 @@ mod win {
             let message = wparam as u32;
             let is_down = message == WM_KEYDOWN || message == WM_SYSKEYDOWN;
             let is_up = message == WM_KEYUP || message == WM_SYSKEYUP;
-            if let Ok(mut table) = table().try_lock() {
+            if let Ok(mut table) = table().lock() {
+                // Async key state may still be stale inside the low-level hook.
+                // Keep both sides separately so releasing one leaves the other held.
+                if let Some(i) = MODIFIERS
+                    .iter()
+                    .position(|&(vk, _)| u32::from(vk) == info.vkCode)
+                {
+                    table.modifiers[i] = is_down;
+                }
                 if is_up && let Some(i) = table.held.iter().position(|v| *v == info.vkCode) {
                     table.held.remove(i);
                     return 1;
@@ -849,12 +861,17 @@ mod win {
                     if table.held.contains(&info.vkCode) {
                         return 1; // auto-repeat of a matched trigger
                     }
-                    let mods = modifiers();
-                    if let Some(entry) = table
-                        .entries
+                    let mods = MODIFIERS
                         .iter()
-                        .find(|e| e.vk == info.vkCode && e.mods == mods)
-                        .copied()
+                        .zip(table.modifiers)
+                        .filter_map(|(&(_, bit), down)| down.then_some(bit))
+                        .fold(0, |mask, bit| mask | bit);
+                    if !table.recording
+                        && let Some(entry) = table
+                            .entries
+                            .iter()
+                            .find(|e| e.vk == info.vkCode && e.mods == mods)
+                            .copied()
                     {
                         if let Some(sender) = &table.sender {
                             let _ = sender.send(entry.index);
@@ -888,7 +905,19 @@ mod win {
                             0,
                         )
                     };
-                    let _ = ready.send(!handle.is_null());
+                    if handle.is_null() {
+                        let _ = ready.send(Err(std::io::Error::last_os_error()));
+                        return;
+                    }
+                    // Include modifiers already held when listening starts.
+                    let initial = MODIFIERS.map(|(vk, _)| {
+                        // SAFETY: all entries are valid virtual keys.
+                        unsafe { GetAsyncKeyState(i32::from(vk)) < 0 }
+                    });
+                    if let Ok(mut table) = table().lock() {
+                        table.modifiers = initial;
+                    }
+                    let _ = ready.send(Ok(()));
                     let mut msg: MSG = unsafe { std::mem::zeroed() };
                     // SAFETY: standard message pump for this thread.
                     while unsafe { GetMessageW(&mut msg, std::ptr::null_mut(), 0, 0) } > 0 {
@@ -900,7 +929,8 @@ mod win {
                 })
                 .map_err(|e| e.to_string())?;
             match wait.recv() {
-                Ok(true) => Ok(()),
+                Ok(Ok(())) => Ok(()),
+                Ok(Err(error)) => Err(format!("Install keyboard hook: {error}")),
                 _ => Err("Could not install the keyboard hook".into()),
             }
         });
@@ -913,7 +943,6 @@ mod win {
         table.generation += 1;
         table.entries = entries;
         table.sender = Some(sender);
-        table.held.clear();
         Ok(table.generation)
     }
 
