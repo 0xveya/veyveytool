@@ -1,9 +1,10 @@
 //! Shareable troubleshooting diagnostics and non-destructive updater self-test.
 use crate::binary::probe_binary_source;
+use crate::build::incremental_target;
 use crate::config::{UpdateConfig, UpdateMode};
 use crate::fs::{
-    TempTarget, cache_dir, cache_dir_candidates, ensure_writable_dir, probe_dir_writable,
-    quiet_command, remove_dir_force, retry_io, sync_file,
+    TempTarget, cache_dir, cache_dir_candidates, probe_dir_writable, quiet_command,
+    remove_dir_force, retry_io, sync_file,
 };
 use crate::git::{git, remote_head, sanitize_remote};
 use crate::{Provenance, SelfTestCheck, SelfTestReport, unsupported};
@@ -346,28 +347,15 @@ pub fn self_test_with_config(
                     }),
                 }
 
-                // 2. Incremental build target folder (`<repo_dir>/target`).
-                let target = repo_dir.join("target");
-                let target_check = if target.exists() {
-                    test_dir_lifecycle(&target, "inc-target")
-                        .map(|_| format!("{} (incremental cache writable)", target.display()))
-                } else if repo_dir.exists() {
-                    test_dir_lifecycle(&repo_dir, "inc-target").map(|_| {
-                        format!("{} (will persist for incremental builds)", target.display())
-                    })
-                } else {
-                    match repo_dir.parent().map(ensure_writable_dir) {
-                        Some(Ok(())) => Ok(format!(
-                            "{} (will persist for incremental builds)",
-                            target.display()
-                        )),
-                        Some(Err(err)) => Err(err),
-                        None => Err(anyhow::anyhow!(
-                            "No parent directory for {}",
-                            target.display()
-                        )),
-                    }
-                };
+                // Probe the same cache as the build without creating it during a test.
+                let target_check = incremental_target(&repo_dir, executable).and_then(|target| {
+                    let parent = target
+                        .ancestors()
+                        .find(|p| p.exists())
+                        .with_context(|| format!("No existing parent for {}", target.display()))?;
+                    test_dir_lifecycle(parent, "inc-target")?;
+                    Ok(format!("{} (incremental cache writable)", target.display()))
+                });
                 match target_check {
                     Ok(detail) => checks.push(SelfTestCheck {
                         name: "Incremental build folder".into(),

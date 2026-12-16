@@ -4,6 +4,14 @@ What changed, newest first. veyveytool uses [ZeroVer](https://0ver.org):
 versions stay `0.MINOR.PATCH`. Settings → Updates lists the individual commits
 since your build.
 
+## 0.2.33 — 2026-12-16
+
+### Fixed
+- Source updates now build in a separate folder when you run veyveytool
+  from the configured repo’s `target/release` folder. This prevents Windows
+  from blocking the update with “Access is denied” and keeps the installed
+  version in place if the build fails.
+
 ## 0.2.32 — 2026-12-16
 
 ### Fixed

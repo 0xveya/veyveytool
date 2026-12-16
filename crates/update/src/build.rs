@@ -2,8 +2,8 @@
 use crate::binary::{check_binary, update_binary};
 use crate::config::{UpdateConfig, UpdateMode};
 use crate::fs::{
-    TempTarget, cache_dir, ensure_writable_dir, lock, probe_dir_writable, quiet_command,
-    remove_dir_force, retry_io, sync_file,
+    TempTarget, cache_dir, ensure_writable_dir, lock, probe_dir_writable, quiet_command, retry_io,
+    sync_file,
 };
 use crate::git::{explain, git, non_interactive, remote_head, sync_clone};
 use crate::{Change, Provenance, Status, Step, unsupported};
@@ -188,6 +188,27 @@ pub fn update(
     )
 }
 
+/// Cargo unlinks the release binary before linking. Keep a separate, reusable
+/// target when updating an app running from this checkout's release directory.
+pub(crate) fn incremental_target(repo: &Path, executable: Option<&Path>) -> Result<PathBuf> {
+    let target = repo.join("target");
+    let Some(install) = executable.and_then(Path::parent) else {
+        return Ok(target);
+    };
+    let release = target.join("release");
+    if release.try_exists()? && release.canonicalize()? == install.canonicalize()? {
+        let isolated = target.join("update");
+        let output = isolated.join("release");
+        ensure!(
+            !output.try_exists()? || output.canonicalize()? != release.canonicalize()?,
+            "Update output {} points to the running app's folder",
+            output.display()
+        );
+        return Ok(isolated);
+    }
+    Ok(target)
+}
+
 /// Apply an update according to [`UpdateConfig`]:
 /// - In `Source` mode with `repo_dir` set, builds inside `repo_dir` and keeps
 ///   `<repo_dir>/target` across updates so Cargo compiles incrementally.
@@ -255,15 +276,13 @@ pub fn update_with_config(
     preflight(&dir, executable)?;
     fetch_dependencies(&dir, progress)?;
     if incremental {
-        // Keep `<repo>/target` across updates so Cargo performs fast incremental builds.
-        let target_dir = dir.join("target");
+        let target_dir = incremental_target(&dir, Some(executable))?;
         ensure_writable_dir(&target_dir)?;
         let built = build(&dir, &target_dir, progress)?;
         progress(Step::Installing);
         install(&built, executable)?;
     } else {
         // Managed cache mode: compile in a temporary folder removed afterwards.
-        let _ = remove_dir_force(&dir.join("target"));
         let target = TempTarget::new(commit, dir.parent())?;
         let built = build(&dir, &target.0, progress)?;
         progress(Step::Installing);
@@ -402,13 +421,14 @@ pub(crate) fn fetch_dependencies(dir: &Path, progress: &mut dyn FnMut(Step)) -> 
 /// `cargo build --release --locked`, through mise when the checkout uses it.
 pub(crate) fn build(dir: &Path, target: &Path, progress: &mut dyn FnMut(Step)) -> Result<PathBuf> {
     let mut command = cargo(dir);
+    let target = std::path::absolute(target)?;
     // The output directory is ours, so a stray CARGO_TARGET_DIR can't make us
     // install an older artifact; private git dependencies use the user's git.
     let total = crate_count(dir);
     let mut compiled = 0;
     command
-        .args(["build", "--release", "--locked"])
-        .env("CARGO_TARGET_DIR", target)
+        .args(["build", "--release", "--locked", "--target-dir"])
+        .arg(&target)
         .stdout(Stdio::null())
         .stderr(Stdio::piped());
     // Whatever was built before must not pass for this build's output.
@@ -418,7 +438,11 @@ pub(crate) fn build(dir: &Path, target: &Path, progress: &mut dyn FnMut(Step)) -
         "veyveytool"
     };
     let built = target.join("release").join(name);
-    let _ = std::fs::remove_file(&built);
+    if let Err(error) = std::fs::remove_file(&built)
+        && error.kind() != std::io::ErrorKind::NotFound
+    {
+        return Err(error).with_context(|| format!("Remove previous build {}", built.display()));
+    }
     let mut child = command
         .spawn()
         .context("Run cargo (install Rust with rustup or mise)")?;
