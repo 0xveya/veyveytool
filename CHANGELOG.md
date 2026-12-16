@@ -7,6 +7,9 @@ since your build.
 ## 0.2.30 — 2026-12-16
 
 ### Added
+- **Fuzzy 3D map picker**: clicking the map selector in 3D mode (or pressing
+  `M` / `Ctrl+P`) opens a searchable picker that fuzzy-matches map names and
+  map IDs with arrow-key and Enter selection.
 - **3D map ceiling & floor slicing**: slice maps from the top or bottom even
   without a game attached — press `C` to cut ceilings, `B` (or `Shift+C`) to cut
   lower floors from the bottom up, `[`/`]` (or `PageDown`/`PageUp`) to move the

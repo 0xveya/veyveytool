@@ -309,6 +309,14 @@ pub(super) struct Map3dState {
     /// Height slice: hide ceilings above `cut_top` and/or lower floors below `cut_bottom`.
     pub(super) cut_top: Option<f32>,
     pub(super) cut_bottom: Option<f32>,
+    pub(super) map_picker_open: bool,
+    map_picker_title: Option<Title>,
+    map_picker_input: Option<Entity<InputState>>,
+    map_picker_sub: Option<Subscription>,
+    map_picker_query: String,
+    map_picker_cursor: usize,
+    map_picker_focus_pending: bool,
+    map_picker_scroll: ScrollHandle,
     pub(super) selected: Option<Map3dSelection>,
     hovered_pin: Option<String>,
     /// Map to focus once its scene loads; `true` frames it as the player.
@@ -392,6 +400,14 @@ impl Default for Map3dState {
             show_gizmo: true,
             cut_top: None,
             cut_bottom: None,
+            map_picker_open: false,
+            map_picker_title: None,
+            map_picker_input: None,
+            map_picker_sub: None,
+            map_picker_query: String::new(),
+            map_picker_cursor: 0,
+            map_picker_focus_pending: false,
+            map_picker_scroll: ScrollHandle::new(),
             selected: None,
             hovered_pin: None,
             pending_focus: None,
@@ -458,6 +474,8 @@ impl Map3dState {
 pub(super) enum Map3dAction {
     Toggle3d(Game),
     SelectMap(Title, String),
+    ToggleMapPicker,
+    CloseMapPicker,
     SetDetail(MapDetail),
     SetShading(MapShading),
     ToggleLayer(u32),
@@ -628,6 +646,19 @@ impl Desktop {
                 self.maps.map3d.selected = None;
                 self.maps.map3d.cut_top = None;
                 self.maps.map3d.cut_bottom = None;
+                self.maps.map3d.map_picker_open = false;
+            }
+            Map3dAction::ToggleMapPicker => {
+                let open = !self.maps.map3d.map_picker_open;
+                self.maps.map3d.map_picker_open = open;
+                if open {
+                    self.maps.map3d.map_picker_query.clear();
+                    self.maps.map3d.map_picker_cursor = 0;
+                    self.maps.map3d.map_picker_focus_pending = true;
+                }
+            }
+            Map3dAction::CloseMapPicker => {
+                self.maps.map3d.map_picker_open = false;
             }
             Map3dAction::SetDetail(detail) => {
                 self.maps.map3d.detail = detail;
@@ -1091,7 +1122,6 @@ impl Desktop {
     }
 
     pub(super) fn map3d_toolbar(&mut self, game: Game, cx: &mut Context<Self>) -> Div {
-        let desktop = cx.entity();
         let Some(title) = game_to_title(game) else {
             return row().gap_2().child(
                 self.button(
@@ -1128,7 +1158,6 @@ impl Desktop {
             .or_else(|| maps.first().map(|m| m.id.clone()));
 
         let map_picker = {
-            let desktop = desktop.clone();
             let label_text = current_map
                 .as_deref()
                 .map(|id| {
@@ -1138,41 +1167,17 @@ impl Desktop {
                         .unwrap_or_else(|| id.to_owned())
                 })
                 .unwrap_or_else(|| "Select map".to_string());
-            // Several tiles can share a name (Elden Ring's overworld); show
-            // the id only to tell those apart.
-            let mut name_count: HashMap<&str, usize> = HashMap::new();
-            for m in maps.iter() {
-                if let Some(name) = &m.name {
-                    *name_count.entry(name.as_str()).or_default() += 1;
-                }
-            }
-            let item_labels: Vec<String> = maps
-                .iter()
-                .map(|m| match &m.name {
-                    Some(name) if name_count.get(name.as_str()) == Some(&1) => name.clone(),
-                    Some(name) => format!("{name} · {}", m.id),
-                    None => m.id.clone(),
-                })
-                .collect();
-            let selected_now = current_map.clone();
+            let picker_open = self.maps.map3d.map_picker_open;
             Button::new("map3d-picker")
                 .small()
                 .ghost()
+                .selected(picker_open)
                 .label(label_text)
                 .dropdown_caret(true)
-                .dropdown_menu(move |mut menu, _, _| {
-                    for (info, item_label) in maps.iter().zip(&item_labels) {
-                        menu = menu.item(
-                            Desktop::menu_action(
-                                &desktop,
-                                item_label.clone(),
-                                Action::Map3d(Map3dAction::SelectMap(title, info.id.clone())),
-                            )
-                            .checked(selected_now.as_deref() == Some(info.id.as_str())),
-                        );
-                    }
-                    menu.max_h(px(420.)).min_w(px(200.))
-                })
+                .tooltip("Fuzzy map picker · M")
+                .on_click(cx.listener(|this, _, _, cx| {
+                    this.map3d_action(Map3dAction::ToggleMapPicker, cx);
+                }))
         };
 
         row()
@@ -1764,17 +1769,24 @@ impl Desktop {
 
         let full_res = matches!(self.maps.map3d.detail, MapDetail::FullRes { .. });
         let scene_key = (title, map_id.clone(), full_res);
+        let picker_overlay = self.map3d_picker_overlay(title, &maps, &map_id, window, cx);
         let loaded = self.ensure_map3d_scene(title, &map_id, cx);
         let Some((scene_id, scene)) = loaded else {
             let status = match self.maps.map3d.scenes.get(&scene_key) {
                 Some(SceneLoad::Failed(err)) => format!("Failed to load {map_id}: {err}"),
                 _ => format!("Unpacking {map_id}…"),
             };
-            return column()
+            return div()
+                .relative()
                 .size_full()
-                .items_center()
-                .justify_center()
-                .child(muted(status))
+                .child(
+                    column()
+                        .size_full()
+                        .items_center()
+                        .justify_center()
+                        .child(muted(status)),
+                )
+                .children(picker_overlay)
                 .into_any_element();
         };
 
@@ -2034,6 +2046,18 @@ impl Desktop {
                     SLICE_STEP
                 };
                 let handled = match key.trim_start_matches("numpad") {
+                    "escape" if this.maps.map3d.map_picker_open => {
+                        this.map3d_action(Map3dAction::CloseMapPicker, cx);
+                        true
+                    }
+                    "m" | "M" if !ctrl && !alt => {
+                        this.map3d_action(Map3dAction::ToggleMapPicker, cx);
+                        true
+                    }
+                    "p" | "P" if ctrl => {
+                        this.map3d_action(Map3dAction::ToggleMapPicker, cx);
+                        true
+                    }
                     "p" | "P" | "0" => {
                         this.map3d_action(Map3dAction::JumpToPlayer(game), cx);
                         true
@@ -2798,7 +2822,241 @@ impl Desktop {
                     .border_color(rgb(BORDER))
                     .child(muted(readout).text_size(px(11.))),
             )
+            .children(picker_overlay)
             .into_any_element()
+    }
+
+    /// Floating fuzzy-searchable map picker overlay inside the 3D viewport.
+    fn map3d_picker_overlay(
+        &mut self,
+        title: Title,
+        maps: &Arc<[MapInfo]>,
+        current_map: &str,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Option<AnyElement> {
+        if !self.maps.map3d.map_picker_open {
+            return None;
+        }
+        self.maps.map3d.map_picker_title = Some(title);
+        if self.maps.map3d.map_picker_input.is_none() {
+            let input = cx.new(|cx| {
+                InputState::new(window, cx).placeholder("Search maps by name or ID…")
+            });
+            let sub = cx.subscribe_in(&input, window, |this, state, event, window, cx| match event {
+                InputEvent::Change => {
+                    this.maps.map3d.map_picker_query = state.read(cx).value().to_string();
+                    this.maps.map3d.map_picker_cursor = 0;
+                    cx.notify();
+                }
+                InputEvent::PressEnter { .. } => {
+                    let Some(active_title) = this.maps.map3d.map_picker_title else {
+                        return;
+                    };
+                    let Some(cat) = this.inspector_catalog_arc(active_title) else {
+                        return;
+                    };
+                    let maps = cat.maps();
+                    let matches = fuzzy_filter_maps(&maps, &this.maps.map3d.map_picker_query);
+                    let idx = this
+                        .maps
+                        .map3d
+                        .map_picker_cursor
+                        .min(matches.len().saturating_sub(1));
+                    if let Some(&map_idx) = matches.get(idx)
+                        && let Some(info) = maps.get(map_idx)
+                    {
+                        let id = info.id.clone();
+                        this.map3d_action(Map3dAction::SelectMap(active_title, id), cx);
+                        this.maps.map3d.focus_in(window, cx);
+                    }
+                }
+                _ => {}
+            });
+            self.maps.map3d.map_picker_input = Some(input);
+            self.maps.map3d.map_picker_sub = Some(sub);
+        }
+
+        let input = self.maps.map3d.map_picker_input.clone()?;
+        if self.maps.map3d.map_picker_focus_pending {
+            self.maps.map3d.map_picker_focus_pending = false;
+            input.update(cx, |st, cx| {
+                if !st.value().is_empty() {
+                    st.set_value("", window, cx);
+                }
+                st.focus(window, cx);
+            });
+        }
+
+        let query = self.maps.map3d.map_picker_query.clone();
+        let filtered = fuzzy_filter_maps(maps, &query);
+        let match_count = filtered.len();
+        let total_count = maps.len();
+        if match_count == 0 {
+            self.maps.map3d.map_picker_cursor = 0;
+        } else if self.maps.map3d.map_picker_cursor >= match_count {
+            self.maps.map3d.map_picker_cursor = match_count - 1;
+        }
+        let cursor = self.maps.map3d.map_picker_cursor;
+        let accent = self.appearance.accent();
+        let scroll = self.maps.map3d.map_picker_scroll.clone();
+
+        let count_text = if query.trim().is_empty() {
+            format!("{total_count}")
+        } else {
+            format!("{match_count}/{total_count}")
+        };
+
+        let mut list = column()
+            .id("map3d-picker-list")
+            .track_scroll(&scroll)
+            .overflow_y_scroll()
+            .max_h(px(360.))
+            .gap(px(2.))
+            .p_1();
+
+        if filtered.is_empty() {
+            list = list.child(
+                div()
+                    .px_2()
+                    .py_3()
+                    .child(muted("No matching maps").text_size(px(12.))),
+            );
+        } else {
+            for (row_idx, &map_idx) in filtered.iter().take(200).enumerate() {
+                let info = &maps[map_idx];
+                let is_current = info.id == current_map;
+                let is_cursor = row_idx == cursor;
+                let map_id_click = info.id.clone();
+                let display_name = info.name.clone().unwrap_or_else(|| info.id.clone());
+                let show_id = info.name.is_some();
+
+                list = list.child(
+                    div()
+                        .id(SharedString::from(format!("map3d-pick-row-{row_idx}")))
+                        .flex()
+                        .items_center()
+                        .gap_2()
+                        .px_2()
+                        .py(px(5.))
+                        .rounded(px(4.))
+                        .cursor_pointer()
+                        .bg(if is_cursor {
+                            rgba(0xffffff18)
+                        } else {
+                            rgba(0x00000000)
+                        })
+                        .hover(|s| s.bg(rgba(0xffffff14)))
+                        .on_click(cx.listener(move |this, _, window, cx| {
+                            cx.stop_propagation();
+                            this.map3d_action(
+                                Map3dAction::SelectMap(title, map_id_click.clone()),
+                                cx,
+                            );
+                            this.maps.map3d.focus_in(window, cx);
+                        }))
+                        .child(
+                            div()
+                                .size(px(6.))
+                                .rounded_full()
+                                .bg(if is_current {
+                                    rgb(accent)
+                                } else {
+                                    rgba(0x00000000)
+                                }),
+                        )
+                        .child(
+                            label(display_name)
+                                .text_size(px(12.5))
+                                .flex_1()
+                                .min_w_0()
+                                .truncate(),
+                        )
+                        .when(show_id, |el| {
+                            el.child(muted(info.id.clone()).text_size(px(11.)))
+                        }),
+                );
+            }
+        }
+
+        let picker_card = div()
+            .id("map3d-picker-card")
+            .absolute()
+            .top_2()
+            .left_2()
+            .w(px(360.))
+            .rounded_lg()
+            .bg(rgb(SURFACE))
+            .border_1()
+            .border_color(rgb(BORDER))
+            .shadow_lg()
+            .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+            .on_mouse_down(MouseButton::Middle, |_, _, cx| cx.stop_propagation())
+            .on_scroll(|_, _, cx| cx.stop_propagation())
+            .on_key_down(cx.listener(move |this, e: &KeyDownEvent, window, cx| {
+                match e.keystroke.key.as_str() {
+                    "escape" => {
+                        this.maps.map3d.map_picker_open = false;
+                        this.maps.map3d.focus_in(window, cx);
+                        cx.stop_propagation();
+                        cx.notify();
+                    }
+                    "down" => {
+                        if match_count > 0 {
+                            let next = (this.maps.map3d.map_picker_cursor + 1) % match_count;
+                            this.maps.map3d.map_picker_cursor = next;
+                            this.maps.map3d.map_picker_scroll.scroll_to_item(next);
+                        }
+                        cx.stop_propagation();
+                        cx.notify();
+                    }
+                    "up" => {
+                        if match_count > 0 {
+                            let next = this
+                                .maps
+                                .map3d
+                                .map_picker_cursor
+                                .checked_sub(1)
+                                .unwrap_or(match_count - 1);
+                            this.maps.map3d.map_picker_cursor = next;
+                            this.maps.map3d.map_picker_scroll.scroll_to_item(next);
+                        }
+                        cx.stop_propagation();
+                        cx.notify();
+                    }
+                    _ => {}
+                }
+            }))
+            .child(
+                row()
+                    .gap_2()
+                    .items_center()
+                    .p_2()
+                    .border_b_1()
+                    .border_color(rgb(BORDER))
+                    .child(Input::new(&input).small().flex_1())
+                    .child(muted(count_text).text_size(px(11.))),
+            )
+            .child(list);
+
+        Some(
+            div()
+                .id("map3d-picker-backdrop")
+                .absolute()
+                .inset_0()
+                .bg(rgba(0x00000040))
+                .on_mouse_down(
+                    MouseButton::Left,
+                    cx.listener(|this, _, window, cx| {
+                        cx.stop_propagation();
+                        this.maps.map3d.map_picker_open = false;
+                        this.maps.map3d.focus_in(window, cx);
+                        cx.notify();
+                    }),
+                )
+                .child(picker_card)
+                .into_any_element(),
+        )
     }
 
     /// Detail panel for a selected 3D enemy, trigger/region, or pinned location note.
@@ -3057,9 +3315,149 @@ impl Desktop {
     }
 }
 
+/// Score a single lowercase query token against a lowercase haystack.
+/// Higher is better; returns `None` if `needle` is not a fuzzy subsequence.
+fn fuzzy_score_token(haystack: &str, needle: &str) -> Option<i32> {
+    if needle.is_empty() {
+        return Some(0);
+    }
+    if haystack == needle {
+        return Some(1000);
+    }
+    if haystack.starts_with(needle) {
+        let extra = (haystack.len().saturating_sub(needle.len()) as i32).min(100);
+        return Some(500 - extra);
+    }
+    if let Some(pos) = haystack.find(needle) {
+        let boundary = pos == 0
+            || haystack[..pos]
+                .chars()
+                .next_back()
+                .is_some_and(|c| matches!(c, ' ' | '_' | '-' | '/' | '·'));
+        let base = if boundary { 350 } else { 200 };
+        return Some(base - (pos as i32).min(80));
+    }
+
+    let mut need = needle.chars().peekable();
+    let mut score = 40i32;
+    let mut consecutive = 0i32;
+    let mut prev_sep = true;
+    let mut gap = 0i32;
+    let mut started = false;
+
+    for ch in haystack.chars() {
+        let is_sep = matches!(ch, ' ' | '_' | '-' | '/' | '·');
+        if need.peek() == Some(&ch) {
+            need.next();
+            score += 20 + consecutive * 14;
+            if prev_sep {
+                score += 18;
+            }
+            if started {
+                score -= (gap * 2).min(16);
+            }
+            started = true;
+            consecutive += 1;
+            gap = 0;
+        } else {
+            consecutive = 0;
+            if started {
+                gap += 1;
+            }
+        }
+        prev_sep = is_sep;
+    }
+
+    if need.peek().is_none() {
+        Some(score.max(10))
+    } else {
+        None
+    }
+}
+
+/// Fuzzy-filter and rank 3D maps by readable name and map ID.
+fn fuzzy_filter_maps(maps: &[MapInfo], query: &str) -> Vec<usize> {
+    let tokens: Vec<String> = query
+        .split_whitespace()
+        .map(|t| t.to_ascii_lowercase())
+        .filter(|t| !t.is_empty())
+        .collect();
+    if tokens.is_empty() {
+        return (0..maps.len()).collect();
+    }
+    let mut scored: Vec<(i32, usize)> = Vec::new();
+    for (idx, info) in maps.iter().enumerate() {
+        let name_l = info.name.as_deref().unwrap_or("").to_ascii_lowercase();
+        let id_l = info.id.to_ascii_lowercase();
+        let combined = if name_l.is_empty() {
+            id_l.clone()
+        } else {
+            format!("{name_l} {id_l}")
+        };
+        let mut total = 0i32;
+        let mut matched_all = true;
+        for tok in &tokens {
+            let best = [
+                (!name_l.is_empty())
+                    .then(|| fuzzy_score_token(&name_l, tok))
+                    .flatten(),
+                fuzzy_score_token(&id_l, tok),
+                fuzzy_score_token(&combined, tok),
+            ]
+            .into_iter()
+            .flatten()
+            .max();
+            if let Some(s) = best {
+                total += s;
+            } else {
+                matched_all = false;
+                break;
+            }
+        }
+        if matched_all {
+            scored.push((total, idx));
+        }
+    }
+    scored.sort_by(|a, b| b.0.cmp(&a.0).then_with(|| a.1.cmp(&b.1)));
+    scored.into_iter().map(|(_, idx)| idx).collect()
+}
+
 #[cfg(test)]
 mod tests {
-    use super::{Camera, Vec3, fit_map, frame_player, game_to_view};
+    use super::{Camera, MapInfo, Vec3, fit_map, frame_player, fuzzy_filter_maps, game_to_view};
+
+    #[test]
+    fn fuzzy_map_picker_ranks_prefixes_subsequences_and_ids() {
+        let maps = vec![
+            MapInfo {
+                id: "m10_02_00_00".into(),
+                name: Some("Forest of Fallen Giants".into()),
+                path: String::new(),
+            },
+            MapInfo {
+                id: "m10_04_00_00".into(),
+                name: Some("Majula".into()),
+                path: String::new(),
+            },
+            MapInfo {
+                id: "m10_00_00_00".into(),
+                name: Some("Stormveil Castle".into()),
+                path: String::new(),
+            },
+            MapInfo {
+                id: "m10_10_00_00".into(),
+                name: Some("Things Betwixt".into()),
+                path: String::new(),
+            },
+        ];
+
+        assert_eq!(fuzzy_filter_maps(&maps, ""), vec![0, 1, 2, 3]);
+        assert_eq!(fuzzy_filter_maps(&maps, "maj"), vec![1]);
+        assert_eq!(fuzzy_filter_maps(&maps, "stvc"), vec![2]);
+        assert_eq!(fuzzy_filter_maps(&maps, "10_02"), vec![0]);
+        assert_eq!(fuzzy_filter_maps(&maps, "fall giant"), vec![0]);
+        assert!(fuzzy_filter_maps(&maps, "zzzzz").is_empty());
+    }
 
     fn screen_center_offset(camera: &Camera, game_point: Vec3) -> f32 {
         let clip = camera.view_proj(1.5) * game_point.extend(1.0);
