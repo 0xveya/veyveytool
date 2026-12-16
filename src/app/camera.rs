@@ -1,13 +1,14 @@
 //! Photo mode panes share the service snapshot, including in detached windows.
 mod bindings;
 mod paths;
+mod timeline;
 use super::*;
 use bindings::BindingEdit;
 pub(super) use bindings::Choice;
 use gpui::component::slider::{Slider, SliderEvent, SliderState, SliderValue};
 use veyveytool_camera::{
-    Action as A, Bindings as CameraBindings, CameraPath, SharedPath, Slot, share_size_note,
-    unique_path_name,
+    Action as A, Bindings as CameraBindings, CameraPath, Channel, SharedPath, Slot,
+    share_size_note, unique_path_name,
 };
 use veyveytool_core::{
     camera::{Command as C, GAME as CAMERA_GAME, Snapshot as View},
@@ -19,7 +20,6 @@ use widgets::card_title;
 pub(super) enum Draft {
     Spot,
     Path,
-    Clock,
     Duration,
     Time,
 }
@@ -43,9 +43,23 @@ enum Track {
     Speed,
     Fov,
     Sun,
-    Timeline,
-    Ease,
     Tension,
+    KeyFov,
+}
+
+/// Lighting presets for the time-of-day slider.
+const TIME_PRESETS: [(&str, f32); 6] = [
+    ("Dawn", 5.5),
+    ("Morning", 8.),
+    ("Noon", 12.),
+    ("Golden", 17.5),
+    ("Dusk", 19.),
+    ("Night", 23.),
+];
+
+fn clock_text(hour: f32) -> String {
+    let minutes = (hour * 60.).round() as u32 % 1440;
+    format!("{:02}:{:02}", minutes / 60, minutes % 60)
 }
 
 #[derive(Default)]
@@ -55,6 +69,7 @@ pub(super) struct Editor {
     rename: Option<String>,
     binding: Option<BindingEdit>,
     sliders: HashMap<Track, (Entity<SliderState>, Subscription)>,
+    timeline: timeline::Timeline,
 }
 
 fn command(cmd: C) -> Action {
@@ -224,9 +239,7 @@ impl Desktop {
                                 if let Some(file) = paths.into_iter().next() {
                                     let parsed = std::fs::read_to_string(&file)
                                         .map_err(anyhow::Error::from)
-                                        .and_then(|text| {
-                                            SharedPath::from_text(&text, CAMERA_GAME)
-                                        });
+                                        .and_then(|text| SharedPath::from_text(&text, CAMERA_GAME));
                                     match parsed {
                                         Ok(shared) => this.import_camera_path(shared.path),
                                         Err(error) => this.set_status(
@@ -299,16 +312,6 @@ impl Desktop {
                         }
                         C::RenamePath(path.name.clone(), value.into())
                     }
-                    Draft::Clock => {
-                        let parsed = value.split_once(':').and_then(|(h, m)| {
-                            Some((h.parse::<u8>().ok()?, m.parse::<u8>().ok()?))
-                        });
-                        let Some((h, m)) = parsed.filter(|(h, m)| *h < 24 && *m < 60) else {
-                            self.set_status("Use a time from 00:00 to 23:59".into(), true);
-                            return;
-                        };
-                        C::Clock(h, m)
-                    }
                     Draft::Duration | Draft::Time => {
                         let Some(seconds) = value
                             .parse::<f32>()
@@ -370,6 +373,12 @@ impl Desktop {
             CameraPane::Controls => self.photo_controls(context, &view, window, cx),
             CameraPane::Paths => self.photo_paths(context, &view, window, cx),
             CameraPane::Bindings => self.photo_bindings(context, &view, window, cx),
+            CameraPane::Timeline => {
+                return self
+                    .photo_timeline(&view, window, cx)
+                    .flex_1()
+                    .into_any_element();
+            }
         };
         div()
             .id(SharedString::from(format!("camera-{kind:?}")))
@@ -413,12 +422,11 @@ impl Desktop {
         cx: &mut Context<Self>,
     ) -> Div {
         let (name, min, max, step) = match track {
-            Track::Speed => ("Game speed", 0.01, 5., 0.01),
+            Track::Speed => ("Speed", 0.01, 5., 0.01),
             Track::Fov => ("FoV", 1., 179., 0.1),
-            Track::Sun => ("Lighting", 0., 23.99, 0.01),
-            Track::Timeline => ("Timeline", 0., 1., 0.001),
-            Track::Ease => ("Ease", 0., 1., 0.01),
+            Track::Sun => ("Time", 0., 23.99, 0.01),
             Track::Tension => ("Tension", 0., 1., 0.01),
+            Track::KeyFov => ("FoV", 1., 179., 0.1),
         };
         let (state, _) = self.camera.sliders.entry(track).or_insert_with(|| {
             let state = cx.new(|_| {
@@ -438,11 +446,8 @@ impl Desktop {
                 let cmd = match track {
                     Track::Speed => C::Speed(*v),
                     Track::Fov => C::Fov(*v),
-                    Track::Sun => C::Sun(*v),
-                    Track::Timeline => {
-                        C::Seek(*v * view.path.as_ref().map_or(0., |p| p.duration()))
-                    }
-                    Track::Ease | Track::Tension => {
+                    Track::Sun => C::TimeOfDay(Some(*v)),
+                    Track::Tension | Track::KeyFov => {
                         let Some(path) = &view.path else {
                             return;
                         };
@@ -450,10 +455,10 @@ impl Desktop {
                             return;
                         };
                         let node = path.nodes()[i];
-                        if track == Track::Ease {
-                            C::Shape(node.tension, *v)
-                        } else {
+                        if track == Track::Tension {
                             C::Shape(*v, node.ease)
+                        } else {
+                            C::NodeValue(i, Channel::Fov, Some(v.to_radians()))
                         }
                     }
                 };
@@ -466,24 +471,14 @@ impl Desktop {
         }
         let display = match track {
             Track::Speed => format!("{value:.2}×"),
-            Track::Fov => format!("{value:.1}°"),
-            Track::Sun => {
-                let minutes = (value * 60.).round() as u32 % 1440;
-                format!("{:02}:{:02}", minutes / 60, minutes % 60)
-            }
-            Track::Timeline => format!(
-                "{:.2} s",
-                self.snapshot
-                    .camera
-                    .as_ref()
-                    .map_or(0., |s| s.playback.time())
-            ),
-            _ => format!("{value:.2}"),
+            Track::Fov | Track::KeyFov => format!("{value:.1}°"),
+            Track::Sun => clock_text(value),
+            Track::Tension => format!("{value:.2}"),
         };
         row()
             .gap_3()
             .h(px(30.))
-            .child(muted(name).w(px(80.)))
+            .child(muted(name).w(px(64.)))
             .child(
                 div()
                     .min_w_0()
@@ -501,120 +496,176 @@ impl Desktop {
         cx: &mut Context<Self>,
     ) -> Div {
         let c = v.controls;
-        let mut body = column()
+        let mut head = row()
+            .gap_2()
             .child(
-                bar()
-                    .child(
-                        self.button(
-                            "camera-enable",
-                            if v.enabled {
-                                "Disable camera"
-                            } else {
-                                "Enable camera"
-                            },
-                            command(C::Enable(!v.enabled)),
-                            true,
-                            cx,
-                        )
-                        .primary(),
-                    )
-                    .child(
-                        self.button(
-                            "photo-pause",
-                            if c.paused {
-                                "Resume game"
-                            } else {
-                                "Pause game"
-                            },
-                            command(C::Pause),
-                            true,
-                            cx,
-                        )
-                        .selected(c.paused),
-                    )
-                    .child(
-                        self.button("photo-step", "Step", command(C::Advance), c.paused, cx)
-                            .tooltip("Resume for approximately one frame at 60 fps"),
-                    ),
+                self.button(
+                    "camera-enable",
+                    if v.enabled {
+                        "Free camera on"
+                    } else {
+                        "Free camera"
+                    },
+                    command(C::Enable(!v.enabled)),
+                    true,
+                    cx,
+                )
+                .icon(icon("videocam"))
+                .when(v.enabled, |b| b.primary())
+                .tooltip(if v.enabled {
+                    "Give the camera back to the game"
+                } else {
+                    "Take over the game camera"
+                }),
+            )
+            .child(div().flex_1());
+        if v.enabled {
+            let p = v.pose.position;
+            head = head.child(muted(format!("{:.1}  {:.1}  {:.1}", p.x, p.y, -p.z)));
+        }
+        let toggles = bar()
+            .child(
+                self.button("photo-pause", "Pause", command(C::Pause), true, cx)
+                    .small()
+                    .icon(icon("pause"))
+                    .selected(c.paused)
+                    .tooltip("Freeze the game world"),
             )
             .child(
-                bar()
-                    .child(
-                        self.button("photo-hud", "Hide HUD", command(C::Hud), true, cx)
-                            .small()
-                            .selected(!c.hud),
-                    )
-                    .child(
-                        self.button("photo-hidden", "Invisible", command(C::Invisible), true, cx)
-                            .small()
-                            .selected(c.invisible)
-                            .tooltip("Toggle Hidden and Silent together"),
-                    )
-                    .child(
+                self.icon_button(
+                    "photo-step",
+                    "skip-next",
+                    "Advance one frame",
+                    command(C::Advance),
+                    c.paused,
+                    cx,
+                )
+                .small(),
+            )
+            .child(
+                self.button("photo-hud", "Hide HUD", command(C::Hud), true, cx)
+                    .small()
+                    .selected(!c.hud),
+            )
+            .child(
+                self.button(
+                    "photo-hidden",
+                    "Hide player",
+                    command(C::Invisible),
+                    true,
+                    cx,
+                )
+                .small()
+                .selected(c.invisible)
+                .tooltip("Make your character invisible and silent"),
+            );
+        let mut body = column().gap_3().child(head).child(toggles);
+        if v.enabled {
+            body = body.child(self.photo_slider(Track::Fov, v.pose.fov.to_degrees(), window, cx));
+        }
+
+        let mut speed_presets = bar();
+        for (i, preset) in [0.1f32, 0.25, 0.5, 1.].into_iter().enumerate() {
+            speed_presets = speed_presets.child(
+                self.button(
+                    format!("speed-preset-{i}"),
+                    format!("{preset}×"),
+                    command(C::Speed(preset)),
+                    true,
+                    cx,
+                )
+                .small()
+                .ghost()
+                .selected(c.speed_enabled && (c.speed - preset).abs() < 0.001),
+            );
+        }
+        body = body.child(
+            section("Game speed")
+                .child(
+                    row().gap_2().child(speed_presets.flex_1()).child(
                         self.button(
                             "photo-speed",
-                            "Speed override",
+                            if c.speed_enabled {
+                                "Override"
+                            } else {
+                                "Normal"
+                            },
                             command(C::ToggleSpeed),
                             true,
                             cx,
                         )
                         .small()
-                        .selected(c.speed_enabled),
+                        .selected(c.speed_enabled)
+                        .tooltip("Toggle the speed override"),
                     ),
-            )
-            .child(self.photo_slider(Track::Speed, c.speed, window, cx));
-        if v.enabled {
-            let p = v.pose.position;
-            body = body
-                .child(self.photo_slider(Track::Fov, v.pose.fov.to_degrees(), window, cx))
-                .child(muted(format!(
-                    "X  {:.2}    Y  {:.2}    Z  {:.2}",
-                    p.x, p.y, p.z
-                )));
+                )
+                .child(self.photo_slider(Track::Speed, c.speed, window, cx)),
+        );
+
+        let clock_hour = c.clock.map(|(h, m)| h as f32 + m as f32 / 60.);
+        let hour = c.sun.or(clock_hour).unwrap_or(12.);
+        let mut time_presets = bar();
+        for (i, (name, preset)) in TIME_PRESETS.iter().enumerate() {
+            time_presets = time_presets.child(
+                self.button(
+                    format!("time-preset-{i}"),
+                    *name,
+                    command(C::TimeOfDay(Some(*preset))),
+                    true,
+                    cx,
+                )
+                .small()
+                .ghost()
+                .selected(c.sun.is_some_and(|h| (h - preset).abs() < 0.01))
+                .tooltip(clock_text(*preset)),
+            );
         }
         let clock = c
             .clock
             .map_or("--:--".into(), |(h, m)| format!("{h:02}:{m:02}"));
-        let hour = c
-            .sun
-            .or_else(|| c.clock.map(|(h, m)| h as f32 + m as f32 / 60.))
-            .unwrap_or(12.);
+        let overriding = c.sun.is_some();
         body = body.child(
-            section("Time")
-                .child(
-                    bar().child(
-                        self.button(
-                            "photo-sun",
-                            "Override lighting",
-                            command(C::ToggleSun),
-                            true,
-                            cx,
-                        )
-                        .small()
-                        .selected(c.sun.is_some())
-                        .tooltip("Adjust the sun without changing the game clock"),
-                    ),
-                )
+            section("Time of day")
                 .child(self.photo_slider(Track::Sun, hour, window, cx))
+                .child(time_presets)
                 .child(
-                    bar()
-                        .child(muted(format!("Clock  {clock}")))
-                        .child(self.photo_field(context, Draft::Clock, "HH:MM", window, cx))
+                    row()
+                        .gap_2()
+                        .child(muted(format!("Game clock {clock}")).flex_1())
+                        .child(
+                            self.button(
+                                "photo-sun",
+                                "Follow clock",
+                                command(C::TimeOfDay(None)),
+                                overriding,
+                                cx,
+                            )
+                            .small()
+                            .ghost()
+                            .selected(!overriding)
+                            .tooltip("Light the world by the game clock again"),
+                        )
                         .child(
                             self.button(
                                 "photo-clock",
                                 "Set clock",
-                                Action::Camera(Edit::Submit(Draft::Clock)),
-                                true,
+                                command(C::Clock(
+                                    (hour.floor() as u8).min(23),
+                                    ((hour.fract() * 60.).floor() as u8).min(59),
+                                )),
+                                overriding,
                                 cx,
                             )
                             .small()
-                            .tooltip(
-                                "Changes the game clock, including NPC schedules and night events",
-                            ),
+                            .ghost()
+                            .tooltip(format!(
+                                "Change the game clock to {}, including NPC schedules and night events",
+                                clock_text(hour)
+                            )),
                         ),
                 ),
         );
+        let _ = context;
         let mut slots = section("Quick slots");
         for (i, slot) in [Slot::One, Slot::Two, Slot::Three].into_iter().enumerate() {
             let saved = v.slots.contains(&slot);

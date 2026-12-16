@@ -1,5 +1,5 @@
 use super::*;
-use veyveytool_camera::{Marker, Mode, State, Style, Vec3};
+use veyveytool_camera::{Marker, Mode, Style, Vec3};
 
 impl Desktop {
     pub(super) fn photo_paths(
@@ -9,70 +9,102 @@ impl Desktop {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Div {
-        let mut paths = bar()
+        let selected = v
+            .path
+            .as_ref()
+            .and_then(|p| v.paths.iter().position(|n| *n == p.name));
+        let has_path = v.path.is_some();
+        let mut header = row().gap_1();
+        if !v.paths.is_empty() {
+            header = header.child(div().flex_1().min_w(px(120.)).child(self.select(
+                (context, super::widgets::Selection::Camera(Choice::Path)),
+                v.paths.clone(),
+                selected,
+                "Path",
+                window,
+                cx,
+            )));
+        } else {
+            header = header.child(muted("No saved paths.").flex_1());
+        }
+        header = header
             .child(
-                self.button(
+                self.icon_button(
                     "path-new",
+                    "add",
                     "New path",
                     command(C::Edit(A::AddPath)),
                     true,
                     cx,
                 )
-                .small()
-                .icon(icon("add")),
+                .small(),
             )
             .child(
-                self.button(
+                self.icon_button(
                     "path-import",
-                    "Import",
+                    "open",
+                    "Import a path from a .json file",
                     Action::Camera(Edit::ImportFile),
                     true,
                     cx,
                 )
-                .small()
-                .ghost()
-                .icon(icon("open"))
-                .tooltip("Import a camera path from a .json file"),
+                .small(),
             )
             .child(
-                self.button(
+                self.icon_button(
                     "path-paste",
-                    "Paste",
+                    "paste",
+                    "Import a path from a share code or JSON in the clipboard",
                     Action::Camera(Edit::PasteShareCode),
                     true,
                     cx,
                 )
-                .small()
-                .ghost()
-                .icon(icon("paste"))
-                .tooltip("Import a camera path from a share code or JSON in the clipboard"),
-            );
-        for (i, name) in v.paths.iter().enumerate() {
-            paths = paths.child(
-                self.button(
-                    format!("path-{i}"),
-                    name.clone(),
-                    command(C::SelectPath(name.clone())),
-                    true,
+                .small(),
+            )
+            .child(
+                self.icon_button(
+                    "path-copy-code",
+                    "copy",
+                    "Copy a share code for this path",
+                    Action::Camera(Edit::CopyShareCode),
+                    has_path,
                     cx,
                 )
-                .small()
-                .ghost()
-                .selected(v.path.as_ref().is_some_and(|p| p.name == *name)),
+                .small(),
+            )
+            .child(
+                self.icon_button(
+                    "path-export",
+                    "saves",
+                    "Export this path to a .json file",
+                    Action::Camera(Edit::ExportFile),
+                    has_path,
+                    cx,
+                )
+                .small(),
+            )
+            .child(
+                self.icon_button(
+                    "path-delete",
+                    "delete",
+                    "Delete path",
+                    command(C::Edit(A::DeletePath)),
+                    has_path,
+                    cx,
+                )
+                .small(),
             );
-        }
-        let mut body = column().child(paths);
+        let mut body = column().gap_3().child(header);
         let Some(p) = &v.path else {
-            return body.child(muted("No saved paths."));
+            return body;
         };
         let on = v.enabled;
         let has_nodes = p.active().is_some();
-        let playable = on && p.duration() > 0.;
-        let playing = v.playback.state == State::Playing;
         let relative = p.mode() == Mode::PlayerRelative;
         body = body
             .child(
-                bar()
+                row()
+                    .gap_2()
                     .child(self.photo_field(context, Draft::Path, "New name", window, cx))
                     .child(
                         self.button(
@@ -82,48 +114,13 @@ impl Desktop {
                             true,
                             cx,
                         )
-                        .small(),
-                    )
-                    .child(
-                        self.button(
-                            "path-copy-code",
-                            "Copy code",
-                            Action::Camera(Edit::CopyShareCode),
-                            true,
-                            cx,
-                        )
                         .small()
-                        .ghost()
-                        .icon(icon("copy"))
-                        .tooltip("Copy a compact share code to the clipboard"),
-                    )
-                    .child(
-                        self.button(
-                            "path-export",
-                            "Export",
-                            Action::Camera(Edit::ExportFile),
-                            true,
-                            cx,
-                        )
-                        .small()
-                        .ghost()
-                        .icon(icon("saves"))
-                        .tooltip("Export this camera path to a .json file"),
-                    )
-                    .child(
-                        self.icon_button(
-                            "path-delete",
-                            "delete",
-                            "Delete path",
-                            command(C::Edit(A::DeletePath)),
-                            true,
-                            cx,
-                        )
-                        .small(),
+                        .ghost(),
                     ),
             )
             .child(
-                bar()
+                row()
+                    .gap_1()
                     .child(
                         self.button(
                             "mode-world",
@@ -133,196 +130,238 @@ impl Desktop {
                             cx,
                         )
                         .small()
-                        .selected(!relative),
+                        .ghost()
+                        .selected(!relative)
+                        .tooltip("Keys stay where they were placed"),
                     )
                     .child(
                         self.button(
                             "mode-relative",
-                            "Player relative",
+                            "Follow player",
                             command(C::Mode(Mode::PlayerRelative)),
                             true,
                             cx,
                         )
                         .small()
-                        .selected(relative),
-                    ),
+                        .ghost()
+                        .selected(relative)
+                        .tooltip("Keys move and turn with your character"),
+                    )
+                    .child(div().flex_1())
+                    .child(muted(format!(
+                        "{} keys · {:.2} s",
+                        p.nodes().len(),
+                        p.duration()
+                    ))),
             )
             .child(
-                section("Playback")
-                    .child(
-                        bar()
-                            .child(
-                                self.button(
-                                    "path-play",
-                                    if playing { "Pause" } else { "Play" },
-                                    command(C::Edit(A::PlayPause)),
-                                    playable,
-                                    cx,
-                                )
-                                .small()
-                                .primary(),
-                            )
-                            .child(
-                                self.button(
-                                    "path-stop",
-                                    "Stop",
-                                    command(C::Edit(A::Stop)),
-                                    on && v.playback.state != State::Stopped,
-                                    cx,
-                                )
-                                .small(),
-                            )
-                            .child(
-                                self.button("path-loop", "Loop", command(C::Loop), true, cx)
-                                    .small()
-                                    .selected(p.looping),
-                            )
-                            .child(
-                                self.button(
-                                    "path-constant",
-                                    "Constant speed",
-                                    command(C::Constant),
-                                    true,
-                                    cx,
-                                )
-                                .small()
-                                .selected(p.constant_speed),
-                            ),
-                    )
-                    .child(
-                        bar()
-                            .child(muted(format!("Duration  {:.2} s", p.duration())))
-                            .child(self.photo_field(
-                                context,
-                                Draft::Duration,
-                                "Seconds",
-                                window,
-                                cx,
-                            ))
-                            .child(
-                                self.button(
-                                    "duration",
-                                    "Set duration",
-                                    Action::Camera(Edit::Submit(Draft::Duration)),
-                                    p.duration() > 0.,
-                                    cx,
-                                )
-                                .small(),
-                            ),
-                    ),
-            );
-        if playable {
-            body = body.child(self.photo_slider(
-                Track::Timeline,
-                v.playback.time() / p.duration(),
-                window,
-                cx,
-            ));
-        }
-        if !v.markers.is_empty() {
-            body = body.child(preview(v.markers.clone(), self.appearance.accent()));
-        }
-        let mut nodes = section("Keyframes").child(
-            bar()
-                .child(
-                    self.button("node-add", "Add", command(C::Edit(A::AddNode)), on, cx)
-                        .small()
-                        .icon(icon("add"))
-                        .tooltip("Append the current camera"),
-                )
-                .child(
-                    self.button(
-                        "node-before",
-                        "Insert before",
-                        command(C::Edit(A::InsertBefore)),
-                        on && has_nodes,
-                        cx,
-                    )
-                    .small(),
-                )
-                .child(
-                    self.button(
-                        "node-after",
-                        "Insert after",
-                        command(C::Edit(A::InsertAfter)),
-                        on && has_nodes,
-                        cx,
-                    )
-                    .small(),
-                )
-                .child(
-                    self.button(
-                        "node-replace",
-                        "Replace",
-                        command(C::Edit(A::ReplaceNode)),
-                        on && has_nodes,
-                        cx,
-                    )
-                    .small()
-                    .tooltip("Replace the selected keyframe with the current camera"),
-                )
-                .child(
-                    self.icon_button(
-                        "node-delete",
-                        "delete",
-                        "Delete keyframe",
-                        command(C::Edit(A::DeleteNode)),
-                        on && has_nodes,
-                        cx,
-                    )
-                    .small(),
-                ),
-        );
-        if let Some(i) = p.active() {
-            let node = p.nodes()[i];
-            let mut selected = column().gap_1().child(
                 bar()
-                    .child(muted(format!("Keyframe {}   {:.2} s", i + 1, node.time)))
-                    .child(self.photo_field(context, Draft::Time, "Seconds", window, cx))
+                    .child(
+                        self.button("node-add", "Add key", command(C::Edit(A::AddNode)), on, cx)
+                            .small()
+                            .icon(icon("add"))
+                            .tooltip("Add the current camera at the end"),
+                    )
                     .child(
                         self.button(
-                            "node-time",
-                            "Retime",
-                            Action::Camera(Edit::Submit(Draft::Time)),
-                            i > 0,
+                            "node-before",
+                            "Before",
+                            command(C::Edit(A::InsertBefore)),
+                            on && has_nodes,
+                            cx,
+                        )
+                        .small()
+                        .ghost()
+                        .tooltip("Insert the current camera before the selected key"),
+                    )
+                    .child(
+                        self.button(
+                            "node-after",
+                            "After",
+                            command(C::Edit(A::InsertAfter)),
+                            on && has_nodes,
+                            cx,
+                        )
+                        .small()
+                        .ghost()
+                        .tooltip("Insert the current camera after the selected key"),
+                    )
+                    .child(
+                        self.button(
+                            "node-replace",
+                            "Update",
+                            command(C::Edit(A::ReplaceNode)),
+                            on && has_nodes,
+                            cx,
+                        )
+                        .small()
+                        .ghost()
+                        .tooltip("Replace the selected key with the current camera"),
+                    )
+                    .child(
+                        self.icon_button(
+                            "node-delete",
+                            "delete",
+                            "Delete key",
+                            command(C::Edit(A::DeleteNode)),
+                            has_nodes,
                             cx,
                         )
                         .small(),
                     ),
             );
-            for (name, value) in [(Track::Ease, node.ease), (Track::Tension, node.tension)] {
-                selected = selected.child(self.photo_slider(name, value, window, cx));
-            }
-            nodes = nodes.child(selected);
+        if let Some(i) = p.active() {
+            body = body.child(self.photo_key(context, v, p, i, window, cx));
         }
+        if !v.markers.is_empty() {
+            body = body.child(preview(v.markers.clone(), self.appearance.accent()));
+        }
+        let mut list = column();
         for (i, node) in p.nodes().iter().enumerate() {
             let pose = node.frame.pose;
-            let xyz = pose.position;
             let time = p.node_time(i).unwrap_or(node.time);
-            nodes = nodes.child(
-                self.button(format!("node-{i}"), "", command(C::SelectNode(i)), on, cx)
+            list = list.child(
+                self.button(format!("node-{i}"), "", command(C::SelectNode(i)), true, cx)
                     .ghost()
+                    .small()
                     .selected(p.active() == Some(i))
                     .w_full()
                     .child(
                         row()
                             .w_full()
-                            .gap_2()
-                            .child(label(format!("{:02}", i + 1)))
-                            .child(muted(format!("{time:.2} s")))
+                            .gap_3()
+                            .child(label(format!("{}", i + 1)).w(px(18.)))
+                            .child(muted(format!("{time:.2} s")).w(px(56.)))
+                            .child(muted(format!("{:.0}°", pose.fov.to_degrees())).w(px(36.)))
                             .child(
-                                muted(format!("({:.1}, {:.1}, {:.1})", xyz.x, xyz.y, xyz.z))
-                                    .flex_1()
-                                    .truncate(),
+                                muted(
+                                    node.frame
+                                        .time_of_day
+                                        .map(super::clock_text)
+                                        .unwrap_or_default(),
+                                )
+                                .w(px(44.)),
                             )
                             .when_some(node.frame.game_speed, |row, speed| {
                                 row.child(muted(format!("{speed:.2}×")))
-                            })
-                            .child(label(format!("{:.1}°", pose.fov.to_degrees()))),
+                            }),
                     ),
             );
         }
-        body.child(nodes)
+        body.child(list)
+    }
+
+    /// The selected key's values. Time of day and game speed are optional
+    /// per key; FoV always animates.
+    fn photo_key(
+        &mut self,
+        context: FeatureContext,
+        v: &View,
+        p: &CameraPath,
+        i: usize,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Div {
+        let node = p.nodes()[i];
+        let c = v.controls;
+        let now_hour = c.sun.or(c.clock.map(|(h, m)| h as f32 + m as f32 / 60.));
+        let now_speed = c.speed_enabled.then_some(c.speed);
+        let optional = |this: &mut Self,
+                        id: &str,
+                        name: &str,
+                        value: Option<String>,
+                        channel: Channel,
+                        current: Option<f32>,
+                        cx: &mut Context<Self>| {
+            row()
+                .gap_2()
+                .h(px(30.))
+                .child(muted(name.to_owned()).w(px(64.)))
+                .child(label(value.clone().unwrap_or_else(|| "–".into())).flex_1())
+                .child(
+                    this.button(
+                        SharedString::from(format!("{id}-key")),
+                        "Key current",
+                        command(C::NodeValue(i, channel, current)),
+                        current.is_some(),
+                        cx,
+                    )
+                    .small()
+                    .ghost()
+                    .tooltip("Store the current value on this key"),
+                )
+                .child(
+                    this.icon_button(
+                        SharedString::from(format!("{id}-clear")),
+                        "close",
+                        "Stop animating this on this key",
+                        command(C::NodeValue(i, channel, None)),
+                        value.is_some(),
+                        cx,
+                    )
+                    .small(),
+                )
+        };
+        column()
+            .gap_1()
+            .pt_2()
+            .border_t_1()
+            .border_color(rgb(DIVIDER))
+            .child(
+                row()
+                    .gap_2()
+                    .child(label(format!("Key {}", i + 1)).font_weight(FontWeight::SEMIBOLD))
+                    .child(div().flex_1())
+                    .child(div().w(px(88.)).child(self.photo_field(
+                        context,
+                        Draft::Time,
+                        "Seconds",
+                        window,
+                        cx,
+                    )))
+                    .child(
+                        self.button(
+                            "node-time",
+                            "Set time",
+                            Action::Camera(Edit::Submit(Draft::Time)),
+                            i > 0,
+                            cx,
+                        )
+                        .small()
+                        .ghost()
+                        .tooltip("Move this key to a time in seconds"),
+                    ),
+            )
+            .child(self.photo_slider(Track::KeyFov, node.frame.pose.fov.to_degrees(), window, cx))
+            .child(optional(
+                self,
+                "key-time",
+                "Time",
+                node.frame.time_of_day.map(super::clock_text),
+                Channel::TimeOfDay,
+                now_hour,
+                cx,
+            ))
+            .child(optional(
+                self,
+                "key-speed",
+                "Speed",
+                node.frame.game_speed.map(|s| format!("{s:.2}×")),
+                Channel::GameSpeed,
+                now_speed,
+                cx,
+            ))
+            .child(
+                div()
+                    .id("key-tension")
+                    .tooltip(|window, cx| {
+                        gpui::component::tooltip::Tooltip::new(
+                            "How tightly the path bends through this key",
+                        )
+                        .build(window, cx)
+                    })
+                    .child(self.photo_slider(Track::Tension, node.tension, window, cx)),
+            )
     }
 }
 

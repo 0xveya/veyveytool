@@ -184,6 +184,18 @@ impl Desktop {
                         .as_ref()
                         .and_then(|value| options.iter().position(|o| o == value));
                     match kind {
+                        Selection::Camera(super::camera::Choice::Path) => {
+                            if let Some(name) = value.clone() {
+                                this.camera_edit(
+                                    super::camera::Edit::Send(
+                                        veyveytool_core::camera::Command::SelectPath(
+                                            name.to_string(),
+                                        ),
+                                    ),
+                                    cx,
+                                );
+                            }
+                        }
                         Selection::Camera(choice) => this.camera.choose(choice, index),
                         Selection::Category => {
                             let f = this.workspace.ensure(context);

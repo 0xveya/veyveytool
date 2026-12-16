@@ -76,6 +76,8 @@ pub enum CameraPane {
     Controls,
     Paths,
     Bindings,
+    /// Transport, value tracks and the curve editor.
+    Timeline,
 }
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize, Serialize)]
 pub enum Pane {
@@ -99,8 +101,9 @@ impl Pane {
             Self::Browser(BrowserPane::List) => "List",
             Self::Browser(BrowserPane::Detail) => "Details",
             Self::Camera(CameraPane::Controls) => "Camera",
-            Self::Camera(CameraPane::Paths) => "Keyframe paths",
+            Self::Camera(CameraPane::Paths) => "Keyframes",
             Self::Camera(CameraPane::Bindings) => "Bindings",
+            Self::Camera(CameraPane::Timeline) => "Timeline",
             Self::Map(MapPane::Canvas) => "Map",
             Self::Map(MapPane::Detail) => "Location",
             Self::Inspector(InspectorPane::Enemies) => "Bosses and enemies",
@@ -229,15 +232,20 @@ impl Feature {
         let pane = |value| Layout::Pane { value };
         if self.context.section == Section::Camera {
             return Layout::Split {
-                horizontal: false,
-                ratio: 0.30,
-                a: Box::new(pane(Pane::Camera(CameraPane::Controls))),
-                b: Box::new(Layout::Split {
+                horizontal: true,
+                ratio: 0.58,
+                a: Box::new(Layout::Split {
                     horizontal: false,
-                    ratio: 0.57,
-                    a: Box::new(pane(Pane::Camera(CameraPane::Paths))),
-                    b: Box::new(pane(Pane::Camera(CameraPane::Bindings))),
+                    ratio: 0.32,
+                    a: Box::new(pane(Pane::Camera(CameraPane::Controls))),
+                    b: Box::new(Layout::Split {
+                        horizontal: false,
+                        ratio: 0.58,
+                        a: Box::new(pane(Pane::Camera(CameraPane::Paths))),
+                        b: Box::new(pane(Pane::Camera(CameraPane::Bindings))),
+                    }),
                 }),
+                b: Box::new(pane(Pane::Camera(CameraPane::Timeline))),
             };
         }
         if self.context.section == Section::Inspector {

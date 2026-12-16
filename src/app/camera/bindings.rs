@@ -7,6 +7,8 @@ pub(in crate::app) enum Choice {
     Key,
     Button,
     Modifier,
+    /// The path shown in the Keyframes pane.
+    Path,
 }
 
 #[derive(Clone, Copy)]
@@ -154,6 +156,7 @@ impl Editor {
             Choice::Key => edit.key = index.and_then(|i| keys().get(i).copied()),
             Choice::Button => edit.button = button,
             Choice::Modifier => edit.modifier = button,
+            Choice::Path => {}
         }
     }
 }

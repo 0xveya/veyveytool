@@ -10,6 +10,14 @@ since your build.
 - Camera keyframes have animation curves: each value (motion, FoV, time of
   day, game speed) can be Linear, Smooth, Ease in, Ease out, Hold or a
   custom Bézier curve with handles. Curves travel with shared paths.
+- The Camera tab has a **Timeline**: play, stop and loop, one track per
+  animated value, drag keys to retime them, and a graph editor where you
+  drag keys and Bézier handles directly.
+
+### Changed
+- The Camera tab is reorganised: one **Time of day** slider with presets
+  (Dawn to Night), game speed presets, a path picker with compact share
+  buttons, and an inspector for the selected key (FoV, time of day, speed).
 
 ### Fixed
 - A time-of-day override now stays when you turn the camera off and on,

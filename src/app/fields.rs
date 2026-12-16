@@ -42,7 +42,9 @@ impl Desktop {
                             }
                         }
                         InputEvent::PressEnter { .. } => match field {
-                            Field::Camera(draft) => this.camera_edit(camera::Edit::Submit(draft), cx),
+                            Field::Camera(draft) => {
+                                this.camera_edit(camera::Edit::Submit(draft), cx)
+                            }
                             Field::Palette => {
                                 if let Some(palette) = &this.palette {
                                     this.action(Action::PaletteRun(palette.selected), window, cx);
