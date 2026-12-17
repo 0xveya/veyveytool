@@ -8,7 +8,7 @@
 //! from a tool stick.
 use {
     crate::{
-        aob_scanner::{AobScanner, pattern::AobScan},
+        aob_scanner::{AobScanner, pattern::AobScan, scan_error::ScanError},
         attached,
         sys::{read, write, write_bytes},
     },
@@ -32,17 +32,20 @@ pub struct Camera {
 }
 
 const MATRIX: u64 = 0x10;
-const LENS: u64 = 0x50;
 
 /// Read the camera whose rows start at `at + 0x10`.
 pub fn read_camera(at: u64) -> Result<Camera> {
-    let lens = read::<[f32; 4]>(at + LENS)?;
-    read_rows(at + MATRIX, lens[0], lens[1], lens[2], lens[3])
+    // Rows and lens are contiguous: one read instead of two.
+    let [r, u, f, c, lens] = read::<[[f32; 4]; 5]>(at + MATRIX)?;
+    camera_from([r, u, f, c], lens[0], lens[1], lens[2], lens[3])
 }
 
 /// Read four camera-to-world rows at `matrix` and pair them with a lens.
 pub fn read_rows(matrix: u64, fov: f32, aspect: f32, near: f32, far: f32) -> Result<Camera> {
-    let rows = read::<[[f32; 4]; 4]>(matrix)?;
+    camera_from(read::<[[f32; 4]; 4]>(matrix)?, fov, aspect, near, far)
+}
+
+fn camera_from(rows: [[f32; 4]; 4], fov: f32, aspect: f32, near: f32, far: f32) -> Result<Camera> {
     let xyz = |r: [f32; 4]| [r[0], r[1], r[2]];
     ensure!(
         rows.iter()
@@ -74,7 +77,13 @@ pub fn write_camera(
     position: [f32; 3],
     fov: f32,
 ) -> Result<()> {
-    write_rows(at + MATRIX, at + LENS, right, up, forward, position, fov)
+    let rows = checked_rows(right, up, forward, position, fov)?;
+    // The FoV follows the rows directly: one write instead of two.
+    let mut block = [0f32; 17];
+    block[..16].copy_from_slice(rows.as_flattened());
+    block[16] = fov;
+    write(at + MATRIX, block)?;
+    Ok(())
 }
 
 /// Write rows at `matrix` and the vertical FoV (radians) at `fov_at`.
@@ -87,6 +96,18 @@ pub fn write_rows(
     position: [f32; 3],
     fov: f32,
 ) -> Result<()> {
+    write(matrix, checked_rows(right, up, forward, position, fov)?)?;
+    write(fov_at, fov)?;
+    Ok(())
+}
+
+fn checked_rows(
+    right: [f32; 3],
+    up: [f32; 3],
+    forward: [f32; 3],
+    position: [f32; 3],
+    fov: f32,
+) -> Result<[[f32; 4]; 4]> {
     ensure!(
         right
             .iter()
@@ -99,15 +120,12 @@ pub fn write_rows(
         "invalid camera"
     );
     let row = |v: [f32; 3], w: f32| [v[0], v[1], v[2], w];
-    let rows = [
+    Ok([
         row(right, 0.),
         row(up, 0.),
         row(forward, 0.),
         row(position, 1.),
-    ];
-    write(matrix, rows)?;
-    write(fov_at, fov)?;
-    Ok(())
+    ])
 }
 
 /// The absolute address an AOB pattern resolves to in the attached game.
@@ -162,19 +180,44 @@ pub fn toggle_stores(base: u64, stores: &[(u64, &[u8])], on: bool) -> Result<()>
     Ok(())
 }
 
-/// Optional controls resolve independently of the camera itself.
+/// Optional controls resolve independently of the camera itself. Each
+/// signature is scanned once per game process; a signature the game doesn't
+/// have is remembered too, so unsupported controls stay cheap.
 pub fn cached_scan(pattern: &'static AobScan) -> Result<u64> {
-    use std::sync::Mutex;
-    static SITES: Mutex<Vec<(u32, &'static str, u64)>> = Mutex::new(Vec::new());
+    use std::{collections::HashMap, sync::Mutex};
+    type Sites = (u32, HashMap<&'static str, Option<u64>>);
+    static SITES: Mutex<Option<Sites>> = Mutex::new(None);
     let pid = attached::pid()?.as_u32();
+    let cached = |pid| {
+        let mut sites = SITES
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let (owner, map) = sites.get_or_insert_with(|| (pid, HashMap::new()));
+        if *owner != pid {
+            *owner = pid;
+            map.clear();
+        }
+        map.get(pattern.name).copied()
+    };
+    let not_found = || anyhow::anyhow!("{} not found; unsupported game version", pattern.name);
+    match cached(pid) {
+        Some(Some(at)) => return Ok(at),
+        Some(None) => return Err(not_found()),
+        None => {}
+    }
+    // Scan without the lock so other controls aren't held up.
+    let found = match AobScanner::memory(pattern)?.scan() {
+        Ok(rva) => Some(attached::module_base() + rva),
+        Err(ScanError::NotFound { .. }) => None,
+        Err(err) => return Err(anyhow::Error::from(err).context(not_found())),
+    };
     let mut sites = SITES
         .lock()
         .unwrap_or_else(std::sync::PoisonError::into_inner);
-    sites.retain(|(owner, _, _)| *owner == pid);
-    if let Some((_, _, address)) = sites.iter().find(|(_, key, _)| *key == pattern.name) {
-        return Ok(*address);
+    if let Some((owner, map)) = sites.as_mut()
+        && *owner == pid
+    {
+        map.insert(pattern.name, found);
     }
-    let at = scan(pattern)?;
-    sites.push((pid, pattern.name, at));
-    Ok(at)
+    found.ok_or_else(not_found)
 }

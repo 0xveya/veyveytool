@@ -26,32 +26,46 @@ impl AobScanner {
             .constraints
             .origin
             .clamp(self.constraints.start, max_start + 1);
-        let found = AtomicU64::new(u64::MAX);
+        // Each side keeps its own nearest match and gives up once the other
+        // side already has one at least as close as anything it could still find.
+        let left = AtomicU64::new(u64::MAX);
+        let right = AtomicU64::new(u64::MAX);
 
         if right_start == self.constraints.start {
-            self.scan_right(right_start, max_start, &found)?;
+            self.scan_right(right_start, max_start, &right, &left)?;
         } else if right_start > max_start {
-            self.scan_left(right_start, &found)?;
+            self.scan_left(right_start, &left, &right)?;
         } else {
-            let (left, right) = rayon::join(
-                || self.scan_left(right_start, &found),
-                || self.scan_right(right_start, max_start, &found),
+            let (l, r) = rayon::join(
+                || self.scan_left(right_start, &left, &right),
+                || self.scan_right(right_start, max_start, &right, &left),
             );
-            left?;
-            right?;
+            l?;
+            r?;
         }
 
-        let found = found.load(Ordering::Relaxed);
-        if found != u64::MAX {
-            self.resolve_address(found)
-        } else {
-            Err(ScanError::NotFound {
-                scan_name: self.scan.name,
-            })
-        }
+        let (left, right) = (left.load(Ordering::Acquire), right.load(Ordering::Acquire));
+        let found = match (left, right) {
+            (u64::MAX, u64::MAX) => {
+                return Err(ScanError::NotFound {
+                    scan_name: self.scan.name,
+                });
+            }
+            (u64::MAX, r) => r,
+            (l, u64::MAX) => l,
+            (l, r) if right_start - l < r - right_start => l,
+            (_, r) => r,
+        };
+        self.resolve_address(found)
     }
 
-    fn scan_left(&self, mut hi: u64, found: &AtomicU64) -> Result<(), ScanError> {
+    fn scan_left(
+        &self,
+        mut hi: u64,
+        found: &AtomicU64,
+        other: &AtomicU64,
+    ) -> Result<(), ScanError> {
+        let origin = hi;
         let pat_len = self.pattern.len();
         let total_bytes = (hi - self.constraints.start) + (pat_len - 1) as u64;
         let buf_len = self.buffer_len(total_bytes);
@@ -60,7 +74,12 @@ impl AobScanner {
             let buf = arena.alloc_slice_zeroed::<u8>(buf_len);
             let max_starts = (buf.len() - pat_len + 1) as u64;
 
-            while found.load(Ordering::Relaxed) == u64::MAX && hi > self.constraints.start {
+            while hi > self.constraints.start {
+                // Everything left of `hi` is at least `origin - hi` away.
+                let theirs = other.load(Ordering::Acquire);
+                if theirs != u64::MAX && theirs - origin <= origin - hi {
+                    break;
+                }
                 let chunk_start = hi.saturating_sub(max_starts).max(self.constraints.start);
                 let chunk_end = hi + (pat_len - 1) as u64;
                 let read_len = (chunk_end - chunk_start) as usize;
@@ -69,12 +88,7 @@ impl AobScanner {
                 self.read_bytes(chunk_start, chunk)?;
 
                 if let Some(i) = self.pattern.find_last_in(chunk) {
-                    let _ = found.compare_exchange(
-                        u64::MAX,
-                        chunk_start + i as u64,
-                        Ordering::Relaxed,
-                        Ordering::Relaxed,
-                    );
+                    found.store(chunk_start + i as u64, Ordering::Release);
                     break;
                 }
 
@@ -89,26 +103,28 @@ impl AobScanner {
         mut offset: u64,
         max_start: u64,
         found: &AtomicU64,
+        other: &AtomicU64,
     ) -> Result<(), ScanError> {
+        let origin = offset;
         let pat_len = self.pattern.len();
         let buf_len = self.buffer_len(self.constraints.end - offset);
 
         veyveytool_arena::scratch_small(|arena| {
             let buf = arena.alloc_slice_zeroed::<u8>(buf_len);
 
-            while found.load(Ordering::Relaxed) == u64::MAX && offset <= max_start {
+            while offset <= max_start {
+                // Everything from `offset` on is at least `offset - origin` away.
+                let theirs = other.load(Ordering::Acquire);
+                if theirs != u64::MAX && origin - theirs <= offset - origin {
+                    break;
+                }
                 let read_len = (self.constraints.end - offset).min(buf.len() as u64) as usize;
                 let chunk = &mut buf[..read_len];
 
                 self.read_bytes(offset, chunk)?;
 
                 if let Some(i) = self.pattern.find_first_in(chunk) {
-                    let _ = found.compare_exchange(
-                        u64::MAX,
-                        offset + i as u64,
-                        Ordering::Relaxed,
-                        Ordering::Relaxed,
-                    );
+                    found.store(offset + i as u64, Ordering::Release);
                     break;
                 }
 

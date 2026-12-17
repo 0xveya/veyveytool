@@ -4,6 +4,18 @@ What changed, newest first. veyveytool uses [ZeroVer](https://0ver.org):
 versions stay `0.MINOR.PATCH`. Settings → Updates lists the individual commits
 since your build.
 
+## 0.4.2 — 2026-12-17
+
+### Changed
+- Controls your game version doesn't support answer right away instead of
+  searching game memory again on every use.
+- The free camera makes half as many memory calls per frame.
+
+### Fixed
+- Signature lookups pick the match closest to where the game keeps that
+  code, so patches land on the right instruction when a pattern appears
+  twice.
+
 ## 0.4.1 — 2026-12-17
 
 ### Fixed
