@@ -49,5 +49,4 @@ impl AsmFunction {
             other => panic!("expected relocation {name}, found {other:?}"),
         }
     }
-
 }

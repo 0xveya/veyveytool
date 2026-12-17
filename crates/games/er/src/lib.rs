@@ -23,8 +23,8 @@ use {
         obj_refs::{PLAYER, TARGET, TORRENT},
         pointer_cache::pointer_cache,
     },
-    veyveytool_game::command_registry::{CommandRegistration, CommandRegistry},
     std::sync::atomic::Ordering,
+    veyveytool_game::command_registry::{CommandRegistration, CommandRegistry},
 };
 pub use {
     attach::attach,

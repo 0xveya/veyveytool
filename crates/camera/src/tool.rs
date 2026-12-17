@@ -166,7 +166,11 @@ impl CameraTool {
         if hours != 0.
             && let Some(time) = b.time_of_day()?
         {
-            let rate = if self.previous.modifiers.shift { 0.1 } else { 1. };
+            let rate = if self.previous.modifiers.shift {
+                0.1
+            } else {
+                1.
+            };
             b.set_time_of_day((time + hours * dt * rate).rem_euclid(24.))?;
         }
         if !self.enabled {

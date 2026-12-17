@@ -9,11 +9,11 @@ use {
         },
         resources::{asm_function, bosses::Boss},
     },
-    veyveytool_memory::asm::{DWORD, WORD},
     std::{
         collections::HashMap,
         sync::{LazyLock, Mutex, MutexGuard},
     },
+    veyveytool_memory::asm::{DWORD, WORD},
     veyveytool_memory::{
         address::{Address, POINTER, Pointer},
         attached::is_32,

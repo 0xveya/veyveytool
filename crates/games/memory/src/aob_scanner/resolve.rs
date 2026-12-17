@@ -1,9 +1,7 @@
 use {
     crate::{
         address::{WIN32_PREFFERED_IMAGE_BASE, WIN64_PREFFERED_IMAGE_BASE},
-        aob_scanner::{
-            AobScanner, FileWithPath, ScanError, ScanLocation, pattern::AddressingMode,
-        },
+        aob_scanner::{AobScanner, FileWithPath, ScanError, ScanLocation, pattern::AddressingMode},
         attached::{self, AddressSize},
         pe::{PeParser, error::ParsePeError},
     },
@@ -86,92 +84,93 @@ impl AobScanner {
                 scan_name: self.scan.name,
             })?;
 
-        let resolved = match &self.location {
-            ScanLocation::Disk(f) => {
-                let file_offset = offset;
-                let pe = f.pe_info()?;
-                let rva = pe.file_offset_to_rva(file_offset);
+        let resolved =
+            match &self.location {
+                ScanLocation::Disk(f) => {
+                    let file_offset = offset;
+                    let pe = f.pe_info()?;
+                    let rva = pe.file_offset_to_rva(file_offset);
 
-                match self.scan.scan_mode {
-                    AddressingMode::Absolute => rva,
-                    AddressingMode::Direct32 => (self.read_u32(file_offset)? as u64)
-                        .saturating_sub(WIN32_PREFFERED_IMAGE_BASE),
-                    AddressingMode::Relative {
-                        bytes_to_next_instr,
-                    } => {
-                        let rel_offset = self.read_i32(file_offset)?;
+                    match self.scan.scan_mode {
+                        AddressingMode::Absolute => rva,
+                        AddressingMode::Direct32 => (self.read_u32(file_offset)? as u64)
+                            .saturating_sub(WIN32_PREFFERED_IMAGE_BASE),
+                        AddressingMode::Relative {
+                            bytes_to_next_instr,
+                        } => {
+                            let rel_offset = self.read_i32(file_offset)?;
 
-                        rva.checked_add_signed(rel_offset as i64 + bytes_to_next_instr as i64)
-                            .ok_or(ScanError::OverflowRelative {
-                                scan_name: self.scan.name,
-                            })?
-                    }
-                    AddressingMode::VfTableRelative { table_offset } => {
-                        let rel_offset = self.read_i32(file_offset)?;
+                            rva.checked_add_signed(rel_offset as i64 + bytes_to_next_instr as i64)
+                                .ok_or(ScanError::OverflowRelative {
+                                    scan_name: self.scan.name,
+                                })?
+                        }
+                        AddressingMode::VfTableRelative { table_offset } => {
+                            let rel_offset = self.read_i32(file_offset)?;
 
-                        let table = rva.checked_add_signed(rel_offset as i64 + 4).ok_or(
-                            ScanError::OverflowRelative {
-                                scan_name: self.scan.name,
-                            },
-                        )?;
+                            let table = rva.checked_add_signed(rel_offset as i64 + 4).ok_or(
+                                ScanError::OverflowRelative {
+                                    scan_name: self.scan.name,
+                                },
+                            )?;
 
-                        let target_rva = table.checked_add(table_offset).ok_or(
-                            ScanError::OverflowRelative {
-                                scan_name: self.scan.name,
-                            },
-                        )?;
-                        let function_pointer = pe.rva_to_file_offset(target_rva);
+                            let target_rva = table.checked_add(table_offset).ok_or(
+                                ScanError::OverflowRelative {
+                                    scan_name: self.scan.name,
+                                },
+                            )?;
+                            let function_pointer = pe.rva_to_file_offset(target_rva);
 
-                        match pe.address_size {
-                            AddressSize::Bits32 => (self.read_u32(function_pointer)? as u64)
-                                .saturating_sub(WIN32_PREFFERED_IMAGE_BASE),
-                            AddressSize::Bits64 => self
-                                .read_u64(function_pointer)?
-                                .saturating_sub(WIN64_PREFFERED_IMAGE_BASE),
+                            match pe.address_size {
+                                AddressSize::Bits32 => (self.read_u32(function_pointer)? as u64)
+                                    .saturating_sub(WIN32_PREFFERED_IMAGE_BASE),
+                                AddressSize::Bits64 => self
+                                    .read_u64(function_pointer)?
+                                    .saturating_sub(WIN64_PREFFERED_IMAGE_BASE),
+                            }
                         }
                     }
                 }
-            }
 
-            ScanLocation::Memory => {
-                let absolute_off = match self.scan.scan_mode {
-                    AddressingMode::Absolute => offset,
-                    AddressingMode::Direct32 => self.read_u32(offset)? as u64,
-                    AddressingMode::Relative {
-                        bytes_to_next_instr,
-                    } => {
-                        let rel_offset = self.read_i32(offset)?;
+                ScanLocation::Memory => {
+                    let absolute_off = match self.scan.scan_mode {
+                        AddressingMode::Absolute => offset,
+                        AddressingMode::Direct32 => self.read_u32(offset)? as u64,
+                        AddressingMode::Relative {
+                            bytes_to_next_instr,
+                        } => {
+                            let rel_offset = self.read_i32(offset)?;
 
-                        offset
-                            .checked_add_signed(rel_offset as i64 + bytes_to_next_instr as i64)
-                            .ok_or(ScanError::OverflowRelative {
-                                scan_name: self.scan.name,
-                            })?
-                    }
-                    AddressingMode::VfTableRelative { table_offset } => {
-                        let rel_offset = self.read_i32(offset)?;
-
-                        let table = offset.checked_add_signed(rel_offset as i64 + 4).ok_or(
-                            ScanError::OverflowRelative {
-                                scan_name: self.scan.name,
-                            },
-                        )?;
-
-                        let function_pointer = table.checked_add(table_offset).ok_or(
-                            ScanError::OverflowRelative {
-                                scan_name: self.scan.name,
-                            },
-                        )?;
-
-                        match attached::is_32() {
-                            true => self.read_u32(function_pointer)? as u64,
-                            false => self.read_u64(function_pointer)?,
+                            offset
+                                .checked_add_signed(rel_offset as i64 + bytes_to_next_instr as i64)
+                                .ok_or(ScanError::OverflowRelative {
+                                    scan_name: self.scan.name,
+                                })?
                         }
-                    }
-                };
-                absolute_off.saturating_sub(attached::module_base())
-            }
-        };
+                        AddressingMode::VfTableRelative { table_offset } => {
+                            let rel_offset = self.read_i32(offset)?;
+
+                            let table = offset.checked_add_signed(rel_offset as i64 + 4).ok_or(
+                                ScanError::OverflowRelative {
+                                    scan_name: self.scan.name,
+                                },
+                            )?;
+
+                            let function_pointer = table.checked_add(table_offset).ok_or(
+                                ScanError::OverflowRelative {
+                                    scan_name: self.scan.name,
+                                },
+                            )?;
+
+                            match attached::is_32() {
+                                true => self.read_u32(function_pointer)? as u64,
+                                false => self.read_u64(function_pointer)?,
+                            }
+                        }
+                    };
+                    absolute_off.saturating_sub(attached::module_base())
+                }
+            };
 
         Ok(resolved)
     }

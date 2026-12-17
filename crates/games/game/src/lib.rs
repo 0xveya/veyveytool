@@ -1,7 +1,7 @@
 pub mod act_array;
 pub mod command;
-pub mod config;
 pub mod command_registry;
+pub mod config;
 pub mod event_log;
 pub mod macros;
 pub mod obj_ref;

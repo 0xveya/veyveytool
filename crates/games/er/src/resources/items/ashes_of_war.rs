@@ -10,5 +10,8 @@ impl Item {
     }
 }
 
-pub static ASHES_OF_WAR: &[Item] =
-    &veyveytool_game_macros::table!(Item, "src/resources/items/ashes_of_war.tsv", ..Item::default_aow());
+pub static ASHES_OF_WAR: &[Item] = &veyveytool_game_macros::table!(
+    Item,
+    "src/resources/items/ashes_of_war.tsv",
+    ..Item::default_aow()
+);

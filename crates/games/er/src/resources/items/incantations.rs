@@ -10,5 +10,8 @@ impl Item {
     }
 }
 
-pub static INCANTATIONS: &[Item] =
-    &veyveytool_game_macros::table!(Item, "src/resources/items/incantations.tsv", ..Item::default_incantation());
+pub static INCANTATIONS: &[Item] = &veyveytool_game_macros::table!(
+    Item,
+    "src/resources/items/incantations.tsv",
+    ..Item::default_incantation()
+);

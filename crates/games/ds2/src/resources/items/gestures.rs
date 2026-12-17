@@ -10,5 +10,8 @@ impl Item {
     }
 }
 
-pub static GESTURES: &[Item] =
-    &veyveytool_game_macros::table!(Item, "src/resources/items/gestures.tsv", ..Item::default_gesture());
+pub static GESTURES: &[Item] = &veyveytool_game_macros::table!(
+    Item,
+    "src/resources/items/gestures.tsv",
+    ..Item::default_gesture()
+);

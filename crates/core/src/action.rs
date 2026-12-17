@@ -1,6 +1,6 @@
 use anyhow::{Context, Result, bail, ensure};
-use veyveytool_game::command_registry::ToggleAction;
 use std::str::FromStr;
+use veyveytool_game::command_registry::ToggleAction;
 use veyveytool_games::{Command, CommandAction, OptCmd};
 
 pub fn template_value(command: &Command) -> Option<&'static str> {
@@ -44,7 +44,9 @@ pub fn prepare(
             Command::Value(ValCmd::U8(_)) => validate::<u8>(&value)?,
             Command::Value(ValCmd::U32(_)) | Command::Stat(_) => validate::<u32>(&value)?,
             Command::Value(ValCmd::U64(_)) => validate::<u64>(&value)?,
-            Command::Value(ValCmd::ActArray(_)) => validate::<veyveytool_game::act_array::ActArray>(&value)?,
+            Command::Value(ValCmd::ActArray(_)) => {
+                validate::<veyveytool_game::act_array::ActArray>(&value)?
+            }
             Command::Value(ValCmd::F32(_)) => {
                 finite(value.as_deref().context("Supply a value")?)?;
             }

@@ -4,8 +4,10 @@ use {
         offsets::{code_cave::CaveAddr, game_data_man, world_chr_man},
         pointer_cache::ResolvedPtr,
     },
-    veyveytool_game::obj_ref::{ObjGuard, ObjRef, ObjUpdater, PlayerPointerType, TargetPointerType},
     std::{fmt::Display, sync::LazyLock},
+    veyveytool_game::obj_ref::{
+        ObjGuard, ObjRef, ObjUpdater, PlayerPointerType, TargetPointerType,
+    },
     veyveytool_memory::{
         address::ChainReadExt,
         sys::{

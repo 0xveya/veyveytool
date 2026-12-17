@@ -10,5 +10,8 @@ impl Item {
     }
 }
 
-pub static CONSUMABLES: &[Item] =
-    &veyveytool_game_macros::table!(Item, "src/resources/items/consumables.tsv", ..Item::default_consumable());
+pub static CONSUMABLES: &[Item] = &veyveytool_game_macros::table!(
+    Item,
+    "src/resources/items/consumables.tsv",
+    ..Item::default_consumable()
+);

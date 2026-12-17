@@ -16,11 +16,11 @@ use {
         resources::{ASM, chr_names::CHR_NAMES},
     },
     anyhow::{bail, ensure},
-    veyveytool_memory::asm::DWORD,
-    veyveytool_game_macros::GameObject,
-    veyveytool_game::pointer_cache::{PointerCache, PointerKey},
     std::time::Duration,
     strum::EnumIter,
+    veyveytool_game::pointer_cache::{PointerCache, PointerKey},
+    veyveytool_game_macros::GameObject,
+    veyveytool_memory::asm::DWORD,
     veyveytool_memory::{
         address::{ChainReadExt, POINTER, Pointer},
         attached::version,
@@ -47,13 +47,21 @@ pub struct ActiveEffect {
 
 impl ChrIns {
     pub(crate) fn flags(&self) -> SysResult<Pointer> {
-        let version = version::<EldenRingVersion>().ok_or(veyveytool_memory::sys::sys_error::SysError::NotAttached)?;
-        Ok(self.base + if version <= Version1_7_0 { 0x520 } else { 0x530 })
+        let version = version::<EldenRingVersion>()
+            .ok_or(veyveytool_memory::sys::sys_error::SysError::NotAttached)?;
+        Ok(self.base
+            + if version <= Version1_7_0 {
+                0x520
+            } else {
+                0x530
+            })
     }
 
     /// The game's live effect chain. A stale cycle must not block the poller.
     pub fn active_effects(&mut self) -> anyhow::Result<Vec<ActiveEffect>> {
-        let mut node = self.get_ptr(ResolvedChrPtr::SpecialEffect).read_ptr(speffect_offsets::HEAD)?;
+        let mut node = self
+            .get_ptr(ResolvedChrPtr::SpecialEffect)
+            .read_ptr(speffect_offsets::HEAD)?;
         let mut effects = Vec::new();
         while !node.is_null() {
             ensure!(effects.len() < 1024, "Invalid special effect chain");
@@ -65,7 +73,10 @@ impl ChrIns {
                 duration: read_from_slice(&data, speffect_entry::DURATION as u64)?,
                 state_info: read::<u16>(param + 0x156)?,
             });
-            node = Pointer::new(read_from_slice(&data, speffect_entry::NEXT as u64)?, node.game);
+            node = Pointer::new(
+                read_from_slice(&data, speffect_entry::NEXT as u64)?,
+                node.game,
+            );
         }
         Ok(effects)
     }

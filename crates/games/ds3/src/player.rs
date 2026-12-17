@@ -1,7 +1,7 @@
 use {
     crate::{is_player_loaded, offsets::module_offsets::Data, pointer_cache::ResolvedPtr},
-    veyveytool_game::{toggle_command, value_command},
     std::sync::{LazyLock, Mutex, MutexGuard},
+    veyveytool_game::{toggle_command, value_command},
     veyveytool_memory::{
         address::{Address, ChainReadExt},
         sys::{read, sys_error::SysResult, write},

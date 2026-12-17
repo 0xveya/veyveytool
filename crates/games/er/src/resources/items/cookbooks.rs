@@ -9,5 +9,8 @@ impl Item {
     }
 }
 
-pub static COOKBOOKS: &[Item] =
-    &veyveytool_game_macros::table!(Item, "src/resources/items/cookbooks.tsv", ..Item::default_cookbook());
+pub static COOKBOOKS: &[Item] = &veyveytool_game_macros::table!(
+    Item,
+    "src/resources/items/cookbooks.tsv",
+    ..Item::default_cookbook()
+);

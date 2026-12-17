@@ -176,4 +176,3 @@ toggle_command!(DisableBackstep {
 pub fn get_area_id() -> SysResult<u32> {
     read::<u32>(Data::MapId)
 }
-

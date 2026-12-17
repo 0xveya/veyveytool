@@ -1,8 +1,8 @@
 use {
     crate::{player, target, utility},
-    veyveytool_game::config::attach::{AttachEntry, apply_attach_entries},
-    veyveytool_game::command::ToggleCommand,
     std::time::Duration,
+    veyveytool_game::command::ToggleCommand,
+    veyveytool_game::config::attach::{AttachEntry, apply_attach_entries},
     veyveytool_memory::{attached, game_version::Game},
 };
 

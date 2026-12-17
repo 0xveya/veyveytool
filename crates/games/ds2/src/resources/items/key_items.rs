@@ -9,5 +9,8 @@ impl Item {
     }
 }
 
-pub static KEY_ITEMS: &[Item] =
-    &veyveytool_game_macros::table!(Item, "src/resources/items/key_items.tsv", ..Item::default_key_item());
+pub static KEY_ITEMS: &[Item] = &veyveytool_game_macros::table!(
+    Item,
+    "src/resources/items/key_items.tsv",
+    ..Item::default_key_item()
+);

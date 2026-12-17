@@ -9,5 +9,4 @@ pub struct Boss {
     pub dlc: u8,
 }
 
-pub const BOSSES: &[Boss] =
-    &veyveytool_game_macros::table!(Boss, "src/resources/bosses.tsv");
+pub const BOSSES: &[Boss] = &veyveytool_game_macros::table!(Boss, "src/resources/bosses.tsv");

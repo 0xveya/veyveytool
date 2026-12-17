@@ -5,8 +5,8 @@ use {
         offsets::{code_cave::CaveAddr, module_offsets::Hook},
         resources::ASM,
     },
-    veyveytool_memory::asm::DWORD,
     veyveytool_game::{toggle_command, unit_command},
+    veyveytool_memory::asm::DWORD,
     veyveytool_memory::{
         address::{Address, POINTER},
         slice_ops::write_to_slice,

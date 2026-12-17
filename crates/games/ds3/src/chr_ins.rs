@@ -1,8 +1,8 @@
 use {
     crate::resources::chr_names::CHR_NAMES,
-    veyveytool_game_macros::GameObject,
-    veyveytool_game::pointer_cache::{PointerCache, PointerKey},
     strum::EnumIter,
+    veyveytool_game::pointer_cache::{PointerCache, PointerKey},
+    veyveytool_game_macros::GameObject,
     veyveytool_memory::{
         address::{ChainReadExt, Pointer},
         attached::version,

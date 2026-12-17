@@ -10,5 +10,8 @@ impl Item {
     }
 }
 
-pub static SORCERIES: &[Item] =
-    &veyveytool_game_macros::table!(Item, "src/resources/items/sorceries.tsv", ..Item::default_sorcery());
+pub static SORCERIES: &[Item] = &veyveytool_game_macros::table!(
+    Item,
+    "src/resources/items/sorceries.tsv",
+    ..Item::default_sorcery()
+);

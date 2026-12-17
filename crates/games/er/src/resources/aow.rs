@@ -83,5 +83,4 @@ fn weapon_type_to_bit(weapon_type: u8) -> Option<usize> {
 pub static AFFINITIES: &[Affinity] =
     &veyveytool_game_macros::table!(Affinity, "src/resources/affinities.tsv");
 
-pub static AOW: &[Aow] =
-    &veyveytool_game_macros::table!(Aow, "src/resources/aow.tsv");
+pub static AOW: &[Aow] = &veyveytool_game_macros::table!(Aow, "src/resources/aow.tsv");

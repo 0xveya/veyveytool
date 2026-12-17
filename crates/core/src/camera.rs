@@ -620,7 +620,11 @@ mod tests {
         }
         let view = s.snapshot();
         assert!(view.controls.speed_enabled && !view.controls.hud && view.controls.invisible);
-        assert!(!Capabilities::of(Game::EldenRing).unwrap().simulated_lighting);
+        assert!(
+            !Capabilities::of(Game::EldenRing)
+                .unwrap()
+                .simulated_lighting
+        );
         assert_eq!(key(Game::DarkSouls1), "dark-souls-1");
         assert!(!supported(Game::Bloodborne));
         Ok(())

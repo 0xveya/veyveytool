@@ -134,8 +134,8 @@ impl CompiledPattern {
 
         let (anchor_offset, anchor_bytes) = runs.swap_remove(best_idx);
         let anchor_len = anchor_bytes.len();
-        let finder = FinderBuilder::new()
-            .build_forward_with_ranker_owned(BinaryByteRank, anchor_bytes);
+        let finder =
+            FinderBuilder::new().build_forward_with_ranker_owned(BinaryByteRank, anchor_bytes);
 
         let mut check_bytes = Vec::new();
         let mut checks = Vec::with_capacity(runs.len());

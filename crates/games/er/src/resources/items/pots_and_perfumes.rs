@@ -11,5 +11,8 @@ impl Item {
     }
 }
 
-pub static POTS_AND_PERFUMES: &[Item] =
-    &veyveytool_game_macros::table!(Item, "src/resources/items/pots_and_perfumes.tsv", ..Item::default_pots_and_perfumes());
+pub static POTS_AND_PERFUMES: &[Item] = &veyveytool_game_macros::table!(
+    Item,
+    "src/resources/items/pots_and_perfumes.tsv",
+    ..Item::default_pots_and_perfumes()
+);

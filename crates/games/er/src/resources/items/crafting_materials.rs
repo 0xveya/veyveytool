@@ -11,5 +11,8 @@ impl Item {
     }
 }
 
-pub static CRAFTING_MATERIALS: &[Item] =
-    &veyveytool_game_macros::table!(Item, "src/resources/items/crafting_materials.tsv", ..Item::default_crafting_material());
+pub static CRAFTING_MATERIALS: &[Item] = &veyveytool_game_macros::table!(
+    Item,
+    "src/resources/items/crafting_materials.tsv",
+    ..Item::default_crafting_material()
+);

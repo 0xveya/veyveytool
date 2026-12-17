@@ -11,5 +11,8 @@ impl Item {
     }
 }
 
-pub static SPIRIT_ASHES: &[Item] =
-    &veyveytool_game_macros::table!(Item, "src/resources/items/spirit_ashes.tsv", ..Item::default_spirit_ash());
+pub static SPIRIT_ASHES: &[Item] = &veyveytool_game_macros::table!(
+    Item,
+    "src/resources/items/spirit_ashes.tsv",
+    ..Item::default_spirit_ash()
+);

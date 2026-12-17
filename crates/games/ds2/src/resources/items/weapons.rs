@@ -10,5 +10,8 @@ impl Item {
     }
 }
 
-pub static WEAPONS: &[Item] =
-    &veyveytool_game_macros::table!(Item, "src/resources/items/weapons.tsv", ..Item::default_weapon());
+pub static WEAPONS: &[Item] = &veyveytool_game_macros::table!(
+    Item,
+    "src/resources/items/weapons.tsv",
+    ..Item::default_weapon()
+);

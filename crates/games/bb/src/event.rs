@@ -8,8 +8,8 @@ use {
         pointer_cache::ResolvedPtr,
         resources::{ASM, bosses::Boss},
     },
-    veyveytool_memory::asm::DWORD,
     veyveytool_game::{command::ToggleCommand, impl_event_logger, toggle_command},
+    veyveytool_memory::asm::DWORD,
     veyveytool_memory::{
         address::{ChainReadExt, POINTER, Pointer},
         read_pointer_from_slice,

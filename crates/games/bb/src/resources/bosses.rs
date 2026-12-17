@@ -6,5 +6,4 @@ pub struct Boss {
     pub death_flag: u32,
 }
 
-pub const BOSSES: &[Boss] =
-    &veyveytool_game_macros::table!(Boss, "src/resources/bosses.tsv");
+pub const BOSSES: &[Boss] = &veyveytool_game_macros::table!(Boss, "src/resources/bosses.tsv");

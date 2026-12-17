@@ -1,6 +1,6 @@
 use {
-    veyveytool_game::command_registry::{CommandRegistration, CommandRegistry},
     std::sync::atomic::Ordering,
+    veyveytool_game::command_registry::{CommandRegistration, CommandRegistry},
 };
 
 mod attach;

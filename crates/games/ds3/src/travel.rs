@@ -9,8 +9,8 @@ use {
         resources::{ASM, bonfires::Bonfire, bosses::Boss},
         utils::dlc_check,
     },
-    veyveytool_memory::asm::DWORD,
     std::time::Duration,
+    veyveytool_memory::asm::DWORD,
     veyveytool_memory::{
         address::{POINTER, Pointer},
         sys::{call::Arg, install_hook, write},

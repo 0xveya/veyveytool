@@ -20,10 +20,12 @@ use {
         resources::ASM,
         utils::{dlc_check, player_loaded_check},
     },
-    veyveytool_memory::asm::{BYTE, DWORD},
-    veyveytool_game::{command::StatCommand, toggle_command, unit_command, value_command, value_command_set},
     std::sync::{LazyLock, Mutex, MutexGuard},
     strum::Display,
+    veyveytool_game::{
+        command::StatCommand, toggle_command, unit_command, value_command, value_command_set,
+    },
+    veyveytool_memory::asm::{BYTE, DWORD},
     veyveytool_memory::{
         address::{Address, ChainReadExt, POINTER},
         attached::version,

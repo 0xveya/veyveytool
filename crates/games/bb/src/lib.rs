@@ -21,8 +21,8 @@ use {
         offsets::code_cave::{event_cave, hook_cave, misc_cave},
         pointer_cache::pointer_cache,
     },
-    veyveytool_game::command_registry::{CommandRegistration, CommandRegistry},
     std::sync::atomic::Ordering,
+    veyveytool_game::command_registry::{CommandRegistration, CommandRegistry},
 };
 // use crate::{game_state::GAME_STATE, obj_refs::{PLAYER, TARGET}, pointer_cache::pointer_cache};
 pub use {

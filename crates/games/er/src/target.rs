@@ -2,13 +2,17 @@ pub use crate::obj_refs::target;
 use {
     crate::{
         chr_ins::ResolvedChrPtr,
-        offsets::{chr_ins::CHR_RESIST_MODULE, code_cave::CaveAddr, lock_tgt_man_imp, module_offsets::Hook},
+        offsets::{
+            chr_ins::CHR_RESIST_MODULE, code_cave::CaveAddr, lock_tgt_man_imp, module_offsets::Hook,
+        },
         phase_transition,
         pointer_cache::ResolvedPtr,
         resources::ASM,
     },
+    veyveytool_game::{
+        act_array::ActArray, toggle_command, unit_command, value_command, value_command_set,
+    },
     veyveytool_memory::asm::DWORD,
-    veyveytool_game::{act_array::ActArray, toggle_command, unit_command, value_command, value_command_set},
     veyveytool_memory::{
         address::{Address, ChainReadExt, POINTER},
         sys::{install_hook, read, sys_error::SysResult, write, write_bytes},
@@ -177,7 +181,10 @@ toggle_command!(NoMove (cli_name = "target-no-move") {
 });
 
 fn targeting_flags() -> SysResult<veyveytool_memory::address::Pointer> {
-    target()?.get_ptr(ResolvedChrPtr::AiThink).read_ptr(0xc480).add_offset(0xc9)
+    target()?
+        .get_ptr(ResolvedChrPtr::AiThink)
+        .read_ptr(0xc480)
+        .add_offset(0xc9)
 }
 
 toggle_command!(TargetingView (cli_name = "target-targeting-view") {
@@ -202,8 +209,11 @@ pub struct Resistance {
 /// Poison, rot, bleed, frost, sleep, in status-meter order.
 pub fn resistances() -> SysResult<[Resistance; 5]> {
     let mut chr = target()?;
-    let meters = chr.get_ptr(ResolvedChrPtr::Modules).read_ptr(CHR_RESIST_MODULE)
-        .add_offset(0x10).read::<[i32; 13]>()?;
+    let meters = chr
+        .get_ptr(ResolvedChrPtr::Modules)
+        .read_ptr(CHR_RESIST_MODULE)
+        .add_offset(0x10)
+        .read::<[i32; 13]>()?;
     let npc = chr.get_ptr(ResolvedChrPtr::AiThink).read_ptr(0x18)?;
     let poison_rot = read::<[i32; 2]>(npc + 0x64)?;
     let others = read::<[i32; 4]>(npc + 0x178)?;
@@ -224,5 +234,9 @@ pub fn resistances() -> SysResult<[Resistance; 5]> {
 /// Raw damage multipliers in standard, slash, strike, thrust, magic, fire,
 /// lightning and holy order.
 pub fn defenses() -> SysResult<[f32; 8]> {
-    target()?.get_ptr(ResolvedChrPtr::AiThink).read_ptr(0x18).add_offset(0x1a4).read()
+    target()?
+        .get_ptr(ResolvedChrPtr::AiThink)
+        .read_ptr(0x18)
+        .add_offset(0x1a4)
+        .read()
 }

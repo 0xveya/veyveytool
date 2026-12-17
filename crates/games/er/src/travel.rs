@@ -11,8 +11,8 @@ use {
         resources::{ASM, bosses::Boss, graces::Grace},
         utils::{dlc_check, player_loaded_check},
     },
-    veyveytool_memory::asm::{DWORD, QWORD},
     std::time::Duration,
+    veyveytool_memory::asm::{DWORD, QWORD},
     veyveytool_memory::{
         address::{Address, ChainReadExt, POINTER},
         slice_ops::*,

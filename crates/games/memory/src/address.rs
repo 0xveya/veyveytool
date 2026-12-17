@@ -1,4 +1,5 @@
 use {
+    crate::asm::{AsmFunction, Patch, PatchSize},
     crate::{
         attached,
         game_version::Game,
@@ -7,7 +8,6 @@ use {
             sys_error::{SysError, SysResult},
         },
     },
-    crate::asm::{AsmFunction, Patch, PatchSize},
     std::ops::Add,
 };
 

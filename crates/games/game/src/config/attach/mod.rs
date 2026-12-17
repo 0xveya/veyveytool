@@ -151,7 +151,10 @@ macro_rules! impl_attach_field_option {
         impl $crate::config::attach::AttachEntry for $struct_name {
             fn apply(&self) -> anyhow::Result<()> {
                 if let Some(val) = veyveytool_game::command::OptionCommand::get(self) {
-                    veyveytool_game::command::ValueCommand::<$type>::set(&$module::$struct_name, val)
+                    veyveytool_game::command::ValueCommand::<$type>::set(
+                        &$module::$struct_name,
+                        val,
+                    )
                 } else {
                     Ok(())
                 }

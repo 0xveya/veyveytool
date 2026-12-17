@@ -1,9 +1,9 @@
 use {
     crate::resources::chr_names::CHR_NAMES,
     anyhow::ensure,
-    veyveytool_game_macros::GameObject,
-    veyveytool_game::pointer_cache::{PointerCache, PointerKey},
     strum::EnumIter,
+    veyveytool_game::pointer_cache::{PointerCache, PointerKey},
+    veyveytool_game_macros::GameObject,
     veyveytool_memory::{
         address::{ChainReadExt, Pointer},
         sys::{read, read_pointer, sys_error::SysResult},
@@ -94,7 +94,6 @@ impl ChrIns {
         let chr_id = self.chr_id().unwrap_or_default();
         CHR_NAMES.get(&chr_id).map_or("", |v| *v)
     }
-
 }
 
 impl ChrIns {

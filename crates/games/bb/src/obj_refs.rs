@@ -1,7 +1,9 @@
 use {
     crate::{chr_ins::ChrIns, offsets::code_cave::misc_cave::CaveAddr, pointer_cache::ResolvedPtr},
-    veyveytool_game::obj_ref::{ObjGuard, ObjRef, ObjUpdater, PlayerPointerType, TargetPointerType},
     std::sync::LazyLock,
+    veyveytool_game::obj_ref::{
+        ObjGuard, ObjRef, ObjUpdater, PlayerPointerType, TargetPointerType,
+    },
     veyveytool_memory::sys::{read_pointer, sys_error::SysResult, write_address},
 };
 

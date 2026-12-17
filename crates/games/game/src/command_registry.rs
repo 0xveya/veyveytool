@@ -31,7 +31,6 @@ impl CommandRegistry {
             .find(|registration| registration.name == command_name)
             .map(|registration| registration.command)
     }
-
 }
 
 pub enum CommandAction {

@@ -10,5 +10,8 @@ impl Item {
     }
 }
 
-pub static PRATTLING_PATE: &[Item] =
-    &veyveytool_game_macros::table!(Item, "src/resources/items/prattling_pate.tsv", ..Item::default_prattling_pate());
+pub static PRATTLING_PATE: &[Item] = &veyveytool_game_macros::table!(
+    Item,
+    "src/resources/items/prattling_pate.tsv",
+    ..Item::default_prattling_pate()
+);

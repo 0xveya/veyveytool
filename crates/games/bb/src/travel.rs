@@ -9,8 +9,8 @@ use {
         pointer_cache::ResolvedPtr,
         resources::{ASM, bonfires::Bonfire, bosses::Boss},
     },
-    veyveytool_memory::asm::DWORD,
     std::time::Duration,
+    veyveytool_memory::asm::DWORD,
     veyveytool_memory::{
         address::{ChainReadExt, POINTER},
         sys::{install_hook_and_patch_return_offset, sys_error::SysResult, write},

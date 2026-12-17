@@ -68,7 +68,6 @@ pub mod damage_manager {
             _ => 0xa8,
         }
     }
-
 }
 
 pub mod cs_flipper_imp {
@@ -123,5 +122,4 @@ pub mod lock_tgt_man_imp {
     pub const IS_LOCKED: i32 = 0x2831;
 }
 
-pub mod lua_event_system {
-}
+pub mod lua_event_system {}

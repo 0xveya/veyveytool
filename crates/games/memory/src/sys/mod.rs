@@ -3,8 +3,8 @@ pub mod import_macro;
 pub mod pid;
 pub mod sys_error;
 
-use veyveytool_memory::asm::AsmFunction;
 pub use pid::*;
+use veyveytool_memory::asm::AsmFunction;
 
 #[cfg(unix)]
 mod unix;
@@ -138,4 +138,3 @@ impl<A: Address> PointerChain<A> {
         Ok(pointer)
     }
 }
-

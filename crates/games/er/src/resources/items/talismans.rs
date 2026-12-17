@@ -9,5 +9,8 @@ impl Item {
     }
 }
 
-pub static TALISMANS: &[Item] =
-    &veyveytool_game_macros::table!(Item, "src/resources/items/talismans.tsv", ..Item::default_talisman());
+pub static TALISMANS: &[Item] = &veyveytool_game_macros::table!(
+    Item,
+    "src/resources/items/talismans.tsv",
+    ..Item::default_talisman()
+);

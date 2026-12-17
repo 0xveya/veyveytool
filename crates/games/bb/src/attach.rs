@@ -1,7 +1,7 @@
 use {
     crate::{player, target},
-    veyveytool_game::config::attach::{AttachEntry, apply_attach_entries},
     std::time::Duration,
+    veyveytool_game::config::attach::{AttachEntry, apply_attach_entries},
     veyveytool_memory::{
         attached::{self},
         game_version::Game,

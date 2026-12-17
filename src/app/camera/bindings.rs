@@ -171,13 +171,11 @@ impl Desktop {
     ) -> Div {
         // Reset all goes back to the layout the bindings were made from.
         let wasd = Chord::Key(Key::Char('W'), Mods::default());
-        let defaults = CameraBindings::preset(
-            if v.bindings.0.contains(&(A::MoveForward, wasd)) {
-                Keymap::Wasd
-            } else {
-                Keymap::Numpad
-            },
-        );
+        let defaults = CameraBindings::preset(if v.bindings.0.contains(&(A::MoveForward, wasd)) {
+            Keymap::Wasd
+        } else {
+            Keymap::Numpad
+        });
         let mut actions = Vec::new();
         for a in defaults
             .0

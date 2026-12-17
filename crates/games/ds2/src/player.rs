@@ -14,9 +14,9 @@ use {
         speffect,
         utils::player_loaded_check,
     },
-    veyveytool_game::{command::StatCommand, toggle_command, unit_command, value_command},
     std::sync::{LazyLock, RwLock},
     strum::Display,
+    veyveytool_game::{command::StatCommand, toggle_command, unit_command, value_command},
     veyveytool_memory::{
         address::{Address, ChainReadExt, Offset, POINTER},
         attached::{is_32, version},

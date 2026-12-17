@@ -59,4 +59,3 @@ pub fn player_loaded_check() -> anyhow::Result<()> {
     }?;
     Ok(())
 }
-

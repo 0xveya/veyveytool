@@ -11,5 +11,8 @@ impl Item {
     }
 }
 
-pub static SPELLS: &[Item] =
-    &veyveytool_game_macros::table!(Item, "src/resources/items/spells.tsv", ..Item::default_spell());
+pub static SPELLS: &[Item] = &veyveytool_game_macros::table!(
+    Item,
+    "src/resources/items/spells.tsv",
+    ..Item::default_spell()
+);

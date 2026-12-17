@@ -346,10 +346,7 @@ impl Bindings {
                 (TogglePause, key(Char('P'))),
             ],
         };
-        let mut bindings = vec![
-            (ToggleCamera, key(Insert)),
-            (ToggleLock, key(Home)),
-        ];
+        let mut bindings = vec![(ToggleCamera, key(Insert)), (ToggleLock, key(Home))];
         bindings.extend(flying);
         bindings.extend([
             (TurnUp, key(Up)),

@@ -394,9 +394,7 @@ fn cargo(dir: &Path) -> Command {
     } else {
         quiet_command("cargo")
     };
-    command
-        .current_dir(dir)
-        .stdin(Stdio::null());
+    command.current_dir(dir).stdin(Stdio::null());
     non_interactive(&mut command);
     command
 }
@@ -420,10 +418,7 @@ pub(crate) fn fetch_dependencies(dir: &Path, progress: &mut dyn FnMut(Step)) -> 
             .rev()
             .collect();
         match explain(&stderr) {
-            Some(help) => bail!(
-                "Fetching dependencies failed: {help}\n{}",
-                tail.join("\n")
-            ),
+            Some(help) => bail!("Fetching dependencies failed: {help}\n{}", tail.join("\n")),
             None => bail!("Fetching dependencies failed:\n{}", tail.join("\n")),
         }
     }

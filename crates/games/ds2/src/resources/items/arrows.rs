@@ -10,5 +10,8 @@ impl Item {
     }
 }
 
-pub static ARROWS: &[Item] =
-    &veyveytool_game_macros::table!(Item, "src/resources/items/arrows.tsv", ..Item::default_arrow());
+pub static ARROWS: &[Item] = &veyveytool_game_macros::table!(
+    Item,
+    "src/resources/items/arrows.tsv",
+    ..Item::default_arrow()
+);

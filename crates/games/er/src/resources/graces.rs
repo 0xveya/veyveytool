@@ -7,5 +7,4 @@ pub struct Grace {
     pub dlc: bool,
 }
 
-pub static GRACES: &[Grace] =
-    &veyveytool_game_macros::table!(Grace, "src/resources/graces.tsv");
+pub static GRACES: &[Grace] = &veyveytool_game_macros::table!(Grace, "src/resources/graces.tsv");

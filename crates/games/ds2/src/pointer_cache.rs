@@ -8,9 +8,9 @@ use {
         },
         resources::map_ids::MapId,
     },
-    veyveytool_game::pointer_cache::{PointerCache, PointerKey},
     std::sync::{LazyLock, Mutex, MutexGuard},
     strum::EnumIter,
+    veyveytool_game::pointer_cache::{PointerCache, PointerKey},
     veyveytool_memory::{
         address::{ChainReadExt, Pointer},
         sys::{read_pointer, sys_error::SysResult},

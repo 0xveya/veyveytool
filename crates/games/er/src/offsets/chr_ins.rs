@@ -87,12 +87,10 @@ pub mod ai_think_offsets {
         }
     }
 
-    pub mod attack_comp_offsets {
-    }
+    pub mod attack_comp_offsets {}
 }
 
-pub mod ride_offsets {
-}
+pub mod ride_offsets {}
 
 pub fn data_flags() -> i32 {
     match version::<EldenRingVersion>() {

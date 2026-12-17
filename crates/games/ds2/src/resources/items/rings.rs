@@ -10,5 +10,8 @@ impl Item {
     }
 }
 
-pub static RINGS: &[Item] =
-    &veyveytool_game_macros::table!(Item, "src/resources/items/rings.tsv", ..Item::default_ring());
+pub static RINGS: &[Item] = &veyveytool_game_macros::table!(
+    Item,
+    "src/resources/items/rings.tsv",
+    ..Item::default_ring()
+);

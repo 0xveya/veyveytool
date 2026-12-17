@@ -10,5 +10,8 @@ impl Item {
     }
 }
 
-pub static UPGRADE_MATERIALS: &[Item] =
-    &veyveytool_game_macros::table!(Item, "src/resources/items/upgrade_materials.tsv", ..Item::default_upgrade_material());
+pub static UPGRADE_MATERIALS: &[Item] = &veyveytool_game_macros::table!(
+    Item,
+    "src/resources/items/upgrade_materials.tsv",
+    ..Item::default_upgrade_material()
+);

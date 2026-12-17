@@ -16,5 +16,4 @@ pub struct Boss {
     pub dlc: bool,
 }
 
-pub static BOSSES: &[Boss] =
-    &veyveytool_game_macros::table!(Boss, "src/resources/bosses.tsv");
+pub static BOSSES: &[Boss] = &veyveytool_game_macros::table!(Boss, "src/resources/bosses.tsv");

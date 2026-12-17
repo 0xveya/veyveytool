@@ -9,5 +9,8 @@ impl Item {
     }
 }
 
-pub static BELL_BEARINGS: &[Item] =
-    &veyveytool_game_macros::table!(Item, "src/resources/items/bell_bearings.tsv", ..Item::default_bell_bearing());
+pub static BELL_BEARINGS: &[Item] = &veyveytool_game_macros::table!(
+    Item,
+    "src/resources/items/bell_bearings.tsv",
+    ..Item::default_bell_bearing()
+);

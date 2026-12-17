@@ -9,9 +9,9 @@ use {
         speffect::{SpEffect, apply_speffect},
     },
     anyhow::ensure,
-    veyveytool_game_macros::GameObject,
-    veyveytool_game::pointer_cache::{PointerCache, PointerKey},
     strum::EnumIter,
+    veyveytool_game::pointer_cache::{PointerCache, PointerKey},
+    veyveytool_game_macros::GameObject,
     veyveytool_memory::{
         address::{ChainReadExt, Pointer},
         sys::{read, read_pointer, sys_error::SysResult, write, write_address},

@@ -1,8 +1,5 @@
 use {
-    crate::{
-        mem::run_game_function,
-        offsets::module_offsets::Function,
-    },
+    crate::{mem::run_game_function, offsets::module_offsets::Function},
     veyveytool_memory::{address::Pointer, sys::call::Arg},
 };
 

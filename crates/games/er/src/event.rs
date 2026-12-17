@@ -14,9 +14,9 @@ use {
         utils::{dlc_check, player_loaded_check},
     },
     anyhow::ensure,
-    veyveytool_memory::asm::DWORD,
-    veyveytool_game::{command::ToggleCommand, impl_event_logger, toggle_command, unit_command},
     std::fmt::Display,
+    veyveytool_game::{command::ToggleCommand, impl_event_logger, toggle_command, unit_command},
+    veyveytool_memory::asm::DWORD,
     veyveytool_memory::{
         address::{Address, ChainReadExt, POINTER},
         slice_ops::*,

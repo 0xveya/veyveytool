@@ -195,7 +195,7 @@ impl AobScanner {
                         let n = f.file.seek_read(dst, pos)?;
                         if n == 0 {
                             return Err(
-                                std::io::Error::from(std::io::ErrorKind::UnexpectedEof).into(),
+                                std::io::Error::from(std::io::ErrorKind::UnexpectedEof).into()
                             );
                         }
                         pos += n as u64;

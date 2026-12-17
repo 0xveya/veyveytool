@@ -569,8 +569,8 @@ fn struct_table(ty: &Path, path: &LitStr, base: Option<&Expr>) -> Result<TokenSt
                 let value = cell.replace("\\t", "\t").replace("\\n", "\n");
                 quote! { #value }
             } else {
-                let expr = syn::parse_str::<Expr>(cell)
-                    .map_err(|e| error(&format!("{field}: {e}")))?;
+                let expr =
+                    syn::parse_str::<Expr>(cell).map_err(|e| error(&format!("{field}: {e}")))?;
                 quote! { #expr }
             };
             fields.push(quote! { #field: #value });

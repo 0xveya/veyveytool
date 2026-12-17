@@ -90,7 +90,6 @@ pub const DL_BACK_ALLOCATOR: Offset = Offset {
     x64: 0x22e0,
 };
 
-
 pub fn fe_item_select_menu_chain() -> PointerChain<BasePointer> {
     match is_32() {
         true => PointerChain {
@@ -105,8 +104,6 @@ pub fn fe_item_select_menu_chain() -> PointerChain<BasePointer> {
         },
     }
 }
-
-
 
 pub mod game_data_manager_offsets {
     use veyveytool_memory::address::Offset;

@@ -9,5 +9,8 @@ impl Item {
     }
 }
 
-pub static CRYSTAL_TEARS: &[Item] =
-    &veyveytool_game_macros::table!(Item, "src/resources/items/crystal_tears.tsv", ..Item::default_crystal_tear());
+pub static CRYSTAL_TEARS: &[Item] = &veyveytool_game_macros::table!(
+    Item,
+    "src/resources/items/crystal_tears.tsv",
+    ..Item::default_crystal_tear()
+);

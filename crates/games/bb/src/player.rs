@@ -10,9 +10,9 @@ use {
         pointer_cache::ResolvedPtr,
         resources::ASM,
     },
-    veyveytool_game::{command::StatCommand, toggle_command, value_command},
     std::sync::{LazyLock, Mutex, MutexGuard},
     strum::Display,
+    veyveytool_game::{command::StatCommand, toggle_command, value_command},
     veyveytool_memory::{
         address::{Address, ChainReadExt, POINTER},
         slice_ops::read_from_slice,

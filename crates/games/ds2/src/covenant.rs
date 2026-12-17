@@ -1,7 +1,7 @@
 use {
     crate::{chr_ctrl::ResolvedChrPtr, offsets::chr_ctrl::stats_offsets, player::player},
-    veyveytool_game::command::EmptyCommand,
     strum::Display,
+    veyveytool_game::command::EmptyCommand,
     veyveytool_memory::{address::ChainReadExt, sys::sys_error::SysResult},
 };
 
