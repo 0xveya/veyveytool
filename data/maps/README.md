@@ -23,8 +23,7 @@ the map". An in-game map HUD overlay remains future work.
 | Bloodborne | Not listed | 16 areas, 235 places, 262 routes | Not extracted |
 | Elden Ring | Lands Between and Realm of Shadow | 49 areas, 147 places, 135 routes | Not extracted |
 
-`destinations.json` adds Gubtool's travel catalog for every supported game at the
-pinned backend revision. It contains 991 targets, including 327 native coordinate
+`destinations.json` adds the game crates' travel catalog for every supported game. It contains 991 targets, including 327 native coordinate
 records. DS3 has 103 targets with 25 coordinate records; Bloodborne has 66 targets
 with 22 coordinate records. These are backend catalog coordinates, not extracted
 terrain meshes or verified collision surfaces. The remaining targets are named
@@ -261,7 +260,7 @@ per edition/build and treat absence of evidence as unknown.
 
 The desktop Map tab renders the 2D schematic and 3D native views, filters
 categories/areas/marks, links place details and notes, and reads live player
-position and verified flags through the existing serialized Gubtool service
+position and verified flags through the existing serialized game service
 worker without creating a second attachment. Once save/run identities exist,
 selecting one will scope annotations and observations to that run. An in-game
 map HUD overlay remains deferred.

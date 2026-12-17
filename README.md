@@ -18,7 +18,7 @@ A GPUI desktop workspace for offline Souls practice. The UI-independent APIs liv
 - [Build features](#build-features)
 - [Global hotkeys](#global-hotkeys)
 - [Startup spawn](#startup-spawn)
-- [Gubtool tools](#gubtool-tools)
+- [Practice tools](#practice-tools)
 - [Dark Souls Remastered](#dark-souls-remastered)
 - [Updates](#updates)
 - [License](#license)
@@ -32,6 +32,10 @@ A GPUI desktop workspace for offline Souls practice. The UI-independent APIs liv
 
 - [veyveytool-core](crates/core/README.md): game actions, catalogs, search, workspace
   state, act names, layout presets, camera worker, agent CLI and persisted settings.
+- [veyveytool-games](crates/games/README.md): live game support, one crate per
+  game (Dark Souls Remastered, Dark Souls II, Dark Souls III, Elden Ring,
+  incomplete Bloodborne) behind one facade, plus shared memory access,
+  commands and compile-time address tables.
 - [veyveytool-camera](crates/camera/README.md): game-independent free camera,
   world and player-relative keyframe paths, spline playback and overlay marker
   geometry (right-handed, Y-up, `-Z` forward).
@@ -608,7 +612,7 @@ show the switch disabled and can always be turned off. Older builds saved the
 DSR weapon as `auto_weapon` in `darksouls1-practice.toml`, with no switch; it
 is moved to the new file once, switched on as before.
 
-## Gubtool tools
+## Practice tools
 
 Practice supports Dark Souls Remastered, Dark Souls II, Dark Souls III, and Elden Ring.
 Bloodborne support via shadPS4 is incomplete. The native workspace includes the gameplay sections, attach
@@ -754,8 +758,8 @@ credential-sanitized troubleshooting report. From the CLI:
 ## License
 
 veyveytool is free software under the GNU General Public License, version 3 or
-(at your option) any later version; see [`LICENSE`](LICENSE). It links the
-GPL-3.0 gubtool fork, and several readers port GPL-3.0 code (see Credits).
+(at your option) any later version; see [`LICENSE`](LICENSE). Its game crates are
+rebuilt from the GPL-3.0 gubtool fork, and several readers port GPL-3.0 code (see Credits).
 Bundled third-party data keeps its own compatible license: BinderKeys' keys and
 filename lists (Apache-2.0, `crates/unpacker/data/binder-keys`). Enemy names
 come from the gubtool fork (Elden Ring, Dark Souls II) or tables written for
@@ -776,11 +780,11 @@ Code ported or adapted (GPL-3.0 unless noted):
 
 | Project | Used for |
 |---|---|
-| [gubtool](https://github.com/scolopendraa/gubtool) via [gubtool-fork](https://github.com/0xveya/gubtool-fork) | Local game crates in `crates/games`, practice commands, travel catalogs, Dark Souls II and Elden Ring enemy names (`crates/core`, `crates/inspector/data`) |
+| [gubtool](https://github.com/scolopendraa/gubtool) via [gubtool-fork](https://github.com/0xveya/gubtool-fork) | Game crates in `crates/games` (rebuilt in-repo), practice commands, travel catalogs, Dark Souls II and Elden Ring enemy names (`crates/core`, `crates/inspector/data`) |
 | [TarnishedTool](https://github.com/borgCode/TarnishedTool) (MIT, Shilkey/borgCode) | Elden Ring practice controls in `crates/games/er`: signatures, offsets and hook logic (debug draws, target and boss hooks, rune/drop/shop patches); UI reference for panels such as the poise tracker |
-| [SilkySouls](https://github.com/borgCode/SilkySouls) (MIT, Shilkey/borgCode) | DSR practice tools in the gubtool fork: act repetition hooks, the 23 global hotkey actions |
-| [DSR-Gadget](https://github.com/JKAnderson/DSR-Gadget) | DSR memory layout references (gubtool fork) |
-| [fromsoftware-rs](https://github.com/vswarte/fromsoftware-rs) (no license declared) | Class layout reconstructions referenced by the gubtool fork |
+| [SilkySouls](https://github.com/borgCode/SilkySouls) (MIT, Shilkey/borgCode) | DSR practice tools in `crates/games/ds1`: act repetition hooks, the 23 global hotkey actions |
+| [DSR-Gadget](https://github.com/JKAnderson/DSR-Gadget) | DSR memory layout references (`crates/games/ds1`) |
+| [fromsoftware-rs](https://github.com/vswarte/fromsoftware-rs) (no license declared) | Class layout reconstructions referenced by the game crates |
 | [Nuxe](https://github.com/JKAnderson/Nuxe) and the [nuxe fork](https://github.com/0xveya/Nuxe) | `crates/unpacker` is a Rust port |
 | [SoulsFormats](https://github.com/JKAnderson/SoulsFormats) | BND/DCX, FLVER2, TPF, PARAM, MATBIN layouts and regulation keys |
 | [SoulsAssetPipeline](https://github.com/Meowmaritus/SoulsAssetPipeline) | Havok tagfile/packfile readers and spline decompression (`crates/havok`), morpheme NMB/NSA readers (`crates/morpheme`), the ESD layout (`crates/esd`) |

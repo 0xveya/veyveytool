@@ -1,7 +1,7 @@
 # veyveytool-core
 
 Reusable APIs for a replacement desktop UI, CLI, or other frontend. This crate
-has no Iced or GPUI dependency and does not create windows. The desktop uses the same game
+has no GPUI dependency and does not create windows. The desktop uses the same game
 bindings and command catalog exposed here.
 
 - `catalog`, `action`: feature controls, argument validation, command templates.
@@ -47,7 +47,8 @@ bindings and command catalog exposed here.
 - `desktop_hotkeys`: cross-game global hotkeys (built on `veyveytool-hotkeys`),
   each with an optional controller gesture (`pad`, recognized by
   `veyveytool-controller`; `pad_bindings` validates them).
-- `game`: the full upstream Gubtool API.
+- `game`: re-export of [`veyveytool-games`](../games/README.md), the per-game
+  commands and camera table.
 
 Features: `inspector` (default; enables the Bosses & AI section), `overlay`
 (pulls in `veyveytool-overlay-host`), and `overlay-bundle` (enables `overlay`
@@ -65,7 +66,7 @@ fn main() -> anyhow::Result<()> {
 }
 ```
 
-Gubtool attachment is process-global. Run one `service` per process, and use it
+Game attachment is process-global. Run one `service` per process, and use it
 for all game operations in that process. The service rejects a second instance.
 The lower-level APIs are also public for existing integrations, but their caller
 must serialize access and keep a Tokio runtime active during attachment and
@@ -73,14 +74,14 @@ asynchronous actions. Catalog reads and settings do not require attachment.
 
 Use `mise run check:core`, `mise run lint:core`, and `mise run test:core` from the
 workspace root. A fork can depend on this crate by path with
-`package = "veyveytool-core"`. Cargo fetches the pinned Gubtool dependencies
-over SSH; no sibling checkout is required.
+`package = "veyveytool-core"`; the game crates are in this repository under
+`crates/games`.
 
 ## Credits
 
 Written with AI as part of [veyveytool](../../README.md#credits). Game bindings,
 memory patterns, and practice-tool catalogs build on
-[gubtool](https://github.com/0xveya/gubtool-fork),
+[gubtool](https://github.com/scolopendraa/gubtool),
 [SilkySouls](https://github.com/306bobby/SilkySouls),
 [DSR-Gadget](https://github.com/JKAnderson/DSR-Gadget),
 [fromsoftware-rs](https://github.com/vswarte/fromsoftware-rs),

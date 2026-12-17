@@ -20,8 +20,8 @@ branch and source checkout).
   offered a "downgrade". In Binary mode checks the configured binary source.
 - `update(provenance, commit, executable, progress)` / `update_with_config` /
   `update_if_changed`: in Source mode runs `cargo fetch --locked` (git
-  dependencies through the git CLI, so a private gubtool-fork uses the same
-  credentials and fails early with a clear reason), then
+  dependencies through the git CLI, so private dependencies use the same
+  credentials and fail early with a clear reason), then
   `cargo build --release --locked` (through mise when available, falling back
   to system cargo) into a temporary target folder (or `<repo_dir>/target`, or
   a separate build folder when running out of `<repo_dir>/target/release`),
