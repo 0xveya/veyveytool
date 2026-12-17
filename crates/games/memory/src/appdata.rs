@@ -8,17 +8,46 @@ pub enum AppDataError {
     Deserialize(toml::de::Error),
 }
 
+/// Where attach options, the event log and `errors.log` live:
+/// `$XDG_STATE_HOME/veyveytool` (default `~/.local/state/veyveytool`) or
+/// `%APPDATA%\veyveytool`. A folder left by older builds under the `gubtool`
+/// name is moved over once within the same state directory.
 pub fn app_data_dir() -> Result<PathBuf, AppDataError> {
     #[cfg(windows)]
-    let mut dir = PathBuf::from(std::env::var("APPDATA")?);
+    let base = PathBuf::from(std::env::var("APPDATA")?);
 
     #[cfg(unix)]
-    let mut dir = PathBuf::from(std::env::var("HOME")?)
-        .join(".local")
-        .join("state");
+    let base = match std::env::var_os("XDG_STATE_HOME") {
+        Some(dir) if !dir.is_empty() => PathBuf::from(dir),
+        _ => PathBuf::from(std::env::var("HOME")?)
+            .join(".local")
+            .join("state"),
+    };
 
-    dir.push("gubtool");
-    std::fs::create_dir_all(&dir)?;
+    state_dir(&base)
+}
+
+// IPC can create the new directory before the first settings read. Migrate
+// within this state root only, and never replace files from a newer build.
+fn state_dir(base: &std::path::Path) -> Result<PathBuf, AppDataError> {
+    let dir = base.join("veyveytool");
+    let old = base.join("gubtool");
+    fs::create_dir_all(&dir)?;
+    if old.is_dir() {
+        for name in ["attach_options.toml", "errors.log", "event_logs"] {
+            let source = old.join(name);
+            let dest = dir.join(name);
+            if source.try_exists()?
+                && !dest.try_exists()?
+                && let Err(err) = fs::rename(&source, &dest)
+                && !dest.try_exists()?
+            {
+                return Err(err.into());
+            }
+        }
+        // Keep any conflicting files in the old directory.
+        let _ = fs::remove_dir(old);
+    }
     Ok(dir)
 }
 
@@ -86,5 +115,30 @@ impl Display for AppDataError {
             Self::Serialize(err) => write!(f, "Serialize error: {err}"),
             Self::Deserialize(err) => write!(f, "Deserialize error: {err}"),
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn migrates_settings_even_when_ipc_started_first() {
+        let base = std::env::temp_dir().join(format!("veyveytool-migrate-{}", std::process::id()));
+        fs::create_dir(&base).unwrap();
+        let old = base.join("gubtool");
+        let new = base.join("veyveytool");
+        fs::create_dir(&old).unwrap();
+        fs::create_dir_all(new.join("residents")).unwrap();
+        fs::write(old.join("attach_options.toml"), "original").unwrap();
+        fs::write(old.join("errors.log"), "old").unwrap();
+        fs::write(new.join("errors.log"), "new").unwrap();
+        assert_eq!(state_dir(&base).unwrap(), new);
+        assert_eq!(
+            fs::read_to_string(new.join("attach_options.toml")).unwrap(),
+            "original"
+        );
+        assert_eq!(fs::read_to_string(new.join("errors.log")).unwrap(), "new");
+        assert_eq!(fs::read_to_string(old.join("errors.log")).unwrap(), "old");
+        fs::remove_dir_all(base).unwrap();
     }
 }

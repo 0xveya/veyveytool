@@ -7,6 +7,8 @@ since your build.
 ## 0.4.3 — 2026-12-17
 
 ### Fixed
+- Attach options carry over from earlier builds. Saving a setting in one
+  workspace keeps changes made in another.
 - Dark Souls III warps and Elden Ring event logging no longer share memory
   with other practice actions.
 - Reconnecting to a game clears stale camera and character addresses.

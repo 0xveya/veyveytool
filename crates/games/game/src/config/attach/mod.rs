@@ -15,7 +15,7 @@ use {
     serde::{Deserialize, Serialize},
     std::{
         fs,
-        path::PathBuf,
+        path::{Path, PathBuf},
         sync::{LazyLock, RwLock, RwLockReadGuard},
     },
     veyveytool_memory::appdata::{AppDataError, app_data_dir, log_error},
@@ -24,12 +24,9 @@ use {
 pub(crate) static CONFIG: LazyLock<RwLock<AttachConfig>> = LazyLock::new(|| {
     let config = match AttachConfig::read() {
         Ok(c) => c,
-        Err(_) => {
-            let c = AttachConfig::default();
-            if let Err(error) = c.write() {
-                let _ = log_error(&error);
-            }
-            c
+        Err(error) => {
+            let _ = log_error(&error);
+            AttachConfig::default()
         }
     };
     RwLock::new(config)
@@ -49,6 +46,38 @@ pub struct AttachConfig {
     pub elden_ring: ErAttachConfig,
 }
 
+impl AttachConfig {
+    fn load(path: &Path) -> Result<Self, AppDataError> {
+        match fs::read_to_string(path) {
+            Ok(contents) => Ok(toml::from_str(&contents)?),
+            Err(err) if err.kind() == std::io::ErrorKind::NotFound => Ok(Self::default()),
+            Err(err) => Err(err.into()),
+        }
+    }
+
+    // The lock file stays put across atomic replacements of the TOML file.
+    // Other resident workspaces may have saved since this one attached.
+    fn save_change(
+        &mut self,
+        path: &Path,
+        modify: impl FnOnce(&mut Self),
+    ) -> Result<(), AppDataError> {
+        let lock = fs::File::options()
+            .write(true)
+            .create(true)
+            .truncate(false)
+            .open(path.with_extension("lock"))?;
+        lock.lock()?;
+        let mut candidate = Self::load(path)?;
+        modify(&mut candidate);
+        let temp = path.with_extension("tmp");
+        fs::write(&temp, toml::to_string(&candidate)?)?;
+        fs::rename(temp, path)?;
+        *self = candidate;
+        Ok(())
+    }
+}
+
 impl Config for AttachConfig {
     fn get_path() -> Result<PathBuf, AppDataError> {
         let appdata_dir = app_data_dir()?;
@@ -56,31 +85,39 @@ impl Config for AttachConfig {
     }
 
     fn read() -> Result<Self, AppDataError> {
-        let config_path = Self::get_path()?;
-        let contents = fs::read_to_string(config_path)?;
-        let preferences: AttachConfig = toml::from_str(&contents)?;
-        Ok(preferences)
+        Self::load(&Self::get_path()?)
     }
 
     fn write(&self) -> Result<(), AppDataError> {
-        let path = Self::get_path()?;
-        let toml = toml::to_string(self)?;
-        fs::write(path, toml)?;
-        Ok(())
+        Self::default().save_change(&Self::get_path()?, |config| config.clone_from(self))
     }
 
+    /// Changes the live config and saves it, so the next read sees the change.
     fn update<F>(modifier: F) -> Result<(), AppDataError>
     where
         F: FnOnce(&mut AttachConfig),
     {
-        let mut toml = Self::read().unwrap_or_default();
-        modifier(&mut toml);
-        toml.write()
+        let mut config = CONFIG
+            .write()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        config.save_change(&Self::get_path()?, modifier)
     }
 }
 
 pub fn apply_attach_entries(attach_entries: &[&dyn AttachEntry]) -> Result<(), ApplyAttachError> {
     let mut errors = Vec::new();
+    {
+        let mut config = CONFIG
+            .write()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        match AttachConfig::read() {
+            Ok(latest) => *config = latest,
+            Err(error) => {
+                let _ = log_error(&error);
+                return Err(ApplyAttachError { error_count: 1 });
+            }
+        }
+    }
 
     for entry in attach_entries {
         if let Err(err) = entry.apply() {
@@ -198,4 +235,35 @@ macro_rules! register_attach_entry {
             static ENTRY: &'static dyn $crate::config::attach::AttachEntry = &$struct_name;
         };
     };
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn resident_saves_merge_and_failed_writes_keep_the_live_value() {
+        let dir = std::env::temp_dir().join(format!("veyveytool-settings-{}", std::process::id()));
+        fs::create_dir(&dir).unwrap();
+        let path = dir.join("attach_options.toml");
+        let mut first = AttachConfig::default();
+        let mut second = AttachConfig::default();
+        first
+            .save_change(&path, |c| c.dark_souls_2.NoDeath = true)
+            .unwrap();
+        second
+            .save_change(&path, |c| c.elden_ring.NoDamage = true)
+            .unwrap();
+        let saved = AttachConfig::load(&path).unwrap();
+        assert!(saved.dark_souls_2.NoDeath && saved.elden_ring.NoDamage);
+        fs::create_dir(path.with_extension("tmp")).unwrap();
+        assert!(
+            second
+                .save_change(&path, |c| c.elden_ring.NoDamage = false)
+                .is_err()
+        );
+        assert!(
+            second.elden_ring.NoDamage && AttachConfig::load(&path).unwrap().elden_ring.NoDamage
+        );
+        fs::remove_dir_all(dir).unwrap();
+    }
 }
