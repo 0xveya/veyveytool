@@ -67,6 +67,7 @@ pub(super) struct Backend {
 /// A full-screen tint that stands in for the sun in games without a
 /// lighting override: warm at dawn and dusk, dark blue at night, none at
 /// midday. RGBA.
+#[cfg_attr(not(feature = "overlay"), allow(dead_code))]
 pub fn simulated_light(hour: f32) -> Option<[u8; 4]> {
     let h = hour.rem_euclid(24.);
     // (hour, r, g, b, alpha), interpolated around the clock.
@@ -279,6 +280,7 @@ impl Backend {
     }
 
     /// The tint to draw over the game, while simulated lighting is on.
+    #[cfg_attr(not(feature = "overlay"), allow(dead_code))]
     pub fn tint(&self) -> Option<[u8; 4]> {
         self.controls
             .sun

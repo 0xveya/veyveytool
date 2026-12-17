@@ -116,9 +116,9 @@ Batch steps, one per line (# starts a comment):
                                     (also: status, clear, input, block keyboard|mouse|all|off, eject)
   camera <ds1|ds2|ds3|er> [action ...]
                                     drive the camera tool and print its state:
-                                    on, off, fov DEG; hud (not ds2);
-                                    invisible (not ds1); speed X|off (ds3, er);
-                                    er only: pause, step, sun H|off, time H|off, clock HH:MM,
+                                    on, off, fov DEG, hud, invisible, speed X|off,
+                                    pause, step, time H|off (Dark Souls: simulated
+                                    lighting); er only: sun H|off, clock HH:MM;
                                     move RIGHT UP FWD,
                                     turn YAW [PITCH], new-path, node, replace-node,
                                     delete-node, select-node N, play, pause-path, stop,
@@ -560,6 +560,7 @@ pub fn focus_self() -> Result<()> {
     if std::env::var_os("SWAYSOCK").is_some() && std::env::var_os("NIRI_SOCKET").is_none() {
         let status = std::process::Command::new("swaymsg")
             .arg(format!("[pid={}] focus", std::process::id()))
+            .stdout(std::process::Stdio::null())
             .status()?;
         ensure!(status.success(), "sway could not focus this window");
         return Ok(());
@@ -579,6 +580,7 @@ pub fn focus_self() -> Result<()> {
         .context("No window for this process")?;
     std::process::Command::new("niri")
         .args(["msg", "action", "focus-window", "--id", &id.to_string()])
+        .stdout(std::process::Stdio::null())
         .status()?;
     Ok(())
 }
@@ -639,6 +641,7 @@ fn focus(game: Game) -> Result<Value> {
         let id = window["id"].as_u64().context("Window without id")?;
         let status = std::process::Command::new("niri")
             .args(["msg", "action", "focus-window", "--id", &id.to_string()])
+            .stdout(std::process::Stdio::null())
             .status()?;
         ensure!(status.success(), "niri could not focus the window");
         return Ok(json!({ "focused": id, "pid": pid, "title": window["title"] }));
@@ -649,6 +652,7 @@ fn focus(game: Game) -> Result<Value> {
         let criteria = format!("[class=\"^steam_app_\" title=\"(?i)^{title_hint}\"] focus");
         let status = std::process::Command::new("swaymsg")
             .arg(&criteria)
+            .stdout(std::process::Stdio::null())
             .status()?;
         ensure!(status.success(), "sway could not focus the game window");
         return Ok(json!({ "focused": pid }));
@@ -656,6 +660,7 @@ fn focus(game: Game) -> Result<Value> {
     if std::env::var_os("HYPRLAND_INSTANCE_SIGNATURE").is_some() {
         let status = std::process::Command::new("hyprctl")
             .args(["dispatch", "focuswindow", &format!("pid:{pid}")])
+            .stdout(std::process::Stdio::null())
             .status()?;
         ensure!(status.success(), "Hyprland could not focus the window");
         return Ok(json!({ "focused": pid }));
