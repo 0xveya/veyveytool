@@ -109,3 +109,54 @@ pub(crate) fn hide_groups(groups: &[u64], hidden: bool) -> anyhow::Result<()> {
     }
     Ok(())
 }
+
+/// Collision debug draws live in a static block next to `WorldHitMan`.
+pub(crate) enum HitDraw {
+    Low,
+    High,
+    Ragdoll,
+}
+
+fn hit_draw_flag(draw: HitDraw) -> SysResult<u64> {
+    let old = matches!(
+        version::<EldenRingVersion>(),
+        Some(Version1_4_1 | Version1_5_0)
+    );
+    let offset: i64 = match (draw, old) {
+        (HitDraw::Low, false) => 0xc,
+        (HitDraw::Low, true) => -0x14,
+        (HitDraw::High, false) => 0xd,
+        (HitDraw::High, true) => -0x13,
+        (HitDraw::Ragdoll, false) => 0xf,
+        (HitDraw::Ragdoll, true) => -0x11,
+    };
+    Ok(site(&WORLD_HIT_MAN)?.wrapping_add_signed(offset))
+}
+
+pub(crate) fn hit_drawn(draw: HitDraw) -> SysResult<bool> {
+    Ok(read::<u8>(hit_draw_flag(draw)?)? != 0)
+}
+
+/// Low and high hit collision hide the map geometry so the hits are visible.
+pub(crate) fn draw_hits(draw: HitDraw, on: bool) -> anyhow::Result<()> {
+    let hides_map = !matches!(draw, HitDraw::Ragdoll);
+    write::<u8>(hit_draw_flag(draw)?, u8::from(on))?;
+    if hides_map {
+        hide_groups(&[0x1, 0x9], on)?;
+    }
+    Ok(())
+}
+
+const POISE_BARS: u64 = 0x69;
+
+pub(crate) fn poise_bars() -> SysResult<bool> {
+    let debug = read::<u64>(site(&WORLD_CHR_MAN_DBG)?)?;
+    Ok(read::<u8>(debug + POISE_BARS)? != 0)
+}
+
+pub(crate) fn set_poise_bars(on: bool) -> anyhow::Result<()> {
+    let debug = read::<u64>(site(&WORLD_CHR_MAN_DBG)?)?;
+    anyhow::ensure!(debug != 0, "Debug manager not ready");
+    write::<u8>(debug + POISE_BARS, u8::from(on))?;
+    Ok(())
+}

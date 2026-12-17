@@ -335,3 +335,23 @@ toggle_command!(HideMap {
     is: { crate::scanned::groups_hidden(crate::scanned::group::MAP) }
     set(state): { crate::scanned::hide_groups(crate::scanned::group::MAP, state) }
 });
+
+toggle_command!(DrawLowHit {
+    is: { crate::scanned::hit_drawn(crate::scanned::HitDraw::Low) }
+    set(state): { crate::scanned::draw_hits(crate::scanned::HitDraw::Low, state) }
+});
+
+toggle_command!(DrawHighHit {
+    is: { crate::scanned::hit_drawn(crate::scanned::HitDraw::High) }
+    set(state): { crate::scanned::draw_hits(crate::scanned::HitDraw::High, state) }
+});
+
+toggle_command!(DrawRagdolls {
+    is: { crate::scanned::hit_drawn(crate::scanned::HitDraw::Ragdoll) }
+    set(state): { crate::scanned::draw_hits(crate::scanned::HitDraw::Ragdoll, state) }
+});
+
+toggle_command!(DrawPoiseBars {
+    is: { crate::scanned::poise_bars() }
+    set(state): { crate::scanned::set_poise_bars(state) }
+});
