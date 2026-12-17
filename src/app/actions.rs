@@ -545,20 +545,6 @@ impl Desktop {
             Action::CheckUpdates => self.check_updates(false, window, cx),
             Action::InstallUpdate(commit) => self.install_update(commit, false, window, cx),
             Action::RestartApp => self.restart(window, cx),
-            Action::ConfirmRestart => {
-                self.updates.confirm_restart = true;
-                // Back to "Restart to update" if the second click doesn't come.
-                cx.spawn(async move |this, cx| {
-                    cx.background_executor()
-                        .timer(std::time::Duration::from_secs(4))
-                        .await;
-                    let _ = this.update(cx, |this, cx| {
-                        this.updates.confirm_restart = false;
-                        cx.notify();
-                    });
-                })
-                .detach();
-            }
             Action::NoteMode(mode) => self.note_mode = mode,
             Action::RenameCustom(id) => {
                 self.action(Action::OpenCustom(id), window, cx);

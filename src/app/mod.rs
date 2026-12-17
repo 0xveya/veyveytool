@@ -204,8 +204,6 @@ enum Action {
     CheckUpdates,
     InstallUpdate(String),
     RestartApp,
-    /// First click on "Restart to update".
-    ConfirmRestart,
     NewCustom,
     DeleteCustom(u64),
     AddSlot(u64, veyveytool_core::custom::Slot),
@@ -1385,6 +1383,7 @@ impl Desktop {
                 .values()
                 .chain(self.maps.notes.values())
                 .any(|entry| entry.state.read(cx).focus_handle(cx).is_focused(window))
+            || self.updates.typing(window, cx)
             || self.inspector_typing(window, cx)
     }
     #[cfg(feature = "inspector")]

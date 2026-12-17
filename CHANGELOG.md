@@ -11,6 +11,8 @@ since your build.
   to find the last 200 errors from this session, even with flag logging off.
 
 ### Changed
+- The update button changes from Check for updates to Update and then
+  Restart to update. You can type paths with slashes in both source fields.
 - Reading player and target values takes less time. In Dark Souls III on
   Linux, a typical poll now reads the game once instead of 17 times.
 - Use `veyveytool agent bench ds3 2000` to time control and target reads.

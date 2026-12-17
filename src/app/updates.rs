@@ -63,8 +63,6 @@ pub(super) struct Updates {
     pub testing: bool,
     /// Result of the last updater self-test.
     pub test_report: Option<SelfTestReport>,
-    /// "Restart to update" was clicked once; the next click restarts.
-    pub confirm_restart: bool,
     /// Show every changelog version, not just the newest few.
     pub changelog_all: bool,
     /// Persistent updater settings (`update.toml`): source/binary mode and paths.
@@ -77,6 +75,13 @@ pub(super) struct Updates {
 }
 
 impl Updates {
+    pub(super) fn typing(&self, window: &Window, cx: &App) -> bool {
+        self.repo_input
+            .iter()
+            .chain(&self.binary_input)
+            .any(|input| input.read(cx).focus_handle(cx).is_focused(window))
+    }
+
     pub fn available(&self) -> bool {
         matches!(self.status, Some(Ok(Status::Available { .. }))) && self.installed.is_none()
     }
@@ -96,6 +101,8 @@ impl Desktop {
                 self.updates.config = config;
                 if !self.updates.installing && self.updates.installed.is_none() {
                     self.updates.status = None;
+                    self.updates.install_error = None;
+                    self.updates.install_diagnostics = None;
                 }
                 self.updates.check_diagnostics = None;
                 self.updates.test_report = None;
@@ -259,6 +266,9 @@ impl Desktop {
                     cx.notify();
                     return;
                 }
+                if !background && let Err(error) = &result {
+                    this.set_status(format!("Check for updates: {error}"), true);
+                }
                 this.updates.status = Some(result);
                 this.updates.check_diagnostics = diag;
                 if background
@@ -315,7 +325,9 @@ impl Desktop {
         // The path this process started from: after another instance installs,
         // `current_exe()` on Linux points at the renamed `.old`.
         let Some(executable) = launch_path() else {
-            self.updates.install_error = Some("Can't find the running binary".into());
+            let error = "Can't find the running binary".to_owned();
+            self.set_status(error.clone(), true);
+            self.updates.install_error = Some(error);
             return;
         };
         self.ensure_update_config();
@@ -399,6 +411,7 @@ impl Desktop {
                     }
                     Ok(None) => this.updates.status = Some(Ok(Status::UpToDate)),
                     Err((msg, diag)) => {
+                        this.set_status(format!("Update failed: {msg}"), true);
                         this.updates.install_error = Some(msg);
                         this.updates.install_diagnostics = Some(diag);
                     }

@@ -61,6 +61,10 @@ impl Desktop {
         let has_binary = self.updates.config.normalized_binary_path().is_some();
         let state = &self.updates;
         let busy = state.checking || state.installing || state.installed.is_some();
+        let unsupported_reason = veyveytool_update::unsupported_for(&provenance, &state.config);
+        let (title, action) = state.primary_action();
+        let enabled =
+            !state.checking && !state.installing && !state.testing && unsupported_reason.is_none();
         let mut view = card()
             .id("settings-updates")
             .on_prepaint(self.settings_anchor("Updates", scroll, cx))
@@ -83,20 +87,7 @@ impl Desktop {
                             )
                             .on_click(cx.listener(|this, _, _, cx| this.test_updates(cx))),
                     )
-                    .child(
-                        self.button(
-                            "updates-check",
-                            if state.checking {
-                                "Checking…"
-                            } else {
-                                "Check for updates"
-                            },
-                            Action::CheckUpdates,
-                            !busy,
-                            cx,
-                        )
-                        .small(),
-                    ),
+                    .child(self.button("updates-action",title,action,enabled,cx).small().primary()),
             );
         let version = env!("CARGO_PKG_VERSION");
         let installed = if provenance.commit.is_empty() {
@@ -266,8 +257,6 @@ impl Desktop {
                 }
             }
         }
-        let state = &self.updates;
-        let unsupported_reason = veyveytool_update::unsupported_for(&provenance, &state.config);
         if let Some(reason) = &unsupported_reason {
             view = view.child(muted(reason.clone()));
         }
@@ -409,41 +398,7 @@ impl Desktop {
                         );
                     }
                     if let Some(done) = &state.installed {
-                        view = view.child(
-                            row()
-                                .gap_2()
-                                .child(label(format!("Installed {done}")).flex_1())
-                                .child(
-                                    self.button(
-                                        "updates-restart",
-                                        "Restart",
-                                        Action::RestartApp,
-                                        true,
-                                        cx,
-                                    )
-                                    .small()
-                                    .primary(),
-                                ),
-                        );
-                    } else {
-                        view = view.child(
-                        self.button(
-                            "updates-install",
-                            if state.installing { "Updating…" } else { "Update" },
-                            Action::InstallUpdate(commit.clone()),
-                            !state.installing && !state.checking,
-                            cx,
-                        )
-                        .small()
-                        .primary()
-                        .tooltip(if mode == UpdateMode::Binary {
-                            "Swaps in the configured binary (the old one is kept as .old)"
-                        } else if has_repo {
-                            "Builds this commit incrementally in your configured repo folder, then replaces the binary (the old one is kept as .old)"
-                        } else {
-                            "Builds this commit in a separate checkout, then replaces the binary (the old one is kept as .old)"
-                        }),
-                    );
+                        view = view.child(label(format!("Installed {done}")));
                     }
                 }
             }
@@ -521,8 +476,6 @@ impl Desktop {
         view
     }
 
-    /// The sidebar's update button (like T3 Code's): Update available ->
-    /// Updating… -> Restart to update (click twice), or Update failed.
     pub(in crate::app) fn update_button(
         &self,
         rail: bool,
@@ -530,81 +483,44 @@ impl Desktop {
     ) -> Option<AnyElement> {
         let state = &self.updates;
         let accent = self.appearance.accent();
-        let (text, tip, action, color): (String, String, Action, u32) = if state.installing {
-            (
-                "Updating…".into(),
-                match &state.progress {
-                    Some(Step::Fetching) | None => "Downloading the new version".into(),
-                    Some(Step::FetchingDependencies) => "Fetching dependencies".into(),
-                    Some(Step::Building {
-                        compiled, total, ..
-                    }) if *total > 0 => {
-                        format!("Building · {compiled} / {total} crates")
-                    }
-                    Some(Step::Building { .. }) => "Building".into(),
-                    Some(Step::Installing) => "Installing".into(),
-                },
-                Action::Go(Destination::Settings("Updates")),
-                MUTED,
-            )
-        } else if let Some(error) = &state.install_error {
-            (
-                "Update failed".into(),
-                error
-                    .lines()
-                    .next()
-                    .unwrap_or("The update failed")
-                    .to_owned(),
-                Action::Go(Destination::Settings("Updates")),
-                0xf85149,
-            )
+        let (text, action) = state.primary_action();
+        let (tip, color) = if state.installing {
+            let progress = match &state.progress {
+                Some(Step::Fetching) | None => "Downloading the new version".into(),
+                Some(Step::FetchingDependencies) => "Fetching dependencies".into(),
+                Some(Step::Building {
+                    compiled, total, ..
+                }) if *total > 0 => {
+                    format!("Building · {compiled} / {total} crates")
+                }
+                Some(Step::Building { .. }) => "Building".into(),
+                Some(Step::Installing) => "Installing".into(),
+            };
+            (progress, MUTED)
         } else if let Some(done) = &state.installed {
-            if state.confirm_restart {
-                (
-                    "Restart now?".into(),
-                    "Click again to restart; your work is saved first".into(),
-                    Action::RestartApp,
-                    accent,
-                )
-            } else {
-                (
-                    "Restart to update".into(),
-                    format!("Update {done} is installed. Click to restart"),
-                    Action::ConfirmRestart,
-                    accent,
-                )
-            }
+            (format!("Save and restart to use {done}"), accent)
         } else if let Some(Ok(Status::Available {
-            commit,
-            changes,
-            version,
-            ..
-        })) = state.status.as_ref().filter(|_| state.available())
+            version, commit, ..
+        })) = &state.status
         {
-            (
-                "Update available".into(),
-                format!(
-                    "{} · {} new {}. Click to build and install",
-                    version
-                        .as_deref()
-                        .unwrap_or_else(|| commit.get(..7).unwrap_or(commit)),
-                    changes.len(),
-                    if changes.len() == 1 {
-                        "commit"
-                    } else {
-                        "commits"
-                    },
-                ),
-                Action::InstallUpdate(commit.clone()),
-                accent,
-            )
+            if state.checking {
+                return None;
+            }
+            let target = version
+                .as_deref()
+                .unwrap_or_else(|| commit.get(..7).unwrap_or(commit));
+            if let Some(error) = &state.install_error {
+                (format!("Retry update to {target} · {error}"), 0xf85149)
+            } else {
+                (format!("Install {target}"), accent)
+            }
         } else {
             return None;
         };
         let button = Button::new("sidebar-update")
             .ghost()
             .w_full()
-            .accessibility_label(text.clone())
+            .accessibility_label(text)
             .tooltip(tip)
             .child(
                 row()
@@ -612,7 +528,7 @@ impl Desktop {
                     .gap_3()
                     .when(rail, |r| r.justify_center())
                     .text_color(rgb(color))
-                    .child(icon(if state.installing {
+                    .child(icon(if state.installing || state.installed.is_some() {
                         "refresh"
                     } else {
                         "arrow-down"
@@ -623,5 +539,26 @@ impl Desktop {
                 cx.listener(move |this, _, window, cx| this.action(action.clone(), window, cx)),
             );
         Some(button.into_any_element())
+    }
+}
+
+impl Updates {
+    fn primary_action(&self) -> (&'static str, Action) {
+        if self.installing {
+            ("Updating…", Action::Go(Destination::Settings("Updates")))
+        } else if self.installed.is_some() {
+            ("Restart to update", Action::RestartApp)
+        } else if self.checking {
+            ("Checking…", Action::CheckUpdates)
+        } else if let Some(Ok(Status::Available { commit, .. })) = &self.status {
+            let label = if self.install_error.is_some() {
+                "Retry update"
+            } else {
+                "Update"
+            };
+            (label, Action::InstallUpdate(commit.clone()))
+        } else {
+            ("Check for updates", Action::CheckUpdates)
+        }
     }
 }
