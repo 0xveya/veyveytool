@@ -4,6 +4,13 @@ What changed, newest first. veyveytool uses [ZeroVer](https://0ver.org):
 versions stay `0.MINOR.PATCH`. Settings → Updates lists the individual commits
 since your build.
 
+## 0.4.1 — 2026-12-17
+
+### Fixed
+- Camera "Hide player" in Dark Souls III 1.12 and older no longer writes to
+  an unverified address; it makes enemies ignore you there, and hides the
+  model on 1.13 and newer.
+
 ## 0.4.0 — 2026-12-17
 
 ### Added

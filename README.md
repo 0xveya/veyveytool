@@ -235,7 +235,7 @@ the First Sin and Dark Souls III, with every control in each game:
 ² **Simulated lighting:** these games have no world clock or sun to move, so the
 overlay tints the screen for the chosen hour. The game's time is untouched.
 ³ Enemies can't see or hear you (Hidden and Silent); the character model stays
-visible.
+visible. Dark Souls III 1.12 and older work the same way.
 
 - **Controls:** toggle free camera, pause or step frames, toggle HUD and player
   invisibility, adjust game speed, override sun lighting and set the in-game

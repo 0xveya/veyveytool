@@ -155,6 +155,24 @@ static DARK_SOULS_2: CameraApi = CameraApi {
     hide_player: opacity!(ds2::camera),
 };
 
+/// Model opacity on DS3 1.13+, Hidden and Silent on older patches.
+const DS3_HIDE: Hide = {
+    const MODEL: Hide = opacity!(ds3::camera);
+    const STEALTH: Hide = stealth!(ds3::player);
+    fn pick() -> &'static Hide {
+        if ds3::camera::model_hide_supported() {
+            &MODEL
+        } else {
+            &STEALTH
+        }
+    }
+    Hide {
+        save: || (pick().save)(),
+        hide: || (pick().hide)(),
+        load: |saved| (pick().load)(saved),
+    }
+};
+
 static DARK_SOULS_3: CameraApi = CameraApi {
     read: ds3::camera::camera,
     write: |[r, u, f, c], fov| ds3::camera::set_camera(r, u, f, c, fov),
@@ -174,7 +192,7 @@ static DARK_SOULS_3: CameraApi = CameraApi {
     },
     pause: None,
     clock: None,
-    hide_player: opacity!(ds3::camera),
+    hide_player: DS3_HIDE,
 };
 
 static ELDEN_RING: CameraApi = CameraApi {

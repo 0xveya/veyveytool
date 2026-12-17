@@ -136,14 +136,23 @@ pub fn player() -> Result<([f32; 3], f32)> {
 }
 
 /// The player model's opacity, found live on 1.15.2 (0.5 turns the model
-/// translucent, 0 hides it, and the game leaves the value alone). Earlier
-/// versions shift `ChrIns` like the module pointer does.
+/// translucent, 0 hides it, and the game leaves the value alone). Only
+/// trusted where `ChrIns` keeps the 1.13+ layout (modules at 0x1f90); older
+/// patches moved fields and would get some other float zeroed.
+const OPACITY: i32 = 0x1a44;
+
+pub fn model_hide_supported() -> bool {
+    modules_offset() == 0x1f90
+}
+
 fn opacity_address() -> Result<u64> {
-    const OPACITY_1_15: i32 = 0x1a44;
+    ensure!(
+        model_hide_supported(),
+        "Hiding the model needs Dark Souls III 1.13 or newer"
+    );
     let player = read_pointer(BasePointer::WorldChrManImp).read_ptr(0x80)?;
     ensure!(!player.is_null(), "player unavailable");
-    let shift = 0x1f90 - modules_offset();
-    Ok(u64::from(player) + (OPACITY_1_15 - shift) as u64)
+    Ok(u64::from(player) + OPACITY as u64)
 }
 
 pub fn player_opacity() -> Result<f32> {
