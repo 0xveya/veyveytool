@@ -51,7 +51,7 @@ fn lock(lion: &Lion, on: bool) -> anyhow::Result<()> {
     player_loaded_check()?;
     if on {
         scanned::LION_COOLDOWN_LOCK
-            .install(|fun| fun.patch::<DWORD>("npc_param", lion.npc_param))?;
+            .install(|fun, _| fun.patch::<DWORD>("npc_param", lion.npc_param))?;
         let mut chr = ChrIns::from_entity_id(lion.entity)?;
         for effect in LOCK_EFFECTS {
             chr.set_speffect(effect)?;

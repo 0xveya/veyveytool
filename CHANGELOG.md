@@ -24,7 +24,9 @@ since your build.
   (restoring in another area warps there).
 - Elden Ring debug views: collision draw mode, navigation route, targeting
   view for every enemy, map tile and debug minimap draws, tiles on the map
-  screen, event draws, and a switch that stops event scripts.
+  screen, event draws, and a switch that stops event scripts. The targeting
+  view can be limited to nearby enemies with an adjustable distance, and map
+  fragment popups can be skipped.
 - Elden Ring target controls: no heal (the target's health can't go up),
   disable AI except the target, and kill every other enemy.
 - Elden Ring boss practice: Rykard without his mega attack, and the Divine

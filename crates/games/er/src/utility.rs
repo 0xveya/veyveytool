@@ -452,3 +452,26 @@ toggle_command!(DrawEvents {
     is: { crate::scanned::flag(crate::scanned::events_drawn()?) }
     set(state): { crate::scanned::draw_events(state) }
 });
+
+toggle_command!(NoMapPopups (display = "No Map Acquired Popups") {
+    is: { crate::scanned::NO_MAP_POPUP.is() }
+    set(state): { crate::scanned::NO_MAP_POPUP.set(state) }
+});
+
+/// TarnishedTool's default reach for the reduced targeting view, in meters.
+const DEFAULT_TARGET_VIEW_DISTANCE: f32 = 100.;
+
+toggle_command!(ReducedTargetingView (display = "Reduced Targeting View") {
+    is: { crate::scanned::REDUCED_TARGET_VIEW.is() }
+    set(state): {
+        if state && crate::scanned::target_view_distance()? == 0. {
+            crate::scanned::set_target_view_distance(DEFAULT_TARGET_VIEW_DISTANCE)?;
+        }
+        crate::scanned::REDUCED_TARGET_VIEW.set(state)
+    }
+});
+
+value_command!(TargetingViewDistance, f32 (display = "Targeting View Distance") {
+    get: { crate::scanned::target_view_distance() }
+    set(distance): { crate::scanned::set_target_view_distance(distance) }
+});

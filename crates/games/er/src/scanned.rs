@@ -4,7 +4,7 @@
 use veyveytool_memory::{
     address::{Address, POINTER},
     aob_scanner::pattern::AobScan,
-    asm::AsmFunction,
+    asm::{AsmFunction, QWORD},
     attached::version,
     camera::cached_scan,
     game_version::{EldenRingVersion, EldenRingVersion::*},
@@ -15,7 +15,13 @@ use veyveytool_memory::{
     },
 };
 
-use crate::{offsets::code_cave::CaveAddr, resources::ASM};
+use crate::{
+    offsets::{
+        code_cave::CaveAddr,
+        module_offsets::{BasePointer, Function},
+    },
+    resources::ASM,
+};
 
 veyveytool_game_macros::addresses!("src/scanned.tsv");
 
@@ -272,16 +278,19 @@ pub(crate) fn set_poise_bars(on: bool) -> anyhow::Result<()> {
 }
 
 /// A hook that jumps from the original bytes at a signature site to code in
-/// the cave and back. `fill` patches the code's own relocations.
+/// the cave and back.
 pub(crate) struct CaveHook {
     scan: &'static AobScan,
     asm: &'static str,
     cave: CaveAddr,
     original: &'static [u8],
-    fill: fn(&mut AsmFunction),
+    /// Where the hook returns to, from the site; usually `original.len()`.
+    resume: u64,
+    /// Patches the code's own relocations, given the hook site.
+    fill: fn(&mut AsmFunction, u64),
 }
 
-fn fill_target(fun: &mut AsmFunction) {
+fn fill_target(fun: &mut AsmFunction, _site: u64) {
     fun.patch::<POINTER>("target_ptr_loc", CaveAddr::SavedTargetPointer);
 }
 
@@ -303,7 +312,7 @@ impl CaveHook {
     }
 
     /// (Re)write the cave code and the jump to it.
-    pub(crate) fn install(&self, fill: impl FnOnce(&mut AsmFunction)) -> anyhow::Result<()> {
+    pub(crate) fn install(&self, fill: impl FnOnce(&mut AsmFunction, u64)) -> anyhow::Result<()> {
         let at = site(self.scan)?;
         let mut current = vec![0; self.original.len()];
         read_bytes(at, &mut current)?;
@@ -314,8 +323,8 @@ impl CaveHook {
             self.scan.name
         );
         let mut fun = ASM.get_function(self.asm);
-        fill(&mut fun);
-        fun.patch_rel32("hook_loc", self.cave, at.add(size as i32), 4);
+        fill(&mut fun, at);
+        fun.patch_rel32("hook_loc", self.cave, at + self.resume, 4);
         install_hook(&fun.bytes, self.cave, at, size)?;
         Ok(())
     }
@@ -327,6 +336,7 @@ pub(crate) static TARGET_NO_HEAL: CaveHook = CaveHook {
     asm: "no_heal_hook",
     cave: CaveAddr::NoHealHook,
     original: &[0x89, 0x81, 0x38, 0x01, 0x00, 0x00],
+    resume: 6,
     fill: fill_target,
 };
 
@@ -336,6 +346,7 @@ pub(crate) static ONLY_TARGET_AI: CaveHook = CaveHook {
     asm: "only_target_ai_hook",
     cave: CaveAddr::OnlyTargetAiHook,
     original: &[0x48, 0x89, 0x5c, 0x24, 0x08],
+    resume: 5,
     fill: fill_target,
 };
 
@@ -345,7 +356,8 @@ pub(crate) static RYKARD_NO_MEGA: CaveHook = CaveHook {
     asm: "rykard_no_mega_hook",
     cave: CaveAddr::RykardHook,
     original: &[0x48, 0x8b, 0x49, 0x08, 0x48, 0x85, 0xc9],
-    fill: |_| {},
+    resume: 7,
+    fill: |_, _| {},
 };
 
 /// Keeps one Divine Beast Dancing Lion's phase-change cooldowns from running
@@ -355,8 +367,54 @@ pub(crate) static LION_COOLDOWN_LOCK: CaveHook = CaveHook {
     asm: "lion_cooldown_hook",
     cave: CaveAddr::LionCooldownHook,
     original: &[0xf3, 0x0f, 0x59, 0x71, 0x08],
-    fill: |_| {},
+    resume: 5,
+    fill: |_, _| {},
 };
+
+/// Mark a newly acquired map fragment's popup as seen and skip the dialog.
+pub(crate) static NO_MAP_POPUP: CaveHook = CaveHook {
+    scan: &MAP_POPUP,
+    asm: "no_map_popup_hook",
+    cave: CaveAddr::NoMapPopupHook,
+    original: &[0x8b, 0x54, 0x24, 0x40, 0x48, 0x8b, 0xce],
+    resume: 0xd,
+    fill: |fun, _| {
+        fun.patch::<POINTER>("virt_mem_flag", BasePointer::VirtualMemFlag);
+        fun.patch::<POINTER>("fn_set_event", Function::SetEvent);
+    },
+};
+
+/// Only draw the blue targeting view for characters closer than the
+/// distance in `TargetViewMaxDist` (stored squared).
+pub(crate) static REDUCED_TARGET_VIEW: CaveHook = CaveHook {
+    scan: &BLUE_TARGET_VIEW,
+    asm: "reduced_target_view_hook",
+    cave: CaveAddr::ReducedTargetViewHook,
+    original: &[0x48, 0x8d, 0x54, 0x24, 0x40],
+    resume: 5,
+    fill: |fun, site| {
+        fun.patch::<POINTER>("world_chr_man", BasePointer::WorldChrMan);
+        fun.patch::<QWORD>(
+            "player_ins",
+            crate::offsets::world_chr_man::player_ins() as u64,
+        );
+        fun.patch::<POINTER>("max_dist_loc", CaveAddr::TargetViewMaxDist);
+        fun.patch_rel32("skip_loc", CaveAddr::ReducedTargetViewHook, site + 0x141, 4);
+    },
+};
+
+pub(crate) fn target_view_distance() -> SysResult<f32> {
+    Ok(read::<f32>(CaveAddr::TargetViewMaxDist)?.max(0.).sqrt())
+}
+
+pub(crate) fn set_target_view_distance(distance: f32) -> anyhow::Result<()> {
+    anyhow::ensure!(
+        distance.is_finite() && distance > 0.,
+        "Enter a distance above 0"
+    );
+    write::<f32>(CaveAddr::TargetViewMaxDist, distance * distance)?;
+    Ok(())
+}
 
 /// The NpcParam ID the Lion cooldown lock is installed for, read back from
 /// the cave code.

@@ -22,6 +22,7 @@ pub enum CaveAddr {
     DisableRollFlag = 0x150,     // u8
     DisableJumpFlag = 0x151,     // u8
     DisableBackstepFlag = 0x152, // u8
+    TargetViewMaxDist = 0x154,   // f32, squared
 
     GraceUnlockStruct = 0x200,
 
@@ -41,6 +42,8 @@ pub enum CaveAddr {
     OnlyTargetAiHook = 0x12e0,      // 0x24
     RykardHook = 0x1310,            // 0x18
     LionCooldownHook = 0x1330,      // 0x40
+    NoMapPopupHook = 0x1370,        // 0x40
+    ReducedTargetViewHook = 0x13b0, // 0x100
 
     RunThreadAsm = 0x2001, // 0x60
 
