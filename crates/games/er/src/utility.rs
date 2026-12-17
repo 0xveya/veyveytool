@@ -337,8 +337,8 @@ toggle_command!(HideCharacters {
 });
 
 toggle_command!(HideMap {
-    is: { crate::scanned::groups_hidden(crate::scanned::group::MAP) }
-    set(state): { crate::scanned::hide_groups(crate::scanned::group::MAP, state) }
+    is: { crate::scanned::map_hidden() }
+    set(state): { crate::scanned::hide_map(state) }
 });
 
 toggle_command!(DrawLowHit {

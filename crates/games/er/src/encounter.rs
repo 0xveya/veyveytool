@@ -65,14 +65,22 @@ fn lock(lion: &Lion, on: bool) -> anyhow::Result<()> {
                 clear_effects(other)?;
             }
         }
+        // Find the Lion before touching code, so an unloaded fight changes nothing.
+        let mut chr = ChrIns::from_entity_id(lion.entity)?;
         scanned::LION_COOLDOWN_LOCK
             .install(|fun, _| fun.patch::<DWORD>("npc_param", lion.npc_param))?;
-        let mut chr = ChrIns::from_entity_id(lion.entity)?;
         for effect in LOCK_EFFECTS {
-            chr.set_speffect(effect)?;
+            if let Err(err) = chr.set_speffect(effect) {
+                scanned::LION_COOLDOWN_LOCK.set(false)?;
+                clear_effects(lion)?;
+                return Err(err);
+            }
         }
     } else {
-        scanned::LION_COOLDOWN_LOCK.set(false)?;
+        // The hook is shared; leave it if it holds the other Lion.
+        if locked_lion()? == Some(lion.npc_param) {
+            scanned::LION_COOLDOWN_LOCK.set(false)?;
+        }
         clear_effects(lion)?;
     }
     Ok(())

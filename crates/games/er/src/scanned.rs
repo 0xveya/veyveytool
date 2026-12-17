@@ -40,16 +40,18 @@ pub(crate) struct Bytes {
 impl Bytes {
     pub(crate) fn is(&self) -> SysResult<bool> {
         let at = site(self.scan)?;
-        let mut current = vec![0; self.patched.len()];
-        read_bytes(at, &mut current)?;
+        let mut current = [0; 16];
+        let current = &mut current[..self.patched.len()];
+        read_bytes(at, current)?;
         Ok(current == self.patched)
     }
 
     pub(crate) fn set(&self, on: bool) -> anyhow::Result<()> {
         let at = site(self.scan)?;
         let original = (self.original)()?;
-        let mut current = vec![0; original.len()];
-        read_bytes(at, &mut current)?;
+        let mut current = [0; 16];
+        let current = &mut current[..original.len()];
+        read_bytes(at, current)?;
         anyhow::ensure!(
             current == original || current == self.patched,
             "Unexpected code at {}; unsupported game version",
@@ -145,12 +147,32 @@ pub(crate) fn draw_events(on: bool) -> anyhow::Result<()> {
 /// Render group switches: 1 draws the group, 0 hides it.
 pub(crate) mod group {
     pub const CHARACTERS: &[u64] = &[0xd];
-    pub const MAP: &[u64] = &[0x1, 0x9, 0xb];
+    /// Hidden by the low and high hit draws as well as by Hide Map.
+    pub const MAP_GEOMETRY: &[u64] = &[0x1, 0x9];
+    /// Only Hide Map touches this one, so it tells whether Hide Map is on.
+    pub const MAP_REST: &[u64] = &[0xb];
 }
 
 pub(crate) fn groups_hidden(groups: &[u64]) -> SysResult<bool> {
     let base = site(&GROUP_MASK)?;
-    Ok(read::<u8>(base + groups[0])? == 0)
+    for group in groups {
+        if read::<u8>(base + group)? != 0 {
+            return Ok(false);
+        }
+    }
+    Ok(true)
+}
+
+pub(crate) fn map_hidden() -> SysResult<bool> {
+    groups_hidden(group::MAP_REST)
+}
+
+/// Hide Map and the hit draws share the map geometry groups; each side only
+/// shows them again when the other one doesn't need them hidden.
+pub(crate) fn hide_map(hidden: bool) -> anyhow::Result<()> {
+    hide_groups(group::MAP_REST, hidden)?;
+    let hits = hit_drawn(HitDraw::Low)? || hit_drawn(HitDraw::High)?;
+    hide_groups(group::MAP_GEOMETRY, hidden || hits)
 }
 
 pub(crate) fn hide_groups(groups: &[u64], hidden: bool) -> anyhow::Result<()> {
@@ -227,7 +249,7 @@ pub(crate) fn draw_hits(draw: HitDraw, on: bool) -> anyhow::Result<()> {
     } else if !any {
         set_collision_mode(0)?;
     }
-    hide_groups(&[0x1, 0x9], any)
+    hide_groups(group::MAP_GEOMETRY, any || map_hidden()?)
 }
 
 /// One byte flags behind a pointer read from a static. A null owner reads as
@@ -295,34 +317,45 @@ fn fill_target(fun: &mut AsmFunction, _site: u64) {
 }
 
 impl CaveHook {
+    /// The site's current bytes, and whether they are this hook's jump.
+    fn current(&self, at: u64) -> SysResult<([u8; 16], bool)> {
+        let mut current = [0; 16];
+        read_bytes(at, &mut current[..self.original.len()])?;
+        let rel = i32::from_le_bytes([current[1], current[2], current[3], current[4]]);
+        let target = (at + 5).wrapping_add_signed(rel.into());
+        Ok((
+            current,
+            current[0] == 0xe9 && target == self.cave.u64_address(),
+        ))
+    }
+
     pub(crate) fn is(&self) -> SysResult<bool> {
-        let at = site(self.scan)?;
-        let mut current = vec![0; self.original.len()];
-        read_bytes(at, &mut current)?;
-        Ok(current != self.original)
+        Ok(self.current(site(self.scan)?)?.1)
     }
 
     pub(crate) fn set(&self, on: bool) -> anyhow::Result<()> {
         if on {
-            self.install(self.fill)
-        } else {
-            write_bytes(site(self.scan)?, self.original)?;
-            Ok(())
+            return self.install(self.fill);
         }
+        // Only undo our own jump; anything else at the site isn't ours to touch.
+        let at = site(self.scan)?;
+        if self.current(at)?.1 {
+            write_bytes(at, self.original)?;
+        }
+        Ok(())
     }
 
     /// (Re)write the cave code and the jump to it.
     pub(crate) fn install(&self, fill: impl FnOnce(&mut AsmFunction, u64)) -> anyhow::Result<()> {
         let at = site(self.scan)?;
-        let mut current = vec![0; self.original.len()];
-        read_bytes(at, &mut current)?;
         let size = self.original.len() as u64;
+        let (current, ours) = self.current(at)?;
         anyhow::ensure!(
-            current == self.original || current[0] == 0xe9,
-            "Unexpected code at {}; unsupported game version",
+            ours || &current[..self.original.len()] == self.original,
+            "Unexpected code at {}; unsupported game version or another mod",
             self.scan.name
         );
-        if current != self.original {
+        if ours {
             // Unhook before rewriting code the game may be running.
             write_bytes(at, self.original)?;
         }
@@ -412,11 +445,12 @@ pub(crate) fn target_view_distance() -> SysResult<f32> {
 }
 
 pub(crate) fn set_target_view_distance(distance: f32) -> anyhow::Result<()> {
+    let squared = distance * distance;
     anyhow::ensure!(
-        distance.is_finite() && distance > 0.,
+        distance > 0. && squared.is_finite(),
         "Enter a distance above 0"
     );
-    write::<f32>(CaveAddr::TargetViewMaxDist, distance * distance)?;
+    write::<f32>(CaveAddr::TargetViewMaxDist, squared)?;
     Ok(())
 }
 

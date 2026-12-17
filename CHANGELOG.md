@@ -15,6 +15,12 @@ since your build.
 - Signature lookups pick the match closest to where the game keeps that
   code, so patches land on the right instruction when a pattern appears
   twice.
+- Elden Ring: the new hooks refuse to overwrite code another mod changed,
+  and turning one off leaves other mods' code alone.
+- Elden Ring: turning off low or high hit collision no longer brings back a
+  map you hid with Hide Map.
+- Elden Ring: locking the Lion's phase while that fight isn't loaded changes
+  nothing, and unlocking one Lion no longer unlocks the other.
 
 ## 0.4.1 — 2026-12-17
 
