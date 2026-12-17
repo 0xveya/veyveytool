@@ -214,3 +214,99 @@ pub fn set_player_opacity(value: f32) -> Result<()> {
     )?;
     Ok(())
 }
+
+/// `FrpgRender`'s post filter: an override flag, then brightness RGB,
+/// saturation, contrast RGB and hue, used while the flag is set.
+const FILTER_ON: u64 = 0x34d;
+const FILTER: u64 = 0x350;
+
+/// A filter: brightness RGB, saturation, contrast RGB, hue.
+pub type Grade = [f32; 8];
+
+/// Hour, then the grade for it. Night is a dim blue moonlight, dawn cool
+/// and pink, day close to neutral, dusk orange; midnight comes again at 24.
+const GRADES: [(f32, Grade); 9] = [
+    (0., [0.42, 0.52, 0.9, 0.5, 1.02, 1.02, 1.0, 0.]),
+    (4.5, [0.42, 0.52, 0.9, 0.5, 1.02, 1.02, 1.0, 0.]),
+    (6.5, [1.0, 0.86, 0.95, 0.8, 1.0, 1.0, 1.02, 0.]),
+    (9., [1.12, 1.08, 1.02, 1.08, 1.05, 1.05, 1.05, 0.]),
+    (12., [1.15, 1.12, 1.08, 1.15, 1.08, 1.08, 1.08, 0.]),
+    (16., [1.15, 1.08, 1.0, 1.1, 1.06, 1.06, 1.04, 0.]),
+    (18.5, [1.3, 0.82, 0.5, 1.05, 1.08, 1.05, 1.0, 0.]),
+    (20., [0.7, 0.72, 1.0, 0.7, 1.02, 1.02, 1.0, 0.]),
+    (21.5, [0.42, 0.52, 0.9, 0.5, 1.02, 1.02, 1.0, 0.]),
+];
+
+/// The grade for `hour`, blended between the nearest keys.
+pub fn grade(hour: f32) -> Grade {
+    let h = hour.rem_euclid(24.);
+    let next = GRADES.iter().position(|k| k.0 > h).unwrap_or(GRADES.len());
+    let (a_hour, a) = GRADES[next - 1];
+    let (b_hour, b) = GRADES.get(next).copied().unwrap_or((24., GRADES[0].1));
+    let t = (h - a_hour) / (b_hour - a_hour);
+    std::array::from_fn(|i| a[i] + (b[i] - a[i]) * t)
+}
+
+/// What the game's filter held before [`set_light_hour`] took it, and for
+/// which attachment.
+static SAVED_FILTER: std::sync::Mutex<Option<(u64, u8, Grade)>> = std::sync::Mutex::new(None);
+
+/// Grade the picture like `hour` of the day with the game's own filter, or
+/// give the game its filter back with `None`. DSR has no clock or sun, so
+/// this stands in for lighting without touching the game.
+pub fn set_light_hour(hour: Option<f32>) -> Result<()> {
+    use veyveytool_memory::attached;
+    let render = crate::utility::render()?;
+    let generation = attached::generation();
+    let mut saved = SAVED_FILTER
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    match hour {
+        Some(hour) => {
+            ensure!(hour.is_finite(), "Invalid lighting hour");
+            if saved.is_none_or(|(owner, ..)| owner != generation) {
+                *saved = Some((
+                    generation,
+                    read::<u8>(render + FILTER_ON)?,
+                    read::<Grade>(render + FILTER)?,
+                ));
+            }
+            write(render + FILTER, grade(hour))?;
+            write::<u8>(render + FILTER_ON, 1)?;
+        }
+        None => {
+            if let Some((owner, on, filter)) = saved.take()
+                && owner == generation
+            {
+                write(render + FILTER, filter)?;
+                write::<u8>(render + FILTER_ON, on)?;
+            }
+        }
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn grades_wrap_around_midnight_and_hit_their_keys() {
+        assert_eq!(grade(0.), grade(24.));
+        assert_eq!(grade(12.), GRADES[4].1);
+        assert_eq!(grade(-1.), grade(23.));
+        let dusk = grade(18.5);
+        assert!(dusk[0] > dusk[2], "dusk is warm");
+        let night = grade(2.);
+        assert!(night[2] > night[0], "night is blue");
+    }
+
+    #[test]
+    fn grades_blend_between_keys() {
+        let half = grade(10.5);
+        let (a, b) = (GRADES[3].1, GRADES[4].1);
+        for i in 0..8 {
+            assert!((half[i] - (a[i] + b[i]) / 2.).abs() < 1e-5);
+        }
+    }
+}

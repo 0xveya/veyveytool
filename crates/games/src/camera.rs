@@ -51,8 +51,12 @@ pub struct CameraApi {
     pub speed: Control<f32>,
     /// An engine pause. Without one, pause is a game speed of zero.
     pub pause: Option<Control<bool>>,
-    /// The world clock. Without one, lighting is simulated by the overlay.
+    /// The world clock. Without one, lighting is simulated.
     pub clock: Option<Clock>,
+    /// Simulated lighting through the game's own color filter: grade the
+    /// picture for an hour, or give the filter back with `None`. Without
+    /// one (and without a clock) the overlay tints the screen.
+    pub grade: Option<fn(Option<f32>) -> Result<()>>,
     pub hide_player: Hide,
 }
 
@@ -129,6 +133,7 @@ static DARK_SOULS_1: CameraApi = CameraApi {
     },
     pause: None,
     clock: None,
+    grade: Some(ds1::camera::set_light_hour),
     // DSR's Hidden flag only changes enemy perception; fade the model out.
     hide_player: opacity!(ds1::camera),
 };
@@ -157,6 +162,7 @@ static DARK_SOULS_2: CameraApi = CameraApi {
     },
     pause: None,
     clock: None,
+    grade: None,
     hide_player: opacity!(ds2::camera),
 };
 
@@ -198,6 +204,7 @@ static DARK_SOULS_3: CameraApi = CameraApi {
     },
     pause: None,
     clock: None,
+    grade: None,
     hide_player: DS3_HIDE,
 };
 
@@ -227,6 +234,7 @@ static ELDEN_RING: CameraApi = CameraApi {
         set: er::camera::set_clock,
         light: er::camera::set_sun_hour,
     }),
+    grade: None,
     hide_player: stealth!(er::player),
 };
 

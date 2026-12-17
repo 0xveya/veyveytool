@@ -144,9 +144,13 @@ impl Backend {
 
     fn release_sun(&mut self) -> Result<()> {
         self.controls.sun = None;
-        match self.live()?.and_then(|a| a.clock.as_ref()) {
-            Some(clock) => (clock.light)(None),
-            None => Ok(()),
+        let Some(api) = self.live()? else {
+            return Ok(());
+        };
+        match (&api.clock, api.grade) {
+            (Some(clock), _) => (clock.light)(None),
+            (None, Some(grade)) => grade(None),
+            (None, None) => Ok(()),
         }
     }
 
@@ -284,6 +288,9 @@ impl Backend {
     /// The tint to draw over the game, while simulated lighting is on.
     #[cfg_attr(not(feature = "overlay"), allow(dead_code))]
     pub fn tint(&self) -> Option<[u8; 4]> {
+        if self.api.is_some_and(|a| a.grade.is_some()) {
+            return None;
+        }
         self.controls
             .sun
             .filter(|_| self.caps.simulated_lighting)
@@ -403,8 +410,12 @@ impl CameraBackend for Backend {
     }
     fn set_time_of_day(&mut self, hours: f32) -> Result<()> {
         ensure!((0.0..=24.).contains(&hours), "Invalid lighting hour");
-        if let Some(clock) = self.live()?.and_then(|a| a.clock.as_ref()) {
-            (clock.light)(Some(hours))?;
+        if let Some(api) = self.live()? {
+            match (&api.clock, api.grade) {
+                (Some(clock), _) => (clock.light)(Some(hours))?,
+                (None, Some(grade)) => grade(Some(hours))?,
+                (None, None) => {}
+            }
         }
         self.controls.sun = Some(hours);
         Ok(())

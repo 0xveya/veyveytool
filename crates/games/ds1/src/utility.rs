@@ -60,7 +60,7 @@ toggle_command!(GuaranteedBkhDrop {
     }
 });
 
-fn render() -> SysResult<Pointer> {
+pub(crate) fn render() -> SysResult<Pointer> {
     mem::non_null(mem::non_null(sys::read_pointer(Offset::FieldArea.get()?)).read_ptr(0x28))
 }
 

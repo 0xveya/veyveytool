@@ -6,6 +6,11 @@ since your build.
 
 ## 0.4.4 — 2026-12-17
 
+### Changed
+- Dark Souls Remastered: the camera's time of day grades the picture with the
+  game's own color filter (moonlit night, warm dusk) instead of a hazy tint,
+  and gives the area's look back when you turn it off.
+
 ### Fixed
 - Dark Souls Remastered: warps to a saved spot wait for the game instead of
   giving up after 20 seconds and leaving you at the bonfire, and warping

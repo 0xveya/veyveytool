@@ -26,7 +26,8 @@ pub struct Capabilities {
     pub pause: bool,
     pub speed: bool,
     pub time_of_day: bool,
-    /// Time of day is an overlay tint, not the game's lighting or clock.
+    /// Time of day is simulated (a color grade or an overlay tint), not the
+    /// game's lighting or clock.
     pub simulated_lighting: bool,
     pub invisibility: bool,
 }
@@ -613,14 +614,18 @@ mod tests {
         assert_eq!(Some(caps), Capabilities::of(Game::DarkSouls1));
         assert!(caps.pause && caps.speed && caps.hud && caps.invisibility);
         assert!(caps.time_of_day && caps.simulated_lighting);
-        // No world clock: lighting is a tint and never touches game time.
+        // No world clock: lighting is simulated and never touches game time.
         assert!(s.apply(Clock(6, 0)).is_err());
         assert_eq!(s.snapshot().controls.clock, None);
         s.apply(TimeOfDay(Some(22.)))?;
         assert_eq!(s.snapshot().controls.sun, Some(22.));
-        assert!(s.backend.tint().is_some_and(|[_, _, _, a]| a > 100));
-        s.apply(TimeOfDay(Some(12.)))?;
+        // DSR grades the picture with its own filter, so no overlay tint.
         assert_eq!(s.backend.tint(), None);
+        let mut ds3 = Session::new(Game::DarkSouls3, CameraData::default(), true);
+        ds3.apply(TimeOfDay(Some(22.)))?;
+        assert!(ds3.backend.tint().is_some_and(|[_, _, _, a]| a > 100));
+        ds3.apply(TimeOfDay(Some(12.)))?;
+        assert_eq!(ds3.backend.tint(), None);
         for command in [Pause, Advance, Speed(0.5), Hud, Invisible] {
             s.apply(command)?;
         }

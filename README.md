@@ -236,8 +236,10 @@ the First Sin and Dark Souls III, with every control in each game:
 | Dark Souls III | ✓ | ✓¹ | ✓ | ✓² | ✓ | ✓ |
 
 ¹ Pause sets the game speed to zero; the Dark Souls games have no engine pause.
-² **Simulated lighting:** these games have no world clock or sun to move, so the
-overlay tints the screen for the chosen hour. The game's time is untouched.
+² **Simulated lighting:** these games have no world clock or sun to move.
+Dark Souls Remastered grades the picture for the chosen hour with the game's
+own color filter; Dark Souls II and III tint the screen through the overlay.
+The game's time is untouched.
 ³ Enemies can't see or hear you (Hidden and Silent); the character model stays
 visible. Dark Souls III 1.12 and older work the same way.
 
