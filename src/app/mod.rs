@@ -6,6 +6,7 @@ mod palette;
 mod camera;
 mod canvas;
 mod capture;
+mod error_log;
 #[cfg(feature = "inspector")]
 mod inspector;
 mod map;
@@ -64,8 +65,18 @@ const SEARCH_WIDTH: f32 = 280.;
 /// How long a jumped-to control stays highlighted.
 const LANDING: std::time::Duration = std::time::Duration::from_millis(900);
 
-/// What filtered event rows were computed for: (history pointer, length, filter).
-type EventMatchKey = (usize, usize, String);
+/// The weak reference keeps the history identity unique without copying its rows.
+type EventMatchKey = (
+    std::sync::Weak<Vec<veyveytool_core::events::EventRow>>,
+    String,
+);
+
+/// One row of the event log: an event flag change or an error.
+#[derive(Clone, Copy)]
+enum LogRow {
+    Event(usize),
+    Error(usize),
+}
 
 struct Assets;
 impl AssetSource for Assets {
@@ -489,8 +500,11 @@ pub(super) struct Desktop {
         std::rc::Rc<std::cell::Cell<Option<(panes::Scope, veyveytool_core::custom::Slot)>>>,
     notes: HashMap<u64, NotesEntry>,
     savers: std::collections::HashMap<saver::SaveTarget, saver::Saver>,
-    /// Event log rows matching the filter: ((history ptr, len, filter), rows).
-    event_matches: Option<(EventMatchKey, std::rc::Rc<Vec<usize>>)>,
+    /// Event log rows to show, newest first, for a history, error log and
+    /// filter.
+    event_matches: Option<(EventMatchKey, std::rc::Rc<Vec<LogRow>>)>,
+    /// Errors the status line showed this session.
+    errors: std::sync::Arc<Vec<error_log::LoggedError>>,
     /// How every notes editor shows Markdown (Obsidian-style).
     note_mode: saver::NoteMode,
     /// The window asked to close and waits for pending saves before quitting.
@@ -681,21 +695,20 @@ pub fn run(
                                         palette.matched = palette.index.search(&palette.query);
                                     }
                                     this.sync_status();
-                                    if let Some(notice) = &snapshot.notification
+                                    let previous =
+                                        this.snapshot.notification.as_ref().map(|n| n.at);
+                                    this.snapshot = snapshot;
+                                    if let Some(notice) = &this.snapshot.notification
                                         && this
                                             .notification
                                             .as_ref()
                                             .is_none_or(|current| notice.at > current.at)
-                                        && this
-                                            .snapshot
-                                            .notification
-                                            .as_ref()
-                                            .is_none_or(|previous| notice.at != previous.at)
+                                        && Some(notice.at) != previous
                                     {
+                                        let notice = notice.clone();
                                         this.set_status(notice.message.clone(), notice.error);
-                                        this.notification = Some(notice.clone());
+                                        this.notification = Some(notice);
                                     }
-                                    this.snapshot = snapshot;
                                     // Older DS1 builds kept act names in the
                                     // practice settings; fold them into the
                                     // shared act book once.
@@ -870,7 +883,7 @@ impl Desktop {
         window_state: (FocusHandle, AnyWindowHandle),
     ) -> Self {
         let (focus, main_window) = window_state;
-        Self {
+        let mut desktop = Self {
             workspace,
             client,
             snapshot: Snapshot::default(),
@@ -879,10 +892,9 @@ impl Desktop {
             pins,
             bindings,
             appearance,
-            notification: (!status.is_empty())
-                .then(|| service::Notification::new(status.clone(), true)),
-            observed_status: status.clone(),
-            status,
+            notification: None,
+            observed_status: String::new(),
+            status: String::new(),
             notification_timer: None,
             confirm_progression: None,
             editing_pins: false,
@@ -916,6 +928,7 @@ impl Desktop {
             savers: Default::default(),
             note_mode: Default::default(),
             event_matches: None,
+            errors: Default::default(),
             quitting: false,
             updates: Default::default(),
             restart_into: None,
@@ -953,8 +966,11 @@ impl Desktop {
             #[cfg(windows)]
             hotkey_listener: None,
             hotkey_generation: 0,
+        };
+        if !status.is_empty() {
+            desktop.set_status(status, true);
         }
-        .with_stored_state()
+        desktop.with_stored_state()
     }
     /// Load hotkeys; an unreadable file is set aside, not lost.
     fn with_stored_state(mut self) -> Self {

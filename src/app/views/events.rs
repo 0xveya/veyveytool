@@ -6,6 +6,9 @@ impl Desktop {
         // The service keeps its logging flag across process loss; without a
         // connection nothing is being recorded.
         let recording = self.snapshot.logging && self.snapshot.connection.is_some();
+        let errors = self.errors.clone();
+        let events = self.snapshot.events.clone();
+        let total = events.len() + errors.len();
         let mut view = column().flex_1().min_h_0().gap_1().child(
             row()
                 .gap_2()
@@ -23,7 +26,7 @@ impl Desktop {
                 ))
                 .child(self.button(
                     "log-clear",
-                    "Clear",
+                    "Clear history",
                     Action::Log(Log::Clear),
                     self.connected() && !self.snapshot.events.is_empty(),
                     cx,
@@ -41,11 +44,21 @@ impl Desktop {
                 ))
                 .child(self.button(
                     "log-export",
-                    "Export",
+                    "Export flags",
                     Action::Log(Log::Export),
                     self.connected() && !self.snapshot.events.is_empty(),
                     cx,
                 ))
+                .when(!errors.is_empty(), |row| {
+                    row.child(
+                        Button::new("log-clear-errors")
+                            .label("Clear errors")
+                            .on_click(cx.listener(|this, _, _, cx| {
+                                this.clear_errors();
+                                cx.notify();
+                            })),
+                    )
+                })
                 .child(div().flex_1())
                 .child(
                     row()
@@ -57,47 +70,54 @@ impl Desktop {
                         .child(muted(format!(
                             "{} · {} {}",
                             if recording { "Recording" } else { "Stopped" },
-                            self.snapshot.events.len(),
-                            if self.snapshot.events.len() == 1 {
-                                "event"
-                            } else {
-                                "events"
-                            }
+                            total,
+                            if total == 1 { "event" } else { "events" }
                         ))),
                 ),
         );
         let filter = self.workspace.feature().filter.trim().to_lowercase();
-        let events = self.snapshot.events.clone();
-        // Rows to show, newest first: every event, or the filter's matches
-        // (computed once per history change and filter).
-        let matches: Option<std::rc::Rc<Vec<usize>>> = (!filter.is_empty()).then(|| {
-            let key = (
-                std::sync::Arc::as_ptr(&events) as usize,
-                events.len(),
-                filter.clone(),
-            );
-            match &self.event_matches {
-                Some((cached, rows)) if *cached == key => rows.clone(),
-                _ => {
-                    let rows: Vec<usize> = (0..events.len())
-                        .rev()
-                        .filter(|&i| {
-                            let row = events[i];
-                            let text = format!(
-                                "{} {} {}",
-                                veyveytool_core::events::clock(row.at_ms),
-                                row.flag,
-                                if row.state { "set true" } else { "clear false" }
-                            );
-                            filter.split_whitespace().all(|word| text.contains(word))
-                        })
-                        .collect();
-                    let rows = std::rc::Rc::new(rows);
-                    self.event_matches = Some((key, rows.clone()));
-                    rows
+        // A flag-only log needs no index until a filter is applied.
+        let matches = (!filter.is_empty() || !errors.is_empty()).then(|| {
+            let history = std::sync::Arc::downgrade(&events);
+            if let Some(((cached, query), rows)) = &self.event_matches
+                && cached.ptr_eq(&history)
+                && query == &filter
+            {
+                return rows.clone();
+            }
+            let matches = |text: &str| filter.split_whitespace().all(|word| text.contains(word));
+            let mut rows = Vec::new();
+            let mut pending = errors
+                .iter()
+                .enumerate()
+                .rev()
+                .filter(|(_, error)| filter.is_empty() || matches(&error.filter_text()))
+                .peekable();
+            for (index, event) in events.iter().enumerate().rev() {
+                while let Some((i, _)) = pending.next_if(|(_, e)| e.at_ms >= event.at_ms) {
+                    rows.push(LogRow::Error(i));
+                }
+                if filter.is_empty()
+                    || matches(&format!(
+                        "{} {} {}",
+                        veyveytool_core::events::clock(event.at_ms),
+                        event.flag,
+                        if event.state {
+                            "set true"
+                        } else {
+                            "clear false"
+                        }
+                    ))
+                {
+                    rows.push(LogRow::Event(index));
                 }
             }
+            rows.extend(pending.map(|(i, _)| LogRow::Error(i)));
+            let rows = std::rc::Rc::new(rows);
+            self.event_matches = Some(((history, filter.clone()), rows.clone()));
+            rows
         });
+        let danger = Theme::global(cx).danger;
         let count = matches.as_ref().map_or(events.len(), |m| m.len());
         let connected = self.connected();
         let entity = cx.entity();
@@ -108,15 +128,48 @@ impl Desktop {
             cx.processor(
                 move |_, range: std::ops::Range<usize>, _: &mut Window, _: &mut Context<Self>| {
                     range
-                        .filter_map(|row| {
-                            let index = match &matches {
-                                Some(matches) => *matches.get(row)?,
-                                None => events.len().checked_sub(row + 1)?,
-                            };
-                            Some((index, *events.get(index)?))
+                        .filter_map(|row| match &matches {
+                            Some(matches) => matches.get(row).copied(),
+                            None => events.len().checked_sub(row + 1).map(LogRow::Event),
                         })
-                        .map(|(index, event)| {
+                        .map(|entry| {
                             let entity = entity.clone();
+                            let index = match entry {
+                                LogRow::Event(i) => i,
+                                LogRow::Error(i) => {
+                                    let error = errors[i].clone();
+                                    return row()
+                                        .id(("error", i))
+                                        .w_full()
+                                        .h(px(ROW_HEIGHT))
+                                        .gap_4()
+                                        .border_b_1()
+                                        .border_color(rgb(DIVIDER))
+                                        .child(
+                                            muted(veyveytool_core::events::clock(error.at_ms))
+                                                .w(px(100.)),
+                                        )
+                                        .child(label("Error").text_color(danger))
+                                        .child(
+                                            label(error.message.clone())
+                                                .flex_1()
+                                                .min_w_0()
+                                                .truncate(),
+                                        )
+                                        .child(
+                                            Button::new(("copy-error", i))
+                                                .ghost()
+                                                .label("Copy diagnostics")
+                                                .on_click(move |_, _, cx| {
+                                                    entity.update(cx, |this, cx| {
+                                                        this.copy_diagnostics(&error, cx)
+                                                    })
+                                                }),
+                                        )
+                                        .into_any_element();
+                                }
+                            };
+                            let event = events[index];
                             row()
                                 .id(("event", index))
                                 .w_full()
@@ -153,15 +206,13 @@ impl Desktop {
         .track_scroll(&scroll)
         .h_full();
         if count == 0 {
-            view = view.child(muted(
-                if !filter.is_empty() && !self.snapshot.events.is_empty() {
-                    "No events match"
-                } else if recording {
-                    "Waiting for the first event"
-                } else {
-                    "No events recorded"
-                },
-            ));
+            view = view.child(muted(if !filter.is_empty() && total > 0 {
+                "No events match"
+            } else if recording {
+                "Waiting for the first event"
+            } else {
+                "No events recorded"
+            }));
         }
         view.child(
             div()

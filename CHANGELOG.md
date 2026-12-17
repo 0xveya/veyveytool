@@ -6,6 +6,10 @@ since your build.
 
 ## 0.4.3 — 2026-12-17
 
+### Added
+- Click a status error to copy diagnostics. Search for `err` in the Event log
+  to find the last 200 errors from this session, even with flag logging off.
+
 ### Changed
 - Reading player and target values takes less time. In Dark Souls III on
   Linux, a typical poll now reads the game once instead of 17 times.

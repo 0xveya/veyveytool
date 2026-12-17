@@ -179,6 +179,9 @@ impl Desktop {
             .into_any_element()
     }
     pub(super) fn set_status(&mut self, message: String, error: bool) {
+        if error && !message.is_empty() {
+            self.log_error(&message);
+        }
         self.status = message.clone();
         self.observed_status = message.clone();
         self.notification =
@@ -228,9 +231,22 @@ impl Desktop {
             .map_or(("Ready".to_string(), false), |notice| {
                 (notice.message.clone(), notice.error)
             });
-        let tooltip = text.clone();
+        let tooltip = if error {
+            format!("{text} · Click to copy diagnostics")
+        } else {
+            text.clone()
+        };
         row()
             .id("status-line")
+            .when_some(
+                self.errors.last().filter(|_| error).cloned(),
+                |row, error| {
+                    row.cursor_pointer()
+                        .on_click(cx.listener(move |this, _, _, cx| {
+                            this.copy_diagnostics(&error, cx);
+                        }))
+                },
+            )
             .h(px(26.))
             .flex_shrink_0()
             .px_4()
