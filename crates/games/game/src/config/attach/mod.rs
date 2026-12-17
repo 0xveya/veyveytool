@@ -26,7 +26,9 @@ pub(crate) static CONFIG: LazyLock<RwLock<AttachConfig>> = LazyLock::new(|| {
         Ok(c) => c,
         Err(_) => {
             let c = AttachConfig::default();
-            c.write().unwrap();
+            if let Err(error) = c.write() {
+                let _ = log_error(&error);
+            }
             c
         }
     };
@@ -119,7 +121,7 @@ macro_rules! impl_attach_field_bool {
 
         impl $crate::config::attach::AttachEntry for $struct_name {
             fn apply(&self) -> anyhow::Result<()> {
-                if veyveytool_game::command::ToggleCommand::is(self).unwrap() {
+                if veyveytool_game::command::ToggleCommand::is(self)? {
                     veyveytool_game::command::ToggleCommand::set(&$module::$struct_name, true)
                 } else {
                     Ok(())

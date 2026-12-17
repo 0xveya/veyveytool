@@ -83,7 +83,7 @@ pub fn read_value(command: &Command) -> Option<String> {
             .is()
             .ok()
             .map(|on| if on { "On" } else { "Off" }.into()),
-        Command::Stat(command) => Some(command.get().to_string()),
+        Command::Stat(command) => command.get().ok().map(|v| v.to_string()),
         Command::Option(OptCmd::F32(command)) => Some(
             command
                 .get()

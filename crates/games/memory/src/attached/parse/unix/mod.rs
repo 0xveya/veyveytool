@@ -94,7 +94,7 @@ fn parse_bloodborne(pid: Pid, comm: String) -> GameProcess {
 
 fn scan_eboot_base(pid: Pid) -> Option<u64> {
     let maps_path = format!("/proc/{pid}/maps");
-    let maps_file = fs::File::open(maps_path).unwrap();
+    let maps_file = fs::File::open(maps_path).ok()?;
     let reader = BufReader::new(maps_file);
 
     for line in reader.lines() {
@@ -197,19 +197,15 @@ fn scan_maps_for_path(pid: Pid, game: Game) -> Result<(PathBuf, u64), ParseError
     let reader = BufReader::new(file);
     let valid_exe_names = valid_exe_names(game);
 
-    for line in reader.lines() {
-        let line = line.unwrap();
-        for name in valid_exe_names {
-            if line.contains(name) {
-                let base = line
-                    .split_once('-')
-                    .map(|(handle, _)| u64::from_str_radix(handle, 16))
-                    .unwrap();
-
-                let pos = line.find('/').unwrap();
-                let exe_path = PathBuf::from(&line[pos..]);
-                return Ok((exe_path, base.unwrap()));
-            }
+    for line in reader.lines().map_while(Result::ok) {
+        if !valid_exe_names.iter().any(|name| line.contains(name)) {
+            continue;
+        }
+        let base = line
+            .split_once('-')
+            .and_then(|(handle, _)| u64::from_str_radix(handle, 16).ok());
+        if let (Some(base), Some(pos)) = (base, line.find('/')) {
+            return Ok((PathBuf::from(&line[pos..]), base));
         }
     }
     Err(ParseError::ScanMaps {

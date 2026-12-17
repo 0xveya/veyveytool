@@ -43,7 +43,7 @@ impl Mock {
             Command::Value(ValCmd::ActArray(_)) => String::new(),
             Command::Value(_) => (1500 + index * 250).to_string(),
             Command::Option(_) => "Off".into(),
-            Command::Unit(_) | Command::Empty(_) => return None,
+            Command::Unit(_) => return None,
         })
     }
 
@@ -179,7 +179,7 @@ impl Mock {
                         self.values.insert(key, next.into());
                         format!("Mock: {command} {next}")
                     }
-                    Command::Unit(_) | Command::Empty(_) => format!("Mock: ran {command}"),
+                    Command::Unit(_) => format!("Mock: ran {command}"),
                     _ if *clear => {
                         self.values.insert(key, "Off".into());
                         format!("Mock: {command} off")

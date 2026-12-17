@@ -1,46 +1,10 @@
 use {
     crate::{chr_ctrl::ResolvedChrPtr, offsets::chr_ctrl::stats_offsets, player::player},
     strum::Display,
-    veyveytool_game::command::EmptyCommand,
     veyveytool_memory::{address::ChainReadExt, sys::sys_error::SysResult},
 };
 
-#[repr(C, packed)]
-#[derive(Default)]
-pub struct CovenantData {
-    current_covenant: u8,
-    found_flags: [u8; 10],
-    rank: [u8; 10],
-    progress: [u16; 10],
-}
-
-impl CovenantData {
-    pub fn read() -> Self {
-        player()
-            .and_then(|mut chr| {
-                chr.get_ptr(ResolvedChrPtr::Stats)
-                    .add_offset(stats_offsets::COVENANT)
-                    .read::<Self>()
-            })
-            .unwrap_or_default()
-    }
-
-    pub fn assemble_covenant_info(&self, covenant: CovenantKind) -> CovenantInfo {
-        if covenant == CovenantKind::None {
-            panic!("can not assemble covenant info for none")
-        }
-        CovenantInfo {
-            covenant,
-            progress: Some(self.progress[(covenant as u8) as usize]),
-            rank: Some(self.rank[(covenant as u8) as usize]),
-            found: Some(self.found_flags[(covenant as u8) as usize] != 0x0),
-        }
-    }
-}
-
 pub struct Covenant;
-
-impl EmptyCommand for Covenant {}
 
 impl std::fmt::Display for Covenant {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
@@ -99,11 +63,4 @@ impl TryFrom<u8> for CovenantKind {
             _ => Err(()),
         }
     }
-}
-
-pub struct CovenantInfo {
-    pub covenant: CovenantKind,
-    pub progress: Option<u16>,
-    pub rank: Option<u8>,
-    pub found: Option<bool>,
 }

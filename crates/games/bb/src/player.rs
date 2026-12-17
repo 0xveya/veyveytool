@@ -223,16 +223,16 @@ pub enum Stat {
 }
 
 impl StatCommand for Stat {
-    fn get(&self) -> u32 {
+    fn get(&self) -> anyhow::Result<u32> {
         let s = player_game_data();
-        match self {
+        Ok(match self {
             Self::Vitality => s.vitality,
             Self::Endurance => s.endurance,
             Self::Strength => s.strength,
             Self::Skill => s.skill,
             Self::Bloodtinge => s.bloodtinge,
             Self::Arcane => s.arcane,
-        }
+        })
     }
 
     fn set(&self, val: u32) -> anyhow::Result<()> {

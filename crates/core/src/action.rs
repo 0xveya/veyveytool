@@ -5,7 +5,7 @@ use veyveytool_games::{Command, CommandAction, OptCmd};
 
 pub fn template_value(command: &Command) -> Option<&'static str> {
     match command {
-        Command::Unit(_) | Command::Empty(_) => None,
+        Command::Unit(_) => None,
         Command::Toggle(_) => Some("toggle"),
         _ => Some("VALUE"),
     }
@@ -17,7 +17,6 @@ pub fn argument(command: &Command) -> Option<&'static str> {
         Command::Toggle(_) => Some("on|off|toggle"),
         Command::Value(_) | Command::Stat(_) => Some("VALUE"),
         Command::Option(_) => Some("VALUE|off"),
-        Command::Empty(_) => None,
     }
 }
 

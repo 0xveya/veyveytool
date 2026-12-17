@@ -29,6 +29,8 @@ since your build.
   including Dark Souls II's automatic HUD mode.
 
 ### Fixed
+- Raising a stat by one when its value could not be read no longer sets it
+  to 1.
 - After turning the free camera off, its in-game key turns it back on again.
 - Hiding the player in a camera shot gives back exactly the Hidden and Silent
   toggles you had, instead of switching both off.

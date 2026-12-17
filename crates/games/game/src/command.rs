@@ -9,7 +9,6 @@ pub enum Command {
     Unit(&'static dyn UnitCommand),
     Toggle(&'static dyn ToggleCommand),
     Stat(&'static dyn StatCommand),
-    Empty(&'static dyn EmptyCommand),
     Value(ValCmd),
     Option(OptCmd),
 }
@@ -55,16 +54,14 @@ pub trait ToggleCommand: Send + Sync + Display {
 }
 
 pub trait StatCommand: Send + Sync + Display {
-    fn get(&self) -> u32;
+    fn get(&self) -> anyhow::Result<u32>;
     fn set(&self, val: u32) -> anyhow::Result<()>;
 
     fn increment(&self, inc: i32) -> anyhow::Result<()> {
-        let current = self.get();
+        let current = self.get()?;
         self.set(current.saturating_add_signed(inc))
     }
 }
-
-pub trait EmptyCommand: Send + Sync + Display {}
 
 pub trait OptionCommand<T>: Send + Sync + Display
 where
@@ -92,7 +89,6 @@ impl Display for Command {
             Self::Unit(v) => v,
             Self::Toggle(v) => v,
             Self::Stat(v) => v,
-            Self::Empty(v) => v,
             Self::Value(v) => v,
             Self::Option(v) => v,
         };

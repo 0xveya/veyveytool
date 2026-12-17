@@ -367,8 +367,8 @@ pub enum Stat {
 }
 
 impl StatCommand for Stat {
-    fn get(&self) -> u32 {
-        let s = STATS.read().unwrap();
+    fn get(&self) -> anyhow::Result<u32> {
+        let s = STATS.read().unwrap_or_else(|e| e.into_inner());
         let val = match self {
             Self::Vigor => s.vigor,
             Self::Endurance => s.endurance,
@@ -380,7 +380,7 @@ impl StatCommand for Stat {
             Self::Faith => s.faith,
             Self::Adaptability => s.adaptability,
         };
-        val as u32
+        Ok(val as u32)
     }
     fn set(&self, val: u32) -> anyhow::Result<()> {
         player_loaded_check()?;

@@ -45,5 +45,5 @@ pub(crate) fn dlc_check(dlc: u8) -> anyhow::Result<()> {
         };
     }
 
-    unreachable!("invalid dlc")
+    anyhow::bail!("Unknown DLC {dlc}")
 }

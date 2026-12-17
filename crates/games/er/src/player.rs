@@ -532,9 +532,9 @@ pub enum Stat {
 }
 
 impl StatCommand for Stat {
-    fn get(&self) -> u32 {
+    fn get(&self) -> anyhow::Result<u32> {
         let s = player_game_data();
-        match self {
+        Ok(match self {
             Self::Vigor => s.vigor,
             Self::Mind => s.mind,
             Self::Endurance => s.endurance,
@@ -545,7 +545,7 @@ impl StatCommand for Stat {
             Self::Arcane => s.arcane,
             Self::ScadutreeBlessing => s.scadutree_blessing as u32,
             Self::ReveredSpiritAsh => s.revered_spirit_ash as u32,
-        }
+        })
     }
 
     fn set(&self, val: u32) -> anyhow::Result<()> {

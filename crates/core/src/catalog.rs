@@ -50,8 +50,8 @@ mod darksouls1_controls {
         }
     }
     impl StatCommand for Stat {
-        fn get(&self) -> u32 {
-            self.0.get().unwrap_or_default()
+        fn get(&self) -> anyhow::Result<u32> {
+            Ok(self.0.get()?)
         }
         fn set(&self, value: u32) -> anyhow::Result<()> {
             self.0.set(value)
