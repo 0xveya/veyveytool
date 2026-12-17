@@ -166,7 +166,11 @@ static DARK_SOULS_3: CameraApi = CameraApi {
     },
     pause: None,
     clock: None,
-    hide_player: stealth!(ds3::player),
+    hide_player: Hide {
+        save: || Ok(ds3::camera::player_opacity()?.to_bits()),
+        hide: || ds3::camera::set_player_opacity(0.),
+        load: |saved| ds3::camera::set_player_opacity(f32::from_bits(saved)),
+    },
 };
 
 static ELDEN_RING: CameraApi = CameraApi {

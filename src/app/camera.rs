@@ -572,8 +572,8 @@ impl Desktop {
                 )
                 .small()
                 .selected(c.invisible)
-                .tooltip(if v.game == Game::DarkSouls1 {
-                    "Fade out your character's model"
+                .tooltip(if matches!(v.game, Game::DarkSouls1 | Game::DarkSouls3) {
+                    "Hide your character's model"
                 } else {
                     "Enemies can't see or hear you; your model stays visible"
                 }),

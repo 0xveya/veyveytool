@@ -135,6 +135,32 @@ pub fn player() -> Result<([f32; 3], f32)> {
     Ok((read::<[f32; 3]>(at + POSITION)?, read::<f32>(at + ANGLE)?))
 }
 
+/// The player model's opacity, found live on 1.15.2 (0.5 turns the model
+/// translucent, 0 hides it, and the game leaves the value alone). Earlier
+/// versions shift `ChrIns` like the module pointer does.
+fn opacity_address() -> Result<u64> {
+    const OPACITY_1_15: i32 = 0x1a44;
+    let player = read_pointer(BasePointer::WorldChrManImp).read_ptr(0x80)?;
+    ensure!(!player.is_null(), "player unavailable");
+    let shift = 0x1f90 - modules_offset();
+    Ok(u64::from(player) + (OPACITY_1_15 - shift) as u64)
+}
+
+pub fn player_opacity() -> Result<f32> {
+    let value = read::<f32>(opacity_address()?)?;
+    ensure!(
+        (0.0..=1.0).contains(&value),
+        "Player opacity is unavailable"
+    );
+    Ok(value)
+}
+
+pub fn set_player_opacity(value: f32) -> Result<()> {
+    ensure!((0.0..=1.0).contains(&value), "Invalid player opacity");
+    write(opacity_address()?, value)?;
+    Ok(())
+}
+
 /// Undo every patch this module made. Safe to call when nothing is active.
 pub fn restore() -> Result<()> {
     set_free_camera(false)

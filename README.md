@@ -229,13 +229,13 @@ the First Sin and Dark Souls III, with every control in each game:
 | Elden Ring | ✓ | ✓ | ✓ | ✓ | ✓³ | ✓ |
 | Dark Souls Remastered | ✓ | ✓¹ | ✓ | ✓² | ✓ | ✓ |
 | Dark Souls II: SotFS | ✓ | ✓¹ | ✓ | ✓² | ✓³ | ✓ |
-| Dark Souls III | ✓ | ✓¹ | ✓ | ✓² | ✓³ | ✓ |
+| Dark Souls III | ✓ | ✓¹ | ✓ | ✓² | ✓ | ✓ |
 
 ¹ Pause sets the game speed to zero; the Dark Souls games have no engine pause.
 ² **Simulated lighting:** these games have no world clock or sun to move, so the
 overlay tints the screen for the chosen hour. The game's time is untouched.
 ³ Enemies can't see or hear you (Hidden and Silent); the character model stays
-visible. Only Dark Souls Remastered fades the model out.
+visible.
 
 - **Controls:** toggle free camera, pause or step frames, toggle HUD and player
   invisibility, adjust game speed, override sun lighting and set the in-game
