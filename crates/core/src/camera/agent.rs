@@ -189,10 +189,7 @@ impl Session {
                 let yaw = number(arg(1), "yaw degrees")?.to_radians();
                 let pitch = number(arg(2).or(Some("0")), "pitch degrees")?.to_radians();
                 self.nudge(|p| {
-                    p.orientation = (Quat::from_rotation_y(-yaw)
-                        * p.orientation
-                        * Quat::from_rotation_x(pitch))
-                    .normalize();
+                    p.orientation = veyveytool_camera::look(p.orientation, -yaw, pitch);
                 })?;
             }
             "new-path" => self.apply(Edit(Action::AddPath))?,

@@ -32,6 +32,35 @@ where
     target * frames - delta * rate.recip()
 }
 
+/// How close to straight up or down the camera may look. Past the pole
+/// yaw would turn the picture upside down and the controls would invert.
+const POLE: f32 = 0.9998;
+
+/// Turn `orientation` by `yaw` around world up, then `pitch` around its own
+/// right axis, stopping short of the poles so the camera never flips over.
+pub fn look(orientation: Quat, yaw: f32, pitch: f32) -> Quat {
+    let mut q = (Quat::from_rotation_y(yaw) * orientation).normalize();
+    let height = |q: Quat| (q * Vec3::NEG_Z).y.abs();
+    // Small steps so a fast flick can't jump across the pole.
+    let steps = (pitch.abs() / 0.01).ceil().clamp(1., 10_000.);
+    let step = Quat::from_rotation_x(pitch / steps);
+    for _ in 0..steps as u32 {
+        let next = (q * step).normalize();
+        if height(next) > POLE.max(height(q)) {
+            break;
+        }
+        q = next;
+    }
+    q
+}
+
+/// Turning slows down as the lens zooms in, so the picture moves at the
+/// same speed on screen whatever the field of view.
+fn zoom_scale(fov: f32, reference: f32) -> f32 {
+    let half = |f: f32| (f.clamp(0.001, PI - 0.001) / 2.).tan();
+    (half(fov) / half(reference)).clamp(0.02, 2.)
+}
+
 /// Smoothing decays exponentially and never reaches zero by itself; stop
 /// the residue so a released stick leaves the camera completely still.
 fn settle(v: &mut Vec3) {
@@ -126,7 +155,9 @@ impl Controller {
             );
             let rotation = integrate(
                 &mut self.angular,
-                turn * s.rotation_speed * if slow { speed } else { 1. },
+                turn * s.rotation_speed
+                    * zoom_scale(self.pose.fov, self.reset_fov)
+                    * if slow { speed } else { 1. },
                 s.rotation_smoothing,
                 frames,
             );
@@ -134,11 +165,8 @@ impl Controller {
             settle(&mut self.angular);
             let q = self.pose.orientation;
             self.pose.position += q * Vec3::new(movement.x, 0., movement.z) + Vec3::Y * movement.y;
-            self.pose.orientation = (Quat::from_rotation_y(rotation.y)
-                * q
-                * Quat::from_rotation_x(rotation.x)
-                * Quat::from_rotation_z(rotation.z))
-            .normalize();
+            self.pose.orientation =
+                (look(q, rotation.y, rotation.x) * Quat::from_rotation_z(rotation.z)).normalize();
             let zoom = axis(IncreaseFov, DecreaseFov);
             self.pose.fov = (self.pose.fov
                 + integrate(

@@ -1026,3 +1026,59 @@ fn keymap_presets_fly_with_numpad_or_wasd() {
     press(&mut tool, &mut b, Char('I'), PLAIN);
     assert!(fly(&mut tool, &mut b) < 0.0001);
 }
+
+#[test]
+fn looking_down_stops_at_the_pole_instead_of_flipping() {
+    let s = Settings::default();
+    let mut c = Controller::default();
+    let down = [TurnDown].into();
+    for _ in 0..600 {
+        c.update(&Input::default(), &down, &s, 1. / 60.);
+    }
+    let p = c.pose();
+    let forward = p.orientation * Vec3::NEG_Z;
+    assert!(forward.y < -0.999, "{forward}");
+    // Still upright: right stays level and up still points away from the floor side.
+    let right = p.orientation * Vec3::X;
+    assert!(right.y.abs() < 1e-3, "{right}");
+    assert!((p.orientation * Vec3::Y).z < 0., "flipped over");
+    // Turning while looking down spins around the vertical without flipping.
+    let before = forward;
+    c.update(&Input::default(), &[TurnLeft].into(), &s, 1. / 60.);
+    let after = c.pose().orientation * Vec3::NEG_Z;
+    assert!(after.y < -0.999 && before.y < -0.999);
+    // Looking back up works right away.
+    c.update(&Input::default(), &[TurnUp].into(), &s, 1. / 60.);
+    assert!((c.pose().orientation * Vec3::NEG_Z).y > after.y);
+}
+
+#[test]
+fn pole_clamp_survives_big_steps_and_roll() {
+    // One large flick lands at the pole instead of jumping over it.
+    let q = look(Quat::IDENTITY, 0., -2.);
+    assert!((q * Vec3::NEG_Z).y < -0.999);
+    assert!((q * Vec3::Y).z < 0., "flipped over");
+    let q = look(Quat::from_rotation_z(0.01), 0.3, -3.);
+    assert!((q * Vec3::NEG_Z).y.abs() <= 0.9999);
+    // Small steps are untouched.
+    let small = look(Quat::IDENTITY, 0.1, -0.2);
+    let plain = Quat::from_rotation_y(0.1) * Quat::from_rotation_x(-0.2);
+    near(small.dot(plain).abs(), 1.);
+}
+
+#[test]
+fn zoomed_in_lens_turns_slower() {
+    let s = Settings::default();
+    let turn = |fov: f32| {
+        let mut c = Controller::new(Pose::default());
+        c.set_pose(Pose {
+            fov,
+            ..Pose::default()
+        });
+        c.update(&Input::default(), &[TurnLeft].into(), &s, 1. / 60.);
+        c.pose().orientation.to_euler(glam::EulerRot::YXZ).0
+    };
+    let wide = turn(Pose::default().fov);
+    let narrow = turn(0.2);
+    assert!(narrow > 0. && narrow < wide / 3., "{narrow} vs {wide}");
+}

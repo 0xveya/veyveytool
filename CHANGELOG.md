@@ -15,6 +15,9 @@ since your build.
 - Dark Souls Remastered: warps to a saved spot wait for the game instead of
   giving up after 20 seconds and leaving you at the bonfire, and warping
   without a loaded character says so.
+- Free camera: looking straight down stops at the floor instead of flipping
+  the picture upside down and reversing the controls, and turning slows down
+  as you zoom in so a narrow field of view stays steerable.
 
 ## 0.4.3 — 2026-12-17
 
