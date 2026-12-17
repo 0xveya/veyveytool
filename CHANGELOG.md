@@ -27,6 +27,8 @@ since your build.
   mode too.
 - Elden Ring target panel: resistances and defenses no longer mix two
   enemies when you switch targets.
+- Dark Souls III act names you saved while locked on now show in Bosses &
+  AI.
 
 ## 0.4.1 — 2026-12-17
 
