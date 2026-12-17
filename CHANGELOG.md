@@ -29,6 +29,8 @@ since your build.
   enemies when you switch targets.
 - Dark Souls III act names you saved while locked on now show in Bosses &
   AI.
+- Command names spell AI, DLC, FP, FPS, HP, HUD and RFBS in capitals:
+  Disable AI, FPS Cap, DLC Clear.
 
 ## 0.4.1 — 2026-12-17
 

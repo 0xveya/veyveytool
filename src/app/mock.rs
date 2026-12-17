@@ -36,6 +36,17 @@ impl Mock {
     }
 
     fn initial(command: &Command, index: usize) -> Option<String> {
+        // Values whose range makes a generic placeholder look broken.
+        let plausible = match command.to_string().as_str() {
+            "Collision Draw Mode" => Some("1"),
+            "Targeting View Distance" => Some("100.0"),
+            "FPS Cap" => Some("60.0"),
+            "Clear Count" => Some("0"),
+            _ => None,
+        };
+        if let Some(value) = plausible {
+            return Some(value.into());
+        }
         Some(match command {
             Command::Toggle(_) => if index % 4 == 1 { "On" } else { "Off" }.into(),
             Command::Stat(_) => (12 + (index * 7) % 30).to_string(),
