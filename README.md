@@ -777,6 +777,7 @@ Code ported or adapted (GPL-3.0 unless noted):
 | Project | Used for |
 |---|---|
 | [gubtool](https://github.com/scolopendraa/gubtool) via [gubtool-fork](https://github.com/0xveya/gubtool-fork) | Local game crates in `crates/games`, practice commands, travel catalogs, Dark Souls II and Elden Ring enemy names (`crates/core`, `crates/inspector/data`) |
+| [TarnishedTool](https://github.com/borgCode/TarnishedTool) (MIT, Shilkey/borgCode) | Elden Ring practice controls in `crates/games/er`: signatures, offsets and hook logic (debug draws, target and boss hooks, rune/drop/shop patches); UI reference for panels such as the poise tracker |
 | [SilkySouls](https://github.com/borgCode/SilkySouls) (MIT, Shilkey/borgCode) | DSR practice tools in the gubtool fork: act repetition hooks, the 23 global hotkey actions |
 | [DSR-Gadget](https://github.com/JKAnderson/DSR-Gadget) | DSR memory layout references (gubtool fork) |
 | [fromsoftware-rs](https://github.com/vswarte/fromsoftware-rs) (no license declared) | Class layout reconstructions referenced by the gubtool fork |
@@ -793,7 +794,6 @@ References and data:
 |---|---|
 | [BinderKeys](https://github.com/JKAnderson/BinderKeys) (Apache-2.0) | Archive keys and filename dictionaries (bundled), originally from UXM |
 | [DSLuaDecompiler](https://github.com/ElaDiDu/DSLuaDecompiler) (MIT) | Reference for the Lua 5.0 decompiler (no code copied) |
-| [TarnishedTool](https://github.com/borgCode/TarnishedTool) (MIT) | UI reference for panels such as the poise tracker |
 | [bawa](https://github.com/sarowish/bawa) (MIT) | Save profile layout for the Saves tab |
 | [DS Map](https://dsmap.link/), Fandom wikis, [noclip.website](https://noclip.website/) | Map schematics, place names and coordinate spot checks (see License) |
 | [MapGenie](https://mapgenie.io/), [Fextralife](https://darksouls.wiki.fextralife.com/Maps) | Referenced only; no markers or images bundled |
