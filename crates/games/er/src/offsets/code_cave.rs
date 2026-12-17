@@ -39,6 +39,8 @@ pub enum CaveAddr {
     NoTimePassOnDeathHook = 0x1240, // 0x48
     NoHealHook = 0x12a0,            // 0x30
     OnlyTargetAiHook = 0x12e0,      // 0x24
+    RykardHook = 0x1310,            // 0x18
+    LionCooldownHook = 0x1330,      // 0x40
 
     RunThreadAsm = 0x2001, // 0x60
 

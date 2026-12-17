@@ -4,6 +4,7 @@
 use veyveytool_memory::{
     address::{Address, POINTER},
     aob_scanner::pattern::AobScan,
+    asm::AsmFunction,
     attached::version,
     camera::cached_scan,
     game_version::{EldenRingVersion, EldenRingVersion::*},
@@ -270,17 +271,21 @@ pub(crate) fn set_poise_bars(on: bool) -> anyhow::Result<()> {
     Ok(())
 }
 
-/// A hook that jumps from `size` original bytes at a signature site to a
-/// cave and only acts on the locked target (the target hook keeps
-/// `SavedTargetPointer` current).
-pub(crate) struct TargetHook {
+/// A hook that jumps from the original bytes at a signature site to code in
+/// the cave and back. `fill` patches the code's own relocations.
+pub(crate) struct CaveHook {
     scan: &'static AobScan,
     asm: &'static str,
     cave: CaveAddr,
     original: &'static [u8],
+    fill: fn(&mut AsmFunction),
 }
 
-impl TargetHook {
+fn fill_target(fun: &mut AsmFunction) {
+    fun.patch::<POINTER>("target_ptr_loc", CaveAddr::SavedTargetPointer);
+}
+
+impl CaveHook {
     pub(crate) fn is(&self) -> SysResult<bool> {
         let at = site(self.scan)?;
         let mut current = vec![0; self.original.len()];
@@ -289,18 +294,27 @@ impl TargetHook {
     }
 
     pub(crate) fn set(&self, on: bool) -> anyhow::Result<()> {
+        if on {
+            self.install(self.fill)
+        } else {
+            write_bytes(site(self.scan)?, self.original)?;
+            Ok(())
+        }
+    }
+
+    /// (Re)write the cave code and the jump to it.
+    pub(crate) fn install(&self, fill: impl FnOnce(&mut AsmFunction)) -> anyhow::Result<()> {
         let at = site(self.scan)?;
-        let installed = self.is()?;
-        if on == installed {
-            return Ok(());
-        }
-        if !on {
-            write_bytes(at, self.original)?;
-            return Ok(());
-        }
+        let mut current = vec![0; self.original.len()];
+        read_bytes(at, &mut current)?;
         let size = self.original.len() as u64;
+        anyhow::ensure!(
+            current == self.original || current[0] == 0xe9,
+            "Unexpected code at {}; unsupported game version",
+            self.scan.name
+        );
         let mut fun = ASM.get_function(self.asm);
-        fun.patch::<POINTER>("target_ptr_loc", CaveAddr::SavedTargetPointer);
+        fill(&mut fun);
         fun.patch_rel32("hook_loc", self.cave, at.add(size as i32), 4);
         install_hook(&fun.bytes, self.cave, at, size)?;
         Ok(())
@@ -308,17 +322,92 @@ impl TargetHook {
 }
 
 /// Keep the locked target's HP from going up.
-pub(crate) static TARGET_NO_HEAL: TargetHook = TargetHook {
+pub(crate) static TARGET_NO_HEAL: CaveHook = CaveHook {
     scan: &TARGET_HEAL,
     asm: "no_heal_hook",
     cave: CaveAddr::NoHealHook,
     original: &[0x89, 0x81, 0x38, 0x01, 0x00, 0x00],
+    fill: fill_target,
 };
 
 /// Let only the locked target's AI think.
-pub(crate) static ONLY_TARGET_AI: TargetHook = TargetHook {
+pub(crate) static ONLY_TARGET_AI: CaveHook = CaveHook {
     scan: &SHOULD_UPDATE_AI,
     asm: "only_target_ai_hook",
     cave: CaveAddr::OnlyTargetAiHook,
     original: &[0x48, 0x89, 0x5c, 0x24, 0x08],
+    fill: fill_target,
 };
+
+/// Rykard's mega attack checks for SpEffect 11941; report it missing.
+pub(crate) static RYKARD_NO_MEGA: CaveHook = CaveHook {
+    scan: &HAS_SPEFFECT,
+    asm: "rykard_no_mega_hook",
+    cave: CaveAddr::RykardHook,
+    original: &[0x48, 0x8b, 0x49, 0x08, 0x48, 0x85, 0xc9],
+    fill: |_| {},
+};
+
+/// Keeps one Divine Beast Dancing Lion's phase-change cooldowns from running
+/// out; `install` it with that Lion's NpcParam ID.
+pub(crate) static LION_COOLDOWN_LOCK: CaveHook = CaveHook {
+    scan: &LION_COOLDOWN,
+    asm: "lion_cooldown_hook",
+    cave: CaveAddr::LionCooldownHook,
+    original: &[0xf3, 0x0f, 0x59, 0x71, 0x08],
+    fill: |_| {},
+};
+
+/// The NpcParam ID the Lion cooldown lock is installed for, read back from
+/// the cave code.
+pub(crate) fn lion_locked_param() -> SysResult<u32> {
+    let at = ASM.get_function("lion_cooldown_hook").reloc("npc_param");
+    read::<u32>(u64::from(CaveAddr::LionCooldownHook.ptr()) + at)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn cave_hooks_fit_their_slots() {
+        let slots = [
+            (
+                "no_time_pass_on_death",
+                CaveAddr::NoTimePassOnDeathHook,
+                CaveAddr::NoHealHook,
+            ),
+            (
+                "no_heal_hook",
+                CaveAddr::NoHealHook,
+                CaveAddr::OnlyTargetAiHook,
+            ),
+            (
+                "only_target_ai_hook",
+                CaveAddr::OnlyTargetAiHook,
+                CaveAddr::RykardHook,
+            ),
+            (
+                "rykard_no_mega_hook",
+                CaveAddr::RykardHook,
+                CaveAddr::LionCooldownHook,
+            ),
+            (
+                "lion_cooldown_hook",
+                CaveAddr::LionCooldownHook,
+                CaveAddr::RunThreadAsm,
+            ),
+        ];
+        for (asm, start, next) in slots {
+            let len = ASM.get_function(asm).bytes.len() as u64;
+            assert!(len <= next as u64 - start as u64, "{asm} is {len:#x} bytes");
+        }
+    }
+
+    #[test]
+    fn lion_lock_keeps_a_full_npc_param() {
+        let mut fun = ASM.get_function("lion_cooldown_hook");
+        assert_eq!(fun.reloc("npc_param"), 4);
+        assert_eq!(&fun.bytes[..4], &[0x41, 0x81, 0x7e, 0x60]);
+    }
+}

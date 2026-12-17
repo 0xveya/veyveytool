@@ -422,6 +422,15 @@ mod eldenring_controls {
         Command::Unit(&eldenring::event::FightEldenBeast),
         Command::Unit(&eldenring::event::FightFortissax),
         Command::Unit(&eldenring::event::UnlockMetyr),
+        Command::Toggle(&eldenring::encounter::RykardNoMega),
+        Command::Toggle(&eldenring::encounter::LionPhaseLock),
+        Command::Toggle(&eldenring::encounter::LionMinibossPhaseLock),
+        Command::Unit(&eldenring::encounter::LionLightning),
+        Command::Unit(&eldenring::encounter::LionFrost),
+        Command::Unit(&eldenring::encounter::LionWind),
+        Command::Unit(&eldenring::encounter::LionMinibossDeathblight),
+        Command::Unit(&eldenring::encounter::LionMinibossFrost),
+        Command::Unit(&eldenring::encounter::LionMinibossWind),
     ];
 }
 

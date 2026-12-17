@@ -3,6 +3,7 @@ pub mod attach;
 pub mod camera;
 pub mod chr_ins;
 pub mod emevd;
+pub mod encounter;
 pub mod event;
 pub mod game_state;
 pub mod item;

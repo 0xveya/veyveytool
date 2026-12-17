@@ -15,3 +15,5 @@ SHOULD_UPDATE_AI	ShouldUpdateAi	0	-0x1b	Absolute	84 c0 40 0f 94 c6 83
 CAN_DRAW_EVENTS_1	CanDrawEvents1	0	5	Relative:4	48 89 77 28 e8
 CAN_DRAW_EVENTS_2	CanDrawEvents2	0	0xe	Relative:4	48 89 77 28 e8
 DEBUG_FONT	DebugFont	0	0xb	Relative:4	f3 0f 11 55 e3 66
+HAS_SPEFFECT	HasSpEffect	0	-0x10	Absolute	39 51 08 74 0c 48 8b
+LION_COOLDOWN	LionCooldown	0	0	Absolute	f3 0f 59 71 08

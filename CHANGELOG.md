@@ -27,6 +27,9 @@ since your build.
   screen, event draws, and a switch that stops event scripts.
 - Elden Ring target controls: no heal (the target's health can't go up),
   disable AI except the target, and kill every other enemy.
+- Elden Ring boss practice: Rykard without his mega attack, and the Divine
+  Beast Dancing Lion (both fights) with a phase lock and buttons to force
+  each phase.
 - Elden Ring's Target view has a Resistances pane: the enemy's poison,
   scarlet rot, bleed, frost and sleep buildup (or immunity), the damage it
   takes from each hit type, and its active special effects.
