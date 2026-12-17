@@ -59,6 +59,9 @@ pub struct CameraApi {
 /// Hiding the player model. `save` captures what the game had so `load` can
 /// put back exactly that, never collapsing separate flags into one.
 pub struct Hide {
+    /// Whether hiding fades the model out, rather than making the player
+    /// unseen and unheard.
+    pub model: fn() -> bool,
     pub save: fn() -> Result<u32>,
     pub hide: fn() -> Result<()>,
     pub load: fn(u32) -> Result<()>,
@@ -69,6 +72,7 @@ macro_rules! opacity {
     ($camera:path) => {{
         use $camera as c;
         Hide {
+            model: || true,
             save: || Ok(c::player_opacity()?.to_bits()),
             hide: || c::set_player_opacity(0.),
             load: |saved| c::set_player_opacity(f32::from_bits(saved)),
@@ -81,6 +85,7 @@ macro_rules! stealth {
     ($player:path) => {{
         use $player as p;
         Hide {
+            model: || false,
             save: || Ok(u32::from(p::Hidden.is()?) | u32::from(p::Silent.is()?) << 1),
             hide: || {
                 p::Hidden.set(true)?;
@@ -167,6 +172,7 @@ const DS3_HIDE: Hide = {
         }
     }
     Hide {
+        model: ds3::camera::model_hide_supported,
         save: || (pick().save)(),
         hide: || (pick().hide)(),
         load: |saved| (pick().load)(saved),

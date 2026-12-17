@@ -21,6 +21,9 @@ since your build.
   map you hid with Hide Map.
 - Elden Ring: locking the Lion's phase while that fight isn't loaded changes
   nothing, and unlocking one Lion no longer unlocks the other.
+- Camera: the Hide player tooltip in Dark Souls III 1.12 and older says it
+  makes enemies ignore you, and patches veyveytool can't identify use that
+  mode too.
 
 ## 0.4.1 — 2026-12-17
 

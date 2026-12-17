@@ -82,6 +82,8 @@ pub struct Controls {
     pub paused: bool,
     pub hud: bool,
     pub invisible: bool,
+    /// Hide player fades the model; otherwise enemies just can't see or hear you.
+    pub hides_model: bool,
     pub speed: f32,
     pub speed_enabled: bool,
     pub sun: Option<f32>,
@@ -93,6 +95,7 @@ impl Default for Controls {
             paused: false,
             hud: true,
             invisible: false,
+            hides_model: false,
             speed: 1.,
             speed_enabled: false,
             sun: None,

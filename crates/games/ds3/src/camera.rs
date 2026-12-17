@@ -12,9 +12,9 @@ use {
     std::sync::Mutex,
     veyveytool_memory::{
         address::ChainReadExt,
-        attached,
+        attached::{self, version},
         camera::{is_patched, read_camera, scan, toggle_bytes, write_camera},
-        game_version::Game,
+        game_version::{DarkSouls3Version, Game},
         sys::{read, read_pointer, write},
     },
 };
@@ -137,12 +137,13 @@ pub fn player() -> Result<([f32; 3], f32)> {
 
 /// The player model's opacity, found live on 1.15.2 (0.5 turns the model
 /// translucent, 0 hides it, and the game leaves the value alone). Only
-/// trusted where `ChrIns` keeps the 1.13+ layout (modules at 0x1f90); older
+/// trusted on 1.13 and newer, where `ChrIns` keeps the 1.15.2 layout; older
 /// patches moved fields and would get some other float zeroed.
 const OPACITY: i32 = 0x1a44;
 
+/// Only on a version positively identified as 1.13 or newer.
 pub fn model_hide_supported() -> bool {
-    modules_offset() == 0x1f90
+    matches!(version::<DarkSouls3Version>(), Some(v) if v >= DarkSouls3Version::Version1_13_0)
 }
 
 fn opacity_address() -> Result<u64> {

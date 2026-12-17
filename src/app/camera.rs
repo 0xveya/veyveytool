@@ -572,10 +572,10 @@ impl Desktop {
                 )
                 .small()
                 .selected(c.invisible)
-                .tooltip(if v.game == Game::EldenRing {
-                    "Enemies can't see or hear you; your model stays visible"
-                } else {
+                .tooltip(if c.hides_model {
                     "Hide your character's model"
+                } else {
+                    "Enemies can't see or hear you; your model stays visible"
                 }),
             );
         }

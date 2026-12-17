@@ -105,6 +105,7 @@ impl Backend {
             caps,
             controls: Controls {
                 clock: api.and_then(|a| a.clock.as_ref()).map(|_| (12, 0)),
+                hides_model: api.is_some_and(|a| (a.hide_player.model)()),
                 ..Controls::default()
             },
             input: Input::default(),
@@ -179,6 +180,7 @@ impl Backend {
         self.controls = Controls {
             clock: self.controls.clock,
             sun: self.controls.sun,
+            hides_model: self.controls.hides_model,
             ..Controls::default()
         };
         result.and(speed).and(flags)
@@ -308,6 +310,7 @@ impl CameraBackend for Backend {
         }
         if let Some(api) = self.live()? {
             self.aspect = (api.read)()?.aspect;
+            self.controls.hides_model = (api.hide_player.model)();
             self.controls.paused = match &api.pause {
                 Some(pause) => (pause.read)()?,
                 None => false,
