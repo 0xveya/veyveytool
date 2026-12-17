@@ -25,11 +25,7 @@ use crate::{
     obj_refs::{PLAYER, TARGET},
     pointer_cache::pointer_cache,
 };
-pub use {
-    attach::attach,
-    offsets::code_cave::pointers as cave_pointers,
-    pointer_cache::{global_pointers, load_all_pointers, player_pointers, target_pointers},
-};
+pub use attach::attach;
 
 mod mem {
     veyveytool_memory::declare_game_memory!(DarkSouls3);

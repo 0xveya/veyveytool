@@ -1,5 +1,5 @@
 use {
-    crate::{obj_refs, offsets::module_offsets::BasePointer},
+    crate::offsets::module_offsets::BasePointer,
     std::sync::{LazyLock, Mutex, MutexGuard},
     strum::EnumIter,
     veyveytool_game::pointer_cache::{PointerCache, PointerKey},
@@ -56,22 +56,4 @@ impl ResolvedPtr {
     pub fn get(self) -> SysResult<Pointer> {
         pointer_cache().lookup(self)
     }
-}
-
-pub fn load_all_pointers() {
-    pointer_cache().load_all_pointers();
-    obj_refs::PLAYER.load_all_pointers();
-    obj_refs::TARGET.load_all_pointers();
-}
-
-pub fn global_pointers() -> Vec<(String, u64)> {
-    pointer_cache().pointers()
-}
-
-pub fn player_pointers() -> Vec<(String, u64)> {
-    obj_refs::PLAYER.pointers()
-}
-
-pub fn target_pointers() -> Vec<(String, u64)> {
-    obj_refs::TARGET.pointers()
 }

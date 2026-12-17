@@ -17,6 +17,7 @@ pub mod travel;
 pub mod utility;
 pub mod utils;
 
+pub use attach::attach;
 use {
     crate::{
         game_state::{GAME_STATE, STATE_FLAGS},
@@ -25,13 +26,6 @@ use {
     },
     std::sync::atomic::Ordering,
     veyveytool_game::command_registry::{CommandRegistration, CommandRegistry},
-};
-pub use {
-    attach::attach,
-    offsets::code_cave::pointers as cave_pointers,
-    pointer_cache::{
-        global_pointers, load_all_pointers, player_pointers, target_pointers, torrent_pointers,
-    },
 };
 
 mod mem {

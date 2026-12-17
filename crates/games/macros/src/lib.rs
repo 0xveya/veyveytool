@@ -134,20 +134,11 @@ pub fn code_cave(args: TokenStream, input: TokenStream) -> TokenStream {
         }
     };
 
-    let pointers = quote! {
-        pub fn pointers() -> Vec<(String, u64)> {
-            <#struct_name as strum::IntoEnumIterator>::iter()
-                .map(|addr| (format!("{:?}", addr), <#struct_name as veyveytool_memory::address::Address>::u64_address(&addr)))
-                .collect()
-        }
-    };
-
     let output = quote! {
         #derive
         #address
         #u64
         #patch
-        #pointers
     };
 
     output.into()

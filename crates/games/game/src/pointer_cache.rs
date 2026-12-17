@@ -33,38 +33,16 @@ where
         }
     }
 
-    pub fn pointers(&self) -> Vec<(String, u64)> {
-        let mut pointers = Vec::with_capacity(self.map.len() + self.base.is_some() as usize);
-
-        if let Some(pointer) = self.base {
-            pointers.push(("Base Pointer".to_string(), pointer.address));
-        }
-
-        pointers.extend(
-            self.map
-                .iter()
-                .map(|(name, pointer)| (format!("{:?}", name), pointer.address)),
-        );
-
-        pointers
-    }
-
-    pub fn load_all_pointers(&mut self) {
-        self.clear_pointers();
-
-        for key in K::iter() {
-            let _ = self.lookup(key);
-        }
-    }
-
     pub fn lookup(&mut self, key: K) -> SysResult<Pointer> {
         if let Some(&pointer) = self.map.get(&key) {
             return Ok(pointer);
         }
 
         let pointer = K::lookup(self, key, self.base)?;
-
-        self.map.insert(key, pointer);
+        // A null pointer during a load must be read again later.
+        if pointer.address != 0 {
+            self.map.insert(key, pointer);
+        }
 
         Ok(pointer)
     }

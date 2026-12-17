@@ -65,41 +65,12 @@ where
 
         Ok(ObjGuard { guard })
     }
-
-    pub fn pointers(&self) -> Vec<(String, u64)>
-    where
-        T: GameObject,
-    {
-        self.obj_ins
-            .lock()
-            .unwrap()
-            .as_ref()
-            .map(|obj| obj.pointers())
-            .unwrap_or_default()
-    }
-
-    pub fn load_all_pointers(&self)
-    where
-        T: GameObject,
-    {
-        if let Some(obj) = self.obj_ins.lock().unwrap().as_mut() {
-            obj.load_all_pointers();
-        }
-    }
 }
 
 pub trait GameObject {
     type PointerKey: PointerKey;
     fn pointer_cache(&self) -> &PointerCache<Self::PointerKey>;
     fn pointer_cache_mut(&mut self) -> &mut PointerCache<Self::PointerKey>;
-
-    fn pointers(&self) -> Vec<(String, u64)> {
-        self.pointer_cache().pointers()
-    }
-
-    fn load_all_pointers(&mut self) {
-        self.pointer_cache_mut().load_all_pointers();
-    }
 }
 
 pub trait ObjUpdater<T> {

@@ -18,25 +18,13 @@ use {
     crate::{
         game_state::GAME_STATE,
         obj_refs::{PLAYER, TARGET},
-        offsets::code_cave::{event_cave, hook_cave, misc_cave},
         pointer_cache::pointer_cache,
     },
     std::sync::atomic::Ordering,
     veyveytool_game::command_registry::{CommandRegistration, CommandRegistry},
 };
 // use crate::{game_state::GAME_STATE, obj_refs::{PLAYER, TARGET}, pointer_cache::pointer_cache};
-pub use {
-    attach::attach,
-    pointer_cache::{global_pointers, load_all_pointers, player_pointers, target_pointers},
-};
-
-pub fn cave_pointers() -> Vec<(String, u64)> {
-    let mut pointers = Vec::new();
-    pointers.extend(misc_cave::pointers());
-    pointers.extend(hook_cave::pointers());
-    pointers.extend(event_cave::pointers());
-    pointers
-}
+pub use attach::attach;
 
 mod mem {
     use {
