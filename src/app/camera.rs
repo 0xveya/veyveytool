@@ -563,23 +563,22 @@ impl Desktop {
                     .when(!c.hud, |b| b.primary()),
             );
         }
-        if caps.invisibility {
+        if caps.hide_model && c.model_available {
             toggles = toggles.child(
-                self.button(
-                    "photo-hidden",
-                    "Hide player",
-                    command(C::Invisible),
-                    true,
-                    cx,
-                )
-                .small()
-                .selected(c.invisible)
-                .when(c.invisible, |b| b.primary())
-                .tooltip(if c.hides_model {
-                    "Hide your character's model"
-                } else {
-                    "Enemies can't see or hear you; your model stays visible"
-                }),
+                self.button("photo-model", "Hide model", command(C::HideModel), true, cx)
+                    .small()
+                    .selected(c.model_hidden)
+                    .when(c.model_hidden, |b| b.primary())
+                    .tooltip("Fade your character out of the shot"),
+            );
+        }
+        if caps.stealth {
+            toggles = toggles.child(
+                self.button("photo-stealth", "Stealth", command(C::Stealth), true, cx)
+                    .small()
+                    .selected(c.stealth)
+                    .when(c.stealth, |b| b.primary())
+                    .tooltip("Enemies can't see or hear you"),
             );
         }
         let mut body = column().gap_3().child(head).child(toggles);

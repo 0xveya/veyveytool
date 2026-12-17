@@ -228,12 +228,12 @@ camera, shot library and keyframe path editor driven on a dedicated worker
 thread. It works in Elden Ring, Dark Souls Remastered, Dark Souls II: Scholar of
 the First Sin and Dark Souls III:
 
-| Game | Hide HUD | Freeze / step | Game speed | Time of day | Hide player | In-game markers |
-|---|---|---|---|---|---|---|
-| Elden Ring | ✓ | ✓ | ✓ | ✓ | ✓³ | ✓ |
-| Dark Souls Remastered | ✓ | ✓¹ | ✓ | ✓² | ✓ | ✓ |
-| Dark Souls II: SotFS | ✓ | ✓¹ | ✓ | ✓² | ✓ | ✓ |
-| Dark Souls III | ✓ | ✓¹ | ✓ | ✓² | ✓ | ✓ |
+| Game | Hide HUD | Freeze / step | Game speed | Time of day | Stealth | Hide model | In-game markers |
+|---|---|---|---|---|---|---|---|
+| Elden Ring | ✓ | ✓ | ✓ | ✓ | ✓ | — | ✓ |
+| Dark Souls Remastered | ✓ | ✓¹ | ✓ | ✓² | ✓ | ✓ | ✓ |
+| Dark Souls II: SotFS | ✓ | ✓¹ | ✓ | ✓² | ✓ | ✓ | ✓ |
+| Dark Souls III | ✓ | ✓¹ | ✓ | ✓² | ✓ | ✓³ | ✓ |
 
 ¹ Freeze sets the game speed to zero (the Dark Souls games have no engine
 pause); the free camera keeps moving while the world stands still.
@@ -241,14 +241,15 @@ pause); the free camera keeps moving while the world stands still.
 Dark Souls Remastered grades the picture for the chosen hour with the game's
 own color filter; Dark Souls II and III tint the screen through the overlay.
 The game's time is untouched.
-³ Stealth only: enemies can't see or hear you (Hidden and Silent), but the
-character model stays visible. Dark Souls III 1.12 and older work the same way;
-Dark Souls Remastered, Dark Souls II and Dark Souls III 1.13+ fade the model
-out.
+³ Dark Souls III 1.13 and newer.
 
-- **Controls:** toggle free camera, freeze or step frames, toggle HUD and player
-  invisibility, adjust game speed, override sun lighting and set the in-game
-  clock, and adjust vertical FoV.
+**Stealth** makes enemies unable to see or hear you (Hidden and Silent);
+**Hide model** fades your character out of the shot. They're separate
+switches, so a shot can use either or both.
+
+- **Controls:** toggle free camera, freeze or step frames, toggle the HUD,
+  stealth and the player model, adjust game speed, override sun lighting and
+  set the in-game clock, and adjust vertical FoV.
 - **Quick slots and saved spots:** three quick camera slots plus named camera
   spots saved per game in `data.sqlite`.
 - **Keyframe paths:** create world-space or player-relative paths, add/insert/

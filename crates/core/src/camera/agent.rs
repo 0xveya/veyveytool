@@ -58,14 +58,15 @@ impl Session {
             "capabilities": {
                 "hud": caps.hud, "pause": caps.pause, "speed": caps.speed,
                 "time_of_day": caps.time_of_day, "simulated_lighting": caps.simulated_lighting,
-                "invisibility": caps.invisibility,
+                "stealth": caps.stealth,
+                "hide_model": caps.hide_model,
             },
             "enabled": view.enabled,
             "pose": pose_json(view.pose),
             "game_camera": live,
             "player": player,
             "controls": {
-                "paused": c.paused, "hud": c.hud, "invisible": c.invisible,
+                "paused": c.paused, "hud": c.hud, "stealth": c.stealth, "model_hidden": c.model_hidden,
                 "speed": c.speed_enabled.then_some(c.speed), "sun": c.sun, "clock": c.clock,
             },
             "spots": view.spots,
@@ -125,7 +126,8 @@ impl Session {
             "pause" => self.apply(Pause)?,
             "step" => self.apply(Advance)?,
             "hud" => self.apply(Hud)?,
-            "invisible" => self.apply(Invisible)?,
+            "stealth" => self.apply(Stealth)?,
+            "invisible" | "hide-model" => self.apply(HideModel)?,
             "speed" if arg(1) == Some("off") => {
                 if self.backend.controls.speed_enabled {
                     self.apply(ToggleSpeed)?;
@@ -245,7 +247,7 @@ impl Session {
                 self.apply(ImportPath(shared.path))?;
             }
             other => bail!(
-                "camera {other}: use state, on, off, pause, step, hud, invisible, speed, sun, \
+                "camera {other}: use state, on, off, pause, step, hud, stealth, hide-model, speed, sun, \
                  time, clock, fov, retime-node, value, curve, move, turn, new-path, \
                  delete-path, select-path, node, replace-node, delete-node, select-node, play, pause-path, stop, seek, duration, loop, mode, \
                  save, recall, delete-spot, export or import"

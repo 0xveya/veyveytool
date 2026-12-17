@@ -26,7 +26,7 @@ bindings and command catalog exposed here.
 - `camera`: photo-mode worker for Elden Ring, DSR, DS2 SotFS and DS3
   (`Worker`, `Session`, `Command`, `Snapshot`, `Controls`) driving
   `veyveytool-camera` on a 180 Hz frame thread (per-game `Capabilities` gate
-  HUD, pause, speed, time of day and invisibility), reading controllers via
+  HUD, pause, speed, time of day, stealth and model hiding), reading controllers via
   `veyveytool-controller::PadReader`, persisting paths/spots/slots/config in
   `data.sqlite`, and (with feature `overlay`) publishing world-space keyframe
   markers and sampling/blocking in-game keyboard and mouse input through

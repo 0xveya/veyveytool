@@ -4,7 +4,10 @@ use anyhow::{Result, bail};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub enum Effect {
-    Invisibility,
+    /// Enemies can't see or hear the player.
+    Stealth,
+    /// The player model fades out.
+    HiddenModel,
     Vignette,
     ChromaticAberration,
     Dither,

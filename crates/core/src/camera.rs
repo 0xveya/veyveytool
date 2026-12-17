@@ -29,13 +29,15 @@ pub struct Capabilities {
     /// Time of day is simulated (a color grade or an overlay tint), not the
     /// game's lighting or clock.
     pub simulated_lighting: bool,
-    pub invisibility: bool,
+    pub stealth: bool,
+    /// The game can fade the player model out (some versions may not).
+    pub hide_model: bool,
 }
 
 impl Capabilities {
     /// None when the game has no camera support. Pause falls back to a zero
     /// game speed and time of day to simulated lighting, so every supported
-    /// game has every control.
+    /// game has every control except hiding the model.
     pub fn of(game: Game) -> Option<Self> {
         let api = veyveytool_games::camera::for_game(game)?;
         Some(Self {
@@ -44,7 +46,8 @@ impl Capabilities {
             speed: true,
             time_of_day: true,
             simulated_lighting: api.clock.is_none(),
-            invisibility: true,
+            stealth: true,
+            hide_model: api.hide_model.is_some(),
         })
     }
 }
@@ -82,9 +85,11 @@ impl InputSource for veyveytool_controller::PadReader {
 pub struct Controls {
     pub paused: bool,
     pub hud: bool,
-    pub invisible: bool,
-    /// Hide player fades the model; otherwise enemies just can't see or hear you.
-    pub hides_model: bool,
+    /// Enemies can't see or hear the player.
+    pub stealth: bool,
+    pub model_hidden: bool,
+    /// Hiding the model works on the attached game version.
+    pub model_available: bool,
     pub speed: f32,
     pub speed_enabled: bool,
     pub sun: Option<f32>,
@@ -95,8 +100,9 @@ impl Default for Controls {
         Self {
             paused: false,
             hud: true,
-            invisible: false,
-            hides_model: false,
+            stealth: false,
+            model_hidden: false,
+            model_available: false,
             speed: 1.,
             speed_enabled: false,
             sun: None,
@@ -128,7 +134,8 @@ pub enum Command {
     Pause,
     Advance,
     Hud,
-    Invisible,
+    Stealth,
+    HideModel,
     Speed(f32),
     ToggleSpeed,
     Fov(f32),
@@ -287,7 +294,8 @@ impl Session {
             Hud => {
                 b.toggle_hud()?;
             }
-            Invisible => b.set_effect(Effect::Invisibility, !b.controls.invisible)?,
+            Stealth => b.set_effect(Effect::Stealth, !b.controls.stealth)?,
+            HideModel => b.set_effect(Effect::HiddenModel, !b.controls.model_hidden)?,
             ToggleSpeed => {
                 b.toggle_speed()?;
             }
@@ -588,12 +596,14 @@ mod tests {
         assert!((view.pose.fov.to_degrees() - 52.5).abs() < 0.001);
         s.apply(Shape(0.25, 0.7))?;
         s.apply(Pause)?;
-        s.apply(Invisible)?;
+        s.apply(Stealth)?;
+        // Elden Ring has no way to fade the model.
+        assert!(s.apply(HideModel).is_err());
         s.apply(Hud)?;
         s.apply(Speed(0.2))?;
         s.apply(Enable(false))?;
         let view = s.snapshot();
-        assert!(view.controls.hud && !view.controls.invisible && !view.controls.paused);
+        assert!(view.controls.hud && !view.controls.stealth && !view.controls.paused);
         assert!(view.markers.is_empty() && !view.controls.speed_enabled);
         for write in s.pending {
             write.write(&db, Game::EldenRing)?;
@@ -612,7 +622,7 @@ mod tests {
         s.apply(Enable(true))?;
         let caps = s.snapshot().capabilities;
         assert_eq!(Some(caps), Capabilities::of(Game::DarkSouls1));
-        assert!(caps.pause && caps.speed && caps.hud && caps.invisibility);
+        assert!(caps.pause && caps.speed && caps.hud && caps.stealth && caps.hide_model);
         assert!(caps.time_of_day && caps.simulated_lighting);
         // No world clock: lighting is simulated and never touches game time.
         assert!(s.apply(Clock(6, 0)).is_err());
@@ -626,11 +636,16 @@ mod tests {
         assert!(ds3.backend.tint().is_some_and(|[_, _, _, a]| a > 100));
         ds3.apply(TimeOfDay(Some(12.)))?;
         assert_eq!(ds3.backend.tint(), None);
-        for command in [Pause, Advance, Speed(0.5), Hud, Invisible] {
+        for command in [Pause, Advance, Speed(0.5), Hud, Stealth, HideModel] {
             s.apply(command)?;
         }
         let view = s.snapshot();
-        assert!(view.controls.speed_enabled && !view.controls.hud && view.controls.invisible);
+        assert!(view.controls.speed_enabled && !view.controls.hud);
+        assert!(view.controls.stealth && view.controls.model_hidden);
+        // Each one turns off on its own.
+        s.apply(Stealth)?;
+        let view = s.snapshot();
+        assert!(!view.controls.stealth && view.controls.model_hidden);
         assert!(
             !Capabilities::of(Game::EldenRing)
                 .unwrap()

@@ -57,7 +57,8 @@ pub(super) struct Backend {
     /// What the game had before the camera changed it, to give it back.
     original_speed: Option<f32>,
     original_hud: Option<bool>,
-    original_hidden: Option<u32>,
+    original_stealth: Option<u32>,
+    original_model: Option<u32>,
     repause: Option<Instant>,
     aspect: f32,
     #[cfg(feature = "overlay")]
@@ -105,7 +106,9 @@ impl Backend {
             caps,
             controls: Controls {
                 clock: api.and_then(|a| a.clock.as_ref()).map(|_| (12, 0)),
-                hides_model: api.is_some_and(|a| (a.hide_player.model)()),
+                model_available: api
+                    .and_then(|a| a.hide_model.as_ref())
+                    .is_some_and(|h| mock || (h.available)()),
                 ..Controls::default()
             },
             input: Input::default(),
@@ -113,7 +116,8 @@ impl Backend {
             markers: Vec::new(),
             original_speed: None,
             original_hud: None,
-            original_hidden: None,
+            original_stealth: None,
+            original_model: None,
             repause: None,
             aspect: 16. / 9.,
             #[cfg(feature = "overlay")]
@@ -184,7 +188,7 @@ impl Backend {
         self.controls = Controls {
             clock: self.controls.clock,
             sun: self.controls.sun,
-            hides_model: self.controls.hides_model,
+            model_available: self.controls.model_available,
             ..Controls::default()
         };
         result.and(speed).and(flags)
@@ -235,12 +239,34 @@ impl Backend {
     }
 
     fn restore_flags(&mut self) -> Result<()> {
-        if let (Some(hidden), Some(api)) = (self.original_hidden, self.live()?) {
-            (api.hide_player.load)(hidden)?;
+        let stealth = self.restore_hide(Effect::Stealth);
+        self.restore_hide(Effect::HiddenModel).and(stealth)
+    }
+
+    /// The game's way of doing `effect` and the state saved before it.
+    fn hide_slot(&mut self, effect: Effect) -> (Option<&'static api::Hide>, &mut Option<u32>) {
+        let api = self.api;
+        match effect {
+            Effect::HiddenModel => (
+                api.and_then(|a| a.hide_model.as_ref()),
+                &mut self.original_model,
+            ),
+            _ => (api.map(|a| &a.stealth), &mut self.original_stealth),
         }
-        self.original_hidden = None;
-        self.controls.invisible = false;
-        Ok(())
+    }
+
+    fn restore_hide(&mut self, effect: Effect) -> Result<()> {
+        let live = self.live()?.is_some();
+        let (hide, saved) = self.hide_slot(effect);
+        let result = match (live, hide, saved.take()) {
+            (true, Some(hide), Some(saved)) => (hide.load)(saved),
+            _ => Ok(()),
+        };
+        match effect {
+            Effect::HiddenModel => self.controls.model_hidden = false,
+            _ => self.controls.stealth = false,
+        }
+        result
     }
 
     pub fn refresh(&mut self) {
@@ -317,7 +343,8 @@ impl CameraBackend for Backend {
         }
         if let Some(api) = self.live()? {
             self.aspect = (api.read)()?.aspect;
-            self.controls.hides_model = (api.hide_player.model)();
+            self.controls.model_available =
+                api.hide_model.as_ref().is_some_and(|h| (h.available)());
             self.controls.paused = match &api.pause {
                 Some(pause) => (pause.read)()?,
                 None => false,
@@ -429,20 +456,38 @@ impl CameraBackend for Backend {
         Ok(self.controls.sun.is_some())
     }
     fn set_effect(&mut self, effect: Effect, enabled: bool) -> Result<()> {
-        ensure!(effect == Effect::Invisibility, "Unsupported camera effect");
-        if !enabled {
-            return self.restore_flags();
+        ensure!(
+            matches!(effect, Effect::Stealth | Effect::HiddenModel),
+            "Unsupported camera effect"
+        );
+        if effect == Effect::HiddenModel {
+            ensure!(
+                self.caps.hide_model,
+                "This game can't hide the player model"
+            );
+            ensure!(
+                self.controls.model_available,
+                "Hiding the model doesn't work on this game version"
+            );
         }
-        if let Some(api) = self.live()? {
-            if self.original_hidden.is_none() {
-                self.original_hidden = Some((api.hide_player.save)()?);
+        if !enabled {
+            return self.restore_hide(effect);
+        }
+        if self.live()?.is_some() {
+            let (hide, saved) = self.hide_slot(effect);
+            let hide = hide.context("Hiding is unavailable")?;
+            if saved.is_none() {
+                *saved = Some((hide.save)()?);
             }
-            if let Err(error) = (api.hide_player.hide)() {
-                self.restore_flags()?;
+            if let Err(error) = (hide.hide)() {
+                self.restore_hide(effect)?;
                 return Err(error);
             }
         }
-        self.controls.invisible = true;
+        match effect {
+            Effect::HiddenModel => self.controls.model_hidden = true,
+            _ => self.controls.stealth = true,
+        }
         Ok(())
     }
     fn input(&mut self) -> Result<Input> {

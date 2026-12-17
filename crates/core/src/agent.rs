@@ -122,7 +122,7 @@ Batch steps, one per line (# starts a comment):
                                     (also: status, clear, input, block keyboard|mouse|all|off, eject)
   camera <ds1|ds2|ds3|er> [action ...]
                                     drive the camera tool and print its state:
-                                    on, off, fov DEG, hud, invisible, speed X|off,
+                                    on, off, fov DEG, hud, stealth, hide-model, speed X|off,
                                     pause, step, time H|off (Dark Souls: simulated
                                     lighting); er only: sun H|off, clock HH:MM;
                                     move RIGHT UP FWD,

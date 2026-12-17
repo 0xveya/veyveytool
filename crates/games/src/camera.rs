@@ -3,8 +3,9 @@
 //! The editor, the agent CLI and the in-game overlay all go through
 //! [`for_game`], so a game's camera support lives in exactly one place. Every
 //! supported game has a free camera, a HUD switch, a game speed and a way to
-//! hide the player; pause and the game clock are optional and the caller
-//! falls back to a zero game speed and simulated lighting.
+//! hide the player from enemies; hiding the model, pause and the game clock
+//! are optional and the caller falls back to a zero game speed and simulated
+//! lighting.
 use crate::{Game, darksouls1 as ds1, darksouls2 as ds2, darksouls3 as ds3, eldenring as er};
 use anyhow::Result;
 use veyveytool_game::command::{ToggleCommand, ValueCommand};
@@ -57,15 +58,17 @@ pub struct CameraApi {
     /// picture for an hour, or give the filter back with `None`. Without
     /// one (and without a clock) the overlay tints the screen.
     pub grade: Option<fn(Option<f32>) -> Result<()>>,
-    pub hide_player: Hide,
+    /// Enemies can't see or hear the player.
+    pub stealth: Hide,
+    /// Fade the player model out, where the game has a way to.
+    pub hide_model: Option<Hide>,
 }
 
-/// Hiding the player model. `save` captures what the game had so `load` can
-/// put back exactly that, never collapsing separate flags into one.
+/// One way of hiding the player. `save` captures what the game had so `load`
+/// can put back exactly that, never collapsing separate flags into one.
 pub struct Hide {
-    /// Whether hiding fades the model out, rather than making the player
-    /// unseen and unheard.
-    pub model: fn() -> bool,
+    /// Whether this works on the attached game version.
+    pub available: fn() -> bool,
     pub save: fn() -> Result<u32>,
     pub hide: fn() -> Result<()>,
     pub load: fn(u32) -> Result<()>,
@@ -76,7 +79,7 @@ macro_rules! opacity {
     ($camera:path) => {{
         use $camera as c;
         Hide {
-            model: || true,
+            available: || true,
             save: || Ok(c::player_opacity()?.to_bits()),
             hide: || c::set_player_opacity(0.),
             load: |saved| c::set_player_opacity(f32::from_bits(saved)),
@@ -89,7 +92,7 @@ macro_rules! stealth {
     ($player:path) => {{
         use $player as p;
         Hide {
-            model: || false,
+            available: || true,
             save: || Ok(u32::from(p::Hidden.is()?) | u32::from(p::Silent.is()?) << 1),
             hide: || {
                 p::Hidden.set(true)?;
@@ -134,8 +137,8 @@ static DARK_SOULS_1: CameraApi = CameraApi {
     pause: None,
     clock: None,
     grade: Some(ds1::camera::set_light_hour),
-    // DSR's Hidden flag only changes enemy perception; fade the model out.
-    hide_player: opacity!(ds1::camera),
+    stealth: stealth!(ds1::player),
+    hide_model: Some(opacity!(ds1::camera)),
 };
 
 static DARK_SOULS_2: CameraApi = CameraApi {
@@ -163,26 +166,8 @@ static DARK_SOULS_2: CameraApi = CameraApi {
     pause: None,
     clock: None,
     grade: None,
-    hide_player: opacity!(ds2::camera),
-};
-
-/// Model opacity on DS3 1.13+, Hidden and Silent on older patches.
-const DS3_HIDE: Hide = {
-    const MODEL: Hide = opacity!(ds3::camera);
-    const STEALTH: Hide = stealth!(ds3::player);
-    fn pick() -> &'static Hide {
-        if ds3::camera::model_hide_supported() {
-            &MODEL
-        } else {
-            &STEALTH
-        }
-    }
-    Hide {
-        model: ds3::camera::model_hide_supported,
-        save: || (pick().save)(),
-        hide: || (pick().hide)(),
-        load: |saved| (pick().load)(saved),
-    }
+    stealth: stealth!(ds2::player),
+    hide_model: Some(opacity!(ds2::camera)),
 };
 
 static DARK_SOULS_3: CameraApi = CameraApi {
@@ -205,7 +190,12 @@ static DARK_SOULS_3: CameraApi = CameraApi {
     pause: None,
     clock: None,
     grade: None,
-    hide_player: DS3_HIDE,
+    stealth: stealth!(ds3::player),
+    // The opacity field is only trusted on 1.13 and newer.
+    hide_model: Some(Hide {
+        available: ds3::camera::model_hide_supported,
+        ..opacity!(ds3::camera)
+    }),
 };
 
 static ELDEN_RING: CameraApi = CameraApi {
@@ -235,7 +225,8 @@ static ELDEN_RING: CameraApi = CameraApi {
         light: er::camera::set_sun_hour,
     }),
     grade: None,
-    hide_player: stealth!(er::player),
+    stealth: stealth!(er::player),
+    hide_model: None,
 };
 
 /// The game's camera controls, or `None` when it has no free camera yet.

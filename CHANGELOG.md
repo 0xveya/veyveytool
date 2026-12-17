@@ -6,6 +6,11 @@ since your build.
 
 ## 0.4.6 — 2026-12-17
 
+### Changed
+- Camera: Hide player is now two switches. **Stealth** stops enemies seeing or
+  hearing you in every game, and **Hide model** fades your character out of
+  the shot (Dark Souls Remastered, Dark Souls II and Dark Souls III 1.13+).
+
 ### Fixed
 - Linux: a game that was slow to respond while veyveytool ran one of its
   functions (for example Dark Souls Remastered on a hidden workspace) could
