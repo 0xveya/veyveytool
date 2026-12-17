@@ -47,9 +47,24 @@ fn locked_lion() -> anyhow::Result<Option<u32>> {
     Ok(Some(scanned::lion_locked_param()?))
 }
 
+fn clear_effects(lion: &Lion) -> anyhow::Result<()> {
+    if let Ok(mut chr) = ChrIns::from_entity_id(lion.entity) {
+        for effect in UNLOCK_EFFECTS {
+            chr.remove_speffect(effect)?;
+        }
+    }
+    Ok(())
+}
+
 fn lock(lion: &Lion, on: bool) -> anyhow::Result<()> {
     player_loaded_check()?;
     if on {
+        // Only one Lion can be locked; the other one is released first.
+        for other in [&LION, &LION_MINIBOSS] {
+            if other.npc_param != lion.npc_param && locked_lion()? == Some(other.npc_param) {
+                clear_effects(other)?;
+            }
+        }
         scanned::LION_COOLDOWN_LOCK
             .install(|fun, _| fun.patch::<DWORD>("npc_param", lion.npc_param))?;
         let mut chr = ChrIns::from_entity_id(lion.entity)?;
@@ -58,11 +73,7 @@ fn lock(lion: &Lion, on: bool) -> anyhow::Result<()> {
         }
     } else {
         scanned::LION_COOLDOWN_LOCK.set(false)?;
-        if let Ok(mut chr) = ChrIns::from_entity_id(lion.entity) {
-            for effect in UNLOCK_EFFECTS {
-                chr.remove_speffect(effect)?;
-            }
-        }
+        clear_effects(lion)?;
     }
     Ok(())
 }

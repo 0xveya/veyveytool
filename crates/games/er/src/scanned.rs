@@ -322,6 +322,10 @@ impl CaveHook {
             "Unexpected code at {}; unsupported game version",
             self.scan.name
         );
+        if current != self.original {
+            // Unhook before rewriting code the game may be running.
+            write_bytes(at, self.original)?;
+        }
         let mut fun = ASM.get_function(self.asm);
         fill(&mut fun, at);
         fun.patch_rel32("hook_loc", self.cave, at + self.resume, 4);
@@ -453,6 +457,16 @@ mod tests {
             (
                 "lion_cooldown_hook",
                 CaveAddr::LionCooldownHook,
+                CaveAddr::NoMapPopupHook,
+            ),
+            (
+                "no_map_popup_hook",
+                CaveAddr::NoMapPopupHook,
+                CaveAddr::ReducedTargetViewHook,
+            ),
+            (
+                "reduced_target_view_hook",
+                CaveAddr::ReducedTargetViewHook,
                 CaveAddr::RunThreadAsm,
             ),
         ];
