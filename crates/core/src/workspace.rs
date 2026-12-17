@@ -56,6 +56,8 @@ pub enum BrowserPane {
     Empty,
     List,
     Detail,
+    /// Elden Ring loadouts (Items) or grace presets (Travel).
+    Presets,
 }
 /// The two halves of the Map feature; both also work in custom workspaces.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize, Serialize)]
@@ -103,6 +105,7 @@ impl Pane {
             Self::Control(ControlPane::Target(TargetPanel::Resistances)) => "Resistances",
             Self::Browser(BrowserPane::List) => "List",
             Self::Browser(BrowserPane::Detail) => "Details",
+            Self::Browser(BrowserPane::Presets) => "Presets",
             Self::Camera(CameraPane::Controls) => "Camera",
             Self::Camera(CameraPane::Paths) => "Keyframes",
             Self::Camera(CameraPane::Bindings) => "Bindings",
@@ -283,11 +286,21 @@ impl Feature {
             };
         }
         if matches!(self.context.section, Section::Travel | Section::Items) {
+            let detail = pane(Pane::Browser(BrowserPane::Detail));
             return Layout::Split {
                 horizontal: false,
                 ratio: 0.6,
                 a: Box::new(pane(Pane::Browser(BrowserPane::List))),
-                b: Box::new(pane(Pane::Browser(BrowserPane::Detail))),
+                b: Box::new(if self.context.game == Game::EldenRing {
+                    Layout::Split {
+                        horizontal: true,
+                        ratio: 0.55,
+                        a: Box::new(detail),
+                        b: Box::new(pane(Pane::Browser(BrowserPane::Presets))),
+                    }
+                } else {
+                    detail
+                }),
             };
         }
         let controls = catalog::controls(self.context.game, self.context.section);

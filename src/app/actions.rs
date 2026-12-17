@@ -362,6 +362,7 @@ impl Desktop {
             Action::Log(action) => self.request(Request::Event(action)),
             Action::Ds1Practice(action) => self.request(Request::Ds1Practice(action)),
             Action::StartupSpawn(game, change) => self.request(Request::StartupSpawn(game, change)),
+            Action::Preset(action) => self.preset_action(action, window, cx),
             Action::EditAct(_, _) if !self.acts_loaded => {
                 self.set_status(self.acts_not_ready().into(), true);
             }

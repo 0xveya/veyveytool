@@ -202,7 +202,14 @@ impl Mock {
     pub(super) fn handle(&mut self, request: &Request, game: Game) -> Option<String> {
         Some(match request {
             // Settings changes touch no game memory, so they persist as usual.
-            Request::Game(_) | Request::StartupSpawn(..) => return None,
+            Request::Game(_)
+            | Request::StartupSpawn(..)
+            | Request::ErPreset(veyveytool_core::library::presets::Command::Edit(_)) => {
+                return None;
+            }
+            Request::ErPreset(veyveytool_core::library::presets::Command::Run(_, name)) => {
+                format!("Mock: ran {name}")
+            }
             Request::Scan | Request::Attach(_) => {
                 self.attached = true;
                 "Mock: attached".into()

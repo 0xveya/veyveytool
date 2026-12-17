@@ -4,6 +4,15 @@ What changed, newest first. veyveytool uses [ZeroVer](https://0ver.org):
 versions stay `0.MINOR.PATCH`. Settings → Updates lists the individual commits
 since your build.
 
+## 0.4.8 — 2026-12-17
+
+### Added
+- Elden Ring: **loadouts** and **grace presets**. A new Presets pane under
+  Items saves a named set of items (with upgrade, Ash of War and affinity) and
+  spawns them all at once; the one under Travel saves a set of graces and
+  unlocks them together. Import and export use TarnishedTool's files, so
+  existing loadouts and grace presets carry over.
+
 ## 0.4.7 — 2026-12-17
 
 ### Added

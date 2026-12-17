@@ -29,6 +29,8 @@ pub struct Snapshot {
     pub ds1_settings: crate::ds1_practice::Settings,
     /// Every game's startup spawn, as saved on disk.
     pub startup_spawn: crate::startup_spawn::Settings,
+    /// Elden Ring loadouts and grace presets, as saved on disk.
+    pub er_presets: library::presets::Presets,
     pub spawn_progress: SpawnProgress,
     pub ds1_event: Option<(u32, bool)>,
     pub ds1_position: Option<darksouls1::travel::Position>,
@@ -113,6 +115,8 @@ pub enum Request {
     Ds1Practice(crate::ds1_practice::Action),
     /// Change a game's startup spawn. A settings change: no attachment needed.
     StartupSpawn(Game, crate::startup_spawn::Change),
+    /// Edit or run an Elden Ring loadout or grace preset.
+    ErPreset(library::presets::Command),
     CancelSpawn,
     SelectDestination {
         game: Game,
@@ -151,6 +155,11 @@ impl Request {
             Self::Covenant(_) => "Covenant changed".into(),
             Self::Ds1Practice(action) => format!("Practice: {action:?}"),
             Self::StartupSpawn(..) => "Startup spawn updated".into(),
+            Self::ErPreset(library::presets::Command::Run(kind, name)) => match kind {
+                library::presets::Kind::Loadout => format!("Spawned {name}"),
+                library::presets::Kind::Graces => format!("Unlocked {name}"),
+            },
+            Self::ErPreset(library::presets::Command::Edit(_)) => "Presets saved".into(),
             Self::CancelSpawn => "Cancelled spawning".into(),
             Self::SelectDestination {
                 game,
@@ -215,6 +224,10 @@ pub fn start(game: Game) -> Result<(Client, watch::Receiver<Snapshot>)> {
     let guard = Guard;
     let ds1_settings = crate::ds1_practice::Settings::load()?;
     let startup_spawn = crate::startup_spawn::Settings::load()?;
+    let (er_presets, er_presets_note) = match library::presets::Presets::load() {
+        Ok(presets) => (presets, None),
+        Err(error) => (Default::default(), Some(format!("{error:#}"))),
+    };
     let runtime = tokio::runtime::Builder::new_current_thread()
         .enable_all()
         .build()?;
@@ -238,10 +251,15 @@ pub fn start(game: Game) -> Result<(Client, watch::Receiver<Snapshot>)> {
                     events: events::Events::new(game),
                     acts_error: None,
                     startup_spawn_modified: crate::startup_spawn::Settings::modified(),
+                    er_presets_modified: library::presets::Presets::modified(),
                 };
                 state.snapshot.game = Some(game);
                 state.snapshot.ds1_settings = state.ds1.settings.clone();
                 state.snapshot.startup_spawn = startup_spawn;
+                state.snapshot.er_presets = er_presets;
+                if let Some(note) = er_presets_note {
+                    state.snapshot.notify(note, true);
+                }
                 state.snapshot.search = Some(std::sync::Arc::new(crate::search::Index::new(game)));
                 // Stored history shows before attaching.
                 if let Some(events) = &state.events {
@@ -336,6 +354,7 @@ struct State {
     map_watches: Vec<crate::maps::tracking::Watch>,
     map_last_poll: Option<std::time::Instant>,
     startup_spawn_modified: Option<std::time::SystemTime>,
+    er_presets_modified: Option<std::time::SystemTime>,
 }
 impl State {
     // The game crates keep the attachment in a global. Hold the frame
@@ -425,6 +444,7 @@ impl State {
                 };
                 self.snapshot.ds1_settings = self.ds1.settings.clone();
                 self.snapshot.startup_spawn = crate::startup_spawn::Settings::load()?;
+                self.snapshot.er_presets = library::presets::Presets::load().unwrap_or_default();
                 self.events = events::Events::new(game);
                 if let Some(events) = &self.events {
                     self.snapshot.events = events.history();
@@ -591,6 +611,23 @@ impl State {
             Request::StartupSpawn(game, change) => {
                 return self.startup_spawn(game, change);
             }
+            Request::ErPreset(library::presets::Command::Edit(edit)) => {
+                let (presets, message) = library::presets::update(edit)?;
+                self.snapshot.er_presets = presets;
+                self.er_presets_modified = library::presets::Presets::modified();
+                return Ok(message);
+            }
+            Request::ErPreset(library::presets::Command::Run(kind, name)) => {
+                ensure!(
+                    self.snapshot.connection.is_some() && self.game == Game::EldenRing,
+                    "Attach to Elden Ring first"
+                );
+                self.ensure_ready()?;
+                let presets = library::presets::Presets::load()?;
+                let message = presets.run(kind, &name)?;
+                self.snapshot.er_presets = presets;
+                return Ok(message);
+            }
             Request::Ds1Practice(action) => {
                 ensure!(
                     self.game == Game::DarkSouls1,
@@ -670,6 +707,14 @@ impl State {
     /// Pick up startup spawn changes made outside this worker (the CLI or
     /// another window), so the checkbox never shows a stale state.
     fn reload_startup_spawn(&mut self) {
+        let modified = library::presets::Presets::modified();
+        if modified != self.er_presets_modified {
+            self.er_presets_modified = modified;
+            match library::presets::Presets::load() {
+                Ok(presets) => self.snapshot.er_presets = presets,
+                Err(error) => self.snapshot.notify(format!("{error:#}"), true),
+            }
+        }
         let modified = crate::startup_spawn::Settings::modified();
         if modified == self.startup_spawn_modified {
             return;

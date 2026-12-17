@@ -13,6 +13,7 @@ pub(super) enum Selection {
     Affinity,
     Tool(usize),
     Covenant,
+    Preset(veyveytool_core::library::presets::Kind),
 }
 pub(super) struct SelectEntry {
     state: Entity<SelectState<SearchableVec<String>>>,
@@ -212,6 +213,11 @@ impl Desktop {
                             if let Some(index) = index {
                                 this.tools
                                     .insert(format!("{:?}-{group}", context.game), index);
+                            }
+                        }
+                        Selection::Preset(kind) => {
+                            if let Some(name) = value.clone() {
+                                this.er_preset.insert(kind, name.to_string());
                             }
                         }
                         Selection::Covenant => {

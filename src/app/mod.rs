@@ -88,6 +88,7 @@ impl AssetSource for Assets {
                 "search" => include_bytes!("../../assets/icons/search.svg"),
                 "refresh" => include_bytes!("../../assets/icons/refresh.svg"),
                 "open" => include_bytes!("../../assets/icons/open.svg"),
+                "more" => include_bytes!("../../assets/icons/more.svg"),
                 "person" => include_bytes!("../../assets/icons/person.svg"),
                 "target" => include_bytes!("../../assets/icons/target.svg"),
                 "travel" => include_bytes!("../../assets/icons/travel.svg"),
@@ -178,6 +179,8 @@ enum Action {
     Log(veyveytool_core::events::Action),
     Ds1Practice(veyveytool_core::ds1_practice::Action),
     StartupSpawn(Game, veyveytool_core::startup_spawn::Change),
+    /// Elden Ring loadouts and grace presets.
+    Preset(panes::presets::PresetAction),
     ConfirmHotkey(bool),
     CancelHotkey,
     EditAct(String, u32),
@@ -258,6 +261,7 @@ enum Field {
     Hotkey,
     ActName,
     PresetName,
+    ErPresetName(veyveytool_core::library::presets::Kind),
     WorkspaceName(u64),
     HotkeyValue(usize),
     ScopeName,
@@ -525,6 +529,12 @@ pub(super) struct Desktop {
     /// window shows no content, so nothing can be edited before it loads.
     stores_loaded: bool,
     preset_name: Option<String>,
+    /// The Elden Ring loadout / grace preset shown in each preset pane.
+    er_preset: HashMap<veyveytool_core::library::presets::Kind, String>,
+    /// A new preset's name while it is typed.
+    er_preset_draft: Option<(veyveytool_core::library::presets::Kind, String)>,
+    /// The preset waiting for a second click to delete it.
+    er_preset_delete: Option<(veyveytool_core::library::presets::Kind, String)>,
     hotkeys: veyveytool_core::desktop_hotkeys::Hotkeys,
     desktop_kind: veyveytool_core::desktop_hotkeys::Desktop,
     hotkey_seen: Option<u64>,
@@ -940,6 +950,9 @@ impl Desktop {
             load_failed: Default::default(),
             stores_loaded: false,
             preset_name: None,
+            er_preset: HashMap::new(),
+            er_preset_draft: None,
+            er_preset_delete: None,
             hotkeys: Default::default(),
             desktop_kind: veyveytool_core::desktop_hotkeys::Desktop::detect(),
             hotkey_seen: None,

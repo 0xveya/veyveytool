@@ -3,6 +3,7 @@ mod content;
 mod drag;
 mod layout;
 mod notes;
+pub(super) mod presets;
 mod windows;
 
 use super::*;
@@ -267,6 +268,7 @@ impl Desktop {
             Pane::Camera(kind) => self.camera_pane(context, kind, window, cx),
             Pane::Browser(BrowserPane::List) => self.browser_list(context, window, cx),
             Pane::Browser(BrowserPane::Detail) => self.browser_detail(context, window, cx),
+            Pane::Browser(BrowserPane::Presets) => self.presets_view(context, window, cx),
             Pane::Control(ControlPane::Target(panel)) => {
                 self.target_view(context, panel, window, cx)
             }

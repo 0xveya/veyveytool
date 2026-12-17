@@ -624,6 +624,12 @@ Practice supports Dark Souls Remastered, Dark Souls II, Dark Souls III, and Elde
 Bloodborne support via shadPS4 is incomplete. The native workspace includes the gameplay sections, attach
 options where supported, and process diagnostics.
 
+In Elden Ring, the **Presets** pane under Items keeps named loadouts (items
+with their upgrade, Ash of War and affinity, spawned together) and the one
+under Travel keeps grace presets (unlocked together). Both read and write
+TarnishedTool's JSON, so its exported `CustomLoadouts.json` and grace preset
+files import as they are.
+
 ## App icon
 
 The app ships a temporary icon. Change it in Settings → Appearance → **Change
