@@ -1009,12 +1009,20 @@ fn keymap_presets_fly_with_numpad_or_wasd() {
     let mut tool = CameraTool::default();
     tool.config.bindings = Bindings::preset(Keymap::Wasd);
     let mut b = MockBackend::default();
-    press(&mut tool, &mut b, Insert, PLAIN);
+    press(&mut tool, &mut b, F(6), PLAIN);
     assert!(b.enabled);
-    let start = tool.controller.pose().position;
-    b.input = keys(Char('W'), PLAIN);
-    for _ in 0..5 {
-        tool.tick(&mut b, 0.1).unwrap();
-    }
-    assert!(tool.controller.pose().position.distance(start) > 0.01);
+    let fly = |tool: &mut CameraTool, b: &mut MockBackend| {
+        let start = tool.controller.pose().position;
+        b.input = keys(Char('W'), PLAIN);
+        for _ in 0..5 {
+            tool.tick(b, 0.1).unwrap();
+        }
+        b.input = Input::default();
+        tool.tick(b, 0.1).unwrap();
+        tool.controller.pose().position.distance(start)
+    };
+    assert!(fly(&mut tool, &mut b) > 0.01);
+    // Once the game gets the keyboard back, W walks the player instead.
+    press(&mut tool, &mut b, Char('I'), PLAIN);
+    assert!(fly(&mut tool, &mut b) < 0.0001);
 }

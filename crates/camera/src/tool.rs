@@ -134,6 +134,20 @@ impl CameraTool {
         let input = b.input()?;
         let device = self.config.settings.device;
         let mut actions = self.config.bindings.actions(&input, &self.previous, device);
+        // While the game gets the keyboard, letters walk the player, so they
+        // must not fly the camera too.
+        if self.enabled
+            && !matches!(self.blocked, Some(Device::KeyboardMouse | Device::Both))
+            && input.keys.iter().any(|k| matches!(k, Key::Char(_)))
+        {
+            let mut no_letters = input.clone();
+            no_letters.keys.retain(|k| !matches!(k, Key::Char(_)));
+            let flying = self
+                .config
+                .bindings
+                .actions(&no_letters, &self.previous, device);
+            actions.retain(|a| !a.continuous_camera() || flying.contains(a));
+        }
         self.previous = input;
         if actions.contains(&ToggleCamera) {
             self.set_enabled(b, !self.enabled)?;

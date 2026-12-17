@@ -17,9 +17,10 @@ since your build.
   Torrent), set FP and stamina, heal, RFBS, apply or remove a special effect;
   enemy speed, no attack, no move, targeting view and play animation; and
   all-enemy no death, no damage, no hit, no attack, no move and disable AI.
-- Camera bindings have a **WASD** layout for keyboards without a numpad: fly
-  with WASD, Q/E for down and up, R/F to zoom and Z/C to tilt. Switch between
-  Numpad and WASD at the top of the bindings list.
+- Camera bindings have a **WASD** layout for compact keyboards: F6 turns the
+  camera on, WASD flies, Q/E go down and up, R/F zoom, Z/C tilt, H hides the
+  HUD and L locks. It needs no numpad, Insert, Home or page keys. Switch
+  between Numpad and WASD at the top of the bindings list.
 
 ### Changed
 - Practice commands and the in-game overlay now run without a separate UDP helper. Bloodborne support remains incomplete.

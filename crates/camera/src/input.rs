@@ -176,7 +176,7 @@ pub enum Action {
 }
 
 impl Action {
-    fn continuous_camera(self) -> bool {
+    pub(crate) fn continuous_camera(self) -> bool {
         use Action::*;
         matches!(
             self,
@@ -346,15 +346,42 @@ impl Bindings {
                 (TogglePause, key(Char('P'))),
             ],
         };
-        let mut bindings = vec![(ToggleCamera, key(Insert)), (ToggleLock, key(Home))];
+        // Compact keyboards often lack Insert, Home and the page keys.
+        let toggles = match keymap {
+            Keymap::Numpad => [
+                (ToggleCamera, key(Insert)),
+                (ToggleLock, key(Home)),
+                (ToggleHud, key(Delete)),
+                (SkipFrames, key(PageDown)),
+                (FirstNode, ctrl(Home)),
+                (LastNode, ctrl(End)),
+                (NextNode, ctrl(PageDown)),
+                (PreviousNode, ctrl(PageUp)),
+                (ToggleSpeed, alt(End)),
+                (DecreaseSpeed, alt(PageDown)),
+                (IncreaseSpeed, alt(PageUp)),
+            ],
+            Keymap::Wasd => [
+                (ToggleCamera, key(F(6))),
+                (ToggleLock, key(Char('L'))),
+                (ToggleHud, key(Char('H'))),
+                (SkipFrames, key(Char('N'))),
+                (FirstNode, ctrl(Char('1'))),
+                (PreviousNode, ctrl(Char('2'))),
+                (NextNode, ctrl(Char('3'))),
+                (LastNode, ctrl(Char('4'))),
+                (DecreaseSpeed, alt(Char('1'))),
+                (IncreaseSpeed, alt(Char('2'))),
+                (ToggleSpeed, alt(Char('3'))),
+            ],
+        };
+        let mut bindings = Vec::from(toggles);
         bindings.extend(flying);
         bindings.extend([
             (TurnUp, key(Up)),
             (TurnDown, key(Down)),
             (TurnLeft, key(Left)),
             (TurnRight, key(Right)),
-            (ToggleHud, key(Delete)),
-            (SkipFrames, key(PageDown)),
             (PlayPause, key(F(7))),
             (Stop, key(F(8))),
             (AddPath, key(F(4))),
@@ -364,13 +391,6 @@ impl Bindings {
             (InsertBefore, alt(F(10))),
             (InsertAfter, shift(F(10))),
             (DeleteNode, ctrl(F(9))),
-            (FirstNode, ctrl(Home)),
-            (LastNode, ctrl(End)),
-            (NextNode, ctrl(PageDown)),
-            (PreviousNode, ctrl(PageUp)),
-            (ToggleSpeed, alt(End)),
-            (DecreaseSpeed, alt(PageDown)),
-            (IncreaseSpeed, alt(PageUp)),
             (Earlier, alt(Left)),
             (Later, alt(Right)),
             (Save(Slot::One), ctrl(F(1))),
