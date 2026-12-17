@@ -259,6 +259,23 @@ impl Desktop {
             Action::Detach => self.request(Request::Detach),
             #[cfg(feature = "inspector")]
             Action::Inspector(action) => self.inspector_action(action, window, cx),
+            Action::RemoveEffect(context, id) => {
+                let index = veyveytool_core::catalog::controls(context.game, context.section)
+                    .iter()
+                    .position(|command| command.key() == Some("remove-effect"));
+                match index {
+                    Some(index) if self.snapshot.game == Some(context.game) => {
+                        self.request(Request::Control {
+                            section: context.section,
+                            index,
+                            input: id.to_string(),
+                            clear: false,
+                        });
+                    }
+                    Some(_) => self.status = "Attach to this game first".into(),
+                    None => self.status = "This game can't remove effects".into(),
+                }
+            }
             Action::Control(context, index, clear) => {
                 let input = self
                     .workspace

@@ -36,6 +36,31 @@ pub struct Effect {
     pub time_left: Option<f32>,
 }
 
+/// A character's special effects, newest first as the game keeps them.
+pub fn elden_ring_effects(
+    chr: &mut veyveytool_games::eldenring::chr_ins::ChrIns,
+) -> anyhow::Result<Vec<Effect>> {
+    Ok(chr
+        .active_effects()?
+        .into_iter()
+        .map(|e| Effect {
+            id: e.id,
+            time_left: (e.duration > 0. && e.time_left >= 0.).then_some(e.time_left),
+        })
+        .collect())
+}
+
+/// The player's active effects, for the Elden Ring effect browser.
+pub fn player_effects(game: Game) -> Vec<Effect> {
+    match game {
+        Game::EldenRing => veyveytool_games::eldenring::player::player()
+            .map_err(anyhow::Error::from)
+            .and_then(|mut player| elden_ring_effects(&mut player))
+            .unwrap_or_default(),
+        _ => Vec::new(),
+    }
+}
+
 #[derive(Clone)]
 pub struct Gauge {
     pub current: f32,
@@ -163,19 +188,7 @@ pub fn read(game: Game) -> Option<Target> {
             let distance = eldenring::player::player()
                 .ok()
                 .and_then(|mut player| target.get_distance(&mut player).ok());
-            let effects = target
-                .active_effects()
-                .map(|effects| {
-                    effects
-                        .into_iter()
-                        .map(|e| Effect {
-                            id: e.id,
-                            time_left: (e.duration > 0. && e.time_left >= 0.)
-                                .then_some(e.time_left),
-                        })
-                        .collect()
-                })
-                .unwrap_or_default();
+            let effects = elden_ring_effects(&mut target).unwrap_or_default();
             let mut info = Target {
                 name: target.name_from_chr_id().into(),
                 model: target.chr_id().ok().and_then(|id| id.try_into().ok()),

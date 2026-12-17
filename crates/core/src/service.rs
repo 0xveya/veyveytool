@@ -24,6 +24,8 @@ pub struct Snapshot {
     pub notification: Option<Notification>,
     pub values: Vec<(Section, Vec<Option<String>>)>,
     pub target: Option<target::Target>,
+    /// The player's active special effects (Elden Ring).
+    pub player_effects: Vec<target::Effect>,
     pub ds1_settings: crate::ds1_practice::Settings,
     /// Every game's startup spawn, as saved on disk.
     pub startup_spawn: crate::startup_spawn::Settings,
@@ -470,6 +472,7 @@ impl State {
                 self.snapshot.ds1_ready = false;
                 self.snapshot.pid = None;
                 self.snapshot.target = None;
+                self.snapshot.player_effects.clear();
                 self.snapshot.values.clear();
             }
             Request::Control {
@@ -861,6 +864,7 @@ impl State {
             self.snapshot.ds1_soul_level = darksouls1::player::soul_level().ok();
             self.snapshot.ds1_temporal_aa = darksouls1::utility::has_temporal_anti_aliasing().ok();
         }
+        self.snapshot.player_effects = target::player_effects(self.game);
         self.snapshot.target = if self.game != Game::DarkSouls1 || self.ds1.settings.target_polling
         {
             target::read(self.game)
@@ -903,6 +907,7 @@ impl State {
             self.snapshot.ds1_ready = false;
             self.snapshot.pid = None;
             self.snapshot.target = None;
+            self.snapshot.player_effects.clear();
             self.snapshot.values.clear();
             self.snapshot
                 .notify("The game process closed.".into(), true);

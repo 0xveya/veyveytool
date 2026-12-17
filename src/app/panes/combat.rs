@@ -480,4 +480,71 @@ impl Desktop {
             )
             .into_any_element()
     }
+
+    /// The player's active special effects, newest first, each removable.
+    pub(super) fn effects_view(
+        &mut self,
+        context: FeatureContext,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let scroll = self
+            .scrolls
+            .entry(format!("effects-{context:?}"))
+            .or_default()
+            .clone();
+        let attached = self.snapshot.game == Some(context.game);
+        let effects = &self.snapshot.player_effects;
+        let mut view = column().px_3().py_1();
+        if !attached || effects.is_empty() {
+            view = view.child(muted(if attached {
+                "No active effects."
+            } else {
+                "Attach to see your active effects."
+            }));
+        } else {
+            view = view.child(muted(format!("{} active", effects.len())).py_1());
+        }
+        for (i, effect) in effects.iter().enumerate().filter(|_| attached) {
+            view = view.child(
+                row()
+                    .min_h(px(ROW_HEIGHT))
+                    .gap_2()
+                    .border_b_1()
+                    .border_color(rgb(DIVIDER))
+                    .child(label(effect.id.to_string()).w(px(96.)))
+                    .child(
+                        muted(match effect.time_left {
+                            Some(time) => format!("{time:.1} s"),
+                            None => "Lasting".into(),
+                        })
+                        .flex_1(),
+                    )
+                    .child(
+                        self.icon_button(
+                            format!("remove-effect-{i}-{}", effect.id),
+                            "close",
+                            format!("Remove effect {}", effect.id),
+                            Action::RemoveEffect(context, effect.id),
+                            self.pending.is_none(),
+                            cx,
+                        )
+                        .xsmall(),
+                    ),
+            );
+        }
+        div()
+            .relative()
+            .flex_1()
+            .min_h_0()
+            .child(
+                div()
+                    .id(SharedString::from(format!("effects-{context:?}")))
+                    .h_full()
+                    .overflow_y_scroll()
+                    .track_scroll(&scroll)
+                    .child(view),
+            )
+            .vertical_scrollbar(&scroll)
+            .into_any_element()
+    }
 }

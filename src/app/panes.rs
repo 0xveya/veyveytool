@@ -271,6 +271,7 @@ impl Desktop {
                 self.target_view(context, panel, window, cx)
             }
             Pane::Control(ControlPane::Tools) => self.tools_view(context, window, cx),
+            Pane::Control(ControlPane::Effects) => self.effects_view(context, cx),
             Pane::Control(kind) => self.controls_view(context, kind, window, cx),
             Pane::Map(veyveytool_core::workspace::MapPane::Canvas) => div()
                 .flex_1()

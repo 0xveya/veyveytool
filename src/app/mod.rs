@@ -168,6 +168,8 @@ enum Action {
     Attach(u32),
     Detach,
     Control(FeatureContext, usize, bool),
+    /// Remove one of the player's special effects by id.
+    RemoveEffect(FeatureContext, u32),
     Increment(FeatureContext, usize, i32),
     Library(FeatureContext, Library),
     Select(FeatureContext, usize),

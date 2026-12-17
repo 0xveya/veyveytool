@@ -83,6 +83,13 @@ impl Mock {
         snapshot.pid = Some(4242);
         snapshot.player_loaded = true;
         snapshot.ds1_ready = true;
+        snapshot.player_effects = if game == Game::EldenRing {
+            [(3450, None), (110, Some(12.4)), (1680, Some(41.))]
+                .map(|(id, time_left)| Effect { id, time_left })
+                .to_vec()
+        } else {
+            Vec::new()
+        };
         snapshot.logging = self.logging;
         snapshot.events = self.events.clone();
         snapshot.values = Section::ALL

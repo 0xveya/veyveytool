@@ -48,6 +48,8 @@ pub enum ControlPane {
     Stats,
     Tools,
     Target(TargetPanel),
+    /// The player's active special effects.
+    Effects,
 }
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize, Serialize)]
 pub enum BrowserPane {
@@ -94,6 +96,7 @@ impl Pane {
             Self::Control(ControlPane::Actions) => "Actions and values",
             Self::Control(ControlPane::Stats) => "Stats",
             Self::Control(ControlPane::Tools) => "Menus and shops",
+            Self::Control(ControlPane::Effects) => "Active effects",
             Self::Control(ControlPane::Target(TargetPanel::Overview)) => "Target health",
             Self::Control(ControlPane::Target(TargetPanel::Poise)) => "Poise tracker",
             Self::Control(ControlPane::Target(TargetPanel::Activity)) => "Target activity",
@@ -303,6 +306,9 @@ impl Feature {
         }
         if self.context.section == Section::Utility && self.context.game != Game::Bloodborne {
             panes.push(Pane::Control(Tools));
+        }
+        if self.context.section == Section::Player && self.context.game == Game::EldenRing {
+            panes.push(Pane::Control(Effects));
         }
         if panes.is_empty() {
             panes.push(Pane::Control(Actions));

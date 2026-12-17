@@ -4,6 +4,12 @@ What changed, newest first. veyveytool uses [ZeroVer](https://0ver.org):
 versions stay `0.MINOR.PATCH`. Settings → Updates lists the individual commits
 since your build.
 
+## 0.4.7 — 2026-12-17
+
+### Added
+- Elden Ring: an **Active effects** pane on the Player tab lists your current
+  special effects with the time each has left, and removes one with a click.
+
 ## 0.4.6 — 2026-12-17
 
 ### Changed
