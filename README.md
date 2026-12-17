@@ -226,24 +226,27 @@ in-viewport controls reference.
 The **Camera** tab (Practice → **Camera**, `Alt+Shift+C`) provides a free
 camera, shot library and keyframe path editor driven on a dedicated worker
 thread. It works in Elden Ring, Dark Souls Remastered, Dark Souls II: Scholar of
-the First Sin and Dark Souls III, with every control in each game:
+the First Sin and Dark Souls III:
 
-| Game | Hide HUD | Pause / step | Game speed | Time of day | Hide player | In-game markers |
+| Game | Hide HUD | Freeze / step | Game speed | Time of day | Hide player | In-game markers |
 |---|---|---|---|---|---|---|
 | Elden Ring | ✓ | ✓ | ✓ | ✓ | ✓³ | ✓ |
 | Dark Souls Remastered | ✓ | ✓¹ | ✓ | ✓² | ✓ | ✓ |
 | Dark Souls II: SotFS | ✓ | ✓¹ | ✓ | ✓² | ✓ | ✓ |
 | Dark Souls III | ✓ | ✓¹ | ✓ | ✓² | ✓ | ✓ |
 
-¹ Pause sets the game speed to zero; the Dark Souls games have no engine pause.
+¹ Freeze sets the game speed to zero (the Dark Souls games have no engine
+pause); the free camera keeps moving while the world stands still.
 ² **Simulated lighting:** these games have no world clock or sun to move.
 Dark Souls Remastered grades the picture for the chosen hour with the game's
 own color filter; Dark Souls II and III tint the screen through the overlay.
 The game's time is untouched.
-³ Enemies can't see or hear you (Hidden and Silent); the character model stays
-visible. Dark Souls III 1.12 and older work the same way.
+³ Stealth only: enemies can't see or hear you (Hidden and Silent), but the
+character model stays visible. Dark Souls III 1.12 and older work the same way;
+Dark Souls Remastered, Dark Souls II and Dark Souls III 1.13+ fade the model
+out.
 
-- **Controls:** toggle free camera, pause or step frames, toggle HUD and player
+- **Controls:** toggle free camera, freeze or step frames, toggle HUD and player
   invisibility, adjust game speed, override sun lighting and set the in-game
   clock, and adjust vertical FoV.
 - **Quick slots and saved spots:** three quick camera slots plus named camera

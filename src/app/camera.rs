@@ -536,11 +536,12 @@ impl Desktop {
         if caps.pause {
             toggles = toggles
                 .child(
-                    self.button("photo-pause", "Pause", command(C::Pause), true, cx)
+                    self.button("photo-pause", "Freeze", command(C::Pause), true, cx)
                         .small()
                         .icon(icon("pause"))
                         .selected(c.paused)
-                        .tooltip("Freeze the game world"),
+                        .when(c.paused, |b| b.primary())
+                        .tooltip("Stop the game world; the free camera keeps moving"),
                 )
                 .child(
                     self.icon_button(
@@ -558,7 +559,8 @@ impl Desktop {
             toggles = toggles.child(
                 self.button("photo-hud", "Hide HUD", command(C::Hud), true, cx)
                     .small()
-                    .selected(!c.hud),
+                    .selected(!c.hud)
+                    .when(!c.hud, |b| b.primary()),
             );
         }
         if caps.invisibility {
@@ -572,6 +574,7 @@ impl Desktop {
                 )
                 .small()
                 .selected(c.invisible)
+                .when(c.invisible, |b| b.primary())
                 .tooltip(if c.hides_model {
                     "Hide your character's model"
                 } else {
@@ -668,9 +671,9 @@ impl Desktop {
         }
         let overriding = c.sun.is_some();
         if simulated {
-            // No sun or clock to change: tint the game through the overlay.
+            // No sun or clock to change: grade or tint the picture instead.
             return body.child(
-                section("Simulated lighting")
+                section("Time of day")
                     .child(self.photo_slider(Track::Sun, hour, window, cx))
                     .child(
                         row().gap_2().child(time_presets.flex_1()).child(
@@ -684,7 +687,7 @@ impl Desktop {
                             .small()
                             .ghost()
                             .selected(!overriding)
-                            .tooltip("This game has no time of day; the overlay tints the screen instead"),
+                            .tooltip("Give the area its own light back"),
                         ),
                     ),
             );

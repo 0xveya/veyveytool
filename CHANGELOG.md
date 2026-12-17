@@ -10,6 +10,11 @@ since your build.
 - Dark Souls Remastered: the camera's time of day grades the picture with the
   game's own color filter (moonlit night, warm dusk) instead of a hazy tint,
   and gives the area's look back when you turn it off.
+- Camera: Pause is now called Freeze, and Freeze, Hide HUD and Hide player
+  light up while they're on. In Dark Souls Remastered the free camera keeps
+  flying while the world is frozen.
+- README: says plainly that Elden Ring's Hide player is stealth only; the
+  model stays visible there.
 
 ### Fixed
 - Dark Souls Remastered: warps to a saved spot wait for the game instead of
