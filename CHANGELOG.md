@@ -4,7 +4,7 @@ What changed, newest first. veyveytool uses [ZeroVer](https://0ver.org):
 versions stay `0.MINOR.PATCH`. Settings → Updates lists the individual commits
 since your build.
 
-## 0.4.0 — 2026-12-16
+## 0.4.0 — 2026-12-17
 
 ### Added
 - Every Camera control now works in Dark Souls Remastered, Dark Souls II and
