@@ -32,6 +32,8 @@ since your build.
   including Dark Souls II's automatic HUD mode.
 
 ### Fixed
+- The in-game overlay loads even when the camera starts on a title or
+  loading screen, and draws once the game camera exists.
 - Raising a stat by one when its value could not be read no longer sets it
   to 1.
 - After turning the free camera off, its in-game key turns it back on again.

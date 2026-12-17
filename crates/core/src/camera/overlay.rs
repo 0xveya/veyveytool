@@ -23,6 +23,7 @@ fn remote_camera(game: Game) -> Result<RemoteCamera> {
     let api = veyveytool_games::camera::for_game(game)
         .ok_or_else(|| anyhow::anyhow!("No overlay camera for this game"))?;
     let remote = &api.remote;
+    anyhow::ensure!(remote.offsets.len() <= 4, "Camera chain too long");
     let mut offsets = [0; 4];
     offsets[..remote.offsets.len()].copy_from_slice(remote.offsets);
     Ok(RemoteCamera {
@@ -309,22 +310,22 @@ impl GameOverlay {
         if !due {
             return;
         }
-        let camera = match remote_camera(self.game) {
-            Ok(camera) => camera,
-            Err(error) => {
-                self.status = format!("{error:#}");
-                return;
-            }
-        };
-        let Some(overlay) = self.poll() else {
+        // Connect first: on title and loading screens the camera can't be
+        // resolved yet, and that must not keep the overlay from loading.
+        if self.poll().is_none() {
+            return;
+        }
+        let camera = visible.then(|| remote_camera(self.game).ok()).flatten();
+        let Link::Ready(overlay) = &mut self.link else {
             return;
         };
-        let result = if visible {
-            overlay.publish(&frame(markers, tint, camera))
-        } else {
-            overlay.clear()
+        let result = match camera {
+            Some(camera) => overlay.publish(&frame(markers, tint, camera)),
+            None => overlay.clear(),
         };
         match result {
+            // Without a camera nothing was drawn; try again on the next tick.
+            Ok(()) if visible && camera.is_none() => self.published = Some(now),
             Ok(()) => {
                 markers.clone_into(&mut self.drawn);
                 self.tint = tint;
