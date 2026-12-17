@@ -685,10 +685,9 @@ impl State {
     }
 
     fn ensure_ready(&self) -> Result<()> {
-        ensure!(
-            self.game != Game::DarkSouls1 || darksouls1::state::snapshot()?.ready,
-            "Wait for the game to finish loading"
-        );
+        if self.game == Game::DarkSouls1 {
+            darksouls1::state::snapshot()?.ensure_ready()?;
+        }
         Ok(())
     }
 

@@ -39,7 +39,9 @@ impl Desktop {
         }
         let attached = self.snapshot.connection.is_some();
         let (status, status_color) = if attached {
-            if context.game == Game::DarkSouls1 && !self.snapshot.ds1_ready {
+            if context.game == Game::DarkSouls1 && !self.snapshot.player_loaded {
+                ("No character", 0xe0b25c)
+            } else if context.game == Game::DarkSouls1 && !self.snapshot.ds1_ready {
                 ("Loading", 0xe0b25c)
             } else {
                 ("Attached", 0x5cc98a)

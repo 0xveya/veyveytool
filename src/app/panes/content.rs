@@ -547,6 +547,8 @@ impl Desktop {
             Some("Working… wait for the current action to finish.")
         } else if self.snapshot.connection.is_none() || self.snapshot.game != Some(context.game) {
             Some("Attach to this game to use its actions.")
+        } else if context.game == Game::DarkSouls1 && !self.snapshot.player_loaded {
+            Some("Load a character first.")
         } else if context.game == Game::DarkSouls1 && !self.snapshot.ds1_ready {
             Some("Wait for the game to finish loading.")
         } else {

@@ -23,6 +23,9 @@ since your build.
 - Free camera: looking straight down stops at the floor instead of flipping
   the picture upside down and reversing the controls, and turning slows down
   as you zoom in so a narrow field of view stays steerable.
+- Dark Souls Remastered: on the title screen, warps and practice actions say
+  "Load a character first" instead of asking you to wait for loading, and the
+  connection status reads "No character".
 
 ## 0.4.3 — 2026-12-17
 

@@ -16,6 +16,16 @@ pub struct Snapshot {
     pub in_game_time_ms: i64,
 }
 
+impl Snapshot {
+    /// Practice actions need a character in the world with the screen
+    /// faded in; say which of the two is missing.
+    pub fn ensure_ready(&self) -> anyhow::Result<()> {
+        anyhow::ensure!(self.loaded, "Load a character first");
+        anyhow::ensure!(self.ready, "Wait for the game to finish loading");
+        Ok(())
+    }
+}
+
 pub fn snapshot() -> SysResult<Snapshot> {
     mem::ensure_game()?;
     let game = mem::non_null(sys::read_pointer(Offset::GameDataMan.get()?))?;

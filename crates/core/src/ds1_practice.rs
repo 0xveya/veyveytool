@@ -406,10 +406,7 @@ impl Runtime {
                 | Action::AdjustTargetSpeed(_)
                 | Action::TargetHp(_)
         ) {
-            anyhow::ensure!(
-                ds1::state::snapshot()?.ready,
-                "Wait for the game to finish loading"
-            );
+            ds1::state::snapshot()?.ensure_ready()?;
         }
         match action {
             Action::NameAct {
@@ -556,8 +553,9 @@ impl Runtime {
                 .set(desired && snapshot.ready && self.pending_transition.is_none())?;
             return Ok(());
         }
+        ds1::state::snapshot()?.ensure_ready()?;
         anyhow::ensure!(
-            ds1::state::snapshot()?.ready && self.pending_transition.is_none(),
+            self.pending_transition.is_none(),
             "Wait for the game to finish loading"
         );
         let save_slot = match key {
