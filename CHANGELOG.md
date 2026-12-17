@@ -4,6 +4,13 @@ What changed, newest first. veyveytool uses [ZeroVer](https://0ver.org):
 versions stay `0.MINOR.PATCH`. Settings → Updates lists the individual commits
 since your build.
 
+## 0.4.4 — 2026-12-17
+
+### Fixed
+- Dark Souls Remastered: warps to a saved spot wait for the game instead of
+  giving up after 20 seconds and leaving you at the bonfire, and warping
+  without a loaded character says so.
+
 ## 0.4.3 — 2026-12-17
 
 ### Added

@@ -104,10 +104,17 @@ pub fn restore_position(slot: usize) -> anyhow::Result<()> {
     warp_with_coords(bonfire, position.coords, position.angle)
 }
 
-pub fn warp(bonfire: u32) -> anyhow::Result<()> {
+/// Warps need a loaded character; say so instead of a null pointer.
+fn ensure_character() -> anyhow::Result<()> {
     mem::ensure_game()?;
+    player::pointer()
+        .map(drop)
+        .map_err(|_| anyhow::anyhow!("Load a character before warping"))
+}
+
+pub fn warp(bonfire: u32) -> anyhow::Result<()> {
     use veyveytool_game::command::ToggleCommand;
-    player::pointer()?;
+    ensure_character()?;
     if crate::noclip::NoClip.is()? {
         crate::noclip::NoClip.set(false)?;
     }
@@ -146,7 +153,7 @@ unit_command!(UnlockBonfireWarps {
 /// Warps to a bonfire and overrides its spawn coordinates during the loading transition.
 pub fn warp_with_coords(bonfire: u32, coords: [f32; 3], angle: f32) -> anyhow::Result<()> {
     use veyveytool_game::command::ToggleCommand;
-    mem::ensure_game()?;
+    ensure_character()?;
     anyhow::ensure!(
         coords.iter().all(|value| value.is_finite()) && angle.is_finite(),
         "position must be finite"
@@ -155,7 +162,6 @@ pub fn warp_with_coords(bonfire: u32, coords: [f32; 3], angle: f32) -> anyhow::R
         crate::noclip::NoClip.set(false)?;
     }
     wait_for_load(true)?;
-    player::pointer()?;
     crate::repeat_act::disable()?;
     mem::with_cave(|cave| {
         sys::write(cave + 0x2000u64, 0u64)?;
@@ -193,7 +199,7 @@ pub fn warp_with_coords(bonfire: u32, coords: [f32; 3], angle: f32) -> anyhow::R
             let event = mem::non_null(sys::read_pointer(Offset::EventMan.get()?))?;
             mem::call_with(cave, Offset::Warp.get()?, &[Arg::Ptr(event), Arg::U32(1)])?;
             wait_for_load(false)?;
-            wait_for_load(true)
+            wait_for_arrival(coords)
         })();
         for (hook, code, data, field) in hooks.iter().rev() {
             let (original, _) = warp_hook(*code, hook.get()?, *data, *field)?;
@@ -225,20 +231,52 @@ fn warp_hook(
     Ok((original, bytes))
 }
 
+/// How long a warp may take to start and to finish loading. A hidden or
+/// minimized game runs slowly, so this is generous.
+const LOAD_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(60);
+
+/// Waits until the game is loaded (and done fading in) or unloaded.
 fn wait_for_load(loaded: bool) -> anyhow::Result<()> {
+    wait_for(loaded, None)
+}
+
+/// Waits until the game is loaded and the player stands at `coords`, or the
+/// fade-in is over. A hidden game draws so few frames that its fade can take
+/// longer than the load; arriving is what the warp hooks wait for.
+fn wait_for_arrival(coords: [f32; 3]) -> anyhow::Result<()> {
+    wait_for(true, Some(coords))
+}
+
+fn wait_for(loaded: bool, coords: Option<[f32; 3]>) -> anyhow::Result<()> {
+    let arrived = |target: [f32; 3]| {
+        position().is_ok_and(|p| {
+            let d: f32 = p
+                .coords
+                .iter()
+                .zip(target)
+                .map(|(a, b)| (a - b) * (a - b))
+                .sum();
+            d < 4.
+        })
+    };
     let start = std::time::Instant::now();
-    while start.elapsed() < std::time::Duration::from_secs(20) {
+    while start.elapsed() < LOAD_TIMEOUT {
         let menu = crate::utility::menu()?;
         let is_loaded = sys::read::<u32>(menu + 0x258u64)? != 0;
         let is_fading = sys::read::<u32>(menu + 0xb8u64)? != 0;
-        if is_loaded == loaded && (!loaded || !is_fading) {
+        let settled = !is_fading || coords.is_some_and(arrived);
+        if is_loaded == loaded && (!loaded || settled) {
             return Ok(());
         }
         std::thread::sleep(std::time::Duration::from_millis(5));
     }
+    let seconds = LOAD_TIMEOUT.as_secs();
+    if loaded {
+        anyhow::bail!("Dark Souls Remastered was still loading after {seconds} s")
+    }
     anyhow::bail!(
-        "timed out waiting for DSR to {}",
-        if loaded { "load" } else { "unload" }
+        "Dark Souls Remastered didn't start the warp within {seconds} s. Keep the game \
+         window visible while warping; it may still warp to the bonfire."
     )
 }
 
