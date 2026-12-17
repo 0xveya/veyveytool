@@ -124,6 +124,18 @@ pub fn player() -> Result<([f32; 3], f32)> {
     Ok((read::<[f32; 3]>(at + POSITION)?, read::<f32>(at + ANGLE)?))
 }
 
+/// Put the player at `position`, in the space of [`player`].
+pub fn move_player(position: [f32; 3]) -> Result<()> {
+    ensure!(position.iter().all(|v| v.is_finite()), "Invalid position");
+    let physics = read_pointer(BasePointer::WorldChrManImp)
+        .read_ptr(0x80)
+        .read_ptr(modules_offset())
+        .read_ptr(PHYSICS)?;
+    ensure!(!physics.is_null(), "player unavailable");
+    write::<[f32; 3]>(u64::from(physics) + POSITION, position)?;
+    Ok(())
+}
+
 /// The player model's opacity, found live on 1.15.2 (0.5 turns the model
 /// translucent, 0 hides it, and the game leaves the value alone). Only
 /// trusted on 1.13 and newer, where `ChrIns` keeps the 1.15.2 layout; older

@@ -581,6 +581,31 @@ impl Desktop {
                     .tooltip("Enemies can't see or hear you"),
             );
         }
+        if caps.move_player {
+            toggles = toggles
+                .child(
+                    self.button(
+                        "photo-player-here",
+                        "Player to camera",
+                        command(C::PlayerToCamera),
+                        true,
+                        cx,
+                    )
+                    .small()
+                    .tooltip("Move your character to where the camera is"),
+                )
+                .child(
+                    self.button(
+                        "photo-player-back",
+                        "Player back",
+                        command(C::PlayerBack),
+                        c.player_moved,
+                        cx,
+                    )
+                    .small()
+                    .tooltip("Return your character to where it stood"),
+                );
+        }
         let mut body = column().gap_3().child(head).child(toggles);
         if v.enabled {
             body = body.child(self.photo_slider(Track::Fov, v.pose.fov.to_degrees(), window, cx));

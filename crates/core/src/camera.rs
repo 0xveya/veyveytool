@@ -32,6 +32,8 @@ pub struct Capabilities {
     pub stealth: bool,
     /// The game can fade the player model out (some versions may not).
     pub hide_model: bool,
+    /// The player can be moved to the camera and back.
+    pub move_player: bool,
 }
 
 impl Capabilities {
@@ -48,6 +50,7 @@ impl Capabilities {
             simulated_lighting: api.clock.is_none(),
             stealth: true,
             hide_model: api.hide_model.is_some(),
+            move_player: api.move_player.is_some(),
         })
     }
 }
@@ -90,6 +93,8 @@ pub struct Controls {
     pub model_hidden: bool,
     /// Hiding the model works on the attached game version.
     pub model_available: bool,
+    /// The player was moved to the camera and can go back.
+    pub player_moved: bool,
     pub speed: f32,
     pub speed_enabled: bool,
     pub sun: Option<f32>,
@@ -103,6 +108,7 @@ impl Default for Controls {
             stealth: false,
             model_hidden: false,
             model_available: false,
+            player_moved: false,
             speed: 1.,
             speed_enabled: false,
             sun: None,
@@ -136,6 +142,10 @@ pub enum Command {
     Hud,
     Stealth,
     HideModel,
+    /// Move the player to where the camera is.
+    PlayerToCamera,
+    /// Put the player back where it stood before [`Command::PlayerToCamera`].
+    PlayerBack,
     Speed(f32),
     ToggleSpeed,
     Fov(f32),
@@ -296,6 +306,15 @@ impl Session {
             }
             Stealth => b.set_effect(Effect::Stealth, !b.controls.stealth)?,
             HideModel => b.set_effect(Effect::HiddenModel, !b.controls.model_hidden)?,
+            PlayerToCamera => {
+                let pose = if self.tool.enabled() {
+                    self.tool.controller.pose()
+                } else {
+                    b.game_pose()?
+                };
+                b.player_to(pose.position)?;
+            }
+            PlayerBack => b.player_back()?,
             ToggleSpeed => {
                 b.toggle_speed()?;
             }
@@ -646,6 +665,15 @@ mod tests {
         s.apply(Stealth)?;
         let view = s.snapshot();
         assert!(!view.controls.stealth && view.controls.model_hidden);
+        // The player goes to the camera and back; DS2 can't move it yet.
+        assert!(s.apply(PlayerBack).is_err());
+        s.apply(PlayerToCamera)?;
+        s.apply(PlayerToCamera)?;
+        assert!(s.snapshot().controls.player_moved);
+        s.apply(PlayerBack)?;
+        assert!(!s.snapshot().controls.player_moved);
+        let mut ds2 = Session::new(Game::DarkSouls2, CameraData::default(), true);
+        assert!(ds2.apply(PlayerToCamera).is_err());
         assert!(
             !Capabilities::of(Game::EldenRing)
                 .unwrap()

@@ -59,6 +59,7 @@ impl Session {
                 "hud": caps.hud, "pause": caps.pause, "speed": caps.speed,
                 "time_of_day": caps.time_of_day, "simulated_lighting": caps.simulated_lighting,
                 "stealth": caps.stealth,
+                "move_player": caps.move_player,
                 "hide_model": caps.hide_model,
             },
             "enabled": view.enabled,
@@ -66,7 +67,7 @@ impl Session {
             "game_camera": live,
             "player": player,
             "controls": {
-                "paused": c.paused, "hud": c.hud, "stealth": c.stealth, "model_hidden": c.model_hidden,
+                "paused": c.paused, "hud": c.hud, "stealth": c.stealth, "model_hidden": c.model_hidden, "player_moved": c.player_moved,
                 "speed": c.speed_enabled.then_some(c.speed), "sun": c.sun, "clock": c.clock,
             },
             "spots": view.spots,
@@ -128,6 +129,8 @@ impl Session {
             "hud" => self.apply(Hud)?,
             "stealth" => self.apply(Stealth)?,
             "invisible" | "hide-model" => self.apply(HideModel)?,
+            "player-here" | "player-to-camera" => self.apply(PlayerToCamera)?,
+            "player-back" => self.apply(PlayerBack)?,
             "speed" if arg(1) == Some("off") => {
                 if self.backend.controls.speed_enabled {
                     self.apply(ToggleSpeed)?;

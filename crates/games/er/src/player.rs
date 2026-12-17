@@ -415,6 +415,13 @@ pub fn physics_coords() -> SysResult<[f32; 3]> {
     player()?.local_coords()
 }
 
+/// Move the player within its area, in [`physics_coords`] space.
+pub fn set_physics_coords(coords: [f32; 3]) -> anyhow::Result<()> {
+    crate::utils::player_loaded_check()?;
+    anyhow::ensure!(coords.iter().all(|v| v.is_finite()), "Invalid position");
+    Ok(player()?.set_local_coords(coords)?)
+}
+
 pub fn map_angle() -> SysResult<f32> {
     read::<f32>(player()?.base + world_chr_man::player_ins_offsets::current_map_angle())
 }

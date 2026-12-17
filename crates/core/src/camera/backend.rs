@@ -59,6 +59,8 @@ pub(super) struct Backend {
     original_hud: Option<bool>,
     original_stealth: Option<u32>,
     original_model: Option<u32>,
+    /// Where the player stood before the first move to the camera.
+    player_home: Option<[f32; 3]>,
     repause: Option<Instant>,
     aspect: f32,
     #[cfg(feature = "overlay")]
@@ -118,6 +120,7 @@ impl Backend {
             original_hud: None,
             original_stealth: None,
             original_model: None,
+            player_home: None,
             repause: None,
             aspect: 16. / 9.,
             #[cfg(feature = "overlay")]
@@ -189,6 +192,7 @@ impl Backend {
             clock: self.controls.clock,
             sun: self.controls.sun,
             model_available: self.controls.model_available,
+            player_moved: self.player_home.is_some(),
             ..Controls::default()
         };
         result.and(speed).and(flags)
@@ -235,6 +239,41 @@ impl Backend {
         if !self.speed_pause() || !self.controls.paused {
             return self.apply_speed();
         }
+        Ok(())
+    }
+
+    /// Move the player to `position` (camera space), remembering where it
+    /// stood the first time so [`Self::player_back`] can return it.
+    pub fn player_to(&mut self, position: Vec3) -> Result<()> {
+        ensure!(self.caps.move_player, "This game can't move the player yet");
+        let target = mirror(position).to_array();
+        if let Some(api) = self.live()? {
+            let mover = api
+                .move_player
+                .context("This game can't move the player yet")?;
+            let home = match self.player_home {
+                Some(home) => home,
+                None => (api.player)()?.0,
+            };
+            mover(target)?;
+            self.player_home = Some(home);
+        } else {
+            self.player_home.get_or_insert([0.; 3]);
+        }
+        self.controls.player_moved = true;
+        Ok(())
+    }
+
+    pub fn player_back(&mut self) -> Result<()> {
+        let home = self.player_home.context("The player hasn't been moved")?;
+        if let Some(api) = self.live()? {
+            let mover = api
+                .move_player
+                .context("This game can't move the player yet")?;
+            mover(home)?;
+        }
+        self.player_home = None;
+        self.controls.player_moved = false;
         Ok(())
     }
 

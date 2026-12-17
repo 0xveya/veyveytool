@@ -247,6 +247,10 @@ The game's time is untouched.
 **Hide model** fades your character out of the shot. They're separate
 switches, so a shot can use either or both.
 
+**Player to camera** moves your character to where the camera is, and
+**Player back** returns it to where it stood (Dark Souls Remastered, Dark
+Souls III and Elden Ring).
+
 - **Controls:** toggle free camera, freeze or step frames, toggle the HUD,
   stealth and the player model, adjust game speed, override sun lighting and
   set the in-game clock, and adjust vertical FoV.

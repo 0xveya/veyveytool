@@ -62,6 +62,8 @@ pub struct CameraApi {
     pub stealth: Hide,
     /// Fade the player model out, where the game has a way to.
     pub hide_model: Option<Hide>,
+    /// Put the player at a position in [`CameraApi::player`]'s space.
+    pub move_player: Option<fn([f32; 3]) -> Result<()>>,
 }
 
 /// One way of hiding the player. `save` captures what the game had so `load`
@@ -123,6 +125,11 @@ static DARK_SOULS_1: CameraApi = CameraApi {
     free: ds1::camera::set_free_camera,
     restore: ds1::camera::restore,
     player: ds1::camera::player,
+    move_player: Some(|coords| {
+        let mut position = ds1::travel::position()?;
+        position.coords = coords;
+        ds1::travel::set_position(position)
+    }),
     remote: Remote {
         base: ds1::camera::manager_pointer,
         offsets: &[0x10, 0],
@@ -147,6 +154,7 @@ static DARK_SOULS_2: CameraApi = CameraApi {
     free: ds2::camera::set_free_camera,
     restore: ds2::camera::restore,
     player: ds2::camera::player,
+    move_player: None,
     // The active camera is one of four inline slots; the overlay follows the
     // slot that was active when the frame was published.
     remote: Remote {
@@ -176,6 +184,7 @@ static DARK_SOULS_3: CameraApi = CameraApi {
     free: ds3::camera::set_free_camera,
     restore: ds3::camera::restore,
     player: ds3::camera::player,
+    move_player: Some(ds3::camera::move_player),
     remote: Remote {
         base: ds3::camera::manager_pointer,
         offsets: &[0x08, 0],
@@ -204,6 +213,7 @@ static ELDEN_RING: CameraApi = CameraApi {
     free: er::camera::set_free_camera,
     restore: er::camera::restore,
     player: || Ok((er::player::physics_coords()?, er::player::map_angle()?)),
+    move_player: Some(er::player::set_physics_coords),
     remote: Remote {
         base: er::camera::manager_pointer,
         offsets: &[0x08, 0],

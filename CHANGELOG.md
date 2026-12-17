@@ -4,6 +4,13 @@ What changed, newest first. veyveytool uses [ZeroVer](https://0ver.org):
 versions stay `0.MINOR.PATCH`. Settings → Updates lists the individual commits
 since your build.
 
+## 0.4.9 — 2026-12-17
+
+### Added
+- Camera: **Player to camera** moves your character to where the camera is,
+  and **Player back** returns it to where it stood (Dark Souls Remastered,
+  Dark Souls III and Elden Ring).
+
 ## 0.4.8 — 2026-12-17
 
 ### Added
