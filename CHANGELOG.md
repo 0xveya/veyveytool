@@ -4,6 +4,14 @@ What changed, newest first. veyveytool uses [ZeroVer](https://0ver.org):
 versions stay `0.MINOR.PATCH`. Settings → Updates lists the individual commits
 since your build.
 
+## 0.4.6 — 2026-12-17
+
+### Fixed
+- Linux: a game that was slow to respond while veyveytool ran one of its
+  functions (for example Dark Souls Remastered on a hidden workspace) could
+  stay frozen afterwards. veyveytool now waits for it and lets it go, and
+  frees a game it left frozen the next time it runs a function.
+
 ## 0.4.5 — 2026-12-17
 
 ### Fixed

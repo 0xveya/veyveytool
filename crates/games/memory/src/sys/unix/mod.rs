@@ -201,8 +201,6 @@ struct Traced {
 
 impl Traced {
     fn attach(pid: nix::unistd::Pid, deadline: Instant) -> SysResult<Self> {
-        ptrace::seize(pid, ptrace::Options::empty())
-            .map_err(|e| SysError::ptrace(PtraceAction::Attach, e))?;
         let mut traced = Self {
             pid,
             deadline,
@@ -212,6 +210,19 @@ impl Traced {
             stopped: false,
             attached: true,
         };
+        match ptrace::seize(pid, ptrace::Options::empty()) {
+            Ok(()) => {}
+            // An earlier call on this thread lost its attachment (the game
+            // stopped only after cleanup gave up), leaving the game frozen.
+            // Take it back so this call resumes it.
+            Err(nix::errno::Errno::EPERM) if traced_by_this_thread(pid) => {
+                if tracing_stopped(pid) {
+                    traced.stopped = true;
+                    return Ok(traced);
+                }
+            }
+            Err(e) => return Err(SysError::ptrace(PtraceAction::Attach, e)),
+        }
         traced.interrupt()?;
         Ok(traced)
     }
@@ -325,10 +336,55 @@ impl Drop for Traced {
             // the thread even when the operation spent its entire budget.
             self.deadline = Instant::now() + REMOTE_THREAD_TIMEOUT;
             if self.restore_and_detach().is_err() && self.attached {
-                let _ = ptrace::detach(self.pid, self.pending);
+                self.detach_when_stopped();
             }
         }
     }
+}
+
+impl Traced {
+    /// Detach only works on a stopped tracee. A slow game (unfocused, or on
+    /// a hidden workspace) can take longer than the budget to reach the
+    /// interrupt stop; detaching before that fails and the stop would then
+    /// freeze the game for good. Keep waiting for it.
+    fn detach_when_stopped(&mut self) {
+        let until = Instant::now() + STALE_STOP_WAIT;
+        while Instant::now() < until {
+            if ptrace::detach(self.pid, self.pending).is_ok() {
+                self.attached = false;
+                return;
+            }
+            if let Ok(
+                nix::sys::wait::WaitStatus::Stopped(..)
+                | nix::sys::wait::WaitStatus::PtraceEvent(..),
+            ) = waitpid(self.pid, Some(nix::sys::wait::WaitPidFlag::WNOHANG))
+                && let Some(restore) = &self.restore
+                && restore(self.pid).is_ok()
+            {
+                self.restore = None;
+            }
+            thread::sleep(Duration::from_millis(5));
+        }
+    }
+}
+
+/// How long cleanup keeps waiting for a slow game to stop before giving up.
+const STALE_STOP_WAIT: Duration = Duration::from_secs(15);
+
+fn proc_status(pid: nix::unistd::Pid, key: &str) -> Option<String> {
+    std::fs::read_to_string(format!("/proc/{pid}/status"))
+        .ok()?
+        .lines()
+        .find_map(|line| line.strip_prefix(key).map(|v| v.trim().to_owned()))
+}
+
+/// This thread is already the tracer, from an attachment it lost track of.
+fn traced_by_this_thread(pid: nix::unistd::Pid) -> bool {
+    proc_status(pid, "TracerPid:").is_some_and(|tracer| tracer == nix::unistd::gettid().to_string())
+}
+
+fn tracing_stopped(pid: nix::unistd::Pid) -> bool {
+    proc_status(pid, "State:").is_some_and(|state| state.starts_with('t'))
 }
 
 /// True when `ip` is inside the game's own code. Hijacking Wine or a syscall
@@ -629,5 +685,29 @@ mod tests {
         );
         assert!(restored.load(Ordering::SeqCst));
         assert!(status.unwrap().lines().any(|line| line == "TracerPid:	0"));
+    }
+
+    #[test]
+    fn a_lost_attachment_is_taken_back_and_released() {
+        use std::process::Command;
+        let mut child = Command::new("sleep").arg("10").spawn().unwrap();
+        let pid = nix::unistd::Pid::from_raw(child.id() as i32);
+        // What a failed cleanup leaves: seized and stopped, nobody waiting.
+        ptrace::seize(pid, ptrace::Options::empty()).unwrap();
+        ptrace::interrupt(pid).unwrap();
+        let until = Instant::now() + Duration::from_secs(2);
+        while !tracing_stopped(pid) && Instant::now() < until {
+            thread::sleep(Duration::from_millis(1));
+        }
+        assert!(tracing_stopped(pid) && traced_by_this_thread(pid));
+        let result =
+            Traced::attach(pid, Instant::now() + REMOTE_THREAD_TIMEOUT).and_then(Traced::finish);
+        let tracer = proc_status(pid, "TracerPid:");
+        let running = !tracing_stopped(pid);
+        let _ = child.kill();
+        let _ = child.wait();
+        result.unwrap();
+        assert_eq!(tracer.as_deref(), Some("0"));
+        assert!(running);
     }
 }
