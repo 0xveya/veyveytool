@@ -249,8 +249,38 @@ pub struct Input {
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Bindings(pub Vec<(Action, Chord)>);
 
+/// A keyboard layout for the camera. Gamepad bindings are the same in both.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum Keymap {
+    /// Numpad to fly, for full-size keyboards.
+    Numpad,
+    /// WASD to fly, for keyboards without a numpad.
+    Wasd,
+}
+
+impl Keymap {
+    pub const ALL: [Keymap; 2] = [Keymap::Numpad, Keymap::Wasd];
+    pub fn label(self) -> &'static str {
+        match self {
+            Keymap::Numpad => "Numpad",
+            Keymap::Wasd => "WASD",
+        }
+    }
+}
+
 impl Default for Bindings {
     fn default() -> Self {
+        Self::preset(Keymap::Numpad)
+    }
+}
+
+impl Bindings {
+    /// The layout these bindings match exactly, if they are a preset.
+    pub fn keymap(&self) -> Option<Keymap> {
+        Keymap::ALL.into_iter().find(|&k| *self == Self::preset(k))
+    }
+
+    pub fn preset(keymap: Keymap) -> Self {
         use Action::*;
         use Key::*;
         let plain = Modifiers::default();
@@ -276,30 +306,57 @@ impl Default for Bindings {
         };
         let pad = |b| Chord::Pad(b, None);
         let x = |b| Chord::Pad(b, Some(Button::West));
-        Self(vec![
+        // Only letters, digits, F keys, the numpad and navigation keys reach
+        // the camera through the overlay; punctuation does not.
+        let flying = match keymap {
+            Keymap::Numpad => [
+                (ToggleInput, key(NumDecimal)),
+                (DecreaseFov, key(NumSubtract)),
+                (IncreaseFov, key(NumAdd)),
+                (ResetFov, key(NumMultiply)),
+                (MoveLeft, key(Num(4))),
+                (MoveRight, key(Num(6))),
+                (MoveForward, key(Num(8))),
+                (MoveBackward, key(Num(5))),
+                (MoveUp, key(Num(7))),
+                (MoveDown, key(Num(9))),
+                (TiltLeft, key(Num(1))),
+                (TiltRight, key(Num(3))),
+                (ResetTilt, key(Num(2))),
+                (QuarterRollLeft, alt(Num(1))),
+                (QuarterRollRight, alt(Num(3))),
+                (TogglePause, key(Num(0))),
+            ],
+            Keymap::Wasd => [
+                (ToggleInput, key(Char('I'))),
+                (DecreaseFov, key(Char('R'))),
+                (IncreaseFov, key(Char('F'))),
+                (ResetFov, key(Char('V'))),
+                (MoveLeft, key(Char('A'))),
+                (MoveRight, key(Char('D'))),
+                (MoveForward, key(Char('W'))),
+                (MoveBackward, key(Char('S'))),
+                (MoveUp, key(Char('E'))),
+                (MoveDown, key(Char('Q'))),
+                (TiltLeft, key(Char('Z'))),
+                (TiltRight, key(Char('C'))),
+                (ResetTilt, key(Char('X'))),
+                (QuarterRollLeft, alt(Char('Z'))),
+                (QuarterRollRight, alt(Char('C'))),
+                (TogglePause, key(Char('P'))),
+            ],
+        };
+        let mut bindings = vec![
             (ToggleCamera, key(Insert)),
-            (ToggleInput, key(NumDecimal)),
             (ToggleLock, key(Home)),
-            (DecreaseFov, key(NumSubtract)),
-            (IncreaseFov, key(NumAdd)),
-            (ResetFov, key(NumMultiply)),
-            (MoveLeft, key(Num(4))),
-            (MoveRight, key(Num(6))),
-            (MoveForward, key(Num(8))),
-            (MoveBackward, key(Num(5))),
-            (MoveUp, key(Num(7))),
-            (MoveDown, key(Num(9))),
+        ];
+        bindings.extend(flying);
+        bindings.extend([
             (TurnUp, key(Up)),
             (TurnDown, key(Down)),
             (TurnLeft, key(Left)),
             (TurnRight, key(Right)),
-            (TiltLeft, key(Num(1))),
-            (TiltRight, key(Num(3))),
-            (ResetTilt, key(Num(2))),
-            (QuarterRollLeft, alt(Num(1))),
-            (QuarterRollRight, alt(Num(3))),
             (ToggleHud, key(Delete)),
-            (TogglePause, key(Num(0))),
             (SkipFrames, key(PageDown)),
             (PlayPause, key(F(7))),
             (Stop, key(F(8))),
@@ -314,11 +371,11 @@ impl Default for Bindings {
             (LastNode, ctrl(End)),
             (NextNode, ctrl(PageDown)),
             (PreviousNode, ctrl(PageUp)),
-            (ToggleSpeed, alt(Char('\\'))),
-            (DecreaseSpeed, alt(Char('['))),
-            (IncreaseSpeed, alt(Char(']'))),
-            (Earlier, key(Char(','))),
-            (Later, key(Char('.'))),
+            (ToggleSpeed, alt(End)),
+            (DecreaseSpeed, alt(PageDown)),
+            (IncreaseSpeed, alt(PageUp)),
+            (Earlier, alt(Left)),
+            (Later, alt(Right)),
             (Save(Slot::One), ctrl(F(1))),
             (Save(Slot::Two), ctrl(F(2))),
             (Save(Slot::Three), ctrl(F(3))),
@@ -341,7 +398,8 @@ impl Default for Bindings {
             (DecreaseSpeed, x(Button::L1)),
             (IncreaseSpeed, x(Button::R1)),
             (MovePlayer, pad(Button::South)),
-        ])
+        ]);
+        Self(bindings)
     }
 }
 
@@ -375,7 +433,7 @@ impl Bindings {
                         modifiers.ctrl |= input.modifiers.ctrl;
                         modifiers.alt |= input.modifiers.alt;
                     } else if matches!(action, Earlier | Later) {
-                        modifiers.alt |= input.modifiers.alt;
+                        modifiers.shift |= input.modifiers.shift;
                     }
                     modifiers == input.modifiers
                 }

@@ -428,17 +428,19 @@ fn game_actions_work_without_free_camera() {
         time: Some(23.5),
         ..Default::default()
     };
-    b.input.keys = [Num(0), Delete, PageDown, Char('.')].into();
+    b.input.keys = [Num(0), Delete, PageDown].into();
+    tool.tick(&mut b, 0.5).unwrap();
+    assert!(b.paused && !b.hud);
+    assert_eq!(b.skipped, 3);
+    b.input = keys(Right, ALT);
     for _ in 0..2 {
         tool.tick(&mut b, 0.5).unwrap();
     }
-    assert!(b.paused && !b.hud);
-    assert_eq!(b.skipped, 3);
     near(b.time.unwrap(), 0.5);
-    b.input = keys(Char(']'), ALT);
+    b.input = keys(PageUp, ALT);
     tool.tick(&mut b, 0.5).unwrap();
     near(b.speed, 1.5);
-    press(&mut tool, &mut b, Char('\\'), ALT);
+    press(&mut tool, &mut b, End, ALT);
     assert!(b.speed_enabled);
     assert!(!b.enabled);
 }
@@ -979,4 +981,40 @@ fn retime_and_move_keys_by_index() {
         Vec3::new(5., 1., -2.)
     );
     assert!(p.set_pose(2, Pose { fov: 0., ..pose }).is_err());
+}
+
+#[test]
+fn keymap_presets_fly_with_numpad_or_wasd() {
+    for keymap in Keymap::ALL {
+        let bindings = Bindings::preset(keymap);
+        assert_eq!(bindings.keymap(), Some(keymap));
+        // No key chord does two things.
+        let mut chords: Vec<_> = bindings
+            .0
+            .iter()
+            .filter(|(_, c)| matches!(c, Chord::Key(..)))
+            .map(|(_, c)| format!("{c:?}"))
+            .collect();
+        let count = chords.len();
+        chords.sort();
+        chords.dedup();
+        assert_eq!(chords.len(), count, "{keymap:?} binds a key twice");
+        // Punctuation never reaches the camera through the overlay.
+        assert!(bindings.0.iter().all(|(_, c)| !matches!(
+            c,
+            Chord::Key(Char(ch), _) if !ch.is_ascii_uppercase() && !ch.is_ascii_digit()
+        )));
+    }
+    assert_eq!(Bindings::default().keymap(), Some(Keymap::Numpad));
+    let mut tool = CameraTool::default();
+    tool.config.bindings = Bindings::preset(Keymap::Wasd);
+    let mut b = MockBackend::default();
+    press(&mut tool, &mut b, Insert, PLAIN);
+    assert!(b.enabled);
+    let start = tool.controller.pose().position;
+    b.input = keys(Char('W'), PLAIN);
+    for _ in 0..5 {
+        tool.tick(&mut b, 0.1).unwrap();
+    }
+    assert!(tool.controller.pose().position.distance(start) > 0.01);
 }

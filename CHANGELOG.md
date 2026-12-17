@@ -17,6 +17,9 @@ since your build.
   Torrent), set FP and stamina, heal, RFBS, apply or remove a special effect;
   enemy speed, no attack, no move, targeting view and play animation; and
   all-enemy no death, no damage, no hit, no attack, no move and disable AI.
+- Camera bindings have a **WASD** layout for keyboards without a numpad: fly
+  with WASD, Q/E for down and up, R/F to zoom and Z/C to tilt. Switch between
+  Numpad and WASD at the top of the bindings list.
 
 ### Changed
 - Practice commands and the in-game overlay now run without a separate UDP helper. Bloodborne support remains incomplete.
@@ -25,6 +28,9 @@ since your build.
   including Dark Souls II's automatic HUD mode.
 
 ### Fixed
+- The camera keys for game speed and time of day now reach the game: they are
+  Alt+PageUp/PageDown/End and Alt+Left/Right, and holding Shift changes the
+  time slowly.
 - Elden Ring's forced act sequence now plays sequences shorter than ten acts
   instead of padding them with act 0, and no longer starts half-written.
 - An Elden Ring talk command with no arguments no longer reads stale ones.

@@ -1,5 +1,5 @@
 use super::*;
-use veyveytool_camera::{Button as Pad, Chord, Key, Modifiers as Mods};
+use veyveytool_camera::{Button as Pad, Chord, Key, Keymap, Modifiers as Mods};
 use widgets::Selection;
 
 #[derive(Clone, Copy, Debug)]
@@ -169,7 +169,15 @@ impl Desktop {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Div {
-        let defaults = CameraBindings::default();
+        // Reset all goes back to the layout the bindings were made from.
+        let wasd = Chord::Key(Key::Char('W'), Mods::default());
+        let defaults = CameraBindings::preset(
+            if v.bindings.0.contains(&(A::MoveForward, wasd)) {
+                Keymap::Wasd
+            } else {
+                Keymap::Numpad
+            },
+        );
         let mut actions = Vec::new();
         for a in defaults
             .0
@@ -187,10 +195,30 @@ impl Desktop {
             .filter
             .trim()
             .to_ascii_lowercase();
+        let keymap = v.bindings.keymap();
+        let mut layouts = row().gap_1();
+        for preset in Keymap::ALL {
+            layouts = layouts.child(
+                self.button(
+                    format!("keymap-{}", preset.label()),
+                    preset.label(),
+                    command(C::Bindings(CameraBindings::preset(preset))),
+                    true,
+                    cx,
+                )
+                .small()
+                .ghost()
+                .selected(keymap == Some(preset))
+                .tooltip(match preset {
+                    Keymap::Numpad => "Fly with the numpad",
+                    Keymap::Wasd => "Fly with WASD, Q and E, for keyboards without a numpad",
+                }),
+            );
+        }
         let mut body = column().child(
             row()
                 .justify_between()
-                .child(muted("Keyboard · offline"))
+                .child(layouts)
                 .child(muted("Gamepad"))
                 .child(
                     self.button(
