@@ -302,3 +302,28 @@ fn set_control(flag: impl Address, state: bool) -> anyhow::Result<()> {
     }
     Ok(write::<u8>(flag, state as u8)?)
 }
+
+toggle_command!(GuaranteedDrop {
+    is: { crate::scanned::GUARANTEED_DROP.is() }
+    set(state): { crate::scanned::GUARANTEED_DROP.set(state) }
+});
+
+toggle_command!(FullShopLineup {
+    is: { crate::scanned::FULL_SHOP_LINEUP.is() }
+    set(state): { crate::scanned::FULL_SHOP_LINEUP.set(state) }
+});
+
+toggle_command!(DrawPlayerSound {
+    is: { crate::scanned::DRAW_PLAYER_SOUND.is() }
+    set(state): { crate::scanned::DRAW_PLAYER_SOUND.set(state) }
+});
+
+toggle_command!(HideCharacters {
+    is: { crate::scanned::groups_hidden(crate::scanned::group::CHARACTERS) }
+    set(state): { crate::scanned::hide_groups(crate::scanned::group::CHARACTERS, state) }
+});
+
+toggle_command!(HideMap {
+    is: { crate::scanned::groups_hidden(crate::scanned::group::MAP) }
+    set(state): { crate::scanned::hide_groups(crate::scanned::group::MAP, state) }
+});

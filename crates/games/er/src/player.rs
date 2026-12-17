@@ -612,3 +612,13 @@ fn level_up_cost(next_level: i32) -> i32 {
             + initial_level_up_offset;
     cost as i32
 }
+
+toggle_command!(NoRuneGain {
+    is: { crate::scanned::NO_RUNE_GAIN.is() }
+    set(state): { crate::scanned::NO_RUNE_GAIN.set(state) }
+});
+
+toggle_command!(NoRuneArcLoss {
+    is: { crate::scanned::NO_RUNE_ARC_LOSS.is() }
+    set(state): { crate::scanned::NO_RUNE_ARC_LOSS.set(state) }
+});

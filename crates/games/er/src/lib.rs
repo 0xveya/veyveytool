@@ -12,6 +12,7 @@ mod phase_transition;
 pub mod player;
 mod pointer_cache;
 pub mod resources;
+mod scanned;
 pub mod target;
 pub mod travel;
 pub mod utility;
