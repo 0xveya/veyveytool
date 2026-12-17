@@ -1,4 +1,5 @@
 #[macro_export]
+#[allow(clippy::crate_in_macro_def)] // `crate` is the calling game crate
 macro_rules! declare_game_memory {
     ($game:ident) => {
         use {
@@ -76,6 +77,7 @@ macro_rules! declare_game_memory {
 }
 
 #[macro_export]
+#[allow(clippy::crate_in_macro_def)] // `crate` is the calling game crate
 macro_rules! declare_practice_calls {
     ($($abi:ident)?) => {
         pub fn run_game_function(

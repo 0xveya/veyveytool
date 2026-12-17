@@ -120,6 +120,7 @@ pub fn get_hook_bytes(
 }
 
 #[macro_export]
+#[allow(clippy::crate_in_macro_def)] // `crate` is the calling game crate
 macro_rules! read_pointer_from_slice {
     ($bytes:ident, $offset:expr) => {
         $crate::address::Pointer::new(

@@ -90,6 +90,7 @@ impl From<u64> for Pointer {
     }
 }
 
+#[allow(clippy::wrong_self_convention)] // chained on owned results
 pub trait ChainReadExt {
     fn read_ptr<T: PointerOffset>(self, offset: T) -> SysResult<Pointer>;
     fn add_offset<T: PointerOffset>(self, offset: T) -> SysResult<Pointer>;

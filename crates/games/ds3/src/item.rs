@@ -127,15 +127,15 @@ pub fn mass_spawn(
     infusion: Infusion,
 ) -> anyhow::Result<()> {
     let items: &'static [Item] = match category {
-        ItemCategory::Armor => &ARMOR,
-        ItemCategory::Arrows => &ARROWS,
-        ItemCategory::Consumables => &CONSUMABLES,
-        ItemCategory::Gestures => &GESTURES,
-        ItemCategory::KeyItems => &KEY_ITEMS,
-        ItemCategory::Rings => &RINGS,
-        ItemCategory::Spells => &SPELLS,
-        ItemCategory::UpgradeMaterials => &UPGRADE_MATERIALS,
-        ItemCategory::Weapons => &WEAPONS,
+        ItemCategory::Armor => ARMOR,
+        ItemCategory::Arrows => ARROWS,
+        ItemCategory::Consumables => CONSUMABLES,
+        ItemCategory::Gestures => GESTURES,
+        ItemCategory::KeyItems => KEY_ITEMS,
+        ItemCategory::Rings => RINGS,
+        ItemCategory::Spells => SPELLS,
+        ItemCategory::UpgradeMaterials => UPGRADE_MATERIALS,
+        ItemCategory::Weapons => WEAPONS,
     };
 
     for item in items {

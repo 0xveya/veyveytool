@@ -32,6 +32,12 @@ impl<T> DerefMut for ObjGuard<'_, T> {
     }
 }
 
+impl<T, P: PointerType, U: ObjUpdater<T>> Default for ObjRef<T, P, U> {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
 impl<T, P, U> ObjRef<T, P, U>
 where
     P: PointerType,

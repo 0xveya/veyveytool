@@ -9,6 +9,12 @@ pub struct PointerCache<K> {
     pub base: Option<Pointer>,
 }
 
+impl<K: PointerKey> Default for PointerCache<K> {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
 impl<K> PointerCache<K>
 where
     K: PointerKey,

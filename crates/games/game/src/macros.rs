@@ -1,4 +1,5 @@
 #[macro_export]
+#[allow(clippy::crate_in_macro_def)] // `crate` is the calling game crate
 macro_rules! declare_command {
     ($struct_name:ident $(=> $display_name:expr)?) => {
         pub struct $struct_name;
@@ -23,6 +24,7 @@ macro_rules! declare_command {
 }
 
 #[macro_export]
+#[allow(clippy::crate_in_macro_def)] // `crate` is the calling game crate
 macro_rules! toggle_command {
     (
         $struct_name:ident
@@ -60,6 +62,7 @@ macro_rules! toggle_command {
 }
 
 #[macro_export]
+#[allow(clippy::crate_in_macro_def)] // `crate` is the calling game crate
 macro_rules! unit_command {
     (
         $struct_name:ident
@@ -92,6 +95,7 @@ macro_rules! unit_command {
 }
 
 #[macro_export]
+#[allow(clippy::crate_in_macro_def)] // `crate` is the calling game crate
 macro_rules! value_command {
     (
         $struct_name:ident,
@@ -129,6 +133,7 @@ macro_rules! value_command {
 }
 
 #[macro_export]
+#[allow(clippy::crate_in_macro_def)] // `crate` is the calling game crate
 macro_rules! value_command_set {
     (
         $struct_name:ident,
@@ -170,6 +175,7 @@ macro_rules! value_command_set {
 }
 
 #[macro_export]
+#[allow(clippy::crate_in_macro_def)] // `crate` is the calling game crate
 macro_rules! val_cmd {
     (i32, $struct_name:ident) => {
         $crate::command::ValCmd::I32(&$struct_name)
@@ -197,6 +203,7 @@ macro_rules! val_cmd {
 }
 
 #[macro_export]
+#[allow(clippy::crate_in_macro_def)] // `crate` is the calling game crate
 macro_rules! command_key_str {
     ($struct_name:ident) => {
         $crate::convert_ascii_case!(kebab, stringify!($struct_name))
@@ -207,6 +214,7 @@ macro_rules! command_key_str {
 }
 
 #[macro_export]
+#[allow(clippy::crate_in_macro_def)] // `crate` is the calling game crate
 macro_rules! link_command {
     ($registry_name:ident, $struct_path:expr, $struct_name:ident) => {
         const _: () = {

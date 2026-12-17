@@ -8387,7 +8387,6 @@ name = "veyveytool-ds2"
 version = "0.0.1"
 dependencies = [
  "anyhow",
- "glam",
  "linkme",
  "once_cell",
  "pelite",
