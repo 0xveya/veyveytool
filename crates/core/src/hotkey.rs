@@ -182,12 +182,10 @@ pub fn run(game: Game, pid: Option<u32>, name: &str, value: Option<String>) -> R
         .enable_all()
         .build()?;
     let _context = runtime.enter();
+    // DS1 needs its full attach (caves, practice state); the others only init.
     match game {
         Game::DarkSouls1 => runtime.block_on(veyveytool_games::darksouls1::attach())?,
-        Game::DarkSouls2 => veyveytool_games::darksouls2::init(),
-        Game::DarkSouls3 => veyveytool_games::darksouls3::init(),
-        Game::Bloodborne => veyveytool_games::bloodborne::init(),
-        Game::EldenRing => veyveytool_games::eldenring::init(),
+        _ => (veyveytool_games::lifecycle(game).init)(),
     }
     ensure!(
         game != Game::DarkSouls1

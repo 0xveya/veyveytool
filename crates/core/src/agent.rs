@@ -54,6 +54,11 @@ pub enum Step {
     Progress {
         game: Game,
     },
+    /// Time the per-tick game reads (values, loaded state, target).
+    Bench {
+        game: Game,
+        ticks: usize,
+    },
     /// Map places, optionally filtered.
     Places {
         game: Game,
@@ -104,6 +109,7 @@ Batch steps, one per line (# starts a comment):
                                     e.g. flag ds1 3 off  (respawn Bell Gargoyles)
   item <game> <name or id> [count]  spawn an item (ds1), e.g. item ds1 \"Homeward Bone\" 5
   progress <game>
+  bench <game> [ticks]              time control and target reads (default 200 ticks)
   places <game> [--kind K] [--query Q] [--limit N]
   wait <game> attached|loaded [seconds]
   focus <game>
@@ -217,6 +223,10 @@ pub fn parse(line: &str) -> Result<Option<Step>> {
             }
         }
         "progress" => Step::Progress { game: game()? },
+        "bench" => Step::Bench {
+            game: game()?,
+            ticks: words.get(2).map_or(Ok(200), |n| n.parse())?,
+        },
         "places" => {
             let game = game()?;
             let mut kind = None;
@@ -465,6 +475,9 @@ impl Session {
             )?)?,
             Step::Progress { game } => {
                 serde_json::from_str(&self.command(*game, "@progress", None)?)?
+            }
+            Step::Bench { game, ticks } => {
+                serde_json::from_str(&self.command(*game, "@bench", Some(ticks.to_string()))?)?
             }
             Step::Places {
                 game,

@@ -6,6 +6,11 @@ since your build.
 
 ## 0.4.3 — 2026-12-17
 
+### Changed
+- Reading player and target values takes less time. In Dark Souls III on
+  Linux, a typical poll now reads the game once instead of 17 times.
+- Use `veyveytool agent bench ds3 2000` to time control and target reads.
+
 ### Fixed
 - Attach options carry over from earlier builds. Saving a setting in one
   workspace keeps changes made in another.

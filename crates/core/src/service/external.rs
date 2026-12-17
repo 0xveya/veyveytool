@@ -108,6 +108,35 @@ impl State {
                     .spawn()?;
                 serde_json::json!({ "spawned": item.name, "id": item.id, "quantity": quantity })
             }
+            "@bench" => {
+                self.ensure_ready()?;
+                let ticks: usize = command.value.as_deref().unwrap_or("200").parse()?;
+                ensure!(
+                    (1..=100_000).contains(&ticks),
+                    "bench takes 1 to 100000 ticks"
+                );
+                let reads = veyveytool_games::remote_reads();
+                let mut times = Vec::with_capacity(ticks);
+                for _ in 0..ticks {
+                    let start = std::time::Instant::now();
+                    veyveytool_games::frame::scope(|| {
+                        self.tick_game();
+                        std::hint::black_box(target::read(self.game));
+                    });
+                    times.push(start.elapsed().as_secs_f64() * 1e6);
+                }
+                let reads = veyveytool_games::remote_reads() - reads;
+                times.sort_by(f64::total_cmp);
+                let at = |q: f64| times[((times.len() - 1) as f64 * q) as usize];
+                serde_json::json!({
+                    "ticks": ticks,
+                    "mean_us": times.iter().sum::<f64>() / ticks as f64,
+                    "p50_us": at(0.5),
+                    "p95_us": at(0.95),
+                    "reads_per_tick": reads as f64 / ticks as f64,
+                    "player_loaded": self.snapshot.player_loaded,
+                })
+            }
             #[cfg(feature = "overlay")]
             "@overlay" => crate::overlay::agent(
                 self.game,

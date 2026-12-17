@@ -1,8 +1,5 @@
 use anyhow::{Context, Result};
-use veyveytool_games::{
-    Command, Game, OptCmd, ValCmd, attached, bloodborne, darksouls1, darksouls2, darksouls3,
-    eldenring,
-};
+use veyveytool_games::{Command, Game, OptCmd, ValCmd, attached};
 
 pub fn scan() -> Vec<Process> {
     attached::refresh_processes();
@@ -28,28 +25,7 @@ pub async fn connect(game: Game, pid: u32) -> Result<String, String> {
             process.attach()?;
         }
 
-        match game {
-            Game::DarkSouls1 => {
-                darksouls1::reset();
-                darksouls1::attach().await?;
-            }
-            Game::DarkSouls2 => {
-                darksouls2::reset();
-                darksouls2::attach().await?;
-            }
-            Game::DarkSouls3 => {
-                darksouls3::reset();
-                darksouls3::attach().await?;
-            }
-            Game::Bloodborne => {
-                bloodborne::reset();
-                bloodborne::attach().await?;
-            }
-            Game::EldenRing => {
-                eldenring::reset();
-                eldenring::attach().await?;
-            }
-        }
+        veyveytool_games::attach(game).await?;
         attached::detach_if_invalid();
         Ok::<_, anyhow::Error>(format!("{} · PID {}", attached::game_version()?, pid))
     }

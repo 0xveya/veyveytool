@@ -4,9 +4,7 @@ mod external;
 use crate::{catalog, connection, domain::Section, events, library, target, utility};
 use anyhow::{Context, Result, ensure};
 use tokio::sync::{mpsc, watch};
-use veyveytool_games::{
-    Command, Game, attached, bloodborne, darksouls1, darksouls2, darksouls3, eldenring,
-};
+use veyveytool_games::{Command, Game, attached, darksouls1, darksouls2};
 
 #[derive(Clone, Default)]
 pub struct Snapshot {
@@ -771,13 +769,7 @@ impl State {
     }
 
     fn player_loaded(&self) -> bool {
-        match self.game {
-            Game::DarkSouls1 => darksouls1::is_player_loaded(),
-            Game::DarkSouls2 => darksouls2::is_player_loaded(),
-            Game::DarkSouls3 => darksouls3::is_player_loaded(),
-            Game::Bloodborne => bloodborne::is_player_loaded(),
-            Game::EldenRing => eldenring::is_player_loaded(),
-        }
+        (veyveytool_games::lifecycle(self.game).is_player_loaded)()
     }
 
     async fn map_warp(&mut self, target: &crate::maps::warp::WarpTarget) -> Result<()> {
@@ -822,37 +814,18 @@ impl State {
             .collect();
     }
 
-    fn poll(&mut self) {
-        attached::detach_if_invalid();
-        if attached::game().ok() != Some(self.game) {
-            self.map_watches.clear();
-            self.map_last_poll = None;
-            self.snapshot.map = None;
-            self.cancel_spawn();
-            self.snapshot.connection = None;
-            self.snapshot.ds1_ready = false;
-            self.snapshot.pid = None;
-            self.snapshot.target = None;
-            self.snapshot.values.clear();
-            self.snapshot
-                .notify("The game process closed.".into(), true);
-            return;
-        }
-        match self.game {
-            Game::DarkSouls1 => darksouls1::update(),
-            Game::DarkSouls2 => darksouls2::update(),
-            Game::DarkSouls3 => darksouls3::update(),
-            Game::Bloodborne => bloodborne::update(),
-            Game::EldenRing => eldenring::update(),
-        }
-        self.snapshot.player_loaded = match self.game {
-            Game::DarkSouls1 => darksouls1::is_player_loaded(),
-            Game::DarkSouls2 => darksouls2::is_player_loaded(),
-            Game::DarkSouls3 => darksouls3::is_player_loaded(),
-            Game::Bloodborne => bloodborne::is_player_loaded(),
-            Game::EldenRing => eldenring::is_player_loaded(),
-        };
+    /// The game-crate part of a poll: pointer caches, loaded state and every
+    /// control's value. `@bench` times exactly this plus the target read.
+    fn tick_game(&mut self) {
+        let game = veyveytool_games::lifecycle(self.game);
+        (game.update)();
+        self.snapshot.player_loaded = (game.is_player_loaded)();
         self.refresh_values();
+    }
+
+    /// Game, player and target state for one tick.
+    fn observe(&mut self) {
+        self.tick_game();
         self.snapshot.player = None;
         self.snapshot.ds2_transform = None;
         if self.snapshot.player_loaded && self.game == Game::DarkSouls2 {
@@ -918,6 +891,27 @@ impl State {
         } else {
             None
         };
+    }
+
+    fn poll(&mut self) {
+        attached::detach_if_invalid();
+        if attached::game().ok() != Some(self.game) {
+            self.map_watches.clear();
+            self.map_last_poll = None;
+            self.snapshot.map = None;
+            self.cancel_spawn();
+            self.snapshot.connection = None;
+            self.snapshot.ds1_ready = false;
+            self.snapshot.pid = None;
+            self.snapshot.target = None;
+            self.snapshot.values.clear();
+            self.snapshot
+                .notify("The game process closed.".into(), true);
+            return;
+        }
+        // One page cache per tick: the pages the last tick read are fetched
+        // together, so the whole observation costs one or two syscalls.
+        veyveytool_games::frame::scope(|| self.observe());
         if let Some(events) = &mut self.events {
             match events.poll() {
                 Ok(Some(warning)) => self.snapshot.notify(warning, true),
