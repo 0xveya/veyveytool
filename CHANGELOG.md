@@ -9,7 +9,8 @@ since your build.
 ### Added
 - Every Camera control now works in Dark Souls Remastered, Dark Souls II and
   Dark Souls III: hide HUD, pause and frame step, game speed, hide player and
-  in-game path markers.
+  in-game path markers. Hide player fades your model in Dark Souls Remastered;
+  in Dark Souls II and III it makes enemies ignore you.
 - **Simulated lighting** in the Dark Souls games: the time-of-day slider tints
   the screen through the overlay, since those games have no sun to move. Your
   game clock is left alone.

@@ -572,7 +572,11 @@ impl Desktop {
                 )
                 .small()
                 .selected(c.invisible)
-                .tooltip("Make your character invisible and silent"),
+                .tooltip(if v.game == Game::DarkSouls1 {
+                    "Fade out your character's model"
+                } else {
+                    "Enemies can't see or hear you; your model stays visible"
+                }),
             );
         }
         let mut body = column().gap_3().child(head).child(toggles);
