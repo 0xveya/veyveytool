@@ -715,7 +715,11 @@ pub fn run(
                                         mock.apply(&mut this.snapshot, game);
                                     }
                                     cx.notify();
-                                    cx.refresh_windows();
+                                    // Detached pane windows read the desktop from their own
+                                    // window; a full refresh is only needed when one is open.
+                                    if !this.detached.is_empty() {
+                                        cx.refresh_windows();
+                                    }
                                 })
                                 .is_err()
                             {

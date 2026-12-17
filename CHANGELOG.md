@@ -10,6 +10,7 @@ since your build.
 - Controls your game version doesn't support answer right away instead of
   searching game memory again on every use.
 - The free camera makes half as many memory calls per frame.
+- The window redraws less often while a game is attached.
 
 ### Fixed
 - Signature lookups pick the match closest to where the game keeps that
