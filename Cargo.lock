@@ -8256,7 +8256,7 @@ checksum = "0b928f33d975fc6ad9f86c8f283853ad26bdd5b10b7f1542aa2fa15e2289105a"
 
 [[package]]
 name = "veyveytool"
-version = "0.4.2"
+version = "0.4.3"
 dependencies = [
  "anyhow",
  "clap",
@@ -8308,6 +8308,7 @@ name = "veyveytool-bb"
 version = "0.0.1"
 dependencies = [
  "anyhow",
+ "bytemuck",
  "linkme",
  "pelite",
  "phf 0.13.1",
@@ -8386,6 +8387,7 @@ name = "veyveytool-ds2"
 version = "0.0.1"
 dependencies = [
  "anyhow",
+ "bytemuck",
  "linkme",
  "once_cell",
  "pelite",
@@ -8403,6 +8405,7 @@ name = "veyveytool-ds3"
 version = "0.0.1"
 dependencies = [
  "anyhow",
+ "bytemuck",
  "linkme",
  "once_cell",
  "pelite",
@@ -8420,6 +8423,7 @@ name = "veyveytool-er"
 version = "0.0.1"
 dependencies = [
  "anyhow",
+ "bytemuck",
  "clap",
  "linkme",
  "once_cell",
@@ -8428,6 +8432,7 @@ dependencies = [
  "strum",
  "thiserror 2.0.21",
  "tokio",
+ "veyveytool-arena",
  "veyveytool-game",
  "veyveytool-game-macros",
  "veyveytool-memory",
@@ -8636,6 +8641,7 @@ name = "veyveytool-memory"
 version = "0.0.1"
 dependencies = [
  "anyhow",
+ "bytemuck",
  "libc",
  "memchr",
  "nix 0.31.4",

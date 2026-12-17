@@ -57,7 +57,6 @@ pub fn reset() {
 pub fn update() {
     GAME_STATE.update();
     TARGET.update();
-    player::player_game_data().read();
 }
 
 pub fn is_player_loaded() -> bool {

@@ -3,7 +3,7 @@ pub use error::ParseError;
 use {
     crate::{
         attached::{
-            AddressSize, GameProcess, ParseState,
+            AddressSize, GameProcess, ParseState, ProcessHandle,
             parse::{EBOOT_SIGNATURE, parse_pe_for_version_and_address_size},
         },
         game_version::{BloodborneVersion, Game, GameVersion},
@@ -43,17 +43,17 @@ pub(crate) fn parse_process(game: Game, pid: Pid, comm: String) -> GameProcess {
         Default::default()
     });
 
-    let module_base = get_module_base(handle).unwrap_or_else(|err| {
+    let module_base = get_module_base(handle.raw()).unwrap_or_else(|err| {
         parse_errors.push(err);
         Default::default()
     });
 
-    let exe_path = get_exe_path(handle).unwrap_or_else(|err| {
+    let exe_path = get_exe_path(handle.raw()).unwrap_or_else(|err| {
         parse_errors.push(err);
         Default::default()
     });
 
-    let (address_size, game_version, parse_state) =
+    let (address_size, game_version, parse_state, image_size) =
         parse_pe_for_version_and_address_size(game, &exe_path, parse_errors);
 
     GameProcess {
@@ -63,6 +63,7 @@ pub(crate) fn parse_process(game: Game, pid: Pid, comm: String) -> GameProcess {
         exe_path,
         module_base,
         address_size,
+        image_size,
         parse_state,
         handle,
     }
@@ -84,7 +85,7 @@ fn parse_bloodborne(pid: Pid, comm: String) -> GameProcess {
     //     std::thread::sleep(Duration::from_millis(10));
     // }
 
-    if let Some(base) = scan_eboot_base(handle) {
+    if let Some(base) = scan_eboot_base(handle.raw()) {
         module_base = base
     } else {
     }
@@ -102,12 +103,13 @@ fn parse_bloodborne(pid: Pid, comm: String) -> GameProcess {
         exe_path: PathBuf::new(),
         module_base,
         address_size: AddressSize::Bits64,
+        image_size: 0,
         parse_state,
         handle,
     }
 }
 
-fn get_handle(pid: Pid) -> Result<HANDLE, ParseError> {
+fn get_handle(pid: Pid) -> Result<ProcessHandle, ParseError> {
     let flags = PROCESS_VM_READ
         | PROCESS_VM_WRITE
         | PROCESS_VM_OPERATION
@@ -115,7 +117,9 @@ fn get_handle(pid: Pid) -> Result<HANDLE, ParseError> {
         | PROCESS_TERMINATE;
 
     unsafe {
-        OpenProcess(flags, false, pid.as_u32()).map_err(|err| ParseError::OpenProcess { err })
+        OpenProcess(flags, false, pid.as_u32())
+            .map(ProcessHandle::new)
+            .map_err(|err| ParseError::OpenProcess { err })
     }
 }
 

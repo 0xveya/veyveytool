@@ -38,7 +38,7 @@ toggle_command!(SaveTargetHook {
                 CaveAddr::SaveTargetHook,
                 Hook::LockedTargetPointer.ptr() + orig_instr_len,
                 4,
-            );
+            )?;
             install_hook(
                 &fun.bytes,
                 CaveAddr::SaveTargetHook,

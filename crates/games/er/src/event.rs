@@ -199,7 +199,7 @@ toggle_command!(StartEventLogger {
 
                 fun.patch::<POINTER>("write_index", CaveAddr::EventLogWriteIdx);
                 fun.patch::<POINTER>("buffer", CaveAddr::EventLogBuffer);
-                fun.patch_rel32("hook_loc", CaveAddr::EventLogHook, Function::SetEvent.add(5), 4);
+                fun.patch_rel32("hook_loc", CaveAddr::EventLogHook, Function::SetEvent.add(5), 4)?;
 
                 install_hook(&fun.bytes, CaveAddr::EventLogHook, Function::SetEvent, 5)?;
             }

@@ -36,7 +36,8 @@ impl AsmFunction {
         source_addr: T,
         target_addr: U,
         bytes_to_next_instr: u8,
-    ) where
+    ) -> Result<(), crate::slice_ops::SliceError>
+    where
         T: Into<u64>,
         U: Into<u64>,
     {
@@ -45,11 +46,10 @@ impl AsmFunction {
         let reloc = self.reloc(relocation) as i128;
 
         let relative_offset = target - source - reloc - bytes_to_next_instr as i128;
-        let rel_i32: i32 = relative_offset.try_into().unwrap();
-        let bytes = rel_i32.to_le_bytes();
-
-        let offset = reloc as usize;
-        self.bytes[offset..offset + bytes.len()].copy_from_slice(&bytes);
+        let rel_i32: i32 = relative_offset.try_into().map_err(|_| {
+            crate::slice_ops::SliceError::new(crate::slice_ops::SliceErrorKind::RelI32)
+        })?;
+        crate::slice_ops::write_to_slice::<i32>(&mut self.bytes, reloc as u64, rel_i32)
     }
 }
 

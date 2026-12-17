@@ -20,7 +20,6 @@ use {
         resources::ASM,
         utils::{dlc_check, player_loaded_check},
     },
-    std::sync::{LazyLock, Mutex, MutexGuard},
     strum::Display,
     veyveytool_game::{
         command::StatCommand, toggle_command, unit_command, value_command, value_command_set,
@@ -31,7 +30,12 @@ use {
         attached::version,
         game_version::{EldenRingVersion, EldenRingVersion::*},
         slice_ops::write_to_slice,
-        sys::{call::Arg, install_hook, read, sys_error::SysResult, write, write_bytes},
+        sys::{
+            call::Arg,
+            install_hook, read,
+            sys_error::{SysError, SysResult},
+            write, write_bytes,
+        },
     },
 };
 
@@ -180,7 +184,8 @@ unit_command!(Rest {
 
 toggle_command!(RuneArc {
     is: {
-        Ok(player_game_data().rune_arc_active || game_state::is_flag(StateFlag::RuneArc))
+        Ok(player_game_data().is_ok_and(|data| data.rune_arc_active != 0)
+            || game_state::is_flag(StateFlag::RuneArc))
     }
 
     set(state): {
@@ -214,11 +219,11 @@ pub fn set_rfbs_hp() -> SysResult {
 
 value_command!(Runes, u32 (cli_name = "souls") {
     get: {
-        Ok(player_game_data().rune_count)
+        Ok(player_game_data()?.rune_count)
     }
 
     set(val): {
-        let current_amount = player_game_data().rune_count;
+        let current_amount = player_game_data()?.rune_count;
         let to_give = val as i32 - current_amount as i32;
         give_runes(to_give as u64)
     }
@@ -300,7 +305,7 @@ toggle_command!(NoTimePassOnDeath {
                 fun.patch::<POINTER>("world_area_time_impl", BasePointer::WorldAreaTimeImpl);
                 fun.patch::<POINTER>("game_man", BasePointer::GameMan);
                 fun.patch::<BYTE>("stored_time_off", game_man::stored_time() as u8);
-                fun.patch_rel32("hook_loc", CaveAddr::NoTimePassOnDeathHook, Hook::NoTimePassOnDeath.add(5), 4);
+                fun.patch_rel32("hook_loc", CaveAddr::NoTimePassOnDeathHook, Hook::NoTimePassOnDeath.add(5), 4)?;
 
                 install_hook(
                     &fun.bytes,
@@ -364,7 +369,7 @@ fn set_infinite_poise_hook(state: bool) -> SysResult {
             CaveAddr::InfinitePoiseHook,
             Hook::PlayerInfinitePoise.add(7),
             4,
-        );
+        )?;
 
         install_hook(
             &fun.bytes,
@@ -391,8 +396,8 @@ fn set_no_grab_hook(state: bool) -> SysResult {
             location,
             skip_grab_jmp_location,
             4,
-        );
-        fun.patch_rel32("hook_loc", location, Hook::PlayerNoGrab.add(9), 4);
+        )?;
+        fun.patch_rel32("hook_loc", location, Hook::PlayerNoGrab.add(9), 4)?;
 
         install_hook(&fun.bytes, location, Hook::PlayerNoGrab, 9)
     } else {
@@ -415,7 +420,7 @@ pub fn map_angle() -> SysResult<f32> {
 }
 
 #[repr(C)]
-#[derive(Default, Clone, Copy)]
+#[derive(Default, Clone, Copy, bytemuck::AnyBitPattern)]
 pub struct PlayerGameData {
     vftable: usize,
     pub character_event_id: u32,
@@ -470,7 +475,7 @@ pub struct PlayerGameData {
     pub coop_success_count: u32,
     pub game_data_man_index: u32,
     unkd4: [u8; 0xb],
-    pub furlcalling_finger_remedy_active: bool,
+    pub furlcalling_finger_remedy_active: u8,
     unke0: u8,
     unke1: u8,
     pub matching_weapon_level: u8,
@@ -478,9 +483,9 @@ pub struct PlayerGameData {
     pub blue_ring_active: u8,
     pub multiplay_role: u8,
     unke6: u8,
-    pub is_my_world: bool,
+    pub is_my_world: u8,
     unke8: [u8; 0x3],
-    unke9: bool,
+    unke9: u8,
     pub character_id: u32,
     pub invasions_success_count: u32,
     pub solo_breakin_point: u32,
@@ -488,33 +493,22 @@ pub struct PlayerGameData {
     pub scadutree_blessing: u8,
     pub revered_spirit_ash: u8,
     pub resist_curse_item_count: u8,
-    pub rune_arc_active: bool,
-    unk100: bool,
+    pub rune_arc_active: u8,
+    unk100: u8,
     pub max_hp_flask: u8,
     pub max_fp_flask: u8,
 }
 
-static PLAYER_GAME_DATA: LazyLock<Mutex<PlayerGameData>> =
-    LazyLock::new(|| Mutex::new(PlayerGameData::default()));
-
-pub fn player_game_data() -> MutexGuard<'static, PlayerGameData> {
-    PLAYER_GAME_DATA
-        .lock()
-        .unwrap_or_else(std::sync::PoisonError::into_inner)
-}
-
-impl PlayerGameData {
-    pub fn read(&mut self) {
-        if is_player_loaded() {
-            let new = ResolvedPtr::PlayerGameData
-                .get()
-                .read::<Self>()
-                .unwrap_or_default();
-            *self = new
-        } else {
-            *self = Self::default()
-        }
+/// The player's `PlayerGameData`, read now (inside a poll it comes from the
+/// tick's page snapshot). An error means the player isn't loaded: stats are
+/// unavailable, not zero.
+pub fn player_game_data() -> SysResult<PlayerGameData> {
+    if !is_player_loaded() {
+        return Err(SysError::null_pointer(
+            &veyveytool_game::obj_ref::PlayerPointerType,
+        ));
     }
+    ResolvedPtr::PlayerGameData.get().read::<PlayerGameData>()
 }
 
 #[repr(i32)]
@@ -535,18 +529,11 @@ pub enum Stat {
 
 impl StatCommand for Stat {
     fn get(&self) -> anyhow::Result<u32> {
-        let s = player_game_data();
+        anyhow::ensure!(is_player_loaded(), "Player not loaded");
+        let field = ResolvedPtr::PlayerGameData.get().add_offset(*self as i32);
         Ok(match self {
-            Self::Vigor => s.vigor,
-            Self::Mind => s.mind,
-            Self::Endurance => s.endurance,
-            Self::Strength => s.strength,
-            Self::Dexterity => s.dexterity,
-            Self::Intelligence => s.intelligence,
-            Self::Faith => s.faith,
-            Self::Arcane => s.arcane,
-            Self::ScadutreeBlessing => s.scadutree_blessing as u32,
-            Self::ReveredSpiritAsh => s.revered_spirit_ash as u32,
+            Self::ScadutreeBlessing | Self::ReveredSpiritAsh => u32::from(field.read::<u8>()?),
+            _ => field.read::<u32>()?,
         })
     }
 

@@ -14,7 +14,6 @@ use {
         speffect,
         utils::player_loaded_check,
     },
-    std::sync::{LazyLock, RwLock},
     strum::Display,
     veyveytool_game::{command::StatCommand, toggle_command, unit_command, value_command},
     veyveytool_memory::{
@@ -128,7 +127,7 @@ toggle_command!(InfinitePoise {
                 CaveAddr::InfinitePoiseHook,
                 Hook::InfinitePoise.ptr() + orig_instr_len,
                 4,
-            );
+            )?;
 
             install_hook(
                 &fun.bytes,
@@ -323,7 +322,7 @@ unit_command!(Rest {
 });
 
 #[repr(C)]
-#[derive(Debug, Clone, Copy, Default)]
+#[derive(Debug, Clone, Copy, Default, bytemuck::AnyBitPattern)]
 pub(crate) struct Stats {
     pub vigor: u16,
     pub endurance: u16,
@@ -337,20 +336,15 @@ pub(crate) struct Stats {
 }
 
 impl Stats {
-    pub fn read(&mut self) {
-        let val = player()
-            .and_then(|mut chr| {
-                chr.get_ptr(ResolvedChrPtr::Stats)
-                    .add_offset(stats_offsets::STATS)
-                    .read::<Self>()
-            })
-            .unwrap_or_default();
-
-        *self = val
+    /// The player's stats, read now (inside a poll from the tick's page
+    /// cache). An error means unavailable, not zero.
+    pub fn read() -> SysResult<Self> {
+        player()?
+            .get_ptr(ResolvedChrPtr::Stats)
+            .add_offset(stats_offsets::STATS)
+            .read::<Self>()
     }
 }
-
-pub(crate) static STATS: LazyLock<RwLock<Stats>> = LazyLock::new(|| RwLock::new(Stats::default()));
 
 #[repr(u64)]
 #[derive(Debug, Clone, Copy, Display)]
@@ -368,7 +362,7 @@ pub enum Stat {
 
 impl StatCommand for Stat {
     fn get(&self) -> anyhow::Result<u32> {
-        let s = STATS.read().unwrap_or_else(|e| e.into_inner());
+        let s = Stats::read()?;
         let val = match self {
             Self::Vigor => s.vigor,
             Self::Endurance => s.endurance,

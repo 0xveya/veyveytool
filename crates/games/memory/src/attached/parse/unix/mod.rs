@@ -33,7 +33,7 @@ pub(crate) fn parse_process(game: Game, pid: Pid, comm: String) -> GameProcess {
         }
     };
 
-    let (address_size, game_version, parse_state) =
+    let (address_size, game_version, parse_state, image_size) =
         parse_pe_for_version_and_address_size(game, &exe_path, parse_errors);
 
     GameProcess {
@@ -43,6 +43,7 @@ pub(crate) fn parse_process(game: Game, pid: Pid, comm: String) -> GameProcess {
         exe_path,
         module_base,
         address_size,
+        image_size,
         parse_state,
     }
 }
@@ -88,6 +89,7 @@ fn parse_bloodborne(pid: Pid, comm: String) -> GameProcess {
         exe_path: PathBuf::new(),
         module_base,
         address_size: AddressSize::Bits64,
+        image_size: 0,
         parse_state,
     }
 }

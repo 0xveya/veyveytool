@@ -107,7 +107,7 @@ impl CommandAction {
                 let value = arg.ok_or(anyhow!("missing argument"))?;
                 Self::Stat { command: *v, value }
             }
-            _ => panic!("matched invalid command"),
+            _ => anyhow::bail!("this command takes no action"),
         };
         Ok(c)
     }

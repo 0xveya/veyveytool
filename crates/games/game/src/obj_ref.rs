@@ -1,5 +1,4 @@
 use {
-    crate::pointer_cache::{PointerCache, PointerKey},
     std::{
         fmt::Display,
         marker::PhantomData,
@@ -10,25 +9,25 @@ use {
 };
 
 pub struct ObjRef<T, P: PointerType, U: ObjUpdater<T>> {
-    pub obj_ins: Mutex<Option<T>>,
+    obj_ins: Mutex<(u64, Option<T>)>,
     _phantomdata: PhantomData<(P, U)>,
 }
 
 pub struct ObjGuard<'a, T> {
-    guard: MutexGuard<'a, Option<T>>,
+    guard: MutexGuard<'a, (u64, Option<T>)>,
 }
 
 impl<T> Deref for ObjGuard<'_, T> {
     type Target = T;
 
     fn deref(&self) -> &T {
-        self.guard.as_ref().unwrap()
+        self.guard.1.as_ref().unwrap()
     }
 }
 
 impl<T> DerefMut for ObjGuard<'_, T> {
     fn deref_mut(&mut self) -> &mut T {
-        self.guard.as_mut().unwrap()
+        self.guard.1.as_mut().unwrap()
     }
 }
 
@@ -45,40 +44,50 @@ where
 {
     pub fn new() -> Self {
         let s = Self {
-            obj_ins: Mutex::new(None),
+            obj_ins: Mutex::new((0, None)),
             _phantomdata: PhantomData,
         };
         s.update();
         s
     }
 
-    pub fn update(&self) {
-        U::update(
-            &mut self
-                .obj_ins
-                .lock()
-                .unwrap_or_else(std::sync::PoisonError::into_inner),
-        );
-    }
-
-    pub fn obj(&self) -> SysResult<ObjGuard<'_, T>> {
-        let guard = self
+    fn current(&self) -> MutexGuard<'_, (u64, Option<T>)> {
+        let mut guard = self
             .obj_ins
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let owner = veyveytool_memory::attached::generation();
+        if guard.0 != owner {
+            *guard = (owner, None);
+        }
+        guard
+    }
 
-        if guard.is_none() {
+    pub fn clear(&self) {
+        self.current().1 = None;
+    }
+
+    pub fn replace_at(&self, owner: u64, value: T) -> SysResult {
+        let mut current = self.current();
+        if current.0 != owner {
+            return Err(SysError::NotAttached);
+        }
+        current.1 = Some(value);
+        Ok(())
+    }
+
+    pub fn update(&self) {
+        U::update(&mut self.current().1);
+    }
+
+    pub fn obj(&self) -> SysResult<ObjGuard<'_, T>> {
+        let guard = self.current();
+        if guard.1.is_none() {
             return Err(SysError::null_pointer(P::instance()));
         }
 
         Ok(ObjGuard { guard })
     }
-}
-
-pub trait GameObject {
-    type PointerKey: PointerKey;
-    fn pointer_cache(&self) -> &PointerCache<Self::PointerKey>;
-    fn pointer_cache_mut(&mut self) -> &mut PointerCache<Self::PointerKey>;
 }
 
 pub trait ObjUpdater<T> {

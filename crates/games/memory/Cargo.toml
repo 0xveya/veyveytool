@@ -5,8 +5,13 @@ edition = "2024"
 publish = false
 
 
+[features]
+# `testing::FakeGame`: run game code against in-memory pages, no process.
+testing = []
+
 [dependencies]
 anyhow = { version = "1.0.102", features = ["std"] }
+bytemuck = { version = "1", features = ["derive", "min_const_generics"] }
 memchr = "2"
 pelite = "0.10.0"
 serde = { version = "1.0.228", features = ["derive"] }

@@ -4,6 +4,15 @@ What changed, newest first. veyveytool uses [ZeroVer](https://0ver.org):
 versions stay `0.MINOR.PATCH`. Settings → Updates lists the individual commits
 since your build.
 
+## 0.4.3 — 2026-12-17
+
+### Fixed
+- Reconnecting to a game clears stale camera and character addresses.
+- Elden Ring can find enabled controls again after reconnecting, including
+  No Rune Arc Loss and Guaranteed Drop.
+- On Linux, a game that stops responding during a warp no longer leaves the
+  practice controls waiting indefinitely.
+
 ## 0.4.2 — 2026-12-17
 
 ### Changed

@@ -19,9 +19,8 @@ use {
         resources::ASM,
     },
     anyhow::{Result, bail, ensure},
-    std::sync::Mutex,
     veyveytool_memory::{
-        attached,
+        attached::PerAttachment,
         camera::{is_patched, read_camera, scan, toggle_bytes, toggle_stores, write_camera},
         sys::{install_hook, read, write, write_bytes},
     },
@@ -67,7 +66,6 @@ const SUN_DIRTY: i32 = 0x100;
 
 #[derive(Clone, Copy)]
 struct Sites {
-    pid: u32,
     copy: u64,
     manager: u64,
     pause: u64,
@@ -75,29 +73,19 @@ struct Sites {
     sun: u64,
 }
 
-static SITES: Mutex<Option<Sites>> = Mutex::new(None);
+static SITES: PerAttachment<Sites> = PerAttachment::new();
 
 fn sites() -> Result<Sites> {
-    crate::mem::ensure_game()?;
-    let pid = attached::pid()?.as_u32();
-    let mut cached = SITES
-        .lock()
-        .unwrap_or_else(std::sync::PoisonError::into_inner);
-    if let Some(sites) = *cached
-        && sites.pid == pid
-    {
-        return Ok(sites);
-    }
-    let sites = Sites {
-        pid,
-        copy: scan(&CAMERA_COPY)?,
-        manager: scan(&CAMERA_MANAGER)?,
-        pause: scan(&ENGINE_PAUSE)?,
-        hud: scan(&HUD_OPACITY).or_else(|_| scan(&HUD_OPACITY_HIDDEN))?,
-        sun: scan(&SUN_HOUR_WRITE)?,
-    };
-    *cached = Some(sites);
-    Ok(sites)
+    SITES.get_or_try_init(|| {
+        crate::mem::ensure_game()?;
+        Ok(Sites {
+            copy: scan(&CAMERA_COPY)?,
+            manager: scan(&CAMERA_MANAGER)?,
+            pause: scan(&ENGINE_PAUSE)?,
+            hud: scan(&HUD_OPACITY).or_else(|_| scan(&HUD_OPACITY_HIDDEN))?,
+            sun: scan(&SUN_HOUR_WRITE)?,
+        })
+    })
 }
 
 pub use veyveytool_memory::camera::Camera;
@@ -175,9 +163,9 @@ fn install_sun_hook(sites: Sites) -> Result<()> {
     );
     let code = CaveAddr::CameraSunHook;
     let mut fun = ASM.get_function("camera_sun_hook");
-    fun.patch_rel32("sun_object", code, CaveAddr::CameraSunObject, 4);
-    fun.patch_rel32("sun_override", code, CaveAddr::CameraSunOverride, 5);
-    fun.patch_rel32("sun_hour", code, CaveAddr::CameraSunHour, 4);
+    fun.patch_rel32("sun_object", code, CaveAddr::CameraSunObject, 4)?;
+    fun.patch_rel32("sun_override", code, CaveAddr::CameraSunOverride, 5)?;
+    fun.patch_rel32("sun_hour", code, CaveAddr::CameraSunHour, 4)?;
     write::<u64>(CaveAddr::CameraSunObject, 0)?;
     install_hook(&fun.bytes, code, sites.sun, 7)?;
     Ok(())

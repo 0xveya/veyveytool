@@ -8,7 +8,7 @@
 //! from a tool stick.
 use {
     crate::{
-        aob_scanner::{AobScanner, pattern::AobScan, scan_error::ScanError},
+        aob_scanner::{AobScanner, pattern::AobScan},
         attached,
         sys::{read, write, write_bytes},
     },
@@ -178,46 +178,4 @@ pub fn toggle_stores(base: u64, stores: &[(u64, &[u8])], on: bool) -> Result<()>
         toggle_bytes(base + offset, original, nop(original.len()), on)?;
     }
     Ok(())
-}
-
-/// Optional controls resolve independently of the camera itself. Each
-/// signature is scanned once per game process; a signature the game doesn't
-/// have is remembered too, so unsupported controls stay cheap.
-pub fn cached_scan(pattern: &'static AobScan) -> Result<u64> {
-    use std::{collections::HashMap, sync::Mutex};
-    type Sites = (u32, HashMap<&'static str, Option<u64>>);
-    static SITES: Mutex<Option<Sites>> = Mutex::new(None);
-    let pid = attached::pid()?.as_u32();
-    let cached = |pid| {
-        let mut sites = SITES
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner);
-        let (owner, map) = sites.get_or_insert_with(|| (pid, HashMap::new()));
-        if *owner != pid {
-            *owner = pid;
-            map.clear();
-        }
-        map.get(pattern.name).copied()
-    };
-    let not_found = || anyhow::anyhow!("{} not found; unsupported game version", pattern.name);
-    match cached(pid) {
-        Some(Some(at)) => return Ok(at),
-        Some(None) => return Err(not_found()),
-        None => {}
-    }
-    // Scan without the lock so other controls aren't held up.
-    let found = match AobScanner::memory(pattern)?.scan() {
-        Ok(rva) => Some(attached::module_base() + rva),
-        Err(ScanError::NotFound { .. }) => None,
-        Err(err) => return Err(anyhow::Error::from(err).context(not_found())),
-    };
-    let mut sites = SITES
-        .lock()
-        .unwrap_or_else(std::sync::PoisonError::into_inner);
-    if let Some((owner, map)) = sites.as_mut()
-        && *owner == pid
-    {
-        map.insert(pattern.name, found);
-    }
-    found.ok_or_else(not_found)
 }

@@ -16,7 +16,7 @@ fn state() -> Result<(u64, Vec<u8>, bool)> {
         !attached::is_32(),
         "Game speed needs Scholar of the First Sin"
     );
-    let site = veyveytool_memory::camera::cached_scan(&super::GAME_DELTA)?;
+    let site = veyveytool_memory::aob_scanner::cached_scan(&super::GAME_DELTA)?;
     let patch = get_hook_bytes(CaveAddr::CameraDelta, site, ORIGINAL.len() as u64)?;
     let bytes = read::<[u8; 6]>(site)?;
     ensure!(
@@ -46,13 +46,13 @@ pub fn set_speed(value: f32) -> Result<()> {
     write(CaveAddr::CameraSpeed, value)?;
     if !active {
         let mut delta = asm_function("camera_delta");
-        delta.patch_rel32("speed", CaveAddr::CameraDelta, CaveAddr::CameraSpeed, 4);
+        delta.patch_rel32("speed", CaveAddr::CameraDelta, CaveAddr::CameraSpeed, 4)?;
         delta.patch_rel32(
             "resume",
             CaveAddr::CameraDelta,
             site + ORIGINAL.len() as u64,
             4,
-        );
+        )?;
         write_bytes(CaveAddr::CameraDelta, &delta.bytes)?;
         toggle_bytes(site, &ORIGINAL, &patch, true)?;
     }

@@ -34,6 +34,7 @@ pub const VALID_COMMS: [(&str, Game); 12] = [
     ("start_protected_game.exe", Game::EldenRing),
 ];
 
+#[cfg(unix)]
 const BLOODBORNE_CUSA_IDS: [&str; 8] = [
     "CUSA03173",
     "CUSA00900",
@@ -51,9 +52,10 @@ fn parse_pe_for_version_and_address_size(
     game: Game,
     exe_path: &PathBuf,
     mut parse_errors: Vec<ParseError>,
-) -> (AddressSize, GameVersion, ParseState) {
+) -> (AddressSize, GameVersion, ParseState, u64) {
     let mut address_size = AddressSize::Bits64;
     let mut version_info = (0, 0, 0);
+    let mut image_size = 0;
 
     match PeParser::new(exe_path) {
         Ok(pe_image) => {
@@ -63,6 +65,10 @@ fn parse_pe_for_version_and_address_size(
             }
             match pe_image.version_info() {
                 Ok(info) => version_info = info,
+                Err(err) => parse_errors.push(err.into()),
+            }
+            match pe_image.size_of_image() {
+                Ok(size) => image_size = size.into(),
                 Err(err) => parse_errors.push(err.into()),
             }
         }
@@ -136,7 +142,7 @@ fn parse_pe_for_version_and_address_size(
         ParseState::Invalid(parse_errors)
     };
 
-    (address_size, game_version, parse_state)
+    (address_size, game_version, parse_state, image_size)
 }
 
 fn match_vanilla((major, minor, patch): (u16, u16, u16)) -> Result<DarkSouls2Version, ParseError> {

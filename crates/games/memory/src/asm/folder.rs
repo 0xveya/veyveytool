@@ -41,12 +41,16 @@ pub struct AsmFunction {
 }
 
 impl AsmFunction {
-    /// The offset of the next relocation, which must be `name`.
+    /// The offset of the first unpatched relocation named `name`. A symbol
+    /// used more than once is patched in source order; different symbols in
+    /// any order.
     #[track_caller]
     pub fn reloc(&mut self, name: &'static str) -> u64 {
-        match self.relocations.pop_front() {
-            Some((symbol, offset)) if symbol == name => offset,
-            other => panic!("expected relocation {name}, found {other:?}"),
-        }
+        let at = self
+            .relocations
+            .iter()
+            .position(|&(symbol, _)| symbol == name)
+            .unwrap_or_else(|| panic!("no unpatched relocation {name}"));
+        self.relocations.remove(at).map_or(0, |(_, offset)| offset)
     }
 }

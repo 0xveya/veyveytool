@@ -126,9 +126,15 @@ pub trait EventLogger {
     fn clear_cave(&self) -> SysResult;
     fn toggle_hook(&self) -> anyhow::Result<()>;
 
+    /// Reads new records. The writer index comes first, so the 4 KiB ring is
+    /// only read when something was written, and always holds every record
+    /// up to that index.
     fn poll(&mut self) -> SysResult {
-        let bytes = self.read_buffer()?;
         let write_idx = self.write_idx()?;
+        if write_idx == self.event_log().read_idx {
+            return Ok(());
+        }
+        let bytes = self.read_buffer()?;
         self.event_log_mut().poll(write_idx, &bytes)
     }
 

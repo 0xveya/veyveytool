@@ -9,16 +9,13 @@ use {
         speffect::{SpEffect, apply_speffect},
     },
     anyhow::ensure,
-    strum::EnumIter,
     veyveytool_game::pointer_cache::{PointerCache, PointerKey},
-    veyveytool_game_macros::GameObject,
     veyveytool_memory::{
         address::{ChainReadExt, Pointer},
         sys::{read, read_pointer, sys_error::SysResult, write, write_address},
     },
 };
 
-#[derive(GameObject)]
 pub struct ChrCtrl {
     pub base: Pointer,
     pub pointers: PointerCache<ResolvedChrPtr>,
@@ -187,7 +184,7 @@ impl ChrCtrl {
     }
 }
 
-#[derive(Debug, Hash, Eq, PartialEq, Clone, Copy, EnumIter)]
+#[derive(Debug, Hash, Eq, PartialEq, Clone, Copy, strum::EnumCount)]
 pub enum ResolvedChrPtr {
     Stats,
     Params,
@@ -198,6 +195,8 @@ pub enum ResolvedChrPtr {
 }
 
 impl PointerKey for ResolvedChrPtr {
+    veyveytool_game::pointer_key_index!();
+
     fn lookup(
         cache: &mut PointerCache<Self>,
         key: Self,

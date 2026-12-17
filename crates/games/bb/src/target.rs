@@ -23,7 +23,7 @@ pub(crate) fn install_target_hook() -> SysResult {
         HookCaveAddr::SaveTarget,
         Hook::LockedTargetPointer.add(8),
         4,
-    );
+    )?;
 
     install_hook(
         &fun.bytes,

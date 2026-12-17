@@ -151,8 +151,8 @@ pub fn install_disable_ai_hook() -> SysResult {
         code_loc,
         hook_loc.add(disable_jump),
         4,
-    );
-    fun.patch_rel32("hook_loc_normal", code_loc, hook_loc.add(normal_jump), 4);
+    )?;
+    fun.patch_rel32("hook_loc_normal", code_loc, hook_loc.add(normal_jump), 4)?;
 
     install_hook(&fun.bytes, code_loc, hook_loc, 5)
 }

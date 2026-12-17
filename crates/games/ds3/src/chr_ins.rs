@@ -1,8 +1,6 @@
 use {
     crate::resources::chr_names::CHR_NAMES,
-    strum::EnumIter,
     veyveytool_game::pointer_cache::{PointerCache, PointerKey},
-    veyveytool_game_macros::GameObject,
     veyveytool_memory::{
         address::{ChainReadExt, Pointer},
         attached::version,
@@ -11,7 +9,6 @@ use {
     },
 };
 
-#[derive(GameObject)]
 pub struct ChrIns {
     pub base: Pointer,
     pub pointers: PointerCache<ResolvedChrPtr>,
@@ -47,17 +44,11 @@ impl ChrIns {
     }
 
     pub fn chr_id(&mut self) -> SysResult<u32> {
-        let utf16_bytes = self
+        let digits = self
             .get_ptr(ResolvedChrPtr::DataModule)
             .add_offset(0x132)
             .read::<[u16; 4]>()?;
-
-        let value: u32 = String::from_utf16(&utf16_bytes)
-            .unwrap()
-            .parse()
-            .unwrap_or_default();
-
-        Ok(value)
+        Ok(chr_id_from_utf16(digits))
     }
 
     pub fn name_from_chr_id(&mut self) -> &'static str {
@@ -79,7 +70,7 @@ impl ChrIns {
     }
 }
 
-#[derive(Debug, Hash, Eq, PartialEq, Clone, Copy, EnumIter)]
+#[derive(Debug, Hash, Eq, PartialEq, Clone, Copy, strum::EnumCount)]
 pub enum ResolvedChrPtr {
     Modules,
     TimeActModule,
@@ -93,6 +84,8 @@ pub enum ResolvedChrPtr {
 }
 
 impl PointerKey for ResolvedChrPtr {
+    veyveytool_game::pointer_key_index!();
+
     fn lookup(
         cache: &mut PointerCache<Self>,
         key: Self,
@@ -119,7 +112,8 @@ impl PointerKey for ResolvedChrPtr {
     }
 }
 
-#[derive(Debug, Default)]
+#[repr(C)]
+#[derive(Debug, Default, Clone, Copy, bytemuck::AnyBitPattern)]
 pub struct Poise {
     pub current: f32,
     pub max: f32,
@@ -132,5 +126,32 @@ pub fn modules_offset() -> i32 {
         Some(v) if v < Version1_12_0 => 0x1f80,
         Some(Version1_12_0) => 0x1f88,
         _ => 0x1f90,
+    }
+}
+
+/// Parses the four UTF-16 digits of a character id (`c1234` without the `c`).
+/// Anything that isn't four ASCII digits reads as 0.
+fn chr_id_from_utf16(digits: [u16; 4]) -> u32 {
+    digits
+        .iter()
+        .try_fold(0u32, |id, &unit| {
+            let digit = char::from_u32(unit.into())?.to_digit(10)?;
+            Some(id * 10 + digit)
+        })
+        .unwrap_or_default()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::chr_id_from_utf16;
+
+    #[test]
+    fn chr_id_parses_four_digits() {
+        let utf16 =
+            |s: &str| -> [u16; 4] { s.encode_utf16().collect::<Vec<_>>().try_into().unwrap() };
+        assert_eq!(chr_id_from_utf16(utf16("5260")), 5260);
+        assert_eq!(chr_id_from_utf16(utf16("0100")), 100);
+        assert_eq!(chr_id_from_utf16(utf16("12x4")), 0);
+        assert_eq!(chr_id_from_utf16([0xd800, 0, 0, 0]), 0);
     }
 }

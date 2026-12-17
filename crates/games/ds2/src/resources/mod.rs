@@ -12,8 +12,9 @@ pub mod menus;
 pub mod scholar_patterns;
 pub mod vanilla_patterns;
 
-static SCHOLAR_ASM: AsmFolder = veyveytool_game_macros::asm_folder!("src/resources/asm_scholar");
-static VANILLA_ASM: AsmFolder =
+pub(crate) static SCHOLAR_ASM: AsmFolder =
+    veyveytool_game_macros::asm_folder!("src/resources/asm_scholar");
+pub(crate) static VANILLA_ASM: AsmFolder =
     veyveytool_game_macros::asm_folder!("src/resources/asm_vanilla", x86);
 
 pub fn asm_function(name: &'static str) -> AsmFunction {

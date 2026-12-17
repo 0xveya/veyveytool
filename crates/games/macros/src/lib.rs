@@ -238,60 +238,6 @@ pub fn base_address(_args: TokenStream, input: TokenStream) -> TokenStream {
     output.into()
 }
 
-#[proc_macro_derive(GameObject)]
-pub fn derive_game_object(input: TokenStream) -> TokenStream {
-    let input = parse_macro_input!(input as DeriveInput);
-    let name = &input.ident;
-
-    let pointers_field = match &input.data {
-        syn::Data::Struct(data) => data.fields.iter().find(|field| {
-            field
-                .ident
-                .as_ref()
-                .map(|ident| ident == "pointers")
-                .unwrap_or(false)
-        }),
-        _ => panic!("GameObject can only be derived for structs"),
-    };
-
-    let pointers_type = &pointers_field
-        .expect("GameObject requires a `pointers` field")
-        .ty;
-
-    let pointer_key = match pointers_type {
-        syn::Type::Path(type_path) => {
-            let segment = type_path
-                .path
-                .segments
-                .last()
-                .expect("invalid PointerCache type");
-
-            match &segment.arguments {
-                syn::PathArguments::AngleBracketed(args) => args
-                    .args
-                    .first()
-                    .expect("PointerCache requires a type parameter"),
-                _ => panic!("PointerCache requires a type parameter"),
-            }
-        }
-        _ => panic!("`pointers` must be a PointerCache<T>"),
-    };
-
-    quote! {
-        impl veyveytool_game::obj_ref::GameObject for #name {
-            type PointerKey = #pointer_key;
-            fn pointer_cache(&self) -> &veyveytool_game::pointer_cache::PointerCache<Self::PointerKey> {
-                &self.pointers
-            }
-            fn pointer_cache_mut(&mut self) -> &mut veyveytool_game::pointer_cache::PointerCache<Self::PointerKey> {
-                &mut self.pointers
-            }
-        }
-    }
-    .into()
-}
-
-/// Generate typed offsets or scan descriptors from a crate-relative TSV file.
 #[proc_macro]
 pub fn addresses(input: TokenStream) -> TokenStream {
     let path = parse_macro_input!(input as LitStr);

@@ -1,7 +1,6 @@
 use {
     crate::offsets::module_offsets::BasePointer,
     std::sync::{LazyLock, Mutex, MutexGuard},
-    strum::EnumIter,
     veyveytool_game::pointer_cache::{PointerCache, PointerKey},
     veyveytool_memory::{
         address::{ChainReadExt, Pointer},
@@ -18,20 +17,20 @@ pub fn pointer_cache() -> MutexGuard<'static, PointerCache<ResolvedPtr>> {
         .unwrap_or_else(std::sync::PoisonError::into_inner)
 }
 
-#[derive(Debug, Hash, Eq, PartialEq, Clone, Copy, EnumIter)]
+#[derive(Debug, Hash, Eq, PartialEq, Clone, Copy, strum::EnumCount)]
 pub(crate) enum ResolvedPtr {
     WorldChrMan,
-    WorldChrManDbg,
     GameMan,
     GameDataMan,
     SprjEventFlagMan,
-    LockTgtMan,
     CsNowLoadingHelper,
     PlayerGameData,
     PlayerIns,
 }
 
 impl PointerKey for ResolvedPtr {
+    veyveytool_game::pointer_key_index!();
+
     fn lookup(
         cache: &mut PointerCache<Self>,
         key: Self,
@@ -42,11 +41,9 @@ impl PointerKey for ResolvedPtr {
     {
         match key {
             ResolvedPtr::WorldChrMan => read_pointer(BasePointer::WorldChrMan),
-            ResolvedPtr::WorldChrManDbg => read_pointer(BasePointer::WorldChrManDbg),
             ResolvedPtr::GameMan => read_pointer(BasePointer::GameMan),
             ResolvedPtr::GameDataMan => read_pointer(BasePointer::GameDataMan),
             ResolvedPtr::SprjEventFlagMan => read_pointer(BasePointer::SprjEventFlagMan),
-            ResolvedPtr::LockTgtMan => read_pointer(BasePointer::LockTgtMan),
             ResolvedPtr::CsNowLoadingHelper => read_pointer(BasePointer::CsNowLoadingHelper),
             ResolvedPtr::PlayerGameData => cache.lookup(ResolvedPtr::GameDataMan).read_ptr(0x8),
             ResolvedPtr::PlayerIns => cache.lookup(ResolvedPtr::WorldChrMan).read_ptr(0x60),

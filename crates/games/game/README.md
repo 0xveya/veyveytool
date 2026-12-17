@@ -7,7 +7,9 @@ What every game crate shares.
   game registers its commands once and the app, the CLI, hotkeys and
   `veyveytool agent` all run the same objects.
 - **Pointer caches (`pointer_cache`, `obj_ref`)**: resolved base pointers and
-  game objects kept per attach and cleared when the game reloads.
+  game objects kept per attach and cleared when the game reloads. A cache is a
+  fixed, cache-line-aligned array indexed by the key enum
+  (`pointer_key_index!`), so a lookup is an index and a compare.
 - **Attach options (`config`)**: per-game options applied when attaching
   (Dark Souls II, Dark Souls III, Elden Ring, Bloodborne), with typed errors.
 - `act_array`, `event_log`, `parse_input`: act lists for the repeat-act tools,

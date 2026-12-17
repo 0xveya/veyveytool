@@ -10,7 +10,6 @@ use {
         pointer_cache::ResolvedPtr,
         resources::ASM,
     },
-    std::sync::{LazyLock, Mutex, MutexGuard},
     strum::Display,
     veyveytool_game::{command::StatCommand, toggle_command, value_command},
     veyveytool_memory::{
@@ -85,7 +84,7 @@ toggle_command!(NoDeath {
             true => {
                 let mut fun = ASM.get_function("player_no_death");
                 fun.patch::<POINTER>("world_chr_man", BasePointer::WorldChrMan);
-                fun.patch_rel32("hook_loc", HookCaveAddr::PlayerNoDeath, Hook::PlayerNoDeath.add(6), 4);
+                fun.patch_rel32("hook_loc", HookCaveAddr::PlayerNoDeath, Hook::PlayerNoDeath.add(6), 4)?;
                 install_hook(&fun.bytes, HookCaveAddr::PlayerNoDeath, Hook::PlayerNoDeath, 6)?;
             }
             false => {
@@ -152,42 +151,27 @@ value_command!(Insight, u32 {
     }
 });
 
-static PLAYER_GAME_DATA: LazyLock<Mutex<PlayerGameData>> =
-    LazyLock::new(|| Mutex::new(PlayerGameData::default()));
-
-pub fn player_game_data() -> MutexGuard<'static, PlayerGameData> {
-    PLAYER_GAME_DATA
-        .lock()
-        .unwrap_or_else(std::sync::PoisonError::into_inner)
-}
-
-impl PlayerGameData {
-    pub fn read(&mut self) {
-        if is_player_loaded() {
-            let buffer = ResolvedPtr::PlayerGameData
-                .get()
-                .read::<[u8; 0x100]>()
-                .unwrap_or([0x0; 0x100]);
-            let new = PlayerGameData {
-                vitality: read_from_slice::<u32>(&buffer, 0x40).unwrap_or_default(),
-                endurance: read_from_slice::<u32>(&buffer, 0x48).unwrap_or_default(),
-                strength: read_from_slice::<u32>(&buffer, 0x58).unwrap_or_default(),
-                skill: read_from_slice::<u32>(&buffer, 0x60).unwrap_or_default(),
-                bloodtinge: read_from_slice::<u32>(&buffer, 0x68).unwrap_or_default(),
-                arcane: read_from_slice::<u32>(&buffer, 0x70).unwrap_or_default(),
-                level: read_from_slice::<i32>(&buffer, 0x90).unwrap_or_default(),
-                souls: read_from_slice::<u32>(&buffer, 0x94).unwrap_or_default(),
-                insight: read_from_slice::<u32>(&buffer, 0x84).unwrap_or_default(),
-            };
-            *self = new
-        } else {
-            *self = Self::default()
-        }
-    }
+/// The player's stats, read now (inside a poll they come from the tick's page
+/// snapshot). An error means the player isn't loaded: unavailable, not zero.
+pub fn player_game_data() -> anyhow::Result<PlayerGameData> {
+    anyhow::ensure!(is_player_loaded(), "Player not loaded");
+    let buffer = ResolvedPtr::PlayerGameData.get().read::<[u8; 0x100]>()?;
+    let field = |offset| read_from_slice::<u32>(&buffer, offset);
+    Ok(PlayerGameData {
+        vitality: field(0x40)?,
+        endurance: field(0x48)?,
+        strength: field(0x58)?,
+        skill: field(0x60)?,
+        bloodtinge: field(0x68)?,
+        arcane: field(0x70)?,
+        level: read_from_slice::<i32>(&buffer, 0x90)?,
+        souls: field(0x94)?,
+        insight: field(0x84)?,
+    })
 }
 
 #[repr(C, packed)]
-#[derive(Default, Debug)]
+#[derive(Default, Debug, Clone, Copy)]
 pub struct PlayerGameData {
     pub vitality: u32,
     pub endurance: u32,
@@ -200,7 +184,9 @@ pub struct PlayerGameData {
     pub insight: u32,
 }
 
-#[expect(dead_code, reason = "written to game memory as a whole")]
+/// The cave's 0x24-byte level-up argument block, written in one piece.
+#[repr(C, packed)]
+#[derive(Clone, Copy, bytemuck::NoUninit)]
 struct LevelUpStruct {
     _pad: u64,
     level: i32,
@@ -226,20 +212,14 @@ pub enum Stat {
 
 impl StatCommand for Stat {
     fn get(&self) -> anyhow::Result<u32> {
-        let s = player_game_data();
-        Ok(match self {
-            Self::Vitality => s.vitality,
-            Self::Endurance => s.endurance,
-            Self::Strength => s.strength,
-            Self::Skill => s.skill,
-            Self::Bloodtinge => s.bloodtinge,
-            Self::Arcane => s.arcane,
-        })
+        anyhow::ensure!(is_player_loaded(), "Player not loaded");
+        let field = ResolvedPtr::PlayerGameData.get().add_offset(*self as i32);
+        Ok(field.read::<u32>()?)
     }
 
     fn set(&self, val: u32) -> anyhow::Result<()> {
         let val = val.min(99);
-        let mut s = player_game_data();
+        let mut s = player_game_data()?;
         let orig = match self {
             Self::Vitality => s.vitality,
             Self::Endurance => s.endurance,

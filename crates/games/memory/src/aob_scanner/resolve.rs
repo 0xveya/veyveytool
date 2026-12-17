@@ -47,7 +47,11 @@ impl AobScanner {
                 }
             }
         };
-        Ok(absolute_off.saturating_sub(attached::module_base()))
+        absolute_off
+            .checked_sub(self.constraints.start)
+            .ok_or(ScanError::Overflow {
+                scan_name: self.scan.name,
+            })
     }
 
     fn read_i32(&self, offset: u64) -> Result<i32, ScanError> {

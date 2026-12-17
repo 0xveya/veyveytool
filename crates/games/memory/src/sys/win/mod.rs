@@ -2,9 +2,12 @@ use {
     crate::{
         address::Address,
         attached,
-        sys::sys_error::{AccessType, SysError, SysResult, WriteType},
+        sys::{
+            sys_error::{AccessType, SysError, SysResult, WriteType},
+            write_bytes,
+        },
     },
-    std::{any::type_name, time::Duration},
+    std::time::Duration,
     windows::Win32::{
         Foundation::{CloseHandle, WAIT_OBJECT_0},
         System::{
@@ -14,16 +17,23 @@ use {
     },
 };
 
+/// One exact read of the attached process.
 #[track_caller]
-pub fn read_bytes(address: impl Address, buf: &mut [u8]) -> SysResult {
-    address.validate_game()?;
-    let size = buf.len();
+pub(super) fn read_remote(address: u64, buf: &mut [u8]) -> SysResult {
+    // SAFETY: `buf` is valid for `buf.len()` bytes of writes.
+    unsafe { read_raw(address, buf.as_mut_ptr(), buf.len()) }
+}
+
+/// # Safety
+/// `buf` must be valid for `size` bytes of writes; it may be uninitialized.
+unsafe fn read_raw(address: u64, buf: *mut u8, size: usize) -> SysResult {
     let mut nread = 0;
+    let handle = attached::handle()?;
     let result = unsafe {
         ReadProcessMemory(
-            attached::handle()?,
-            address.u64_address() as *const _,
-            buf.as_mut_ptr() as *mut _,
+            handle.raw(),
+            address as *const _,
+            buf.cast(),
             size,
             Some(&mut nread),
         )
@@ -32,7 +42,7 @@ pub fn read_bytes(address: impl Address, buf: &mut [u8]) -> SysResult {
     if result.is_err() {
         return Err(SysError::io(
             AccessType::Read("bytes"),
-            address.u64_address(),
+            address,
             std::io::Error::last_os_error(),
         ));
     }
@@ -41,59 +51,46 @@ pub fn read_bytes(address: impl Address, buf: &mut [u8]) -> SysResult {
         return Err(SysError::partial_access(
             AccessType::Read("bytes"),
             nread,
-            address.u64_address(),
+            address,
         ));
     }
 
     Ok(())
 }
 
-#[track_caller]
-pub fn write<T>(address: impl Address, value: T) -> SysResult {
-    address.validate_game()?;
-
-    unsafe {
-        let size = std::mem::size_of::<T>();
-        let mut nwritten = 0;
-
-        let result = WriteProcessMemory(
-            attached::handle()?,
-            address.u64_address() as *mut _,
-            &value as *const T as *const _,
-            size,
-            Some(&mut nwritten),
-        );
-
-        if result.is_err() {
-            return Err(SysError::io(
-                AccessType::Write(WriteType::Type(type_name::<T>())),
-                address.u64_address(),
-                std::io::Error::last_os_error(),
-            ));
-        }
-
-        if nwritten != size {
-            return Err(SysError::partial_access(
-                AccessType::Write(WriteType::Type(type_name::<T>())),
-                nwritten,
-                address.u64_address(),
-            ));
-        }
-    }
-    Ok(())
+/// Reads whole pages and returns how many leading pages arrived complete.
+/// Windows has no vectored read, so this is one call per page.
+///
+/// # Safety
+/// Every pointer in `bufs` must be valid for `PAGE` bytes of writes and the
+/// buffers must not overlap.
+pub(super) unsafe fn read_pages(addrs: &[u64], bufs: &[*mut u8]) -> usize {
+    use crate::frame::PAGE;
+    addrs
+        .iter()
+        .zip(bufs)
+        .take_while(|&(&addr, &buf)| {
+            super::count_read();
+            // SAFETY: the caller guarantees `PAGE` writable bytes at `buf`.
+            unsafe { read_raw(addr, buf, PAGE) }.is_ok()
+        })
+        .count()
 }
 
 #[track_caller]
-pub fn write_bytes(address: impl Address, data: &[u8]) -> SysResult {
-    address.validate_game()?;
-
+pub(super) fn write_remote(
+    process: &attached::GameProcess,
+    address: u64,
+    data: &[u8],
+) -> SysResult {
+    let handle = &process.handle;
     unsafe {
         let size = data.len();
         let mut nwritten = 0;
 
         let result = WriteProcessMemory(
-            attached::handle()?,
-            address.u64_address() as *mut _,
+            handle.raw(),
+            address as *mut _,
             data.as_ptr() as *const _,
             size,
             Some(&mut nwritten),
@@ -102,7 +99,7 @@ pub fn write_bytes(address: impl Address, data: &[u8]) -> SysResult {
         if result.is_err() {
             return Err(SysError::io(
                 AccessType::Write(WriteType::Bytes(size)),
-                address.u64_address(),
+                address,
                 std::io::Error::last_os_error(),
             ));
         }
@@ -111,7 +108,7 @@ pub fn write_bytes(address: impl Address, data: &[u8]) -> SysResult {
             return Err(SysError::partial_access(
                 AccessType::Write(WriteType::Bytes(size)),
                 nwritten,
-                address.u64_address(),
+                address,
             ));
         }
     }
@@ -123,7 +120,8 @@ pub fn spawn_thread_join(thread_start_address: impl Address, thread_code: Vec<u8
         write_bytes(thread_start_address, &thread_code)?;
         let start: LPTHREAD_START_ROUTINE =
             Some(std::mem::transmute(thread_start_address.u64_address()));
-        let thread_handle = CreateRemoteThread(attached::handle()?, None, 0, start, None, 0, None)
+        let process = attached::handle()?;
+        let thread_handle = CreateRemoteThread(process.raw(), None, 0, start, None, 0, None)
             .map_err(|err| SysError::RemoteThreadCreate {
                 os_error: err.code().0,
             })?;
@@ -132,6 +130,8 @@ pub fn spawn_thread_join(thread_start_address: impl Address, thread_code: Vec<u8
         let wait_result = WaitForSingleObject(thread_handle, timeout);
 
         let _ = CloseHandle(thread_handle);
+        // The remote thread changed memory behind our back.
+        crate::frame::invalidate();
 
         match wait_result {
             WAIT_OBJECT_0 => Ok(()),

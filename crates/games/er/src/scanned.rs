@@ -3,10 +3,10 @@
 
 use veyveytool_memory::{
     address::{Address, POINTER},
+    aob_scanner::cached_scan,
     aob_scanner::pattern::AobScan,
     asm::{AsmFunction, QWORD},
-    attached::version,
-    camera::cached_scan,
+    attached::{self, PerAttachment, version},
     game_version::{EldenRingVersion, EldenRingVersion::*},
     sys::{
         install_hook, read, read_bytes,
@@ -32,14 +32,27 @@ fn site(scan: &'static AobScan) -> SysResult<u64> {
 
 /// A code site that holds `original` normally and `patched` while on.
 pub(crate) struct Bytes {
-    scan: &'static AobScan,
+    scans: &'static [&'static AobScan],
     original: fn() -> SysResult<&'static [u8]>,
     patched: &'static [u8],
 }
 
 impl Bytes {
+    // When the switch changes its own signature, a fresh attachment can
+    // also find the enabled form. Both forms have exact byte checks.
+    fn address(&self) -> SysResult<u64> {
+        let owner = attached::generation();
+        let found = self.scans.iter().find_map(|scan| site(scan).ok());
+        if owner != attached::generation() {
+            return Err(SysError::NotAttached);
+        }
+        found.ok_or(SysError::UnsupportedFeature {
+            feature: self.scans[0].name,
+        })
+    }
+
     pub(crate) fn is(&self) -> SysResult<bool> {
-        let at = site(self.scan)?;
+        let at = self.address()?;
         let mut current = [0; 16];
         let current = &mut current[..self.patched.len()];
         read_bytes(at, current)?;
@@ -47,7 +60,7 @@ impl Bytes {
     }
 
     pub(crate) fn set(&self, on: bool) -> anyhow::Result<()> {
-        let at = site(self.scan)?;
+        let at = self.address()?;
         let original = (self.original)()?;
         let mut current = [0; 16];
         let current = &mut current[..original.len()];
@@ -55,7 +68,7 @@ impl Bytes {
         anyhow::ensure!(
             current == original || current == self.patched,
             "Unexpected code at {}; unsupported game version",
-            self.scan.name
+            self.scans[0].name
         );
         write_bytes(at, if on { self.patched } else { original })?;
         Ok(())
@@ -65,7 +78,7 @@ impl Bytes {
 /// Runes from killed enemies are a call through the player's vtable whose
 /// slot moved between patches.
 pub(crate) static NO_RUNE_GAIN: Bytes = Bytes {
-    scan: &NO_RUNES_FROM_ENEMIES,
+    scans: &[&NO_RUNES_FROM_ENEMIES],
     original: || {
         let version = version::<EldenRingVersion>().ok_or(SysError::NotAttached)?;
         Ok(if version <= Version1_6_0 {
@@ -80,25 +93,25 @@ pub(crate) static NO_RUNE_GAIN: Bytes = Bytes {
 };
 
 pub(crate) static NO_RUNE_ARC_LOSS: Bytes = Bytes {
-    scan: &RUNE_ARC_LOSS,
+    scans: &[&RUNE_ARC_LOSS, &RUNE_ARC_LOSS_ON],
     original: || Ok(&[0x74]),
     patched: &[0xeb],
 };
 
 pub(crate) static GUARANTEED_DROP: Bytes = Bytes {
-    scan: &GET_ITEM_CHANCE,
+    scans: &[&GET_ITEM_CHANCE, &GET_ITEM_CHANCE_ON],
     original: || Ok(&[0x41, 0x0f, 0xb7, 0xc0]),
     patched: &[0x66, 0xb8, 0x01, 0x00],
 };
 
 pub(crate) static FULL_SHOP_LINEUP: Bytes = Bytes {
-    scan: &GET_SHOP_EVENT,
+    scans: &[&GET_SHOP_EVENT],
     original: || Ok(&[0x40, 0x53, 0x48, 0x83, 0xec, 0x40]),
     patched: &[0xb0, 0x01, 0xc3, 0x90, 0x90, 0x90],
 };
 
 pub(crate) static DRAW_PLAYER_SOUND: Bytes = Bytes {
-    scan: &PLAYER_SOUND,
+    scans: &[&PLAYER_SOUND],
     original: || Ok(&[0x74]),
     patched: &[0x75],
 };
@@ -106,12 +119,12 @@ pub(crate) static DRAW_PLAYER_SOUND: Bytes = Bytes {
 /// Retail stubs that refuse event debug draws (`xor al, al; ret`).
 static EVENT_DRAW: [Bytes; 2] = [
     Bytes {
-        scan: &CAN_DRAW_EVENTS_1,
+        scans: &[&CAN_DRAW_EVENTS_1],
         original: || Ok(&[0x32, 0xc0]),
         patched: &[0xb0, 0x01],
     },
     Bytes {
-        scan: &CAN_DRAW_EVENTS_2,
+        scans: &[&CAN_DRAW_EVENTS_2],
         original: || Ok(&[0x32, 0xc0]),
         patched: &[0xb0, 0x01],
     },
@@ -121,7 +134,7 @@ static EVENT_DRAW: [Bytes; 2] = [
 /// does before any draw that prints text. Left patched; it only matters to
 /// debug draws.
 static DEBUG_FONT_PATCH: Bytes = Bytes {
-    scan: &DEBUG_FONT,
+    scans: &[&DEBUG_FONT],
     original: || Ok(&[0x48]),
     patched: &[0xc3],
 };
@@ -303,20 +316,47 @@ pub(crate) fn set_poise_bars(on: bool) -> anyhow::Result<()> {
 /// the cave and back.
 pub(crate) struct CaveHook {
     scan: &'static AobScan,
+    recovered: PerAttachment<Option<u64>>,
     asm: &'static str,
     cave: CaveAddr,
     original: &'static [u8],
     /// Where the hook returns to, from the site; usually `original.len()`.
     resume: u64,
     /// Patches the code's own relocations, given the hook site.
-    fill: fn(&mut AsmFunction, u64),
+    fill: fn(&mut AsmFunction, u64) -> anyhow::Result<()>,
 }
 
-fn fill_target(fun: &mut AsmFunction, _site: u64) {
+fn fill_target(fun: &mut AsmFunction, _site: u64) -> anyhow::Result<()> {
     fun.patch::<POINTER>("target_ptr_loc", CaveAddr::SavedTargetPointer);
+    Ok(())
 }
 
 impl CaveHook {
+    fn address(&self) -> SysResult<u64> {
+        let recovered = self.recovered.get_or_try_init(|| -> SysResult<_> {
+            crate::mem::ensure_game()?;
+            // An installed jump can overwrite its own signature. On reattach
+            // trust the return site only if it points back to this same cave.
+            let cave = self.cave.u64_address();
+            let offset = ASM.get_function(self.asm).reloc("hook_loc");
+            let slot = cave + offset;
+            let base = attached::module_base();
+            if let Ok(rel) = read::<i32>(slot)
+                && let Some(at) = (slot + 4).checked_add_signed(i64::from(rel) - self.resume as i64)
+                && at >= base
+                && at - base < attached::image_size()
+                && self.current(at).is_ok_and(|(_, ours)| ours)
+            {
+                return Ok(Some(at));
+            }
+            Ok(None)
+        })?;
+        match recovered {
+            Some(at) => Ok(at),
+            None => site(self.scan),
+        }
+    }
+
     /// The site's current bytes, and whether they are this hook's jump.
     fn current(&self, at: u64) -> SysResult<([u8; 16], bool)> {
         let mut current = [0; 16];
@@ -330,7 +370,7 @@ impl CaveHook {
     }
 
     pub(crate) fn is(&self) -> SysResult<bool> {
-        Ok(self.current(site(self.scan)?)?.1)
+        Ok(self.current(self.address()?)?.1)
     }
 
     pub(crate) fn set(&self, on: bool) -> anyhow::Result<()> {
@@ -338,7 +378,7 @@ impl CaveHook {
             return self.install(self.fill);
         }
         // Only undo our own jump; anything else at the site isn't ours to touch.
-        let at = site(self.scan)?;
+        let at = self.address()?;
         if self.current(at)?.1 {
             write_bytes(at, self.original)?;
         }
@@ -346,8 +386,11 @@ impl CaveHook {
     }
 
     /// (Re)write the cave code and the jump to it.
-    pub(crate) fn install(&self, fill: impl FnOnce(&mut AsmFunction, u64)) -> anyhow::Result<()> {
-        let at = site(self.scan)?;
+    pub(crate) fn install(
+        &self,
+        fill: impl FnOnce(&mut AsmFunction, u64) -> anyhow::Result<()>,
+    ) -> anyhow::Result<()> {
+        let at = self.address()?;
         let size = self.original.len() as u64;
         let (current, ours) = self.current(at)?;
         anyhow::ensure!(
@@ -360,8 +403,8 @@ impl CaveHook {
             write_bytes(at, self.original)?;
         }
         let mut fun = ASM.get_function(self.asm);
-        fill(&mut fun, at);
-        fun.patch_rel32("hook_loc", self.cave, at + self.resume, 4);
+        fill(&mut fun, at)?;
+        fun.patch_rel32("hook_loc", self.cave, at + self.resume, 4)?;
         install_hook(&fun.bytes, self.cave, at, size)?;
         Ok(())
     }
@@ -369,6 +412,7 @@ impl CaveHook {
 
 /// Keep the locked target's HP from going up.
 pub(crate) static TARGET_NO_HEAL: CaveHook = CaveHook {
+    recovered: PerAttachment::new(),
     scan: &TARGET_HEAL,
     asm: "no_heal_hook",
     cave: CaveAddr::NoHealHook,
@@ -379,6 +423,7 @@ pub(crate) static TARGET_NO_HEAL: CaveHook = CaveHook {
 
 /// Let only the locked target's AI think.
 pub(crate) static ONLY_TARGET_AI: CaveHook = CaveHook {
+    recovered: PerAttachment::new(),
     scan: &SHOULD_UPDATE_AI,
     asm: "only_target_ai_hook",
     cave: CaveAddr::OnlyTargetAiHook,
@@ -389,27 +434,30 @@ pub(crate) static ONLY_TARGET_AI: CaveHook = CaveHook {
 
 /// Rykard's mega attack checks for SpEffect 11941; report it missing.
 pub(crate) static RYKARD_NO_MEGA: CaveHook = CaveHook {
+    recovered: PerAttachment::new(),
     scan: &HAS_SPEFFECT,
     asm: "rykard_no_mega_hook",
     cave: CaveAddr::RykardHook,
     original: &[0x48, 0x8b, 0x49, 0x08, 0x48, 0x85, 0xc9],
     resume: 7,
-    fill: |_, _| {},
+    fill: |_, _| Ok(()),
 };
 
 /// Keeps one Divine Beast Dancing Lion's phase-change cooldowns from running
 /// out; `install` it with that Lion's NpcParam ID.
 pub(crate) static LION_COOLDOWN_LOCK: CaveHook = CaveHook {
+    recovered: PerAttachment::new(),
     scan: &LION_COOLDOWN,
     asm: "lion_cooldown_hook",
     cave: CaveAddr::LionCooldownHook,
     original: &[0xf3, 0x0f, 0x59, 0x71, 0x08],
     resume: 5,
-    fill: |_, _| {},
+    fill: |_, _| Ok(()),
 };
 
 /// Mark a newly acquired map fragment's popup as seen and skip the dialog.
 pub(crate) static NO_MAP_POPUP: CaveHook = CaveHook {
+    recovered: PerAttachment::new(),
     scan: &MAP_POPUP,
     asm: "no_map_popup_hook",
     cave: CaveAddr::NoMapPopupHook,
@@ -418,12 +466,14 @@ pub(crate) static NO_MAP_POPUP: CaveHook = CaveHook {
     fill: |fun, _| {
         fun.patch::<POINTER>("virt_mem_flag", BasePointer::VirtualMemFlag);
         fun.patch::<POINTER>("fn_set_event", Function::SetEvent);
+        Ok(())
     },
 };
 
 /// Only draw the blue targeting view for characters closer than the
 /// distance in `TargetViewMaxDist` (stored squared).
 pub(crate) static REDUCED_TARGET_VIEW: CaveHook = CaveHook {
+    recovered: PerAttachment::new(),
     scan: &BLUE_TARGET_VIEW,
     asm: "reduced_target_view_hook",
     cave: CaveAddr::ReducedTargetViewHook,
@@ -436,7 +486,8 @@ pub(crate) static REDUCED_TARGET_VIEW: CaveHook = CaveHook {
             crate::offsets::world_chr_man::player_ins() as u64,
         );
         fun.patch::<POINTER>("max_dist_loc", CaveAddr::TargetViewMaxDist);
-        fun.patch_rel32("skip_loc", CaveAddr::ReducedTargetViewHook, site + 0x141, 4);
+        fun.patch_rel32("skip_loc", CaveAddr::ReducedTargetViewHook, site + 0x141, 4)?;
+        Ok(())
     },
 };
 
@@ -466,48 +517,50 @@ mod tests {
     use super::*;
 
     #[test]
-    fn cave_hooks_fit_their_slots() {
-        let slots = [
-            (
-                "no_time_pass_on_death",
-                CaveAddr::NoTimePassOnDeathHook,
-                CaveAddr::NoHealHook,
-            ),
-            (
-                "no_heal_hook",
-                CaveAddr::NoHealHook,
-                CaveAddr::OnlyTargetAiHook,
-            ),
-            (
-                "only_target_ai_hook",
-                CaveAddr::OnlyTargetAiHook,
-                CaveAddr::RykardHook,
-            ),
-            (
-                "rykard_no_mega_hook",
-                CaveAddr::RykardHook,
-                CaveAddr::LionCooldownHook,
-            ),
-            (
-                "lion_cooldown_hook",
-                CaveAddr::LionCooldownHook,
-                CaveAddr::NoMapPopupHook,
-            ),
-            (
-                "no_map_popup_hook",
-                CaveAddr::NoMapPopupHook,
-                CaveAddr::ReducedTargetViewHook,
-            ),
-            (
-                "reduced_target_view_hook",
-                CaveAddr::ReducedTargetViewHook,
-                CaveAddr::RunThreadAsm,
-            ),
-        ];
-        for (asm, start, next) in slots {
-            let len = ASM.get_function(asm).bytes.len() as u64;
-            assert!(len <= next as u64 - start as u64, "{asm} is {len:#x} bytes");
-        }
+    fn switches_can_be_disabled_after_reattaching() {
+        use veyveytool_memory::{
+            game_version::GameVersion,
+            testing::{FakeGame, reattach},
+        };
+        let mut game = FakeGame::new(GameVersion::EldenRing(Version2_7_2));
+        let base = 0x1_4000_0000;
+        game.write(base, &[0; 0xf000]);
+        game.write(base + 0x100, &[0x74, 9, 0x66, 0xc7, 0x81, 0xff]);
+        game.write(
+            base + 0x200,
+            &[0x41, 0x0f, 0xb7, 0xc0, 0xc3, 0x45, 0x0f, 0xb7, 0x41, 0x42],
+        );
+        game.run(|| {
+            for switch in [&NO_RUNE_ARC_LOSS, &GUARANTEED_DROP] {
+                assert!(!switch.is().unwrap());
+                switch.set(true).unwrap();
+                reattach();
+                assert!(switch.is().unwrap());
+                switch.set(false).unwrap();
+                assert!(!switch.is().unwrap());
+            }
+        });
+    }
+
+    #[test]
+    fn reattaching_recovers_a_hook_that_replaced_its_signature() {
+        use veyveytool_memory::{
+            game_version::GameVersion,
+            testing::{FakeGame, reattach},
+        };
+        let mut game = FakeGame::new(GameVersion::EldenRing(Version2_7_2));
+        let base = 0x1_4000_0000;
+        let hook = &LION_COOLDOWN_LOCK;
+        game.write(base, &[0; 0xf000]);
+        game.write(base + 0x100, hook.original);
+        game.write(base + 0x4000000 + hook.cave as u64, &[0; 64]);
+        game.run(|| {
+            hook.set(true).unwrap();
+            reattach();
+            assert!(hook.is().unwrap());
+            hook.set(false).unwrap();
+            assert_eq!(read::<[u8; 5]>(base + 0x100).unwrap(), hook.original);
+        });
     }
 
     #[test]

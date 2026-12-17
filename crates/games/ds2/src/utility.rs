@@ -85,7 +85,7 @@ impl FastQuitout {
                 CaveAddr::FasterMenuHook,
                 Hook::FasterMenu.ptr() + orig_instr_len,
                 4,
-            );
+            )?;
             install_hook(
                 &fun.bytes,
                 CaveAddr::FasterMenuHook,
@@ -134,7 +134,7 @@ toggle_command!(SkipCredits {
                 CaveAddr::CreditsSkipHook,
                 Hook::CreditsSkip.u64_address() + orig_instr_len,
                 4,
-            );
+            )?;
 
             write::<u8>(modify_once, 0x0)?;
             install_hook(&fun.bytes, CaveAddr::CreditsSkipHook, Hook::CreditsSkip, orig_instr_len)?;

@@ -12,32 +12,24 @@ use {
 static GAME_PROCESSES: Mutex<Vec<GameProcess>> = Mutex::new(Vec::new());
 
 pub fn refresh_processes() {
-    let mut valid_processes = GAME_PROCESSES
-        .lock()
-        .unwrap_or_else(std::sync::PoisonError::into_inner);
-    for (pid, name) in system_processes() {
-        for (valid_comm, game) in VALID_COMMS {
-            if name == *valid_comm && valid_processes.iter().all(|p| pid != p.pid.as_u32()) {
-                let process = parse_process(game, Pid::new(pid), name.clone());
-                valid_processes.push(process);
-            }
+    let known: Vec<u32> = game_processes().iter().map(|p| p.pid.as_u32()).collect();
+    // Parse outside the lock: Bloodborne waits up to 10 s for its module.
+    let found: Vec<GameProcess> = system_processes()
+        .filter(|(pid, _)| !known.contains(pid))
+        .filter_map(|(pid, name)| {
+            let (_, game) = VALID_COMMS.iter().find(|(comm, _)| name == *comm)?;
+            Some(parse_process(*game, Pid::new(pid), name))
+        })
+        .collect();
+
+    let mut processes = game_processes();
+    for process in found {
+        if processes.iter().all(|p| p.pid != process.pid) {
+            processes.push(process);
         }
     }
-
-    #[cfg(unix)]
-    valid_processes.retain(|p| p.exists());
-
-    #[cfg(windows)]
-    valid_processes.retain(|p| {
-        if !p.exists() {
-            unsafe {
-                let _ = windows::Win32::Foundation::CloseHandle(p.handle);
-            }
-            false
-        } else {
-            true
-        }
-    });
+    // Windows handles close when the last clone of a process drops.
+    processes.retain(|p| p.exists());
 }
 
 pub fn game_processes() -> MutexGuard<'static, Vec<GameProcess>> {

@@ -77,3 +77,70 @@ pub fn overlay_loader(import: impl Address, path: impl Address, bytes: &[u8]) ->
     load.patch::<POINTER>("load_library_w_loc", import.u64_address());
     Ok(load.bytes)
 }
+
+#[cfg(test)]
+mod tests {
+    use {
+        super::*,
+        crate::{
+            asm::AsmFolder,
+            game_version::{DarkSouls2Version, DarkSouls3Version, GameVersion},
+            testing::FakeGame,
+        },
+    };
+
+    const FUNCTION: u64 = 0x1_4012_3450;
+
+    fn at(code: &[u8], template: &str, asm: &AsmFolder, symbol: &'static str) -> u64 {
+        let offset = asm.get_function(template).reloc(symbol) as usize;
+        let mut value = [0; 8];
+        let width = if std::ptr::eq(asm, &ASM32) { 4 } else { 8 };
+        value[..width].copy_from_slice(&code[offset..offset + width]);
+        u64::from_le_bytes(value)
+    }
+
+    /// Every argument and the function land in their own slots, whatever
+    /// order the template lists them in.
+    #[test]
+    fn practice_calls_patch_every_slot() {
+        let ds3 = FakeGame::new(GameVersion::DarkSouls3(DarkSouls3Version::Version1_15_2));
+        ds3.run(|| {
+            let args = [Arg::U32(1), Arg::U32(2), Arg::U64(3), Arg::I32(-1)];
+            let code = practice_call(FUNCTION, &args, Convention::Cdecl).unwrap();
+            assert_eq!(at(&code, "practice", &ASM64, "function"), FUNCTION);
+            assert_eq!(at(&code, "practice", &ASM64, "arg0"), 1);
+            assert_eq!(at(&code, "practice", &ASM64, "arg3"), 0xffff_ffff);
+        });
+
+        let ds2 = FakeGame::new(GameVersion::DarkSouls2(DarkSouls2Version::Vanilla1_0_12));
+        ds2.run(|| {
+            let function = 0x40_1000u64;
+            let cases = [
+                ("trigger_ng", Convention::Cdecl, 0),
+                ("give_souls", Convention::Fastcall, 2),
+                ("method2", Convention::Thiscall, 2),
+                ("method3", Convention::Thiscall, 3),
+            ];
+            for (template, abi, count) in cases {
+                let args: Vec<_> = (1..=count).map(Arg::U32).collect();
+                let code = practice_call(function, &args, abi).unwrap();
+                assert_eq!(
+                    at(&code, template, &ASM32, "function"),
+                    function,
+                    "{template}"
+                );
+                for (i, symbol) in ["arg0", "arg1", "arg2"]
+                    .into_iter()
+                    .take(count as usize)
+                    .enumerate()
+                {
+                    assert_eq!(
+                        at(&code, template, &ASM32, symbol),
+                        i as u64 + 1,
+                        "{template}"
+                    );
+                }
+            }
+        });
+    }
+}

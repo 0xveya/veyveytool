@@ -21,6 +21,7 @@ const DEFAULT_TRANSITION_MODE: u32 = 6;
 const DEFAULT_SPAWN_ANIM: u32 = 3;
 
 #[repr(C, packed)]
+#[derive(Clone, Copy, bytemuck::NoUninit)]
 struct WarpRequest {
     kind: u32,
     transition_mode: u32,
@@ -36,10 +37,20 @@ struct WarpRequest {
     _pad: u16,
 }
 
-#[repr(C, packed)]
-union Payload {
-    pos: [f32; 4],
-    payload_id: u32,
+/// A position, or a bonfire id in the first word with the rest zeroed. Kept
+/// as plain words (not a union) so every byte written to the game is defined.
+#[repr(transparent)]
+#[derive(Clone, Copy, bytemuck::NoUninit)]
+struct Payload([u32; 4]);
+
+impl Payload {
+    fn id(id: u32) -> Self {
+        Self([id, 0, 0, 0])
+    }
+
+    fn pos(pos: [f32; 4]) -> Self {
+        Self(pos.map(f32::to_bits))
+    }
 }
 
 enum WarpKind {
@@ -56,7 +67,7 @@ impl Default for WarpRequest {
             unk_0c: -1,
             post_warp_demo_id: 0,
             spawn_anim: DEFAULT_SPAWN_ANIM,
-            payload: Payload { payload_id: 0 },
+            payload: Payload::id(0),
             quaternion: [0.0; 4],
             pre_warp_demo_id: 0,
             post_submit_flag: 0,
@@ -72,7 +83,7 @@ impl Boss {
 
         let request = WarpRequest {
             kind: WarpKind::Direct as u32,
-            payload: Payload { pos: self.pos },
+            payload: Payload::pos(self.pos),
             quaternion: self.quaternion,
             map_id: self.map_id as u32,
             ..Default::default()
@@ -95,9 +106,7 @@ impl Bonfire {
         let request = WarpRequest {
             kind: WarpKind::Bonfire as u32,
             map_id: self.map_id as u32,
-            payload: Payload {
-                payload_id: self.bonfire_id,
-            },
+            payload: Payload::id(self.bonfire_id),
             ..Default::default()
         };
         warp(request)

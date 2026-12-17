@@ -79,6 +79,7 @@ impl ItemSpawnRequest {
 }
 
 #[repr(C, packed)]
+#[derive(Clone, Copy, bytemuck::NoUninit)]
 struct ItemArgs {
     adjust_quantity_flag: u32,
     current_quantity: i32,

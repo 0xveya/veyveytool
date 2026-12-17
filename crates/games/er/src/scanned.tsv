@@ -1,7 +1,9 @@
 symbol	name	origin	offset	mode	pattern
 NO_RUNES_FROM_ENEMIES	NoRunesFromEnemies	0	0x11	Absolute	7e 7d 85 c0 7e 12 4c 8b 0f 41 b0 01 8b d0 48 8b cf
 RUNE_ARC_LOSS	NoRuneArcLoss	0	0	Absolute	74 09 66 c7 81 ff
+RUNE_ARC_LOSS_ON	NoRuneArcLossOn	0	0	Absolute	eb 09 66 c7 81 ff
 GET_ITEM_CHANCE	GetItemChance	0	0	Absolute	41 0f b7 c0 c3 45 0f b7 41 42
+GET_ITEM_CHANCE_ON	GetItemChanceOn	0	0	Absolute	66 b8 01 00 c3 45 0f b7 41 42
 GET_SHOP_EVENT	GetShopEvent	0	-4	Relative:4	84 c0 74 17 48 8d 54
 PLAYER_SOUND	PlayerSound	0	7	Absolute	40 38 b7 ca
 GROUP_MASK	GroupMask	0	2	Relative:5	80 3d ? ? ? ? ? 0f 10 ?

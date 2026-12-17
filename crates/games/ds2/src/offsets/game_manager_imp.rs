@@ -3,11 +3,6 @@ use {
     veyveytool_memory::{address::Offset, attached::is_32, sys::PointerChain},
 };
 
-pub const AI_MANAGER: Offset = Offset {
-    x86: 0x20,
-    x64: 0x28,
-};
-
 pub const EVENT_MANAGER: Offset = Offset {
     x86: 0x44,
     x64: 0x70,

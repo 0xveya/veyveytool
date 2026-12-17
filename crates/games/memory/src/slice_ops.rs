@@ -1,6 +1,6 @@
 use {
     crate::address::Address,
-    pelite::Pod,
+    bytemuck::{AnyBitPattern, NoUninit},
     std::{fmt::Display, panic::Location},
 };
 
@@ -20,7 +20,7 @@ pub enum SliceErrorKind {
 
 impl SliceError {
     #[track_caller]
-    fn new(error_kind: SliceErrorKind) -> Self {
+    pub(crate) fn new(error_kind: SliceErrorKind) -> Self {
         let file_location = std::panic::Location::caller();
         Self {
             error_kind,
@@ -44,7 +44,7 @@ impl Display for SliceError {
 }
 
 #[track_caller]
-pub fn read_from_slice<T: Pod>(array: &[u8], offset: u64) -> Result<T, SliceError> {
+pub fn read_from_slice<T: AnyBitPattern>(array: &[u8], offset: u64) -> Result<T, SliceError> {
     let offset = offset as usize;
     let size = std::mem::size_of::<T>();
     let end = match offset.checked_add(size) {
@@ -55,11 +55,11 @@ pub fn read_from_slice<T: Pod>(array: &[u8], offset: u64) -> Result<T, SliceErro
         Some(end) => end,
         None => return Err(SliceError::new(SliceErrorKind::OutOfBounds)),
     };
-    Ok(unsafe { std::ptr::read_unaligned(bytes.as_ptr() as *const T) })
+    Ok(bytemuck::pod_read_unaligned(bytes))
 }
 
 #[track_caller]
-pub fn write_to_slice<T: Pod>(
+pub fn write_to_slice<T: NoUninit>(
     array: &mut [u8],
     offset: u64,
     value: impl TryInto<T>,
@@ -69,12 +69,14 @@ pub fn write_to_slice<T: Pod>(
         Ok(val) => val,
         Err(_) => return Err(SliceError::new(SliceErrorKind::TypeConversion)),
     };
-    let size = std::mem::size_of::<T>();
-    if offset + size > array.len() {
-        return Err(SliceError::new(SliceErrorKind::OutOfBounds));
-    }
-    let bytes = unsafe { std::slice::from_raw_parts(&value as *const T as *const u8, size) };
-    array[offset..][..size].copy_from_slice(bytes);
+    let bytes = bytemuck::bytes_of(&value);
+    let end = offset
+        .checked_add(bytes.len())
+        .ok_or(SliceError::new(SliceErrorKind::OffsetOverflow))?;
+    array
+        .get_mut(offset..end)
+        .ok_or(SliceError::new(SliceErrorKind::OutOfBounds))?
+        .copy_from_slice(bytes);
     Ok(())
 }
 

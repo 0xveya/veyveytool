@@ -37,7 +37,7 @@ toggle_command!(SaveTargetHook {
         if state {
             let mut fun = ASM.get_function("save_target_hook");
             fun.patch::<POINTER>("saved_pointer_loc", CaveAddr::SavedTargetPointer);
-            fun.patch_rel32("hook_loc", CaveAddr::SaveTargetHook, Hook::LockedTargetPointer.add(7), 4);
+            fun.patch_rel32("hook_loc", CaveAddr::SaveTargetHook, Hook::LockedTargetPointer.add(7), 4)?;
             install_hook(&fun.bytes, CaveAddr::SaveTargetHook, Hook::LockedTargetPointer, 7)?;
         } else {
             write_bytes(Hook::LockedTargetPointer, &TARGET_HOOK_BYTES_ORIGINAL)?;
@@ -91,19 +91,19 @@ value_command_set!(ForceActSequence, ActArray (cli_name = "target-force-act-sequ
 
         let mut fun = ASM.get_function("force_act_sequence_hook");
 
-        fun.patch::<POINTER>("should_run_flag", CaveAddr::ActSeqeunceShouldRun);
+        fun.patch::<POINTER>("should_run_flag", CaveAddr::ActSequenceShouldRun);
         fun.patch::<DWORD>("npc_think_param_id", npc_think_param_id);
         fun.patch::<POINTER>("current_idx", CaveAddr::CurrentActIdx);
         fun.patch::<POINTER>("act_array", CaveAddr::ActArray);
         fun.patch::<DWORD>("orig_instr_off", orig_instr_off);
         fun.patch::<DWORD>("act_count", (bytes.len() / 4) as u32);
-        fun.patch_rel32("hook_loc", location, Hook::GetForceActIdx.add(7), 4);
+        fun.patch_rel32("hook_loc", location, Hook::GetForceActIdx.add(7), 4)?;
 
-        write::<u8>(CaveAddr::ActSeqeunceShouldRun, 0)?;
+        write::<u8>(CaveAddr::ActSequenceShouldRun, 0)?;
         write_bytes(CaveAddr::ActArray, &bytes)?;
         write::<i32>(CaveAddr::CurrentActIdx, 0)?;
         install_hook(&fun.bytes, location, Hook::GetForceActIdx, 7)?;
-        Ok(write::<u8>(CaveAddr::ActSeqeunceShouldRun, 1)?)
+        Ok(write::<u8>(CaveAddr::ActSequenceShouldRun, 1)?)
     }
 });
 
@@ -133,7 +133,7 @@ toggle_command!(NoStagger (cli_name = "target-no-stagger") {
         if state {
             let mut fun = ASM.get_function("target_stagger_hook");
             fun.patch::<POINTER>("target_ptr_loc", CaveAddr::SavedTargetPointer);
-            fun.patch_rel32("hook_loc", CaveAddr::TargetStaggerHook, Hook::TargetNoStagger.add(8), 4);
+            fun.patch_rel32("hook_loc", CaveAddr::TargetStaggerHook, Hook::TargetNoStagger.add(8), 4)?;
             install_hook(&fun.bytes, CaveAddr::TargetStaggerHook, Hook::TargetNoStagger, 8)?;
         } else {
             write_bytes(Hook::TargetNoStagger, &TARGET_STAGGER_HOOK_BYTES_ORIGINAL)?;

@@ -9,7 +9,7 @@
 use {
     crate::{chr_ins::modules_offset, offsets::module_offsets::BasePointer},
     anyhow::{Result, ensure},
-    std::sync::Mutex,
+    veyveytool_memory::attached::PerAttachment,
     veyveytool_memory::{
         address::ChainReadExt,
         attached::{self, version},
@@ -39,34 +39,23 @@ const POSITION: u64 = 0x80;
 
 #[derive(Clone, Copy)]
 struct Sites {
-    pid: u32,
     update: u64,
     manager: u64,
 }
 
-static SITES: Mutex<Option<Sites>> = Mutex::new(None);
+static SITES: PerAttachment<Sites> = PerAttachment::new();
 
 fn sites() -> Result<Sites> {
-    ensure!(
-        attached::game()? == Game::DarkSouls3,
-        "not attached to Dark Souls III"
-    );
-    let pid = attached::pid()?.as_u32();
-    let mut cached = SITES
-        .lock()
-        .unwrap_or_else(std::sync::PoisonError::into_inner);
-    if let Some(sites) = *cached
-        && sites.pid == pid
-    {
-        return Ok(sites);
-    }
-    let sites = Sites {
-        pid,
-        update: scan(&CAMERA_UPDATE)?,
-        manager: scan(&CAMERA_MANAGER)?,
-    };
-    *cached = Some(sites);
-    Ok(sites)
+    SITES.get_or_try_init(|| {
+        ensure!(
+            attached::game()? == Game::DarkSouls3,
+            "not attached to Dark Souls III"
+        );
+        Ok(Sites {
+            update: scan(&CAMERA_UPDATE)?,
+            manager: scan(&CAMERA_MANAGER)?,
+        })
+    })
 }
 
 /// Address of the static pointer to `SprjCameraImp`; the live camera is at

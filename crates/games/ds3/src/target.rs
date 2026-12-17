@@ -26,12 +26,12 @@ toggle_command!(SaveTargetHook {
             let mut fun = ASM.get_function("save_target_hook");
             fun.patch::<POINTER>("saved_pointer_loc", CaveAddr::SavedTargetPointer);
             fun.patch::<DWORD>("modules_offset", chr_ins::modules_offset());
-            fun.patch_rel32("hook_loc", CaveAddr::SaveTargetHook, Hook::LockedTargetPointer.add(7), 4);
+            fun.patch_rel32("hook_loc", CaveAddr::SaveTargetHook, Hook::LockedTargetPointer.add(7), 4)?;
             install_hook(&fun.bytes, CaveAddr::SaveTargetHook, Hook::LockedTargetPointer, 7)?;
         } else {
             let mut bytes = TARGET_HOOK_BYTES_ORIGINAL;
             write_to_slice::<i32>(&mut bytes, 3, chr_ins::modules_offset())?;
-            write_bytes(Hook::LockedTargetPointer, &TARGET_HOOK_BYTES_ORIGINAL)?;
+            write_bytes(Hook::LockedTargetPointer, &bytes)?;
         }
         Ok(())
     }

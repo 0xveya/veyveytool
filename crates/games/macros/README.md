@@ -14,8 +14,6 @@ assembly file is a compile error, not a runtime surprise.
   that the game crate patches with real addresses before writing the code.
 - **`#[code_cave]`, `#[base_address]`**: slot layouts inside a game's code cave
   (one base for x86 and x64 where needed) and module base pointers.
-- **`#[derive(GameObject)]`**: pointer-backed game structs with typed field
-  accessors.
 
 ## Credits
 

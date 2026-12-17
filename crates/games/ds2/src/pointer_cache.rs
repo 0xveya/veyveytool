@@ -8,7 +8,6 @@ use {
         resources::map_ids::MapId,
     },
     std::sync::{LazyLock, Mutex, MutexGuard},
-    strum::EnumIter,
     veyveytool_game::pointer_cache::{PointerCache, PointerKey},
     veyveytool_memory::{
         address::{ChainReadExt, Pointer},
@@ -25,11 +24,10 @@ pub fn pointer_cache() -> MutexGuard<'static, PointerCache<ResolvedPtr>> {
         .unwrap_or_else(std::sync::PoisonError::into_inner)
 }
 
-#[derive(Debug, Hash, Eq, PartialEq, Clone, Copy, EnumIter)]
+#[derive(Debug, Hash, Eq, PartialEq, Clone, Copy, strum::EnumCount)]
 pub(crate) enum ResolvedPtr {
     GameManagerImp,
     GameDataManager,
-    AiManager,
     ClearCountPtr,
     EventManager,
     EventFlagManager,
@@ -41,6 +39,8 @@ pub(crate) enum ResolvedPtr {
 }
 
 impl PointerKey for ResolvedPtr {
+    veyveytool_game::pointer_key_index!();
+
     fn lookup(
         cache: &mut PointerCache<Self>,
         key: Self,
@@ -57,9 +57,6 @@ impl PointerKey for ResolvedPtr {
             ResolvedPtr::ClearCountPtr => cache
                 .lookup(ResolvedPtr::GameDataManager)
                 .read_ptr(game_data_manager_offsets::CLEARCOUNT_PTR),
-            ResolvedPtr::AiManager => cache
-                .lookup(ResolvedPtr::GameManagerImp)
-                .read_ptr(game_manager_imp::AI_MANAGER),
             ResolvedPtr::EventManager => cache
                 .lookup(ResolvedPtr::GameManagerImp)
                 .read_ptr(game_manager_imp::EVENT_MANAGER),

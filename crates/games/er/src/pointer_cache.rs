@@ -1,7 +1,6 @@
 use {
     crate::offsets::{game_data_man, module_offsets::BasePointer},
     std::sync::{LazyLock, Mutex, MutexGuard},
-    strum::EnumIter,
     veyveytool_game::pointer_cache::{PointerCache, PointerKey},
     veyveytool_memory::{
         address::{ChainReadExt, Pointer},
@@ -18,7 +17,7 @@ pub fn pointer_cache() -> MutexGuard<'static, PointerCache<ResolvedPtr>> {
         .unwrap_or_else(std::sync::PoisonError::into_inner)
 }
 
-#[derive(Debug, Hash, Eq, PartialEq, Clone, Copy, EnumIter)]
+#[derive(Debug, Hash, Eq, PartialEq, Clone, Copy, strum::EnumCount)]
 pub(crate) enum ResolvedPtr {
     WorldChrMan,
     FieldArea,
@@ -26,18 +25,16 @@ pub(crate) enum ResolvedPtr {
     GameDataMan,
     PlayerGameData,
     MenuMan,
-    CsEmkSystem,
     VirtualMemFlag,
     DamageManager,
-    MapItemManImpl,
     DlUserInputManagerImpl,
     CsFlipperImp,
-    CsDlcImp,
     LockTgtMan,
-    LuaEventSystem,
 }
 
 impl PointerKey for ResolvedPtr {
+    veyveytool_game::pointer_key_index!();
+
     fn lookup(
         cache: &mut PointerCache<Self>,
         key: Self,
@@ -55,17 +52,13 @@ impl PointerKey for ResolvedPtr {
                 .lookup(ResolvedPtr::GameDataMan)
                 .read_ptr(game_data_man::PLAYER_GAME_DATA),
             ResolvedPtr::MenuMan => read_pointer(BasePointer::MenuMan),
-            ResolvedPtr::CsEmkSystem => read_pointer(BasePointer::CsEmkSystem),
             ResolvedPtr::VirtualMemFlag => read_pointer(BasePointer::VirtualMemFlag),
             ResolvedPtr::DamageManager => read_pointer(BasePointer::DamageManager),
-            ResolvedPtr::MapItemManImpl => read_pointer(BasePointer::MapItemManImpl),
             ResolvedPtr::DlUserInputManagerImpl => {
                 read_pointer(BasePointer::DlUserInputManagerImpl)
             }
             ResolvedPtr::CsFlipperImp => read_pointer(BasePointer::CsFlipperImp),
-            ResolvedPtr::CsDlcImp => read_pointer(BasePointer::CsDlcImp),
             ResolvedPtr::LockTgtMan => read_pointer(BasePointer::LockTgtManImp),
-            ResolvedPtr::LuaEventSystem => read_pointer(BasePointer::LuaEventSystem),
         }
     }
 }

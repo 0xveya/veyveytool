@@ -80,8 +80,5 @@ impl ObjUpdater<ChrCtrl> for TargetUpdater {
 
 pub fn clear_target() {
     let _ = write_address(CaveAddr::SavedTargetPointer, 0x0);
-    *TARGET
-        .obj_ins
-        .lock()
-        .unwrap_or_else(std::sync::PoisonError::into_inner) = None;
+    TARGET.clear();
 }

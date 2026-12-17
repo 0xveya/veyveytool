@@ -36,10 +36,18 @@ impl AobScanner {
         } else if right_start > max_start {
             self.scan_left(right_start, &left, &right)?;
         } else {
-            let (l, r) = rayon::join(
-                || self.scan_left(right_start, &left, &right),
-                || self.scan_right(right_start, max_start, &right, &left),
-            );
+            let scan_left = || self.scan_left(right_start, &left, &right);
+            let scan_right = || self.scan_right(right_start, max_start, &right, &left);
+            // FakeGame installs its process on this thread only.
+            #[cfg(any(test, feature = "testing"))]
+            let local = crate::testing::generation().is_some();
+            #[cfg(not(any(test, feature = "testing")))]
+            let local = false;
+            let (l, r) = if local {
+                (scan_left(), scan_right())
+            } else {
+                rayon::join(scan_left, scan_right)
+            };
             l?;
             r?;
         }
@@ -144,5 +152,36 @@ impl AobScanner {
 
     pub(crate) fn read_bytes(&self, offset: u64, buf: &mut [u8]) -> Result<(), ScanError> {
         Ok(crate::sys::read_bytes(offset, buf)?)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{
+        aob_scanner::pattern::{AddressingMode, AobScan},
+        game_version::{DarkSouls3Version, GameVersion},
+        testing::FakeGame,
+    };
+    #[test]
+    fn both_scan_directions_stay_in_the_fake_process() {
+        static PATTERN: AobScan = AobScan {
+            name: "test-bidirectional",
+            pattern: "12 34",
+            scan_origin: 0x1000,
+            offset: 0,
+            scan_mode: AddressingMode::Absolute,
+        };
+        let mut game = FakeGame::new(GameVersion::DarkSouls3(DarkSouls3Version::Version1_15_2));
+        let base = 0x1_4000_0000;
+        game.write(base, &[0; CHUNK_SIZE + 0x1000]);
+        game.write(base + 0x800, &[0x12, 0x34]);
+        game.write(base + 0x1004, &[0x12, 0x34]);
+        game.run(|| {
+            assert_eq!(
+                AobScanner::memory(&PATTERN).unwrap().scan().unwrap(),
+                0x1004
+            )
+        });
     }
 }

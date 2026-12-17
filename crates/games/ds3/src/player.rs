@@ -1,6 +1,5 @@
 use {
-    crate::{is_player_loaded, offsets::module_offsets::Data, pointer_cache::ResolvedPtr},
-    std::sync::{LazyLock, Mutex, MutexGuard},
+    crate::{offsets::module_offsets::Data, pointer_cache::ResolvedPtr},
     veyveytool_game::{toggle_command, value_command},
     veyveytool_memory::{
         address::{Address, ChainReadExt},
@@ -61,73 +60,6 @@ impl_debug_command!(AllNoDamage, DebugFlag::AllNoDamage);
 impl_debug_command!(AllNoAttack, DebugFlag::AllNoAttack);
 impl_debug_command!(AllNoMove, DebugFlag::AllNoMove);
 impl_debug_command!(AllNoUpdate, DebugFlag::AllNoUpdate);
-
-static PLAYER_GAME_DATA: LazyLock<Mutex<PlayerGameData>> =
-    LazyLock::new(|| Mutex::new(PlayerGameData::default()));
-
-pub fn player_game_data() -> MutexGuard<'static, PlayerGameData> {
-    PLAYER_GAME_DATA
-        .lock()
-        .unwrap_or_else(std::sync::PoisonError::into_inner)
-}
-
-impl PlayerGameData {
-    pub fn read(&mut self) {
-        if is_player_loaded() {
-            let new = ResolvedPtr::PlayerGameData
-                .get()
-                .read::<Self>()
-                .unwrap_or_default();
-            *self = new
-        } else {
-            *self = Self::default()
-        }
-    }
-}
-
-#[repr(C, packed)]
-#[derive(Default, Debug)]
-pub struct PlayerGameData {
-    _vftable: u64,
-    _unk08: u64,
-    pub id: u32,
-    _unk14: u32,
-    pub hp: u32,
-    pub max_hp: u32,
-    pub base_max_hp: u32,
-    pub mp: u32,
-    pub max_mp: u32,
-    pub base_max_mp: u32,
-    _unk30: u32,
-    pub stamina: u32,
-    pub max_stamina: u32,
-    pub base_max_stamina: u32,
-    _unk40: u32,
-    pub vigor: u32,
-    pub mind: u32,
-    pub endurance: u32,
-    pub strength: u32,
-    pub dexterity: u32,
-    pub intelligence: u32,
-    pub faith: u32,
-    pub arcane: u32,
-    pub base_hero_point: f32,
-    pub base_hero_point_2: f32,
-    pub base_durability: f32,
-    pub level: u32,
-    pub rune_count: u32,
-    pub rune_memory: u32,
-    unk74: u32,
-    pub poison_resist: u32,
-    pub rot_resist: u32,
-    pub bleed_resist: u32,
-    pub death_resist: u32,
-    pub frost_resist: u32,
-    pub sleep_resist: u32,
-    pub madness_resist: u32,
-    pub pending_block_clear_bonus: f32,
-    pub chr_type: i32,
-}
 
 value_command!(Souls, u32 {
     get: {

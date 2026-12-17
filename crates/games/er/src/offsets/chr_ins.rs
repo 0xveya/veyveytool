@@ -59,7 +59,6 @@ pub mod speffect_offsets {
 }
 
 pub mod speffect_entry {
-    pub const PARAM_DATA: i32 = 0x0;
     pub const ID: i32 = 0x8;
     pub const NEXT: i32 = 0x30;
     pub const TIME_LEFT: i32 = 0x40;

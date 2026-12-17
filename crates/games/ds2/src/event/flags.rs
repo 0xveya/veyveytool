@@ -135,7 +135,7 @@ toggle_command!(StartEventLogger {
 
             fun.patch::<POINTER>("write_index", CaveAddr::EventLogWriteIdx);
             fun.patch::<POINTER>("buffer", CaveAddr::EventLogBuffer);
-            fun.patch_rel32("hook_loc", CaveAddr::EventLogHook, Hook::EventLog.add(5), 4);
+            fun.patch_rel32("hook_loc", CaveAddr::EventLogHook, Hook::EventLog.add(5), 4)?;
 
             install_hook(&fun.bytes, CaveAddr::EventLogHook, Hook::EventLog, 5)?;
         } else {
@@ -171,7 +171,7 @@ toggle_command!(SkipIvoryKingGauntlet {
                 CaveAddr::IvorySkipHook,
                 Function::SetEvent.ptr() + orig_instr_len,
                 4,
-            );
+            )?;
 
             install_hook(&fun.bytes, CaveAddr::IvorySkipHook, Function::SetEvent, orig_instr_len)?;
         } else {
@@ -211,7 +211,7 @@ toggle_command!(DisableLoyceKnights {
                 CaveAddr::IvoryKnightsHook,
                 Hook::SetSharedFlag.ptr() + orig_instr_len,
                 4,
-            );
+            )?;
             install_hook(
                 &fun.bytes,
                 CaveAddr::IvoryKnightsHook,

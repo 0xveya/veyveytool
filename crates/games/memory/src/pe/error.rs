@@ -4,6 +4,8 @@ use std::fmt::Display;
 pub enum ParsePeError {
     IoError(std::io::ErrorKind),
     PeError(pelite::resources::FindError),
+    /// The executable has no fixed version resource.
+    MissingVersion,
 }
 
 impl From<std::io::Error> for ParsePeError {
@@ -33,6 +35,7 @@ impl Display for ParsePeError {
             Self::PeError(err) => {
                 write!(f, "Error while parsing PE file: {err}")
             }
+            Self::MissingVersion => write!(f, "The executable has no version resource"),
         }
     }
 }

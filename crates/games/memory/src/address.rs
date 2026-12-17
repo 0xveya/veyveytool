@@ -4,7 +4,7 @@ use {
         attached,
         game_version::Game,
         sys::{
-            read_pointer,
+            AnyBitPattern, NoUninit, read_pointer,
             sys_error::{SysError, SysResult},
         },
     },
@@ -91,8 +91,8 @@ impl From<u64> for Pointer {
 pub trait ChainReadExt {
     fn read_ptr<T: PointerOffset>(self, offset: T) -> SysResult<Pointer>;
     fn add_offset<T: PointerOffset>(self, offset: T) -> SysResult<Pointer>;
-    fn read<T>(self) -> SysResult<T>;
-    fn write<T>(self, val: T) -> SysResult;
+    fn read<T: AnyBitPattern>(self) -> SysResult<T>;
+    fn write<T: NoUninit>(self, val: T) -> SysResult;
     fn is_bit_set(self, mask: u8) -> SysResult<bool>;
     fn set_bit(self, mask: u8, state: bool) -> SysResult;
 }
@@ -110,12 +110,12 @@ impl ChainReadExt for SysResult<Pointer> {
     }
 
     #[track_caller]
-    fn read<T>(self) -> SysResult<T> {
+    fn read<T: AnyBitPattern>(self) -> SysResult<T> {
         crate::sys::read::<T>(self?)
     }
 
     #[track_caller]
-    fn write<T>(self, value: T) -> SysResult {
+    fn write<T: NoUninit>(self, value: T) -> SysResult {
         crate::sys::write::<T>(self?, value)
     }
 

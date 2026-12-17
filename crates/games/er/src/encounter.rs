@@ -67,8 +67,10 @@ fn lock(lion: &Lion, on: bool) -> anyhow::Result<()> {
         }
         // Find the Lion before touching code, so an unloaded fight changes nothing.
         let mut chr = ChrIns::from_entity_id(lion.entity)?;
-        scanned::LION_COOLDOWN_LOCK
-            .install(|fun, _| fun.patch::<DWORD>("npc_param", lion.npc_param))?;
+        scanned::LION_COOLDOWN_LOCK.install(|fun, _| {
+            fun.patch::<DWORD>("npc_param", lion.npc_param);
+            Ok(())
+        })?;
         for effect in LOCK_EFFECTS {
             if let Err(err) = chr.set_speffect(effect) {
                 scanned::LION_COOLDOWN_LOCK.set(false)?;

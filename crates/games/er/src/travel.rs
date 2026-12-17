@@ -66,16 +66,16 @@ async fn hook_warp_coord(coords: [f32; 3], angle: f32, is_night: bool) -> anyhow
     let mut fun = ASM.get_function("warp_coord_angle_hook");
     let code_loc = CaveAddr::WarpCoordsHook;
 
-    fun.patch_rel32("new_val", code_loc, CaveAddr::WarpCoords, 4);
+    fun.patch_rel32("new_val", code_loc, CaveAddr::WarpCoords, 4)?;
     fun.patch::<DWORD>("property_offset", 0xaa0);
-    fun.patch_rel32("hook_loc", code_loc, Hook::WarpCoordWrite.add(7), 4);
+    fun.patch_rel32("hook_loc", code_loc, Hook::WarpCoordWrite.add(7), 4)?;
     install_hook(&fun.bytes, code_loc, Hook::WarpCoordWrite, 7)?;
 
     let mut fun = ASM.get_function("warp_coord_angle_hook");
     let code_loc = CaveAddr::WarpAngleHook;
-    fun.patch_rel32("new_val", code_loc, CaveAddr::WarpAngle, 4);
+    fun.patch_rel32("new_val", code_loc, CaveAddr::WarpAngle, 4)?;
     fun.patch::<DWORD>("property_offset", 0xab0);
-    fun.patch_rel32("hook_loc", code_loc, Hook::WarpAngleWrite.add(7), 4);
+    fun.patch_rel32("hook_loc", code_loc, Hook::WarpAngleWrite.add(7), 4)?;
     install_hook(&fun.bytes, code_loc, Hook::WarpAngleWrite, 7)?;
 
     wait_to_unhook_warp(is_night).await

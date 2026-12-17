@@ -83,6 +83,7 @@ impl ItemSpawnRequest {
 }
 
 #[repr(C, packed)]
+#[derive(Clone, Copy, bytemuck::NoUninit)]
 struct ItemArgs {
     adjust_quantity: u32,
     max_quantity: u32,

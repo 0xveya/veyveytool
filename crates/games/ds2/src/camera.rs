@@ -12,7 +12,7 @@
 use {
     crate::offsets::module_offsets::BasePointer,
     anyhow::{Result, ensure},
-    std::sync::Mutex,
+    veyveytool_memory::attached::PerAttachment,
     veyveytool_memory::{
         address::ChainReadExt,
         attached,
@@ -55,36 +55,25 @@ const PLAYER_ALPHA: u64 = 0x228c;
 
 #[derive(Clone, Copy)]
 struct Sites {
-    pid: u32,
     copy: u64,
 }
 
-static SITES: Mutex<Option<Sites>> = Mutex::new(None);
+static SITES: PerAttachment<Sites> = PerAttachment::new();
 
 fn sites() -> Result<Sites> {
-    ensure!(
-        attached::game()? == Game::DarkSouls2,
-        "not attached to Dark Souls II"
-    );
-    ensure!(
-        !attached::is_32(),
-        "the camera needs Scholar of the First Sin (64-bit)"
-    );
-    let pid = attached::pid()?.as_u32();
-    let mut cached = SITES
-        .lock()
-        .unwrap_or_else(std::sync::PoisonError::into_inner);
-    if let Some(sites) = *cached
-        && sites.pid == pid
-    {
-        return Ok(sites);
-    }
-    let sites = Sites {
-        pid,
-        copy: scan(&CAMERA_COPY)?,
-    };
-    *cached = Some(sites);
-    Ok(sites)
+    SITES.get_or_try_init(|| {
+        ensure!(
+            attached::game()? == Game::DarkSouls2,
+            "not attached to Dark Souls II"
+        );
+        ensure!(
+            !attached::is_32(),
+            "the camera needs Scholar of the First Sin (64-bit)"
+        );
+        Ok(Sites {
+            copy: scan(&CAMERA_COPY)?,
+        })
+    })
 }
 
 fn manager() -> Result<u64> {

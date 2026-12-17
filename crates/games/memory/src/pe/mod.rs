@@ -46,7 +46,10 @@ impl PeParser {
             PeFile::Pe64(pe) => pe.resources()?.version_info()?,
         };
 
-        let version = version_info.fixed().unwrap().dwProductVersion;
+        let version = version_info
+            .fixed()
+            .ok_or(ParsePeError::MissingVersion)?
+            .dwProductVersion;
 
         Ok((version.Major, version.Minor, version.Patch))
     }

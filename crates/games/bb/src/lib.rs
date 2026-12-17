@@ -80,7 +80,9 @@ mod mem {
         let start = Instant::now();
         let timeout = Duration::from_millis(100);
         loop {
-            if read::<u8>(CaveAddr::CustomFunctionCompletionFlag)? == 0x0 {
+            veyveytool_memory::frame::invalidate();
+            if read::<u8>(CaveAddr::CustomFunctionCompletionFlag)? == 1 {
+                veyveytool_memory::frame::invalidate();
                 return Ok(());
             }
             if start.elapsed() > timeout {
@@ -115,7 +117,6 @@ pub fn reset() {
 pub fn update() {
     GAME_STATE.update();
     TARGET.update();
-    player::player_game_data().read();
 }
 
 pub fn is_player_loaded() -> bool {

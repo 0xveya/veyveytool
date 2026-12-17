@@ -1,7 +1,6 @@
 //! Scholar display options are stored next to the game and controller settings.
 use crate::offsets::{game_manager_imp::GAME_DATA_MANAGER, module_offsets::BasePointer};
 use anyhow::{Result, ensure};
-use std::sync::Mutex;
 use veyveytool_memory::{
     address::{ChainReadExt, Pointer},
     attached,
@@ -39,19 +38,17 @@ pub fn set_hud_mode(mode: u8) -> Result<()> {
 
 /// The mode to go back to when the HUD is shown again (Scholar has an
 /// automatic mode besides on and off).
-static SHOWN: Mutex<Option<u8>> = Mutex::new(None);
+static SHOWN: veyveytool_memory::attached::PerAttachment<Option<u8>> =
+    veyveytool_memory::attached::PerAttachment::new();
 
 pub fn set_hud_hidden(on: bool) -> Result<()> {
-    let mut shown = SHOWN
-        .lock()
-        .unwrap_or_else(std::sync::PoisonError::into_inner);
     if on {
         let mode = hud_mode()?;
         if mode != HUD_OFF {
-            *shown = Some(mode);
+            SHOWN.with(|shown| *shown = Some(mode));
         }
         set_hud_mode(HUD_OFF)
     } else {
-        set_hud_mode(shown.take().unwrap_or(0))
+        set_hud_mode(SHOWN.with(Option::take).unwrap_or(0))
     }
 }

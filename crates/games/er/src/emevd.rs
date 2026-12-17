@@ -13,6 +13,7 @@ use {
 };
 
 fn execute_emevd_command(group_id: i32, command_id: i32, args: &[u8]) -> anyhow::Result<()> {
+    anyhow::ensure!(args.len() <= 0x30, "Too many event command arguments");
     write_bytes(CaveAddr::EmevdArgs, args)?;
 
     let mut fun = ASM.get_function("execute_emevd_command");

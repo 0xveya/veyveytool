@@ -16,9 +16,7 @@ use {
     },
     anyhow::ensure,
     std::time::Duration,
-    strum::EnumIter,
     veyveytool_game::pointer_cache::{PointerCache, PointerKey},
-    veyveytool_game_macros::GameObject,
     veyveytool_memory::asm::DWORD,
     veyveytool_memory::{
         address::{ChainReadExt, POINTER, Pointer},
@@ -29,19 +27,17 @@ use {
     },
 };
 
-#[derive(GameObject)]
 pub struct ChrIns {
     pub base: Pointer,
     pub pointers: PointerCache<ResolvedChrPtr>,
 }
 
-/// One active effect, including its remaining time and state category.
+/// One active effect and its remaining time.
 #[derive(Clone, Copy, Debug)]
 pub struct ActiveEffect {
     pub id: u32,
     pub time_left: f32,
     pub duration: f32,
-    pub state_info: u16,
 }
 
 impl ChrIns {
@@ -56,28 +52,47 @@ impl ChrIns {
             })
     }
 
-    /// The game's live effect chain. A stale cycle must not block the poller.
+    /// The game's live effect chain, one read per node. A chain that loops
+    /// back on itself (a node freed mid-walk) is an error, not a hang.
     pub fn active_effects(&mut self) -> anyhow::Result<Vec<ActiveEffect>> {
+        let mut effects = Vec::new();
+        self.any_effect(|effect| {
+            effects.push(effect);
+            false
+        })?;
+        Ok(effects)
+    }
+
+    #[veyveytool_arena::scratch(small)]
+    fn any_effect(
+        &mut self,
+        mut matches: impl FnMut(ActiveEffect) -> bool,
+    ) -> anyhow::Result<bool> {
         let mut node = self
             .get_ptr(ResolvedChrPtr::SpecialEffect)
             .read_ptr(speffect_offsets::HEAD)?;
-        let mut effects = Vec::new();
+        #[scratch]
+        let mut seen: Vec<u64> = Vec::with_capacity(64);
         while !node.is_null() {
-            ensure!(effects.len() < 1024, "Invalid special effect chain");
+            ensure!(
+                seen.len() < 1024 && !seen.contains(&node.address),
+                "Invalid special effect chain"
+            );
+            seen.push(node.address);
             let data = read::<[u8; 0x4c]>(node)?;
-            let param = read_from_slice::<u64>(&data, speffect_entry::PARAM_DATA as u64)?;
-            effects.push(ActiveEffect {
+            if matches(ActiveEffect {
                 id: read_from_slice(&data, speffect_entry::ID as u64)?,
                 time_left: read_from_slice(&data, speffect_entry::TIME_LEFT as u64)?,
                 duration: read_from_slice(&data, speffect_entry::DURATION as u64)?,
-                state_info: read::<u16>(param + 0x156)?,
-            });
+            }) {
+                return Ok(true);
+            }
             node = Pointer::new(
                 read_from_slice(&data, speffect_entry::NEXT as u64)?,
                 node.game,
             );
         }
-        Ok(effects)
+        Ok(false)
     }
 
     pub fn get_current_hp(&mut self) -> SysResult<i32> {
@@ -191,12 +206,27 @@ impl ChrIns {
             .write::<u8>(act)
     }
 
-    pub fn force_act(&mut self, act: u8) -> SysResult {
+    /// Makes the AI run `act` once: repeats it until the AI reports it as its
+    /// last act (at most 5 s). Repeating is turned off again however the wait
+    /// ends; a wait error wins over a cleanup error.
+    pub fn force_act(&mut self, act: u8) -> anyhow::Result<()> {
+        const TIMEOUT: Duration = Duration::from_secs(5);
         self.repeat_act(act)?;
-        while self.get_last_act()? != act {
-            std::thread::sleep(Duration::from_millis(50));
-        }
-        self.set_repeat_last_act(false)
+        let start = std::time::Instant::now();
+        let waited = loop {
+            match self.get_last_act() {
+                Ok(last) if last == act => break Ok(()),
+                Err(e) => break Err(anyhow::Error::from(e)),
+                Ok(_) if start.elapsed() > TIMEOUT => {
+                    break Err(anyhow::anyhow!(
+                        "The enemy didn't start act {act} within {TIMEOUT:?}"
+                    ));
+                }
+                Ok(_) => std::thread::sleep(Duration::from_millis(50)),
+            }
+        };
+        let cleared = self.set_repeat_last_act(false);
+        waited.and(cleared.map_err(anyhow::Error::from))
     }
 
     pub fn set_disable_ai(&mut self, state: bool) -> SysResult {
@@ -266,18 +296,9 @@ impl ChrIns {
         run_game_function(Function::RemoveSpeffect, &args)
     }
 
-    pub fn has_speffect(&mut self, speffect_id: u32) -> SysResult<bool> {
-        let mut current = self
-            .get_ptr(ResolvedChrPtr::SpecialEffect)
-            .read_ptr(speffect_offsets::HEAD)?;
-
-        while current != 0x0 {
-            if read::<u32>(current + speffect_entry::ID)? == speffect_id {
-                return Ok(true);
-            }
-            current = read_pointer(current + speffect_entry::NEXT)?;
-        }
-        Ok(false)
+    /// Walks the same guarded chain as [`active_effects`](Self::active_effects).
+    pub fn has_speffect(&mut self, speffect_id: u32) -> anyhow::Result<bool> {
+        self.any_effect(|effect| effect.id == speffect_id)
     }
 
     pub fn reset_position(&mut self) -> anyhow::Result<()> {
@@ -306,12 +327,12 @@ impl ChrIns {
     }
 
     pub fn set_as_target(self) -> SysResult {
+        let owner = self.pointers.owner();
+        if owner != veyveytool_memory::attached::generation() {
+            return Err(veyveytool_memory::sys::sys_error::SysError::NotAttached);
+        }
         write_address(CaveAddr::SavedTargetPointer, self.base)?;
-        *TARGET
-            .obj_ins
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner) = Some(self);
-        Ok(())
+        TARGET.replace_at(owner, self)
     }
 
     pub fn chr_id(&mut self) -> SysResult<i32> {
@@ -386,7 +407,7 @@ impl ChrIns {
     }
 }
 
-#[derive(Debug, Hash, Eq, PartialEq, Clone, Copy, EnumIter)]
+#[derive(Debug, Hash, Eq, PartialEq, Clone, Copy, strum::EnumCount)]
 pub enum ResolvedChrPtr {
     Modules,
     DataModule,
@@ -403,6 +424,8 @@ pub enum ResolvedChrPtr {
 }
 
 impl PointerKey for ResolvedChrPtr {
+    veyveytool_game::pointer_key_index!();
+
     fn lookup(
         cache: &mut PointerCache<Self>,
         key: Self,
@@ -444,5 +467,50 @@ impl PointerKey for ResolvedChrPtr {
                 .read_ptr(0xc8)
                 .add_offset(0x24),
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use {
+        super::*,
+        veyveytool_memory::{
+            game_version::{EldenRingVersion, GameVersion},
+            testing::FakeGame,
+        },
+    };
+
+    const CHR: u64 = 0x5000_0000;
+    const EFFECTS: u64 = 0x6000_0000;
+    const FIRST: u64 = 0x7000_0000;
+    const SECOND: u64 = 0x7000_1000;
+
+    /// A character with two effects; `last_next` is where the second points.
+    fn game(last_next: u64) -> FakeGame {
+        let mut game = FakeGame::new(GameVersion::EldenRing(EldenRingVersion::Version2_7_2));
+        game.put(CHR + offsets::chr_ins::SPECIAL_EFFECT as u64, EFFECTS)
+            .put(EFFECTS + speffect_offsets::HEAD as u64, FIRST);
+        for (node, id, next) in [(FIRST, 10u32, SECOND), (SECOND, 20, last_next)] {
+            game.put(node + speffect_entry::ID as u64, id)
+                .put(node + speffect_entry::NEXT as u64, next)
+                .put(node + speffect_entry::TIME_LEFT as u64, 1.5f32)
+                .put(node + speffect_entry::DURATION as u64, 3.0f32);
+        }
+        game
+    }
+
+    #[test]
+    fn walks_the_effect_chain() {
+        let (effects, _) = game(0).run(|| ChrIns::new(Pointer::from(CHR)).active_effects());
+        let effects = effects.unwrap();
+        assert_eq!(effects.iter().map(|e| e.id).collect::<Vec<_>>(), [10, 20]);
+        assert_eq!(effects[1].time_left, 1.5);
+        assert_eq!(effects[1].duration, 3.0);
+    }
+
+    #[test]
+    fn a_looping_chain_is_an_error() {
+        let (effects, _) = game(FIRST).run(|| ChrIns::new(Pointer::from(CHR)).active_effects());
+        assert!(effects.is_err());
     }
 }

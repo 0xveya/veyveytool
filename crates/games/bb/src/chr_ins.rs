@@ -1,16 +1,13 @@
 use {
     crate::resources::chr_names::CHR_NAMES,
     anyhow::ensure,
-    strum::EnumIter,
     veyveytool_game::pointer_cache::{PointerCache, PointerKey},
-    veyveytool_game_macros::GameObject,
     veyveytool_memory::{
         address::{ChainReadExt, Pointer},
         sys::{read, read_pointer, sys_error::SysResult},
     },
 };
 
-#[derive(GameObject)]
 pub struct ChrIns {
     pub base: Pointer,
     pub pointers: PointerCache<ResolvedChrPtr>,
@@ -109,7 +106,7 @@ impl ChrIns {
     }
 }
 
-#[derive(Debug, Hash, Eq, PartialEq, Clone, Copy, EnumIter)]
+#[derive(Debug, Hash, Eq, PartialEq, Clone, Copy, strum::EnumCount)]
 pub enum ResolvedChrPtr {
     Modules,
     TimeActModule,
@@ -120,6 +117,8 @@ pub enum ResolvedChrPtr {
 }
 
 impl PointerKey for ResolvedChrPtr {
+    veyveytool_game::pointer_key_index!();
+
     fn lookup(
         cache: &mut PointerCache<Self>,
         key: Self,

@@ -13,6 +13,7 @@ use {
 };
 
 #[repr(C, packed)]
+#[derive(Clone, Copy, bytemuck::NoUninit)]
 pub struct SpEffect {
     effect_id: u32,
     quantity: u32,

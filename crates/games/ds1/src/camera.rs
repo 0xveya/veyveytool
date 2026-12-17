@@ -10,10 +10,9 @@
 use {
     crate::{mem, offsets::Offset},
     anyhow::{Result, ensure},
-    std::sync::Mutex,
     veyveytool_memory::{
         address::ChainReadExt,
-        attached,
+        attached::PerAttachment,
         camera::{is_patched, read_camera, scan, toggle_bytes, toggle_stores, write_camera},
         sys::{self, read, write},
     },
@@ -42,31 +41,20 @@ const HUD: u64 = 0x11;
 
 #[derive(Clone, Copy)]
 struct Sites {
-    pid: u32,
     copy: u64,
     manager: u64,
 }
 
-static SITES: Mutex<Option<Sites>> = Mutex::new(None);
+static SITES: PerAttachment<Sites> = PerAttachment::new();
 
 fn sites() -> Result<Sites> {
-    mem::ensure_game()?;
-    let pid = attached::pid()?.as_u32();
-    let mut cached = SITES
-        .lock()
-        .unwrap_or_else(std::sync::PoisonError::into_inner);
-    if let Some(sites) = *cached
-        && sites.pid == pid
-    {
-        return Ok(sites);
-    }
-    let sites = Sites {
-        pid,
-        copy: scan(&RENDER_COPY)?,
-        manager: scan(&CAMERA_MANAGER)?,
-    };
-    *cached = Some(sites);
-    Ok(sites)
+    SITES.get_or_try_init(|| {
+        mem::ensure_game()?;
+        Ok(Sites {
+            copy: scan(&RENDER_COPY)?,
+            manager: scan(&CAMERA_MANAGER)?,
+        })
+    })
 }
 
 pub fn camera_address() -> Result<u64> {
@@ -145,7 +133,6 @@ pub fn manager_pointer() -> Result<u64> {
 // main loop's load. Other systems share the original constant.
 #[derive(Clone, Copy)]
 struct FrameStep {
-    pid: u32,
     operand: u64,
     normal: i32,
     custom: i32,
@@ -153,33 +140,23 @@ struct FrameStep {
 }
 
 fn frame_step() -> Result<FrameStep> {
-    static STEP: Mutex<Option<FrameStep>> = Mutex::new(None);
-    mem::ensure_game()?;
-    let pid = attached::pid()?.as_u32();
-    let mut cached = STEP
-        .lock()
-        .unwrap_or_else(std::sync::PoisonError::into_inner);
-    if let Some(step) = *cached
-        && step.pid == pid
-    {
-        return Ok(step);
-    }
-    let operand = scan(&FRAME_DELTA)?;
-    let normal = scan(&FRAME_DEFAULT)?;
-    ensure!(
-        read::<f32>(normal)? == 1.0 / 60.0,
-        "Unexpected DSR frame time"
-    );
-    let seconds = mem::read_cave()?.address + 0xb00;
-    let step = FrameStep {
-        pid,
-        operand,
-        normal: i32::try_from(normal as i64 - (operand + 4) as i64)?,
-        custom: i32::try_from(seconds as i64 - (operand + 4) as i64)?,
-        seconds,
-    };
-    *cached = Some(step);
-    Ok(step)
+    static STEP: PerAttachment<FrameStep> = PerAttachment::new();
+    STEP.get_or_try_init(|| {
+        mem::ensure_game()?;
+        let operand = scan(&FRAME_DELTA)?;
+        let normal = scan(&FRAME_DEFAULT)?;
+        ensure!(
+            read::<f32>(normal)? == 1.0 / 60.0,
+            "Unexpected DSR frame time"
+        );
+        let seconds = mem::read_cave()?.address + 0xb00;
+        Ok(FrameStep {
+            operand,
+            normal: i32::try_from(normal as i64 - (operand + 4) as i64)?,
+            custom: i32::try_from(seconds as i64 - (operand + 4) as i64)?,
+            seconds,
+        })
+    })
 }
 
 impl FrameStep {

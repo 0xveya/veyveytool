@@ -197,15 +197,55 @@ impl AobScanner {
     pub fn memory(scan: &'static AobScan) -> Result<Self, ScanError> {
         let pattern = CompiledPattern::parse(scan.pattern)?;
         let start = attached::module_base();
-        let image_size = PeParser::new(attached::path()?)?.size_of_image()?;
+        let image_size = match attached::image_size() {
+            0 => PeParser::new(attached::path()?)?.size_of_image()?.into(),
+            size => size,
+        };
         Ok(Self {
             scan,
             constraints: ScanConstraints {
                 start,
-                end: start + image_size as u64,
+                end: start + image_size,
                 origin: start.saturating_add(scan.scan_origin),
             },
             pattern,
         })
     }
+}
+
+/// Module address of `pattern` in the attached game, scanned once per
+/// attachment. A signature the game doesn't have is remembered too, so
+/// unsupported controls stay cheap.
+pub fn cached_scan(pattern: &'static AobScan) -> anyhow::Result<u64> {
+    use std::collections::HashMap;
+    static SITES: attached::PerAttachment<HashMap<&'static str, Option<u64>>> =
+        attached::PerAttachment::new();
+    let not_found = || anyhow::anyhow!("{} not found; unsupported game version", pattern.name);
+    let owner = attached::generation();
+    attached::pid()?;
+    let changed = || anyhow::anyhow!("Game changed while resolving {}", pattern.name);
+    if let Some(hit) = SITES
+        .with_at(owner, |sites| sites.get(pattern.name).copied())
+        .ok_or_else(changed)?
+    {
+        return hit.ok_or_else(not_found);
+    }
+    // A caller may already hold other addresses. Fail the whole operation
+    // instead of retrying just this scan against a different game.
+    let scanner = AobScanner::memory(pattern)?;
+    let found = match scanner.scan() {
+        Ok(rva) => Some(
+            scanner
+                .constraints
+                .start
+                .checked_add(rva)
+                .ok_or_else(not_found)?,
+        ),
+        Err(ScanError::NotFound { .. }) => None,
+        Err(err) => return Err(anyhow::Error::from(err).context(not_found())),
+    };
+    SITES
+        .with_at(owner, |sites| sites.insert(pattern.name, found))
+        .ok_or_else(changed)?;
+    found.ok_or_else(not_found)
 }

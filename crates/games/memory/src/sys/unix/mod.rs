@@ -6,6 +6,7 @@ use {
         sys::{
             ASM32, ASM64, read,
             sys_error::{AccessType, PtraceAction, SysError, SysResult, WriteType},
+            write, write_bytes,
         },
     },
     libc::{NT_PRSTATUS, PTRACE_GETREGSET, PTRACE_SETREGSET},
@@ -18,10 +19,9 @@ use {
         wait::waitpid,
     },
     std::{
-        any::type_name,
         io::{IoSlice, IoSliceMut},
         mem::zeroed,
-        ptr, slice,
+        ptr,
         sync::{LazyLock, Mutex},
         thread,
         time::{Duration, Instant},
@@ -31,78 +31,88 @@ use {
 static PTRACE_MUTEX: LazyLock<Mutex<()>> = LazyLock::new(|| Mutex::new(()));
 const REMOTE_THREAD_TIMEOUT: Duration = Duration::from_secs(2);
 
+/// One exact read of the attached process; counted for `agent bench`.
 #[track_caller]
-pub fn read_bytes(address: impl Address, buf: &mut [u8]) -> SysResult {
-    address.validate_game()?;
+pub(super) fn read_remote(address: u64, buf: &mut [u8]) -> SysResult {
     let size = buf.len();
     let remote_iov = RemoteIoVec {
-        base: address.u64_address() as usize,
+        base: address as usize,
         len: size,
     };
 
-    let nread = match process_vm_readv(pid()?, &mut [IoSliceMut::new(buf)], &[remote_iov]) {
-        Ok(n) => n,
-        Err(err) => {
-            return Err(SysError::io(
+    let nread =
+        process_vm_readv(pid()?, &mut [IoSliceMut::new(buf)], &[remote_iov]).map_err(|err| {
+            SysError::io(
                 AccessType::Read("bytes"),
-                address.u64_address(),
+                address,
                 std::io::Error::from(err),
-            ));
-        }
-    };
+            )
+        })?;
     if nread != size {
         return Err(SysError::partial_access(
             AccessType::Read("bytes"),
             nread,
-            address.u64_address(),
+            address,
         ));
     }
     Ok(())
 }
 
-#[track_caller]
-pub fn write<T>(address: impl Address, value: T) -> SysResult {
-    address.validate_game()?;
-
-    unsafe {
-        let pid = pid()?;
-        let size = std::mem::size_of::<T>();
-        let local_iov = IoSlice::new(slice::from_raw_parts(&value as *const T as *const u8, size));
-        let remote_iov = RemoteIoVec {
-            base: address.u64_address() as usize,
-            len: size,
+/// Reads whole pages in one `process_vm_readv` and returns how many leading
+/// pages arrived complete; the kernel stops at the first unreadable one.
+/// Uses raw iovecs: the buffers may be uninitialized until the kernel fills
+/// them, so no `&mut [u8]` is formed over them here.
+///
+/// # Safety
+/// Every pointer in `bufs` must be valid for `PAGE` bytes of writes and the
+/// buffers must not overlap.
+pub(super) unsafe fn read_pages(addrs: &[u64], bufs: &[*mut u8]) -> usize {
+    use crate::frame::{PAGE, SLOTS};
+    let len = addrs.len().min(bufs.len()).min(SLOTS);
+    let Ok(pid) = pid() else { return 0 };
+    super::count_read();
+    let empty = libc::iovec {
+        iov_base: ptr::null_mut(),
+        iov_len: 0,
+    };
+    let mut local = [empty; SLOTS];
+    let mut remote = [empty; SLOTS];
+    for i in 0..len {
+        local[i] = libc::iovec {
+            iov_base: bufs[i].cast(),
+            iov_len: PAGE,
         };
-
-        let nwritten = match process_vm_writev(pid, &[local_iov], &[remote_iov]) {
-            Ok(n) => n,
-            Err(err) => {
-                return Err(SysError::io(
-                    AccessType::Write(WriteType::Type(type_name::<T>())),
-                    address.u64_address(),
-                    std::io::Error::from(err),
-                ));
-            }
+        remote[i] = libc::iovec {
+            iov_base: addrs[i] as usize as *mut libc::c_void,
+            iov_len: PAGE,
         };
-        if nwritten != size {
-            return Err(SysError::partial_access(
-                AccessType::Write(WriteType::Type(type_name::<T>())),
-                nwritten,
-                address.u64_address(),
-            ));
-        }
-        Ok(())
     }
+    // SAFETY: `local` describes caller-guaranteed writable, disjoint buffers;
+    // `remote` is only read by the kernel in the other process.
+    let read = unsafe {
+        libc::process_vm_readv(
+            pid.as_raw(),
+            local.as_ptr(),
+            len as libc::c_ulong,
+            remote.as_ptr(),
+            len as libc::c_ulong,
+            0,
+        )
+    };
+    if read < 0 { 0 } else { read as usize / PAGE }
 }
 
 #[track_caller]
-pub fn write_bytes(address: impl Address, data: &[u8]) -> SysResult {
-    address.validate_game()?;
-
-    let pid = pid()?;
+pub(super) fn write_remote(
+    process: &attached::GameProcess,
+    address: u64,
+    data: &[u8],
+) -> SysResult {
+    let pid = process.pid.as_nix();
     let size = data.len();
     let local_iov = IoSlice::new(data);
     let remote_iov = RemoteIoVec {
-        base: address.u64_address() as usize,
+        base: address as usize,
         len: size,
     };
 
@@ -111,7 +121,7 @@ pub fn write_bytes(address: impl Address, data: &[u8]) -> SysResult {
         Err(err) => {
             return Err(SysError::io(
                 AccessType::Write(WriteType::Bytes(size)),
-                address.u64_address(),
+                address,
                 std::io::Error::from(err),
             ));
         }
@@ -120,7 +130,7 @@ pub fn write_bytes(address: impl Address, data: &[u8]) -> SysResult {
         return Err(SysError::partial_access(
             AccessType::Write(WriteType::Bytes(size)),
             nwritten,
-            address.u64_address(),
+            address,
         ));
     }
     Ok(())
@@ -159,7 +169,10 @@ pub fn spawn_thread_join(
     let start = Instant::now();
     let timeout = REMOTE_THREAD_TIMEOUT;
     loop {
+        // The remote thread changes memory behind our back.
+        crate::frame::invalidate();
         if read::<u8>(running_flag)? == 0x0 {
+            crate::frame::invalidate();
             return Ok(());
         }
         if start.elapsed() > timeout {
@@ -167,6 +180,187 @@ pub fn spawn_thread_join(
         }
         thread::sleep(Duration::from_micros(200))
     }
+}
+
+/// Register restore run before detaching. `Fn`, so a failed restore can be
+/// retried by the drop fallback.
+type Restore = Box<dyn Fn(nix::unistd::Pid) -> SysResult>;
+type Completion = Box<dyn Fn(nix::unistd::Pid) -> SysResult<bool>>;
+
+/// A short-lived attachment. Interrupt stops are distinct from the game's
+/// signals and don't leave a queued SIGSTOP behind after a timeout.
+struct Traced {
+    pid: nix::unistd::Pid,
+    deadline: Instant,
+    restore: Option<Restore>,
+    completion: Option<Completion>,
+    pending: Option<nix::sys::signal::Signal>,
+    stopped: bool,
+    attached: bool,
+}
+
+impl Traced {
+    fn attach(pid: nix::unistd::Pid, deadline: Instant) -> SysResult<Self> {
+        ptrace::seize(pid, ptrace::Options::empty())
+            .map_err(|e| SysError::ptrace(PtraceAction::Attach, e))?;
+        let mut traced = Self {
+            pid,
+            deadline,
+            restore: None,
+            completion: None,
+            pending: None,
+            stopped: false,
+            attached: true,
+        };
+        traced.interrupt()?;
+        Ok(traced)
+    }
+
+    fn interrupt(&mut self) -> SysResult {
+        ptrace::interrupt(self.pid).map_err(|e| SysError::ptrace(PtraceAction::Wait, e))?;
+        let signal = self.wait_stop()?;
+        // Completion can win the race with a timeout interrupt. Only the
+        // trampoline's own trap may be consumed during cleanup.
+        self.pending = if self.completed(signal)? {
+            None
+        } else {
+            signal
+        };
+        Ok(())
+    }
+
+    /// None denotes an interrupt stop. The same deadline applies across
+    /// retries and signal delivery, even if the game never stops.
+    fn wait_stop(&mut self) -> SysResult<Option<nix::sys::signal::Signal>> {
+        use nix::{
+            errno::Errno,
+            sys::wait::{WaitPidFlag, WaitStatus},
+        };
+        loop {
+            match waitpid(self.pid, Some(WaitPidFlag::WNOHANG)) {
+                Err(Errno::EINTR) => {}
+                Err(e) => return Err(SysError::ptrace(PtraceAction::Wait, e)),
+                Ok(WaitStatus::Stopped(_, signal)) => {
+                    self.stopped = true;
+                    return Ok(Some(signal));
+                }
+                Ok(WaitStatus::PtraceEvent(_, _, _)) => {
+                    self.stopped = true;
+                    return Ok(None);
+                }
+                Ok(WaitStatus::Exited(..) | WaitStatus::Signaled(..)) => {
+                    self.attached = false;
+                    return Err(SysError::ptrace(PtraceAction::Wait, Errno::ESRCH));
+                }
+                Ok(_) => thread::sleep(Duration::from_micros(100)),
+            }
+            self.check_deadline()?;
+        }
+    }
+
+    fn check_deadline(&self) -> SysResult {
+        if Instant::now() >= self.deadline {
+            return Err(SysError::RemoteThreadStartTimeout {
+                timeout: REMOTE_THREAD_TIMEOUT,
+            });
+        }
+        Ok(())
+    }
+
+    fn completed(&self, signal: Option<nix::sys::signal::Signal>) -> SysResult<bool> {
+        if signal == Some(nix::sys::signal::Signal::SIGTRAP)
+            && let Some(done) = &self.completion
+        {
+            return done(self.pid);
+        }
+        Ok(false)
+    }
+
+    fn run(&mut self, done: impl Fn(nix::unistd::Pid) -> SysResult<bool> + 'static) -> SysResult {
+        self.completion = Some(Box::new(done));
+        struct Invalidate;
+        impl Drop for Invalidate {
+            fn drop(&mut self) {
+                crate::frame::invalidate();
+            }
+        }
+        let _invalidate = Invalidate;
+        loop {
+            self.check_deadline()?;
+            ptrace::cont(self.pid, self.pending)
+                .map_err(|e| SysError::ptrace(PtraceAction::Cont, e))?;
+            self.pending = None;
+            self.stopped = false;
+            let signal = self.wait_stop()?;
+            if self.completed(signal)? {
+                return Ok(());
+            }
+            self.pending = signal;
+        }
+    }
+
+    fn finish(mut self) -> SysResult {
+        self.restore_and_detach()
+    }
+
+    fn restore_and_detach(&mut self) -> SysResult {
+        if !self.stopped {
+            self.interrupt()?;
+        }
+        if let Some(restore) = &self.restore {
+            restore(self.pid)?;
+            self.restore = None;
+        }
+        ptrace::detach(self.pid, self.pending)
+            .map_err(|e| SysError::ptrace(PtraceAction::Detach, e))?;
+        self.attached = false;
+        Ok(())
+    }
+}
+
+impl Drop for Traced {
+    fn drop(&mut self) {
+        if self.attached {
+            // Reserve a separate, bounded opportunity to stop and restore
+            // the thread even when the operation spent its entire budget.
+            self.deadline = Instant::now() + REMOTE_THREAD_TIMEOUT;
+            if self.restore_and_detach().is_err() && self.attached {
+                let _ = ptrace::detach(self.pid, self.pending);
+            }
+        }
+    }
+}
+
+/// True when `ip` is inside the game's own code. Hijacking Wine or a syscall
+/// is unsafe; unfocused games may stay outside game code for a while.
+fn in_game_code(ip: u64) -> bool {
+    let start = attached::module_base();
+    let size = match attached::image_size() {
+        0 => 0x5e0_3000, // Unknown size: the largest supported image.
+        size => size,
+    };
+    start != 0 && start < ip && ip < start.saturating_add(size)
+}
+
+/// Writes the trampoline that creates the remote thread. Returns its flag and
+/// the instruction pointer after its final `int3`.
+fn write_trampoline(
+    asm: &veyveytool_memory::asm::AsmFolder,
+    spawn_code_address: impl Address,
+    thread_start_address: impl Address,
+    create_thread_ptr_loc: impl Address,
+    close_handle_ptr_loc: impl Address,
+) -> SysResult<(u64, u64)> {
+    let flag_loc = spawn_code_address.u64_address().saturating_sub(1);
+    let mut fun = asm.get_function("run_thread");
+    fun.patch::<POINTER>("code_address", thread_start_address.u64_address());
+    fun.patch::<POINTER>("create_thread", create_thread_ptr_loc.u64_address());
+    fun.patch::<POINTER>("close_handle", close_handle_ptr_loc.u64_address());
+    fun.patch::<POINTER>("flag_loc", flag_loc);
+    write::<u8>(flag_loc, 0x0)?;
+    write_bytes(spawn_code_address, &fun.bytes)?;
+    let trap_ip = spawn_code_address.u64_address() + fun.bytes.len() as u64;
+    Ok((flag_loc, trap_ip))
 }
 
 fn run_win64_thread(
@@ -177,63 +371,60 @@ fn run_win64_thread(
 ) -> SysResult {
     let pid = pid()?;
     let start = Instant::now();
-    let timeout = REMOTE_THREAD_TIMEOUT;
 
     loop {
-        if start.elapsed() > timeout {
-            return Err(SysError::RemoteThreadStartTimeout { timeout });
+        if start.elapsed() > REMOTE_THREAD_TIMEOUT {
+            return Err(SysError::RemoteThreadStartTimeout {
+                timeout: REMOTE_THREAD_TIMEOUT,
+            });
         }
 
-        let handle = PTRACE_MUTEX
+        let lock = PTRACE_MUTEX
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
-        ptrace::attach(pid).map_err(|e| SysError::ptrace(PtraceAction::Attach, e))?;
-        waitpid(pid, None).map_err(|e| SysError::ptrace(PtraceAction::Wait, e))?;
-
-        let start = attached::module_base();
+        let mut traced = Traced::attach(pid, start + REMOTE_THREAD_TIMEOUT)?;
         let original_regs = ptrace::getregset::<NT_PRSTATUS>(pid)
             .map_err(|e| SysError::ptrace(PtraceAction::GetRegs, e))?;
 
-        // Avoid hijacking Wine or a syscall. Unfocused games may stay outside game code.
-        if start < original_regs.rip && original_regs.rip < start + 0x5e03000 {
-            let original_fp_regs = ptrace::getregset::<NT_PRFPREG>(pid)
-                .map_err(|e| SysError::ptrace(PtraceAction::GetRegs, e))?;
-
-            let mut regs = original_regs;
-
-            regs.rip = spawn_code_address.u64_address();
-            regs.rsp = regs.rsp.strict_sub(0x100) & !0xfu64;
-
-            let flag_loc = spawn_code_address.u64_address().strict_sub(1);
-
-            let mut fun = ASM64.get_function("run_thread");
-
-            fun.patch::<POINTER>("code_address", thread_start_address.u64_address());
-            fun.patch::<POINTER>("create_thread", create_thread_ptr_loc.u64_address());
-            fun.patch::<POINTER>("close_handle", close_handle_ptr_loc.u64_address());
-            fun.patch::<POINTER>("flag_loc", flag_loc);
-
-            write::<u8>(flag_loc, 0x0)?;
-            write_bytes(spawn_code_address, &fun.bytes)?;
-
-            ptrace::setregset::<NT_PRSTATUS>(pid, regs)
-                .map_err(|e| SysError::ptrace(PtraceAction::SetRegs, e))?;
-
-            ptrace::cont(pid, None).map_err(|e| SysError::ptrace(PtraceAction::Cont, e))?;
-            waitpid(pid, None).map_err(|e| SysError::ptrace(PtraceAction::Wait, e))?;
-
-            ptrace::setregset::<NT_PRSTATUS>(pid, original_regs)
-                .map_err(|e| SysError::ptrace(PtraceAction::SetRegs, e))?;
-            ptrace::setregset::<NT_PRFPREG>(pid, original_fp_regs)
-                .map_err(|e| SysError::ptrace(PtraceAction::SetRegs, e))?;
-            ptrace::detach(pid, None).map_err(|e| SysError::ptrace(PtraceAction::Detach, e))?;
-
-            return check_success_flag(flag_loc);
-        } else {
-            ptrace::detach(pid, None).map_err(|e| SysError::ptrace(PtraceAction::Detach, e))?;
-            drop(handle);
+        if traced.pending.is_some() || !in_game_code(original_regs.rip) {
+            traced.finish()?;
+            drop(lock);
             thread::sleep(Duration::from_millis(1));
+            continue;
         }
+
+        let original_fp_regs = ptrace::getregset::<NT_PRFPREG>(pid)
+            .map_err(|e| SysError::ptrace(PtraceAction::GetRegs, e))?;
+        traced.restore = Some(Box::new(move |pid| {
+            ptrace::setregset::<NT_PRSTATUS>(pid, original_regs)
+                .and_then(|()| ptrace::setregset::<NT_PRFPREG>(pid, original_fp_regs))
+                .map_err(|e| SysError::ptrace(PtraceAction::SetRegs, e))
+        }));
+
+        let (flag_loc, trap_ip) = write_trampoline(
+            &ASM64,
+            spawn_code_address,
+            thread_start_address,
+            create_thread_ptr_loc,
+            close_handle_ptr_loc,
+        )?;
+
+        let mut regs = original_regs;
+        regs.rip = spawn_code_address.u64_address();
+        regs.rsp = regs.rsp.checked_sub(0x100).ok_or(SysError::ptrace(
+            PtraceAction::SetRegs,
+            nix::errno::Errno::EFAULT,
+        ))? & !0xfu64;
+        ptrace::setregset::<NT_PRSTATUS>(pid, regs)
+            .map_err(|e| SysError::ptrace(PtraceAction::SetRegs, e))?;
+        traced.run(move |pid| {
+            ptrace::getregset::<NT_PRSTATUS>(pid)
+                .map(|regs| regs.rip == trap_ip)
+                .map_err(|e| SysError::ptrace(PtraceAction::GetRegs, e))
+        })?;
+        traced.finish()?;
+
+        return check_success_flag(flag_loc);
     }
 }
 
@@ -265,6 +456,38 @@ struct i386Regs {
     __ss: u16,
 }
 
+/// `PTRACE_GETREGSET`/`PTRACE_SETREGSET` of the 32-bit `NT_PRSTATUS` block,
+/// which nix only exposes for the native (64-bit) layout.
+fn regset_i386(pid: nix::unistd::Pid, set: bool, regs: &mut i386Regs) -> SysResult {
+    let mut iov = libc::iovec {
+        iov_base: ptr::from_mut(regs).cast(),
+        iov_len: size_of::<i386Regs>(),
+    };
+    let request = if set {
+        PTRACE_SETREGSET
+    } else {
+        PTRACE_GETREGSET
+    };
+    // SAFETY: `iov` describes `regs`, which outlives the call.
+    let result = unsafe {
+        libc::ptrace(
+            request,
+            pid.as_raw(),
+            NT_PRSTATUS as usize as *mut libc::c_void,
+            ptr::from_mut(&mut iov).cast::<libc::c_void>(),
+        )
+    };
+    if result == -1 {
+        let action = if set {
+            PtraceAction::SetRegs
+        } else {
+            PtraceAction::GetRegs
+        };
+        return Err(SysError::ptrace(action, nix::errno::Errno::last()));
+    }
+    Ok(())
+}
+
 fn run_win32_thread(
     spawn_code_address: impl Address,
     thread_start_address: impl Address,
@@ -273,85 +496,55 @@ fn run_win32_thread(
 ) -> Result<(), SysError> {
     let pid = pid()?;
     let start = Instant::now();
-    let timeout = REMOTE_THREAD_TIMEOUT;
 
     loop {
-        if start.elapsed() > timeout {
-            return Err(SysError::RemoteThreadStartTimeout { timeout });
+        if start.elapsed() > REMOTE_THREAD_TIMEOUT {
+            return Err(SysError::RemoteThreadStartTimeout {
+                timeout: REMOTE_THREAD_TIMEOUT,
+            });
         }
 
-        let handle = PTRACE_MUTEX
+        let lock = PTRACE_MUTEX
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let mut traced = Traced::attach(pid, start + REMOTE_THREAD_TIMEOUT)?;
+        // SAFETY: `i386Regs` is plain integers; all-zero is a valid value.
+        let mut original_regs: i386Regs = unsafe { zeroed() };
+        regset_i386(pid, false, &mut original_regs)?;
 
-        unsafe {
-            ptrace::attach(pid).map_err(|e| SysError::ptrace(PtraceAction::Attach, e))?;
-            waitpid(pid, None).map_err(|e| SysError::ptrace(PtraceAction::Wait, e))?;
-
-            let mut regs_buf: [u8; size_of::<i386Regs>()] = zeroed();
-            let mut iov = libc::iovec {
-                iov_base: regs_buf.as_mut_ptr() as *mut libc::c_void,
-                iov_len: regs_buf.len(),
-            };
-
-            libc::ptrace(
-                PTRACE_GETREGSET,
-                pid,
-                NT_PRSTATUS as *mut libc::c_void,
-                &mut iov as *mut _ as *mut libc::c_void,
-            );
-
-            let regs_ptr = regs_buf.as_mut_ptr() as *mut i386Regs;
-            let original_regs = ptr::read_unaligned(regs_ptr);
-            let eip = original_regs.eip as u64;
-            let start = attached::module_base();
-
-            if start < eip && eip < start + 0x5e03000 {
-                let mut regs = original_regs.clone();
-
-                let flag_loc = spawn_code_address.u64_address().saturating_sub(1);
-
-                let mut fun = ASM32.get_function("run_thread");
-
-                fun.patch::<POINTER>("code_address", thread_start_address.u64_address());
-                fun.patch::<POINTER>("create_thread", create_thread_ptr_loc.u64_address());
-                fun.patch::<POINTER>("close_handle", close_handle_ptr_loc.u64_address());
-                fun.patch::<POINTER>("flag_loc", flag_loc);
-
-                write::<u8>(flag_loc, 0x0)?;
-                write_bytes(spawn_code_address, &fun.bytes)?;
-
-                regs.eip = spawn_code_address.u64_address() as u32;
-
-                ptr::write_unaligned(regs_ptr, regs);
-
-                libc::ptrace(
-                    PTRACE_SETREGSET,
-                    pid,
-                    libc::NT_PRSTATUS as *mut libc::c_void,
-                    &mut iov as *mut _ as *mut libc::c_void,
-                );
-
-                ptrace::cont(pid, None).map_err(|e| SysError::ptrace(PtraceAction::Cont, e))?;
-                waitpid(pid, None).map_err(|e| SysError::ptrace(PtraceAction::Wait, e))?;
-
-                ptr::write_unaligned(regs_ptr, original_regs);
-
-                libc::ptrace(
-                    PTRACE_SETREGSET,
-                    pid,
-                    1,
-                    &mut iov as *mut _ as *mut libc::c_void,
-                );
-                ptrace::detach(pid, None).map_err(|e| SysError::ptrace(PtraceAction::Detach, e))?;
-
-                return check_success_flag(flag_loc);
-            } else {
-                ptrace::detach(pid, None).map_err(|e| SysError::ptrace(PtraceAction::Detach, e))?;
-                drop(handle);
-                thread::sleep(Duration::from_millis(1));
-            }
+        if traced.pending.is_some() || !in_game_code(original_regs.eip.into()) {
+            traced.finish()?;
+            drop(lock);
+            thread::sleep(Duration::from_millis(1));
+            continue;
         }
+
+        let saved = original_regs.clone();
+        traced.restore = Some(Box::new(move |pid| {
+            let mut saved = saved.clone();
+            regset_i386(pid, true, &mut saved)
+        }));
+
+        let (flag_loc, trap_ip) = write_trampoline(
+            &ASM32,
+            spawn_code_address,
+            thread_start_address,
+            create_thread_ptr_loc,
+            close_handle_ptr_loc,
+        )?;
+
+        let mut regs = original_regs;
+        regs.eip = spawn_code_address.u64_address() as u32;
+        regset_i386(pid, true, &mut regs)?;
+        traced.run(move |pid| {
+            // SAFETY: `i386Regs` is plain integers; all-zero is a valid value.
+            let mut regs: i386Regs = unsafe { zeroed() };
+            regset_i386(pid, false, &mut regs)?;
+            Ok(u64::from(regs.eip) == trap_ip)
+        })?;
+        traced.finish()?;
+
+        return check_success_flag(flag_loc);
     }
 }
 
@@ -377,6 +570,11 @@ const FLAG_SETTER_32: [u8; 9] = [
     0xc3, // ret
 ];
 
+const _: () = assert!(
+    FLAG_SETTER_64.len() as u64 - 1 <= super::REMOTE_CALL_TAIL
+        && FLAG_SETTER_32.len() as u64 - 1 <= super::REMOTE_CALL_TAIL
+);
+
 fn append_64bit_flag_setter(location: u64, asm_head: &mut Vec<u8>) -> Result<(), SliceError> {
     let mut asm_tail = FLAG_SETTER_64;
     write_to_slice::<u64>(&mut asm_tail, 2, location.saturating_sub(1))?;
@@ -395,4 +593,41 @@ fn append_32bit_flag_setter(location: u64, asm_head: &mut Vec<u8>) -> Result<(),
 
 fn pid() -> SysResult<nix::unistd::Pid> {
     Ok(attached::pid()?.as_nix())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn timeout_restores_and_detaches_a_running_child() {
+        use std::{
+            process::Command,
+            sync::{
+                Arc,
+                atomic::{AtomicBool, Ordering},
+            },
+        };
+        let mut child = Command::new("sleep").arg("10").spawn().unwrap();
+        let pid = nix::unistd::Pid::from_raw(child.id() as i32);
+        let restored = Arc::new(AtomicBool::new(false));
+        let result = (|| -> SysResult {
+            let mut traced = Traced::attach(pid, Instant::now() + REMOTE_THREAD_TIMEOUT)?;
+            let marker = restored.clone();
+            traced.restore = Some(Box::new(move |_| {
+                marker.store(true, Ordering::SeqCst);
+                Ok(())
+            }));
+            traced.deadline = Instant::now() + Duration::from_millis(20);
+            traced.run(|_| Ok(false))
+        })();
+        let status = std::fs::read_to_string(format!("/proc/{pid}/status"));
+        let _ = child.kill();
+        let _ = child.wait();
+        assert!(
+            matches!(result, Err(SysError::RemoteThreadStartTimeout { .. })),
+            "{result:?}"
+        );
+        assert!(restored.load(Ordering::SeqCst));
+        assert!(status.unwrap().lines().any(|line| line == "TracerPid:	0"));
+    }
 }

@@ -1,6 +1,6 @@
 #[cfg(windows)]
 use windows::Win32::{
-    Foundation::{HANDLE, STILL_ACTIVE},
+    Foundation::{CloseHandle, HANDLE, STILL_ACTIVE},
     System::Threading::GetExitCodeProcess,
 };
 use {
@@ -26,9 +26,49 @@ pub struct GameProcess {
     pub exe_path: PathBuf,
     pub module_base: u64,
     pub address_size: AddressSize,
+    /// `SizeOfImage` of the main module, from its PE header; 0 when unknown.
+    pub image_size: u64,
     pub parse_state: ParseState,
     #[cfg(windows)]
-    pub handle: HANDLE,
+    pub handle: ProcessHandle,
+}
+
+/// An owned process handle shared by every clone of a [`GameProcess`]. It is
+/// closed when the last clone goes away, so the attached process and the
+/// process list can never use a handle the other already closed.
+#[cfg(windows)]
+#[derive(Debug, Clone, Default)]
+pub struct ProcessHandle(Option<std::sync::Arc<OwnedHandle>>);
+
+#[cfg(windows)]
+#[derive(Debug)]
+struct OwnedHandle(HANDLE);
+
+#[cfg(windows)]
+impl Drop for OwnedHandle {
+    fn drop(&mut self) {
+        // SAFETY: we own the handle and this is its only close.
+        unsafe {
+            let _ = CloseHandle(self.0);
+        }
+    }
+}
+
+// SAFETY: a process handle is a kernel object id, usable from any thread.
+#[cfg(windows)]
+unsafe impl Send for OwnedHandle {}
+#[cfg(windows)]
+unsafe impl Sync for OwnedHandle {}
+
+#[cfg(windows)]
+impl ProcessHandle {
+    pub(crate) fn new(handle: HANDLE) -> Self {
+        Self(Some(std::sync::Arc::new(OwnedHandle(handle))))
+    }
+
+    pub fn raw(&self) -> HANDLE {
+        self.0.as_ref().map(|h| h.0).unwrap_or_default()
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -69,7 +109,7 @@ impl GameProcess {
     #[cfg(windows)]
     pub fn kill(&self) {
         unsafe {
-            let _ = windows::Win32::System::Threading::TerminateProcess(self.handle, 1);
+            let _ = windows::Win32::System::Threading::TerminateProcess(self.handle.raw(), 1);
         }
     }
 
@@ -93,13 +133,14 @@ impl GameProcess {
 
     #[cfg(windows)]
     pub fn exists(&self) -> bool {
-        if self.handle.is_invalid() || self.handle.0.is_null() {
+        let handle = self.handle.raw();
+        if handle.is_invalid() || handle.0.is_null() {
             return false;
         }
 
         unsafe {
             let mut exit_code: u32 = 0;
-            let _ = GetExitCodeProcess(self.handle, &mut exit_code);
+            let _ = GetExitCodeProcess(handle, &mut exit_code);
             exit_code == STILL_ACTIVE.0 as u32
         }
     }
@@ -136,7 +177,7 @@ impl GameProcess {
             let mut user = FILETIME::default();
 
             let _ = GetProcessTimes(
-                self.handle,
+                self.handle.raw(),
                 &mut creation,
                 &mut exit,
                 &mut kernel,
@@ -151,6 +192,3 @@ impl GameProcess {
         }
     }
 }
-
-#[cfg(windows)]
-unsafe impl Send for GameProcess {}
