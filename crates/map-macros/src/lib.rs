@@ -95,7 +95,10 @@ fn compile(game: &str) -> Result<Tokens, String> {
     let geometry = table(game, "geometry", syn::parse_quote!(GeometryRow))?;
     let places = table(game, "places", syn::parse_quote!(PlaceRow))?;
     let routes = table(game, "routes", syn::parse_quote!(RouteRow))?;
-    Ok(
-        quote!(Tables { id: #game, source: #source, layers: #layers, geometry: #geometry, places: #places, routes: #routes }),
-    )
+    // Coordinates in the tables can land on values close to PI or TAU.
+    Ok(quote!({
+        #[allow(clippy::approx_constant)]
+        let tables = Tables { id: #game, source: #source, layers: #layers, geometry: #geometry, places: #places, routes: #routes };
+        tables
+    }))
 }

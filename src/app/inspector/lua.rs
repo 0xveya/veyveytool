@@ -324,12 +324,12 @@ fn build_document(
     if !has_renames {
         // Fast path (99% of scripts): write directly into one contiguous buffer
         // with zero symbol-rewriting pass and zero second copy.
-        for index in 0..src.functions.len() {
+        for (index, source) in src.functions.iter().enumerate() {
             if function.is_some_and(|f| f != index) {
                 continue;
             }
             let from = text.len();
-            src.functions[index].write_source_into(&mut text);
+            source.write_source_into(&mut text);
             text.push('\n');
             push_line_ranges(&text, from, index, &mut lines);
         }

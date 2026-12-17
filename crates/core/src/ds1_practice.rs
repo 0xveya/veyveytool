@@ -619,7 +619,7 @@ impl Runtime {
     pub fn available_acts(&mut self) -> Result<Vec<u32>> {
         use veyveytool_games::darksouls1::target;
         // Targets without a battle AI component (some NPCs, an enemy while it
-        // dies or despawns) have no battle id: gubtool reads through a null
+        // dies or despawns) have no battle id: the read goes through a null
         // pointer there (Windows reports os error 299 at 0xC0). That just
         // means "no acts", not an error to show on every poll.
         let Ok(id) = target::battle_id() else {

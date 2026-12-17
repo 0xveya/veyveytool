@@ -4,7 +4,7 @@ use crate::input::InputState;
 use crate::protocol::{self as p, Backend, DllState, header, slot};
 use std::io::{Error, ErrorKind, Result};
 
-/// Access to the game's memory, e.g. through gubtool.
+/// Access to the game's memory, e.g. through `veyveytool-memory`.
 pub trait RemoteMemory {
     fn read(&self, address: u64, buf: &mut [u8]) -> Result<()>;
     fn write(&self, address: u64, bytes: &[u8]) -> Result<()>;

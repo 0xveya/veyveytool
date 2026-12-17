@@ -6,7 +6,7 @@ use std::sync::OnceLock;
 
 mod tables;
 
-/// DS Map place → Gubtool DS1 warp location `(area, name)`. The generator
+/// DS Map place → DS1 warp location `(area, name)`. The generator
 /// links only unique exact names; DSR's backend uses short labels such as
 /// "Quelagg" or "Bonfire 1", so these were matched by hand against the
 /// schematic layout. Bosses link their arena warp; bonfires their checkpoint.

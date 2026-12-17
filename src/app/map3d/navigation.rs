@@ -77,7 +77,7 @@ impl Desktop {
                     let initial = if self.snapshot.game == Some(game)
                         && let Some(player) = self.snapshot.player.as_ref()
                     {
-                        player.coords[1] as f32 + 3.0
+                        player.coords[1] + 3.0
                     } else {
                         let target_y = self.maps.map3d.camera.target.y + 3.0;
                         if target_y > lo_y + 1.0 && target_y < hi_y - 1.0 {

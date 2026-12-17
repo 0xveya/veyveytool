@@ -1,5 +1,5 @@
 //! In-game drawing for agents and tests: `veyveytool agent overlay <game> …`.
-//! Runs inside the game worker, which owns the gubtool attachment.
+//! Runs inside the game worker, which owns the game attachment.
 use anyhow::{Result, bail};
 use serde_json::{Value, json};
 use std::time::Duration;

@@ -1,6 +1,6 @@
 //! Event flag logging with a durable history.
 //!
-//! Gubtool's logger reads the game's event ring buffer; every poll moves its
+//! The game crates' logger reads the game's event ring buffer; every poll moves its
 //! new records into veyveytool's own history (so its 5000-record cap never
 //! silently stops recording). The history keeps the newest
 //! [`EVENT_HISTORY_LIMIT`] rows per game, is stored in `data.sqlite` as it
@@ -145,7 +145,7 @@ impl Events {
     }
 
     /// Write the history to `<data dir>/event_logs/<game>-events-<time>.log`
-    /// (`HH:MM:SS flag STATE` lines, like Gubtool's export).
+    /// (`HH:MM:SS flag STATE` lines, like the old Gubtool export).
     fn export(&self) -> anyhow::Result<std::path::PathBuf> {
         use std::io::Write;
         anyhow::ensure!(!self.history.is_empty(), "No events to export");

@@ -338,7 +338,7 @@ struct State {
     startup_spawn_modified: Option<std::time::SystemTime>,
 }
 impl State {
-    // Gubtool stores the attachment in a mutable global. Hold the frame
+    // The game crates keep the attachment in a global. Hold the frame
     // worker's lock through the entire operation, including async warps.
     async fn camera_guard(&self) -> Option<tokio::sync::OwnedMutexGuard<crate::camera::Session>> {
         Some(self.camera.as_ref()?.session.clone().lock_owned().await)

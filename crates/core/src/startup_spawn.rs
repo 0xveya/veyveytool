@@ -19,7 +19,7 @@ pub const ARGUMENT: &str = "on|off|toggle|clear|<id>";
 
 /// Games that report when a new character first loads. Only these can run a
 /// startup spawn. Every game has the setting and the switch; this says which
-/// ones can act on it. At the pinned Gubtool revision only Dark Souls
+/// ones can act on it. So far only Dark Souls
 /// Remastered exposes a new-game signal (`darksouls1::state::StateTracker`).
 /// Elden Ring detects new games internally but keeps it private, and DS2,
 /// DS3 and Bloodborne read no in-game time at all.
