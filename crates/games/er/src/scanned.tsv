@@ -7,3 +7,6 @@ PLAYER_SOUND	PlayerSound	0	7	Absolute	40 38 b7 ca
 GROUP_MASK	GroupMask	0	2	Relative:5	80 3d ? ? ? ? ? 0f 10 ?
 WORLD_HIT_MAN	WorldHitMan	0	3	Relative:4	48 8b 2d ? ? ? ? 48 63 d8
 WORLD_CHR_MAN_DBG	WorldChrManDbg	0	-12	Relative:4	80 78 67 00 0f 84 6b 02 00 00 f6 87 c8 01 00 00 01 75 10 48 8b cf
+DRAW_PATHING	DrawPathing	0	0xb	Relative:4	c6 43 2e 01 48 89 43 08 48 8d 05 ? ? ? ?
+TARGET_VIEW	TargetView	0	5	Relative:4	75 0d 40 38 35 ? ? ? ? 0f 84 41
+CS_DBG_EVENT	CSDbgEvent	0	3	Relative:4	48 8b 0d ? ? ? ? 8b 43 30 89 44 24 50

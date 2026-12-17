@@ -137,14 +137,76 @@ pub(crate) fn hit_drawn(draw: HitDraw) -> SysResult<bool> {
     Ok(read::<u8>(hit_draw_flag(draw)?)? != 0)
 }
 
-/// Low and high hit collision hide the map geometry so the hits are visible.
-pub(crate) fn draw_hits(draw: HitDraw, on: bool) -> anyhow::Result<()> {
-    let hides_map = !matches!(draw, HitDraw::Ragdoll);
-    write::<u8>(hit_draw_flag(draw)?, u8::from(on))?;
-    if hides_map {
-        hide_groups(&[0x1, 0x9], on)?;
-    }
+/// How hit collision is drawn (0 draws nothing, up to 5).
+fn collision_mode_address() -> SysResult<u64> {
+    let old = matches!(
+        version::<EldenRingVersion>(),
+        Some(Version1_4_1 | Version1_5_0)
+    );
+    Ok(site(&WORLD_HIT_MAN)?.wrapping_add_signed(if old { -0xc } else { 0x14 }))
+}
+
+pub(crate) const MAX_COLLISION_MODE: u8 = 5;
+
+pub(crate) fn collision_mode() -> SysResult<u8> {
+    read::<u8>(collision_mode_address()?)
+}
+
+pub(crate) fn set_collision_mode(mode: u8) -> anyhow::Result<()> {
+    anyhow::ensure!(
+        mode <= MAX_COLLISION_MODE,
+        "Collision draw mode goes from 0 to {MAX_COLLISION_MODE}"
+    );
+    write::<u8>(collision_mode_address()?, mode)?;
     Ok(())
+}
+
+/// Low and high hit collision hide the map geometry so the hits are visible,
+/// and need a draw mode: the first one on picks mode 1 if none is set, the
+/// last one off clears it.
+pub(crate) fn draw_hits(draw: HitDraw, on: bool) -> anyhow::Result<()> {
+    if matches!(draw, HitDraw::Ragdoll) {
+        write::<u8>(hit_draw_flag(draw)?, u8::from(on))?;
+        return Ok(());
+    }
+    write::<u8>(hit_draw_flag(draw)?, u8::from(on))?;
+    let any = hit_drawn(HitDraw::Low)? || hit_drawn(HitDraw::High)?;
+    if on && collision_mode()? == 0 {
+        set_collision_mode(1)?;
+    } else if !any {
+        set_collision_mode(0)?;
+    }
+    hide_groups(&[0x1, 0x9], any)
+}
+
+/// One byte flags behind a pointer read from a static. A null owner reads as
+/// an access error at a low address.
+fn flag_behind(scan: &'static AobScan, offset: u64) -> SysResult<u64> {
+    Ok(read::<u64>(site(scan)?)? + offset)
+}
+
+pub(crate) fn flag(address: u64) -> SysResult<bool> {
+    Ok(read::<u8>(address)? != 0)
+}
+
+pub(crate) fn set_flag(address: u64, on: bool) -> anyhow::Result<()> {
+    write::<u8>(address, u8::from(on))?;
+    Ok(())
+}
+
+/// The static the navigation route draw switch lives 0x10 bytes before.
+pub(crate) fn navigation_route() -> SysResult<u64> {
+    Ok(site(&DRAW_PATHING)? - 0x10)
+}
+
+/// Blue targeting view for every enemy (+1 is the yellow one).
+pub(crate) fn targeting_view() -> SysResult<u64> {
+    site(&TARGET_VIEW)
+}
+
+/// Stop event scripts from running.
+pub(crate) fn events_disabled() -> SysResult<u64> {
+    flag_behind(&CS_DBG_EVENT, 0x28)
 }
 
 const POISE_BARS: u64 = 0x69;

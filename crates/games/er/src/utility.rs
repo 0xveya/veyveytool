@@ -355,3 +355,80 @@ toggle_command!(DrawPoiseBars {
     is: { crate::scanned::poise_bars() }
     set(state): { crate::scanned::set_poise_bars(state) }
 });
+
+value_command!(CollisionDrawMode, u32 (display = "Collision Draw Mode") {
+    get: { Ok(u32::from(crate::scanned::collision_mode()?)) }
+    set(mode): {
+        let max = crate::scanned::MAX_COLLISION_MODE;
+        let mode = u8::try_from(mode).ok().filter(|mode| *mode <= max);
+        let mode = mode.ok_or_else(|| anyhow::anyhow!("Collision draw mode goes from 0 to {max}"))?;
+        crate::scanned::set_collision_mode(mode)
+    }
+});
+
+toggle_command!(DrawNavigationRoute {
+    is: { crate::scanned::flag(crate::scanned::navigation_route()?) }
+    set(state): { crate::scanned::set_flag(crate::scanned::navigation_route()?, state) }
+});
+
+toggle_command!(AllTargetingView (display = "Targeting View (All Enemies)") {
+    is: { crate::scanned::flag(crate::scanned::targeting_view()?) }
+    set(state): { crate::scanned::set_flag(crate::scanned::targeting_view()?, state) }
+});
+
+toggle_command!(DisableEvents {
+    is: { crate::scanned::flag(crate::scanned::events_disabled()?) }
+    set(state): { crate::scanned::set_flag(crate::scanned::events_disabled()?, state) }
+});
+
+/// Field area and map debug offsets grew after 2.0.1.
+fn after_2_0_1() -> bool {
+    use veyveytool_memory::game_version::EldenRingVersion;
+    veyveytool_memory::attached::version::<EldenRingVersion>()
+        .is_none_or(|version| version > EldenRingVersion::Version2_0_1)
+}
+
+fn map_tiles(second: bool) -> SysResult<u64> {
+    let offset = match (after_2_0_1(), second) {
+        (false, false) => 0x60c,
+        (false, true) => 0x60e,
+        (true, false) => 0x61c,
+        (true, true) => 0x61e,
+    };
+    Ok(u64::from(ResolvedPtr::FieldArea.get()?) + offset)
+}
+
+fn minimap() -> SysResult<u64> {
+    use veyveytool_memory::game_version::EldenRingVersion::{self, *};
+    let offset = match veyveytool_memory::attached::version::<EldenRingVersion>() {
+        Some(version) if version <= Version1_6_0 => 0x7f098,
+        Some(version) if version <= Version2_0_1 => 0xb3918,
+        _ => 0xb3368,
+    };
+    Ok(u64::from(ResolvedPtr::FieldArea.get().read_ptr(0x10)?) + offset)
+}
+
+toggle_command!(DrawMapTiles {
+    is: { crate::scanned::flag(map_tiles(false)?) }
+    set(state): { crate::scanned::set_flag(map_tiles(false)?, state) }
+});
+
+toggle_command!(DrawMapTilesDetail (display = "Draw Map Tiles (Detail)") {
+    is: { crate::scanned::flag(map_tiles(true)?) }
+    set(state): { crate::scanned::set_flag(map_tiles(true)?, state) }
+});
+
+toggle_command!(DrawDebugMinimap (display = "Draw Debug Minimap") {
+    is: { crate::scanned::flag(minimap()?) }
+    set(state): { crate::scanned::set_flag(minimap()?, state) }
+});
+
+fn tiles_on_map() -> u64 {
+    let offset: i32 = if after_2_0_1() { 6 } else { 5 };
+    u64::from(Data::MapDbgFlags.add(offset))
+}
+
+toggle_command!(ShowMapTiles (display = "Show Tiles On Map") {
+    is: { crate::scanned::flag(tiles_on_map()) }
+    set(state): { crate::scanned::set_flag(tiles_on_map(), state) }
+});

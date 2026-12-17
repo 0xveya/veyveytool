@@ -22,6 +22,9 @@ since your build.
   high hit collision, ragdolls and poise bars, hide
   characters or the map, force save, and two save/restore position slots
   (restoring in another area warps there).
+- Elden Ring debug views: collision draw mode, navigation route, targeting
+  view for every enemy, map tile and debug minimap draws, tiles on the map
+  screen, and a switch that stops event scripts.
 - Elden Ring's Target view has a Resistances pane: the enemy's poison,
   scarlet rot, bleed, frost and sleep buildup (or immunity), the damage it
   takes from each hit type, and its active special effects.
