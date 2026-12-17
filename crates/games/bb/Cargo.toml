@@ -9,7 +9,6 @@ anyhow = { version = "1.0.102", features = ["std"] }
 phf = { version = "0.13.1", features = ["macros"] }
 pelite = "0.10.0"
 thiserror = "2.0.18"
-rayon = "1.12.0"
 tokio = { version = "1.52.3", features = ["full"] }
 strum = { version = "0.28", features = ["derive"] }
 linkme = "0.3.37"

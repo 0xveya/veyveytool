@@ -1,4 +1,3 @@
-pub use crate::offsets::module_offsets::scan::*;
 use {
     crate::{is_player_loaded, resources::map_ids::MapId, utility},
     anyhow::Result,

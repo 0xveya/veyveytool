@@ -19,11 +19,6 @@ pub enum ScanError {
     Io { error_kind: std::io::ErrorKind },
     #[error("{err}")]
     Pe { err: ParsePeError },
-    #[error("Found multiple matches for {scan_name}: {:#X?}", locations)]
-    FoundDuplicates {
-        scan_name: &'static str,
-        locations: Vec<u64>,
-    },
 }
 
 impl From<SysError> for ScanError {

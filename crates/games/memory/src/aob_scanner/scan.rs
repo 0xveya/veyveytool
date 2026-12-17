@@ -1,5 +1,5 @@
 use {
-    crate::aob_scanner::{AobScanner, ScanLocation, scan_error::ScanError},
+    crate::aob_scanner::{AobScanner, scan_error::ScanError},
     std::sync::atomic::{AtomicU64, Ordering},
 };
 
@@ -7,69 +7,12 @@ use {
 const CHUNK_SIZE: usize = 0xF000;
 
 impl AobScanner {
+    /// The match nearest the scan origin.
     pub fn scan(&self) -> Result<u64, ScanError> {
-        if self.exhaustive {
-            self.scan_ensure_unique()
-        } else {
-            self.scan_first()
-        }
+        self.scan_first()
     }
 
-    pub fn scan_all(&self) -> Result<Vec<u64>, ScanError> {
-        let pat_len = self.pattern.len();
-        let range_len = self.constraints.end.saturating_sub(self.constraints.start);
-        if range_len < pat_len as u64 {
-            return Ok(Vec::new());
-        }
-
-        let buf_len = self.buffer_len(range_len);
-        let max_start = self.constraints.end - pat_len as u64;
-        let mut found = Vec::new();
-
-        veyveytool_arena::scratch_small(|arena| -> Result<(), ScanError> {
-            let buf = arena.alloc_slice_zeroed::<u8>(buf_len);
-            let mut offset = self.constraints.start;
-
-            while offset <= max_start {
-                let read_len = (self.constraints.end - offset).min(buf.len() as u64) as usize;
-                let chunk = &mut buf[..read_len];
-                self.read_bytes(offset, chunk)?;
-
-                self.pattern.for_each_match_in(chunk, |i| {
-                    found.push(self.resolve_address(offset + i as u64)?);
-                    Ok::<(), ScanError>(())
-                })?;
-
-                let Some(next) = offset.checked_add((read_len - pat_len + 1) as u64) else {
-                    break;
-                };
-                offset = next;
-            }
-
-            Ok(())
-        })?;
-
-        found.sort_unstable();
-        found.dedup();
-        Ok(found)
-    }
-
-    pub fn scan_ensure_unique(&self) -> Result<u64, ScanError> {
-        let found = self.scan_all()?;
-
-        match found.as_slice() {
-            [] => Err(ScanError::NotFound {
-                scan_name: self.scan.name,
-            }),
-            [single] => Ok(*single),
-            _ => Err(ScanError::FoundDuplicates {
-                scan_name: self.scan.name,
-                locations: found,
-            }),
-        }
-    }
-
-    pub fn scan_first(&self) -> Result<u64, ScanError> {
+    fn scan_first(&self) -> Result<u64, ScanError> {
         let pat_len = self.pattern.len();
         let range_len = self.constraints.end.saturating_sub(self.constraints.start);
         if range_len < pat_len as u64 {
@@ -184,35 +127,6 @@ impl AobScanner {
     }
 
     pub(crate) fn read_bytes(&self, offset: u64, buf: &mut [u8]) -> Result<(), ScanError> {
-        match &self.location {
-            ScanLocation::Disk(f) => {
-                #[cfg(windows)]
-                {
-                    use std::os::windows::fs::FileExt;
-                    let mut pos = offset;
-                    let mut dst = buf;
-                    while !dst.is_empty() {
-                        let n = f.file.seek_read(dst, pos)?;
-                        if n == 0 {
-                            return Err(
-                                std::io::Error::from(std::io::ErrorKind::UnexpectedEof).into()
-                            );
-                        }
-                        pos += n as u64;
-                        dst = &mut dst[n..];
-                    }
-                }
-                #[cfg(unix)]
-                {
-                    use std::os::unix::fs::FileExt;
-                    f.file.read_exact_at(buf, offset)?;
-                }
-                Ok(())
-            }
-            ScanLocation::Memory => {
-                crate::sys::read_bytes(offset, buf)?;
-                Ok(())
-            }
-        }
+        Ok(crate::sys::read_bytes(offset, buf)?)
     }
 }

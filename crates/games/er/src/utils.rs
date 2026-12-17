@@ -1,6 +1,5 @@
-pub use offsets::module_offsets::scan::*;
 use {
-    crate::{is_dlc_available, is_player_loaded, offsets},
+    crate::{is_dlc_available, is_player_loaded},
     thiserror::Error,
     veyveytool_memory::{
         attached::version,

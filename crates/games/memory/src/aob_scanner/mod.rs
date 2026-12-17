@@ -1,4 +1,3 @@
-mod macros;
 pub mod pattern;
 mod resolve;
 mod scan;
@@ -6,7 +5,7 @@ pub mod scan_error;
 
 use {
     crate::{
-        aob_scanner::{pattern::AobScan, resolve::DiskPeInfo, scan_error::ScanError},
+        aob_scanner::{pattern::AobScan, scan_error::ScanError},
         attached,
         pe::PeParser,
     },
@@ -14,40 +13,19 @@ use {
         arch::all::packedpair::HeuristicFrequencyRank,
         memmem::{Finder, FinderBuilder},
     },
-    std::{path::PathBuf, sync::OnceLock},
 };
 
+/// Finds a signature in the attached game's main module.
 pub struct AobScanner {
     scan: &'static AobScan,
-    location: ScanLocation,
     constraints: ScanConstraints,
     pattern: CompiledPattern,
-    exhaustive: bool,
-}
-
-pub enum ScanLocation {
-    Disk(FileWithPath),
-    Memory,
-}
-
-pub struct FileWithPath {
-    path: PathBuf,
-    file: std::fs::File,
-    pe: OnceLock<DiskPeInfo>,
 }
 
 struct ScanConstraints {
     start: u64,
     end: u64,
     origin: u64,
-}
-
-#[derive(Clone, Copy)]
-pub enum ScanStrategy<'a> {
-    Mem,
-    MemExhaustive,
-    Disk(&'a PathBuf),
-    DiskExhaustive(&'a PathBuf),
 }
 
 struct BinaryByteRank;
@@ -193,42 +171,24 @@ impl CompiledPattern {
         None
     }
 
-    fn for_each_match_in<E>(
-        &self,
-        chunk: &[u8],
-        mut on_match: impl FnMut(usize) -> Result<(), E>,
-    ) -> Result<(), E> {
+    fn find_last_in(&self, chunk: &[u8]) -> Option<usize> {
         if chunk.len() < self.len {
-            return Ok(());
+            return None;
         }
         let Some(anchor) = &self.anchor else {
-            for pos in 0..=chunk.len() - self.len {
-                on_match(pos)?;
-            }
-            return Ok(());
+            return Some(chunk.len() - self.len);
         };
         let haystack_end = chunk.len() - self.len + anchor.offset + anchor.len;
         let haystack = &chunk[anchor.offset..haystack_end];
+        let mut last = None;
         let mut cursor = 0;
         while let Some(rel) = anchor.finder.find(&haystack[cursor..]) {
             let pos = cursor + rel;
             if self.matches_at(chunk, pos) {
-                on_match(pos)?;
+                last = Some(pos);
             }
             cursor = pos + 1;
         }
-        Ok(())
-    }
-
-    fn find_last_in(&self, chunk: &[u8]) -> Option<usize> {
-        if self.anchor.is_none() {
-            return chunk.len().checked_sub(self.len);
-        }
-        let mut last = None;
-        let _ = self.for_each_match_in::<std::convert::Infallible>(chunk, |pos| {
-            last = Some(pos);
-            Ok(())
-        });
         last
     }
 }
@@ -236,80 +196,16 @@ impl CompiledPattern {
 impl AobScanner {
     pub fn memory(scan: &'static AobScan) -> Result<Self, ScanError> {
         let pattern = CompiledPattern::parse(scan.pattern)?;
-        let location = ScanLocation::Memory;
-        let constraints = make_scan_constraints(&location, scan)?;
+        let start = attached::module_base();
+        let image_size = PeParser::new(attached::path()?)?.size_of_image()?;
         Ok(Self {
             scan,
-            location,
-            constraints,
+            constraints: ScanConstraints {
+                start,
+                end: start + image_size as u64,
+                origin: start.saturating_add(scan.scan_origin),
+            },
             pattern,
-            exhaustive: false,
         })
     }
-
-    pub fn disk<T>(scan: &'static AobScan, path: T) -> Result<Self, ScanError>
-    where
-        T: Into<PathBuf>,
-    {
-        let pattern = CompiledPattern::parse(scan.pattern)?;
-        let path = path.into();
-        let file = std::fs::File::open(&path)?;
-        let file_with_path = FileWithPath {
-            file,
-            path,
-            pe: OnceLock::new(),
-        };
-        let location = ScanLocation::Disk(file_with_path);
-        let constraints = make_scan_constraints(&location, scan)?;
-        Ok(Self {
-            scan,
-            location,
-            constraints,
-            pattern,
-            exhaustive: false,
-        })
-    }
-
-    pub fn from_strategy(
-        scan: &'static AobScan,
-        strategy: ScanStrategy,
-    ) -> Result<Self, ScanError> {
-        match strategy {
-            ScanStrategy::Disk(path) => Self::disk(scan, path),
-            ScanStrategy::DiskExhaustive(path) => Ok(Self::disk(scan, path)?.make_exhaustive()),
-            ScanStrategy::Mem => Self::memory(scan),
-            ScanStrategy::MemExhaustive => Ok(Self::memory(scan)?.make_exhaustive()),
-        }
-    }
-
-    pub fn make_exhaustive(mut self) -> Self {
-        self.exhaustive = true;
-        self
-    }
-}
-
-fn make_scan_constraints(
-    location: &ScanLocation,
-    scan: &AobScan,
-) -> Result<ScanConstraints, ScanError> {
-    let start = match location {
-        ScanLocation::Disk(_) => 0x0,
-        ScanLocation::Memory => attached::module_base(),
-    };
-
-    let end = match location {
-        ScanLocation::Disk(f) => f.file.metadata()?.len(),
-        ScanLocation::Memory => {
-            let path = attached::path()?;
-            let image_size = PeParser::new(path)?.size_of_image()?;
-            attached::module_base() + image_size as u64
-        }
-    };
-
-    let origin = match location {
-        ScanLocation::Disk(_) => scan.scan_origin,
-        ScanLocation::Memory => attached::module_base().saturating_add(scan.scan_origin),
-    };
-
-    Ok(ScanConstraints { start, end, origin })
 }

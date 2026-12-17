@@ -11,9 +11,6 @@ use {
     std::ops::Add,
 };
 
-pub(crate) const WIN32_PREFFERED_IMAGE_BASE: u64 = 0x400000;
-pub(crate) const WIN64_PREFFERED_IMAGE_BASE: u64 = 0x140000000;
-
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct Pointer {
     pub address: u64,

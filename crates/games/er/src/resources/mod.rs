@@ -4,7 +4,6 @@ pub mod chr_names;
 pub(crate) mod entity_ids;
 pub mod graces;
 pub mod items;
-pub(crate) mod scan_patterns;
 pub mod talk_commands;
 
 use veyveytool_memory::asm::AsmFolder;
