@@ -45,6 +45,20 @@ fn rows(p: Pose) -> [[f32; 3]; 4] {
     .map(|v| mirror(v).to_array())
 }
 
+/// The player riding along with the camera.
+struct Carry {
+    /// What the game's noclip switches were before.
+    saved: u32,
+    /// Player minus camera position when noclip started, in camera space.
+    offset: Vec3,
+    /// The last position written, in game space.
+    last: [f32; 3],
+}
+
+/// A player further than this from where noclip last put it has been moved
+/// by the game: a load, a warp or a death.
+const CARRY_SLIP: f32 = 12.;
+
 pub(super) struct Backend {
     mock: bool,
     pub game: Game,
@@ -61,6 +75,7 @@ pub(super) struct Backend {
     original_model: Option<u32>,
     /// Where the player stood before the first move to the camera.
     player_home: Option<[f32; 3]>,
+    noclip: Option<Carry>,
     repause: Option<Instant>,
     aspect: f32,
     #[cfg(feature = "overlay")]
@@ -121,6 +136,7 @@ impl Backend {
             original_stealth: None,
             original_model: None,
             player_home: None,
+            noclip: None,
             repause: None,
             aspect: 16. / 9.,
             #[cfg(feature = "overlay")]
@@ -172,7 +188,7 @@ impl Backend {
         if let Some(overlay) = &mut self.overlay {
             overlay.release();
         }
-        let mut result = Ok(());
+        let mut result = self.stop_noclip();
         if let Some(api) = self.live()? {
             if let Some(pause) = &api.pause
                 && self.controls.paused
@@ -260,12 +276,18 @@ impl Backend {
         } else {
             self.player_home.get_or_insert([0.; 3]);
         }
+        // Noclip carries on from the camera itself.
+        if let Some(carry) = &mut self.noclip {
+            carry.offset = Vec3::ZERO;
+            carry.last = target;
+        }
         self.controls.player_moved = true;
         Ok(())
     }
 
     pub fn player_back(&mut self) -> Result<()> {
         let home = self.player_home.context("The player hasn't been moved")?;
+        self.stop_noclip()?;
         if let Some(api) = self.live()? {
             let mover = api
                 .move_player
@@ -275,6 +297,89 @@ impl Backend {
         self.player_home = None;
         self.controls.player_moved = false;
         Ok(())
+    }
+
+    /// Start or stop carrying the player with the camera at `camera`.
+    pub fn set_noclip(&mut self, enabled: bool, camera: Vec3) -> Result<()> {
+        if !enabled {
+            return self.stop_noclip();
+        }
+        ensure!(self.caps.noclip, "This game can't noclip yet");
+        if self.noclip.is_some() {
+            return Ok(());
+        }
+        let carry = match self.live()? {
+            Some(api) => {
+                let hold = api.noclip.as_ref().context("This game can't noclip yet")?;
+                let position = (api.player)()?.0;
+                let saved = (hold.save)()?;
+                if let Err(error) = (hold.hide)() {
+                    let _ = (hold.load)(saved);
+                    return Err(error);
+                }
+                self.player_home.get_or_insert(position);
+                Carry {
+                    saved,
+                    offset: mirror(position.into()) - camera,
+                    last: position,
+                }
+            }
+            None => {
+                self.player_home.get_or_insert([0.; 3]);
+                Carry {
+                    saved: 0,
+                    offset: Vec3::ZERO,
+                    last: [0.; 3],
+                }
+            }
+        };
+        self.noclip = Some(carry);
+        self.controls.noclip = true;
+        self.controls.player_moved = true;
+        Ok(())
+    }
+
+    /// Give the game its noclip switches back; the player stays put.
+    fn stop_noclip(&mut self) -> Result<()> {
+        self.controls.noclip = false;
+        let Some(carry) = self.noclip.take() else {
+            return Ok(());
+        };
+        match self.live()?.and_then(|a| a.noclip.as_ref()) {
+            Some(hold) => (hold.load)(carry.saved),
+            None => Ok(()),
+        }
+    }
+
+    /// Keep the player at the camera, as it was when noclip started.
+    pub fn carry(&mut self, camera: Vec3) -> Result<()> {
+        let (Some(carry), Some(api)) = (&self.noclip, self.live()?) else {
+            return Ok(());
+        };
+        let target = mirror(camera + carry.offset).to_array();
+        let step = (|| {
+            let current = Vec3::from((api.player)()?.0);
+            ensure!(
+                current.distance(carry.last.into()) < CARRY_SLIP,
+                "Noclip stopped: the player was moved"
+            );
+            // Every frame, even standing still: a game without a gravity
+            // switch pulls the player down in between.
+            (api.move_player
+                .context("This game can't move the player yet")?)(target)
+        })();
+        match step {
+            Ok(()) => {
+                if let Some(carry) = &mut self.noclip {
+                    carry.last = target;
+                }
+                Ok(())
+            }
+            Err(error) => {
+                let _ = self.stop_noclip();
+                Err(error)
+            }
+        }
     }
 
     fn restore_flags(&mut self) -> Result<()> {

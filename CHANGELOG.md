@@ -4,6 +4,14 @@ What changed, newest first. veyveytool uses [ZeroVer](https://0ver.org):
 versions stay `0.MINOR.PATCH`. Settings → Updates lists the individual commits
 since your build.
 
+## 0.4.10 — 2026-12-17
+
+### Added
+- Camera: **Noclip** makes your character follow the free camera through
+  walls, safe from death, until you switch it off (Dark Souls Remastered,
+  Dark Souls III and Elden Ring, including on Torrent). **Player to camera**
+  in Elden Ring now brings Torrent along when you're mounted.
+
 ## 0.4.9 — 2026-12-17
 
 ### Added

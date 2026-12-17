@@ -113,8 +113,7 @@ pub fn set_hud_hidden(on: bool) -> Result<()> {
 
 /// The player's position and facing angle (0 faces -Z, the camera's space).
 pub fn player() -> Result<([f32; 3], f32)> {
-    let position = crate::travel::position()?;
-    Ok((position.coords, position.angle))
+    Ok(crate::travel::coords()?)
 }
 
 /// Undo every patch this module made. Safe to call when nothing is active.

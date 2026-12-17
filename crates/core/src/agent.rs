@@ -125,7 +125,7 @@ Batch steps, one per line (# starts a comment):
                                     on, off, fov DEG, hud, stealth, hide-model, speed X|off,
                                     pause, step, time H|off (Dark Souls: simulated
                                     lighting); er only: sun H|off, clock HH:MM;
-                                    move RIGHT UP FWD, player-here, player-back
+                                    move RIGHT UP FWD, player-here, player-back, noclip [on|off]
                                     (not ds2), turn YAW [PITCH], new-path, node, replace-node,
                                     delete-node, select-node N, play, pause-path, stop,
                                     seek S, duration S, loop, mode world|player,

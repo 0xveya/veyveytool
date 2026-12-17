@@ -34,6 +34,8 @@ pub struct Capabilities {
     pub hide_model: bool,
     /// The player can be moved to the camera and back.
     pub move_player: bool,
+    /// The camera can carry the player through walls.
+    pub noclip: bool,
 }
 
 impl Capabilities {
@@ -51,6 +53,7 @@ impl Capabilities {
             stealth: true,
             hide_model: api.hide_model.is_some(),
             move_player: api.move_player.is_some(),
+            noclip: api.move_player.is_some() && api.noclip.is_some(),
         })
     }
 }
@@ -95,6 +98,8 @@ pub struct Controls {
     pub model_available: bool,
     /// The player was moved to the camera and can go back.
     pub player_moved: bool,
+    /// The player follows the camera through walls.
+    pub noclip: bool,
     pub speed: f32,
     pub speed_enabled: bool,
     pub sun: Option<f32>,
@@ -109,6 +114,7 @@ impl Default for Controls {
             model_hidden: false,
             model_available: false,
             player_moved: false,
+            noclip: false,
             speed: 1.,
             speed_enabled: false,
             sun: None,
@@ -146,6 +152,7 @@ pub enum Command {
     PlayerToCamera,
     /// Put the player back where it stood before [`Command::PlayerToCamera`].
     PlayerBack,
+    NoClip,
     Speed(f32),
     ToggleSpeed,
     Fov(f32),
@@ -315,6 +322,11 @@ impl Session {
                 b.player_to(pose.position)?;
             }
             PlayerBack => b.player_back()?,
+            NoClip => {
+                ensure!(self.tool.enabled(), "Turn the camera on first");
+                let position = self.tool.controller.pose().position;
+                b.set_noclip(!b.controls.noclip, position)?;
+            }
             ToggleSpeed => {
                 b.toggle_speed()?;
             }
@@ -475,6 +487,9 @@ impl Session {
         self.backend.input = input;
         let events = self.tool.tick(&mut self.backend, dt)?;
         self.events(events);
+        if self.tool.enabled() {
+            self.backend.carry(self.tool.controller.pose().position)?;
+        }
         // Simulated lighting outlives the free camera, like a sun override.
         if !self.tool.enabled() {
             self.backend.overlay(&[])?;
@@ -672,8 +687,26 @@ mod tests {
         assert!(s.snapshot().controls.player_moved);
         s.apply(PlayerBack)?;
         assert!(!s.snapshot().controls.player_moved);
+        // Noclip needs the free camera, ends with it, and leaves the player
+        // where the camera took it.
+        let mut er = Session::new(Game::EldenRing, CameraData::default(), true);
+        assert!(er.apply(NoClip).is_err());
+        er.apply(Enable(true))?;
+        er.apply(NoClip)?;
+        er.tick(Input::default(), 0.01)?;
+        assert!(er.snapshot().controls.noclip && er.snapshot().controls.player_moved);
+        er.apply(Enable(false))?;
+        let controls = er.snapshot().controls;
+        assert!(!controls.noclip && controls.player_moved);
+        er.apply(Enable(true))?;
+        er.apply(NoClip)?;
+        er.apply(PlayerBack)?;
+        assert!(!er.snapshot().controls.noclip && !er.snapshot().controls.player_moved);
         let mut ds2 = Session::new(Game::DarkSouls2, CameraData::default(), true);
         assert!(ds2.apply(PlayerToCamera).is_err());
+        assert!(!ds2.snapshot().capabilities.noclip);
+        ds2.apply(Enable(true))?;
+        assert!(ds2.apply(NoClip).is_err());
         assert!(
             !Capabilities::of(Game::EldenRing)
                 .unwrap()

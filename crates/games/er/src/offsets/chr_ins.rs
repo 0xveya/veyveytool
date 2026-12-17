@@ -89,7 +89,10 @@ pub mod ai_think_offsets {
     pub mod attack_comp_offsets {}
 }
 
-pub mod ride_offsets {}
+pub mod ride_offsets {
+    pub const NODE: i32 = 0x10;
+    pub const IS_RIDING: i32 = 0x50;
+}
 
 pub fn data_flags() -> i32 {
     match version::<EldenRingVersion>() {

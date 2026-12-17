@@ -249,7 +249,9 @@ switches, so a shot can use either or both.
 
 **Player to camera** moves your character to where the camera is, and
 **Player back** returns it to where it stood (Dark Souls Remastered, Dark
-Souls III and Elden Ring).
+Souls III and Elden Ring). **Noclip** makes your character follow the free
+camera through walls, with no death (and no gravity where the game has a
+switch for it) until you turn it off; on Torrent, Torrent comes along.
 
 - **Controls:** toggle free camera, freeze or step frames, toggle the HUD,
   stealth and the player model, adjust game speed, override sun lighting and

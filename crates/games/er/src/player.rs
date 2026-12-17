@@ -10,7 +10,7 @@ use {
         is_player_loaded,
         mem::*,
         offsets::{
-            chr_ins::{data_offsets, physics_offsets},
+            chr_ins::{data_offsets, physics_offsets, ride_offsets},
             code_cave::CaveAddr,
             game_man,
             module_offsets::{BasePointer, Data, Function, Hook, Patch},
@@ -420,6 +420,35 @@ pub fn set_physics_coords(coords: [f32; 3]) -> anyhow::Result<()> {
     crate::utils::player_loaded_check()?;
     anyhow::ensure!(coords.iter().all(|v| v.is_finite()), "Invalid position");
     Ok(player()?.set_local_coords(coords)?)
+}
+
+/// Whether the player is on Torrent.
+pub fn riding() -> SysResult<bool> {
+    let node = player()?
+        .get_ptr(ResolvedChrPtr::RideModule)
+        .read_ptr(ride_offsets::NODE)?;
+    Ok(!node.is_null() && read::<i32>(node + ride_offsets::IS_RIDING)? != 0)
+}
+
+/// Where the player, or Torrent while mounted, is in [`physics_coords`]
+/// space.
+pub fn body_coords() -> SysResult<[f32; 3]> {
+    if riding()? {
+        torrent()?.local_coords()
+    } else {
+        physics_coords()
+    }
+}
+
+/// Move the player, or Torrent with its rider while mounted, within its
+/// area in [`physics_coords`] space.
+pub fn set_body_coords(coords: [f32; 3]) -> anyhow::Result<()> {
+    if !riding()? {
+        return set_physics_coords(coords);
+    }
+    crate::utils::player_loaded_check()?;
+    anyhow::ensure!(coords.iter().all(|v| v.is_finite()), "Invalid position");
+    Ok(torrent()?.set_local_coords(coords)?)
 }
 
 pub fn map_angle() -> SysResult<f32> {

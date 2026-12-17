@@ -581,6 +581,15 @@ impl Desktop {
                     .tooltip("Enemies can't see or hear you"),
             );
         }
+        if caps.noclip {
+            toggles = toggles.child(
+                self.button("photo-noclip", "Noclip", command(C::NoClip), v.enabled, cx)
+                    .small()
+                    .selected(c.noclip)
+                    .when(c.noclip, |b| b.primary())
+                    .tooltip("Your character follows the camera through walls"),
+            );
+        }
         if caps.move_player {
             toggles = toggles
                 .child(

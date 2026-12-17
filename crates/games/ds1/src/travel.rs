@@ -36,6 +36,29 @@ pub fn position() -> SysResult<Position> {
     })
 }
 
+/// Physics coordinates and facing angle without the map block, which can't
+/// be read while the player is off the ground.
+pub fn coords() -> SysResult<([f32; 3], f32)> {
+    let physics = player::physics()?;
+    Ok((sys::read(physics + 0x10u64)?, sys::read(physics + 4u64)?))
+}
+
+/// Move the player within its map, keeping its facing.
+pub fn set_coords(coords: [f32; 3]) -> anyhow::Result<()> {
+    mem::ensure_game()?;
+    anyhow::ensure!(
+        coords.iter().all(|value| value.is_finite()),
+        "position must be finite"
+    );
+    let physics = player::physics()?;
+    let havok = mem::non_null(Ok(physics).read_ptr(0x38))
+        .read_ptr(0x80)
+        .read_ptr(0x30)
+        .add_offset(0x30)?;
+    sys::write(havok, coords)?;
+    Ok(sys::write(physics + 0x10u64, coords)?)
+}
+
 pub fn set_position(position: Position) -> anyhow::Result<()> {
     mem::ensure_game()?;
     anyhow::ensure!(

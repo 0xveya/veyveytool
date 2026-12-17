@@ -64,6 +64,9 @@ pub struct CameraApi {
     pub hide_model: Option<Hide>,
     /// Put the player at a position in [`CameraApi::player`]'s space.
     pub move_player: Option<fn([f32; 3]) -> Result<()>>,
+    /// Keep the player alive and weightless while the camera carries it
+    /// through walls (noclip). Needs `move_player`.
+    pub noclip: Option<Hide>,
 }
 
 /// One way of hiding the player. `save` captures what the game had so `load`
@@ -108,6 +111,35 @@ macro_rules! stealth {
     }};
 }
 
+/// No death, plus no gravity where the game has a switch for it, each
+/// restored on its own.
+macro_rules! noclip {
+    ($player:path) => {{
+        use $player as p;
+        Hide {
+            available: || true,
+            save: || Ok(u32::from(p::NoDeath.is()?) | u32::from(p::NoGravity.is()?) << 1),
+            hide: || {
+                p::NoDeath.set(true)?;
+                p::NoGravity.set(true)
+            },
+            load: |saved| {
+                p::NoDeath.set(saved & 1 != 0)?;
+                p::NoGravity.set(saved & 2 != 0)
+            },
+        }
+    }};
+    ($player:path, without_gravity) => {{
+        use $player as p;
+        Hide {
+            available: || true,
+            save: || Ok(u32::from(p::NoDeath.is()?)),
+            hide: || p::NoDeath.set(true),
+            load: |saved| p::NoDeath.set(saved & 1 != 0),
+        }
+    }};
+}
+
 /// Games whose options keep the HUD as a byte where 0 is off and 1 is on.
 macro_rules! options_hud {
     ($camera:path) => {{
@@ -125,11 +157,8 @@ static DARK_SOULS_1: CameraApi = CameraApi {
     free: ds1::camera::set_free_camera,
     restore: ds1::camera::restore,
     player: ds1::camera::player,
-    move_player: Some(|coords| {
-        let mut position = ds1::travel::position()?;
-        position.coords = coords;
-        ds1::travel::set_position(position)
-    }),
+    move_player: Some(ds1::travel::set_coords),
+    noclip: Some(noclip!(ds1::player)),
     remote: Remote {
         base: ds1::camera::manager_pointer,
         offsets: &[0x10, 0],
@@ -155,6 +184,7 @@ static DARK_SOULS_2: CameraApi = CameraApi {
     restore: ds2::camera::restore,
     player: ds2::camera::player,
     move_player: None,
+    noclip: None,
     // The active camera is one of four inline slots; the overlay follows the
     // slot that was active when the frame was published.
     remote: Remote {
@@ -185,6 +215,8 @@ static DARK_SOULS_3: CameraApi = CameraApi {
     restore: ds3::camera::restore,
     player: ds3::camera::player,
     move_player: Some(ds3::camera::move_player),
+    // Without a gravity switch the carry rewrites the position every frame.
+    noclip: Some(noclip!(ds3::player, without_gravity)),
     remote: Remote {
         base: ds3::camera::manager_pointer,
         offsets: &[0x08, 0],
@@ -212,8 +244,10 @@ static ELDEN_RING: CameraApi = CameraApi {
     write: |[r, u, f, c], fov| er::camera::set_camera(r, u, f, c, fov),
     free: er::camera::set_free_camera,
     restore: er::camera::restore,
-    player: || Ok((er::player::physics_coords()?, er::player::map_angle()?)),
-    move_player: Some(er::player::set_physics_coords),
+    player: || Ok((er::player::body_coords()?, er::player::map_angle()?)),
+    // Moves Torrent (and its rider) while mounted.
+    move_player: Some(er::player::set_body_coords),
+    noclip: Some(noclip!(er::player)),
     remote: Remote {
         base: er::camera::manager_pointer,
         offsets: &[0x08, 0],
