@@ -333,6 +333,10 @@ mod eldenring_controls {
         Command::Value(ValCmd::F32(&eldenring::player::AnimationSpeed)),
         Command::Unit(&eldenring::player::Die),
         Command::Unit(&eldenring::player::Rest),
+        Command::Unit(&eldenring::player::SavePosition),
+        Command::Unit(&eldenring::player::RestorePosition),
+        Command::Unit(&eldenring::player::SavePosition2),
+        Command::Unit(&eldenring::player::RestorePosition2),
         Command::Stat(&eldenring::player::Stat::Vigor),
         Command::Stat(&eldenring::player::Stat::Mind),
         Command::Stat(&eldenring::player::Stat::Endurance),
@@ -392,6 +396,7 @@ mod eldenring_controls {
         Command::Value(ValCmd::F32(&eldenring::utility::FpsCap)),
         Command::Value(ValCmd::F32(&eldenring::utility::GameSpeed)),
         Command::Unit(&eldenring::utility::Quitout),
+        Command::Unit(&eldenring::utility::ForceSave),
         Command::Value(ValCmd::U32(&eldenring::utility::ClearCount)),
         Command::Unit(&eldenring::utility::TriggerNewGame),
     ];

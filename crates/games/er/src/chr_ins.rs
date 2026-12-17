@@ -8,14 +8,13 @@ use {
             self,
             chr_ins::*,
             code_cave::CaveAddr,
-            field_area,
             module_offsets::{BasePointer, Function},
             world_chr_man,
         },
         pointer_cache::ResolvedPtr,
         resources::{ASM, chr_names::CHR_NAMES},
     },
-    anyhow::{bail, ensure},
+    anyhow::ensure,
     std::time::Duration,
     strum::EnumIter,
     veyveytool_game::pointer_cache::{PointerCache, PointerKey},
@@ -248,15 +247,10 @@ impl ChrIns {
         read::<u32>(self.base + offsets::chr_ins::BLOCK_ID)
     }
 
-    pub fn map_coords(&mut self) -> anyhow::Result<[f32; 3]> {
-        let block_pos = world_block_info_from_block_id(self.block_id()?)
-            .and_then(|addr| Ok(read::<[f32; 3]>(addr + 0x70)?))?;
-        let local_coords = self.local_coords()?;
-        Ok([
-            local_coords[0] - block_pos[0],
-            local_coords[1] - block_pos[2],
-            local_coords[1] - block_pos[2],
-        ])
+    pub fn set_local_coords(&mut self, coords: [f32; 3]) -> SysResult {
+        self.get_ptr(ResolvedChrPtr::PhysicsModule)
+            .add_offset(offsets::chr_ins::physics_offsets::COORDS)
+            .write(coords)
     }
 
     pub fn set_speffect(&mut self, speffect_id: u32) -> anyhow::Result<()> {
@@ -448,34 +442,4 @@ impl PointerKey for ResolvedChrPtr {
                 .add_offset(0x24),
         }
     }
-}
-
-fn world_block_info_from_block_id(block_id: u32) -> anyhow::Result<Pointer> {
-    let target_area = (block_id >> 24) & 0xff;
-    let world_info_owner =
-        read_pointer(BasePointer::FieldArea).read_ptr(field_area::WORLD_INFO_OWNER)?;
-    let area_count =
-        read::<i32>(world_info_owner + field_area::world_info_owner_offsets::AREA_COUNT)?;
-
-    for i in 0..area_count as u64 {
-        let area_ptr = read_pointer(
-            world_info_owner + field_area::world_info_owner_offsets::AREA_ARRAY_BASE + (i * 8),
-        )?;
-        let area_id = read::<u32>(area_ptr + 0xc)?;
-
-        if area_id == target_area {
-            let block_count = read::<i32>(area_ptr + 0x40)?;
-            let blocks_ptr = read_pointer(area_ptr + 0x48)?;
-
-            for j in 0..block_count as u64 {
-                let block_info_ptr = blocks_ptr + (j * 0xe0);
-                let stored_block_id = read::<u32>(block_info_ptr + 0x8)?;
-
-                if stored_block_id == block_id {
-                    return Ok(block_info_ptr);
-                }
-            }
-        }
-    }
-    bail!("Could not find world block info")
 }

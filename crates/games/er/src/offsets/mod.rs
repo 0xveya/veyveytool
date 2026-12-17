@@ -4,15 +4,6 @@ pub mod game_data_man;
 pub mod module_offsets;
 pub mod world_chr_man;
 
-pub mod field_area {
-    pub const WORLD_INFO_OWNER: i32 = 0x10;
-
-    pub mod world_info_owner_offsets {
-        pub const AREA_COUNT: i32 = 0x28;
-        pub const AREA_ARRAY_BASE: i32 = 0x30;
-    }
-}
-
 pub mod chr_dbg_flags {
     #[repr(i32)]
     pub enum ChrDbgOffset {
@@ -45,6 +36,13 @@ pub mod game_man {
         match version::<EldenRingVersion>() {
             Some(v) if v <= Version2_0_1 => 0x18,
             _ => 0x20,
+        }
+    }
+
+    pub fn force_save() -> i32 {
+        match version::<EldenRingVersion>() {
+            Some(v) if v <= Version2_0_1 => 0xb42,
+            _ => 0xb72,
         }
     }
 

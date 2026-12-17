@@ -622,3 +622,87 @@ toggle_command!(NoRuneArcLoss {
     is: { crate::scanned::NO_RUNE_ARC_LOSS.is() }
     set(state): { crate::scanned::NO_RUNE_ARC_LOSS.set(state) }
 });
+
+#[derive(Clone, Copy)]
+struct SavedPosition {
+    block: u32,
+    map: [f32; 3],
+    angle: f32,
+}
+
+static POSITIONS: std::sync::Mutex<[Option<SavedPosition>; 2]> = std::sync::Mutex::new([None; 2]);
+
+/// Map coordinates in a space shared by every overworld tile; legacy areas
+/// keep their own coordinates.
+fn absolute(map: [f32; 3], block: u32) -> [f32; 3] {
+    const GRID: f32 = 256.;
+    match (block >> 24) & 0xff {
+        0x3c | 0x3d => [
+            map[0] + GRID * ((block >> 16) & 0xff) as f32,
+            map[1],
+            map[2] + GRID * ((block >> 8) & 0xff) as f32,
+        ],
+        _ => map,
+    }
+}
+
+fn save_position(slot: usize) -> anyhow::Result<()> {
+    crate::utils::player_loaded_check()?;
+    let block = player()?.block_id()?;
+    let saved = SavedPosition {
+        block,
+        map: map_coords()?,
+        angle: map_angle()?,
+    };
+    POSITIONS.lock().unwrap_or_else(|e| e.into_inner())[slot] = Some(saved);
+    Ok(())
+}
+
+/// Moves the player within the same area; anywhere else warps there.
+fn restore_position(slot: usize) -> anyhow::Result<()> {
+    crate::utils::player_loaded_check()?;
+    let saved = POSITIONS.lock().unwrap_or_else(|e| e.into_inner())[slot]
+        .ok_or_else(|| anyhow::anyhow!("No saved position"))?;
+    let block = player()?.block_id()?;
+    if (block >> 24) != (saved.block >> 24) {
+        let runtime = tokio::runtime::Handle::try_current()?;
+        runtime.spawn(crate::travel::warp_to_block_id(
+            saved.block as i32,
+            saved.map,
+            saved.angle,
+            false,
+        ));
+        return Ok(());
+    }
+    let to = absolute(saved.map, saved.block);
+    let from = absolute(map_coords()?, block);
+    let delta = [to[0] - from[0], to[1] - from[1], to[2] - from[2]];
+    let mut player = player()?;
+    let coords = player.local_coords()?;
+    player.set_local_coords([
+        coords[0] + delta[0],
+        coords[1] + delta[1],
+        coords[2] + delta[2],
+    ])?;
+    write(
+        player.base + world_chr_man::player_ins_offsets::current_map_angle(),
+        saved.angle,
+    )?;
+    Ok(())
+}
+
+unit_command!(SavePosition { save_position(0) });
+unit_command!(RestorePosition { restore_position(0) });
+unit_command!(SavePosition2 { save_position(1) });
+unit_command!(RestorePosition2 { restore_position(1) });
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn overworld_tiles_share_one_space() {
+        let a = super::absolute([10., 5., 20.], 0x3c2a_3600);
+        assert_eq!(a, [10. + 256. * 42., 5., 20. + 256. * 54.]);
+        // Stormveil keeps its own coordinates.
+        assert_eq!(super::absolute([10., 5., 20.], 0x0a00_0000), [10., 5., 20.]);
+    }
+}

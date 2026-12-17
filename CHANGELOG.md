@@ -18,8 +18,9 @@ since your build.
   enemy speed, no attack, no move, targeting view and play animation; and
   all-enemy no death, no damage, no hit, no attack, no move and disable AI.
 - More Elden Ring controls from TarnishedTool: no rune gain, no rune arc
-  loss, guaranteed item drops, full shop lineup, draw player sound, and hide
-  characters or the map.
+  loss, guaranteed item drops, full shop lineup, draw player sound, hide
+  characters or the map, force save, and two save/restore position slots
+  (restoring in another area warps there).
 - Elden Ring's Target view has a Resistances pane: the enemy's poison,
   scarlet rot, bleed, frost and sleep buildup (or immunity), the damage it
   takes from each hit type, and its active special effects.

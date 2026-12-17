@@ -64,6 +64,14 @@ unit_command!(TriggerNewGame {
         .write::<u8>(0x1)?)
 });
 
+unit_command!(ForceSave {
+    player_loaded_check()?;
+    Ok(ResolvedPtr::GameMan
+        .get()
+        .add_offset(game_man::force_save())
+        .write::<u8>(0x1)?)
+});
+
 value_command!(FpsCap, f32 {
     get: {
         read::<f32>(Patch::FpsCap.add(0x3))
