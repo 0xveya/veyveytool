@@ -36,7 +36,9 @@ pub(crate) static CONFIG: LazyLock<RwLock<AttachConfig>> = LazyLock::new(|| {
 });
 
 pub fn read_config() -> RwLockReadGuard<'static, AttachConfig> {
-    CONFIG.read().unwrap()
+    CONFIG
+        .read()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
 }
 
 #[derive(Serialize, Deserialize, Debug, Default, Clone)]

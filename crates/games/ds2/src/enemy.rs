@@ -25,7 +25,9 @@ use {
 static ACT_LOGGER: LazyLock<Mutex<ActLogger>> = LazyLock::new(|| Mutex::new(ActLogger::default()));
 
 pub fn act_logger() -> MutexGuard<'static, ActLogger> {
-    ACT_LOGGER.lock().unwrap()
+    ACT_LOGGER
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
 }
 
 #[derive(Default, Debug)]

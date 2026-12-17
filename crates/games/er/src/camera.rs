@@ -80,7 +80,9 @@ static SITES: Mutex<Option<Sites>> = Mutex::new(None);
 fn sites() -> Result<Sites> {
     crate::mem::ensure_game()?;
     let pid = attached::pid()?.as_u32();
-    let mut cached = SITES.lock().unwrap();
+    let mut cached = SITES
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
     if let Some(sites) = *cached
         && sites.pid == pid
     {

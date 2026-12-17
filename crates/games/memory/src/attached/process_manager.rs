@@ -12,7 +12,9 @@ use {
 static GAME_PROCESSES: Mutex<Vec<GameProcess>> = Mutex::new(Vec::new());
 
 pub fn refresh_processes() {
-    let mut valid_processes = GAME_PROCESSES.lock().unwrap();
+    let mut valid_processes = GAME_PROCESSES
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
     for (pid, name) in system_processes() {
         for (valid_comm, game) in VALID_COMMS {
             if name == *valid_comm && valid_processes.iter().all(|p| pid != p.pid.as_u32()) {
@@ -39,7 +41,9 @@ pub fn refresh_processes() {
 }
 
 pub fn game_processes() -> MutexGuard<'static, Vec<GameProcess>> {
-    GAME_PROCESSES.lock().unwrap()
+    GAME_PROCESSES
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
 }
 
 #[cfg(unix)]

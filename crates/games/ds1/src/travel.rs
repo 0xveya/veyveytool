@@ -63,12 +63,16 @@ struct SavedPosition {
 static SAVED: Mutex<[Option<SavedPosition>; 2]> = Mutex::new([None, None]);
 
 pub(crate) fn clear_saved_positions() {
-    *SAVED.lock().unwrap() = [None, None];
+    *SAVED
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner) = [None, None];
 }
 
 pub fn save_position(slot: usize) -> anyhow::Result<()> {
     anyhow::ensure!(slot < 2, "position slot must be 0 or 1");
-    SAVED.lock().unwrap()[slot] = Some(SavedPosition {
+    SAVED
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)[slot] = Some(SavedPosition {
         pid: veyveytool_memory::attached::pid()?.as_u32(),
         position: position()?,
     });
@@ -77,7 +81,9 @@ pub fn save_position(slot: usize) -> anyhow::Result<()> {
 
 pub fn restore_position(slot: usize) -> anyhow::Result<()> {
     anyhow::ensure!(slot < 2, "position slot must be 0 or 1");
-    let guard = SAVED.lock().unwrap();
+    let guard = SAVED
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
     let saved = guard[slot]
         .as_ref()
         .ok_or_else(|| anyhow::anyhow!("position slot is empty"))?;

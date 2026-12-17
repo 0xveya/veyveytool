@@ -67,12 +67,22 @@ pub struct StateFlags {
 
 impl StateFlags {
     pub fn update(&self) {
-        let mut buffer = self.buffer.lock().unwrap();
+        let mut buffer = self
+            .buffer
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
         *buffer = read::<[u8; 0x20]>(CaveAddr::StateHandlerFlags).unwrap_or_default();
     }
 
     pub fn is_flag(&self, flag_offset: StateFlag) -> bool {
-        read_from_slice::<u8>(&*self.buffer.lock().unwrap(), flag_offset as u64).unwrap_or_default()
+        read_from_slice::<u8>(
+            &*self
+                .buffer
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner),
+            flag_offset as u64,
+        )
+        .unwrap_or_default()
             != 0x0
     }
 
@@ -91,7 +101,10 @@ impl StateFlags {
     }
 
     pub fn reset(&self) {
-        let mut buffer = self.buffer.lock().unwrap();
+        let mut buffer = self
+            .buffer
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
         *buffer = [0x0; 0x20];
     }
 }

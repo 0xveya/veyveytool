@@ -37,6 +37,8 @@ since your build.
   including Dark Souls II's automatic HUD mode.
 
 ### Fixed
+- One practice command failing badly no longer breaks every other command
+  until veyveytool restarts.
 - The in-game overlay loads even when the camera starts on a title or
   loading screen, and draws once the game camera exists.
 - Raising a stat by one when its value could not be read no longer sets it

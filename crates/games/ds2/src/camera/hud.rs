@@ -42,7 +42,9 @@ pub fn set_hud_mode(mode: u8) -> Result<()> {
 static SHOWN: Mutex<Option<u8>> = Mutex::new(None);
 
 pub fn set_hud_hidden(on: bool) -> Result<()> {
-    let mut shown = SHOWN.lock().unwrap();
+    let mut shown = SHOWN
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
     if on {
         let mode = hud_mode()?;
         if mode != HUD_OFF {

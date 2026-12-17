@@ -167,7 +167,9 @@ pub fn cached_scan(pattern: &'static AobScan) -> Result<u64> {
     use std::sync::Mutex;
     static SITES: Mutex<Vec<(u32, &'static str, u64)>> = Mutex::new(Vec::new());
     let pid = attached::pid()?.as_u32();
-    let mut sites = SITES.lock().unwrap();
+    let mut sites = SITES
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
     sites.retain(|(owner, _, _)| *owner == pid);
     if let Some((_, _, address)) = sites.iter().find(|(_, key, _)| *key == pattern.name) {
         return Ok(*address);

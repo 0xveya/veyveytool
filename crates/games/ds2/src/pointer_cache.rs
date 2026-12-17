@@ -20,7 +20,9 @@ pub(crate) static POINTER_CACHE: LazyLock<Mutex<PointerCache<ResolvedPtr>>> =
     LazyLock::new(|| Mutex::new(PointerCache::new()));
 
 pub fn pointer_cache() -> MutexGuard<'static, PointerCache<ResolvedPtr>> {
-    POINTER_CACHE.lock().unwrap()
+    POINTER_CACHE
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
 }
 
 #[derive(Debug, Hash, Eq, PartialEq, Clone, Copy, EnumIter)]

@@ -49,7 +49,9 @@ macro_rules! declare_game_memory {
         static CALL: std::sync::Mutex<()> = std::sync::Mutex::new(());
 
         pub fn run_custom_function(fun: veyveytool_memory::asm::AsmFunction) -> anyhow::Result<()> {
-            let _guard = CALL.lock().unwrap();
+            let _guard = CALL
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
             anyhow::ensure!(
                 fun.bytes.last() == Some(&0xc3) && fun.bytes.len() <= 0x4f0,
                 "Invalid practice template"
@@ -60,7 +62,9 @@ macro_rules! declare_game_memory {
 
         pub fn load_overlay(bytes: &[u8]) -> anyhow::Result<()> {
             ensure_game()?;
-            let _guard = CALL.lock().unwrap();
+            let _guard = CALL
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
             let code = call::overlay_loader(
                 offsets::module_offsets::ExternalFunctionPointer::Kernel32LoadLibraryW,
                 offsets::code_cave::CaveAddr::DllPath,
@@ -86,7 +90,7 @@ macro_rules! declare_practice_calls {
             $($abi: call::Convention,)?
         ) -> anyhow::Result<()> {
             ensure_game()?;
-            let _guard = CALL.lock().unwrap();
+            let _guard = CALL.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
             let convention = $crate::declare_practice_calls!(@abi $($abi)?);
             let code = call::practice_call(function, arguments, convention)?;
             spawn_thread_join(offsets::code_cave::CaveAddr::CustomFunction, code)?;

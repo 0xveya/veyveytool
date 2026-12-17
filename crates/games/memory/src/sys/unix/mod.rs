@@ -184,7 +184,9 @@ fn run_win64_thread(
             return Err(SysError::RemoteThreadStartTimeout { timeout });
         }
 
-        let handle = PTRACE_MUTEX.lock().unwrap();
+        let handle = PTRACE_MUTEX
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
         ptrace::attach(pid).map_err(|e| SysError::ptrace(PtraceAction::Attach, e))?;
         waitpid(pid, None).map_err(|e| SysError::ptrace(PtraceAction::Wait, e))?;
 
@@ -278,7 +280,9 @@ fn run_win32_thread(
             return Err(SysError::RemoteThreadStartTimeout { timeout });
         }
 
-        let handle = PTRACE_MUTEX.lock().unwrap();
+        let handle = PTRACE_MUTEX
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
 
         unsafe {
             ptrace::attach(pid).map_err(|e| SysError::ptrace(PtraceAction::Attach, e))?;

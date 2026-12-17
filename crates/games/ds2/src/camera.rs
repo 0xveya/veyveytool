@@ -68,7 +68,9 @@ fn sites() -> Result<Sites> {
         "the camera needs Scholar of the First Sin (64-bit)"
     );
     let pid = attached::pid()?.as_u32();
-    let mut cached = SITES.lock().unwrap();
+    let mut cached = SITES
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
     if let Some(sites) = *cached
         && sites.pid == pid
     {

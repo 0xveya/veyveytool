@@ -52,7 +52,9 @@ fn sites() -> Result<Sites> {
         "not attached to Dark Souls III"
     );
     let pid = attached::pid()?.as_u32();
-    let mut cached = SITES.lock().unwrap();
+    let mut cached = SITES
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
     if let Some(sites) = *cached
         && sites.pid == pid
     {

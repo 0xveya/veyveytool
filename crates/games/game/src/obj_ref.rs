@@ -53,11 +53,19 @@ where
     }
 
     pub fn update(&self) {
-        U::update(&mut self.obj_ins.lock().unwrap());
+        U::update(
+            &mut self
+                .obj_ins
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner),
+        );
     }
 
     pub fn obj(&self) -> SysResult<ObjGuard<'_, T>> {
-        let guard = self.obj_ins.lock().unwrap();
+        let guard = self
+            .obj_ins
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
 
         if guard.is_none() {
             return Err(SysError::null_pointer(P::instance()));

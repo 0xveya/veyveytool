@@ -498,7 +498,9 @@ static PLAYER_GAME_DATA: LazyLock<Mutex<PlayerGameData>> =
     LazyLock::new(|| Mutex::new(PlayerGameData::default()));
 
 pub fn player_game_data() -> MutexGuard<'static, PlayerGameData> {
-    PLAYER_GAME_DATA.lock().unwrap()
+    PLAYER_GAME_DATA
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
 }
 
 impl PlayerGameData {

@@ -64,7 +64,10 @@ pub fn update() {
     GAME_STATE.update();
     let _ = enemy::act_logger().update();
     TARGET.update();
-    player::STATS.write().unwrap().read();
+    player::STATS
+        .write()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+        .read();
 }
 
 pub fn is_player_loaded() -> bool {

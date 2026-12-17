@@ -307,7 +307,10 @@ impl ChrIns {
 
     pub fn set_as_target(self) -> SysResult {
         write_address(CaveAddr::SavedTargetPointer, self.base)?;
-        *TARGET.obj_ins.lock().unwrap() = Some(self);
+        *TARGET
+            .obj_ins
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner) = Some(self);
         Ok(())
     }
 

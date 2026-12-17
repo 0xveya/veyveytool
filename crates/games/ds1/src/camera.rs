@@ -52,7 +52,9 @@ static SITES: Mutex<Option<Sites>> = Mutex::new(None);
 fn sites() -> Result<Sites> {
     mem::ensure_game()?;
     let pid = attached::pid()?.as_u32();
-    let mut cached = SITES.lock().unwrap();
+    let mut cached = SITES
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
     if let Some(sites) = *cached
         && sites.pid == pid
     {
@@ -154,7 +156,9 @@ fn frame_step() -> Result<FrameStep> {
     static STEP: Mutex<Option<FrameStep>> = Mutex::new(None);
     mem::ensure_game()?;
     let pid = attached::pid()?.as_u32();
-    let mut cached = STEP.lock().unwrap();
+    let mut cached = STEP
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
     if let Some(step) = *cached
         && step.pid == pid
     {

@@ -12,7 +12,9 @@ use std::sync::{Mutex, MutexGuard};
 static PROCESS: Mutex<Option<GameProcess>> = Mutex::new(None);
 
 fn attached_process() -> MutexGuard<'static, Option<GameProcess>> {
-    PROCESS.lock().unwrap()
+    PROCESS
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
 }
 
 pub fn pid() -> SysResult<crate::sys::Pid> {

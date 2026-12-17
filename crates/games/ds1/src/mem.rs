@@ -188,7 +188,9 @@ fn cave() -> anyhow::Result<Pointer> {
 }
 
 pub(crate) fn with_cave<T>(f: impl FnOnce(Pointer) -> anyhow::Result<T>) -> anyhow::Result<T> {
-    let _guard = RUNTIME.lock().unwrap();
+    let _guard = RUNTIME
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
     f(cave()?)
 }
 
