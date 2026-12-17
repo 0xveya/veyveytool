@@ -14,7 +14,7 @@ impl Desktop {
             .or_default()
             .clone();
         let content = |view: Div| {
-            if context.game == Game::DarkSouls1 {
+            if matches!(context.game, Game::DarkSouls1 | Game::EldenRing) {
                 div()
                     .relative()
                     .flex_1()
@@ -120,6 +120,53 @@ impl Desktop {
                     view = view.child(muted(format!("Recovery  {timer:.2} s")));
                 }
             }
+            TargetPanel::Resistances if context.game != Game::DarkSouls1 => {
+                for resistance in &target.resistances {
+                    if resistance.immune {
+                        view = view.child(muted(format!("{}  Immune", resistance.label)));
+                    } else if let Some(gauge) = &resistance.gauge {
+                        view = view.child(meter(resistance.label, gauge, 0x9ccef8));
+                    }
+                }
+                if !target.defenses.is_empty() {
+                    view = view.child(label("Damage taken").id("target-damage-taken").tooltip(
+                        |window, cx| {
+                            gpui::component::tooltip::Tooltip::new(
+                                "Share of each hit type's damage this enemy takes",
+                            )
+                            .build(window, cx)
+                        },
+                    ));
+                    for (name, value) in &target.defenses {
+                        view = view.child(
+                            row()
+                                .min_h(px(ROW_HEIGHT))
+                                .gap_2()
+                                .border_b_1()
+                                .border_color(rgb(DIVIDER))
+                                .child(muted(*name).w(px(84.)))
+                                .child(label(format!("{:.0}%", value * 100.))),
+                        );
+                    }
+                }
+                if !target.effects.is_empty() {
+                    view = view.child(label(format!("Effects  {}", target.effects.len())));
+                    for effect in &target.effects {
+                        view = view.child(
+                            row()
+                                .min_h(px(ROW_HEIGHT))
+                                .gap_2()
+                                .border_b_1()
+                                .border_color(rgb(DIVIDER))
+                                .child(label(effect.id.to_string()).w(px(84.)))
+                                .child(muted(match effect.time_left {
+                                    Some(time) => format!("{time:.1} s"),
+                                    None => "Lasting".into(),
+                                })),
+                        );
+                    }
+                }
+            }
             TargetPanel::Resistances => {
                 if self.snapshot.ds1_settings.resistance_overlay {
                     if self
@@ -145,14 +192,16 @@ impl Desktop {
                         }
                     }
                     for resistance in &target.resistances {
-                        if !self.snapshot.ds1_settings.meters.contains(&resistance.kind) {
+                        if resistance
+                            .kind
+                            .is_some_and(|kind| !self.snapshot.ds1_settings.meters.contains(&kind))
+                        {
                             continue;
                         }
                         if resistance.immune {
-                            view =
-                                view.child(muted(format!("{}  Immune", resistance.kind.label())));
+                            view = view.child(muted(format!("{}  Immune", resistance.label)));
                         } else if let Some(gauge) = &resistance.gauge {
-                            view = view.child(meter(resistance.kind.label(), gauge, 0x9ccef8));
+                            view = view.child(meter(resistance.label, gauge, 0x9ccef8));
                         }
                     }
                 } else {

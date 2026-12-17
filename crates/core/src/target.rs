@@ -7,6 +7,9 @@ pub struct Target {
     pub health: Option<Gauge>,
     pub poise: Option<Gauge>,
     pub resistances: Vec<ResistanceMeter>,
+    /// Damage taken per hit type, 1.0 is full damage.
+    pub defenses: Vec<(&'static str, f32)>,
+    pub effects: Vec<Effect>,
     pub acts: Vec<u32>,
     pub battle_id: Option<u32>,
     pub repeating_act: Option<u32>,
@@ -19,9 +22,18 @@ pub struct Target {
 
 #[derive(Clone)]
 pub struct ResistanceMeter {
-    pub kind: crate::ds1_practice::Meter,
+    pub label: &'static str,
+    /// The Dark Souls meter setting that shows it; other games always show it.
+    pub kind: Option<crate::ds1_practice::Meter>,
     pub gauge: Option<Gauge>,
     pub immune: bool,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Effect {
+    pub id: u32,
+    /// Seconds left, `None` while it lasts indefinitely.
+    pub time_left: Option<f32>,
 }
 
 #[derive(Clone)]
@@ -69,7 +81,8 @@ pub fn read(game: Game) -> Option<Target> {
                         ]
                         .into_iter()
                         .map(|(kind, r)| ResistanceMeter {
-                            kind,
+                            label: kind.label(),
+                            kind: Some(kind),
                             gauge: Gauge::new(r.current, r.max, 0),
                             immune: r.immune,
                         })
@@ -150,7 +163,20 @@ pub fn read(game: Game) -> Option<Target> {
             let distance = eldenring::player::player()
                 .ok()
                 .and_then(|mut player| target.get_distance(&mut player).ok());
-            Some(Target {
+            let effects = target
+                .active_effects()
+                .map(|effects| {
+                    effects
+                        .into_iter()
+                        .map(|e| Effect {
+                            id: e.id,
+                            time_left: (e.duration > 0. && e.time_left >= 0.)
+                                .then_some(e.time_left),
+                        })
+                        .collect()
+                })
+                .unwrap_or_default();
+            let mut info = Target {
                 name: target.name_from_chr_id().into(),
                 model: target.chr_id().ok().and_then(|id| id.try_into().ok()),
                 think_param: target.npc_think_param_id().ok(),
@@ -171,8 +197,44 @@ pub fn read(game: Game) -> Option<Target> {
                     .ok()
                     .map(|value| value.to_string()),
                 distance,
+                effects,
                 ..Target::default()
-            })
+            };
+            // Both take the target lock themselves.
+            drop(target);
+            info.resistances = eldenring::target::resistances()
+                .map(|meters| {
+                    ["Poison", "Scarlet Rot", "Bleed", "Frost", "Sleep"]
+                        .into_iter()
+                        .zip(meters)
+                        .map(|(label, r)| ResistanceMeter {
+                            label,
+                            kind: None,
+                            gauge: Gauge::new(r.current as f32, r.max as f32, 0),
+                            immune: r.immune,
+                        })
+                        .collect()
+                })
+                .unwrap_or_default();
+            info.defenses = eldenring::target::defenses()
+                .map(|values| {
+                    [
+                        "Standard",
+                        "Slash",
+                        "Strike",
+                        "Thrust",
+                        "Magic",
+                        "Fire",
+                        "Lightning",
+                        "Holy",
+                    ]
+                    .into_iter()
+                    .zip(values)
+                    .filter(|(_, v)| v.is_finite())
+                    .collect()
+                })
+                .unwrap_or_default();
+            Some(info)
         }
     }
 }

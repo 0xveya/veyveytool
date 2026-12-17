@@ -325,7 +325,7 @@ impl Feature {
                 horizontal: false,
                 ratio: 0.34,
                 a: Box::new(arrange(
-                    &if self.context.game == Game::DarkSouls1 {
+                    &if matches!(self.context.game, Game::DarkSouls1 | Game::EldenRing) {
                         vec![
                             TargetPanel::Overview,
                             TargetPanel::Poise,

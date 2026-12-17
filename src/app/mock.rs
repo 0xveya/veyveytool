@@ -8,7 +8,7 @@ use super::*;
 use std::collections::HashMap;
 use veyveytool_core::{
     game::{Command, ValCmd},
-    target::{Gauge, ResistanceMeter, Target},
+    target::{Effect, Gauge, ResistanceMeter, Target},
 };
 
 fn key(game: Game, section: Section, index: usize) -> (String, usize) {
@@ -107,11 +107,51 @@ impl Mock {
                     .into_iter()
                     .enumerate()
                     .map(|(i, kind)| ResistanceMeter {
-                        kind,
+                        label: kind.label(),
+                        kind: Some(kind),
                         gauge: gauge(40. + i as f32 * 15., 200.),
                         immune: i == 4,
                     })
                     .collect()
+            } else if game == Game::EldenRing {
+                ["Poison", "Scarlet Rot", "Bleed", "Frost", "Sleep"]
+                    .into_iter()
+                    .enumerate()
+                    .map(|(i, label)| ResistanceMeter {
+                        label,
+                        kind: None,
+                        gauge: gauge(i as f32 * 60., 400.),
+                        immune: i == 4,
+                    })
+                    .collect()
+            } else {
+                Vec::new()
+            },
+            defenses: if game == Game::EldenRing {
+                vec![
+                    ("Standard", 0.9),
+                    ("Slash", 0.9),
+                    ("Strike", 1.1),
+                    ("Thrust", 0.9),
+                    ("Magic", 0.8),
+                    ("Fire", 1.2),
+                    ("Lightning", 0.8),
+                    ("Holy", 0.6),
+                ]
+            } else {
+                Vec::new()
+            },
+            effects: if game == Game::EldenRing {
+                vec![
+                    Effect {
+                        id: 90020,
+                        time_left: None,
+                    },
+                    Effect {
+                        id: 4500,
+                        time_left: Some(23.5),
+                    },
+                ]
             } else {
                 Vec::new()
             },

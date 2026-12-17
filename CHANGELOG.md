@@ -17,6 +17,9 @@ since your build.
   Torrent), set FP and stamina, heal, RFBS, apply or remove a special effect;
   enemy speed, no attack, no move, targeting view and play animation; and
   all-enemy no death, no damage, no hit, no attack, no move and disable AI.
+- Elden Ring's Target view has a Resistances pane: the enemy's poison,
+  scarlet rot, bleed, frost and sleep buildup (or immunity), the damage it
+  takes from each hit type, and its active special effects.
 - Camera bindings have a **WASD** layout for compact keyboards: F6 turns the
   camera on, WASD flies, Q/E go down and up, R/F zoom, Z/C tilt, H hides the
   HUD and L locks. It needs no numpad, Insert, Home or page keys. Switch
