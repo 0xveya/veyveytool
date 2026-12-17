@@ -94,6 +94,47 @@ pub(crate) static DRAW_PLAYER_SOUND: Bytes = Bytes {
     patched: &[0x75],
 };
 
+/// Retail stubs that refuse event debug draws (`xor al, al; ret`).
+static EVENT_DRAW: [Bytes; 2] = [
+    Bytes {
+        scan: &CAN_DRAW_EVENTS_1,
+        original: || Ok(&[0x32, 0xc0]),
+        patched: &[0xb0, 0x01],
+    },
+    Bytes {
+        scan: &CAN_DRAW_EVENTS_2,
+        original: || Ok(&[0x32, 0xc0]),
+        patched: &[0xb0, 0x01],
+    },
+];
+
+/// Debug text draws need this font setup skipped first, as TarnishedTool
+/// does before any draw that prints text. Left patched; it only matters to
+/// debug draws.
+static DEBUG_FONT_PATCH: Bytes = Bytes {
+    scan: &DEBUG_FONT,
+    original: || Ok(&[0x48]),
+    patched: &[0xc3],
+};
+
+pub(crate) fn prepare_debug_text() -> anyhow::Result<()> {
+    DEBUG_FONT_PATCH.set(true)
+}
+
+pub(crate) fn events_drawn() -> SysResult<u64> {
+    flag_behind(&CS_DBG_EVENT, 0x4)
+}
+
+pub(crate) fn draw_events(on: bool) -> anyhow::Result<()> {
+    if on {
+        prepare_debug_text()?;
+        for stub in &EVENT_DRAW {
+            stub.set(true)?;
+        }
+    }
+    set_flag(events_drawn()?, on)
+}
+
 /// Render group switches: 1 draws the group, 0 hides it.
 pub(crate) mod group {
     pub const CHARACTERS: &[u64] = &[0xd];
@@ -220,6 +261,9 @@ pub(crate) fn poise_bars() -> SysResult<bool> {
 }
 
 pub(crate) fn set_poise_bars(on: bool) -> anyhow::Result<()> {
+    if on {
+        prepare_debug_text()?;
+    }
     let debug = read::<u64>(site(&WORLD_CHR_MAN_DBG)?)?;
     anyhow::ensure!(debug != 0, "Debug manager not ready");
     write::<u8>(debug + POISE_BARS, u8::from(on))?;

@@ -323,7 +323,12 @@ toggle_command!(FullShopLineup {
 
 toggle_command!(DrawPlayerSound {
     is: { crate::scanned::DRAW_PLAYER_SOUND.is() }
-    set(state): { crate::scanned::DRAW_PLAYER_SOUND.set(state) }
+    set(state): {
+        if state {
+            crate::scanned::prepare_debug_text()?;
+        }
+        crate::scanned::DRAW_PLAYER_SOUND.set(state)
+    }
 });
 
 toggle_command!(HideCharacters {
@@ -415,12 +420,22 @@ toggle_command!(DrawMapTiles {
 
 toggle_command!(DrawMapTilesDetail (display = "Draw Map Tiles (Detail)") {
     is: { crate::scanned::flag(map_tiles(true)?) }
-    set(state): { crate::scanned::set_flag(map_tiles(true)?, state) }
+    set(state): {
+        if state {
+            crate::scanned::prepare_debug_text()?;
+        }
+        crate::scanned::set_flag(map_tiles(true)?, state)
+    }
 });
 
 toggle_command!(DrawDebugMinimap (display = "Draw Debug Minimap") {
     is: { crate::scanned::flag(minimap()?) }
-    set(state): { crate::scanned::set_flag(minimap()?, state) }
+    set(state): {
+        if state {
+            crate::scanned::prepare_debug_text()?;
+        }
+        crate::scanned::set_flag(minimap()?, state)
+    }
 });
 
 fn tiles_on_map() -> u64 {
@@ -431,4 +446,9 @@ fn tiles_on_map() -> u64 {
 toggle_command!(ShowMapTiles (display = "Show Tiles On Map") {
     is: { crate::scanned::flag(tiles_on_map()) }
     set(state): { crate::scanned::set_flag(tiles_on_map(), state) }
+});
+
+toggle_command!(DrawEvents {
+    is: { crate::scanned::flag(crate::scanned::events_drawn()?) }
+    set(state): { crate::scanned::draw_events(state) }
 });

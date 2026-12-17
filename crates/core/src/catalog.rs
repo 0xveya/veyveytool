@@ -402,6 +402,7 @@ mod eldenring_controls {
         Command::Toggle(&eldenring::utility::DrawMapTilesDetail),
         Command::Toggle(&eldenring::utility::DrawDebugMinimap),
         Command::Toggle(&eldenring::utility::ShowMapTiles),
+        Command::Toggle(&eldenring::utility::DrawEvents),
         Command::Toggle(&eldenring::utility::DisableEvents),
         Command::Toggle(&eldenring::utility::HideCharacters),
         Command::Toggle(&eldenring::utility::HideMap),
