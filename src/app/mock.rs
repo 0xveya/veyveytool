@@ -210,6 +210,7 @@ impl Mock {
             Request::ErPreset(veyveytool_core::library::presets::Command::Run(_, name)) => {
                 format!("Mock: ran {name}")
             }
+            Request::ErFlask(_) => format!("Mock: {}", request.acknowledgement(game)),
             Request::Scan | Request::Attach(_) => {
                 self.attached = true;
                 "Mock: attached".into()
@@ -304,5 +305,24 @@ impl Mock {
             }
             _ => "Mock: action simulated".into(),
         })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{Game, Mock, Request};
+    use veyveytool_core::game::eldenring::flask::Action;
+
+    #[test]
+    fn flask_requests_stay_in_mock_mode() {
+        let mut mock = Mock::new();
+        for (action, status) in [
+            (Action::Upgrade, "Mock: Requested flask upgrade"),
+            (Action::AddCharge, "Mock: Requested another flask charge"),
+            (Action::Allot, "Mock: Opened Allot Flasks"),
+        ] {
+            let response = mock.handle(&Request::ErFlask(action), Game::EldenRing);
+            assert_eq!(response.as_deref(), Some(status));
+        }
     }
 }

@@ -466,6 +466,7 @@ impl Desktop {
             }
             Action::ShowLog(show) => self.workspace.feature_mut().show_event_log = show,
             Action::Tool(tool, index) => self.request(Request::Utility(tool, index)),
+            Action::ErFlask(action) => self.request(Request::ErFlask(action)),
             Action::Covenant(index) => self.request(Request::Covenant(index)),
             Action::SavePreset => {
                 self.preset_name = Some(String::new());

@@ -25,7 +25,7 @@ use crate::{
 
 veyveytool_game_macros::addresses!("src/scanned.tsv");
 
-fn site(scan: &'static AobScan) -> SysResult<u64> {
+pub(crate) fn site(scan: &'static AobScan) -> SysResult<u64> {
     crate::mem::ensure_game()?;
     cached_scan(scan).map_err(|_| SysError::UnsupportedFeature { feature: scan.name })
 }

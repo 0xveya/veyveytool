@@ -846,6 +846,49 @@ impl Desktop {
                     ),
             );
         }
+        if context.game == Game::EldenRing {
+            use veyveytool_core::game::eldenring::flask::Action as Flask;
+            let ready = self.ready()
+                && self.snapshot.game == Some(context.game)
+                && self.snapshot.player_loaded;
+            let mut flasks = row().flex_wrap().gap_1();
+            for (action, text, tip) in [
+                (
+                    Flask::Upgrade,
+                    "Upgrade",
+                    "Use a Sacred Tear to restore more HP and FP",
+                ),
+                (
+                    Flask::AddCharge,
+                    "Add charge",
+                    "Use Golden Seeds to add a Crimson charge",
+                ),
+                (
+                    Flask::Allot,
+                    "Allot",
+                    "Split charges between Crimson and Cerulean flasks in game",
+                ),
+            ] {
+                flasks = flasks.child(
+                    self.button(
+                        format!("flask-{action:?}"),
+                        text,
+                        Action::ErFlask(action),
+                        ready,
+                        cx,
+                    )
+                    .tooltip(tip),
+                );
+            }
+            view = view.child(
+                row()
+                    .min_h(px(ROW_HEIGHT))
+                    .flex_wrap()
+                    .gap_2()
+                    .child(label("Flasks").flex_1().min_w(px(64.)))
+                    .child(flasks),
+            );
+        }
         view = view.child(muted("Startup spawn").text_size(px(12.)).pt_3());
         view = view.child(self.startup_spawn_row(context.game, cx));
         if context.game == Game::DarkSouls1 {

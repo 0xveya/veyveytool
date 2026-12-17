@@ -99,6 +99,15 @@ pub mod menu_man {
         game_version::EldenRingVersion::{self, *},
     };
 
+    pub fn popup_menu() -> i32 {
+        match version::<EldenRingVersion>() {
+            Some(Version1_2_0) => 0x78,
+            _ => 0x80,
+        }
+    }
+
+    pub const DIALOG_RESULT: i32 = 0x1a0;
+
     pub fn is_fading() -> i32 {
         match version::<EldenRingVersion>() {
             Some(v) if v <= Version1_3_2 => 0x8e,

@@ -21,3 +21,5 @@ HAS_SPEFFECT	HasSpEffect	0	-0x10	Absolute	39 51 08 74 0c 48 8b
 LION_COOLDOWN	LionCooldown	0	0	Absolute	f3 0f 59 71 08
 MAP_POPUP	NoMapAcquiredPopup	0	2	Absolute	74 0d 8b 54
 BLUE_TARGET_VIEW	BlueTargetView	0	6	Absolute	0f 84 41 01 00 00 48 8d 54
+NPC_EZ_STATE_TALK_CTOR	NpcEzStateTalkCtor	0	-0x2d	Absolute	44 89 41 20 48 89 79
+EZ_STATE_ENV_QUERY_IMPL_CTOR	EzStateEnvQueryImplCtor	0	-0x3a	Absolute	c7 44 24 50 00 00 00 00 48 8d 4d

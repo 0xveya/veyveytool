@@ -192,6 +192,7 @@ enum Action {
     EventRead(FeatureContext),
     EventWrite(FeatureContext, bool),
     Tool(veyveytool_core::utility::Tool, usize),
+    ErFlask(veyveytool_core::game::eldenring::flask::Action),
     Covenant(u8),
     ResetLayout(FeatureContext),
     ApplyPreset(FeatureContext, String),

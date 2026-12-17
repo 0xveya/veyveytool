@@ -5,6 +5,8 @@ pub mod chr_ins;
 pub mod emevd;
 pub mod encounter;
 pub mod event;
+mod ez_state;
+pub mod flask;
 pub mod game_state;
 pub mod item;
 mod obj_refs;

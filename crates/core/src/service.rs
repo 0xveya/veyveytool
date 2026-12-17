@@ -4,6 +4,7 @@ mod external;
 use crate::{catalog, connection, domain::Section, events, library, target, utility};
 use anyhow::{Context, Result, ensure};
 use tokio::sync::{mpsc, watch};
+use veyveytool_games::eldenring::flask;
 use veyveytool_games::{Command, Game, attached, darksouls1, darksouls2};
 
 #[derive(Clone, Default)]
@@ -111,6 +112,7 @@ pub enum Request {
     WatchMap(crate::maps::tracking::WatchRequest),
     Event(events::Action),
     Utility(utility::Tool, usize),
+    ErFlask(flask::Action),
     Covenant(u8),
     Ds1Practice(crate::ds1_practice::Action),
     /// Change a game's startup spawn. A settings change: no attachment needed.
@@ -152,6 +154,12 @@ impl Request {
             Self::WatchMap(_) => String::new(),
             Self::Event(action) => format!("Event log: {action:?}"),
             Self::Utility(tool, _) => format!("Opened {}", tool.label()),
+            Self::ErFlask(action) => match action {
+                flask::Action::Upgrade => "Requested flask upgrade",
+                flask::Action::AddCharge => "Requested another flask charge",
+                flask::Action::Allot => "Opened Allot Flasks",
+            }
+            .into(),
             Self::Covenant(_) => "Covenant changed".into(),
             Self::Ds1Practice(action) => format!("Practice: {action:?}"),
             Self::StartupSpawn(..) => "Startup spawn updated".into(),
@@ -244,6 +252,7 @@ pub fn start(game: Game) -> Result<(Client, watch::Receiver<Snapshot>)> {
                     camera: None,
                     ds1_destination: None,
                     spawn_job: None,
+                    flask: None,
                     map_watches: Vec::new(),
                     map_last_poll: None,
                     ds1: crate::ds1_practice::Runtime::new(ds1_settings),
@@ -351,6 +360,7 @@ struct State {
     ds1: crate::ds1_practice::Runtime,
     ds1_destination: Option<(library::Library, usize)>,
     spawn_job: Option<SpawnJob>,
+    flask: Option<flask::Pending>,
     map_watches: Vec<crate::maps::tracking::Watch>,
     map_last_poll: Option<std::time::Instant>,
     startup_spawn_modified: Option<std::time::SystemTime>,
@@ -482,6 +492,7 @@ impl State {
                 self.poll();
             }
             Request::Detach => {
+                self.flask = None;
                 self.map_watches.clear();
                 self.map_last_poll = None;
                 self.snapshot.map = None;
@@ -602,8 +613,17 @@ impl State {
             }
             Request::Utility(tool, index) => {
                 ensure!(self.snapshot.connection.is_some(), "Attach to a game first");
+                ensure!(self.flask.is_none(), "Finish the flask dialog first");
                 self.ensure_ready()?;
                 utility::open(self.game, tool, index)?;
+            }
+            Request::ErFlask(action) => {
+                ensure!(
+                    self.snapshot.connection.is_some() && self.game == Game::EldenRing,
+                    "Attach to Elden Ring first"
+                );
+                ensure!(self.flask.is_none(), "Finish the flask dialog first");
+                self.flask = action.begin()?;
             }
             Request::CancelSpawn => {
                 self.cancel_spawn();
@@ -944,6 +964,7 @@ impl State {
     fn poll(&mut self) {
         attached::detach_if_invalid();
         if attached::game().ok() != Some(self.game) {
+            self.flask = None;
             self.map_watches.clear();
             self.map_last_poll = None;
             self.snapshot.map = None;
@@ -961,6 +982,13 @@ impl State {
         // One page cache per tick: the pages the last tick read are fetched
         // together, so the whole observation costs one or two syscalls.
         veyveytool_games::frame::scope(|| self.observe());
+        if let Some(dialog) = self.flask.take() {
+            match dialog.poll() {
+                Ok(None) => self.flask = Some(dialog),
+                Ok(Some(status)) => self.snapshot.notify(status.into(), false),
+                Err(error) => self.snapshot.notify(format!("{error:#}"), true),
+            }
+        }
         if let Some(events) = &mut self.events {
             match events.poll() {
                 Ok(Some(warning)) => self.snapshot.notify(warning, true),

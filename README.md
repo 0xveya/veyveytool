@@ -634,7 +634,9 @@ In Elden Ring, the **Presets** pane under Items keeps named loadouts (items
 with their upgrade, Ash of War and affinity, spawned together) and the one
 under Travel keeps grace presets (unlocked together). Both read and write
 TarnishedTool's JSON, so its exported `CustomLoadouts.json` and grace preset
-files import as they are.
+files import as they are. Utility's **Flasks** row upgrades flasks with a
+Sacred Tear, adds a charge with Golden Seeds (both confirmed in the game, as
+at a Site of Grace) and opens the game's Allot menu.
 
 ## App icon
 

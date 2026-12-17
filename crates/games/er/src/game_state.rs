@@ -83,6 +83,7 @@ impl GameState {
     }
 
     fn on_unloaded(&self) {
+        crate::ez_state::reset();
         pointer_cache().clear_pointers();
         PLAYER.update();
         TORRENT.update();

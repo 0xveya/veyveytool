@@ -4,6 +4,14 @@ What changed, newest first. veyveytool uses [ZeroVer](https://0ver.org):
 versions stay `0.MINOR.PATCH`. Settings → Updates lists the individual commits
 since your build.
 
+## 0.4.11 — 2026-12-17
+
+### Added
+- Elden Ring: **Flasks** in Utility. **Upgrade** spends a Sacred Tear and
+  **Add charge** spends Golden Seeds, each after the game's own
+  confirmation, like at a Site of Grace; **Allot** opens the game's menu to
+  split charges between Crimson and Cerulean.
+
 ## 0.4.10 — 2026-12-17
 
 ### Added
