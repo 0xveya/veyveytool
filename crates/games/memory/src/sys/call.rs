@@ -102,6 +102,17 @@ mod tests {
     /// Every argument and the function land in their own slots, whatever
     /// order the template lists them in.
     #[test]
+    fn templates_stop_at_their_last_instruction() {
+        // Object-format section padding must never reach the game.
+        for (asm, name) in [(&ASM64, "practice"), (&ASM64, "load_library")] {
+            assert_eq!(asm.get_function(name).bytes.last(), Some(&0xc3), "{name}");
+        }
+        for name in ["trigger_ng", "give_souls", "method2", "method3"] {
+            assert_eq!(ASM32.get_function(name).bytes.last(), Some(&0xc3), "{name}");
+        }
+    }
+
+    #[test]
     fn practice_calls_patch_every_slot() {
         let ds3 = FakeGame::new(GameVersion::DarkSouls3(DarkSouls3Version::Version1_15_2));
         ds3.run(|| {

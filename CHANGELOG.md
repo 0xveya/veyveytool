@@ -4,6 +4,13 @@ What changed, newest first. veyveytool uses [ZeroVer](https://0ver.org):
 versions stay `0.MINOR.PATCH`. Settings → Updates lists the individual commits
 since your build.
 
+## 0.4.5 — 2026-12-17
+
+### Fixed
+- Dark Souls Remastered on Windows: bonfire and boss warps, and everything
+  else that runs a game function, failed with "Invalid DSR practice template"
+  in 0.4.3 and 0.4.4. They work again.
+
 ## 0.4.4 — 2026-12-17
 
 ### Changed

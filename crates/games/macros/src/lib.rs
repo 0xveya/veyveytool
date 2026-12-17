@@ -360,6 +360,9 @@ pub fn asm_folder(input: TokenStream) -> TokenStream {
     assemble_folder(&args.path, args.x86).unwrap_or_else(|e| e.to_compile_error().into())
 }
 
+/// Appended to every template so its length excludes section padding.
+const END_LABEL: &str = "__veyveytool_template_end";
+
 fn assemble_folder(path: &LitStr, x86: bool) -> Result<TokenStream> {
     use object::{Object, ObjectSection, ObjectSymbol, RelocationTarget};
     use std::sync::atomic::{AtomicUsize, Ordering};
@@ -383,13 +386,25 @@ fn assemble_folder(path: &LitStr, x86: bool) -> Result<TokenStream> {
             std::process::id(),
             NEXT.fetch_add(1, Ordering::Relaxed)
         ));
-        let mut gcc = std::process::Command::new("gcc");
+        // COFF (MinGW on Windows) pads .text to 16 bytes, so a template
+        // would carry trailing nops past its `ret`. Mark the real end.
+        let text_source = std::fs::read_to_string(source).map_err(|e| error(e.to_string()))?;
+        let source_path = object_path.with_extension("s");
+        std::fs::write(
+            &source_path,
+            format!("{text_source}\n.text\n{END_LABEL}:\n"),
+        )
+        .map_err(|e| error(e.to_string()))?;
+        // VEYVEYTOOL_ASM_CC picks another assembler driver, e.g. MinGW's gcc
+        // to check the Windows object format from Linux.
+        let compiler = std::env::var_os("VEYVEYTOOL_ASM_CC").unwrap_or_else(|| "gcc".into());
+        let mut gcc = std::process::Command::new(compiler);
         gcc.arg("-c");
         if x86 {
             gcc.arg("-m32");
         }
         let output = gcc
-            .arg(source)
+            .arg(&source_path)
             .args(["-Wa,-msyntax=intel", "-Wa,-mnaked-reg", "-o"])
             .arg(&object_path)
             .output()
@@ -401,6 +416,7 @@ fn assemble_folder(path: &LitStr, x86: bool) -> Result<TokenStream> {
                 String::from_utf8_lossy(&output.stderr)
             )));
         }
+        let _ = std::fs::remove_file(&source_path);
         let bytes = std::fs::read(&object_path).map_err(|e| error(e.to_string()))?;
         let _ = std::fs::remove_file(&object_path);
         let file = object::File::parse(&*bytes).map_err(|e| error(e.to_string()))?;
@@ -408,6 +424,15 @@ fn assemble_folder(path: &LitStr, x86: bool) -> Result<TokenStream> {
             .section_by_name(".text")
             .ok_or_else(|| error(format!("{name}: no .text")))?;
         let code = text.data().map_err(|e| error(e.to_string()))?;
+        let end = file
+            .symbols()
+            .find(|symbol| symbol.name() == Ok(END_LABEL))
+            .map(|symbol| symbol.address() - text.address())
+            .ok_or_else(|| error(format!("{name}: end label missing")))?;
+        let code = &code[..usize::try_from(end)
+            .ok()
+            .filter(|&end| end <= code.len())
+            .ok_or_else(|| error(format!("{name}: end label past .text")))?];
         let mut relocations = Vec::new();
         for (offset, relocation) in text.relocations() {
             if let RelocationTarget::Symbol(index) = relocation.target() {
