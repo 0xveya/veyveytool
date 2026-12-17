@@ -11,7 +11,7 @@ Fast, customizable bump arenas for short-lived containers and format parsers on 
   - `Growth`: `Fixed(bytes)` or `Geometric { initial, max }`.
   - `ResetPolicy`: `KeepAll`, `KeepUpTo(bytes)`, or `ReleasePagesAbove(bytes)` (calls `madvise(MADV_DONTNEED)` on Unix to return physical pages while keeping mappings warm).
   - Ready-made presets: `ArenaConfig::small()`, `ArenaConfig::parser()`, `ArenaConfig::streaming()`, `ArenaConfig::frame()`.
-- **Containers & typed helpers:** `ArenaVec<'a, T>`, `ArenaBox<'a, T>`, `ArenaString<'a>`, `ArenaHashMap<'a, K, V>` and `ArenaHashSet<'a, T>` (backed by `hashbrown` with `FxBuildHasher`), plus `alloc_copy`, `alloc_slice_copy`, `alloc_slice_fill`, `alloc_slice_zeroed`, `alloc_str`, `mark`/`rewind`, and `stats()`.
+- **Containers & typed helpers:** `ArenaVec<'a, T>`, `ArenaBox<'a, T>`, `ArenaString<'a>`, `ArenaHashMap<'a, K, V>` and `ArenaHashSet<'a, T>` (backed by `hashbrown` with `FxBuildHasher`), plus `alloc_copy`, `alloc_slice_copy`, `alloc_slice_fill`, `alloc_slice_zeroed`, `alloc_slice_uninit` (no memset, for buffers the caller fills), `alloc_str`, `mark`/`rewind`, and `stats()`.
 - **Panic-safe thread-local scratch pools:** `scratch`, `scratch_small`, `scratch_parser`, `scratch_streaming`, `scratch_frame`, and `scratch_with(config, f)` use an RAII drop guard so arenas are always reset and returned on unwind.
 - **`#[scratch]` attribute** (re-exported from [`veyveytool-arena-macros`](../arena-macros/README.md)): rewrites marked `let` bindings onto a pooled scratch arena.
 

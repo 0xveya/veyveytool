@@ -28,6 +28,7 @@
 use allocator_api2::alloc::{AllocError, Allocator, Layout};
 use std::cell::{Cell, RefCell};
 use std::fmt;
+use std::mem::MaybeUninit;
 use std::ops::Deref;
 use std::ptr::NonNull;
 
@@ -684,6 +685,22 @@ impl Arena {
         // SAFETY: `allocate_zeroed` guarantees all bytes are 0 and `T: Zeroable`
         // guarantees the all-zero bit pattern is a valid value of `T`.
         unsafe { std::slice::from_raw_parts_mut(dst, len) }
+    }
+
+    /// Allocates `len` uninitialized elements in the arena. Unlike
+    /// [`alloc_slice_zeroed`](Self::alloc_slice_zeroed) this never touches the
+    /// memory, so a buffer the caller fills itself costs only a cursor bump.
+    #[inline]
+    #[allow(clippy::mut_from_ref)]
+    pub fn alloc_slice_uninit<T>(&self, len: usize) -> &mut [MaybeUninit<T>] {
+        if len == 0 {
+            return &mut [];
+        }
+        let layout = Layout::array::<T>(len).expect("slice layout overflow");
+        let block = self.allocate(layout).expect("arena allocation failed");
+        // SAFETY: `block` is aligned and valid for `len` elements; `MaybeUninit`
+        // needs no initialization.
+        unsafe { std::slice::from_raw_parts_mut(block.as_ptr() as *mut MaybeUninit<T>, len) }
     }
 
     /// Copies a string slice into the arena.

@@ -233,3 +233,17 @@ fn freed_last_block_is_reused_and_growth_and_shrink_stay_in_place() {
     let w: ArenaVec<u8> = ArenaVec::with_capacity_in(8, &arena);
     assert_eq!(w.as_ptr(), first, "the freed latest block is reused");
 }
+
+#[test]
+fn uninit_slice_is_aligned_and_writable() {
+    #[repr(C, align(64))]
+    struct Line([u8; 64]);
+    scratch_frame(|a| {
+        let lines = a.alloc_slice_uninit::<Line>(3);
+        assert_eq!(lines.len(), 3);
+        assert_eq!(lines.as_ptr() as usize % 64, 0);
+        let first = lines[0].write(Line([7; 64]));
+        assert_eq!(first.0[63], 7);
+        assert!(a.alloc_slice_uninit::<Line>(0).is_empty());
+    });
+}
