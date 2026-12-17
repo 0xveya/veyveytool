@@ -207,8 +207,7 @@ pub struct Resistance {
 }
 
 /// Poison, rot, bleed, frost, sleep, in status-meter order.
-pub fn resistances() -> SysResult<[Resistance; 5]> {
-    let mut chr = target()?;
+pub fn resistances(chr: &mut crate::chr_ins::ChrIns) -> SysResult<[Resistance; 5]> {
     let meters = chr
         .get_ptr(ResolvedChrPtr::Modules)
         .read_ptr(CHR_RESIST_MODULE)
@@ -233,9 +232,8 @@ pub fn resistances() -> SysResult<[Resistance; 5]> {
 
 /// Raw damage multipliers in standard, slash, strike, thrust, magic, fire,
 /// lightning and holy order.
-pub fn defenses() -> SysResult<[f32; 8]> {
-    target()?
-        .get_ptr(ResolvedChrPtr::AiThink)
+pub fn defenses(chr: &mut crate::chr_ins::ChrIns) -> SysResult<[f32; 8]> {
+    chr.get_ptr(ResolvedChrPtr::AiThink)
         .read_ptr(0x18)
         .add_offset(0x1a4)
         .read()

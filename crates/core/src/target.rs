@@ -200,9 +200,8 @@ pub fn read(game: Game) -> Option<Target> {
                 effects,
                 ..Target::default()
             };
-            // Both take the target lock themselves.
-            drop(target);
-            info.resistances = eldenring::target::resistances()
+            // Same guard as above, so every value comes from one enemy.
+            info.resistances = eldenring::target::resistances(&mut target)
                 .map(|meters| {
                     ["Poison", "Scarlet Rot", "Bleed", "Frost", "Sleep"]
                         .into_iter()
@@ -216,7 +215,7 @@ pub fn read(game: Game) -> Option<Target> {
                         .collect()
                 })
                 .unwrap_or_default();
-            info.defenses = eldenring::target::defenses()
+            info.defenses = eldenring::target::defenses(&mut target)
                 .map(|values| {
                     [
                         "Standard",

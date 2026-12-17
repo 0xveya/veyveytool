@@ -24,6 +24,8 @@ since your build.
 - Camera: the Hide player tooltip in Dark Souls III 1.12 and older says it
   makes enemies ignore you, and patches veyveytool can't identify use that
   mode too.
+- Elden Ring target panel: resistances and defenses no longer mix two
+  enemies when you switch targets.
 
 ## 0.4.1 — 2026-12-17
 
