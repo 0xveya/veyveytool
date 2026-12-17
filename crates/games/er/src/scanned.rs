@@ -2,16 +2,19 @@
 //! first use, so an unknown game version only disables these commands.
 
 use veyveytool_memory::{
+    address::{Address, POINTER},
     aob_scanner::pattern::AobScan,
     attached::version,
     camera::cached_scan,
     game_version::{EldenRingVersion, EldenRingVersion::*},
     sys::{
-        read, read_bytes,
+        install_hook, read, read_bytes,
         sys_error::{SysError, SysResult},
         write, write_bytes,
     },
 };
+
+use crate::{offsets::code_cave::CaveAddr, resources::ASM};
 
 veyveytool_game_macros::addresses!("src/scanned.tsv");
 
@@ -222,3 +225,56 @@ pub(crate) fn set_poise_bars(on: bool) -> anyhow::Result<()> {
     write::<u8>(debug + POISE_BARS, u8::from(on))?;
     Ok(())
 }
+
+/// A hook that jumps from `size` original bytes at a signature site to a
+/// cave and only acts on the locked target (the target hook keeps
+/// `SavedTargetPointer` current).
+pub(crate) struct TargetHook {
+    scan: &'static AobScan,
+    asm: &'static str,
+    cave: CaveAddr,
+    original: &'static [u8],
+}
+
+impl TargetHook {
+    pub(crate) fn is(&self) -> SysResult<bool> {
+        let at = site(self.scan)?;
+        let mut current = vec![0; self.original.len()];
+        read_bytes(at, &mut current)?;
+        Ok(current != self.original)
+    }
+
+    pub(crate) fn set(&self, on: bool) -> anyhow::Result<()> {
+        let at = site(self.scan)?;
+        let installed = self.is()?;
+        if on == installed {
+            return Ok(());
+        }
+        if !on {
+            write_bytes(at, self.original)?;
+            return Ok(());
+        }
+        let size = self.original.len() as u64;
+        let mut fun = ASM.get_function(self.asm);
+        fun.patch::<POINTER>("target_ptr_loc", CaveAddr::SavedTargetPointer);
+        fun.patch_rel32("hook_loc", self.cave, at.add(size as i32), 4);
+        install_hook(&fun.bytes, self.cave, at, size)?;
+        Ok(())
+    }
+}
+
+/// Keep the locked target's HP from going up.
+pub(crate) static TARGET_NO_HEAL: TargetHook = TargetHook {
+    scan: &TARGET_HEAL,
+    asm: "no_heal_hook",
+    cave: CaveAddr::NoHealHook,
+    original: &[0x89, 0x81, 0x38, 0x01, 0x00, 0x00],
+};
+
+/// Let only the locked target's AI think.
+pub(crate) static ONLY_TARGET_AI: TargetHook = TargetHook {
+    scan: &SHOULD_UPDATE_AI,
+    asm: "only_target_ai_hook",
+    cave: CaveAddr::OnlyTargetAiHook,
+    original: &[0x48, 0x89, 0x5c, 0x24, 0x08],
+};

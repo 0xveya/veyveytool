@@ -25,6 +25,8 @@ since your build.
 - Elden Ring debug views: collision draw mode, navigation route, targeting
   view for every enemy, map tile and debug minimap draws, tiles on the map
   screen, and a switch that stops event scripts.
+- Elden Ring target controls: no heal (the target's health can't go up),
+  disable AI except the target, and kill every other enemy.
 - Elden Ring's Target view has a Resistances pane: the enemy's poison,
   scarlet rot, bleed, frost and sleep buildup (or immunity), the damage it
   takes from each hit type, and its active special effects.

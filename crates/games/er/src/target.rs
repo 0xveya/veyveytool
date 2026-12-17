@@ -15,7 +15,7 @@ use {
     veyveytool_memory::asm::DWORD,
     veyveytool_memory::{
         address::{Address, ChainReadExt, POINTER},
-        sys::{install_hook, read, sys_error::SysResult, write, write_bytes},
+        sys::{install_hook, read, read_pointer, sys_error::SysResult, write, write_bytes},
     },
 };
 
@@ -240,3 +240,63 @@ pub fn defenses() -> SysResult<[f32; 8]> {
         .add_offset(0x1a4)
         .read()
 }
+
+toggle_command!(NoHeal (cli_name = "target-no-heal") {
+    is: { crate::scanned::TARGET_NO_HEAL.is() }
+    set(state): {
+        if state {
+            target()?;
+        }
+        crate::scanned::TARGET_NO_HEAL.set(state)
+    }
+});
+
+toggle_command!(DisableAllExceptTarget (display = "Disable AI Except Target") (cli_name = "target-only-ai") {
+    is: { crate::scanned::ONLY_TARGET_AI.is() }
+    set(state): {
+        if state {
+            target()?;
+        }
+        crate::scanned::ONLY_TARGET_AI.set(state)
+    }
+});
+
+/// The update-priority list of every loaded character, as begin/end
+/// pointers inside `WorldChrMan`.
+fn update_list() -> (i32, i32) {
+    use veyveytool_memory::{
+        attached::version,
+        game_version::EldenRingVersion::{self, *},
+    };
+    match version::<EldenRingVersion>() {
+        Some(v) if v <= Version1_6_0 => (0x18f10, 0x18f18),
+        Some(Version1_7_0 | Version2_0_0) => (0x1f1b0, 0x1f1b8),
+        _ => (0x1f1b8, 0x1f1c0),
+    }
+}
+
+/// Characters with this ID are left alone, like TarnishedTool does.
+const SKIPPED_CHR_ID: u32 = 80_000_000;
+const CHR_ID: u64 = 0x60;
+
+unit_command!(KillAllButTarget (display = "Kill All But Target") (cli_name = "target-kill-others") {
+    let keep = target()?.base;
+    let world = ResolvedPtr::WorldChrMan.get()?;
+    let player = read_pointer(world.add(crate::offsets::world_chr_man::player_ins()))?;
+    anyhow::ensure!(!player.is_null(), "Player not loaded");
+    let player_class = read::<u64>(player)?;
+    let (begin, end) = update_list();
+    let (begin, end) = (read::<u64>(world.add(begin))?, read::<u64>(world.add(end))?);
+    anyhow::ensure!(begin <= end && end - begin <= 0x10000 * 8, "Character list unavailable");
+    for slot in (begin..end).step_by(8) {
+        let chr = read_pointer(slot)?;
+        if chr.is_null() || chr == keep || read::<u64>(chr)? == player_class {
+            continue;
+        }
+        if read::<u32>(u64::from(chr) + CHR_ID)? == SKIPPED_CHR_ID {
+            continue;
+        }
+        crate::chr_ins::ChrIns::new(chr).set_hp(0)?;
+    }
+    Ok(())
+});
