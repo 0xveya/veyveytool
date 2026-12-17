@@ -228,7 +228,7 @@ the First Sin and Dark Souls III, with every control in each game:
 |---|---|---|---|---|---|---|
 | Elden Ring | ✓ | ✓ | ✓ | ✓ | ✓³ | ✓ |
 | Dark Souls Remastered | ✓ | ✓¹ | ✓ | ✓² | ✓ | ✓ |
-| Dark Souls II: SotFS | ✓ | ✓¹ | ✓ | ✓² | ✓³ | ✓ |
+| Dark Souls II: SotFS | ✓ | ✓¹ | ✓ | ✓² | ✓ | ✓ |
 | Dark Souls III | ✓ | ✓¹ | ✓ | ✓² | ✓ | ✓ |
 
 ¹ Pause sets the game speed to zero; the Dark Souls games have no engine pause.

@@ -18,7 +18,7 @@ use {
         attached,
         camera::{is_patched, nop, read_rows, scan, toggle_bytes, write_rows},
         game_version::Game,
-        sys::{read, read_pointer},
+        sys::{read, read_pointer, write},
     },
 };
 
@@ -49,6 +49,9 @@ const FOV: u64 = 0x50;
 const PLAYER_CTRL: u64 = 0xd0;
 const PLAYER_FORWARD: u64 = 0x80;
 const PLAYER_POSITION: u64 = 0x90;
+/// Alpha of the RGBA tint `ChrCtrl` multiplies its model by (found live on
+/// 1.03; 0 hides the model and the game leaves the value alone).
+const PLAYER_ALPHA: u64 = 0x228c;
 
 #[derive(Clone, Copy)]
 struct Sites {
@@ -135,19 +138,38 @@ pub fn set_free_camera(on: bool) -> Result<()> {
     Ok(())
 }
 
-/// The player's position and facing angle (0 faces -Z, the camera's space).
-pub fn player() -> Result<([f32; 3], f32)> {
+fn player_ctrl() -> Result<u64> {
     sites()?;
     let ctrl = read_pointer(BasePointer::GameManagerImp).read_ptr(PLAYER_CTRL)?;
     ensure!(!ctrl.is_null(), "player unavailable");
-    let at = u64::from(ctrl);
+    Ok(u64::from(ctrl))
+}
+
+/// The player's position and facing angle (0 faces -Z, the camera's space).
+pub fn player() -> Result<([f32; 3], f32)> {
+    let at = player_ctrl()?;
     let forward = read::<[f32; 3]>(at + PLAYER_FORWARD)?;
     let position = read::<[f32; 3]>(at + PLAYER_POSITION)?;
     Ok((position, (-forward[0]).atan2(-forward[2])))
 }
 
-/// Undo every patch this module made. Safe to call when nothing is active.
-/// Undo the free camera and the speed patch.
+pub fn player_opacity() -> Result<f32> {
+    let value = read::<f32>(player_ctrl()? + PLAYER_ALPHA)?;
+    ensure!(
+        (0.0..=1.0).contains(&value),
+        "Player opacity is unavailable"
+    );
+    Ok(value)
+}
+
+pub fn set_player_opacity(value: f32) -> Result<()> {
+    ensure!((0.0..=1.0).contains(&value), "Invalid player opacity");
+    write(player_ctrl()? + PLAYER_ALPHA, value)?;
+    Ok(())
+}
+
+/// Undo the free camera and the speed patch. Safe to call when nothing is
+/// active.
 pub fn restore() -> Result<()> {
     let camera = set_free_camera(false);
     set_game_speed(1.).and(camera)

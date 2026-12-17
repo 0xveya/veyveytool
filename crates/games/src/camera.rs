@@ -64,6 +64,18 @@ pub struct Hide {
     pub load: fn(u32) -> Result<()>,
 }
 
+/// Fade the model to nothing and put back the exact opacity it had.
+macro_rules! opacity {
+    ($camera:path) => {{
+        use $camera as c;
+        Hide {
+            save: || Ok(c::player_opacity()?.to_bits()),
+            hide: || c::set_player_opacity(0.),
+            load: |saved| c::set_player_opacity(f32::from_bits(saved)),
+        }
+    }};
+}
+
 /// Hidden and Silent together, each restored on its own.
 macro_rules! stealth {
     ($player:path) => {{
@@ -113,11 +125,7 @@ static DARK_SOULS_1: CameraApi = CameraApi {
     pause: None,
     clock: None,
     // DSR's Hidden flag only changes enemy perception; fade the model out.
-    hide_player: Hide {
-        save: || Ok(ds1::camera::player_opacity()?.to_bits()),
-        hide: || ds1::camera::set_player_opacity(0.),
-        load: |saved| ds1::camera::set_player_opacity(f32::from_bits(saved)),
-    },
+    hide_player: opacity!(ds1::camera),
 };
 
 static DARK_SOULS_2: CameraApi = CameraApi {
@@ -144,7 +152,7 @@ static DARK_SOULS_2: CameraApi = CameraApi {
     },
     pause: None,
     clock: None,
-    hide_player: stealth!(ds2::player),
+    hide_player: opacity!(ds2::camera),
 };
 
 static DARK_SOULS_3: CameraApi = CameraApi {
@@ -166,11 +174,7 @@ static DARK_SOULS_3: CameraApi = CameraApi {
     },
     pause: None,
     clock: None,
-    hide_player: Hide {
-        save: || Ok(ds3::camera::player_opacity()?.to_bits()),
-        hide: || ds3::camera::set_player_opacity(0.),
-        load: |saved| ds3::camera::set_player_opacity(f32::from_bits(saved)),
-    },
+    hide_player: opacity!(ds3::camera),
 };
 
 static ELDEN_RING: CameraApi = CameraApi {

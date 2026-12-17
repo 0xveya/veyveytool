@@ -572,10 +572,10 @@ impl Desktop {
                 )
                 .small()
                 .selected(c.invisible)
-                .tooltip(if matches!(v.game, Game::DarkSouls1 | Game::DarkSouls3) {
-                    "Hide your character's model"
-                } else {
+                .tooltip(if v.game == Game::EldenRing {
                     "Enemies can't see or hear you; your model stays visible"
+                } else {
+                    "Hide your character's model"
                 }),
             );
         }
