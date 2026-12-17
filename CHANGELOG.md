@@ -29,6 +29,11 @@ since your build.
   including Dark Souls II's automatic HUD mode.
 
 ### Fixed
+- After turning the free camera off, its in-game key turns it back on again.
+- Hiding the player in a camera shot gives back exactly the Hidden and Silent
+  toggles you had, instead of switching both off.
+- If veyveytool closed in the middle of a shot, the next start unpauses the
+  game and gives its camera back.
 - The camera keys for game speed and time of day now reach the game: they are
   Alt+PageUp/PageDown/End and Alt+Left/Right, and holding Shift changes the
   time slowly.

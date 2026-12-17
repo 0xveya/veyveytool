@@ -145,6 +145,8 @@ pub fn player() -> Result<([f32; 3], f32)> {
 }
 
 /// Undo every patch this module made. Safe to call when nothing is active.
+/// Undo the free camera and the speed patch.
 pub fn restore() -> Result<()> {
-    set_free_camera(false)
+    let camera = set_free_camera(false);
+    set_game_speed(1.).and(camera)
 }

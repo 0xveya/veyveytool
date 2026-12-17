@@ -464,7 +464,10 @@ impl Worker {
             "The camera tool doesn't support this game yet"
         );
         let data = veyveytool_storage::global()?.camera(key(game))?;
-        Self::spawn(Session::new(game, data, mock))
+        let mut session = Session::new(game, data, mock);
+        // A crash mid-shot can leave the game paused or its camera frozen.
+        let _ = session.backend.restore();
+        Self::spawn(session)
     }
 
     fn spawn(session: Session) -> Result<Self> {

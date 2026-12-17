@@ -265,7 +265,6 @@ pub fn restore() -> Result<()> {
     };
     keep(set_free_camera(false));
     keep(set_paused(false));
-    keep(set_hud_hidden(false));
     keep(set_sun_hour(None));
     first_error.map_or(Ok(()), Err)
 }

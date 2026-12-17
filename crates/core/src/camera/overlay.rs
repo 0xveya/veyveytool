@@ -336,12 +336,12 @@ impl GameOverlay {
 
     /// Stop drawing and give every input back to the game.
     pub fn release(&mut self) {
+        // Keep sampling input so the camera key can turn it back on.
         self.block(None);
+        self.set_control(p::CONTROL_SAMPLE_INPUT);
         if let Link::Ready(overlay) = &mut self.link {
             let _ = overlay.clear();
-            let _ = overlay.set_control(0);
         }
-        self.control = p::CONTROL_SAMPLE_INPUT;
         self.drawn.clear();
         self.tint = None;
         self.published = None;

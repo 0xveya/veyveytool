@@ -57,7 +57,7 @@ pub(super) struct Backend {
     /// What the game had before the camera changed it, to give it back.
     original_speed: Option<f32>,
     original_hud: Option<bool>,
-    original_hidden: Option<bool>,
+    original_hidden: Option<u32>,
     repause: Option<Instant>,
     aspect: f32,
     #[cfg(feature = "overlay")]
@@ -204,7 +204,9 @@ impl Backend {
         match (wanted, self.original_speed) {
             (Some(speed), original) => {
                 if original.is_none() {
-                    self.original_speed = Some((api.speed.read)()?);
+                    // A stopped game was left paused by a crash; resume it.
+                    let current = (api.speed.read)()?;
+                    self.original_speed = Some(if current > 0. { current } else { 1. });
                 }
                 (api.speed.write)(speed)
             }
@@ -227,7 +229,7 @@ impl Backend {
 
     fn restore_flags(&mut self) -> Result<()> {
         if let (Some(hidden), Some(api)) = (self.original_hidden, self.live()?) {
-            (api.hide_player.write)(hidden)?;
+            (api.hide_player.load)(hidden)?;
         }
         self.original_hidden = None;
         self.controls.invisible = false;
@@ -417,9 +419,9 @@ impl CameraBackend for Backend {
         }
         if let Some(api) = self.live()? {
             if self.original_hidden.is_none() {
-                self.original_hidden = Some((api.hide_player.read)()?);
+                self.original_hidden = Some((api.hide_player.save)()?);
             }
-            if let Err(error) = (api.hide_player.write)(true) {
+            if let Err(error) = (api.hide_player.hide)() {
                 self.restore_flags()?;
                 return Err(error);
             }

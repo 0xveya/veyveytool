@@ -53,24 +53,31 @@ pub struct CameraApi {
     pub pause: Option<Control<bool>>,
     /// The world clock. Without one, lighting is simulated by the overlay.
     pub clock: Option<Clock>,
-    pub hide_player: Control<bool>,
+    pub hide_player: Hide,
 }
 
-fn stealth(
-    hidden: &'static dyn ToggleCommand,
-    silent: &'static dyn ToggleCommand,
-    on: bool,
-) -> Result<()> {
-    hidden.set(on)?;
-    silent.set(on)
+/// Hiding the player model. `save` captures what the game had so `load` can
+/// put back exactly that, never collapsing separate flags into one.
+pub struct Hide {
+    pub save: fn() -> Result<u32>,
+    pub hide: fn() -> Result<()>,
+    pub load: fn(u32) -> Result<()>,
 }
 
+/// Hidden and Silent together, each restored on its own.
 macro_rules! stealth {
     ($player:path) => {{
         use $player as p;
-        Control {
-            read: || Ok(p::Hidden.is()? && p::Silent.is()?),
-            write: |on| stealth(&p::Hidden, &p::Silent, on),
+        Hide {
+            save: || Ok(u32::from(p::Hidden.is()?) | u32::from(p::Silent.is()?) << 1),
+            hide: || {
+                p::Hidden.set(true)?;
+                p::Silent.set(true)
+            },
+            load: |saved| {
+                p::Hidden.set(saved & 1 != 0)?;
+                p::Silent.set(saved & 2 != 0)
+            },
         }
     }};
 }
@@ -106,9 +113,10 @@ static DARK_SOULS_1: CameraApi = CameraApi {
     pause: None,
     clock: None,
     // DSR's Hidden flag only changes enemy perception; fade the model out.
-    hide_player: Control {
-        read: || Ok(ds1::camera::player_opacity()? == 0.),
-        write: |on| ds1::camera::set_player_opacity(if on { 0. } else { 1. }),
+    hide_player: Hide {
+        save: || Ok(ds1::camera::player_opacity()?.to_bits()),
+        hide: || ds1::camera::set_player_opacity(0.),
+        load: |saved| ds1::camera::set_player_opacity(f32::from_bits(saved)),
     },
 };
 
