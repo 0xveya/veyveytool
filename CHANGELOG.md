@@ -7,6 +7,8 @@ since your build.
 ## 0.4.3 — 2026-12-17
 
 ### Fixed
+- Dark Souls III warps and Elden Ring event logging no longer share memory
+  with other practice actions.
 - Reconnecting to a game clears stale camera and character addresses.
 - Elden Ring can find enabled controls again after reconnecting, including
   No Rune Arc Loss and Guaranteed Drop.
