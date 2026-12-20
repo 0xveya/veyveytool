@@ -30,86 +30,86 @@ A GPUI desktop workspace for offline Souls practice. The UI-independent APIs liv
 
 ## Crates
 
-- [veyveytool-core](crates/core/README.md): game actions, catalogs, search, workspace
+- [veyveytool-core](crates/core/): game actions, catalogs, search, workspace
   state, act names, layout presets, camera worker, agent CLI and persisted settings.
-- [veyveytool-games](crates/games/README.md): live game support, one crate per
+- [veyveytool-games](crates/games/): live game support, one crate per
   game (Dark Souls Remastered, Dark Souls II, Dark Souls III, Elden Ring,
   incomplete Bloodborne) behind one facade, plus shared memory access,
   commands and compile-time address tables.
-- [veyveytool-camera](crates/camera/README.md): game-independent free camera,
+- [veyveytool-camera](crates/camera/): game-independent free camera,
   world and player-relative keyframe paths, spline playback and overlay marker
   geometry (right-handed, Y-up, `-Z` forward).
-- [veyveytool-overlay](crates/overlay/README.md): dependency-free draw-list and
+- [veyveytool-overlay](crates/overlay/): dependency-free draw-list and
   input protocol shared between the app and its in-game overlay DLL.
-- [veyveytool-overlay-dll](crates/overlay-dll/README.md): Windows-only DX11/DX12
+- [veyveytool-overlay-dll](crates/overlay-dll/): Windows-only DX11/DX12
   hudhook + Dear ImGui overlay DLL loaded into games to draw primitives and
   sample/block in-game input.
-- [veyveytool-overlay-host](crates/overlay-host/README.md): loads and connects
+- [veyveytool-overlay-host](crates/overlay-host/): loads and connects
   to `veyveytool-overlay-dll` (Linux/Proton and Windows)
   and optionally builds/embeds it (`bundle-dll`).
-- [veyveytool-map-macros](crates/map-macros/README.md): proc-macro compiling
+- [veyveytool-map-macros](crates/map-macros/): proc-macro compiling
   the offline schematic map TSVs (`data/maps/tables/`) into static typed rows.
-- [veyveytool-workspaces](crates/workspaces/README.md): the pane layout tree, user-built
+- [veyveytool-workspaces](crates/workspaces/): the pane layout tree, user-built
   workspaces over any pane type, free-form canvas frames, and compact `vey1:`
   share codes.
-- [veyveytool-hotkeys](crates/hotkeys/README.md): desktop detection and global hotkey
+- [veyveytool-hotkeys](crates/hotkeys/): desktop detection and global hotkey
   registration for niri, Hyprland, KDE Plasma, GNOME and Windows.
-- [veyveytool-formats](crates/formats/README.md): SIMD byte reader, DCX (`zlib-rs` deflate, pure-Rust Oodle Kraken
+- [veyveytool-formats](crates/formats/): SIMD byte reader, DCX (`zlib-rs` deflate, pure-Rust Oodle Kraken
   and Zstandard), zero-copy lazy `BinderView`, BND3/BND4 and split BHF3/BDT binders.
-- [veyveytool-unpacker](crates/unpacker/README.md): a cross-platform Rust port of
+- [veyveytool-unpacker](crates/unpacker/): a cross-platform Rust port of
   [nuxe](https://github.com/0xveya/Nuxe) for BHD5/BDT archives (AVX-512 IFMA and BMI2/ADX Montgomery RSA headers with atomic cache,
   8-way AES-NI payloads, lock-free `pread`, BinderKeys dictionaries, selective unpacking).
-- [veyveytool-luadec](crates/luadec/README.md): a Lua 5.0 decompiler for DS1/DSR, DS3 and
+- [veyveytool-luadec](crates/luadec/): a Lua 5.0 decompiler for DS1/DSR, DS3 and
   Elden Ring AI scripts, with AVX-512/AVX2 SIMD decoding, control-flow graphs and header-only constant scanning.
-- [veyveytool-tae](crates/tae/README.md): TAE animation events (hitboxes, i-frames,
+- [veyveytool-tae](crates/tae/): TAE animation events (hitboxes, i-frames,
   cancel windows) for DS1 through Elden Ring.
-- [veyveytool-inspector](crates/inspector/README.md): installed-game discovery, 3D map
+- [veyveytool-inspector](crates/inspector/): installed-game discovery, 3D map
   scene loading and the boss/enemy catalog (parallel startup, SQLite-cached archive
   indexes, cached common effects, AI scripts, acts, attacks and animations per model).
-- [veyveytool-notes](crates/notes/README.md): strategy notes with `[[attack:3000]]`
+- [veyveytool-notes](crates/notes/): strategy notes with `[[attack:3000]]`
   references, images, videos and shareable bundles.
-- [veyveytool-fight](crates/fight/README.md): act odds by distance, angle and HP, act
+- [veyveytool-fight](crates/fight/): act odds by distance, angle and HP, act
   plans, follow-ups and plain-English flowcharts from decompiled AI.
-- [veyveytool-havok](crates/havok/README.md): Havok skeletons and animations (tagfiles
+- [veyveytool-havok](crates/havok/): Havok skeletons and animations (tagfiles
   with reusable compendiums, packfiles, SIMD spline decompression, root motion).
-- [veyveytool-flver](crates/flver/README.md): FLVER2 models with arena parsing, SIMD vertex/index decoding, skin weights, UVs,
+- [veyveytool-flver](crates/flver/): FLVER2 models with arena parsing, SIMD vertex/index decoding, skin weights, UVs,
   dummy polys and mask groups.
-- [veyveytool-textures](crates/textures/README.md): TPF packs, SIMD DDS (BC1–BC5 direct-to-RGBA8, BC6H/BC7, AVX2 swizzle) decoding
+- [veyveytool-textures](crates/textures/): TPF packs, SIMD DDS (BC1–BC5 direct-to-RGBA8, BC6H/BC7, AVX2 swizzle) decoding
   and zero-alloc Elden Ring MATBIN albedo lookup.
-- [veyveytool-thumbnails](crates/thumbnails/README.md): posed attack stills
+- [veyveytool-thumbnails](crates/thumbnails/): posed attack stills
   rendered off-thread for flowchart and act-list thumbnails, with an LRU and
   an on-disk PNG cache.
-- [veyveytool-viewport](crates/viewport/README.md): the CPU renderer behind the 3D
+- [veyveytool-viewport](crates/viewport/): the CPU renderer behind the 3D
   model pane (skinning, textures, hitboxes, stand-in player, Blender camera).
-- [veyveytool-params](crates/params/README.md): PARAM tables and encrypted regulations (8-way AES-256-CBC + AVX2 XOR, lazy binder extraction)
+- [veyveytool-params](crates/params/): PARAM tables and encrypted regulations (8-way AES-256-CBC + AVX2 XOR, lazy binder extraction)
   with NPC behaviors, attack hitboxes, bullets and display masks.
-- [veyveytool-morpheme](crates/morpheme/README.md): Dark Souls II morpheme rigs and
+- [veyveytool-morpheme](crates/morpheme/): Dark Souls II morpheme rigs and
   SIMD-decoded animation clips, played like Havok animations.
-- [veyveytool-esd](crates/esd/README.md): ezstate (ESD) state machines, Dark Souls II's
+- [veyveytool-esd](crates/esd/): ezstate (ESD) state machines, Dark Souls II's
   enemy AI, as state flowcharts.
-- [veyveytool-labels](crates/labels/README.md): portable names for AI symbols
+- [veyveytool-labels](crates/labels/): portable names for AI symbols
   (renaming in the flowcharts and code views) with token-safe substitution.
-- [veyveytool-names](crates/names/README.md): readable names for character,
+- [veyveytool-names](crates/names/): readable names for character,
   map, object, part and event flag IDs (from Smithbox), stored in the database.
-- [veyveytool-ipc](crates/ipc/README.md): same-user IPC over Unix-domain
+- [veyveytool-ipc](crates/ipc/): same-user IPC over Unix-domain
   sockets and named pipes, with framing, size limits and deadlines.
-- [veyveytool-update](crates/update/README.md): update checks against a git
+- [veyveytool-update](crates/update/): update checks against a git
   remote (private repositories included), Source and Binary update modes,
   self-tests, diagnostics and binary swap with a backup.
-- [veyveytool-gpu](crates/gpu/README.md): GPU mesh and effect passes for the 3D
+- [veyveytool-gpu](crates/gpu/): GPU mesh and effect passes for the 3D
   model view and instanced 3D map renderer (`wgpu`), with CPU fallbacks.
-- [veyveytool-fxr](crates/fxr/README.md): Elden Ring FXR effect files (zero-copy parsing, O(1) schema lookup, SIMD keyframed properties).
-- [veyveytool-sfx](crates/sfx/README.md): plays an effect at any moment as
+- [veyveytool-fxr](crates/fxr/): Elden Ring FXR effect files (zero-copy parsing, O(1) schema lookup, SIMD keyframed properties).
+- [veyveytool-sfx](crates/sfx/): plays an effect at any moment as
   textured particle sprites on scratch arenas.
-- [veyveytool-storage](crates/storage/README.md): user data in `data.sqlite`
+- [veyveytool-storage](crates/storage/): user data in `data.sqlite`
   (bundled SQLite through SQLx): notes, symbol and act names, pins, name
   aliases, camera data, event history, workspaces, layouts and map notes, plus
   `session.sqlite` for window state and compressed LRU caches.
-- [veyveytool-controller](crates/controller/README.md): controller hotkeys
+- [veyveytool-controller](crates/controller/): controller hotkeys
   (chords such as R1+R2 and sequences such as R1 twice) and live gamepad
   polling (`PadReader`) for the camera tool.
-- [veyveytool-arena](crates/arena/README.md) and
-  [veyveytool-arena-macros](crates/arena-macros/README.md): customizable, inline-cursor bump arenas
+- [veyveytool-arena](crates/arena/) and
+  [veyveytool-arena-macros](crates/arena-macros/): customizable, inline-cursor bump arenas
   (`ArenaConfig` presets, mmap/heap backing, zeroed-page fast path, `ArenaVec`/`ArenaString`/`ArenaHashMap`/`ArenaHashSet`,
   panic-safe thread-local pools) and the `#[scratch]` attribute.
 
