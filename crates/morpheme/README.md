@@ -6,7 +6,7 @@ Dark Souls II animations are NaturalMotion morpheme clips (`.nsa`) driven by a n
 
 - Decodes inside a `veyveytool_arena::scratch_parser` arena with hoisted loop-invariant per-channel SoA tables (`bone`, `extent`, `eff_min`, precomputed `mean_q`).
 - Eliminates per-frame `base.clone()`, redundant `sqrt` normalization in tangent-of-quarter-angle (`tqa`) decoding, and the separate Y-up conversion pass.
-- AVX2/SSE2 8-wide / 4-wide SIMD kernels decompress dynamic rotations (`3×u16` → `tqa` → Hamilton product → Y-up) and 11/11/10-bit packed translations directly into the output transform buffer.
+- Dynamic channels are decoded 4, 8 or 16 at a time (SSE2, AVX2, AVX-512).
 
 Examples: `ds2_render`, `ds2_bones`, `ds2_metrics`, `ds2_compare`, `ds2_debug`.
 

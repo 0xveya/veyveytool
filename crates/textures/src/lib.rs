@@ -1,10 +1,9 @@
 //! TPF texture packs (PC) and their DDS textures, decoded to RGBA at a capped
 //! size by picking a small enough mip level. TPF layout follows SoulsFormats
-//! (GPL-3.0); BC1–BC5 use direct-to-RGBA8 SIMD decoders bit-exact with
-//! `texture2ddecoder`, and BC6H/BC7 use `texture2ddecoder` via a scratch arena.
+//! (GPL-3.0); BC1 to BC5 have their own decoders in `bc`,
+//! BC6H and BC7 use `texture2ddecoder`.
 #![allow(clippy::needless_range_loop, clippy::chunks_exact_to_as_chunks)]
-use anyhow::{Context, Result, bail, ensure};
-use veyveytool_arena::scratch_streaming;
+use anyhow::{Context, Result, anyhow, bail, ensure};
 use veyveytool_formats::reader::{Reader, decode_utf16le, utf16le_contains_ascii};
 
 #[derive(Clone, Debug)]
@@ -104,11 +103,8 @@ pub fn tpf_first(data: &[u8]) -> Result<Option<(String, Vec<u8>)>> {
     Ok(None)
 }
 
-mod decode;
-use decode::{
-    decode_bc1_rgba, decode_bc2_rgba, decode_bc3_rgba, decode_bc4_rgba, decode_bc5_rgba,
-    swizzle_bgra_to_rgba, swizzle_u32_bgra_to_rgba,
-};
+#[cfg(target_arch = "x86_64")]
+mod bc;
 
 enum Format {
     Bc(u8),
@@ -180,36 +176,88 @@ pub fn decode_dds(name: &str, dds: &[u8], max: u32) -> Result<Texture> {
         .get(offset..offset + size)
         .context("DDS data truncated")?;
     let (pw, ph) = (w as usize, h as usize);
-    let mut rgba = vec![0u8; pw * ph * 4];
-    match format {
-        Format::Bc(1) => decode_bc1_rgba(src, pw, ph, &mut rgba),
-        Format::Bc(2) => decode_bc2_rgba(src, pw, ph, &mut rgba),
-        Format::Bc(3) => decode_bc3_rgba(src, pw, ph, &mut rgba),
-        Format::Bc(4) => decode_bc4_rgba(src, pw, ph, &mut rgba),
-        Format::Bc(5) => decode_bc5_rgba(src, pw, ph, &mut rgba),
-        Format::Bc(n) => {
-            scratch_streaming(|arena| -> Result<()> {
-                let padded = (w.div_ceil(4) * 4 * h.div_ceil(4) * 4) as usize;
-                let pixels = arena.alloc_slice_zeroed::<u32>(padded);
-                let result = if n == 6 {
-                    texture2ddecoder::decode_bc6_unsigned(src, pw, ph, pixels)
-                } else {
-                    texture2ddecoder::decode_bc7(src, pw, ph, pixels)
-                };
-                result.map_err(|e| anyhow::anyhow!("decode {name}: {e}"))?;
-                swizzle_u32_bgra_to_rgba(&pixels[..pw * ph], &mut rgba);
-                Ok(())
-            })?;
+    let rgba = match format {
+        Format::Bc(n) => decode_blocks(n, src, pw, ph).with_context(|| format!("decode {name}"))?,
+        Format::Rgba8 => src.to_vec(),
+        Format::Bgra8 => {
+            let mut rgba = src.to_vec();
+            swap_red_and_blue(&mut rgba);
+            rgba
         }
-        Format::Rgba8 => rgba.copy_from_slice(&src[..pw * ph * 4]),
-        Format::Bgra8 => swizzle_bgra_to_rgba(&src[..pw * ph * 4], &mut rgba),
-    }
+    };
     Ok(Texture {
         name: name.to_owned(),
         width: w,
         height: h,
         rgba,
     })
+}
+
+/// Decodes a block-compressed level to RGBA.
+fn decode_blocks(bc: u8, src: &[u8], w: usize, h: usize) -> Result<Vec<u8>> {
+    #[cfg(target_arch = "x86_64")]
+    if (1..=5).contains(&bc) && is_x86_feature_detected!("ssse3") {
+        // SAFETY: SSSE3 was just detected.
+        return Ok(unsafe {
+            match bc {
+                1 => bc::decode_bc1(src, w, h),
+                2 => bc::decode_bc2(src, w, h),
+                3 => bc::decode_bc3(src, w, h),
+                4 => bc::decode_bc4(src, w, h),
+                _ => bc::decode_bc5(src, w, h),
+            }
+        });
+    }
+    let mut pixels = vec![0u32; w * h];
+    match bc {
+        1 => texture2ddecoder::decode_bc1a(src, w, h, &mut pixels),
+        2 => texture2ddecoder::decode_bc2(src, w, h, &mut pixels),
+        3 => texture2ddecoder::decode_bc3(src, w, h, &mut pixels),
+        4 => texture2ddecoder::decode_bc4(src, w, h, &mut pixels),
+        5 => texture2ddecoder::decode_bc5(src, w, h, &mut pixels),
+        6 => texture2ddecoder::decode_bc6_unsigned(src, w, h, &mut pixels),
+        _ => texture2ddecoder::decode_bc7(src, w, h, &mut pixels),
+    }
+    .map_err(|e| anyhow!("{e}"))?;
+    let mut rgba = vec![0u8; w * h * 4];
+    for (out, pixel) in rgba.as_chunks_mut::<4>().0.iter_mut().zip(&pixels) {
+        *out = pixel.to_le_bytes();
+    }
+    swap_red_and_blue(&mut rgba);
+    Ok(rgba)
+}
+
+/// Turns BGRA into RGBA and back.
+fn swap_red_and_blue(pixels: &mut [u8]) {
+    /// Compiled once per instruction set; the wider ones take 0.4x the time.
+    #[inline(always)]
+    fn swap(pixels: &mut [u8]) {
+        for pixel in pixels.as_chunks_mut::<4>().0 {
+            let bgra = u32::from_le_bytes(*pixel);
+            let swapped = (bgra & 0xFF00_FF00) | (bgra.rotate_left(16) & 0x00FF_00FF);
+            *pixel = swapped.to_le_bytes();
+        }
+    }
+    #[cfg(target_arch = "x86_64")]
+    {
+        #[target_feature(enable = "avx512bw,avx512vl")]
+        fn swap_avx512(pixels: &mut [u8]) {
+            swap(pixels);
+        }
+        #[target_feature(enable = "avx2")]
+        fn swap_avx2(pixels: &mut [u8]) {
+            swap(pixels);
+        }
+        if is_x86_feature_detected!("avx512bw") && is_x86_feature_detected!("avx512vl") {
+            // SAFETY: both features were just detected.
+            return unsafe { swap_avx512(pixels) };
+        }
+        if is_x86_feature_detected!("avx2") {
+            // SAFETY: AVX2 was just detected.
+            return unsafe { swap_avx2(pixels) };
+        }
+    }
+    swap(pixels);
 }
 
 /// Every sampler of a MATBIN: `(kind, texture path)`.
@@ -368,7 +416,7 @@ mod tests {
             let tex = decode_dds("bc5", &make_dds_fourcc(b"ATI2", w, h, &data16), 1024).unwrap();
             assert_eq!(tex.rgba, ref_swizzle(&ref_px, pw * ph), "BC5 {w}x{h}");
 
-            // BC7 (scratch_streaming + SIMD swizzle)
+            // BC7
             ref_px.fill(0);
             texture2ddecoder::decode_bc7(&data16, pw, ph, &mut ref_px).unwrap();
             let tex = decode_dds("bc7", &make_dds_dx10(98, w, h, &data16), 1024).unwrap();
@@ -377,8 +425,7 @@ mod tests {
     }
 
     #[test]
-    fn rgba8_and_bgra8_simd_swizzle() {
-        // 19x3 = 57 pixels (exercises AVX2 8-px, SSSE3 4-px, and scalar tail).
+    fn bgra8_is_swizzled_to_rgba() {
         let (w, h) = (19u32, 3u32);
         let mut src = Vec::with_capacity((w * h * 4) as usize);
         for i in 0..(w * h) {

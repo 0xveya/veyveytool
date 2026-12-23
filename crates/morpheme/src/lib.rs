@@ -379,67 +379,44 @@ fn apply_dyn_rot_scalar(
 }
 
 #[cfg(target_arch = "x86_64")]
-mod simd_x86;
+mod simd;
 
-#[inline]
-fn apply_dyn_trans(frame_bytes: &[u8], t: &DynTransTables, pose: &mut [Transform], use_avx2: bool) {
-    #[cfg(all(target_arch = "x86_64", target_feature = "avx512f"))]
-    {
-        let _ = use_avx2;
-        if t.bone.len() >= 16 {
-            // SAFETY: AVX-512F enabled at compile time.
-            unsafe { simd_x86::apply_dyn_trans_avx512(frame_bytes, t, pose) };
-            return;
-        }
-        if t.bone.len() >= 8 {
-            // SAFETY: AVX-512F implies AVX2 on x86_64.
-            unsafe { simd_x86::apply_dyn_trans_avx2(frame_bytes, t, pose) };
-            return;
-        }
-        if t.bone.len() >= 4 {
-            unsafe { simd_x86::apply_dyn_trans_sse2(frame_bytes, t, 0, pose) };
-            return;
-        }
-    }
-    #[cfg(all(target_arch = "x86_64", not(target_feature = "avx512f")))]
-    {
-        if t.bone.len() >= 16 && is_x86_feature_detected!("avx512f") {
-            // SAFETY: AVX-512F verified at runtime.
-            unsafe { simd_x86::apply_dyn_trans_avx512(frame_bytes, t, pose) };
-            return;
-        }
-        if use_avx2 && t.bone.len() >= 8 {
-            // SAFETY: AVX2 availability checked by caller; `frame_bytes.len() >= t.bone.len() * 4`.
-            unsafe { simd_x86::apply_dyn_trans_avx2(frame_bytes, t, pose) };
-            return;
-        }
-        if t.bone.len() >= 4 {
-            // SAFETY: SSE2 is baseline on x86_64; `frame_bytes.len() >= t.bone.len() * 4`.
-            unsafe { simd_x86::apply_dyn_trans_sse2(frame_bytes, t, 0, pose) };
-            return;
-        }
-    }
-    let _ = use_avx2;
-    apply_dyn_trans_scalar(frame_bytes, t, 0, pose);
-}
-
-#[inline]
-fn apply_dyn_rot(frame_bytes: &[u8], r: &DynRotTables, pose: &mut [Transform], use_avx2: bool) {
+/// `frame_bytes` must hold a sample for every channel of `t`.
+fn apply_dyn_trans(frame_bytes: &[u8], t: &DynTransTables, pose: &mut [Transform]) {
+    let mut done = 0;
     #[cfg(target_arch = "x86_64")]
     {
-        if use_avx2 && r.bone.len() >= 8 {
-            // SAFETY: AVX2 availability checked by caller; `frame_bytes.len() >= r.bone.len() * 6`.
-            unsafe { simd_x86::apply_dyn_rot_avx2(frame_bytes, r, pose) };
-            return;
+        if is_x86_feature_detected!("avx512f") {
+            // SAFETY: AVX-512F was just detected.
+            done = unsafe { simd::avx512::translations(frame_bytes, t, done, pose) };
         }
-        if r.bone.len() >= 4 {
-            // SAFETY: SSE2 is baseline on x86_64; `frame_bytes.len() >= r.bone.len() * 6`.
-            unsafe { simd_x86::apply_dyn_rot_sse2(frame_bytes, r, 0, pose) };
-            return;
+        if is_x86_feature_detected!("avx2") {
+            // SAFETY: AVX2 was just detected.
+            done = unsafe { simd::avx2::translations(frame_bytes, t, done, pose) };
         }
+        // SAFETY: every x86-64 CPU has SSE2.
+        done = unsafe { simd::sse2::translations(frame_bytes, t, done, pose) };
     }
-    let _ = use_avx2;
-    apply_dyn_rot_scalar(frame_bytes, r, 0, pose);
+    apply_dyn_trans_scalar(frame_bytes, t, done, pose);
+}
+
+/// `frame_bytes` must hold a sample for every channel of `r`.
+fn apply_dyn_rot(frame_bytes: &[u8], r: &DynRotTables, pose: &mut [Transform]) {
+    let mut done = 0;
+    #[cfg(target_arch = "x86_64")]
+    {
+        if is_x86_feature_detected!("avx512f") {
+            // SAFETY: AVX-512F was just detected.
+            done = unsafe { simd::avx512::rotations(frame_bytes, r, done, pose) };
+        }
+        if is_x86_feature_detected!("avx2") {
+            // SAFETY: AVX2 was just detected.
+            done = unsafe { simd::avx2::rotations(frame_bytes, r, done, pose) };
+        }
+        // SAFETY: every x86-64 CPU has SSE2.
+        done = unsafe { simd::sse2::rotations(frame_bytes, r, done, pose) };
+    }
+    apply_dyn_rot_scalar(frame_bytes, r, done, pose);
 }
 
 /// Decode an `.nsa` clip against a network's rig into per-frame local
@@ -617,11 +594,6 @@ pub fn animation(data: &[u8], net: &Network) -> Result<Animation> {
                     mq_w: dr_mq_w,
                 };
 
-                #[cfg(target_arch = "x86_64")]
-                let use_avx2 = is_x86_feature_detected!("avx2");
-                #[cfg(not(target_arch = "x86_64"))]
-                let use_avx2 = false;
-
                 let r_row_stride = (rn * 6).next_multiple_of(4);
                 let mut out = vec![Transform::IDENTITY; samples * n];
                 for f in 0..samples {
@@ -630,7 +602,7 @@ pub fn animation(data: &[u8], net: &Network) -> Result<Animation> {
                     if dt_len > 0 {
                         let row_start = t_frames + f * tn * 4;
                         if let Some(slice) = data.get(row_start..row_start + dt_len * 4) {
-                            apply_dyn_trans(slice, &dt_tables, pose, use_avx2);
+                            apply_dyn_trans(slice, &dt_tables, pose);
                         } else {
                             for i in 0..dt_len {
                                 let b = dt_tables.bone[i];
@@ -650,7 +622,7 @@ pub fn animation(data: &[u8], net: &Network) -> Result<Animation> {
                     if dr_len > 0 {
                         let row_start = r_frames + f * r_row_stride;
                         if let Some(slice) = data.get(row_start..row_start + dr_len * 6) {
-                            apply_dyn_rot(slice, &dr_tables, pose, use_avx2);
+                            apply_dyn_rot(slice, &dr_tables, pose);
                         } else {
                             for i in 0..dr_len {
                                 let b = dr_tables.bone[i];

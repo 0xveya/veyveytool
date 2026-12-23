@@ -8896,7 +8896,6 @@ version = "0.1.0"
 dependencies = [
  "anyhow",
  "texture2ddecoder",
- "veyveytool-arena",
  "veyveytool-formats",
 ]
 

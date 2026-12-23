@@ -108,30 +108,48 @@ fn simd_dynamic_trans_and_rot_match_scalar() {
         r_bytes.extend_from_slice(&uz.to_le_bytes());
     }
 
-    let mut pose_scalar = vec![Transform::IDENTITY; count];
-    let mut pose_simd = vec![Transform::IDENTITY; count];
-    apply_dyn_trans_scalar(&t_bytes, &dt, 0, &mut pose_scalar);
-    apply_dyn_rot_scalar(&r_bytes, &dr, 0, &mut pose_scalar);
+    let mut plain = vec![Transform::IDENTITY; count];
+    apply_dyn_trans_scalar(&t_bytes, &dt, 0, &mut plain);
+    apply_dyn_rot_scalar(&r_bytes, &dr, 0, &mut plain);
+    let check = |kernels: &str, pose: &[Transform]| {
+        for (i, (pose, plain)) in pose.iter().zip(&plain).enumerate() {
+            let moved = (pose.translation - plain.translation).length();
+            assert!(moved < 1e-6, "{kernels}: translation {i}");
+            let turned = Vec4::from(pose.rotation) - Vec4::from(plain.rotation);
+            assert!(turned.abs().max_element() < 1e-6, "{kernels}: rotation {i}");
+        }
+    };
 
+    let mut pose = vec![Transform::IDENTITY; count];
+    apply_dyn_trans(&t_bytes, &dt, &mut pose);
+    apply_dyn_rot(&r_bytes, &dr, &mut pose);
+    check("all", &pose);
+
+    // Each width on its own; the ones the CPU lacks are skipped.
     #[cfg(target_arch = "x86_64")]
-    let use_avx2 = is_x86_feature_detected!("avx2");
-    #[cfg(not(target_arch = "x86_64"))]
-    let use_avx2 = false;
-    apply_dyn_trans(&t_bytes, &dt, &mut pose_simd, use_avx2);
-    apply_dyn_rot(&r_bytes, &dr, &mut pose_simd, use_avx2);
-
-    for i in 0..count {
-        assert!(
-            (pose_scalar[i].translation - pose_simd[i].translation).length() < 1e-6,
-            "trans mismatch at {i}"
-        );
-        assert!(
-            (Vec4::from(pose_scalar[i].rotation) - Vec4::from(pose_simd[i].rotation))
-                .abs()
-                .max_element()
-                < 1e-6,
-            "rot mismatch at {i}"
-        );
+    macro_rules! check_kernels {
+        ($kernels:ident, $feature:tt) => {
+            if is_x86_feature_detected!($feature) {
+                let mut pose = vec![Transform::IDENTITY; count];
+                // SAFETY: the feature was just detected.
+                let (t, r) = unsafe {
+                    (
+                        simd::$kernels::translations(&t_bytes, &dt, 0, &mut pose),
+                        simd::$kernels::rotations(&r_bytes, &dr, 0, &mut pose),
+                    )
+                };
+                assert!(t == r && t >= 16, "{t} translations, {r} rotations");
+                apply_dyn_trans_scalar(&t_bytes, &dt, t, &mut pose);
+                apply_dyn_rot_scalar(&r_bytes, &dr, r, &mut pose);
+                check($feature, &pose);
+            }
+        };
+    }
+    #[cfg(target_arch = "x86_64")]
+    {
+        check_kernels!(sse2, "sse2");
+        check_kernels!(avx2, "avx2");
+        check_kernels!(avx512, "avx512f");
     }
 }
 

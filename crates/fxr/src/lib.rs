@@ -344,41 +344,29 @@ pub fn unit(a: u32, b: u32, c: u32, d: u32) -> f32 {
 
 #[cfg(target_arch = "x86_64")]
 #[target_feature(enable = "sse4.1")]
-#[inline]
-unsafe fn unit4_sse41(a: u32, b: u32, salt: [i32; 4]) -> Vec4 {
+fn unit4_sse41(a: u32, b: u32, salt: [i32; 4]) -> Vec4 {
     use std::arch::x86_64::*;
     let ab = a.wrapping_mul(0x9E37_79B9) ^ b.wrapping_mul(0x85EB_CA6B);
-    let base = _mm_set1_epi32(ab as i32);
-    let c_mul = _mm_setr_epi32(
-        0,
-        0xC2B2_AE35u32 as i32,
-        (2u32.wrapping_mul(0xC2B2_AE35)) as i32,
-        (3u32.wrapping_mul(0xC2B2_AE35)) as i32,
-    );
-    let d_vec = unsafe { _mm_loadu_si128(salt.as_ptr() as *const __m128i) };
-    let d_mul = _mm_mullo_epi32(d_vec, _mm_set1_epi32(0x27D4_EB2Fu32 as i32));
-    let mut h = _mm_xor_si128(_mm_xor_si128(base, c_mul), d_mul);
+    let c = [0u32, 1, 2, 3].map(|c| c.wrapping_mul(0xC2B2_AE35) as i32);
+    let c = _mm_setr_epi32(c[0], c[1], c[2], c[3]);
+    let salt = _mm_setr_epi32(salt[0], salt[1], salt[2], salt[3]);
+    let d = _mm_mullo_epi32(salt, _mm_set1_epi32(0x27D4_EB2Fu32 as i32));
+    let mut h = _mm_xor_si128(_mm_xor_si128(_mm_set1_epi32(ab as i32), c), d);
     h = _mm_xor_si128(h, _mm_srli_epi32::<15>(h));
     h = _mm_mullo_epi32(h, _mm_set1_epi32(0x2C1B_3C6Du32 as i32));
     h = _mm_xor_si128(h, _mm_srli_epi32::<12>(h));
     h = _mm_mullo_epi32(h, _mm_set1_epi32(0x297A_2D39u32 as i32));
     h = _mm_xor_si128(h, _mm_srli_epi32::<15>(h));
-    // `h >> 8` is in `0..2^24` (non-negative i32), and `1 / 2^24` is an exact power of 2.
-    let f = _mm_mul_ps(
-        _mm_cvtepi32_ps(_mm_srli_epi32::<8>(h)),
-        _mm_set1_ps(1.0 / (1u32 << 24) as f32),
-    );
-    let mut out = [0.0f32; 4];
-    unsafe { _mm_storeu_ps(out.as_mut_ptr(), f) };
-    Vec4::from_array(out)
+    let scale = _mm_set1_ps(1.0 / (1u32 << 24) as f32);
+    Vec4::from(_mm_mul_ps(_mm_cvtepi32_ps(_mm_srli_epi32::<8>(h)), scale))
 }
 
-/// Computes `[unit(a, b, 0, salt[0]), ..., unit(a, b, 3, salt[3])]` in parallel.
+/// Computes `[unit(a, b, 0, salt[0]), ..., unit(a, b, 3, salt[3])]`.
 #[inline]
 fn unit4(a: u32, b: u32, salt: [i32; 4]) -> Vec4 {
     #[cfg(target_arch = "x86_64")]
     if is_x86_feature_detected!("sse4.1") {
-        // SAFETY: SSE4.1 verified at runtime.
+        // SAFETY: SSE4.1 was just detected.
         return unsafe { unit4_sse41(a, b, salt) };
     }
     Vec4::new(

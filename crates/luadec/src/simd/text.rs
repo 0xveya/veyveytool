@@ -3,41 +3,23 @@ use super::*;
 /// Fast check whether `bytes` contains `b'('` or `b'{'`.
 #[inline]
 pub fn contains_paren_or_brace(bytes: &[u8]) -> bool {
-    if bytes.is_empty() {
-        return false;
-    }
-
-    #[cfg(all(
-        target_arch = "x86_64",
-        target_feature = "avx512bw",
-        target_feature = "avx512vl"
-    ))]
-    {
-        // SAFETY: compile-time avx512bw+vl enabled.
-        return unsafe { contains_paren_or_brace_avx512(bytes) };
-    }
-
-    #[cfg(all(
-        target_arch = "x86_64",
-        not(all(target_feature = "avx512bw", target_feature = "avx512vl"))
-    ))]
+    #[cfg(target_arch = "x86_64")]
     {
         if is_x86_feature_detected!("avx512bw") && is_x86_feature_detected!("avx512vl") {
-            // SAFETY: runtime avx512bw+vl detected.
+            // SAFETY: both features were just detected.
             return unsafe { contains_paren_or_brace_avx512(bytes) };
         }
         if bytes.len() >= 32 && is_x86_feature_detected!("avx2") {
-            // SAFETY: runtime avx2 detected.
+            // SAFETY: AVX2 was just detected.
             return unsafe { contains_paren_or_brace_avx2(bytes) };
         }
     }
-
     bytes.iter().any(|&b| b == b'(' || b == b'{')
 }
 
 #[cfg(target_arch = "x86_64")]
 #[target_feature(enable = "avx512bw,avx512vl")]
-unsafe fn contains_paren_or_brace_avx512(bytes: &[u8]) -> bool {
+fn contains_paren_or_brace_avx512(bytes: &[u8]) -> bool {
     use std::arch::x86_64::*;
 
     let paren = _mm512_set1_epi8(b'(' as i8);
@@ -69,7 +51,7 @@ unsafe fn contains_paren_or_brace_avx512(bytes: &[u8]) -> bool {
 
 #[cfg(target_arch = "x86_64")]
 #[target_feature(enable = "avx2")]
-unsafe fn contains_paren_or_brace_avx2(bytes: &[u8]) -> bool {
+fn contains_paren_or_brace_avx2(bytes: &[u8]) -> bool {
     use std::arch::x86_64::*;
 
     let paren = _mm256_set1_epi8(b'(' as i8);
@@ -93,34 +75,13 @@ unsafe fn contains_paren_or_brace_avx2(bytes: &[u8]) -> bool {
 /// Fast check whether every byte in `bytes` is `[A-Za-z0-9_]`.
 #[inline]
 pub fn all_ident_tail(bytes: &[u8]) -> bool {
-    if bytes.is_empty() {
-        return true;
-    }
-
-    #[cfg(all(
-        target_arch = "x86_64",
-        target_feature = "avx512bw",
-        target_feature = "avx512vl"
-    ))]
+    #[cfg(target_arch = "x86_64")]
     {
-        // SAFETY: compile-time avx512bw+vl enabled.
-        return unsafe { all_ident_tail_avx512(bytes) };
-    }
-
-    #[cfg(all(
-        target_arch = "x86_64",
-        not(all(target_feature = "avx512bw", target_feature = "avx512vl"))
-    ))]
-    {
-        if bytes.len() >= 8
-            && is_x86_feature_detected!("avx512bw")
-            && is_x86_feature_detected!("avx512vl")
-        {
-            // SAFETY: runtime avx512bw+vl detected.
+        if is_x86_feature_detected!("avx512bw") && is_x86_feature_detected!("avx512vl") {
+            // SAFETY: both features were just detected.
             return unsafe { all_ident_tail_avx512(bytes) };
         }
     }
-
     bytes
         .iter()
         .all(|&c| c.is_ascii_alphanumeric() || c == b'_')
@@ -128,7 +89,7 @@ pub fn all_ident_tail(bytes: &[u8]) -> bool {
 
 #[cfg(target_arch = "x86_64")]
 #[target_feature(enable = "avx512bw,avx512vl")]
-unsafe fn all_ident_tail_avx512(bytes: &[u8]) -> bool {
+fn all_ident_tail_avx512(bytes: &[u8]) -> bool {
     use std::arch::x86_64::*;
 
     let v_20 = _mm512_set1_epi8(0x20);
@@ -172,34 +133,17 @@ unsafe fn all_ident_tail_avx512(bytes: &[u8]) -> bool {
 /// Index of the bracket closing `bytes[0]`, ignoring quoted strings.
 #[inline]
 pub fn find_matching_bracket(bytes: &[u8]) -> Option<usize> {
-    #[cfg(all(
-        target_arch = "x86_64",
-        target_feature = "avx512bw",
-        target_feature = "avx512vl"
-    ))]
+    #[cfg(target_arch = "x86_64")]
     {
-        // SAFETY: compile-time avx512bw+vl enabled.
-        return unsafe { find_matching_bracket_avx512(bytes) };
-    }
-
-    #[cfg(all(
-        target_arch = "x86_64",
-        not(all(target_feature = "avx512bw", target_feature = "avx512vl"))
-    ))]
-    {
-        if bytes.len() >= 16
-            && is_x86_feature_detected!("avx512bw")
-            && is_x86_feature_detected!("avx512vl")
-        {
-            // SAFETY: runtime avx512bw+vl detected.
+        if is_x86_feature_detected!("avx512bw") && is_x86_feature_detected!("avx512vl") {
+            // SAFETY: both features were just detected.
             return unsafe { find_matching_bracket_avx512(bytes) };
         }
         if bytes.len() >= 32 && is_x86_feature_detected!("avx2") {
-            // SAFETY: runtime avx2 detected.
+            // SAFETY: AVX2 was just detected.
             return unsafe { find_matching_bracket_avx2(bytes) };
         }
     }
-
     find_matching_bracket_scalar(bytes, 0, 0, false)
 }
 
@@ -228,7 +172,7 @@ fn find_matching_bracket_scalar(
 
 #[cfg(target_arch = "x86_64")]
 #[target_feature(enable = "avx512bw,avx512vl")]
-unsafe fn find_matching_bracket_avx512(bytes: &[u8]) -> Option<usize> {
+fn find_matching_bracket_avx512(bytes: &[u8]) -> Option<usize> {
     use std::arch::x86_64::*;
 
     let v_quote = _mm512_set1_epi8(b'"' as i8);
@@ -290,7 +234,7 @@ unsafe fn find_matching_bracket_avx512(bytes: &[u8]) -> Option<usize> {
 
 #[cfg(target_arch = "x86_64")]
 #[target_feature(enable = "avx2")]
-unsafe fn find_matching_bracket_avx2(bytes: &[u8]) -> Option<usize> {
+fn find_matching_bracket_avx2(bytes: &[u8]) -> Option<usize> {
     use std::arch::x86_64::*;
 
     let v_quote = _mm256_set1_epi8(b'"' as i8);
@@ -347,37 +291,17 @@ unsafe fn find_matching_bracket_avx2(bytes: &[u8]) -> Option<usize> {
 /// nested brackets or double-quoted strings.
 #[inline]
 pub fn split_args_into<'a>(s: &'a str, out: &mut ArenaVec<'_, &'a str>) {
-    #[cfg(all(
-        target_arch = "x86_64",
-        target_feature = "avx512bw",
-        target_feature = "avx512vl"
-    ))]
+    #[cfg(target_arch = "x86_64")]
     {
-        // SAFETY: compile-time avx512bw+vl enabled.
-        unsafe { split_args_avx512(s, out) };
-        return;
-    }
-
-    #[cfg(all(
-        target_arch = "x86_64",
-        not(all(target_feature = "avx512bw", target_feature = "avx512vl"))
-    ))]
-    {
-        if s.len() >= 16
-            && is_x86_feature_detected!("avx512bw")
-            && is_x86_feature_detected!("avx512vl")
-        {
-            // SAFETY: runtime avx512bw+vl detected.
-            unsafe { split_args_avx512(s, out) };
-            return;
+        if is_x86_feature_detected!("avx512bw") && is_x86_feature_detected!("avx512vl") {
+            // SAFETY: both features were just detected.
+            return unsafe { split_args_avx512(s, out) };
         }
         if s.len() >= 32 && is_x86_feature_detected!("avx2") {
-            // SAFETY: runtime avx2 detected.
-            unsafe { split_args_avx2(s, out) };
-            return;
+            // SAFETY: AVX2 was just detected.
+            return unsafe { split_args_avx2(s, out) };
         }
     }
-
     split_args_scalar(s, 0, 0, 0, false, out);
 }
 
@@ -410,7 +334,7 @@ fn split_args_scalar<'a>(
 
 #[cfg(target_arch = "x86_64")]
 #[target_feature(enable = "avx512bw,avx512vl")]
-unsafe fn split_args_avx512<'a>(s: &'a str, out: &mut ArenaVec<'_, &'a str>) {
+fn split_args_avx512<'a>(s: &'a str, out: &mut ArenaVec<'_, &'a str>) {
     use std::arch::x86_64::*;
 
     let v_quote = _mm512_set1_epi8(b'"' as i8);
@@ -480,7 +404,7 @@ unsafe fn split_args_avx512<'a>(s: &'a str, out: &mut ArenaVec<'_, &'a str>) {
 
 #[cfg(target_arch = "x86_64")]
 #[target_feature(enable = "avx2")]
-unsafe fn split_args_avx2<'a>(s: &'a str, out: &mut ArenaVec<'_, &'a str>) {
+fn split_args_avx2<'a>(s: &'a str, out: &mut ArenaVec<'_, &'a str>) {
     use std::arch::x86_64::*;
 
     let v_quote = _mm256_set1_epi8(b'"' as i8);
@@ -538,41 +462,20 @@ unsafe fn split_args_avx2<'a>(s: &'a str, out: &mut ArenaVec<'_, &'a str>) {
     split_args_scalar(s, i, start, depth, quoted, out);
 }
 
-/// Collect indices where `flags[i] != 0` into `out` using AVX-512BW 64-byte
-/// masked bitmask extraction (falling back to AVX2 32-byte or scalar).
+/// Collects the indices of the nonzero `flags`.
 #[inline]
 pub fn collect_nonzero_indices(flags: &[u8], out: &mut ArenaVec<'_, usize>) {
-    #[cfg(all(
-        target_arch = "x86_64",
-        target_feature = "avx512bw",
-        target_feature = "avx512vl"
-    ))]
+    #[cfg(target_arch = "x86_64")]
     {
-        // SAFETY: compile-time avx512bw+vl enabled.
-        unsafe { collect_nonzero_avx512(flags, out) };
-        return;
-    }
-
-    #[cfg(all(
-        target_arch = "x86_64",
-        not(all(target_feature = "avx512bw", target_feature = "avx512vl"))
-    ))]
-    {
-        if flags.len() >= 16
-            && is_x86_feature_detected!("avx512bw")
-            && is_x86_feature_detected!("avx512vl")
-        {
-            // SAFETY: runtime avx512bw+vl detected.
-            unsafe { collect_nonzero_avx512(flags, out) };
-            return;
+        if is_x86_feature_detected!("avx512bw") && is_x86_feature_detected!("avx512vl") {
+            // SAFETY: both features were just detected.
+            return unsafe { collect_nonzero_avx512(flags, out) };
         }
         if flags.len() >= 32 && is_x86_feature_detected!("avx2") {
-            // SAFETY: runtime avx2 detected.
-            unsafe { collect_nonzero_avx2(flags, out) };
-            return;
+            // SAFETY: AVX2 was just detected.
+            return unsafe { collect_nonzero_avx2(flags, out) };
         }
     }
-
     for (i, &f) in flags.iter().enumerate() {
         if f != 0 {
             out.push(i);
@@ -582,7 +485,7 @@ pub fn collect_nonzero_indices(flags: &[u8], out: &mut ArenaVec<'_, usize>) {
 
 #[cfg(target_arch = "x86_64")]
 #[target_feature(enable = "avx512bw,avx512vl")]
-unsafe fn collect_nonzero_avx512(flags: &[u8], out: &mut ArenaVec<'_, usize>) {
+fn collect_nonzero_avx512(flags: &[u8], out: &mut ArenaVec<'_, usize>) {
     use std::arch::x86_64::*;
 
     let len = flags.len();
@@ -611,7 +514,7 @@ unsafe fn collect_nonzero_avx512(flags: &[u8], out: &mut ArenaVec<'_, usize>) {
 
 #[cfg(target_arch = "x86_64")]
 #[target_feature(enable = "avx2")]
-unsafe fn collect_nonzero_avx2(flags: &[u8], out: &mut ArenaVec<'_, usize>) {
+fn collect_nonzero_avx2(flags: &[u8], out: &mut ArenaVec<'_, usize>) {
     use std::arch::x86_64::*;
 
     let zero = _mm256_setzero_si256();

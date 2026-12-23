@@ -2,7 +2,8 @@
 
 Shared binary container readers for FromSoftware games:
 
-- `reader`: `#[inline]` bounds-checked little/big-endian `Reader<'a>` with `#[cold]` error paths, `table` pre-validation, SIMD `memchr` Shift-JIS/ASCII NUL scanning (with zero-copy ASCII fast paths), and AVX2/SSE2 UTF-16LE NUL scanning + ASCII narrowing directly into `String` (zero temporary `Vec<u16>`).
+- `reader`: bounds-checked little- and big-endian `Reader`, with Shift-JIS and
+  UTF-16 strings.
 - `dcx`: DCX/DCP decompression — `DFLT` (SIMD `zlib-rs` via `flate2` with reusable thread-local `Decompress`), `KRAK` (pure-Rust Oodle Kraken via reusable `oozextract::Extractor`, feature `oodle`), and `ZSTD` (current Elden Ring `regulation.bin` via `ruzstd`, feature `zstd`). Provides `decompress`, zero-copy `decompress_cow`, `decompress_into`, and arena-backed `decompress_in` (`MaybeArena<'a>`). Outputs are capped at 2 GiB with ratio-bounded reservations and Zstd window checks.
 - `bnd`: BND3/BND4 and split BHF3/BHF4+BDT binders. Provides both eager `read`/`read_split` and zero-copy lazy `BinderView<'a>` / `with_entries` / `with_split_entries` (parses headers into a streaming scratch arena and filters raw names without copying or decompressing unwanted entries).
 

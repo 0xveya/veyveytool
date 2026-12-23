@@ -60,7 +60,7 @@ A GPUI desktop workspace for offline Souls practice. The UI-independent APIs liv
   LiveSplit and HitCounterManager.
 - [veyveytool-fuzzy](crates/fuzzy/): fuzzy search for the pickers, the same as
   bawa's.
-- [veyveytool-formats](crates/formats/): SIMD byte reader, DCX (`zlib-rs` deflate, pure-Rust Oodle Kraken
+- [veyveytool-formats](crates/formats/): byte reader, DCX (`zlib-rs` deflate, pure-Rust Oodle Kraken
   and Zstandard), zero-copy lazy `BinderView`, BND3/BND4 and split BHF3/BDT binders.
 - [veyveytool-unpacker](crates/unpacker/): a cross-platform Rust port of
   [nuxe](https://github.com/0xveya/Nuxe) for BHD5/BDT archives (AVX-512 IFMA and BMI2/ADX Montgomery RSA headers with atomic cache,
@@ -77,17 +77,17 @@ A GPUI desktop workspace for offline Souls practice. The UI-independent APIs liv
 - [veyveytool-fight](crates/fight/): act odds by distance, angle and HP, act
   plans, follow-ups and plain-English flowcharts from decompiled AI.
 - [veyveytool-havok](crates/havok/): Havok skeletons and animations (tagfiles
-  with reusable compendiums, packfiles, SIMD spline decompression, root motion).
-- [veyveytool-flver](crates/flver/): FLVER2 models with arena parsing, SIMD vertex/index decoding, skin weights, UVs,
-  dummy polys and mask groups.
-- [veyveytool-textures](crates/textures/): TPF packs, SIMD DDS (BC1–BC5 direct-to-RGBA8, BC6H/BC7, AVX2 swizzle) decoding
-  and zero-alloc Elden Ring MATBIN albedo lookup.
+  with reusable compendiums, packfiles, spline decompression, root motion).
+- [veyveytool-flver](crates/flver/): FLVER2 models with skin weights, UVs, dummy polys
+  and mask groups.
+- [veyveytool-textures](crates/textures/): TPF packs, DDS decoding and
+  Elden Ring MATBIN albedo lookup.
 - [veyveytool-thumbnails](crates/thumbnails/): posed attack stills
   rendered off-thread for flowchart and act-list thumbnails, with an LRU and
   an on-disk PNG cache.
 - [veyveytool-viewport](crates/viewport/): the CPU renderer behind the 3D
   model pane (skinning, textures, hitboxes, stand-in player, Blender camera).
-- [veyveytool-params](crates/params/): PARAM tables and encrypted regulations (8-way AES-256-CBC + AVX2 XOR, lazy binder extraction)
+- [veyveytool-params](crates/params/): PARAM tables and encrypted regulations
   with NPC behaviors, attack hitboxes, bullets and display masks.
 - [veyveytool-morpheme](crates/morpheme/): Dark Souls II morpheme rigs and
   SIMD-decoded animation clips, played like Havok animations.

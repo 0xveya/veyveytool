@@ -82,7 +82,6 @@ fn hash_bytes(bytes: &[u8]) -> u64 {
 }
 
 fn main() -> anyhow::Result<()> {
-    println!("SIMD: {}", veyveytool_formats::simd::feature_summary());
     let filter = std::env::var("BENCH").unwrap_or_default().to_lowercase();
     let installed = Title::installed();
     println!("Installed games: {}", installed.len());

@@ -9,7 +9,6 @@ description = "FromSoftware TPF texture packs and their DDS textures decoded to 
 [dependencies]
 anyhow = "1"
 texture2ddecoder = "0.1"
-veyveytool-arena = { path = "../arena" }
 veyveytool-formats = { path = "../formats", default-features = false }
 
 [dev-dependencies]

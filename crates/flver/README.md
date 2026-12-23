@@ -2,11 +2,12 @@
 
 FLVER2 3D models (DS1, DS2, DS3, Sekiro, Elden Ring): bone hierarchies and bind poses (any parent order), dummy polys, and meshes with positions, global bone indices and weights, first UV set, material names (`#NN#` mask groups), material definitions, and texture paths.
 
-## Performance & safety
+`Flver::parse` reads everything. `parse_geometry_only` keeps positions and
+triangles, for maps drawn from collision or low-detail models.
 
-- **Arena-backed parsing:** `Flver::parse` runs inside a `veyveytool_arena::scratch_parser` arena holding all temporary header tables, flattened vertex layouts, bone maps, and interned string spans (`ArenaHashMap`), with single-pass SIMD UTF-16LE / `memchr` Shift-JIS scanning.
-- **SIMD vertex & index decoding:** L1-blocked, bounds-check-free vertex attribute loops with SSE4.1 weight (`i8`/`u8`/`i16`), bone-index (`u8 -> u16`), and UV (`i16`) unpacking, plus AVX2 16-bit index widening and triangle-strip restart (`0xFFFF`) streaming directly into pre-sized triangle lists.
-- **Hardened against malformed input:** every table, vertex buffer, and index span is bounds-checked and capped by a single decode budget so shared references cannot amplify work.
+Every table, vertex buffer and index span is checked against the file's size,
+and one decode budget covers the whole file, so references to shared buffers
+can't multiply the work a malformed file asks for.
 
 ## Credits
 

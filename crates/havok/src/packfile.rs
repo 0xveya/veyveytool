@@ -84,17 +84,6 @@ fn parse_sections<'a>(file: &'a [u8]) -> Result<ParsedSections<'a>> {
 
 #[inline]
 fn scan_local_fixups(bytes: &[u8], mut insert: impl FnMut(u32, u32)) {
-    #[cfg(target_arch = "x86_64")]
-    if bytes.len() >= 32 && is_x86_feature_detected!("avx2") {
-        // SAFETY: AVX2 availability verified at runtime.
-        unsafe { scan_local_fixups_avx2(bytes, insert) };
-        return;
-    }
-    scan_local_fixups_scalar(bytes, &mut insert);
-}
-
-#[inline]
-fn scan_local_fixups_scalar(bytes: &[u8], insert: &mut impl FnMut(u32, u32)) {
     for chunk in bytes.as_chunks::<8>().0 {
         let src = u32::from_le_bytes([chunk[0], chunk[1], chunk[2], chunk[3]]);
         if src != u32::MAX {
@@ -104,60 +93,8 @@ fn scan_local_fixups_scalar(bytes: &[u8], insert: &mut impl FnMut(u32, u32)) {
     }
 }
 
-#[cfg(target_arch = "x86_64")]
-#[target_feature(enable = "avx2")]
-unsafe fn scan_local_fixups_avx2(bytes: &[u8], mut insert: impl FnMut(u32, u32)) {
-    use std::arch::x86_64::*;
-    let all_ones = _mm256_set1_epi32(-1);
-    let ptr = bytes.as_ptr();
-    let len = bytes.len();
-    let mut p = 0usize;
-    while p + 32 <= len {
-        let v = unsafe { _mm256_loadu_si256(ptr.add(p) as *const __m256i) };
-        let eq = _mm256_cmpeq_epi32(v, all_ones);
-        let mask = _mm256_movemask_epi8(eq) as u32;
-        if mask != u32::MAX {
-            let src_mask = mask & 0x0F0F_0F0F;
-            if src_mask == 0 {
-                // All 4 entries are non-padding.
-                for k in 0..4 {
-                    let off = p + k * 8;
-                    let src = u32::from_le_bytes([
-                        bytes[off],
-                        bytes[off + 1],
-                        bytes[off + 2],
-                        bytes[off + 3],
-                    ]);
-                    let dst = u32::from_le_bytes([
-                        bytes[off + 4],
-                        bytes[off + 5],
-                        bytes[off + 6],
-                        bytes[off + 7],
-                    ]);
-                    insert(src, dst);
-                }
-            } else {
-                scan_local_fixups_scalar(&bytes[p..p + 32], &mut insert);
-            }
-        }
-        p += 32;
-    }
-    scan_local_fixups_scalar(&bytes[p..], &mut insert);
-}
-
 #[inline]
 fn scan_global_fixups(bytes: &[u8], mut insert: impl FnMut(u32, u32)) {
-    #[cfg(target_arch = "x86_64")]
-    if bytes.len() >= 36 && is_x86_feature_detected!("avx2") {
-        // SAFETY: AVX2 availability verified at runtime.
-        unsafe { scan_global_fixups_avx2(bytes, insert) };
-        return;
-    }
-    scan_global_fixups_scalar(bytes, &mut insert);
-}
-
-#[inline]
-fn scan_global_fixups_scalar(bytes: &[u8], insert: &mut impl FnMut(u32, u32)) {
     for chunk in bytes.as_chunks::<12>().0 {
         let src = u32::from_le_bytes([chunk[0], chunk[1], chunk[2], chunk[3]]);
         if src != u32::MAX {
@@ -168,28 +105,6 @@ fn scan_global_fixups_scalar(bytes: &[u8], insert: &mut impl FnMut(u32, u32)) {
             }
         }
     }
-}
-
-#[cfg(target_arch = "x86_64")]
-#[target_feature(enable = "avx2")]
-unsafe fn scan_global_fixups_avx2(bytes: &[u8], mut insert: impl FnMut(u32, u32)) {
-    use std::arch::x86_64::*;
-    let all_ones = _mm256_set1_epi32(-1);
-    let ptr = bytes.as_ptr();
-    let len = bytes.len();
-    let mut p = 0usize;
-    while p + 36 <= len {
-        // Two overlapping 32-byte loads cover all 36 bytes (3 global fixups).
-        let v0 = unsafe { _mm256_loadu_si256(ptr.add(p) as *const __m256i) };
-        let v1 = unsafe { _mm256_loadu_si256(ptr.add(p + 4) as *const __m256i) };
-        let both = _mm256_and_si256(v0, v1);
-        let eq = _mm256_cmpeq_epi32(both, all_ones);
-        if _mm256_movemask_epi8(eq) != -1 {
-            scan_global_fixups_scalar(&bytes[p..p + 36], &mut insert);
-        }
-        p += 36;
-    }
-    scan_global_fixups_scalar(&bytes[p..], &mut insert);
 }
 
 #[inline]

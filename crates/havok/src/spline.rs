@@ -126,7 +126,7 @@ fn rotation_byte_size(q: u8) -> Result<usize> {
 }
 
 #[inline]
-fn expand_scalar(c: [f32; 3], shift: usize, negative: bool) -> Vec4 {
+fn expand(c: [f32; 3], shift: usize, negative: bool) -> Vec4 {
     let w = 1.0 - c[0] * c[0] - c[1] * c[1] - c[2] * c[2];
     let mut m = if w <= 0.0 { 0.0 } else { w.sqrt() };
     if negative {
@@ -188,7 +188,7 @@ fn decode_threecomp40_one(b: &[u8; 5]) -> Vec4 {
     let c2 = ((((lo >> 24) | (hi << 8)) & 0xFFF) as i32 - 2047) as f32 * FRAC;
     let shift = ((hi >> 4) & 3) as usize;
     let negative = ((hi >> 6) & 1) != 0;
-    expand_scalar([c0, c1, c2], shift, negative)
+    expand([c0, c1, c2], shift, negative)
 }
 
 #[inline]
@@ -202,7 +202,7 @@ fn decode_threecomp48_one(b: &[u8; 6]) -> Vec4 {
     let c0 = ((x & 0x7FFF) as i32 - 0x3FFF) as f32 * FRAC;
     let c1 = ((y & 0x7FFF) as i32 - 0x3FFF) as f32 * FRAC;
     let c2 = ((z & 0x7FFF) as i32 - 0x3FFF) as f32 * FRAC;
-    expand_scalar([c0, c1, c2], shift, negative)
+    expand([c0, c1, c2], shift, negative)
 }
 
 #[inline]
@@ -243,9 +243,9 @@ fn decode_quats_bulk(raw: &[u8], count: usize, q: u8, out: &mut Vec<Vec4>) -> Re
     out.resize(base + count, Vec4::ZERO);
     let dst = &mut out[base..base + count];
     match q {
-        0 => decode_polar32_slice(raw, dst),
-        1 => decode_threecomp40_slice(raw, dst),
-        2 => decode_threecomp48_slice(raw, dst),
+        0 => decode_polar32(raw, dst),
+        1 => decode_threecomp40(raw, dst),
+        2 => decode_threecomp48(raw, dst),
         5 => {
             for (d, chunk) in dst.iter_mut().zip(raw.as_chunks::<16>().0) {
                 *d = decode_uncompressed_one(chunk);
@@ -256,129 +256,43 @@ fn decode_quats_bulk(raw: &[u8], count: usize, q: u8, out: &mut Vec<Vec4>) -> Re
     Ok(())
 }
 
-fn decode_threecomp40_slice(raw: &[u8], dst: &mut [Vec4]) {
-    #[cfg(all(target_arch = "x86_64", target_feature = "avx2"))]
-    {
-        if dst.len() >= 8 {
-            // SAFETY: AVX2 enabled at compile time; `raw.len() >= dst.len() * 5`.
-            unsafe {
-                decode_threecomp40_avx2(raw, dst);
-            }
-            return;
-        }
-        if dst.len() >= 4 {
-            // SAFETY: SSE2 is baseline on x86_64; `raw.len() >= dst.len() * 5`.
-            unsafe {
-                decode_threecomp40_sse2(raw, dst);
-            }
-            return;
-        }
-    }
-    #[cfg(all(target_arch = "x86_64", not(target_feature = "avx2")))]
-    {
-        if dst.len() >= 8 && is_x86_feature_detected!("avx2") {
-            // SAFETY: AVX2 support verified at runtime; `raw.len() >= dst.len() * 5`.
-            unsafe {
-                decode_threecomp40_avx2(raw, dst);
-            }
-            return;
-        }
-        if dst.len() >= 4 {
-            // SAFETY: SSE2 is baseline on x86_64; `raw.len() >= dst.len() * 5`.
-            unsafe {
-                decode_threecomp40_sse2(raw, dst);
-            }
-            return;
-        }
-    }
-    decode_threecomp40_scalar(raw, dst);
-}
-
 #[inline]
-fn decode_threecomp40_scalar(raw: &[u8], dst: &mut [Vec4]) {
+fn decode_threecomp40(raw: &[u8], dst: &mut [Vec4]) {
     for (d, chunk) in dst.iter_mut().zip(raw.as_chunks::<5>().0) {
         *d = decode_threecomp40_one(chunk);
     }
 }
 
-fn decode_threecomp48_slice(raw: &[u8], dst: &mut [Vec4]) {
-    #[cfg(all(target_arch = "x86_64", target_feature = "avx2"))]
-    {
-        if dst.len() >= 8 {
-            // SAFETY: AVX2 enabled at compile time; `raw.len() >= dst.len() * 6`.
-            unsafe {
-                decode_threecomp48_avx2(raw, dst);
-            }
-            return;
-        }
-        if dst.len() >= 4 {
-            // SAFETY: SSE2 is baseline on x86_64; `raw.len() >= dst.len() * 6`.
-            unsafe {
-                decode_threecomp48_sse2(raw, dst);
-            }
-            return;
-        }
-    }
-    #[cfg(all(target_arch = "x86_64", not(target_feature = "avx2")))]
-    {
-        if dst.len() >= 8 && is_x86_feature_detected!("avx2") {
-            // SAFETY: AVX2 support verified at runtime; `raw.len() >= dst.len() * 6`.
-            unsafe {
-                decode_threecomp48_avx2(raw, dst);
-            }
-            return;
-        }
-        if dst.len() >= 4 {
-            // SAFETY: SSE2 is baseline on x86_64; `raw.len() >= dst.len() * 6`.
-            unsafe {
-                decode_threecomp48_sse2(raw, dst);
-            }
-            return;
-        }
-    }
-    decode_threecomp48_scalar(raw, dst);
-}
-
 #[inline]
-fn decode_threecomp48_scalar(raw: &[u8], dst: &mut [Vec4]) {
+fn decode_threecomp48(raw: &[u8], dst: &mut [Vec4]) {
     for (d, chunk) in dst.iter_mut().zip(raw.as_chunks::<6>().0) {
         *d = decode_threecomp48_one(chunk);
     }
 }
 
-fn decode_polar32_slice(raw: &[u8], dst: &mut [Vec4]) {
+fn decode_polar32(raw: &[u8], dst: &mut [Vec4]) {
     #[cfg(target_arch = "x86_64")]
-    {
-        if dst.len() >= 8 && is_x86_feature_detected!("avx2") {
-            // SAFETY: AVX2 support verified at runtime; `raw.len() >= dst.len() * 4`.
-            unsafe {
-                decode_polar32_avx2(raw, dst);
-            }
-            return;
-        }
-        if dst.len() >= 4 {
-            // SAFETY: SSE2 is baseline on x86_64; `raw.len() >= dst.len() * 4`.
-            unsafe {
-                decode_polar32_sse2(raw, dst);
-            }
-            return;
-        }
-    }
-    decode_polar32_scalar(raw, dst);
-}
-
-#[inline]
-fn decode_polar32_scalar(raw: &[u8], dst: &mut [Vec4]) {
-    for (d, chunk) in dst.iter_mut().zip(raw.as_chunks::<4>().0) {
+    let done = if is_x86_feature_detected!("avx2") {
+        // SAFETY: AVX2 was just detected.
+        unsafe { polar32::decode_avx2(raw, dst) }
+    } else {
+        // SAFETY: every x86-64 CPU has SSE2.
+        unsafe { polar32::decode_sse2(raw, dst) }
+    };
+    #[cfg(not(target_arch = "x86_64"))]
+    let done = 0;
+    for (d, chunk) in dst.iter_mut().zip(raw.as_chunks::<4>().0).skip(done) {
         *d = decode_polar32_one(u32::from_le_bytes(*chunk));
     }
 }
 
-#[cfg(target_arch = "x86_64")]
-mod simd_x86;
-
-#[cfg(target_arch = "x86_64")]
-use simd_x86::*;
+/// `lo + scale * byte` on three axes.
+fn dequantize_u8(raw: &[u8], lo: [f32; 3], scale: [f32; 3], dst: &mut [Vec4]) {
+    let (lo, scale) = (Vec3::from(lo).extend(0.0), Vec3::from(scale).extend(0.0));
+    for (d, &[x, y, z]) in dst.iter_mut().zip(raw.as_chunks::<3>().0) {
+        *d = lo + scale * Vec4::new(f32::from(x), f32::from(y), f32::from(z), 0.0);
+    }
+}
 
 fn read_header(r: &mut Reader, knots_buf: &mut Vec<u8>) -> Result<(u16, u8, u32)> {
     let items = r.u16()?;
@@ -433,36 +347,16 @@ fn channel3(
             let base = points_buf.len();
             points_buf.resize(base + count, Vec4::ZERO);
             let dst = &mut points_buf[base..base + count];
-            #[cfg(target_arch = "x86_64")]
-            {
-                if quant == 0 {
-                    // SAFETY: SSE2 is baseline on x86_64; `raw.len() == count * 3`.
-                    unsafe { decode_vec3_u8_sse2(raw, lo, scale, dst) };
-                } else {
-                    // SAFETY: SSE2 is baseline on x86_64; `raw.len() == count * 6`.
-                    unsafe { decode_vec3_u16_sse2(raw, lo, scale, dst) };
-                }
-            }
-            #[cfg(not(target_arch = "x86_64"))]
-            {
-                if quant == 0 {
-                    for (d, c) in dst.iter_mut().zip(raw.as_chunks::<3>().0) {
-                        *d = Vec4::new(
-                            lo[0] + scale[0] * c[0] as f32,
-                            lo[1] + scale[1] * c[1] as f32,
-                            lo[2] + scale[2] * c[2] as f32,
-                            0.0,
-                        );
-                    }
-                } else {
-                    for (d, c) in dst.iter_mut().zip(raw.as_chunks::<6>().0) {
-                        *d = Vec4::new(
-                            lo[0] + scale[0] * u16::from_le_bytes([c[0], c[1]]) as f32,
-                            lo[1] + scale[1] * u16::from_le_bytes([c[2], c[3]]) as f32,
-                            lo[2] + scale[2] * u16::from_le_bytes([c[4], c[5]]) as f32,
-                            0.0,
-                        );
-                    }
+            if quant == 0 {
+                dequantize_u8(raw, lo, scale, dst);
+            } else {
+                for (d, c) in dst.iter_mut().zip(raw.as_chunks::<6>().0) {
+                    *d = Vec4::new(
+                        lo[0] + scale[0] * u16::from_le_bytes([c[0], c[1]]) as f32,
+                        lo[1] + scale[1] * u16::from_le_bytes([c[2], c[3]]) as f32,
+                        lo[2] + scale[2] * u16::from_le_bytes([c[4], c[5]]) as f32,
+                        0.0,
+                    );
                 }
             }
         } else {
@@ -539,47 +433,8 @@ fn channel3(
     Ok(ch)
 }
 
-#[inline(always)]
+#[inline]
 fn span(degree: usize, frame: f32, n: usize, knots: &[u8]) -> usize {
-    if n == 0 || knots.len() <= n || frame >= knots[n] as f32 {
-        return n.saturating_sub(1);
-    }
-    if degree >= n || frame < knots[degree] as f32 {
-        return degree;
-    }
-    let range_len = n - degree;
-    // Only pay the SIMD call overhead for medium knot tables; small ones binary-search in registers.
-    if range_len > 32 && range_len <= 128 {
-        let target = frame.floor() as u8;
-        let slice = &knots[degree..n];
-        let c = count_le_u8(slice, target);
-        return degree + c.saturating_sub(1);
-    }
-    span_binary(degree, frame, n, knots)
-}
-
-#[inline]
-fn count_le_u8(slice: &[u8], target: u8) -> usize {
-    #[cfg(target_arch = "x86_64")]
-    {
-        if slice.len() >= 32 && is_x86_feature_detected!("avx2") {
-            // SAFETY: AVX2 availability verified at runtime.
-            return unsafe { count_le_u8_avx2(slice, target) };
-        }
-        if slice.len() >= 16 {
-            // SAFETY: SSE2 is baseline on x86_64.
-            return unsafe { count_le_u8_sse2(slice, target) };
-        }
-    }
-    let mut c = 0usize;
-    for &k in slice {
-        c += usize::from(k <= target);
-    }
-    c
-}
-
-#[inline]
-fn span_binary(degree: usize, frame: f32, n: usize, knots: &[u8]) -> usize {
     if n == 0 || knots.len() <= n || frame >= knots[n] as f32 {
         return n.saturating_sub(1);
     }
@@ -945,5 +800,7 @@ impl SplineAnimation {
     }
 }
 
+#[cfg(target_arch = "x86_64")]
+mod polar32;
 #[cfg(test)]
 mod tests;
