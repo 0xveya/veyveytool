@@ -6,15 +6,6 @@ impl Desktop {
         let sidebar = self.sidebar_width(window);
         let available = f32::from(window.viewport_size().width) - sidebar - 32.;
         let wide = available >= 820.;
-        let main_width = if wide { available - 296. } else { available };
-        let columns = if main_width >= 720. {
-            3
-        } else if main_width >= 440. {
-            2
-        } else {
-            1
-        };
-        let card_width = ((main_width - (columns - 1) as f32 * 12.) / columns as f32).max(120.);
         let header = page_header()
             .child(page_title("Home"))
             .child(div().flex_1())
@@ -86,116 +77,104 @@ impl Desktop {
             }
             page = page.child(list);
         } else {
-            let hero = card()
+            let attached = self.snapshot.connection.is_some();
+            let connection_label = self
+                .snapshot
+                .connection
+                .clone()
+                .unwrap_or_else(|| "Not attached".into());
+            let mut hero = card()
                 .p_5()
                 .gap_4()
                 .child(
                     row()
                         .gap_3()
+                        .items_center()
                         .child(
-                            column().flex_1().child(
-                                label(context.game.to_string())
-                                    .text_size(px(22.))
-                                    .font_weight(FontWeight::SEMIBOLD),
-                            ),
+                            column()
+                                .flex_1()
+                                .gap_1()
+                                .child(
+                                    label(context.game.to_string())
+                                        .text_size(px(22.))
+                                        .font_weight(FontWeight::SEMIBOLD),
+                                )
+                                .child(muted(connection_label).text_size(px(12.))),
                         )
-                        .child(
-                            self.button(
+                        .when(!attached, |r| {
+                            r.child(self.button(
                                 "choose-game",
                                 "Switch game",
                                 Action::GamePicker,
-                                self.snapshot.connection.is_none() && self.pending.is_none(),
+                                self.pending.is_none(),
                                 cx,
-                            )
-                            .when(self.snapshot.connection.is_some(), |s| {
-                                s.tooltip("Detach to switch games")
-                            }),
-                        ),
+                            ))
+                        }),
                 )
                 .child(
-                    row().child(
-                        self.button(
-                            "continue",
-                            format!("Continue {}", context.section.label()),
-                            Action::Go(Destination::Tab(Tab::Practice)),
-                            true,
-                            cx,
-                        )
-                        .primary(),
-                    ),
-                );
-            let mut cards = div().flex().flex_wrap().gap_3();
-            for section in [
-                Section::Player,
-                Section::Target,
-                Section::Travel,
-                Section::Items,
-                Section::Events,
-                Section::Utility,
-            ]
-            .into_iter()
-            .filter(|s| s.available(context.game))
-            {
-                let pinned = self.pins.contains(section);
-                cards = cards.child(
-                    div()
-                        .id(SharedString::from(format!("feature-{section:?}")))
-                        .group("feature-card")
-                        .relative()
-                        .w(px(card_width))
-                        .flex()
-                        .flex_col()
-                        .p_4()
-                        .bg(rgb(SURFACE))
-                        .border_1()
-                        .border_color(rgb(BORDER))
-                        .rounded_lg()
-                        .cursor_pointer()
-                        .hover(|s| s.border_color(rgb(BORDER_STRONG)).bg(rgb(HOVER)))
-                        .role(Role::Button)
-                        .aria_label(section.label())
-                        .on_click(cx.listener(move |this, _, window, cx| {
-                            this.action(Action::Go(Destination::Feature(section)), window, cx)
-                        }))
+                    row()
+                        .gap_2()
                         .child(
-                            row()
-                                .gap_2()
-                                .child(icon(section_icon(section)))
-                                .child(label(section.label()).font_weight(FontWeight::MEDIUM))
-                                .child(div().flex_1())
-                                .child(
-                                    div()
-                                        .opacity(0.)
-                                        .group_hover("feature-card", |s| s.opacity(1.))
-                                        .child(
-                                            self.icon_button(
-                                                format!("toggle-{section:?}"),
-                                                "pin",
-                                                if pinned {
-                                                    "Unpin from sidebar"
-                                                } else {
-                                                    "Pin to sidebar"
-                                                },
-                                                Action::Pin(PinEdit::Toggle(section)),
-                                                true,
-                                                cx,
-                                            )
-                                            .xsmall()
-                                            .selected(pinned),
-                                        ),
-                                ),
-                        ),
+                            self.button(
+                                "continue",
+                                format!("Continue {}", context.section.label()),
+                                Action::Go(Destination::Tab(Tab::Practice)),
+                                true,
+                                cx,
+                            )
+                            .primary(),
+                        )
+                        .child(if attached {
+                            self.button(
+                                "detach",
+                                "Detach",
+                                Action::Detach,
+                                self.pending.is_none(),
+                                cx,
+                            )
+                        } else {
+                            self.button("scan", "Scan", Action::Scan, self.pending.is_none(), cx)
+                                .icon(icon("refresh"))
+                                .tooltip("Scan for a running game to attach")
+                        }),
                 );
+            if !attached {
+                let processes: Vec<_> = self
+                    .snapshot
+                    .processes
+                    .iter()
+                    .filter(|p| p.game == context.game)
+                    .cloned()
+                    .collect();
+                if self.snapshot.scanned && processes.is_empty() {
+                    hero = hero.child(muted("No matching process found"));
+                }
+                for process in processes {
+                    let pid = process.pid;
+                    hero = hero.child(
+                        row()
+                            .gap_2()
+                            .child(label(process.label.clone()).flex_1())
+                            .child(
+                                self.button(
+                                    format!("attach-{pid}"),
+                                    "Attach",
+                                    Action::Attach(pid),
+                                    self.pending.is_none(),
+                                    cx,
+                                )
+                                .small(),
+                            ),
+                    );
+                }
             }
             let main = column()
                 .flex_1()
                 .when(!wide, |s| s.w_full())
                 .gap_4()
-                .child(hero)
-                .child(muted("Practice").text_size(px(12.)))
-                .child(cards);
+                .child(hero);
             let mut tools = card().gap_1().p_2();
-            for section in [Section::AttachOptions, Section::Diagnostics, Section::Help]
+            for section in [Section::AttachOptions, Section::Diagnostics]
                 .into_iter()
                 .filter(|s| s.available(context.game))
             {
@@ -219,8 +198,7 @@ impl Desktop {
             let right = column()
                 .when(!wide, |s| s.w_full())
                 .gap_4()
-                .when(wide, |s| s.w(px(280.)).flex_shrink_0())
-                .child(self.connection_view(cx))
+                .when(wide, |s| s.w(px(260.)).flex_shrink_0())
                 .child(tools);
             page = page.child(
                 div()
@@ -247,55 +225,6 @@ impl Desktop {
                     .child(page),
             )
             .into_any_element()
-    }
-
-    pub(super) fn connection_view(&self, cx: &Context<Self>) -> AnyElement {
-        let mut content = card().child(
-            row().gap_3().child(card_title("Connection")).child(muted(
-                self.snapshot
-                    .connection
-                    .clone()
-                    .unwrap_or_else(|| "Not attached".into()),
-            )),
-        );
-        if self.snapshot.connection.is_some() {
-            content = content.child(self.button(
-                "detach",
-                "Detach",
-                Action::Detach,
-                self.pending.is_none(),
-                cx,
-            ));
-        } else {
-            content = content.child(
-                column().gap_3().child(
-                    row().child(
-                        self.button("scan", "Scan", Action::Scan, self.pending.is_none(), cx)
-                            .icon(icon("refresh"))
-                            .tooltip("Scan for a running game to attach"),
-                    ),
-                ),
-            );
-            let processes: Vec<_> = self
-                .snapshot
-                .processes
-                .iter()
-                .filter(|p| p.game == self.context().game)
-                .collect();
-            if self.snapshot.scanned && processes.is_empty() {
-                content = content.child(muted("No matching process found"));
-            }
-            for process in processes {
-                content = content.child(self.button(
-                    format!("attach-{}", process.pid),
-                    process.label.clone(),
-                    Action::Attach(process.pid),
-                    self.pending.is_none(),
-                    cx,
-                ));
-            }
-        }
-        content.into_any_element()
     }
 
     pub(super) fn attach_feedback(&self, cx: &Context<Self>) -> AnyElement {

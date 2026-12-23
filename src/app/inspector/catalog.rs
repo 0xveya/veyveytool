@@ -25,7 +25,7 @@ impl Desktop {
             self.inspector.catalogs.insert(
                 title,
                 Load::Failed(format!(
-                    "Choose the {} folder in Settings → Game folders.{}{}",
+                    "Choose the {} folder in Settings → Games.{}{}",
                     title.label(),
                     if diagnostics.is_empty() { "" } else { "\n" },
                     diagnostics
@@ -226,21 +226,34 @@ impl Desktop {
         let catalog = match self.inspector.catalogs.get(&title) {
             Some(Load::Ready(catalog)) => catalog.clone(),
             Some(Load::Failed(error)) => {
+                let has_install = self.chosen_installation(title).is_some();
+                let action_btn = if has_install {
+                    self.button(
+                        "inspector-reload",
+                        "Retry",
+                        Action::Inspector(InspectorAction::Reload(title)),
+                        true,
+                        cx,
+                    )
+                    .small()
+                } else {
+                    self.button(
+                        "inspector-open-games",
+                        "Open Games settings",
+                        Action::SettingsPage(views::SettingsPage::Games),
+                        true,
+                        cx,
+                    )
+                    .small()
+                };
                 return column()
                     .p_3()
                     .gap_2()
-                    .child(self.installation_selector(title, cx))
+                    .when(has_install, |col| {
+                        col.child(self.installation_selector(title, cx))
+                    })
                     .child(muted(error.clone()))
-                    .child(
-                        self.button(
-                            "inspector-reload",
-                            "Retry",
-                            Action::Inspector(InspectorAction::Reload(title)),
-                            true,
-                            cx,
-                        )
-                        .small(),
-                    )
+                    .child(action_btn)
                     .into_any_element();
             }
             _ => {

@@ -230,7 +230,9 @@ impl Desktop {
                     .when(stat, |s| {
                         s.child(step(self, format!("inc-{index}"), "add", 1, "Increase"))
                     });
-                if matches!(command, Command::Option(_)) {
+                if matches!(command, Command::Option(_))
+                    && (dirty || !value.eq_ignore_ascii_case("off"))
+                {
                     line = line.child(
                         self.button(
                             format!("off-{index}"),
@@ -897,8 +899,12 @@ impl Desktop {
                     .child(flasks),
             );
         }
-        view = view.child(muted("Startup spawn").text_size(px(12.)).pt_3());
-        view = view.child(self.startup_spawn_row(context.game, true, cx));
+        if veyveytool_core::startup_spawn::unsupported_reason(context.game).is_none()
+            || self.snapshot.startup_spawn.get(context.game).enabled
+        {
+            view = view.child(muted("Startup spawn").text_size(px(12.)).pt_3());
+            view = view.child(self.startup_spawn_row(context.game, true, cx));
+        }
         if context.game == Game::DarkSouls1 {
             use veyveytool_core::ds1_practice::{Action as Practice, Meter, Preference};
             let settings = self.snapshot.ds1_settings.clone();

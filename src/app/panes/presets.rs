@@ -414,37 +414,39 @@ impl Desktop {
             self.snapshot.connection.is_some() && self.snapshot.game == Some(Game::EldenRing);
         let idle = self.pending.is_none();
         let add_name = format!("Add to {noun}");
-        view = view.child(
-            row()
-                .gap_2()
-                .child(
-                    self.button(
-                        format!("preset-add-{kind:?}"),
-                        add_name,
-                        Action::Preset(PresetAction::Add(context, kind)),
-                        has_preset && addable && idle,
-                        cx,
+        if has_preset {
+            view = view.child(
+                row()
+                    .gap_2()
+                    .child(
+                        self.button(
+                            format!("preset-add-{kind:?}"),
+                            add_name,
+                            Action::Preset(PresetAction::Add(context, kind)),
+                            addable && idle,
+                            cx,
+                        )
+                        .small()
+                        .tooltip(match kind {
+                            Kind::Loadout => "Add the selected item with its options",
+                            Kind::Graces => "Add the selected grace",
+                        }),
                     )
-                    .small()
-                    .tooltip(match kind {
-                        Kind::Loadout => "Add the selected item with its options",
-                        Kind::Graces => "Add the selected grace",
-                    }),
-                )
-                .child(div().flex_1())
-                .child(
-                    self.button(
-                        format!("preset-run-{kind:?}"),
-                        run,
-                        Action::Preset(PresetAction::Run(kind)),
-                        attached && idle && !labels.is_empty(),
-                        cx,
-                    )
-                    .small()
-                    .primary()
-                    .when(!attached, |s| s.tooltip("Attach to Elden Ring first")),
-                ),
-        );
+                    .child(div().flex_1())
+                    .child(
+                        self.button(
+                            format!("preset-run-{kind:?}"),
+                            run,
+                            Action::Preset(PresetAction::Run(kind)),
+                            attached && idle && !labels.is_empty(),
+                            cx,
+                        )
+                        .small()
+                        .primary()
+                        .when(!attached, |s| s.tooltip("Attach to Elden Ring first")),
+                    ),
+            );
+        }
         view.into_any_element()
     }
 }

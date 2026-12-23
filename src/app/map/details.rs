@@ -72,7 +72,9 @@ impl Desktop {
         list = list.child(
             column()
                 .gap_1()
-                .child(label(instance).font_weight(FontWeight::SEMIBOLD))
+                .when(instance != "Default", |col| {
+                    col.child(label(instance).font_weight(FontWeight::SEMIBOLD))
+                })
                 .child(muted(
                     if self
                         .snapshot
@@ -559,6 +561,7 @@ impl Desktop {
                     .child(connected),
             );
         }
+        self.start_saves(cx);
         let backlinks = self.backlinks(geometry, index);
         if !backlinks.is_empty() {
             let mut list = column().gap_1().child(card_title("Mentioned in"));

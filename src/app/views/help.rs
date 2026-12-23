@@ -42,7 +42,7 @@ impl Desktop {
             )
         })
         .collect();
-        for tab in [Tab::Home, Tab::Practice, Tab::Settings] {
+        for tab in [Tab::Home, Tab::Practice, Tab::Saves, Tab::Settings] {
             if let Some(shortcut) = self.bindings.for_tab(tab) {
                 groups[0].1.push((tab.label().into(), shortcut.to_string()));
             }
@@ -103,20 +103,26 @@ impl Desktop {
             process = process.child(muted("Not attached"));
         }
         let build = super::super::updates::provenance();
-        let build = column()
+        let mut build_col = column()
             .gap_1()
             .child(card_title("Build").pb_1())
-            .child(line(
+            .child(line("Version", env!("CARGO_PKG_VERSION").to_owned()));
+        if !build.commit.is_empty() {
+            build_col = build_col.child(line(
                 "Commit",
                 if build.dirty {
                     format!("{} · with local changes", build.short())
                 } else {
                     build.short().to_owned()
                 },
-            ))
-            .child(line("Version", env!("CARGO_PKG_VERSION").to_owned()))
-            .child(line("Branch", build.branch.clone()))
-            .child(line("Remote", build.remote.clone()));
+            ));
+        }
+        if !build.branch.is_empty() {
+            build_col = build_col.child(line("Branch", build.branch.clone()));
+        }
+        if !build.remote.is_empty() {
+            build_col = build_col.child(line("Remote", build.remote.clone()));
+        }
         column()
             .flex_1()
             .min_h_0()
@@ -124,7 +130,7 @@ impl Desktop {
             .gap_6()
             .p_1()
             .child(process)
-            .child(build)
+            .child(build_col)
             .into_any_element()
     }
 }

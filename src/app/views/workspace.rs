@@ -52,12 +52,18 @@ impl Desktop {
         let connection = row()
             .flex_shrink_0()
             .gap_2()
-            .child(
+            .child(if attached {
+                label(context.game.to_string())
+                    .font_weight(FontWeight::MEDIUM)
+                    .px_1()
+                    .into_any_element()
+            } else {
                 div()
                     .w(px(if compact { 168. } else { 208. }))
                     .flex_shrink_0()
-                    .child(self.game_picker(cx)),
-            )
+                    .child(self.game_picker(cx))
+                    .into_any_element()
+            })
             .child(
                 row()
                     .flex_shrink_0()
@@ -163,9 +169,9 @@ impl Desktop {
                     Field::Filter,
                     self.workspace.feature().filter.clone(),
                     if context.section == Section::Camera {
-                        "Search bindings"
+                        "Filter bindings…"
                     } else {
-                        "Search"
+                        "Filter…"
                     },
                     window,
                     cx,

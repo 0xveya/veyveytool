@@ -121,13 +121,17 @@ impl Desktop {
             .on_click(cx.listener(move |this, _, window, cx| {
                 this.action(Action::Pin(PinEdit::Collapse(group)), window, cx)
             }))
-            .child(
-                icon(if collapsed { "chevron" } else { "expand" })
-                    .size(px(14.))
-                    .text_color(rgb(MUTED)),
-            )
+            .when(count > 0, |s| {
+                s.child(
+                    icon(if collapsed { "chevron" } else { "expand" })
+                        .size(px(14.))
+                        .text_color(rgb(MUTED)),
+                )
+            })
             .child(muted(group.label()).text_size(px(12.)))
-            .child(muted(count.to_string()).text_size(px(11.)))
+            .when(collapsed && count > 0, |s| {
+                s.child(muted(count.to_string()).text_size(px(11.)))
+            })
             .child(div().flex_1())
             .when(group == SidebarGroup::Workspaces, |s| {
                 s.child(
