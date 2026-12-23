@@ -51,19 +51,28 @@ pub(super) fn load_app_icon(
     let bytes = std::fs::read(source)?;
     let dir = veyveytool_core::config::dir()?.join("icons");
     std::fs::create_dir_all(&dir)?;
-    for entry in std::fs::read_dir(&dir)?.flatten() {
-        if entry.file_name().to_string_lossy().starts_with("app-icon.") {
-            let _ = std::fs::remove_file(entry.path());
-        }
-    }
-    let stored = dir.join(format!("app-icon.{}", format.extension()));
-    if stored != source {
-        std::fs::write(&stored, &bytes)?;
-    }
+    let stored = replace_app_icon(&dir, format.extension(), &bytes)?;
     Ok((
         std::sync::Arc::new(Image::from_bytes(format, bytes)),
         stored,
     ))
+}
+
+/// Makes `bytes` the only app icon in `dir`. They may come from the icon that's
+/// already there.
+fn replace_app_icon(
+    dir: &std::path::Path,
+    extension: &str,
+    bytes: &[u8],
+) -> std::io::Result<std::path::PathBuf> {
+    for entry in std::fs::read_dir(dir)?.flatten() {
+        if entry.file_name().to_string_lossy().starts_with("app-icon.") {
+            let _ = std::fs::remove_file(entry.path());
+        }
+    }
+    let stored = dir.join(format!("app-icon.{extension}"));
+    std::fs::write(&stored, bytes)?;
+    Ok(stored)
 }
 
 /// Refresh the installed desktop icon when it is a PNG or SVG, so launchers
@@ -82,4 +91,27 @@ pub(super) fn install_desktop_icon(path: &std::path::Path) -> Option<String> {
     std::fs::create_dir_all(target.parent()?).ok()?;
     std::fs::copy(path, &target).ok()?;
     Some("launchers update after their icon cache refreshes".into())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::replace_app_icon;
+
+    #[test]
+    fn a_new_icon_replaces_the_old_one_even_if_it_is_the_same_file() {
+        let dir = std::env::temp_dir().join(format!("vt-app-icon-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let files = || -> Vec<_> {
+            let entries = std::fs::read_dir(&dir).unwrap().flatten();
+            entries.map(|entry| entry.path()).collect()
+        };
+        let first = replace_app_icon(&dir, "gif", b"one").unwrap();
+        assert_eq!(files(), [first]);
+        for _ in 0..2 {
+            let stored = replace_app_icon(&dir, "png", b"two").unwrap();
+            assert_eq!(std::fs::read(&stored).unwrap(), b"two");
+            assert_eq!(files(), [stored]);
+        }
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
 }
