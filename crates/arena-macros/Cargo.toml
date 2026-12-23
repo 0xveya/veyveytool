@@ -6,6 +6,9 @@ publish = false
 license = "GPL-3.0-or-later"
 description = "The #[scratch] attribute: run a function with a pooled scratch arena and move its #[scratch] let bindings onto it"
 
+[lints]
+workspace = true
+
 [lib]
 proc-macro = true
 

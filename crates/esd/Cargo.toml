@@ -6,6 +6,9 @@ publish = false
 license = "GPL-3.0-or-later"
 description = "FromSoftware ezstate (ESD) state machines, such as Dark Souls II's enemy AI, as readable flowcharts"
 
+[lints]
+workspace = true
+
 [dependencies]
 anyhow = "1"
 veyveytool-arena = { path = "../arena" }

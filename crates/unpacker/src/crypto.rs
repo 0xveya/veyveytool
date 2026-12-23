@@ -299,7 +299,7 @@ impl MontKey {
 
     #[cfg(target_arch = "x86_64")]
     #[target_feature(enable = "avx512ifma,avx512vl")]
-    unsafe fn decrypt_8way_ifma(
+    fn decrypt_8way_ifma(
         &self,
         ifma: &IfmaKey,
         blocks8: &[u8],
@@ -308,28 +308,24 @@ impl MontKey {
         plain_size: usize,
     ) {
         match ifma.l {
-            20 => unsafe {
-                decrypt_8way_ifma_fixed::<20>(
-                    ifma,
-                    &self.exp_limbs,
-                    self.exp_bits,
-                    blocks8,
-                    plains8,
-                    size,
-                    plain_size,
-                )
-            },
-            40 => unsafe {
-                decrypt_8way_ifma_fixed::<40>(
-                    ifma,
-                    &self.exp_limbs,
-                    self.exp_bits,
-                    blocks8,
-                    plains8,
-                    size,
-                    plain_size,
-                )
-            },
+            20 => decrypt_8way_ifma_fixed::<20>(
+                ifma,
+                &self.exp_limbs,
+                self.exp_bits,
+                blocks8,
+                plains8,
+                size,
+                plain_size,
+            ),
+            40 => decrypt_8way_ifma_fixed::<40>(
+                ifma,
+                &self.exp_limbs,
+                self.exp_bits,
+                blocks8,
+                plains8,
+                size,
+                plain_size,
+            ),
             _ => unreachable!(),
         }
     }
@@ -357,6 +353,7 @@ impl MontKey {
             target_feature = "bmi2",
             target_feature = "adx"
         ))]
+        // SAFETY: this build is for CPUs with BMI2 and ADX.
         let res = unsafe {
             modpow_fixed_bmi2_adx::<K>(&c, n, r, r2, self.n0_inv, &self.exp_limbs, self.exp_bits)
         };
@@ -618,7 +615,7 @@ use ifma::{decrypt_8way_ifma_fixed, has_avx512ifma};
 
 #[cfg(target_arch = "x86_64")]
 #[target_feature(enable = "bmi2,adx")]
-unsafe fn modpow_fixed_bmi2_adx<const K: usize>(
+fn modpow_fixed_bmi2_adx<const K: usize>(
     base: &[u64; K],
     n: &[u64; K],
     r: &[u64; K],

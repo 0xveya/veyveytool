@@ -6,6 +6,9 @@ publish = false
 license = "GPL-3.0-or-later"
 description = "FromSoftware PARAM tables and encrypted regulations (DSR GameParam, DS3 Data0.bdt, Elden Ring regulation.bin) with the fields attack hitboxes need"
 
+[lints]
+workspace = true
+
 [dependencies]
 aes = "0.8"
 cbc = "0.1"

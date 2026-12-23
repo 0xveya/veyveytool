@@ -6,6 +6,9 @@ publish = false
 license = "GPL-3.0-or-later"
 description = "Same-user local IPC: Unix-domain sockets on Unix, named pipes on Windows, with length-prefixed frames, size limits, deadlines, bounded concurrent connections and endpoint cleanup"
 
+[lints]
+workspace = true
+
 [dependencies]
 anyhow = "1"
 interprocess = { version = "2", features = ["tokio"] }

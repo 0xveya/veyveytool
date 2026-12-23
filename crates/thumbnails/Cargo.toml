@@ -6,6 +6,9 @@ publish = false
 license = "GPL-3.0-or-later"
 description = "Background posed thumbnails with bounded memory and optional PNG caching"
 
+[lints]
+workspace = true
+
 [dependencies]
 anyhow = "1"
 tempfile = "3"

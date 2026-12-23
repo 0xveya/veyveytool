@@ -6,6 +6,9 @@ publish = false
 license = "GPL-3.0-or-later"
 description = "Dark Souls II morpheme animations: the NMB rig and NSA clips, as Havok-style skeletons and animations"
 
+[lints]
+workspace = true
+
 [dependencies]
 anyhow = "1"
 glam = "0.33"

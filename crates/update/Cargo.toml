@@ -6,6 +6,9 @@ publish = false
 license = "GPL-3.0-or-later"
 description = "Updates veyveytool from GitHub releases, from source or from a chosen binary, private repositories included"
 
+[lints]
+workspace = true
+
 [dependencies]
 anyhow = "1"
 dirs = "6"

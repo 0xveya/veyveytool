@@ -6,6 +6,9 @@ publish = false
 license = "GPL-3.0-or-later"
 description = "Elden Ring effects (FXR) played back at any moment as textured particle sprites"
 
+[lints]
+workspace = true
+
 [dependencies]
 glam = "0.33"
 veyveytool-arena = { path = "../arena" }

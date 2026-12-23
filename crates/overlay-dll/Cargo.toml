@@ -6,6 +6,9 @@ publish = false
 license = "GPL-3.0-or-later"
 description = "The overlay DLL loaded into games: draws veyveytool's draw lists with Dear ImGui through hudhook's DX11/DX12 present hooks and samples input"
 
+[lints]
+workspace = true
+
 [lib]
 crate-type = ["cdylib", "rlib"]
 

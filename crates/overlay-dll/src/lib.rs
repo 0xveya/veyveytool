@@ -55,8 +55,8 @@ fn base() -> *mut u8 {
 fn read(offset: usize, out: &mut [u8]) {
     for (i, byte) in out.iter_mut().enumerate() {
         let at = offset.saturating_add(i);
-        // SAFETY: `at` is checked against the buffer size.
         *byte = if at < p::BUFFER_SIZE {
+            // SAFETY: `at` is checked against the buffer size.
             unsafe { base().add(at).read_volatile() }
         } else {
             0

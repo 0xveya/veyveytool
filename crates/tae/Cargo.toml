@@ -6,6 +6,9 @@ publish = false
 license = "GPL-3.0-or-later"
 description = "FromSoftware TAE animation event files (DS1/DSR, DS2, DS3, Sekiro, Elden Ring) with Dark Souls event names"
 
+[lints]
+workspace = true
+
 [dependencies]
 anyhow = "1"
 serde = { version = "1", features = ["derive"] }

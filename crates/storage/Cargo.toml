@@ -6,6 +6,9 @@ publish = false
 license = "GPL-3.0-or-later"
 description = "User data in SQLite (bundled into the executable) through SQLx: versioned migrations, WAL, backups, one-time import of the old files"
 
+[lints]
+workspace = true
+
 [dependencies]
 anyhow = "1"
 dirs = "6"

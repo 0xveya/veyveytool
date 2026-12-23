@@ -6,4 +6,7 @@ publish = false
 license = "GPL-3.0-or-later"
 description = "Readable names for FromSoftware characters, maps, objects, parts and event flags"
 
+[lints]
+workspace = true
+
 [dependencies]

@@ -6,6 +6,9 @@ publish = false
 license = "GPL-3.0-or-later"
 description = "FromSoftware container formats: SIMD-accelerated byte reader, DCX compression, and zero-copy BND3/BND4 binders"
 
+[lints]
+workspace = true
+
 [features]
 default = ["oodle", "zstd"]
 # Pure-Rust Kraken (Oodle) decompression for Sekiro/Elden Ring DCX_KRAK files.

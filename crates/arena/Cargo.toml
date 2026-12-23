@@ -6,6 +6,9 @@ publish = false
 license = "GPL-3.0-or-later"
 description = "Bump arenas with a profile for each kind of work, vectors, strings, maps and sets in them, per-thread scratch pools and the #[scratch] attribute"
 
+[lints]
+workspace = true
+
 [dependencies]
 allocator-api2 = "0.2"
 hashbrown = { version = "0.16", default-features = false, features = ["allocator-api2", "inline-more"] }

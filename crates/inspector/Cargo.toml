@@ -6,6 +6,9 @@ publish = false
 license = "GPL-3.0-or-later"
 description = "Enemy and boss inspector: AI scripts, flowcharts and animation events read straight from installed FromSoftware games"
 
+[lints]
+workspace = true
+
 [features]
 default = ["archives", "oodle", "bundled-keys", "viewer3d", "sqlite-cache"]
 # Read archived games (DS2, DS3, Sekiro, Elden Ring) through the unpacker.

@@ -6,6 +6,9 @@ publish = false
 license = "GPL-3.0-or-later"
 description = "GPU mesh pass for the 3D view: rasterizes a posed model's textured meshes offscreen with wgpu and hands back color and depth for the CPU overlay pass"
 
+[lints]
+workspace = true
+
 [dependencies]
 anyhow = "1"
 bytemuck = { version = "1", features = ["derive"] }

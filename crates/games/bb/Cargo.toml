@@ -4,6 +4,9 @@ version = "0.0.1"
 edition = "2024"
 publish = false
 
+[lints]
+workspace = true
+
 [dependencies]
 anyhow = { version = "1.0.102", features = ["std"] }
 bytemuck = { version = "1", features = ["derive", "min_const_generics"] }

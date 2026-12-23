@@ -6,6 +6,9 @@ publish = false
 license = "GPL-3.0-or-later"
 description = "FromSoftware TPF texture packs and their DDS textures decoded to RGBA (BC1-BC7, uncompressed)"
 
+[lints]
+workspace = true
+
 [dependencies]
 anyhow = "1"
 texture2ddecoder = "0.1"

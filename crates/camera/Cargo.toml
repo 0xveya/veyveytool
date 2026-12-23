@@ -6,6 +6,9 @@ publish = false
 license = "GPL-3.0-or-later"
 description = "Game-independent free camera, keyframe paths and overlay geometry"
 
+[lints]
+workspace = true
+
 [dependencies]
 anyhow = "1"
 base64 = "0.22"

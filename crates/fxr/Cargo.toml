@@ -6,6 +6,9 @@ publish = false
 license = "GPL-3.0-or-later"
 description = "FromSoftware FXR effect files (Elden Ring): node tree, emitters, particle appearances and keyframed properties"
 
+[lints]
+workspace = true
+
 [dependencies]
 anyhow = "1"
 glam = "0.33"

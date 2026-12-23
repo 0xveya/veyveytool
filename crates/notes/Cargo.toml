@@ -6,6 +6,9 @@ publish = false
 license = "GPL-3.0-or-later"
 description = "Strategy notes attached to bosses, acts and attacks, with references, images, videos and shareable bundles"
 
+[lints]
+workspace = true
+
 [dependencies]
 anyhow = "1"
 base64 = "0.22"

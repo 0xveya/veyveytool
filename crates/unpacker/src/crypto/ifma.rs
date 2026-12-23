@@ -110,7 +110,7 @@ fn store_be_radix52<const L: usize>(limbs: &[u64; L], plain: &mut [u8]) {
 #[cfg(target_arch = "x86_64")]
 #[target_feature(enable = "avx512ifma,avx512vl")]
 #[inline]
-unsafe fn mont_mul_8way<const L: usize>(
+fn mont_mul_8way<const L: usize>(
     a: &[std::arch::x86_64::__m512i; L],
     b: &[std::arch::x86_64::__m512i; L],
     n: &[std::arch::x86_64::__m512i; L],
@@ -153,7 +153,7 @@ unsafe fn mont_mul_8way<const L: usize>(
 #[cfg(target_arch = "x86_64")]
 #[target_feature(enable = "avx512ifma,avx512vl")]
 #[inline]
-unsafe fn mont_reduce_8way<const L: usize>(
+fn mont_reduce_8way<const L: usize>(
     a: &[std::arch::x86_64::__m512i; L],
     n: &[std::arch::x86_64::__m512i; L],
     n0_inv: std::arch::x86_64::__m512i,
@@ -163,7 +163,7 @@ unsafe fn mont_reduce_8way<const L: usize>(
     let one_limb = _mm512_set1_epi64(1);
     let mut one = [zero; L];
     one[0] = one_limb;
-    let res = unsafe { mont_mul_8way::<L>(a, &one, n, n0_inv) };
+    let res = mont_mul_8way::<L>(a, &one, n, n0_inv);
 
     // Conditional subtraction `res - n` per lane when `res >= n`.
     let mask52 = _mm512_set1_epi64(MASK52 as i64);
@@ -186,7 +186,7 @@ unsafe fn mont_reduce_8way<const L: usize>(
 
 #[cfg(target_arch = "x86_64")]
 #[target_feature(enable = "avx512ifma,avx512vl")]
-pub(super) unsafe fn decrypt_8way_ifma_fixed<const L: usize>(
+pub(super) fn decrypt_8way_ifma_fixed<const L: usize>(
     ifma: &IfmaKey,
     exp_limbs: &[u64],
     exp_bits: usize,
@@ -218,6 +218,7 @@ pub(super) unsafe fn decrypt_8way_ifma_fixed<const L: usize>(
             lane_in[6][j],
             lane_in[7][j],
         ];
+        // SAFETY: `arr` holds the 64 bytes that are read, and the load is unaligned.
         base[j] = unsafe { _mm512_loadu_si512(arr.as_ptr() as *const __m512i) };
         n_vec[j] = _mm512_set1_epi64(ifma.n[j] as i64);
         r_vec[j] = _mm512_set1_epi64(ifma.r[j] as i64);
@@ -225,30 +226,30 @@ pub(super) unsafe fn decrypt_8way_ifma_fixed<const L: usize>(
     }
     let n0_inv = _mm512_set1_epi64(ifma.n0_inv as i64);
 
-    let base_m = unsafe { mont_mul_8way::<L>(&base, &r2_vec, &n_vec, n0_inv) };
+    let base_m = mont_mul_8way::<L>(&base, &r2_vec, &n_vec, n0_inv);
     let mut acc = r_vec;
     if exp_bits <= 64 {
         let exp = exp_limbs.first().copied().unwrap_or(0);
         for bit in (0..exp_bits).rev() {
-            acc = unsafe { mont_mul_8way::<L>(&acc, &acc, &n_vec, n0_inv) };
+            acc = mont_mul_8way::<L>(&acc, &acc, &n_vec, n0_inv);
             if (exp >> bit) & 1 != 0 {
-                acc = unsafe { mont_mul_8way::<L>(&acc, &base_m, &n_vec, n0_inv) };
+                acc = mont_mul_8way::<L>(&acc, &base_m, &n_vec, n0_inv);
             }
         }
     } else {
         // 5-bit sliding window: exponent is shared across all 8 lanes (zero divergence).
         let mut odd = [[zero; L]; 16];
-        let g2 = unsafe { mont_mul_8way::<L>(&base_m, &base_m, &n_vec, n0_inv) };
+        let g2 = mont_mul_8way::<L>(&base_m, &base_m, &n_vec, n0_inv);
         odd[0] = base_m;
         for i in 1..16 {
-            odd[i] = unsafe { mont_mul_8way::<L>(&odd[i - 1], &g2, &n_vec, n0_inv) };
+            odd[i] = mont_mul_8way::<L>(&odd[i - 1], &g2, &n_vec, n0_inv);
         }
         let mut i = exp_bits;
         let mut started = false;
         while i > 0 {
             if !exp_bit(exp_limbs, i - 1) {
                 if started {
-                    acc = unsafe { mont_mul_8way::<L>(&acc, &acc, &n_vec, n0_inv) };
+                    acc = mont_mul_8way::<L>(&acc, &acc, &n_vec, n0_inv);
                 }
                 i -= 1;
             } else {
@@ -263,9 +264,9 @@ pub(super) unsafe fn decrypt_8way_ifma_fixed<const L: usize>(
                 }
                 if started {
                     for _ in 0..w_len {
-                        acc = unsafe { mont_mul_8way::<L>(&acc, &acc, &n_vec, n0_inv) };
+                        acc = mont_mul_8way::<L>(&acc, &acc, &n_vec, n0_inv);
                     }
-                    acc = unsafe { mont_mul_8way::<L>(&acc, &odd[val >> 1], &n_vec, n0_inv) };
+                    acc = mont_mul_8way::<L>(&acc, &odd[val >> 1], &n_vec, n0_inv);
                 } else {
                     acc = odd[val >> 1];
                     started = true;
@@ -274,12 +275,13 @@ pub(super) unsafe fn decrypt_8way_ifma_fixed<const L: usize>(
             }
         }
     }
-    let reduced = unsafe { mont_reduce_8way::<L>(&acc, &n_vec, n0_inv) };
+    let reduced = mont_reduce_8way::<L>(&acc, &n_vec, n0_inv);
 
     // Transpose back out to 8 plaintext blocks.
     let mut lane_out = [[0u64; L]; 8];
     for j in 0..L {
         let mut arr = [0u64; 8];
+        // SAFETY: `arr` holds the 64 bytes that are written, and the store is unaligned.
         unsafe { _mm512_storeu_si512(arr.as_mut_ptr() as *mut __m512i, reduced[j]) };
         for lane in 0..8 {
             lane_out[lane][j] = arr[lane];

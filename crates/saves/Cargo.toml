@@ -6,6 +6,9 @@ publish = false
 license = "GPL-3.0-or-later"
 description = "Save organizer on bawa's library: the same folders, metadata per save, and imports from other organizers"
 
+[lints]
+workspace = true
+
 [dependencies]
 anyhow = "1"
 # The library bawa itself runs on, so both share one save folder and format.

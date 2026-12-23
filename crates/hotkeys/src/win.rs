@@ -204,9 +204,11 @@ pub fn install(entries: Vec<Entry>, sender: Sender<usize>) -> Result<u64> {
                     table.modifiers = initial;
                 }
                 let _ = ready.send(Ok(()));
+                // SAFETY: all zeros is a valid `MSG`.
                 let mut msg: MSG = unsafe { std::mem::zeroed() };
                 // SAFETY: standard message pump for this thread.
                 while unsafe { GetMessageW(&mut msg, std::ptr::null_mut(), 0, 0) } > 0 {
+                    // SAFETY: `GetMessageW` filled in `msg`.
                     unsafe {
                         TranslateMessage(&msg);
                         DispatchMessageW(&msg);

@@ -6,6 +6,9 @@ publish = false
 license = "GPL-3.0-or-later"
 description = "Runs and their splits, with imports from LiveSplit and HitCounterManager"
 
+[lints]
+workspace = true
+
 [dependencies]
 anyhow = "1"
 fastrand = "2"

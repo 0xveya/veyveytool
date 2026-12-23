@@ -6,6 +6,9 @@ publish = false
 license = "GPL-3.0-or-later"
 description = "Cross-platform Rust port of nuxe: FromSoftware BHD5/BDT archives with RSA headers, AES payloads and selective extraction"
 
+[lints]
+workspace = true
+
 [features]
 default = ["bundled-keys"]
 # Compile BinderKeys' RSA keys and gzip'd hash dictionaries (~1 MB) into the

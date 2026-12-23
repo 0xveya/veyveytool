@@ -6,6 +6,9 @@ publish = false
 license = "GPL-3.0-or-later"
 description = "Detect the desktop (niri, Hyprland, KDE, GNOME, Windows) and register global hotkeys with it"
 
+[lints]
+workspace = true
+
 [dependencies]
 anyhow = "1"
 dirs = "6"

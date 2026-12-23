@@ -6,6 +6,9 @@ publish = false
 license = "GPL-3.0-or-later"
 description = "Lua 5.0 bytecode decompiler (Demon's Souls, Dark Souls/DSR AI scripts) with control-flow flowcharts"
 
+[lints]
+workspace = true
+
 [dependencies]
 anyhow = "1"
 rustc-hash = "2"

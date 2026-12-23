@@ -6,6 +6,9 @@ publish = false
 license = "GPL-3.0-or-later"
 description = "Portable names for AI symbols and token-safe Lua substitution"
 
+[lints]
+workspace = true
+
 [dependencies]
 anyhow = "1"
 serde = { version = "1", features = ["derive"] }
