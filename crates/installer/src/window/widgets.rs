@@ -1,0 +1,162 @@
+//! Buttons, the checkbox and the progress bar.
+use super::{ACCENT, BG, BORDER_STRONG, HOVER, MUTED, SURFACE, TEXT};
+use gpui_kit::base::{Button, Checkbox};
+use gpui_kit::prelude::*;
+use gpui_kit::*;
+use std::time::Duration;
+
+pub const BUTTON_HEIGHT: f32 = 46.;
+pub const BAR_HEIGHT: f32 = 12.;
+
+struct Tip(SharedString);
+
+impl Render for Tip {
+    fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+        div()
+            .px(px(9.))
+            .py(px(6.))
+            .rounded(px(7.))
+            .bg(rgb(SURFACE))
+            .text_size(px(12.))
+            .text_color(rgb(TEXT))
+            .shadow_md()
+            .child(self.0.clone())
+    }
+}
+
+fn button(label: &'static str, tip: Option<SharedString>) -> Button {
+    Button::new(label)
+        .cursor_pointer()
+        .focus_visible(|button| button.border_color(rgb(TEXT)))
+        .when_some(tip, |button, tip| {
+            button.tooltip(move |_, cx| cx.new(|_| Tip(tip.clone())).into())
+        })
+        .child(label)
+}
+
+/// The one thing to do on a page.
+pub fn main_button(label: &'static str, focus: &FocusHandle, tip: Option<SharedString>) -> Button {
+    button(label, tip)
+        .track_focus(focus)
+        .size_full()
+        .rounded(px(12.))
+        .border_2()
+        .border_color(rgb(ACCENT))
+        .bg(rgb(ACCENT))
+        .text_color(rgb(BG))
+        .text_size(px(15.))
+        .font_weight(FontWeight::SEMIBOLD)
+        .hover(|button| button.bg(rgb(0xffb3d2)).border_color(rgb(0xffb3d2)))
+        .active(|button| button.bg(rgb(0xe586ad)).border_color(rgb(0xe586ad)))
+}
+
+pub fn quiet_button(label: &'static str, tip: Option<SharedString>) -> Button {
+    button(label, tip)
+        .h(px(34.))
+        .px(px(18.))
+        .rounded(px(10.))
+        .border_1()
+        .border_color(transparent_black())
+        .text_color(rgb(MUTED))
+        .hover(|button| button.bg(rgb(HOVER)).text_color(rgb(TEXT)))
+}
+
+pub fn checkbox(
+    id: &'static str,
+    label: &'static str,
+    checked: bool,
+    on_change: impl Fn(&bool, &mut Window, &mut App) + 'static,
+) -> impl IntoElement {
+    let mark = div()
+        .size(px(18.))
+        .rounded(px(6.))
+        .flex()
+        .items_center()
+        .justify_center()
+        .bg(rgb(if checked { ACCENT } else { SURFACE }))
+        .when(checked, |mark| mark.child(tick()));
+    Checkbox::new(id)
+        .checked(checked)
+        .accessibility_label(label)
+        .on_change(move |state, _, window, cx| {
+            on_change(&(state == base::CheckboxState::Checked), window, cx);
+        })
+        .flex()
+        .items_center()
+        .gap(px(9.))
+        .px(px(10.))
+        .py(px(6.))
+        .rounded(px(8.))
+        .border_1()
+        .border_color(transparent_black())
+        .focus_visible(|row| row.border_color(rgb(BORDER_STRONG)))
+        .cursor_pointer()
+        .text_color(rgb(MUTED))
+        .hover(|row| row.text_color(rgb(TEXT)))
+        .child(mark)
+        .child(label)
+}
+
+fn tick() -> impl IntoElement {
+    canvas(
+        |_, _, _| (),
+        |bounds, (), window, _| {
+            let at = |x: f32, y: f32| bounds.origin + point(px(x), px(y));
+            let mut path = PathBuilder::stroke(px(2.));
+            path.move_to(at(2., 6.5));
+            path.line_to(at(5., 9.5));
+            path.line_to(at(10., 3.));
+            if let Ok(path) = path.build() {
+                window.paint_path(path, rgb(BG));
+            }
+        },
+    )
+    .size(px(12.))
+}
+
+/// A light that runs along its parent again and again.
+fn glint(id: &'static str, strength: f32) -> impl IntoElement {
+    let light = hsla(0., 0., 1., strength);
+    let half = |from: Hsla, to: Hsla| {
+        div().flex_1().bg(linear_gradient(
+            90.,
+            linear_color_stop(from, 0.),
+            linear_color_stop(to, 1.),
+        ))
+    };
+    div()
+        .absolute()
+        .top_0()
+        .h_full()
+        .w(px(110.))
+        .flex()
+        .child(half(light.opacity(0.), light))
+        .child(half(light, light.opacity(0.)))
+        .with_animation(
+            id,
+            Animation::new(Duration::from_millis(1600)).repeat(),
+            |glint, at| glint.left(px(-110. + 480. * at)),
+        )
+}
+
+/// `filled` goes from 0 to 1.
+pub fn progress_bar(filled: f32) -> impl IntoElement {
+    let bar = div().relative().h_full().rounded(px(12.)).overflow_hidden();
+    bar.w_full()
+        .bg(rgb(SURFACE))
+        .child(glint("waiting", 0.1))
+        .child(
+            div()
+                .relative()
+                .h_full()
+                .w(relative(filled.clamp(0., 1.)))
+                .rounded(px(12.))
+                .overflow_hidden()
+                .bg(linear_gradient(
+                    90.,
+                    linear_color_stop(rgb(0xb07cf0), 0.),
+                    linear_color_stop(rgb(ACCENT), 1.),
+                ))
+                .child(glint("moving", 0.4)),
+        )
+}

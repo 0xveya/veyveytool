@@ -30,8 +30,13 @@ pub use config::{UpdateConfig, UpdateMode, config_path, load_config, save_config
 pub use diagnostics::{diagnostics, diagnostics_with_config, self_test, self_test_with_config};
 pub use fs::cache_dir;
 pub use git::{explain, remote_head, sanitize_remote};
+pub use release::{Downloaded, GitHub};
 
 use std::path::PathBuf;
+
+/// Where setup lists the app among Windows' installed apps, in the registry of
+/// the current user.
+pub const UNINSTALL_KEY: &str = r"Software\Microsoft\Windows\CurrentVersion\Uninstall\veyveytool";
 
 /// Where this build came from.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]

@@ -1,0 +1,27 @@
+# veyveytool-installer
+
+`veyveytool-setup`: downloads the newest release of veyveytool from GitHub
+through `veyveytool-update`, checks it against `SHA256SUMS`, installs it for the
+current user without administrator rights and removes it again.
+
+- **Windows**: installs `veyveytool.exe`, `veyveytool.ico` and a copy of
+  `veyveytool-setup.exe` in `%LOCALAPPDATA%\Programs\veyveytool`, creates a
+  Start menu shortcut (and an optional desktop shortcut) and registers an
+  uninstall entry under
+  `HKCU\Software\Microsoft\Windows\CurrentVersion\Uninstall\veyveytool`.
+- **Linux**: installs `veyveytool` in `~/.local/bin` and writes the desktop
+  entry (`X-Veyveytool-Setup=true`) and icon under `$XDG_DATA_HOME`. Refuses to
+  overwrite an existing installation that setup did not create.
+- **Window and CLI**: opens an animated GPUI setup window by default (respecting
+  reduced motion) with install, update/repair, uninstall and launch steps. Pass
+  `--silent` for unattended runs (`--open`, `--desktop-shortcut`, `--uninstall`);
+  hidden `--api` and `--repository` flags override GitHub for tests.
+- **Uninstall**: removes only files setup and later updates wrote; user settings
+  and saves stay untouched.
+
+Build a size-optimised binary with `cargo build --locked --profile setup -p veyveytool-installer`.
+Run unit tests with `cargo test --locked -p veyveytool-installer`.
+
+## Credits
+
+Written with AI as part of [veyveytool](../../README.md#credits).

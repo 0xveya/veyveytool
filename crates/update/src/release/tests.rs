@@ -1,11 +1,12 @@
 use super::{
-    Api, Release, asset_name, checksum, listed_checksum, newer, parse_version, repository,
-    update_from,
+    Api, Downloaded, GitHub, Release, asset_name, checksum, listed_checksum, newer, parse_version,
+    repository, update_from,
 };
 use crate::{Provenance, Status, Step};
 use serde_json::{Value, json};
 use std::collections::HashMap;
 use std::io::{BufRead, BufReader, Write};
+use std::ops::ControlFlow;
 use std::sync::{Arc, Mutex};
 
 #[test]
@@ -51,7 +52,11 @@ fn release(version: &str, base: &str, binary: bool) -> Value {
     let mut assets = vec![json!({"name": "SHA256SUMS", "url": format!("{base}/sums/{version}")})];
     if binary {
         let name = asset_name(version).unwrap();
-        assets.push(json!({"name": name, "url": format!("{base}/binary/{version}")}));
+        assets.push(json!({
+            "name": name,
+            "url": format!("{base}/binary/{version}"),
+            "size": b"new binary\n".len(),
+        }));
     }
     json!({
         "tag_name": format!("v{version}"),
@@ -108,9 +113,9 @@ fn the_newest_release_with_a_binary_is_offered_with_all_notes_since() {
 
 type Log = Arc<Mutex<Vec<(String, bool)>>>;
 
-/// A GitHub that only answers with the right token, and sends downloads
-/// elsewhere. Logs each path and whether the token came along.
-fn private_github(files: impl FnOnce(&str) -> HashMap<String, Vec<u8>>) -> (String, Log) {
+/// A GitHub that only answers with the right token unless it is `public`, and
+/// sends downloads elsewhere. Logs each path and whether the token came along.
+fn github(public: bool, files: impl FnOnce(&str) -> HashMap<String, Vec<u8>>) -> (String, Log) {
     let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
     let base = format!("http://{}", listener.local_addr().unwrap());
     let files = files(&base);
@@ -129,7 +134,7 @@ fn private_github(files: impl FnOnce(&str) -> HashMap<String, Vec<u8>>) -> (Stri
             seen.lock().unwrap().push((path.clone(), signed_in));
             let (status, extra, body) = if let Some(stored) = path.strip_prefix("/stored") {
                 ("200 OK", String::new(), files[stored].clone())
-            } else if !signed_in {
+            } else if !signed_in && !public {
                 ("404 Not Found", String::new(), Vec::new())
             } else if path.starts_with("/repos/") {
                 ("200 OK", String::new(), files["/releases"].clone())
@@ -158,15 +163,23 @@ fn installed_build() -> Provenance {
 }
 
 fn github_with(sum: &str) -> (String, Log) {
+    github(false, one_release(sum))
+}
+
+fn public_github(sum: &str) -> (String, Log) {
+    github(true, one_release(sum))
+}
+
+fn one_release(sum: &str) -> impl FnOnce(&str) -> HashMap<String, Vec<u8>> {
     let sums = format!("{sum}  {}\n", asset_name("0.5.2").unwrap());
-    private_github(|base| {
+    |base| {
         let list = Value::from(vec![release("0.5.2", base, true)]);
         HashMap::from([
             ("/releases".into(), list.to_string().into_bytes()),
             ("/sums/0.5.2".into(), sums.into_bytes()),
             ("/binary/0.5.2".into(), b"new binary\n".to_vec()),
         ])
-    })
+    }
 }
 
 /// Of some other file.
@@ -249,4 +262,47 @@ fn without_an_account_the_error_says_how_to_sign_in() {
     };
     let error = api.releases().err().unwrap().to_string();
     assert!(error.contains("gh auth login"), "{error}");
+}
+
+fn ignore(_: Downloaded) -> ControlFlow<()> {
+    ControlFlow::Continue(())
+}
+
+#[test]
+fn the_newest_release_is_downloaded_for_a_first_install() {
+    let folder = tempfile::tempdir().unwrap();
+    let sum = sum_of_new_binary(folder.path());
+    let (base, _) = public_github(&sum);
+    let github = GitHub::new("owner/tool").with_api(base);
+    let file = folder.path().join("download");
+    let version = github.download_newest(&file, &mut ignore).unwrap();
+    assert_eq!(version, "0.5.2");
+    assert_eq!(std::fs::read(&file).unwrap(), b"new binary\n");
+}
+
+#[test]
+fn a_cancelled_download_stops_at_once() {
+    let folder = tempfile::tempdir().unwrap();
+    let (base, _) = public_github(OTHER_SUM);
+    let github = GitHub::new("owner/tool").with_api(base);
+    let mut seen = None;
+    let error = github
+        .download_newest(&folder.path().join("download"), &mut |at| {
+            seen = Some((at.version.to_owned(), at.total));
+            ControlFlow::Break(())
+        })
+        .unwrap_err();
+    assert!(error.to_string().contains("cancelled"), "{error:#}");
+    assert_eq!(seen, Some(("0.5.2".into(), 11)));
+}
+
+#[test]
+fn a_stand_in_for_github_never_gets_a_token() {
+    let (base, log) = github_with(OTHER_SUM);
+    let github = GitHub::new("owner/tool").with_api(base);
+    let folder = tempfile::tempdir().unwrap();
+    let file = folder.path().join("download");
+    let error = github.download_newest(&file, &mut ignore).unwrap_err();
+    assert!(error.to_string().contains("isn't signed in"), "{error:#}");
+    assert!(log.lock().unwrap().iter().all(|(_, token)| !token));
 }

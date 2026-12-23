@@ -1,0 +1,205 @@
+use super::{Choices, Setup, Step};
+use crate::Layout;
+use sha2::{Digest, Sha256};
+use std::io::{BufRead, BufReader, Write};
+use std::net::{TcpListener, TcpStream};
+use std::ops::ControlFlow;
+use std::path::Path;
+use std::sync::{Arc, Mutex};
+use veyveytool_update::GitHub;
+
+/// What the stand-in for GitHub has released: a version, its binary and the
+/// checksum listed for it.
+type Release = Arc<Mutex<(&'static str, Vec<u8>, String)>>;
+
+fn publish(release: &Release, version: &'static str, binary: &[u8]) {
+    let sum = format!("{:x}", Sha256::digest(binary));
+    *release.lock().unwrap() = (version, binary.to_vec(), sum);
+}
+
+fn answer(stream: &mut TcpStream, base: &str, release: &Release) -> std::io::Result<()> {
+    let mut lines = BufReader::new(stream.try_clone()?).lines();
+    let request = lines.next().unwrap()?;
+    lines
+        .take_while(|line| line.as_ref().is_ok_and(|line| !line.is_empty()))
+        .for_each(drop);
+    let (version, binary, sum) = release.lock().unwrap().clone();
+    let name = format!("veyveytool-{version}-linux-x86_64");
+    let body = match request.split(' ').nth(1).unwrap() {
+        "/binary" => binary,
+        "/sums" => format!("{sum}  {name}\n").into_bytes(),
+        _ => serde_json::json!([{
+            "tag_name": format!("v{version}"),
+            "assets": [
+                {"name": name, "url": format!("{base}/binary"), "size": binary.len()},
+                {"name": "SHA256SUMS", "url": format!("{base}/sums"), "size": 1},
+            ],
+        }])
+        .to_string()
+        .into_bytes(),
+    };
+    let length = body.len();
+    write!(
+        stream,
+        "HTTP/1.1 200 OK\r\nContent-Length: {length}\r\nConnection: close\r\n\r\n"
+    )?;
+    stream.write_all(&body)
+}
+
+/// Setup for a made-up home folder and a stand-in for GitHub.
+fn setup(home: &Path) -> (Setup, Release) {
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let base = format!("http://{}", listener.local_addr().unwrap());
+    let release = Release::default();
+    publish(&release, "0.5.3", b"first");
+    let (published, address) = (release.clone(), base.clone());
+    std::thread::spawn(move || {
+        for stream in listener.incoming() {
+            // A cancelled download hangs up.
+            let _ = answer(&mut stream.unwrap(), &address, &published);
+        }
+    });
+    let layout = Layout::linux(home, &home.join("data"));
+    let github = GitHub::new("owner/tool").with_api(base);
+    (Setup::new(layout, github), release)
+}
+
+fn quietly(_: Step) -> ControlFlow<()> {
+    ControlFlow::Continue(())
+}
+
+/// Every file below `folder`.
+fn files(folder: &Path) -> Vec<String> {
+    let mut found = Vec::new();
+    for entry in std::fs::read_dir(folder).unwrap().flatten() {
+        if entry.path().is_dir() {
+            found.extend(files(&entry.path()));
+        } else {
+            found.push(entry.file_name().into_string().unwrap());
+        }
+    }
+    found.sort();
+    found
+}
+
+#[test]
+fn installs_updates_and_removes_only_its_own_files() {
+    let home = tempfile::tempdir().unwrap();
+    let (setup, release) = setup(home.path());
+    let other = home.path().join(".local/bin/other");
+    std::fs::create_dir_all(other.parent().unwrap()).unwrap();
+    std::fs::write(&other, "someone else's").unwrap();
+
+    assert!(!setup.is_installed());
+    let mut steps = Vec::new();
+    let version = setup.install(Choices::default(), &mut |step| {
+        steps.push(step);
+        ControlFlow::Continue(())
+    });
+    assert_eq!(version.unwrap(), "0.5.3");
+    assert!(setup.is_installed());
+    let version = String::from("0.5.3");
+    assert_eq!(steps.last(), Some(&Step::Installing { version }));
+    let installed = [
+        "other",
+        "veyveytool",
+        "veyveytool.desktop",
+        "veyveytool.png",
+    ];
+    assert_eq!(files(home.path()), installed);
+
+    let executable = setup.layout().executable.clone();
+    publish(&release, "0.5.4", b"second");
+    setup.install(Choices::default(), &mut quietly).unwrap();
+    assert_eq!(std::fs::read(&executable).unwrap(), b"second");
+    assert_eq!(files(home.path()), installed);
+
+    // Repairs a file that is gone, and one the app left while updating itself.
+    std::fs::remove_file(&setup.layout().launcher).unwrap();
+    std::fs::remove_file(&executable).unwrap();
+    std::fs::write(executable.with_extension("old"), "").unwrap();
+    setup.install(Choices::default(), &mut quietly).unwrap();
+    assert_eq!(files(home.path()), installed);
+
+    setup.uninstall().unwrap();
+    assert_eq!(files(home.path()), ["other"]);
+    assert!(setup.uninstall().is_err());
+}
+
+#[test]
+fn an_icon_the_user_picked_stays() {
+    let home = tempfile::tempdir().unwrap();
+    let (setup, _) = setup(home.path());
+    setup.install(Choices::default(), &mut quietly).unwrap();
+    std::fs::write(&setup.layout().icon, "picked").unwrap();
+    setup.install(Choices::default(), &mut quietly).unwrap();
+    let icon = std::fs::read(&setup.layout().icon).unwrap();
+    assert_eq!(icon, b"picked");
+}
+
+#[test]
+fn a_damaged_or_cancelled_download_changes_nothing() {
+    let home = tempfile::tempdir().unwrap();
+    let (setup, release) = setup(home.path());
+    setup.install(Choices::default(), &mut quietly).unwrap();
+    let before = files(home.path());
+
+    publish(&release, "0.5.4", b"second");
+    release.lock().unwrap().1 = b"seconds".to_vec();
+    let error = setup.install(Choices::default(), &mut quietly);
+    let error = error.unwrap_err().to_string();
+    assert!(error.contains("checksum differs"), "{error}");
+
+    publish(&release, "0.5.4", b"second");
+    let cancel = &mut |_| ControlFlow::Break(());
+    assert!(setup.install(Choices::default(), cancel).is_err());
+
+    assert_eq!(files(home.path()), before);
+    let binary = std::fs::read(&setup.layout().executable).unwrap();
+    assert_eq!(binary, b"first");
+}
+
+#[test]
+fn a_running_app_is_left_alone() {
+    let home = tempfile::tempdir().unwrap();
+    let (setup, release) = setup(home.path());
+    publish(&release, "0.5.3", &std::fs::read("/bin/sleep").unwrap());
+    setup.install(Choices::default(), &mut quietly).unwrap();
+    let mut app = std::process::Command::new(&setup.layout().executable)
+        .arg("60")
+        .spawn()
+        .unwrap();
+
+    let refused = [
+        setup.install(Choices::default(), &mut quietly).unwrap_err(),
+        setup.uninstall().unwrap_err(),
+    ];
+    app.kill().unwrap();
+    app.wait().unwrap();
+    for error in refused {
+        assert!(error.to_string().contains("is running"), "{error}");
+    }
+    setup.uninstall().unwrap();
+}
+
+#[test]
+fn a_binary_from_elsewhere_is_not_replaced() {
+    let home = tempfile::tempdir().unwrap();
+    let (setup, _) = setup(home.path());
+    let executable = setup.layout().executable.clone();
+    std::fs::create_dir_all(executable.parent().unwrap()).unwrap();
+    std::fs::write(&executable, "own build").unwrap();
+    let error = setup.install(Choices::default(), &mut quietly).unwrap_err();
+    assert!(error.to_string().contains("already there"), "{error}");
+    assert!(setup.uninstall().is_err());
+    assert_eq!(std::fs::read(&executable).unwrap(), b"own build");
+}
+
+#[test]
+fn a_folder_that_cannot_be_written_is_named() {
+    let home = tempfile::tempdir().unwrap();
+    let (setup, _) = setup(home.path());
+    std::fs::write(home.path().join(".local"), "a file").unwrap();
+    let error = setup.install(Choices::default(), &mut quietly).unwrap_err();
+    assert!(error.to_string().contains("Can't write to"), "{error}");
+}

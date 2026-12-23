@@ -1,0 +1,205 @@
+use crate::layout::DOWNLOAD;
+use crate::{Layout, REPOSITORY, system};
+use anyhow::{Context, Result, bail};
+use std::io::ErrorKind;
+use std::ops::ControlFlow;
+use std::path::{Path, PathBuf};
+use std::process::{Command, Stdio};
+use std::sync::Mutex;
+use std::time::Duration;
+use veyveytool_update::GitHub;
+
+/// What the user chose before installing.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct Choices {
+    /// Also put a shortcut on the desktop, where the layout has one.
+    pub desktop_shortcut: bool,
+}
+
+/// Progress of [`Setup::install`].
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Step {
+    Downloading {
+        version: String,
+        bytes: u64,
+        total: u64,
+    },
+    Installing {
+        version: String,
+    },
+}
+
+pub struct Setup {
+    layout: Layout,
+    github: GitHub,
+    /// Where a running copy of setup went when it uninstalled itself.
+    moved: Mutex<Option<PathBuf>>,
+}
+
+impl Setup {
+    pub fn new(layout: Layout, github: GitHub) -> Self {
+        Self {
+            layout,
+            github,
+            moved: Mutex::default(),
+        }
+    }
+
+    /// For the current user, from the published releases.
+    pub fn for_this_user() -> Result<Self> {
+        Ok(Self::new(system::layout()?, GitHub::new(REPOSITORY)))
+    }
+
+    /// Takes releases from elsewhere.
+    pub fn with_github(self, github: GitHub) -> Self {
+        Self { github, ..self }
+    }
+
+    pub fn layout(&self) -> &Layout {
+        &self.layout
+    }
+
+    /// Whether setup installed the app for this user.
+    pub fn is_installed(&self) -> bool {
+        system::is_installed(&self.layout)
+    }
+
+    /// Installs the newest release, or replaces what is installed with it, and
+    /// returns its version. A failed or cancelled download changes nothing.
+    pub fn install(
+        &self,
+        choices: Choices,
+        progress: &mut dyn FnMut(Step) -> ControlFlow<()>,
+    ) -> Result<String> {
+        let executable = &self.layout.executable;
+        let folder = self.layout.folder();
+        let update = self.is_installed();
+        if !update {
+            system::check_vacant(&self.layout)?;
+        }
+        ensure_closed(executable)?;
+        let unwritable = || format!("Can't write to {}", folder.display());
+        std::fs::create_dir_all(folder).with_context(unwritable)?;
+        self.remove_leftovers();
+
+        let download = tempfile::Builder::new()
+            .prefix(DOWNLOAD.0)
+            .suffix(DOWNLOAD.1)
+            .tempfile_in(folder)
+            .with_context(unwritable)?
+            .into_temp_path();
+        let version = self.github.download_newest(&download, &mut |at| {
+            progress(Step::Downloading {
+                version: at.version.to_owned(),
+                bytes: at.bytes,
+                total: at.total,
+            })
+        })?;
+
+        if progress(Step::Installing {
+            version: version.clone(),
+        })
+        .is_break()
+        {
+            bail!("The installation was cancelled");
+        }
+        // It may have been opened while the download ran.
+        ensure_closed(executable)?;
+        veyveytool_update::install(&download, executable)?;
+        if let Err(error) = system::register(&self.layout, &version, choices) {
+            if !update {
+                let _ = std::fs::remove_file(executable);
+            }
+            return Err(error);
+        }
+        self.remove_leftovers();
+        Ok(version)
+    }
+
+    /// Removes what [`install`](Self::install) and later updates put there.
+    pub fn uninstall(&self) -> Result<()> {
+        if !self.is_installed() {
+            bail!("Setup hasn't installed veyveytool for this user");
+        }
+        let layout = &self.layout;
+        ensure_closed(&layout.executable)?;
+        remove(&layout.executable)?;
+        self.remove_leftovers();
+        remove(&layout.icon)?;
+        if let Some(setup) = &layout.setup {
+            *self.moved.lock().unwrap() = system::remove_setup(setup)?;
+        }
+        system::unregister(layout)?;
+        if layout.setup.is_some() {
+            // The folder is only setup's own there. Stays if something else is in it.
+            let _ = std::fs::remove_dir(layout.folder());
+        }
+        Ok(())
+    }
+
+    /// Starts the installed app, which goes on when setup ends.
+    pub fn open(&self) -> Result<()> {
+        let mut command = Command::new(&self.layout.executable);
+        command
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null());
+        #[cfg(unix)]
+        std::os::unix::process::CommandExt::process_group(&mut command, 0);
+        command
+            .spawn()
+            .with_context(|| format!("Can't start {}", self.layout.executable.display()))?;
+        Ok(())
+    }
+
+    /// Call when setup is about to end: deletes the running copy that
+    /// uninstalled itself.
+    pub fn finish(&self) {
+        if let Some(moved) = self.moved.lock().unwrap().take() {
+            system::delete_after_exit(&moved);
+        }
+    }
+
+    fn remove_leftovers(&self) {
+        for file in self.layout.leftovers() {
+            let _ = std::fs::remove_file(file);
+        }
+    }
+}
+
+/// Deletes a file, which may be gone already.
+pub(crate) fn remove(file: &Path) -> Result<()> {
+    match std::fs::remove_file(file) {
+        Err(error) if error.kind() != ErrorKind::NotFound => {
+            Err(error).with_context(|| format!("Can't remove {}", file.display()))
+        }
+        _ => Ok(()),
+    }
+}
+
+/// Neither system lets a program that is running be opened for writing.
+fn is_running(executable: &Path) -> bool {
+    /// `ERROR_SHARING_VIOLATION`
+    const IN_USE: i32 = 32;
+    match std::fs::OpenOptions::new().write(true).open(executable) {
+        Ok(_) => false,
+        Err(error) => {
+            error.kind() == ErrorKind::ExecutableFileBusy
+                || (cfg!(windows) && error.raw_os_error() == Some(IN_USE))
+        }
+    }
+}
+
+fn ensure_closed(executable: &Path) -> Result<()> {
+    // A virus scanner or a closing app holds the file for a moment.
+    for _ in 0..10 {
+        if !is_running(executable) {
+            return Ok(());
+        }
+        std::thread::sleep(Duration::from_millis(100));
+    }
+    bail!("veyveytool is running. Close it, then try again");
+}
+
+#[cfg(all(test, target_os = "linux"))]
+mod tests;

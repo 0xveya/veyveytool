@@ -1,0 +1,40 @@
+[package]
+name = "veyveytool-installer"
+version = "0.1.0"
+edition = "2024"
+publish = false
+license = "GPL-3.0-or-later"
+description = "veyveytool-setup: downloads the newest release, installs it for the current user and removes it again"
+
+[lints]
+workspace = true
+
+[[bin]]
+name = "veyveytool-setup"
+path = "src/main.rs"
+
+[dependencies]
+anyhow = "1"
+async-channel = "2"
+clap = { version = "4.6", features = ["derive"] }
+dirs = "6"
+# Without the styled components and their icons, which would double the download.
+gpui-kit = { version = "0.11.0", default-features = false, features = ["x11"] }
+tempfile = "3"
+veyveytool-update = { path = "../update" }
+
+[target.'cfg(windows)'.dependencies]
+windows = { version = "0.62", features = [
+    "Win32_System_Com",
+    "Win32_UI_Shell",
+    "Win32_UI_WindowsAndMessaging",
+] }
+windows-registry = "0.6"
+windows-sys = { version = "0.61", features = ["Win32_System_Console"] }
+
+[build-dependencies]
+embed-resource = "3"
+
+[dev-dependencies]
+serde_json = "1"
+sha2 = "0.10"

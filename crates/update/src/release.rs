@@ -12,11 +12,15 @@ use anyhow::{Context, Result, bail, ensure};
 use serde_json::Value;
 use sha2::{Digest, Sha256};
 use std::io::Write;
+use std::ops::ControlFlow;
 use std::path::{Path, PathBuf};
-use std::process::Stdio;
+use std::process::{Child, Output, Stdio};
+use std::time::Duration;
 
 const API: &str = "https://api.github.com";
 const CHECKSUMS: &str = "SHA256SUMS";
+/// curl's exit code when it can't write what it received.
+const CURL_WRITE_ERROR: i32 = 23;
 
 /// `major.minor.patch`.
 type Version = (u32, u32, u32);
@@ -61,14 +65,38 @@ pub(crate) fn unsupported(provenance: &Provenance) -> Option<&'static str> {
     }
 }
 
+/// Where the files of a release are.
+struct Assets {
+    /// API address of the binary for this platform.
+    binary: String,
+    /// The binary's size in bytes.
+    size: u64,
+    /// API address of the checksums.
+    sums: String,
+}
+
+impl Assets {
+    fn read(json: &Value, version: &str) -> Option<Self> {
+        let assets = json.as_array()?;
+        let find = |name: &str| assets.iter().find(|asset| asset["name"] == name);
+        let address = |asset: &Value| asset["url"].as_str().map(str::to_owned);
+        let binary = find(&asset_name(version)?)?;
+        Some(Self {
+            binary: address(binary)?,
+            size: binary["size"].as_u64().unwrap_or_default(),
+            sums: address(find(CHECKSUMS)?)?,
+        })
+    }
+}
+
 struct Release {
     tag: String,
     version: Version,
     /// `YYYY-MM-DD`.
     date: String,
     notes: String,
-    /// API addresses of the binary for this platform and of the checksums.
-    downloads: Option<(String, String)>,
+    /// `None` without a binary for this platform.
+    downloads: Option<Assets>,
 }
 
 impl Release {
@@ -91,14 +119,7 @@ impl Release {
             notes: text("body").trim().to_owned(),
             downloads: None,
         };
-        let address = |name: &str| {
-            let assets = json["assets"].as_array()?;
-            let asset = assets.iter().find(|asset| asset["name"] == name)?;
-            asset["url"].as_str().map(str::to_owned)
-        };
-        release.downloads = asset_name(&release.name())
-            .and_then(|n| address(&n))
-            .zip(address(CHECKSUMS));
+        release.downloads = Assets::read(&json["assets"], &release.name());
         Some(release)
     }
 }
@@ -176,10 +197,7 @@ fn find_token() -> Option<String> {
     usable(password.to_owned())
 }
 
-fn with_input(
-    mut command: std::process::Command,
-    input: &[u8],
-) -> std::io::Result<std::process::Output> {
+fn spawn_with_input(mut command: std::process::Command, input: &[u8]) -> std::io::Result<Child> {
     let mut child = command
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
@@ -188,7 +206,36 @@ fn with_input(
     if let Some(mut stdin) = child.stdin.take() {
         stdin.write_all(input)?;
     }
-    child.wait_with_output()
+    Ok(child)
+}
+
+fn with_input(command: std::process::Command, input: &[u8]) -> std::io::Result<Output> {
+    spawn_with_input(command, input)?.wait_with_output()
+}
+
+/// Told how many bytes have arrived; `Break` cancels the download.
+type Watch<'a> = &'a mut dyn FnMut(u64) -> ControlFlow<()>;
+
+/// A file to download to.
+struct Sink<'a> {
+    file: &'a Path,
+    watch: Watch<'a>,
+}
+
+impl Sink<'_> {
+    /// Waits for `curl`, which prints too little to fill its pipes.
+    fn wait(&mut self, mut curl: Child) -> Result<Output> {
+        while curl.try_wait()?.is_none() {
+            let bytes = std::fs::metadata(self.file).map_or(0, |file| file.len());
+            if (self.watch)(bytes).is_break() {
+                let _ = curl.kill();
+                let _ = curl.wait();
+                bail!("The download was cancelled");
+            }
+            std::thread::sleep(Duration::from_millis(50));
+        }
+        Ok(curl.wait_with_output()?)
+    }
 }
 
 struct Response {
@@ -200,30 +247,46 @@ struct Response {
 
 /// One request without following redirects, so that a token never leaves the
 /// server it is for.
-fn request(url: &str, accept: &str, token: Option<&str>, file: Option<&Path>) -> Result<Response> {
+fn request(
+    url: &str,
+    accept: &str,
+    token: Option<&str>,
+    sink: Option<&mut Sink>,
+) -> Result<Response> {
     let mut command = quiet_command("curl");
     command
         .args(["-sS", "--connect-timeout", "15", "--config", "-"])
         .args(["--write-out", "\n%{http_code} %{redirect_url}", "--output"])
-        .arg(file.unwrap_or(Path::new("-")));
-    if file.is_none() {
+        .arg(sink.as_ref().map_or(Path::new("-"), |sink| sink.file));
+    if sink.is_none() {
         command.args(["--max-time", "30"]);
+    } else {
+        // Gives up on a connection that went quiet.
+        command.args(["--speed-limit", "1", "--speed-time", "30"]);
     }
     command.args(["--", url]);
     let mut config = format!("header = \"Accept: {accept}\"\n");
     if let Some(token) = token {
         config.push_str(&format!("header = \"Authorization: Bearer {token}\"\n"));
     }
-    let out = match with_input(command, config.as_bytes()) {
-        Ok(out) => out,
+    let curl = match spawn_with_input(command, config.as_bytes()) {
+        Ok(curl) => curl,
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
             bail!("curl isn't installed (or not on PATH), and downloads need it")
         }
         Err(error) => return Err(error).context("Run curl"),
     };
+    let out = match sink {
+        Some(sink) => sink.wait(curl)?,
+        None => curl.wait_with_output()?,
+    };
     if !out.status.success() {
         let stderr = String::from_utf8_lossy(&out.stderr);
-        bail!("Can't reach GitHub: {}", stderr.trim());
+        let stderr = stderr.trim();
+        if out.status.code() == Some(CURL_WRITE_ERROR) {
+            bail!("Can't save the download (is the disk full?): {stderr}");
+        }
+        bail!("Can't reach GitHub: {stderr}");
     }
     let mut body = out.stdout;
     let line = body
@@ -259,17 +322,17 @@ impl<'a> Api<'a> {
     }
 
     /// Asks without a token first: public repositories need none.
-    fn get(&mut self, url: &str, accept: &str, file: Option<&Path>) -> Result<Vec<u8>> {
+    fn get(&mut self, url: &str, accept: &str, mut sink: Option<Sink>) -> Result<Vec<u8>> {
         ensure!(url.starts_with(self.base), "Unexpected address {url}");
-        let mut response = request(url, accept, self.token.as_deref(), file)?;
+        let mut response = request(url, accept, self.token.as_deref(), sink.as_mut())?;
         if matches!(response.status, 401 | 403 | 404) && self.token.is_none() {
             self.token = (self.find_token)();
             if self.token.is_some() {
-                response = request(url, accept, self.token.as_deref(), file)?;
+                response = request(url, accept, self.token.as_deref(), sink.as_mut())?;
             }
         }
         if matches!(response.status, 301 | 302 | 307 | 308) {
-            response = request(&response.redirect, accept, None, file)?;
+            response = request(&response.redirect, accept, None, sink.as_mut())?;
         }
         match response.status {
             200 => Ok(response.body),
@@ -299,30 +362,95 @@ impl<'a> Api<'a> {
         Ok(list.iter().filter_map(Release::read).collect())
     }
 
-    /// Downloads the binary of `tag` to `file` and checks it.
-    fn download(&mut self, tag: &str, file: &Path) -> Result<Version> {
-        let releases = self.releases()?;
-        let release = (releases.into_iter())
-            .find(|release| release.tag == tag)
-            .with_context(|| format!("There is no release {tag}"))?;
-        let (binary, sums) = release
+    /// Downloads the binary of `release` to `file` and checks it.
+    fn download(&mut self, release: &Release, file: &Path, watch: Watch) -> Result<()> {
+        let tag = &release.tag;
+        let assets = release
             .downloads
             .as_ref()
             .with_context(|| format!("Release {tag} has no binary for this platform"))?;
         let raw = "application/octet-stream";
-        let sums = self.get(sums, raw, None)?;
+        let sums = self.get(&assets.sums, raw, None)?;
         let name = asset_name(&release.name()).unwrap_or_default();
         let sums = String::from_utf8_lossy(&sums);
         let expected = listed_checksum(&sums, &name)
             .with_context(|| format!("Release {tag} lists no checksum for {name}"))?;
-        self.get(binary, raw, Some(file))?;
+        self.get(&assets.binary, raw, Some(Sink { file, watch }))?;
         ensure!(
             checksum(file)?.eq_ignore_ascii_case(expected),
             "The download of {name} is damaged: its checksum differs from the release's. \
-             The installed version is unchanged; try again"
+             Nothing was changed; try again"
         );
-        Ok(release.version)
+        Ok(())
     }
+}
+
+/// A repository on GitHub that publishes releases.
+#[derive(Clone, Debug)]
+pub struct GitHub {
+    /// `owner/name`.
+    repository: String,
+    api: String,
+}
+
+impl GitHub {
+    pub fn new(repository: impl Into<String>) -> Self {
+        Self {
+            repository: repository.into(),
+            api: API.into(),
+        }
+    }
+
+    /// Asks a stand-in for GitHub's API at this address, never signed in.
+    pub fn with_api(self, api: impl Into<String>) -> Self {
+        Self {
+            api: api.into(),
+            ..self
+        }
+    }
+
+    /// Downloads the newest release with a binary for this platform to `file`,
+    /// checks it and returns its version.
+    ///
+    /// `progress` runs several times a second until the download ends;
+    /// `Break` cancels it.
+    pub fn download_newest(
+        &self,
+        file: &Path,
+        progress: &mut dyn FnMut(Downloaded) -> ControlFlow<()>,
+    ) -> Result<String> {
+        let mut api = Api {
+            base: &self.api,
+            repository: &self.repository,
+            token: None,
+            find_token: if self.api == API { find_token } else { || None },
+        };
+        let releases = api.releases()?;
+        let newest = releases
+            .iter()
+            .filter(|release| release.downloads.is_some())
+            .max_by_key(|release| release.version)
+            .with_context(|| format!("{} has no release for this system yet", self.repository))?;
+        let version = newest.name();
+        let total = newest.downloads.as_ref().map_or(0, |assets| assets.size);
+        let mut watch = |bytes| {
+            progress(Downloaded {
+                version: &version,
+                bytes,
+                total,
+            })
+        };
+        api.download(newest, file, &mut watch)?;
+        Ok(version)
+    }
+}
+
+/// How far [`GitHub::download_newest`] is.
+#[derive(Clone, Copy, Debug)]
+pub struct Downloaded<'a> {
+    pub version: &'a str,
+    pub bytes: u64,
+    pub total: u64,
 }
 
 fn installed(provenance: &Provenance) -> Result<Version> {
@@ -382,13 +510,36 @@ fn update_from(
     })?;
     progress(Step::Fetching);
     let download = Download(folder.join(format!(".vt-download-{}.tmp", std::process::id())));
-    let version = api.download(tag, &download.0)?;
+    let release = (api.releases()?.into_iter())
+        .find(|release| release.tag == tag)
+        .with_context(|| format!("There is no release {tag}"))?;
     ensure!(
-        version > installed(provenance)?,
+        release.version > installed(provenance)?,
         "{tag} isn't newer than this build"
     );
+    api.download(&release, &download.0, &mut |_| ControlFlow::Continue(()))?;
     progress(Step::Installing);
-    install(&download.0, executable)
+    install(&download.0, executable)?;
+    #[cfg(windows)]
+    list_version(folder, &release.name());
+    Ok(())
+}
+
+/// Corrects the version in Windows' list of installed apps, if setup put the
+/// app in `folder` on it.
+#[cfg(windows)]
+fn list_version(folder: &Path, version: &str) {
+    let Ok(entry) = windows_registry::CURRENT_USER
+        .options()
+        .read()
+        .write()
+        .open(crate::UNINSTALL_KEY)
+    else {
+        return;
+    };
+    if (entry.get_string("InstallLocation")).is_ok_and(|listed| Path::new(&listed) == folder) {
+        let _ = entry.set_string("DisplayVersion", version);
+    }
 }
 
 /// Whether the releases can be read, for the self test.

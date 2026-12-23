@@ -8704,6 +8704,25 @@ dependencies = [
 ]
 
 [[package]]
+name = "veyveytool-installer"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "async-channel",
+ "clap",
+ "dirs 6.0.0",
+ "embed-resource",
+ "gpui-kit",
+ "serde_json",
+ "sha2 0.10.9",
+ "tempfile",
+ "veyveytool-update",
+ "windows 0.62.2",
+ "windows-registry 0.6.1",
+ "windows-sys 0.61.2",
+]
+
+[[package]]
 name = "veyveytool-ipc"
 version = "0.1.0"
 dependencies = [
@@ -8951,6 +8970,7 @@ dependencies = [
  "serde_json",
  "sha2 0.10.9",
  "tempfile",
+ "windows-registry 0.6.1",
 ]
 
 [[package]]

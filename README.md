@@ -16,11 +16,16 @@ A GPUI desktop workspace for offline Souls practice, save management, map explor
 
 Keep games **offline** while attached. veyveytool ships no game files and reads installed copies on disk.
 
+## Install
+
+[Releases](https://github.com/0xveya/veyveytool/releases) has everything prebuilt. While the repository is private, setup and the updater need a GitHub login from `gh auth login` or git.
+
+- **Windows:** run `veyveytool-setup-windows-x86_64.exe`. It installs for your user, without administrator rights, and adds a Start menu entry. `veyveytool-<version>-windows-x86_64.exe` is the app itself in one file and also runs without installing.
+- **Linux:** `veyveytool-<version>-linux-x86_64` is the app in one file: make it executable and run it. `veyveytool-setup-linux-x86_64` installs it into `~/.local/bin` with a desktop entry and icon.
+
+Installed copies update in **Settings → Updates**.
+
 ## Quick start
-
-### Prebuilt releases
-
-Download the single self-contained binary for Linux or Windows from [Releases](https://github.com/0xveya/veyveytool/releases) (verify with `SHA256SUMS`), or run the platform installer. Published binaries update from GitHub Releases in **Settings → Updates**.
 
 ### From source
 
@@ -81,7 +86,7 @@ Published binaries are built with `mise run build:release` (`--no-default-featur
 
 ## Workspace crates
 
-- **App & core:** [`core`](crates/core/), [`workspaces`](crates/workspaces/), [`storage`](crates/storage/), [`fuzzy`](crates/fuzzy/), [`ipc`](crates/ipc/), [`update`](crates/update/)
+- **App & core:** [`core`](crates/core/), [`workspaces`](crates/workspaces/), [`storage`](crates/storage/), [`fuzzy`](crates/fuzzy/), [`ipc`](crates/ipc/), [`update`](crates/update/), [`installer`](crates/installer/)
 - **Live games & input:** [`games`](crates/games/) ([`ds1`](crates/games/ds1/), [`ds2`](crates/games/ds2/), [`ds3`](crates/games/ds3/), [`er`](crates/games/er/), [`bb`](crates/games/bb/), [`game`](crates/games/game/), [`memory`](crates/games/memory/), [`macros`](crates/games/macros/)), [`camera`](crates/camera/), [`hotkeys`](crates/hotkeys/), [`controller`](crates/controller/), [`overlay`](crates/overlay/), [`overlay-dll`](crates/overlay-dll/), [`overlay-host`](crates/overlay-host/)
 - **Saves & runs:** [`saves`](crates/saves/), [`runs`](crates/runs/)
 - **Inspection & formats:** [`inspector`](crates/inspector/), [`formats`](crates/formats/), [`unpacker`](crates/unpacker/), [`luadec`](crates/luadec/), [`esd`](crates/esd/), [`fight`](crates/fight/), [`tae`](crates/tae/), [`params`](crates/params/), [`flver`](crates/flver/), [`havok`](crates/havok/), [`morpheme`](crates/morpheme/), [`textures`](crates/textures/), [`fxr`](crates/fxr/), [`sfx`](crates/sfx/), [`viewport`](crates/viewport/), [`gpu`](crates/gpu/), [`thumbnails`](crates/thumbnails/), [`notes`](crates/notes/), [`labels`](crates/labels/), [`names`](crates/names/), [`map-macros`](crates/map-macros/)
