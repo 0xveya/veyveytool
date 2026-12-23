@@ -23,5 +23,5 @@ runs:
           libxcb1-dev \
           libxkbcommon-dev \
           libxkbcommon-x11-dev \
-          mingw-w64 \
+          g++-mingw-w64-x86-64-posix \
           pkg-config

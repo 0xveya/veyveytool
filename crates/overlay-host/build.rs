@@ -22,9 +22,12 @@ fn static_flags(target: &str) -> String {
             "-Ctarget-feature=+crt-static",
             "-Clink-arg=-static-libgcc",
             "-Clink-arg=-l:libstdc++.a",
+            "-Clink-arg=-lgcc_eh",
             "-Clink-arg=-l:libwinpthread.a",
             // Appended after rustc's system libraries, so repeat what the
             // archives above still need.
+            "-Clink-arg=-lmingw32",
+            "-Clink-arg=-lgcc",
             "-Clink-arg=-lmingwex",
             "-Clink-arg=-lmsvcrt",
             "-Clink-arg=-lkernel32",
@@ -120,6 +123,10 @@ fn build(root: &Path, out: &Path, dll: &Path) -> Result<(), String> {
             format!(" (install it with `rustup target add {target}`)")
         } else if stderr.contains("linker `x86_64-w64-mingw32-gcc` not found") {
             " (install mingw-w64 for x86_64-w64-mingw32-gcc)".into()
+        } else if stderr.contains("__gthr_win32") {
+            " (needs mingw-w64's posix variant: on Debian and Ubuntu, choose it with \
+             `update-alternatives --config` for x86_64-w64-mingw32-gcc and -g++)"
+                .into()
         } else {
             String::new()
         };
