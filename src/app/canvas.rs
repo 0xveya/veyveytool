@@ -12,16 +12,20 @@
 //! - Keys: Alt+arrows jump to the neighbouring pane, Alt+Shift+arrows move
 //!   the selection, Alt+= / Alt+- / Alt+0 zoom, Alt+F fits everything,
 //!   Ctrl+A selects all, Delete removes the selection, Esc clears it.
-use super::panes::Scope;
+mod view;
+
 use super::*;
-use gpui::component::ElementExt as _;
-use std::{cell::Cell, rc::Rc, time::Instant};
+use std::{
+    cell::Cell,
+    rc::Rc,
+    time::{Duration, Instant},
+};
 use veyveytool_core::custom::Slot;
 
 /// Below this zoom, panes render as overview cards instead of live panes.
 const OVERVIEW: f32 = 0.6;
 /// Length of an animated camera jump.
-const JUMP: std::time::Duration = std::time::Duration::from_millis(220);
+const JUMP: Duration = Duration::from_millis(220);
 /// How far Alt+Shift+arrow moves the selection, in canvas units.
 const NUDGE: f32 = 40.;
 /// A press must move this far (window px) before it drags.
@@ -76,6 +80,21 @@ pub(super) struct CanvasJump {
     from: (Camera, f32),
     to: (Camera, f32),
     started: Instant,
+}
+
+impl CanvasJump {
+    /// Camera and zoom at `elapsed`, eased out, and whether the jump is over.
+    fn at(&self, elapsed: Duration) -> (Camera, f32, bool) {
+        let t = (elapsed.as_secs_f32() / JUMP.as_secs_f32()).min(1.);
+        let ease = 1. - (1. - t).powi(3);
+        let lerp = |a: f32, b: f32| a + (b - a) * ease;
+        let (from, to) = (self.from, self.to);
+        let camera = Camera {
+            x: lerp(from.0.x, to.0.x),
+            y: lerp(from.0.y, to.0.y),
+        };
+        (camera, lerp(from.1, to.1), t >= 1.)
+    }
 }
 
 /// Selected panes of one canvas.
@@ -637,323 +656,5 @@ impl Desktop {
             let zoom = self.zoom_of(id).max(OVERVIEW);
             self.jump_to_frame(id, frame, zoom);
         }
-    }
-
-    pub(super) fn custom_canvas_view(
-        &mut self,
-        id: u64,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) -> AnyElement {
-        // Advance an animated jump.
-        if let Some(jump) = self.workspaces.jump.as_ref().filter(|j| j.id == id) {
-            let t = (jump.started.elapsed().as_secs_f32() / JUMP.as_secs_f32()).min(1.);
-            let ease = 1. - (1. - t).powi(3);
-            let lerp = |a: f32, b: f32| a + (b - a) * ease;
-            let (from, to) = (jump.from, jump.to);
-            let camera = Camera {
-                x: lerp(from.0.x, to.0.x),
-                y: lerp(from.0.y, to.0.y),
-            };
-            let zoom = lerp(from.1, to.1);
-            self.workspaces.cameras.insert(id, camera);
-            if let Some(workspace) = self.workspaces.store.get_mut(id) {
-                workspace.canvas.set_zoom(zoom);
-            }
-            if t >= 1. {
-                self.workspaces.jump = None;
-                self.schedule_custom_save(cx);
-                self.schedule_window_save(cx);
-            } else {
-                window.request_animation_frame();
-            }
-        }
-        let Some(workspace) = self.workspaces.store.get(id) else {
-            return div().into_any_element();
-        };
-        let mut model = workspace.canvas.clone();
-        if !model.zoom.is_finite() || model.zoom <= 0. {
-            model.zoom = 1.;
-        }
-        model.set_zoom(model.zoom);
-        let zoom = model.zoom;
-        let slots = self.slots_of(id);
-        if slots.is_empty() {
-            return self.custom_empty(id, cx);
-        }
-        let frames = model.frames_for(&slots);
-        let camera = self.camera(id);
-        let viewport = self.canvas_viewport(id);
-        let measured = viewport.get().size;
-        // Before the first layout the size is unknown; draw everything once.
-        let (view_w, view_h) = if measured.width > px(1.) {
-            (f32::from(measured.width), f32::from(measured.height))
-        } else {
-            (10_000., 10_000.)
-        };
-        let overview = zoom < OVERVIEW;
-        let accent = self.ui.appearance.accent();
-        let selected = self.selected(id).to_vec();
-        let mut strip = div().relative().size_full();
-        for (index, frame) in frames.iter().enumerate() {
-            let left = (frame.x - camera.x) * zoom;
-            let top = (frame.y - camera.y) * zoom;
-            let (width, height) = (frame.w * zoom, frame.h * zoom);
-            // Skip panes far outside the view; panes are not free to render.
-            if left + width < -view_w
-                || left > view_w * 2.
-                || top + height < -view_h
-                || top > view_h * 2.
-            {
-                continue;
-            }
-            let slot = frame.slot;
-            let is_selected = selected.contains(&slot);
-            let body = if overview {
-                let title = slot.label();
-                let glyph = match slot.context() {
-                    Some((context, _)) => section_icon(context.section),
-                    None => "events",
-                };
-                div()
-                    .id(SharedString::from(format!("canvas-card-{id}-{index}")))
-                    .size_full()
-                    .flex()
-                    .flex_col()
-                    .items_center()
-                    .justify_center()
-                    .gap_2()
-                    .p_2()
-                    .rounded_lg()
-                    .bg(rgb(SURFACE))
-                    .border_1()
-                    .border_color(rgb(BORDER))
-                    .hover(|s| s.border_color(rgb(accent)))
-                    .cursor_pointer()
-                    .child(
-                        icon(glyph)
-                            .size(px((28. * zoom / OVERVIEW).max(14.)))
-                            .text_color(rgb(accent)),
-                    )
-                    .when(zoom > 0.25, |s| {
-                        s.child(
-                            label(title)
-                                .text_size(px(13.))
-                                .text_center()
-                                .font_weight(FontWeight::MEDIUM),
-                        )
-                    })
-                    .on_mouse_down(
-                        MouseButton::Left,
-                        cx.listener(move |this, event: &MouseDownEvent, _, cx| {
-                            this.canvas_begin_move(id, slot, event.position, event.modifiers.shift);
-                            cx.stop_propagation();
-                        }),
-                    )
-                    .on_click(cx.listener(move |this, event: &ClickEvent, _, cx| {
-                        if event.click_count() >= 2 {
-                            this.canvas_focus(id, index);
-                        }
-                        cx.notify();
-                    }))
-                    .into_any_element()
-            } else {
-                self.leaf_view(Scope::Custom(id), slot, window, cx)
-            };
-            let handle = |name: &str, right: bool, bottom: bool| {
-                let base = div()
-                    .id(SharedString::from(format!("canvas-{name}-{id}-{index}")))
-                    .absolute();
-                let base = match (right, bottom) {
-                    (true, false) => base
-                        .top_0()
-                        .right(px(-5.))
-                        .w(px(10.))
-                        .h_full()
-                        .cursor_col_resize(),
-                    (false, true) => base
-                        .left_0()
-                        .bottom(px(-5.))
-                        .h(px(10.))
-                        .w_full()
-                        .cursor_row_resize(),
-                    _ => base
-                        .right(px(-7.))
-                        .bottom(px(-7.))
-                        .size(px(14.))
-                        .cursor_nwse_resize(),
-                };
-                base.on_mouse_down(
-                    MouseButton::Left,
-                    cx.listener(move |this, event: &MouseDownEvent, _, cx| {
-                        this.pin_frames(id);
-                        if let Some(frame) = this.frames_of(id).into_iter().find(|f| f.slot == slot)
-                        {
-                            this.workspaces.drag = Some(CanvasDrag::Resize {
-                                id,
-                                start: event.position,
-                                frame,
-                                right,
-                                bottom,
-                            });
-                        }
-                        cx.stop_propagation();
-                    }),
-                )
-            };
-            strip = strip.child(
-                div()
-                    .absolute()
-                    .left(px(left))
-                    .top(px(top))
-                    .w(px(width))
-                    .h(px(height))
-                    .child(body)
-                    .when(is_selected, |s| {
-                        s.child(
-                            div()
-                                .absolute()
-                                .top(px(-3.))
-                                .left(px(-3.))
-                                .right(px(-3.))
-                                .bottom(px(-3.))
-                                .rounded_lg()
-                                .border_2()
-                                .border_color(rgb(accent)),
-                        )
-                    })
-                    .when(!overview, |s| {
-                        s.child(handle("right", true, false))
-                            .child(handle("bottom", false, true))
-                            .child(handle("corner", true, true))
-                    }),
-            );
-        }
-        // The selection rectangle being dragged.
-        let band = match &self.workspaces.drag {
-            Some(CanvasDrag::Select {
-                id: drag, from, to, ..
-            }) if *drag == id => {
-                let (x0, y0) = (
-                    (from.0.min(to.0) - camera.x) * zoom,
-                    (from.1.min(to.1) - camera.y) * zoom,
-                );
-                let (w, h) = ((from.0 - to.0).abs() * zoom, (from.1 - to.1).abs() * zoom);
-                Some(
-                    div()
-                        .absolute()
-                        .left(px(x0))
-                        .top(px(y0))
-                        .w(px(w))
-                        .h(px(h))
-                        .border_1()
-                        .border_color(rgb(accent))
-                        .bg(rgba((accent << 8) | 0x22)),
-                )
-            }
-            _ => None,
-        };
-        let capture = viewport.clone();
-        let desktop = cx.entity().downgrade();
-        // Alt+wheel and Middle-drag (without Shift, or with Alt) reach the canvas
-        // before any pane does so panning a workspace never moves a 3D viewport.
-        // Shift+middle without Alt passes through to map panes for sticky pan.
-        let hooks = canvas(
-            move |bounds, _, _| bounds,
-            move |bounds, _, window, _| {
-                let wheel = desktop.clone();
-                window.on_mouse_event(move |event: &ScrollEvent, phase, _, cx| {
-                    if phase != DispatchPhase::Capture
-                        || !event.modifiers.alt
-                        || !bounds.contains(&event.position)
-                    {
-                        return;
-                    }
-                    if let Some(desktop) = wheel.upgrade() {
-                        desktop.update(cx, |this, cx| {
-                            if this.canvas_wheel(id, event, true, cx) {
-                                cx.notify();
-                            }
-                        });
-                        cx.stop_propagation();
-                    }
-                });
-                let press = desktop.clone();
-                window.on_mouse_event(move |event: &MouseDownEvent, phase, _, cx| {
-                    if phase != DispatchPhase::Capture
-                        || event.button != MouseButton::Middle
-                        || (event.modifiers.shift && !event.modifiers.alt)
-                        || !bounds.contains(&event.position)
-                    {
-                        return;
-                    }
-                    if let Some(desktop) = press.upgrade() {
-                        desktop.update(cx, |this, cx| {
-                            this.begin_pan(id, event.position);
-                            cx.notify();
-                        });
-                        cx.stop_propagation();
-                    }
-                });
-            },
-        )
-        .absolute()
-        .size_full();
-        div()
-            .id(SharedString::from(format!("canvas-{id}")))
-            .relative()
-            .flex_1()
-            .min_h_0()
-            .min_w_0()
-            .overflow_hidden()
-            .child(hooks)
-            .child(strip)
-            .children(band)
-            .on_prepaint(move |bounds, _, _| capture.set(bounds))
-            .on_mouse_down(
-                MouseButton::Middle,
-                cx.listener(move |this, event: &MouseDownEvent, _, cx| {
-                    this.begin_pan(id, event.position);
-                    cx.stop_propagation();
-                    cx.notify();
-                }),
-            )
-            .on_mouse_down(
-                MouseButton::Left,
-                cx.listener(move |this, event: &MouseDownEvent, _, cx| {
-                    // Panes handle their own presses; empty space selects.
-                    let (x, y) = this.canvas_point(id, event.position);
-                    if this.frames_of(id).iter().any(|f| f.contains(x, y)) {
-                        return;
-                    }
-                    let base = if event.modifiers.shift {
-                        this.selected(id).to_vec()
-                    } else {
-                        Vec::new()
-                    };
-                    this.select_panes(id, base.clone());
-                    this.workspaces.drag = Some(CanvasDrag::Select {
-                        id,
-                        from: (x, y),
-                        to: (x, y),
-                        base,
-                    });
-                    cx.notify();
-                }),
-            )
-            .on_scroll(cx.listener(move |this, event: &ScrollEvent, _, cx| {
-                if this.canvas_wheel(id, event, false, cx) {
-                    cx.stop_propagation();
-                    cx.notify();
-                }
-            }))
-            .on_pinch(cx.listener(move |this, event: &PinchEvent, _, cx| {
-                this.canvas_zoom(id, 1. + event.delta, Some(event.position));
-                if matches!(event.phase, TouchPhase::Ended) {
-                    this.schedule_custom_save(cx);
-                }
-                cx.notify();
-            }))
-            .into_any_element()
     }
 }
