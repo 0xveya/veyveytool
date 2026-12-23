@@ -165,13 +165,6 @@ pub enum Action {
 }
 
 impl Action {
-    pub(crate) fn needs_player(self) -> bool {
-        matches!(
-            self,
-            Self::Set(_) | Self::Randomize | Self::Original | Self::Reload
-        )
-    }
-
     /// The change to the saved settings.
     pub fn edit(self, settings: &mut Settings) {
         match self {
@@ -195,115 +188,196 @@ impl Action {
     }
 }
 
-/// Random colors while attached. The game's memory already holds the next
-/// one, so the one on screen is remembered here.
+/// Original coefficients in hex, by character name.
+type Originals = BTreeMap<String, String>;
+
+trait Skin {
+    fn read(&self) -> Result<(String, skin::Coefficients)>;
+    fn write(&mut self, name: &str, coefficients: &skin::Coefficients) -> Result<()>;
+    fn originals(&self) -> Result<Originals>;
+    fn save(&mut self, originals: &Originals) -> Result<()>;
+}
+
+struct Game;
+
+impl Skin for Game {
+    fn read(&self) -> Result<(String, skin::Coefficients)> {
+        darksouls1::state::snapshot()?.ensure_ready()?;
+        Ok((skin::character_name()?, skin::read()?))
+    }
+
+    fn write(&mut self, name: &str, coefficients: &skin::Coefficients) -> Result<()> {
+        // The game can change characters while the backup is being synced.
+        ensure!(skin::character_name()? == name, "The character changed");
+        Ok(skin::write(coefficients)?)
+    }
+
+    fn originals(&self) -> Result<Originals> {
+        config::load(ORIGINALS)
+    }
+
+    fn save(&mut self, originals: &Originals) -> Result<()> {
+        config::save(ORIGINALS, originals)
+    }
+}
+
+/// A loading screen consumes the prepared bytes. Until then we can cancel
+/// that write without relying on the backup or converting through RGB.
+struct Prepared {
+    name: String,
+    original: skin::Coefficients,
+    worn: skin::Coefficients,
+    next: skin::Coefficients,
+}
+
 #[derive(Default)]
 pub struct Session {
-    worn: Option<Rgb>,
-    /// The next random color still has to be written.
+    prepared: Option<Prepared>,
     due: bool,
 }
 
 impl Session {
-    /// The color of the character: on screen with random changes, otherwise
-    /// the one set for the next load. `None` for its own.
+    /// The color on screen while randomizing, otherwise the next load's color.
     pub fn color(&self, settings: &Settings) -> Option<Rgb> {
-        if settings.random && !self.due {
-            self.worn
-        } else {
-            skin::decode(&skin::read().ok()?)
+        if settings.random
+            && let Some(prepared) = &self.prepared
+        {
+            return skin::decode(&prepared.worn);
         }
+        skin::decode(&skin::read().ok()?)
     }
 
-    /// The game just built the character from the color in memory.
     pub(crate) fn loaded(&mut self) {
+        self.prepared = None;
         self.due = true;
     }
 
-    /// Prepares the next random color once per load.
     pub(crate) fn poll(&mut self, settings: &Settings) -> Result<()> {
+        self.prepare(settings, &mut Game)
+    }
+
+    fn prepare(&mut self, settings: &Settings, game: &mut impl Skin) -> Result<()> {
         if std::mem::take(&mut self.due) && settings.random {
-            self.worn = skin::decode(&skin::read()?);
-            paint(settings.pick())?;
+            self.paint(game, settings.pick(), true)?;
         }
         Ok(())
     }
 
-    /// Returns the status message.
+    fn paint(&mut self, game: &mut impl Skin, color: Rgb, random: bool) -> Result<()> {
+        let (name, current) = game.read()?;
+        let mut originals = game.originals()?;
+        // A character may already have a generated color from another install.
+        // In that case the first color we see is the only recoverable baseline.
+        let saved = originals.get(&name).map(|hex| from_hex(hex)).transpose()?;
+        let original = match saved {
+            Some(saved) if saved == current || skin::decode(&current).is_some() => saved,
+            _ => {
+                originals.insert(name.clone(), to_hex(&current));
+                game.save(&originals)?;
+                current
+            }
+        };
+        let next = skin::encode(color);
+        game.write(&name, &next)?;
+        self.due = false;
+        self.prepared = random.then(|| {
+            let worn = self
+                .prepared
+                .take()
+                .filter(|p| p.name == name && p.next == current)
+                .map_or(current, |p| p.worn);
+            Prepared {
+                name,
+                original,
+                worn,
+                next,
+            }
+        });
+        Ok(())
+    }
+
+    fn stop(&mut self, game: &mut impl Skin, original: bool) -> Result<&'static str> {
+        self.due = false;
+        let prepared = self.prepared.take();
+        if !original && prepared.is_none() {
+            return Ok("Random skin colors off");
+        }
+        let (name, current) = game.read()?;
+        let prepared = prepared.filter(|p| p.name == name && p.next == current);
+        if !original {
+            if let Some(prepared) = prepared {
+                game.write(&name, &prepared.worn)?;
+            }
+            return Ok("Random skin colors off");
+        }
+        if skin::decode(&current).is_none() {
+            return Ok("Original skin color already set");
+        }
+        let saved = if let Some(prepared) = prepared {
+            prepared.original
+        } else if let Some(saved) = game.originals()?.get(&name) {
+            from_hex(saved)?
+        } else {
+            return Ok("Random skin colors off. No saved original for this character.");
+        };
+        if saved == current {
+            return Ok("Random skin colors off. Already at the first saved color.");
+        }
+        game.write(&name, &saved)?;
+        Ok(if skin::decode(&saved).is_some() {
+            "Previous skin color after the next loading screen"
+        } else {
+            "Original skin color after the next loading screen"
+        })
+    }
+
     pub(crate) fn apply(&mut self, action: Action, settings: &mut Settings) -> Result<String> {
+        self.apply_with(action, settings, &mut Game)
+    }
+
+    fn apply_with(
+        &mut self,
+        action: Action,
+        settings: &mut Settings,
+        game: &mut impl Skin,
+    ) -> Result<String> {
+        action.edit(settings);
         let message = match action {
             Action::Set(color) => {
-                paint(color)?;
+                self.paint(game, color, false)?;
                 format!("Skin color {} after the next loading screen", hex(color))
             }
             Action::Randomize => {
                 let color = settings.pick();
-                paint(color)?;
+                self.paint(game, color, settings.random)?;
                 format!("Skin color {} after the next loading screen", hex(color))
-            }
-            Action::Original => {
-                restore()?;
-                "Original skin color after the next loading screen".into()
             }
             Action::Reload => {
                 darksouls1::travel::reload_area()?;
                 "Area reloaded".into()
             }
             Action::ToggleRandom if settings.random => {
-                // Keep the color on screen instead of the prepared one.
-                if !self.due && darksouls1::is_player_loaded() {
-                    match self.worn {
-                        Some(color) => paint(color)?,
-                        None => restore()?,
-                    }
-                }
-                "Random skin colors off".into()
-            }
-            Action::ToggleRandom => {
                 self.due = true;
                 "New skin color after every loading screen".into()
             }
-            _ => "Random skin colors updated".into(),
-        };
-        action.edit(settings);
-        if settings.random && !matches!(action, Action::Reload | Action::ToggleRandom) {
-            // The prepared color may no longer fit the choices.
-            if !self.due && !matches!(action, Action::Randomize) && darksouls1::is_player_loaded() {
-                paint(settings.pick())?;
+            Action::Original | Action::ToggleRandom => {
+                // A failed restore must not discard the change to the saved switch.
+                match self.stop(game, matches!(action, Action::Original)) {
+                    Ok(message) => message.into(),
+                    Err(error) => {
+                        format!("Random skin colors off. Could not restore color: {error:#}")
+                    }
+                }
             }
-        }
+            _ => {
+                if settings.random && self.prepared.is_some() {
+                    self.paint(game, settings.pick(), true)?;
+                }
+                "Random skin colors updated".into()
+            }
+        };
         Ok(message)
     }
-}
-
-/// Original coefficients in hex, by character name.
-type Originals = BTreeMap<String, String>;
-
-/// Colors the character, first noting its own color when it still has it. The
-/// game saves the new color with the character, so the note is on disk.
-pub(crate) fn paint(color: Rgb) -> Result<()> {
-    let current = skin::read()?;
-    if skin::decode(&current).is_none() {
-        let mut originals: Originals = config::load(ORIGINALS)?;
-        let saved = to_hex(&current);
-        let name = skin::character_name()?;
-        if originals.get(&name) != Some(&saved) {
-            originals.insert(name, saved);
-            config::save(ORIGINALS, &originals)?;
-        }
-    }
-    Ok(skin::write(&skin::encode(color))?)
-}
-
-fn restore() -> Result<()> {
-    if skin::decode(&skin::read()?).is_none() {
-        return Ok(());
-    }
-    let originals: Originals = config::load(ORIGINALS)?;
-    let saved = originals
-        .get(&skin::character_name()?)
-        .context("This character's original skin color was not recorded")?;
-    Ok(skin::write(&from_hex(saved)?)?)
 }
 
 fn to_hex(coefficients: &skin::Coefficients) -> String {
@@ -329,6 +403,204 @@ fn from_hex(text: &str) -> Result<skin::Coefficients> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    struct TestSkin {
+        name: &'static str,
+        current: skin::Coefficients,
+        file: String,
+        fail_save: bool,
+        fail_write: bool,
+    }
+
+    impl TestSkin {
+        fn new(current: skin::Coefficients) -> Self {
+            Self {
+                name: "Vale 🌙",
+                current,
+                file: String::new(),
+                fail_save: false,
+                fail_write: false,
+            }
+        }
+    }
+
+    impl Skin for TestSkin {
+        fn read(&self) -> Result<(String, skin::Coefficients)> {
+            ensure!(!self.name.is_empty(), "Missing name");
+            Ok((self.name.into(), self.current))
+        }
+
+        fn write(&mut self, name: &str, coefficients: &skin::Coefficients) -> Result<()> {
+            assert_eq!(name, self.name);
+            ensure!(!self.fail_write, "Write failed");
+            self.current = *coefficients;
+            Ok(())
+        }
+
+        fn originals(&self) -> Result<Originals> {
+            Ok(toml::from_str(&self.file)?)
+        }
+
+        fn save(&mut self, originals: &Originals) -> Result<()> {
+            ensure!(!self.fail_save, "Save failed");
+            self.file = toml::to_string_pretty(originals)?;
+            Ok(())
+        }
+    }
+
+    fn random_settings() -> Settings {
+        Settings {
+            random: true,
+            palette: vec![[255, 0, 0]],
+            ..Default::default()
+        }
+    }
+
+    #[test]
+    fn manual_changes_restore_the_first_color_after_restart() -> Result<()> {
+        for action in [Action::Set([0, 0, 255]), Action::Randomize] {
+            for first in [[128; 50], skin::encode([1, 2, 3])] {
+                let mut game = TestSkin::new(first);
+                let mut settings = random_settings();
+                let mut session = Session::default();
+                session.apply_with(action, &mut settings, &mut game)?;
+                assert_ne!(game.current, first);
+                assert_eq!(settings.random, matches!(action, Action::Randomize));
+                session.apply_with(Action::Set([0, 255, 0]), &mut settings, &mut game)?;
+                assert_eq!(game.originals()?[game.name], to_hex(&first));
+                Session::default().apply_with(Action::Original, &mut settings, &mut game)?;
+                assert_eq!(game.current, first);
+            }
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn first_background_write_and_rerolls_preserve_the_original() -> Result<()> {
+        let mut game = TestSkin::new([123; 50]);
+        let mut settings = random_settings();
+        let mut session = Session::default();
+        session.loaded();
+        session.prepare(&settings, &mut game)?;
+        let red = skin::encode([255, 0, 0]);
+        assert_eq!(game.current, red);
+        assert_eq!(game.originals()?[game.name], to_hex(&[123; 50]));
+        session.loaded();
+        session.prepare(&settings, &mut game)?;
+        settings.palette = vec![[0, 255, 0]];
+        session.apply_with(Action::ToggleVivid, &mut settings, &mut game)?;
+        assert_eq!(game.current, skin::encode([0, 255, 0]));
+        session.apply_with(Action::Randomize, &mut settings, &mut game)?;
+        assert_eq!(session.color(&settings), skin::decode(&red));
+        session.apply_with(Action::ToggleRandom, &mut settings, &mut game)?;
+        assert!(!settings.random);
+        assert_eq!(game.current, red);
+        session.apply_with(Action::Original, &mut settings, &mut game)?;
+        assert_eq!(game.current, [123; 50]);
+        Ok(())
+    }
+
+    #[test]
+    fn disabling_cancels_the_prepared_color_even_without_the_file() -> Result<()> {
+        for action in [Action::ToggleRandom, Action::Original] {
+            let mut game = TestSkin::new([127; 50]);
+            let mut settings = random_settings();
+            let mut session = Session::default();
+            session.loaded();
+            session.prepare(&settings, &mut game)?;
+            let first_random = game.current;
+            session.loaded();
+            settings.palette = vec![[0, 0, 255]];
+            session.prepare(&settings, &mut game)?;
+            game.file.clear();
+            session.apply_with(action, &mut settings, &mut game)?;
+            assert!(!settings.random);
+            session.loaded();
+            session.prepare(&settings, &mut game)?;
+            let expected = match action {
+                Action::Original => [127; 50],
+                _ => first_random,
+            };
+            assert_eq!(game.current, expected);
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn no_backup_or_changed_character_never_restores_someone_elses_color() -> Result<()> {
+        let mut game = TestSkin::new([128; 50]);
+        let mut session = Session::default();
+        let mut settings = random_settings();
+        session.loaded();
+        session.prepare(&settings, &mut game)?;
+        let current = game.current;
+        game.name = "Other";
+        session.apply_with(Action::ToggleRandom, &mut settings, &mut game)?;
+        assert_eq!(game.current, current);
+        settings.random = true;
+        let message = session.apply_with(Action::Original, &mut settings, &mut game)?;
+        assert!(message.contains("No saved original"));
+        assert!(!settings.random);
+        assert_eq!(game.current, current);
+        Ok(())
+    }
+
+    #[test]
+    fn failed_backup_or_missing_name_blocks_the_first_write() {
+        let mut settings = random_settings();
+        let mut session = Session::default();
+        let mut game = TestSkin::new([128; 50]);
+        game.fail_save = true;
+        session.loaded();
+        assert!(session.prepare(&settings, &mut game).is_err());
+        assert_eq!(game.current, [128; 50]);
+        game.fail_save = false;
+        game.name = "";
+        assert!(
+            session
+                .apply_with(Action::Randomize, &mut settings, &mut game)
+                .is_err()
+        );
+        assert!(game.file.is_empty());
+        assert_eq!(game.current, [128; 50]);
+    }
+
+    #[test]
+    fn failed_restores_still_stop_random_changes() -> Result<()> {
+        for failure in ["name", "backup", "write"] {
+            let mut settings = random_settings();
+            let mut session = Session::default();
+            let mut game = TestSkin::new([128; 50]);
+            session.loaded();
+            session.prepare(&settings, &mut game)?;
+            match failure {
+                "name" => game.name = "",
+                "backup" => {
+                    session = Session::default();
+                    game.file = "broken".into();
+                }
+                _ => game.fail_write = true,
+            }
+            let message = session.apply_with(Action::Original, &mut settings, &mut game)?;
+            assert!(message.contains("Could not restore"));
+            assert!(!settings.random);
+            assert!(session.prepared.is_none());
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn disabling_before_the_first_poll_needs_no_player() -> Result<()> {
+        let mut settings = Settings::default();
+        let mut session = Session::default();
+        let mut game = TestSkin::new([128; 50]);
+        game.name = "";
+        session.apply_with(Action::ToggleRandom, &mut settings, &mut game)?;
+        session.apply_with(Action::ToggleRandom, &mut settings, &mut game)?;
+        assert!(!settings.random && !session.due);
+        assert!(game.file.is_empty());
+        Ok(())
+    }
 
     fn hue([red, green, blue]: Rgb) -> f64 {
         let [r, g, b] = [red, green, blue].map(f64::from);

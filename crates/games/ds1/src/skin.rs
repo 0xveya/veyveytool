@@ -132,15 +132,45 @@ pub fn write(coefficients: &Coefficients) -> SysResult {
         .write(*coefficients)
 }
 
-pub fn character_name() -> SysResult<String> {
+pub fn character_name() -> anyhow::Result<String> {
     let name: [u16; 14] = player::game_data().add_offset(NAME).read()?;
-    let end = name.iter().position(|unit| *unit == 0);
-    Ok(String::from_utf16_lossy(&name[..end.unwrap_or(name.len())]))
+    decode_name(&name)
+}
+
+fn decode_name(name: &[u16]) -> anyhow::Result<String> {
+    let end = name
+        .iter()
+        .position(|unit| *unit == 0)
+        .unwrap_or(name.len());
+    let name = String::from_utf16(&name[..end])?;
+    anyhow::ensure!(
+        !name.trim().is_empty() && !name.chars().any(char::is_control),
+        "Wait for the character name to load"
+    );
+    Ok(name)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn character_keys_stop_at_nul_and_preserve_the_full_name() {
+        let name: Vec<_> = "Vale 🌙\0old".encode_utf16().collect();
+        assert_eq!(decode_name(&name).unwrap(), "Vale 🌙");
+        let full = "0123456789abcd";
+        assert_eq!(
+            decode_name(&full.encode_utf16().collect::<Vec<_>>()).unwrap(),
+            full
+        );
+    }
+
+    #[test]
+    fn incomplete_names_cannot_share_a_backup_key() {
+        for name in [&[0; 14][..], &[32, 32, 0], &[0xd800], &[65, 1]] {
+            assert!(decode_name(name).is_err());
+        }
+    }
 
     /// Outputs of the original three-layer network.
     #[rustfmt::skip]

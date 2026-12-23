@@ -785,8 +785,10 @@ colors or to a list of your own. The game builds the skin while loading, so a ne
 color shows after the next loading screen, death or quitout; **Reload area** loads
 the area again where you stand. The game saves the color with the
 character, so stay offline with it. veyveytool notes each character's own color
-before the first change (`darksouls1-skin-originals.toml`), and **Original**
-restores it, also after a restart.
+before the first change (`darksouls1-skin-originals.toml`). Turn off random
+colors to keep the color on screen. **Original** stops random changes and
+restores the saved color on the next load. If the character was already
+recolored, only the color from before your first change here can be restored.
 
 Heal over time restores 3.3% of maximum HP every 64 ms, rounded down. New-game
 options can grant a selected weapon (see [Startup spawn](#startup-spawn)) and

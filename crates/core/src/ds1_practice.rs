@@ -484,15 +484,17 @@ impl Runtime {
             Action::AdjustSpeed(increase) => ds1::player::AnimationSpeed
                 .set(adjusted_speed(ds1::player::AnimationSpeed.get()?, increase))?,
             Action::Skin(action) => {
-                if action.needs_player() {
-                    ds1::state::snapshot()?.ensure_ready()?;
-                }
                 if matches!(action, crate::ds1_skin::Action::Reload) {
+                    ds1::state::snapshot()?.ensure_ready()?;
                     self.begin_transition(false)?;
                 }
                 let mut settings = self.settings.clone();
                 self.notice = Some(self.skin.apply(action, &mut settings.skin)?);
                 if settings.skin != self.settings.skin {
+                    // A read-only settings file must not keep the randomizer running.
+                    if self.settings.skin.random && !settings.skin.random {
+                        self.settings.skin.random = false;
+                    }
                     settings.save()?;
                     self.settings = settings;
                 }
@@ -685,6 +687,7 @@ impl Runtime {
         let snapshot = ds1::state::snapshot()?;
         let transition = self.tracker.observe(snapshot);
         if transition.unloaded {
+            self.skin = Default::default();
             ds1::target::repeat_act(None)?;
             self.session.acts = None;
             ds1::event::DisableEvents.set(false)?;

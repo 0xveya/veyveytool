@@ -121,14 +121,14 @@ impl Desktop {
                 self,
                 "skin-original",
                 "Original",
-                "Give this character its own skin color back",
+                "Stop random changes and restore the saved color on the next load",
                 Skin::Original,
                 ready && (current.is_some() || settings.random),
             ))
             .child(button(
                 self,
                 "skin-randomize",
-                "Random",
+                "Roll once",
                 "The game saves the color with the character. Stay offline with it.",
                 Skin::Randomize,
                 ready,
@@ -169,9 +169,13 @@ impl Desktop {
             switch(
                 "skin-random",
                 "New random skin color each load",
-                "The game saves the color with the character. Stay offline with it.",
+                if settings.random {
+                    "Turn off to keep the color on screen. Original restores the saved color."
+                } else {
+                    "The game saves the color with the character. Stay offline with it."
+                },
                 settings.random,
-                selected,
+                selected && self.practice.pending.is_none(),
                 Skin::ToggleRandom,
             ),
         );

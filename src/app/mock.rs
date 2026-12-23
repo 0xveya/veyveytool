@@ -379,6 +379,13 @@ mod tests {
         let (settings, color) = send(Skin::Set([255, 0, 255]));
         assert!(!settings.random);
         assert_eq!(color, Some([255, 0, 255]));
-        assert_eq!(send(Skin::Original).1, None);
+        assert!(send(Skin::ToggleRandom).0.random);
+        let (settings, color) = send(Skin::ToggleRandom);
+        assert!(!settings.random);
+        assert_eq!(color, Some([255, 0, 255]));
+        assert!(send(Skin::ToggleRandom).0.random);
+        let (settings, color) = send(Skin::Original);
+        assert!(!settings.random);
+        assert_eq!(color, None);
     }
 }

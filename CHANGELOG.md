@@ -8,6 +8,8 @@ since your build.
 
 ### Fixed
 - 3D map: GPU and render errors now appear in the viewport with a **Retry** button instead of failing silently.
+- Dark Souls Remastered: turning off random skin colors keeps the color on
+  screen. **Original** also stops random changes if the saved color is missing.
 
 ## 0.5.0 — 2026-12-23
 
