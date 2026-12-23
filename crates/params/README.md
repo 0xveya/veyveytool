@@ -4,9 +4,9 @@ FromSoftware PARAM tables and encrypted regulations: DSR's `GameParam.parambnd.d
 
 ## Capabilities & performance
 
-- **Regulation decryption (`decrypt_regulation`):** 8-way pipelined AES-256-CBC `decrypt_blocks` + AVX2/SSE2 SIMD XOR into a streaming scratch arena before DCX decompression.
+- **Regulations (`decrypt_regulation`):** AES-256-CBC, then DCX.
 - **Zero-copy selective loading (`GameParams::from_binder`):** scans the binder lazily via `veyveytool_formats::bnd::with_entries`, extracting only the 5 tables needed (`AtkParam_Npc`, `BehaviorParam`, `NpcParam`, `Bullet`/`BulletParam`, `NpcThinkParam`) and decoding row names only for `NpcParam`.
-- **Fast table parsing (`Param::parse`):** single-pass row-table validation, bounds-check-free `as_chunks` iteration, `FxHashMap` row index, and SIMD UTF-16LE / Shift-JIS name decoding.
+- **Tables (`Param::parse`):** rows by id, with their names in UTF-16 or Shift-JIS.
 - **Gameplay queries:** NpcParam behavior variations and display masks, BehaviorParam references, AtkParam_Npc hit spheres/capsules, and BulletParam projectile trees (`bullet_tree`: flight life, distance, speed, growth, fan/pitch, spawned child bullets, and damage element).
 
 Examples: `hits <dsr|ds3|er> <param file> <chr> <judge…>`, `bullets <regulation.bin> <bullet…>`.

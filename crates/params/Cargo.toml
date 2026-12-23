@@ -8,9 +8,9 @@ description = "FromSoftware PARAM tables and encrypted regulations (DSR GamePara
 
 [dependencies]
 aes = "0.8"
+cbc = "0.1"
 anyhow = "1"
 rustc-hash = "2"
-veyveytool-arena = { path = "../arena" }
 veyveytool-formats = { path = "../formats", default-features = false }
 
 [features]

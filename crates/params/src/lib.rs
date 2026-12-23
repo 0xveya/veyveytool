@@ -10,10 +10,9 @@
 //! PARAM layout, regulation keys and field offsets follow SoulsFormats and
 //! DSAnimStudio (GPL-3.0).
 use aes::Aes256;
-use aes::cipher::{BlockDecrypt, KeyInit, generic_array::GenericArray};
-use anyhow::{Context, Result, bail, ensure};
+use aes::cipher::{BlockDecryptMut, KeyIvInit, block_padding::NoPadding};
+use anyhow::{Context, Result, anyhow, bail, ensure};
 use rustc_hash::FxHashMap;
-use veyveytool_arena::ArenaVec;
 use veyveytool_formats::reader::{Reader, decode_utf16le, find_utf16_nul, shift_jis};
 use veyveytool_formats::{bnd, dcx};
 
