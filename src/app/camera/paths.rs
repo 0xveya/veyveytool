@@ -9,6 +9,33 @@ impl Desktop {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Div {
+        let mut body = column()
+            .gap_3()
+            .child(self.path_header(context, v, window, cx));
+        let Some(p) = &v.path else {
+            return body;
+        };
+        body = body
+            .child(self.path_rename(context, window, cx))
+            .child(self.path_mode(p, cx))
+            .child(self.path_key_actions(v.enabled, p.active().is_some(), cx));
+        if let Some(i) = p.active() {
+            body = body.child(self.photo_key(context, v, p, i, window, cx));
+        }
+        if !v.markers.is_empty() {
+            body = body.child(preview(v.markers.clone(), self.ui.appearance.accent()));
+        }
+        body.child(self.path_keys(p, cx))
+    }
+
+    /// The path picker with new, import, export and delete.
+    fn path_header(
+        &mut self,
+        context: FeatureContext,
+        v: &View,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Div {
         let selected = v
             .path
             .as_ref()
@@ -27,7 +54,7 @@ impl Desktop {
         } else {
             header = header.child(muted("No saved paths.").flex_1());
         }
-        header = header
+        header
             .child(
                 self.icon_button(
                     "path-new",
@@ -93,129 +120,129 @@ impl Desktop {
                     cx,
                 )
                 .small(),
-            );
-        let mut body = column().gap_3().child(header);
-        let Some(p) = &v.path else {
-            return body;
-        };
-        let on = v.enabled;
-        let has_nodes = p.active().is_some();
+            )
+    }
+
+    fn path_rename(
+        &mut self,
+        context: FeatureContext,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Div {
+        row()
+            .gap_2()
+            .child(self.photo_field(context, Draft::Path, "New name", window, cx))
+            .child(
+                self.button(
+                    "path-rename",
+                    "Rename",
+                    Action::Camera(Edit::Submit(Draft::Path)),
+                    true,
+                    cx,
+                )
+                .small()
+                .ghost(),
+            )
+    }
+
+    /// Whether keys stay in the world or follow the player, and the path's length.
+    fn path_mode(&self, p: &CameraPath, cx: &Context<Self>) -> Div {
         let relative = p.mode() == Mode::PlayerRelative;
-        body = body
+        row()
+            .gap_1()
             .child(
-                row()
-                    .gap_2()
-                    .child(self.photo_field(context, Draft::Path, "New name", window, cx))
-                    .child(
-                        self.button(
-                            "path-rename",
-                            "Rename",
-                            Action::Camera(Edit::Submit(Draft::Path)),
-                            true,
-                            cx,
-                        )
-                        .small()
-                        .ghost(),
-                    ),
+                self.button(
+                    "mode-world",
+                    "World",
+                    command(C::Mode(Mode::World)),
+                    true,
+                    cx,
+                )
+                .small()
+                .ghost()
+                .selected(!relative)
+                .tooltip("Keys stay where they were placed"),
             )
             .child(
-                row()
-                    .gap_1()
-                    .child(
-                        self.button(
-                            "mode-world",
-                            "World",
-                            command(C::Mode(Mode::World)),
-                            true,
-                            cx,
-                        )
-                        .small()
-                        .ghost()
-                        .selected(!relative)
-                        .tooltip("Keys stay where they were placed"),
-                    )
-                    .child(
-                        self.button(
-                            "mode-relative",
-                            "Follow player",
-                            command(C::Mode(Mode::PlayerRelative)),
-                            true,
-                            cx,
-                        )
-                        .small()
-                        .ghost()
-                        .selected(relative)
-                        .tooltip("Keys move and turn with your character"),
-                    )
-                    .child(div().flex_1())
-                    .child(muted(format!(
-                        "{} keys · {:.2} s",
-                        p.nodes().len(),
-                        p.duration()
-                    ))),
+                self.button(
+                    "mode-relative",
+                    "Follow player",
+                    command(C::Mode(Mode::PlayerRelative)),
+                    true,
+                    cx,
+                )
+                .small()
+                .ghost()
+                .selected(relative)
+                .tooltip("Keys move and turn with your character"),
+            )
+            .child(div().flex_1())
+            .child(muted(format!(
+                "{} keys · {:.2} s",
+                p.nodes().len(),
+                p.duration()
+            )))
+    }
+
+    /// Adding needs the free camera (`on`); the rest a selected key as well.
+    fn path_key_actions(&self, on: bool, has_nodes: bool, cx: &Context<Self>) -> Div {
+        bar()
+            .child(
+                self.button("node-add", "Add key", command(C::Edit(A::AddNode)), on, cx)
+                    .small()
+                    .icon(icon("add"))
+                    .tooltip("Add the current camera at the end"),
             )
             .child(
-                bar()
-                    .child(
-                        self.button("node-add", "Add key", command(C::Edit(A::AddNode)), on, cx)
-                            .small()
-                            .icon(icon("add"))
-                            .tooltip("Add the current camera at the end"),
-                    )
-                    .child(
-                        self.button(
-                            "node-before",
-                            "Before",
-                            command(C::Edit(A::InsertBefore)),
-                            on && has_nodes,
-                            cx,
-                        )
-                        .small()
-                        .ghost()
-                        .tooltip("Insert the current camera before the selected key"),
-                    )
-                    .child(
-                        self.button(
-                            "node-after",
-                            "After",
-                            command(C::Edit(A::InsertAfter)),
-                            on && has_nodes,
-                            cx,
-                        )
-                        .small()
-                        .ghost()
-                        .tooltip("Insert the current camera after the selected key"),
-                    )
-                    .child(
-                        self.button(
-                            "node-replace",
-                            "Update",
-                            command(C::Edit(A::ReplaceNode)),
-                            on && has_nodes,
-                            cx,
-                        )
-                        .small()
-                        .ghost()
-                        .tooltip("Replace the selected key with the current camera"),
-                    )
-                    .child(
-                        self.icon_button(
-                            "node-delete",
-                            "delete",
-                            "Delete key",
-                            command(C::Edit(A::DeleteNode)),
-                            has_nodes,
-                            cx,
-                        )
-                        .small(),
-                    ),
-            );
-        if let Some(i) = p.active() {
-            body = body.child(self.photo_key(context, v, p, i, window, cx));
-        }
-        if !v.markers.is_empty() {
-            body = body.child(preview(v.markers.clone(), self.ui.appearance.accent()));
-        }
+                self.button(
+                    "node-before",
+                    "Before",
+                    command(C::Edit(A::InsertBefore)),
+                    on && has_nodes,
+                    cx,
+                )
+                .small()
+                .ghost()
+                .tooltip("Insert the current camera before the selected key"),
+            )
+            .child(
+                self.button(
+                    "node-after",
+                    "After",
+                    command(C::Edit(A::InsertAfter)),
+                    on && has_nodes,
+                    cx,
+                )
+                .small()
+                .ghost()
+                .tooltip("Insert the current camera after the selected key"),
+            )
+            .child(
+                self.button(
+                    "node-replace",
+                    "Update",
+                    command(C::Edit(A::ReplaceNode)),
+                    on && has_nodes,
+                    cx,
+                )
+                .small()
+                .ghost()
+                .tooltip("Replace the selected key with the current camera"),
+            )
+            .child(
+                self.icon_button(
+                    "node-delete",
+                    "delete",
+                    "Delete key",
+                    command(C::Edit(A::DeleteNode)),
+                    has_nodes,
+                    cx,
+                )
+                .small(),
+            )
+    }
+
+    fn path_keys(&self, p: &CameraPath, cx: &Context<Self>) -> Div {
         let mut list = column();
         for (i, node) in p.nodes().iter().enumerate() {
             let pose = node.frame.pose;
@@ -248,7 +275,7 @@ impl Desktop {
                     ),
             );
         }
-        body.child(list)
+        list
     }
 
     /// The selected key's values. Time of day and game speed are optional

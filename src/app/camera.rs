@@ -1,17 +1,15 @@
 //! Photo mode panes share the service snapshot, including in detached windows.
 mod bindings;
 mod paths;
+mod share;
 mod timeline;
 use super::*;
 use bindings::BindingEdit;
 pub(super) use bindings::Choice;
 use gpui::component::slider::{Slider, SliderEvent, SliderState, SliderValue};
-use veyveytool_camera::{
-    Action as A, Bindings as CameraBindings, CameraPath, Channel, SharedPath, Slot,
-    share_size_note, unique_path_name,
-};
+use veyveytool_camera::{Action as A, Bindings as CameraBindings, CameraPath, Channel, Slot};
 use veyveytool_core::{
-    camera::{Capabilities, Command as C, Snapshot as View, key as camera_key},
+    camera::{Capabilities, Command as C, Snapshot as View},
     workspace::CameraPane,
 };
 use widgets::card_title;
@@ -20,7 +18,6 @@ use widgets::card_title;
 pub(super) enum Draft {
     Spot,
     Path,
-    Duration,
     Time,
 }
 
@@ -87,47 +84,33 @@ fn section(title: &'static str) -> Div {
         .child(card_title(title))
 }
 
-fn safe_filename(name: &str) -> String {
-    let mut out = String::new();
-    let mut dash = false;
-    for ch in name.chars() {
-        if ch.is_ascii_alphanumeric() || ch == '_' || ch == '-' {
-            out.push(ch);
-            dash = false;
-        } else if !dash && !out.is_empty() {
-            out.push('-');
-            dash = true;
-        }
+/// Save the camera as a new spot, or give `renaming` its new name.
+fn spot_command(name: &str, spots: &[String], renaming: Option<&str>) -> Result<C, &'static str> {
+    if name.is_empty() || spots.iter().any(|s| s == name) {
+        return Err("Choose a unique spot name");
     }
-    let trimmed = out.trim_matches('-');
-    if trimmed.is_empty() {
-        "camera-path".into()
-    } else {
-        trimmed.to_owned()
+    Ok(match renaming {
+        Some(old) => C::RenameSpot(old.into(), name.into()),
+        None => C::Save(name.into()),
+    })
+}
+
+fn rename_path_command(name: &str, paths: &[String], current: &str) -> Result<C, &'static str> {
+    if name.is_empty() || paths.iter().any(|s| s == name) {
+        return Err("Choose a unique path name");
     }
+    Ok(C::RenamePath(current.into(), name.into()))
+}
+
+fn parse_seconds(text: &str) -> Result<f32, &'static str> {
+    text.parse::<f32>()
+        .ok()
+        .filter(|s| s.is_finite() && *s > 0.)
+        .ok_or("Enter a positive time in seconds")
 }
 
 impl Desktop {
-    fn import_camera_path(&mut self, path: CameraPath) {
-        let name = self.snapshot.camera.as_ref().map_or_else(
-            || unique_path_name(&[] as &[&str], &path.name),
-            |view| unique_path_name(&view.paths, &path.name),
-        );
-        match self.client.send(Request::Camera(C::ImportPath(path))) {
-            Ok(()) => self.set_status(format!("Imported camera path \"{name}\""), false),
-            Err(error) => self.set_status(error.to_string(), true),
-        }
-    }
-
     pub(super) fn camera_edit(&mut self, edit: Edit, cx: &mut Context<Self>) {
-        let share_key = camera_key(
-            self.snapshot
-                .camera
-                .as_ref()
-                .map_or(self.snapshot.game.unwrap_or(Game::EldenRing), |view| {
-                    view.game
-                }),
-        );
         let request = match edit {
             Edit::Open => {
                 self.camera.opening = true;
@@ -136,143 +119,10 @@ impl Desktop {
                 }
             }
             Edit::Send(cmd) => Request::Camera(cmd),
-            Edit::CopyShareCode => {
-                let Some(path) = self
-                    .snapshot
-                    .camera
-                    .as_ref()
-                    .and_then(|view| view.path.as_ref())
-                else {
-                    self.set_status("Select a path to export".into(), true);
-                    return;
-                };
-                match SharedPath::new(share_key, path.clone(), None).to_code() {
-                    Ok(code) => {
-                        let note = share_size_note(&code);
-                        cx.write_to_clipboard(ClipboardItem::new_string(code));
-                        self.set_status(
-                            format!("Copied share code for \"{}\" · {note}", path.name),
-                            false,
-                        );
-                    }
-                    Err(error) => self.set_status(format!("Copy share code: {error:#}"), true),
-                }
-                return;
-            }
-            Edit::PasteShareCode => {
-                let text = cx
-                    .read_from_clipboard()
-                    .and_then(|item| item.text())
-                    .unwrap_or_default();
-                if text.trim().is_empty() {
-                    self.set_status("Clipboard is empty".into(), true);
-                    return;
-                }
-                match SharedPath::from_text(&text, share_key) {
-                    Ok(shared) => self.import_camera_path(shared.path),
-                    Err(error) => {
-                        self.set_status(format!("Import camera path: {error:#}"), true);
-                    }
-                }
-                return;
-            }
-            Edit::ExportFile => {
-                let Some(path) = self
-                    .snapshot
-                    .camera
-                    .as_ref()
-                    .and_then(|view| view.path.as_ref())
-                    .cloned()
-                else {
-                    self.set_status("Select a path to export".into(), true);
-                    return;
-                };
-                let json = match SharedPath::new(share_key, path.clone(), None).to_json() {
-                    Ok(json) => json,
-                    Err(error) => {
-                        self.set_status(format!("Export camera path: {error:#}"), true);
-                        return;
-                    }
-                };
-                let dir = veyveytool_storage::data_dir()
-                    .map(|d| d.join("exports"))
-                    .ok()
-                    .filter(|d| std::fs::create_dir_all(d).is_ok())
-                    .unwrap_or_else(|| std::env::current_dir().unwrap_or_default());
-                let suggested = format!("{}.json", safe_filename(&path.name));
-                let picker = cx.prompt_for_new_path(&dir, Some(&suggested));
-                cx.spawn(async move |this, cx| {
-                    let result = picker.await;
-                    let _ = this.update(cx, |this, cx| {
-                        match result {
-                            Ok(Ok(Some(file))) => match std::fs::write(&file, &json) {
-                                Ok(()) => this.set_status(
-                                    format!("Exported camera path to {}", file.display()),
-                                    false,
-                                ),
-                                Err(error) => {
-                                    this.set_status(format!("Export camera path: {error}"), true);
-                                }
-                            },
-                            Ok(Ok(None)) => {}
-                            Ok(Err(error)) => this.set_status(
-                                format!(
-                                    "File dialog unavailable ({error:#}); use Copy code instead"
-                                ),
-                                true,
-                            ),
-                            Err(_) => this.set_status(
-                                "File dialog unavailable; use Copy code instead".into(),
-                                true,
-                            ),
-                        }
-                        cx.notify();
-                    });
-                })
-                .detach();
-                return;
-            }
-            Edit::ImportFile => {
-                let picker = cx.prompt_for_paths(PathPromptOptions {
-                    files: true,
-                    directories: false,
-                    multiple: false,
-                    prompt: Some("Import camera path (.json)".into()),
-                });
-                cx.spawn(async move |this, cx| {
-                    let result = picker.await;
-                    let _ = this.update(cx, |this, cx| {
-                        match result {
-                            Ok(Ok(Some(paths))) => {
-                                if let Some(file) = paths.into_iter().next() {
-                                    let parsed = std::fs::read_to_string(&file)
-                                        .map_err(anyhow::Error::from)
-                                        .and_then(|text| SharedPath::from_text(&text, share_key));
-                                    match parsed {
-                                        Ok(shared) => this.import_camera_path(shared.path),
-                                        Err(error) => this.set_status(
-                                            format!("Import camera path: {error:#}"),
-                                            true,
-                                        ),
-                                    }
-                                }
-                            }
-                            Ok(Ok(None)) => {}
-                            Ok(Err(error)) => this.set_status(
-                                format!("File picker unavailable ({error:#}); use Paste instead"),
-                                true,
-                            ),
-                            Err(_) => this.set_status(
-                                "File picker unavailable; use Paste instead".into(),
-                                true,
-                            ),
-                        }
-                        cx.notify();
-                    });
-                })
-                .detach();
-                return;
-            }
+            Edit::CopyShareCode => return self.copy_camera_path(cx),
+            Edit::PasteShareCode => return self.paste_camera_path(cx),
+            Edit::ExportFile => return self.export_camera_path(cx),
+            Edit::ImportFile => return self.import_camera_file(cx),
             Edit::Rename(name) => {
                 self.camera
                     .drafts
@@ -294,54 +144,41 @@ impl Desktop {
                 Request::Camera(C::Bindings(binding.apply(view.bindings.clone())))
             }
             Edit::Submit(field) => {
-                let Some(view) = self.snapshot.camera.as_ref() else {
+                let Some(cmd) = self.submit_camera_draft(field) else {
                     return;
                 };
-                let value = self.camera.drafts.get(&field).map_or("", |s| s.trim());
-                let cmd = match field {
-                    Draft::Spot => {
-                        if value.is_empty() || view.spots.iter().any(|s| s == value) {
-                            self.set_status("Choose a unique spot name".into(), true);
-                            return;
-                        }
-                        if let Some(old) = self.camera.rename.take() {
-                            C::RenameSpot(old, value.into())
-                        } else {
-                            C::Save(value.into())
-                        }
-                    }
-                    Draft::Path => {
-                        let Some(path) = &view.path else {
-                            return;
-                        };
-                        if value.is_empty() || view.paths.iter().any(|s| s == value) {
-                            self.set_status("Choose a unique path name".into(), true);
-                            return;
-                        }
-                        C::RenamePath(path.name.clone(), value.into())
-                    }
-                    Draft::Duration | Draft::Time => {
-                        let Some(seconds) = value
-                            .parse::<f32>()
-                            .ok()
-                            .filter(|s| s.is_finite() && *s > 0.)
-                        else {
-                            self.set_status("Enter a positive time in seconds".into(), true);
-                            return;
-                        };
-                        if field == Draft::Duration {
-                            C::Duration(seconds)
-                        } else {
-                            C::Retime(seconds)
-                        }
-                    }
-                };
-                self.camera.drafts.remove(&field);
                 Request::Camera(cmd)
             }
         };
         if let Err(error) = self.client.send(request) {
             self.set_status(error.to_string(), true);
+        }
+    }
+
+    /// The command for a typed value, which leaves the draft once valid.
+    fn submit_camera_draft(&mut self, field: Draft) -> Option<C> {
+        let view = self.snapshot.camera.as_ref()?;
+        let value = self.camera.drafts.get(&field).map_or("", |s| s.trim());
+        let command = match field {
+            Draft::Spot => spot_command(value, &view.spots, self.camera.rename.as_deref()),
+            Draft::Path => {
+                let current = &view.path.as_ref()?.name;
+                rename_path_command(value, &view.paths, current)
+            }
+            Draft::Time => parse_seconds(value).map(C::Retime),
+        };
+        match command {
+            Ok(command) => {
+                if field == Draft::Spot {
+                    self.camera.rename = None;
+                }
+                self.camera.drafts.remove(&field);
+                Some(command)
+            }
+            Err(message) => {
+                self.set_status(message.into(), true);
+                None
+            }
         }
     }
 
@@ -880,5 +717,45 @@ impl Desktop {
             );
         }
         body.child(slots).child(spots)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{C, parse_seconds, rename_path_command, spot_command};
+
+    #[test]
+    fn spots_need_a_name_nobody_else_has() {
+        let spots = ["Gate".to_owned(), "Roof".to_owned()];
+        assert!(spot_command("", &spots, None).is_err());
+        assert!(spot_command("Gate", &spots, None).is_err());
+        assert!(spot_command("Roof", &spots, Some("Gate")).is_err());
+        assert!(matches!(
+            spot_command("Bridge", &spots, None),
+            Ok(C::Save(name)) if name == "Bridge"
+        ));
+        assert!(matches!(
+            spot_command("Bridge", &spots, Some("Gate")),
+            Ok(C::RenameSpot(old, new)) if old == "Gate" && new == "Bridge"
+        ));
+    }
+
+    #[test]
+    fn renaming_a_path_keeps_names_unique() {
+        let paths = ["Intro".to_owned(), "Outro".to_owned()];
+        assert!(rename_path_command("", &paths, "Intro").is_err());
+        assert!(rename_path_command("Outro", &paths, "Intro").is_err());
+        assert!(matches!(
+            rename_path_command("Opening", &paths, "Intro"),
+            Ok(C::RenamePath(old, new)) if old == "Intro" && new == "Opening"
+        ));
+    }
+
+    #[test]
+    fn typed_times_must_be_positive_and_finite() {
+        assert_eq!(parse_seconds("2.5"), Ok(2.5));
+        for bad in ["", "abc", "0", "-1", "NaN", "inf", "1,5"] {
+            assert!(parse_seconds(bad).is_err(), "{bad:?} was accepted");
+        }
     }
 }
