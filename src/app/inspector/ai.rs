@@ -22,7 +22,12 @@ impl Desktop {
             return view.into_any_element();
         }
         let script_index = self.inspector.ai.script.min(data.scripts.len() - 1);
-        let script = &data.scripts[script_index];
+        let source = ScriptRef {
+            title,
+            data: &data,
+            index: script_index,
+        };
+        let script = source.get();
         let function_index = self
             .inspector
             .ai
@@ -231,7 +236,7 @@ impl Desktop {
                 .context_menu(self.symbol_menu(scope, format!("{}()", f.name), cx)),
             );
         }
-        if script.file.ends_with(".esd") {
+        if source.is_state_machine() {
             let desktop = cx.entity();
             let choices: Vec<_> = script
                 .functions
@@ -292,44 +297,26 @@ impl Desktop {
                         }),
                 );
         }
-        let function = &script.functions[function_index];
         // Dark Souls II's ezstate AI has no acts to weigh: every mode but
         // the source shows its state flowchart.
-        let esd = script.file.ends_with(".esd");
+        let esd = source.is_state_machine();
         let body = match self.inspector.ai.mode {
-            AiMode::Source => {
-                self.lua_view(title, &data, script_index, Some(function_index), window, cx)
-            }
-            AiMode::Lua => self.lua_view(title, &data, script_index, None, window, cx),
+            AiMode::Source => self.lua_view(source, Some(function_index), cx),
+            AiMode::Lua => self.lua_view(source, None, cx),
             _ if esd => column()
                 .size_full()
                 .child(div().flex_1().min_h_0().child(self.flowchart(
-                    function,
-                    title,
-                    script_index,
+                    source,
                     function_index,
                     window,
                     cx,
                 )))
                 .into_any_element(),
-            AiMode::Raw => {
-                self.flowchart(function, title, script_index, function_index, window, cx)
-            }
-            AiMode::Flow => {
-                self.flowchart(function, title, script_index, function_index, window, cx)
-            }
-            AiMode::Fight => self.fight_view(context, title, &data, script_index, window, cx),
-            AiMode::Tree => self.tree_view(context, title, &data, script_index, window, cx),
+            AiMode::Raw | AiMode::Flow => self.flowchart(source, function_index, window, cx),
+            AiMode::Fight => self.fight_view(context, source, cx),
+            AiMode::Tree => self.tree_view(context, source, window, cx),
         };
-        let acts = self.acts_view(
-            context,
-            title,
-            &data,
-            script_index,
-            function_index,
-            window,
-            cx,
-        );
+        let acts = self.acts_view(context, source, function_index, window, cx);
         column()
             .size_full()
             .child(header)
@@ -364,22 +351,24 @@ impl Desktop {
             .into_any_element()
     }
 
-    #[allow(clippy::too_many_arguments)]
     pub(super) fn flowchart(
         &mut self,
-        function: &FunctionView,
-        title: Title,
-        script_index: usize,
+        script: ScriptRef<'_>,
         function_index: usize,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> AnyElement {
         #[cfg(feature = "viewer3d")]
         self.ensure_thumbnails(cx);
-        let data = self.current(title).expect("selected enemy data");
-        let scope = labels::scope(title, &data, script_index, Some(function_index));
+        let ScriptRef {
+            title,
+            data,
+            index: script_index,
+        } = script;
+        let function = &script.get().functions[function_index];
+        let scope = script.scope(Some(function_index));
         let key = graph::Key {
-            source: self.inspector.source_key(title, &data, script_index),
+            source: self.inspector.source_key(script),
             title,
             enemy: self.inspector.enemies.selected[&title],
             script: script_index,
@@ -391,9 +380,7 @@ impl Desktop {
         } else {
             let function = if key.mode == AiMode::Flow && !function.name.starts_with("StateGroup_")
             {
-                let data = self.current(title).expect("selected enemy data");
-                self.fight_for(title, &data, script_index)
-                    .flowchart(function)
+                self.fight_for(script).flowchart(function)
             } else {
                 function.clone()
             };
@@ -411,7 +398,8 @@ impl Desktop {
             geometry
         };
         let view_key = format!("{key:?}/{:?}", window.window_handle().window_id());
-        let (scale, offset) = self.graph_camera(&view_key, geometry.size, cx);
+        let camera = self.graph_camera(view_key, geometry.size, cx);
+        let scale = camera.scale;
         let graph = &geometry.function.graph;
         let rects = &geometry.rects;
         let edges = &geometry.edges;
@@ -499,7 +487,7 @@ impl Desktop {
                 continue;
             }
             let (x, y, w, h) = rects[id];
-            if !self.inspector.graphs.views[&view_key].visible(rects[id]) {
+            if !self.graph_visible(&camera, rects[id]) {
                 continue;
             }
             let border = if matches!(block.exit, Exit::Branch { .. }) {
@@ -514,11 +502,7 @@ impl Desktop {
                 .flatten()
                 .map(|a| a.animation);
             let title_text = if let Some(animation) = title_attack {
-                self.attack_label(
-                    self.context().game,
-                    &self.current(title).expect("selected enemy"),
-                    u64::from(animation),
-                )
+                self.attack_label(self.context().game, data, u64::from(animation))
             } else if plain {
                 self.behavior_line(title, script_index, &geometry.titles[id], None)
             } else {
@@ -561,7 +545,6 @@ impl Desktop {
             };
             #[cfg(feature = "viewer3d")]
             let preview = if plain {
-                let data = self.current(title).expect("selected enemy");
                 let animation = graph::act_number(&geometry.titles[id])
                     .and_then(|act| {
                         data.scripts[script_index]
@@ -574,7 +557,7 @@ impl Desktop {
                     .map(|a| u64::from(a.animation))
                     .or(title_attack.map(u64::from));
                 animation.map(|animation| {
-                    self.act_thumbnail(title, &data, Some(animation), false)
+                    self.act_thumbnail(title, data, Some(animation), false)
                         .absolute()
                         .left(px(8. * scale))
                         .top(px(8. * scale))
@@ -710,12 +693,6 @@ impl Desktop {
                     .child(*label),
             );
         }
-        self.graph_surface(
-            view_key,
-            geometry.size,
-            offset,
-            surface.into_any_element(),
-            cx,
-        )
+        self.graph_surface(camera, geometry.size, surface.into_any_element(), cx)
     }
 }

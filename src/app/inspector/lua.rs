@@ -388,20 +388,18 @@ fn build_document(
 }
 
 impl Desktop {
-    #[allow(clippy::too_many_arguments)]
     pub(super) fn lua_view(
         &mut self,
-        title: Title,
-        data: &EnemyData,
-        script: usize,
+        source: ScriptRef<'_>,
         function: Option<usize>,
-        _window: &mut Window,
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        let key = format!(
-            "{}/{function:?}",
-            self.inspector.source_key(title, data, script)
-        );
+        let ScriptRef {
+            title,
+            data,
+            index: script,
+        } = source;
+        let key = format!("{}/{function:?}", self.inspector.source_key(source));
         let book = self.inspector.labels.book.clone();
         let document = self
             .inspector

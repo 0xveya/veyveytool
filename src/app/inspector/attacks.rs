@@ -188,20 +188,18 @@ impl Desktop {
         self.named_text(&scope, text)
     }
 
-    #[allow(clippy::too_many_arguments)]
     pub(super) fn acts_view(
         &mut self,
         context: FeatureContext,
-        title: Title,
-        data: &EnemyData,
-        script_index: usize,
+        source: ScriptRef<'_>,
         function_index: usize,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> AnyElement {
         #[cfg(feature = "viewer3d")]
         self.ensure_thumbnails(cx);
-        let script = &data.scripts[script_index];
+        let ScriptRef { title, data, .. } = source;
+        let script = source.get();
         let key = self.act_key(context.game, data, script.battle_id);
         let mut view = row().p_2().gap_2().flex_wrap();
         for act in &script.acts {
@@ -216,35 +214,6 @@ impl Desktop {
                 .map(|attack| u64::from(attack.animation))
                 .into_iter()
                 .collect();
-            let fallback = act
-                .attacks
-                .first()
-                .map(|attack| {
-                    veyveytool_inspector::fight::Step::from_goal(
-                        &attack.goal,
-                        Some(f64::from(attack.animation)),
-                        &[],
-                    )
-                    .preview_label()
-                })
-                .or_else(|| {
-                    script.functions[act.function]
-                        .graph
-                        .blocks
-                        .iter()
-                        .flat_map(|block| &block.stmts)
-                        .filter(|stmt| {
-                            stmt.text.contains(":AddSubGoal(") || stmt.text.contains(":AddTopGoal(")
-                        })
-                        .find_map(|stmt| {
-                            veyveytool_inspector::fight::human::statement(
-                                &stmt.text,
-                                None,
-                                &Default::default(),
-                            )
-                        })
-                })
-                .unwrap_or_else(|| "Wait".into());
             view = view.child(
                 self.act_tile(
                     title,
@@ -258,7 +227,7 @@ impl Desktop {
                             .iter()
                             .map(|attack| u64::from(attack.animation))
                             .collect(),
-                        fallback,
+                        fallback: act_fallback(script, act),
                         ambiguous: true,
                         play: Some(InspectorAction::PlayAct(number)),
                         chain,
@@ -291,7 +260,6 @@ impl Desktop {
             .into_any_element()
     }
 
-    #[allow(clippy::too_many_arguments)]
     fn timeline_animation_list(
         &mut self,
         title: Title,
@@ -431,16 +399,14 @@ impl Desktop {
             )
     }
 
-    #[allow(clippy::too_many_arguments)]
-    fn timeline_header(
-        &self,
-        anim: &veyveytool_inspector::Animation,
-        flavor: Flavor,
-        chr: u32,
-        playhead: f32,
-        total_frames: u32,
-        cx: &Context<Self>,
-    ) -> Div {
+    fn timeline_header(&self, clip: &Clip<'_>, chr: u32, cx: &Context<Self>) -> Div {
+        let Clip {
+            anim,
+            flavor,
+            playhead,
+            ..
+        } = *clip;
+        let total_frames = clip.total_frames();
         let frame = (playhead * 30.).round() as u32;
         let animation = anim.id as u32;
         let playing = self.inspector.playback.playing.is_some();
@@ -584,10 +550,14 @@ impl Desktop {
         if length > 0.2 {
             self.tick_playback(length, window);
         }
-        let playhead = self.inspector.playback.playhead;
-        let total_frames = (length * 30.).ceil() as u32;
-        let timeline = timeline_lanes(anim, flavor, length, playhead, total_frames);
-        let header = self.timeline_header(anim, flavor, data.enemy.chr, playhead, total_frames, cx);
+        let clip = Clip {
+            anim,
+            flavor,
+            length,
+            playhead: self.inspector.playback.playhead,
+        };
+        let timeline = timeline_lanes(&clip);
+        let header = self.timeline_header(&clip, data.enemy.chr, cx);
         let used = attacks
             .get(&(anim.id as u32))
             .map(Vec::as_slice)
@@ -649,9 +619,42 @@ impl Desktop {
     }
 }
 
+/// What an act does when it has no preview to show: its first attack, else
+/// the first goal it queues that reads as plain English.
+fn act_fallback(script: &veyveytool_inspector::Script, act: &veyveytool_inspector::Act) -> String {
+    use veyveytool_inspector::fight::{Step, human};
+    if let Some(attack) = act.attacks.first() {
+        return Step::from_goal(&attack.goal, Some(f64::from(attack.animation)), &[])
+            .preview_label();
+    }
+    script.functions[act.function]
+        .graph
+        .blocks
+        .iter()
+        .flat_map(|block| &block.stmts)
+        .filter(|stmt| stmt.text.contains(":AddSubGoal(") || stmt.text.contains(":AddTopGoal("))
+        .find_map(|stmt| human::statement(&stmt.text, None, &Default::default()))
+        .unwrap_or_else(|| "Wait".into())
+}
+
 /// At most six intervals remain readable at the lane's minimum width.
 fn timeline_tick_frames(total_frames: u32) -> u32 {
     total_frames.div_ceil(6).div_ceil(10).max(1) * 10
+}
+
+/// The selected animation at the playhead.
+struct Clip<'a> {
+    anim: &'a veyveytool_inspector::Animation,
+    flavor: Flavor,
+    /// Seconds shown on the timeline.
+    length: f32,
+    playhead: f32,
+}
+
+impl Clip<'_> {
+    fn total_frames(&self) -> u32 {
+        (self.length * 30.).ceil() as u32
+    }
 }
 
 fn format_used_by(used: &[(u32, u32)]) -> String {
@@ -668,13 +671,14 @@ fn format_used_by(used: &[(u32, u32)]) -> String {
     }
 }
 
-fn timeline_lanes(
-    anim: &veyveytool_inspector::Animation,
-    flavor: Flavor,
-    length: f32,
-    playhead: f32,
-    total_frames: u32,
-) -> Div {
+fn timeline_lanes(clip: &Clip<'_>) -> Div {
+    let Clip {
+        anim,
+        flavor,
+        length,
+        playhead,
+    } = *clip;
+    let total_frames = clip.total_frames();
     let mut lanes: BTreeMap<Category, Vec<(f32, f32, String, bool)>> = BTreeMap::new();
     for event in &anim.events {
         let (label_text, category) = veyveytool_inspector::describe(event, flavor);
@@ -803,7 +807,52 @@ fn timeline_event_table(anim: &veyveytool_inspector::Animation, flavor: Flavor) 
 
 #[cfg(test)]
 mod tests {
-    use super::{format_used_by, timeline_tick_frames};
+    use super::{act_fallback, format_used_by, timeline_tick_frames};
+    use veyveytool_inspector::luadec::{Attack, Block, Exit, FunctionView, Graph, Stmt};
+    use veyveytool_inspector::{Act, Script};
+
+    #[test]
+    fn act_fallback_prefers_an_attack_then_a_queued_goal() {
+        let script = |text: &str| Script {
+            battle_id: 1,
+            binder: String::new(),
+            file: String::new(),
+            functions: vec![FunctionView {
+                name: "Act01".into(),
+                params: vec![],
+                line: 0,
+                depth: 1,
+                attacks: vec![],
+                graph: Graph {
+                    blocks: vec![Block {
+                        id: 0,
+                        start: 0,
+                        end: 0,
+                        stmts: vec![Stmt {
+                            text: text.into(),
+                            attacks: vec![],
+                        }],
+                        exit: Exit::Return,
+                    }],
+                },
+            }],
+            acts: vec![],
+            error: None,
+        };
+        let act = |attacks| Act {
+            number: 1,
+            function: 0,
+            attacks,
+        };
+        let queued = "goal:AddSubGoal(GOAL_COMMON_SidewayMove, 3, TARGET_ENE_0, 1)";
+        assert_ne!(act_fallback(&script(queued), &act(vec![])), "Wait");
+        assert_eq!(act_fallback(&script("local x = 1"), &act(vec![])), "Wait");
+        let attack = Attack {
+            animation: 3021,
+            goal: "GOAL_COMMON_AttackTunableSpin".into(),
+        };
+        assert_eq!(act_fallback(&script(queued), &act(vec![attack])), "Attack");
+    }
 
     #[test]
     fn timeline_tick_frames_rounds_to_readable_tens() {

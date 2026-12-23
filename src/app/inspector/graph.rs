@@ -434,6 +434,13 @@ impl FlowGeometry {
     }
 }
 
+/// Where a graph's [`View`] puts it this frame.
+pub(super) struct Camera {
+    key: String,
+    pub scale: f32,
+    offset: [f32; 2],
+}
+
 pub(super) struct View {
     offset: [f32; 2],
     scale: f32,
@@ -448,7 +455,7 @@ pub(super) struct View {
 }
 
 impl View {
-    pub fn visible(&self, (x, y, w, h): Rect) -> bool {
+    fn visible(&self, (x, y, w, h): Rect) -> bool {
         let size = self.bounds.size;
         if size.width <= px(1.) || size.height <= px(1.) {
             return true;
@@ -523,10 +530,10 @@ fn zoom_offset(offset: [f32; 2], before: f32, after: f32, anchor: [f32; 2]) -> [
 impl Desktop {
     pub(super) fn graph_camera(
         &mut self,
-        key: &str,
+        key: String,
         graph: [f32; 2],
         cx: &mut Context<Self>,
-    ) -> (f32, [f32; 2]) {
+    ) -> Camera {
         if !self.inspector.graphs.keys_bound {
             cx.bind_keys([KeyBinding::new("f", FitGraph, Some("BehaviorGraph"))]);
             self.inspector.graphs.keys_bound = true;
@@ -535,7 +542,7 @@ impl Desktop {
             .inspector
             .graphs
             .views
-            .entry(key.to_owned())
+            .entry(key.clone())
             .or_insert_with(|| View {
                 offset: [0.; 2],
                 scale: 1.,
@@ -555,17 +562,25 @@ impl Desktop {
         if view.auto && (size != view.size || graph != view.graph) && size[0] > 1. && size[1] > 1. {
             view.fit_size(size, graph);
         }
-        (view.scale, view.offset)
+        Camera {
+            scale: view.scale,
+            offset: view.offset,
+            key,
+        }
+    }
+
+    pub(super) fn graph_visible(&self, camera: &Camera, rect: Rect) -> bool {
+        self.inspector.graphs.views[&camera.key].visible(rect)
     }
 
     pub(super) fn graph_surface(
         &mut self,
-        key: String,
+        camera: Camera,
         graph: [f32; 2],
-        offset: [f32; 2],
         content: AnyElement,
         cx: &mut Context<Self>,
     ) -> AnyElement {
+        let Camera { key, offset, .. } = camera;
         let view = &self.inspector.graphs.views[&key];
         let focus = view.focus.clone();
         let fit_key = key.clone();

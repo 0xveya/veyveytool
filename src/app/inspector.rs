@@ -16,6 +16,7 @@ mod labels;
 mod lua;
 #[cfg(feature = "viewer3d")]
 mod model3d;
+mod script;
 mod state;
 #[cfg(feature = "viewer3d")]
 mod thumbnails;
@@ -27,6 +28,7 @@ use gpui::component::ElementExt as _;
 use gpui::component::menu::{ContextMenuExt as _, DropdownMenu as _, PopupMenuItem};
 #[cfg(feature = "viewer3d")]
 use model3d::{View3d, View3dAction};
+use script::ScriptRef;
 pub(super) use state::InspectorState;
 use std::collections::BTreeMap;
 use std::sync::Arc;

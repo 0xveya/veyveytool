@@ -253,7 +253,11 @@ impl Desktop {
                 .min(data.scripts.len().saturating_sub(1));
             if !data.scripts.is_empty() {
                 let chain = self
-                    .fight_for(title, &data, script)
+                    .fight_for(ScriptRef {
+                        title,
+                        data: &data,
+                        index: script,
+                    })
                     .plan(act, &self.situation())
                     .first()
                     .map(|outcome| {

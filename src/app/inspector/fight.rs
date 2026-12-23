@@ -18,6 +18,18 @@ struct FightResults {
     memory: Vec<i64>,
 }
 
+/// The act list of one evaluated script and how its acts are named.
+struct ActList<'a> {
+    game: Game,
+    script: ScriptRef<'a>,
+    results: &'a FightResults,
+    scope: veyveytool_labels::Scope,
+    /// The enemy's key in the act names.
+    key: String,
+    /// The boss targeted in the game runs this script.
+    practice_ok: bool,
+}
+
 /// Parsed fights by script, and the last situation evaluated.
 #[derive(Default)]
 pub(super) struct State {
@@ -25,7 +37,7 @@ pub(super) struct State {
     results: Option<(String, Arc<FightResults>)>,
 }
 
-fn percent(p: f64) -> String {
+pub(super) fn percent(p: f64) -> String {
     let v = p * 100.0;
     if v > 0.0 && v < 1.0 {
         "<1%".into()
@@ -88,23 +100,24 @@ fn act_line(steps: &[Step], attack_name: impl Fn(u32) -> String) -> String {
 }
 
 impl Desktop {
-    pub(super) fn fight_for(
-        &mut self,
-        title: Title,
-        data: &EnemyData,
-        script: usize,
-    ) -> Arc<veyveytool_inspector::Fight> {
-        let key = self.inspector.source_key(title, data, script);
+    pub(super) fn fight_for(&mut self, script: ScriptRef<'_>) -> Arc<veyveytool_inspector::Fight> {
+        let key = self.inspector.source_key(script);
         self.inspector
             .fights
             .scripts
             .entry(key)
-            .or_insert_with(|| {
-                Arc::new(veyveytool_inspector::Fight::new(
-                    &data.scripts[script].functions,
-                ))
-            })
+            .or_insert_with(|| Arc::new(veyveytool_inspector::Fight::new(&script.get().functions)))
             .clone()
+    }
+
+    /// The script that picks acts. Battle entry scripts often only hand off to
+    /// a sub-goal script (DS3's 511000_battle -> Gunda_battle): then the first
+    /// one with acts.
+    pub(super) fn script_with_acts<'a>(&mut self, script: ScriptRef<'a>) -> Option<ScriptRef<'a>> {
+        std::iter::once(script.index)
+            .chain(0..script.data.scripts.len())
+            .map(|index| script.at(index))
+            .find(|script| self.fight_for(*script).has_activate())
     }
 
     pub(super) fn situation(&self) -> Situation {
@@ -118,15 +131,10 @@ impl Desktop {
         }
     }
 
-    fn fight_results(
-        &mut self,
-        title: Title,
-        data: &EnemyData,
-        script: usize,
-    ) -> Arc<FightResults> {
-        let fight = self.fight_for(title, data, script);
+    fn fight_results(&mut self, script: ScriptRef<'_>) -> Arc<FightResults> {
+        let fight = self.fight_for(script);
         let sit = self.situation();
-        let key = format!("{}/{sit:?}", self.inspector.source_key(title, data, script));
+        let key = format!("{}/{sit:?}", self.inspector.source_key(script));
         if let Some((k, r)) = &self.inspector.fights.results
             && *k == key
         {
@@ -159,23 +167,49 @@ impl Desktop {
         results
     }
 
-    fn resolve_fight_script(
-        &mut self,
-        title: Title,
-        data: &EnemyData,
-        script_index: usize,
-    ) -> Option<(usize, Option<String>)> {
-        if self.fight_for(title, data, script_index).has_activate() {
-            return Some((script_index, None));
+    /// Conditions the AI checks that the tool can't read, as on/off choices.
+    pub(super) fn assumption_row(
+        &self,
+        id: &str,
+        assumptions: &[String],
+        scope: &veyveytool_labels::Scope,
+        cx: &Context<Self>,
+    ) -> Div {
+        let mut row = row()
+            .gap_1()
+            .flex_wrap()
+            .child(muted("Assume").text_size(px(11.)));
+        for raw in assumptions {
+            let on = self
+                .inspector
+                .player
+                .flags
+                .get(raw)
+                .copied()
+                .unwrap_or(raw.starts_with("IsFinishTimer"));
+            let text = human::query(&veyveytool_inspector::fight::expr::expr(&format!(
+                "ai:{raw}"
+            )))
+            .filter(|t| !t.is_empty())
+            .unwrap_or_else(|| raw.clone());
+            row = row.child(
+                self.chip(
+                    format!("{id}-{raw}"),
+                    self.named_text(scope, &text),
+                    InspectorAction::Flag(raw.clone(), !on),
+                    on,
+                    cx,
+                )
+                .xsmall()
+                .tooltip(raw.clone())
+                .context_menu(self.symbol_menu(
+                    scope.clone(),
+                    format!("ai:{raw}"),
+                    cx,
+                )),
+            );
         }
-        // Battle entry scripts often only hand off to a sub-goal script
-        // (DS3's 511000_battle -> Gunda_battle): show the first with acts.
-        for i in 0..data.scripts.len() {
-            if self.fight_for(title, data, i).has_activate() {
-                return Some((i, Some(data.scripts[script_index].file.clone())));
-            }
-        }
-        None
+        row
     }
 
     fn fight_controls(
@@ -294,51 +328,19 @@ impl Desktop {
             controls = controls.child(memory);
         }
         if !results.odds.assumptions.is_empty() {
-            let mut flags = row()
-                .gap_1()
-                .flex_wrap()
-                .child(muted("Assume").text_size(px(11.)));
-            for raw in &results.odds.assumptions {
-                let on = self
-                    .inspector
-                    .player
-                    .flags
-                    .get(raw)
-                    .copied()
-                    .unwrap_or(raw.starts_with("IsFinishTimer"));
-                let text = human::query(&veyveytool_inspector::fight::expr::expr(&format!(
-                    "ai:{raw}"
-                )))
-                .filter(|t| !t.is_empty())
-                .unwrap_or_else(|| raw.clone());
-                flags = flags.child(
-                    self.chip(
-                        format!("fight-flag-{raw}"),
-                        self.named_text(scope, &text),
-                        InspectorAction::Flag(raw.clone(), !on),
-                        on,
-                        cx,
-                    )
-                    .xsmall()
-                    .tooltip(raw.clone())
-                    .context_menu(self.symbol_menu(
-                        scope.clone(),
-                        format!("ai:{raw}"),
-                        cx,
-                    )),
-                );
-            }
-            controls = controls.child(flags);
+            controls = controls.child(self.assumption_row(
+                "fight-flag",
+                &results.odds.assumptions,
+                scope,
+                cx,
+            ));
         }
         controls
     }
 
-    #[allow(clippy::too_many_arguments)]
     fn fight_outcome_line(
         &self,
-        game: Game,
-        data: &EnemyData,
-        scope: &veyveytool_labels::Scope,
+        list: &ActList<'_>,
         act: u32,
         index: usize,
         outcome: &Outcome,
@@ -352,9 +354,9 @@ impl Desktop {
             .map(u64::from)
             .collect();
         let text = self.named_text(
-            scope,
+            &list.scope,
             &act_line(&outcome.steps, |animation| {
-                self.attack_label(game, data, u64::from(animation))
+                self.attack_label(list.game, list.script.data, u64::from(animation))
             }),
         );
         row()
@@ -387,23 +389,15 @@ impl Desktop {
             })
     }
 
-    #[allow(clippy::too_many_arguments)]
     fn fight_act_row(
         &self,
-        game: Game,
-        title: Title,
-        data: &EnemyData,
-        results: &FightResults,
-        scope: &veyveytool_labels::Scope,
-        key: &str,
-        accent: u32,
-        practice_ok: bool,
+        list: &ActList<'_>,
         (act, plan, follow): &ActPlan,
         cx: &Context<Self>,
     ) -> Div {
-        let odds = results.odds.acts.iter().find(|a| a.act == *act);
+        let odds = list.results.odds.acts.iter().find(|a| a.act == *act);
         let chance = odds.map(|a| a.chance).unwrap_or(0.0);
-        let name = self.act_name(game, key, *act).map(str::to_owned);
+        let name = self.act_name(list.game, &list.key, *act).map(str::to_owned);
         let head = row()
             .gap_1()
             .flex_shrink_0()
@@ -414,7 +408,7 @@ impl Desktop {
                         Some(n) => format!("Act {act:02} · {n}"),
                         None => format!("Act {act:02}"),
                     },
-                    Action::EditAct(key.to_owned(), *act),
+                    Action::EditAct(list.key.clone(), *act),
                     true,
                     cx,
                 )
@@ -425,14 +419,15 @@ impl Desktop {
             .child(
                 label(percent(chance))
                     .text_size(px(12.))
-                    .text_color(rgb(accent))
+                    .text_color(rgb(self.ui.appearance.accent()))
                     .w(px(34.)),
             );
         let show_chance = plan.len() > 1;
-        let mut lines = plan.iter().enumerate().map(|(i, outcome)| {
-            self.fight_outcome_line(game, data, scope, *act, i, outcome, show_chance, cx)
-        });
-        let practice = (game == Game::DarkSouls1).then(|| {
+        let mut lines = plan
+            .iter()
+            .enumerate()
+            .map(|(i, outcome)| self.fight_outcome_line(list, *act, i, outcome, show_chance, cx));
+        let practice = (list.game == Game::DarkSouls1).then(|| {
             self.button(
                 format!("fight-practice-{act}"),
                 "Repeat in game",
@@ -442,7 +437,7 @@ impl Desktop {
             )
             .xsmall()
             .ghost()
-            .tooltip(if practice_ok {
+            .tooltip(if list.practice_ok {
                 "The boss you target in the game does this act over and over"
             } else {
                 "Targets the nearest enemy, then makes it do this act over and over"
@@ -475,7 +470,7 @@ impl Desktop {
         if let Some((set, next)) = follow {
             let sets = set
                 .iter()
-                .map(|(k, v)| self.named_text(scope, &format!("#{k} = {v}")))
+                .map(|(k, v)| self.named_text(&list.scope, &format!("#{k} = {v}")))
                 .collect::<Vec<_>>()
                 .join(", ");
             let next_text = next
@@ -503,8 +498,8 @@ impl Desktop {
         #[cfg(feature = "viewer3d")]
         let thumb = Some(
             self.act_thumbnail(
-                title,
-                data,
+                list.script.title,
+                list.script.data,
                 plan.first()
                     .and_then(|o| {
                         o.steps.iter().find_map(|s| match s {
@@ -520,10 +515,7 @@ impl Desktop {
             .flex_shrink_0(),
         );
         #[cfg(not(feature = "viewer3d"))]
-        let thumb = {
-            let _ = title;
-            None::<Div>
-        };
+        let thumb = None::<Div>;
         row()
             .gap_2()
             .items_start()
@@ -531,43 +523,23 @@ impl Desktop {
             .child(entry.flex_1().min_w_0())
     }
 
-    #[allow(clippy::too_many_arguments)]
     fn fight_acts_section(
         &self,
-        game: Game,
-        title: Title,
-        data: &EnemyData,
-        script: &veyveytool_inspector::Script,
-        results: &FightResults,
-        scope: &veyveytool_labels::Scope,
+        list: &ActList<'_>,
         redirected: Option<&str>,
         cx: &Context<Self>,
     ) -> Div {
-        let key = self.act_key(game, data, script.battle_id);
-        let accent = self.ui.appearance.accent();
-        let practice_ok = self.snapshot.game == Some(Game::DarkSouls1)
-            && game == Game::DarkSouls1
-            && self.snapshot.target.as_ref().and_then(|t| t.battle_id) == Some(script.battle_id);
+        let results = list.results;
         let mut acts = column().gap_1p5().p_2();
         if let Some(from) = redirected {
-            acts = acts.child(muted(format!("{from} → {}", script.file)).text_size(px(11.)));
+            acts = acts
+                .child(muted(format!("{from} → {}", list.script.get().file)).text_size(px(11.)));
         }
         if results.odds.acts.is_empty() {
             acts = acts.child(muted("No act here").text_size(px(12.)));
         }
         for plan in &results.plans {
-            acts = acts.child(self.fight_act_row(
-                game,
-                title,
-                data,
-                results,
-                scope,
-                &key,
-                accent,
-                practice_ok,
-                plan,
-                cx,
-            ));
+            acts = acts.child(self.fight_act_row(list, plan, cx));
         }
         if results.odds.none > 0.01 {
             acts = acts.child(
@@ -587,7 +559,7 @@ impl Desktop {
                         "{} {}",
                         percent(o.chance),
                         act_line(&o.steps, |animation| {
-                            self.attack_label(game, data, u64::from(animation))
+                            self.attack_label(list.game, list.script.data, u64::from(animation))
                         })
                     )
                 })
@@ -646,35 +618,34 @@ impl Desktop {
     pub(super) fn fight_view(
         &mut self,
         context: FeatureContext,
-        title: Title,
-        data: &EnemyData,
-        script_index: usize,
-        _window: &mut Window,
+        chosen: ScriptRef<'_>,
         cx: &mut Context<Self>,
     ) -> AnyElement {
         #[cfg(feature = "viewer3d")]
         self.ensure_thumbnails(cx);
-        let Some((script_index, redirected)) = self.resolve_fight_script(title, data, script_index)
-        else {
+        let Some(script) = self.script_with_acts(chosen) else {
             return column()
                 .p_4()
                 .child(card_title("No act table in this script"))
                 .into_any_element();
         };
-        let script = &data.scripts[script_index];
-        let scope = labels::scope(title, data, script_index, script.activate());
-        let results = self.fight_results(title, data, script_index);
+        let title = script.title;
+        let redirected = (script.index != chosen.index).then_some(chosen.get().file.as_str());
+        let scope = script.act_scope();
+        let results = self.fight_results(script);
         let controls = self.fight_controls(&results, &scope, cx);
-        let acts = self.fight_acts_section(
-            context.game,
-            title,
-            data,
+        let battle_id = script.get().battle_id;
+        let list = ActList {
+            game: context.game,
             script,
-            &results,
-            &scope,
-            redirected.as_deref(),
-            cx,
-        );
+            results: &results,
+            scope,
+            key: self.act_key(context.game, script.data, battle_id),
+            practice_ok: self.snapshot.game == Some(Game::DarkSouls1)
+                && context.game == Game::DarkSouls1
+                && self.snapshot.target.as_ref().and_then(|t| t.battle_id) == Some(battle_id),
+        };
+        let acts = self.fight_acts_section(&list, redirected, cx);
         let bands = self.fight_bands_section(&results);
         let scroll = self
             .ui
@@ -743,5 +714,13 @@ mod tests {
         assert_eq!(next_memory_value(0.0), 1.0);
         assert_eq!(next_memory_value(2.0), 0.0);
         assert_eq!(percent(0.005), "<1%");
+    }
+
+    #[test]
+    fn percent_formats_tiny_and_rounded_probabilities() {
+        assert_eq!(percent(0.0), "0%");
+        assert_eq!(percent(0.004), "<1%");
+        assert_eq!(percent(0.336), "34%");
+        assert_eq!(percent(1.0), "100%");
     }
 }

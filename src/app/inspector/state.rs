@@ -1,5 +1,5 @@
 //! What the inspector remembers, grouped by the feature that owns it.
-use super::{AiMode, Load};
+use super::{AiMode, Load, ScriptRef};
 use super::{fight, graph, installations, labels, lua, notes, tree};
 #[cfg(feature = "viewer3d")]
 use super::{model3d, thumbnails};
@@ -149,11 +149,16 @@ impl InspectorState {
     }
 
     /// Installation, encounter and actual script, never just the shared model.
-    pub(super) fn source_key(&self, title: Title, data: &EnemyData, script: usize) -> String {
-        let source = &data.scripts[script];
+    pub(super) fn source_key(&self, script: ScriptRef<'_>) -> String {
+        let source = script.get();
         format!(
             "{:?}/{}/{}/{}/{:?}/{:?}",
-            title, self.generation, data.enemy.id, source.battle_id, source.binder, source.file
+            script.title,
+            self.generation,
+            script.data.enemy.id,
+            source.battle_id,
+            source.binder,
+            source.file
         )
     }
 
@@ -170,7 +175,8 @@ impl InspectorState {
 
 #[cfg(test)]
 mod tests {
-    use super::{EnemyData, InspectorState, Playback, Title};
+    use super::{EnemyData, InspectorState, Playback, ScriptRef, Title};
+    use std::sync::Arc;
 
     #[test]
     fn documents_and_geometry_distinguish_encounters_scripts_and_installations() {
@@ -199,15 +205,22 @@ mod tests {
             animations_from: None,
             notes: vec![],
         };
-        let first = state.source_key(Title::EldenRing, &data, 0);
+        let key = |state: &InspectorState, data: &EnemyData| {
+            state.source_key(ScriptRef {
+                title: Title::EldenRing,
+                data: &Arc::new(data.clone()),
+                index: 0,
+            })
+        };
+        let first = key(&state, &data);
         data.enemy.id = 2;
-        assert_ne!(first, state.source_key(Title::EldenRing, &data, 0));
+        assert_ne!(first, key(&state, &data));
         data.enemy.id = 1;
         data.scripts[0].file = "213001_battle.lua".into();
-        assert_ne!(first, state.source_key(Title::EldenRing, &data, 0));
+        assert_ne!(first, key(&state, &data));
         data.scripts[0].file = "213000_battle.lua".into();
         state.generation += 1;
-        assert_ne!(first, state.source_key(Title::EldenRing, &data, 0));
+        assert_ne!(first, key(&state, &data));
     }
 
     #[test]
