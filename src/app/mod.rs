@@ -479,6 +479,7 @@ pub(super) struct Desktop {
     main_window: AnyWindowHandle,
     focus_request: Option<Field>,
     tools: HashMap<String, usize>,
+    skin_picker: panes::skin::SkinPicker,
     scrolls: HashMap<String, ScrollHandle>,
     lists: HashMap<String, UniformListScrollHandle>,
     detached: Vec<panes::Detached>,
@@ -720,6 +721,7 @@ pub fn run(
                                         this.set_status(notice.message.clone(), notice.error);
                                         this.notification = Some(notice);
                                     }
+                                    this.send_queued_skin();
                                     // Older DS1 builds kept act names in the
                                     // practice settings; fold them into the
                                     // shared act book once.
@@ -917,6 +919,7 @@ impl Desktop {
             main_window,
             focus_request: None,
             tools: HashMap::new(),
+            skin_picker: Default::default(),
             scrolls: HashMap::new(),
             lists: HashMap::new(),
             detached: Vec::new(),

@@ -692,6 +692,15 @@ each; other category items use their catalog stack sizes.
 Saved-position slots optionally capture HP and stamina. Restore includes those
 values only if **Include HP and stamina in position slots** was enabled both when
 saving and when restoring.
+Utility's **Skin color** recolors your character's body: a color from the picker,
+or a new random one for every loading screen, limited to chosen hues, to vivid
+colors or to a list of your own. The game builds the skin while loading, so a new
+color shows after the next loading screen; **Reload area** loads the area again
+where you stand. The game saves the color with the
+character, so stay offline with it. veyveytool notes each character's own color
+before the first change (`darksouls1-skin-originals.toml`), and **Original**
+restores it, also after a restart.
+
 Heal over time restores 3.3% of maximum HP every 64 ms, rounded down. New-game
 options can grant a selected weapon (see [Startup spawn](#startup-spawn)) and
 set NG to 7 once the new character is ready. Selected character flags are reapplied after loading; All No Damage waits
@@ -717,6 +726,11 @@ veyveytool command run --game dsr target-speed-decrease
 veyveytool command run --game dsr warp-selected
 veyveytool command run --game dsr heal-over-time-toggle
 veyveytool command run --game dsr target-hp-percent 25
+veyveytool command run --game dsr skin-color ff00ff
+veyveytool command run --game dsr skin-color original
+veyveytool command run --game dsr skin-color-randomize
+veyveytool command run --game dsr skin-color-random-toggle
+veyveytool command run --game dsr skin-color-reload
 ```
 
 The resident worker serializes shortcut actions with UI polling. Position slots,
@@ -804,6 +818,7 @@ Code ported or adapted (GPL-3.0 unless noted):
 | [TarnishedTool](https://github.com/borgCode/TarnishedTool) (MIT, Shilkey/borgCode) | Elden Ring practice controls in `crates/games/er`: signatures, offsets and hook logic (debug draws, target and boss hooks, rune/drop/shop patches); UI reference for panels such as the poise tracker |
 | [SilkySouls](https://github.com/borgCode/SilkySouls) (MIT, Shilkey/borgCode) | DSR practice tools in `crates/games/ds1`: act repetition hooks, the 23 global hotkey actions |
 | [DSR-Gadget](https://github.com/JKAnderson/DSR-Gadget) | DSR memory layout references (`crates/games/ds1`) |
+| [DSSkinColorRandomizer](https://github.com/goofball564/DSSkinColorRandomizer) (no license declared, goofball564), from AndrovT's Color Picker | DSR skin colors: the data offset, hue ranges and AndrovT's color model, reduced to one matrix (`crates/games/ds1/src/skin.rs`, `crates/core/src/ds1_skin.rs`) |
 | [fromsoftware-rs](https://github.com/vswarte/fromsoftware-rs) (no license declared) | Class layout reconstructions referenced by the game crates |
 | [Nuxe](https://github.com/JKAnderson/Nuxe) and the [nuxe fork](https://github.com/0xveya/Nuxe) | `crates/unpacker` is a Rust port |
 | [SoulsFormats](https://github.com/JKAnderson/SoulsFormats) | BND/DCX, FLVER2, TPF, PARAM, MATBIN layouts and regulation keys |

@@ -155,11 +155,15 @@ impl Index {
                 Destination::Settings("DS1 shortcuts"),
                 ' ',
             );
-            for (name, label) in crate::hotkey::SHORTCUTS
-                .iter()
-                .copied()
-                .chain([("heal-over-time-toggle", "Heal over time")])
-            {
+            for (name, label) in crate::hotkey::SHORTCUTS.iter().copied().chain([
+                ("heal-over-time-toggle", "Heal over time"),
+                ("skin-color-randomize", "New random skin color"),
+                (
+                    "skin-color-random-toggle",
+                    "New random skin color each load",
+                ),
+                ("skin-color-reload", "Reload area to show skin color"),
+            ]) {
                 let argument = crate::game::commands(game)
                     .get_command(name)
                     .and_then(action::template_value);

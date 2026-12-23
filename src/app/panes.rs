@@ -4,6 +4,7 @@ mod drag;
 mod layout;
 mod notes;
 pub(super) mod presets;
+pub(super) mod skin;
 mod windows;
 
 use super::*;

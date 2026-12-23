@@ -16,6 +16,7 @@ pub mod practice;
 mod repeat_act;
 pub mod resources;
 mod script;
+pub mod skin;
 pub mod state;
 pub mod target;
 pub mod travel;

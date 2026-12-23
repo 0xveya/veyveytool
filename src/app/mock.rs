@@ -20,6 +20,8 @@ pub(super) struct Mock {
     values: HashMap<(String, usize), String>,
     /// The act a Practice/Repeat request asked for, shown as repeating.
     repeating: Option<u32>,
+    skin: veyveytool_core::ds1_skin::Settings,
+    skin_color: Option<veyveytool_core::ds1_skin::Rgb>,
     logging: bool,
     events: std::sync::Arc<Vec<veyveytool_core::events::EventRow>>,
 }
@@ -30,6 +32,8 @@ impl Mock {
             attached: true,
             values: HashMap::new(),
             repeating: None,
+            skin: Default::default(),
+            skin_color: None,
             logging: false,
             events: Default::default(),
         }
@@ -189,6 +193,8 @@ impl Mock {
         });
         if game == Game::DarkSouls1 {
             snapshot.ds1_soul_level = Some(42);
+            snapshot.ds1_settings.skin = self.skin.clone();
+            snapshot.ds1_skin = self.skin_color;
         }
         snapshot.diagnostics = vec![
             ("Mode", "Mock attachment (no game memory is touched)".into()),
@@ -225,6 +231,17 @@ impl Mock {
                     Some(a) => format!("Mock: repeating act {a}"),
                     None => "Mock: stopped repeating".into(),
                 }
+            }
+            Request::Ds1Practice(veyveytool_core::ds1_practice::Action::Skin(action)) => {
+                use veyveytool_core::ds1_skin::Action as Skin;
+                match *action {
+                    Skin::Set(color) => self.skin_color = Some(color),
+                    Skin::Randomize => self.skin_color = Some(self.skin.pick()),
+                    Skin::Original => self.skin_color = None,
+                    _ => {}
+                }
+                action.edit(&mut self.skin);
+                format!("Mock: {}", request.acknowledgement(game))
             }
             Request::Control {
                 section,
@@ -324,5 +341,21 @@ mod tests {
             let response = mock.handle(&Request::ErFlask(action), Game::EldenRing);
             assert_eq!(response.as_deref(), Some(status));
         }
+    }
+
+    #[test]
+    fn skin_changes_stay_in_mock_mode() {
+        use veyveytool_core::{ds1_practice, ds1_skin::Action as Skin};
+        let mut mock = Mock::new();
+        let mut send = |action| {
+            let request = Request::Ds1Practice(ds1_practice::Action::Skin(action));
+            assert!(mock.handle(&request, Game::DarkSouls1).is_some());
+            (mock.skin.clone(), mock.skin_color)
+        };
+        assert!(send(Skin::ToggleRandom).0.random);
+        let (settings, color) = send(Skin::Set([255, 0, 255]));
+        assert!(!settings.random);
+        assert_eq!(color, Some([255, 0, 255]));
+        assert_eq!(send(Skin::Original).1, None);
     }
 }

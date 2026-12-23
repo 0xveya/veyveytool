@@ -97,6 +97,7 @@ pub struct Settings {
     pub act_names: std::collections::BTreeMap<String, String>,
     pub meters: BTreeSet<Meter>,
     pub sticky_flags: BTreeSet<String>,
+    pub skin: crate::ds1_skin::Settings,
 }
 
 impl Default for Settings {
@@ -116,6 +117,7 @@ impl Default for Settings {
             act_names: Default::default(),
             meters: Meter::ALL.into(),
             sticky_flags: BTreeSet::new(),
+            skin: Default::default(),
         }
     }
 }
@@ -314,6 +316,7 @@ pub enum Action {
         remove: bool,
     },
     ExportHotkeys,
+    Skin(crate::ds1_skin::Action),
 }
 
 pub struct Runtime {
@@ -326,6 +329,7 @@ pub struct Runtime {
     pending_transition: Option<std::time::Instant>,
     pub last_event: Option<(u32, bool)>,
     pub notice: Option<String>,
+    pub skin: crate::ds1_skin::Session,
 }
 
 impl Runtime {
@@ -344,6 +348,7 @@ impl Runtime {
             pending_transition: None,
             last_event: None,
             notice: None,
+            skin: Default::default(),
         }
     }
 
@@ -356,6 +361,7 @@ impl Runtime {
         self.pending_transition = None;
         self.last_event = None;
         self.notice = None;
+        self.skin = Default::default();
     }
 
     /// Practice needs a captured target. Without one, press lock-on (Q on
@@ -477,6 +483,20 @@ impl Runtime {
             }
             Action::AdjustSpeed(increase) => ds1::player::AnimationSpeed
                 .set(adjusted_speed(ds1::player::AnimationSpeed.get()?, increase))?,
+            Action::Skin(action) => {
+                if action.needs_player() {
+                    ds1::state::snapshot()?.ensure_ready()?;
+                }
+                if matches!(action, crate::ds1_skin::Action::Reload) {
+                    self.begin_transition(false)?;
+                }
+                let mut settings = self.settings.clone();
+                self.notice = Some(self.skin.apply(action, &mut settings.skin)?);
+                if settings.skin != self.settings.skin {
+                    settings.save()?;
+                    self.settings = settings;
+                }
+            }
         }
         Ok(())
     }
@@ -698,6 +718,7 @@ impl Runtime {
             ds1::utility::set_visible_dark_areas(visible)?;
         }
         if std::mem::take(&mut self.pending_load) {
+            self.skin.loaded();
             ds1::target::SaveTargetHook.set(self.settings.target_polling)?;
             if self.settings.visible_dark_areas {
                 ds1::utility::set_visible_dark_areas(true)?;
@@ -727,6 +748,7 @@ impl Runtime {
                 crate::startup_spawn::spawn(Game::DarkSouls1, id)?;
             }
         }
+        self.skin.poll(&self.settings.skin)?;
         if snapshot.loaded && ds1::practice::HealEnemiesOnHit.is()? {
             ds1::practice::process_hits()?;
         }

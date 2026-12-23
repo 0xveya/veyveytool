@@ -4,6 +4,14 @@ What changed, newest first. veyveytool uses [ZeroVer](https://0ver.org):
 versions stay `0.MINOR.PATCH`. Settings → Updates lists the individual commits
 since your build.
 
+## 0.4.12 — 2026-12-23
+
+### Added
+- Dark Souls Remastered: **Skin color** in Utility. Pick any body color, or get
+  a new random one with every loading screen, from the hues or the colors you
+  choose. **Reload area** shows a new color right where you stand, and
+  **Original** gives the character its own color back.
+
 ## 0.4.11 — 2026-12-17
 
 ### Added

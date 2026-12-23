@@ -894,6 +894,7 @@ impl Desktop {
         if context.game == Game::DarkSouls1 {
             use veyveytool_core::ds1_practice::{Action as Practice, Meter, Preference};
             let settings = self.snapshot.ds1_settings.clone();
+            view = view.child(self.skin_rows(context, window, cx));
             if self.snapshot.ds1_temporal_aa == Some(true) {
                 view = view.child(muted("Temporal AA enabled").id("temporal-aa-status").tooltip(|window, cx| {
                     gpui::component::tooltip::Tooltip::new("Temporal AA can hide debug drawing. Change AA in the game's graphics settings if needed.").build(window, cx)

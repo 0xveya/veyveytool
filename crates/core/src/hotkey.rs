@@ -50,15 +50,22 @@ pub fn list(game: Game) {
         for (name, label) in SHORTCUTS.iter().copied().chain([
             ("heal-over-time-toggle", "Heal over time"),
             ("target-hp-percent", "Target HP percentage"),
+            ("skin-color", "Skin color"),
+            ("skin-color-randomize", "New random skin color"),
+            (
+                "skin-color-random-toggle",
+                "New random skin color each load",
+            ),
+            ("skin-color-reload", "Reload area to show skin color"),
         ]) {
             if commands(game).get_command(name).is_none() {
                 println!(
                     "{:<36} {:<16} {}",
                     name,
-                    if name == "target-hp-percent" {
-                        "0..100"
-                    } else {
-                        ""
+                    match name {
+                        "target-hp-percent" => "0..100",
+                        "skin-color" => "RRGGBB|original",
+                        _ => "",
                     },
                     label
                 );
@@ -228,6 +235,7 @@ pub fn practice_action(
     value: Option<&str>,
 ) -> Result<Option<crate::ds1_practice::Action>> {
     use crate::ds1_practice::{Action, Preference};
+    use crate::ds1_skin::Action as Skin;
     let action = match name {
         "animation-speed-toggle" => Action::ToggleSpeed,
         "animation-speed-increase" => Action::AdjustSpeed(true),
@@ -245,6 +253,17 @@ pub fn practice_action(
             ensure!(percent <= 100, "Target HP percentage must be 0..100");
             return Ok(Some(Action::TargetHp(percent)));
         }
+        "skin-color" => {
+            let value = value.context("Supply a color like ff00ff, or original")?;
+            return Ok(Some(Action::Skin(if value == "original" {
+                Skin::Original
+            } else {
+                Skin::Set(crate::ds1_skin::parse(value)?)
+            })));
+        }
+        "skin-color-randomize" => Action::Skin(Skin::Randomize),
+        "skin-color-random-toggle" => Action::Skin(Skin::ToggleRandom),
+        "skin-color-reload" => Action::Skin(Skin::Reload),
         _ => return Ok(None),
     };
     ensure!(value.is_none(), "This resident action takes no argument");

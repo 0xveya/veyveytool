@@ -119,12 +119,11 @@ pub fn restore_position(slot: usize) -> anyhow::Result<()> {
     if block()? == position.block {
         return set_position(position);
     }
-    let bonfire = BLOCK_BONFIRES
-        .iter()
-        .find(|(block, _)| *block == position.block)
-        .map(|(_, bonfire)| *bonfire)
-        .ok_or_else(|| anyhow::anyhow!("no bonfire for saved map"))?;
-    warp_with_coords(bonfire, position.coords, position.angle)
+    warp_with_coords(
+        block_bonfire(position.block)?,
+        position.coords,
+        position.angle,
+    )
 }
 
 /// Warps need a loaded character; say so instead of a null pointer.
@@ -230,6 +229,30 @@ pub fn warp_with_coords(bonfire: u32, coords: [f32; 3], angle: f32) -> anyhow::R
         }
         result
     })
+}
+
+/// Loads the current area again without moving the player, which rebuilds the
+/// character. The last bonfire stays the same.
+pub fn reload_area() -> anyhow::Result<()> {
+    use veyveytool_game::command::ValueCommand;
+    ensure_character()?;
+    let position =
+        position().map_err(|_| anyhow::anyhow!("Stand on the ground before reloading"))?;
+    let bonfire = block_bonfire(position.block)?;
+    let last = LastBonfire.get()?;
+    let result = warp_with_coords(bonfire, position.coords, position.angle);
+    LastBonfire.set(last)?;
+    result?;
+    // The game spawns the player a step back; repeated reloads would walk away.
+    set_coords(position.coords)
+}
+
+fn block_bonfire(block: u32) -> anyhow::Result<u32> {
+    BLOCK_BONFIRES
+        .iter()
+        .find(|(candidate, _)| *candidate == block)
+        .map(|(_, bonfire)| *bonfire)
+        .ok_or_else(|| anyhow::anyhow!("no bonfire for this map"))
 }
 
 fn warp_hook(

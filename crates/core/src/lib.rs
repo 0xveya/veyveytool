@@ -14,6 +14,7 @@ pub mod desktop_hotkeys;
 pub mod domain;
 pub mod ds1_hotkeys;
 pub mod ds1_practice;
+pub mod ds1_skin;
 pub mod hotkey;
 pub mod input;
 pub mod ipc;

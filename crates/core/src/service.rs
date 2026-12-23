@@ -37,6 +37,8 @@ pub struct Snapshot {
     pub ds1_position: Option<darksouls1::travel::Position>,
     pub ds1_soul_level: Option<u32>,
     pub ds1_temporal_aa: Option<bool>,
+    /// The body color veyveytool gave the character, `None` for its own.
+    pub ds1_skin: Option<darksouls1::skin::Rgb>,
     pub logging: bool,
     pub duplicates: bool,
     /// Event flag history, oldest first (shared; rebuilt only on change).
@@ -161,6 +163,7 @@ impl Request {
             }
             .into(),
             Self::Covenant(_) => "Covenant changed".into(),
+            Self::Ds1Practice(crate::ds1_practice::Action::Skin(_)) => "Skin color changed".into(),
             Self::Ds1Practice(action) => format!("Practice: {action:?}"),
             Self::StartupSpawn(..) => "Startup spawn updated".into(),
             Self::ErPreset(library::presets::Command::Run(kind, name)) => match kind {
@@ -928,6 +931,7 @@ impl State {
             }
             self.snapshot.ds1_soul_level = darksouls1::player::soul_level().ok();
             self.snapshot.ds1_temporal_aa = darksouls1::utility::has_temporal_anti_aliasing().ok();
+            self.snapshot.ds1_skin = self.ds1.skin.color(&self.ds1.settings.skin);
         }
         self.snapshot.player_effects = target::player_effects(self.game);
         self.snapshot.target = if self.game != Game::DarkSouls1 || self.ds1.settings.target_polling
