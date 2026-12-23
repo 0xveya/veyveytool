@@ -1,4 +1,26 @@
-use super::*;
+//! The map studio binary: which models a map uses, where its parts stand, and
+//! its regions.
+use super::region::{humanize_region, msb_region_type};
+use super::{MapLayers, MapRegion, RegionShape};
+use crate::Title;
+use anyhow::{Context, Result, ensure};
+use veyveytool_formats::reader::{decode_utf16le, find_utf16_nul, shift_jis};
+use veyveytool_viewport::glam::Vec3;
+
+#[derive(Clone, Debug)]
+pub(super) struct MsbPart {
+    pub name: String,
+    pub layer: u32,
+    pub model_name: String,
+    pub position: Vec3,
+    pub rotation_deg: Vec3,
+    pub scale: Vec3,
+}
+
+pub(super) struct ParsedMsb {
+    pub parts: Vec<MsbPart>,
+    pub regions: Vec<MapRegion>,
+}
 
 #[inline(always)]
 fn u32_at(data: &[u8], at: usize) -> Result<u32> {
@@ -74,216 +96,544 @@ fn raw_eq_ascii(raw: &[u8], wide: bool, expected: &[u8]) -> bool {
     }
 }
 
+/// Where one game's MSB keeps the fields read here.
+#[derive(Clone, Copy)]
+struct Layout {
+    title: Title,
+    /// 64-bit offsets and UTF-16 names, behind an `MSB ` header.
+    wide: bool,
+    /// One-byte type fields.
+    narrow_types: bool,
+    /// Offsets in a part; rotation and scale follow the position.
+    part_type: usize,
+    part_model: usize,
+    part_position: usize,
+    /// Offsets in a region; the rotation follows the position.
+    region_shape: usize,
+    region_position: usize,
+    region_shape_data: usize,
+    region_entity: Option<usize>,
+}
+
+impl Layout {
+    fn of(title: Title) -> Self {
+        let narrow = Self {
+            title,
+            wide: false,
+            narrow_types: false,
+            part_type: 4,
+            part_model: 12,
+            part_position: 0x14,
+            region_shape: 12,
+            region_position: 16,
+            region_shape_data: 0x30,
+            region_entity: Some(0x34),
+        };
+        let ds3 = Self {
+            wide: true,
+            part_type: 8,
+            part_model: 16,
+            part_position: 0x20,
+            region_shape: 16,
+            region_position: 20,
+            region_shape_data: 0x48,
+            region_entity: Some(0x50),
+            ..narrow
+        };
+        match title {
+            Title::DarkSouls3 => ds3,
+            Title::EldenRing => Self {
+                part_type: 12,
+                part_model: 20,
+                ..ds3
+            },
+            // MSB2 shares DS3's 64-bit offsets and UTF-16 names, with
+            // narrower part and region headers.
+            Title::DarkSouls2Scholar => Self {
+                narrow_types: true,
+                part_model: 12,
+                part_position: 0x10,
+                region_shape: 0x0A,
+                region_position: 0x10,
+                region_shape_data: 0x30,
+                region_entity: None,
+                ..ds3
+            },
+            _ => narrow,
+        }
+    }
+
+    fn offset_width(&self) -> usize {
+        if self.wide { 8 } else { 4 }
+    }
+}
+
+/// A list of entry offsets under a name such as `PARTS_PARAM_ST`.
+struct Table<'a> {
+    name: &'a [u8],
+    offsets: usize,
+    len: usize,
+}
+
+struct Msb<'a> {
+    data: &'a [u8],
+    layout: Layout,
+}
+
+impl<'a> Msb<'a> {
+    fn offset(&self, at: usize) -> Result<usize> {
+        offset(self.data, at, self.layout.wide)
+    }
+
+    fn table(&self, at: usize) -> Result<Table<'a>> {
+        let wide = self.layout.wide;
+        let count = u32_at(self.data, at + if wide { 4 } else { 8 })? as usize;
+        ensure!(count > 0, "empty MSB offset table");
+        let name_at = self.offset(at + if wide { 8 } else { 4 })?;
+        let name = raw_text(self.data, name_at, wide)?;
+        let offsets = at + if wide { 16 } else { 12 };
+        ensure!(
+            count <= self.data.len().saturating_sub(offsets) / self.layout.offset_width(),
+            "truncated MSB offset table"
+        );
+        // The last offset leads to the next table.
+        Ok(Table {
+            name,
+            offsets,
+            len: count - 1,
+        })
+    }
+
+    fn entry(&self, table: &Table, i: usize) -> Result<usize> {
+        self.offset(table.offsets + i * self.layout.offset_width())
+    }
+
+    /// The name an entry's first field points to, relative to the entry.
+    fn name(&self, base: usize) -> Result<String> {
+        let name = base.saturating_add(self.offset(base)?);
+        Ok(decode_msb_string(self.data, name, self.layout.wide))
+    }
+
+    fn kind(&self, at: usize) -> Result<u32> {
+        if self.layout.narrow_types {
+            Ok((*self.data.get(at).context("truncated MSB part")?).into())
+        } else {
+            u32_at(self.data, at)
+        }
+    }
+
+    /// The part at `base`; `None` for kinds the map doesn't show and parts
+    /// without a model.
+    fn part(&self, base: usize, models: &[String]) -> Result<Option<MsbPart>> {
+        let layer = match self.kind(base + self.layout.part_type)? {
+            0 => MapLayers::MAP_PIECES,
+            // Skip DummyObject/DummyAsset (9) — invisible cutscene/event placeholders.
+            1 | 13 => MapLayers::OBJECTS,
+            2 => MapLayers::ENEMIES,
+            5 | 11 => MapLayers::COLLISIONS,
+            _ => return Ok(None),
+        };
+        let model = u32_at(self.data, base + self.layout.part_model)? as usize;
+        let Some(model_name) = models.get(model).filter(|name| !name.is_empty()) else {
+            return Ok(None);
+        };
+        let place = base + self.layout.part_position;
+        Ok(Some(MsbPart {
+            position: vec3_at(self.data, place)?,
+            rotation_deg: vec3_at(self.data, place + 12)?,
+            scale: vec3_at(self.data, place + 24)?,
+            name: self.name(base)?,
+            layer,
+            model_name: model_name.clone(),
+        }))
+    }
+
+    /// The region at `base`, the map's `number`th; `None` for cut short or
+    /// unused ones.
+    fn region(&self, base: usize, number: usize) -> Option<MapRegion> {
+        let layout = &self.layout;
+        let shape_type = self.kind(base + layout.region_shape).ok()?;
+        let position = vec3_at(self.data, base + layout.region_position).ok()?;
+        let rotation_deg = vec3_at(self.data, base + layout.region_position + 12).ok()?;
+        let shape = self.shape(base, shape_type);
+        // Only MSB3 and MSBE type their regions.
+        let msb_hint = (layout.wide && !layout.narrow_types)
+            .then(|| u32_at(self.data, base + 8).ok())
+            .flatten()
+            .and_then(|kind| msb_region_type(layout.title, kind));
+        let raw_name = self.name(base).unwrap_or_else(|_| {
+            // An unreadable offset counts as 0.
+            decode_msb_string(self.data, base, layout.wide)
+        });
+        let (name, kind) = humanize_region(&raw_name, &shape, msb_hint, number)?;
+        Some(MapRegion {
+            name,
+            raw_name,
+            kind,
+            msb_type: msb_hint.map(|(label, _)| label),
+            entity_id: self.entity_id(base),
+            position,
+            rotation_deg,
+            shape,
+        })
+    }
+
+    fn shape(&self, base: usize, kind: u32) -> RegionShape {
+        let data = self
+            .offset(base + self.layout.region_shape_data)
+            .ok()
+            .filter(|&rel| rel > 0)
+            .map(|rel| base.saturating_add(rel));
+        let dimension = |at: usize, i: usize, fallback: f32| match f32_at(self.data, at + i * 4) {
+            Ok(v) if v.is_finite() && v > 0.0 && v < 10_000.0 => v.max(0.25),
+            _ => fallback,
+        };
+        let with = |fields: usize| data.filter(|at| at + fields * 4 <= self.data.len());
+        match kind {
+            1 | 2 => with(1).map(|at| RegionShape::Sphere {
+                radius: dimension(at, 0, 1.0),
+            }),
+            3 => with(2).map(|at| RegionShape::Cylinder {
+                radius: dimension(at, 0, 1.0),
+                height: dimension(at, 1, 2.0),
+            }),
+            4 => with(2).map(|at| RegionShape::Box {
+                width: dimension(at, 0, 2.0),
+                depth: dimension(at, 1, 2.0),
+                height: 0.5,
+            }),
+            5 => with(3).map(|at| RegionShape::Box {
+                width: dimension(at, 0, 2.0),
+                depth: dimension(at, 1, 2.0),
+                height: dimension(at, 2, 2.0),
+            }),
+            _ => None,
+        }
+        .unwrap_or(RegionShape::Point)
+    }
+
+    fn entity_id(&self, base: usize) -> Option<u32> {
+        let rel = self.offset(base + self.layout.region_entity?).ok()?;
+        if rel == 0 {
+            return None;
+        }
+        let id = u32_at(self.data, base.saturating_add(rel)).ok()?;
+        (id > 0 && id < i32::MAX as u32).then_some(id)
+    }
+}
+
 pub(super) fn parse_msb(data: &[u8], title: Title) -> Result<ParsedMsb> {
-    // DS2's MSB2 shares DS3's 64-bit offsets and UTF-16 names, with a
-    // narrower part header: type byte at 0x08, model at 0x0C, position at 0x10.
-    let ds2 = title == Title::DarkSouls2Scholar;
-    let wide = ds2 || matches!(title, Title::DarkSouls3 | Title::EldenRing);
+    let msb = Msb {
+        data,
+        layout: Layout::of(title),
+    };
+    let wide = msb.layout.wide;
     ensure!(!wide || data.starts_with(b"MSB "), "invalid MSB header");
-    let width = if wide { 8 } else { 4 };
-    let er = title == Title::EldenRing;
-
-    let part_type_off = if er {
-        12
-    } else if wide {
-        8
-    } else {
-        4
-    };
-    let part_model_off = if er {
-        20
-    } else if ds2 {
-        12
-    } else if wide {
-        16
-    } else {
-        12
-    };
-    let part_pos_off = if ds2 {
-        0x10
-    } else if wide {
-        0x20
-    } else {
-        0x14
-    };
-
-    let mut table = if wide { 16 } else { 0 };
     let mut models: Vec<String> = Vec::new();
     let mut parts: Vec<MsbPart> = Vec::new();
     let mut regions: Vec<MapRegion> = Vec::new();
-
+    let mut at = if wide { 16 } else { 0 };
     for _ in 0..32 {
-        let count = u32_at(data, table + if wide { 4 } else { 8 })? as usize;
-        ensure!(count > 0, "empty MSB offset table");
-        let name_at = offset(data, table + if wide { 8 } else { 4 }, wide)?;
-        let name_raw = raw_text(data, name_at, wide)?;
-        let entries = table + if wide { 16 } else { 12 };
-        ensure!(
-            count <= data.len().saturating_sub(entries) / width,
-            "truncated MSB offset table"
-        );
-
-        if raw_eq_ascii(name_raw, wide, b"MODEL_PARAM_ST") {
-            models.reserve(count - 1);
-            for i in 0..count - 1 {
-                let base = offset(data, entries + i * width, wide)?;
-                let name_off = offset(data, base, wide)?;
-                let name = decode_msb_string(data, base.saturating_add(name_off), wide);
-                models.push(name);
+        let table = msb.table(at)?;
+        let entries = 0..table.len;
+        if raw_eq_ascii(table.name, wide, b"MODEL_PARAM_ST") {
+            models.reserve(table.len);
+            for i in entries {
+                models.push(msb.name(msb.entry(&table, i)?)?);
             }
-        } else if raw_eq_ascii(name_raw, wide, b"PARTS_PARAM_ST") {
-            parts.reserve(count - 1);
-            for i in 0..count - 1 {
-                let base = offset(data, entries + i * width, wide)?;
-                let kind = if ds2 {
-                    u32::from(
-                        *data
-                            .get(base + part_type_off)
-                            .context("truncated MSB part")?,
-                    )
-                } else {
-                    u32_at(data, base + part_type_off)?
-                };
-                let layer = match kind {
-                    0 => MapLayers::MAP_PIECES,
-                    // Skip DummyObject/DummyAsset (9) — invisible cutscene/event placeholders.
-                    1 | 13 => MapLayers::OBJECTS,
-                    2 => MapLayers::ENEMIES,
-                    5 | 11 => MapLayers::COLLISIONS,
-                    _ => continue,
-                };
-                let model_idx = u32_at(data, base + part_model_off)? as usize;
-                let Some(model_name) = models.get(model_idx) else {
-                    continue;
-                };
-                if model_name.is_empty() {
-                    continue;
-                }
-                let position = vec3_at(data, base + part_pos_off)?;
-                let rotation_deg = vec3_at(data, base + part_pos_off + 12)?;
-                let scale = vec3_at(data, base + part_pos_off + 24)?;
-                let name_off = offset(data, base, wide)?;
-                let name = decode_msb_string(data, base.saturating_add(name_off), wide);
-                parts.push(MsbPart {
-                    name,
-                    layer,
-                    model_name: model_name.clone(),
-                    position,
-                    rotation_deg,
-                    scale,
-                });
+        } else if raw_eq_ascii(table.name, wide, b"PARTS_PARAM_ST") {
+            parts.reserve(table.len);
+            for i in entries {
+                parts.extend(msb.part(msb.entry(&table, i)?, &models)?);
             }
-        } else if raw_eq_ascii(name_raw, wide, b"POINT_PARAM_ST") {
-            regions.reserve(count - 1);
-            let shape_type_off = if wide { 16 } else { 12 };
-            let pos_off = if ds2 {
-                0x10
-            } else if wide {
-                20
-            } else {
-                16
-            };
-            let shape_data_off_field = if ds2 {
-                0x30
-            } else if wide {
-                0x48
-            } else {
-                0x30
-            };
-            let entity_data_off_field = if ds2 {
-                None
-            } else if wide {
-                Some(0x50)
-            } else {
-                Some(0x34)
-            };
-            for i in 0..count - 1 {
-                let base = offset(data, entries + i * width, wide)?;
-                let shape_type = if ds2 {
-                    match data.get(base + 0x0A) {
-                        Some(&b) => u32::from(b),
-                        None => continue,
-                    }
-                } else {
-                    let Ok(st) = u32_at(data, base + shape_type_off) else {
-                        continue;
-                    };
-                    st
-                };
-                let Ok(position) = vec3_at(data, base + pos_off) else {
-                    continue;
-                };
-                let Ok(rotation_deg) = vec3_at(data, base + pos_off + 12) else {
-                    continue;
-                };
-                let shape_rel = offset(data, base + shape_data_off_field, wide).unwrap_or(0);
-                let shape_at = base.saturating_add(shape_rel);
-                let finite_pos = |v: f32, fallback: f32| {
-                    if v.is_finite() && v > 0.0 && v < 10_000.0 {
-                        v.max(0.25)
-                    } else {
-                        fallback
-                    }
-                };
-                let shape = match shape_type {
-                    1 | 2 if shape_rel > 0 && shape_at + 4 <= data.len() => RegionShape::Sphere {
-                        radius: finite_pos(f32_at(data, shape_at).unwrap_or(1.0), 1.0),
-                    },
-                    3 if shape_rel > 0 && shape_at + 8 <= data.len() => RegionShape::Cylinder {
-                        radius: finite_pos(f32_at(data, shape_at).unwrap_or(1.0), 1.0),
-                        height: finite_pos(f32_at(data, shape_at + 4).unwrap_or(2.0), 2.0),
-                    },
-                    4 if shape_rel > 0 && shape_at + 8 <= data.len() => RegionShape::Box {
-                        width: finite_pos(f32_at(data, shape_at).unwrap_or(2.0), 2.0),
-                        depth: finite_pos(f32_at(data, shape_at + 4).unwrap_or(2.0), 2.0),
-                        height: 0.5,
-                    },
-                    5 if shape_rel > 0 && shape_at + 12 <= data.len() => RegionShape::Box {
-                        width: finite_pos(f32_at(data, shape_at).unwrap_or(2.0), 2.0),
-                        depth: finite_pos(f32_at(data, shape_at + 4).unwrap_or(2.0), 2.0),
-                        height: finite_pos(f32_at(data, shape_at + 8).unwrap_or(2.0), 2.0),
-                    },
-                    _ => RegionShape::Point,
-                };
-                let msb_hint = if !ds2 && wide {
-                    u32_at(data, base + 8)
-                        .ok()
-                        .and_then(|raw_ty| msb_region_type(title, raw_ty))
-                } else {
-                    None
-                };
-                let entity_id = entity_data_off_field.and_then(|off_field| {
-                    let rel = offset(data, base + off_field, wide).ok()?;
-                    if rel == 0 {
-                        return None;
-                    }
-                    let id = u32_at(data, base.saturating_add(rel)).ok()?;
-                    (id > 0 && id < i32::MAX as u32).then_some(id)
-                });
-                let name_off = offset(data, base, wide).unwrap_or(0);
-                let raw_name = decode_msb_string(data, base.saturating_add(name_off), wide);
-                if let Some((name, kind)) =
-                    humanize_region(&raw_name, &shape, msb_hint, regions.len() + 1)
-                {
-                    regions.push(MapRegion {
-                        name,
-                        raw_name,
-                        kind,
-                        msb_type: msb_hint.map(|(lbl, _)| lbl),
-                        entity_id,
-                        position,
-                        rotation_deg,
-                        shape,
-                    });
-                }
+        } else if raw_eq_ascii(table.name, wide, b"POINT_PARAM_ST") {
+            regions.reserve(table.len);
+            for i in entries {
+                regions.extend(msb.region(msb.entry(&table, i)?, regions.len() + 1));
             }
         }
-
-        let next = offset(data, entries + (count - 1) * width, wide)?;
-        if next == 0 {
+        at = msb.entry(&table, table.len)?;
+        if at == 0 {
             return Ok(ParsedMsb { parts, regions });
         }
-        table = next;
     }
     anyhow::bail!("MSB table cycle or too many tables")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::super::region::RegionKind;
+    use super::{Layout, MapLayers, ParsedMsb, RegionShape, Title, parse_msb};
+    use veyveytool_viewport::glam::Vec3;
+
+    /// Builds an MSB the way `layout`'s game stores one.
+    struct Builder {
+        layout: Layout,
+        /// Table names and their entries, as (bytes, name) with the entry's
+        /// own offsets already relative.
+        tables: Vec<(&'static str, Vec<Vec<u8>>)>,
+    }
+
+    impl Builder {
+        fn new(title: Title) -> Self {
+            Self {
+                layout: Layout::of(title),
+                tables: Vec::new(),
+            }
+        }
+
+        fn text(&self, s: &str) -> Vec<u8> {
+            if self.layout.wide {
+                s.encode_utf16()
+                    .chain([0])
+                    .flat_map(u16::to_le_bytes)
+                    .collect()
+            } else {
+                [s.as_bytes(), &[0]].concat()
+            }
+        }
+
+        fn put_offset(&self, bytes: &mut [u8], at: usize, value: usize) {
+            let width = self.layout.offset_width();
+            bytes[at..at + width].copy_from_slice(&(value as u64).to_le_bytes()[..width]);
+        }
+
+        fn put_kind(&self, bytes: &mut [u8], at: usize, value: u32) {
+            let width = if self.layout.narrow_types { 1 } else { 4 };
+            bytes[at..at + width].copy_from_slice(&value.to_le_bytes()[..width]);
+        }
+
+        /// An entry of 0x100 bytes followed by its name.
+        fn entry(&self, name: &str) -> Vec<u8> {
+            let mut bytes = vec![0u8; 0x100];
+            self.put_offset(&mut bytes, 0, 0x100);
+            bytes.extend(self.text(name));
+            bytes
+        }
+
+        fn models(mut self, names: &[&str]) -> Self {
+            let entries = names.iter().map(|n| self.entry(n)).collect();
+            self.tables.push(("MODEL_PARAM_ST", entries));
+            self
+        }
+
+        fn parts(mut self, parts: &[(&str, u32, u32)]) -> Self {
+            let entries = parts
+                .iter()
+                .map(|&(name, kind, model)| {
+                    let mut bytes = self.entry(name);
+                    self.put_kind(&mut bytes, self.layout.part_type, kind);
+                    let at = self.layout.part_model;
+                    bytes[at..at + 4].copy_from_slice(&model.to_le_bytes());
+                    for i in 0..9 {
+                        let at = self.layout.part_position + i * 4;
+                        bytes[at..at + 4].copy_from_slice(&(i as f32 + 1.0).to_le_bytes());
+                    }
+                    bytes
+                })
+                .collect();
+            self.tables.push(("PARTS_PARAM_ST", entries));
+            self
+        }
+
+        fn regions(mut self, regions: &[(&str, u32, [f32; 3], u32)]) -> Self {
+            let entries = regions
+                .iter()
+                .map(|&(name, shape, size, entity)| {
+                    let mut bytes = self.entry(name);
+                    self.put_kind(&mut bytes, self.layout.region_shape, shape);
+                    self.put_offset(&mut bytes, self.layout.region_shape_data, 0x80);
+                    for (i, v) in size.into_iter().enumerate() {
+                        bytes[0x80 + i * 4..][..4].copy_from_slice(&v.to_le_bytes());
+                    }
+                    if let Some(at) = self.layout.region_entity {
+                        self.put_offset(&mut bytes, at, 0x90);
+                        bytes[0x90..0x94].copy_from_slice(&entity.to_le_bytes());
+                    }
+                    for i in 0..6 {
+                        let at = self.layout.region_position + i * 4;
+                        bytes[at..at + 4].copy_from_slice(&(i as f32).to_le_bytes());
+                    }
+                    bytes
+                })
+                .collect();
+            self.tables.push(("POINT_PARAM_ST", entries));
+            self
+        }
+
+        fn build(&self) -> Vec<u8> {
+            let (wide, width) = (self.layout.wide, self.layout.offset_width());
+            let mut out = if wide {
+                [b"MSB ".as_slice(), &[0; 12]].concat()
+            } else {
+                Vec::new()
+            };
+            let last = self.tables.len() - 1;
+            for (t, (name, entries)) in self.tables.iter().enumerate() {
+                let start = out.len();
+                let offsets = start + if wide { 16 } else { 12 };
+                out.resize(offsets + (entries.len() + 1) * width, 0);
+                let count = start + if wide { 4 } else { 8 };
+                out[count..count + 4].copy_from_slice(&(entries.len() as u32 + 1).to_le_bytes());
+                let name_at = out.len();
+                self.put_offset(&mut out, start + if wide { 8 } else { 4 }, name_at);
+                out.extend(self.text(name));
+                for (i, entry) in entries.iter().enumerate() {
+                    let at = out.len();
+                    self.put_offset(&mut out, offsets + i * width, at);
+                    out.extend(entry);
+                }
+                if t < last {
+                    let next = out.len();
+                    self.put_offset(&mut out, offsets + entries.len() * width, next);
+                }
+            }
+            out
+        }
+
+        fn parse(&self) -> ParsedMsb {
+            parse_msb(&self.build(), self.layout.title).unwrap()
+        }
+    }
+
+    const TITLES: [Title; 4] = [
+        Title::DarkSoulsRemastered,
+        Title::DarkSouls2Scholar,
+        Title::DarkSouls3,
+        Title::EldenRing,
+    ];
+
+    #[test]
+    fn parts_name_their_model_and_place_in_every_game() {
+        for title in TITLES {
+            let msb = Builder::new(title)
+                .models(&["m2000B1", "o1234"])
+                .parts(&[("floor", 0, 0), ("crate", 1, 1)])
+                .parse();
+            let [floor, object] = &msb.parts[..] else {
+                panic!("{title:?}: {} parts", msb.parts.len());
+            };
+            assert_eq!((&*floor.name, &*floor.model_name), ("floor", "m2000B1"));
+            assert_eq!(floor.layer, MapLayers::MAP_PIECES);
+            assert_eq!(floor.position, Vec3::new(1.0, 2.0, 3.0), "{title:?}");
+            assert_eq!(floor.rotation_deg, Vec3::new(4.0, 5.0, 6.0));
+            assert_eq!(floor.scale, Vec3::new(7.0, 8.0, 9.0));
+            assert_eq!((&*object.model_name, object.layer), ("o1234", 1 << 1));
+        }
+    }
+
+    #[test]
+    fn placeholders_and_parts_without_a_model_are_left_out() {
+        let msb = Builder::new(Title::DarkSouls3)
+            .models(&["c1000", ""])
+            .parts(&[
+                ("dummy", 9, 0),
+                ("nameless", 1, 1),
+                ("dangling", 1, 7),
+                ("enemy", 2, 0),
+                ("collision", 5, 0),
+            ])
+            .parse();
+        let kept: Vec<_> = msb.parts.iter().map(|p| (&*p.name, p.layer)).collect();
+        let expected = [
+            ("enemy", MapLayers::ENEMIES),
+            ("collision", MapLayers::COLLISIONS),
+        ];
+        assert_eq!(kept, expected);
+    }
+
+    #[test]
+    fn regions_read_their_shape_and_entity() {
+        for title in TITLES {
+            let msb = Builder::new(title)
+                .regions(&[
+                    ("boss_fog", 5, [4.0, 5.0, 6.0], 1_002_500),
+                    ("boss_area", 3, [2.0, 9.0, 0.0], 0),
+                    ("boss_warp", 2, [f32::NAN, 0.0, 0.0], u32::MAX),
+                    ("boss_flat", 4, [0.01, 20_000.0, 0.0], 5),
+                    ("boss_point", 0, [4.0, 5.0, 6.0], 6),
+                ])
+                .parse();
+            let shapes: Vec<_> = msb.regions.iter().map(|r| r.shape.clone()).collect();
+            let size = |width, depth, height| RegionShape::Box {
+                width,
+                depth,
+                height,
+            };
+            let expected = [
+                size(4.0, 5.0, 6.0),
+                RegionShape::Cylinder {
+                    radius: 2.0,
+                    height: 9.0,
+                },
+                // Broken sizes fall back, tiny ones stay visible.
+                RegionShape::Sphere { radius: 1.0 },
+                size(0.25, 2.0, 0.5),
+                RegionShape::Point,
+            ];
+            assert_eq!(shapes, expected, "{title:?}");
+            assert_eq!(msb.regions[0].position, Vec3::new(0.0, 1.0, 2.0));
+            assert_eq!(msb.regions[0].rotation_deg, Vec3::new(3.0, 4.0, 5.0));
+            assert!(msb.regions.iter().all(|r| r.kind == RegionKind::Boss));
+            let ids: Vec<_> = msb.regions.iter().map(|r| r.entity_id).collect();
+            let expected = if title == Title::DarkSouls2Scholar {
+                [None; 5]
+            } else {
+                [Some(1_002_500), None, None, Some(5), Some(6)]
+            };
+            assert_eq!(ids, expected, "{title:?}");
+        }
+    }
+
+    #[test]
+    fn unused_regions_dont_use_up_a_number() {
+        let msb = Builder::new(Title::DarkSouls3)
+            .regions(&[
+                ("unused 1", 0, [0.0; 3], 0),
+                ("ボス霧", 0, [0.0; 3], 0),
+                ("ボス霧", 0, [0.0; 3], 0),
+            ])
+            .parse();
+        let names: Vec<_> = msb.regions.iter().map(|r| &*r.name).collect();
+        assert_eq!(names, ["Boss fog gate #1", "Boss fog gate #2"]);
+        assert_eq!(msb.regions[0].raw_name, "ボス霧");
+    }
+
+    #[test]
+    fn cut_short_files_are_errors_not_panics() {
+        for title in TITLES {
+            let whole = Builder::new(title)
+                .models(&["m1000"])
+                .parts(&[("floor", 0, 0)])
+                .regions(&[("boss", 5, [1.0; 3], 1)])
+                .build();
+            parse_msb(&whole, title).unwrap();
+            // Up to the only region, which is left out when cut short.
+            let region = whole.len() - Builder::new(title).entry("boss").len();
+            for len in 0..region {
+                assert!(parse_msb(&whole[..len], title).is_err(), "{title:?} {len}");
+            }
+            for len in region..region + 0x20 {
+                let msb = parse_msb(&whole[..len], title).unwrap();
+                assert_eq!((msb.parts.len(), msb.regions.len()), (1, 0));
+            }
+        }
+    }
+
+    #[test]
+    fn a_table_leading_to_itself_ends() {
+        let builder = Builder::new(Title::DarkSouls3).models(&["m1000"]);
+        let mut data = builder.build();
+        // The table's last offset: back to the table.
+        data[40..48].copy_from_slice(&16u64.to_le_bytes());
+        let error = |data: &[u8]| {
+            parse_msb(data, Title::DarkSouls3)
+                .err()
+                .unwrap()
+                .to_string()
+        };
+        assert_eq!(error(&data), "MSB table cycle or too many tables");
+        data[0] = b'X';
+        assert_eq!(error(&data), "invalid MSB header");
+    }
 }

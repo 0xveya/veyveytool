@@ -1,4 +1,13 @@
-use super::*;
+use super::{MapLayers, MapMesh};
+use crate::{Source, Title};
+use anyhow::Result;
+use rayon::prelude::*;
+use rustc_hash::FxHashMap;
+use std::sync::Arc;
+use veyveytool_arena::scratch_streaming;
+use veyveytool_formats::{bnd, dcx};
+use veyveytool_textures::Texture;
+use veyveytool_viewport::{Flver, glam::Vec3};
 
 /// Resolve candidate archive/file paths for a map piece, object/asset, or character model.
 pub(super) fn resolve_model_path(
@@ -147,9 +156,6 @@ pub(super) fn texture_stem(path: &str) -> String {
         .unwrap_or(base)
         .to_owned()
 }
-
-/// Marks a DS2 map piece read from the map's split binder instead of a file.
-pub(super) const DS2_PIECE: &str = "#ds2-piece:";
 
 /// The FLVER files of a DS2 map's pieces, keyed by lowercase model name
 /// (`m0000`), read from `/model/map/<map>.mapbhd` + `.mapbdt`.

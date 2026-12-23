@@ -1,6 +1,8 @@
-use super::*;
+use super::msb_transform;
+use crate::Title;
+use veyveytool_viewport::glam::Vec3;
 
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, PartialEq)]
 pub enum RegionShape {
     Point,
     Sphere { radius: f32 },
