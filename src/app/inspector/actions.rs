@@ -47,28 +47,28 @@ impl Desktop {
         match action {
             A::Select(title, chr) => self.select_enemy(title, chr, cx),
             A::TogglePin(title, key) => self.toggle_pin(title, key, cx),
-            A::BossesOnly(on) => self.inspector.bosses_only = on,
+            A::BossesOnly(on) => self.inspector.enemies.bosses_only = on,
             A::Script(index) => {
-                self.inspector.script = index;
-                self.inspector.function = None;
+                self.inspector.ai.script = index;
+                self.inspector.ai.function = None;
             }
             A::Function(index) => {
-                self.inspector.function = Some(index);
-                if matches!(self.inspector.ai_mode, AiMode::Fight | AiMode::Tree) {
-                    self.inspector.ai_mode = AiMode::Flow;
+                self.inspector.ai.function = Some(index);
+                if matches!(self.inspector.ai.mode, AiMode::Fight | AiMode::Tree) {
+                    self.inspector.ai.mode = AiMode::Flow;
                 }
             }
-            A::AiMode(mode) => self.inspector.ai_mode = mode,
+            A::AiMode(mode) => self.inspector.ai.mode = mode,
             A::Label(edit) => self.label_edit(edit, window, cx),
             A::CopyLua(key, original) => self.copy_lua(&key, original, cx),
             A::SaveLua(key, battle, original) => self.save_lua(&key, battle, original, cx),
             A::FitGraph(key) => {
-                if let Some(view) = self.inspector.graph_views.get_mut(&key) {
+                if let Some(view) = self.inspector.graphs.views.get_mut(&key) {
                     view.fit();
                 }
             }
             A::ExpandNode(key, node) => {
-                if let Some(geometry) = self.inspector.flow_geometry.get_mut(&key) {
+                if let Some(geometry) = self.inspector.graphs.flows.get_mut(&key) {
                     *geometry = Arc::new(geometry.toggle(node, cx));
                 }
             }
@@ -76,43 +76,42 @@ impl Desktop {
             A::PlaySequence(list) => self.play_sequence(list),
             #[cfg(feature = "viewer3d")]
             A::CopyGif(animations) => self.copy_gif(animations, cx),
-            A::FocusAct(act) => self.inspector.tree_focus = act,
+            A::FocusAct(act) => self.inspector.tree.focus = act,
             A::NameAct(key, act) => {
-                self.inspector.tree_focus = Some(act);
+                self.inspector.tree.focus = Some(act);
                 self.action(Action::EditAct(key, act), window, cx);
             }
             A::ChooseGif(act) => {
-                self.inspector.ai_mode = AiMode::Tree;
-                self.inspector.tree_focus = Some(act);
+                self.inspector.ai.mode = AiMode::Tree;
+                self.inspector.tree.focus = Some(act);
             }
-            A::BossHp(hp) => self.inspector.boss_hp = hp.clamp(0.0, 1.0),
+            A::BossHp(hp) => self.inspector.player.boss_hp = hp.clamp(0.0, 1.0),
             A::Memory(i, v) => {
-                self.inspector.memory.insert(i, v);
+                self.inspector.player.memory.insert(i, v);
             }
             A::Flag(key, on) => {
-                self.inspector.flags.insert(key, on);
+                self.inspector.player.flags.insert(key, on);
             }
             A::Animation(id) => {
-                self.inspector.sequence.clear();
-                self.inspector.chain.clear();
-                self.inspector.animation = Some(id);
-                self.inspector.playhead = 0.;
-                self.inspector.playing = Some((std::time::Instant::now(), 0.));
+                self.inspector.playback.sequence.clear();
+                self.inspector.playback.chain.clear();
+                self.inspector.playback.start(id);
             }
-            A::AttacksOnly(on) => self.inspector.attacks_only = on,
+            A::AttacksOnly(on) => self.inspector.playback.attacks_only = on,
             A::Play => {
-                self.inspector.playing = Some((std::time::Instant::now(), self.inspector.playhead));
+                self.inspector.playback.playing =
+                    Some((std::time::Instant::now(), self.inspector.playback.playhead));
             }
-            A::Pause => self.inspector.playing = None,
-            A::Stand(d) => self.inspector.stand = d.clamp(0.0, 30.0),
-            A::StandAngle(a) => self.inspector.angle = a.rem_euclid(360.0),
+            A::Pause => self.inspector.playback.playing = None,
+            A::Stand(d) => self.inspector.player.distance = d.clamp(0.0, 30.0),
+            A::StandAngle(a) => self.inspector.player.angle = a.rem_euclid(360.0),
             #[cfg(feature = "viewer3d")]
             A::View3d(action) => self.view3d_action(action, cx),
             A::Seek(t) => {
-                self.inspector.playhead = t.max(0.);
-                if self.inspector.playing.is_some() {
-                    self.inspector.playing =
-                        Some((std::time::Instant::now(), self.inspector.playhead));
+                self.inspector.playback.playhead = t.max(0.);
+                if self.inspector.playback.playing.is_some() {
+                    self.inspector.playback.playing =
+                        Some((std::time::Instant::now(), self.inspector.playback.playhead));
                 }
             }
             A::OpenBattle(battle_id, act) => {
@@ -126,11 +125,11 @@ impl Desktop {
                     return;
                 }
             }
-            A::OpenNote(id) => self.inspector.note = Some(id),
-            A::CloseNote => self.inspector.note = None,
+            A::OpenNote(id) => self.inspector.notes.open = Some(id),
+            A::CloseNote => self.inspector.notes.open = None,
             A::DeleteNote(id) => self.delete_note(id, cx),
             A::Attach(id, target) => {
-                self.inspector.notes.edit(id, |n| {
+                self.inspector.notes.book.edit(id, |n| {
                     if !n.targets.contains(&target) {
                         n.targets.push(target);
                     }
@@ -138,7 +137,7 @@ impl Desktop {
                 self.save_now(super::super::saver::SaveTarget::StrategyNotes, cx);
             }
             A::Detach(id, index) => {
-                self.inspector.notes.edit(id, |n| {
+                self.inspector.notes.book.edit(id, |n| {
                     if index < n.targets.len() {
                         n.targets.remove(index);
                     }
@@ -149,7 +148,7 @@ impl Desktop {
             A::PasteImage(id) => self.paste_image(id, cx),
             A::AddVideo(id) => self.add_video_draft(id, cx),
             A::RemoveMedia(id, index) => {
-                self.inspector.notes.edit(id, |n| {
+                self.inspector.notes.book.edit(id, |n| {
                     if index < n.media.len() {
                         n.media.remove(index);
                     }
@@ -169,7 +168,7 @@ impl Desktop {
     }
 
     fn toggle_pin(&mut self, title: Title, key: String, cx: &mut Context<Self>) {
-        let entry = self.inspector.pinned.entry(title).or_default();
+        let entry = self.inspector.enemies.pinned.entry(title).or_default();
         let now_pinned = if entry.contains(&key) {
             entry.remove(&key);
             false
@@ -249,6 +248,7 @@ impl Desktop {
         {
             let script = self
                 .inspector
+                .ai
                 .script
                 .min(data.scripts.len().saturating_sub(1));
             if !data.scripts.is_empty() {
@@ -273,11 +273,9 @@ impl Desktop {
     fn play_sequence(&mut self, list: Vec<u64>) {
         let mut list: std::collections::VecDeque<u64> = list.into();
         if let Some(first) = list.pop_front() {
-            self.inspector.animation = Some(first);
-            self.inspector.playhead = 0.;
-            self.inspector.playing = Some((std::time::Instant::now(), 0.));
-            self.inspector.sequence = list;
-            self.inspector.chain.clear();
+            self.inspector.playback.start(first);
+            self.inspector.playback.sequence = list;
+            self.inspector.playback.chain.clear();
         }
     }
 
@@ -298,14 +296,14 @@ impl Desktop {
             let Some(chr) = self.encounter_for_battle(title, battle_id) else {
                 return false;
             };
-            if self.inspector.selected.get(&title) != Some(&chr) {
+            if self.inspector.enemies.selected.get(&title) != Some(&chr) {
                 self.select_enemy(title, chr, cx);
             }
             if let Some(data) = self.current(title)
                 && let Some(script) = data.scripts.iter().position(|s| s.battle_id == battle_id)
             {
-                self.inspector.script = script;
-                self.inspector.function = act.and_then(|act| {
+                self.inspector.ai.script = script;
+                self.inspector.ai.function = act.and_then(|act| {
                     data.scripts[script]
                         .acts
                         .iter()
@@ -343,32 +341,33 @@ impl Desktop {
         let id = self
             .inspector
             .notes
+            .book
             .create(title.short(), &heading, targets);
-        self.inspector.note = Some(id);
+        self.inspector.notes.open = Some(id);
         self.save_now(super::super::saver::SaveTarget::StrategyNotes, cx);
         true
     }
 
     fn delete_note(&mut self, id: u64, cx: &mut Context<Self>) {
-        self.inspector.notes.remove(id);
-        self.inspector.body.remove(&id);
-        if self.inspector.note == Some(id) {
-            self.inspector.note = None;
+        self.inspector.notes.book.remove(id);
+        self.inspector.notes.bodies.remove(&id);
+        if self.inspector.notes.open == Some(id) {
+            self.inspector.notes.open = None;
         }
         self.feedback.status = "Deleted the note".into();
         self.save_now(super::super::saver::SaveTarget::StrategyNotes, cx);
     }
 
     fn add_image_draft(&mut self, id: u64, cx: &mut Context<Self>) {
-        let path = self.inspector.image_draft.trim().to_owned();
+        let path = self.inspector.notes.image_draft.trim().to_owned();
         if path.is_empty() || !std::path::Path::new(&path).exists() {
             self.feedback.status =
                 "Enter the path of an existing image, or copy one and use Paste".into();
         } else {
             match self.add_image_files(id, &[std::path::PathBuf::from(&path)], cx) {
                 Ok(_) => {
-                    self.inspector.image_draft.clear();
-                    self.inspector.inputs.remove("image");
+                    self.inspector.notes.image_draft.clear();
+                    self.inspector.notes.inputs.remove("image");
                 }
                 Err(error) => self.set_status(format!("{error:#}"), true),
             }
@@ -401,7 +400,7 @@ impl Desktop {
         };
         match saved {
             Ok(path) => {
-                self.inspector.notes.edit(id, |n| {
+                self.inspector.notes.book.edit(id, |n| {
                     n.media.push(Media::Image {
                         path,
                         caption: String::new(),
@@ -415,22 +414,23 @@ impl Desktop {
     }
 
     fn add_video_draft(&mut self, id: u64, cx: &mut Context<Self>) {
-        let source = self.inspector.video_draft.trim().to_owned();
-        let start = veyveytool_notes::parse_timestamp(&self.inspector.time_draft).unwrap_or(0);
+        let source = self.inspector.notes.video_draft.trim().to_owned();
+        let start =
+            veyveytool_notes::parse_timestamp(&self.inspector.notes.time_draft).unwrap_or(0);
         if source.is_empty() {
             self.feedback.status = "Paste a video URL or file path first".into();
         } else {
-            self.inspector.notes.edit(id, |n| {
+            self.inspector.notes.book.edit(id, |n| {
                 n.media.push(Media::Video {
                     source,
                     start,
                     caption: String::new(),
                 })
             });
-            self.inspector.video_draft.clear();
-            self.inspector.time_draft.clear();
-            self.inspector.inputs.remove("video");
-            self.inspector.inputs.remove("time");
+            self.inspector.notes.video_draft.clear();
+            self.inspector.notes.time_draft.clear();
+            self.inspector.notes.inputs.remove("video");
+            self.inspector.notes.inputs.remove("time");
             self.save_now(super::super::saver::SaveTarget::StrategyNotes, cx);
         }
     }
@@ -439,6 +439,7 @@ impl Desktop {
         let media = self
             .inspector
             .notes
+            .book
             .get(id)
             .and_then(|n| n.media.get(index).cloned());
         match media {
@@ -476,12 +477,13 @@ impl Desktop {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        self.inspector.notes.edit(id, |n| {
+        self.inspector.notes.book.edit(id, |n| {
             append_reference(&mut n.body, text);
         });
-        if let (Some(entry), Some(note)) =
-            (self.inspector.body.get(&id), self.inspector.notes.get(id))
-        {
+        if let (Some(entry), Some(note)) = (
+            self.inspector.notes.bodies.get(&id),
+            self.inspector.notes.book.get(id),
+        ) {
             let body = note.body.clone();
             entry
                 .state
@@ -494,6 +496,7 @@ impl Desktop {
         let ids: Vec<u64> = self
             .inspector
             .notes
+            .book
             .notes
             .iter()
             .filter(|n| n.game == title.short() && chr.is_none_or(|c| n.about_boss(c)))
@@ -504,7 +507,7 @@ impl Desktop {
             let _ = media;
             let dirs = crate::tools::media_dirs();
             let refs: Vec<&std::path::Path> = dirs.iter().map(|d| d.as_path()).collect();
-            let mut bundle = self.inspector.notes.export(&ids, &refs)?;
+            let mut bundle = self.inspector.notes.book.export(&ids, &refs)?;
             bundle.labels = self.inspector.labels.book.clone();
             bundle
                 .labels
@@ -557,17 +560,19 @@ impl Desktop {
         let result = (|| -> anyhow::Result<(usize, veyveytool_labels::Merge)> {
             let bundle = veyveytool_notes::Bundle::from_json(&json?)?;
             let (_, media) = crate::tools::notes_path()?;
-            self.inspector
-                .notes
-                .import_with_labels(bundle, &media, &mut self.inspector.labels.book)
+            self.inspector.notes.book.import_with_labels(
+                bundle,
+                &media,
+                &mut self.inspector.labels.book,
+            )
         })();
         match result {
             Ok((changed, labels)) => {
-                self.inspector.body.clear();
+                self.inspector.notes.bodies.clear();
                 self.save_now(super::super::saver::SaveTarget::StrategyNotes, cx);
                 self.save_labels(cx);
                 self.inspector.lua.clear();
-                self.inspector.flow_geometry.clear();
+                self.inspector.graphs.flows.clear();
                 self.feedback.status = format!(
                     "Imported {changed} notes · {} names · {} conflicts kept local",
                     labels.added,
@@ -592,7 +597,7 @@ impl Desktop {
             .iter()
             .map(|path| veyveytool_notes::import_image(&media, path))
             .collect::<anyhow::Result<Vec<String>>>()?;
-        self.inspector.notes.edit(id, |n| {
+        self.inspector.notes.book.edit(id, |n| {
             for name in &names {
                 n.media.push(Media::Image {
                     path: name.clone(),

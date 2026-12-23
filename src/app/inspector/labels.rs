@@ -134,7 +134,7 @@ impl Desktop {
 
     fn labels_changed(&mut self) {
         self.inspector.lua.clear();
-        self.inspector.flow_geometry.clear();
+        self.inspector.graphs.flows.clear();
     }
 
     pub(super) fn save_labels(&mut self, cx: &mut Context<Self>) {

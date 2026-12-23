@@ -53,6 +53,13 @@ pub(in crate::app) struct View3d {
     bounds: Rc<RefCell<Bounds<Pixels>>>,
 }
 
+/// The viewer settings file: a write in progress and the value to write next.
+#[derive(Default)]
+pub(super) struct SettingsSave {
+    saving: bool,
+    pending: Option<TextureQuality>,
+}
+
 impl Default for View3d {
     fn default() -> Self {
         Self {
@@ -189,7 +196,7 @@ impl Desktop {
     }
 
     fn ensure_model(&mut self, title: Title, chr: u32, cx: &mut Context<Self>) {
-        let Some(Load::Ready(catalog)) = self.inspector.catalogs.get(&title) else {
+        let Some(Load::Ready(catalog)) = self.inspector.enemies.catalogs.get(&title) else {
             return;
         };
         let v = &mut self.inspector.view3d;
@@ -225,7 +232,7 @@ impl Desktop {
             let _ = this.update(cx, |this, cx| {
                 if this.inspector.generation != generation
                     || this.inspector.view3d.quality != quality
-                    || !matches!(this.inspector.catalogs.get(&title), Some(Load::Ready(current)) if Arc::ptr_eq(current, &source))
+                    || !matches!(this.inspector.enemies.catalogs.get(&title), Some(Load::Ready(current)) if Arc::ptr_eq(current, &source))
                 {
                     return;
                 }
@@ -323,8 +330,8 @@ impl Desktop {
                 if !matches!(this.inspector.view3d.models.get(&(title, chr)), Some(Load::Ready(current)) if Arc::ptr_eq(current, &source)) {
                     return;
                 }
-                if this.inspector.animation == Some(id) && this.inspector.playing.is_some() {
-                    this.inspector.playing = Some((std::time::Instant::now(), this.inspector.playhead));
+                if this.inspector.playback.animation == Some(id) && this.inspector.playback.playing.is_some() {
+                    this.inspector.playback.playing = Some((std::time::Instant::now(), this.inspector.playback.playhead));
                 }
                 this.inspector.view3d.anims.insert(key, match result {
                     Ok(Some((a, rest))) => {
@@ -351,8 +358,8 @@ impl Desktop {
                 _ => None,
             }
         });
-        let stand = self.inspector.stand;
-        let angle = self.inspector.angle;
+        let stand = self.inspector.player.distance;
+        let angle = self.inspector.player.angle;
         let v = &mut self.inspector.view3d;
         let step = 15f32.to_radians();
         match key.trim_start_matches("numpad") {
@@ -404,19 +411,19 @@ impl Desktop {
         let y = f32::from(at.y - b.origin.y);
         if let Some(p) = v.camera.ground_point(x, y, w, h) {
             let (d, a) = veyveytool_inspector::model::player_polar(p);
-            self.inspector.stand = (d * 10.0).round() / 10.0;
-            self.inspector.angle = a.round();
+            self.inspector.player.distance = (d * 10.0).round() / 10.0;
+            self.inspector.player.angle = a.round();
         }
     }
 
     fn save_viewer_settings(&mut self, cx: &mut Context<Self>) {
-        if self.inspector.viewer_saving {
+        if self.inspector.viewer_settings.saving {
             return;
         }
-        let Some(quality) = self.inspector.viewer_pending.take() else {
+        let Some(quality) = self.inspector.viewer_settings.pending.take() else {
             return;
         };
-        self.inspector.viewer_saving = true;
+        self.inspector.viewer_settings.saving = true;
         cx.spawn(async move |this, cx| {
             let result = cx
                 .background_executor()
@@ -428,7 +435,7 @@ impl Desktop {
                 })
                 .await;
             let _ = this.update(cx, |this, cx| {
-                this.inspector.viewer_saving = false;
+                this.inspector.viewer_settings.saving = false;
                 if let Err(error) = result {
                     this.set_status(format!("Save viewer settings: {error:#}"), true);
                 }
@@ -448,7 +455,7 @@ impl Desktop {
         act: Option<u32>,
         animation: Option<u64>,
     ) -> Vec<veyveytool_inspector::model::GroundZone> {
-        let Some((_, Some(tree))) = &self.inspector.tree_cache else {
+        let Some((_, Some(tree))) = &self.inspector.tree.cache else {
             return Vec::new();
         };
         if !self.inspector.view3d.show_zones {
@@ -494,7 +501,7 @@ impl Desktop {
                 v.quality = quality;
                 v.models.clear();
                 v.anims.clear();
-                self.inspector.viewer_pending = Some(quality);
+                self.inspector.viewer_settings.pending = Some(quality);
                 self.save_viewer_settings(cx);
             }
             View3dAction::Hitboxes(on) => v.show_hitboxes = on,
@@ -565,7 +572,7 @@ impl Desktop {
             self.inspector.view3d.view_of = Some((title, chr));
         }
         // The selected animation, or the idle pose (animation 0) without one.
-        let selected = self.inspector.animation;
+        let selected = self.inspector.playback.animation;
         let anim_id = selected.filter(|id| model.has_animation(*id)).or_else(|| {
             selected
                 .is_none()
@@ -587,7 +594,7 @@ impl Desktop {
             self.tick_playback(length, window);
         }
         let time = match &anim {
-            Some(a) if selected.is_some() => self.inspector.playhead.min(a.duration),
+            Some(a) if selected.is_some() => self.inspector.playback.playhead.min(a.duration),
             _ => 0.0,
         };
         // Hitboxes active at the playhead: attacks, projectiles and common
@@ -634,9 +641,9 @@ impl Desktop {
         }
         // Where the act on screen can be picked: the act chosen in the fight
         // tree, else the one whose attack is playing.
-        let zones = self.ground_zones(self.inspector.tree_focus, anim_id);
-        let stand = self.inspector.stand;
-        let angle = self.inspector.angle;
+        let zones = self.ground_zones(self.inspector.tree.focus, anim_id);
+        let stand = self.inspector.player.distance;
+        let angle = self.inspector.player.angle;
         let v = &mut self.inspector.view3d;
         if !v
             .scene_model
@@ -667,7 +674,7 @@ impl Desktop {
         let follow = v.follow;
         let overlay = v.overlay.clone();
         // Root motion of the chain's earlier attacks, so combos travel.
-        let chain = self.inspector.chain.clone();
+        let chain = self.inspector.playback.chain.clone();
         let mut chain_root = veyveytool_inspector::model::Mat4::IDENTITY;
         // Bind-pose focus is cheap (no posing); clips bring theirs from the loader.
         let rest_of = |this: &Self, id: Option<u64>| {
@@ -694,8 +701,9 @@ impl Desktop {
             .view3d
             .last_input
             .is_some_and(|at| at.elapsed().as_millis() < 150);
-        let interactive =
-            self.inspector.playing.is_some() || self.inspector.view3d.drag.is_some() || settling;
+        let interactive = self.inspector.playback.playing.is_some()
+            || self.inspector.view3d.drag.is_some()
+            || settling;
         let input = self.inspector.view3d.last_input;
         let paint_model = model.clone();
         let paint_anim = anim.clone();

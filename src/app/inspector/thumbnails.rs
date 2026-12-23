@@ -180,7 +180,7 @@ impl Desktop {
         fallback: &str,
     ) -> Stateful<Div> {
         let worker = self.inspector.thumbnails.worker.clone();
-        let catalog = match self.inspector.catalogs.get(&title) {
+        let catalog = match self.inspector.enemies.catalogs.get(&title) {
             Some(Load::Ready(catalog)) => Some(catalog.clone()),
             _ => None,
         };

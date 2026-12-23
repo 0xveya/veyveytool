@@ -16,6 +16,7 @@ mod labels;
 mod lua;
 #[cfg(feature = "viewer3d")]
 mod model3d;
+mod state;
 #[cfg(feature = "viewer3d")]
 mod thumbnails;
 mod tiles;
@@ -26,6 +27,7 @@ use gpui::component::ElementExt as _;
 use gpui::component::menu::{ContextMenuExt as _, DropdownMenu as _, PopupMenuItem};
 #[cfg(feature = "viewer3d")]
 use model3d::{View3d, View3dAction};
+pub(super) use state::InspectorState;
 use std::collections::BTreeMap;
 use std::sync::Arc;
 use veyveytool_core::workspace::InspectorPane;
@@ -60,166 +62,9 @@ pub(super) enum Load<T> {
     Failed(String),
 }
 
-pub(super) struct InspectorState {
-    installations: installations::State,
-    generation: u64,
-    catalogs: HashMap<Title, Load<Arc<Catalog>>>,
-    selected: HashMap<Title, u32>,
-    pinned: HashMap<Title, std::collections::BTreeSet<String>>,
-    pinned_loaded: std::collections::HashSet<Title>,
-    data: HashMap<(Title, u32), Load<Arc<EnemyData>>>,
-    script: usize,
-    function: Option<usize>,
-    ai_mode: AiMode,
-    animation: Option<u64>,
-    attacks_only: bool,
-    bosses_only: bool,
-    /// When playback started and the playhead time at that moment.
-    playing: Option<(std::time::Instant, f32)>,
-    playhead: f32,
-    pub(super) notes: NoteBook,
-    /// Loading the notes from storage has started.
-    notes_loaded: bool,
-    /// The notes arrived from storage (note edits wait for them).
-    notes_ready: bool,
-    /// The notes could not be loaded: don't save over what's stored.
-    pub(super) notes_failed: bool,
-    note: Option<u64>,
-    body: HashMap<u64, NotesEntry>,
-    inputs: HashMap<String, InputEntry>,
-    image_draft: String,
-    video_draft: String,
-    time_draft: String,
-    /// Enemy requested on the command line, applied once the catalog loads.
-    pub(super) pending: Option<String>,
-    /// Where the player stands for the fight overview and the 3D view (m).
-    stand: f32,
-    boss_hp: f32,
-    memory: BTreeMap<i64, f64>,
-    flags: BTreeMap<String, bool>,
-    /// Animations still to play after the current one.
-    sequence: std::collections::VecDeque<u64>,
-    /// Animations of the current chain already played (their root motion
-    /// carries over in the 3D view).
-    chain: Vec<u64>,
-    fights: HashMap<String, Arc<veyveytool_inspector::Fight>>,
-    fight_cache: Option<(String, Arc<fight::FightResults>)>,
-    tree_cache: Option<(String, Option<Arc<veyveytool_inspector::fight::Tree>>)>,
-    /// The act selected in the fight tree.
-    tree_focus: Option<u32>,
-    tree_request: u64,
-    graph_views: HashMap<String, graph::View>,
-    graph_keys: bool,
-    flow_geometry: HashMap<graph::Key, Arc<graph::FlowGeometry>>,
-    tree_geometry: HashMap<String, Arc<tree::Geometry>>,
-    lua: HashMap<String, lua::Document>,
-    labels: labels::State,
-    /// Degrees clockwise from the enemy's front (180 = behind).
-    angle: f32,
-    #[cfg(feature = "viewer3d")]
-    view3d: View3d,
-    #[cfg(feature = "viewer3d")]
-    thumbnails: thumbnails::Thumbnails,
-    #[cfg(feature = "viewer3d")]
-    viewer_saving: bool,
-    #[cfg(feature = "viewer3d")]
-    viewer_pending: Option<veyveytool_inspector::model::TextureQuality>,
-}
-
-impl Default for InspectorState {
-    fn default() -> Self {
-        Self {
-            installations: Default::default(),
-            generation: 0,
-            catalogs: HashMap::new(),
-            selected: HashMap::new(),
-            pinned: HashMap::new(),
-            pinned_loaded: std::collections::HashSet::new(),
-            data: HashMap::new(),
-            script: 0,
-            function: None,
-            ai_mode: AiMode::Fight,
-            animation: None,
-            attacks_only: true,
-            bosses_only: true,
-            playing: None,
-            playhead: 0.,
-            notes: NoteBook::default(),
-            notes_loaded: false,
-            notes_ready: false,
-            notes_failed: false,
-            note: None,
-            body: HashMap::new(),
-            inputs: HashMap::new(),
-            image_draft: String::new(),
-            video_draft: String::new(),
-            time_draft: String::new(),
-            pending: None,
-            stand: 3.0,
-            boss_hp: 1.0,
-            memory: BTreeMap::new(),
-            flags: BTreeMap::new(),
-            sequence: Default::default(),
-            chain: Vec::new(),
-            fights: HashMap::new(),
-            fight_cache: None,
-            tree_cache: None,
-            tree_focus: None,
-            tree_request: 0,
-            graph_views: HashMap::new(),
-            graph_keys: false,
-            flow_geometry: HashMap::new(),
-            tree_geometry: HashMap::new(),
-            lua: HashMap::new(),
-            labels: labels::State::default(),
-            angle: 0.0,
-            #[cfg(feature = "viewer3d")]
-            view3d: View3d::default(),
-            #[cfg(feature = "viewer3d")]
-            thumbnails: thumbnails::Thumbnails::default(),
-            #[cfg(feature = "viewer3d")]
-            viewer_saving: false,
-            #[cfg(feature = "viewer3d")]
-            viewer_pending: None,
-        }
-    }
-}
-
-impl InspectorState {
-    #[cfg(feature = "viewer3d")]
-    pub(super) fn cancel_3d_drag(&mut self) {
-        self.view3d.cancel_drag();
-    }
-
-    /// Installation, encounter and actual script, never just the shared model.
-    fn source_key(&self, title: Title, data: &EnemyData, script: usize) -> String {
-        let source = &data.scripts[script];
-        format!(
-            "{:?}/{}/{}/{}/{:?}/{:?}",
-            title, self.generation, data.enemy.id, source.battle_id, source.binder, source.file
-        )
-    }
-
-    /// Whether a note field has keyboard focus (plain-key shortcuts must not fire).
-    pub(super) fn typing(&self, window: &Window, cx: &App) -> bool {
-        self.labels
-            .edit
-            .as_ref()
-            .is_some_and(|(_, input)| input.read(cx).focus_handle(cx).is_focused(window))
-            || self.installations.typing(window, cx)
-            || self
-                .inputs
-                .values()
-                .any(|e| e.state.read(cx).focus_handle(cx).is_focused(window))
-            || self
-                .body
-                .values()
-                .any(|e| e.state.read(cx).focus_handle(cx).is_focused(window))
-    }
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
 pub(super) enum AiMode {
+    #[default]
     Fight,
     Tree,
     Flow,
@@ -282,14 +127,6 @@ pub(super) enum InspectorAction {
     ImportNotes,
 }
 
-#[derive(Clone, Copy)]
-enum Draft {
-    Title(u64),
-    Image,
-    Video,
-    Time,
-}
-
 impl Desktop {
     pub(super) fn inspector_pane(
         &mut self,
@@ -309,7 +146,7 @@ impl Desktop {
         self.ensure_labels(cx);
         self.ensure_pinned(title, cx);
         if !matches!(pane, InspectorPane::Ai | InspectorPane::Enemies)
-            && !self.inspector.selected.contains_key(&title)
+            && !self.inspector.enemies.selected.contains_key(&title)
         {
             return div().into_any_element();
         }
@@ -358,17 +195,6 @@ fn category_color(category: Category) -> u32 {
     }
 }
 
-/// Unused flavors keep the match exhaustive when new games are added.
-#[allow(dead_code)]
-fn flavor_label(flavor: Flavor) -> &'static str {
-    match flavor {
-        Flavor::Ds1 => "DS1",
-        Flavor::Ds3 => "DS3",
-        Flavor::Ds2 => "DS2",
-        Flavor::Sekiro => "Sekiro/ER",
-    }
-}
-
 /// A Markdown line as plain text for one-line previews (`## Butt slam` ->
 /// `Butt slam`, `- **left**` -> `left`).
 fn plain_markdown_line(line: &str) -> String {
@@ -378,47 +204,4 @@ fn plain_markdown_line(line: &str) -> String {
         .trim_start_matches(['-', '*', '>', '+'])
         .trim();
     line.replace("**", "").replace("__", "").replace('`', "")
-}
-
-#[cfg(test)]
-mod identity_tests {
-    use super::{EnemyData, InspectorState, Title};
-
-    #[test]
-    fn documents_and_geometry_distinguish_encounters_scripts_and_installations() {
-        let mut state = InspectorState::default();
-        let mut data = EnemyData {
-            enemy: veyveytool_inspector::Enemy {
-                id: 1,
-                chr: 2130,
-                npc_param: None,
-                think_param: None,
-                behavior_variation: None,
-                names: vec!["Margit".into()],
-                alias: None,
-                boss: true,
-                battle_ids: vec![213000],
-            },
-            scripts: vec![veyveytool_inspector::Script {
-                battle_id: 213000,
-                binder: "ai.luabnd".into(),
-                file: "213000_battle.lua".into(),
-                functions: vec![],
-                acts: vec![],
-                error: None,
-            }],
-            tae: None,
-            animations_from: None,
-            notes: vec![],
-        };
-        let first = state.source_key(Title::EldenRing, &data, 0);
-        data.enemy.id = 2;
-        assert_ne!(first, state.source_key(Title::EldenRing, &data, 0));
-        data.enemy.id = 1;
-        data.scripts[0].file = "213001_battle.lua".into();
-        assert_ne!(first, state.source_key(Title::EldenRing, &data, 0));
-        data.scripts[0].file = "213000_battle.lua".into();
-        state.generation += 1;
-        assert_ne!(first, state.source_key(Title::EldenRing, &data, 0));
-    }
 }

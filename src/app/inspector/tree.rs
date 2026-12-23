@@ -11,6 +11,23 @@ use veyveytool_inspector::fight::{Outcome, Step, Tree, human};
 /// Tree connector color.
 const LINE: u32 = 0x3a3842;
 
+#[derive(Default)]
+pub(super) struct State {
+    /// The tree's key, then the tree once it is built.
+    pub cache: Option<(String, Option<Arc<Tree>>)>,
+    /// The selected act.
+    pub focus: Option<u32>,
+    request: u64,
+    geometry: HashMap<String, Arc<Geometry>>,
+}
+
+impl State {
+    pub fn clear(&mut self) {
+        self.cache = None;
+        self.geometry.clear();
+    }
+}
+
 fn percent(p: f64) -> String {
     let v = p * 100.0;
     if v > 0.0 && v < 1.0 {
@@ -103,7 +120,7 @@ struct Condition {
     level: Level,
 }
 
-pub(super) struct Geometry {
+struct Geometry {
     labels: Vec<Condition>,
     picks: Vec<(graph::Rect, u32, f64)>,
     lines: Vec<([f32; 2], [f32; 2])>,
@@ -349,37 +366,37 @@ impl Desktop {
         let fight = self.fight_for(title, data, script);
         // HP, angle and distance are swept; memory and assumptions apply.
         let base = Situation {
-            numbers: self.inspector.memory.clone(),
-            flags: self.inspector.flags.clone(),
+            numbers: self.inspector.player.memory.clone(),
+            flags: self.inspector.player.flags.clone(),
             ..Situation::default()
         };
         let key = format!(
             "{}/{base:?}",
             self.inspector.source_key(title, data, script)
         );
-        if let Some((k, tree)) = &self.inspector.tree_cache
+        if let Some((k, tree)) = &self.inspector.tree.cache
             && *k == key
         {
             return tree.clone();
         }
-        self.inspector.tree_request += 1;
-        let request = self.inspector.tree_request;
+        self.inspector.tree.request += 1;
+        let request = self.inspector.tree.request;
         let generation = self.inspector.generation;
         let encounter = data.enemy.id;
-        self.inspector.tree_cache = Some((key.clone(), None));
+        self.inspector.tree.cache = Some((key.clone(), None));
         cx.spawn(async move |this, cx| {
             let tree = cx
                 .background_executor()
                 .spawn(async move { fight.tree(&base) })
                 .await;
             let _ = this.update(cx, |this, cx| {
-                if this.inspector.tree_request != request
+                if this.inspector.tree.request != request
                     || this.inspector.generation != generation
-                    || this.inspector.selected.get(&title) != Some(&encounter)
+                    || this.inspector.enemies.selected.get(&title) != Some(&encounter)
                 {
                     return;
                 }
-                if let Some((k, slot)) = &mut this.inspector.tree_cache
+                if let Some((k, slot)) = &mut this.inspector.tree.cache
                     && *k == key
                 {
                     *slot = Some(Arc::new(tree));
@@ -546,14 +563,14 @@ impl Desktop {
             .h(px(geometry.size[1] * scale))
             .child(tree_connectors(geometry.clone(), scale));
         for (index, condition) in geometry.labels.iter().enumerate() {
-            if !self.inspector.graph_views[&view_key].visible(condition.rect) {
+            if !self.inspector.graphs.views[&view_key].visible(condition.rect) {
                 continue;
             }
             chart =
                 chart.child(self.tree_condition_node(index, condition, scope, scale, accent, cx));
         }
         for (i, ((x, y, w, h), act, chance)) in geometry.picks.iter().enumerate() {
-            if !self.inspector.graph_views[&view_key].visible((*x, *y, *w, *h)) {
+            if !self.inspector.graphs.views[&view_key].visible((*x, *y, *w, *h)) {
                 continue;
             }
             chart = chart.child(
@@ -602,6 +619,7 @@ impl Desktop {
         for raw in &tree.assumptions {
             let on = self
                 .inspector
+                .player
                 .flags
                 .get(raw)
                 .copied()
@@ -951,14 +969,16 @@ impl Desktop {
         };
         let geometry_key = self
             .inspector
-            .tree_cache
+            .tree
+            .cache
             .as_ref()
             .expect("loaded tree")
             .0
             .clone();
         let geometry = self
             .inspector
-            .tree_geometry
+            .tree
+            .geometry
             .entry(geometry_key.clone())
             .or_insert_with(|| Arc::new(Geometry::new(&tree)))
             .clone();
@@ -972,7 +992,8 @@ impl Desktop {
         let key = self.act_key(context.game, data, script.battle_id);
         let focus = self
             .inspector
-            .tree_focus
+            .tree
+            .focus
             .filter(|a| tree.acts.contains_key(a));
         let follows: Vec<u32> = focus
             .and_then(|a| tree.acts.get(&a))

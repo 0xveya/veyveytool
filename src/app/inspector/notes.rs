@@ -1,5 +1,43 @@
 use super::*;
 
+/// Strategy notes, the open one and its editors.
+#[derive(Default)]
+pub(in crate::app) struct State {
+    pub(in crate::app) book: NoteBook,
+    /// Loading the notes from storage has started.
+    loaded: bool,
+    /// The notes arrived from storage (note edits wait for them).
+    ready: bool,
+    /// The notes could not be loaded: don't save over what's stored.
+    pub(in crate::app) failed: bool,
+    pub(super) open: Option<u64>,
+    pub(super) bodies: HashMap<u64, NotesEntry>,
+    pub(super) inputs: HashMap<String, InputEntry>,
+    pub(super) image_draft: String,
+    pub(super) video_draft: String,
+    pub(super) time_draft: String,
+}
+
+impl State {
+    pub(super) fn typing(&self, window: &Window, cx: &App) -> bool {
+        self.inputs
+            .values()
+            .any(|e| e.state.read(cx).focus_handle(cx).is_focused(window))
+            || self
+                .bodies
+                .values()
+                .any(|e| e.state.read(cx).focus_handle(cx).is_focused(window))
+    }
+}
+
+#[derive(Clone, Copy)]
+pub(super) enum Draft {
+    Title(u64),
+    Image,
+    Video,
+    Time,
+}
+
 impl Desktop {
     /// Follow notes storage saved under a new id (another process had taken
     /// theirs).
@@ -11,24 +49,29 @@ impl Desktop {
         // new ids no note in that snapshot used; a note created since then
         // with the same id would be astronomically unlikely (random ids).
         let map: HashMap<u64, u64> = moved.iter().copied().collect();
-        for note in &mut self.inspector.notes.notes {
+        for note in &mut self.inspector.notes.book.notes {
             if let Some(&new) = map.get(&note.id) {
                 note.id = new;
             }
         }
-        if let Some(new) = self.inspector.note.and_then(|id| map.get(&id).copied()) {
-            self.inspector.note = Some(new);
+        if let Some(new) = self
+            .inspector
+            .notes
+            .open
+            .and_then(|id| map.get(&id).copied())
+        {
+            self.inspector.notes.open = Some(new);
         }
         for &old in map.keys() {
             // Its editor sends edits to the old id; the next render builds a
             // new one from the (already edited) note.
-            self.inspector.body.remove(&old);
-            self.inspector.inputs.remove(&format!("title-{old}"));
+            self.inspector.notes.bodies.remove(&old);
+            self.inspector.notes.inputs.remove(&format!("title-{old}"));
         }
     }
 
     pub(super) fn notes_not_ready(&mut self) {
-        let message = if self.inspector.notes_failed {
+        let message = if self.inspector.notes.failed {
             "Strategy notes could not be loaded; restart to try again"
         } else {
             "Strategy notes are still loading"
@@ -38,8 +81,8 @@ impl Desktop {
 
     /// Start loading the notes in the background; true once they're here.
     pub(super) fn ensure_notes(&mut self, cx: &mut Context<Self>) -> bool {
-        if !self.inspector.notes_loaded {
-            self.inspector.notes_loaded = true;
+        if !self.inspector.notes.loaded {
+            self.inspector.notes.loaded = true;
             cx.spawn(async move |this, cx| {
                 let result = cx
                     .background_executor()
@@ -48,11 +91,11 @@ impl Desktop {
                 let _ = this.update(cx, |this, cx| {
                     match result {
                         Ok(book) => {
-                            this.inspector.notes = book;
-                            this.inspector.notes_ready = true;
+                            this.inspector.notes.book = book;
+                            this.inspector.notes.ready = true;
                         }
                         Err(error) => {
-                            this.inspector.notes_failed = true;
+                            this.inspector.notes.failed = true;
                             this.set_status(format!("Load strategy notes: {error:#}"), true);
                         }
                     }
@@ -61,7 +104,7 @@ impl Desktop {
             })
             .detach();
         }
-        self.inspector.notes_ready
+        self.inspector.notes.ready
     }
 
     pub(super) fn draft_input(
@@ -78,7 +121,7 @@ impl Desktop {
             Draft::Video => "video".into(),
             Draft::Time => "time".into(),
         };
-        if !self.inspector.inputs.contains_key(&key) {
+        if !self.inspector.notes.inputs.contains_key(&key) {
             let state = cx.new(|cx| {
                 let mut state = InputState::new(window, cx).placeholder(placeholder);
                 state.set_value(value.clone(), window, cx);
@@ -91,17 +134,18 @@ impl Desktop {
                         Draft::Title(id) => {
                             this.inspector
                                 .notes
+                                .book
                                 .edit(id, |n| n.title = value.chars().take(120).collect());
                             this.schedule_save(super::super::saver::SaveTarget::StrategyNotes, cx);
                         }
-                        Draft::Image => this.inspector.image_draft = value,
-                        Draft::Video => this.inspector.video_draft = value,
-                        Draft::Time => this.inspector.time_draft = value,
+                        Draft::Image => this.inspector.notes.image_draft = value,
+                        Draft::Video => this.inspector.notes.video_draft = value,
+                        Draft::Time => this.inspector.notes.time_draft = value,
                     }
                     cx.notify();
                 }
             });
-            self.inspector.inputs.insert(
+            self.inspector.notes.inputs.insert(
                 key.clone(),
                 InputEntry {
                     state,
@@ -110,7 +154,7 @@ impl Desktop {
                 },
             );
         }
-        Input::new(&self.inspector.inputs[&key].state)
+        Input::new(&self.inspector.notes.inputs[&key].state)
     }
 
     pub(super) fn body_editor(
@@ -119,10 +163,11 @@ impl Desktop {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        if !self.inspector.body.contains_key(&id) {
+        if !self.inspector.notes.bodies.contains_key(&id) {
             let text = self
                 .inspector
                 .notes
+                .book
                 .get(id)
                 .map(|n| n.body.clone())
                 .unwrap_or_default();
@@ -136,13 +181,13 @@ impl Desktop {
             let subscription = cx.subscribe_in(&state, window, move |this, state, event, _, cx| {
                 if let InputEvent::Change = event {
                     let value = state.read(cx).value().to_string();
-                    this.inspector.notes.edit(id, |n| n.body = value);
+                    this.inspector.notes.book.edit(id, |n| n.body = value);
                     this.schedule_save(super::super::saver::SaveTarget::StrategyNotes, cx);
                     this.refresh_reference_tokens(state, cx);
                 }
             });
             self.refresh_reference_tokens(&state, cx);
-            self.inspector.body.insert(
+            self.inspector.notes.bodies.insert(
                 id,
                 NotesEntry {
                     state,
@@ -150,7 +195,7 @@ impl Desktop {
                 },
             );
         }
-        let state = self.inspector.body[&id].state.clone();
+        let state = self.inspector.notes.bodies[&id].state.clone();
         let mode = self.persistence.note_mode;
         let toggle = self.note_toolbar(
             &format!("strategy-{id}"),
@@ -229,7 +274,7 @@ impl Desktop {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let Some(note) = self.inspector.notes.get(id).cloned() else {
+        let Some(note) = self.inspector.notes.book.get(id).cloned() else {
             return;
         };
         let Some(index) = token
@@ -289,10 +334,14 @@ impl Desktop {
             return div().into_any_element();
         };
         let chr = data.enemy.chr;
-        let selected_attack = self.inspector.animation.map(|a| NoteTarget::Attack {
-            chr,
-            animation: a as u32,
-        });
+        let selected_attack = self
+            .inspector
+            .playback
+            .animation
+            .map(|a| NoteTarget::Attack {
+                chr,
+                animation: a as u32,
+            });
         let header = row()
             .flex_shrink_0()
             .gap_1()
@@ -351,8 +400,9 @@ impl Desktop {
             );
         let body = match self
             .inspector
-            .note
-            .filter(|id| self.inspector.notes.get(*id).is_some())
+            .notes
+            .open
+            .filter(|id| self.inspector.notes.book.get(*id).is_some())
         {
             Some(id) => self.note_detail(id, title, &data, window, cx),
             None => {
@@ -360,6 +410,7 @@ impl Desktop {
                 let notes: Vec<veyveytool_notes::Note> = self
                     .inspector
                     .notes
+                    .book
                     .for_encounter(title.short(), chr, &data.enemy.key())
                     .into_iter()
                     .cloned()
@@ -453,7 +504,7 @@ impl Desktop {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        let Some(note) = self.inspector.notes.get(id).cloned() else {
+        let Some(note) = self.inspector.notes.book.get(id).cloned() else {
             return div().into_any_element();
         };
         let chr = data.enemy.chr;
@@ -547,7 +598,7 @@ impl Desktop {
                     ),
             );
         }
-        if let Some(animation) = self.inspector.animation {
+        if let Some(animation) = self.inspector.playback.animation {
             let target = NoteTarget::Attack {
                 chr,
                 animation: animation as u32,
@@ -671,9 +722,9 @@ impl Desktop {
                 }
             }
         }
-        let image = self.inspector.image_draft.clone();
-        let video = self.inspector.video_draft.clone();
-        let time = self.inspector.time_draft.clone();
+        let image = self.inspector.notes.image_draft.clone();
+        let video = self.inspector.notes.video_draft.clone();
+        let time = self.inspector.notes.time_draft.clone();
         view = view
             .child(
                 row()

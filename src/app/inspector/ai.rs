@@ -21,10 +21,11 @@ impl Desktop {
             }
             return view.into_any_element();
         }
-        let script_index = self.inspector.script.min(data.scripts.len() - 1);
+        let script_index = self.inspector.ai.script.min(data.scripts.len() - 1);
         let script = &data.scripts[script_index];
         let function_index = self
             .inspector
+            .ai
             .function
             .filter(|f| *f < script.functions.len())
             .or_else(|| script.activate())
@@ -125,16 +126,16 @@ impl Desktop {
                         format!("ai-mode-{mode:?}"),
                         text,
                         InspectorAction::AiMode(mode),
-                        self.inspector.ai_mode == mode
+                        self.inspector.ai.mode == mode
                             || (mode == AiMode::Raw
-                                && matches!(self.inspector.ai_mode, AiMode::Source | AiMode::Lua)),
+                                && matches!(self.inspector.ai.mode, AiMode::Source | AiMode::Lua)),
                         cx,
                     )
                     .tooltip(tip)
                 }),
             );
         if matches!(
-            self.inspector.ai_mode,
+            self.inspector.ai.mode,
             AiMode::Raw | AiMode::Source | AiMode::Lua
         ) {
             header = header.child(
@@ -149,7 +150,7 @@ impl Desktop {
                             format!("code-mode-{mode:?}"),
                             text,
                             InspectorAction::AiMode(mode),
-                            self.inspector.ai_mode == mode,
+                            self.inspector.ai.mode == mode,
                             cx,
                         )
                         .xsmall()
@@ -295,7 +296,7 @@ impl Desktop {
         // Dark Souls II's ezstate AI has no acts to weigh: every mode but
         // the source shows its state flowchart.
         let esd = script.file.ends_with(".esd");
-        let body = match self.inspector.ai_mode {
+        let body = match self.inspector.ai.mode {
             AiMode::Source => {
                 self.lua_view(title, &data, script_index, Some(function_index), window, cx)
             }
@@ -335,7 +336,7 @@ impl Desktop {
             .children(editor)
             .when(
                 matches!(
-                    self.inspector.ai_mode,
+                    self.inspector.ai.mode,
                     AiMode::Flow | AiMode::Raw | AiMode::Source
                 ) || esd,
                 |c| c.child(functions),
@@ -346,7 +347,7 @@ impl Desktop {
                     .min_h_0()
                     .child(div().flex_1().min_w_0().h_full().child(body))
                     .when(
-                        !matches!(self.inspector.ai_mode, AiMode::Lua | AiMode::Tree) && !esd,
+                        !matches!(self.inspector.ai.mode, AiMode::Lua | AiMode::Tree) && !esd,
                         |r| {
                             r.child(
                                 div()
@@ -380,12 +381,12 @@ impl Desktop {
         let key = graph::Key {
             source: self.inspector.source_key(title, &data, script_index),
             title,
-            enemy: self.inspector.selected[&title],
+            enemy: self.inspector.enemies.selected[&title],
             script: script_index,
             function: function_index,
-            mode: self.inspector.ai_mode,
+            mode: self.inspector.ai.mode,
         };
-        let geometry = if let Some(geometry) = self.inspector.flow_geometry.get(&key) {
+        let geometry = if let Some(geometry) = self.inspector.graphs.flows.get(&key) {
             geometry.clone()
         } else {
             let function = if key.mode == AiMode::Flow && !function.name.starts_with("StateGroup_")
@@ -404,7 +405,8 @@ impl Desktop {
                 cx,
             ));
             self.inspector
-                .flow_geometry
+                .graphs
+                .flows
                 .insert(key.clone(), geometry.clone());
             geometry
         };
@@ -497,7 +499,7 @@ impl Desktop {
                 continue;
             }
             let (x, y, w, h) = rects[id];
-            if !self.inspector.graph_views[&view_key].visible(rects[id]) {
+            if !self.inspector.graphs.views[&view_key].visible(rects[id]) {
                 continue;
             }
             let border = if matches!(block.exit, Exit::Branch { .. }) {

@@ -10,12 +10,19 @@ use veyveytool_inspector::fight::{Band, Odds, Outcome, Step, human};
 /// An act, its plan and (when it sets AI memory) the next pick.
 type ActPlan = (u32, Vec<Outcome>, Option<(BTreeMap<i64, f64>, Odds)>);
 
-pub(in crate::app) struct FightResults {
+struct FightResults {
     odds: Odds,
     bands: Vec<Band>,
     plans: Vec<ActPlan>,
     after: Vec<Outcome>,
     memory: Vec<i64>,
+}
+
+/// Parsed fights by script, and the last situation evaluated.
+#[derive(Default)]
+pub(super) struct State {
+    scripts: HashMap<String, Arc<veyveytool_inspector::Fight>>,
+    results: Option<(String, Arc<FightResults>)>,
 }
 
 fn percent(p: f64) -> String {
@@ -90,6 +97,7 @@ impl Desktop {
         let key = self.inspector.source_key(title, data, script);
         self.inspector
             .fights
+            .scripts
             .entry(key)
             .or_insert_with(|| {
                 Arc::new(veyveytool_inspector::Fight::new(
@@ -101,11 +109,11 @@ impl Desktop {
 
     pub(super) fn situation(&self) -> Situation {
         Situation {
-            distance: self.inspector.stand,
-            angle: self.inspector.angle,
-            hp: self.inspector.boss_hp,
-            numbers: self.inspector.memory.clone(),
-            flags: self.inspector.flags.clone(),
+            distance: self.inspector.player.distance,
+            angle: self.inspector.player.angle,
+            hp: self.inspector.player.boss_hp,
+            numbers: self.inspector.player.memory.clone(),
+            flags: self.inspector.player.flags.clone(),
             ..Situation::default()
         }
     }
@@ -119,7 +127,7 @@ impl Desktop {
         let fight = self.fight_for(title, data, script);
         let sit = self.situation();
         let key = format!("{}/{sit:?}", self.inspector.source_key(title, data, script));
-        if let Some((k, r)) = &self.inspector.fight_cache
+        if let Some((k, r)) = &self.inspector.fights.results
             && *k == key
         {
             return r.clone();
@@ -147,7 +155,7 @@ impl Desktop {
             bands,
             plans,
         });
-        self.inspector.fight_cache = Some((key, results.clone()));
+        self.inspector.fights.results = Some((key, results.clone()));
         results
     }
 
@@ -176,9 +184,9 @@ impl Desktop {
         scope: &veyveytool_labels::Scope,
         cx: &Context<Self>,
     ) -> Div {
-        let stand = self.inspector.stand;
-        let angle = self.inspector.angle;
-        let hp = self.inspector.boss_hp;
+        let stand = self.inspector.player.distance;
+        let angle = self.inspector.player.angle;
+        let hp = self.inspector.player.boss_hp;
         let mut controls = column()
             .flex_shrink_0()
             .gap_1()
@@ -258,7 +266,13 @@ impl Desktop {
                 .flex_wrap()
                 .child(muted("AI memory (openers, phases, combos)").text_size(px(11.)));
             for index in &results.memory {
-                let value = self.inspector.memory.get(index).copied().unwrap_or(0.0);
+                let value = self
+                    .inspector
+                    .player
+                    .memory
+                    .get(index)
+                    .copied()
+                    .unwrap_or(0.0);
                 let next = next_memory_value(value);
                 memory = memory.child(
                     self.chip(
@@ -287,6 +301,7 @@ impl Desktop {
             for raw in &results.odds.assumptions {
                 let on = self
                     .inspector
+                    .player
                     .flags
                     .get(raw)
                     .copied()
@@ -590,7 +605,7 @@ impl Desktop {
     }
 
     fn fight_bands_section(&self, results: &FightResults) -> Div {
-        let stand = self.inspector.stand;
+        let stand = self.inspector.player.distance;
         let mut bands = column()
             .gap_0p5()
             .child(card_title("By distance").text_size(px(13.)));

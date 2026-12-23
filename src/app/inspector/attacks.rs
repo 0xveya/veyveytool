@@ -13,7 +13,7 @@ impl Desktop {
         self.ensure_catalog(title, cx);
         let chr = self.encounter_for_battle(title, battle_id)?;
         self.ensure_enemy(title, chr, cx);
-        let Some(Load::Ready(data)) = self.inspector.data.get(&(title, chr)) else {
+        let Some(Load::Ready(data)) = self.inspector.enemies.data.get(&(title, chr)) else {
             return None;
         };
         let script = data.scripts.iter().find(|s| s.battle_id == battle_id)?;
@@ -30,22 +30,20 @@ impl Desktop {
 
     /// Advance the shared playhead (timeline and 3D view), looping.
     pub(super) fn tick_playback(&mut self, length: f32, window: &mut Window) {
-        if let Some((started, from)) = self.inspector.playing {
+        if let Some((started, from)) = self.inspector.playback.playing {
             let t = from + started.elapsed().as_secs_f32();
             if t > length
-                && let Some(next) = self.inspector.sequence.pop_front()
+                && let Some(next) = self.inspector.playback.sequence.pop_front()
             {
-                if let Some(done) = self.inspector.animation {
-                    self.inspector.chain.push(done);
+                if let Some(done) = self.inspector.playback.animation {
+                    self.inspector.playback.chain.push(done);
                 }
-                self.inspector.animation = Some(next);
-                self.inspector.playhead = 0.;
-                self.inspector.playing = Some((std::time::Instant::now(), 0.));
+                self.inspector.playback.start(next);
                 window.request_animation_frame();
                 return;
             }
-            self.inspector.playhead = if t > length + 0.4 {
-                self.inspector.playing = Some((std::time::Instant::now(), 0.));
+            self.inspector.playback.playhead = if t > length + 0.4 {
+                self.inspector.playback.playing = Some((std::time::Instant::now(), 0.));
                 0.
             } else {
                 t.min(length)
@@ -85,7 +83,7 @@ impl Desktop {
             .as_ref()
             .filter(|target| target.name.trim() == enemy)
             && let (Some(model), Some(think)) = (target.model, target.think_param)
-            && let Some(Load::Ready(catalog)) = self.inspector.catalogs.get(&title)
+            && let Some(Load::Ready(catalog)) = self.inspector.enemies.catalogs.get(&title)
             && let Some(encounter) = catalog
                 .enemies
                 .iter()
@@ -99,7 +97,7 @@ impl Desktop {
                 return keys;
             }
         }
-        if let Some(Load::Ready(catalog)) = self.inspector.catalogs.get(&title) {
+        if let Some(Load::Ready(catalog)) = self.inspector.enemies.catalogs.get(&title) {
             let mut matches = catalog
                 .enemies
                 .iter()
@@ -183,6 +181,7 @@ impl Desktop {
             &data,
             script_index,
             self.inspector
+                .ai
                 .function
                 .or_else(|| data.scripts[script_index].activate()),
         );
@@ -306,14 +305,15 @@ impl Desktop {
         let mut list = column();
         for anim in &tae.animations {
             let used = attacks.get(&(anim.id as u32));
-            if self.inspector.attacks_only && used.is_none() && !attacks.is_empty() {
+            if self.inspector.playback.attacks_only && used.is_none() && !attacks.is_empty() {
                 continue;
             }
             let id = anim.id;
-            let selected = self.inspector.animation == Some(id);
+            let selected = self.inspector.playback.animation == Some(id);
             let notes = self
                 .inspector
                 .notes
+                .book
                 .about(
                     title.short(),
                     &NoteTarget::Attack {
@@ -403,7 +403,7 @@ impl Desktop {
                             "anims-attacks",
                             "AI attacks",
                             InspectorAction::AttacksOnly(true),
-                            self.inspector.attacks_only,
+                            self.inspector.playback.attacks_only,
                             cx,
                         )
                         .xsmall(),
@@ -413,7 +413,7 @@ impl Desktop {
                             "anims-all",
                             "All",
                             InspectorAction::AttacksOnly(false),
-                            !self.inspector.attacks_only,
+                            !self.inspector.playback.attacks_only,
                             cx,
                         )
                         .xsmall(),
@@ -443,7 +443,7 @@ impl Desktop {
     ) -> Div {
         let frame = (playhead * 30.).round() as u32;
         let animation = anim.id as u32;
-        let playing = self.inspector.playing.is_some();
+        let playing = self.inspector.playback.playing.is_some();
         row()
             .flex_shrink_0()
             .flex_wrap()
@@ -569,6 +569,7 @@ impl Desktop {
         let list = self.timeline_animation_list(title, &data, tae, &attacks, narrow, cx);
         let Some(anim) = self
             .inspector
+            .playback
             .animation
             .and_then(|id| tae.animations.iter().find(|a| a.id == id))
         else {
@@ -583,7 +584,7 @@ impl Desktop {
         if length > 0.2 {
             self.tick_playback(length, window);
         }
-        let playhead = self.inspector.playhead;
+        let playhead = self.inspector.playback.playhead;
         let total_frames = (length * 30.).ceil() as u32;
         let timeline = timeline_lanes(anim, flavor, length, playhead, total_frames);
         let header = self.timeline_header(anim, flavor, data.enemy.chr, playhead, total_frames, cx);

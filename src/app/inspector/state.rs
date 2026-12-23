@@ -1,0 +1,231 @@
+//! What the inspector remembers, grouped by the feature that owns it.
+use super::{AiMode, Load};
+use super::{fight, graph, installations, labels, lua, notes, tree};
+#[cfg(feature = "viewer3d")]
+use super::{model3d, thumbnails};
+use crate::app::*;
+use std::collections::{BTreeMap, BTreeSet, HashSet, VecDeque};
+use std::sync::Arc;
+use std::time::Instant;
+use veyveytool_inspector::{Catalog, EnemyData, Title};
+
+#[derive(Default)]
+pub(in crate::app) struct InspectorState {
+    pub(super) installations: installations::State,
+    /// Bumped when the game folder changes, so results of older loads are dropped.
+    pub(super) generation: u64,
+    pub(in crate::app) enemies: EnemyState,
+    pub(super) ai: AiState,
+    pub(super) playback: Playback,
+    pub(super) player: PlayerState,
+    pub(super) fights: fight::State,
+    pub(super) tree: tree::State,
+    pub(super) graphs: graph::State,
+    pub(super) lua: HashMap<String, lua::Document>,
+    pub(super) labels: labels::State,
+    pub(in crate::app) notes: notes::State,
+    #[cfg(feature = "viewer3d")]
+    pub(super) view3d: model3d::View3d,
+    /// Outlives `view3d`, which is replaced when the game folder changes.
+    #[cfg(feature = "viewer3d")]
+    pub(super) viewer_settings: model3d::SettingsSave,
+    #[cfg(feature = "viewer3d")]
+    pub(super) thumbnails: thumbnails::Thumbnails,
+}
+
+/// The enemy catalogs, the selected enemy of each game and the list's filters.
+pub(in crate::app) struct EnemyState {
+    pub(super) catalogs: HashMap<Title, Load<Arc<Catalog>>>,
+    pub(super) data: HashMap<(Title, u32), Load<Arc<EnemyData>>>,
+    pub(super) selected: HashMap<Title, u32>,
+    pub(super) pinned: HashMap<Title, BTreeSet<String>>,
+    pub(super) pinned_loaded: HashSet<Title>,
+    pub(super) bosses_only: bool,
+    /// Enemy requested on the command line, applied once the catalog loads.
+    pub(in crate::app) pending: Option<String>,
+}
+
+impl Default for EnemyState {
+    fn default() -> Self {
+        Self {
+            catalogs: HashMap::new(),
+            data: HashMap::new(),
+            selected: HashMap::new(),
+            pinned: HashMap::new(),
+            pinned_loaded: HashSet::new(),
+            bosses_only: true,
+            pending: None,
+        }
+    }
+}
+
+/// Which script and function the AI pane shows, and how.
+#[derive(Default)]
+pub(super) struct AiState {
+    pub(super) script: usize,
+    pub(super) function: Option<usize>,
+    pub(super) mode: AiMode,
+}
+
+/// The selected animation and the playhead shared by the timeline and 3D view.
+pub(super) struct Playback {
+    pub(super) animation: Option<u64>,
+    pub(super) attacks_only: bool,
+    /// When playback started and the playhead time at that moment.
+    pub(super) playing: Option<(Instant, f32)>,
+    pub(super) playhead: f32,
+    /// Animations still to play after the current one.
+    pub(super) sequence: VecDeque<u64>,
+    /// Animations of the current chain already played (their root motion
+    /// carries over in the 3D view).
+    pub(super) chain: Vec<u64>,
+}
+
+impl Default for Playback {
+    fn default() -> Self {
+        Self {
+            animation: None,
+            attacks_only: true,
+            playing: None,
+            playhead: 0.,
+            sequence: VecDeque::new(),
+            chain: Vec::new(),
+        }
+    }
+}
+
+impl Playback {
+    /// Play `animation` from its first frame.
+    pub(super) fn start(&mut self, animation: u64) {
+        self.animation = Some(animation);
+        self.playhead = 0.;
+        self.playing = Some((Instant::now(), 0.));
+    }
+
+    /// Deselect the animation and forget its chain.
+    pub(super) fn clear(&mut self) {
+        self.animation = None;
+        self.playing = None;
+        self.sequence.clear();
+        self.chain.clear();
+    }
+}
+
+/// The situation the fight views evaluate and the 3D view draws.
+pub(super) struct PlayerState {
+    /// Metres between the player and the enemy.
+    pub(super) distance: f32,
+    /// Degrees clockwise from the enemy's front (180 = behind).
+    pub(super) angle: f32,
+    pub(super) boss_hp: f32,
+    pub(super) memory: BTreeMap<i64, f64>,
+    pub(super) flags: BTreeMap<String, bool>,
+}
+
+impl Default for PlayerState {
+    fn default() -> Self {
+        Self {
+            distance: 3.0,
+            angle: 0.0,
+            boss_hp: 1.0,
+            memory: BTreeMap::new(),
+            flags: BTreeMap::new(),
+        }
+    }
+}
+
+impl InspectorState {
+    #[cfg(feature = "viewer3d")]
+    pub(in crate::app) fn cancel_3d_drag(&mut self) {
+        self.view3d.cancel_drag();
+    }
+
+    /// Forget everything derived from the encounter that was on screen.
+    pub(super) fn clear_encounter(&mut self) {
+        self.playback.clear();
+        self.graphs.clear();
+        self.tree.clear();
+        self.fights = Default::default();
+    }
+
+    /// Installation, encounter and actual script, never just the shared model.
+    pub(super) fn source_key(&self, title: Title, data: &EnemyData, script: usize) -> String {
+        let source = &data.scripts[script];
+        format!(
+            "{:?}/{}/{}/{}/{:?}/{:?}",
+            title, self.generation, data.enemy.id, source.battle_id, source.binder, source.file
+        )
+    }
+
+    /// Whether a note field has keyboard focus (plain-key shortcuts must not fire).
+    pub(in crate::app) fn typing(&self, window: &Window, cx: &App) -> bool {
+        self.labels
+            .edit
+            .as_ref()
+            .is_some_and(|(_, input)| input.read(cx).focus_handle(cx).is_focused(window))
+            || self.installations.typing(window, cx)
+            || self.notes.typing(window, cx)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{EnemyData, InspectorState, Playback, Title};
+
+    #[test]
+    fn documents_and_geometry_distinguish_encounters_scripts_and_installations() {
+        let mut state = InspectorState::default();
+        let mut data = EnemyData {
+            enemy: veyveytool_inspector::Enemy {
+                id: 1,
+                chr: 2130,
+                npc_param: None,
+                think_param: None,
+                behavior_variation: None,
+                names: vec!["Margit".into()],
+                alias: None,
+                boss: true,
+                battle_ids: vec![213000],
+            },
+            scripts: vec![veyveytool_inspector::Script {
+                battle_id: 213000,
+                binder: "ai.luabnd".into(),
+                file: "213000_battle.lua".into(),
+                functions: vec![],
+                acts: vec![],
+                error: None,
+            }],
+            tae: None,
+            animations_from: None,
+            notes: vec![],
+        };
+        let first = state.source_key(Title::EldenRing, &data, 0);
+        data.enemy.id = 2;
+        assert_ne!(first, state.source_key(Title::EldenRing, &data, 0));
+        data.enemy.id = 1;
+        data.scripts[0].file = "213001_battle.lua".into();
+        assert_ne!(first, state.source_key(Title::EldenRing, &data, 0));
+        data.scripts[0].file = "213000_battle.lua".into();
+        state.generation += 1;
+        assert_ne!(first, state.source_key(Title::EldenRing, &data, 0));
+    }
+
+    #[test]
+    fn starting_an_animation_rewinds_and_clearing_keeps_the_filter() {
+        let mut playback = Playback {
+            attacks_only: false,
+            playhead: 1.5,
+            sequence: [3001].into(),
+            chain: vec![3000],
+            ..Playback::default()
+        };
+        playback.start(3002);
+        assert_eq!((playback.animation, playback.playhead), (Some(3002), 0.));
+        assert!(playback.playing.is_some());
+        assert_eq!(playback.sequence, [3001]);
+        playback.clear();
+        assert!(playback.animation.is_none() && playback.playing.is_none());
+        assert!(playback.sequence.is_empty() && playback.chain.is_empty());
+        assert!(!playback.attacks_only);
+    }
+}

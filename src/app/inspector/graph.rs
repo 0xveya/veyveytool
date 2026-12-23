@@ -13,6 +13,21 @@ pub(in crate::app) struct Key {
     pub mode: AiMode,
 }
 
+/// Laid-out flowcharts and the camera of every graph on screen.
+#[derive(Default)]
+pub(super) struct State {
+    pub views: HashMap<String, View>,
+    pub flows: HashMap<Key, Arc<FlowGeometry>>,
+    keys_bound: bool,
+}
+
+impl State {
+    pub fn clear(&mut self) {
+        self.views.clear();
+        self.flows.clear();
+    }
+}
+
 pub(super) fn act_number(text: &str) -> Option<u32> {
     text.strip_prefix("Act ")?
         .split_whitespace()
@@ -512,13 +527,14 @@ impl Desktop {
         graph: [f32; 2],
         cx: &mut Context<Self>,
     ) -> (f32, [f32; 2]) {
-        if !self.inspector.graph_keys {
+        if !self.inspector.graphs.keys_bound {
             cx.bind_keys([KeyBinding::new("f", FitGraph, Some("BehaviorGraph"))]);
-            self.inspector.graph_keys = true;
+            self.inspector.graphs.keys_bound = true;
         }
         let view = self
             .inspector
-            .graph_views
+            .graphs
+            .views
             .entry(key.to_owned())
             .or_insert_with(|| View {
                 offset: [0.; 2],
@@ -550,7 +566,7 @@ impl Desktop {
         content: AnyElement,
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        let view = &self.inspector.graph_views[&key];
+        let view = &self.inspector.graphs.views[&key];
         let focus = view.focus.clone();
         let fit_key = key.clone();
         let bounds_key = key.clone();
@@ -576,7 +592,8 @@ impl Desktop {
                 desktop.update(cx, |this, cx| {
                     let view = this
                         .inspector
-                        .graph_views
+                        .graphs
+                        .views
                         .get_mut(&bounds_key)
                         .expect("graph view");
                     view.bounds = bounds;
@@ -595,7 +612,8 @@ impl Desktop {
             .on_scroll(cx.listener(move |this, e: &ScrollEvent, _, cx| {
                 let view = this
                     .inspector
-                    .graph_views
+                    .graphs
+                    .views
                     .get_mut(&scroll_key)
                     .expect("graph view");
                 let delta = e.delta.pixel_delta(px(20.));
@@ -615,7 +633,8 @@ impl Desktop {
             }))
             .on_pinch(cx.listener(move |this, e: &PinchEvent, _, cx| {
                 this.inspector
-                    .graph_views
+                    .graphs
+                    .views
                     .get_mut(&pinch_key)
                     .expect("graph view")
                     .zoom(e.position, (1. + e.delta).max(0.01));
@@ -627,7 +646,8 @@ impl Desktop {
                 cx.listener(move |this, e: &MouseDownEvent, window, cx| {
                     let view = this
                         .inspector
-                        .graph_views
+                        .graphs
+                        .views
                         .get_mut(&down_key)
                         .expect("graph view");
                     view.focus.focus(window, cx);
@@ -642,7 +662,8 @@ impl Desktop {
             .on_mouse_move(cx.listener(move |this, e: &MouseMoveEvent, _, cx| {
                 let view = this
                     .inspector
-                    .graph_views
+                    .graphs
+                    .views
                     .get_mut(&move_key)
                     .expect("graph view");
                 if e.pressed_button != Some(MouseButton::Left) {
@@ -666,7 +687,8 @@ impl Desktop {
                 MouseButton::Left,
                 cx.listener(move |this, _, _, _| {
                     this.inspector
-                        .graph_views
+                        .graphs
+                        .views
                         .get_mut(&up_key)
                         .expect("graph view")
                         .drag = None;
@@ -675,7 +697,8 @@ impl Desktop {
             .key_context("BehaviorGraph")
             .on_action(cx.listener(move |this, _: &FitGraph, _, cx| {
                 this.inspector
-                    .graph_views
+                    .graphs
+                    .views
                     .get_mut(&key_key)
                     .expect("graph view")
                     .fit();

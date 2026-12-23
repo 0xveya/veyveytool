@@ -629,7 +629,7 @@ pub fn run(
                     );
                     #[cfg(feature = "inspector")]
                     {
-                        desktop.inspector.pending = enemy.clone();
+                        desktop.inspector.enemies.pending = enemy.clone();
                     }
                     #[cfg(not(feature = "inspector"))]
                     let _ = &enemy;

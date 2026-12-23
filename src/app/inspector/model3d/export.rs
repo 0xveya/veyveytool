@@ -88,7 +88,7 @@ impl Desktop {
             self.feedback.status = "Select an enemy before exporting a GIF".into();
             return;
         };
-        let Some(Load::Ready(catalog)) = self.inspector.catalogs.get(&title) else {
+        let Some(Load::Ready(catalog)) = self.inspector.enemies.catalogs.get(&title) else {
             self.feedback.status =
                 "Wait for the game catalog to load before exporting a GIF".into();
             return;
@@ -106,7 +106,7 @@ impl Desktop {
         };
         let camera = (v.view_of == Some((title, chr))).then_some(v.camera);
         let mut overlay = v.overlay.clone();
-        overlay.player = Some((self.inspector.stand, self.inspector.angle));
+        overlay.player = Some((self.inspector.player.distance, self.inspector.player.angle));
         overlay.background = hex3(SURFACE);
         overlay.accent = hex3(self.ui.appearance.accent());
         overlay.hitboxes.clear();

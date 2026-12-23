@@ -136,20 +136,11 @@ impl Desktop {
 
     pub(super) fn invalidate_installation(&mut self, title: Title, cx: &mut Context<Self>) {
         self.inspector.generation += 1;
-        self.inspector.catalogs.clear();
-        self.inspector.data.clear();
-        self.inspector.selected.clear();
-        self.inspector.animation = None;
-        self.inspector.playing = None;
-        self.inspector.sequence.clear();
-        self.inspector.chain.clear();
-        self.inspector.flow_geometry.clear();
-        self.inspector.graph_views.clear();
-        self.inspector.tree_geometry.clear();
+        self.inspector.enemies.catalogs.clear();
+        self.inspector.enemies.data.clear();
+        self.inspector.enemies.selected.clear();
+        self.inspector.clear_encounter();
         self.inspector.lua.clear();
-        self.inspector.tree_cache = None;
-        self.inspector.fight_cache = None;
-        self.inspector.fights.clear();
         #[cfg(feature = "viewer3d")]
         {
             self.inspector.view3d.invalidate();

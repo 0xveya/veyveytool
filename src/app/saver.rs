@@ -343,7 +343,7 @@ impl Desktop {
             }
             #[cfg(feature = "inspector")]
             SaveTarget::StrategyNotes => {
-                if self.inspector.notes_failed {
+                if self.inspector.notes.failed {
                     let saver = self.saver(target);
                     saver.in_flight = false;
                     saver.failed =
@@ -354,7 +354,7 @@ impl Desktop {
                     );
                     return;
                 }
-                let notes = self.inspector.notes.clone();
+                let notes = self.inspector.notes.book.clone();
                 Box::new(move || crate::tools::save_notes(&notes))
             }
         };
