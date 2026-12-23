@@ -19,5 +19,4 @@ with `resources/asm_vanilla`, and `resources/scholar_patterns.tsv` with
 
 ## Credits
 
-Written with AI as part of [veyveytool](../../../README.md#credits), rebuilt from
-the [gubtool](https://github.com/scolopendraa/gubtool) fork (GPL-3.0).
+Written with AI as part of [veyveytool](../../../README.md#credits), using [gubtool](https://github.com/scolopendraa/gubtool) (GPL-3.0) as a reference.

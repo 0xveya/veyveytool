@@ -45,5 +45,4 @@ cargo test --locked -p veyveytool-memory --features testing
 
 ## Credits
 
-Written with AI as part of [veyveytool](../../../README.md#credits), rebuilt from
-the [gubtool](https://github.com/scolopendraa/gubtool) fork's memory layer.
+Written with AI as part of [veyveytool](../../../README.md#credits), using [gubtool](https://github.com/scolopendraa/gubtool) as a reference.

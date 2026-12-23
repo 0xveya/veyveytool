@@ -108,7 +108,7 @@ Bundled third-party code and data retain their licenses:
 - [BinderKeys](https://github.com/JKAnderson/BinderKeys) (Apache-2.0): [`crates/unpacker/data/binder-keys/LICENSE`](crates/unpacker/data/binder-keys/LICENSE)
 - [Material Symbols](https://fonts.google.com/icons) icons (Apache-2.0): [`assets/icons/LICENSE`](assets/icons/LICENSE)
 - [Smithbox](https://github.com/vawser/Smithbox) name aliases (GPL-3.0): [`crates/names/data/SOURCE`](crates/names/data/SOURCE)
-- Enemy name tables in `crates/inspector/data/` come from the GPL-3.0 gubtool fork (DS2, ER) or were written for veyveytool (DS1, DS3). Original map pin icons in `assets/map-icons/` are GPL-3.0.
+- Enemy name tables in `crates/inspector/data/` (DS1–DS3, ER) and original map pin icons in `assets/map-icons/` are GPL-3.0.
 
 **Unlicensed research data excluded from published binaries:** the 2D schematic map tables in `data/maps` were captured from [DS Map](https://dsmap.link/) (no license published) with localized names from Fandom wikis (CC BY-SA 3.0). They are gated behind the optional `schematic-maps` feature, excluded from `distributable` / published release binaries, and checked by `.github/scripts/check-release-binary.sh`.
 
@@ -118,7 +118,7 @@ Code ported or adapted (GPL-3.0 unless noted):
 
 | Project | Used for |
 |---|---|
-| [gubtool](https://github.com/scolopendraa/gubtool) via [gubtool-fork](https://github.com/0xveya/gubtool-fork) | Game crates in `crates/games`, practice commands, travel catalogs, DS2/ER enemy names |
+| [gubtool](https://github.com/scolopendraa/gubtool) (GPL-3.0, reference only; the earlier fork is dead and no longer used) | Early reference for game crates, practice commands, travel catalogs, and DS2/ER enemy names |
 | [TarnishedTool](https://github.com/borgCode/TarnishedTool) (MIT, Shilkey/borgCode) | Elden Ring practice controls, signatures, offsets, hooks (`crates/games/er`) |
 | [SilkySouls](https://github.com/borgCode/SilkySouls) (MIT, Shilkey/borgCode) | DSR practice tools, act repetition hooks, 23 global hotkey actions (`crates/games/ds1`) |
 | [DSR-Gadget](https://github.com/JKAnderson/DSR-Gadget) | DSR memory layout references (`crates/games/ds1`) |

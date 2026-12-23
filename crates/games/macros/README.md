@@ -17,5 +17,4 @@ assembly file is a compile error, not a runtime surprise.
 
 ## Credits
 
-Written with AI as part of [veyveytool](../../../README.md#credits), rebuilt from
-the [gubtool](https://github.com/scolopendraa/gubtool) fork's macros.
+Written with AI as part of [veyveytool](../../../README.md#credits), using [gubtool](https://github.com/scolopendraa/gubtool) as a reference.
