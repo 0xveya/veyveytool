@@ -1,6 +1,7 @@
 //! Rename editing, serialized persistence and portable label exchange.
 use super::*;
 use gpui::component::menu::PopupMenu;
+use std::sync::Weak;
 use veyveytool_labels::{Book, Key, Kind, Scope};
 
 gpui::actions!(symbol_names, [RenameSelected, ResetSelected]);
@@ -28,7 +29,7 @@ pub(in crate::app) enum Edit {
 
 pub(super) fn scope(
     title: Title,
-    data: &EnemyData,
+    data: &Arc<EnemyData>,
     script: usize,
     function: Option<usize>,
 ) -> Scope {
@@ -39,7 +40,7 @@ pub(super) fn scope(
 /// caller has it so `FunctionView::source()` is not run twice.
 pub(super) fn scope_with_source(
     title: Title,
-    data: &EnemyData,
+    data: &Arc<EnemyData>,
     script: usize,
     function: Option<usize>,
     precomputed_source: Option<&str>,
@@ -62,18 +63,15 @@ pub(super) fn scope_with_source(
     };
     if let Some(i) = function {
         // Parsing a whole function is slow and views ask on every frame:
-        // remember each function's locals.
+        // remember each function's locals. The weak reference keeps the
+        // enemy's address from being used again while it's a key.
+        type Locals = HashMap<(usize, usize, usize), (Weak<EnemyData>, Vec<String>)>;
         thread_local! {
-            static LOCALS: std::cell::RefCell<HashMap<(usize, usize, String), Vec<String>>> =
-                std::cell::RefCell::new(HashMap::new());
+            static LOCALS: std::cell::RefCell<Locals> = std::cell::RefCell::default();
         }
-        let key = (
-            source.functions.as_ptr() as usize,
-            i,
-            source.functions[i].name.clone(),
-        );
+        let key = (Arc::as_ptr(data) as usize, script, i);
         let locals = LOCALS.with(|cache| {
-            if let Some(locals) = cache.borrow().get(&key) {
+            if let Some((_, locals)) = cache.borrow().get(&key) {
                 return locals.clone();
             }
             let owned;
@@ -93,7 +91,7 @@ pub(super) fn scope_with_source(
             if cache.len() > 512 {
                 cache.clear();
             }
-            cache.insert(key, locals.clone());
+            cache.insert(key, (Arc::downgrade(data), locals.clone()));
             locals
         });
         scope.locals.extend(locals);

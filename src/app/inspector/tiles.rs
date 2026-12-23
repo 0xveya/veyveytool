@@ -33,7 +33,7 @@ impl Desktop {
     pub(super) fn act_tile(
         &self,
         title: Title,
-        data: &EnemyData,
+        data: &Arc<EnemyData>,
         tile: Tile,
         cx: &Context<Self>,
     ) -> AnyElement {

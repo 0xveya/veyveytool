@@ -114,6 +114,7 @@ impl Desktop {
         let catalog = self.inspector.view3d.sources.get(&title)?.clone();
         self.inspector.view3d.effects.insert(key, Load::Loading);
         let (data, model) = (data.clone(), model.clone());
+        let source = catalog.clone();
         cx.spawn(async move |this, cx| {
             let result = cx
                 .background_executor()
@@ -128,6 +129,10 @@ impl Desktop {
                 })
                 .await;
             let _ = this.update(cx, |this, cx| {
+                let current = this.inspector.view3d.sources.get(&title);
+                if !current.is_some_and(|current| Arc::ptr_eq(current, &source)) {
+                    return;
+                }
                 let state = match result {
                     Ok(effects) => Load::Ready(Arc::new(effects)),
                     Err(e) => Load::Failed(format!("{e:#}")),

@@ -55,11 +55,12 @@ impl Desktop {
             .or_else(|| script.activate())
             .unwrap_or(0);
         let header = self.ai_header(source, cx);
-        if let Some(error) = &script.error {
+        let nothing = script.functions.is_empty().then_some("No functions");
+        if let Some(reason) = script.error.as_deref().or(nothing) {
             return column()
                 .size_full()
                 .child(header)
-                .child(column().p_4().child(muted(error.clone())))
+                .child(column().p_4().child(muted(reason.to_owned())))
                 .into_any_element();
         }
         let mode = self.inspector.ai.mode;

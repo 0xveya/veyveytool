@@ -75,10 +75,10 @@ impl Palette {
         }))
     }
 
-    /// Search a new index, unless it's the one already used or the jump
-    /// history is shown.
+    /// Search a new index, unless it's the one already used or the palette
+    /// shows something else.
     pub(super) fn use_index(&mut self, index: &std::sync::Arc<search::Index>) {
-        if !self.history && !std::sync::Arc::ptr_eq(index, &self.index) {
+        if !self.history && !self.only_items && !std::sync::Arc::ptr_eq(index, &self.index) {
             self.index = index.clone();
             self.matched = self.index.search(&self.query);
         }
@@ -413,6 +413,10 @@ mod tests {
         assert_eq!(palette.matched, [3]);
         // The rows of the history are stops, not entries of an index.
         palette.history = true;
+        palette.use_index(&self::index());
+        assert_eq!(palette.matched, [3]);
+        // A list of its own shows no results either.
+        (palette.history, palette.only_items) = (false, true);
         palette.use_index(&self::index());
         assert_eq!(palette.matched, [3]);
     }

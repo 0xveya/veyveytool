@@ -18,6 +18,8 @@ since your build.
 - Bosses & AI: decompiled scripts no longer show statements after a `return`.
 - Bosses & AI: the fight tree covers every direction around a boss. It could
   leave out the last one when the odds change little by little.
+- Bosses & AI: after reloading the game's files, names and effects no longer
+  come from the previous ones, and scripts without functions don't crash the view.
 
 ## 0.5.2 — 2026-12-23
 

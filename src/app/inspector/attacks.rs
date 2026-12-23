@@ -53,7 +53,7 @@ impl Desktop {
     }
 
     /// Act-name key of the selected enemy, as the Target view uses it.
-    pub(super) fn act_key(&self, game: Game, data: &EnemyData, battle_id: u32) -> String {
+    pub(super) fn act_key(&self, game: Game, data: &Arc<EnemyData>, battle_id: u32) -> String {
         if game == Game::DarkSouls1 {
             battle_id.to_string()
         } else {
@@ -112,7 +112,7 @@ impl Desktop {
         vec![enemy.into()]
     }
 
-    pub(super) fn attack_label(&self, game: Game, data: &EnemyData, animation: u64) -> String {
+    pub(super) fn attack_label(&self, game: Game, data: &Arc<EnemyData>, animation: u64) -> String {
         for (index, script) in data.scripts.iter().enumerate() {
             let scope = labels::scope(
                 title_of(game).unwrap_or(Title::DarkSoulsRemastered),
@@ -263,7 +263,7 @@ impl Desktop {
     fn timeline_animation_list(
         &mut self,
         title: Title,
-        data: &EnemyData,
+        data: &Arc<EnemyData>,
         tae: &veyveytool_inspector::Tae,
         attacks: &BTreeMap<u32, Vec<(u32, u32)>>,
         narrow: bool,
