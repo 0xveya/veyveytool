@@ -493,7 +493,7 @@ impl Map3dState {
     }
 }
 
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, PartialEq)]
 pub(super) enum Map3dAction {
     Toggle3d(Game),
     SelectMap(Title, String),
