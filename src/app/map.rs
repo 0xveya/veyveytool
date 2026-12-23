@@ -7,6 +7,7 @@ mod canvas;
 mod controls;
 mod details;
 mod notes;
+mod paint;
 mod places;
 
 use super::widgets::card_title;
