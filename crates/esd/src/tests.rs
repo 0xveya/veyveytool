@@ -217,6 +217,9 @@ fn command_arguments_name_animations_in_any_number_format() {
         attacks(vec![text, negative, fraction, sum, Vec::new()]),
         ("cmd 1:7(\"3000\", -3000, 3000.5, 3000 + 1, )".into(), 0)
     );
+    // One-byte numbers go from -64 to 63.
+    let small = attacks(vec![vec![0x3F, 0xA1], vec![0x40], vec![0x7F, 0xA1]]);
+    assert_eq!(small, ("cmd 1:7(-1, 0, 63)".into(), 0));
 }
 
 #[test]

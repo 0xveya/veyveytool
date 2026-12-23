@@ -4,6 +4,11 @@ What changed, newest first. veyveytool uses [ZeroVer](https://0ver.org):
 versions stay `0.MINOR.PATCH`. Settings → Updates lists the individual commits
 since your build.
 
+## 0.5.3 — 2026-12-24
+
+### Fixed
+- Dark Souls II: the AI of the Guardian Dragon loads in development builds too.
+
 ## 0.5.2 — 2026-12-23
 
 ### Fixed

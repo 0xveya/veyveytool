@@ -77,7 +77,7 @@ fn eval_const_u32(code: &[u8]) -> Option<Option<u32>> {
     let &first = code.first()?;
     match first {
         0x00..=0x7F if code.len() == 1 || code.get(1) == Some(&0xA1) => {
-            Some((first >= 64).then_some((first - 64) as u32))
+            Some(first.checked_sub(64).map(u32::from))
         }
         0x82 if code.len() >= 5 && (code.len() == 5 || code.get(5) == Some(&0xA1)) => {
             let v = i32::from_le_bytes([code[1], code[2], code[3], code[4]]);
