@@ -349,7 +349,10 @@ impl Map3dState {
 
     /// Show `map_id` with the camera on `target`, once it is loaded.
     fn go_to(&mut self, title: Title, map_id: String, target: Vec3, player: bool) {
-        self.selected_map.insert(title, map_id.clone());
+        let previous = self.selected_map.insert(title, map_id.clone());
+        if previous.as_ref() != Some(&map_id) {
+            self.cuts = HeightCuts::default();
+        }
         let place = (title, map_id);
         if self.camera_for.as_ref() == Some(&place) {
             aim_camera(&mut self.camera, target, player);
@@ -727,8 +730,8 @@ fn fuzzy_filter_maps(maps: &[MapInfo], query: &str) -> Vec<usize> {
 #[cfg(test)]
 mod tests {
     use super::{
-        Camera, MapDetail, MapDisplay, MapInfo, MapShading, Vec3, aim_camera, fit_map,
-        frame_player, fuzzy_filter_maps, game_to_view,
+        Camera, Map3dState, MapDetail, MapDisplay, MapInfo, MapShading, Title, Vec3, aim_camera,
+        fit_map, frame_player, fuzzy_filter_maps, game_to_view,
     };
 
     #[test]
@@ -798,6 +801,18 @@ mod tests {
         assert_eq!((camera.yaw, camera.pitch), (yaw, pitch));
         assert_eq!(camera.distance, 32.0);
         assert!(screen_center_offset(&camera, target) < 1e-3);
+    }
+
+    #[test]
+    fn height_cuts_belong_to_one_map() {
+        let mut state = Map3dState::default();
+        let title = Title::EldenRing;
+        state.go_to(title, "m10_00_00_00".into(), Vec3::ZERO, false);
+        state.cuts.set_top(20.0, (0.0, 50.0));
+        state.go_to(title, "m10_00_00_00".into(), Vec3::ONE, true);
+        assert!(state.cuts.any());
+        state.go_to(title, "m11_00_00_00".into(), Vec3::ZERO, true);
+        assert!(!state.cuts.any());
     }
 
     #[test]
