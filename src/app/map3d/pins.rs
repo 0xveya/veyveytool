@@ -459,7 +459,7 @@ impl Desktop {
         camera_scene: Option<&camera_path::CameraScene>,
         cx: &mut Context<Self>,
     ) -> Vec<AnyElement> {
-        let markers = self.collect_map3d_markers(game, parse_map_id_bytes(&scene.map_id));
+        let markers = self.collect_map3d_markers(game, parse_map_id(&scene.map_id));
         let notes = self.collect_map3d_note_pins(game, &scene.map_id);
         let map = &self.maps.map3d;
         let b = *map.bounds.borrow();

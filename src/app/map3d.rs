@@ -27,6 +27,7 @@ use std::cell::RefCell;
 use std::rc::Rc;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
+use veyveytool_core::maps::warp::{format_map_id, parse_map_id};
 use veyveytool_gpu::map::{MapRenderStats, MapShading};
 use veyveytool_inspector::Title;
 use veyveytool_inspector::map3d::{
@@ -561,21 +562,6 @@ fn resolve_player_map_id(maps: &[MapInfo], player_map: [u8; 4]) -> Option<String
     maps.iter()
         .find(|m| m.id.starts_with(&prefix))
         .map(|m| m.id.clone())
-}
-
-/// Parse a FromSoftware map id like `"m10_01_00_00"` into `[10, 1, 0, 0]`.
-pub(super) fn parse_map_id_bytes(id: &str) -> Option<[u8; 4]> {
-    let rest = id.strip_prefix('m').or_else(|| id.strip_prefix('M'))?;
-    let mut parts = rest.split('_');
-    let a = parts.next()?.parse::<u8>().ok()?;
-    let b = parts.next()?.parse::<u8>().ok()?;
-    let c = parts.next()?.parse::<u8>().ok()?;
-    let d = parts.next()?.parse::<u8>().ok()?;
-    Some([a, b, c, d])
-}
-
-pub(super) fn format_map_id(id: [u8; 4]) -> String {
-    format!("m{:02}_{:02}_{:02}_{:02}", id[0], id[1], id[2], id[3])
 }
 
 pub(super) fn game_to_title(game: Game) -> Option<Title> {

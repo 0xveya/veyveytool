@@ -489,6 +489,18 @@ pub(super) fn destinations_with_areas(game: GameEdition) -> Vec<(Destination, St
         .collect()
 }
 
+/// Reads a map id like `m10_02_00_00`.
+pub fn parse_map_id(id: &str) -> Option<[u8; 4]> {
+    let mut parts = id.strip_prefix(['m', 'M'])?.split('_');
+    let mut next = || parts.next()?.parse::<u8>().ok();
+    Some([next()?, next()?, next()?, next()?])
+}
+
+/// Writes a map id like `m10_02_00_00`.
+pub fn format_map_id([a, b, c, d]: [u8; 4]) -> String {
+    format!("m{a:02}_{b:02}_{c:02}_{d:02}")
+}
+
 /// Build a validated [`WarpTarget::Point`] for an arbitrary native position in
 /// `map` (area, block, region, index) by picking the closest coordinate-bearing
 /// anchor destination on that map.

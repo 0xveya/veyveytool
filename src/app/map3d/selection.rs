@@ -90,7 +90,7 @@ impl SelectionDetail {
     }
 
     fn warp_target(&self, edition: GameEdition) -> Option<WarpTarget> {
-        let map = parse_map_id_bytes(&self.map_id)?;
+        let map = parse_map_id(&self.map_id)?;
         veyveytool_core::maps::warp::point_for_map(edition, map, self.coordinates, self.yaw_rad)
     }
 }

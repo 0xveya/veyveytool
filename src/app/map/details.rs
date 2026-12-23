@@ -302,11 +302,8 @@ impl Desktop {
                     label: title.clone(),
                 }),
             ));
-            #[cfg(feature = "viewer3d")]
-            let warp_target = super::super::map3d::parse_map_id_bytes(&map_id)
-                .and_then(|bytes| maps::warp::point_for_map(edition, bytes, coords, 0.0));
-            #[cfg(not(feature = "viewer3d"))]
-            let warp_target: Option<WarpTarget> = None;
+            let warp_target = maps::warp::parse_map_id(&map_id)
+                .and_then(|id| maps::warp::point_for_map(edition, id, coords, 0.0));
             let row_item = row()
                 .gap_1()
                 .items_center()
@@ -504,9 +501,9 @@ impl Desktop {
         let (Some(map_bytes), Some(coords)) = (dest.map, dest.coordinates) else {
             return None;
         };
-        let map_id = super::super::map3d::format_map_id(map_bytes);
+        let map_id = maps::warp::format_map_id(map_bytes);
         let p = [coords[0] as f32, coords[1] as f32, coords[2] as f32];
-        let in_3d = self.map_view(game).view_3d;
+        let in_3d = self.map_view(game).in_3d(game);
         Some(
             row()
                 .h(px(ROW_HEIGHT))

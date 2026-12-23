@@ -29,7 +29,7 @@ impl Desktop {
     /// Map toolbar controls shown in the Practice toolbar for the Map feature.
     pub(in crate::app) fn map_toolbar(&mut self, game: Game, cx: &mut Context<Self>) -> Div {
         #[cfg(feature = "viewer3d")]
-        if self.map_view(game).view_3d {
+        if self.map_view(game).in_3d(game) {
             return self.map3d_toolbar(game, cx);
         }
         let Some(geometry) = self.geometry(game) else {
@@ -52,32 +52,36 @@ impl Desktop {
         let bar = bar.when(super::super::map3d::game_to_title(game).is_some(), |r| {
             r.child(self.map_2d_3d_toggle(game, cx))
         });
-        bar.child(self.icon_button(
+        let bar = bar.child(self.icon_button(
             "map-find",
             "search",
             "Find a place · Link places in notes with [[Name]]",
             Action::Map(MapAction::Find(game)),
             true,
             cx,
-        ))
-        .child(self.map_categories_menu(game, &geometry, hidden, cx))
-        .child(self.map_areas_menu(game, &geometry, area, cx))
-        .child(self.map_marks_segments(game, marks, cx))
-        .child(
-            self.button(
-                "map-routes",
-                "Routes",
-                Action::Map(MapAction::Routes(game)),
-                true,
-                cx,
-            )
-            .small()
-            .ghost()
-            .selected(all_routes)
-            .tooltip("Show every route, or only the selected place's"),
-        )
-        .child(self.map_trail_menu(game, show_trail, cx))
-        .child(self.map_instance_menu(game, edition, cx))
+        ));
+        let bar = if maps::library::HAS_LAYOUTS {
+            bar.child(self.map_categories_menu(game, &geometry, hidden, cx))
+                .child(self.map_areas_menu(game, &geometry, area, cx))
+                .child(self.map_marks_segments(game, marks, cx))
+                .child(
+                    self.button(
+                        "map-routes",
+                        "Routes",
+                        Action::Map(MapAction::Routes(game)),
+                        true,
+                        cx,
+                    )
+                    .small()
+                    .ghost()
+                    .selected(all_routes)
+                    .tooltip("Show every route, or only the selected place's"),
+                )
+                .child(self.map_trail_menu(game, show_trail, cx))
+        } else {
+            bar
+        };
+        bar.child(self.map_instance_menu(game, edition, cx))
     }
 
     #[cfg(feature = "viewer3d")]

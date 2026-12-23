@@ -170,7 +170,7 @@ impl Desktop {
         let view = self.map_view(game);
         view.selected = index;
         #[cfg(feature = "viewer3d")]
-        let in_3d = view.view_3d;
+        let in_3d = view.in_3d(game);
         if center
             && let (Some(index), Some(geometry)) = (index, geometry)
             && let Some(target) = geometry.places.get(index)
@@ -191,7 +191,7 @@ impl Desktop {
                 && let Some((_, dest)) = geometry.anchors.iter().find(|(i, _)| *i == index)
                 && let (Some(map_bytes), Some(coords)) = (dest.map, dest.coordinates)
             {
-                let map_id = super::super::map3d::format_map_id(map_bytes);
+                let map_id = maps::warp::format_map_id(map_bytes);
                 let p = [coords[0] as f32, coords[1] as f32, coords[2] as f32];
                 self.map3d_action(
                     super::super::map3d::Map3dAction::OpenAt(game, map_id, p, None),

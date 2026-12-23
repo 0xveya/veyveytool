@@ -78,7 +78,7 @@ impl Desktop {
 
         self.map3d_tick_edge_pan(window);
 
-        let live_player = live_player_coords(&attached_player, parse_map_id_bytes(&scene.map_id));
+        let live_player = live_player_coords(&attached_player, parse_map_id(&scene.map_id));
         let camera_scene = self.map3d_camera_scene(game, live_player);
         let pins = self.map3d_pins(game, &scene, live_player, camera_scene.as_ref(), cx);
         let map = &self.maps.map3d;

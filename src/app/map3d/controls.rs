@@ -250,17 +250,7 @@ fn shading_sphere(mode: MapShading, active: bool) -> AnyElement {
 impl Desktop {
     pub(in crate::app) fn map3d_toolbar(&mut self, game: Game, cx: &mut Context<Self>) -> Div {
         let Some(title) = game_to_title(game) else {
-            return row().gap_2().child(
-                self.button(
-                    "map-mode-2d",
-                    "2D",
-                    Action::Map3d(Map3dAction::Toggle3d(game)),
-                    true,
-                    cx,
-                )
-                .small()
-                .ghost(),
-            );
+            return row();
         };
         self.ensure_catalog_for(title, cx);
         let maps: Arc<[MapInfo]> = self
@@ -305,28 +295,30 @@ impl Desktop {
 
         row()
             .gap_2()
-            .child(
-                row()
-                    .gap_1()
-                    .child(
-                        self.button(
-                            "map-toggle-2d",
-                            "2D",
-                            Action::Map3d(Map3dAction::Toggle3d(game)),
-                            true,
-                            cx,
-                        )
-                        .small()
-                        .ghost(),
-                    )
-                    .child(
-                        Button::new("map-toggle-3d-active")
+            .when(veyveytool_core::maps::library::HAS_LAYOUTS, |bar| {
+                bar.child(
+                    row()
+                        .gap_1()
+                        .child(
+                            self.button(
+                                "map-toggle-2d",
+                                "2D",
+                                Action::Map3d(Map3dAction::Toggle3d(game)),
+                                true,
+                                cx,
+                            )
                             .small()
-                            .ghost()
-                            .selected(true)
-                            .label("3D"),
-                    ),
-            )
+                            .ghost(),
+                        )
+                        .child(
+                            Button::new("map-toggle-3d-active")
+                                .small()
+                                .ghost()
+                                .selected(true)
+                                .label("3D"),
+                        ),
+                )
+            })
             .child(map_picker)
     }
 

@@ -69,6 +69,15 @@ pub(super) struct View {
     pub(super) view_3d: bool,
 }
 
+impl View {
+    /// Whether the 3D viewer is on screen. It stands in for the 2D map in
+    /// builds without drawn layouts.
+    #[cfg(feature = "viewer3d")]
+    pub(super) fn in_3d(&self, game: Game) -> bool {
+        super::map3d::game_to_title(game).is_some() && (self.view_3d || !maps::library::HAS_LAYOUTS)
+    }
+}
+
 impl Default for View {
     fn default() -> Self {
         Self {

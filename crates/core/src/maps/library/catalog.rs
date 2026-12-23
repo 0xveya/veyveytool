@@ -11,7 +11,7 @@ const SOURCE: &str = "travel-catalog";
 /// Coordinates are only comparable within one of these.
 fn space_id(frame: &NativeFrame) -> String {
     match frame {
-        NativeFrame::Map { id: [a, b, c, d] } => format!("m{a:02}_{b:02}_{c:02}_{d:02}"),
+        NativeFrame::Map { id } => warp::format_map_id(*id),
         NativeFrame::Checkpoint { id } => format!("checkpoint-{id}"),
     }
 }
