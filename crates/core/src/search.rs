@@ -65,7 +65,7 @@ impl Index {
         let mut add = |label: String, detail: String, destination, scope| {
             entries.push(Entry::new(label, detail, destination, scope))
         };
-        for tab in [Tab::Home, Tab::Practice, Tab::Settings] {
+        for tab in [Tab::Home, Tab::Practice, Tab::Saves, Tab::Settings] {
             add(
                 tab.label().into(),
                 "Workspace".into(),
@@ -122,7 +122,20 @@ impl Index {
                 '>',
             );
         }
-        for section in ["Appearance", "Navigation", "Practice", "Startup spawn"] {
+        for section in [
+            "Appearance",
+            "Game folders",
+            "Global hotkeys",
+            "Navigation",
+            "Practice",
+            "Saves",
+            "Saves keys",
+            "Startup spawn",
+            "Updates",
+        ] {
+            if section == "Game folders" && !cfg!(feature = "inspector") {
+                continue;
+            }
             add(
                 format!("Settings · {section}"),
                 "Settings".into(),
@@ -135,6 +148,14 @@ impl Index {
                 format!("{} {value} (copy CLI)", crate::startup_spawn::COMMAND),
                 "CLI hotkey template".into(),
                 Destination::Copy(cli(game, crate::startup_spawn::COMMAND, Some(value))),
+                '>',
+            );
+        }
+        for (value, _) in crate::saves::hotkeys() {
+            add(
+                format!("{} {value} (copy CLI)", crate::saves::COMMAND),
+                "CLI hotkey template".into(),
+                Destination::Copy(cli(game, crate::saves::COMMAND, Some(value))),
                 '>',
             );
         }

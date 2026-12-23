@@ -87,6 +87,6 @@ memory patterns, and practice-tool catalogs build on
 [fromsoftware-rs](https://github.com/vswarte/fromsoftware-rs),
 [SoulSplitter](https://github.com/FrankvdStam/SoulSplitter),
 [TarnishedTool](https://github.com/0xveya/TarnishedTool),
-[bawa](https://github.com/0xveya/bawa), and map datasets derived from
+[bawa](https://github.com/sarowish/bawa), and map datasets derived from
 [Smithbox](https://github.com/vawser/Smithbox) and
 [noclip.website](https://noclip.website/).

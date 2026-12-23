@@ -112,6 +112,9 @@ pub enum Request {
     Library(library::Action),
     MapWarp(crate::maps::warp::WarpRequest),
     WatchMap(crate::maps::tracking::WatchRequest),
+    /// Read what a save made now is about. Nothing is answered if the player
+    /// isn't loaded.
+    Facts(tokio::sync::oneshot::Sender<crate::facts::Facts>),
     Event(events::Action),
     Utility(utility::Tool, usize),
     ErFlask(flask::Action),
@@ -153,7 +156,7 @@ impl Request {
             }
             Self::Library(action) => action.acknowledgement(),
             Self::MapWarp(_) => "Map warp requested".into(),
-            Self::WatchMap(_) => String::new(),
+            Self::WatchMap(_) | Self::Facts(_) => String::new(),
             Self::Event(action) => format!("Event log: {action:?}"),
             Self::Utility(tool, _) => format!("Opened {}", tool.label()),
             Self::ErFlask(action) => match action {
@@ -193,6 +196,7 @@ struct Worker {
     sender: Option<mpsc::Sender<Request>>,
     thread: Option<std::thread::JoinHandle<()>>,
     ipc: Option<crate::ipc::Server>,
+    saves: crate::saves::Inbox,
 }
 impl Drop for Worker {
     fn drop(&mut self) {
@@ -214,6 +218,11 @@ impl Client {
             .context("The game worker has stopped")?
             .try_send(request)
             .context("The game worker is busy or has stopped")
+    }
+
+    /// Save commands from hotkeys, for a window that does them from now on.
+    pub fn saves_calls(&self) -> mpsc::UnboundedReceiver<crate::saves::Call> {
+        self.worker.saves.open()
     }
 }
 
@@ -244,7 +253,8 @@ pub fn start(game: Game) -> Result<(Client, watch::Receiver<Snapshot>)> {
         .build()?;
     let (sender, mut commands) = mpsc::channel(32);
     let (updates, receiver) = watch::channel(Snapshot::default());
-    let ipc = crate::ipc::Server::start(sender.clone(), receiver.clone())?;
+    let saves = crate::saves::Inbox::default();
+    let ipc = crate::ipc::Server::start(sender.clone(), receiver.clone(), saves.clone())?;
     let thread = std::thread::Builder::new()
         .name("veyveytool-game".into())
         .spawn(move || {
@@ -300,7 +310,7 @@ pub fn start(game: Game) -> Result<(Client, watch::Receiver<Snapshot>)> {
                                 &request,
                                 Request::External { command, .. } if command.name.starts_with('@')
                             );
-                            let watch = matches!(request, Request::WatchMap(_) | Request::Camera(_) | Request::OpenCamera { .. });
+                            let watch = matches!(request, Request::WatchMap(_) | Request::Facts(_) | Request::Camera(_) | Request::OpenCamera { .. });
                             match state.serialized(request).await {
                                 Ok(_) if agent || watch => {}
                                 Ok(message) => state.snapshot.notify(message, false),
@@ -347,6 +357,7 @@ pub fn start(game: Game) -> Result<(Client, watch::Receiver<Snapshot>)> {
                 sender: Some(sender),
                 thread: Some(thread),
                 ipc: Some(ipc),
+                saves,
             }),
         },
         receiver,
@@ -605,6 +616,12 @@ impl State {
                 self.map_last_poll = None;
                 self.snapshot.map = None;
                 self.poll();
+            }
+            Request::Facts(reply) => {
+                // Whoever asked can do without.
+                if let Ok(facts) = self.facts() {
+                    let _ = reply.send(facts);
+                }
             }
             Request::Event(action) => {
                 ensure!(self.snapshot.connection.is_some(), "Attach to a game first");
@@ -1042,6 +1059,19 @@ impl State {
                 .into(),
             ),
         ];
+    }
+
+    fn facts(&self) -> Result<crate::facts::Facts> {
+        self.ensure_ready()?;
+        ensure!(
+            self.player_loaded(),
+            "Wait for the player to finish loading"
+        );
+        Ok(crate::facts::read(
+            self.game,
+            self.snapshot.player.as_ref(),
+            self.snapshot.target.as_ref(),
+        ))
     }
 
     fn poll_map(&mut self) {

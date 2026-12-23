@@ -30,6 +30,8 @@ serde_json = "1"
 veyveytool-hotkeys = { path = "../hotkeys" }
 veyveytool-map-macros = { path = "../map-macros" }
 veyveytool-ipc = { path = "../ipc" }
+veyveytool-runs = { path = "../runs" }
+veyveytool-saves = { path = "../saves" }
 veyveytool-storage = { path = "../storage" }
 veyveytool-controller = { path = "../controller", features = ["listen"] }
 veyveytool-camera = { path = "../camera" }

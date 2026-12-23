@@ -15,6 +15,9 @@ pub fn shortcut(game: Game, pid: Option<u32>, name: &str, value: Option<String>)
     if !crate::ds1_hotkeys::foreground_game()? {
         return Ok(());
     }
+    if name == crate::saves::COMMAND {
+        return crate::saves::hotkey(Some(game), value.as_deref());
+    }
     ensure!(
         crate::ipc::forward(crate::ipc::Command {
             game: crate::route::game_id(game).into(),
@@ -38,6 +41,11 @@ pub fn list(game: Game) {
         } else {
             " (off only: no new-game signal yet)"
         }
+    );
+    println!(
+        "{:<36} {:<16} Save organizer",
+        crate::saves::COMMAND,
+        crate::saves::ARGUMENT
     );
     let mut entries = commands(game).entries().iter().collect::<Vec<_>>();
     entries.sort_unstable_by_key(|entry| entry.name);
@@ -97,6 +105,38 @@ pub fn run_any(games: &[Game], pid: Option<u32>, name: &str, value: Option<Strin
         }
         return Ok(());
     }
+    if name == crate::saves::COMMAND {
+        // With several games, prefer the foreground game and refuse ambiguous
+        // loads rather than guessing between two running games.
+        attached::refresh_processes();
+        let running: Vec<Game> = attached::game_processes()
+            .iter()
+            .filter(|process| process.exists())
+            .map(|process| process.game_version.game())
+            .collect();
+        let foreground = if running.len() > 1 {
+            crate::saves::foreground_game()
+        } else {
+            None
+        };
+        let game = match crate::saves::resolve_target_game(games, &running, foreground) {
+            crate::saves::TargetGame::Known(game) => Some(game),
+            crate::saves::TargetGame::OpenLibrary => None,
+            crate::saves::TargetGame::Ambiguous => {
+                let text = "Multiple games are running; focus one first";
+                crate::saves::notify(text, true);
+                eprintln!("{text}; nothing to do");
+                return Ok(());
+            }
+            crate::saves::TargetGame::NoneRunning => {
+                let text = "None of the hotkey's games is running";
+                crate::saves::notify(text, true);
+                eprintln!("{text}; nothing to do");
+                return Ok(());
+            }
+        };
+        return crate::saves::hotkey(game, value.as_deref());
+    }
     let games: Vec<Game> = games
         .iter()
         .copied()
@@ -135,6 +175,9 @@ pub fn run(game: Game, pid: Option<u32>, name: &str, value: Option<String>) -> R
         // Only edits settings, so it works without the game, the window or
         // global hotkeys, which is also how to turn a stuck spawn off.
         return crate::startup_spawn::run_cli(game, value.as_deref());
+    }
+    if name == crate::saves::COMMAND {
+        return crate::saves::hotkey(Some(game), value.as_deref());
     }
     ensure!(
         game != Game::DarkSouls1 || crate::ds1_practice::Settings::load()?.global_hotkeys,

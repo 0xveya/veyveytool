@@ -50,6 +50,10 @@ pub enum Step {
         item: String,
         quantity: u32,
     },
+    /// What a save made now is about: boss, weapon, level and dead bosses.
+    Facts {
+        game: Game,
+    },
     /// Automatic progress: boss kills, lit bonfires, unlocked graces.
     Progress {
         game: Game,
@@ -104,11 +108,13 @@ Batch steps, one per line (# starts a comment):
   state <game>
   run <game> <command> [value]      e.g. run ds1 no-death on
                                     run ds1 startup-spawn off  (new-game item spawn)
+                                    run ds1 saves next  (load|next|previous|random|import|read-only)
   warp <game> <target>              destination id, place id or name
   flag <game> <id> [on|off]         read or set an event flag (ds1),
                                     e.g. flag ds1 3 off  (respawn Bell Gargoyles)
   item <game> <name or id> [count]  spawn an item (ds1), e.g. item ds1 \"Homeward Bone\" 5
   progress <game>
+  facts <game>
   bench <game> [ticks]              time control and target reads (default 200 ticks)
   places <game> [--kind K] [--query Q] [--limit N]
   wait <game> attached|loaded [seconds]
@@ -223,6 +229,7 @@ pub fn parse(line: &str) -> Result<Option<Step>> {
             }
         }
         "progress" => Step::Progress { game: game()? },
+        "facts" => Step::Facts { game: game()? },
         "bench" => Step::Bench {
             game: game()?,
             ticks: words.get(2).map_or(Ok(200), |n| n.parse())?,
@@ -420,6 +427,10 @@ impl Session {
                 let entry = crate::startup_spawn::update(*game, change)?.get(*game);
                 json!({ "ran": name, "value": value, "enabled": entry.enabled, "item": entry.item })
             }
+            Step::Run { game, name, value } if name == crate::saves::COMMAND => {
+                let done = crate::saves::run(Some(*game), value.as_deref())?;
+                json!({ "ran": name, "value": value, "done": done })
+            }
             Step::Run { game, name, value } => {
                 self.command(*game, name, value.clone())?;
                 json!({ "ran": name, "value": value })
@@ -473,6 +484,7 @@ impl Session {
                 "@item",
                 Some(format!("{quantity} {item}")),
             )?)?,
+            Step::Facts { game } => serde_json::from_str(&self.command(*game, "@facts", None)?)?,
             Step::Progress { game } => {
                 serde_json::from_str(&self.command(*game, "@progress", None)?)?
             }

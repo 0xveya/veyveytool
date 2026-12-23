@@ -39,6 +39,16 @@ pub fn clock(at_ms: i64) -> String {
         .unwrap_or_default()
 }
 
+/// `YYYY-MM-DD HH:MM` in local time.
+pub fn date(at_ms: i64) -> String {
+    use chrono::{Local, TimeZone};
+    Local
+        .timestamp_millis_opt(at_ms)
+        .single()
+        .map(|t| t.format("%Y-%m-%d %H:%M").to_string())
+        .unwrap_or_default()
+}
+
 impl Events {
     pub fn new(game: Game) -> Option<Self> {
         let (logger, hook): (Box<dyn EventLogger>, &dyn ToggleCommand) = match game {

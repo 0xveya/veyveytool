@@ -1,7 +1,7 @@
 use super::*;
 
 impl State {
-    /// Agent commands: `@state`, `@progress`, `@warp <target>`, `@flag <id> [on|off]`
+    /// Agent commands: `@state`, `@progress`, `@facts`, `@warp <target>`, `@flag <id> [on|off]`
     /// `@item <quantity> <name or id>` and `@overlay <action>` (`@camera` runs in
     /// `serialized`, which owns the camera lock).
     async fn agent(&mut self, command: &crate::ipc::Command) -> Result<String> {
@@ -64,6 +64,7 @@ impl State {
                         .collect::<Vec<_>>()
                 )
             }
+            "@facts" => serde_json::to_value(self.facts()?)?,
             "@warp" => {
                 let query = command.value.as_deref().context("Supply a warp target")?;
                 let target = crate::maps::warp::find(game, query)?;

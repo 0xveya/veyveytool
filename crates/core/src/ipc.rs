@@ -56,6 +56,9 @@ struct Reply {
     output: Option<String>,
     game: Option<String>,
     pid: Option<u32>,
+    /// Nobody took the command, so nothing was done.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    declined: bool,
 }
 
 #[derive(Serialize, Deserialize)]
@@ -105,6 +108,7 @@ impl Server {
     pub fn start(
         sender: tokio::sync::mpsc::Sender<Request>,
         updates: tokio::sync::watch::Receiver<Snapshot>,
+        saves: crate::saves::Inbox,
     ) -> Result<Self> {
         let directory = directory()?;
         fs::create_dir_all(&directory)?;
@@ -149,7 +153,8 @@ impl Server {
             limits(),
             MAX_CONNECTIONS,
             move |mut connection| {
-                if let Err(error) = serve(&mut connection, &token, &sender, &updates, &stop) {
+                if let Err(error) = serve(&mut connection, &token, &sender, &updates, &saves, &stop)
+                {
                     let reply = Reply {
                         error: Some(format!("{error:#}")),
                         ..Reply::default()
@@ -190,6 +195,7 @@ fn serve(
     token: &str,
     sender: &tokio::sync::mpsc::Sender<Request>,
     updates: &tokio::sync::watch::Receiver<Snapshot>,
+    saves: &crate::saves::Inbox,
     stop: &AtomicBool,
 ) -> Result<()> {
     let packet: Packet = toml::from_str(&read_text(stream)?)?;
@@ -210,6 +216,22 @@ fn serve(
         command.name.len() <= 128 && command.value.as_ref().is_none_or(|v| v.len() <= 4096),
         "Command is too long"
     );
+    if command.name == crate::saves::COMMAND {
+        let answer = saves.ask(command.game, command.value);
+        let declined = answer.is_none();
+        let (output, error) = match answer {
+            Some(Ok(output)) => (Some(output), None),
+            Some(Err(error)) => (None, Some(error)),
+            None => (None, None),
+        };
+        let reply = Reply {
+            error,
+            output,
+            declined,
+            ..Reply::default()
+        };
+        return write_text(stream, &toml::to_string(&reply)?);
+    }
     let cancel = Cancellation(Arc::new(AtomicBool::new(false)));
     let (reply, receiver) = mpsc::sync_channel(1);
     sender
@@ -332,6 +354,54 @@ pub fn forward_to_resident(command: Command) -> Result<Forwarded> {
     forward_in(&directory()?, command)
 }
 
+/// Have a window run a save command, best the one attached to its game. `None`
+/// if there's none that can, and nothing was done.
+pub fn forward_saves(command: Command) -> Result<Option<veyveytool_saves::Answer>> {
+    forward_saves_in(&directory()?, &command)
+}
+
+fn forward_saves_in(
+    directory: &std::path::Path,
+    command: &Command,
+) -> Result<Option<veyveytool_saves::Answer>> {
+    let mut windows = Vec::new();
+    for path in fs::read_dir(directory).into_iter().flatten().flatten() {
+        let path = path.path();
+        if !is_descriptor(&path) || owner_gone(&path) {
+            continue;
+        }
+        // One that can't be asked is no reason to do nothing.
+        let Some(endpoint) = fs::read_to_string(&path)
+            .ok()
+            .and_then(|text| toml::from_str::<Endpoint>(&text).ok())
+        else {
+            continue;
+        };
+        if let Ok(probe) = exchange(&endpoint, None, IO_TIMEOUT)
+            && probe.error.is_none()
+        {
+            let attached = probe.pid.is_some() && probe.game.as_deref() == Some(&command.game);
+            windows.push((!attached, endpoint));
+        }
+    }
+    windows.sort_by_key(|(other, _)| *other);
+    for (_, endpoint) in windows {
+        let reply = exchange(
+            &endpoint,
+            Some(command.clone()),
+            COMMAND_TIMEOUT + IO_TIMEOUT,
+        )
+        .context("The veyveytool window didn't answer; look at the save before trying again")?;
+        if !reply.declined {
+            return Ok(Some(match reply.error {
+                Some(error) => Err(error),
+                None => Ok(reply.output.unwrap_or_default()),
+            }));
+        }
+    }
+    Ok(None)
+}
+
 fn forward_in(directory: &std::path::Path, command: Command) -> Result<Forwarded> {
     let entries = match fs::read_dir(directory) {
         Ok(entries) => entries,
@@ -442,7 +512,7 @@ mod tests {
     fn resident_transport_rejects_bad_credentials_and_cleans_up() {
         let (sender, mut commands) = tokio::sync::mpsc::channel(1);
         let (_updates, snapshots) = tokio::sync::watch::channel(Snapshot::default());
-        let server = Server::start(sender, snapshots).unwrap();
+        let server = Server::start(sender, snapshots, Default::default()).unwrap();
         let path = server.path.clone();
         let endpoint: Endpoint = toml::from_str(&fs::read_to_string(&path).unwrap()).unwrap();
         #[cfg(unix)]
@@ -544,6 +614,38 @@ mod tests {
             name: "no-death".into(),
             value: Some("on".into()),
         }
+    }
+
+    #[test]
+    fn save_commands_go_to_a_window_or_back() {
+        let saves = || Command {
+            game: String::new(),
+            name: crate::saves::COMMAND.into(),
+            ..command()
+        };
+        let probe = || Some(Reply::default());
+        let dir = tempfile::tempdir().unwrap();
+        assert_eq!(forward_saves_in(dir.path(), &saves()).unwrap(), None);
+        let declined = Reply {
+            declined: true,
+            ..Default::default()
+        };
+        let failed = Reply {
+            error: Some("no save is active".into()),
+            ..Default::default()
+        };
+        let (_server, commands) = fake_resident(
+            dir.path(),
+            vec![probe(), Some(declined), probe(), Some(failed), None],
+        );
+        assert_eq!(forward_saves_in(dir.path(), &saves()).unwrap(), None);
+        assert_eq!(
+            forward_saves_in(dir.path(), &saves()).unwrap(),
+            Some(Err("no save is active".into()))
+        );
+        // A window that can't even say what it's attached to is passed over.
+        assert_eq!(forward_saves_in(dir.path(), &saves()).unwrap(), None);
+        assert_eq!(commands.load(std::sync::atomic::Ordering::SeqCst), 2);
     }
 
     #[test]

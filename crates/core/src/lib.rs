@@ -24,12 +24,14 @@ pub mod maps;
 pub mod overlay;
 pub mod presets;
 pub mod route;
+pub mod saves;
 pub mod target;
 pub use veyveytool_games as game;
 /// Toolkit-independent layouts and share codes, re-exported for compatibility.
 pub use veyveytool_workspaces::{layout, scope, share};
 pub mod appearance;
 pub mod events;
+pub mod facts;
 pub mod keybind;
 pub mod search;
 pub mod service;

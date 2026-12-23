@@ -224,6 +224,11 @@ pub enum WeaponSlot {
     LeftHand2 = 0x330,
 }
 
+/// The id of the weapon in a slot, bare hands included.
+pub fn equipped(slot: WeaponSlot) -> SysResult<u32> {
+    game_data().add_offset(slot as u64).read()
+}
+
 /// Sets the selected equipped inventory entry's durability to zero.
 pub fn break_weapon(slot: WeaponSlot) -> anyhow::Result<()> {
     let data = game_data()?;

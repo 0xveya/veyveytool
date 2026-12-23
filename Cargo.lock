@@ -8462,6 +8462,8 @@ dependencies = [
  "veyveytool-ipc",
  "veyveytool-map-macros",
  "veyveytool-overlay-host",
+ "veyveytool-runs",
+ "veyveytool-saves",
  "veyveytool-storage",
  "veyveytool-workspaces",
  "windows-sys 0.61.2",

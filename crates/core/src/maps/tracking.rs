@@ -109,7 +109,7 @@ pub struct LiveSnapshot {
     pub observations: Vec<Observation>,
 }
 
-fn read(game: GameEdition, binding: &StatusBinding) -> Result<ProgressState> {
+pub(crate) fn read(game: GameEdition, binding: &StatusBinding) -> Result<ProgressState> {
     match binding {
         StatusBinding::EventFlag {
             flag_id,

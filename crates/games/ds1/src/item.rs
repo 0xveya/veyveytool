@@ -80,6 +80,43 @@ pub enum Infusion {
     Chaos = 900,
 }
 
+impl Infusion {
+    const ALL: [Self; 10] = [
+        Self::Normal,
+        Self::Crystal,
+        Self::Lightning,
+        Self::Raw,
+        Self::Magic,
+        Self::Enchanted,
+        Self::Divine,
+        Self::Occult,
+        Self::Fire,
+        Self::Chaos,
+    ];
+}
+
+/// The name of an equipped weapon with its infusion and upgrade, like
+/// `Chaos Uchigatana +5`. `None` for bare hands and ids that aren't weapons.
+pub fn weapon_name(id: u32) -> Option<String> {
+    use crate::resources::{ITEMS, ItemGroup, UpgradeType};
+    let base = id - id % 1000;
+    let item = (ITEMS.iter()).find(|item| item.id == base && item.group == ItemGroup::Weapons)?;
+    let (infusion, upgrade) = match item.upgrade_type {
+        UpgradeType::PyromancyFlame | UpgradeType::PyromancyAscended => {
+            (Infusion::Normal, id % 1000 / 100)
+        }
+        _ => (Infusion::ALL[(id % 1000 / 100) as usize], id % 100),
+    };
+    let mut name = item.name.to_owned();
+    if infusion != Infusion::Normal {
+        name = format!("{infusion:?} {name}");
+    }
+    if upgrade > 0 {
+        name += &format!(" +{upgrade}");
+    }
+    Some(name)
+}
+
 impl crate::resources::Item {
     /// Builds a validated request using the catalog's stack and upgrade limits.
     pub fn spawn_request(
@@ -137,5 +174,39 @@ impl crate::resources::Item {
             id: self.id + upgrade_id + infusion as u32,
             quantity,
         })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::weapon_name;
+    use crate::resources::{ITEMS, ItemGroup};
+
+    #[test]
+    fn equipped_weapons_have_their_infusion_and_upgrade() {
+        let id = |name: &str| {
+            let item = ITEMS.iter().find(|item| item.name == name).unwrap();
+            assert_eq!(item.group, ItemGroup::Weapons);
+            item.id
+        };
+        for (id, name) in [
+            (id("Uchigatana"), "Uchigatana"),
+            (id("Uchigatana") + 15, "Uchigatana +15"),
+            (id("Uchigatana") + 905, "Chaos Uchigatana +5"),
+            (id("Pyromancy Flame") + 1500 - 600, "Pyromancy Flame +9"),
+        ] {
+            assert_eq!(weapon_name(id).as_deref(), Some(name));
+        }
+        // Bare hands, an empty slot, and an item that isn't a weapon.
+        for id in [900_000, u32::MAX, 0] {
+            assert_eq!(weapon_name(id), None);
+        }
+    }
+
+    #[test]
+    fn every_weapon_is_found_by_its_id() {
+        for item in ITEMS.iter().filter(|item| item.group == ItemGroup::Weapons) {
+            assert_eq!(weapon_name(item.id).as_deref(), Some(item.name));
+        }
     }
 }

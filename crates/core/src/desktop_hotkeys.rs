@@ -48,6 +48,18 @@ impl Hotkey {
         }
     }
 
+    /// What it does, in a few words.
+    pub fn label(&self) -> String {
+        let value = self.value.as_deref().map(str::trim);
+        (self.command == crate::saves::COMMAND)
+            .then(|| crate::saves::hotkeys().find(|(name, _)| Some(*name) == value))
+            .flatten()
+            .map_or_else(
+                || display_name(&self.command),
+                |(_, label)| label.to_owned(),
+            )
+    }
+
     fn binding(&self, program: &Path) -> Binding {
         let mut args = vec![
             "command".into(),
@@ -59,7 +71,11 @@ impl Hotkey {
         args.extend(self.value.clone());
         Binding {
             combo: self.combo.clone(),
-            label: format!("veyveytool: {}", self.command),
+            label: if self.command == crate::saves::COMMAND {
+                format!("veyveytool: {}", self.label())
+            } else {
+                format!("veyveytool: {}", self.command)
+            },
             program: program.into(),
             args,
         }
@@ -93,9 +109,10 @@ pub fn games_with(name: &str) -> Vec<String> {
     crate::custom::GAMES
         .into_iter()
         .filter(|game| {
-            veyveytool_games::commands(*game)
-                .get_command(name)
-                .is_some()
+            name == crate::saves::COMMAND
+                || veyveytool_games::commands(*game)
+                    .get_command(name)
+                    .is_some()
         })
         .map(|game| game_id(game).to_owned())
         .collect()
@@ -104,6 +121,9 @@ pub fn games_with(name: &str) -> Vec<String> {
 /// Readable name for a bindable command ("animation-speed" -> "Animation Speed"),
 /// taken from the first game that has it; falls back to the raw name.
 pub fn display_name(name: &str) -> String {
+    if name == crate::saves::COMMAND {
+        return "Saves".into();
+    }
     crate::custom::GAMES
         .into_iter()
         .find_map(|game| {
@@ -129,6 +149,13 @@ pub fn commands(game: Game) -> Vec<(String, Option<String>, String)> {
                 entry.command.to_string(),
             )
         })
+        .chain(crate::saves::hotkeys().map(|(value, description)| {
+            (
+                crate::saves::COMMAND.to_owned(),
+                Some(value.to_owned()),
+                description.to_owned(),
+            )
+        }))
         .collect();
     list.sort();
     list
