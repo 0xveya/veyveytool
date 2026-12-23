@@ -9,10 +9,6 @@ pub enum ParseError {
         pid: Pid,
         error_kind: Option<std::io::ErrorKind>,
     },
-    ExeNotFound {
-        pid: Pid,
-        error_kind: Option<std::io::ErrorKind>,
-    },
     ParsePe {
         error: ParsePeError,
     },
@@ -37,16 +33,6 @@ impl Display for ParseError {
                     write!(f, "Could not read /proc/{pid}/maps: {error_kind}")
                 } else {
                     write!(f, ".exe not found in /proc/{pid}/maps")
-                }
-            }
-            Self::ExeNotFound { pid, error_kind } => {
-                if let Some(error_kind) = error_kind {
-                    write!(f, "Could not read /proc/{pid}/environ: {error_kind}")
-                } else {
-                    write!(
-                        f,
-                        "Environment variable PWD not found in /proc/{pid}/environ"
-                    )
                 }
             }
             Self::ParsePe { error } => write!(f, "{error}"),

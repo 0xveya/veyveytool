@@ -57,6 +57,7 @@ impl Drop for OwnedHandle {
 // SAFETY: a process handle is a kernel object id, usable from any thread.
 #[cfg(windows)]
 unsafe impl Send for OwnedHandle {}
+// SAFETY: as for `Send`; nothing is mutated through a shared reference.
 #[cfg(windows)]
 unsafe impl Sync for OwnedHandle {}
 
@@ -108,9 +109,9 @@ impl GameProcess {
 
     #[cfg(windows)]
     pub fn kill(&self) {
-        unsafe {
-            let _ = windows::Win32::System::Threading::TerminateProcess(self.handle.raw(), 1);
-        }
+        use windows::Win32::System::Threading::TerminateProcess;
+        // SAFETY: `self.handle` keeps the handle open for the call.
+        let _ = unsafe { TerminateProcess(self.handle.raw(), 1) };
     }
 
     #[cfg(unix)]
@@ -138,11 +139,10 @@ impl GameProcess {
             return false;
         }
 
-        unsafe {
-            let mut exit_code: u32 = 0;
-            let _ = GetExitCodeProcess(handle, &mut exit_code);
-            exit_code == STILL_ACTIVE.0 as u32
-        }
+        let mut exit_code: u32 = 0;
+        // SAFETY: `self.handle` keeps the handle open; `exit_code` is a live local.
+        let _ = unsafe { GetExitCodeProcess(handle, &mut exit_code) };
+        exit_code == STILL_ACTIVE.0 as u32
     }
 
     #[cfg(unix)]
@@ -156,6 +156,7 @@ impl GameProcess {
             let system_uptime_str = fs::read_to_string("/proc/uptime").ok()?;
             let system_uptime: f64 = system_uptime_str.split_whitespace().next()?.parse().ok()?;
 
+            // SAFETY: `sysconf` takes no pointers.
             let system_tick_rate = unsafe { libc::sysconf(libc::_SC_CLK_TCK) } as f64;
 
             Some(system_uptime - start_ticks / system_tick_rate)
@@ -165,30 +166,31 @@ impl GameProcess {
 
     #[cfg(windows)]
     pub fn uptime(&self) -> f64 {
-        unsafe {
-            use windows::Win32::{
-                Foundation::FILETIME,
-                System::{SystemInformation::GetSystemTimeAsFileTime, Threading::GetProcessTimes},
-            };
+        use windows::Win32::{
+            Foundation::FILETIME,
+            System::{SystemInformation::GetSystemTimeAsFileTime, Threading::GetProcessTimes},
+        };
 
-            let mut creation = FILETIME::default();
-            let mut exit = FILETIME::default();
-            let mut kernel = FILETIME::default();
-            let mut user = FILETIME::default();
-
-            let _ = GetProcessTimes(
+        let ticks =
+            |time: FILETIME| ((time.dwHighDateTime as u64) << 32) | time.dwLowDateTime as u64;
+        let mut creation = FILETIME::default();
+        let (mut exit, mut kernel, mut user) = Default::default();
+        // SAFETY: `self.handle` keeps the handle open and the out pointers are
+        // live locals.
+        let times = unsafe {
+            GetProcessTimes(
                 self.handle.raw(),
                 &mut creation,
                 &mut exit,
                 &mut kernel,
                 &mut user,
-            );
-            let now = GetSystemTimeAsFileTime();
-
-            let creation = ((creation.dwHighDateTime as u64) << 32) | creation.dwLowDateTime as u64;
-            let now = ((now.dwHighDateTime as u64) << 32) | now.dwLowDateTime as u64;
-
-            (now - creation) as f64 / 10_000_000.0
+            )
+        };
+        if times.is_err() {
+            return 0.0;
         }
+        // SAFETY: takes no pointers.
+        let now = unsafe { GetSystemTimeAsFileTime() };
+        ticks(now).saturating_sub(ticks(creation)) as f64 / 10_000_000.0
     }
 }

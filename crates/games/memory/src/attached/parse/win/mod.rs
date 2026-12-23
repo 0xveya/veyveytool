@@ -31,12 +31,12 @@ use {
     },
 };
 
-pub(crate) fn parse_process(game: Game, pid: Pid, comm: String) -> GameProcess {
-    let mut parse_errors: Vec<ParseError> = Vec::new();
-
+pub(crate) fn parse_process(game: Game, pid: Pid, comm: String) -> Option<GameProcess> {
     if game == Game::Bloodborne {
         return parse_bloodborne(pid, comm);
     }
+
+    let mut parse_errors: Vec<ParseError> = Vec::new();
 
     let handle = get_handle(pid).unwrap_or_else(|err| {
         parse_errors.push(err);
@@ -56,7 +56,7 @@ pub(crate) fn parse_process(game: Game, pid: Pid, comm: String) -> GameProcess {
     let (address_size, game_version, parse_state, image_size) =
         parse_pe_for_version_and_address_size(game, &exe_path, parse_errors);
 
-    GameProcess {
+    Some(GameProcess {
         pid,
         game_version,
         comm,
@@ -66,37 +66,20 @@ pub(crate) fn parse_process(game: Game, pid: Pid, comm: String) -> GameProcess {
         image_size,
         parse_state,
         handle,
-    }
+    })
 }
 
-fn parse_bloodborne(pid: Pid, comm: String) -> GameProcess {
-    let mut parse_errors: Vec<ParseError> = Vec::new();
-
-    let handle = get_handle(pid).unwrap_or_else(|err| {
-        parse_errors.push(err);
-        Default::default()
-    });
-
-    if comm == "shadps4" || comm == "shadPS4.exe" || comm == "shadPS4:Main" {}
-
-    let mut module_base = 0;
-
-    // while module_base == 0 && start.elapsed() < timeout {
-    //     std::thread::sleep(Duration::from_millis(10));
-    // }
-
-    if let Some(base) = scan_eboot_base(handle.raw()) {
-        module_base = base
-    } else {
-    }
-
-    let parse_state = if parse_errors.is_empty() {
-        ParseState::Valid
-    } else {
-        ParseState::Invalid(parse_errors)
+/// `None` until the emulator has loaded the game's eboot.
+fn parse_bloodborne(pid: Pid, comm: String) -> Option<GameProcess> {
+    let (handle, module_base, parse_state) = match get_handle(pid) {
+        Ok(handle) => {
+            let base = scan_eboot_base(handle.raw())?;
+            (handle, base, ParseState::Valid)
+        }
+        Err(err) => (Default::default(), 0, ParseState::Invalid(vec![err])),
     };
 
-    GameProcess {
+    Some(GameProcess {
         pid,
         game_version: GameVersion::Bloodborne(BloodborneVersion::Version1_09),
         comm,
@@ -106,7 +89,7 @@ fn parse_bloodborne(pid: Pid, comm: String) -> GameProcess {
         image_size: 0,
         parse_state,
         handle,
-    }
+    })
 }
 
 fn get_handle(pid: Pid) -> Result<ProcessHandle, ParseError> {
@@ -116,17 +99,18 @@ fn get_handle(pid: Pid) -> Result<ProcessHandle, ParseError> {
         | PROCESS_QUERY_INFORMATION
         | PROCESS_TERMINATE;
 
-    unsafe {
-        OpenProcess(flags, false, pid.as_u32())
-            .map(ProcessHandle::new)
-            .map_err(|err| ParseError::OpenProcess { err })
-    }
+    // SAFETY: no pointers are passed; a stale PID only makes the call fail.
+    unsafe { OpenProcess(flags, false, pid.as_u32()) }
+        .map(ProcessHandle::new)
+        .map_err(|err| ParseError::OpenProcess { err })
 }
 
 fn get_module_base(handle: HANDLE) -> Result<u64, ParseError> {
     let mut module_base = HMODULE::default();
     let mut needed = 0u32;
 
+    // SAFETY: both out pointers are live locals, and the size passed is that of
+    // the one `HMODULE` there is room for.
     unsafe {
         K32EnumProcessModulesEx(
             handle,
@@ -146,6 +130,7 @@ fn get_exe_path(handle: HANDLE) -> Result<PathBuf, ParseError> {
     let mut path_buf = [0u16; 260];
     let mut size = path_buf.len() as u32;
 
+    // SAFETY: `size` holds the length of `path_buf`, which the call never exceeds.
     unsafe {
         QueryFullProcessImageNameW(
             handle,
@@ -161,15 +146,14 @@ fn get_exe_path(handle: HANDLE) -> Result<PathBuf, ParseError> {
     )))
 }
 
-// fn get_window_title(handle: HANDLE) -> Result<String, ParseError> {
-// }
-
 fn scan_eboot_base(handle: HANDLE) -> Option<u64> {
     let mut address = 0usize;
 
     loop {
         let mut info = MEMORY_BASIC_INFORMATION::default();
 
+        // SAFETY: `info` is a live local of the size passed; `address` is only
+        // looked up in the other process.
         let result = unsafe {
             VirtualQueryEx(
                 handle,
@@ -189,10 +173,11 @@ fn scan_eboot_base(handle: HANDLE) -> Option<u64> {
         let writable_executable =
             info.Protect == PAGE_EXECUTE_READWRITE || info.Protect == PAGE_EXECUTE_WRITECOPY;
 
-        if info.State == MEM_COMMIT && writable_executable {
-            if match_eboot_signature(handle, base as u64) {
-                return Some(base as u64);
-            }
+        if info.State == MEM_COMMIT
+            && writable_executable
+            && match_eboot_signature(handle, base as u64)
+        {
+            return Some(base as u64);
         }
 
         let Some(next) = base.checked_add(size) else {
@@ -212,7 +197,9 @@ fn match_eboot_signature(handle: HANDLE, base: u64) -> bool {
     const LEN: usize = EBOOT_SIGNATURE.len();
     let mut buffer = [0x0; LEN];
 
-    let _ = unsafe {
+    // SAFETY: `buffer` is writable for `LEN` bytes; `base` is only read by the
+    // kernel in the other process.
+    let read = unsafe {
         ReadProcessMemory(
             handle,
             base as *const _,
@@ -222,5 +209,5 @@ fn match_eboot_signature(handle: HANDLE, base: u64) -> bool {
         )
     };
 
-    buffer == EBOOT_SIGNATURE
+    read.is_ok() && buffer == EBOOT_SIGNATURE
 }

@@ -67,10 +67,12 @@ pub(crate) unsafe fn read_pages(addrs: &[u64], bufs: &[*mut u8]) -> usize {
         return 0;
     }
     #[cfg(any(test, feature = "testing"))]
+    // SAFETY: the caller upholds the same contract.
     if let Some(filled) = unsafe { crate::testing::read_pages(addrs, bufs) } {
         count_read();
         return filled;
     }
+    // SAFETY: the caller upholds the same contract.
     unsafe { os::read_pages(addrs, bufs) }
 }
 

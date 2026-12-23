@@ -10,6 +10,8 @@ since your build.
 - 3D map: place pins sit exactly on their place, also when selected.
 - 3D map: jumping to a place or the player in another map resets the height
   cuts, which could hide the whole new map.
+- Bloodborne shows up as a game only once it has loaded in the emulator, so
+  attaching early no longer fails.
 
 ## 0.5.1 — 2026-12-23
 

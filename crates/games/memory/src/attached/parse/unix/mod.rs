@@ -12,13 +12,12 @@ use {
     nix::sys::uio::{RemoteIoVec, process_vm_readv},
     std::{
         fs,
-        io::{BufRead, BufReader, IoSliceMut, Read},
+        io::{BufRead, BufReader, IoSliceMut},
         path::PathBuf,
-        time::{Duration, Instant},
     },
 };
 
-pub(crate) fn parse_process(game: Game, pid: Pid, comm: String) -> GameProcess {
+pub(crate) fn parse_process(game: Game, pid: Pid, comm: String) -> Option<GameProcess> {
     if game == Game::Bloodborne {
         return parse_bloodborne(pid, comm);
     }
@@ -36,7 +35,7 @@ pub(crate) fn parse_process(game: Game, pid: Pid, comm: String) -> GameProcess {
     let (address_size, game_version, parse_state, image_size) =
         parse_pe_for_version_and_address_size(game, &exe_path, parse_errors);
 
-    GameProcess {
+    Some(GameProcess {
         pid,
         game_version,
         comm,
@@ -45,44 +44,18 @@ pub(crate) fn parse_process(game: Game, pid: Pid, comm: String) -> GameProcess {
         address_size,
         image_size,
         parse_state,
-    }
+    })
 }
 
-fn parse_bloodborne(pid: Pid, comm: String) -> GameProcess {
-    let mut parse_errors: Vec<ParseError> = Vec::new();
-
-    if comm == "shadps4" || comm == "shadPS4.exe" || comm == "shadPS4:Main" {
-        match fs::read_to_string(format!("/proc/{pid}/cmdline")) {
-            Ok(s) => {
-                if !BLOODBORNE_CUSA_IDS.iter().any(|id| s.contains(id)) {
-                    parse_errors.push(ParseError::ParseCusa { error_kind: None });
-                }
-            }
-            Err(err) => parse_errors.push(ParseError::ParseCusa {
-                error_kind: Some(err.kind()),
-            }),
-        };
-    }
-
-    let start = Instant::now();
-    let timeout = Duration::from_secs(10);
-
-    let mut module_base = 0;
-
-    while module_base == 0 && start.elapsed() < timeout {
-        if let Some(base) = scan_eboot_base(pid) {
-            module_base = base
-        }
-        std::thread::sleep(Duration::from_millis(10));
-    }
-
-    let parse_state = if parse_errors.is_empty() {
-        ParseState::Valid
-    } else {
-        ParseState::Invalid(parse_errors)
+/// `None` until the emulator has loaded the game's eboot.
+fn parse_bloodborne(pid: Pid, comm: String) -> Option<GameProcess> {
+    let is_emulator = matches!(comm.as_str(), "shadps4" | "shadPS4.exe" | "shadPS4:Main");
+    let (module_base, parse_state) = match if is_emulator { check_cusa(pid) } else { Ok(()) } {
+        Ok(()) => (scan_eboot_base(pid)?, ParseState::Valid),
+        Err(err) => (0, ParseState::Invalid(vec![err])),
     };
 
-    GameProcess {
+    Some(GameProcess {
         pid,
         game_version: GameVersion::Bloodborne(BloodborneVersion::Version1_09),
         comm,
@@ -91,6 +64,20 @@ fn parse_bloodborne(pid: Pid, comm: String) -> GameProcess {
         address_size: AddressSize::Bits64,
         image_size: 0,
         parse_state,
+    })
+}
+
+/// Checks that the emulator was started with Bloodborne.
+fn check_cusa(pid: Pid) -> Result<(), ParseError> {
+    let cmdline = fs::read_to_string(format!("/proc/{pid}/cmdline")).map_err(|err| {
+        ParseError::ParseCusa {
+            error_kind: Some(err.kind()),
+        }
+    })?;
+    if BLOODBORNE_CUSA_IDS.iter().any(|id| cmdline.contains(id)) {
+        Ok(())
+    } else {
+        Err(ParseError::ParseCusa { error_kind: None })
     }
 }
 
@@ -144,49 +131,9 @@ fn match_eboot_signature(pid: Pid, base: u64) -> bool {
         len: LEN,
     };
 
-    let _ = process_vm_readv(pid.as_nix(), &mut [local_iov], &[remote_iov]);
+    let read = process_vm_readv(pid.as_nix(), &mut [local_iov], &[remote_iov]);
 
-    buffer == EBOOT_SIGNATURE
-}
-
-fn _parse_environ_for_path(pid: Pid, game: Game) -> Result<PathBuf, ParseError> {
-    let path = format!("/proc/{pid}/environ");
-    let target_field = "PWD";
-    let mut file = fs::File::open(path).map_err(|err| ParseError::ExeNotFound {
-        pid,
-        error_kind: Some(err.kind()),
-    })?;
-
-    let mut buffer = Vec::new();
-    file.read_to_end(&mut buffer)
-        .map_err(|err| ParseError::ExeNotFound {
-            pid,
-            error_kind: Some(err.kind()),
-        })?;
-
-    for env_var_bytes in buffer.split(|&b| b == 0) {
-        if env_var_bytes.is_empty() {
-            continue;
-        }
-
-        let env_var_str = String::from_utf8_lossy(env_var_bytes);
-
-        if let Some((field, value)) = env_var_str.split_once('=')
-            && field == target_field
-        {
-            for name in valid_exe_names(game) {
-                let exe_path = PathBuf::from(value).join(name);
-                if exe_path.exists() {
-                    return Ok(exe_path);
-                }
-            }
-        }
-    }
-
-    Err(ParseError::ExeNotFound {
-        pid,
-        error_kind: None,
-    })
+    read == Ok(LEN) && buffer == EBOOT_SIGNATURE
 }
 
 fn scan_maps_for_path(pid: Pid, game: Game) -> Result<(PathBuf, u64), ParseError> {

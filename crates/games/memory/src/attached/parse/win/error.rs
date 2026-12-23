@@ -8,10 +8,6 @@ pub enum ParseError {
     ParsePe { error: ParsePeError },
     MatchExecutableSize { size: u64 },
     MatchProductVersion { product_version: (u16, u16, u16) },
-    // WindowTitle {
-    //     err: windows::core::Error,
-    // },
-    // MatchCusa,
 }
 
 impl std::error::Error for ParseError {}

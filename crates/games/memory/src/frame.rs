@@ -225,8 +225,8 @@ impl<'a> Frame<'a> {
         for (buf, page) in ptrs.iter_mut().zip(self.pages.iter_mut()) {
             *buf = page.as_mut_ptr().cast::<u8>();
         }
-        // SAFETY: each pointer is a distinct, live `PAGE`-byte arena buffer.
         let started = now();
+        // SAFETY: each pointer is a distinct, live `PAGE`-byte arena buffer.
         let filled = unsafe { sys::read_pages(&addrs[..len], &ptrs[..len]) };
         self.tags.0[..filled].copy_from_slice(&tags.0[..filled]);
         self.len = filled;

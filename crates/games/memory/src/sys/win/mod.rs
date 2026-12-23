@@ -29,6 +29,8 @@ pub(super) fn read_remote(address: u64, buf: &mut [u8]) -> SysResult {
 unsafe fn read_raw(address: u64, buf: *mut u8, size: usize) -> SysResult {
     let mut nread = 0;
     let handle = attached::handle()?;
+    // SAFETY: the caller guarantees `size` writable bytes at `buf`; `address` is
+    // only read by the kernel in the other process.
     let result = unsafe {
         ReadProcessMemory(
             handle.raw(),
@@ -83,61 +85,64 @@ pub(super) fn write_remote(
     address: u64,
     data: &[u8],
 ) -> SysResult {
-    let handle = &process.handle;
-    unsafe {
-        let size = data.len();
-        let mut nwritten = 0;
-
-        let result = WriteProcessMemory(
-            handle.raw(),
+    let size = data.len();
+    let mut nwritten = 0;
+    // SAFETY: `data` is readable for `size` bytes; `address` is only written by
+    // the kernel in the other process.
+    let result = unsafe {
+        WriteProcessMemory(
+            process.handle.raw(),
             address as *mut _,
-            data.as_ptr() as *const _,
+            data.as_ptr().cast(),
             size,
             Some(&mut nwritten),
-        );
+        )
+    };
 
-        if result.is_err() {
-            return Err(SysError::io(
-                AccessType::Write(WriteType::Bytes(size)),
-                address,
-                std::io::Error::last_os_error(),
-            ));
-        }
-
-        if nwritten != size {
-            return Err(SysError::partial_access(
-                AccessType::Write(WriteType::Bytes(size)),
-                nwritten,
-                address,
-            ));
-        }
+    if result.is_err() {
+        return Err(SysError::io(
+            AccessType::Write(WriteType::Bytes(size)),
+            address,
+            std::io::Error::last_os_error(),
+        ));
+    }
+    if nwritten != size {
+        return Err(SysError::partial_access(
+            AccessType::Write(WriteType::Bytes(size)),
+            nwritten,
+            address,
+        ));
     }
     Ok(())
 }
 
 pub fn spawn_thread_join(thread_start_address: impl Address, thread_code: Vec<u8>) -> SysResult {
-    unsafe {
-        write_bytes(thread_start_address, &thread_code)?;
-        let start: LPTHREAD_START_ROUTINE =
-            Some(std::mem::transmute(thread_start_address.u64_address()));
-        let process = attached::handle()?;
-        let thread_handle = CreateRemoteThread(process.raw(), None, 0, start, None, 0, None)
-            .map_err(|err| SysError::RemoteThreadCreate {
-                os_error: err.code().0,
-            })?;
+    const TIMEOUT: Duration = Duration::from_secs(2);
 
-        let timeout = 2000;
-        let wait_result = WaitForSingleObject(thread_handle, timeout);
+    write_bytes(thread_start_address, &thread_code)?;
+    // SAFETY: `LPTHREAD_START_ROUTINE` is a nullable function pointer, the same
+    // size as the address. This process never calls it.
+    let start = unsafe {
+        std::mem::transmute::<u64, LPTHREAD_START_ROUTINE>(thread_start_address.u64_address())
+    };
+    let process = attached::handle()?;
+    // SAFETY: the thread runs in the other process, on the code written above.
+    let thread = unsafe { CreateRemoteThread(process.raw(), None, 0, start, None, 0, None) }
+        .map_err(|err| SysError::RemoteThreadCreate {
+            os_error: err.code().0,
+        })?;
+    // SAFETY: `thread` was just opened by us and is closed only here.
+    let finished = unsafe {
+        let finished = WaitForSingleObject(thread, TIMEOUT.as_millis() as u32);
+        let _ = CloseHandle(thread);
+        finished
+    };
+    // The remote thread changed memory behind our back.
+    crate::frame::invalidate();
 
-        let _ = CloseHandle(thread_handle);
-        // The remote thread changed memory behind our back.
-        crate::frame::invalidate();
-
-        match wait_result {
-            WAIT_OBJECT_0 => Ok(()),
-            _ => Err(SysError::RemoteThreadReturn {
-                timeout: Duration::from_millis(timeout as u64),
-            }),
-        }
+    if finished == WAIT_OBJECT_0 {
+        Ok(())
+    } else {
+        Err(SysError::RemoteThreadReturn { timeout: TIMEOUT })
     }
 }

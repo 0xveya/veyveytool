@@ -13,12 +13,12 @@ static GAME_PROCESSES: Mutex<Vec<GameProcess>> = Mutex::new(Vec::new());
 
 pub fn refresh_processes() {
     let known: Vec<u32> = game_processes().iter().map(|p| p.pid.as_u32()).collect();
-    // Parse outside the lock: Bloodborne waits up to 10 s for its module.
+    // Parse outside the lock: reading a PE or an emulator's memory is slow.
     let found: Vec<GameProcess> = system_processes()
         .filter(|(pid, _)| !known.contains(pid))
         .filter_map(|(pid, name)| {
             let (_, game) = VALID_COMMS.iter().find(|(comm, _)| name == *comm)?;
-            Some(parse_process(*game, Pid::new(pid), name))
+            parse_process(*game, Pid::new(pid), name)
         })
         .collect();
 
@@ -61,43 +61,35 @@ fn system_processes() -> impl Iterator<Item = (u32, String)> {
 
 #[cfg(windows)]
 fn system_processes() -> impl Iterator<Item = (u32, String)> {
+    use windows::Win32::{
+        Foundation::CloseHandle,
+        System::Diagnostics::ToolHelp::{
+            CreateToolhelp32Snapshot, PROCESSENTRY32W, Process32FirstW, Process32NextW,
+            TH32CS_SNAPPROCESS,
+        },
+    };
+
     let mut out = Vec::new();
+    // SAFETY: no pointers are passed.
+    let Ok(snapshot) = (unsafe { CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0) }) else {
+        return out.into_iter();
+    };
 
-    unsafe {
-        use windows::Win32::{
-            Foundation::CloseHandle,
-            System::Diagnostics::ToolHelp::{
-                CreateToolhelp32Snapshot, PROCESSENTRY32W, Process32FirstW, Process32NextW,
-                TH32CS_SNAPPROCESS,
-            },
-        };
-
-        let handle = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0)
-            .expect("failed to create process snapshot");
-
-        let mut entry = PROCESSENTRY32W::default();
-        entry.dwSize = std::mem::size_of::<PROCESSENTRY32W>() as u32;
-
-        if Process32FirstW(handle, &mut entry).is_ok() {
-            loop {
-                let len = entry
-                    .szExeFile
-                    .iter()
-                    .position(|&c| c == 0)
-                    .unwrap_or(entry.szExeFile.len());
-
-                let name = String::from_utf16_lossy(&entry.szExeFile[..len]);
-
-                out.push((entry.th32ProcessID, name));
-
-                if Process32NextW(handle, &mut entry).is_err() {
-                    break;
-                }
-            }
-        }
-
-        let _ = CloseHandle(handle);
+    let mut entry = PROCESSENTRY32W {
+        dwSize: std::mem::size_of::<PROCESSENTRY32W>() as u32,
+        ..Default::default()
+    };
+    // SAFETY: `snapshot` is open and `entry` is a live struct with its size set.
+    let mut more = unsafe { Process32FirstW(snapshot, &mut entry) }.is_ok();
+    while more {
+        let name = &entry.szExeFile;
+        let len = name.iter().position(|&c| c == 0).unwrap_or(name.len());
+        out.push((entry.th32ProcessID, String::from_utf16_lossy(&name[..len])));
+        // SAFETY: as above.
+        more = unsafe { Process32NextW(snapshot, &mut entry) }.is_ok();
     }
 
+    // SAFETY: we opened the snapshot and this is its only close.
+    let _ = unsafe { CloseHandle(snapshot) };
     out.into_iter()
 }
