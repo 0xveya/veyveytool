@@ -6,7 +6,11 @@ use std::{
     fs,
     io::Write,
     path::{Path, PathBuf},
-    process::{Command, Stdio},
+    process::Command,
+};
+#[cfg(not(windows))]
+use std::{
+    process::Stdio,
     time::{Duration, Instant},
 };
 
@@ -245,6 +249,7 @@ fn float_windows(enabled: bool) -> Result<()> {
     Ok(())
 }
 
+#[cfg(not(windows))]
 #[derive(serde::Deserialize)]
 struct FocusedWindow {
     app_id: Option<String>,
@@ -252,38 +257,49 @@ struct FocusedWindow {
 }
 
 pub fn foreground_game() -> Result<bool> {
-    ensure!(
-        std::env::var_os("NIRI_SOCKET").is_some(),
-        "Foreground shortcut dispatch currently requires Niri; use command run for a manually invoked action"
-    );
-    let mut child = Command::new("niri")
-        .args(["msg", "--json", "focused-window"])
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
-        .spawn()?;
-    let deadline = Instant::now() + Duration::from_secs(2);
-    while child.try_wait()?.is_none() {
-        if Instant::now() >= deadline {
-            let _ = child.kill();
-            let _ = child.wait();
-            anyhow::bail!("Timed out checking the foreground window");
-        }
-        std::thread::sleep(Duration::from_millis(5));
+    #[cfg(windows)]
+    {
+        Ok(crate::saves::foreground_game() == Some(veyveytool_games::Game::DarkSouls1))
     }
-    let output = child.wait_with_output()?;
-    ensure!(
-        output.status.success(),
-        "Could not check the foreground window: {}",
-        String::from_utf8_lossy(&output.stderr)
-    );
-    let focused: Option<FocusedWindow> = serde_json::from_slice(&output.stdout)?;
-    Ok(focused.is_some_and(|window| {
-        window.app_id.as_deref() == Some("steam_app_570940")
-            && window
-                .title
-                .as_deref()
-                .is_some_and(|title| title.contains("DARK SOULS") && title.contains("REMASTERED"))
-    }))
+    #[cfg(not(windows))]
+    {
+        if std::env::var_os("NIRI_SOCKET").is_none()
+            && std::env::var_os("HYPRLAND_INSTANCE_SIGNATURE").is_some()
+        {
+            return Ok(crate::saves::foreground_game() == Some(veyveytool_games::Game::DarkSouls1));
+        }
+        ensure!(
+            std::env::var_os("NIRI_SOCKET").is_some(),
+            "Foreground shortcut dispatch currently requires Niri or Hyprland on Linux; use command run for a manually invoked action"
+        );
+        let mut child = Command::new("niri")
+            .args(["msg", "--json", "focused-window"])
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .spawn()?;
+        let deadline = Instant::now() + Duration::from_secs(2);
+        while child.try_wait()?.is_none() {
+            if Instant::now() >= deadline {
+                let _ = child.kill();
+                let _ = child.wait();
+                anyhow::bail!("Timed out checking the foreground window");
+            }
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        let output = child.wait_with_output()?;
+        ensure!(
+            output.status.success(),
+            "Could not check the foreground window: {}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+        let focused: Option<FocusedWindow> = serde_json::from_slice(&output.stdout)?;
+        Ok(focused.is_some_and(|window| {
+            window.app_id.as_deref() == Some("steam_app_570940")
+                && window.title.as_deref().is_some_and(|title| {
+                    title.contains("DARK SOULS") && title.contains("REMASTERED")
+                })
+        }))
+    }
 }
 
 #[cfg(test)]

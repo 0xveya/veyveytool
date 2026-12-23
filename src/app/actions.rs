@@ -192,7 +192,7 @@ impl Desktop {
                 }
                 self.settings.page = page;
                 self.save_settings_shown();
-                self.set_capture(None);
+                self.set_capture(None, cx);
                 self.hotkeys.capture_error = None;
             }
             Action::Map(action) => return self.map_action(action, window, cx),

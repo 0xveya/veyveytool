@@ -415,6 +415,9 @@ impl Desktop {
         }
         self.sync_status();
         let previous = self.snapshot.notification.as_ref().map(|n| n.at);
+        let ds1_hotkeys_changed = self.snapshot.ds1_settings.global_hotkeys
+            != snapshot.ds1_settings.global_hotkeys
+            || self.snapshot.ds1_settings.hotkeys != snapshot.ds1_settings.hotkeys;
         self.snapshot = snapshot;
         if let Some(notice) = &self.snapshot.notification
             && is_news(
@@ -445,6 +448,9 @@ impl Desktop {
         let game = self.context().game;
         if let Some(mock) = &self.mock {
             mock.apply(&mut self.snapshot, game);
+        }
+        if ds1_hotkeys_changed {
+            self.restart_hotkey_listener(cx);
         }
         cx.notify();
         // Detached pane windows read the desktop from their own window; a
@@ -695,7 +701,7 @@ impl Desktop {
                 MouseButton::Left,
                 cx.listener(|this, _, _, cx| {
                     if this.hotkeys.capture.is_some() {
-                        this.set_capture(None);
+                        this.set_capture(None, cx);
                         this.hotkeys.pad_recorder = None;
                         cx.notify();
                     }

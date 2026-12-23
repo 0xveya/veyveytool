@@ -58,7 +58,7 @@ impl Desktop {
                 }
                 // Start recording right away: the next key press is the shortcut.
                 self.hotkeys.capture_error = None;
-                self.set_capture(Some(capture::Capture::Global(index)));
+                self.set_capture(Some(capture::Capture::Global(index)), cx);
                 window.focus(&self.ui.focus, cx);
             }
             Action::RemoveHotkey(index) => {
@@ -67,7 +67,7 @@ impl Desktop {
                     // Field states are keyed by row; rebuild them.
                     self.ui.inputs.retain(|key, _| !key.contains("Hotkey"));
                 }
-                self.set_capture(None);
+                self.set_capture(None, cx);
                 if let Err(error) = self.hotkeys.config.save() {
                     self.set_status(format!("Save hotkeys: {error:#}"), true);
                 }

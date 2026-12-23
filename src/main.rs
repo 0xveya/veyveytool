@@ -213,13 +213,41 @@ fn agent(step: Vec<String>) -> anyhow::Result<()> {
 
 /// With the Windows GUI subsystem there is no console, so `--help`, errors
 /// and command output would vanish. Attach to the parent terminal when there
-/// is one (a double-click from Explorer has none, so nothing appears).
+/// is one (a double-click from Explorer has none, so nothing appears), while
+/// preserving any redirected stdin/stdout/stderr pipes.
 #[cfg(windows)]
 fn attach_parent_console() {
-    use windows_sys::Win32::System::Console::{ATTACH_PARENT_PROCESS, AttachConsole};
+    use windows_sys::Win32::{
+        Foundation::INVALID_HANDLE_VALUE,
+        System::Console::{
+            ATTACH_PARENT_PROCESS, AttachConsole, GetStdHandle, STD_ERROR_HANDLE, STD_INPUT_HANDLE,
+            STD_OUTPUT_HANDLE, SetStdHandle,
+        },
+    };
+    let is_valid = |h: *mut core::ffi::c_void| !h.is_null() && h != INVALID_HANDLE_VALUE;
+    // SAFETY: GetStdHandle takes standard handle constants and returns null or
+    // INVALID_HANDLE_VALUE when no handle is inherited.
+    let saved = [
+        (STD_INPUT_HANDLE, unsafe { GetStdHandle(STD_INPUT_HANDLE) }),
+        (STD_OUTPUT_HANDLE, unsafe {
+            GetStdHandle(STD_OUTPUT_HANDLE)
+        }),
+        (STD_ERROR_HANDLE, unsafe { GetStdHandle(STD_ERROR_HANDLE) }),
+    ];
+    if saved.iter().all(|&(_, h)| is_valid(h)) {
+        return;
+    }
     // SAFETY: AttachConsole has no preconditions; failure just means no console.
-    unsafe {
-        AttachConsole(ATTACH_PARENT_PROCESS);
+    if unsafe { AttachConsole(ATTACH_PARENT_PROCESS) } != 0 {
+        for (kind, handle) in saved {
+            if is_valid(handle) {
+                // SAFETY: `handle` was just returned by `GetStdHandle` for `kind`
+                // and was explicitly inherited (e.g. a redirected pipe or file).
+                unsafe {
+                    SetStdHandle(kind, handle);
+                }
+            }
+        }
     }
 }
 

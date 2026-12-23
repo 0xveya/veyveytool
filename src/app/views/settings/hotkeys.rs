@@ -35,8 +35,16 @@ impl Desktop {
         let some = !rows.is_empty();
         let mut section = SettingsSection::new("Global hotkeys");
         if desktop != DesktopKind::Other {
-            section =
-                section.action(muted(format!("Detected: {}", desktop.label())).text_size(px(12.)));
+            let status = if desktop.in_process() {
+                if self.hotkeys.active {
+                    format!("Detected: {} · Active", desktop.label())
+                } else {
+                    format!("Detected: {} · Paused", desktop.label())
+                }
+            } else {
+                format!("Detected: {}", desktop.label())
+            };
+            section = section.action(muted(status).text_size(px(12.)));
         }
         if some {
             section = section.action(
@@ -176,7 +184,9 @@ impl Desktop {
 
     fn apply_hotkeys_row(&self, desktop: DesktopKind, cx: &Context<Self>) -> Div {
         let idle = !self.hotkeys.applying;
-        row()
+        let can_enable = idle && (!desktop.in_process() || !self.hotkeys.active);
+        let can_disable = idle && (!desktop.in_process() || self.hotkeys.active);
+        let mut actions = row()
             .gap_2()
             .flex_wrap()
             .child(
@@ -188,7 +198,7 @@ impl Desktop {
                         format!("Apply to {}", desktop.label())
                     },
                     Action::ApplyHotkeys(false),
-                    idle,
+                    can_enable,
                     cx,
                 )
                 .primary()
@@ -203,12 +213,13 @@ impl Desktop {
                         "Remove"
                     },
                     Action::ApplyHotkeys(true),
-                    idle,
+                    can_disable,
                     cx,
                 )
                 .ghost(),
-            )
-            .child(
+            );
+        if !desktop.in_process() {
+            actions = actions.child(
                 self.button(
                     "hotkey-open-settings",
                     "Open shortcut settings",
@@ -217,7 +228,9 @@ impl Desktop {
                     cx,
                 )
                 .ghost(),
-            )
+            );
+        }
+        actions
     }
 
     pub(super) fn ds1_shortcuts_view(

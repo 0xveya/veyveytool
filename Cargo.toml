@@ -1,6 +1,6 @@
 [package]
 name = "veyveytool"
-version = "0.5.3"
+version = "0.5.4"
 edition = "2024"
 publish = false
 license = "GPL-3.0-or-later"
@@ -75,7 +75,7 @@ lsp-types = { version = "0.97", optional = true }
 image = { version = "0.25", default-features = false, optional = true }
 
 [target.'cfg(windows)'.dependencies]
-windows-sys = { version = "0.61", features = ["Win32_System_Console"] }
+windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_System_Console"] }
 
 [workspace]
 members = [

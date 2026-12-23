@@ -3,19 +3,21 @@ use serde::{Serialize, de::DeserializeOwned};
 use std::{fs, io::Write, path::PathBuf};
 use tempfile::NamedTempFile;
 
-fn path(file: &str) -> Result<PathBuf> {
+/// The veyveytool configuration directory, for settings and icon images.
+/// `VEYVEYTOOL_CONFIG_DIR` overrides the platform default (useful for
+/// sandboxed testing on Windows, where `SHGetKnownFolderPath` ignores
+/// `APPDATA`).
+pub fn dir() -> Result<PathBuf> {
+    if let Some(dir) = std::env::var_os("VEYVEYTOOL_CONFIG_DIR").filter(|s| !s.is_empty()) {
+        return Ok(PathBuf::from(dir));
+    }
     Ok(dirs::config_dir()
         .context("Could not find the user configuration directory")?
-        .join("veyveytool")
-        .join(file))
+        .join("veyveytool"))
 }
 
-/// The veyveytool configuration directory, for files such as icon images.
-pub fn dir() -> Result<PathBuf> {
-    Ok(path("")?
-        .parent()
-        .context("Missing configuration directory")?
-        .join("veyveytool"))
+fn path(file: &str) -> Result<PathBuf> {
+    Ok(dir()?.join(file))
 }
 
 /// When `file` last changed, or `None` if it does not exist.

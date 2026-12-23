@@ -91,7 +91,41 @@ pub fn foreground_game() -> Option<Game> {
             return game_from_app_id(&class);
         }
     }
+    #[cfg(windows)]
+    {
+        foreground_game_windows()
+    }
+    #[cfg(not(windows))]
     None
+}
+
+#[cfg(windows)]
+fn foreground_game_windows() -> Option<Game> {
+    use windows_sys::Win32::UI::WindowsAndMessaging::{
+        GetForegroundWindow, GetWindowThreadProcessId,
+    };
+    // SAFETY: GetForegroundWindow takes no pointers and returns null when no
+    // window is focused.
+    let hwnd = unsafe { GetForegroundWindow() };
+    if hwnd.is_null() {
+        return None;
+    }
+    let mut pid = 0u32;
+    // SAFETY: hwnd is non-null and pid is a valid writable u32.
+    unsafe { GetWindowThreadProcessId(hwnd, &mut pid) };
+    if pid == 0 {
+        return None;
+    }
+    let lookup = |pid| {
+        veyveytool_games::attached::game_processes()
+            .iter()
+            .find(|p| p.pid.as_u32() == pid && p.exists())
+            .map(|p| p.game_version.game())
+    };
+    lookup(pid).or_else(|| {
+        veyveytool_games::attached::refresh_processes();
+        lookup(pid)
+    })
 }
 
 #[cfg(target_os = "linux")]

@@ -76,8 +76,9 @@ pub fn named_keys() -> impl Iterator<Item = &'static str> {
 fn named(key: &str) -> Option<&'static (&'static str, &'static str, &'static str, bool)> {
     let key = key.to_ascii_lowercase();
     let alias = match key.as_str() {
-        "pgup" | "prior" => "pageup",
-        "pgdn" | "next" => "pagedown",
+        "page_up" | "pgup" | "prior" => "pageup",
+        "page_down" | "pgdn" | "next" => "pagedown",
+        "scroll_lock" | "scroll" => "scrolllock",
         "ins" => "insert",
         "del" => "delete",
         "-" => "minus",
@@ -91,7 +92,25 @@ fn named(key: &str) -> Option<&'static (&'static str, &'static str, &'static str
         "/" => "slash",
         "\\" => "backslash",
         "`" => "grave",
-        "kp0" | "numpad0" => "num0",
+        "kp0" | "kp_0" | "numpad0" | "numpad_0" => "num0",
+        "kp1" | "kp_1" | "numpad1" | "numpad_1" => "num1",
+        "kp2" | "kp_2" | "numpad2" | "numpad_2" => "num2",
+        "kp3" | "kp_3" | "numpad3" | "numpad_3" => "num3",
+        "kp4" | "kp_4" | "numpad4" | "numpad_4" => "num4",
+        "kp5" | "kp_5" | "numpad5" | "numpad_5" => "num5",
+        "kp6" | "kp_6" | "numpad6" | "numpad_6" => "num6",
+        "kp7" | "kp_7" | "numpad7" | "numpad_7" => "num7",
+        "kp8" | "kp_8" | "numpad8" | "numpad_8" => "num8",
+        "kp9" | "kp_9" | "numpad9" | "numpad_9" => "num9",
+        "kpadd" | "kp_add" | "numpadadd" | "numpad_add" | "add" => "numadd",
+        "kpsubtract" | "kp_subtract" | "numpadsubtract" | "numpad_subtract" | "subtract" => {
+            "numsubtract"
+        }
+        "kpmultiply" | "kp_multiply" | "numpadmultiply" | "numpad_multiply" | "multiply" => {
+            "nummultiply"
+        }
+        "kpdivide" | "kp_divide" | "numpaddivide" | "numpad_divide" | "divide" => "numdivide",
+        "kpdecimal" | "kp_decimal" | "numpaddecimal" | "numpad_decimal" | "decimal" => "numdecimal",
         other => other,
     };
     NAMED_KEYS
@@ -157,6 +176,9 @@ fn xkb_key(key: &str) -> String {
 /// A combination from a toolkit key event: `key` is the pressed key's name
 /// (`"a"`, `"f5"`, `"pageup"`, `"-"`), with the held modifiers. Returns
 /// `None` for lone modifier presses so callers keep waiting for a real key.
+/// Unshifts US shifted symbols (GPUI folds Shift into `!`, `_`, `+`, etc. and
+/// clears `shift`) so shortcuts like `Ctrl+Shift+1` or `Ctrl+Shift+Equal`
+/// record cleanly.
 pub fn from_keystroke(
     key: &str,
     ctrl: bool,
@@ -164,24 +186,46 @@ pub fn from_keystroke(
     shift: bool,
     super_: bool,
 ) -> Option<String> {
-    let key = match key.to_ascii_lowercase().as_str() {
+    let lower = key.to_ascii_lowercase();
+    let (base, implied_shift) = match lower.as_str() {
         "control" | "ctrl" | "alt" | "shift" | "super" | "cmd" | "meta" | "platform" | "fn" => {
             return None;
         }
-        other => other.to_owned(),
+        "!" => ("1", true),
+        "@" => ("2", true),
+        "#" => ("3", true),
+        "$" => ("4", true),
+        "%" => ("5", true),
+        "^" => ("6", true),
+        "&" => ("7", true),
+        "*" => ("8", true),
+        "(" => ("9", true),
+        ")" => ("0", true),
+        "_" => ("Minus", true),
+        "+" => ("Equal", true),
+        "{" => ("BracketLeft", true),
+        "}" => ("BracketRight", true),
+        ":" => ("Semicolon", true),
+        "\"" => ("Quote", true),
+        "<" => ("Comma", true),
+        ">" => ("Period", true),
+        "?" => ("Slash", true),
+        "|" => ("Backslash", true),
+        "~" => ("Grave", true),
+        other => (other, false),
     };
     let mut text = String::new();
     for (on, name) in [
         (ctrl, "Ctrl+"),
         (alt, "Alt+"),
-        (shift, "Shift+"),
+        (shift || implied_shift, "Shift+"),
         (super_, "Super+"),
     ] {
         if on {
             text.push_str(name);
         }
     }
-    text.push_str(&key);
+    text.push_str(base);
     Some(text)
 }
 
@@ -581,7 +625,7 @@ fn apply_windows(bindings: &[Binding], remove: bool) -> Result<String> {
         }
     }
     if remove {
-        return Ok("Hotkeys are paused; turn them on again with Apply".into());
+        return Ok("Hotkeys are paused; click Turn on to enable them again".into());
     }
     for binding in bindings {
         render_combo(&binding.combo, Desktop::Windows)
@@ -709,6 +753,12 @@ impl Drop for Listener {
 /// Let the shortcut editor receive existing bindings without running them.
 #[cfg(windows)]
 pub use win::recording as set_recording;
+/// Capture raw Windows key combinations directly from the low-level hook while
+/// the app is foreground (handles Numpad, Pause, ScrollLock and Win+*).
+#[cfg(windows)]
+pub use win::start_recording;
+
+pub mod matcher;
 
 #[cfg(windows)]
 mod win;
@@ -752,6 +802,24 @@ mod tests {
         assert_eq!(
             from_keystroke("pageup", false, false, true, false).as_deref(),
             Some("Shift+pageup")
+        );
+        assert_eq!(
+            combination(&from_keystroke("!", true, false, false, false).unwrap())
+                .unwrap()
+                .as_deref(),
+            Some("Ctrl+Shift+1")
+        );
+        assert_eq!(
+            combination(&from_keystroke("+", true, false, false, false).unwrap())
+                .unwrap()
+                .as_deref(),
+            Some("Ctrl+Shift+Equal")
+        );
+        assert_eq!(combination("numpad5").unwrap().as_deref(), Some("Num5"));
+        assert_eq!(combination("kp_add").unwrap().as_deref(), Some("NumAdd"));
+        assert_eq!(
+            combination("scroll_lock").unwrap().as_deref(),
+            Some("ScrollLock")
         );
         assert!(from_keystroke("shift", false, false, true, false).is_none());
         assert!(render_combo("", Desktop::Niri).is_err());

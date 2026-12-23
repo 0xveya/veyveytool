@@ -1,0 +1,506 @@
+//! Platform-independent Windows virtual-key table and low-level hook state
+//! machine. Compiled on every platform so the matching, stuck-modifier
+//! recovery, repeat suppression, and key-name round-trip logic are unit-tested
+//! on Linux CI as well as Windows.
+
+pub const CTRL: u8 = 1;
+pub const ALT: u8 = 2;
+pub const SHIFT: u8 = 4;
+pub const WIN: u8 = 8;
+
+pub const VK_BACK: u32 = 0x08;
+pub const VK_ESCAPE: u32 = 0x1B;
+pub const VK_DELETE: u32 = 0x2E;
+pub const VK_F4: u32 = 0x73;
+
+pub const VK_SHIFT: u32 = 0x10;
+pub const VK_CONTROL: u32 = 0x11;
+pub const VK_MENU: u32 = 0x12;
+pub const VK_LWIN: u32 = 0x5B;
+pub const VK_RWIN: u32 = 0x5C;
+pub const VK_LSHIFT: u32 = 0xA0;
+pub const VK_RSHIFT: u32 = 0xA1;
+pub const VK_LCONTROL: u32 = 0xA2;
+pub const VK_RCONTROL: u32 = 0xA3;
+pub const VK_LMENU: u32 = 0xA4;
+pub const VK_RMENU: u32 = 0xA5;
+
+/// Track both left/right and generic virtual-key codes: hardware keyboards
+/// emit L/R VKs while some synthetic tools and RDP layers emit generic ones.
+pub const MODIFIERS: [(u32, u8); 11] = [
+    (VK_LCONTROL, CTRL),
+    (VK_RCONTROL, CTRL),
+    (VK_CONTROL, CTRL),
+    (VK_LMENU, ALT),
+    (VK_RMENU, ALT),
+    (VK_MENU, ALT),
+    (VK_LSHIFT, SHIFT),
+    (VK_RSHIFT, SHIFT),
+    (VK_SHIFT, SHIFT),
+    (VK_LWIN, WIN),
+    (VK_RWIN, WIN),
+];
+
+/// Grace window during which a freshly observed modifier transition is trusted
+/// over `GetAsyncKeyState`, which can lag by a couple of milliseconds during
+/// fast `SendInput` bursts.
+const MODIFIER_GRACE_MS: u32 = 100;
+
+/// Maximum interval between auto-repeats of a held swallowed trigger key
+/// before assuming its key-up was lost (e.g. UAC or an elevated window).
+const HELD_REPEAT_TIMEOUT_MS: u32 = 1500;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Entry {
+    pub vk: u32,
+    pub mods: u8,
+    pub index: usize,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Outcome {
+    /// Forward unmodified to the next hook.
+    PassThrough,
+    /// Swallow the key (repeat or key-up of a matched or recorded key).
+    Swallow,
+    /// A configured hotkey fired; swallow the key and optionally suppress
+    /// Alt/Win menu activation on the foreground window.
+    Fired { index: usize, suppress_menu: bool },
+    /// A key combination was captured for the shortcut editor; swallow it.
+    Recorded { combo: String, suppress_menu: bool },
+}
+
+pub struct Matcher {
+    pub entries: Vec<Entry>,
+    /// Trigger keys currently held after a match or capture: `(vk, last_time_ms)`.
+    held: Vec<(u32, u32)>,
+    /// `(is_down, last_change_time_ms)` for each entry in [`MODIFIERS`].
+    modifiers: [(bool, u32); MODIFIERS.len()],
+    /// Suppress matching while the app is recording a shortcut.
+    pub recording: bool,
+    /// Also capture raw combinations directly when the app is foreground.
+    pub capture_raw: bool,
+}
+
+impl Default for Matcher {
+    fn default() -> Self {
+        Self {
+            entries: Vec::new(),
+            held: Vec::new(),
+            modifiers: [(false, 0); MODIFIERS.len()],
+            recording: false,
+            capture_raw: false,
+        }
+    }
+}
+
+impl Matcher {
+    pub fn seed_modifiers(&mut self, initial: [bool; MODIFIERS.len()], now_ms: u32) {
+        for (slot, down) in self.modifiers.iter_mut().zip(initial) {
+            *slot = (down, now_ms);
+        }
+    }
+
+    pub fn clear_held(&mut self) {
+        self.held.clear();
+    }
+
+    /// Process one low-level keyboard event.
+    /// `app_foreground` indicates whether our own process currently owns the
+    /// foreground window (only queried when `capture_raw` is active).
+    pub fn on_key(
+        &mut self,
+        vk: u32,
+        is_down: bool,
+        is_up: bool,
+        time_ms: u32,
+        app_foreground: bool,
+        is_async_down: impl Fn(u32) -> bool,
+    ) -> Outcome {
+        if let Some(i) = MODIFIERS.iter().position(|&(m, _)| m == vk) {
+            if is_down || is_up {
+                self.modifiers[i] = (is_down, time_ms);
+            }
+            return Outcome::PassThrough;
+        }
+        if is_up {
+            if let Some(i) = self.held.iter().position(|&(v, _)| v == vk) {
+                self.held.remove(i);
+                return Outcome::Swallow;
+            }
+            return Outcome::PassThrough;
+        }
+        if !is_down {
+            return Outcome::PassThrough;
+        }
+        if let Some(i) = self.held.iter().position(|&(v, _)| v == vk) {
+            if time_ms.wrapping_sub(self.held[i].1) <= HELD_REPEAT_TIMEOUT_MS {
+                self.held[i].1 = time_ms;
+                return Outcome::Swallow;
+            }
+            // Key-up was lost (e.g. focus moved to an elevated window);
+            // evict the stale entry and process this press normally.
+            self.held.remove(i);
+        }
+        let mods = self.reconcile_modifiers(time_ms, is_async_down);
+        if self.recording {
+            if self.capture_raw
+                && app_foreground
+                && let Some(combo) = self.record_key(vk, mods, time_ms)
+            {
+                return Outcome::Recorded {
+                    combo,
+                    suppress_menu: (mods & (ALT | WIN)) != 0,
+                };
+            }
+            return Outcome::PassThrough;
+        }
+        if let Some(entry) = self
+            .entries
+            .iter()
+            .find(|e| e.vk == vk && e.mods == mods)
+            .copied()
+        {
+            self.held.push((vk, time_ms));
+            return Outcome::Fired {
+                index: entry.index,
+                suppress_menu: (mods & (ALT | WIN)) != 0,
+            };
+        }
+        Outcome::PassThrough
+    }
+
+    fn reconcile_modifiers(&mut self, time_ms: u32, is_async_down: impl Fn(u32) -> bool) -> u8 {
+        let mut mask = 0u8;
+        for (i, &(mod_vk, bit)) in MODIFIERS.iter().enumerate() {
+            let (down, changed_at) = self.modifiers[i];
+            let recent = time_ms.wrapping_sub(changed_at) <= MODIFIER_GRACE_MS;
+            let active = if down {
+                if recent || is_async_down(mod_vk) {
+                    true
+                } else {
+                    // Key-up was missed (UAC, Win+L, Alt+Tab, RDP).
+                    self.modifiers[i] = (false, time_ms);
+                    false
+                }
+            } else if !recent && is_async_down(mod_vk) {
+                // Modifier was pressed while focus was on an elevated window.
+                self.modifiers[i] = (true, time_ms);
+                true
+            } else {
+                false
+            };
+            if active {
+                mask |= bit;
+            }
+        }
+        mask
+    }
+
+    fn record_key(&mut self, vk: u32, mods: u8, time_ms: u32) -> Option<String> {
+        // Leave Escape and bare Backspace/Delete to the UI (cancel / clear),
+        // and never intercept Alt+F4.
+        if (vk == VK_ESCAPE && mods == 0)
+            || ((vk == VK_BACK || vk == VK_DELETE) && mods == 0)
+            || (vk == VK_F4 && mods == ALT)
+        {
+            return None;
+        }
+        let combo = combo_from_vk(vk, mods)?;
+        self.held.push((vk, time_ms));
+        Some(combo)
+    }
+}
+
+/// Windows virtual-key code for a name produced by `render_combo(..., Desktop::Windows)`.
+pub fn vk_from_name(name: &str) -> Option<u32> {
+    let bytes = name.as_bytes();
+    if bytes.len() == 1 && bytes[0].is_ascii_alphanumeric() {
+        return Some(u32::from(bytes[0].to_ascii_uppercase()));
+    }
+    if let Some(n) = name.strip_prefix('F').and_then(|n| n.parse::<u32>().ok())
+        && (1..=24).contains(&n)
+    {
+        return Some(0x70 + n - 1);
+    }
+    if let Some(n) = name
+        .strip_prefix("NUMPAD")
+        .and_then(|n| n.parse::<u32>().ok())
+        && n <= 9
+    {
+        return Some(0x60 + n);
+    }
+    Some(match name {
+        "SPACE" => 0x20,
+        "PRIOR" => 0x21,
+        "NEXT" => 0x22,
+        "END" => 0x23,
+        "HOME" => 0x24,
+        "LEFT" => 0x25,
+        "UP" => 0x26,
+        "RIGHT" => 0x27,
+        "DOWN" => 0x28,
+        "INSERT" => 0x2D,
+        "DELETE" => 0x2E,
+        "MULTIPLY" => 0x6A,
+        "ADD" => 0x6B,
+        "SUBTRACT" => 0x6D,
+        "DECIMAL" => 0x6E,
+        "DIVIDE" => 0x6F,
+        "PAUSE" => 0x13,
+        "SCROLL" => 0x91,
+        "OEM_1" => 0xBA,
+        "OEM_PLUS" => 0xBB,
+        "OEM_COMMA" => 0xBC,
+        "OEM_MINUS" => 0xBD,
+        "OEM_PERIOD" => 0xBE,
+        "OEM_2" => 0xBF,
+        "OEM_3" => 0xC0,
+        "OEM_4" => 0xDB,
+        "OEM_5" => 0xDC,
+        "OEM_6" => 0xDD,
+        "OEM_7" => 0xDE,
+        _ => return None,
+    })
+}
+
+/// Canonical hotkey key name (as accepted by [`crate::combination`]) for a
+/// Windows virtual-key code.
+pub fn name_from_vk(vk: u32) -> Option<String> {
+    if (0x30..=0x39).contains(&vk) || (0x41..=0x5A).contains(&vk) {
+        return Some((vk as u8 as char).to_string());
+    }
+    if (0x70..=0x87).contains(&vk) {
+        return Some(format!("F{}", vk - 0x70 + 1));
+    }
+    if (0x60..=0x69).contains(&vk) {
+        return Some(format!("Num{}", vk - 0x60));
+    }
+    Some(
+        match vk {
+            0x20 => "Space",
+            0x21 => "PageUp",
+            0x22 => "PageDown",
+            0x23 => "End",
+            0x24 => "Home",
+            0x25 => "Left",
+            0x26 => "Up",
+            0x27 => "Right",
+            0x28 => "Down",
+            0x2D => "Insert",
+            0x2E => "Delete",
+            0x6A => "NumMultiply",
+            0x6B => "NumAdd",
+            0x6D => "NumSubtract",
+            0x6E => "NumDecimal",
+            0x6F => "NumDivide",
+            0x13 => "Pause",
+            0x91 => "ScrollLock",
+            0xBA => "Semicolon",
+            0xBB => "Equal",
+            0xBC => "Comma",
+            0xBD => "Minus",
+            0xBE => "Period",
+            0xBF => "Slash",
+            0xC0 => "Grave",
+            0xDB => "BracketLeft",
+            0xDC => "Backslash",
+            0xDD => "BracketRight",
+            0xDE => "Quote",
+            _ => return None,
+        }
+        .to_owned(),
+    )
+}
+
+/// Build a raw combination string (to validate via [`crate::combination`])
+/// from a Windows virtual-key code and modifier mask.
+pub fn combo_from_vk(vk: u32, mods: u8) -> Option<String> {
+    let key = name_from_vk(vk)?;
+    let mut text = String::new();
+    for (bit, label) in [
+        (CTRL, "Ctrl+"),
+        (ALT, "Alt+"),
+        (SHIFT, "Shift+"),
+        (WIN, "Super+"),
+    ] {
+        if mods & bit != 0 {
+            text.push_str(label);
+        }
+    }
+    text.push_str(&key);
+    Some(text)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{Desktop, combination, named_keys, render_combo};
+
+    #[test]
+    fn every_supported_key_round_trips_through_windows_vk() {
+        let keys = ('A'..='Z')
+            .map(|c| c.to_string())
+            .chain(('0'..='9').map(|c| c.to_string()))
+            .chain((1..=24).map(|n| format!("F{n}")))
+            .chain(named_keys().map(str::to_owned));
+        for key in keys {
+            let combo = format!("Ctrl+{key}");
+            let rendered = render_combo(&combo, Desktop::Windows).unwrap();
+            let win_key = rendered.rsplit('+').next().unwrap();
+            let vk = vk_from_name(win_key).unwrap_or_else(|| panic!("no vk for {win_key}"));
+            let back = name_from_vk(vk).unwrap_or_else(|| panic!("no name for vk {vk:#x}"));
+            assert_eq!(
+                combination(&format!("Ctrl+{back}")).unwrap().unwrap(),
+                combo
+            );
+        }
+    }
+
+    #[test]
+    fn matches_combos_swallows_repeats_and_fires_once_per_press() {
+        let mut m = Matcher {
+            entries: vec![Entry {
+                vk: b'K' as u32,
+                mods: CTRL | ALT,
+                index: 3,
+            }],
+            ..Default::default()
+        };
+        let down_all = |vk| vk == VK_LCONTROL || vk == VK_LMENU;
+        assert_eq!(
+            m.on_key(VK_LCONTROL, true, false, 10, false, down_all),
+            Outcome::PassThrough
+        );
+        assert_eq!(
+            m.on_key(VK_LMENU, true, false, 20, false, down_all),
+            Outcome::PassThrough
+        );
+        assert_eq!(
+            m.on_key(b'K' as u32, true, false, 30, false, down_all),
+            Outcome::Fired {
+                index: 3,
+                suppress_menu: true,
+            }
+        );
+        // Auto-repeat is swallowed and does not refire.
+        assert_eq!(
+            m.on_key(b'K' as u32, true, false, 80, false, down_all),
+            Outcome::Swallow
+        );
+        // Key-up is swallowed and releases held state.
+        assert_eq!(
+            m.on_key(b'K' as u32, false, true, 100, false, down_all),
+            Outcome::Swallow
+        );
+        // Pressing again fires a second time.
+        assert_eq!(
+            m.on_key(b'K' as u32, true, false, 150, false, down_all),
+            Outcome::Fired {
+                index: 3,
+                suppress_menu: true,
+            }
+        );
+    }
+
+    #[test]
+    fn recovers_from_missed_modifier_and_held_key_ups() {
+        let mut m = Matcher {
+            entries: vec![Entry {
+                vk: 0x74, // F5
+                mods: 0,
+                index: 0,
+            }],
+            ..Default::default()
+        };
+        // Simulate Alt pressed, then Alt key-up missed (e.g. Alt+Tab / UAC).
+        m.on_key(VK_LMENU, true, false, 100, false, |_| true);
+        // 500 ms later OS reports Alt is NOT down: F5 must still fire cleanly.
+        assert_eq!(
+            m.on_key(0x74, true, false, 600, false, |_| false),
+            Outcome::Fired {
+                index: 0,
+                suppress_menu: false,
+            }
+        );
+        // Simulate missed F5 key-up; 2 seconds later F5 must not stay stuck.
+        assert_eq!(
+            m.on_key(0x74, true, false, 2600, false, |_| false),
+            Outcome::Fired {
+                index: 0,
+                suppress_menu: false,
+            }
+        );
+    }
+
+    #[test]
+    fn generic_modifier_vks_and_elevated_sync_match() {
+        let mut m = Matcher {
+            entries: vec![Entry {
+                vk: 0x70, // F1
+                mods: CTRL,
+                index: 1,
+            }],
+            ..Default::default()
+        };
+        // Generic VK_CONTROL (sent by some synthetic/RDP tools) works within grace window.
+        m.on_key(VK_CONTROL, true, false, 100, false, |_| false);
+        assert_eq!(
+            m.on_key(0x70, true, false, 120, false, |_| false),
+            Outcome::Fired {
+                index: 1,
+                suppress_menu: false,
+            }
+        );
+        m.on_key(0x70, false, true, 130, false, |_| false);
+        m.on_key(VK_CONTROL, false, true, 140, false, |_| false);
+        // Modifier pressed while elevated (never seen by hook), synced via async state.
+        assert_eq!(
+            m.on_key(0x70, true, false, 500, false, |vk| vk == VK_LCONTROL),
+            Outcome::Fired {
+                index: 1,
+                suppress_menu: false,
+            }
+        );
+    }
+
+    #[test]
+    fn recording_captures_numpad_and_super_only_when_app_foreground() {
+        let mut m = Matcher {
+            recording: true,
+            capture_raw: true,
+            ..Default::default()
+        };
+        // Background press is not captured.
+        assert_eq!(
+            m.on_key(0x65, true, false, 10, false, |_| false),
+            Outcome::PassThrough
+        );
+        // Foreground Num5 is captured cleanly.
+        assert_eq!(
+            m.on_key(0x65, true, false, 20, true, |_| false),
+            Outcome::Recorded {
+                combo: "Num5".into(),
+                suppress_menu: false,
+            }
+        );
+        // Escape and bare Backspace pass through to UI.
+        assert_eq!(
+            m.on_key(VK_ESCAPE, true, false, 30, true, |_| false),
+            Outcome::PassThrough
+        );
+        assert_eq!(
+            m.on_key(VK_BACK, true, false, 40, true, |_| false),
+            Outcome::PassThrough
+        );
+        // Super+K is captured with menu suppression.
+        m.on_key(VK_LWIN, true, false, 50, true, |vk| vk == VK_LWIN);
+        assert_eq!(
+            m.on_key(b'K' as u32, true, false, 60, true, |vk| vk == VK_LWIN),
+            Outcome::Recorded {
+                combo: "Super+K".into(),
+                suppress_menu: true,
+            }
+        );
+    }
+}

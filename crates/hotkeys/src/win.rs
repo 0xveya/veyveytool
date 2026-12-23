@@ -1,53 +1,36 @@
+use crate::matcher::{MODIFIERS, Matcher, Outcome};
 use anyhow::{Result, bail};
 use std::sync::{Mutex, OnceLock, mpsc::Sender};
 use windows_sys::Win32::{
     Foundation::{LPARAM, LRESULT, WPARAM},
-    System::LibraryLoader::GetModuleHandleW,
+    System::{LibraryLoader::GetModuleHandleW, Threading::GetCurrentProcessId},
     UI::{
         Input::KeyboardAndMouse::{
-            GetAsyncKeyState, VK_LCONTROL, VK_LMENU, VK_LSHIFT, VK_LWIN, VK_RCONTROL, VK_RMENU,
-            VK_RSHIFT, VK_RWIN,
+            GetAsyncKeyState, INPUT, INPUT_0, INPUT_KEYBOARD, KEYBDINPUT, KEYEVENTF_KEYUP,
+            SendInput,
         },
         WindowsAndMessaging::{
-            CallNextHookEx, DispatchMessageW, GetMessageW, HC_ACTION, KBDLLHOOKSTRUCT, MSG,
-            SetWindowsHookExW, TranslateMessage, WH_KEYBOARD_LL, WM_KEYDOWN, WM_KEYUP,
-            WM_SYSKEYDOWN, WM_SYSKEYUP,
+            CallNextHookEx, DispatchMessageW, GetForegroundWindow, GetMessageW,
+            GetWindowThreadProcessId, HC_ACTION, KBDLLHOOKSTRUCT, MSG, SetWindowsHookExW,
+            TranslateMessage, WH_KEYBOARD_LL, WM_KEYDOWN, WM_KEYUP, WM_SYSKEYDOWN, WM_SYSKEYUP,
         },
     },
 };
 
-pub const CTRL: u8 = 1;
-pub const ALT: u8 = 2;
-pub const SHIFT: u8 = 4;
-pub const WIN: u8 = 8;
+pub use crate::matcher::{ALT, CTRL, Entry, SHIFT, WIN, vk_from_name as vk};
 
-#[derive(Clone, Copy)]
-pub struct Entry {
-    pub vk: u32,
-    pub mods: u8,
-    pub index: usize,
-}
-
-const MODIFIERS: [(u16, u8); 8] = [
-    (VK_LCONTROL, CTRL),
-    (VK_RCONTROL, CTRL),
-    (VK_LMENU, ALT),
-    (VK_RMENU, ALT),
-    (VK_LSHIFT, SHIFT),
-    (VK_RSHIFT, SHIFT),
-    (VK_LWIN, WIN),
-    (VK_RWIN, WIN),
-];
+/// Marker placed in `dwExtraInfo` on synthetic `VK_NONAME` menu-suppression
+/// events so our hook forwards them immediately without touching state.
+const SUPPRESS_TAG: usize = 0x5645_5956;
+/// Unassigned virtual key injected on key-up to cancel Windows' bare Alt menu
+/// bar / Win Start Menu activation after swallowing an Alt+ or Win+ hotkey.
+const VK_NONAME: u16 = 0xFC;
 
 struct Table {
     generation: u64,
-    entries: Vec<Entry>,
+    matcher: Matcher,
     sender: Option<Sender<usize>>,
-    /// Trigger keys currently held after a match: swallow their repeats
-    /// and key-up, and fire only once per press.
-    held: Vec<u32>,
-    modifiers: [bool; MODIFIERS.len()],
-    recording: bool,
+    recorder: Option<Sender<String>>,
 }
 
 fn table() -> &'static Mutex<Table> {
@@ -55,70 +38,42 @@ fn table() -> &'static Mutex<Table> {
     TABLE.get_or_init(|| {
         Mutex::new(Table {
             generation: 0,
-            entries: Vec::new(),
+            matcher: Matcher::default(),
             sender: None,
-            held: Vec::new(),
-            modifiers: [false; MODIFIERS.len()],
-            recording: false,
+            recorder: None,
         })
     })
 }
 
-/// Windows virtual-key code for a name produced by `render_combo`.
-pub fn vk(name: &str) -> Option<u32> {
-    let bytes = name.as_bytes();
-    if bytes.len() == 1 && bytes[0].is_ascii_alphanumeric() {
-        return Some(u32::from(bytes[0].to_ascii_uppercase()));
+fn app_is_foreground() -> bool {
+    // SAFETY: GetForegroundWindow takes no pointers and returns null if none.
+    let hwnd = unsafe { GetForegroundWindow() };
+    if hwnd.is_null() {
+        return false;
     }
-    if let Some(n) = name.strip_prefix('F').and_then(|n| n.parse::<u32>().ok())
-        && (1..=24).contains(&n)
-    {
-        return Some(0x70 + n - 1);
-    }
-    if let Some(n) = name
-        .strip_prefix("NUMPAD")
-        .and_then(|n| n.parse::<u32>().ok())
-        && n <= 9
-    {
-        return Some(0x60 + n);
-    }
-    Some(match name {
-        "SPACE" => 0x20,
-        "PRIOR" => 0x21,
-        "NEXT" => 0x22,
-        "END" => 0x23,
-        "HOME" => 0x24,
-        "LEFT" => 0x25,
-        "UP" => 0x26,
-        "RIGHT" => 0x27,
-        "DOWN" => 0x28,
-        "INSERT" => 0x2D,
-        "DELETE" => 0x2E,
-        "MULTIPLY" => 0x6A,
-        "ADD" => 0x6B,
-        "SUBTRACT" => 0x6D,
-        "DECIMAL" => 0x6E,
-        "DIVIDE" => 0x6F,
-        "PAUSE" => 0x13,
-        "SCROLL" => 0x91,
-        "OEM_1" => 0xBA,
-        "OEM_PLUS" => 0xBB,
-        "OEM_COMMA" => 0xBC,
-        "OEM_MINUS" => 0xBD,
-        "OEM_PERIOD" => 0xBE,
-        "OEM_2" => 0xBF,
-        "OEM_3" => 0xC0,
-        "OEM_4" => 0xDB,
-        "OEM_5" => 0xDC,
-        "OEM_6" => 0xDD,
-        "OEM_7" => 0xDE,
-        _ => return None,
-    })
+    let mut pid = 0u32;
+    // SAFETY: hwnd is non-null and pid is a valid writable u32.
+    unsafe { GetWindowThreadProcessId(hwnd, &mut pid) };
+    // SAFETY: GetCurrentProcessId takes no arguments and cannot fail.
+    pid != 0 && pid == unsafe { GetCurrentProcessId() }
 }
 
-pub fn recording(active: bool) {
-    if let Ok(mut table) = table().lock() {
-        table.recording = active;
+fn suppress_alt_win_menu() {
+    let input = INPUT {
+        r#type: INPUT_KEYBOARD,
+        Anonymous: INPUT_0 {
+            ki: KEYBDINPUT {
+                wVk: VK_NONAME,
+                wScan: 0,
+                dwFlags: KEYEVENTF_KEYUP,
+                time: 0,
+                dwExtraInfo: SUPPRESS_TAG,
+            },
+        },
+    };
+    // SAFETY: `input` is a valid initialized `INPUT` struct of size `size_of::<INPUT>()`.
+    unsafe {
+        SendInput(1, &input, std::mem::size_of::<INPUT>() as i32);
     }
 }
 
@@ -127,44 +82,47 @@ unsafe extern "system" fn hook(code: i32, wparam: WPARAM, lparam: LPARAM) -> LRE
         // SAFETY: for WH_KEYBOARD_LL with HC_ACTION, lparam points to a
         // KBDLLHOOKSTRUCT owned by the system for this call.
         let info = unsafe { &*(lparam as *const KBDLLHOOKSTRUCT) };
+        if info.dwExtraInfo == SUPPRESS_TAG {
+            // SAFETY: forwarding our own menu-suppression event untouched.
+            return unsafe { CallNextHookEx(std::ptr::null_mut(), code, wparam, lparam) };
+        }
         let message = wparam as u32;
         let is_down = message == WM_KEYDOWN || message == WM_SYSKEYDOWN;
         let is_up = message == WM_KEYUP || message == WM_SYSKEYUP;
-        if let Ok(mut table) = table().lock() {
-            // Async key state may still be stale inside the low-level hook.
-            // Keep both sides separately so releasing one leaves the other held.
-            if let Some(i) = MODIFIERS
-                .iter()
-                .position(|&(vk, _)| u32::from(vk) == info.vkCode)
-            {
-                table.modifiers[i] = is_down;
-            }
-            if is_up && let Some(i) = table.held.iter().position(|v| *v == info.vkCode) {
-                table.held.remove(i);
-                return 1;
-            }
-            if is_down {
-                if table.held.contains(&info.vkCode) {
-                    return 1; // auto-repeat of a matched trigger
-                }
-                let mods = MODIFIERS
-                    .iter()
-                    .zip(table.modifiers)
-                    .filter_map(|(&(_, bit), down)| down.then_some(bit))
-                    .fold(0, |mask, bit| mask | bit);
-                if !table.recording
-                    && let Some(entry) = table
-                        .entries
-                        .iter()
-                        .find(|e| e.vk == info.vkCode && e.mods == mods)
-                        .copied()
-                {
+        let outcome = if let Ok(mut table) = table().lock() {
+            let foreground = table.matcher.capture_raw && is_down && app_is_foreground();
+            let outcome =
+                table
+                    .matcher
+                    .on_key(info.vkCode, is_down, is_up, info.time, foreground, |vk| {
+                        // SAFETY: all modifier entries are valid virtual-key codes.
+                        unsafe { GetAsyncKeyState(vk as i32) < 0 }
+                    });
+            match &outcome {
+                Outcome::Fired { index, .. } => {
                     if let Some(sender) = &table.sender {
-                        let _ = sender.send(entry.index);
+                        let _ = sender.send(*index);
                     }
-                    table.held.push(info.vkCode);
-                    return 1;
                 }
+                Outcome::Recorded { combo, .. } => {
+                    if let Some(recorder) = &table.recorder {
+                        let _ = recorder.send(combo.clone());
+                    }
+                }
+                Outcome::PassThrough | Outcome::Swallow => {}
+            }
+            outcome
+        } else {
+            Outcome::PassThrough
+        };
+        match outcome {
+            Outcome::PassThrough => {}
+            Outcome::Swallow => return 1,
+            Outcome::Fired { suppress_menu, .. } | Outcome::Recorded { suppress_menu, .. } => {
+                if suppress_menu {
+                    suppress_alt_win_menu();
+                }
+                return 1;
             }
         }
     }
@@ -172,8 +130,7 @@ unsafe extern "system" fn hook(code: i32, wparam: WPARAM, lparam: LPARAM) -> LRE
     unsafe { CallNextHookEx(std::ptr::null_mut(), code, wparam, lparam) }
 }
 
-/// Install the hook thread once, then swap in `entries`.
-pub fn install(entries: Vec<Entry>, sender: Sender<usize>) -> Result<u64> {
+fn ensure_hook_thread() -> Result<()> {
     static STARTED: OnceLock<Result<(), String>> = OnceLock::new();
     let started = STARTED.get_or_init(|| {
         let (ready, wait) = std::sync::mpsc::sync_channel(1);
@@ -198,10 +155,10 @@ pub fn install(entries: Vec<Entry>, sender: Sender<usize>) -> Result<u64> {
                 // Include modifiers already held when listening starts.
                 let initial = MODIFIERS.map(|(vk, _)| {
                     // SAFETY: all entries are valid virtual keys.
-                    unsafe { GetAsyncKeyState(i32::from(vk)) < 0 }
+                    unsafe { GetAsyncKeyState(vk as i32) < 0 }
                 });
                 if let Ok(mut table) = table().lock() {
-                    table.modifiers = initial;
+                    table.matcher.seed_modifiers(initial, 0);
                 }
                 let _ = ready.send(Ok(()));
                 // SAFETY: all zeros is a valid `MSG`.
@@ -225,11 +182,44 @@ pub fn install(entries: Vec<Entry>, sender: Sender<usize>) -> Result<u64> {
     if let Err(error) = started {
         bail!("{error}");
     }
+    Ok(())
+}
+
+pub fn recording(active: bool) {
+    if let Ok(mut table) = table().lock() {
+        table.matcher.recording = active;
+        if !active {
+            table.matcher.capture_raw = false;
+            table.recorder = None;
+        }
+        table.matcher.clear_held();
+    }
+}
+
+/// Start capturing raw combinations directly from the Windows low-level hook
+/// while our window is foreground (needed for Numpad, Pause, ScrollLock and
+/// Win+* shortcuts that GPUI drops or Windows intercepts).
+pub fn start_recording(sender: Sender<String>) -> Result<()> {
+    ensure_hook_thread()?;
+    let mut table = table()
+        .lock()
+        .map_err(|_| anyhow::anyhow!("Hotkey table poisoned"))?;
+    table.matcher.recording = true;
+    table.matcher.capture_raw = true;
+    table.matcher.clear_held();
+    table.recorder = Some(sender);
+    Ok(())
+}
+
+/// Install the hook thread once, then swap in `entries`.
+pub fn install(entries: Vec<Entry>, sender: Sender<usize>) -> Result<u64> {
+    ensure_hook_thread()?;
     let mut table = table()
         .lock()
         .map_err(|_| anyhow::anyhow!("Hotkey table poisoned"))?;
     table.generation += 1;
-    table.entries = entries;
+    table.matcher.entries = entries;
+    table.matcher.clear_held();
     table.sender = Some(sender);
     Ok(table.generation)
 }
@@ -239,7 +229,8 @@ pub fn retire(generation: u64) {
     if let Ok(mut table) = table().lock()
         && table.generation == generation
     {
-        table.entries.clear();
+        table.matcher.entries.clear();
+        table.matcher.clear_held();
         table.sender = None;
     }
 }

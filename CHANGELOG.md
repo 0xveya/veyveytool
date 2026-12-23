@@ -4,6 +4,19 @@ What changed, newest first. veyveytool uses [ZeroVer](https://0ver.org):
 versions stay `0.MINOR.PATCH`. Settings → Updates lists the individual commits
 since your build.
 
+## 0.5.4 — 2026-12-24
+
+### Fixed
+- Windows: global hotkeys work with every kind of key, including the numpad,
+  `Pause`, `ScrollLock`, shifted digits, `Alt` and `Win`. Settings records them
+  as you press them, and neither the Start menu nor menu bars open any more.
+- Windows: hotkeys no longer get stuck after a key was released while Windows
+  showed a dialog or the lock screen.
+- Windows: Dark Souls Remastered's own shortcuts and the save hotkeys work while
+  the game is in front.
+- Windows: output of `veyveytool` commands can be sent to a file or another
+  program again.
+
 ## 0.5.3 — 2026-12-24
 
 ### Added

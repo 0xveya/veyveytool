@@ -508,7 +508,7 @@ impl Desktop {
                 .small()
                 .label("Press a key… Esc cancels")
                 .on_click(cx.listener(|this, _, _, cx| {
-                    this.set_capture(None);
+                    this.set_capture(None, cx);
                     cx.notify();
                 }))
         } else {
@@ -519,7 +519,7 @@ impl Desktop {
                 .accessibility_label(format!("Add a key for {name}"))
                 .tooltip("Add a key")
                 .on_click(cx.listener(move |this, _, window, cx| {
-                    this.set_capture(Some(target));
+                    this.set_capture(Some(target), cx);
                     this.hotkeys.capture_error = None;
                     window.focus(&this.ui.focus, cx);
                     cx.notify();

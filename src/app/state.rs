@@ -162,6 +162,9 @@ pub(super) struct HotkeyState {
     /// Bumped on every listener restart so stale queued presses are dropped.
     #[cfg_attr(not(windows), allow(dead_code))]
     pub(super) generation: u64,
+    /// Bumped on every raw-key recording start so stale captured combos are dropped.
+    #[cfg_attr(not(windows), allow(dead_code))]
+    pub(super) record_generation: u64,
 }
 
 impl Default for HotkeyState {
@@ -183,6 +186,7 @@ impl Default for HotkeyState {
             #[cfg(windows)]
             listener: None,
             generation: 0,
+            record_generation: 0,
         }
     }
 }

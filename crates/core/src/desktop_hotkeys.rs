@@ -9,7 +9,7 @@ pub use veyveytool_controller::{Gesture, Recorder, Timing as PadTiming};
 use veyveytool_games::Game;
 pub use veyveytool_hotkeys::{Binding, Desktop, combination, from_keystroke, open_settings};
 #[cfg(windows)]
-pub use veyveytool_hotkeys::{Listener, listen, set_recording};
+pub use veyveytool_hotkeys::{Listener, listen, set_recording, start_recording};
 
 const FILE: &str = "global-hotkeys.toml";
 
@@ -222,34 +222,70 @@ impl Hotkeys {
 
 /// Listen for the configured hotkeys in this process until it is stopped
 /// (Windows). Each hotkey runs in whichever of its games is running, through
-/// an open veyveytool window when there is one.
+/// an open veyveytool window when there is one. Also listens for Dark Souls
+/// Remastered shortcuts when enabled in DS1 practice settings.
 pub fn listen_blocking() -> Result<()> {
     #[cfg(windows)]
     {
+        enum Action<'a> {
+            Global(&'a Hotkey),
+            Ds1(String, Option<String>),
+        }
         let hotkeys = Hotkeys::load()?;
-        let entries: Vec<&Hotkey> = hotkeys
-            .entries
-            .iter()
-            .filter(|h| !h.combo.trim().is_empty())
-            .collect();
-        anyhow::ensure!(!entries.is_empty(), "No hotkeys have a key combination yet");
-        let combos: Vec<String> = entries.iter().map(|h| h.combo.clone()).collect();
+        let ds1 = crate::ds1_practice::Settings::load().ok();
+        let mut combos = Vec::new();
+        let mut actions = Vec::new();
+        for hotkey in &hotkeys.entries {
+            if !hotkey.combo.trim().is_empty() {
+                combos.push(hotkey.combo.clone());
+                actions.push(Action::Global(hotkey));
+            }
+        }
+        if let Some(ds1) = &ds1
+            && ds1.global_hotkeys
+        {
+            for (name, _) in crate::hotkey::SHORTCUTS {
+                if let Some(combo) = ds1.hotkeys.get(*name)
+                    && !combo.trim().is_empty()
+                {
+                    let value = veyveytool_games::commands(Game::DarkSouls1)
+                        .get_command(name)
+                        .and_then(crate::action::template_value)
+                        .map(str::to_owned);
+                    combos.push(combo.clone());
+                    actions.push(Action::Ds1((*name).to_owned(), value));
+                }
+            }
+        }
+        anyhow::ensure!(!combos.is_empty(), "No hotkeys have a key combination yet");
         let (_listener, fired) = veyveytool_hotkeys::listen(&combos)?;
         eprintln!(
             "Listening for {} hotkeys; press Ctrl+C to stop",
             combos.len()
         );
         for index in fired {
-            let hotkey = entries[index];
-            let games: Vec<Game> = hotkey
-                .targets()
-                .iter()
-                .filter_map(|id| crate::custom::GAMES.into_iter().find(|g| game_id(*g) == id))
-                .collect();
-            if let Err(error) =
-                crate::hotkey::run_any(&games, None, &hotkey.command, hotkey.value.clone())
-            {
-                eprintln!("{} ({}): {error:#}", hotkey.command, hotkey.combo);
+            match &actions[index] {
+                Action::Global(hotkey) => {
+                    let games: Vec<Game> = hotkey
+                        .targets()
+                        .iter()
+                        .filter_map(|id| {
+                            crate::custom::GAMES.into_iter().find(|g| game_id(*g) == id)
+                        })
+                        .collect();
+                    if let Err(error) =
+                        crate::hotkey::run_any(&games, None, &hotkey.command, hotkey.value.clone())
+                    {
+                        eprintln!("{} ({}): {error:#}", hotkey.command, hotkey.combo);
+                    }
+                }
+                Action::Ds1(name, value) => {
+                    if let Err(error) =
+                        crate::hotkey::shortcut(Game::DarkSouls1, None, name, value.clone())
+                    {
+                        eprintln!("{name} ({}): {error:#}", combos[index]);
+                    }
+                }
             }
         }
         Ok(())
