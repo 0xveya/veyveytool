@@ -271,7 +271,7 @@ impl Desktop {
                                 .ghost()
                                 .disabled(busy)
                                 .label("Browse")
-                                .tooltip("Pick a local binary file or folder containing veyveytool")
+                                .tooltip("Pick a local binary file")
                                 .on_click(cx.listener(|this, _, window, cx| {
                                     this.browse_update_binary_path(window, cx);
                                 })),

@@ -15,6 +15,8 @@ since your build.
 - Arch Linux: every release comes with a `PKGBUILD`.
 
 ### Fixed
+- Settings → Updates: **Browse** for a binary lets you pick a file. It opened a
+  dialog that only took folders.
 - Windows: global hotkeys work with every kind of key, including the numpad,
   `Pause`, `ScrollLock`, shifted digits, `Alt` and `Win`. Settings records them
   as you press them, and neither the Start menu nor menu bars open any more.

@@ -166,49 +166,65 @@ impl Desktop {
     }
 
     fn browse_update_repo_dir(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let picker = cx.prompt_for_paths(PathPromptOptions {
-            files: false,
-            directories: true,
-            multiple: false,
-            prompt: Some("Choose git repository folder for updates".into()),
-        });
+        let picker = cx.prompt_for_paths(repo_picker_options());
         let input = self.updates.repo_input.clone();
         cx.spawn_in(window, async move |this, cx| {
-            if let Ok(Ok(Some(paths))) = picker.await
-                && let Some(dir) = paths.into_iter().next()
-            {
-                let text = dir.to_string_lossy().into_owned();
-                let _ = this.update_in(cx, |this, window, cx| {
-                    if let Some(st) = &input {
-                        st.update(cx, |st, cx| st.set_value(text.clone(), window, cx));
+            let result = picker.await;
+            let _ = this.update_in(cx, |this, window, cx| {
+                match result {
+                    Ok(Ok(Some(paths))) => {
+                        if let Some(dir) = paths.into_iter().next() {
+                            let text = dir.to_string_lossy().into_owned();
+                            if let Some(st) = &input {
+                                st.update(cx, |st, cx| st.set_value(text.clone(), window, cx));
+                            }
+                            this.apply_repo_dir(text, cx);
+                        }
                     }
-                    this.apply_repo_dir(text, cx);
-                });
-            }
+                    Ok(Ok(None)) => {}
+                    Ok(Err(error)) => this.set_status(
+                        format!("Folder picker unavailable ({error:#}); type the path instead"),
+                        true,
+                    ),
+                    Err(_) => this.set_status(
+                        "Folder picker unavailable; type the path instead".into(),
+                        true,
+                    ),
+                }
+                cx.notify();
+            });
         })
         .detach();
     }
 
     fn browse_update_binary_path(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let picker = cx.prompt_for_paths(PathPromptOptions {
-            files: true,
-            directories: true,
-            multiple: false,
-            prompt: Some("Choose binary file or folder".into()),
-        });
+        let picker = cx.prompt_for_paths(binary_picker_options());
         let input = self.updates.binary_input.clone();
         cx.spawn_in(window, async move |this, cx| {
-            if let Ok(Ok(Some(paths))) = picker.await
-                && let Some(path) = paths.into_iter().next()
-            {
-                let text = path.to_string_lossy().into_owned();
-                let _ = this.update_in(cx, |this, window, cx| {
-                    if let Some(st) = &input {
-                        st.update(cx, |st, cx| st.set_value(text.clone(), window, cx));
+            let result = picker.await;
+            let _ = this.update_in(cx, |this, window, cx| {
+                match result {
+                    Ok(Ok(Some(paths))) => {
+                        if let Some(path) = paths.into_iter().next() {
+                            let text = path.to_string_lossy().into_owned();
+                            if let Some(st) = &input {
+                                st.update(cx, |st, cx| st.set_value(text.clone(), window, cx));
+                            }
+                            this.apply_binary_path(text, cx);
+                        }
                     }
-                    this.apply_binary_path(text, cx);
-                });
-            }
+                    Ok(Ok(None)) => {}
+                    Ok(Err(error)) => this.set_status(
+                        format!("File dialog unavailable ({error:#}); type the path instead"),
+                        true,
+                    ),
+                    Err(_) => this.set_status(
+                        "File dialog unavailable; type the path instead".into(),
+                        true,
+                    ),
+                }
+                cx.notify();
+            });
         })
         .detach();
     }
@@ -454,6 +470,26 @@ impl Desktop {
     }
 }
 
+fn repo_picker_options() -> PathPromptOptions {
+    PathPromptOptions {
+        files: false,
+        directories: true,
+        multiple: false,
+        prompt: Some("Choose git repository folder for updates".into()),
+    }
+}
+
+fn binary_picker_options() -> PathPromptOptions {
+    // Neither Windows nor Linux portals can select files and folders in one
+    // dialog (setting `directories: true` turns it into a folder-only picker).
+    PathPromptOptions {
+        files: true,
+        directories: false,
+        multiple: false,
+        prompt: Some("Choose binary file".into()),
+    }
+}
+
 /// The steps of installing an update, with the current one marked and a bar
 /// for the build. Only source updates build anything.
 fn progress_view(step: &Step, mode: UpdateMode, accent: u32) -> AnyElement {
@@ -597,4 +633,17 @@ fn changelog_view(changelog: &str, limit: Option<usize>) -> (Div, usize) {
         });
     }
     (view, versions - keep.max(1).min(versions))
+}
+
+#[cfg(test)]
+mod picker_tests {
+    use super::{binary_picker_options, repo_picker_options};
+
+    #[test]
+    fn update_pickers_do_not_mix_files_and_folders() {
+        let repo = repo_picker_options();
+        assert!(!repo.files && repo.directories && !repo.multiple);
+        let binary = binary_picker_options();
+        assert!(binary.files && !binary.directories && !binary.multiple);
+    }
 }
