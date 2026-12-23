@@ -69,7 +69,7 @@ impl Desktop {
             }
             A::ExpandNode(key, node) => {
                 if let Some(geometry) = self.inspector.graphs.flows.get_mut(&key) {
-                    *geometry = Arc::new(geometry.toggle(node, cx));
+                    *geometry = Arc::new(geometry.toggle(node));
                 }
             }
             A::PlayAct(act) => self.play_act(title, act, window, cx),

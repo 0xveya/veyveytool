@@ -9,6 +9,7 @@ mod catalog;
 mod notes;
 
 mod fight;
+mod flowchart;
 mod installations;
 pub(super) use installations::FolderAction;
 mod graph;
@@ -37,12 +38,6 @@ use veyveytool_inspector::luadec::{Exit, FunctionView};
 use veyveytool_inspector::{Catalog, Category, EnemyData, Flavor, Title};
 use veyveytool_notes::{Media, NoteBook, ReferenceKind, Target as NoteTarget};
 
-/// Flowchart node width and the gaps between nodes.
-const NODE_W: f32 = 320.;
-const GAP_X: f32 = 56.;
-const GAP_Y: f32 = 46.;
-const LINE_H: f32 = 17.;
-const MAX_LINES: usize = 12;
 const ATTACK: u32 = 0xf0a04b;
 const YES: u32 = 0x56d364;
 const NO: u32 = 0xf85149;

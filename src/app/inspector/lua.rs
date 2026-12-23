@@ -280,7 +280,7 @@ fn push_line_ranges(
 }
 
 /// Tokenize a function's node text once, retaining spans for each rendered line.
-pub(super) fn highlight(lines: &[String], _: &App) -> Vec<Line> {
+pub(super) fn highlight(lines: &[String]) -> Vec<Line> {
     let source = lines.join("\n");
     let toks = tokens(&source);
     let mut offset = 0;
