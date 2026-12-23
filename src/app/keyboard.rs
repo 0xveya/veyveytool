@@ -1,21 +1,19 @@
+//! What keys do in the whole app: [`command`] says what a key means, and
+//! [`Desktop::key`] does it.
 use super::*;
+use veyveytool_core::workspace::BrowserPane;
 
-impl Desktop {
-    pub(super) fn key(
-        &mut self,
-        event: &KeyDownEvent,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        if self.capture_key(event, window, cx) {
-            return;
-        }
-        if self.saves_key(event, window, cx) {
-            cx.stop_propagation();
-            return;
-        }
-        let raw_key = event.keystroke.key.as_str();
-        let held = event.keystroke.modifiers;
+/// A key with its modifiers, as shortcuts name them.
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct Pressed<'a> {
+    key: &'a str,
+    modifiers: Modifiers,
+}
+
+impl<'a> Pressed<'a> {
+    fn new(keystroke: &'a gpui::Keystroke) -> Self {
+        let raw_key = keystroke.key.as_str();
+        let held = keystroke.modifiers;
         // GPUI folds Shift into punctuation when it normalizes keystrokes.
         let shifted = match raw_key {
             "!" => Some("1"),
@@ -41,252 +39,383 @@ impl Desktop {
         modifiers.set(Modifiers::ALT, held.alt);
         modifiers.set(Modifiers::SHIFT, held.shift || shifted.is_some());
         modifiers.set(Modifiers::LOGO, held.platform);
-        if self.ui.palette.is_none() && self.canvas_key(key, modifiers, window, cx) {
-            cx.stop_propagation();
-            return;
+        Self { key, modifiers }
+    }
+}
+
+/// What the meaning of a key depends on.
+struct Screen<'a> {
+    location: Location,
+    bindings: &'a Bindings,
+    pins: &'a [Section],
+    palette: Option<OpenPalette>,
+}
+
+#[derive(Clone, Copy)]
+struct OpenPalette {
+    rows: usize,
+    selected: usize,
+    /// It's one of bawa's windows, and its search has the focus.
+    searching_window: bool,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum KeyCommand {
+    ZoomPane,
+    ToggleRail,
+    OpenPalette(&'static str),
+    ClosePalette,
+    /// From the search of one of bawa's windows back to its list.
+    LeaveSearch,
+    PaletteMove(isize),
+    PaletteRun(usize),
+    SearchHistory,
+    Tab(Tab),
+    Feature(Section),
+    /// Go to the page before or after this one.
+    History {
+        back: bool,
+    },
+    Find,
+    /// Escape, with no palette open.
+    Cancel,
+    FindWorkspace,
+    ToggleLog,
+    SwitchLibrary,
+    FocusPane {
+        back: bool,
+    },
+    /// Pop the focused pane out, or dock it again from its own window.
+    MovePane,
+}
+
+/// The rows a key moves the palette's selection by: those of bawa's fuzzy
+/// finder, and pages.
+fn palette_step(Pressed { key, modifiers }: Pressed) -> Option<isize> {
+    match key {
+        "n" if modifiers == Modifiers::CTRL => Some(1),
+        "p" if modifiers == Modifiers::CTRL => Some(-1),
+        "tab" if modifiers == Modifiers::SHIFT => Some(-1),
+        "down" | "tab" if modifiers.is_empty() => Some(1),
+        "up" if modifiers.is_empty() => Some(-1),
+        "pagedown" if modifiers.is_empty() => Some(7),
+        "pageup" if modifiers.is_empty() => Some(-7),
+        _ => None,
+    }
+}
+
+fn command(pressed: Pressed, screen: &Screen) -> Option<KeyCommand> {
+    let Pressed { key, modifiers } = pressed;
+    let ctrl = modifiers == Modifiers::CTRL;
+    match key {
+        "space" if ctrl => return Some(KeyCommand::ZoomPane),
+        "b" if ctrl => return Some(KeyCommand::ToggleRail),
+        "k" if ctrl => {
+            return Some(match screen.palette {
+                Some(_) => KeyCommand::ClosePalette,
+                None => KeyCommand::OpenPalette(""),
+            });
         }
-        let action = if modifiers == Modifiers::CTRL && key == "space" {
-            // Zoom the pane under the pointer (else the focused one); again
-            // to restore the layout.
-            Some(Action::ZoomPane(if self.panes.zoomed.is_some() {
-                None
-            } else {
-                self.panes.hovered_pane.get().or_else(|| {
-                    let context = self.workspace.location.context;
-                    self.workspace.ensure(context).focused.map(|pane| {
-                        (
-                            panes::Scope::Feature(context),
-                            veyveytool_core::custom::Slot::pane(context, pane),
-                        )
-                    })
-                })
-            }))
-        } else if modifiers == Modifiers::CTRL && key == "b" {
-            Some(Action::Pin(PinEdit::ToggleRail))
-        } else if modifiers == Modifiers::CTRL && key == "k" {
-            Some(if self.ui.palette.is_some() {
-                Action::ClosePalette
-            } else {
-                Action::Palette(String::new())
+        "k" if modifiers == (Modifiers::CTRL | Modifiers::SHIFT) => {
+            return Some(KeyCommand::SearchHistory);
+        }
+        _ => {}
+    }
+    if screen.palette.is_some_and(|palette| palette.rows > 0)
+        && let Some(amount) = palette_step(pressed)
+    {
+        return Some(KeyCommand::PaletteMove(amount));
+    }
+    if let Some(tab) = screen.bindings.find(key, modifiers) {
+        return Some(KeyCommand::Tab(tab));
+    }
+    match (key, screen.palette) {
+        ("o" | "i", _) if ctrl => Some(KeyCommand::History { back: key == "o" }),
+        ("f", _) if ctrl => Some(KeyCommand::Find),
+        ("escape", Some(palette)) if palette.searching_window => Some(KeyCommand::LeaveSearch),
+        ("escape", Some(_)) => Some(KeyCommand::ClosePalette),
+        ("enter", Some(palette)) => Some(KeyCommand::PaletteRun(palette.selected)),
+        // The rest is for the page behind the palette.
+        (_, Some(_)) => None,
+        ("escape", None) => Some(KeyCommand::Cancel),
+        _ => page_command(pressed, screen),
+    }
+}
+
+/// What a key means while no palette is open.
+fn page_command(Pressed { key, modifiers }: Pressed, screen: &Screen) -> Option<KeyCommand> {
+    let ctrl = modifiers == Modifiers::CTRL;
+    let ctrl_shift = modifiers == (Modifiers::CTRL | Modifiers::SHIFT);
+    let FeatureContext { game, section } = screen.location.context;
+    let practice = screen.location.tab == Tab::Practice;
+    if modifiers == (Modifiers::ALT | Modifiers::SHIFT) {
+        return Section::ALL
+            .into_iter()
+            .find(|s| {
+                s.available(game) && veyveytool_core::keybind::feature(*s).matches(key, modifiers)
             })
-        } else if modifiers == (Modifiers::CTRL | Modifiers::SHIFT) && key == "k" {
-            self.open_palette("", true, window, cx);
-            cx.stop_propagation();
-            cx.notify();
-            return;
-        } else if let Some(palette) = &self.ui.palette
-            && let Some(amount) = match key {
-                // The keys of bawa's fuzzy finder, and pages.
-                "n" if modifiers == Modifiers::CTRL => Some(1),
-                "p" if modifiers == Modifiers::CTRL => Some(-1),
-                "tab" if modifiers == Modifiers::SHIFT => Some(-1),
-                "down" | "tab" if modifiers.is_empty() => Some(1),
-                "up" if modifiers.is_empty() => Some(-1),
-                "pagedown" if modifiers.is_empty() => Some(7),
-                "pageup" if modifiers.is_empty() => Some(-7),
-                _ => None,
-            }
-            && palette.rows() > 0
-        {
-            Some(Action::PaletteMove(amount))
-        } else if let Some(tab) = self.ui.bindings.find(key, modifiers) {
-            Some(Action::Go(Destination::Tab(tab)))
-        } else if modifiers == Modifiers::CTRL && matches!(key, "o" | "i") {
-            self.ui.palette = None;
-            let next = if key == "o" {
-                self.workspace.cursor.checked_sub(1)
-            } else {
-                self.workspace
-                    .cursor
-                    .checked_add(1)
-                    .filter(|i| *i < self.workspace.history.len())
-            };
-            if let Some(index) = next {
-                self.open_history(index);
-            }
-            if let Some(index) = self.workspace.feature().focused_field {
-                self.focus_field(Field::Control(index), window, cx);
-            } else {
-                window.focus(&self.ui.focus, cx);
-            }
-            cx.stop_propagation();
-            cx.notify();
-            return;
-        } else if modifiers == Modifiers::CTRL && key == "f" {
-            if self.has_local_search() {
-                self.focus_field(Field::Filter, window, cx);
-                cx.stop_propagation();
-                return;
-            }
-            Some(Action::Palette(String::new()))
-        } else if let Some(palette) = &self.ui.palette {
-            match key {
-                "escape" if palette.window.is_some() && !self.ui.focus.is_focused(window) => {
-                    // Return from `/` search to list navigation in Games/Profiles/Runs.
-                    window.focus(&self.ui.focus, cx);
-                    cx.stop_propagation();
-                    cx.notify();
-                    return;
-                }
-                "escape" => Some(Action::ClosePalette),
-                "enter" => Some(Action::PaletteRun(palette.selected)),
-                _ => None,
-            }
-        } else if key == "escape" {
-            if self.panes.drag.take().is_some() || self.panes.resize.take().is_some() {
-                cx.notify();
-                cx.stop_propagation();
-                return;
-            }
-            if self.workspace.location.tab == Tab::Settings {
-                if self.hotkeys.ds1_edit.take().is_some()
-                    || self
-                        .hotkeys
-                        .capture_fields
-                        .values()
-                        .any(|focus| focus.is_focused(window))
-                {
-                    self.hotkeys.capture_error = None;
-                    window.focus(&self.ui.focus, cx);
-                    cx.notify();
-                    cx.stop_propagation();
-                    return;
-                }
-                let location = self.workspace.settings_return.take().unwrap_or(Location {
-                    tab: Tab::Home,
-                    context: self.context(),
-                });
-                self.go(location);
-                cx.notify();
-                cx.stop_propagation();
-                return;
-            }
-            None
-        } else if modifiers == (Modifiers::ALT | Modifiers::SHIFT) {
-            Section::ALL
-                .into_iter()
-                .find(|s| {
-                    s.available(self.context().game)
-                        && veyveytool_core::keybind::feature(*s).matches(key, modifiers)
-                })
-                .map(|s| Action::Go(Destination::Feature(s)))
-        } else if modifiers == Modifiers::CTRL && key == "p" {
-            Some(Action::WorkspacePicker)
-        } else if modifiers == Modifiers::CTRL && key.len() == 1 {
-            self.ui
-                .pins
-                .pins()
-                .iter()
-                .copied()
-                .enumerate()
-                .find(|(i, s)| {
-                    s.available(self.context().game)
-                        && self
-                            .ui
-                            .bindings
-                            .pin(*i)
-                            .is_some_and(|binding| binding.matches(key, modifiers))
-                })
-                .map(|(_, s)| Action::Go(Destination::Feature(s)))
-        } else if self.workspace.location.tab == Tab::Practice
-            && modifiers == Modifiers::CTRL
-            && matches!(key, "pageup" | "pagedown")
-        {
+            .map(KeyCommand::Feature);
+    }
+    if ctrl && key == "p" {
+        return Some(KeyCommand::FindWorkspace);
+    }
+    if ctrl && key.len() == 1 {
+        return (screen.pins.iter().enumerate())
+            .find(|(i, s)| {
+                s.available(game)
+                    && screen
+                        .bindings
+                        .pin(*i)
+                        .is_some_and(|binding| binding.matches(key, modifiers))
+            })
+            .map(|(_, s)| KeyCommand::Feature(*s));
+    }
+    match key {
+        "pageup" | "pagedown" if practice && ctrl => {
             let sections: Vec<_> = Section::ALL
                 .into_iter()
-                .filter(|s| s.available(self.context().game))
+                .filter(|s| s.available(game))
                 .collect();
-            let current = sections
-                .iter()
-                .position(|s| *s == self.context().section)
-                .unwrap_or(0);
-            let next = if key == "pageup" {
-                (current + sections.len() - 1) % sections.len()
-            } else {
-                (current + 1) % sections.len()
-            };
-            Some(Action::Go(Destination::Feature(sections[next])))
-        } else if self.workspace.location.tab == Tab::Practice
-            && (modifiers == Modifiers::CTRL || modifiers == (Modifiers::CTRL | Modifiers::SHIFT))
-            && key == "tab"
+            neighbour(&sections, Some(section), key == "pageup").map(KeyCommand::Feature)
+        }
+        "tab" if practice && (ctrl || ctrl_shift) => match section {
+            Section::Events => Some(KeyCommand::ToggleLog),
+            Section::Travel | Section::Items => Some(KeyCommand::SwitchLibrary),
+            _ => None,
+        },
+        "f6" if modifiers.contains(Modifiers::CTRL)
+            || matches!(section, Section::Travel | Section::Items) =>
         {
-            let context = self.context();
-            match context.section {
-                Section::Events => Some(Action::ShowLog(!self.workspace.feature().show_event_log)),
-                Section::Travel | Section::Items => {
-                    let next = match self.workspace.feature().library {
-                        Library::Checkpoints => Library::Bosses,
-                        Library::Bosses => Library::Checkpoints,
-                        Library::Items => Library::Categories,
-                        Library::Categories => Library::Items,
-                    };
-                    Some(Action::Library(context, next))
-                }
-                _ => None,
-            }
-        } else if key == "f6"
-            && (held.control || matches!(self.context().section, Section::Travel | Section::Items))
+            Some(KeyCommand::FocusPane {
+                back: modifiers.contains(Modifiers::SHIFT),
+            })
+        }
+        "o" if ctrl_shift => Some(KeyCommand::MovePane),
+        "f1" => Some(KeyCommand::Feature(Section::Help)),
+        "f12" => Some(KeyCommand::OpenPalette("theme")),
+        _ => None,
+    }
+}
+
+/// The item before or after `current`, around the ends. One that isn't listed
+/// counts as the first.
+fn neighbour<T: Copy + PartialEq>(items: &[T], current: Option<T>, back: bool) -> Option<T> {
+    let at = current
+        .and_then(|current| items.iter().position(|item| *item == current))
+        .unwrap_or(0);
+    let by = if back { items.len().checked_sub(1)? } else { 1 };
+    items.get((at + by).checked_rem(items.len())?).copied()
+}
+
+/// The other list of a library page.
+fn other_library(library: Library) -> Library {
+    match library {
+        Library::Checkpoints => Library::Bosses,
+        Library::Bosses => Library::Checkpoints,
+        Library::Items => Library::Categories,
+        Library::Categories => Library::Items,
+    }
+}
+
+/// The place in `matched` that's `by` rows from the selected entry, or from
+/// the first if that isn't listed, stopping at the ends.
+fn listed_from(matched: &[usize], selected: Option<usize>, by: isize) -> Option<usize> {
+    let last = matched.len().checked_sub(1)?;
+    let current = selected
+        .and_then(|entry| matched.iter().position(|other| *other == entry))
+        .unwrap_or(0);
+    Some(current.saturating_add_signed(by).min(last))
+}
+
+fn scroll_by_rows(scroll: &ScrollHandle, rows: isize) {
+    let offset = scroll.offset();
+    scroll.set_offset(point(
+        offset.x,
+        (offset.y - px(rows as f32 * 40.)).min(px(0.)),
+    ));
+}
+
+impl Desktop {
+    pub(super) fn key(
+        &mut self,
+        event: &KeyDownEvent,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if self.capture_key(event, window, cx) {
+            return;
+        }
+        if self.saves_key(event, window, cx) {
+            cx.stop_propagation();
+            return;
+        }
+        let pressed = Pressed::new(&event.keystroke);
+        if self.ui.palette.is_none() && self.canvas_key(pressed.key, pressed.modifiers, window, cx)
         {
-            let panes = self
-                .workspace
-                .feature()
-                .layout
-                .as_ref()
-                .map(|l| l.values())
-                .unwrap_or_default();
-            if !panes.is_empty() {
-                let feature = self.workspace.feature_mut();
-                let current = feature
-                    .focused
-                    .and_then(|p| panes.iter().position(|v| *v == p))
-                    .unwrap_or(0);
-                let next = if held.shift {
-                    (current + panes.len() - 1) % panes.len()
-                } else {
-                    (current + 1) % panes.len()
-                };
-                feature.focused = Some(panes[next]);
-                window.focus(&self.ui.focus, cx);
-                cx.notify();
-                cx.stop_propagation();
-                return;
-            }
-            None
-        } else if modifiers == (Modifiers::CTRL | Modifiers::SHIFT) && key == "o" {
-            // Pop the focused pane out, or dock it again from its own window.
-            if let Some((context, pane)) = self.detached_in(window) {
-                Some(Action::Dock(context, pane))
-            } else if self.workspace.location.tab == Tab::Practice {
-                let feature = self.workspace.feature();
-                feature
-                    .focused
-                    .filter(|p| {
-                        feature
-                            .layout
-                            .as_ref()
-                            .is_some_and(|l| l.values().contains(p))
-                    })
-                    .or_else(|| {
-                        feature
-                            .layout
-                            .as_ref()
-                            .and_then(|l| l.values().first().copied())
-                    })
-                    .map(|pane| Action::PopOut(self.context(), pane))
-            } else {
-                None
-            }
-        } else if key == "f1" {
-            Some(Action::Go(Destination::Feature(Section::Help)))
-        } else if key == "f12" {
-            Some(Action::Palette("theme".into()))
-        } else {
-            None
+            cx.stop_propagation();
+            return;
+        }
+        let screen = Screen {
+            location: self.workspace.location,
+            bindings: &self.ui.bindings,
+            pins: self.ui.pins.pins(),
+            palette: self.ui.palette.as_ref().map(|palette| OpenPalette {
+                rows: palette.rows(),
+                selected: palette.selected,
+                searching_window: palette.window.is_some() && !self.ui.focus.is_focused(window),
+            }),
         };
-        if let Some(action) = action {
-            self.action(action, window, cx);
+        if let Some(command) = command(pressed, &screen)
+            && self.run_key_command(command, window, cx)
+        {
             cx.stop_propagation();
         }
+    }
+
+    /// `false` if there was nothing to do.
+    fn run_key_command(
+        &mut self,
+        command: KeyCommand,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> bool {
+        let context = self.context();
+        let action = match command {
+            KeyCommand::ZoomPane => Action::ZoomPane(self.pane_to_zoom()),
+            KeyCommand::ToggleRail => Action::Pin(PinEdit::ToggleRail),
+            KeyCommand::OpenPalette(query) => Action::Palette(query.into()),
+            KeyCommand::ClosePalette => Action::ClosePalette,
+            KeyCommand::PaletteMove(amount) => Action::PaletteMove(amount),
+            KeyCommand::PaletteRun(row) => Action::PaletteRun(row),
+            KeyCommand::Tab(tab) => Action::Go(Destination::Tab(tab)),
+            KeyCommand::Feature(section) => Action::Go(Destination::Feature(section)),
+            KeyCommand::FindWorkspace => Action::WorkspacePicker,
+            KeyCommand::ToggleLog => Action::ShowLog(!self.workspace.feature().show_event_log),
+            KeyCommand::SwitchLibrary => {
+                Action::Library(context, other_library(self.workspace.feature().library))
+            }
+            KeyCommand::MovePane => match self.moved_pane(window) {
+                Some(action) => action,
+                None => return false,
+            },
+            KeyCommand::Find if self.has_local_search() => {
+                self.focus_field(Field::Filter, window, cx);
+                return true;
+            }
+            KeyCommand::Find => Action::Palette(String::new()),
+            KeyCommand::LeaveSearch => {
+                window.focus(&self.ui.focus, cx);
+                cx.notify();
+                return true;
+            }
+            KeyCommand::SearchHistory => {
+                self.open_palette("", true, window, cx);
+                cx.notify();
+                return true;
+            }
+            KeyCommand::History { back } => {
+                self.step_history(back, window, cx);
+                return true;
+            }
+            KeyCommand::Cancel => return self.cancel(window, cx),
+            KeyCommand::FocusPane { back } => return self.focus_next_pane(back, window, cx),
+        };
+        self.action(action, window, cx);
+        true
+    }
+
+    /// The pane under the pointer, else the focused one; none restores the
+    /// layout of a zoomed one.
+    fn pane_to_zoom(&mut self) -> Option<(panes::Scope, veyveytool_core::custom::Slot)> {
+        if self.panes.zoomed.is_some() {
+            return None;
+        }
+        self.panes.hovered_pane.get().or_else(|| {
+            let context = self.context();
+            let pane = self.workspace.ensure(context).focused?;
+            Some((
+                panes::Scope::Feature(context),
+                veyveytool_core::custom::Slot::pane(context, pane),
+            ))
+        })
+    }
+
+    fn step_history(&mut self, back: bool, window: &mut Window, cx: &mut Context<Self>) {
+        self.ui.palette = None;
+        let cursor = self.workspace.cursor;
+        let next = if back {
+            cursor.checked_sub(1)
+        } else {
+            Some(cursor + 1).filter(|i| *i < self.workspace.history.len())
+        };
+        if let Some(index) = next {
+            self.open_history(index);
+        }
+        if let Some(index) = self.workspace.feature().focused_field {
+            self.focus_field(Field::Control(index), window, cx);
+        } else {
+            window.focus(&self.ui.focus, cx);
+        }
+        cx.notify();
+    }
+
+    /// Stop a drag, an edit of a shortcut or the settings, whichever is on top.
+    fn cancel(&mut self, window: &mut Window, cx: &mut Context<Self>) -> bool {
+        if self.panes.drag.take().is_some() || self.panes.resize.take().is_some() {
+            cx.notify();
+            return true;
+        }
+        if self.workspace.location.tab != Tab::Settings {
+            return false;
+        }
+        let editing_shortcut = self.hotkeys.ds1_edit.take().is_some()
+            || self
+                .hotkeys
+                .capture_fields
+                .values()
+                .any(|focus| focus.is_focused(window));
+        if editing_shortcut {
+            self.hotkeys.capture_error = None;
+            window.focus(&self.ui.focus, cx);
+        } else {
+            let location = self.workspace.settings_return.take().unwrap_or(Location {
+                tab: Tab::Home,
+                context: self.context(),
+            });
+            self.go(location);
+        }
+        cx.notify();
+        true
+    }
+
+    fn focus_next_pane(&mut self, back: bool, window: &mut Window, cx: &mut Context<Self>) -> bool {
+        let feature = self.workspace.feature_mut();
+        let panes = (feature.layout.as_ref())
+            .map(|layout| layout.values())
+            .unwrap_or_default();
+        let Some(next) = neighbour(&panes, feature.focused, back) else {
+            return false;
+        };
+        feature.focused = Some(next);
+        window.focus(&self.ui.focus, cx);
+        cx.notify();
+        true
+    }
+
+    fn moved_pane(&self, window: &Window) -> Option<Action> {
+        if let Some((context, pane)) = self.detached_in(window) {
+            return Some(Action::Dock(context, pane));
+        }
+        if self.workspace.location.tab != Tab::Practice {
+            return None;
+        }
+        let feature = self.workspace.feature();
+        let panes = feature.layout.as_ref()?.values();
+        let pane = feature
+            .focused
+            .filter(|pane| panes.contains(pane))
+            .or_else(|| panes.first().copied())?;
+        Some(Action::PopOut(self.context(), pane))
     }
 
     pub(super) fn local_key(
@@ -320,48 +449,206 @@ impl Desktop {
         }
         let context = self.context();
         let feature = self.workspace.feature_mut();
-        if matches!(
-            feature.focused,
-            Some(Pane::Browser(veyveytool_core::workspace::BrowserPane::List))
-        ) {
-            if !feature.matched.is_empty() {
-                let current = feature
-                    .selected
-                    .and_then(|i| feature.matched.iter().position(|v| *v == i))
-                    .unwrap_or(0);
-                let next = current
-                    .saturating_add_signed(amount)
-                    .min(feature.matched.len() - 1);
-                feature.selected = Some(feature.matched[next]);
-                if let Some(scroll) = self.ui.lists.get(&format!("{context:?}")) {
-                    scroll.scroll_to_item(next, ScrollStrategy::Center);
+        match feature.focused {
+            Some(Pane::Browser(BrowserPane::List)) => {
+                if let Some(next) = listed_from(&feature.matched, feature.selected, amount) {
+                    feature.selected = Some(feature.matched[next]);
+                    if let Some(scroll) = self.ui.lists.get(&format!("{context:?}")) {
+                        scroll.scroll_to_item(next, ScrollStrategy::Center);
+                    }
                 }
             }
-        } else if feature.focused
-            == Some(Pane::Browser(
-                veyveytool_core::workspace::BrowserPane::Detail,
-            ))
-        {
-            if let Some(scroll) = self.ui.scrolls.get(&format!("details-{context:?}")) {
-                let offset = scroll.offset();
-                scroll.set_offset(point(
-                    offset.x,
-                    (offset.y - px(amount as f32 * 40.)).min(px(0.)),
-                ));
+            Some(Pane::Browser(BrowserPane::Detail)) => {
+                if let Some(scroll) = self.ui.scrolls.get(&format!("details-{context:?}")) {
+                    scroll_by_rows(scroll, amount);
+                }
             }
-        } else if let Some(Pane::Control(pane)) = feature.focused
-            && let Some(scroll) = self
-                .ui
-                .scrolls
-                .get(&format!("controls-{context:?}-{pane:?}"))
-        {
-            let offset = scroll.offset();
-            scroll.set_offset(point(
-                offset.x,
-                (offset.y - px(amount as f32 * 40.)).min(px(0.)),
-            ));
+            Some(Pane::Control(pane)) => {
+                let key = format!("controls-{context:?}-{pane:?}");
+                if let Some(scroll) = self.ui.scrolls.get(&key) {
+                    scroll_by_rows(scroll, amount);
+                }
+            }
+            _ => {}
         }
         cx.stop_propagation();
         cx.notify();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{
+        Bindings, FeatureContext, Game, KeyCommand, Location, Modifiers, OpenPalette, Pressed,
+        Screen, Section, Tab, command, listed_from, neighbour,
+    };
+    use gpui_kit::Keystroke;
+
+    const PINS: [Section; 3] = [Section::Player, Section::Items, Section::Travel];
+
+    fn at(tab: Tab, section: Section) -> Location {
+        Location {
+            tab,
+            context: FeatureContext {
+                game: Game::EldenRing,
+                section,
+            },
+        }
+    }
+
+    fn press(
+        keys: &'static str,
+        location: Location,
+        palette: Option<OpenPalette>,
+    ) -> Option<KeyCommand> {
+        let keystroke = Keystroke::parse(keys).unwrap();
+        let bindings = Bindings::default();
+        let screen = Screen {
+            location,
+            bindings: &bindings,
+            pins: &PINS,
+            palette,
+        };
+        command(Pressed::new(&keystroke), &screen)
+    }
+
+    #[test]
+    fn shifted_punctuation_is_the_key_it_is_on() {
+        let pressed = |key: &str, control| {
+            let mut keystroke = Keystroke::parse("a").unwrap();
+            keystroke.key = key.into();
+            keystroke.modifiers.control = control;
+            let pressed = Pressed::new(&keystroke);
+            (pressed.key.to_owned(), pressed.modifiers)
+        };
+        let ctrl_shift = Modifiers::CTRL | Modifiers::SHIFT;
+        assert_eq!(pressed("@", true), ("2".into(), ctrl_shift));
+        assert_eq!(pressed("<", true), (",".into(), ctrl_shift));
+        // Typed, it stays what it is.
+        assert_eq!(pressed("@", false), ("@".into(), Modifiers::SHIFT));
+        assert_eq!(pressed("2", true), ("2".into(), Modifiers::CTRL));
+    }
+
+    #[test]
+    fn an_open_palette_takes_the_keys_of_the_page() {
+        let page = at(Tab::Practice, Section::Travel);
+        let palette = |rows| {
+            Some(OpenPalette {
+                rows,
+                selected: 2,
+                searching_window: false,
+            })
+        };
+        let open = |keys| press(keys, page, palette(5));
+        let closed = |keys| press(keys, page, None);
+        assert_eq!(open("ctrl-p"), Some(KeyCommand::PaletteMove(-1)));
+        assert_eq!(closed("ctrl-p"), Some(KeyCommand::FindWorkspace));
+        assert_eq!(open("shift-tab"), Some(KeyCommand::PaletteMove(-1)));
+        assert_eq!(open("pagedown"), Some(KeyCommand::PaletteMove(7)));
+        assert_eq!(open("enter"), Some(KeyCommand::PaletteRun(2)));
+        assert_eq!(closed("enter"), None);
+        assert_eq!(open("f1"), None);
+        assert_eq!(closed("f1"), Some(KeyCommand::Feature(Section::Help)));
+        assert_eq!(open("ctrl-k"), Some(KeyCommand::ClosePalette));
+        assert_eq!(closed("ctrl-k"), Some(KeyCommand::OpenPalette("")));
+        // Shortcuts between tabs work over it.
+        assert_eq!(open("alt-1"), Some(KeyCommand::Tab(Tab::Home)));
+        // There's nothing to move through.
+        assert_eq!(press("ctrl-p", page, palette(0)), None);
+    }
+
+    #[test]
+    fn escape_leaves_one_thing_at_a_time() {
+        let page = at(Tab::Settings, Section::Player);
+        let palette = |searching_window| {
+            Some(OpenPalette {
+                rows: 1,
+                selected: 0,
+                searching_window,
+            })
+        };
+        let escape = |palette| press("escape", page, palette);
+        assert_eq!(escape(palette(true)), Some(KeyCommand::LeaveSearch));
+        assert_eq!(escape(palette(false)), Some(KeyCommand::ClosePalette));
+        assert_eq!(escape(None), Some(KeyCommand::Cancel));
+    }
+
+    #[test]
+    fn numbers_open_pins_that_the_game_has() {
+        let page = at(Tab::Home, Section::Player);
+        let ctrl = |keys| press(keys, page, None);
+        assert_eq!(ctrl("ctrl-2"), Some(KeyCommand::Feature(Section::Items)));
+        assert_eq!(ctrl("ctrl-4"), None);
+        assert_eq!(ctrl("ctrl-0"), None);
+        assert_eq!(ctrl("2"), None);
+    }
+
+    #[test]
+    fn pages_go_around_only_in_practice() {
+        let shown: Vec<_> = Section::ALL
+            .into_iter()
+            .filter(|s| s.available(Game::EldenRing))
+            .collect();
+        let (first, last) = (shown[0], shown[shown.len() - 1]);
+        let go = |keys, tab, section| press(keys, at(tab, section), None);
+        assert_eq!(
+            go("ctrl-pageup", Tab::Practice, first),
+            Some(KeyCommand::Feature(last))
+        );
+        assert_eq!(
+            go("ctrl-pagedown", Tab::Practice, last),
+            Some(KeyCommand::Feature(first))
+        );
+        assert_eq!(go("ctrl-pagedown", Tab::Home, first), None);
+    }
+
+    #[test]
+    fn keys_for_lists_and_panes_depend_on_the_page() {
+        let go = |keys, section| press(keys, at(Tab::Practice, section), None);
+        assert_eq!(go("ctrl-tab", Section::Events), Some(KeyCommand::ToggleLog));
+        assert_eq!(
+            go("ctrl-shift-tab", Section::Items),
+            Some(KeyCommand::SwitchLibrary)
+        );
+        assert_eq!(go("ctrl-tab", Section::Player), None);
+        let forward = Some(KeyCommand::FocusPane { back: false });
+        assert_eq!(go("f6", Section::Items), forward);
+        assert_eq!(go("f6", Section::Player), None);
+        assert_eq!(go("ctrl-f6", Section::Player), forward);
+        assert_eq!(
+            go("shift-f6", Section::Items),
+            Some(KeyCommand::FocusPane { back: true })
+        );
+        assert_eq!(
+            go("ctrl-o", Section::Player),
+            Some(KeyCommand::History { back: true })
+        );
+        assert_eq!(
+            go("ctrl-shift-o", Section::Player),
+            Some(KeyCommand::MovePane)
+        );
+    }
+
+    #[test]
+    fn neighbours_go_around_the_ends() {
+        let items = ['a', 'b', 'c'];
+        assert_eq!(neighbour(&items, Some('c'), false), Some('a'));
+        assert_eq!(neighbour(&items, Some('a'), true), Some('c'));
+        assert_eq!(neighbour(&items, None, false), Some('b'));
+        assert_eq!(neighbour(&items, Some('z'), true), Some('c'));
+        assert_eq!(neighbour(&['a'], Some('a'), true), Some('a'));
+        assert_eq!(neighbour::<char>(&[], None, false), None);
+        assert_eq!(neighbour::<char>(&[], None, true), None);
+    }
+
+    #[test]
+    fn arrows_stop_at_the_ends_of_what_matches() {
+        let matched = [4, 7, 9];
+        assert_eq!(listed_from(&matched, Some(7), 1), Some(2));
+        assert_eq!(listed_from(&matched, Some(9), 6), Some(2));
+        assert_eq!(listed_from(&matched, Some(4), -6), Some(0));
+        // Filtered out since it was selected.
+        assert_eq!(listed_from(&matched, Some(5), 1), Some(1));
+        assert_eq!(listed_from(&[], Some(4), 1), None);
     }
 }
