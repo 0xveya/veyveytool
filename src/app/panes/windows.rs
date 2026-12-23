@@ -4,7 +4,8 @@ impl Desktop {
     /// The detached pane shown in `window`, if it is a pane window.
     pub(in crate::app) fn detached_in(&self, window: &Window) -> Option<(FeatureContext, Pane)> {
         let id = window.window_handle().window_id();
-        self.detached
+        self.panes
+            .detached
             .iter()
             .find(|d| d.handle.window_id() == id)
             .map(|d| (d.context, d.pane))
@@ -28,6 +29,7 @@ impl Desktop {
     ) {
         let (size, position) = placement;
         if self
+            .panes
             .detached
             .iter()
             .any(|d| d.context == context && d.pane == pane)
@@ -95,7 +97,7 @@ impl Desktop {
                                 |this: &mut PaneWindow, window, cx| {
                                     this.desktop.update(cx, |desktop, cx| {
                                         if let Some(detached) =
-                                            desktop.detached.iter_mut().find(|d| {
+                                            desktop.panes.detached.iter_mut().find(|d| {
                                                 d.context == this.context && d.pane == this.pane
                                             })
                                         {
@@ -122,7 +124,7 @@ impl Desktop {
                 match result {
                     Ok((handle, _)) => {
                         this.workspace.ensure(context).detach(pane);
-                        this.detached.push(Detached {
+                        this.panes.detached.push(Detached {
                             context,
                             pane,
                             handle,
@@ -146,7 +148,8 @@ impl Desktop {
         pane: Pane,
         cx: &mut Context<Self>,
     ) {
-        self.detached
+        self.panes
+            .detached
             .retain(|d| d.context != context || d.pane != pane);
         self.workspace.ensure(context).dock(pane);
         self.store_layout(context, cx);
@@ -161,6 +164,7 @@ impl Desktop {
         cx: &mut Context<Self>,
     ) {
         if let Some(handle) = self
+            .panes
             .detached
             .iter()
             .find(|d| d.context == context && d.pane == pane)
@@ -184,6 +188,7 @@ impl Desktop {
     pub(in crate::app) fn window_config(&self) -> WindowConfig {
         WindowConfig {
             windows: self
+                .panes
                 .detached
                 .iter()
                 .map(|d| WindowRecord {
@@ -215,7 +220,7 @@ impl Desktop {
                             .collect();
                         self.workspace
                             .ensure(context)
-                            .load_layout_with_detached(&self.layouts, &detached);
+                            .load_layout_with_detached(&self.panes.layouts, &detached);
                     }
                 }
                 for record in config.windows {

@@ -18,6 +18,7 @@ mod panes;
 mod saver;
 mod saves;
 mod scope;
+mod state;
 mod updates;
 mod views;
 mod widgets;
@@ -415,123 +416,22 @@ pub(super) struct Desktop {
     client: Client,
     snapshot: Snapshot,
     camera: camera::Editor,
-    pending: Option<u64>,
-    pins: Sidebar,
-    bindings: Bindings,
-    appearance: Appearance,
-    // Inbox retained for view modules that write local messages directly.
-    status: String,
-    observed_status: String,
-    notification: Option<service::Notification>,
-    notification_timer: Option<std::time::Instant>,
-    confirm_progression: Option<(FeatureContext, Library)>,
-    editing_pins: bool,
-    palette: Option<Palette>,
-    inputs: HashMap<String, InputEntry>,
-    selects: HashMap<String, widgets::SelectEntry>,
-    bounds: HashMap<String, std::rc::Rc<std::cell::Cell<Bounds<Pixels>>>>,
-    focus: FocusHandle,
-    main_window: AnyWindowHandle,
-    focus_request: Option<Field>,
-    tools: HashMap<String, usize>,
-    skin_picker: panes::skin::SkinPicker,
-    scrolls: HashMap<String, ScrollHandle>,
-    lists: HashMap<String, UniformListScrollHandle>,
-    detached: Vec<panes::Detached>,
-    drag: Option<panes::Drag>,
-    resize: Option<panes::Resize>,
-    modifiers: gpui::Modifiers,
-    pending_control: Option<(FeatureContext, usize)>,
-    settings_target: Option<&'static str>,
-    settings_page: views::SettingsPage,
-    hotkey_edit: Option<(usize, String, bool)>,
-    act_edit: Option<(String, u32, String)>,
-    acts: veyveytool_core::acts::ActBook,
-    /// Act names arrived from storage (edits wait for them).
-    acts_loaded: bool,
-    /// Storage could not be opened, so act names never arrive.
-    acts_failed: bool,
-    custom: veyveytool_core::custom::Workspaces,
-    open_custom: Option<u64>,
-    /// When the last zoom toggle happened (timing log, `VEYVEYTOOL_3D_TIMING`).
-    zoom_timer: std::rc::Rc<std::cell::Cell<Option<std::time::Instant>>>,
-    /// The pane shown alone in its workspace (Ctrl+Space).
-    zoomed: Option<(panes::Scope, veyveytool_core::custom::Slot)>,
-    /// The pane under the pointer, updated without re-rendering.
-    hovered_pane:
-        std::rc::Rc<std::cell::Cell<Option<(panes::Scope, veyveytool_core::custom::Slot)>>>,
-    notes: HashMap<u64, NotesEntry>,
-    savers: std::collections::HashMap<saver::SaveTarget, saver::Saver>,
-    /// Event log rows to show, newest first, for a history, error log and
-    /// filter.
-    event_matches: Option<(EventMatchKey, std::rc::Rc<Vec<LogRow>>)>,
-    /// Errors the status line showed this session.
-    errors: std::sync::Arc<Vec<error_log::LoggedError>>,
-    /// How every notes editor shows Markdown (Obsidian-style).
-    note_mode: saver::NoteMode,
-    /// The window asked to close and waits for pending saves before quitting.
-    quitting: bool,
-    updates: updates::Updates,
-    /// Set by Restart: started right before this instance quits.
-    restart_into: Option<std::path::PathBuf>,
-    /// A close request already warned about changes that failed to save.
-    discard_on_close: bool,
-    confirm_delete: Option<u64>,
-    image_edit: Option<(u64, String)>,
-    presets: veyveytool_core::presets::Presets,
-    /// The last pane layout of every feature, as stored.
-    layouts: veyveytool_core::workspace::SavedLayouts,
-    /// Stores that failed to load: saving them would drop what's stored.
-    load_failed: std::collections::HashSet<saver::SaveTarget>,
-    /// Workspaces, layouts and map notes arrived from storage; until then the
-    /// window shows no content, so nothing can be edited before it loads.
-    stores_loaded: bool,
-    preset_name: Option<String>,
-    /// The Elden Ring loadout / grace preset shown in each preset pane.
-    er_preset: HashMap<veyveytool_core::library::presets::Kind, String>,
-    /// A new preset's name while it is typed.
-    er_preset_draft: Option<(veyveytool_core::library::presets::Kind, String)>,
-    /// The preset waiting for a second click to delete it.
-    er_preset_delete: Option<(veyveytool_core::library::presets::Kind, String)>,
-    hotkeys: veyveytool_core::desktop_hotkeys::Hotkeys,
-    desktop_kind: veyveytool_core::desktop_hotkeys::Desktop,
-    hotkey_seen: Option<u64>,
-    landing: Option<(FeatureContext, Option<usize>, std::time::Instant)>,
     mock: Option<mock::Mock>,
-    app_icon: std::sync::Arc<Image>,
+    ui: state::UiState,
+    feedback: state::FeedbackState,
+    panes: state::PaneState,
+    workspaces: state::CustomWorkspaceState,
+    persistence: state::PersistenceState,
+    hotkeys: state::HotkeyState,
+    presets: state::PresetState,
+    acts: state::ActState,
+    settings: state::SettingsState,
+    practice: state::PracticeState,
+    updates: updates::Updates,
     maps: map::MapState,
     saves: saves::Saves,
     #[cfg(feature = "inspector")]
     inspector: inspector::InspectorState,
-    scope_edit: Option<scope::ScopeEdit>,
-    capture: Option<capture::Capture>,
-    capture_fields: HashMap<capture::Capture, FocusHandle>,
-    capture_error: Option<(capture::Capture, String)>,
-    /// Where each canvas workspace's view is (not saved).
-    canvas_cameras: HashMap<u64, canvas::Camera>,
-    canvas_drag: Option<canvas::CanvasDrag>,
-    canvas_jump: Option<canvas::CanvasJump>,
-    canvas_selection: Option<canvas::CanvasSelection>,
-    /// Reads controllers for controller hotkeys while the window is open.
-    pad_listener: Option<veyveytool_controller::Listener>,
-    /// Bumped on every listener restart so stale signals are dropped.
-    pad_generation: u64,
-    /// Recording a controller gesture into a hotkey row.
-    pad_recorder: Option<veyveytool_controller::Recorder>,
-    canvas_pan: Option<canvas::CanvasPan>,
-    /// Windows: global hotkeys are on (Apply) or paused (Remove).
-    #[cfg_attr(not(windows), allow(dead_code))]
-    hotkeys_active: bool,
-    /// An Apply/Remove of global hotkeys is running in the background.
-    hotkeys_applying: bool,
-    /// Apply once more when that's done, or remove them.
-    hotkeys_apply_again: Option<bool>,
-    osd: Option<osd::Osd>,
-    #[cfg(windows)]
-    hotkey_listener: Option<veyveytool_core::desktop_hotkeys::Listener>,
-    /// Bumped on every listener restart so stale queued presses are dropped.
-    #[cfg_attr(not(windows), allow(dead_code))]
-    hotkey_generation: u64,
 }
 
 pub fn run(
@@ -643,11 +543,13 @@ pub fn run(
                             if this
                                 .update(cx, |this, cx| {
                                     if this
+                                        .practice
                                         .pending
                                         .is_some_and(|revision| snapshot.revision > revision)
                                     {
-                                        this.pending = None;
-                                        if let Some((context, index)) = this.pending_control.take()
+                                        this.practice.pending = None;
+                                        if let Some((context, index)) =
+                                            this.practice.pending_control.take()
                                             && snapshot
                                                 .notification
                                                 .as_ref()
@@ -658,7 +560,7 @@ pub fn run(
                                             input.clear();
                                         }
                                     }
-                                    if let Some(palette) = &mut this.palette
+                                    if let Some(palette) = &mut this.ui.palette
                                         && !palette.history
                                         && let Some(index) = &snapshot.search
                                         && !std::sync::Arc::ptr_eq(index, &palette.index)
@@ -672,6 +574,7 @@ pub fn run(
                                     this.snapshot = snapshot;
                                     if let Some(notice) = &this.snapshot.notification
                                         && this
+                                            .feedback
                                             .notification
                                             .as_ref()
                                             .is_none_or(|current| notice.at > current.at)
@@ -679,16 +582,17 @@ pub fn run(
                                     {
                                         let notice = notice.clone();
                                         this.set_status(notice.message.clone(), notice.error);
-                                        this.notification = Some(notice);
+                                        this.feedback.notification = Some(notice);
                                     }
                                     this.send_queued_skin();
                                     // Older DS1 builds kept act names in the
                                     // practice settings; fold them into the
                                     // shared act book once.
-                                    if this.acts_loaded
+                                    if this.acts.loaded
                                         && !this.snapshot.ds1_settings.act_names.is_empty()
                                         && this
                                             .acts
+                                            .book
                                             .merge_legacy_ds1(&this.snapshot.ds1_settings.act_names)
                                     {
                                         this.save_now(saver::SaveTarget::ActNames, cx);
@@ -703,7 +607,7 @@ pub fn run(
                                     cx.notify();
                                     // Detached pane windows read the desktop from their own
                                     // window; a full refresh is only needed when one is open.
-                                    if !this.detached.is_empty() {
+                                    if !this.panes.detached.is_empty() {
                                         cx.refresh_windows();
                                     }
                                 })
@@ -742,7 +646,7 @@ pub fn run(
                         let state = mock::Mock::new();
                         state.apply(&mut desktop.snapshot, game);
                         desktop.mock = Some(state);
-                        desktop.status =
+                        desktop.feedback.status =
                             "Mock mode: simulated attachment, no game memory is touched".into();
                     }
                     desktop.listen_for_save_hotkeys(cx);
@@ -869,92 +773,22 @@ impl Desktop {
             client,
             snapshot: Snapshot::default(),
             camera: camera::Editor::default(),
-            pending: None,
-            pins,
-            bindings,
-            appearance,
-            notification: None,
-            observed_status: String::new(),
-            status: String::new(),
-            notification_timer: None,
-            confirm_progression: None,
-            editing_pins: false,
-            palette: None,
-            inputs: HashMap::new(),
-            selects: HashMap::new(),
-            bounds: HashMap::new(),
-            focus,
-            main_window,
-            focus_request: None,
-            tools: HashMap::new(),
-            skin_picker: Default::default(),
-            scrolls: HashMap::new(),
-            lists: HashMap::new(),
-            detached: Vec::new(),
-            drag: None,
-            resize: None,
-            modifiers: gpui::Modifiers::default(),
-            pending_control: None,
-            settings_target: None,
-            settings_page: Default::default(),
-            hotkey_edit: None,
-            act_edit: None,
-            acts: Default::default(),
-            acts_loaded: false,
-            acts_failed: false,
-            custom: Default::default(),
-            open_custom: None,
-            zoomed: None,
-            hovered_pane: std::rc::Rc::new(std::cell::Cell::new(None)),
-            zoom_timer: std::rc::Rc::new(std::cell::Cell::new(None)),
-            notes: HashMap::new(),
-            savers: Default::default(),
-            note_mode: Default::default(),
-            event_matches: None,
-            errors: Default::default(),
-            quitting: false,
-            updates: Default::default(),
-            restart_into: None,
-            discard_on_close: false,
-            confirm_delete: None,
-            image_edit: None,
-            presets: Default::default(),
-            layouts: Default::default(),
-            load_failed: Default::default(),
-            stores_loaded: false,
-            preset_name: None,
-            er_preset: HashMap::new(),
-            er_preset_draft: None,
-            er_preset_delete: None,
-            hotkeys: Default::default(),
-            desktop_kind: veyveytool_core::desktop_hotkeys::Desktop::detect(),
-            hotkey_seen: None,
-            landing: None,
             mock: None,
-            app_icon: stored_app_icon().unwrap_or_else(default_app_icon),
+            ui: state::UiState::new(pins, bindings, appearance, focus, main_window),
+            feedback: state::FeedbackState::default(),
+            panes: state::PaneState::default(),
+            workspaces: state::CustomWorkspaceState::default(),
+            persistence: state::PersistenceState::default(),
+            hotkeys: state::HotkeyState::default(),
+            presets: state::PresetState::default(),
+            acts: state::ActState::default(),
+            settings: state::SettingsState::default(),
+            practice: state::PracticeState::default(),
+            updates: Default::default(),
             maps: Default::default(),
             saves: Default::default(),
             #[cfg(feature = "inspector")]
             inspector: Default::default(),
-            scope_edit: None,
-            capture: None,
-            capture_fields: HashMap::new(),
-            capture_error: None,
-            canvas_cameras: HashMap::new(),
-            canvas_drag: None,
-            canvas_jump: None,
-            canvas_selection: None,
-            pad_listener: None,
-            pad_generation: 0,
-            pad_recorder: None,
-            canvas_pan: None,
-            hotkeys_active: true,
-            hotkeys_applying: false,
-            hotkeys_apply_again: None,
-            osd: None,
-            #[cfg(windows)]
-            hotkey_listener: None,
-            hotkey_generation: 0,
         };
         if !status.is_empty() {
             desktop.set_status(status, true);
@@ -964,14 +798,14 @@ impl Desktop {
     /// Load hotkeys; an unreadable file is set aside, not lost.
     fn with_stored_state(mut self) -> Self {
         let (hotkeys, hotkey_error) = veyveytool_core::desktop_hotkeys::Hotkeys::load_or_backup();
-        self.hotkeys = hotkeys;
+        self.hotkeys.config = hotkeys;
         if let Some(error) = hotkey_error {
             self.set_status(error, true);
         }
         self
     }
     fn request(&mut self, request: Request) {
-        if self.pending.is_some() {
+        if self.practice.pending.is_some() {
             return;
         }
         let game = self.context().game;
@@ -1011,7 +845,7 @@ impl Desktop {
         }
         match self.client.send(request) {
             Ok(()) => {
-                self.pending = Some(self.snapshot.revision);
+                self.practice.pending = Some(self.snapshot.revision);
                 self.set_status("Working…".into(), false);
             }
             Err(error) => self.set_status(error.to_string(), true),
@@ -1025,13 +859,13 @@ impl Desktop {
             && (self.snapshot.game != Some(Game::DarkSouls1) || self.snapshot.ds1_ready)
     }
     fn connected(&self) -> bool {
-        self.pending.is_none() && self.snapshot.connection.is_some()
+        self.practice.pending.is_none() && self.snapshot.connection.is_some()
     }
     fn go(&mut self, mut location: Location) {
-        self.open_custom = None;
+        self.workspaces.open = None;
         if location.context.game != self.context().game {
-            if self.snapshot.connection.is_some() || self.pending.is_some() {
-                self.status = "Detach before switching games".into();
+            if self.snapshot.connection.is_some() || self.practice.pending.is_some() {
+                self.feedback.status = "Detach before switching games".into();
                 return;
             }
             self.request(Request::Game(location.context.game));
@@ -1047,7 +881,9 @@ impl Desktop {
         self.workspace.open(location);
         self.save_settings_shown();
         if !existed {
-            self.workspace.feature_mut().load_layout(&self.layouts);
+            self.workspace
+                .feature_mut()
+                .load_layout(&self.panes.layouts);
         }
     }
 
@@ -1078,15 +914,16 @@ impl Desktop {
         cx: &Context<Self>,
     ) -> impl IntoElement {
         let text = text.into();
-        let hint = if self.modifiers.control || self.modifiers.alt {
+        let hint = if self.ui.modifiers.control || self.ui.modifiers.alt {
             match &action {
-                Action::Go(Destination::Tab(tab)) => self.bindings.for_tab(*tab),
+                Action::Go(Destination::Tab(tab)) => self.ui.bindings.for_tab(*tab),
                 Action::Go(Destination::Feature(section)) => self
+                    .ui
                     .pins
                     .pins()
                     .iter()
                     .position(|s| s == section)
-                    .and_then(|i| self.bindings.pin(i)),
+                    .and_then(|i| self.ui.bindings.pin(i)),
                 _ => None,
             }
             .map(|shortcut| shortcut.to_string())
@@ -1100,11 +937,11 @@ impl Desktop {
             div()
                 .size(px(7.))
                 .rounded_full()
-                .bg(rgb(self.appearance.accent()))
+                .bg(rgb(self.ui.appearance.accent()))
         });
-        if self.pins.is_rail() {
+        if self.ui.pins.is_rail() {
             let color = if selected {
-                self.appearance.accent()
+                self.ui.appearance.accent()
             } else {
                 TEXT
             };
@@ -1140,7 +977,7 @@ impl Desktop {
                     .w_full()
                     .gap_3()
                     .text_color(rgb(if selected {
-                        self.appearance.accent()
+                        self.ui.appearance.accent()
                     } else {
                         TEXT
                     }))
@@ -1158,11 +995,11 @@ impl Desktop {
 
 impl Render for Desktop {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        if !self.stores_loaded {
+        if !self.persistence.stores_loaded {
             return div()
                 .size_full()
                 .bg(rgb(BG))
-                .track_focus(&self.focus)
+                .track_focus(&self.ui.focus)
                 .into_any_element();
         }
         if std::env::var_os("VEYVEYTOOL_3D_TIMING").is_none() {
@@ -1187,14 +1024,17 @@ impl Render for Desktop {
 impl Desktop {
     fn render_loaded(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         if self
+            .feedback
             .landing
             .is_some_and(|(_, _, started)| started.elapsed() < LANDING)
             || self.saves.is_flashing()
         {
             window.request_animation_frame();
         }
-        window.set_window_title(&if let Some(workspace) =
-            self.open_custom.and_then(|id| self.custom.get(id))
+        window.set_window_title(&if let Some(workspace) = self
+            .workspaces
+            .open
+            .and_then(|id| self.workspaces.store.get(id))
         {
             format!("{} · veyveytool", workspace.name)
         } else if self.workspace.location.tab == Tab::Practice {
@@ -1207,7 +1047,7 @@ impl Desktop {
             "veyveytool".into()
         });
         let content = self.main_view(window, cx);
-        if let Some(field) = self.focus_request.take() {
+        if let Some(field) = self.ui.focus_request.take() {
             self.focus_field(field, window, cx);
         }
         let palette = self.palette_view(window, cx);
@@ -1218,9 +1058,9 @@ impl Desktop {
             .text_color(rgb(TEXT))
             .text_size(px(14.))
             .font_family("Inter")
-            .track_focus(&self.focus)
+            .track_focus(&self.ui.focus)
             .on_modifiers_changed(cx.listener(|this, event: &ModifiersChangedEvent, _, cx| {
-                this.modifiers = event.modifiers;
+                this.ui.modifiers = event.modifiers;
                 cx.notify();
             }))
             .capture_key_down(cx.listener(Self::key))
@@ -1232,23 +1072,25 @@ impl Desktop {
             .on_mouse_down(
                 MouseButton::Left,
                 cx.listener(|this, _, _, cx| {
-                    if this.capture.is_some() {
+                    if this.hotkeys.capture.is_some() {
                         this.set_capture(None);
-                        this.pad_recorder = None;
+                        this.hotkeys.pad_recorder = None;
                         cx.notify();
                     }
                 }),
             )
             .on_mouse_move(cx.listener(|this, event: &MouseMoveEvent, _, cx| {
-                if (this.drag.is_some() || this.resize.is_some()) && this.pointer(event.position) {
+                if (this.panes.drag.is_some() || this.panes.resize.is_some())
+                    && this.pointer(event.position)
+                {
                     cx.notify();
                 }
                 if this.canvas_pointer(event.position) {
                     cx.notify();
                 }
                 #[cfg(feature = "viewer3d")]
-                if this.canvas_pan.is_none()
-                    && this.canvas_drag.is_none()
+                if this.workspaces.pan.is_none()
+                    && this.workspaces.drag.is_none()
                     && this.map3d_drag_move(event)
                 {
                     cx.notify();
@@ -1285,18 +1127,19 @@ impl Desktop {
                 }),
             )
             .when(
-                self.canvas_pan.is_some()
+                self.workspaces.pan.is_some()
                     || matches!(
-                        self.canvas_drag,
+                        self.workspaces.drag,
                         Some(canvas::CanvasDrag::Move { moved: true, .. })
                     ),
                 |s| s.cursor_grabbing(),
             )
-            .when(self.drag.as_ref().is_some_and(|d| d.is_active()), |s| {
-                s.cursor_grabbing()
-            })
+            .when(
+                self.panes.drag.as_ref().is_some_and(|d| d.is_active()),
+                |s| s.cursor_grabbing(),
+            )
             .when_some(
-                self.resize.as_ref().map(|r| r.horizontal()),
+                self.panes.resize.as_ref().map(|r| r.horizontal()),
                 |s, horizontal| {
                     if horizontal {
                         s.cursor_row_resize()
@@ -1316,7 +1159,7 @@ impl Desktop {
     pub(super) fn persist_before_close(&mut self, window: &Window) {
         // Closed before storage loaded: the in-memory layouts and windows are
         // defaults, and saving them would replace what's stored.
-        if !self.stores_loaded {
+        if !self.persistence.stores_loaded {
             return;
         }
         if self.context().game == Game::DarkSouls1 {
@@ -1336,11 +1179,11 @@ impl Desktop {
     }
     /// Record every feature's layout; the close path then saves them.
     fn flush(&mut self) {
-        let before = serde_json::to_value(&self.layouts).ok();
+        let before = serde_json::to_value(&self.panes.layouts).ok();
         for feature in &self.workspace.features {
-            feature.save_layout(&mut self.layouts);
+            feature.save_layout(&mut self.panes.layouts);
         }
-        if serde_json::to_value(&self.layouts).ok() != before {
+        if serde_json::to_value(&self.panes.layouts).ok() != before {
             self.mark_unsaved(saver::SaveTarget::Layouts);
         }
         self.save_windows();
@@ -1349,7 +1192,7 @@ impl Desktop {
     pub(super) fn store_layout(&mut self, context: FeatureContext, cx: &mut Context<Self>) {
         self.workspace
             .ensure(context)
-            .save_layout(&mut self.layouts);
+            .save_layout(&mut self.panes.layouts);
         self.save_now(saver::SaveTarget::Layouts, cx);
     }
 }
@@ -1366,10 +1209,10 @@ impl Desktop {
                 // Focusing selects the text, so typing meanwhile must not be
                 // followed by it, and the prompt may be gone by now.
                 let key = this.field_key(this.context(), field, window);
-                let focused = this
-                    .inputs
-                    .get(&key)
-                    .is_some_and(|input| input.state.read(cx).focus_handle(cx).is_focused(window));
+                let focused =
+                    this.ui.inputs.get(&key).is_some_and(|input| {
+                        input.state.read(cx).focus_handle(cx).is_focused(window)
+                    });
                 if focused || (matches!(field, Field::Saves) && !this.save_prompt_is_text()) {
                     return;
                 }
@@ -1382,10 +1225,12 @@ impl Desktop {
     /// Whether a text field or notes area has keyboard focus, so plain-key
     /// shortcuts such as "/" and the arrow keys must not fire.
     fn typing(&self, window: &Window, cx: &App) -> bool {
-        self.inputs
+        self.ui
+            .inputs
             .values()
             .any(|entry| entry.state.read(cx).focus_handle(cx).is_focused(window))
             || self
+                .workspaces
                 .notes
                 .values()
                 .chain(self.maps.notes.values())
@@ -1408,8 +1253,8 @@ impl Desktop {
         if id == APP_ICON {
             match load_app_icon(&path) {
                 Ok((image, stored)) => {
-                    self.app_icon = image;
-                    self.status = match install_desktop_icon(&stored) {
+                    self.ui.app_icon = image;
+                    self.feedback.status = match install_desktop_icon(&stored) {
                         Some(note) => format!("Updated the app icon; {note}"),
                         None => "Updated the app icon".into(),
                     };
@@ -1418,18 +1263,18 @@ impl Desktop {
             }
             return;
         }
-        if let Some(workspace) = self.custom.get_mut(id) {
+        if let Some(workspace) = self.workspaces.store.get_mut(id) {
             workspace.image = Some(path.to_string_lossy().into_owned());
         }
         self.save_now(saver::SaveTarget::Workspaces, cx);
-        self.status = "Updated workspace icon".into();
+        self.feedback.status = "Updated workspace icon".into();
     }
     /// Briefly highlight the control a global hotkey just ran, if enabled.
     fn hotkey_flash(&mut self) {
         let Some((sequence, name)) = self.snapshot.hotkey.clone() else {
             return;
         };
-        if self.hotkey_seen.replace(sequence) == Some(sequence) {
+        if self.hotkeys.seen.replace(sequence) == Some(sequence) {
             return;
         }
         let Some(game) = self.snapshot.game else {
@@ -1441,11 +1286,11 @@ impl Desktop {
                 .position(|command| command.key() == Some(name.as_str()))
                 .map(|index| (section, index))
         });
-        self.status = format!("Hotkey · {name}");
-        if self.hotkeys.flash
+        self.feedback.status = format!("Hotkey · {name}");
+        if self.hotkeys.config.flash
             && let Some((section, index)) = found
         {
-            self.landing = Some((
+            self.feedback.landing = Some((
                 FeatureContext { game, section },
                 Some(index),
                 std::time::Instant::now(),
@@ -1476,8 +1321,8 @@ impl Desktop {
         };
         let location = stop.location;
         if location.context.game != self.context().game {
-            if self.snapshot.connection.is_some() || self.pending.is_some() {
-                self.status = "Detach before switching games".into();
+            if self.snapshot.connection.is_some() || self.practice.pending.is_some() {
+                self.feedback.status = "Detach before switching games".into();
                 return;
             }
             self.request(Request::Game(location.context.game));
@@ -1490,10 +1335,10 @@ impl Desktop {
         }) {
             self.workspace.feature_mut().filter = command.to_string();
         }
-        self.landing = stop
+        self.feedback.landing = stop
             .focused_field
             .map(|field| (location.context, Some(field), std::time::Instant::now()));
-        self.palette = None;
+        self.ui.palette = None;
     }
 
     /// Saved name for an act, from the shared act book (falling back to
@@ -1501,11 +1346,11 @@ impl Desktop {
     fn act_name(&self, game: Game, enemy: &str, act: u32) -> Option<&str> {
         #[cfg(feature = "inspector")]
         for key in self.inspector_act_keys(game, enemy) {
-            if let Some(name) = self.acts.name(game, &key, act) {
+            if let Some(name) = self.acts.book.name(game, &key, act) {
                 return Some(name);
             }
         }
-        self.acts.name(game, enemy, act).or_else(|| {
+        self.acts.book.name(game, enemy, act).or_else(|| {
             (game == Game::DarkSouls1)
                 .then(|| enemy.parse().ok())
                 .flatten()
@@ -1522,10 +1367,10 @@ impl Desktop {
     }
 
     fn landing_color(&self, context: FeatureContext, field: Option<usize>) -> Option<gpui::Rgba> {
-        let (target, target_field, started) = self.landing?;
+        let (target, target_field, started) = self.feedback.landing?;
         let t = started.elapsed().as_secs_f32() / LANDING.as_secs_f32();
         (target == context && target_field == field && t < 1.).then(|| {
-            rgb(self.appearance.accent())
+            rgb(self.ui.appearance.accent())
                 .opacity((1. - t) * (0.4 + 0.6 * (t * std::f32::consts::TAU).cos().powi(2)))
         })
     }

@@ -237,11 +237,12 @@ impl Saver {
 
 impl Desktop {
     fn saver(&mut self, target: SaveTarget) -> &mut Saver {
-        self.savers.entry(target).or_default()
+        self.persistence.savers.entry(target).or_default()
     }
 
     pub(super) fn save_state(&self, target: SaveTarget) -> SaveState {
-        self.savers
+        self.persistence
+            .savers
             .get(&target)
             .map(Saver::state)
             .unwrap_or(SaveState::Idle)
@@ -250,7 +251,7 @@ impl Desktop {
     /// Save after typing pauses.
     pub(super) fn schedule_save(&mut self, target: SaveTarget, cx: &mut Context<Self>) {
         // New edits need a new warning before a close may discard anything.
-        self.discard_on_close = false;
+        self.persistence.discard_on_close = false;
         let saver = self.saver(target);
         saver.revision += 1;
         let revision = saver.revision;
@@ -276,7 +277,7 @@ impl Desktop {
 
     /// Save now (structural edits such as adding a pane or deleting a note).
     pub(super) fn save_now(&mut self, target: SaveTarget, cx: &mut Context<Self>) {
-        self.discard_on_close = false;
+        self.persistence.discard_on_close = false;
         self.saver(target).revision += 1;
         self.start_save(target, cx);
     }
@@ -290,7 +291,7 @@ impl Desktop {
         let revision = saver.revision;
         // A write returns the `(old, new)` ids of notes stored under a new id.
         type Write = Box<dyn FnOnce() -> anyhow::Result<Vec<(u64, u64)>> + Send>;
-        if self.load_failed.contains(&target) {
+        if self.persistence.load_failed.contains(&target) {
             let saver = self.saver(target);
             saver.in_flight = false;
             let message = format!(
@@ -303,11 +304,11 @@ impl Desktop {
         }
         let write: Write = match target {
             SaveTarget::Layouts => {
-                let layouts = self.layouts.clone();
+                let layouts = self.panes.layouts.clone();
                 Box::new(move || layouts.save().map(|()| Vec::new()))
             }
             SaveTarget::Presets => {
-                let presets = self.presets.clone();
+                let presets = self.presets.store.clone();
                 Box::new(move || presets.save().map(|()| Vec::new()))
             }
             SaveTarget::Session => {
@@ -333,11 +334,11 @@ impl Desktop {
                 Box::new(move || veyveytool_core::saves::save_runs(&runs).map(|()| Vec::new()))
             }
             SaveTarget::Workspaces => {
-                let workspaces = self.custom.clone();
+                let workspaces = self.workspaces.store.clone();
                 Box::new(move || veyveytool_core::custom::save(&workspaces).map(|()| Vec::new()))
             }
             SaveTarget::ActNames => {
-                let acts = self.acts.clone();
+                let acts = self.acts.book.clone();
                 Box::new(move || acts.save().map(|()| Vec::new()))
             }
             #[cfg(feature = "inspector")]
@@ -371,15 +372,15 @@ impl Desktop {
                         let saver = this.saver(target);
                         saver.saved = saver.saved.max(revision);
                         saver.failed = None;
-                        if !this.savers.values().any(|s| s.failed.is_some()) {
-                            this.discard_on_close = false;
+                        if !this.persistence.savers.values().any(|s| s.failed.is_some()) {
+                            this.persistence.discard_on_close = false;
                         }
                     }
                     Err(error) => {
                         let message = format!("{error:#}");
                         saver.failed = Some(message.clone());
                         let what = target.what();
-                        let close_hint = if this.discard_on_close {
+                        let close_hint = if this.persistence.discard_on_close {
                             ". Close again to discard these changes"
                         } else {
                             ""
@@ -389,18 +390,18 @@ impl Desktop {
                 }
                 // Edits made while this save ran.
                 if this.saver(target).revision > revision
-                    && !(this.quitting && this.discard_on_close)
+                    && !(this.persistence.quitting && this.persistence.discard_on_close)
                 {
                     this.start_save(target, cx);
                 }
-                if this.quitting && this.discard_on_close {
-                    if !this.savers.values().any(|s| s.in_flight) {
+                if this.persistence.quitting && this.persistence.discard_on_close {
+                    if !this.persistence.savers.values().any(|s| s.in_flight) {
                         this.quit_now(cx);
                     }
-                } else if this.quitting {
-                    if this.savers.values().any(|s| s.failed.is_some()) {
+                } else if this.persistence.quitting {
+                    if this.persistence.savers.values().any(|s| s.failed.is_some()) {
                         // Stay open so the error can be read and the edit isn't lost.
-                        this.quitting = false;
+                        this.persistence.quitting = false;
                     } else if !this.pending() {
                         this.quit_now(cx);
                     }
@@ -427,28 +428,28 @@ impl Desktop {
                 self.restore_cameras(stored.cameras);
                 match stored.acts {
                     Ok(acts) => {
-                        self.acts = acts;
-                        self.acts_loaded = true;
+                        self.acts.book = acts;
+                        self.acts.loaded = true;
                     }
                     Err(error) => {
-                        self.acts_failed = true;
+                        self.acts.failed = true;
                         problems.push(format!("Load act names: {error:#}"));
                     }
                 }
                 let mut failed = |target: SaveTarget, error: anyhow::Error| {
                     problems.push(format!("Load {}: {error:#}", target.what()));
-                    self.load_failed.insert(target);
+                    self.persistence.load_failed.insert(target);
                 };
                 match stored.custom {
-                    Ok(custom) => self.custom = custom,
+                    Ok(custom) => self.workspaces.store = custom,
                     Err(error) => failed(SaveTarget::Workspaces, error),
                 }
                 match stored.presets {
-                    Ok(presets) => self.presets = presets,
+                    Ok(presets) => self.presets.store = presets,
                     Err(error) => failed(SaveTarget::Presets, error),
                 }
                 match stored.layouts {
-                    Ok(layouts) => self.layouts = layouts,
+                    Ok(layouts) => self.panes.layouts = layouts,
                     Err(error) => failed(SaveTarget::Layouts, error),
                 }
                 match stored.instances {
@@ -465,8 +466,8 @@ impl Desktop {
                 }
             }
             Err(error) => {
-                self.acts_failed = true;
-                self.load_failed.extend([
+                self.acts.failed = true;
+                self.persistence.load_failed.extend([
                     SaveTarget::Workspaces,
                     SaveTarget::Presets,
                     SaveTarget::Layouts,
@@ -476,9 +477,9 @@ impl Desktop {
                 problems.push(format!("Open user data: {error:#}"));
             }
         }
-        self.stores_loaded = true;
+        self.persistence.stores_loaded = true;
         for feature in &mut self.workspace.features {
-            feature.load_layout(&self.layouts);
+            feature.load_layout(&self.panes.layouts);
         }
         // Defer secondary detached windows so opening them never re-enters the
         // main window's `open_window` callback and never delays frame #0.
@@ -493,7 +494,7 @@ impl Desktop {
     }
 
     pub(super) fn acts_not_ready(&self) -> &'static str {
-        if self.acts_failed {
+        if self.acts.failed {
             "Act names could not be loaded; restart to try again"
         } else {
             "Act names are still loading"
@@ -501,7 +502,8 @@ impl Desktop {
     }
 
     fn pending(&self) -> bool {
-        self.savers
+        self.persistence
+            .savers
             .values()
             .any(|s| s.in_flight || (s.saved < s.revision && s.failed.is_none()))
     }
@@ -510,28 +512,29 @@ impl Desktop {
     /// until pending saves land (then quits), or shows why they failed.
     pub(super) fn close_requested(&mut self, cx: &mut Context<Self>) -> bool {
         self.finish_splits(cx);
-        if self.discard_on_close {
+        if self.persistence.discard_on_close {
             // Confirmed: no more retries; only let a write already running finish.
-            if self.savers.values().any(|s| s.in_flight) {
-                self.quitting = true;
+            if self.persistence.savers.values().any(|s| s.in_flight) {
+                self.persistence.quitting = true;
                 return false;
             }
             return self.quit_now(cx);
         }
         let unsaved: Vec<String> = self
+            .persistence
             .savers
             .values()
             .filter(|s| s.saved < s.revision)
             .filter_map(|s| s.failed.clone())
             .collect();
-        let targets: Vec<SaveTarget> = self.savers.keys().copied().collect();
+        let targets: Vec<SaveTarget> = self.persistence.savers.keys().copied().collect();
         for target in targets {
             // Start debounced saves (and retry failed ones) instead of waiting.
             self.start_save(target, cx);
         }
         if !unsaved.is_empty() {
             // A second close request discards them.
-            self.discard_on_close = true;
+            self.persistence.discard_on_close = true;
             self.set_status(
                 format!(
                     "Not saved: {}. Close again to discard these changes",
@@ -542,8 +545,8 @@ impl Desktop {
             return false;
         }
         if self.pending() {
-            self.quitting = true;
-            self.status = "Saving before closing…".into();
+            self.persistence.quitting = true;
+            self.feedback.status = "Saving before closing…".into();
             cx.notify();
             return false;
         }
@@ -591,7 +594,7 @@ impl Desktop {
                 )
                 .ghost()
                 .xsmall()
-                .selected(self.note_mode == mode)
+                .selected(self.persistence.note_mode == mode)
                 .tooltip(mode.tip()),
             );
         }

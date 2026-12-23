@@ -222,7 +222,7 @@ impl Desktop {
         if self.updates.checking
             || self.updates.installing
             || self.updates.installed.is_some()
-            || self.quitting
+            || self.persistence.quitting
         {
             return;
         }
@@ -273,7 +273,7 @@ impl Desktop {
                 this.updates.check_diagnostics = diag;
                 if background
                     && checked.auto_update
-                    && !this.quitting
+                    && !this.persistence.quitting
                     && let Some(Ok(Status::Available { commit, .. })) = &this.updates.status
                 {
                     this.install_update(commit.clone(), true, window, cx);
@@ -403,8 +403,8 @@ impl Desktop {
                         this.updates.installed_path = Some(path);
                         if automatic
                             && this.updates.config.auto_update
-                            && !this.quitting
-                            && !this.discard_on_close
+                            && !this.persistence.quitting
+                            && !this.persistence.discard_on_close
                         {
                             this.restart(window, cx);
                         }
@@ -428,7 +428,7 @@ impl Desktop {
         let Some(path) = self.updates.installed_path.clone() else {
             return;
         };
-        self.restart_into = Some(path);
+        self.persistence.restart_into = Some(path);
         // The same persistence as closing the window.
         self.persist_before_close(window);
         // Quits (and restarts) at once, or once pending saves land; a failed save
@@ -439,13 +439,13 @@ impl Desktop {
     /// Quits, starting the new binary first when a restart was asked for.
     /// Returns false (and stays open) when that binary can't be started.
     pub(super) fn quit_now(&mut self, cx: &mut Context<Self>) -> bool {
-        if let Some(path) = self.restart_into.take()
+        if let Some(path) = self.persistence.restart_into.take()
             && let Err(error) = std::process::Command::new(&path)
                 .args(std::env::args_os().skip(1))
                 .spawn()
         {
             self.set_status(format!("Restart {}: {error}", path.display()), true);
-            self.quitting = false;
+            self.persistence.quitting = false;
             return false;
         }
         self.saves.close();

@@ -180,7 +180,7 @@ impl Desktop {
                             .find(|q| Some(q.label()) == value["texture_quality"].as_str())
                             .unwrap_or_default();
                     }
-                    Err(e) => this.status = format!("Load viewer settings: {e:#}"),
+                    Err(e) => this.feedback.status = format!("Load viewer settings: {e:#}"),
                 }
                 cx.notify();
             });
@@ -659,7 +659,7 @@ impl Desktop {
         v.overlay.player = Some((stand, angle));
         v.overlay.background = hex3(SURFACE);
         v.overlay.line = hex3(0x3a3f4a);
-        v.overlay.accent = hex3(self.appearance.accent());
+        v.overlay.accent = hex3(self.ui.appearance.accent());
         let frames = v.frames.clone();
         let presentation = v.presentation.clone();
         let painted = v.bounds.clone();
@@ -878,7 +878,7 @@ impl Desktop {
                 }),
             )
             .on_mouse_move(cx.listener(|this, e: &MouseMoveEvent, _, cx| {
-                if this.canvas_pan.is_some() || this.canvas_drag.is_some() {
+                if this.workspaces.pan.is_some() || this.workspaces.drag.is_some() {
                     this.inspector.view3d.drag = None;
                     return;
                 }

@@ -386,10 +386,11 @@ impl Desktop {
         );
         let has_combos = self
             .hotkeys
+            .config
             .entries
             .iter()
             .any(|hotkey| !hotkey.combo.trim().is_empty());
-        if self.desktop_kind == System::Other && has_combos {
+        if self.hotkeys.desktop_kind == System::Other && has_combos {
             section = section.action(
                 self.icon_button(
                     "settings-copy-hotkeys",
@@ -403,7 +404,7 @@ impl Desktop {
             );
         }
         for (index, (value, name)) in veyveytool_saves::quick::Quick::ALL.iter().enumerate() {
-            let set = (self.save_hotkey_index(index)).map(|at| &self.hotkeys.entries[at]);
+            let set = (self.save_hotkey_index(index)).map(|at| &self.hotkeys.config.entries[at]);
             let (combo, pad) = set.map_or_else(Default::default, |hotkey| {
                 (hotkey.combo.clone(), hotkey.pad.clone())
             });
@@ -469,8 +470,8 @@ impl Desktop {
         let name = bound.label();
         let id = |what: &str| SharedString::from(format!("saves-key-{group}-{name}-{what}"));
         let target = Capture::Saves(bound);
-        let recording = self.capture == Some(target);
-        let error = (self.capture_error.as_ref())
+        let recording = self.hotkeys.capture == Some(target);
+        let error = (self.hotkeys.capture_error.as_ref())
             .filter(|(field, _)| *field == target)
             .map(|(_, text)| text.clone());
         let mut line = row().gap_1().child(label(name).flex_1().truncate());
@@ -519,8 +520,8 @@ impl Desktop {
                 .tooltip("Add a key")
                 .on_click(cx.listener(move |this, _, window, cx| {
                     this.set_capture(Some(target));
-                    this.capture_error = None;
-                    window.focus(&this.focus, cx);
+                    this.hotkeys.capture_error = None;
+                    window.focus(&this.ui.focus, cx);
                     cx.notify();
                 }))
         });

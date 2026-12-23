@@ -214,7 +214,7 @@ impl Desktop {
             body = body.child(self.photo_key(context, v, p, i, window, cx));
         }
         if !v.markers.is_empty() {
-            body = body.child(preview(v.markers.clone(), self.appearance.accent()));
+            body = body.child(preview(v.markers.clone(), self.ui.appearance.accent()));
         }
         let mut list = column();
         for (i, node) in p.nodes().iter().enumerate() {

@@ -20,7 +20,7 @@ impl Desktop {
             tabs = tabs.child(
                 self.button(
                     format!("tab-{section:?}"),
-                    if self.modifiers.alt && self.modifiers.shift {
+                    if self.ui.modifiers.alt && self.ui.modifiers.shift {
                         format!(
                             "{}  {}",
                             section.label(),
@@ -84,7 +84,7 @@ impl Desktop {
                     } else {
                         Action::Scan
                     },
-                    self.pending.is_none(),
+                    self.practice.pending.is_none(),
                     cx,
                 )
                 .when(!attached, |s| s.icon(icon("refresh")))
@@ -251,7 +251,7 @@ impl Desktop {
                 true
             }
         };
-        let pinned = self.pins.contains(context.section);
+        let pinned = self.ui.pins.contains(context.section);
         toolbar = toolbar
             .child(div().flex_1())
             .children(toolbar_connection)
@@ -269,12 +269,12 @@ impl Desktop {
                     cx,
                 )
                 .when(pinned, |s| {
-                    s.icon(icon("pin").text_color(rgb(self.appearance.accent())))
+                    s.icon(icon("pin").text_color(rgb(self.ui.appearance.accent())))
                 }),
             )
             .when(has_layout, |s| s.child(self.layouts_menu(context, cx)));
-        if has_layout && self.preset_name.is_some() {
-            let draft = self.preset_name.clone().unwrap_or_default();
+        if has_layout && self.presets.name.is_some() {
+            let draft = self.presets.name.clone().unwrap_or_default();
             toolbar = toolbar.child(
                 row()
                     .w_full()
@@ -313,6 +313,7 @@ impl Desktop {
         }
         page = page.child(toolbar);
         if let Some(target) = self
+            .practice
             .scope_edit
             .as_ref()
             .map(|e| e.target)
@@ -342,7 +343,7 @@ impl Desktop {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        let Some(workspace) = self.custom.get(id).cloned() else {
+        let Some(workspace) = self.workspaces.store.get(id).cloned() else {
             return div().into_any_element();
         };
         let desktop = cx.entity();
@@ -393,7 +394,7 @@ impl Desktop {
             .button("custom-add", "Add pane", Action::PanePicker(id), true, cx)
             .icon(icon("add"))
             .tooltip("Fuzzy-search and add a pane to this workspace");
-        let confirming = self.confirm_delete == Some(id);
+        let confirming = self.workspaces.confirm_delete == Some(id);
         let header = page_header()
             .gap_2()
             .child(icon_menu)
@@ -545,7 +546,12 @@ impl Desktop {
                 .when(confirming, |s| s.danger()),
             );
         let mut page = column().flex_1().min_h_0().gap_3().p_4();
-        if let Some((_, path)) = self.image_edit.clone().filter(|(edit, _)| *edit == id) {
+        if let Some((_, path)) = self
+            .workspaces
+            .image_edit
+            .clone()
+            .filter(|(edit, _)| *edit == id)
+        {
             page = page.child(
                 row()
                     .gap_2()

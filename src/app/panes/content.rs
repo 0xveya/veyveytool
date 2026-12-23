@@ -11,7 +11,7 @@ impl Desktop {
         let feature = self.workspace.ensure(context);
         let filter = feature.filter.to_lowercase();
         let inputs = feature.inputs.clone();
-        let ready = self.pending.is_none()
+        let ready = self.practice.pending.is_none()
             && (context.game != Game::DarkSouls1 || self.snapshot.ds1_ready)
             && (context.game != Game::DarkSouls1
                 || context.section != Section::Target
@@ -171,7 +171,7 @@ impl Desktop {
                     value.clone().into()
                 };
                 let key = self.field_key(context, Field::Control(index), window);
-                if let Some(entry) = self.inputs.get_mut(&key)
+                if let Some(entry) = self.ui.inputs.get_mut(&key)
                     && entry.placeholder != hint
                 {
                     entry.placeholder = hint.clone();
@@ -206,7 +206,7 @@ impl Desktop {
                             .icon(
                                 icon("check")
                                     .size(px(14.))
-                                    .text_color(rgb(self.appearance.accent())),
+                                    .text_color(rgb(self.ui.appearance.accent())),
                             )
                             .accessibility_label(format!("Apply {name}"))
                             .tooltip("Apply · Enter"),
@@ -371,6 +371,7 @@ impl Desktop {
             }
         }
         let scroll = self
+            .ui
             .scrolls
             .entry(format!("controls-{context:?}-{kind:?}"))
             .or_default()
@@ -416,9 +417,10 @@ impl Desktop {
             );
         }
         let entity = cx.entity();
-        let selected_bg = rgba((self.appearance.accent() << 8) | 0x24);
-        let accent = rgb(self.appearance.accent());
+        let selected_bg = rgba((self.ui.appearance.accent() << 8) | 0x24);
+        let accent = rgb(self.ui.appearance.accent());
         let list_scroll = self
+            .ui
             .lists
             .entry(format!("{context:?}"))
             .or_default()
@@ -545,7 +547,7 @@ impl Desktop {
                     .font_weight(FontWeight::SEMIBOLD),
             )
             .child(muted(detail));
-        let disabled_reason = if self.pending.is_some() {
+        let disabled_reason = if self.practice.pending.is_some() {
             Some("Working… wait for the current action to finish.")
         } else if self.snapshot.connection.is_none() || self.snapshot.game != Some(context.game) {
             Some("Attach to this game to use its actions.")
@@ -683,7 +685,7 @@ impl Desktop {
                 actions = actions.child(self.button(
                     format!("travel-{name}"),
                     if *operation == library::Operation::UnlockAll
-                        && self.confirm_progression == Some((context, library))
+                        && self.practice.confirm_progression == Some((context, library))
                     {
                         format!("Confirm {}?", name.to_lowercase())
                     } else {
@@ -700,6 +702,7 @@ impl Desktop {
             view = view.child(muted(reason));
         }
         let scroll = self
+            .ui
             .scrolls
             .entry(format!("details-{context:?}"))
             .or_default()
@@ -818,6 +821,7 @@ impl Desktop {
         let mut view = column().gap_2().px_3().py_1();
         for (group, options) in utility.groups.into_iter().enumerate() {
             let selected = self
+                .ui
                 .tools
                 .get(&format!("{:?}-{group}", context.game))
                 .copied();

@@ -173,7 +173,7 @@ impl Desktop {
         let results = self.fight_results(title, data, script_index);
         let game = context.game;
         let key = self.act_key(game, data, script.battle_id);
-        let accent = self.appearance.accent();
+        let accent = self.ui.appearance.accent();
         let stand = self.inspector.stand;
         let angle = self.inspector.angle;
         let hp = self.inspector.boss_hp;
@@ -568,6 +568,7 @@ impl Desktop {
             );
         }
         let scroll = self
+            .ui
             .scrolls
             .entry(format!("inspector-fight-{title:?}"))
             .or_default()

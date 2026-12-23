@@ -70,7 +70,9 @@ impl Desktop {
                                     cx.notify();
                                     return;
                                 }
-                                None => this.status = format!("No enemy matches {query:?}"),
+                                None => {
+                                    this.feedback.status = format!("No enemy matches {query:?}")
+                                }
                             }
                         }
                         this.inspector.catalogs.insert(title, Load::Ready(catalog));
@@ -346,7 +348,7 @@ impl Desktop {
                 } else {
                     String::new()
                 };
-                let accent = self.appearance.accent();
+                let accent = self.ui.appearance.accent();
                 let pin_key = entity_key.clone();
                 let pin_btn = div()
                     .id(SharedString::from(format!("pin-enemy-{group_label}-{chr}")))
@@ -451,6 +453,7 @@ impl Desktop {
             );
         }
         let scroll = self
+            .ui
             .scrolls
             .entry(format!("inspector-enemies-{title:?}"))
             .or_default()

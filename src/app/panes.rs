@@ -239,9 +239,9 @@ impl Render for PaneWindow {
                 .bg(rgb(BG))
                 .text_color(rgb(TEXT))
                 .text_size(px(14.))
-                .track_focus(&desktop.focus)
+                .track_focus(&desktop.ui.focus)
                 .on_modifiers_changed(cx.listener(|this, event: &ModifiersChangedEvent, _, cx| {
-                    this.modifiers = event.modifiers;
+                    this.ui.modifiers = event.modifiers;
                     cx.notify();
                 }))
                 .capture_key_down(cx.listener(Desktop::key))

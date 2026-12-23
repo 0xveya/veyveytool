@@ -415,7 +415,7 @@ impl Desktop {
         let gutter_width = px((gutter_digits.max(3) as f32) * 8.5 + 16.);
         let mono_font = cx.theme().mono_font_family.clone();
         let mono_size = cx.theme().mono_font_size;
-        let accent = self.appearance.accent();
+        let accent = self.ui.appearance.accent();
         let data_for_rows = data.clone();
         let doc_for_rows = document.clone();
         let doc_for_keys = document.clone();

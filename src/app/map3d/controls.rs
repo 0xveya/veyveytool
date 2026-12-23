@@ -93,7 +93,7 @@ impl Desktop {
         let desktop = cx.entity();
         let m = &self.maps.map3d;
         let is_simplified = matches!(m.detail, MapDetail::Simplified);
-        let accent = self.appearance.accent();
+        let accent = self.ui.appearance.accent();
 
         let view_items: Vec<(&'static str, bool, Map3dAction)> = vec![
             (
@@ -850,7 +850,7 @@ impl Desktop {
             self.maps.map3d.map_picker_cursor = match_count - 1;
         }
         let cursor = self.maps.map3d.map_picker_cursor;
-        let accent = self.appearance.accent();
+        let accent = self.ui.appearance.accent();
         let scroll = self.maps.map3d.map_picker_scroll.clone();
 
         let count_text = if query.trim().is_empty() {

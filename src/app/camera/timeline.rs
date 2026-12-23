@@ -401,7 +401,7 @@ impl Desktop {
         let playing = v.playback.state == State::Playing;
         let playable = on && path.duration() > 0.;
         let channel = self.camera.timeline.channel;
-        let accent = self.appearance.accent();
+        let accent = self.ui.appearance.accent();
         let active = path.active();
         let transport = row()
             .gap_1()

@@ -38,7 +38,8 @@ impl Desktop {
     /// The preset shown for `kind`: the last one chosen, else the first.
     fn current_preset(&self, kind: Kind) -> Option<String> {
         let names = self.snapshot.er_presets.names(kind);
-        self.er_preset
+        self.presets
+            .er_preset
             .get(&kind)
             .filter(|name| names.contains(name))
             .cloned()
@@ -64,17 +65,18 @@ impl Desktop {
         };
         match action {
             PresetAction::New(kind) => {
-                self.er_preset_draft = Some((kind, String::new()));
+                self.presets.er_preset_draft = Some((kind, String::new()));
                 self.focus_after_menu(Field::ErPresetName(kind), window, cx);
             }
-            PresetAction::Cancel => self.er_preset_draft = None,
+            PresetAction::Cancel => self.presets.er_preset_draft = None,
             PresetAction::Confirm(kind) => {
                 let name = self
+                    .presets
                     .er_preset_draft
                     .take()
                     .map(|(_, name)| name.trim().to_owned())
                     .unwrap_or_default();
-                self.er_preset.insert(kind, name.clone());
+                self.presets.er_preset.insert(kind, name.clone());
                 self.preset_edit(Edit::Create(kind, name));
             }
             PresetAction::Add(context, kind) => {
@@ -117,13 +119,13 @@ impl Desktop {
                 let Some(name) = current(self, kind) else {
                     return;
                 };
-                if self.er_preset_delete.as_ref() != Some(&(kind, name.clone())) {
-                    self.er_preset_delete = Some((kind, name));
+                if self.presets.er_preset_delete.as_ref() != Some(&(kind, name.clone())) {
+                    self.presets.er_preset_delete = Some((kind, name));
                     cx.notify();
                     return;
                 }
-                self.er_preset_delete = None;
-                self.er_preset.remove(&kind);
+                self.presets.er_preset_delete = None;
+                self.presets.er_preset.remove(&kind);
                 self.preset_edit(Edit::Delete(kind, name));
             }
             PresetAction::Paste(kind) => {
@@ -245,6 +247,7 @@ impl Desktop {
             .and_then(|name| names.iter().position(|n| n == name));
         let has_preset = current.is_some();
         let confirming = self
+            .presets
             .er_preset_delete
             .as_ref()
             .is_some_and(|(k, name)| *k == kind && Some(name) == current.as_ref());
@@ -317,7 +320,12 @@ impl Desktop {
             })
             .child(menu);
         let mut view = column().size_full().gap_2().p_2().child(header);
-        if let Some((_, draft)) = self.er_preset_draft.clone().filter(|(k, _)| *k == kind) {
+        if let Some((_, draft)) = self
+            .presets
+            .er_preset_draft
+            .clone()
+            .filter(|(k, _)| *k == kind)
+        {
             view = view.child(
                 row()
                     .gap_2()
@@ -377,7 +385,7 @@ impl Desktop {
                             "close",
                             format!("Remove {text}"),
                             Action::Preset(PresetAction::Remove(kind, i)),
-                            self.pending.is_none(),
+                            self.practice.pending.is_none(),
                             cx,
                         )
                         .xsmall(),
@@ -385,6 +393,7 @@ impl Desktop {
             );
         }
         let scroll = self
+            .ui
             .scrolls
             .entry(format!("presets-{context:?}"))
             .or_default()
@@ -412,7 +421,7 @@ impl Desktop {
             };
         let attached =
             self.snapshot.connection.is_some() && self.snapshot.game == Some(Game::EldenRing);
-        let idle = self.pending.is_none();
+        let idle = self.practice.pending.is_none();
         let add_name = format!("Add to {noun}");
         if has_preset {
             view = view.child(

@@ -5,7 +5,7 @@ impl Desktop {
     /// needs redrawing.
     pub(in crate::app) fn pointer(&mut self, position: Point<Pixels>) -> bool {
         let mut changed = false;
-        if let Some(resize) = &self.resize {
+        if let Some(resize) = &self.panes.resize {
             changed = true;
             let (ratio, total) = if resize.horizontal {
                 (
@@ -26,13 +26,18 @@ impl Desktop {
                     }
                 }
                 Scope::Custom(id) => {
-                    if let Some(layout) = self.custom.get_mut(id).and_then(|w| w.layout.as_mut()) {
+                    if let Some(layout) = self
+                        .workspaces
+                        .store
+                        .get_mut(id)
+                        .and_then(|w| w.layout.as_mut())
+                    {
                         set_ratio(layout, &path, horizontal, ratio, total);
                     }
                 }
             }
         }
-        if let Some(drag) = &mut self.drag {
+        if let Some(drag) = &mut self.panes.drag {
             drag.position = position;
             if !drag.active
                 && (position.x - drag.origin.x).abs() + (position.y - drag.origin.y).abs() < px(6.)
@@ -91,7 +96,7 @@ impl Desktop {
                 .layout
                 .clone()
                 .map(|layout| map_layout(layout, |pane| Slot::pane(context, pane))),
-            Scope::Custom(id) => self.custom.get(id).and_then(|w| w.layout.clone()),
+            Scope::Custom(id) => self.workspaces.store.get(id).and_then(|w| w.layout.clone()),
         }
     }
 
@@ -118,19 +123,21 @@ impl Desktop {
             .values()
             .into_iter()
             .filter_map(|slot| {
-                self.bounds
+                self.ui
+                    .bounds
                     .get(&scope.slot_key(slot))
                     .map(|bounds| (slot, bounds.get()))
             })
             .collect();
         let Some(area) = self
+            .ui
             .bounds
             .get(&scope.area_key())
             .map(|bounds| bounds.get())
         else {
             return;
         };
-        self.drag = Some(Drag {
+        self.panes.drag = Some(Drag {
             scope,
             pane: slot,
             label,
@@ -154,13 +161,13 @@ impl Desktop {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        if self.drag.is_none() && self.resize.is_none() {
+        if self.panes.drag.is_none() && self.panes.resize.is_none() {
             return;
         }
-        if let Some(resize) = self.resize.take() {
+        if let Some(resize) = self.panes.resize.take() {
             self.save_scope(resize.scope, cx);
         }
-        if let Some(drag) = self.drag.take().filter(|drag| drag.active) {
+        if let Some(drag) = self.panes.drag.take().filter(|drag| drag.active) {
             let outside = position.x < px(0.)
                 || position.y < px(0.)
                 || position.x > window.viewport_size().width
@@ -178,7 +185,7 @@ impl Desktop {
                     }
                 }
                 (Scope::Custom(id), Some((target, horizontal, before))) => {
-                    if let Some(workspace) = self.custom.get_mut(id)
+                    if let Some(workspace) = self.workspaces.store.get_mut(id)
                         && let Some(mut layout) =
                             workspace.layout.clone().and_then(|l| l.without(drag.pane))
                         && layout.split(target, drag.pane, horizontal, before)

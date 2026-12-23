@@ -18,8 +18,8 @@ fn marked(text: String, marks: Vec<std::ops::Range<usize>>, accent: u32) -> Styl
 impl Desktop {
     /// One row of the palette's results.
     fn palette_row(&mut self, index: usize, cx: &mut Context<Self>) -> Option<AnyElement> {
-        let accent = self.appearance.accent();
-        let palette = self.palette.as_mut()?;
+        let accent = self.ui.appearance.accent();
+        let palette = self.ui.palette.as_mut()?;
         let (title, detail) = if let Some(item) = palette.picked.get(index) {
             let item = &palette.items[*item];
             (item.title.clone(), item.detail.clone())
@@ -107,12 +107,12 @@ impl Desktop {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Option<AnyElement> {
-        let palette = self.palette.as_ref()?;
+        let palette = self.ui.palette.as_ref()?;
         let query = palette.query.clone();
         let placeholder = palette.placeholder;
         let only_items = palette.only_items;
         // The keys are for the search while it has the focus.
-        let picker = (palette.window).filter(|_| self.focus.is_focused(window));
+        let picker = (palette.window).filter(|_| self.ui.focus.is_focused(window));
         let count = palette.rows();
         let total_items = palette.items.len();
         let shown_items = palette.picked.len();
@@ -145,7 +145,7 @@ impl Desktop {
             cx,
         );
         let key = self.field_key(self.context(), Field::Palette, window);
-        if let Some(entry) = self.inputs.get_mut(&key)
+        if let Some(entry) = self.ui.inputs.get_mut(&key)
             && entry.placeholder.as_ref() != placeholder
         {
             entry.placeholder = placeholder.into();
@@ -153,7 +153,7 @@ impl Desktop {
                 state.set_placeholder(placeholder, window, cx)
             });
         }
-        let scroll = self.lists.entry("palette".into()).or_default().clone();
+        let scroll = self.ui.lists.entry("palette".into()).or_default().clone();
         let results = if count == 0 && query_empty {
             div()
                 .px_5()

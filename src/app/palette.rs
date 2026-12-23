@@ -41,7 +41,7 @@ impl Desktop {
         };
         palette.pick();
         self.saves.clear_count();
-        self.palette = Some(palette);
+        self.ui.palette = Some(palette);
         self.show_picked(ScrollStrategy::Top);
         self.focus_field(Field::Palette, window, cx);
     }
@@ -70,7 +70,7 @@ impl Desktop {
         };
         palette.pick();
         self.saves.clear_count();
-        self.palette = Some(palette);
+        self.ui.palette = Some(palette);
         self.show_picked(ScrollStrategy::Top);
         self.focus_field(Field::Palette, window, cx);
     }
@@ -86,14 +86,14 @@ impl Desktop {
     ) {
         let count = items.len();
         self.open_picker(items, placeholder, window, cx);
-        if let Some(palette) = &mut self.palette {
+        if let Some(palette) = &mut self.ui.palette {
             palette.typed = Some((count, std::rc::Rc::new(typed)));
         }
     }
 
     /// Scroll to the selected row.
     pub(super) fn show_picked(&self, strategy: ScrollStrategy) {
-        if let (Some(palette), Some(scroll)) = (&self.palette, self.lists.get("palette")) {
+        if let (Some(palette), Some(scroll)) = (&self.ui.palette, self.ui.lists.get("palette")) {
             scroll.scroll_to_item(palette.selected, strategy);
         }
     }
@@ -102,7 +102,8 @@ impl Desktop {
     pub(super) fn workspace_items(&self) -> Vec<PickItem> {
         let game = self.context().game;
         let mut items: Vec<_> = self
-            .custom
+            .workspaces
+            .store
             .entries
             .iter()
             .map(|w| {
@@ -123,7 +124,11 @@ impl Desktop {
             })
             .collect();
         items.sort_by_key(|item| match item.action {
-            Action::OpenCustom(id) => !self.custom.get(id).is_some_and(|w| w.for_game(game)),
+            Action::OpenCustom(id) => !self
+                .workspaces
+                .store
+                .get(id)
+                .is_some_and(|w| w.for_game(game)),
             _ => true,
         });
         items

@@ -72,23 +72,25 @@ impl Desktop {
         cx: &mut Context<Self>,
     ) {
         if self.inspector.view3d.export.is_some() {
-            self.status = "A GIF is already exporting; cancel it in the 3D view first".into();
+            self.feedback.status =
+                "A GIF is already exporting; cancel it in the 3D view first".into();
             return;
         }
         if animations.is_empty() {
-            self.status = "This act has no playable animation".into();
+            self.feedback.status = "This act has no playable animation".into();
             return;
         }
         let Some(title) = self.inspector_title(self.context()) else {
-            self.status = "Select a supported game before exporting a GIF".into();
+            self.feedback.status = "Select a supported game before exporting a GIF".into();
             return;
         };
         let Some(data) = self.current(title) else {
-            self.status = "Select an enemy before exporting a GIF".into();
+            self.feedback.status = "Select an enemy before exporting a GIF".into();
             return;
         };
         let Some(Load::Ready(catalog)) = self.inspector.catalogs.get(&title) else {
-            self.status = "Wait for the game catalog to load before exporting a GIF".into();
+            self.feedback.status =
+                "Wait for the game catalog to load before exporting a GIF".into();
             return;
         };
         let catalog = catalog.clone();
@@ -106,7 +108,7 @@ impl Desktop {
         let mut overlay = v.overlay.clone();
         overlay.player = Some((self.inspector.stand, self.inspector.angle));
         overlay.background = hex3(SURFACE);
-        overlay.accent = hex3(self.appearance.accent());
+        overlay.accent = hex3(self.ui.appearance.accent());
         overlay.hitboxes.clear();
         overlay.blasts.clear();
         overlay.zones = zones;
@@ -130,7 +132,7 @@ impl Desktop {
             cancel: cancel.clone(),
             progress: progress.clone(),
         });
-        self.status = "GIF · loading animations…".into();
+        self.feedback.status = "GIF · loading animations…".into();
         let worker_progress = progress.clone();
         let completion_progress = progress.clone();
         let generation = self.inspector.generation;
@@ -209,7 +211,7 @@ impl Desktop {
                                 ],
                             });
                             let path = artifact.path.display();
-                            this.status = match copy_error {
+                            this.feedback.status = match copy_error {
                                 Some(error) => {
                                     format!("Saved GIF to {path}; clipboard unavailable: {error}")
                                 }
@@ -221,7 +223,7 @@ impl Desktop {
                                 ),
                             };
                         }
-                        Err(error) => this.status = format!("{error:#}"),
+                        Err(error) => this.feedback.status = format!("{error:#}"),
                     }
                     cx.notify();
                 });
@@ -246,7 +248,7 @@ impl Desktop {
                             .unwrap_or_else(|e| e.into_inner())
                             .take();
                         if let Some(progress) = progress {
-                            this.status = match progress {
+                            this.feedback.status = match progress {
                                 Progress::Loading => "GIF · loading animations…".into(),
                                 Progress::Rendering { done, total } => format!(
                                     "GIF · {done}/{total} frames · {}%",

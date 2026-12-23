@@ -185,7 +185,7 @@ impl Desktop {
                         self.maps.map3d.pending_focus = Some((title, map_id, target, true));
                     }
                 } else {
-                    self.status = "Player position is not available yet".into();
+                    self.feedback.status = "Player position is not available yet".into();
                 }
             }
             Map3dAction::OpenAt(game, map_id, coords, selection) => {
@@ -321,7 +321,7 @@ impl Desktop {
                 this.maps.map3d.nav_state = NavLoad::Loaded;
                 match loaded {
                     Ok(value) => this.maps.map3d.nav = MapNavigation::from_json(&value),
-                    Err(error) => this.status = format!("Load 3D map settings: {error:#}"),
+                    Err(error) => this.feedback.status = format!("Load 3D map settings: {error:#}"),
                 }
                 cx.notify();
             });

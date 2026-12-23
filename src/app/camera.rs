@@ -362,7 +362,7 @@ impl Desktop {
                 .into_any_element();
         }
         let Some(view) = self.snapshot.camera.clone() else {
-            if !self.camera.opening && self.pending.is_none() {
+            if !self.camera.opening && self.practice.pending.is_none() {
                 self.camera_edit(Edit::Open, cx);
             }
             return self

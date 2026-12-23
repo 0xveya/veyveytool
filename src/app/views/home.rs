@@ -12,7 +12,7 @@ impl Desktop {
             .child(
                 self.button(
                     "edit-pins",
-                    if self.editing_pins {
+                    if self.ui.editing_pins {
                         "Done"
                     } else {
                         "Customize pins"
@@ -23,16 +23,16 @@ impl Desktop {
                 )
                 .ghost()
                 .tooltip("Pinned features appear in the sidebar and get Ctrl+1–9 shortcuts")
-                .when(!self.editing_pins, |s| s.icon(icon("pin"))),
+                .when(!self.ui.editing_pins, |s| s.icon(icon("pin"))),
             );
         let mut page = column().gap_5().p_4();
-        if self.editing_pins {
+        if self.ui.editing_pins {
             let mut list = card().gap_1().p_2().max_w(px(640.));
             for section in Section::ALL
                 .into_iter()
                 .filter(|s| s.available(context.game))
             {
-                let pinned = self.pins.contains(section);
+                let pinned = self.ui.pins.contains(section);
                 list = list.child(
                     row()
                         .h(px(44.))
@@ -106,7 +106,7 @@ impl Desktop {
                                 "choose-game",
                                 "Switch game",
                                 Action::GamePicker,
-                                self.pending.is_none(),
+                                self.practice.pending.is_none(),
                                 cx,
                             ))
                         }),
@@ -129,13 +129,19 @@ impl Desktop {
                                 "detach",
                                 "Detach",
                                 Action::Detach,
-                                self.pending.is_none(),
+                                self.practice.pending.is_none(),
                                 cx,
                             )
                         } else {
-                            self.button("scan", "Scan", Action::Scan, self.pending.is_none(), cx)
-                                .icon(icon("refresh"))
-                                .tooltip("Scan for a running game to attach")
+                            self.button(
+                                "scan",
+                                "Scan",
+                                Action::Scan,
+                                self.practice.pending.is_none(),
+                                cx,
+                            )
+                            .icon(icon("refresh"))
+                            .tooltip("Scan for a running game to attach")
                         }),
                 );
             if !attached {
@@ -160,7 +166,7 @@ impl Desktop {
                                     format!("attach-{pid}"),
                                     "Attach",
                                     Action::Attach(pid),
-                                    self.pending.is_none(),
+                                    self.practice.pending.is_none(),
                                     cx,
                                 )
                                 .small(),
@@ -210,7 +216,7 @@ impl Desktop {
                     .child(right),
             );
         }
-        let scroll = self.scrolls.entry("home".into()).or_default().clone();
+        let scroll = self.ui.scrolls.entry("home".into()).or_default().clone();
         column()
             .flex_1()
             .child(header)
@@ -250,7 +256,7 @@ impl Desktop {
                 format!("process-{}", process.pid),
                 process.label.clone(),
                 Action::Attach(process.pid),
-                self.pending.is_none(),
+                self.practice.pending.is_none(),
                 cx,
             ));
         }

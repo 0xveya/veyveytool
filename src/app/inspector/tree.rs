@@ -393,7 +393,7 @@ impl Desktop {
         let script = &data.scripts[script_index];
         let scope = labels::scope(title, data, script_index, script.activate());
         let key = self.act_key(game, data, script.battle_id);
-        let accent = self.appearance.accent();
+        let accent = self.ui.appearance.accent();
         let focus = self
             .inspector
             .tree_focus
@@ -823,6 +823,7 @@ impl Desktop {
         }
 
         let detail_scroll = self
+            .ui
             .scrolls
             .entry(format!("inspector-tree-detail-{title:?}"))
             .or_default()

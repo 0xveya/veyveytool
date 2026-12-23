@@ -395,7 +395,7 @@ pub(super) fn is_app_key(pressed: &gpui::Keystroke) -> bool {
 impl Desktop {
     /// Read the library, on the first use of anything that shows saves.
     pub(super) fn start_saves(&mut self, cx: &mut Context<Self>) {
-        if self.saves.worker.is_some() || self.quitting {
+        if self.saves.worker.is_some() || self.persistence.quitting {
             return;
         }
         let dir = if self.mock.is_some() {
@@ -459,9 +459,15 @@ impl Desktop {
     /// bawa's config may have been edited since it was read.
     pub(super) fn save_settings_shown(&mut self) {
         let shown = match self.workspace.location.tab {
-            _ if self.open_custom.is_some_and(|id| self.has_saves_pane(id)) => true,
+            _ if self
+                .workspaces
+                .open
+                .is_some_and(|id| self.has_saves_pane(id)) =>
+            {
+                true
+            }
             Tab::Saves => true,
-            Tab::Settings => self.settings_page.is_about_saves(),
+            Tab::Settings => self.settings.page.is_about_saves(),
             _ => false,
         };
         if shown && self.saves.worker.is_some() {
@@ -478,7 +484,7 @@ impl Desktop {
         if problem != self.saves.config_problem {
             match (&problem, &self.saves.config_problem) {
                 (Some(problem), _) => self.set_status(problem.clone(), true),
-                (None, Some(fixed)) if *fixed == self.status => {
+                (None, Some(fixed)) if *fixed == self.feedback.status => {
                     self.set_status(String::new(), false);
                 }
                 _ => {}
@@ -600,7 +606,7 @@ impl Desktop {
         // The game or profile may have been switched, also by bawa.
         if saves.prompt.as_ref().is_some_and(|p| !p.applies(&view)) {
             saves.prompt = None;
-            self.focus_request = None;
+            self.ui.focus_request = None;
         }
         self.saves.view = view;
         if game_changed && self.open_run().is_none() && self.saves.run.is_some() {
@@ -623,7 +629,7 @@ impl Desktop {
         }
         if let Some((list, pick_title, query)) = self.saves.reopen_after_view.take() {
             let desktop = cx.entity();
-            let window = self.main_window;
+            let window = self.ui.main_window;
             cx.defer(move |cx| {
                 let _ = window.update(cx, |_, window, cx| {
                     desktop.update(cx, |this, cx| {
@@ -650,7 +656,7 @@ impl Desktop {
     /// Bring the selection into view, and find out about it.
     fn selected_save(&mut self, _: &mut Context<Self>) {
         if let Some(row) = self.saves.tree.row()
-            && let Some(scroll) = self.lists.get("saves")
+            && let Some(scroll) = self.ui.lists.get("saves")
         {
             scroll.scroll_to_item(row, ScrollStrategy::Nearest);
         }
@@ -723,14 +729,14 @@ impl Desktop {
                 mark_active: true,
             }),
             SavesAction::Reveal(entry) => {
-                if let Some(id) = self.open_custom
+                if let Some(id) = self.workspaces.open
                     && self.has_saves_pane(id)
                 {
-                    if self.zoomed.is_some_and(|(scope, slot)| {
+                    if self.panes.zoomed.is_some_and(|(scope, slot)| {
                         scope == panes::Scope::Custom(id)
                             && slot != veyveytool_core::custom::Slot::Saves
                     }) {
-                        self.zoomed = None;
+                        self.panes.zoomed = None;
                     }
                     self.saves.has_keys = true;
                 } else {
@@ -740,7 +746,7 @@ impl Desktop {
                     });
                 }
                 self.saves.revealing = Some(entry);
-                window.focus(&self.focus, cx);
+                window.focus(&self.ui.focus, cx);
                 self.saves.send(Do::Reveal(entry));
             }
             SavesAction::ShowFile => {
@@ -788,7 +794,7 @@ impl Desktop {
                     self.saves.tree.select(&view, from);
                     self.selected_save(cx);
                 }
-                window.focus(&self.focus, cx);
+                window.focus(&self.ui.focus, cx);
                 if let Some((list, pick_title, query)) = self.saves.return_window.take() {
                     self.reopen_window(list, pick_title.as_deref(), &query, window, cx);
                 }
@@ -833,7 +839,7 @@ impl Desktop {
             SavesAction::EditSplits(true) => self.saves.edit_splits = true,
             SavesAction::EditSplits(false) => {
                 self.finish_splits(cx);
-                window.focus(&self.focus, cx);
+                window.focus(&self.ui.focus, cx);
             }
             SavesAction::PickForSplit => self.pick_for_split(window, cx),
             SavesAction::LoadSplit(step) => match self.run_order() {
@@ -1068,7 +1074,7 @@ impl Desktop {
             self.focus_field(Field::Saves, window, cx);
             self.focus_after_menu(Field::Saves, window, cx);
         } else {
-            window.focus(&self.focus, cx);
+            window.focus(&self.ui.focus, cx);
         }
         cx.notify();
     }
@@ -1255,7 +1261,8 @@ impl Desktop {
                 .or(from);
             if let Some(found) = found {
                 self.saves.tree.select(&view, found);
-                if let (Some(row), Some(scroll)) = (self.saves.tree.row(), self.lists.get("saves"))
+                if let (Some(row), Some(scroll)) =
+                    (self.saves.tree.row(), self.ui.lists.get("saves"))
                 {
                     scroll.scroll_to_item(row, ScrollStrategy::Nearest);
                 }
@@ -1294,7 +1301,7 @@ impl Desktop {
             }
         }
         let return_window = self.saves.return_window.take();
-        window.focus(&self.focus, cx);
+        window.focus(&self.ui.focus, cx);
         let request = match prompt {
             Prompt::Path(wanted) => {
                 return self.path_chosen(wanted, veyveytool_saves::paths::typed(&text), cx);
@@ -1394,7 +1401,7 @@ impl Desktop {
                         });
                         this.saves.text = String::new();
                         this.saves.prompt = Some(Prompt::Path(wanted));
-                        this.focus_request = Some(Field::Saves);
+                        this.ui.focus_request = Some(Field::Saves);
                     }
                 }
                 cx.notify();
@@ -1421,7 +1428,7 @@ impl Desktop {
                     _ => {
                         self.saves.text = String::new();
                         self.saves.prompt = Some(Prompt::NewGame(path));
-                        self.focus_request = Some(Field::Saves);
+                        self.ui.focus_request = Some(Field::Saves);
                     }
                 }
             }
@@ -1497,7 +1504,7 @@ impl Desktop {
                 )
             })
             .collect();
-        items.extend(self.custom.entries.iter().map(|workspace| {
+        items.extend(self.workspaces.store.entries.iter().map(|workspace| {
             item(
                 Link {
                     kind: "workspace".into(),
@@ -1560,7 +1567,7 @@ impl Desktop {
                     .id
                     .parse()
                     .ok()
-                    .filter(|id| self.custom.get(*id).is_some())
+                    .filter(|id| self.workspaces.store.get(*id).is_some())
                 {
                     Some(id) => self.action(Action::OpenCustom(id), window, cx),
                     None => self.set_status(gone, true),
@@ -1576,7 +1583,7 @@ impl Desktop {
                 if !self.snapshot.er_presets.names(kind).contains(&link.id) {
                     return self.set_status(gone, true);
                 }
-                self.er_preset.insert(kind, link.id.clone());
+                self.presets.er_preset.insert(kind, link.id.clone());
                 self.go(Location {
                     tab: Tab::Practice,
                     context: FeatureContext { game, section },
@@ -1589,12 +1596,12 @@ impl Desktop {
     /// Whether bawa's keys work now: in the tab, or in its pane of the open
     /// workspace while that's in use and not hidden behind another zoomed pane.
     fn saves_has_keys(&self) -> bool {
-        match self.open_custom {
+        match self.workspaces.open {
             Some(id) => {
                 if !self.saves.has_keys || !self.has_saves_pane(id) {
                     return false;
                 }
-                if let Some((panes::Scope::Custom(zoom_id), slot)) = self.zoomed
+                if let Some((panes::Scope::Custom(zoom_id), slot)) = self.panes.zoomed
                     && zoom_id == id
                     && slot != veyveytool_core::custom::Slot::Saves
                 {
@@ -1617,13 +1624,13 @@ impl Desktop {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> bool {
-        let is_main = window.window_handle().window_id() == self.main_window.window_id();
+        let is_main = window.window_handle().window_id() == self.ui.main_window.window_id();
         if !is_main || !self.saves_has_keys() {
             return false;
         }
-        let picker = match &self.palette {
+        let picker = match &self.ui.palette {
             // Keys are for the search once it has the focus.
-            Some(palette) if palette.window.is_none() || !self.focus.is_focused(window) => {
+            Some(palette) if palette.window.is_none() || !self.ui.focus.is_focused(window) => {
                 return false;
             }
             Some(palette) => palette.window,
@@ -1657,7 +1664,7 @@ impl Desktop {
         }
         // Nothing happens behind the list of keys.
         if self.saves.help && !is_app {
-            let scroll = self.scrolls.get("saves-keys").cloned();
+            let scroll = self.ui.scrolls.get("saves-keys").cloned();
             let step = |delta: f32| {
                 if let Some(scroll) = &scroll {
                     let before = scroll.offset();
@@ -1713,13 +1720,13 @@ impl Desktop {
             }
             if key == "escape" {
                 let filter = self.field_key(self.context(), Field::SavesFilter, window);
-                if (self.inputs.get(&filter))
+                if (self.ui.inputs.get(&filter))
                     .is_some_and(|input| input.state.read(cx).focus_handle(cx).is_focused(window))
                 {
                     self.filter_saves(String::new());
                 }
                 self.saves.send_note();
-                window.focus(&self.focus, cx);
+                window.focus(&self.ui.focus, cx);
                 cx.notify();
                 return true;
             }
@@ -1727,7 +1734,7 @@ impl Desktop {
         }
         if self.saves.prompt.is_some() {
             // The buttons take Enter and Space when they have the focus.
-            if matches!(key, "space" | "enter") && !self.focus.is_focused(window) {
+            if matches!(key, "space" | "enter") && !self.ui.focus.is_focused(window) {
                 return false;
             }
             if !is_app {
@@ -1740,7 +1747,7 @@ impl Desktop {
             }
         }
         // Space and Enter press the focused button, if it's one.
-        let is_press = matches!(key, "space" | "enter") && !self.focus.is_focused(window);
+        let is_press = matches!(key, "space" | "enter") && !self.ui.focus.is_focused(window);
         if is_app || is_press {
             return false;
         }
@@ -1862,7 +1869,7 @@ impl Desktop {
             );
         }
         self.open_picker(items, placeholder, window, cx);
-        if let Some(palette) = &mut self.palette {
+        if let Some(palette) = &mut self.ui.palette {
             palette.window = Some(match list {
                 List::Games => Picker::Games,
                 // bawa has no runs. Their window has the keys of the profiles'.
@@ -1872,7 +1879,7 @@ impl Desktop {
         }
         self.show_picked(ScrollStrategy::Nearest);
         if !search {
-            window.focus(&self.focus, cx);
+            window.focus(&self.ui.focus, cx);
         }
     }
 
@@ -1885,7 +1892,7 @@ impl Desktop {
         cx: &mut Context<Self>,
     ) {
         self.open_window(list, false, window, cx);
-        if let Some(palette) = &mut self.palette {
+        if let Some(palette) = &mut self.ui.palette {
             if !query.is_empty() {
                 palette.query = query.to_owned();
                 palette.pick();
@@ -1913,7 +1920,7 @@ impl Desktop {
         cx: &mut Context<Self>,
     ) -> bool {
         let count = self.saves.count.take();
-        let Some(palette) = &self.palette else {
+        let Some(palette) = &self.ui.palette else {
             return false;
         };
         let (selected, rows) = (palette.selected, palette.rows());
@@ -1975,7 +1982,7 @@ impl Desktop {
                 // Nothing is selected.
                 _ => return true,
             };
-            self.palette = None;
+            self.ui.palette = None;
             if returns && action.is_some() {
                 self.saves.return_window = Some((list_kind, selected_title, query));
             }
@@ -1986,7 +1993,7 @@ impl Desktop {
             return true;
         }
         if is_runs && *chord == Chord::new("i", false, false, false) {
-            self.palette = None;
+            self.ui.palette = None;
             self.saves_action(SavesAction::ImportSplits, window, cx);
             cx.notify();
             return true;
@@ -2017,7 +2024,7 @@ impl Desktop {
             // Nothing happens behind the window.
             _ => return !matches!(chord.key.as_str(), "pageup" | "pagedown" | "tab"),
         };
-        if let Some(palette) = &mut self.palette {
+        if let Some(palette) = &mut self.ui.palette {
             palette.step(to);
         }
         self.show_picked(ScrollStrategy::Nearest);

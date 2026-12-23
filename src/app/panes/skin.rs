@@ -47,8 +47,8 @@ fn setting(name: &'static str, controls: impl IntoElement) -> Div {
 
 impl Desktop {
     fn pick_skin(&mut self, color: Rgb) {
-        if self.pending.is_some() {
-            self.skin_picker.queued = Some(color);
+        if self.practice.pending.is_some() {
+            self.practice.skin_picker.queued = Some(color);
         } else {
             self.request(Request::Ds1Practice(Practice::Skin(Skin::Set(color))));
         }
@@ -56,8 +56,8 @@ impl Desktop {
 
     /// Sends the color picked while the previous request ran.
     pub(in crate::app) fn send_queued_skin(&mut self) {
-        if self.pending.is_none()
-            && let Some(color) = self.skin_picker.queued.take()
+        if self.practice.pending.is_none()
+            && let Some(color) = self.practice.skin_picker.queued.take()
         {
             self.pick_skin(color);
         }
@@ -65,8 +65,8 @@ impl Desktop {
 
     fn skin_picker(&mut self, window: &mut Window, cx: &mut Context<Self>) -> ColorPicker {
         let shown = self.snapshot.ds1_skin;
-        let settled = self.pending.is_none() && self.skin_picker.queued.is_none();
-        let (state, _) = self.skin_picker.state.get_or_insert_with(|| {
+        let settled = self.practice.pending.is_none() && self.practice.skin_picker.queued.is_none();
+        let (state, _) = self.practice.skin_picker.state.get_or_insert_with(|| {
             let state = cx.new(|cx| ColorPickerState::new(window, cx));
             let subscription = cx.subscribe(&state, |this, _, event, cx| {
                 if let ColorPickerEvent::Change(Some(color)) = event {

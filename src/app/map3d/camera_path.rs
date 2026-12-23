@@ -128,7 +128,7 @@ impl Desktop {
         h: f32,
         cx: &mut Context<Self>,
     ) -> Vec<AnyElement> {
-        let accent = self.appearance.accent();
+        let accent = self.ui.appearance.accent();
         let drag = self.maps.map3d.camera_drag;
         let mut keys = scene.keys.clone();
         if let Some(d) = drag

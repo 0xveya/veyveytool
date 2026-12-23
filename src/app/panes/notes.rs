@@ -9,9 +9,10 @@ impl Desktop {
         cx: &mut Context<Self>,
     ) -> AnyElement {
         use gpui::component::input::TextareaState;
-        if !self.notes.contains_key(&id) {
+        if !self.workspaces.notes.contains_key(&id) {
             let text = self
-                .custom
+                .workspaces
+                .store
                 .get(id)
                 .map(|w| w.notes.clone())
                 .unwrap_or_default();
@@ -24,7 +25,7 @@ impl Desktop {
             let subscription = cx.subscribe_in(&state, window, move |this, state, event, _, cx| {
                 if let InputEvent::Change = event {
                     let value = state.read(cx).value().to_string();
-                    if let Some(workspace) = this.custom.get_mut(id) {
+                    if let Some(workspace) = this.workspaces.store.get_mut(id) {
                         workspace.notes = value;
                     }
                     this.schedule_custom_save(cx);
@@ -34,7 +35,7 @@ impl Desktop {
             });
             let games = self.note_games(id);
             self.refresh_note_tokens(&state, &games, cx);
-            self.notes.insert(
+            self.workspaces.notes.insert(
                 id,
                 NotesEntry {
                     state,
@@ -42,8 +43,8 @@ impl Desktop {
                 },
             );
         }
-        let state = self.notes[&id].state.clone();
-        let mode = self.note_mode;
+        let state = self.workspaces.notes[&id].state.clone();
+        let mode = self.persistence.note_mode;
         let preview = mode.rendered().then(|| {
             let text = state.read(cx).value().to_string();
             let games = self.note_games(id);
@@ -56,6 +57,7 @@ impl Desktop {
                 })
                 .collect();
             let scroll = self
+                .ui
                 .scrolls
                 .entry(format!("notes-preview-{id}"))
                 .or_default()
@@ -189,7 +191,8 @@ impl Desktop {
     /// Games a workspace's notes can link into.
     pub(super) fn note_games(&self, id: u64) -> Vec<veyveytool_core::maps::GameEdition> {
         let current = self.context().game;
-        self.custom
+        self.workspaces
+            .store
             .get(id)
             .map(|w| super::super::map::scope_games(&w.scope(), current))
             .unwrap_or_else(|| super::super::map::scope_games(&Default::default(), current))

@@ -32,13 +32,13 @@ impl Desktop {
         let at_ms = std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)
             .map_or(0, |d| d.as_millis() as i64);
-        self.event_matches = None;
+        self.feedback.event_matches = None;
         let game = match (&self.snapshot.game, &self.snapshot.connection) {
             (Some(game), Some(connection)) => format!("{game:?} ({connection})"),
             (Some(game), None) => format!("{game:?} (not attached)"),
             (None, _) => "none".to_owned(),
         };
-        let errors = Arc::make_mut(&mut self.errors);
+        let errors = Arc::make_mut(&mut self.feedback.errors);
         if errors.len() == KEEP {
             errors.remove(0);
         }
@@ -50,9 +50,10 @@ impl Desktop {
     }
 
     pub(super) fn clear_errors(&mut self) {
-        self.errors = Arc::default();
-        self.event_matches = None;
+        self.feedback.errors = Arc::default();
+        self.feedback.event_matches = None;
         if self
+            .feedback
             .notification
             .as_ref()
             .is_some_and(|notice| notice.error)
@@ -90,6 +91,7 @@ impl Desktop {
             error.message
         );
         let earlier: Vec<_> = self
+            .feedback
             .errors
             .iter()
             .rev()

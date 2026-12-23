@@ -705,7 +705,7 @@ impl Desktop {
             .on_mouse_down(
                 MouseButton::Middle,
                 cx.listener(|this, e: &MouseDownEvent, window, cx| {
-                    if this.canvas_pan.is_some() {
+                    if this.workspaces.pan.is_some() {
                         return;
                     }
                     this.maps.map3d.focus_in(window, cx);
@@ -790,7 +790,7 @@ impl Desktop {
                     }
                     return;
                 }
-                if this.canvas_pan.is_some() || this.canvas_drag.is_some() {
+                if this.workspaces.pan.is_some() || this.workspaces.drag.is_some() {
                     this.maps.map3d.cancel_drag();
                     return;
                 }

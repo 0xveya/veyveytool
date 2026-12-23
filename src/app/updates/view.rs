@@ -413,7 +413,7 @@ impl Desktop {
         if state.installing
             && let Some(step) = &state.progress
         {
-            view = view.child(progress_view(step, self.appearance.accent()));
+            view = view.child(progress_view(step, self.ui.appearance.accent()));
         }
         if let Some(error) = &state.install_error {
             view = view.child(
@@ -449,7 +449,7 @@ impl Desktop {
                             icon(if check.ok { "check" } else { "close" })
                                 .size(px(14.))
                                 .text_color(rgb(if check.ok {
-                                    self.appearance.accent()
+                                    self.ui.appearance.accent()
                                 } else {
                                     0xf85149
                                 })),
@@ -489,7 +489,7 @@ impl Desktop {
         cx: &mut Context<Self>,
     ) -> Option<AnyElement> {
         let state = &self.updates;
-        let accent = self.appearance.accent();
+        let accent = self.ui.appearance.accent();
         let (text, action) = state.primary_action();
         let (tip, color) = if state.installing {
             let progress = match &state.progress {

@@ -183,7 +183,7 @@ impl Desktop {
                     runs,
                 ));
                 let desktop = cx.entity();
-                let window = self.main_window;
+                let window = self.ui.main_window;
                 cx.defer(move |cx| {
                     let _ = window.update(cx, |_, window, cx| {
                         desktop.update(cx, |this, cx| {
@@ -316,7 +316,7 @@ impl Desktop {
         if let Some(at) = rows.iter().position(is_it) {
             self.saves.row = rows.get(at).cloned();
             self.saves.follow = None;
-            if let Some(scroll) = self.lists.get("saves-run") {
+            if let Some(scroll) = self.ui.lists.get("saves-run") {
                 scroll.scroll_to_item(at, ScrollStrategy::Nearest);
             }
         }
@@ -377,7 +377,7 @@ impl Desktop {
         };
         if let Some(row) = rows.get(to) {
             self.select_run_row(row.clone(), cx);
-            if let Some(scroll) = self.lists.get("saves-run") {
+            if let Some(scroll) = self.ui.lists.get("saves-run") {
                 scroll.scroll_to_item(to, ScrollStrategy::Nearest);
             }
         }
@@ -411,7 +411,7 @@ impl Desktop {
                 ))
                 .into_any_element();
         }
-        let scroll = self.lists.entry("saves-run".into()).or_default().clone();
+        let scroll = self.ui.lists.entry("saves-run".into()).or_default().clone();
         let view = view.clone();
         let list = uniform_list(
             "saves-run",
@@ -446,7 +446,7 @@ impl Desktop {
         index: usize,
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        let accent = self.appearance.accent();
+        let accent = self.ui.appearance.accent();
         let own = rows[index].clone();
         let selected = self.saves.row.as_ref() == Some(&own);
         let line = row()
@@ -542,7 +542,7 @@ impl Desktop {
             })
         })
         .on_click(cx.listener(move |this, event: &ClickEvent, window, cx| {
-            window.focus(&this.focus, cx);
+            window.focus(&this.ui.focus, cx);
             this.select_run_row(own.clone(), cx);
             if event.click_count() == 2
                 && let RunRow::Save { save, .. } = &own

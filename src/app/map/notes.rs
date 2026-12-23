@@ -21,7 +21,7 @@ impl Desktop {
             return;
         };
         if game != self.context().game && self.snapshot.connection.is_some() {
-            self.status = format!("Detach to open {game}");
+            self.feedback.status = format!("Detach to open {game}");
             cx.notify();
             return;
         }
@@ -111,7 +111,8 @@ impl Desktop {
         let game = geometry.game.backend();
         let mut found = self.saves.linked_to_place(game, &place.id);
         let workspaces: Vec<(u64, String, String, Vec<GameEdition>)> = self
-            .custom
+            .workspaces
+            .store
             .entries
             .iter()
             .map(|w| {
@@ -194,7 +195,8 @@ impl Desktop {
         let games = match target {
             LinkTarget::Place(game, _) => vec![GameEdition::from(game)],
             LinkTarget::Workspace(id) => self
-                .custom
+                .workspaces
+                .store
                 .get(id)
                 .map(|w| scope_games(&w.scope(), self.context().game))
                 .unwrap_or_default(),
@@ -230,7 +232,7 @@ impl Desktop {
         cx: &mut Context<Self>,
     ) {
         let state = match target {
-            LinkTarget::Workspace(id) => self.notes.get(&id).map(|n| n.state.clone()),
+            LinkTarget::Workspace(id) => self.workspaces.notes.get(&id).map(|n| n.state.clone()),
             LinkTarget::Place(game, index) => {
                 let edition = GameEdition::from(game);
                 let instance = self.maps.instances.active_mut(edition).id;
@@ -254,12 +256,13 @@ impl Desktop {
             let value = state.read(cx).value().to_string();
             match target {
                 LinkTarget::Workspace(id) => {
-                    if let Some(workspace) = self.custom.get_mut(id) {
+                    if let Some(workspace) = self.workspaces.store.get_mut(id) {
                         workspace.notes = value;
                     }
                     self.schedule_custom_save(cx);
                     let games = self
-                        .custom
+                        .workspaces
+                        .store
                         .get(id)
                         .map(|w| scope_games(&w.scope(), self.context().game))
                         .unwrap_or_default();

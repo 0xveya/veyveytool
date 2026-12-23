@@ -88,9 +88,10 @@ pub(super) struct CanvasSelection {
 impl Desktop {
     /// Canvas views as stored in the session (`id -> [x, y]`).
     pub(super) fn camera_snapshot(&self) -> HashMap<u64, [f32; 2]> {
-        self.canvas_cameras
+        self.workspaces
+            .cameras
             .iter()
-            .filter(|(id, _)| self.custom.get(**id).is_some())
+            .filter(|(id, _)| self.workspaces.store.get(**id).is_some())
             .map(|(id, c)| (*id, [c.x, c.y]))
             .collect()
     }
@@ -98,24 +99,26 @@ impl Desktop {
     pub(super) fn restore_cameras(&mut self, cameras: HashMap<u64, [f32; 2]>) {
         for (id, [x, y]) in cameras {
             if x.is_finite() && y.is_finite() {
-                self.canvas_cameras.insert(id, Camera { x, y });
+                self.workspaces.cameras.insert(id, Camera { x, y });
             }
         }
     }
 
     fn canvas_viewport(&mut self, id: u64) -> Rc<Cell<Bounds<Pixels>>> {
-        self.bounds
+        self.ui
+            .bounds
             .entry(format!("canvas-{id}"))
             .or_insert_with(|| Rc::new(Cell::new(Bounds::default())))
             .clone()
     }
 
     fn camera(&mut self, id: u64) -> Camera {
-        *self.canvas_cameras.entry(id).or_default()
+        *self.workspaces.cameras.entry(id).or_default()
     }
 
     fn zoom_of(&self, id: u64) -> f32 {
-        self.custom
+        self.workspaces
+            .store
             .get(id)
             .map(|w| w.canvas.zoom)
             .filter(|z| z.is_finite() && *z > 0.)
@@ -123,7 +126,8 @@ impl Desktop {
     }
 
     pub(super) fn slots_of(&self, id: u64) -> Vec<Slot> {
-        self.custom
+        self.workspaces
+            .store
             .get(id)
             .and_then(|w| w.layout.as_ref())
             .map(|l| l.values())
@@ -132,7 +136,8 @@ impl Desktop {
 
     fn frames_of(&self, id: u64) -> Vec<Frame> {
         let slots = self.slots_of(id);
-        self.custom
+        self.workspaces
+            .store
             .get(id)
             .map(|w| w.canvas.frames_for(&slots))
             .unwrap_or_default()
@@ -142,26 +147,26 @@ impl Desktop {
     /// panes that had no frame yet (they are laid out after stored ones).
     fn pin_frames(&mut self, id: u64) {
         let frames = self.frames_of(id);
-        if let Some(workspace) = self.custom.get_mut(id) {
+        if let Some(workspace) = self.workspaces.store.get_mut(id) {
             workspace.canvas.frames = frames;
         }
     }
 
     pub(super) fn selected(&self, id: u64) -> &[Slot] {
-        match &self.canvas_selection {
+        match &self.workspaces.selection {
             Some(selection) if selection.id == id => &selection.slots,
             _ => &[],
         }
     }
 
     fn select_panes(&mut self, id: u64, slots: Vec<Slot>) {
-        if self.open_custom == Some(id) {
+        if self.workspaces.open == Some(id) {
             self.saves.has_keys = slots == [Slot::Saves];
             if !self.saves.has_keys {
                 self.saves.clear_count();
             }
         }
-        self.canvas_selection = Some(CanvasSelection { id, slots });
+        self.workspaces.selection = Some(CanvasSelection { id, slots });
     }
 
     /// Window position -> canvas units.
@@ -176,8 +181,12 @@ impl Desktop {
 
     /// The canvas that is on screen and listening for its keys, if any.
     fn active_canvas(&self) -> Option<u64> {
-        self.open_custom
-            .filter(|id| self.custom.get(*id).is_some_and(|w| w.canvas.enabled))
+        self.workspaces.open.filter(|id| {
+            self.workspaces
+                .store
+                .get(*id)
+                .is_some_and(|w| w.canvas.enabled)
+        })
     }
 
     /// Zoom by `factor`, keeping the canvas point under `anchor` (window px;
@@ -187,13 +196,13 @@ impl Desktop {
         let anchor = anchor.unwrap_or_else(|| view.center());
         let before = self.zoom_of(id);
         let point = self.canvas_point(id, anchor);
-        let Some(workspace) = self.custom.get_mut(id) else {
+        let Some(workspace) = self.workspaces.store.get_mut(id) else {
             return;
         };
         workspace.canvas.set_zoom(before * factor);
         let after = workspace.canvas.zoom;
-        self.canvas_jump = None;
-        self.canvas_cameras.insert(
+        self.workspaces.jump = None;
+        self.workspaces.cameras.insert(
             id,
             Camera {
                 x: point.0 - f32::from(anchor.x - view.origin.x) / after,
@@ -210,7 +219,7 @@ impl Desktop {
             x: center.0 - f32::from(view.size.width) / 2. / zoom,
             y: center.1 - f32::from(view.size.height) / 2. / zoom,
         };
-        self.canvas_jump = Some(CanvasJump {
+        self.workspaces.jump = Some(CanvasJump {
             id,
             from: (self.camera(id), self.zoom_of(id)),
             to: (to, zoom),
@@ -281,7 +290,7 @@ impl Desktop {
             .into_iter()
             .filter(|f| f.slot != slot)
             .collect();
-        if let Some(workspace) = self.custom.get_mut(id) {
+        if let Some(workspace) = self.workspaces.store.get_mut(id) {
             workspace.canvas.frames.retain(|f| f.slot != slot);
             for frame in others {
                 workspace.canvas.set_frame(frame);
@@ -319,7 +328,7 @@ impl Desktop {
             .filter(|f| selected.contains(&f.slot))
             .collect();
         self.select_panes(id, selected);
-        self.canvas_drag = Some(CanvasDrag::Move {
+        self.workspaces.drag = Some(CanvasDrag::Move {
             id,
             start: position,
             frames,
@@ -329,10 +338,10 @@ impl Desktop {
 
     /// Pointer moved anywhere in the window. Returns whether to re-render.
     pub(super) fn canvas_pointer(&mut self, position: Point<Pixels>) -> bool {
-        if let Some(pan) = &self.canvas_pan {
+        if let Some(pan) = &self.workspaces.pan {
             let (id, start, camera) = (pan.id, pan.start, pan.camera);
             let zoom = self.zoom_of(id);
-            self.canvas_cameras.insert(
+            self.workspaces.cameras.insert(
                 id,
                 Camera {
                     x: camera.x - f32::from(position.x - start.x) / zoom,
@@ -341,7 +350,7 @@ impl Desktop {
             );
             return true;
         }
-        let Some(drag) = &mut self.canvas_drag else {
+        let Some(drag) = &mut self.workspaces.drag else {
             return false;
         };
         match drag {
@@ -361,7 +370,7 @@ impl Desktop {
                 *moved = true;
                 let (id, frames) = (*id, frames.clone());
                 let zoom = self.zoom_of(id);
-                if let Some(workspace) = self.custom.get_mut(id) {
+                if let Some(workspace) = self.workspaces.store.get_mut(id) {
                     for frame in frames {
                         workspace.canvas.set_frame(Frame {
                             x: frame.x + dx / zoom,
@@ -382,7 +391,7 @@ impl Desktop {
                 let zoom = self.zoom_of(id);
                 let dx = f32::from(position.x - start.x) / zoom;
                 let dy = f32::from(position.y - start.y) / zoom;
-                if let Some(workspace) = self.custom.get_mut(id) {
+                if let Some(workspace) = self.workspaces.store.get_mut(id) {
                     workspace.canvas.set_frame(Frame {
                         w: if right { frame.w + dx } else { frame.w },
                         h: if bottom { frame.h + dy } else { frame.h },
@@ -393,7 +402,7 @@ impl Desktop {
             CanvasDrag::Select { id, .. } => {
                 let id = *id;
                 let point = self.canvas_point(id, position);
-                if let Some(CanvasDrag::Select { from, to, base, .. }) = &mut self.canvas_drag {
+                if let Some(CanvasDrag::Select { from, to, base, .. }) = &mut self.workspaces.drag {
                     *to = point;
                     let (from, to, base) = (*from, *to, base.clone());
                     let mut slots = base;
@@ -411,7 +420,7 @@ impl Desktop {
 
     /// The left button came up: finish moving, resizing or selecting.
     pub(super) fn canvas_release(&mut self, cx: &mut Context<Self>) {
-        match self.canvas_drag.take() {
+        match self.workspaces.drag.take() {
             Some(CanvasDrag::Move { moved: true, .. }) | Some(CanvasDrag::Resize { .. }) => {
                 self.schedule_custom_save(cx);
                 cx.notify();
@@ -423,14 +432,14 @@ impl Desktop {
 
     /// The middle button came up: stop panning.
     pub(super) fn canvas_pan_end(&mut self, cx: &mut Context<Self>) {
-        if self.canvas_pan.take().is_some() {
+        if self.workspaces.pan.take().is_some() {
             self.schedule_window_save(cx);
             cx.notify();
         }
     }
 
     fn begin_pan(&mut self, id: u64, position: Point<Pixels>) {
-        self.canvas_jump = None;
+        self.workspaces.jump = None;
         #[cfg(feature = "viewer3d")]
         {
             self.maps.map3d.cancel_drag();
@@ -440,7 +449,7 @@ impl Desktop {
             self.inspector.cancel_3d_drag();
         }
         let camera = self.camera(id);
-        self.canvas_pan = Some(CanvasPan {
+        self.workspaces.pan = Some(CanvasPan {
             id,
             start: position,
             camera,
@@ -482,10 +491,10 @@ impl Desktop {
         if over_pane && !event.modifiers.shift && dx.abs() <= dy.abs() {
             return false;
         }
-        self.canvas_jump = None;
+        self.workspaces.jump = None;
         let zoom = self.zoom_of(id);
         let camera = self.camera(id);
-        self.canvas_cameras.insert(
+        self.workspaces.cameras.insert(
             id,
             Camera {
                 x: camera.x - dx / zoom,
@@ -528,7 +537,7 @@ impl Desktop {
                 self.pin_frames(id);
                 let selected = self.selected(id).to_vec();
                 let frames = self.frames_of(id);
-                if let Some(workspace) = self.custom.get_mut(id) {
+                if let Some(workspace) = self.workspaces.store.get_mut(id) {
                     for frame in frames.into_iter().filter(|f| selected.contains(&f.slot)) {
                         workspace.canvas.set_frame(Frame {
                             x: frame.x + dx * NUDGE,
@@ -571,9 +580,9 @@ impl Desktop {
                     return false;
                 }
                 for slot in &selected {
-                    self.custom.remove_slot(id, *slot);
+                    self.workspaces.store.remove_slot(id, *slot);
                 }
-                self.canvas_selection = None;
+                self.workspaces.selection = None;
                 self.save_now(saver::SaveTarget::Workspaces, cx);
                 self.set_status(
                     match selected.len() {
@@ -585,7 +594,7 @@ impl Desktop {
                 true
             }
             (m, "escape") if m.is_empty() && !typing && !self.selected(id).is_empty() => {
-                self.canvas_selection = None;
+                self.workspaces.selection = None;
                 true
             }
             _ => false,
@@ -637,7 +646,7 @@ impl Desktop {
         cx: &mut Context<Self>,
     ) -> AnyElement {
         // Advance an animated jump.
-        if let Some(jump) = self.canvas_jump.as_ref().filter(|j| j.id == id) {
+        if let Some(jump) = self.workspaces.jump.as_ref().filter(|j| j.id == id) {
             let t = (jump.started.elapsed().as_secs_f32() / JUMP.as_secs_f32()).min(1.);
             let ease = 1. - (1. - t).powi(3);
             let lerp = |a: f32, b: f32| a + (b - a) * ease;
@@ -647,19 +656,19 @@ impl Desktop {
                 y: lerp(from.0.y, to.0.y),
             };
             let zoom = lerp(from.1, to.1);
-            self.canvas_cameras.insert(id, camera);
-            if let Some(workspace) = self.custom.get_mut(id) {
+            self.workspaces.cameras.insert(id, camera);
+            if let Some(workspace) = self.workspaces.store.get_mut(id) {
                 workspace.canvas.set_zoom(zoom);
             }
             if t >= 1. {
-                self.canvas_jump = None;
+                self.workspaces.jump = None;
                 self.schedule_custom_save(cx);
                 self.schedule_window_save(cx);
             } else {
                 window.request_animation_frame();
             }
         }
-        let Some(workspace) = self.custom.get(id) else {
+        let Some(workspace) = self.workspaces.store.get(id) else {
             return div().into_any_element();
         };
         let mut model = workspace.canvas.clone();
@@ -683,7 +692,7 @@ impl Desktop {
             (10_000., 10_000.)
         };
         let overview = zoom < OVERVIEW;
-        let accent = self.appearance.accent();
+        let accent = self.ui.appearance.accent();
         let selected = self.selected(id).to_vec();
         let mut strip = div().relative().size_full();
         for (index, frame) in frames.iter().enumerate() {
@@ -780,7 +789,7 @@ impl Desktop {
                         this.pin_frames(id);
                         if let Some(frame) = this.frames_of(id).into_iter().find(|f| f.slot == slot)
                         {
-                            this.canvas_drag = Some(CanvasDrag::Resize {
+                            this.workspaces.drag = Some(CanvasDrag::Resize {
                                 id,
                                 start: event.position,
                                 frame,
@@ -821,7 +830,7 @@ impl Desktop {
             );
         }
         // The selection rectangle being dragged.
-        let band = match &self.canvas_drag {
+        let band = match &self.workspaces.drag {
             Some(CanvasDrag::Select {
                 id: drag, from, to, ..
             }) if *drag == id => {
@@ -923,7 +932,7 @@ impl Desktop {
                         Vec::new()
                     };
                     this.select_panes(id, base.clone());
-                    this.canvas_drag = Some(CanvasDrag::Select {
+                    this.workspaces.drag = Some(CanvasDrag::Select {
                         id,
                         from: (x, y),
                         to: (x, y),

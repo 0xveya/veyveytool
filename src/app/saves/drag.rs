@@ -121,7 +121,8 @@ impl Desktop {
     /// The list for a drag: in the tree, or in the open run.
     fn drag_list(&self) -> Option<UniformListScrollHandle> {
         let run = self.open_run().is_some();
-        self.lists
+        self.ui
+            .lists
             .get(if run { "saves-run" } else { "saves" })
             .cloned()
     }
@@ -293,7 +294,7 @@ impl Desktop {
                 .right_4()
                 .h(px(2.))
                 .rounded_full()
-                .bg(rgb(self.appearance.accent())),
+                .bg(rgb(self.ui.appearance.accent())),
         )
     }
 

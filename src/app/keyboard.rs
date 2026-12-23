@@ -41,17 +41,17 @@ impl Desktop {
         modifiers.set(Modifiers::ALT, held.alt);
         modifiers.set(Modifiers::SHIFT, held.shift || shifted.is_some());
         modifiers.set(Modifiers::LOGO, held.platform);
-        if self.palette.is_none() && self.canvas_key(key, modifiers, window, cx) {
+        if self.ui.palette.is_none() && self.canvas_key(key, modifiers, window, cx) {
             cx.stop_propagation();
             return;
         }
         let action = if modifiers == Modifiers::CTRL && key == "space" {
             // Zoom the pane under the pointer (else the focused one); again
             // to restore the layout.
-            Some(Action::ZoomPane(if self.zoomed.is_some() {
+            Some(Action::ZoomPane(if self.panes.zoomed.is_some() {
                 None
             } else {
-                self.hovered_pane.get().or_else(|| {
+                self.panes.hovered_pane.get().or_else(|| {
                     let context = self.workspace.location.context;
                     self.workspace.ensure(context).focused.map(|pane| {
                         (
@@ -64,7 +64,7 @@ impl Desktop {
         } else if modifiers == Modifiers::CTRL && key == "b" {
             Some(Action::Pin(PinEdit::ToggleRail))
         } else if modifiers == Modifiers::CTRL && key == "k" {
-            Some(if self.palette.is_some() {
+            Some(if self.ui.palette.is_some() {
                 Action::ClosePalette
             } else {
                 Action::Palette(String::new())
@@ -74,7 +74,7 @@ impl Desktop {
             cx.stop_propagation();
             cx.notify();
             return;
-        } else if let Some(palette) = &self.palette
+        } else if let Some(palette) = &self.ui.palette
             && let Some(amount) = match key {
                 // The keys of bawa's fuzzy finder, and pages.
                 "n" if modifiers == Modifiers::CTRL => Some(1),
@@ -89,10 +89,10 @@ impl Desktop {
             && palette.rows() > 0
         {
             Some(Action::PaletteMove(amount))
-        } else if let Some(tab) = self.bindings.find(key, modifiers) {
+        } else if let Some(tab) = self.ui.bindings.find(key, modifiers) {
             Some(Action::Go(Destination::Tab(tab)))
         } else if modifiers == Modifiers::CTRL && matches!(key, "o" | "i") {
-            self.palette = None;
+            self.ui.palette = None;
             let next = if key == "o" {
                 self.workspace.cursor.checked_sub(1)
             } else {
@@ -107,7 +107,7 @@ impl Desktop {
             if let Some(index) = self.workspace.feature().focused_field {
                 self.focus_field(Field::Control(index), window, cx);
             } else {
-                window.focus(&self.focus, cx);
+                window.focus(&self.ui.focus, cx);
             }
             cx.stop_propagation();
             cx.notify();
@@ -119,11 +119,11 @@ impl Desktop {
                 return;
             }
             Some(Action::Palette(String::new()))
-        } else if let Some(palette) = &self.palette {
+        } else if let Some(palette) = &self.ui.palette {
             match key {
-                "escape" if palette.window.is_some() && !self.focus.is_focused(window) => {
+                "escape" if palette.window.is_some() && !self.ui.focus.is_focused(window) => {
                     // Return from `/` search to list navigation in Games/Profiles/Runs.
-                    window.focus(&self.focus, cx);
+                    window.focus(&self.ui.focus, cx);
                     cx.stop_propagation();
                     cx.notify();
                     return;
@@ -133,20 +133,21 @@ impl Desktop {
                 _ => None,
             }
         } else if key == "escape" {
-            if self.drag.take().is_some() || self.resize.take().is_some() {
+            if self.panes.drag.take().is_some() || self.panes.resize.take().is_some() {
                 cx.notify();
                 cx.stop_propagation();
                 return;
             }
             if self.workspace.location.tab == Tab::Settings {
-                if self.hotkey_edit.take().is_some()
+                if self.hotkeys.ds1_edit.take().is_some()
                     || self
+                        .hotkeys
                         .capture_fields
                         .values()
                         .any(|focus| focus.is_focused(window))
                 {
-                    self.capture_error = None;
-                    window.focus(&self.focus, cx);
+                    self.hotkeys.capture_error = None;
+                    window.focus(&self.ui.focus, cx);
                     cx.notify();
                     cx.stop_propagation();
                     return;
@@ -172,7 +173,8 @@ impl Desktop {
         } else if modifiers == Modifiers::CTRL && key == "p" {
             Some(Action::WorkspacePicker)
         } else if modifiers == Modifiers::CTRL && key.len() == 1 {
-            self.pins
+            self.ui
+                .pins
                 .pins()
                 .iter()
                 .copied()
@@ -180,6 +182,7 @@ impl Desktop {
                 .find(|(i, s)| {
                     s.available(self.context().game)
                         && self
+                            .ui
                             .bindings
                             .pin(*i)
                             .is_some_and(|binding| binding.matches(key, modifiers))
@@ -243,7 +246,7 @@ impl Desktop {
                     (current + 1) % panes.len()
                 };
                 feature.focused = Some(panes[next]);
-                window.focus(&self.focus, cx);
+                window.focus(&self.ui.focus, cx);
                 cx.notify();
                 cx.stop_propagation();
                 return;
@@ -330,7 +333,7 @@ impl Desktop {
                     .saturating_add_signed(amount)
                     .min(feature.matched.len() - 1);
                 feature.selected = Some(feature.matched[next]);
-                if let Some(scroll) = self.lists.get(&format!("{context:?}")) {
+                if let Some(scroll) = self.ui.lists.get(&format!("{context:?}")) {
                     scroll.scroll_to_item(next, ScrollStrategy::Center);
                 }
             }
@@ -339,7 +342,7 @@ impl Desktop {
                 veyveytool_core::workspace::BrowserPane::Detail,
             ))
         {
-            if let Some(scroll) = self.scrolls.get(&format!("details-{context:?}")) {
+            if let Some(scroll) = self.ui.scrolls.get(&format!("details-{context:?}")) {
                 let offset = scroll.offset();
                 scroll.set_offset(point(
                     offset.x,
@@ -347,7 +350,10 @@ impl Desktop {
                 ));
             }
         } else if let Some(Pane::Control(pane)) = feature.focused
-            && let Some(scroll) = self.scrolls.get(&format!("controls-{context:?}-{pane:?}"))
+            && let Some(scroll) = self
+                .ui
+                .scrolls
+                .get(&format!("controls-{context:?}-{pane:?}"))
         {
             let offset = scroll.offset();
             scroll.set_offset(point(

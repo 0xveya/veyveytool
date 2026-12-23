@@ -22,12 +22,13 @@ impl Desktop {
         let visible = self.visible_places(game, &geometry);
         let hit_visible = visible.clone();
         let shown = visible.len();
-        let accent = self.appearance.accent();
+        let accent = self.ui.appearance.accent();
         let key = format!(
             "map-canvas-{game:?}-{:?}",
             window.window_handle().window_id()
         );
         let bounds_cell = self
+            .ui
             .bounds
             .entry(key.clone())
             .or_insert_with(|| Rc::new(Cell::new(Bounds::default())))
@@ -469,7 +470,7 @@ impl Desktop {
             .on_mouse_down(
                 MouseButton::Middle,
                 cx.listener(move |this, event: &MouseDownEvent, _, cx| {
-                    if this.canvas_pan.is_some() {
+                    if this.workspaces.pan.is_some() {
                         return;
                     }
                     let view = this.map_view(game);
@@ -479,7 +480,7 @@ impl Desktop {
                 }),
             )
             .on_mouse_move(cx.listener(move |this, event: &MouseMoveEvent, _, cx| {
-                if this.canvas_pan.is_some() || this.canvas_drag.is_some() {
+                if this.workspaces.pan.is_some() || this.workspaces.drag.is_some() {
                     this.map_view(game).drag = None;
                     return;
                 }

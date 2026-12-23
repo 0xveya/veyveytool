@@ -34,7 +34,7 @@ impl Desktop {
                     // Bring the game forward first (off the UI thread):
                     // you are going there, and DS2 only runs the warp
                     // while its window is in front.
-                    self.status = "Warping…".into();
+                    self.feedback.status = "Warping…".into();
                     cx.spawn(async move |this, cx| {
                         cx.background_executor()
                             .spawn(async move {
@@ -49,7 +49,7 @@ impl Desktop {
                     .detach();
                 }
             }
-            None => self.status = format!("Attach to {game} to warp"),
+            None => self.feedback.status = format!("Attach to {game} to warp"),
         }
     }
 
@@ -148,7 +148,8 @@ impl Desktop {
                         view.scale = view.scale.max(4.);
                     }
                     None => {
-                        self.status = "The player position is not available on this map yet".into()
+                        self.feedback.status =
+                            "The player position is not available on this map yet".into()
                     }
                 }
             }

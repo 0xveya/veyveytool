@@ -151,7 +151,7 @@ impl Desktop {
             );
         }
         let state = self.inspector.body[&id].state.clone();
-        let mode = self.note_mode;
+        let mode = self.persistence.note_mode;
         let toggle = self.note_toolbar(
             &format!("strategy-{id}"),
             super::super::saver::SaveTarget::StrategyNotes,
@@ -422,6 +422,7 @@ impl Desktop {
             }
         };
         let scroll = self
+            .ui
             .scrolls
             .entry(format!("inspector-notes-{title:?}"))
             .or_default()
@@ -459,7 +460,7 @@ impl Desktop {
         let title_input = self
             .draft_input(Draft::Title(id), note.title.clone(), "Title", window, cx)
             .small();
-        let accent = self.appearance.accent();
+        let accent = self.ui.appearance.accent();
         let mut view = column()
             .id(SharedString::from(format!("note-drop-{id}")))
             .p_2()

@@ -3,7 +3,7 @@ use super::*;
 impl Desktop {
     pub(super) fn action(&mut self, action: Action, window: &mut Window, cx: &mut Context<Self>) {
         if !matches!(action, Action::RunLibrary(_, library::Operation::UnlockAll)) {
-            self.confirm_progression = None;
+            self.practice.confirm_progression = None;
         }
         match action {
             Action::Camera(edit) => self.camera_edit(edit, cx),
@@ -19,7 +19,7 @@ impl Desktop {
                         | Destination::EventLog
                 );
                 let focus_control = matches!(destination, Destination::Control(..));
-                self.palette = None;
+                self.ui.palette = None;
                 match destination {
                     Destination::Tab(tab) => self.go(Location {
                         tab,
@@ -52,10 +52,10 @@ impl Desktop {
                             catalog::controls(feature.context.game, section)[index].to_string();
                         feature.focused_field = Some(index);
                         self.workspace.history[self.workspace.cursor].focused_field = Some(index);
-                        if window.window_handle().window_id() == self.main_window.window_id() {
+                        if window.window_handle().window_id() == self.ui.main_window.window_id() {
                             self.focus_field(Field::Control(index), window, cx);
                         } else {
-                            self.focus_request = Some(Field::Control(index));
+                            self.ui.focus_request = Some(Field::Control(index));
                         }
                     }
                     Destination::Resource(library, index) => {
@@ -80,7 +80,7 @@ impl Desktop {
                                 index,
                             });
                         }
-                        if let Some(scroll) = self.lists.get(&format!("{:?}", self.context())) {
+                        if let Some(scroll) = self.ui.lists.get(&format!("{:?}", self.context())) {
                             scroll.scroll_to_item(0, ScrollStrategy::Top);
                         }
                     }
@@ -88,7 +88,7 @@ impl Desktop {
                     Destination::Detach => self.request(Request::Detach),
                     Destination::Theme(appearance) => match appearance.save() {
                         Ok(()) => {
-                            self.appearance = appearance;
+                            self.ui.appearance = appearance;
                             set_theme(appearance, cx);
                         }
                         Err(error) => self.set_status(error.to_string(), true),
@@ -102,9 +102,9 @@ impl Desktop {
                             tab: Tab::Settings,
                             context: self.context(),
                         });
-                        self.settings_page = views::SettingsPage::with(section);
+                        self.settings.page = views::SettingsPage::with(section);
                         self.save_settings_shown();
-                        self.settings_target = Some(section);
+                        self.settings.target = Some(section);
                     }
                     Destination::EventLog => {
                         self.go(Location {
@@ -118,39 +118,40 @@ impl Desktop {
                     }
                 }
                 if global_navigation
-                    && window.window_handle().window_id() != self.main_window.window_id()
+                    && window.window_handle().window_id() != self.ui.main_window.window_id()
                 {
                     if let Err(error) = self
+                        .ui
                         .main_window
                         .update(cx, |_, window, _| window.activate_window())
                     {
                         self.set_status(format!("Show workspace: {error:#}"), true);
                     }
                 } else if !focus_control {
-                    window.focus(&self.focus, cx);
+                    window.focus(&self.ui.focus, cx);
                 }
                 // Only flash when jumping to a specific control; plain tab
                 // navigation is self-evident and the pulse costs a full
                 // re-render every frame while it runs.
                 if focus_control {
-                    self.landing = self
+                    self.feedback.landing = self
                         .workspace
                         .feature()
                         .focused_field
                         .map(|field| (self.context(), Some(field), std::time::Instant::now()));
                 }
             }
-            Action::Pin(edit) => match self.pins.edited(edit) {
-                Ok(pins) => self.pins = pins,
+            Action::Pin(edit) => match self.ui.pins.edited(edit) {
+                Ok(pins) => self.ui.pins = pins,
                 Err(error) => self.set_status(error.to_string(), true),
             },
-            Action::EditPins => self.editing_pins = !self.editing_pins,
+            Action::EditPins => self.ui.editing_pins = !self.ui.editing_pins,
             Action::ZoomPane(target) => {
                 if std::env::var_os("VEYVEYTOOL_3D_TIMING").is_some() {
                     eprintln!("zoom {target:?}");
-                    self.zoom_timer.set(Some(std::time::Instant::now()));
+                    self.panes.zoom_timer.set(Some(std::time::Instant::now()));
                 }
-                self.zoomed = target;
+                self.panes.zoomed = target;
                 if let Some((panes::Scope::Custom(_), slot)) = target {
                     self.saves.has_keys = slot == veyveytool_core::custom::Slot::Saves;
                     if !self.saves.has_keys {
@@ -168,37 +169,38 @@ impl Desktop {
             Action::GamePicker => self.open_palette("@", false, window, cx),
             Action::Palette(query) => self.open_palette(&query, false, window, cx),
             Action::ClosePalette => {
-                self.palette = None;
+                self.ui.palette = None;
                 self.saves.clear_count();
-                window.focus(&self.focus, cx);
+                window.focus(&self.ui.focus, cx);
             }
             Action::PaletteMove(amount) => {
-                if let Some(palette) = &mut self.palette {
+                if let Some(palette) = &mut self.ui.palette {
                     palette.step(amount);
                     self.show_picked(ScrollStrategy::Nearest);
                 }
             }
             Action::PaletteRun(index) => {
-                let item = self.palette.as_ref().and_then(|p| {
+                let item = self.ui.palette.as_ref().and_then(|p| {
                     p.picked
                         .get(index)
                         .and_then(|i| p.items.get(*i))
                         .map(|i| i.action.clone())
                 });
                 if let Some(action) = item {
-                    self.palette = None;
+                    self.ui.palette = None;
                     self.saves.clear_count();
-                    window.focus(&self.focus, cx);
+                    window.focus(&self.ui.focus, cx);
                     self.action(action, window, cx);
                     return;
                 }
                 let index = index
                     - self
+                        .ui
                         .palette
                         .as_ref()
                         .map(|p| p.picked.len())
                         .unwrap_or_default();
-                let selected = self.palette.as_ref().and_then(|p| {
+                let selected = self.ui.palette.as_ref().and_then(|p| {
                     p.matched.get(index).map(|i| {
                         (
                             p.history,
@@ -220,7 +222,7 @@ impl Desktop {
                 if let Some(index) = self.workspace.feature().focused_field {
                     self.focus_field(Field::Control(index), window, cx);
                 } else {
-                    window.focus(&self.focus, cx);
+                    window.focus(&self.ui.focus, cx);
                 }
             }
             Action::Scan => self.request(Request::Scan),
@@ -232,7 +234,7 @@ impl Desktop {
                     // while its window is in front: bring it forward, attach,
                     // then come back here.
                     let game = self.context().game;
-                    self.status = format!("Attaching to {game}…");
+                    self.feedback.status = format!("Attaching to {game}…");
                     cx.spawn(async move |this, cx| {
                         cx.background_executor()
                             .spawn(async move {
@@ -272,8 +274,8 @@ impl Desktop {
                             clear: false,
                         });
                     }
-                    Some(_) => self.status = "Attach to this game first".into(),
-                    None => self.status = "This game can't remove effects".into(),
+                    Some(_) => self.feedback.status = "Attach to this game first".into(),
+                    None => self.feedback.status = "This game can't remove effects".into(),
                 }
             }
             Action::Control(context, index, clear) => {
@@ -285,18 +287,18 @@ impl Desktop {
                     .cloned()
                     .unwrap_or_default();
                 if self.snapshot.game != Some(context.game) {
-                    self.status = "Attach to this game first".into();
+                    self.feedback.status = "Attach to this game first".into();
                     return;
                 }
-                let free = self.pending.is_none();
+                let free = self.practice.pending.is_none();
                 self.request(Request::Control {
                     section: context.section,
                     index,
                     input,
                     clear,
                 });
-                if free && self.pending.is_some() {
-                    self.pending_control = Some((context, index));
+                if free && self.practice.pending.is_some() {
+                    self.practice.pending_control = Some((context, index));
                 }
             }
             Action::Increment(context, index, amount) => {
@@ -310,7 +312,7 @@ impl Desktop {
             }
             Action::Library(context, library) => {
                 self.workspace.ensure(context).set_library(library);
-                if let Some(scroll) = self.lists.get(&format!("{context:?}")) {
+                if let Some(scroll) = self.ui.lists.get(&format!("{context:?}")) {
                     scroll.scroll_to_item(0, ScrollStrategy::Top);
                 }
             }
@@ -319,7 +321,7 @@ impl Desktop {
                 feature.selected = Some(index);
                 feature.focused =
                     Some(Pane::Browser(veyveytool_core::workspace::BrowserPane::List));
-                window.focus(&self.focus, cx);
+                window.focus(&self.ui.focus, cx);
                 let destination = (feature.context.game, feature.library, index);
                 feature.modifier = None;
                 feature.affinity = None;
@@ -335,12 +337,12 @@ impl Desktop {
             Action::RunLibrary(context, operation) => {
                 let library = self.workspace.ensure(context).library;
                 if operation == library::Operation::UnlockAll {
-                    if self.confirm_progression != Some((context, library)) {
-                        self.confirm_progression = Some((context, library));
+                    if self.practice.confirm_progression != Some((context, library)) {
+                        self.practice.confirm_progression = Some((context, library));
                         cx.notify();
                         return;
                     }
-                    self.confirm_progression = None;
+                    self.practice.confirm_progression = None;
                 }
                 let feature = self.workspace.ensure(context);
                 if let Some(index) = feature.selected {
@@ -363,7 +365,7 @@ impl Desktop {
             Action::Ds1Practice(action) => self.request(Request::Ds1Practice(action)),
             Action::StartupSpawn(game, change) => self.request(Request::StartupSpawn(game, change)),
             Action::Preset(action) => self.preset_action(action, window, cx),
-            Action::EditAct(_, _) if !self.acts_loaded => {
+            Action::EditAct(_, _) if !self.acts.loaded => {
                 self.set_status(self.acts_not_ready().into(), true);
             }
             Action::EditAct(enemy, act) => {
@@ -372,33 +374,33 @@ impl Desktop {
                     .unwrap_or_default()
                     .to_owned();
                 let enemy = self.act_identity(self.context().game, &enemy);
-                self.act_edit = Some((enemy, act, name));
+                self.acts.edit = Some((enemy, act, name));
                 self.focus_field(Field::ActName, window, cx);
             }
-            Action::CancelAct => self.act_edit = None,
+            Action::CancelAct => self.acts.edit = None,
             Action::ConfirmAct => {
-                if !self.acts_loaded {
+                if !self.acts.loaded {
                     self.set_status(self.acts_not_ready().into(), true);
-                } else if let Some((enemy, act, name)) = self.act_edit.clone() {
+                } else if let Some((enemy, act, name)) = self.acts.edit.clone() {
                     let game = self.context().game;
-                    match self.acts.set(game, &enemy, act, &name) {
+                    match self.acts.book.set(game, &enemy, act, &name) {
                         Ok(()) => {
                             self.save_now(saver::SaveTarget::ActNames, cx);
-                            self.status = if name.trim().is_empty() {
+                            self.feedback.status = if name.trim().is_empty() {
                                 format!("Cleared the name of act {act}")
                             } else {
                                 format!("Named act {act} “{}”", name.trim())
                             };
-                            self.act_edit = None;
+                            self.acts.edit = None;
                         }
                         Err(error) => self.set_status(format!("{error:#}"), true),
                     }
                 }
             }
-            Action::ExportActs(game) => match self.acts.export(game) {
+            Action::ExportActs(game) => match self.acts.book.export(game) {
                 Ok(code) => {
-                    let count = self.acts.count(game);
-                    self.status = format!(
+                    let count = self.acts.book.count(game);
+                    self.feedback.status = format!(
                         "Copied {count} act name{} for {game} · {}",
                         if count == 1 { "" } else { "s" },
                         veyveytool_core::share::size_note(&code)
@@ -412,10 +414,10 @@ impl Desktop {
                     .read_from_clipboard()
                     .and_then(|item| item.text())
                     .unwrap_or_default();
-                let (message, error) = if !self.acts_loaded {
+                let (message, error) = if !self.acts.loaded {
                     (self.acts_not_ready().into(), true)
                 } else {
-                    match self.acts.import(&text) {
+                    match self.acts.book.import(&text) {
                         Ok((game, added)) => {
                             self.save_now(saver::SaveTarget::ActNames, cx);
                             (
@@ -431,9 +433,9 @@ impl Desktop {
                 };
                 self.set_status(message, error);
             }
-            Action::CancelHotkey => self.hotkey_edit = None,
+            Action::CancelHotkey => self.hotkeys.ds1_edit = None,
             Action::ConfirmHotkey(replace) => {
-                if let Some((index, value, _)) = self.hotkey_edit.clone() {
+                if let Some((index, value, _)) = self.hotkeys.ds1_edit.clone() {
                     let mut bindings = self.snapshot.ds1_settings.hotkeys.clone();
                     let duplicate = veyveytool_core::ds1_hotkeys::combination(&value)
                         .ok()
@@ -453,11 +455,11 @@ impl Desktop {
                                     replace,
                                 },
                             ));
-                            self.hotkey_edit = None;
+                            self.hotkeys.ds1_edit = None;
                         }
                         Err(error) => {
                             self.set_status(error.to_string(), true);
-                            if let Some((_, _, conflict)) = &mut self.hotkey_edit {
+                            if let Some((_, _, conflict)) = &mut self.hotkeys.ds1_edit {
                                 *conflict = duplicate;
                             }
                         }
@@ -469,19 +471,19 @@ impl Desktop {
             Action::ErFlask(action) => self.request(Request::ErFlask(action)),
             Action::Covenant(index) => self.request(Request::Covenant(index)),
             Action::SavePreset => {
-                self.preset_name = Some(String::new());
+                self.presets.name = Some(String::new());
                 self.focus_after_menu(Field::PresetName, window, cx);
             }
-            Action::CancelPreset => self.preset_name = None,
+            Action::CancelPreset => self.presets.name = None,
             Action::ConfirmPreset(context) => {
-                let name = self.preset_name.clone().unwrap_or_default();
+                let name = self.presets.name.clone().unwrap_or_default();
                 let layout = self.workspace.ensure(context).layout.clone();
                 let (message, error) = match layout
                     .ok_or_else(|| anyhow::anyhow!("Dock popped-out panes before saving"))
-                    .and_then(|layout| self.presets.store(context, &name, layout))
+                    .and_then(|layout| self.presets.store.store(context, &name, layout))
                 {
                     Ok(()) => {
-                        self.preset_name = None;
+                        self.presets.name = None;
                         (format!("Saved layout “{}”", name.trim()), false)
                     }
                     Err(error) => (format!("{error:#}"), true),
@@ -495,7 +497,7 @@ impl Desktop {
             Action::ApplyPreset(context, name) => {
                 let feature = self.workspace.ensure(context);
                 let result = match &feature.layout {
-                    Some(current) => self.presets.resolve(context, &name, current),
+                    Some(current) => self.presets.store.resolve(context, &name, current),
                     None => Err(anyhow::anyhow!("Dock popped-out panes first")),
                 };
                 let (message, error) = match result {
@@ -511,7 +513,7 @@ impl Desktop {
                 }
             }
             Action::DeletePreset(context, name) => {
-                self.presets.remove(context, &name);
+                self.presets.store.remove(context, &name);
                 self.set_status(format!("Deleted layout “{name}”"), false);
                 self.save_now(saver::SaveTarget::Presets, cx);
             }
@@ -542,7 +544,7 @@ impl Desktop {
                 let current = self.workspace.ensure(context).layout.clone();
                 let (message, error) = match current
                     .ok_or_else(|| anyhow::anyhow!("Dock popped-out panes first"))
-                    .and_then(|current| self.presets.import(context, &text, &current))
+                    .and_then(|current| self.presets.store.import(context, &text, &current))
                 {
                     Ok(name) => (
                         format!("Imported layout “{name}”; pick it from Layouts"),
@@ -556,68 +558,73 @@ impl Desktop {
                 }
             }
             Action::OpenCustom(id) => {
-                self.palette = None;
-                self.open_custom = Some(id);
-                self.confirm_delete = None;
-                self.image_edit = None;
+                self.ui.palette = None;
+                self.workspaces.open = Some(id);
+                self.workspaces.confirm_delete = None;
+                self.workspaces.image_edit = None;
                 if self.has_saves_pane(id) {
                     self.saves.has_keys = true;
-                    window.focus(&self.focus, cx);
+                    window.focus(&self.ui.focus, cx);
                 }
             }
             Action::CheckUpdates => self.check_updates(false, window, cx),
             Action::InstallUpdate(commit) => self.install_update(commit, false, window, cx),
             Action::RestartApp => self.restart(window, cx),
-            Action::NoteMode(mode) => self.note_mode = mode,
+            Action::NoteMode(mode) => self.persistence.note_mode = mode,
             Action::RenameCustom(id) => {
                 self.action(Action::OpenCustom(id), window, cx);
                 self.focus_field(Field::WorkspaceName(id), window, cx);
             }
             Action::NewCustom => {
-                let id = self.custom.create(Some(
+                let id = self.workspaces.store.create(Some(
                     veyveytool_core::route::game_id(self.context().game).into(),
                 ));
-                self.open_custom = Some(id);
+                self.workspaces.open = Some(id);
                 self.save_now(saver::SaveTarget::Workspaces, cx);
                 self.focus_field(Field::WorkspaceName(id), window, cx);
             }
             Action::DeleteCustom(id) => {
-                if self.open_custom != Some(id) {
+                if self.workspaces.open != Some(id) {
                     // From the sidebar menu: show the workspace being deleted first.
                     self.action(Action::OpenCustom(id), window, cx);
                 }
-                if self.confirm_delete == Some(id) {
-                    self.custom.remove(id);
-                    self.notes.remove(&id);
-                    self.open_custom = None;
-                    self.confirm_delete = None;
+                if self.workspaces.confirm_delete == Some(id) {
+                    self.workspaces.store.remove(id);
+                    self.workspaces.notes.remove(&id);
+                    self.workspaces.open = None;
+                    self.workspaces.confirm_delete = None;
                     self.save_now(saver::SaveTarget::Workspaces, cx);
-                    self.status = "Deleted workspace".into();
+                    self.feedback.status = "Deleted workspace".into();
                 } else {
-                    self.confirm_delete = Some(id);
-                    self.status = "Click delete again to remove this workspace".into();
+                    self.workspaces.confirm_delete = Some(id);
+                    self.feedback.status = "Click delete again to remove this workspace".into();
                 }
             }
             Action::AddSlot(id, slot) => {
-                if self.custom.add(id, slot) {
-                    if self.custom.get(id).is_some_and(|w| w.canvas.enabled) {
+                if self.workspaces.store.add(id, slot) {
+                    if self
+                        .workspaces
+                        .store
+                        .get(id)
+                        .is_some_and(|w| w.canvas.enabled)
+                    {
                         self.place_new_pane(id, slot);
                     }
                     self.save_now(saver::SaveTarget::Workspaces, cx);
                     if slot == veyveytool_core::custom::Slot::Saves {
                         self.saves.has_keys = true;
-                        window.focus(&self.focus, cx);
+                        window.focus(&self.ui.focus, cx);
                     }
                 } else {
-                    self.status = "That pane is already in this workspace".into();
+                    self.feedback.status = "That pane is already in this workspace".into();
                 }
             }
             Action::RemoveSlot(id, slot) => {
-                self.custom.remove_slot(id, slot);
+                self.workspaces.store.remove_slot(id, slot);
                 self.save_now(saver::SaveTarget::Workspaces, cx);
             }
             Action::ExportCustom(id) => {
-                let (message, error) = match self.custom.export(id) {
+                let (message, error) = match self.workspaces.store.export(id) {
                     Ok(code) => {
                         let note = veyveytool_core::share::size_note(&code);
                         cx.write_to_clipboard(ClipboardItem::new_string(code));
@@ -632,17 +639,17 @@ impl Desktop {
                     .read_from_clipboard()
                     .and_then(|item| item.text())
                     .unwrap_or_default();
-                match self.custom.import(&text) {
+                match self.workspaces.store.import(&text) {
                     Ok(id) => {
-                        self.open_custom = Some(id);
+                        self.workspaces.open = Some(id);
                         self.save_now(saver::SaveTarget::Workspaces, cx);
-                        self.status = "Imported workspace".into();
+                        self.feedback.status = "Imported workspace".into();
                     }
                     Err(error) => self.set_status(format!("Import workspace: {error:#}"), true),
                 }
             }
             Action::SetGlyph(id, glyph) => {
-                if let Some(workspace) = self.custom.get_mut(id) {
+                if let Some(workspace) = self.workspaces.store.get_mut(id) {
                     workspace.glyph = Some(glyph.into());
                     workspace.image = None;
                 }
@@ -650,15 +657,16 @@ impl Desktop {
             }
             Action::EditImage(id) => {
                 let current = self
-                    .custom
+                    .workspaces
+                    .store
                     .get(id)
                     .and_then(|w| w.image.clone())
                     .unwrap_or_default();
-                self.image_edit = Some((id, current));
+                self.workspaces.image_edit = Some((id, current));
                 self.focus_after_menu(Field::ImagePath(id), window, cx);
             }
             Action::ConfirmImage(id) => {
-                if let Some((_, path)) = self.image_edit.take() {
+                if let Some((_, path)) = self.workspaces.image_edit.take() {
                     let path = path.trim().trim_matches('"').to_owned();
                     let expanded = match path.strip_prefix("~/") {
                         Some(rest) => std::env::var_os("HOME")
@@ -667,10 +675,10 @@ impl Desktop {
                         None => path.clone().into(),
                     };
                     if path.is_empty() {
-                        self.status = "Enter the path to an image file".into();
+                        self.feedback.status = "Enter the path to an image file".into();
                     } else if !expanded.is_file() {
                         self.set_status(format!("No image at {}", expanded.display()), true);
-                        self.image_edit = Some((id, path));
+                        self.workspaces.image_edit = Some((id, path));
                     } else {
                         self.use_image(id, expanded, cx);
                     }
@@ -713,7 +721,7 @@ impl Desktop {
                 };
                 match saved {
                     Ok(path) => {
-                        self.image_edit = None;
+                        self.workspaces.image_edit = None;
                         self.use_image(id, path, cx);
                     }
                     Err(error) => self.set_status(format!("{error:#}"), true),
@@ -737,6 +745,7 @@ impl Desktop {
                 // chips narrow it down.
                 let games = veyveytool_core::desktop_hotkeys::games_with(&command);
                 self.hotkeys
+                    .config
                     .entries
                     .push(veyveytool_core::desktop_hotkeys::Hotkey {
                         game: veyveytool_core::route::game_id(game).into(),
@@ -746,23 +755,23 @@ impl Desktop {
                         combo: String::new(),
                         pad: String::new(),
                     });
-                let index = self.hotkeys.entries.len() - 1;
-                if let Err(error) = self.hotkeys.save() {
+                let index = self.hotkeys.config.entries.len() - 1;
+                if let Err(error) = self.hotkeys.config.save() {
                     self.set_status(format!("Save hotkeys: {error:#}"), true);
                 }
                 // Start recording right away: the next key press is the shortcut.
-                self.capture_error = None;
+                self.hotkeys.capture_error = None;
                 self.set_capture(Some(capture::Capture::Global(index)));
-                window.focus(&self.focus, cx);
+                window.focus(&self.ui.focus, cx);
             }
             Action::RemoveHotkey(index) => {
-                if index < self.hotkeys.entries.len() {
-                    self.hotkeys.entries.remove(index);
+                if index < self.hotkeys.config.entries.len() {
+                    self.hotkeys.config.entries.remove(index);
                     // Field states are keyed by row; rebuild them.
-                    self.inputs.retain(|key, _| !key.contains("Hotkey"));
+                    self.ui.inputs.retain(|key, _| !key.contains("Hotkey"));
                 }
                 self.set_capture(None);
-                if let Err(error) = self.hotkeys.save() {
+                if let Err(error) = self.hotkeys.config.save() {
                     self.set_status(format!("Save hotkeys: {error:#}"), true);
                 }
                 self.restart_hotkey_listener(cx);
@@ -771,29 +780,29 @@ impl Desktop {
                 // Writing desktop configs and running gsettings/KDE tools can
                 // take a while: do it in the background, one at a time, and
                 // only change the active state when it worked.
-                if self.hotkeys_applying {
-                    self.hotkeys_apply_again = Some(remove);
+                if self.hotkeys.applying {
+                    self.hotkeys.apply_again = Some(remove);
                     return;
                 }
-                self.hotkeys_applying = true;
-                self.status = if remove {
+                self.hotkeys.applying = true;
+                self.feedback.status = if remove {
                     "Removing hotkeys…".into()
                 } else {
                     "Applying hotkeys…".into()
                 };
-                let hotkeys = self.hotkeys.clone();
-                let desktop = self.desktop_kind;
+                let hotkeys = self.hotkeys.config.clone();
+                let desktop = self.hotkeys.desktop_kind;
                 cx.spawn(async move |this, cx| {
                     let result = cx
                         .background_executor()
                         .spawn(async move { hotkeys.apply(desktop, remove) })
                         .await;
-                    let window = this.update(cx, |this, _| this.main_window);
+                    let window = this.update(cx, |this, _| this.ui.main_window);
                     let again = this.update(cx, |this, cx| {
-                        this.hotkeys_applying = false;
+                        this.hotkeys.applying = false;
                         match result {
                             Ok(message) => {
-                                this.hotkeys_active = !remove;
+                                this.hotkeys.active = !remove;
                                 this.set_status(message, false);
                             }
                             Err(error) => this.set_status(
@@ -806,7 +815,7 @@ impl Desktop {
                         }
                         this.restart_hotkey_listener(cx);
                         cx.notify();
-                        this.hotkeys_apply_again.take()
+                        this.hotkeys.apply_again.take()
                     });
                     // Something was set while this was on its way.
                     if let (Ok(Some(remove)), Ok(window)) = (again, window) {
@@ -823,7 +832,7 @@ impl Desktop {
             Action::GameFolder(action) => self.folder_action(action, window, cx),
             Action::OpenShortcutSettings => {
                 if let Err(error) =
-                    veyveytool_core::desktop_hotkeys::open_settings(self.desktop_kind)
+                    veyveytool_core::desktop_hotkeys::open_settings(self.hotkeys.desktop_kind)
                 {
                     self.set_status(format!("{error:#}"), true);
                 }
@@ -831,14 +840,15 @@ impl Desktop {
             Action::CopyHotkeyCommands => match std::env::current_exe() {
                 Ok(executable) => {
                     cx.write_to_clipboard(ClipboardItem::new_string(
-                        self.hotkeys.commands_text(&executable),
+                        self.hotkeys.config.commands_text(&executable),
                     ));
-                    self.status = "Copied hotkey commands (combination, tab, command)".into();
+                    self.feedback.status =
+                        "Copied hotkey commands (combination, tab, command)".into();
                 }
                 Err(error) => self.set_status(format!("{error:#}"), true),
             },
             Action::ToggleHotkeyGame(index, game) => {
-                if let Some(hotkey) = self.hotkeys.entries.get_mut(index) {
+                if let Some(hotkey) = self.hotkeys.config.entries.get_mut(index) {
                     let id = veyveytool_core::route::game_id(game).to_owned();
                     let mut games = hotkey.targets();
                     if games.contains(&id) {
@@ -850,24 +860,24 @@ impl Desktop {
                     }
                     hotkey.games = games;
                 }
-                if let Err(error) = self.hotkeys.save() {
+                if let Err(error) = self.hotkeys.config.save() {
                     self.set_status(format!("Save hotkeys: {error:#}"), true);
                 }
             }
             Action::SettingsPage(page) => {
-                if self.settings_page == page
-                    && let Some(scroll) = self.scrolls.get(&format!("settings-{page:?}"))
+                if self.settings.page == page
+                    && let Some(scroll) = self.ui.scrolls.get(&format!("settings-{page:?}"))
                 {
                     scroll.set_offset(point(px(0.), px(0.)));
                 }
-                self.settings_page = page;
+                self.settings.page = page;
                 self.save_settings_shown();
                 self.set_capture(None);
-                self.capture_error = None;
+                self.hotkeys.capture_error = None;
             }
             Action::ToggleHotkeyFlash => {
-                self.hotkeys.flash = !self.hotkeys.flash;
-                if let Err(error) = self.hotkeys.save() {
+                self.hotkeys.config.flash = !self.hotkeys.config.flash;
+                if let Err(error) = self.hotkeys.config.save() {
                     self.set_status(format!("Save hotkeys: {error:#}"), true);
                 }
             }
@@ -879,10 +889,10 @@ impl Desktop {
             Action::EditScope(target) => self.begin_scope_edit(target),
             Action::ScopeGame(game) => self.toggle_scope_game(game),
             Action::SaveScope => self.save_scope_edit(cx),
-            Action::CancelScope => self.scope_edit = None,
+            Action::CancelScope => self.practice.scope_edit = None,
             Action::Saves(action) => self.saves_action(action, window, cx),
             Action::CanvasMode(id, on) => {
-                if let Some(workspace) = self.custom.get_mut(id) {
+                if let Some(workspace) = self.workspaces.store.get_mut(id) {
                     workspace.canvas.enabled = on;
                 }
                 self.schedule_custom_save(cx);
@@ -890,7 +900,7 @@ impl Desktop {
             Action::CanvasZoom(id, factor) => {
                 if factor <= 0. {
                     // Reset to natural size.
-                    let zoom = self.custom.get(id).map_or(1., |w| w.canvas.zoom);
+                    let zoom = self.workspaces.store.get(id).map_or(1., |w| w.canvas.zoom);
                     self.canvas_zoom(id, 1. / zoom, None);
                 } else {
                     self.canvas_zoom(id, factor, None);
@@ -898,7 +908,7 @@ impl Desktop {
                 self.schedule_custom_save(cx);
             }
             Action::MoveWorkspace(id, by) => {
-                let entries = &mut self.custom.entries;
+                let entries = &mut self.workspaces.store.entries;
                 if let Some(index) = entries.iter().position(|w| w.id == id)
                     && let Some(target) = index.checked_add_signed(by)
                     && target < entries.len()
@@ -920,8 +930,8 @@ impl Desktop {
                         }
                     }
                 }
-                self.app_icon = default_app_icon();
-                self.status = "Restored the default app icon".into();
+                self.ui.app_icon = default_app_icon();
+                self.feedback.status = "Restored the default app icon".into();
             }
             Action::PanePicker(id) => {
                 let items = self.pane_items(id);
@@ -938,14 +948,14 @@ impl Desktop {
                 self.open_picker(items, "Open a workspace…", window, cx);
             }
             Action::SetWorkspaceGame(id, game) => {
-                if let Some(workspace) = self.custom.get_mut(id) {
+                if let Some(workspace) = self.workspaces.store.get_mut(id) {
                     workspace.game = game.map(|g| veyveytool_core::route::game_id(g).into());
                 }
                 self.save_now(saver::SaveTarget::Workspaces, cx);
             }
             Action::ClearImage(id) => {
-                self.image_edit = None;
-                if let Some(workspace) = self.custom.get_mut(id) {
+                self.workspaces.image_edit = None;
+                if let Some(workspace) = self.workspaces.store.get_mut(id) {
                     workspace.image = None;
                 }
                 self.save_now(saver::SaveTarget::Workspaces, cx);

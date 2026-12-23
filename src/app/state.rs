@@ -1,0 +1,229 @@
+//! Feature-scoped state structs owned by [`Desktop`].
+use super::*;
+use std::cell::Cell;
+use std::collections::{HashMap, HashSet};
+use std::path::PathBuf;
+use std::rc::Rc;
+use std::sync::Arc;
+use std::time::Instant;
+
+/// Window chrome, input widgets, handles, and transient UI overlays.
+pub(super) struct UiState {
+    pub(super) pins: Sidebar,
+    pub(super) bindings: Bindings,
+    pub(super) appearance: Appearance,
+    pub(super) editing_pins: bool,
+    pub(super) palette: Option<Palette>,
+    pub(super) inputs: HashMap<String, InputEntry>,
+    pub(super) selects: HashMap<String, widgets::SelectEntry>,
+    pub(super) bounds: HashMap<String, Rc<Cell<Bounds<Pixels>>>>,
+    pub(super) focus: FocusHandle,
+    pub(super) main_window: AnyWindowHandle,
+    pub(super) focus_request: Option<Field>,
+    pub(super) tools: HashMap<String, usize>,
+    pub(super) scrolls: HashMap<String, ScrollHandle>,
+    pub(super) lists: HashMap<String, UniformListScrollHandle>,
+    pub(super) modifiers: gpui::Modifiers,
+    pub(super) app_icon: Arc<Image>,
+    pub(super) osd: Option<osd::Osd>,
+}
+
+impl UiState {
+    pub(super) fn new(
+        pins: Sidebar,
+        bindings: Bindings,
+        appearance: Appearance,
+        focus: FocusHandle,
+        main_window: AnyWindowHandle,
+    ) -> Self {
+        Self {
+            pins,
+            bindings,
+            appearance,
+            editing_pins: false,
+            palette: None,
+            inputs: HashMap::new(),
+            selects: HashMap::new(),
+            bounds: HashMap::new(),
+            focus,
+            main_window,
+            focus_request: None,
+            tools: HashMap::new(),
+            scrolls: HashMap::new(),
+            lists: HashMap::new(),
+            modifiers: gpui::Modifiers::default(),
+            app_icon: stored_app_icon().unwrap_or_else(default_app_icon),
+            osd: None,
+        }
+    }
+}
+
+/// Status bar text, service notifications, session error log, and focus pulse.
+#[derive(Default)]
+pub(super) struct FeedbackState {
+    pub(super) status: String,
+    pub(super) observed_status: String,
+    pub(super) notification: Option<service::Notification>,
+    pub(super) notification_timer: Option<Instant>,
+    /// Event log rows to show, newest first, for a history, error log and filter.
+    pub(super) event_matches: Option<(EventMatchKey, Rc<Vec<LogRow>>)>,
+    /// Errors the status line showed this session.
+    pub(super) errors: Arc<Vec<error_log::LoggedError>>,
+    pub(super) landing: Option<(FeatureContext, Option<usize>, Instant)>,
+}
+
+/// Pane layout, pop-out windows, drag/resize gestures, and zoom state.
+pub(super) struct PaneState {
+    pub(super) detached: Vec<panes::Detached>,
+    pub(super) drag: Option<panes::Drag>,
+    pub(super) resize: Option<panes::Resize>,
+    /// The pane shown alone in its workspace (Ctrl+Space).
+    pub(super) zoomed: Option<(panes::Scope, veyveytool_core::custom::Slot)>,
+    /// When the last zoom toggle happened (timing log, `VEYVEYTOOL_3D_TIMING`).
+    pub(super) zoom_timer: Rc<Cell<Option<Instant>>>,
+    /// The pane under the pointer, updated without re-rendering.
+    pub(super) hovered_pane: Rc<Cell<Option<(panes::Scope, veyveytool_core::custom::Slot)>>>,
+    /// The last pane layout of every feature, as stored.
+    pub(super) layouts: veyveytool_core::workspace::SavedLayouts,
+}
+
+impl Default for PaneState {
+    fn default() -> Self {
+        Self {
+            detached: Vec::new(),
+            drag: None,
+            resize: None,
+            zoomed: None,
+            zoom_timer: Rc::new(Cell::new(None)),
+            hovered_pane: Rc::new(Cell::new(None)),
+            layouts: Default::default(),
+        }
+    }
+}
+
+/// User-defined custom workspaces, their canvas cameras/interactions, and notes.
+#[derive(Default)]
+pub(super) struct CustomWorkspaceState {
+    pub(super) store: veyveytool_core::custom::Workspaces,
+    pub(super) open: Option<u64>,
+    pub(super) confirm_delete: Option<u64>,
+    pub(super) image_edit: Option<(u64, String)>,
+    pub(super) notes: HashMap<u64, NotesEntry>,
+    /// Where each canvas workspace's view is (not saved).
+    pub(super) cameras: HashMap<u64, canvas::Camera>,
+    pub(super) drag: Option<canvas::CanvasDrag>,
+    pub(super) jump: Option<canvas::CanvasJump>,
+    pub(super) selection: Option<canvas::CanvasSelection>,
+    pub(super) pan: Option<canvas::CanvasPan>,
+}
+
+/// Background SQLite savers, startup load flags, and quit/restart coordination.
+#[derive(Default)]
+pub(super) struct PersistenceState {
+    pub(super) savers: HashMap<saver::SaveTarget, saver::Saver>,
+    /// Stores that failed to load: saving them would drop what's stored.
+    pub(super) load_failed: HashSet<saver::SaveTarget>,
+    /// Workspaces, layouts and map notes arrived from storage.
+    pub(super) stores_loaded: bool,
+    /// How every notes editor shows Markdown (Obsidian-style).
+    pub(super) note_mode: saver::NoteMode,
+    /// The window asked to close and waits for pending saves before quitting.
+    pub(super) quitting: bool,
+    /// Set by Restart: started right before this instance quits.
+    pub(super) restart_into: Option<PathBuf>,
+    /// A close request already warned about changes that failed to save.
+    pub(super) discard_on_close: bool,
+}
+
+/// Global keyboard/controller hotkeys, DS1 shortcut editing, and key capture.
+pub(super) struct HotkeyState {
+    pub(super) config: veyveytool_core::desktop_hotkeys::Hotkeys,
+    pub(super) desktop_kind: veyveytool_core::desktop_hotkeys::Desktop,
+    pub(super) seen: Option<u64>,
+    pub(super) ds1_edit: Option<(usize, String, bool)>,
+    pub(super) capture: Option<capture::Capture>,
+    pub(super) capture_fields: HashMap<capture::Capture, FocusHandle>,
+    pub(super) capture_error: Option<(capture::Capture, String)>,
+    /// Reads controllers for controller hotkeys while the window is open.
+    pub(super) pad_listener: Option<veyveytool_controller::Listener>,
+    /// Bumped on every listener restart so stale signals are dropped.
+    pub(super) pad_generation: u64,
+    /// Recording a controller gesture into a hotkey row.
+    pub(super) pad_recorder: Option<veyveytool_controller::Recorder>,
+    /// Windows: global hotkeys are on (Apply) or paused (Remove).
+    #[cfg_attr(not(windows), allow(dead_code))]
+    pub(super) active: bool,
+    /// An Apply/Remove of global hotkeys is running in the background.
+    pub(super) applying: bool,
+    /// Apply once more when that's done, or remove them.
+    pub(super) apply_again: Option<bool>,
+    #[cfg(windows)]
+    pub(super) listener: Option<veyveytool_core::desktop_hotkeys::Listener>,
+    /// Bumped on every listener restart so stale queued presses are dropped.
+    #[cfg_attr(not(windows), allow(dead_code))]
+    pub(super) generation: u64,
+}
+
+impl Default for HotkeyState {
+    fn default() -> Self {
+        Self {
+            config: Default::default(),
+            desktop_kind: veyveytool_core::desktop_hotkeys::Desktop::detect(),
+            seen: None,
+            ds1_edit: None,
+            capture: None,
+            capture_fields: HashMap::new(),
+            capture_error: None,
+            pad_listener: None,
+            pad_generation: 0,
+            pad_recorder: None,
+            active: true,
+            applying: false,
+            apply_again: None,
+            #[cfg(windows)]
+            listener: None,
+            generation: 0,
+        }
+    }
+}
+
+/// Layout presets and Elden Ring loadout / grace presets.
+#[derive(Default)]
+pub(super) struct PresetState {
+    pub(super) store: veyveytool_core::presets::Presets,
+    pub(super) name: Option<String>,
+    /// The Elden Ring loadout / grace preset shown in each preset pane.
+    pub(super) er_preset: HashMap<veyveytool_core::library::presets::Kind, String>,
+    /// A new preset's name while it is typed.
+    pub(super) er_preset_draft: Option<(veyveytool_core::library::presets::Kind, String)>,
+    /// The preset waiting for a second click to delete it.
+    pub(super) er_preset_delete: Option<(veyveytool_core::library::presets::Kind, String)>,
+}
+
+/// Enemy act names stored across games and inline act-rename state.
+#[derive(Default)]
+pub(super) struct ActState {
+    pub(super) book: veyveytool_core::acts::ActBook,
+    pub(super) edit: Option<(String, u32, String)>,
+    /// Act names arrived from storage (edits wait for them).
+    pub(super) loaded: bool,
+    /// Storage could not be opened, so act names never arrive.
+    pub(super) failed: bool,
+}
+
+/// Settings tab navigation state.
+#[derive(Default)]
+pub(super) struct SettingsState {
+    pub(super) target: Option<&'static str>,
+    pub(super) page: views::SettingsPage,
+}
+
+/// Active game practice request tracking, confirmations, skin picker, and scope edits.
+#[derive(Default)]
+pub(super) struct PracticeState {
+    pub(super) pending: Option<u64>,
+    pub(super) pending_control: Option<(FeatureContext, usize)>,
+    pub(super) confirm_progression: Option<(FeatureContext, Library)>,
+    pub(super) skin_picker: panes::skin::SkinPicker,
+    pub(super) scope_edit: Option<scope::ScopeEdit>,
+}

@@ -22,10 +22,15 @@ impl Desktop {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        if self.custom.get(id).is_some_and(|w| w.canvas.enabled) {
+        if self
+            .workspaces
+            .store
+            .get(id)
+            .is_some_and(|w| w.canvas.enabled)
+        {
             return self.custom_canvas_view(id, window, cx);
         }
-        let layout = self.custom.get(id).and_then(|w| w.layout.clone());
+        let layout = self.workspaces.store.get(id).and_then(|w| w.layout.clone());
         self.scope_view(Scope::Custom(id), layout, window, cx)
     }
 
@@ -45,12 +50,13 @@ impl Desktop {
             }
         });
         let preview = self
+            .panes
             .drag
             .as_ref()
             .filter(|drag| drag.scope == scope && drag.active)
             .map(|drag| (drag.pane, drag.geometry(), drag.area, drag.progress() < 1.));
         // Ctrl+Space: one pane alone (cheap to draw, so it toggles instantly).
-        let zoomed = self.zoomed.filter(|(s, slot)| {
+        let zoomed = self.panes.zoomed.filter(|(s, slot)| {
             *s == scope && layout.as_ref().is_some_and(|l| l.values().contains(slot))
         });
         let content = if let Some((_, slot)) = zoomed {
@@ -66,8 +72,8 @@ impl Desktop {
                         .size_full()
                         .rounded_md()
                         .border_2()
-                        .border_color(rgb(self.appearance.accent()))
-                        .bg(rgba((self.appearance.accent() << 8) | 0x12))
+                        .border_color(rgb(self.ui.appearance.accent()))
+                        .bg(rgba((self.ui.appearance.accent() << 8) | 0x12))
                         .flex()
                         .items_center()
                         .justify_center()
@@ -103,12 +109,13 @@ impl Desktop {
             .min_w_0()
             .child(content);
         let area = self
+            .ui
             .bounds
             .entry(scope.area_key())
             .or_insert_with(|| Rc::new(Cell::new(Bounds::default())))
             .clone();
         let capture = area.clone();
-        let timer = self.zoom_timer.clone();
+        let timer = self.panes.zoom_timer.clone();
         root = root.on_prepaint(move |bounds, _, _| {
             capture.set(bounds);
             if let Some(started) = timer.take() {
@@ -119,6 +126,7 @@ impl Desktop {
             }
         });
         let ghost = self
+            .panes
             .drag
             .as_ref()
             .filter(|drag| drag.active && drag.scope == scope)
@@ -154,10 +162,10 @@ impl Desktop {
                     .gap_2()
                     .bg(rgb(SURFACE))
                     .border_1()
-                    .border_color(rgb(self.appearance.accent()))
+                    .border_color(rgb(self.ui.appearance.accent()))
                     .rounded_md()
                     .shadow_lg()
-                    .child(icon("grip").text_color(rgb(self.appearance.accent())))
+                    .child(icon("grip").text_color(rgb(self.ui.appearance.accent())))
                     .child(label(title).font_weight(FontWeight::MEDIUM).truncate()),
             );
         }
@@ -211,6 +219,7 @@ impl Desktop {
             } => {
                 let key = format!("split-{scope:?}-{path:?}");
                 let bounds = self
+                    .ui
                     .bounds
                     .entry(key.clone())
                     .or_insert_with(|| Rc::new(Cell::new(Bounds::default())))
@@ -241,7 +250,7 @@ impl Desktop {
                     .child(
                         div()
                             .bg(rgb(BORDER))
-                            .group_hover("pane-resize", |s| s.bg(rgb(self.appearance.accent())))
+                            .group_hover("pane-resize", |s| s.bg(rgb(self.ui.appearance.accent())))
                             .rounded_full()
                             .when(horizontal, |s| s.w(px(32.)).h(px(2.)))
                             .when(!horizontal, |s| s.h(px(32.)).w(px(2.))),
@@ -249,7 +258,7 @@ impl Desktop {
                     .on_mouse_down(
                         MouseButton::Left,
                         cx.listener(move |this, _, _, cx| {
-                            this.resize = Some(Resize {
+                            this.panes.resize = Some(Resize {
                                 scope,
                                 path: resize_path.clone(),
                                 bounds: bounds.get(),
@@ -305,6 +314,7 @@ impl Desktop {
     ) -> AnyElement {
         let key = scope.slot_key(slot);
         let bounds = self
+            .ui
             .bounds
             .entry(key.clone())
             .or_insert_with(|| Rc::new(Cell::new(Bounds::default())))
@@ -358,7 +368,7 @@ impl Desktop {
                     .gap_1()
                     // On a canvas the whole header picks the pane up.
                     .when(
-                        matches!(scope, Scope::Custom(id) if self.custom.get(id).is_some_and(|w| w.canvas.enabled)),
+                        matches!(scope, Scope::Custom(id) if self.workspaces.store.get(id).is_some_and(|w| w.canvas.enabled)),
                         |s| {
                             s.cursor_grab().on_mouse_down(
                                 MouseButton::Left,
@@ -387,7 +397,7 @@ impl Desktop {
                             .items_center()
                             .when(draggable, |s| s.cursor_grab())
                             .child(icon("grip").size(px(16.)).text_color(rgb(if focused {
-                                self.appearance.accent()
+                                self.ui.appearance.accent()
                             } else {
                                 MUTED
                             })))
@@ -404,7 +414,7 @@ impl Desktop {
                                     MouseButton::Left,
                                     cx.listener(move |this, event: &MouseDownEvent, window, cx| {
                                         if let Scope::Custom(id) = scope
-                                            && this.custom.get(id).is_some_and(|w| w.canvas.enabled)
+                                            && this.workspaces.store.get(id).is_some_and(|w| w.canvas.enabled)
                                         {
                                             this.canvas_begin_move(
                                                 id,
@@ -433,10 +443,10 @@ impl Desktop {
                             .font_weight(FontWeight::MEDIUM)
                             .truncate(),
                     )
-                    .children((self.modifiers.control && focus.is_some()).then(|| kbd("Ctrl+F6"))),
+                    .children((self.ui.modifiers.control && focus.is_some()).then(|| kbd("Ctrl+F6"))),
             )
             .child({
-                let zoomed = self.zoomed == Some((scope, slot));
+                let zoomed = self.panes.zoomed == Some((scope, slot));
                 let tip = if zoomed {
                     "Restore layout · Ctrl+Space"
                 } else {
@@ -484,8 +494,8 @@ impl Desktop {
                     )
             }));
         // While dragging, only the outlined "Drop here" slot is accented.
-        let focused = focused && self.drag.as_ref().is_none_or(|d| !d.is_active());
-        let hovered = self.hovered_pane.clone();
+        let focused = focused && self.panes.drag.as_ref().is_none_or(|d| !d.is_active());
+        let hovered = self.panes.hovered_pane.clone();
         column()
             .id(SharedString::from(format!("pane-{key}")))
             .on_mouse_move(move |_, _, _| {
@@ -512,7 +522,7 @@ impl Desktop {
             .bg(rgb(BG))
             .border_1()
             .border_color(rgb(if focused {
-                self.appearance.accent()
+                self.ui.appearance.accent()
             } else {
                 BORDER
             }))

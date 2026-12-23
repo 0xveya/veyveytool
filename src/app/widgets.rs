@@ -24,7 +24,7 @@ pub(super) struct SelectEntry {
 impl Desktop {
     pub(super) fn game_picker(&self, cx: &Context<Self>) -> AnyElement {
         let selected = self.context().game;
-        let disabled = self.snapshot.connection.is_some() || self.pending.is_some();
+        let disabled = self.snapshot.connection.is_some() || self.practice.pending.is_some();
         let button = Button::new("game-picker")
             .label(selected.to_string())
             .accessibility_label(format!("Game: {selected}"))
@@ -274,7 +274,11 @@ impl Desktop {
         let (context, kind) = target;
         let window_id = window.window_handle().window_id();
         let key = format!("{context:?}-{kind:?}-{window_id:?}");
-        let rebuild = self.selects.get(&key).is_none_or(|s| s.choices != choices);
+        let rebuild = self
+            .ui
+            .selects
+            .get(&key)
+            .is_none_or(|s| s.choices != choices);
         if rebuild {
             let state = cx.new(|cx| {
                 SelectState::new(
@@ -319,13 +323,14 @@ impl Desktop {
                         Selection::Affinity => this.workspace.ensure(context).affinity = index,
                         Selection::Tool(group) => {
                             if let Some(index) = index {
-                                this.tools
+                                this.ui
+                                    .tools
                                     .insert(format!("{:?}-{group}", context.game), index);
                             }
                         }
                         Selection::Preset(kind) => {
                             if let Some(name) = value.clone() {
-                                this.er_preset.insert(kind, name.to_string());
+                                this.presets.er_preset.insert(kind, name.to_string());
                             }
                         }
                         Selection::Covenant => {
@@ -337,7 +342,7 @@ impl Desktop {
                     cx.notify();
                     cx.refresh_windows();
                 });
-            self.selects.insert(
+            self.ui.selects.insert(
                 key.clone(),
                 SelectEntry {
                     state,
@@ -347,7 +352,7 @@ impl Desktop {
                 },
             );
         }
-        let entry = self.selects.get_mut(&key).expect("select inserted");
+        let entry = self.ui.selects.get_mut(&key).expect("select inserted");
         if entry.selected != selected {
             entry.state.update(cx, |s, cx| {
                 s.set_selected_index(selected.map(IndexPath::new), window, cx)

@@ -9,6 +9,7 @@ impl Desktop {
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let target_scroll = self
+            .ui
             .scrolls
             .entry(format!("target-{context:?}-{panel:?}"))
             .or_default()
@@ -45,7 +46,7 @@ impl Desktop {
                 Action::Ds1Practice(veyveytool_core::ds1_practice::Action::Toggle(
                     veyveytool_core::ds1_practice::Preference::TargetPolling,
                 )),
-                self.pending.is_none() && self.snapshot.game == Some(context.game),
+                self.practice.pending.is_none() && self.snapshot.game == Some(context.game),
                 cx,
             ));
         }
@@ -381,7 +382,8 @@ impl Desktop {
         cx: &mut Context<Self>,
     ) -> Option<AnyElement> {
         let (_, _, draft) = self
-            .act_edit
+            .acts
+            .edit
             .clone()
             .filter(|(e, a, _)| *e == self.act_identity(context.game, enemy) && *a == act)?;
         Some(
@@ -390,7 +392,7 @@ impl Desktop {
                 .gap_2()
                 .p_3()
                 .border_1()
-                .border_color(rgb(self.appearance.accent()))
+                .border_color(rgb(self.ui.appearance.accent()))
                 .rounded_md()
                 .child(label(format!("Name act {act}")).font_weight(FontWeight::MEDIUM))
                 .child(
@@ -437,7 +439,7 @@ impl Desktop {
 
     /// Import/export of act names as share codes, so friends can swap them.
     pub(super) fn act_share(&self, context: FeatureContext, cx: &Context<Self>) -> AnyElement {
-        let count = self.acts.count(context.game);
+        let count = self.acts.book.count(context.game);
         column()
             .flex_shrink_0()
             .gap_2()
@@ -488,6 +490,7 @@ impl Desktop {
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let scroll = self
+            .ui
             .scrolls
             .entry(format!("effects-{context:?}"))
             .or_default()
@@ -525,7 +528,7 @@ impl Desktop {
                             "close",
                             format!("Remove effect {}", effect.id),
                             Action::RemoveEffect(context, effect.id),
-                            self.pending.is_none(),
+                            self.practice.pending.is_none(),
                             cx,
                         )
                         .xsmall(),

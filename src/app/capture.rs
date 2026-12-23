@@ -21,7 +21,7 @@ pub(super) enum Capture {
 
 impl Desktop {
     pub(super) fn set_capture(&mut self, target: Option<Capture>) {
-        self.capture = target;
+        self.hotkeys.capture = target;
         #[cfg(windows)]
         veyveytool_core::desktop_hotkeys::set_recording(matches!(
             target,
@@ -38,17 +38,19 @@ impl Desktop {
         cx: &Context<Self>,
     ) -> AnyElement {
         let focus = self
+            .hotkeys
             .capture_fields
             .entry(target)
             .or_insert_with(|| cx.focus_handle().tab_stop(true))
             .clone();
         let error = self
+            .hotkeys
             .capture_error
             .as_ref()
             .filter(|(field, _)| *field == target)
             .map(|(_, text)| text.clone());
-        let recording = self.capture == Some(target);
-        let accent = self.appearance.accent();
+        let recording = self.hotkeys.capture == Some(target);
+        let accent = self.ui.appearance.accent();
         let pad = matches!(target, Capture::Pad(_) | Capture::Quick(_, true));
         let text = if recording && pad {
             "Press buttons…".to_string()
@@ -93,13 +95,13 @@ impl Desktop {
                 "Click or press Enter/Space, then press the shortcut. Backspace clears it, Esc cancels."
             })
             .on_click(cx.listener(move |this, _, window, cx| {
-                this.set_capture(if this.capture == Some(target) {
+                this.set_capture(if this.hotkeys.capture == Some(target) {
                     None
                 } else {
                     Some(target)
                 });
-                this.capture_error = None;
-                this.pad_recorder = (this.capture == Some(target) && pad).then(|| {
+                this.hotkeys.capture_error = None;
+                this.hotkeys.pad_recorder = (this.hotkeys.capture == Some(target) && pad).then(|| {
                     veyveytool_controller::Recorder::new(veyveytool_controller::Timing::default())
                 });
                 if pad {
@@ -128,7 +130,7 @@ impl Desktop {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> bool {
-        let Some(target) = self.capture else {
+        let Some(target) = self.hotkeys.capture else {
             return false;
         };
         let key = event.keystroke.key.as_str();
@@ -137,9 +139,9 @@ impl Desktop {
         cx.stop_propagation();
         if key == "escape" && plain {
             self.set_capture(None);
-            self.capture_error = None;
-            self.pad_recorder = None;
-            window.focus(&self.focus, cx);
+            self.hotkeys.capture_error = None;
+            self.hotkeys.pad_recorder = None;
+            window.focus(&self.ui.focus, cx);
             cx.notify();
             return true;
         }
@@ -165,15 +167,15 @@ impl Desktop {
                 None
             };
             if let Some(reason) = refused {
-                self.capture_error = Some((target, reason.into()));
+                self.hotkeys.capture_error = Some((target, reason.into()));
                 cx.notify();
                 return true;
             }
             self.set_capture(None);
-            self.capture_error = None;
+            self.hotkeys.capture_error = None;
             let change = saves::SavesAction::Setting(Change::Bind(to, chord));
             self.action(Action::Saves(change), window, cx);
-            window.focus(&self.focus, cx);
+            window.focus(&self.ui.focus, cx);
             cx.notify();
             return true;
         }
@@ -187,7 +189,7 @@ impl Desktop {
                 None => return true,
                 Some(Ok(combo)) => Some(combo.unwrap_or_default()),
                 Some(Err(error)) => {
-                    self.capture_error = Some((target, format!("{error:#}")));
+                    self.hotkeys.capture_error = Some((target, format!("{error:#}")));
                     cx.notify();
                     return true;
                 }
@@ -200,6 +202,7 @@ impl Desktop {
                 if !combo.is_empty()
                     && let Some(hotkey) = self
                         .hotkeys
+                        .config
                         .entries
                         .iter()
                         .enumerate()
@@ -210,37 +213,39 @@ impl Desktop {
                         })
                         .map(|(_, hotkey)| hotkey)
                 {
-                    self.capture_error = Some((target, format!("Taken: {}", hotkey.label())));
+                    self.hotkeys.capture_error =
+                        Some((target, format!("Taken: {}", hotkey.label())));
                     cx.notify();
                     return true;
                 }
                 self.set_capture(None);
-                self.capture_error = None;
+                self.hotkeys.capture_error = None;
                 self.edit_hotkey(target, |hotkey| hotkey.combo.clone_from(&combo));
-                let saved = self.hotkeys.save();
+                let saved = self.hotkeys.config.save();
                 self.restart_hotkey_listener(cx);
                 if matches!(target, Capture::Quick(..))
                     && saved.is_ok()
-                    && self.desktop_kind != veyveytool_core::desktop_hotkeys::Desktop::Other
+                    && self.hotkeys.desktop_kind != veyveytool_core::desktop_hotkeys::Desktop::Other
                 {
                     // Nothing else to press: it works from here on.
-                    let none = (self.hotkeys.entries.iter()).all(|hotkey| hotkey.combo.is_empty());
+                    let none =
+                        (self.hotkeys.config.entries.iter()).all(|hotkey| hotkey.combo.is_empty());
                     self.action(Action::ApplyHotkeys(none), window, cx);
-                    if let Some(focus) = self.capture_fields.get(&target) {
+                    if let Some(focus) = self.hotkeys.capture_fields.get(&target) {
                         window.focus(focus, cx);
                     }
                     cx.notify();
                     return true;
                 }
                 #[cfg(windows)]
-                let listening = self.hotkeys_active && self.hotkey_listener.is_some();
+                let listening = self.hotkeys.active && self.hotkeys.listener.is_some();
                 #[cfg(not(windows))]
                 let listening = false;
                 if let Err(error) = saved {
                     self.set_status(format!("Save hotkeys: {error:#}"), true);
                 } else if !combo.is_empty()
-                    && self.desktop_kind.in_process()
-                    && self.hotkeys_active
+                    && self.hotkeys.desktop_kind.in_process()
+                    && self.hotkeys.active
                     && !listening
                 {
                     // The listener registration error already supplies the status.
@@ -248,18 +253,18 @@ impl Desktop {
                     self.set_status(
                         if combo.is_empty() {
                             "Cleared the shortcut".into()
-                        } else if self.desktop_kind
+                        } else if self.hotkeys.desktop_kind
                             == veyveytool_core::desktop_hotkeys::Desktop::Other
                         {
                             format!("Set {combo}; copy the commands into your desktop's shortcuts")
                         } else if listening {
                             format!("{combo} is active")
-                        } else if self.desktop_kind.in_process() {
+                        } else if self.hotkeys.desktop_kind.in_process() {
                             format!("Set {combo}; hotkeys are paused")
                         } else {
                             format!(
                                 "Set {combo}; press Apply to register it with {}",
-                                self.desktop_kind.label()
+                                self.hotkeys.desktop_kind.label()
                             )
                         },
                         false,
@@ -268,13 +273,13 @@ impl Desktop {
             }
             Capture::Ds1(index) => {
                 self.set_capture(None);
-                self.capture_error = None;
-                self.hotkey_edit = Some((index, combo, false));
+                self.hotkeys.capture_error = None;
+                self.hotkeys.ds1_edit = Some((index, combo, false));
                 self.action(Action::ConfirmHotkey(false), window, cx);
             }
             Capture::Pad(_) | Capture::Saves(_) => {}
         }
-        if let Some(focus) = self.capture_fields.get(&target) {
+        if let Some(focus) = self.hotkeys.capture_fields.get(&target) {
             window.focus(focus, cx);
         }
         cx.notify();
@@ -292,7 +297,7 @@ impl Desktop {
 
     pub(super) fn save_hotkey_index(&self, quick: usize) -> Option<usize> {
         let (value, _) = veyveytool_saves::quick::Quick::ALL.get(quick)?;
-        (self.hotkeys.entries.iter()).position(|hotkey| {
+        (self.hotkeys.config.entries.iter()).position(|hotkey| {
             hotkey.command == veyveytool_core::saves::COMMAND
                 && hotkey.value.as_deref().map(str::trim) == Some(*value)
         })
@@ -307,7 +312,7 @@ impl Desktop {
     ) {
         let index = self.hotkey_index(target);
         let game = veyveytool_core::route::game_id(self.context().game).to_owned();
-        let entries = &mut self.hotkeys.entries;
+        let entries = &mut self.hotkeys.config.entries;
         let index = match (index, target) {
             (Some(index), _) => index,
             (None, Capture::Quick(quick, _)) => {
@@ -332,7 +337,7 @@ impl Desktop {
         {
             entries.remove(index);
             // Field states are keyed by row; rebuild them.
-            self.inputs.retain(|key, _| !key.contains("Hotkey"));
+            self.ui.inputs.retain(|key, _| !key.contains("Hotkey"));
         }
     }
 
@@ -345,29 +350,35 @@ impl Desktop {
     ) {
         let index = self.hotkey_index(target);
         if let Some(gesture) = &gesture
-            && let Some(other) = self.hotkeys.entries.iter().enumerate().find(|(i, h)| {
-                Some(*i) != index
-                    && h.pad
-                        .parse::<veyveytool_core::desktop_hotkeys::Gesture>()
-                        .ok()
-                        .as_ref()
-                        == Some(gesture)
-            })
+            && let Some(other) = self
+                .hotkeys
+                .config
+                .entries
+                .iter()
+                .enumerate()
+                .find(|(i, h)| {
+                    Some(*i) != index
+                        && h.pad
+                            .parse::<veyveytool_core::desktop_hotkeys::Gesture>()
+                            .ok()
+                            .as_ref()
+                            == Some(gesture)
+                })
         {
-            self.capture_error = Some((
+            self.hotkeys.capture_error = Some((
                 target,
                 format!("{gesture} already runs {}", other.1.label()),
             ));
             // Record again.
-            self.pad_recorder = Some(veyveytool_controller::Recorder::new(
+            self.hotkeys.pad_recorder = Some(veyveytool_controller::Recorder::new(
                 veyveytool_controller::Timing::default(),
             ));
             cx.notify();
             return;
         }
         self.set_capture(None);
-        self.capture_error = None;
-        self.pad_recorder = None;
+        self.hotkeys.capture_error = None;
+        self.hotkeys.pad_recorder = None;
         let mut command = String::new();
         self.edit_hotkey(target, |hotkey| {
             hotkey.pad = gesture
@@ -376,7 +387,7 @@ impl Desktop {
                 .unwrap_or_default();
             command = hotkey.label();
         });
-        let saved = self.hotkeys.save();
+        let saved = self.hotkeys.config.save();
         // Clearing a gesture can remove an empty row and shift indices for the
         // keyboard listener too, so restart both.
         self.restart_hotkey_listener(cx);
@@ -391,14 +402,14 @@ impl Desktop {
     /// (Re)start reading controllers for the hotkeys' gestures (and for a
     /// gesture being recorded). Runs on every platform while the window is open.
     pub(super) fn restart_pad_listener(&mut self, cx: &mut Context<Self>) {
-        self.pad_listener = None;
-        self.pad_generation += 1;
-        let generation = self.pad_generation;
-        let (bindings, problems) = self.hotkeys.pad_bindings();
+        self.hotkeys.pad_listener = None;
+        self.hotkeys.pad_generation += 1;
+        let generation = self.hotkeys.pad_generation;
+        let (bindings, problems) = self.hotkeys.config.pad_bindings();
         if !problems.is_empty() {
             self.set_status(format!("Controller hotkeys: {}", problems.join("; ")), true);
         }
-        if bindings.is_empty() && self.pad_recorder.is_none() {
+        if bindings.is_empty() && self.hotkeys.pad_recorder.is_none() {
             return;
         }
         let (send, signals) = std::sync::mpsc::channel();
@@ -413,7 +424,7 @@ impl Desktop {
                 return;
             }
         };
-        self.pad_listener = Some(listener);
+        self.hotkeys.pad_listener = Some(listener);
         cx.spawn(async move |this, cx| {
             loop {
                 cx.background_executor()
@@ -433,7 +444,7 @@ impl Desktop {
                 }
                 let keep = this
                     .update(cx, |this, cx| {
-                        if this.pad_generation != generation {
+                        if this.hotkeys.pad_generation != generation {
                             return false;
                         }
                         this.pad_signals(batch, cx);
@@ -454,9 +465,9 @@ impl Desktop {
         cx: &mut Context<Self>,
     ) {
         use veyveytool_controller::Signal;
-        let recording = match self.capture {
+        let recording = match self.hotkeys.capture {
             Some(target @ (Capture::Pad(_) | Capture::Quick(_, true)))
-                if self.pad_recorder.is_some() =>
+                if self.hotkeys.pad_recorder.is_some() =>
             {
                 Some(target)
             }
@@ -471,7 +482,7 @@ impl Desktop {
                 }
                 Signal::Fired(_) => {}
                 Signal::Event(event) => {
-                    if let Some(recorder) = &mut self.pad_recorder {
+                    if let Some(recorder) = &mut self.hotkeys.pad_recorder {
                         recorder.event(event);
                     }
                 }
@@ -481,9 +492,11 @@ impl Desktop {
                 }
             }
         }
-        if let (Some(target), Some(recorder), Some(listener)) =
-            (recording, &self.pad_recorder, &self.pad_listener)
-            && let Some(gesture) = recorder.finish(listener.now())
+        if let (Some(target), Some(recorder), Some(listener)) = (
+            recording,
+            &self.hotkeys.pad_recorder,
+            &self.hotkeys.pad_listener,
+        ) && let Some(gesture) = recorder.finish(listener.now())
         {
             self.set_pad(target, Some(gesture), cx);
         }
@@ -491,7 +504,7 @@ impl Desktop {
 
     /// Run a global hotkey in this window's attached game.
     pub(super) fn fire_hotkey(&mut self, index: usize, cx: &mut Context<Self>) {
-        let Some(hotkey) = self.hotkeys.entries.get(index).cloned() else {
+        let Some(hotkey) = self.hotkeys.config.entries.get(index).cloned() else {
             return;
         };
         if hotkey.command == veyveytool_core::saves::COMMAND {
@@ -549,8 +562,8 @@ impl Desktop {
             input: hotkey.value.clone().unwrap_or_default(),
             clear: false,
         });
-        if self.hotkeys.flash {
-            self.landing = Some((
+        if self.hotkeys.config.flash {
+            self.feedback.landing = Some((
                 FeatureContext { game, section },
                 Some(index),
                 std::time::Instant::now(),
@@ -564,14 +577,15 @@ impl Desktop {
         self.restart_pad_listener(cx);
         #[cfg(windows)]
         {
-            self.hotkey_listener = None;
-            self.hotkey_generation += 1;
-            let generation = self.hotkey_generation;
-            if !self.hotkeys_active {
+            self.hotkeys.listener = None;
+            self.hotkeys.generation += 1;
+            let generation = self.hotkeys.generation;
+            if !self.hotkeys.active {
                 return;
             }
             let rows: Vec<(usize, String)> = self
                 .hotkeys
+                .config
                 .entries
                 .iter()
                 .enumerate()
@@ -584,7 +598,7 @@ impl Desktop {
             let combos: Vec<String> = rows.iter().map(|(_, c)| c.clone()).collect();
             match veyveytool_core::desktop_hotkeys::listen(&combos) {
                 Ok((listener, fired)) => {
-                    self.hotkey_listener = Some(listener);
+                    self.hotkeys.listener = Some(listener);
                     cx.spawn(async move |this, cx| {
                         loop {
                             cx.background_executor()
@@ -605,7 +619,7 @@ impl Desktop {
                             let rows = rows.clone();
                             if this
                                 .update(cx, |this, cx| {
-                                    if this.hotkey_generation != generation {
+                                    if this.hotkeys.generation != generation {
                                         return;
                                     }
                                     for index in events {

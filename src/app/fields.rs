@@ -26,7 +26,7 @@ impl Desktop {
         cx: &mut Context<Self>,
     ) -> Input {
         let key = self.field_key(context, field, window);
-        if !self.inputs.contains_key(&key) {
+        if !self.ui.inputs.contains_key(&key) {
             let state = cx.new(|cx| {
                 let mut state = InputState::new(window, cx).placeholder(placeholder);
                 state.set_value(value.clone(), window, cx);
@@ -67,7 +67,7 @@ impl Desktop {
                             Field::Saves => {
                                 this.action(Action::Saves(saves::SavesAction::Confirm), window, cx)
                             }
-                            Field::SavesFilter => window.focus(&this.focus, cx),
+                            Field::SavesFilter => window.focus(&this.ui.focus, cx),
                             Field::ImagePath(id) => {
                                 this.action(Action::ConfirmImage(id), window, cx)
                             }
@@ -100,7 +100,7 @@ impl Desktop {
                     }
                     cx.notify();
                 });
-            self.inputs.insert(
+            self.ui.inputs.insert(
                 key.clone(),
                 InputEntry {
                     state,
@@ -109,7 +109,7 @@ impl Desktop {
                 },
             );
         }
-        let state = &self.inputs[&key].state;
+        let state = &self.ui.inputs[&key].state;
         if state.read(cx).value().as_ref() != value {
             state.update(cx, |state, cx| state.set_value(value, window, cx));
         }
@@ -125,16 +125,19 @@ impl Desktop {
         let context = self.context();
         let value = match field {
             Field::ActName => self
-                .act_edit
+                .acts
+                .edit
                 .as_ref()
                 .map(|(_, _, value)| value.clone())
                 .unwrap_or_default(),
             Field::Hotkey => self
-                .hotkey_edit
+                .hotkeys
+                .ds1_edit
                 .as_ref()
                 .map(|(_, value, _)| value.clone())
                 .unwrap_or_default(),
             Field::Palette => self
+                .ui
                 .palette
                 .as_ref()
                 .map(|p| p.query.clone())
@@ -146,13 +149,15 @@ impl Desktop {
                 .get(index)
                 .cloned()
                 .unwrap_or_default(),
-            Field::PresetName => self.preset_name.clone().unwrap_or_default(),
+            Field::PresetName => self.presets.name.clone().unwrap_or_default(),
             Field::ErPresetName(_) => self
+                .presets
                 .er_preset_draft
                 .as_ref()
                 .map(|(_, name)| name.clone())
                 .unwrap_or_default(),
             Field::ImagePath(_) => self
+                .workspaces
                 .image_edit
                 .as_ref()
                 .map(|(_, path)| path.clone())
@@ -160,12 +165,14 @@ impl Desktop {
             Field::Saves => self.saves.text.clone(),
             Field::SavesFilter => self.saves.filter.clone(),
             Field::WorkspaceName(id) => self
-                .custom
+                .workspaces
+                .store
                 .get(id)
                 .map(|w| w.name.clone())
                 .unwrap_or_default(),
             Field::HotkeyValue(index) => self
                 .hotkeys
+                .config
                 .entries
                 .get(index)
                 .and_then(|h| h.value.clone())
@@ -189,7 +196,7 @@ impl Desktop {
         let _ = self.input(context, field, value, placeholder, window, cx);
         let key = self.field_key(context, field, window);
         let name = matches!(field, Field::Saves).then(|| self.save_name_range());
-        self.inputs[&key].state.update(cx, |state, cx| {
+        self.ui.inputs[&key].state.update(cx, |state, cx| {
             state.focus(window, cx);
             match &name {
                 Some(name) => state.set_selected_range(name.clone(), cx),
@@ -200,13 +207,13 @@ impl Desktop {
 
     pub(super) fn edit(&mut self, context: FeatureContext, field: Field, value: String) {
         if matches!(field, Field::ActName) {
-            if let Some((_, _, draft)) = &mut self.act_edit {
+            if let Some((_, _, draft)) = &mut self.acts.edit {
                 *draft = value;
             }
             return;
         }
         if matches!(field, Field::Hotkey) {
-            if let Some((_, draft, conflict)) = &mut self.hotkey_edit {
+            if let Some((_, draft, conflict)) = &mut self.hotkeys.ds1_edit {
                 *draft = value;
                 *conflict = false;
             }
@@ -220,31 +227,31 @@ impl Desktop {
                 return;
             }
             Field::PresetName => {
-                if let Some(draft) = &mut self.preset_name {
+                if let Some(draft) = &mut self.presets.name {
                     *draft = value;
                 }
                 return;
             }
             Field::ErPresetName(_) => {
-                if let Some((_, draft)) = &mut self.er_preset_draft {
+                if let Some((_, draft)) = &mut self.presets.er_preset_draft {
                     *draft = value;
                 }
                 return;
             }
             Field::ImagePath(_) => {
-                if let Some((_, draft)) = &mut self.image_edit {
+                if let Some((_, draft)) = &mut self.workspaces.image_edit {
                     *draft = value;
                 }
                 return;
             }
             Field::WorkspaceName(id) => {
-                if let Some(workspace) = self.custom.get_mut(id) {
+                if let Some(workspace) = self.workspaces.store.get_mut(id) {
                     workspace.name = value.chars().take(60).collect();
                 }
                 return;
             }
             Field::ScopeName | Field::ScopeRun | Field::ScopeCategory | Field::ScopeTags => {
-                if let Some(edit) = &mut self.scope_edit {
+                if let Some(edit) = &mut self.practice.scope_edit {
                     match field {
                         Field::ScopeName => edit.name = value,
                         Field::ScopeRun => edit.run = value,
@@ -255,10 +262,10 @@ impl Desktop {
                 return;
             }
             Field::HotkeyValue(index) => {
-                if let Some(hotkey) = self.hotkeys.entries.get_mut(index) {
+                if let Some(hotkey) = self.hotkeys.config.entries.get_mut(index) {
                     hotkey.value = (!value.trim().is_empty()).then(|| value.trim().into());
                 }
-                if let Err(error) = self.hotkeys.save() {
+                if let Err(error) = self.hotkeys.config.save() {
                     self.set_status(format!("Save hotkeys: {error:#}"), true);
                 }
                 return;
@@ -266,7 +273,7 @@ impl Desktop {
             _ => {}
         }
         if matches!(field, Field::Palette) {
-            if let Some(palette) = &mut self.palette {
+            if let Some(palette) = &mut self.ui.palette {
                 palette.query = value;
                 palette.selected = 0;
                 palette.pick();
@@ -293,7 +300,7 @@ impl Desktop {
             Field::Filter => {
                 feature.filter = value;
                 feature.refilter();
-                if let Some(scroll) = self.lists.get(&format!("{context:?}")) {
+                if let Some(scroll) = self.ui.lists.get(&format!("{context:?}")) {
                     scroll.scroll_to_item(0, ScrollStrategy::Top);
                 }
             }

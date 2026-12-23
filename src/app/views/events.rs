@@ -6,7 +6,7 @@ impl Desktop {
         // The service keeps its logging flag across process loss; without a
         // connection nothing is being recorded.
         let recording = self.snapshot.logging && self.snapshot.connection.is_some();
-        let errors = self.errors.clone();
+        let errors = self.feedback.errors.clone();
         let events = self.snapshot.events.clone();
         let total = events.len() + errors.len();
         let mut view = column().flex_1().min_h_0().gap_1().child(
@@ -79,7 +79,7 @@ impl Desktop {
         // A flag-only log needs no index until a filter is applied.
         let matches = (!filter.is_empty() || !errors.is_empty()).then(|| {
             let history = std::sync::Arc::downgrade(&events);
-            if let Some(((cached, query), rows)) = &self.event_matches
+            if let Some(((cached, query), rows)) = &self.feedback.event_matches
                 && cached.ptr_eq(&history)
                 && query == &filter
             {
@@ -114,14 +114,14 @@ impl Desktop {
             }
             rows.extend(pending.map(|(i, _)| LogRow::Error(i)));
             let rows = std::rc::Rc::new(rows);
-            self.event_matches = Some(((history, filter.clone()), rows.clone()));
+            self.feedback.event_matches = Some(((history, filter.clone()), rows.clone()));
             rows
         });
         let danger = Theme::global(cx).danger;
         let count = matches.as_ref().map_or(events.len(), |m| m.len());
         let connected = self.connected();
         let entity = cx.entity();
-        let scroll = self.lists.entry("events".into()).or_default().clone();
+        let scroll = self.ui.lists.entry("events".into()).or_default().clone();
         let list = uniform_list(
             "events-list",
             count,

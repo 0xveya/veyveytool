@@ -19,7 +19,7 @@ use widgets::{card, card_title, kbd, page_header, page_title};
 impl Desktop {
     pub(super) fn main_view(&mut self, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
         let location = self.workspace.location;
-        let rail = self.pins.is_rail();
+        let rail = self.ui.pins.is_rail();
         let palette = if rail {
             self.icon_button(
                 "palette",
@@ -53,11 +53,11 @@ impl Desktop {
         let mut nav = column().gap_1().child(palette);
         nav = nav.child(div().h_2());
         let pinned_active = location.tab == Tab::Practice
-            && self.open_custom.is_none()
-            && self.pins.contains(location.context.section);
+            && self.workspaces.open.is_none()
+            && self.ui.pins.contains(location.context.section);
         for tab in [Tab::Home, Tab::Practice, Tab::Saves] {
             let selected = location.tab == tab
-                && self.open_custom.is_none()
+                && self.workspaces.open.is_none()
                 && !(tab == Tab::Practice && pinned_active);
             nav = nav.child(self.nav(
                 format!("nav-{tab:?}"),
@@ -72,7 +72,7 @@ impl Desktop {
                 cx,
             ));
         }
-        for group in self.pins.groups().to_vec() {
+        for group in self.ui.pins.groups().to_vec() {
             nav = nav.child(self.sidebar_group(group, cx));
         }
         let toggle = self
@@ -111,7 +111,7 @@ impl Desktop {
                 .border_b_1()
                 .border_color(rgb(BORDER))
                 .child(
-                    img(self.app_icon.clone())
+                    img(self.ui.app_icon.clone())
                         .size(px(22.))
                         .rounded(px(6.))
                         .object_fit(ObjectFit::Cover),
@@ -142,17 +142,20 @@ impl Desktop {
                     .p_2()
                     .border_t_1()
                     .border_color(rgb(BORDER))
-                    .children(self.update_button(self.pins.is_rail(), cx))
+                    .children(self.update_button(self.ui.pins.is_rail(), cx))
                     .child(self.nav(
                         "settings",
                         "Settings",
                         "settings",
                         Action::Go(Destination::Tab(Tab::Settings)),
-                        location.tab == Tab::Settings && self.open_custom.is_none(),
+                        location.tab == Tab::Settings && self.workspaces.open.is_none(),
                         cx,
                     )),
             );
-        let custom = self.open_custom.filter(|id| self.custom.get(*id).is_some());
+        let custom = self
+            .workspaces
+            .open
+            .filter(|id| self.workspaces.store.get(*id).is_some());
         let page = match location.tab {
             _ if custom.is_some() => self.custom_view(custom.unwrap_or_default(), window, cx),
             Tab::Home => self.home_view(window, cx),
@@ -177,42 +180,43 @@ impl Desktop {
         if error && !message.is_empty() {
             self.log_error(&message);
         }
-        self.status = message.clone();
-        self.observed_status = message.clone();
-        self.notification =
+        self.feedback.status = message.clone();
+        self.feedback.observed_status = message.clone();
+        self.feedback.notification =
             (!message.is_empty()).then(|| service::Notification::new(message, error));
     }
 
     pub(super) fn sync_status(&mut self) {
-        if self.status != self.observed_status {
-            self.set_status(self.status.clone(), false);
+        if self.feedback.status != self.feedback.observed_status {
+            self.set_status(self.feedback.status.clone(), false);
         }
     }
 
     pub(super) fn status_line(&mut self, cx: &mut Context<Self>) -> Option<AnyElement> {
         self.sync_status();
-        if let Some(notice) = &self.notification
+        if let Some(notice) = &self.feedback.notification
             && !notice.error
-            && self.notification_timer != Some(notice.at)
+            && self.feedback.notification_timer != Some(notice.at)
         {
             let at = notice.at;
-            self.notification_timer = Some(at);
+            self.feedback.notification_timer = Some(at);
             let remaining = std::time::Duration::from_secs(4).saturating_sub(at.elapsed());
             cx.spawn(async move |this, cx| {
                 cx.background_executor().timer(remaining).await;
                 let _ = this.update(cx, |this, cx| {
                     // Keep "Working…"-style progress up while a request is in
                     // flight; the next render re-arms the timer once it ends.
-                    if this.pending.is_some() {
-                        this.notification_timer = None;
+                    if this.practice.pending.is_some() {
+                        this.feedback.notification_timer = None;
                         return;
                     }
                     if this
+                        .feedback
                         .notification
                         .as_ref()
                         .is_some_and(|notice| notice.at == at)
                     {
-                        this.notification = None;
+                        this.feedback.notification = None;
                         cx.notify();
                         cx.refresh_windows();
                     }
@@ -220,7 +224,7 @@ impl Desktop {
             })
             .detach();
         }
-        let notice = self.notification.as_ref()?;
+        let notice = self.feedback.notification.as_ref()?;
         let (text, error) = (notice.message.clone(), notice.error);
         // A message may have several lines, the bar has one.
         let line = text.split_whitespace().collect::<Vec<_>>().join(" ");
@@ -233,7 +237,7 @@ impl Desktop {
             row()
                 .id("status-line")
                 .when_some(
-                    self.errors.last().filter(|_| error).cloned(),
+                    self.feedback.errors.last().filter(|_| error).cloned(),
                     |row, error| {
                         row.cursor_pointer()
                             .on_click(cx.listener(move |this, _, _, cx| {

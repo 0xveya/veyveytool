@@ -3,7 +3,7 @@ use super::*;
 impl Desktop {
     /// Sidebar width: an icon rail when collapsed.
     pub(in crate::app) fn sidebar_width(&self, window: &Window) -> f32 {
-        if self.pins.is_rail() {
+        if self.ui.pins.is_rail() {
             56.
         } else if window.viewport_size().width < px(900.) {
             196.
@@ -24,7 +24,7 @@ impl Desktop {
         let target = drag.item;
         let target_group = drag.group.clone();
         let drop_group = drag.group.clone();
-        let accent = self.appearance.accent();
+        let accent = self.ui.appearance.accent();
         div()
             .id(SharedString::from(format!("reorder-{key}")))
             .group("sidebar-item")
@@ -82,22 +82,25 @@ impl Desktop {
     pub(super) fn sidebar_group(&self, group: SidebarGroup, cx: &Context<Self>) -> AnyElement {
         let location = self.workspace.location;
         let game = location.context.game;
-        let collapsed = self.pins.is_collapsed(group);
+        let collapsed = self.ui.pins.is_collapsed(group);
         let position = self
+            .ui
             .pins
             .groups()
             .iter()
             .position(|g| *g == group)
             .unwrap_or(0);
-        let last = self.pins.groups().len().saturating_sub(1);
+        let last = self.ui.pins.groups().len().saturating_sub(1);
         let workspaces: Vec<_> = self
-            .custom
+            .workspaces
+            .store
             .entries
             .iter()
             .filter(|w| w.for_game(game))
             .collect();
         let count = match group {
             SidebarGroup::Pinned => self
+                .ui
                 .pins
                 .pins()
                 .iter()
@@ -214,12 +217,12 @@ impl Desktop {
                         )
                     }),
             );
-        let rail = self.pins.is_rail();
+        let rail = self.ui.pins.is_rail();
         let mut body = column().gap_1();
         if !collapsed || rail {
             match group {
                 SidebarGroup::Pinned => {
-                    for (index, section) in self.pins.pins().iter().copied().enumerate() {
+                    for (index, section) in self.ui.pins.pins().iter().copied().enumerate() {
                         if !section.available(game) {
                             continue;
                         }
@@ -230,7 +233,7 @@ impl Desktop {
                             Action::Go(Destination::Feature(section)),
                             location.tab == Tab::Practice
                                 && location.context.section == section
-                                && self.open_custom.is_none(),
+                                && self.workspaces.open.is_none(),
                             cx,
                         );
                         body = body.child(self.reorderable(
@@ -257,7 +260,7 @@ impl Desktop {
                     for workspace in sorted {
                         if rail {
                             let id = workspace.id;
-                            let selected = self.open_custom == Some(id);
+                            let selected = self.workspaces.open == Some(id);
                             let item = div()
                                 .id(SharedString::from(format!("custom-menu-{id}")))
                                 .w_full()
@@ -274,7 +277,7 @@ impl Desktop {
                                                 .w_full()
                                                 .justify_center()
                                                 .text_color(rgb(if selected {
-                                                    self.appearance.accent()
+                                                    self.ui.appearance.accent()
                                                 } else {
                                                     TEXT
                                                 }))
@@ -308,7 +311,7 @@ impl Desktop {
                         }
                         run = Some(workspace.run.as_str());
                         let id = workspace.id;
-                        let selected = self.open_custom == Some(id);
+                        let selected = self.workspaces.open == Some(id);
                         body = body.child(
                             self.reorderable(
                                 format!("custom-{id}"),
@@ -326,7 +329,7 @@ impl Desktop {
                                                     .w_full()
                                                     .gap_3()
                                                     .text_color(rgb(if selected {
-                                                        self.appearance.accent()
+                                                        self.ui.appearance.accent()
                                                     } else {
                                                         TEXT
                                                     }))
@@ -355,7 +358,7 @@ impl Desktop {
                 }
             }
         }
-        if self.pins.is_rail() {
+        if self.ui.pins.is_rail() {
             return column()
                 .gap_1()
                 .child(div().mt_2().mb_1().mx_2().h(px(1.)).bg(rgb(BORDER)))
@@ -370,6 +373,7 @@ impl Desktop {
         let desktop = cx.entity();
         let names: Vec<String> = self
             .presets
+            .store
             .for_context(context)
             .map(|p| p.name.clone())
             .collect();
@@ -439,13 +443,13 @@ impl Desktop {
     pub(super) fn sidebar_drop(&self, dragged: SidebarItem, target: SidebarItem) -> Option<Action> {
         match (dragged, target) {
             (SidebarItem::Pin(from), SidebarItem::Pin(to)) if from != to => {
-                let pins = self.pins.pins();
+                let pins = self.ui.pins.pins();
                 let a = pins.iter().position(|s| *s == from)?;
                 let b = pins.iter().position(|s| *s == to)?;
                 Some(Action::Pin(PinEdit::Move(from, b as isize - a as isize)))
             }
             (SidebarItem::Workspace(from), SidebarItem::Workspace(to)) if from != to => {
-                let entries = &self.custom.entries;
+                let entries = &self.workspaces.store.entries;
                 let a = entries.iter().position(|w| w.id == from)?;
                 let b = entries.iter().position(|w| w.id == to)?;
                 Some(Action::MoveWorkspace(from, b as isize - a as isize))

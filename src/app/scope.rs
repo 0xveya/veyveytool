@@ -17,7 +17,7 @@ pub(super) struct ScopeEdit {
 impl Desktop {
     pub(super) fn begin_scope_edit(&mut self, target: ScopeTarget) {
         let (name, scope) = match target {
-            ScopeTarget::Workspace(id) => match self.custom.get(id) {
+            ScopeTarget::Workspace(id) => match self.workspaces.store.get(id) {
                 Some(w) => (w.name.clone(), w.scope()),
                 None => return,
             },
@@ -29,8 +29,8 @@ impl Desktop {
             }
         };
         // Fresh inputs so the fields show this target's values.
-        self.inputs.retain(|key, _| !key.contains("Scope"));
-        self.scope_edit = Some(ScopeEdit {
+        self.ui.inputs.retain(|key, _| !key.contains("Scope"));
+        self.practice.scope_edit = Some(ScopeEdit {
             target,
             name,
             run: scope.run,
@@ -41,7 +41,7 @@ impl Desktop {
     }
 
     pub(super) fn save_scope_edit(&mut self, cx: &mut Context<Self>) {
-        let Some(edit) = self.scope_edit.take() else {
+        let Some(edit) = self.practice.scope_edit.take() else {
             return;
         };
         let scope = Scope {
@@ -54,7 +54,7 @@ impl Desktop {
         };
         match edit.target {
             ScopeTarget::Workspace(id) => {
-                if let Some(w) = self.custom.get_mut(id) {
+                if let Some(w) = self.workspaces.store.get_mut(id) {
                     let mut games = scope.games.into_iter();
                     w.game = games.next();
                     w.games = games.collect();
@@ -84,7 +84,7 @@ impl Desktop {
     }
 
     pub(super) fn toggle_scope_game(&mut self, game: Game) {
-        if let Some(edit) = &mut self.scope_edit {
+        if let Some(edit) = &mut self.practice.scope_edit {
             let id = veyveytool_core::route::game_id(game).to_string();
             if let Some(index) = edit.games.iter().position(|g| *g == id) {
                 edit.games.remove(index);
@@ -101,7 +101,11 @@ impl Desktop {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Option<AnyElement> {
-        let edit = self.scope_edit.as_ref().filter(|e| e.target == target)?;
+        let edit = self
+            .practice
+            .scope_edit
+            .as_ref()
+            .filter(|e| e.target == target)?;
         let (name, run, category, tags, games) = (
             edit.name.clone(),
             edit.run.clone(),

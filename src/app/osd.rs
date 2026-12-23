@@ -87,8 +87,8 @@ fn kind() -> WindowKind {
 
 impl Desktop {
     pub(super) fn show_osd(&mut self, text: String, is_error: bool, cx: &mut Context<Self>) {
-        let accent = self.appearance.accent();
-        if let Some(osd) = &mut self.osd {
+        let accent = self.ui.appearance.accent();
+        if let Some(osd) = &mut self.ui.osd {
             if let Some(window) = osd.window {
                 let shown = window.update(cx, |_, window, cx| {
                     osd.line.update(cx, |line, _| {
@@ -103,7 +103,7 @@ impl Desktop {
                     osd._hide = Self::hide_osd(cx);
                     return;
                 }
-                self.osd = None;
+                self.ui.osd = None;
             } else {
                 // Window is already opening asynchronously; update its line in place.
                 osd.line.update(cx, |line, cx| {
@@ -123,7 +123,7 @@ impl Desktop {
             accent,
             count: 0,
         });
-        self.osd = Some(Osd {
+        self.ui.osd = Some(Osd {
             line: line.clone(),
             window: None,
             _hide: Self::hide_osd(cx),
@@ -162,7 +162,7 @@ impl Desktop {
             });
             let _ = this.update(cx, |this, cx| match opened {
                 Ok(window) => {
-                    if let Some(osd) = &mut this.osd
+                    if let Some(osd) = &mut this.ui.osd
                         && osd.line == line
                     {
                         osd.window = Some(window.into());
@@ -173,8 +173,8 @@ impl Desktop {
                     }
                 }
                 Err(_) => {
-                    if this.osd.as_ref().is_some_and(|osd| osd.line == line) {
-                        this.osd = None;
+                    if this.ui.osd.as_ref().is_some_and(|osd| osd.line == line) {
+                        this.ui.osd = None;
                     }
                     veyveytool_core::saves::notify(&text, is_error);
                 }
@@ -187,7 +187,7 @@ impl Desktop {
         cx.spawn(async move |this, cx| {
             cx.background_executor().timer(SHOWN).await;
             let _ = this.update(cx, |this, cx| {
-                if let Some(osd) = this.osd.take() {
+                if let Some(osd) = this.ui.osd.take() {
                     // This task goes with it, so it can't be the last to act.
                     if let Some(window) = osd.window {
                         let _ = window.update(cx, |_, window, _| window.remove_window());

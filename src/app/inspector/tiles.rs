@@ -177,7 +177,7 @@ impl Desktop {
                 scale
             }))
             .border_color(rgb(if tile.selected {
-                self.appearance.accent()
+                self.ui.appearance.accent()
             } else if tile.follows {
                 YES
             } else {

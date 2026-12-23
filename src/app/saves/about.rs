@@ -416,7 +416,7 @@ impl Desktop {
         let filter = Filter::parse(&self.saves.filter);
         self.saves.tree.filter(&view, filter);
         self.saves.selected_changed();
-        if let (Some(row), Some(scroll)) = (self.saves.tree.row(), self.lists.get("saves")) {
+        if let (Some(row), Some(scroll)) = (self.saves.tree.row(), self.ui.lists.get("saves")) {
             scroll.scroll_to_item(row, ScrollStrategy::Nearest);
         }
     }

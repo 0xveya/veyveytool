@@ -277,6 +277,7 @@ impl Desktop {
             view = view.child(muted("This script defines no ActNN functions."));
         }
         let scroll = self
+            .ui
             .scrolls
             .entry(format!("inspector-acts-{title:?}"))
             .or_default()
@@ -312,6 +313,7 @@ impl Desktop {
         let attacks = data.attacks();
         let flavor = tae.flavor;
         let bounds = self
+            .ui
             .bounds
             .entry(format!("inspector-timeline-{title:?}"))
             .or_default()
@@ -410,6 +412,7 @@ impl Desktop {
             );
         }
         let list_scroll = self
+            .ui
             .scrolls
             .entry(format!("inspector-anims-{title:?}"))
             .or_default()
@@ -693,11 +696,13 @@ impl Desktop {
             )
         };
         let scroll = self
+            .ui
             .scrolls
             .entry(format!("inspector-timeline-{title:?}"))
             .or_default()
             .clone();
         let lane_scroll = self
+            .ui
             .scrolls
             .entry(format!("inspector-lanes-{title:?}"))
             .or_default()

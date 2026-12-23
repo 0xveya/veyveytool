@@ -78,8 +78,9 @@ impl Desktop {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        let page = self.settings_page;
+        let page = self.settings.page;
         let scroll = self
+            .ui
             .scrolls
             .entry(format!("settings-{page:?}"))
             .or_default()
@@ -118,7 +119,7 @@ impl Desktop {
                         .w_full()
                         .gap_3()
                         .when(other == page, |line| {
-                            line.text_color(rgb(self.appearance.accent()))
+                            line.text_color(rgb(self.ui.appearance.accent()))
                         })
                         .child(icon(other.icon()))
                         .child(label(other.label()))
@@ -127,7 +128,7 @@ impl Desktop {
                                 div()
                                     .size(px(7.))
                                     .rounded_full()
-                                    .bg(rgb(self.appearance.accent())),
+                                    .bg(rgb(self.ui.appearance.accent())),
                             )
                         }),
                 )
@@ -200,7 +201,7 @@ impl Desktop {
             themes = themes.child(
                 Button::new(SharedString::from(format!("theme-{appearance:?}")))
                     .ghost()
-                    .selected(self.appearance == appearance)
+                    .selected(self.ui.appearance == appearance)
                     .accessibility_label(appearance.label())
                     .child(
                         row()
@@ -225,7 +226,7 @@ impl Desktop {
                 row()
                     .gap_3()
                     .child(
-                        img(self.app_icon.clone())
+                        img(self.ui.app_icon.clone())
                             .size(px(28.))
                             .rounded(px(6.))
                             .object_fit(ObjectFit::Cover),
@@ -262,7 +263,12 @@ impl Desktop {
                             })
                     }),
             );
-        if let Some((_, path)) = self.image_edit.clone().filter(|(id, _)| *id == APP_ICON) {
+        if let Some((_, path)) = self
+            .workspaces
+            .image_edit
+            .clone()
+            .filter(|(id, _)| *id == APP_ICON)
+        {
             appearance = appearance.child(
                 row()
                     .gap_2()
@@ -355,11 +361,11 @@ impl Desktop {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        let desktop = self.desktop_kind;
+        let desktop = self.hotkeys.desktop_kind;
         let context = self.context();
         let mut list: Vec<AnyElement> = Vec::new();
-        for index in 0..self.hotkeys.entries.len() {
-            let hotkey = self.hotkeys.entries[index].clone();
+        for index in 0..self.hotkeys.config.entries.len() {
+            let hotkey = self.hotkeys.config.entries[index].clone();
             let is_save = hotkey.command == veyveytool_core::saves::COMMAND;
             list.push(
                 column()
@@ -461,7 +467,7 @@ impl Desktop {
                 "Adds the bindings to your desktop configuration. A backup is kept and Remove undoes it."
             }
         };
-        let some = !self.hotkeys.entries.is_empty();
+        let some = !self.hotkeys.config.entries.is_empty();
         let mut section = SettingsSection::new("Global hotkeys");
         if desktop != veyveytool_core::desktop_hotkeys::Desktop::Other {
             section =
@@ -494,7 +500,7 @@ impl Desktop {
                 Switch::new("hotkey-flash")
                     .small()
                     .accessibility_label("Flash the control when a hotkey runs")
-                    .checked(self.hotkeys.flash)
+                    .checked(self.hotkeys.config.flash)
                     .on_click(cx.listener(|this, _, window, cx| {
                         this.action(Action::ToggleHotkeyFlash, window, cx)
                     })),
@@ -516,7 +522,7 @@ impl Desktop {
                                 format!("Apply to {}", desktop.label())
                             },
                             Action::ApplyHotkeys(false),
-                            !self.hotkeys_applying,
+                            !self.hotkeys.applying,
                             cx,
                         )
                         .primary()
@@ -531,7 +537,7 @@ impl Desktop {
                                 "Remove"
                             },
                             Action::ApplyHotkeys(true),
-                            !self.hotkeys_applying,
+                            !self.hotkeys.applying,
                             cx,
                         )
                         .ghost(),
@@ -572,7 +578,7 @@ impl Desktop {
                 .accessibility_label("Run DS1 shortcuts while the game is in front")
                 .tooltip("Bindings run only while DSR is foreground and this workspace is attached")
                 .checked(self.snapshot.ds1_settings.global_hotkeys)
-                .disabled(self.pending.is_some())
+                .disabled(self.practice.pending.is_some())
                 .on_click(cx.listener(|this, _, window, cx| {
                     let toggle = Practice::Toggle(Preference::GlobalHotkeys);
                     this.action(Action::Ds1Practice(toggle), window, cx)
@@ -585,7 +591,8 @@ impl Desktop {
                 .items_center()
                 .child(label(*title).flex_1());
             if let Some((edit_index, value, conflict)) = self
-                .hotkey_edit
+                .hotkeys
+                .ds1_edit
                 .clone()
                 .filter(|(edit_index, _, _)| *edit_index == index)
             {
@@ -602,7 +609,7 @@ impl Desktop {
                             "Confirm"
                         },
                         Action::ConfirmHotkey(conflict),
-                        self.pending.is_none(),
+                        self.practice.pending.is_none(),
                         cx,
                     ))
                     .child(self.button(
@@ -654,13 +661,13 @@ impl Desktop {
             }
             content = content.child(line);
         }
-        if self.desktop_kind == veyveytool_core::desktop_hotkeys::Desktop::Niri {
+        if self.hotkeys.desktop_kind == veyveytool_core::desktop_hotkeys::Desktop::Niri {
             content = content.child(row().gap_3().flex_wrap()
-                .child(self.button("ds1-export-hotkeys", "Export Niri bindings", Action::Ds1Practice(Practice::ExportHotkeys), self.pending.is_none(), cx)
+                .child(self.button("ds1-export-hotkeys", "Export Niri bindings", Action::Ds1Practice(Practice::ExportHotkeys), self.practice.pending.is_none(), cx)
                     .tooltip("Other desktops can use exported commands with their shortcut settings"))
-                .child(self.button("ds1-apply-hotkeys", "Apply to Niri", Action::Ds1Practice(Practice::ApplyNiri { remove: false }), self.pending.is_none(), cx)
+                .child(self.button("ds1-apply-hotkeys", "Apply to Niri", Action::Ds1Practice(Practice::ApplyNiri { remove: false }), self.practice.pending.is_none(), cx)
                     .tooltip("Installs one managed Niri include and keeps a backup. Existing desktop bindings take precedence. Reapply after edits; disabling global hotkeys takes effect immediately."))
-                .child(self.button("ds1-remove-hotkeys", "Remove Niri include", Action::Ds1Practice(Practice::ApplyNiri { remove: true }), self.pending.is_none(), cx)));
+                .child(self.button("ds1-remove-hotkeys", "Remove Niri include", Action::Ds1Practice(Practice::ApplyNiri { remove: true }), self.practice.pending.is_none(), cx)));
         }
         (content.view())
             .id("settings-ds1-shortcuts")
@@ -677,8 +684,8 @@ impl Desktop {
         let entity = cx.weak_entity();
         move |bounds, _, cx| {
             let _ = entity.update(cx, |this, cx| {
-                if this.settings_target == Some(name) {
-                    this.settings_target = None;
+                if this.settings.target == Some(name) {
+                    this.settings.target = None;
                     let offset = scroll.offset();
                     scroll.set_offset(point(
                         px(0.),

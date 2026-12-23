@@ -250,7 +250,7 @@ impl Desktop {
                 if self.inspector.note == Some(id) {
                     self.inspector.note = None;
                 }
-                self.status = "Deleted the note".into();
+                self.feedback.status = "Deleted the note".into();
                 self.save_now(super::super::saver::SaveTarget::StrategyNotes, cx);
             }
             A::Attach(id, target) => {
@@ -272,7 +272,7 @@ impl Desktop {
             A::AddImage(id) => {
                 let path = self.inspector.image_draft.trim().to_owned();
                 if path.is_empty() || !std::path::Path::new(&path).exists() {
-                    self.status =
+                    self.feedback.status =
                         "Enter the path of an existing image, or copy one and use Paste".into();
                 } else {
                     match self.add_image_files(id, &[std::path::PathBuf::from(&path)], cx) {
@@ -328,7 +328,7 @@ impl Desktop {
                                 caption: String::new(),
                             })
                         });
-                        self.status = "Added the image".into();
+                        self.feedback.status = "Added the image".into();
                         self.save_now(super::super::saver::SaveTarget::StrategyNotes, cx);
                     }
                     Err(error) => self.set_status(format!("{error:#}"), true),
@@ -339,7 +339,7 @@ impl Desktop {
                 let start =
                     veyveytool_notes::parse_timestamp(&self.inspector.time_draft).unwrap_or(0);
                 if source.is_empty() {
-                    self.status = "Paste a video URL or file path first".into();
+                    self.feedback.status = "Paste a video URL or file path first".into();
                 } else {
                     self.inspector.notes.edit(id, |n| {
                         n.media.push(Media::Video {
@@ -448,7 +448,7 @@ impl Desktop {
                         cx.write_to_clipboard(ClipboardItem::new_string(
                             path.display().to_string(),
                         ));
-                        self.status = format!(
+                        self.feedback.status = format!(
                             "Exported {notes} notes and {images} images to {} (path copied)",
                             path.display()
                         );
@@ -499,7 +499,7 @@ impl Desktop {
                 self.save_labels(cx);
                 self.inspector.lua.clear();
                 self.inspector.flow_geometry.clear();
-                self.status = format!(
+                self.feedback.status = format!(
                     "Imported {changed} notes · {} names · {} conflicts kept local",
                     labels.added,
                     labels.conflicts.len()
@@ -531,7 +531,7 @@ impl Desktop {
                 });
             }
         });
-        self.status = match names.len() {
+        self.feedback.status = match names.len() {
             1 => "Added the image".into(),
             n => format!("Added {n} images"),
         };

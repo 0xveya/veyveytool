@@ -98,7 +98,7 @@ impl Desktop {
             }));
         if view.needs_upgrade {
             return page
-                .when(self.open_custom.is_none(), |page| {
+                .when(self.workspaces.open.is_none(), |page| {
                     page.child(page_header().child(page_title("Saves")))
                 })
                 .child(self.upgrade_view(cx))
@@ -171,8 +171,8 @@ impl Desktop {
 
     /// The selected row, plainer while the keys are for another pane.
     pub(super) fn selection(&self) -> gpui::Rgba {
-        if self.open_custom.is_none() || self.saves.has_keys {
-            rgba((self.appearance.accent() << 8) | 0x26)
+        if self.workspaces.open.is_none() || self.saves.has_keys {
+            rgba((self.ui.appearance.accent() << 8) | 0x26)
         } else {
             rgb(HOVER)
         }
@@ -185,7 +185,7 @@ impl Desktop {
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let config = self.saves.config.clone();
-        let in_workspace = self.open_custom.is_some();
+        let in_workspace = self.workspaces.open.is_some();
         let narrow = self.saves.room.get().width < px(760.);
         let mut header = if in_workspace {
             row()
@@ -510,6 +510,7 @@ impl Desktop {
         );
         let filter_key = self.field_key(self.context(), Field::SavesFilter, window);
         let focused = self
+            .ui
             .inputs
             .get(&filter_key)
             .is_some_and(|entry| entry.state.read(cx).focus_handle(cx).is_focused(window));
@@ -758,7 +759,7 @@ impl Desktop {
                 .child(muted("No saves match"))
                 .into_any_element();
         }
-        let scroll = self.lists.entry("saves".into()).or_default().clone();
+        let scroll = self.ui.lists.entry("saves".into()).or_default().clone();
         let nodes = view.clone();
         let list = uniform_list(
             "saves-tree",
@@ -831,7 +832,7 @@ impl Desktop {
         all_marked: &Rc<[EntryId]>,
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        let accent = self.appearance.accent();
+        let accent = self.ui.appearance.accent();
         let node = &view.nodes[index];
         let id = node.id;
         let tree = &self.saves.tree;
@@ -913,7 +914,7 @@ impl Desktop {
                             move |this, _, window, cx| {
                                 let view = this.saves.view.clone();
                                 this.saves.tree.toggle(&view, id);
-                                window.focus(&this.focus, cx);
+                                window.focus(&this.ui.focus, cx);
                                 cx.stop_propagation();
                                 cx.notify();
                             },
@@ -962,13 +963,13 @@ impl Desktop {
                     let view = this.saves.view.clone();
                     this.saves.tree.select(&view, id);
                     this.selected_save(cx);
-                    window.focus(&this.focus, cx);
+                    window.focus(&this.ui.focus, cx);
                     cx.notify();
                 }),
             )
             .on_click(cx.listener(move |this, event: &ClickEvent, window, cx| {
                 let view = this.saves.view.clone();
-                window.focus(&this.focus, cx);
+                window.focus(&this.ui.focus, cx);
                 if event.modifiers().secondary(cx) && !this.saves.tree.marked.remove(&id) {
                     this.saves.tree.marked.insert(id);
                 }
@@ -1248,6 +1249,7 @@ impl Desktop {
 
     fn details_pane(&mut self, body: Div) -> AnyElement {
         let scroll = self
+            .ui
             .scrolls
             .entry("save-details".into())
             .or_default()
@@ -1703,7 +1705,12 @@ impl Desktop {
         if !self.saves.help {
             return None;
         }
-        let scroll = self.scrolls.entry("saves-keys".into()).or_default().clone();
+        let scroll = self
+            .ui
+            .scrolls
+            .entry("saves-keys".into())
+            .or_default()
+            .clone();
         let config = &self.saves.config;
         let commands = (Command::ALL.iter())
             .filter(|command| **command != Command::Quit)
