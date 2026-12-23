@@ -14,10 +14,6 @@ impl Desktop {
         self.ensure_update_inputs(window, cx);
 
         let mode = self.updates.config.mode;
-        let repo_input = self.updates.repo_input.clone();
-        let binary_input = self.updates.binary_input.clone();
-        let has_repo = self.updates.config.normalized_repo_dir().is_some();
-        let has_binary = self.updates.config.normalized_binary_path().is_some();
         let state = &self.updates;
         let busy = state.checking || state.installing || state.installed.is_some();
         let unsupported_reason = veyveytool_update::unsupported_for(&provenance, &state.config);
@@ -81,21 +77,13 @@ impl Desktop {
                             })),
                     ),
             );
-        if let Some(source_row) = self.updates_source_row(
-            mode,
-            repo_input,
-            binary_input,
-            has_repo,
-            has_binary,
-            busy,
-            cx,
-        ) {
+        if let Some(source_row) = self.updates_source_row(busy, cx) {
             view = view.child(source_row);
         }
         if let Some(reason) = &unsupported_reason {
             view = view.child(muted(reason.clone()));
         } else {
-            view = self.updates_status_section(view, mode, &provenance, cx);
+            view = self.updates_status_section(view, &provenance, cx);
         }
         if self.updates.installing
             && let Some(step) = &self.updates.progress
@@ -200,20 +188,11 @@ impl Desktop {
             )
     }
 
-    #[allow(clippy::too_many_arguments)]
-    fn updates_source_row(
-        &self,
-        mode: UpdateMode,
-        repo_input: Option<Entity<InputState>>,
-        binary_input: Option<Entity<InputState>>,
-        has_repo: bool,
-        has_binary: bool,
-        busy: bool,
-        cx: &Context<Self>,
-    ) -> Option<Div> {
-        match mode {
+    fn updates_source_row(&self, busy: bool, cx: &Context<Self>) -> Option<Div> {
+        let config = &self.updates.config;
+        match config.mode {
             UpdateMode::Source => {
-                let input = repo_input?;
+                let input = self.updates.repo_input.clone()?;
                 let save_input = input.clone();
                 let clear_input = input.clone();
                 Some(
@@ -245,7 +224,7 @@ impl Desktop {
                                     this.apply_repo_dir(val, cx);
                                 })),
                         )
-                        .when(has_repo, |r| {
+                        .when(config.normalized_repo_dir().is_some(), |r| {
                             r.child(
                                 Button::new("updates-repo-clear")
                                     .small()
@@ -264,7 +243,7 @@ impl Desktop {
                 )
             }
             UpdateMode::Binary => {
-                let input = binary_input?;
+                let input = self.updates.binary_input.clone()?;
                 let save_input = input.clone();
                 let clear_input = input.clone();
                 Some(
@@ -296,7 +275,7 @@ impl Desktop {
                                     this.apply_binary_path(val, cx);
                                 })),
                         )
-                        .when(has_binary, |r| {
+                        .when(config.normalized_binary_path().is_some(), |r| {
                             r.child(
                                 Button::new("updates-binary-clear")
                                     .small()
@@ -319,7 +298,6 @@ impl Desktop {
     fn updates_status_section(
         &self,
         mut view: widgets::SettingsSection,
-        mode: UpdateMode,
         provenance: &veyveytool_update::Provenance,
         cx: &Context<Self>,
     ) -> widgets::SettingsSection {
@@ -365,7 +343,6 @@ impl Desktop {
                 changelog,
             })) => self.updates_available_section(
                 view,
-                mode,
                 commit,
                 changes,
                 version.as_deref(),
@@ -375,17 +352,16 @@ impl Desktop {
         }
     }
 
-    #[allow(clippy::too_many_arguments)]
     fn updates_available_section(
         &self,
         mut view: widgets::SettingsSection,
-        mode: UpdateMode,
         commit: &str,
         changes: &[Change],
         version: Option<&str>,
         changelog: Option<&str>,
         cx: &Context<Self>,
     ) -> widgets::SettingsSection {
+        let mode = self.updates.config.mode;
         let count = available_update_summary(mode, commit, version, changes.len());
         view = view.child(
             row()
@@ -629,7 +605,10 @@ fn available_update_summary(
 
 #[cfg(test)]
 mod tests {
-    use super::{Provenance, UpdateMode, available_update_summary, installed_version_label};
+    use super::{
+        Action, Provenance, Status, UpdateMode, Updates, available_update_summary,
+        installed_version_label,
+    };
 
     #[test]
     fn installed_version_names_its_build() {
@@ -660,5 +639,37 @@ mod tests {
         );
         assert_eq!(summary(UpdateMode::Binary, Some("0.5.2"), 3), "0.5.2");
         assert_eq!(summary(UpdateMode::Binary, None, 0), "Binary ready");
+    }
+
+    #[test]
+    fn the_main_button_does_what_comes_next() {
+        let mut updates = Updates::default();
+        let (text, action) = updates.primary_action();
+        assert_eq!(text, "Check for updates");
+        assert!(matches!(action, Action::CheckUpdates));
+        for status in [Ok(Status::UpToDate), Err("offline".into())] {
+            updates.status = Some(status);
+            assert_eq!(updates.primary_action().0, "Check for updates");
+        }
+
+        updates.status = Some(Ok(Status::Available {
+            commit: "abc".into(),
+            changes: Vec::new(),
+            version: None,
+            changelog: None,
+        }));
+        let (text, action) = updates.primary_action();
+        assert_eq!(text, "Update");
+        assert!(matches!(action, Action::InstallUpdate(commit) if commit == "abc"));
+        updates.install_error = Some("no space".into());
+        assert_eq!(updates.primary_action().0, "Retry update");
+
+        // What's going on now matters more than what was found.
+        updates.checking = true;
+        assert_eq!(updates.primary_action().0, "Checking…");
+        updates.installed = Some("0.9.0".into());
+        assert!(matches!(updates.primary_action().1, Action::RestartApp));
+        updates.installing = true;
+        assert_eq!(updates.primary_action().0, "Updating…");
     }
 }
