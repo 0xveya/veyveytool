@@ -1,4 +1,5 @@
 //! Persistent updater configuration (`update.toml`), shared by the GUI and CLI.
+use crate::Provenance;
 use anyhow::{Context, Result, bail};
 use std::path::{Path, PathBuf};
 
@@ -10,13 +11,25 @@ pub enum UpdateMode {
     Source,
     /// Swap in a prebuilt binary from a local file, folder, or HTTP(S) URL.
     Binary,
+    /// Download the newest GitHub release.
+    Release,
 }
 
 impl UpdateMode {
+    /// How a build updates until something else is chosen: the way it came.
+    fn default_for(provenance: &Provenance) -> Self {
+        if provenance.kind == "release" {
+            Self::Release
+        } else {
+            Self::Source
+        }
+    }
+
     pub fn as_str(self) -> &'static str {
         match self {
             Self::Source => "source",
             Self::Binary => "binary",
+            Self::Release => "release",
         }
     }
 
@@ -24,7 +37,10 @@ impl UpdateMode {
         match s.trim().to_ascii_lowercase().as_str() {
             "source" => Ok(Self::Source),
             "binary" => Ok(Self::Binary),
-            other => bail!("Unknown update mode {other:?} (expected \"source\" or \"binary\")"),
+            "release" => Ok(Self::Release),
+            other => bail!(
+                "Unknown update mode {other:?} (expected \"release\", \"source\" or \"binary\")"
+            ),
         }
     }
 }
@@ -96,12 +112,15 @@ pub fn config_path() -> Option<PathBuf> {
     Some(dirs::config_dir()?.join("veyveytool").join("update.toml"))
 }
 
-/// Load the saved updater configuration, or defaults if none exists yet.
-pub fn load_config() -> UpdateConfig {
-    let Some(path) = config_path() else {
-        return UpdateConfig::default();
+/// Load the saved updater configuration, or the defaults for this build.
+pub fn load_config(provenance: &Provenance) -> UpdateConfig {
+    let defaults = UpdateConfig {
+        mode: UpdateMode::default_for(provenance),
+        ..UpdateConfig::default()
     };
-    load_config_from(&path).unwrap_or_default()
+    config_path()
+        .and_then(|path| load_config_from(&path, defaults.clone()).ok())
+        .unwrap_or(defaults)
 }
 
 /// Save the updater configuration to [`config_path`].
@@ -110,13 +129,13 @@ pub fn save_config(config: &UpdateConfig) -> Result<()> {
     save_config_to(&path, config)
 }
 
-pub(crate) fn load_config_from(path: &Path) -> Result<UpdateConfig> {
+pub(crate) fn load_config_from(path: &Path, defaults: UpdateConfig) -> Result<UpdateConfig> {
     if !path.is_file() {
-        return Ok(UpdateConfig::default());
+        return Ok(defaults);
     }
     let text = std::fs::read_to_string(path)
         .with_context(|| format!("Read updater config {}", path.display()))?;
-    parse_config_toml(&text)
+    Ok(parse_config_toml(&text, defaults))
 }
 
 pub(crate) fn save_config_to(path: &Path, config: &UpdateConfig) -> Result<()> {
@@ -197,8 +216,8 @@ pub(crate) fn format_config_toml(config: &UpdateConfig) -> String {
     out
 }
 
-pub(crate) fn parse_config_toml(text: &str) -> Result<UpdateConfig> {
-    let mut cfg = UpdateConfig::default();
+/// What `text` sets, on top of `cfg`.
+pub(crate) fn parse_config_toml(text: &str, mut cfg: UpdateConfig) -> UpdateConfig {
     for line in text.lines() {
         let line = line.trim();
         if line.is_empty() || line.starts_with('#') {
@@ -224,5 +243,5 @@ pub(crate) fn parse_config_toml(text: &str) -> Result<UpdateConfig> {
             _ => {}
         }
     }
-    Ok(cfg)
+    cfg
 }

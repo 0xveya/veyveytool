@@ -1,4 +1,4 @@
-//! Update checks and source updates.
+//! Update checks and updates from releases, source or a chosen binary.
 //!
 //! A build knows its [`Provenance`]: the commit it was built from, the git
 //! remote and branch it tracks, and its source checkout. [`check`] asks the
@@ -18,6 +18,7 @@ mod config;
 mod diagnostics;
 mod fs;
 mod git;
+mod release;
 #[cfg(test)]
 mod tests;
 
@@ -125,18 +126,12 @@ pub fn unsupported_for(provenance: &Provenance, config: &UpdateConfig) -> Option
             }
         }
         UpdateMode::Source => unsupported(provenance),
+        UpdateMode::Release => release::unsupported(provenance).map(str::to_owned),
     }
 }
 
-/// Why updates can't work for this build, if they can't.
+/// Why source updates can't work for this build, if they can't.
 pub fn unsupported(provenance: &Provenance) -> Option<String> {
-    if provenance.kind == "release" {
-        return Some(
-            "Updating release binaries isn't available yet: no releases are published. \
-             Build from a clone of the repository to get source updates"
-                .into(),
-        );
-    }
     if provenance.commit.is_empty() {
         return Some(
             "This build doesn't know its git commit (built outside a git checkout)".into(),

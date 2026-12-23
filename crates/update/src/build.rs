@@ -6,7 +6,7 @@ use crate::fs::{
     sync_file,
 };
 use crate::git::{explain, git, non_interactive, remote_head, sync_clone};
-use crate::{Change, Provenance, Status, Step, unsupported};
+use crate::{Change, Provenance, Status, Step, release, unsupported};
 use anyhow::{Context, Result, bail, ensure};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
@@ -31,6 +31,7 @@ pub fn check_with_config(
                 .context("Set a binary file, folder, or URL in Settings → Updates")?;
             check_binary(&source, executable)
         }
+        UpdateMode::Release => release::check(provenance),
         UpdateMode::Source => match config.normalized_repo_dir() {
             Some(repo) => check_with_opts(provenance, history, &repo, false),
             None => check_with_opts(provenance, history, &cache_dir()?, true),
@@ -215,6 +216,7 @@ pub(crate) fn incremental_target(repo: &Path, executable: Option<&Path>) -> Resu
 /// - In `Source` mode with `repo_dir` unset, builds in a clean managed cache
 ///   clone and removes the temporary target directory afterwards.
 /// - In `Binary` mode, copies/downloads from `binary_path` and swaps it in.
+/// - In `Release` mode, downloads the release whose tag is `commit`.
 pub fn update_with_config(
     provenance: &Provenance,
     config: &UpdateConfig,
@@ -243,6 +245,10 @@ pub fn update_if_changed(
                 .normalized_binary_path()
                 .context("Set a binary file, folder, or URL in Settings → Updates")?;
             return update_binary(&source, executable, progress);
+        }
+        UpdateMode::Release => {
+            release::update(provenance, commit, executable, progress)?;
+            return Ok(Some(executable.to_owned()));
         }
         UpdateMode::Source => {}
     }

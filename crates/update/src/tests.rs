@@ -132,15 +132,6 @@ fn check_lists_new_commits_from_a_remote() -> Result<()> {
         assert!(check(&bad, false).is_err());
     }
     assert!(remote_head("--upload-pack=x", "master").is_err());
-    let release = Provenance {
-        kind: "release".into(),
-        ..provenance.clone()
-    };
-    assert!(
-        unsupported(&release)
-            .unwrap()
-            .contains("no releases are published")
-    );
     assert!(remote_head(&provenance.remote, "missing").is_err());
     Ok(())
 }
@@ -321,8 +312,21 @@ fn config_round_trips_windows_paths_and_modes() -> Result<()> {
         binary_path: Some(r"\\nas\builds\veyveytool.exe".into()),
     };
     save_config_to(&path, &cfg)?;
-    let loaded = load_config_from(&path)?;
-    assert_eq!(loaded, cfg);
+    assert_eq!(load_config_from(&path, UpdateConfig::default())?, cfg);
+
+    // A published binary keeps its own default until a mode is chosen.
+    let release = UpdateConfig {
+        mode: UpdateMode::Release,
+        ..UpdateConfig::default()
+    };
+    let missing = temp.path().join("missing.toml");
+    assert_eq!(load_config_from(&missing, release.clone())?, release);
+    std::fs::write(&path, "auto_update = true\n")?;
+    let loaded = load_config_from(&path, release)?;
+    assert_eq!(
+        (loaded.mode, loaded.auto_update),
+        (UpdateMode::Release, true)
+    );
     Ok(())
 }
 

@@ -37,7 +37,7 @@ impl Desktop {
                     })
                     .disabled(state.testing || state.installing)
                     .tooltip(
-                        "Create and remove temporary test folders to verify update permissions, git, cargo, or binary source without installing",
+                        "Create and remove temporary test folders to verify update permissions, git, cargo, releases or binary source without installing",
                     )
                     .on_click(cx.listener(|this, _, _, cx| this.test_updates(cx))),
             );
@@ -69,7 +69,7 @@ impl Desktop {
                         Switch::new("updates-auto")
                             .small()
                             .accessibility_label("Auto-update and restart")
-                            .tooltip("Check now, at startup and hourly. Install from the saved source in the background, save and restart. Only use sources you trust.")
+                            .tooltip("Check now, at startup and hourly. Install updates in the background, save and restart. Only use sources you trust.")
                             .checked(state.config.auto_update)
                             .disabled(!state.config.auto_update && busy)
                             .on_click(cx.listener(|this, _, window, cx| {
@@ -88,7 +88,7 @@ impl Desktop {
         if self.updates.installing
             && let Some(step) = &self.updates.progress
         {
-            view = view.child(progress_view(step, self.ui.appearance.accent()));
+            view = view.child(progress_view(step, mode, self.ui.appearance.accent()));
         }
         if let Some(error) = &self.updates.install_error {
             view = view.child(
@@ -163,6 +163,18 @@ impl Desktop {
             .items_center()
             .child(label("Mode").flex_1())
             .child(
+                Button::new("updates-mode-release")
+                    .small()
+                    .ghost()
+                    .selected(mode == UpdateMode::Release)
+                    .disabled(busy)
+                    .label("Releases")
+                    .tooltip("Download the newest published version")
+                    .on_click(cx.listener(|this, _, _, cx| {
+                        this.set_update_mode(UpdateMode::Release, cx);
+                    })),
+            )
+            .child(
                 Button::new("updates-mode-source")
                     .small()
                     .ghost()
@@ -191,6 +203,7 @@ impl Desktop {
     fn updates_source_row(&self, busy: bool, cx: &Context<Self>) -> Option<Div> {
         let config = &self.updates.config;
         match config.mode {
+            UpdateMode::Release => None,
             UpdateMode::Source => {
                 let input = self.updates.repo_input.clone()?;
                 let save_input = input.clone();
@@ -393,7 +406,9 @@ impl Desktop {
                     ),
                 );
             }
-            view = view.child(card_title("Commits").text_size(px(12.)).pt_1());
+            if !changes.is_empty() {
+                view = view.child(card_title("Commits").text_size(px(12.)).pt_1());
+            }
         } else if !changes.is_empty() {
             view = view.child(card_title("What's new").text_size(px(12.)).pt_1());
         }
@@ -594,8 +609,10 @@ fn available_update_summary(
     version: Option<&str>,
     commits: usize,
 ) -> String {
-    if mode == UpdateMode::Binary {
-        return version.unwrap_or("Binary ready").to_owned();
+    match mode {
+        UpdateMode::Binary => return version.unwrap_or("Binary ready").to_owned(),
+        UpdateMode::Release => return version.unwrap_or(commit).to_owned(),
+        UpdateMode::Source => {}
     }
     let short = short_commit(commit);
     let build = version.map_or_else(|| short.to_owned(), |v| format!("{v} · {short}"));

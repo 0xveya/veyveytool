@@ -1,4 +1,4 @@
-//! Background checks, installation and restart for source and binary updates.
+//! Background checks, installation and restart for updates.
 mod view;
 
 use super::*;
@@ -65,7 +65,7 @@ pub(super) struct Updates {
     pub test_report: Option<SelfTestReport>,
     /// Show every changelog version, not just the newest few.
     pub changelog_all: bool,
-    /// Persistent updater settings (`update.toml`): source/binary mode and paths.
+    /// Persistent updater settings (`update.toml`): where updates come from.
     pub config: UpdateConfig,
     pub config_loaded: bool,
     repo_input: Option<Entity<InputState>>,
@@ -90,7 +90,7 @@ impl Updates {
 impl Desktop {
     fn ensure_update_config(&mut self) {
         if !self.updates.config_loaded {
-            self.updates.config = veyveytool_update::load_config();
+            self.updates.config = veyveytool_update::load_config(&provenance());
             self.updates.config_loaded = true;
         }
     }
@@ -339,10 +339,10 @@ impl Desktop {
         cx.notify();
         let provenance = provenance();
         let (sender, receiver) = std::sync::mpsc::channel::<Step>();
-        let short = if config.mode == UpdateMode::Binary {
-            "binary".to_owned()
-        } else {
-            commit.get(..7).unwrap_or(&commit).to_owned()
+        let short = match config.mode {
+            UpdateMode::Binary => "binary".to_owned(),
+            UpdateMode::Release => commit.trim_start_matches('v').to_owned(),
+            UpdateMode::Source => commit.get(..7).unwrap_or(&commit).to_owned(),
         };
         let outcome: std::sync::Arc<std::sync::Mutex<Option<InstallResult>>> = Default::default();
         let finished = outcome.clone();
@@ -454,9 +454,9 @@ impl Desktop {
     }
 }
 
-/// The steps of building and installing an update, with the current one
-/// marked and a bar for the build.
-fn progress_view(step: &Step, accent: u32) -> AnyElement {
+/// The steps of installing an update, with the current one marked and a bar
+/// for the build. Only source updates build anything.
+fn progress_view(step: &Step, mode: UpdateMode, accent: u32) -> AnyElement {
     let current = match step {
         Step::Fetching => 0,
         Step::FetchingDependencies => 1,
@@ -472,6 +472,7 @@ fn progress_view(step: &Step, accent: u32) -> AnyElement {
     ]
     .into_iter()
     .enumerate()
+    .filter(|(index, _)| mode == UpdateMode::Source || matches!(index, 0 | 3))
     {
         let (glyph, color) = match index.cmp(&current) {
             std::cmp::Ordering::Less => ("check", accent),

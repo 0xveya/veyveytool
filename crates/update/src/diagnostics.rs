@@ -7,7 +7,7 @@ use crate::fs::{
     remove_dir_force, retry_io, sync_file,
 };
 use crate::git::{git, remote_head, sanitize_remote};
-use crate::{Provenance, SelfTestCheck, SelfTestReport, unsupported};
+use crate::{Provenance, SelfTestCheck, SelfTestReport, release, unsupported};
 use anyhow::{Context, Result, ensure};
 use std::path::Path;
 use std::process::Stdio;
@@ -257,6 +257,7 @@ pub fn self_test_with_config(
     let mut checks = match config.mode {
         UpdateMode::Binary => vec![check("Binary source", binary_source(config))],
         UpdateMode::Source => source_folder_checks(config, executable),
+        UpdateMode::Release => vec![check("Releases", release::probe(provenance))],
     };
     // Never touches the real executable.
     if let Some(exe) = executable {

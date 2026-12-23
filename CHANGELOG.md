@@ -6,6 +6,12 @@ since your build.
 
 ## 0.5.3 — 2026-12-24
 
+### Added
+- Settings → Updates can update from releases: it downloads the newest
+  published version, checks it and replaces the binary, without building
+  anything. Downloaded binaries do this by default; choose **Releases** to use
+  it with your own build too.
+
 ### Fixed
 - Dark Souls II: the AI of the Guardian Dragon loads in development builds too.
 

@@ -856,24 +856,29 @@ closes.
 
 What changed is in [`CHANGELOG.md`](CHANGELOG.md).
 
-Settings → **Updates** shows the commit and version this build came from and
-supports two update modes (saved in `update.toml`, also configurable with
-`veyveytool update config`):
+Settings → **Updates** shows the version and commit this build came from.
+Updates come from one of three places (saved in `update.toml`, also set with
+`veyveytool update config --mode release|source|binary`):
 
-- **Source mode:** checks the GitHub repository for a newer commit using your
-  own git credentials (so private repositories work). **Check for updates**
-  lists the new commits and changelog; **Update** builds in a temporary folder
-  (or in a configured **Repo folder**, keeping `target/` across updates for
-  incremental Cargo builds), swaps the binary keeping `veyveytool.old`, and
-  **Restart** opens the new version. A failed build leaves the installed binary
-  untouched. A build made from local, unpushed work reports itself as diverged
-  instead of offering a downgrade.
-- **Binary mode:** points at a local binary, a folder containing `veyveytool`,
-  or an HTTP(S) URL to swap in prebuilt updates.
+- **Releases** (the default for downloaded binaries): downloads the newest
+  [release](https://github.com/0xveya/veyveytool/releases) for your system,
+  checks it against the release's `SHA256SUMS` and replaces the binary. While
+  the repository is private this needs a GitHub login that can read it, from
+  `gh auth login` or git's stored credentials.
+- **Source** (the default for builds from a checkout): lists the commits and
+  changelog since this build, using your own git credentials, and builds the
+  newest one in a temporary folder, or in a configured **Repo folder** that
+  keeps `target/` for faster builds. A build made from unpushed work reports
+  itself as diverged instead of offering a downgrade.
+- **Binary**: takes a local binary, a folder containing `veyveytool`, or an
+  HTTP(S) URL.
+
+The replaced binary stays as `veyveytool.old`, **Restart** opens the new
+version, and a failed update leaves the installed binary untouched.
 
 Turn on **Auto-update and restart** to check at startup and hourly and install
 updates in the background. **Test update** (`veyveytool update test`) probes
-permissions, git, cargo, remote/binary access and swap mechanics in temporary
+permissions, access to the chosen source and swapping files in temporary
 folders without installing, and **Copy diagnostics** copies a
 credential-sanitized troubleshooting report. From the CLI:
 `veyveytool update check | install | test | config`.

@@ -1,0 +1,252 @@
+use super::{
+    Api, Release, asset_name, checksum, listed_checksum, newer, parse_version, repository,
+    update_from,
+};
+use crate::{Provenance, Status, Step};
+use serde_json::{Value, json};
+use std::collections::HashMap;
+use std::io::{BufRead, BufReader, Write};
+use std::sync::{Arc, Mutex};
+
+#[test]
+fn versions_compare_by_number() {
+    assert_eq!(parse_version("v0.5.10"), Some((0, 5, 10)));
+    assert!(parse_version("0.5.10") > parse_version("0.5.9"));
+    for text in ["", "v0.5", "0.5.1.2", "0.5.1-rc1", "latest"] {
+        assert_eq!(parse_version(text), None, "{text}");
+    }
+}
+
+#[test]
+fn the_repository_is_found_in_every_kind_of_remote() {
+    for remote in [
+        "git@github.com:owner/tool.git",
+        "ssh://git@github.com/owner/tool.git",
+        "https://github.com/owner/tool",
+        "https://user:secret@github.com/owner/tool.git/",
+    ] {
+        assert_eq!(repository(remote), Some("owner/tool"), "{remote}");
+    }
+    for remote in [
+        "",
+        "/home/user/tool",
+        "https://gitlab.com/owner/tool",
+        "https://github.com/owner",
+        "https://github.com/owner/tool/../other",
+        "https://github.com/owner/tool?x=1",
+    ] {
+        assert_eq!(repository(remote), None, "{remote}");
+    }
+}
+
+#[test]
+fn checksums_are_read_in_text_and_binary_format() {
+    let sums = "aa11  tool-1\nbb22 *tool-2\n";
+    assert_eq!(listed_checksum(sums, "tool-1"), Some("aa11"));
+    assert_eq!(listed_checksum(sums, "tool-2"), Some("bb22"));
+    assert_eq!(listed_checksum(sums, "tool"), None);
+}
+
+fn release(version: &str, base: &str, binary: bool) -> Value {
+    let mut assets = vec![json!({"name": "SHA256SUMS", "url": format!("{base}/sums/{version}")})];
+    if binary {
+        let name = asset_name(version).unwrap();
+        assets.push(json!({"name": name, "url": format!("{base}/binary/{version}")}));
+    }
+    json!({
+        "tag_name": format!("v{version}"),
+        "published_at": "2026-12-24T10:00:00Z",
+        "body": format!("### Fixed\n- Something in {version}\n"),
+        "draft": false,
+        "prerelease": false,
+        "assets": assets,
+    })
+}
+
+fn read(releases: &[Value]) -> Vec<Release> {
+    releases.iter().filter_map(Release::read).collect()
+}
+
+#[test]
+fn the_newest_release_with_a_binary_is_offered_with_all_notes_since() {
+    let mut draft = release("0.9.0", "x", true);
+    draft["draft"] = true.into();
+    let mut preview = release("0.8.0", "x", true);
+    preview["prerelease"] = true.into();
+    let releases = [
+        release("0.5.1", "x", true),
+        release("0.5.10", "x", true),
+        release("0.5.2", "x", false),
+        // Its binaries are still being built.
+        release("0.6.0", "x", false),
+        draft,
+        preview,
+    ];
+    let Status::Available {
+        commit,
+        version,
+        changelog,
+        ..
+    } = newer(read(&releases), (0, 5, 1))
+    else {
+        panic!("0.5.10 is newer");
+    };
+    assert_eq!(
+        (commit.as_str(), version.as_deref()),
+        ("v0.5.10", Some("0.5.10"))
+    );
+    let changelog = changelog.unwrap();
+    let headings: Vec<_> = changelog.lines().filter(|l| l.starts_with("## ")).collect();
+    assert_eq!(
+        headings,
+        ["## 0.5.10 — 2026-12-24", "## 0.5.2 — 2026-12-24"]
+    );
+
+    assert_eq!(newer(read(&releases), (0, 5, 10)), Status::UpToDate);
+    assert_eq!(newer(Vec::new(), (0, 0, 0)), Status::UpToDate);
+}
+
+type Log = Arc<Mutex<Vec<(String, bool)>>>;
+
+/// A GitHub that only answers with the right token, and sends downloads
+/// elsewhere. Logs each path and whether the token came along.
+fn private_github(files: impl FnOnce(&str) -> HashMap<String, Vec<u8>>) -> (String, Log) {
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let base = format!("http://{}", listener.local_addr().unwrap());
+    let files = files(&base);
+    let log = Log::default();
+    let (seen, address) = (log.clone(), base.clone());
+    std::thread::spawn(move || {
+        for stream in listener.incoming() {
+            let mut stream = stream.unwrap();
+            let mut lines = BufReader::new(stream.try_clone().unwrap()).lines();
+            let first = lines.next().unwrap().unwrap();
+            let path = first.split(' ').nth(1).unwrap().to_owned();
+            let signed_in = lines
+                .map_while(Result::ok)
+                .take_while(|line| !line.is_empty())
+                .any(|line| line == "Authorization: Bearer secret");
+            seen.lock().unwrap().push((path.clone(), signed_in));
+            let (status, extra, body) = if let Some(stored) = path.strip_prefix("/stored") {
+                ("200 OK", String::new(), files[stored].clone())
+            } else if !signed_in {
+                ("404 Not Found", String::new(), Vec::new())
+            } else if path.starts_with("/repos/") {
+                ("200 OK", String::new(), files["/releases"].clone())
+            } else {
+                let to = format!("Location: {address}/stored{path}\r\n");
+                ("302 Found", to, Vec::new())
+            };
+            let length = body.len();
+            write!(
+                stream,
+                "HTTP/1.1 {status}\r\n{extra}Content-Length: {length}\r\nConnection: close\r\n\r\n"
+            )
+            .unwrap();
+            stream.write_all(&body).unwrap();
+        }
+    });
+    (base, log)
+}
+
+fn installed_build() -> Provenance {
+    Provenance {
+        version: "0.5.1".into(),
+        remote: "git@github.com:owner/tool.git".into(),
+        ..Provenance::default()
+    }
+}
+
+fn github_with(sum: &str) -> (String, Log) {
+    let sums = format!("{sum}  {}\n", asset_name("0.5.2").unwrap());
+    private_github(|base| {
+        let list = Value::from(vec![release("0.5.2", base, true)]);
+        HashMap::from([
+            ("/releases".into(), list.to_string().into_bytes()),
+            ("/sums/0.5.2".into(), sums.into_bytes()),
+            ("/binary/0.5.2".into(), b"new binary\n".to_vec()),
+        ])
+    })
+}
+
+/// Of some other file.
+const OTHER_SUM: &str = "3f0ae8ebc7cc4d6c4fcdd6bf5a9cdcd3e9d3e6d9e8b0cd4a4d0e9b3b3a5f5d56";
+
+fn sum_of_new_binary(folder: &std::path::Path) -> String {
+    let file = folder.join("sum");
+    std::fs::write(&file, b"new binary\n").unwrap();
+    checksum(&file).unwrap()
+}
+
+#[test]
+fn a_private_release_is_downloaded_checked_and_installed() {
+    let folder = tempfile::tempdir().unwrap();
+    let executable = folder.path().join("tool");
+    std::fs::write(&executable, "old binary").unwrap();
+    let (base, log) = github_with(&sum_of_new_binary(folder.path()));
+    let mut api = Api {
+        base: &base,
+        repository: "owner/tool",
+        token: None,
+        find_token: || Some("secret".into()),
+    };
+    let mut steps = Vec::new();
+    let mut progress = |step: Step| steps.push(format!("{step:?}"));
+    let build = installed_build();
+    update_from(&mut api, &build, "v0.5.2", &executable, &mut progress).unwrap();
+    assert_eq!(steps, ["Fetching", "Installing"]);
+    assert_eq!(std::fs::read(&executable).unwrap(), b"new binary\n");
+    let backup = executable.with_extension("old");
+    assert_eq!(std::fs::read(backup).unwrap(), b"old binary");
+
+    // Asked anonymously first, and the token stays with the API.
+    let log = log.lock().unwrap();
+    assert!(!log[0].1);
+    assert!(
+        log[1..]
+            .iter()
+            .all(|(path, token)| *token != path.starts_with("/stored"))
+    );
+    assert_eq!(
+        log.iter()
+            .filter(|(path, _)| path.starts_with("/stored"))
+            .count(),
+        2
+    );
+}
+
+#[test]
+fn a_damaged_download_leaves_the_installed_binary_alone() {
+    let folder = tempfile::tempdir().unwrap();
+    let executable = folder.path().join("tool");
+    std::fs::write(&executable, "old binary").unwrap();
+    let (base, _) = github_with(OTHER_SUM);
+    let mut api = Api {
+        base: &base,
+        repository: "owner/tool",
+        token: Some("secret".into()),
+        find_token: || None,
+    };
+    let build = installed_build();
+    let error = update_from(&mut api, &build, "v0.5.2", &executable, &mut |_| {}).unwrap_err();
+    assert!(error.to_string().contains("checksum differs"), "{error:#}");
+    assert_eq!(std::fs::read(&executable).unwrap(), b"old binary");
+    let left: Vec<_> = std::fs::read_dir(folder.path())
+        .unwrap()
+        .flatten()
+        .collect();
+    assert_eq!(left.len(), 1, "{left:?}");
+}
+
+#[test]
+fn without_an_account_the_error_says_how_to_sign_in() {
+    let (base, _) = github_with("");
+    let mut api = Api {
+        base: &base,
+        repository: "owner/tool",
+        token: None,
+        find_token: || None,
+    };
+    let error = api.releases().err().unwrap().to_string();
+    assert!(error.contains("gh auth login"), "{error}");
+}

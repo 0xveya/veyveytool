@@ -1,5 +1,5 @@
 //! `veyveytool update`: check for and install updates without the window,
-//! configure source/binary update paths, and the build's provenance (shared with
+//! choose where updates come from, and the build's provenance (shared with
 //! Settings → Updates).
 use anyhow::Result;
 use clap::{Args, Subcommand};
@@ -21,9 +21,9 @@ pub fn provenance() -> Provenance {
 
 #[derive(Subcommand)]
 pub enum Action {
-    /// Show this build and check for updates (source repo or configured binary).
+    /// Show this build and check for updates (releases, source repo or configured binary).
     Check,
-    /// Build or swap the newest update and replace this binary
+    /// Download or build the newest update and replace this binary
     /// (the old one stays as `<name>.old`).
     Install,
     /// Create and remove temporary test folders to verify update permissions,
@@ -37,7 +37,7 @@ pub enum Action {
 // Not a doc comment: clap would show it in place of the command's help.
 #[derive(Args, Default)]
 pub struct ConfigEdit {
-    /// Update mode: `source` or `binary`.
+    /// Update mode: `release`, `source` or `binary`.
     #[arg(long)]
     pub mode: Option<String>,
     /// Repo directory for source updates (keeps `target/` for incremental builds).
@@ -75,7 +75,7 @@ impl ConfigEdit {
 }
 
 pub fn run(action: Action) -> Result<()> {
-    let mut config = veyveytool_update::load_config();
+    let mut config = veyveytool_update::load_config(&provenance());
     if let Action::Config(edit) = action {
         if edit.apply(&mut config)? {
             veyveytool_update::save_config(&config)?;
@@ -196,13 +196,16 @@ impl Updater {
                 commit,
                 changes,
                 version,
-                ..
+                changelog,
             } => {
-                if self.config.mode == UpdateMode::Binary {
-                    println!(
-                        "binary update ready: {}",
-                        version.as_deref().unwrap_or(&commit)
-                    );
+                let name = version.as_deref().unwrap_or(&commit);
+                if self.config.mode == UpdateMode::Release {
+                    println!("new release: {name}");
+                    if let Some(notes) = &changelog {
+                        println!("\n{notes}\n");
+                    }
+                } else if self.config.mode == UpdateMode::Binary {
+                    println!("binary update ready: {name}");
                 } else {
                     println!(
                         "{} new commits up to {}{}:",

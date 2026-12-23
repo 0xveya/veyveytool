@@ -1,15 +1,24 @@
 # veyveytool-update
 
-Update checks, source builds and binary swaps for a build that knows its
-provenance (the app's `build.rs` stamps the commit, dirty state, origin remote,
+Update checks and updates from releases, source or a chosen binary, for a build
+that knows its provenance (the app's `build.rs` stamps the commit, dirty state, origin remote,
 branch and source checkout).
 
 - **Configuration (`UpdateConfig`, `UpdateMode`)**: persisted in `update.toml`
   (`load_config`, `save_config`, `config_path`, overridable with
-  `VEYVEYTOOL_UPDATE_CONFIG`). Selects `UpdateMode::Source` (with optional
+  `VEYVEYTOOL_UPDATE_CONFIG`). Selects `UpdateMode::Release` (the default when
+  the provenance's kind is `release`), `UpdateMode::Source` (with optional
   `repo_dir` to keep `target/` across incremental updates) or
   `UpdateMode::Binary` (`binary_path`: a local file, a folder containing
   `veyveytool[.exe]`, or an HTTP(S) URL), plus `auto_update`.
+- Release mode reads the GitHub releases of the provenance's remote over HTTP
+  (`curl`). It offers the newest one that has a binary for this platform
+  (`veyveytool-<version>-linux-x86_64`, `veyveytool-<version>-windows-x86_64.exe`)
+  with the notes of every release since the installed one, checks the download
+  against the release's `SHA256SUMS` and swaps it in. It asks without signing in
+  first; if the repository is private it uses a token from `GH_TOKEN`,
+  `gh auth token` or `git credential fill`, passed to curl on standard input and
+  never to another server than the API.
 - `check(provenance, history)` / `check_with_config(provenance, history, config)`:
   in Source mode asks the remote for the branch head with `git` itself, so
   private repositories work through the user's SSH keys or credential helper
@@ -47,5 +56,4 @@ exposes it in Settings → Updates and the CLI in `veyveytool update`. Example:
 
 ## Credits
 
-Written with AI as part of [veyveytool](../../README.md#credits). Uses `git`
-and Cargo (`--locked`) for provenance-verified source updates.
+Written with AI as part of [veyveytool](../../README.md#credits).
