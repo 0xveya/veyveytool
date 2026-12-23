@@ -38,6 +38,57 @@ fn visible(outcome: &Outcome) -> Vec<&Step> {
         .collect()
 }
 
+/// Deduplicated animation IDs for an act's thumbnail preview, preserving
+/// first-seen order across its evaluated plans and static script attacks.
+fn collect_preview_animations(plans: &[Outcome], script_attacks: &[u32]) -> Vec<u64> {
+    let mut preview: Vec<u64> = plans
+        .iter()
+        .flat_map(|outcome| &outcome.steps)
+        .filter_map(Step::animation)
+        .map(u64::from)
+        .collect();
+    preview.extend(script_attacks.iter().copied().map(u64::from));
+    let mut seen = std::collections::BTreeSet::new();
+    preview.retain(|animation| seen.insert(*animation));
+    preview
+}
+
+fn active_cooldowns(cooldowns: &[String]) -> Vec<&str> {
+    cooldowns
+        .iter()
+        .filter(|c| !c.contains("within 0s"))
+        .map(String::as_str)
+        .collect()
+}
+
+fn tree_connectors(geometry: Arc<Geometry>, scale: f32) -> AnyElement {
+    canvas(
+        move |bounds, _, _| bounds,
+        move |bounds, _, window, _| {
+            for (from, to) in &geometry.lines {
+                let at = |p: [f32; 2]| {
+                    point(
+                        bounds.origin.x + px(p[0] * scale),
+                        bounds.origin.y + px(p[1] * scale),
+                    )
+                };
+                let mut line = PathBuilder::stroke(px(scale));
+                line.move_to(at(*from));
+                let middle = (from[0] + to[0]) / 2.;
+                line.line_to(at([middle, from[1]]));
+                line.line_to(at([middle, to[1]]));
+                line.line_to(at(*to));
+                if let Ok(path) = line.build() {
+                    window.paint_path(path, rgb(LINE));
+                }
+            }
+        },
+    )
+    .absolute()
+    .inset_0()
+    .into_any_element()
+}
+
 #[derive(Clone, Copy)]
 enum Level {
     Neutral,
@@ -340,6 +391,540 @@ impl Desktop {
         None
     }
 
+    fn resolve_tree_script(
+        &mut self,
+        title: Title,
+        data: &EnemyData,
+        script_index: usize,
+    ) -> Option<usize> {
+        if self.fight_for(title, data, script_index).has_activate() {
+            Some(script_index)
+        } else {
+            (0..data.scripts.len()).find(|i| self.fight_for(title, data, *i).has_activate())
+        }
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn tree_act_tile(
+        &self,
+        title: Title,
+        data: &EnemyData,
+        script: &veyveytool_inspector::Script,
+        tree: &Tree,
+        key: &str,
+        focus: Option<u32>,
+        follows: &[u32],
+        id: String,
+        act: u32,
+        chance: f64,
+        scale: f32,
+        cx: &Context<Self>,
+    ) -> AnyElement {
+        let selected = focus == Some(act);
+        let follow = follows.contains(&act);
+        let chain: Vec<u64> = tree
+            .acts
+            .get(&act)
+            .and_then(|n| n.plan.first())
+            .map(anims)
+            .unwrap_or_default();
+        let plans = tree
+            .acts
+            .get(&act)
+            .map(|node| node.plan.as_slice())
+            .unwrap_or_default();
+        let script_attacks: Vec<u32> = script
+            .acts
+            .iter()
+            .find(|source| source.number == act)
+            .map(|source| {
+                source
+                    .attacks
+                    .iter()
+                    .map(|attack| attack.animation)
+                    .collect()
+            })
+            .unwrap_or_default();
+        let preview = collect_preview_animations(plans, &script_attacks);
+        self.act_tile(
+            title,
+            data,
+            tiles::Tile {
+                id: format!("tree-act-{id}"),
+                label: format!("Act {act}"),
+                probability: Some(percent(chance)),
+                preview,
+                fallback: tiles::fallback(plans),
+                chain,
+                play: None,
+                ambiguous: tree.acts.get(&act).is_some_and(|node| node.plan.len() > 1),
+                selected,
+                follows: follow,
+                select: InspectorAction::FocusAct(if selected { None } else { Some(act) }),
+                name: Some((key.to_owned(), act)),
+                scale,
+            },
+            cx,
+        )
+        .into_any_element()
+    }
+
+    fn tree_condition_node(
+        &self,
+        index: usize,
+        condition: &Condition,
+        scope: &veyveytool_labels::Scope,
+        scale: f32,
+        accent: u32,
+        cx: &Context<Self>,
+    ) -> Div {
+        let (x, y, w, h) = condition.rect;
+        let border = match condition.level {
+            Level::Neutral => BORDER_STRONG,
+            Level::Phase => accent,
+            Level::Position => DECISION,
+            Level::Distance => LINE,
+        };
+        row()
+            .absolute()
+            .left(px(x * scale))
+            .top(px(y * scale))
+            .w(px(w * scale))
+            .h(px(h * scale))
+            .items_center()
+            .gap(px(8. * scale))
+            .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+            .child(
+                div()
+                    .w_full()
+                    .h_full()
+                    .flex()
+                    .items_center()
+                    .flex_shrink_0()
+                    .px(px(8. * scale))
+                    .py(px(5. * scale))
+                    .border(px(scale))
+                    .border_color(rgb(border))
+                    .rounded(px(6. * scale))
+                    .bg(rgb(SURFACE))
+                    .text_size(px(12. * scale))
+                    .line_height(px(17. * scale))
+                    .text_color(rgb(TEXT))
+                    .child(self.named_text(scope, &condition.text))
+                    .id(SharedString::from(format!("tree-condition-{index}")))
+                    .tooltip({
+                        let raw = condition.text.clone();
+                        move |window, cx| {
+                            gpui::component::tooltip::Tooltip::new(raw.clone()).build(window, cx)
+                        }
+                    })
+                    .context_menu(self.symbol_menu(scope.clone(), condition.text.clone(), cx)),
+            )
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn tree_chart(
+        &mut self,
+        title: Title,
+        data: &EnemyData,
+        script: &veyveytool_inspector::Script,
+        tree: &Tree,
+        geometry: &Arc<Geometry>,
+        view_key: String,
+        scale: f32,
+        offset: [f32; 2],
+        scope: &veyveytool_labels::Scope,
+        key: &str,
+        focus: Option<u32>,
+        follows: &[u32],
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let accent = self.ui.appearance.accent();
+        let mut chart = div()
+            .relative()
+            .w(px(geometry.size[0] * scale))
+            .h(px(geometry.size[1] * scale))
+            .child(tree_connectors(geometry.clone(), scale));
+        for (index, condition) in geometry.labels.iter().enumerate() {
+            if !self.inspector.graph_views[&view_key].visible(condition.rect) {
+                continue;
+            }
+            chart =
+                chart.child(self.tree_condition_node(index, condition, scope, scale, accent, cx));
+        }
+        for (i, ((x, y, w, h), act, chance)) in geometry.picks.iter().enumerate() {
+            if !self.inspector.graph_views[&view_key].visible((*x, *y, *w, *h)) {
+                continue;
+            }
+            chart = chart.child(
+                div()
+                    .absolute()
+                    .left(px(x * scale))
+                    .top(px(y * scale))
+                    .w(px(w * scale))
+                    .h(px(h * scale))
+                    .child(self.tree_act_tile(
+                        title,
+                        data,
+                        script,
+                        tree,
+                        key,
+                        focus,
+                        follows,
+                        format!("pick-{i}"),
+                        *act,
+                        *chance,
+                        scale,
+                        cx,
+                    )),
+            );
+        }
+        self.graph_surface(
+            view_key,
+            geometry.size,
+            offset,
+            chart.into_any_element(),
+            cx,
+        )
+    }
+
+    fn tree_assumptions_bar(
+        &self,
+        tree: &Tree,
+        scope: &veyveytool_labels::Scope,
+        cx: &Context<Self>,
+    ) -> Div {
+        let mut assumptions = row()
+            .gap_1()
+            .flex_wrap()
+            .px_2()
+            .child(muted("Assume").text_size(px(11.)));
+        for raw in &tree.assumptions {
+            let on = self
+                .inspector
+                .flags
+                .get(raw)
+                .copied()
+                .unwrap_or(raw.starts_with("IsFinishTimer"));
+            let text = human::query(&veyveytool_inspector::fight::expr::expr(&format!(
+                "ai:{raw}"
+            )))
+            .filter(|t| !t.is_empty())
+            .unwrap_or_else(|| raw.clone());
+            assumptions = assumptions.child(
+                self.chip(
+                    format!("tree-flag-{raw}"),
+                    self.named_text(scope, &text),
+                    InspectorAction::Flag(raw.clone(), !on),
+                    on,
+                    cx,
+                )
+                .xsmall()
+                .tooltip(raw.clone())
+                .context_menu(self.symbol_menu(
+                    scope.clone(),
+                    format!("ai:{raw}"),
+                    cx,
+                )),
+            );
+        }
+        assumptions
+    }
+
+    fn tree_act_header(
+        &mut self,
+        context: FeatureContext,
+        key: &str,
+        act: u32,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Div {
+        let game = context.game;
+        let name = self.act_name(game, key, act).map(str::to_owned);
+        let mut out = column()
+            .gap_1p5()
+            .child(
+                self.chip(
+                    "tree-back",
+                    "← Neutral",
+                    InspectorAction::FocusAct(None),
+                    false,
+                    cx,
+                )
+                .xsmall(),
+            )
+            .child(
+                row()
+                    .gap_2()
+                    .items_center()
+                    .child(
+                        card_title(name.clone().unwrap_or_else(|| format!("Act {act:02}")))
+                            .text_size(px(14.)),
+                    )
+                    .child(
+                        muted(if name.is_some() {
+                            format!("Act {act:02}")
+                        } else {
+                            String::new()
+                        })
+                        .text_size(px(12.))
+                        .truncate()
+                        .flex_1(),
+                    )
+                    .child(
+                        self.button(
+                            format!("tree-name-{act}"),
+                            "Name",
+                            Action::EditAct(key.to_owned(), act),
+                            true,
+                            cx,
+                        )
+                        .xsmall(),
+                    )
+                    .when(game == Game::DarkSouls1, |r| {
+                        r.child(
+                            self.button(
+                                format!("tree-practice-{act}"),
+                                "Repeat in game",
+                                Action::Ds1Practice(
+                                    veyveytool_core::ds1_practice::Action::RepeatAct(Some(act)),
+                                ),
+                                self.ready() && self.snapshot.game == Some(Game::DarkSouls1),
+                                cx,
+                            )
+                            .xsmall()
+                            .tooltip("The boss you target in the game does this act over and over"),
+                        )
+                    }),
+            );
+        if let Some(editor) = self.act_editor(context, key, act, window, cx) {
+            out = out.child(editor);
+        }
+        out
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn tree_act_outcomes(
+        &self,
+        game: Game,
+        data: &EnemyData,
+        scope: &veyveytool_labels::Scope,
+        act: u32,
+        plans: &[Outcome],
+        cx: &Context<Self>,
+    ) -> Div {
+        let mut out = column()
+            .gap_1p5()
+            .child(card_title("Attacks").text_size(px(13.)).mt_1());
+        for (i, outcome) in plans.iter().take(6).enumerate() {
+            let chain = anims(outcome);
+            let mut steps = column().gap_0p5();
+            let shown = visible(outcome);
+            if shown.is_empty() {
+                steps = steps.child(muted("Nothing (stays put)").text_size(px(11.5)));
+            }
+            for (j, step) in shown.into_iter().enumerate() {
+                let text = match step {
+                    Step::Attack { anim, .. } => self.attack_label(game, data, u64::from(*anim)),
+                    other => self.named_text(scope, &other.describe()),
+                };
+                steps = steps.child(match step.animation() {
+                    Some(anim) => row()
+                        .id(SharedString::from(format!("tree-step-{act}-{i}-{j}")))
+                        .gap_1()
+                        .px_1()
+                        .rounded_sm()
+                        .cursor_pointer()
+                        .hover(|s| s.bg(rgb(HOVER)))
+                        .on_click(cx.listener(move |this, _, window, cx| {
+                            this.inspector_action(
+                                InspectorAction::Animation(u64::from(anim)),
+                                window,
+                                cx,
+                            )
+                        }))
+                        .child(
+                            div()
+                                .text_size(px(11.5))
+                                .text_color(rgb(ATTACK))
+                                .child(format!("▶ {text}")),
+                        )
+                        .child(muted(format!("a{anim}")).text_size(px(10.)))
+                        .into_any_element(),
+                    None => div()
+                        .px_1()
+                        .text_size(px(11.5))
+                        .text_color(rgb(TEXT))
+                        .child(text)
+                        .into_any_element(),
+                });
+            }
+            let mut card = column()
+                .gap_1()
+                .p_1p5()
+                .rounded_md()
+                .border_1()
+                .border_color(rgb(DIVIDER))
+                .child(
+                    row()
+                        .gap_2()
+                        .items_center()
+                        .child(
+                            muted(if plans.len() > 1 {
+                                format!("{} of the time", percent(outcome.chance))
+                            } else {
+                                "Always".into()
+                            })
+                            .text_size(px(11.))
+                            .flex_1(),
+                        )
+                        .when(!chain.is_empty(), |r| {
+                            r.child(
+                                self.chip(
+                                    format!("tree-chain-{act}-{i}"),
+                                    "▶ Play",
+                                    InspectorAction::PlaySequence(chain.clone()),
+                                    false,
+                                    cx,
+                                )
+                                .xsmall(),
+                            )
+                        })
+                        .children({
+                            #[cfg(feature = "viewer3d")]
+                            {
+                                Some(self.copy_gif_button(
+                                    format!("tree-gif-{act}-{i}"),
+                                    chain.clone(),
+                                    cx,
+                                ))
+                            }
+                            #[cfg(not(feature = "viewer3d"))]
+                            {
+                                None::<Button>
+                            }
+                        }),
+                )
+                .child(steps);
+            if i == 0 && plans.len() > 6 {
+                card = card.child(
+                    muted(format!("{} more ways in At this position", plans.len() - 6))
+                        .text_size(px(10.5)),
+                );
+            }
+            out = out.child(card);
+        }
+        if plans.is_empty() {
+            out = out.child(muted("Its act function was not found.").text_size(px(11.)));
+        }
+        out
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn tree_act_detail(
+        &mut self,
+        context: FeatureContext,
+        title: Title,
+        data: &EnemyData,
+        script: &veyveytool_inspector::Script,
+        tree: &Tree,
+        scope: &veyveytool_labels::Scope,
+        key: &str,
+        act: u32,
+        follows: &[u32],
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Div {
+        let mut detail = column()
+            .w_full()
+            .gap_1p5()
+            .p_2()
+            .border_l_1()
+            .border_color(rgb(DIVIDER));
+        let Some(node) = tree.acts.get(&act) else {
+            return detail;
+        };
+        detail = detail.child(self.tree_act_header(context, key, act, window, cx));
+        if !node.observes.is_empty() {
+            detail = detail.child(card_title("Combo follow-ups").text_size(px(13.)).mt_1());
+            for effect in &node.observes {
+                let mut path = Vec::new();
+                detail = detail.child(self.combo_view(
+                    tree,
+                    (title, data),
+                    *effect,
+                    None,
+                    &mut path,
+                    format!("combo-{act}"),
+                    cx,
+                ));
+            }
+        }
+        detail = detail.child(card_title("Then").text_size(px(13.)).mt_1());
+        if node.next.is_empty() {
+            detail = detail.child(muted("Returns to neutral").text_size(px(11.5)));
+        } else {
+            let sets = node
+                .sets
+                .iter()
+                .map(|(k, v)| self.named_text(scope, &format!("#{k} = {v}")))
+                .collect::<Vec<_>>()
+                .join(", ");
+            detail = detail.child(muted(format!("AI memory: {sets}")).text_size(px(11.5)));
+            let mut next = row().gap_2().flex_wrap();
+            for (a, c) in node.next.iter().take(8) {
+                next = next.child(self.tree_act_tile(
+                    title,
+                    data,
+                    script,
+                    tree,
+                    key,
+                    Some(act),
+                    follows,
+                    format!("next-{act}-{a}"),
+                    *a,
+                    *c,
+                    1.,
+                    cx,
+                ));
+            }
+            detail = detail.child(next);
+        }
+        detail =
+            detail.child(self.tree_act_outcomes(context.game, data, scope, act, &node.plan, cx));
+        let cooldown = active_cooldowns(&node.cooldown);
+        if !cooldown.is_empty() {
+            detail = detail
+                .child(muted(format!("Cooldown: {}", cooldown.join("; "))).text_size(px(11.)));
+        }
+        if !tree.after.is_empty() {
+            let text = tree
+                .after
+                .iter()
+                .take(4)
+                .map(|o| {
+                    let steps = visible(o)
+                        .iter()
+                        .map(|s| self.named_text(scope, &s.describe()))
+                        .collect::<Vec<_>>()
+                        .join(" → ");
+                    format!(
+                        "{} {}",
+                        percent(o.chance),
+                        if steps.is_empty() {
+                            "nothing".into()
+                        } else {
+                            steps
+                        }
+                    )
+                })
+                .collect::<Vec<_>>()
+                .join(" · ");
+            detail = detail.child(muted(format!("After any act: {text}")).text_size(px(11.)));
+        }
+        detail
+    }
+
     #[allow(clippy::too_many_arguments)]
     pub(super) fn tree_view(
         &mut self,
@@ -350,21 +935,14 @@ impl Desktop {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        let mut script_index = script_index;
         #[cfg(feature = "viewer3d")]
         self.ensure_thumbnails(cx);
-        if !self.fight_for(title, data, script_index).has_activate() {
-            if let Some(i) =
-                (0..data.scripts.len()).find(|i| self.fight_for(title, data, *i).has_activate())
-            {
-                script_index = i;
-            } else {
-                return column()
-                    .p_4()
-                    .child(card_title("No act table in this script"))
-                    .into_any_element();
-            }
-        }
+        let Some(script_index) = self.resolve_tree_script(title, data, script_index) else {
+            return column()
+                .p_4()
+                .child(card_title("No act table in this script"))
+                .into_any_element();
+        };
         let Some(tree) = self.tree_for(title, data, script_index, cx) else {
             return column()
                 .p_4()
@@ -389,11 +967,9 @@ impl Desktop {
             window.window_handle().window_id()
         );
         let (scale, offset) = self.graph_camera(&view_key, geometry.size, cx);
-        let game = context.game;
         let script = &data.scripts[script_index];
         let scope = labels::scope(title, data, script_index, script.activate());
-        let key = self.act_key(game, data, script.battle_id);
-        let accent = self.ui.appearance.accent();
+        let key = self.act_key(context.game, data, script.battle_id);
         let focus = self
             .inspector
             .tree_focus
@@ -402,426 +978,15 @@ impl Desktop {
             .and_then(|a| tree.acts.get(&a))
             .map(|n| n.next.iter().map(|(a, _)| *a).collect())
             .unwrap_or_default();
-        let name_of = |this: &Self, act: u32| this.act_name(game, &key, act).map(str::to_owned);
-        // An act: name, evaluated chance and playback.
-        let pill =
-            |this: &Self, id: String, act: u32, chance: f64, scale: f32, cx: &Context<Self>| {
-                let selected = focus == Some(act);
-                let follow = follows.contains(&act);
-                let chain: Vec<u64> = tree
-                    .acts
-                    .get(&act)
-                    .and_then(|n| n.plan.first())
-                    .map(anims)
-                    .unwrap_or_default();
-                let plans = tree
-                    .acts
-                    .get(&act)
-                    .map(|node| node.plan.as_slice())
-                    .unwrap_or_default();
-                let mut preview: Vec<u64> = plans
-                    .iter()
-                    .flat_map(|outcome| &outcome.steps)
-                    .filter_map(Step::animation)
-                    .map(u64::from)
-                    .collect();
-                if let Some(source) = script.acts.iter().find(|source| source.number == act) {
-                    preview.extend(
-                        source
-                            .attacks
-                            .iter()
-                            .map(|attack| u64::from(attack.animation)),
-                    );
-                }
-                let mut seen = std::collections::BTreeSet::new();
-                preview.retain(|animation| seen.insert(*animation));
-                this.act_tile(
-                    title,
-                    data,
-                    tiles::Tile {
-                        id: format!("tree-act-{id}"),
-                        label: format!("Act {act}"),
-                        probability: Some(percent(chance)),
-                        preview,
-                        fallback: tiles::fallback(plans),
-                        chain,
-                        play: None,
-                        ambiguous: tree.acts.get(&act).is_some_and(|node| node.plan.len() > 1),
-                        selected,
-                        follows: follow,
-                        select: InspectorAction::FocusAct(if selected { None } else { Some(act) }),
-                        name: Some((key.clone(), act)),
-                        scale,
-                    },
-                    cx,
-                )
-            };
-
-        let paint_geometry = geometry.clone();
-        let connectors = canvas(
-            move |bounds, _, _| bounds,
-            move |bounds, _, window, _| {
-                for (from, to) in &paint_geometry.lines {
-                    let at = |p: [f32; 2]| {
-                        point(
-                            bounds.origin.x + px(p[0] * scale),
-                            bounds.origin.y + px(p[1] * scale),
-                        )
-                    };
-                    let mut line = PathBuilder::stroke(px(scale));
-                    line.move_to(at(*from));
-                    let middle = (from[0] + to[0]) / 2.;
-                    line.line_to(at([middle, from[1]]));
-                    line.line_to(at([middle, to[1]]));
-                    line.line_to(at(*to));
-                    if let Ok(path) = line.build() {
-                        window.paint_path(path, rgb(LINE));
-                    }
-                }
-            },
-        )
-        .absolute()
-        .inset_0();
-        let mut chart = div()
-            .relative()
-            .w(px(geometry.size[0] * scale))
-            .h(px(geometry.size[1] * scale))
-            .child(connectors);
-        for (index, condition) in geometry.labels.iter().enumerate() {
-            let (x, y, w, h) = condition.rect;
-            if !self.inspector.graph_views[&view_key].visible(condition.rect) {
-                continue;
-            }
-            let border = match condition.level {
-                Level::Neutral => BORDER_STRONG,
-                Level::Phase => accent,
-                Level::Position => DECISION,
-                Level::Distance => LINE,
-            };
-            chart = chart.child(
-                row()
-                    .absolute()
-                    .left(px(x * scale))
-                    .top(px(y * scale))
-                    .w(px(w * scale))
-                    .h(px(h * scale))
-                    .items_center()
-                    .gap(px(8. * scale))
-                    .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
-                    .child(
-                        div()
-                            .w_full()
-                            .h_full()
-                            .flex()
-                            .items_center()
-                            .flex_shrink_0()
-                            .px(px(8. * scale))
-                            .py(px(5. * scale))
-                            .when(true, |d| {
-                                d.border(px(scale))
-                                    .border_color(rgb(border))
-                                    .rounded(px(6. * scale))
-                                    .bg(rgb(SURFACE))
-                            })
-                            .text_size(px(12. * scale))
-                            .line_height(px(17. * scale))
-                            .text_color(rgb(TEXT))
-                            .child(self.named_text(&scope, &condition.text))
-                            .id(SharedString::from(format!("tree-condition-{index}")))
-                            .tooltip({
-                                let raw = condition.text.clone();
-                                move |window, cx| {
-                                    gpui::component::tooltip::Tooltip::new(raw.clone())
-                                        .build(window, cx)
-                                }
-                            })
-                            .context_menu(self.symbol_menu(
-                                scope.clone(),
-                                condition.text.clone(),
-                                cx,
-                            )),
-                    ),
-            );
-        }
-        for (i, ((x, y, w, h), act, chance)) in geometry.picks.iter().enumerate() {
-            if !self.inspector.graph_views[&view_key].visible((*x, *y, *w, *h)) {
-                continue;
-            }
-            chart = chart.child(
-                div()
-                    .absolute()
-                    .left(px(x * scale))
-                    .top(px(y * scale))
-                    .w(px(w * scale))
-                    .h(px(h * scale))
-                    .child(pill(self, format!("pick-{i}"), *act, *chance, scale, cx)),
-            );
-        }
-        let chart = self.graph_surface(
-            view_key,
-            geometry.size,
-            offset,
-            chart.into_any_element(),
-            cx,
+        let chart = self.tree_chart(
+            title, data, script, &tree, &geometry, view_key, scale, offset, &scope, &key, focus,
+            &follows, cx,
         );
-
-        // The selected act: what it does, its cooldown and what follows.
-        let mut detail = column()
-            .w_full()
-            .gap_1p5()
-            .p_2()
-            .border_l_1()
-            .border_color(rgb(DIVIDER));
-        match focus.and_then(|a| tree.acts.get(&a).map(|n| (a, n))) {
-            None => {}
-            Some((act, node)) => {
-                let name = name_of(self, act);
-                detail = detail.child(
-                    self.chip(
-                        "tree-back",
-                        "← Neutral",
-                        InspectorAction::FocusAct(None),
-                        false,
-                        cx,
-                    )
-                    .xsmall(),
-                );
-                detail = detail.child(
-                    row()
-                        .gap_2()
-                        .items_center()
-                        .child(
-                            card_title(name.clone().unwrap_or_else(|| format!("Act {act:02}")))
-                                .text_size(px(14.)),
-                        )
-                        .child(
-                            muted(if name.is_some() {
-                                format!("Act {act:02}")
-                            } else {
-                                String::new()
-                            })
-                            .text_size(px(12.))
-                            .truncate()
-                            .flex_1(),
-                        )
-                        .child(
-                            self.button(
-                                format!("tree-name-{act}"),
-                                "Name",
-                                Action::EditAct(key.clone(), act),
-                                true,
-                                cx,
-                            )
-                            .xsmall(),
-                        )
-                        .when(game == Game::DarkSouls1, |r| {
-                            r.child(
-                                self.button(
-                                    format!("tree-practice-{act}"),
-                                    "Repeat in game",
-                                    Action::Ds1Practice(
-                                        veyveytool_core::ds1_practice::Action::RepeatAct(Some(act)),
-                                    ),
-                                    self.ready() && self.snapshot.game == Some(Game::DarkSouls1),
-                                    cx,
-                                )
-                                .xsmall()
-                                .tooltip(
-                                    "The boss you target in the game does this act over and over",
-                                ),
-                            )
-                        }),
-                );
-                if let Some(editor) = self.act_editor(context, &key, act, window, cx) {
-                    detail = detail.child(editor);
-                }
-                if !node.observes.is_empty() {
-                    detail = detail.child(card_title("Combo follow-ups").text_size(px(13.)).mt_1());
-                    for effect in &node.observes {
-                        let mut path = Vec::new();
-                        detail = detail.child(self.combo_view(
-                            &tree,
-                            (title, data),
-                            *effect,
-                            None,
-                            &mut path,
-                            format!("combo-{act}"),
-                            cx,
-                        ));
-                    }
-                }
-                detail = detail.child(card_title("Then").text_size(px(13.)).mt_1());
-                if node.next.is_empty() {
-                    detail = detail.child(muted("Returns to neutral").text_size(px(11.5)));
-                } else {
-                    let sets = node
-                        .sets
-                        .iter()
-                        .map(|(k, v)| self.named_text(&scope, &format!("#{k} = {v}")))
-                        .collect::<Vec<_>>()
-                        .join(", ");
-                    detail = detail.child(muted(format!("AI memory: {sets}")).text_size(px(11.5)));
-                    let mut next = row().gap_2().flex_wrap();
-                    for (a, c) in node.next.iter().take(8) {
-                        next = next.child(pill(self, format!("next-{act}-{a}"), *a, *c, 1., cx));
-                    }
-                    detail = detail.child(next);
-                }
-                detail = detail.child(card_title("Attacks").text_size(px(13.)).mt_1());
-                for (i, outcome) in node.plan.iter().take(6).enumerate() {
-                    let chain = anims(outcome);
-                    let mut steps = column().gap_0p5();
-                    let shown = visible(outcome);
-                    if shown.is_empty() {
-                        steps = steps.child(muted("Nothing (stays put)").text_size(px(11.5)));
-                    }
-                    for (j, step) in shown.into_iter().enumerate() {
-                        let text = match step {
-                            Step::Attack { anim, .. } => {
-                                self.attack_label(game, data, u64::from(*anim))
-                            }
-                            other => self.named_text(&scope, &other.describe()),
-                        };
-                        steps = steps.child(match step.animation() {
-                            Some(anim) => row()
-                                .id(SharedString::from(format!("tree-step-{act}-{i}-{j}")))
-                                .gap_1()
-                                .px_1()
-                                .rounded_sm()
-                                .cursor_pointer()
-                                .hover(|s| s.bg(rgb(HOVER)))
-                                .on_click(cx.listener(move |this, _, window, cx| {
-                                    this.inspector_action(
-                                        InspectorAction::Animation(u64::from(anim)),
-                                        window,
-                                        cx,
-                                    )
-                                }))
-                                .child(
-                                    div()
-                                        .text_size(px(11.5))
-                                        .text_color(rgb(ATTACK))
-                                        .child(format!("▶ {text}")),
-                                )
-                                .child(muted(format!("a{anim}")).text_size(px(10.)))
-                                .into_any_element(),
-                            None => div()
-                                .px_1()
-                                .text_size(px(11.5))
-                                .text_color(rgb(TEXT))
-                                .child(text)
-                                .into_any_element(),
-                        });
-                    }
-                    let mut card = column()
-                        .gap_1()
-                        .p_1p5()
-                        .rounded_md()
-                        .border_1()
-                        .border_color(rgb(DIVIDER))
-                        .child(
-                            row()
-                                .gap_2()
-                                .items_center()
-                                .child(
-                                    muted(if node.plan.len() > 1 {
-                                        format!("{} of the time", percent(outcome.chance))
-                                    } else {
-                                        "Always".into()
-                                    })
-                                    .text_size(px(11.))
-                                    .flex_1(),
-                                )
-                                .when(!chain.is_empty(), |r| {
-                                    r.child(
-                                        self.chip(
-                                            format!("tree-chain-{act}-{i}"),
-                                            "▶ Play",
-                                            InspectorAction::PlaySequence(chain.clone()),
-                                            false,
-                                            cx,
-                                        )
-                                        .xsmall(),
-                                    )
-                                })
-                                .children({
-                                    #[cfg(feature = "viewer3d")]
-                                    {
-                                        Some(self.copy_gif_button(
-                                            format!("tree-gif-{act}-{i}"),
-                                            chain.clone(),
-                                            cx,
-                                        ))
-                                    }
-                                    #[cfg(not(feature = "viewer3d"))]
-                                    {
-                                        None::<Button>
-                                    }
-                                }),
-                        )
-                        .child(steps);
-                    if i == 0 && node.plan.len() > 6 {
-                        card = card.child(
-                            muted(format!(
-                                "{} more ways in At this position",
-                                node.plan.len() - 6
-                            ))
-                            .text_size(px(10.5)),
-                        );
-                    }
-                    detail = detail.child(card);
-                }
-                if node.plan.is_empty() {
-                    detail =
-                        detail.child(muted("Its act function was not found.").text_size(px(11.)));
-                }
-                let cooldown: Vec<&String> = node
-                    .cooldown
-                    .iter()
-                    .filter(|c| !c.contains("within 0s"))
-                    .collect();
-                if !cooldown.is_empty() {
-                    detail = detail.child(
-                        muted(format!(
-                            "Cooldown: {}",
-                            cooldown
-                                .iter()
-                                .map(|c| c.as_str())
-                                .collect::<Vec<_>>()
-                                .join("; ")
-                        ))
-                        .text_size(px(11.)),
-                    );
-                }
-                if !tree.after.is_empty() {
-                    let text = tree
-                        .after
-                        .iter()
-                        .take(4)
-                        .map(|o| {
-                            let steps = visible(o)
-                                .iter()
-                                .map(|s| self.named_text(&scope, &s.describe()))
-                                .collect::<Vec<_>>()
-                                .join(" → ");
-                            format!(
-                                "{} {}",
-                                percent(o.chance),
-                                if steps.is_empty() {
-                                    "nothing".into()
-                                } else {
-                                    steps
-                                }
-                            )
-                        })
-                        .collect::<Vec<_>>()
-                        .join(" · ");
-                    detail =
-                        detail.child(muted(format!("After any act: {text}")).text_size(px(11.)));
-                }
-            }
-        }
-
+        let detail = focus.map(|act| {
+            self.tree_act_detail(
+                context, title, data, script, &tree, &scope, &key, act, &follows, window, cx,
+            )
+        });
         let detail_scroll = self
             .ui
             .scrolls
@@ -839,59 +1004,72 @@ impl Desktop {
                         c.child(muted("Incomplete branches").text_size(px(11.)).px_2())
                     })
                     .when(!tree.assumptions.is_empty(), |c| {
-                        let mut assumptions = row()
-                            .gap_1()
-                            .flex_wrap()
-                            .px_2()
-                            .child(muted("Assume").text_size(px(11.)));
-                        for raw in &tree.assumptions {
-                            let on = self
-                                .inspector
-                                .flags
-                                .get(raw)
-                                .copied()
-                                .unwrap_or(raw.starts_with("IsFinishTimer"));
-                            let text = human::query(&veyveytool_inspector::fight::expr::expr(
-                                &format!("ai:{raw}"),
-                            ))
-                            .filter(|t| !t.is_empty())
-                            .unwrap_or_else(|| raw.clone());
-                            assumptions =
-                                assumptions.child(
-                                    self.chip(
-                                        format!("tree-flag-{raw}"),
-                                        self.named_text(&scope, &text),
-                                        InspectorAction::Flag(raw.clone(), !on),
-                                        on,
-                                        cx,
-                                    )
-                                    .xsmall()
-                                    .tooltip(raw.clone())
-                                    .context_menu(
-                                        self.symbol_menu(scope.clone(), format!("ai:{raw}"), cx),
-                                    ),
-                                );
-                        }
-                        c.child(assumptions)
+                        c.child(self.tree_assumptions_bar(&tree, &scope, cx))
                     })
                     .child(div().flex_1().min_h_0().child(chart)),
             )
-            .when(focus.is_some(), |r| {
-                r.child(
-                    div()
-                        .id(SharedString::from(format!(
-                            "inspector-tree-detail-{title:?}"
-                        )))
-                        .flex_shrink_0()
-                        .w(px(340.))
-                        .h_full()
-                        .min_h_0()
-                        .overflow_y_scroll()
-                        .track_scroll(&detail_scroll)
-                        .vertical_scrollbar(&detail_scroll)
-                        .child(detail),
-                )
-            })
+            .children(detail.map(|detail| {
+                div()
+                    .id(SharedString::from(format!(
+                        "inspector-tree-detail-{title:?}"
+                    )))
+                    .flex_shrink_0()
+                    .w(px(340.))
+                    .h_full()
+                    .min_h_0()
+                    .overflow_y_scroll()
+                    .track_scroll(&detail_scroll)
+                    .vertical_scrollbar(&detail_scroll)
+                    .child(detail)
+            }))
             .into_any_element()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{Outcome, Step, active_cooldowns, collect_preview_animations, percent};
+
+    #[test]
+    fn percent_formats_tiny_and_rounded_probabilities() {
+        assert_eq!(percent(0.0), "0%");
+        assert_eq!(percent(0.004), "<1%");
+        assert_eq!(percent(0.336), "34%");
+        assert_eq!(percent(1.0), "100%");
+    }
+
+    #[test]
+    fn collect_preview_animations_deduplicates_preserving_order() {
+        let plans = vec![Outcome {
+            chance: 1.0,
+            steps: vec![
+                Step::Attack {
+                    anim: 3001,
+                    goal: "Attack".into(),
+                },
+                Step::Attack {
+                    anim: 3002,
+                    goal: "Combo".into(),
+                },
+                Step::Attack {
+                    anim: 3001,
+                    goal: "Attack".into(),
+                },
+            ],
+        }];
+        assert_eq!(
+            collect_preview_animations(&plans, &[3002, 3005, 3001]),
+            vec![3001, 3002, 3005]
+        );
+    }
+
+    #[test]
+    fn active_cooldowns_drops_zero_second_entries() {
+        let raw = vec![
+            "not within 0s".to_owned(),
+            "not within 8s".to_owned(),
+            "twice within 0s".to_owned(),
+        ];
+        assert_eq!(active_cooldowns(&raw), vec!["not within 8s"]);
     }
 }

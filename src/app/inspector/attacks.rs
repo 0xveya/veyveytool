@@ -292,46 +292,17 @@ impl Desktop {
             .into_any_element()
     }
 
-    pub(super) fn timeline_view(
+    #[allow(clippy::too_many_arguments)]
+    fn timeline_animation_list(
         &mut self,
         title: Title,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) -> AnyElement {
-        if let Some(placeholder) = self.placeholder(title) {
-            return placeholder;
-        }
-        let Some(data) = self.current(title) else {
-            return div().into_any_element();
-        };
-        let Some(tae) = data.tae.as_ref() else {
-            return column()
-                .p_4()
-                .children(data.notes.iter().map(|n| muted(n.clone())))
-                .into_any_element();
-        };
-        let attacks = data.attacks();
+        data: &EnemyData,
+        tae: &veyveytool_inspector::Tae,
+        attacks: &BTreeMap<u32, Vec<(u32, u32)>>,
+        narrow: bool,
+        cx: &Context<Self>,
+    ) -> Div {
         let flavor = tae.flavor;
-        let bounds = self
-            .ui
-            .bounds
-            .entry(format!("inspector-timeline-{title:?}"))
-            .or_default()
-            .clone();
-        let narrow = f32::from(bounds.get().size.width) < 580.;
-        let this = cx.entity().downgrade();
-        let layout = row()
-            .size_full()
-            .when(narrow, |d| d.flex_col())
-            .on_prepaint(move |current, _, cx| {
-                bounds.set(current);
-                if (f32::from(current.size.width) < 580.) != narrow {
-                    cx.defer(move |cx| {
-                        let _ = this.update(cx, |_, cx| cx.notify());
-                    });
-                }
-            });
-        // Animation list.
         let mut list = column();
         for anim in &tae.animations {
             let used = attacks.get(&(anim.id as u32));
@@ -377,7 +348,7 @@ impl Desktop {
                                     .min_w_0()
                                     .child(
                                         label(if used.is_some() {
-                                            self.attack_label(self.context().game, &data, id)
+                                            self.attack_label(self.context().game, data, id)
                                         } else {
                                             anim.name(flavor)
                                         })
@@ -417,7 +388,7 @@ impl Desktop {
             .entry(format!("inspector-anims-{title:?}"))
             .or_default()
             .clone();
-        let list = column()
+        column()
             .when(narrow, |d| d.w_full().h(px(100.)).border_b_1())
             .when(!narrow, |d| d.w(px(190.)).h_full().border_r_1())
             .flex_shrink_0()
@@ -457,118 +428,23 @@ impl Desktop {
                     .track_scroll(&list_scroll)
                     .vertical_scrollbar(&list_scroll)
                     .child(list),
-            );
-        let anim = self
-            .inspector
-            .animation
-            .and_then(|id| tae.animations.iter().find(|a| a.id == id));
-        let Some(anim) = anim else {
-            return layout
-                .child(list)
-                .child(column().p_4().child(muted("Pick an animation")))
-                .into_any_element();
-        };
-        let length = anim.active_length(flavor).max(0.1);
-        // Without event times (Dark Souls II) the 3D view's clip length
-        // drives playback.
-        if length > 0.2 {
-            self.tick_playback(length, window);
-        }
-        let playhead = self.inspector.playhead;
+            )
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn timeline_header(
+        &self,
+        anim: &veyveytool_inspector::Animation,
+        flavor: Flavor,
+        chr: u32,
+        playhead: f32,
+        total_frames: u32,
+        cx: &Context<Self>,
+    ) -> Div {
         let frame = (playhead * 30.).round() as u32;
-        // Category lanes.
-        let mut lanes: BTreeMap<Category, Vec<(f32, f32, String, bool)>> = BTreeMap::new();
-        for event in &anim.events {
-            let (label_text, category) = veyveytool_inspector::describe(event, flavor);
-            if matches!(category, Category::Sound | Category::Effect) {
-                continue;
-            }
-            let end = if event.end > 1000. {
-                length
-            } else {
-                event.end.min(length)
-            };
-            let active = event.start <= playhead && playhead <= end;
-            lanes
-                .entry(category)
-                .or_default()
-                .push((event.start, end, label_text, active));
-        }
-        let mut timeline = column().min_w(px(360.)).gap_1().p_2();
-        // At most six intervals remain readable at the lane's minimum width.
-        let total_frames = (length * 30.).ceil() as u32;
-        let tick_frames = total_frames.div_ceil(6).div_ceil(10).max(1) * 10;
-        let mut ruler = div().relative().h(px(16.)).w_full();
-        for f in (0..=total_frames).step_by(tick_frames as usize) {
-            ruler = ruler.child(
-                div()
-                    .absolute()
-                    .left(relative(f as f32 / 30. / length))
-                    .text_size(px(9.))
-                    .text_color(rgb(MUTED))
-                    .child(format!("{f}")),
-            );
-        }
-        timeline = timeline.child(
-            row()
-                .child(div().w(px(110.)).flex_shrink_0())
-                .child(div().flex_1().min_w(px(220.)).child(ruler)),
-        );
-        for (category, events) in &lanes {
-            let color = category_color(*category);
-            let mut lane = div()
-                .relative()
-                .h(px(22.))
-                .w_full()
-                .bg(rgb(0x121216))
-                .rounded_sm();
-            for (start, end, text, active) in events {
-                let width = ((end - start) / length).max(0.006);
-                lane = lane.child(
-                    div()
-                        .absolute()
-                        .top(px(2.))
-                        .h(px(18.))
-                        .left(relative(start / length))
-                        .w(relative(width))
-                        .bg(rgba((color << 8) | if *active { 0xff } else { 0x90 }))
-                        .rounded_sm()
-                        .overflow_hidden()
-                        .px_1()
-                        .text_size(px(9.5))
-                        .whitespace_nowrap()
-                        .text_color(rgb(0x0b0b0e))
-                        .child(text.clone()),
-                );
-            }
-            lane = lane.child(
-                div()
-                    .absolute()
-                    .top_0()
-                    .h_full()
-                    .w(px(2.))
-                    .left(relative(playhead / length))
-                    .bg(rgb(TEXT)),
-            );
-            timeline = timeline.child(
-                row()
-                    .gap_2()
-                    .child(
-                        label(category.label())
-                            .w(px(110.))
-                            .flex_shrink_0()
-                            .whitespace_nowrap()
-                            .text_size(px(11.))
-                            .text_color(rgb(color)),
-                    )
-                    .child(div().flex_1().min_w(px(220.)).child(lane)),
-            );
-        }
-        let used = attacks.get(&(anim.id as u32)).cloned().unwrap_or_default();
-        let chr = data.enemy.chr;
         let animation = anim.id as u32;
         let playing = self.inspector.playing.is_some();
-        let header = row()
+        row()
             .flex_shrink_0()
             .flex_wrap()
             .items_center()
@@ -648,53 +524,75 @@ impl Desktop {
                         .flex_shrink_0()
                         .tooltip("Note this attack"),
                     ),
-            );
-        // Event table: hit windows and i-frames in frames.
-        let mut table = column().px_2().pb_2();
-        for event in &anim.events {
-            let (text, category) = veyveytool_inspector::describe(event, flavor);
-            if matches!(
-                category,
-                Category::Sound | Category::Effect | Category::Other
-            ) {
-                continue;
-            }
-            let end = if event.end > 1000. {
-                "∞".to_owned()
-            } else {
-                format!("{}", (event.end * 30.).round())
-            };
-            table = table.child(
-                row()
-                    .gap_2()
-                    .child(
-                        muted(format!("f{}–{end}", (event.start * 30.).round()))
-                            .w(px(72.))
-                            .flex_shrink_0()
-                            .whitespace_nowrap()
-                            .text_size(px(11.)),
-                    )
-                    .child(
-                        div()
-                            .w(px(8.))
-                            .h(px(8.))
-                            .rounded_full()
-                            .bg(rgb(category_color(category))),
-                    )
-                    .child(label(text).text_size(px(11.))),
-            );
-        }
-        let used_text = if used.is_empty() {
-            "Not queued directly by the AI scripts".to_owned()
-        } else {
-            format!(
-                "Used by {}",
-                used.iter()
-                    .map(|(b, a)| format!("battle {b} act {a}"))
-                    .collect::<Vec<_>>()
-                    .join(", ")
             )
+    }
+
+    pub(super) fn timeline_view(
+        &mut self,
+        title: Title,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        if let Some(placeholder) = self.placeholder(title) {
+            return placeholder;
+        }
+        let Some(data) = self.current(title) else {
+            return div().into_any_element();
         };
+        let Some(tae) = data.tae.as_ref() else {
+            return column()
+                .p_4()
+                .children(data.notes.iter().map(|n| muted(n.clone())))
+                .into_any_element();
+        };
+        let attacks = data.attacks();
+        let flavor = tae.flavor;
+        let bounds = self
+            .ui
+            .bounds
+            .entry(format!("inspector-timeline-{title:?}"))
+            .or_default()
+            .clone();
+        let narrow = f32::from(bounds.get().size.width) < 580.;
+        let this = cx.entity().downgrade();
+        let layout = row()
+            .size_full()
+            .when(narrow, |d| d.flex_col())
+            .on_prepaint(move |current, _, cx| {
+                bounds.set(current);
+                if (f32::from(current.size.width) < 580.) != narrow {
+                    cx.defer(move |cx| {
+                        let _ = this.update(cx, |_, cx| cx.notify());
+                    });
+                }
+            });
+        let list = self.timeline_animation_list(title, &data, tae, &attacks, narrow, cx);
+        let Some(anim) = self
+            .inspector
+            .animation
+            .and_then(|id| tae.animations.iter().find(|a| a.id == id))
+        else {
+            return layout
+                .child(list)
+                .child(column().p_4().child(muted("Pick an animation")))
+                .into_any_element();
+        };
+        let length = anim.active_length(flavor).max(0.1);
+        // Without event times (Dark Souls II) the 3D view's clip length
+        // drives playback.
+        if length > 0.2 {
+            self.tick_playback(length, window);
+        }
+        let playhead = self.inspector.playhead;
+        let total_frames = (length * 30.).ceil() as u32;
+        let timeline = timeline_lanes(anim, flavor, length, playhead, total_frames);
+        let header = self.timeline_header(anim, flavor, data.enemy.chr, playhead, total_frames, cx);
+        let used = attacks
+            .get(&(anim.id as u32))
+            .map(Vec::as_slice)
+            .unwrap_or(&[]);
+        let used_text = format_used_by(used);
+        let table = timeline_event_table(anim, flavor);
         let scroll = self
             .ui
             .scrolls
@@ -747,5 +645,180 @@ impl Desktop {
                     ),
             )
             .into_any_element()
+    }
+}
+
+/// At most six intervals remain readable at the lane's minimum width.
+fn timeline_tick_frames(total_frames: u32) -> u32 {
+    total_frames.div_ceil(6).div_ceil(10).max(1) * 10
+}
+
+fn format_used_by(used: &[(u32, u32)]) -> String {
+    if used.is_empty() {
+        "Not queued directly by the AI scripts".to_owned()
+    } else {
+        format!(
+            "Used by {}",
+            used.iter()
+                .map(|(b, a)| format!("battle {b} act {a}"))
+                .collect::<Vec<_>>()
+                .join(", ")
+        )
+    }
+}
+
+fn timeline_lanes(
+    anim: &veyveytool_inspector::Animation,
+    flavor: Flavor,
+    length: f32,
+    playhead: f32,
+    total_frames: u32,
+) -> Div {
+    let mut lanes: BTreeMap<Category, Vec<(f32, f32, String, bool)>> = BTreeMap::new();
+    for event in &anim.events {
+        let (label_text, category) = veyveytool_inspector::describe(event, flavor);
+        if matches!(category, Category::Sound | Category::Effect) {
+            continue;
+        }
+        let end = if event.end > 1000. {
+            length
+        } else {
+            event.end.min(length)
+        };
+        let active = event.start <= playhead && playhead <= end;
+        lanes
+            .entry(category)
+            .or_default()
+            .push((event.start, end, label_text, active));
+    }
+    let mut timeline = column().min_w(px(360.)).gap_1().p_2();
+    let tick_frames = timeline_tick_frames(total_frames);
+    let mut ruler = div().relative().h(px(16.)).w_full();
+    for f in (0..=total_frames).step_by(tick_frames as usize) {
+        ruler = ruler.child(
+            div()
+                .absolute()
+                .left(relative(f as f32 / 30. / length))
+                .text_size(px(9.))
+                .text_color(rgb(MUTED))
+                .child(format!("{f}")),
+        );
+    }
+    timeline = timeline.child(
+        row()
+            .child(div().w(px(110.)).flex_shrink_0())
+            .child(div().flex_1().min_w(px(220.)).child(ruler)),
+    );
+    for (category, events) in &lanes {
+        let color = category_color(*category);
+        let mut lane = div()
+            .relative()
+            .h(px(22.))
+            .w_full()
+            .bg(rgb(0x121216))
+            .rounded_sm();
+        for (start, end, text, active) in events {
+            let width = ((end - start) / length).max(0.006);
+            lane = lane.child(
+                div()
+                    .absolute()
+                    .top(px(2.))
+                    .h(px(18.))
+                    .left(relative(start / length))
+                    .w(relative(width))
+                    .bg(rgba((color << 8) | if *active { 0xff } else { 0x90 }))
+                    .rounded_sm()
+                    .overflow_hidden()
+                    .px_1()
+                    .text_size(px(9.5))
+                    .whitespace_nowrap()
+                    .text_color(rgb(0x0b0b0e))
+                    .child(text.clone()),
+            );
+        }
+        lane = lane.child(
+            div()
+                .absolute()
+                .top_0()
+                .h_full()
+                .w(px(2.))
+                .left(relative(playhead / length))
+                .bg(rgb(TEXT)),
+        );
+        timeline = timeline.child(
+            row()
+                .gap_2()
+                .child(
+                    label(category.label())
+                        .w(px(110.))
+                        .flex_shrink_0()
+                        .whitespace_nowrap()
+                        .text_size(px(11.))
+                        .text_color(rgb(color)),
+                )
+                .child(div().flex_1().min_w(px(220.)).child(lane)),
+        );
+    }
+    timeline
+}
+
+fn timeline_event_table(anim: &veyveytool_inspector::Animation, flavor: Flavor) -> Div {
+    let mut table = column().px_2().pb_2();
+    for event in &anim.events {
+        let (text, category) = veyveytool_inspector::describe(event, flavor);
+        if matches!(
+            category,
+            Category::Sound | Category::Effect | Category::Other
+        ) {
+            continue;
+        }
+        let end = if event.end > 1000. {
+            "∞".to_owned()
+        } else {
+            format!("{}", (event.end * 30.).round())
+        };
+        table = table.child(
+            row()
+                .gap_2()
+                .child(
+                    muted(format!("f{}–{end}", (event.start * 30.).round()))
+                        .w(px(72.))
+                        .flex_shrink_0()
+                        .whitespace_nowrap()
+                        .text_size(px(11.)),
+                )
+                .child(
+                    div()
+                        .w(px(8.))
+                        .h(px(8.))
+                        .rounded_full()
+                        .bg(rgb(category_color(category))),
+                )
+                .child(label(text).text_size(px(11.))),
+        );
+    }
+    table
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{format_used_by, timeline_tick_frames};
+
+    #[test]
+    fn timeline_tick_frames_rounds_to_readable_tens() {
+        assert_eq!(timeline_tick_frames(0), 10);
+        assert_eq!(timeline_tick_frames(30), 10);
+        assert_eq!(timeline_tick_frames(60), 10);
+        assert_eq!(timeline_tick_frames(61), 20);
+        assert_eq!(timeline_tick_frames(180), 30);
+    }
+
+    #[test]
+    fn format_used_by_handles_empty_and_multiple_acts() {
+        assert_eq!(format_used_by(&[]), "Not queued directly by the AI scripts");
+        assert_eq!(
+            format_used_by(&[(224000, 1), (224000, 4)]),
+            "Used by battle 224000 act 1, battle 224000 act 4"
+        );
     }
 }

@@ -27,6 +27,22 @@ fn percent(p: f64) -> String {
     }
 }
 
+fn next_memory_value(current: f64) -> f64 {
+    if current >= 2.0 { 0.0 } else { current + 1.0 }
+}
+
+fn format_band_range(from: f32, to: f32) -> String {
+    if to >= 19.9 {
+        format!("{from:.1} m +")
+    } else {
+        format!("{from:.1}–{:.1} m", to + 0.5)
+    }
+}
+
+fn band_contains(from: f32, to: f32, stand: f32) -> bool {
+    stand >= from && stand <= to + 0.49
+}
+
 /// One plan as a short chain: "closes to 3 m (runs past 5 m) → a3003 → a3005".
 fn act_line(steps: &[Step], attack_name: impl Fn(u32) -> String) -> String {
     let shown: Vec<&Step> = steps.iter().filter(|s| !s.is_bookkeeping()).collect();
@@ -135,49 +151,34 @@ impl Desktop {
         results
     }
 
-    pub(super) fn fight_view(
+    fn resolve_fight_script(
         &mut self,
-        context: FeatureContext,
         title: Title,
         data: &EnemyData,
         script_index: usize,
-        _window: &mut Window,
-        cx: &mut Context<Self>,
-    ) -> AnyElement {
-        #[cfg(feature = "viewer3d")]
-        self.ensure_thumbnails(cx);
-        let mut fight = self.fight_for(title, data, script_index);
-        let mut script_index = script_index;
-        let mut redirected = None;
-        if !fight.has_activate() {
-            // Battle entry scripts often only hand off to a sub-goal script
-            // (DS3's 511000_battle -> Gunda_battle): show the first with acts.
-            for i in 0..data.scripts.len() {
-                let candidate = self.fight_for(title, data, i);
-                if candidate.has_activate() {
-                    redirected = Some(data.scripts[script_index].file.clone());
-                    fight = candidate;
-                    script_index = i;
-                    break;
-                }
+    ) -> Option<(usize, Option<String>)> {
+        if self.fight_for(title, data, script_index).has_activate() {
+            return Some((script_index, None));
+        }
+        // Battle entry scripts often only hand off to a sub-goal script
+        // (DS3's 511000_battle -> Gunda_battle): show the first with acts.
+        for i in 0..data.scripts.len() {
+            if self.fight_for(title, data, i).has_activate() {
+                return Some((i, Some(data.scripts[script_index].file.clone())));
             }
         }
-        let script = &data.scripts[script_index];
-        let scope = labels::scope(title, data, script_index, script.activate());
-        if !fight.has_activate() {
-            return column()
-                .p_4()
-                .child(card_title("No act table in this script"))
-                .into_any_element();
-        }
-        let results = self.fight_results(title, data, script_index);
-        let game = context.game;
-        let key = self.act_key(game, data, script.battle_id);
-        let accent = self.ui.appearance.accent();
+        None
+    }
+
+    fn fight_controls(
+        &self,
+        results: &FightResults,
+        scope: &veyveytool_labels::Scope,
+        cx: &Context<Self>,
+    ) -> Div {
         let stand = self.inspector.stand;
         let angle = self.inspector.angle;
         let hp = self.inspector.boss_hp;
-        // Where you stand.
         let mut controls = column()
             .flex_shrink_0()
             .gap_1()
@@ -258,11 +259,11 @@ impl Desktop {
                 .child(muted("AI memory (openers, phases, combos)").text_size(px(11.)));
             for index in &results.memory {
                 let value = self.inspector.memory.get(index).copied().unwrap_or(0.0);
-                let next = if value >= 2.0 { 0.0 } else { value + 1.0 };
+                let next = next_memory_value(value);
                 memory = memory.child(
                     self.chip(
                         format!("fight-mem-{index}"),
-                        self.named_text(&scope, &format!("#{index} = {value}")),
+                        self.named_text(scope, &format!("#{index} = {value}")),
                         InspectorAction::Memory(*index, next),
                         value != 0.0,
                         cx,
@@ -298,7 +299,7 @@ impl Desktop {
                 flags = flags.child(
                     self.chip(
                         format!("fight-flag-{raw}"),
-                        self.named_text(&scope, &text),
+                        self.named_text(scope, &text),
                         InspectorAction::Flag(raw.clone(), !on),
                         on,
                         cx,
@@ -314,145 +315,163 @@ impl Desktop {
             }
             controls = controls.child(flags);
         }
-        // Acts: "Act 02 30% → closes to 3 m → a3005".
-        let mut acts = column().gap_1p5().p_2();
-        if let Some(from) = &redirected {
-            acts = acts.child(muted(format!("{from} → {}", script.file)).text_size(px(11.)));
-        }
-        if results.odds.acts.is_empty() {
-            acts = acts.child(muted("No act here").text_size(px(12.)));
-        }
-        let practice_ok = self.snapshot.game == Some(Game::DarkSouls1)
-            && game == Game::DarkSouls1
-            && self.snapshot.target.as_ref().and_then(|t| t.battle_id) == Some(script.battle_id);
-        for (act, plan, follow) in &results.plans {
-            let odds = results.odds.acts.iter().find(|a| a.act == *act);
-            let chance = odds.map(|a| a.chance).unwrap_or(0.0);
-            let name = self.act_name(game, &key, *act).map(str::to_owned);
-            let head = row()
-                .gap_1()
-                .flex_shrink_0()
-                .child(
-                    self.button(
-                        format!("fight-name-{act}"),
-                        match &name {
-                            Some(n) => format!("Act {act:02} · {n}"),
-                            None => format!("Act {act:02}"),
-                        },
-                        Action::EditAct(key.clone(), *act),
-                        true,
+        controls
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn fight_outcome_line(
+        &self,
+        game: Game,
+        data: &EnemyData,
+        scope: &veyveytool_labels::Scope,
+        act: u32,
+        index: usize,
+        outcome: &Outcome,
+        show_chance: bool,
+        cx: &Context<Self>,
+    ) -> Div {
+        let anims: Vec<u64> = outcome
+            .steps
+            .iter()
+            .filter_map(Step::animation)
+            .map(u64::from)
+            .collect();
+        let text = self.named_text(
+            scope,
+            &act_line(&outcome.steps, |animation| {
+                self.attack_label(game, data, u64::from(animation))
+            }),
+        );
+        row()
+            .gap_1()
+            .flex_1()
+            .min_w_0()
+            .when(show_chance, |r| {
+                r.child(muted(percent(outcome.chance)).text_size(px(11.)).w(px(30.)))
+            })
+            .child(label(format!("→ {text}")).text_size(px(12.)).flex_1())
+            .when(!anims.is_empty(), |r| {
+                let r = r.child(
+                    self.chip(
+                        format!("fight-play-{act}-{index}"),
+                        "▶",
+                        InspectorAction::PlaySequence(anims.clone()),
+                        false,
                         cx,
                     )
                     .xsmall()
-                    .ghost()
-                    .tooltip("Rename"),
-                )
-                .child(
-                    label(percent(chance))
-                        .text_size(px(12.))
-                        .text_color(rgb(accent))
-                        .w(px(34.)),
+                    .tooltip("Play in the timeline and 3D view"),
                 );
-            let lines: Vec<Div> = plan
-                .iter()
-                .enumerate()
-                .map(|(i, outcome)| {
-                    let anims: Vec<u64> = outcome
-                        .steps
-                        .iter()
-                        .filter_map(Step::animation)
-                        .map(u64::from)
-                        .collect();
-                    let text = self.named_text(
-                        &scope,
-                        &act_line(&outcome.steps, |animation| {
-                            self.attack_label(game, data, u64::from(animation))
-                        }),
-                    );
-                    row()
-                        .gap_1()
-                        .flex_1()
-                        .min_w_0()
-                        .when(plan.len() > 1, |r| {
-                            r.child(muted(percent(outcome.chance)).text_size(px(11.)).w(px(30.)))
-                        })
-                        .child(label(format!("→ {text}")).text_size(px(12.)).flex_1())
-                        .when(!anims.is_empty(), |r| {
-                            let r = r.child(
-                                self.chip(
-                                    format!("fight-play-{act}-{i}"),
-                                    "▶",
-                                    InspectorAction::PlaySequence(anims.clone()),
-                                    false,
-                                    cx,
-                                )
-                                .xsmall()
-                                .tooltip("Play in the timeline and 3D view"),
-                            );
-                            #[cfg(feature = "viewer3d")]
-                            let r = r.child(self.copy_gif_icon(
-                                format!("fight-gif-{act}-{i}"),
-                                anims.clone(),
-                                cx,
-                            ));
-                            r
-                        })
-                })
-                .collect();
-            let practice = (game == Game::DarkSouls1).then(|| {
+                #[cfg(feature = "viewer3d")]
+                let r = r.child(self.copy_gif_icon(
+                    format!("fight-gif-{act}-{index}"),
+                    anims.clone(),
+                    cx,
+                ));
+                r
+            })
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn fight_act_row(
+        &self,
+        game: Game,
+        title: Title,
+        data: &EnemyData,
+        results: &FightResults,
+        scope: &veyveytool_labels::Scope,
+        key: &str,
+        accent: u32,
+        practice_ok: bool,
+        (act, plan, follow): &ActPlan,
+        cx: &Context<Self>,
+    ) -> Div {
+        let odds = results.odds.acts.iter().find(|a| a.act == *act);
+        let chance = odds.map(|a| a.chance).unwrap_or(0.0);
+        let name = self.act_name(game, key, *act).map(str::to_owned);
+        let head = row()
+            .gap_1()
+            .flex_shrink_0()
+            .child(
                 self.button(
-                    format!("fight-practice-{act}"),
-                    "Repeat in game",
-                    Action::Ds1Practice(veyveytool_core::ds1_practice::Action::RepeatAct(Some(
-                        *act,
-                    ))),
-                    self.ready() && self.snapshot.game == Some(Game::DarkSouls1),
+                    format!("fight-name-{act}"),
+                    match &name {
+                        Some(n) => format!("Act {act:02} · {n}"),
+                        None => format!("Act {act:02}"),
+                    },
+                    Action::EditAct(key.to_owned(), *act),
+                    true,
                     cx,
                 )
                 .xsmall()
                 .ghost()
-                .tooltip(if practice_ok {
-                    "The boss you target in the game does this act over and over"
-                } else {
-                    "Targets the nearest enemy, then makes it do this act over and over"
-                })
-            });
-            let mut entry = column().gap_0p5();
-            let mut lines = lines.into_iter();
-            let mut first = row().gap_1().child(head);
-            if plan.len() == 1 {
-                first = first.children(lines.next());
-            } else if plan.is_empty() {
-                first = first.child(
-                    muted("→ act function not found")
-                        .text_size(px(12.))
-                        .flex_1(),
-                );
+                .tooltip("Rename"),
+            )
+            .child(
+                label(percent(chance))
+                    .text_size(px(12.))
+                    .text_color(rgb(accent))
+                    .w(px(34.)),
+            );
+        let show_chance = plan.len() > 1;
+        let mut lines = plan.iter().enumerate().map(|(i, outcome)| {
+            self.fight_outcome_line(game, data, scope, *act, i, outcome, show_chance, cx)
+        });
+        let practice = (game == Game::DarkSouls1).then(|| {
+            self.button(
+                format!("fight-practice-{act}"),
+                "Repeat in game",
+                Action::Ds1Practice(veyveytool_core::ds1_practice::Action::RepeatAct(Some(*act))),
+                self.ready() && self.snapshot.game == Some(Game::DarkSouls1),
+                cx,
+            )
+            .xsmall()
+            .ghost()
+            .tooltip(if practice_ok {
+                "The boss you target in the game does this act over and over"
             } else {
-                first = first.child(div().flex_1());
-            }
-            entry = entry.child(first.children(practice));
-            for line in lines {
-                entry = entry.child(row().pl(px(24.)).child(line));
-            }
-            let mut extra = Vec::new();
-            if let Some(notes) = odds.map(|a| &a.notes).filter(|n| !n.is_empty()) {
-                extra.push(muted(format!("cooldown {}", notes.join("; "))).text_size(px(11.)));
-            }
-            if let Some((set, next)) = follow {
-                let sets = set
-                    .iter()
-                    .map(|(k, v)| self.named_text(&scope, &format!("#{k} = {v}")))
-                    .collect::<Vec<_>>()
-                    .join(", ");
-                let next_text = next
-                    .acts
-                    .iter()
-                    .take(4)
-                    .map(|a| format!("Act {:02} {}", a.act, percent(a.chance)))
-                    .collect::<Vec<_>>()
-                    .join(" · ");
-                extra.push(
+                "Targets the nearest enemy, then makes it do this act over and over"
+            })
+        });
+        let mut entry = column().gap_0p5();
+        let mut first = row().gap_1().child(head);
+        if plan.len() == 1 {
+            first = first.children(lines.next());
+        } else if plan.is_empty() {
+            first = first.child(
+                muted("→ act function not found")
+                    .text_size(px(12.))
+                    .flex_1(),
+            );
+        } else {
+            first = first.child(div().flex_1());
+        }
+        entry = entry.child(first.children(practice));
+        for line in lines {
+            entry = entry.child(row().pl(px(24.)).child(line));
+        }
+        if let Some(notes) = odds.map(|a| &a.notes).filter(|n| !n.is_empty()) {
+            entry = entry.child(
+                row()
+                    .pl(px(24.))
+                    .child(muted(format!("cooldown {}", notes.join("; "))).text_size(px(11.))),
+            );
+        }
+        if let Some((set, next)) = follow {
+            let sets = set
+                .iter()
+                .map(|(k, v)| self.named_text(scope, &format!("#{k} = {v}")))
+                .collect::<Vec<_>>()
+                .join(", ");
+            let next_text = next
+                .acts
+                .iter()
+                .take(4)
+                .map(|a| format!("Act {:02} {}", a.act, percent(a.chance)))
+                .collect::<Vec<_>>()
+                .join(" · ");
+            entry = entry.child(
+                row().pl(px(24.)).child(
                     muted(format!(
                         "then ({sets}) {}",
                         if next_text.is_empty() {
@@ -463,39 +482,77 @@ impl Desktop {
                     ))
                     .text_size(px(11.))
                     .text_color(rgb(YES)),
-                );
-            }
-            for e in extra {
-                entry = entry.child(row().pl(px(24.)).child(e));
-            }
-            #[cfg(feature = "viewer3d")]
-            let thumb = Some(
-                self.act_thumbnail(
-                    title,
-                    data,
-                    plan.first()
-                        .and_then(|o| {
-                            o.steps.iter().find_map(|s| match s {
-                                Step::Attack { anim, .. } => Some(*anim),
-                                _ => None,
-                            })
+                ),
+            );
+        }
+        #[cfg(feature = "viewer3d")]
+        let thumb = Some(
+            self.act_thumbnail(
+                title,
+                data,
+                plan.first()
+                    .and_then(|o| {
+                        o.steps.iter().find_map(|s| match s {
+                            Step::Attack { anim, .. } => Some(*anim),
+                            _ => None,
                         })
-                        .map(u64::from),
-                    false,
-                )
-                .w(px(64.))
-                .h(px(48.))
-                .flex_shrink_0(),
-            );
-            #[cfg(not(feature = "viewer3d"))]
-            let thumb = None::<Div>;
-            acts = acts.child(
-                row()
-                    .gap_2()
-                    .items_start()
-                    .children(thumb)
-                    .child(entry.flex_1().min_w_0()),
-            );
+                    })
+                    .map(u64::from),
+                false,
+            )
+            .w(px(64.))
+            .h(px(48.))
+            .flex_shrink_0(),
+        );
+        #[cfg(not(feature = "viewer3d"))]
+        let thumb = {
+            let _ = title;
+            None::<Div>
+        };
+        row()
+            .gap_2()
+            .items_start()
+            .children(thumb)
+            .child(entry.flex_1().min_w_0())
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn fight_acts_section(
+        &self,
+        game: Game,
+        title: Title,
+        data: &EnemyData,
+        script: &veyveytool_inspector::Script,
+        results: &FightResults,
+        scope: &veyveytool_labels::Scope,
+        redirected: Option<&str>,
+        cx: &Context<Self>,
+    ) -> Div {
+        let key = self.act_key(game, data, script.battle_id);
+        let accent = self.ui.appearance.accent();
+        let practice_ok = self.snapshot.game == Some(Game::DarkSouls1)
+            && game == Game::DarkSouls1
+            && self.snapshot.target.as_ref().and_then(|t| t.battle_id) == Some(script.battle_id);
+        let mut acts = column().gap_1p5().p_2();
+        if let Some(from) = redirected {
+            acts = acts.child(muted(format!("{from} → {}", script.file)).text_size(px(11.)));
+        }
+        if results.odds.acts.is_empty() {
+            acts = acts.child(muted("No act here").text_size(px(12.)));
+        }
+        for plan in &results.plans {
+            acts = acts.child(self.fight_act_row(
+                game,
+                title,
+                data,
+                results,
+                scope,
+                &key,
+                accent,
+                practice_ok,
+                plan,
+                cx,
+            ));
         }
         if results.odds.none > 0.01 {
             acts = acts.child(
@@ -514,11 +571,9 @@ impl Desktop {
                     format!(
                         "{} {}",
                         percent(o.chance),
-                        act_line(&o.steps, |animation| self.attack_label(
-                            game,
-                            data,
-                            u64::from(animation)
-                        ))
+                        act_line(&o.steps, |animation| {
+                            self.attack_label(game, data, u64::from(animation))
+                        })
                     )
                 })
                 .collect::<Vec<_>>()
@@ -531,12 +586,16 @@ impl Desktop {
                     .child(muted(text).text_size(px(11.5))),
             );
         }
-        // By distance.
+        acts
+    }
+
+    fn fight_bands_section(&self, results: &FightResults) -> Div {
+        let stand = self.inspector.stand;
         let mut bands = column()
             .gap_0p5()
             .child(card_title("By distance").text_size(px(13.)));
         for b in &results.bands {
-            let here = stand >= b.from && stand <= b.to + 0.49;
+            let here = band_contains(b.from, b.to, stand);
             let text = if b.acts.is_empty() {
                 "—".to_owned()
             } else {
@@ -547,18 +606,17 @@ impl Desktop {
                     .collect::<Vec<_>>()
                     .join(" · ")
             };
-            let range = if b.to >= 19.9 {
-                format!("{:.1} m +", b.from)
-            } else {
-                format!("{:.1}–{:.1} m", b.from, b.to + 0.5)
-            };
             bands = bands.child(
                 row()
                     .gap_2()
                     .px_1()
                     .rounded_sm()
                     .when(here, |r| r.bg(rgb(HOVER)))
-                    .child(muted(range).text_size(px(11.)).w(px(76.)))
+                    .child(
+                        muted(format_band_range(b.from, b.to))
+                            .text_size(px(11.))
+                            .w(px(76.)),
+                    )
                     .child(label(text).text_size(px(11.))),
             );
         }
@@ -567,6 +625,42 @@ impl Desktop {
                 muted("Some branches were cut off (loops or too many paths).").text_size(px(10.5)),
             );
         }
+        bands
+    }
+
+    pub(super) fn fight_view(
+        &mut self,
+        context: FeatureContext,
+        title: Title,
+        data: &EnemyData,
+        script_index: usize,
+        _window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        #[cfg(feature = "viewer3d")]
+        self.ensure_thumbnails(cx);
+        let Some((script_index, redirected)) = self.resolve_fight_script(title, data, script_index)
+        else {
+            return column()
+                .p_4()
+                .child(card_title("No act table in this script"))
+                .into_any_element();
+        };
+        let script = &data.scripts[script_index];
+        let scope = labels::scope(title, data, script_index, script.activate());
+        let results = self.fight_results(title, data, script_index);
+        let controls = self.fight_controls(&results, &scope, cx);
+        let acts = self.fight_acts_section(
+            context.game,
+            title,
+            data,
+            script,
+            &results,
+            &scope,
+            redirected.as_deref(),
+            cx,
+        );
+        let bands = self.fight_bands_section(&results);
         let scroll = self
             .ui
             .scrolls
@@ -590,5 +684,49 @@ impl Desktop {
                     .child(div().p_2().child(bands)),
             )
             .into_any_element()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{Step, act_line, band_contains, format_band_range, next_memory_value, percent};
+
+    #[test]
+    fn act_line_formats_approach_and_attack_chains() {
+        let steps = vec![
+            Step::Approach {
+                stop: Some(3.0),
+                run_from: Some(5.0),
+                guard: Some(50.0),
+            },
+            Step::Attack {
+                anim: 3003,
+                goal: "Attack".into(),
+            },
+            Step::Attack {
+                anim: 3005,
+                goal: "Combo".into(),
+            },
+        ];
+        assert_eq!(
+            act_line(&steps, |a| if a == 3005 {
+                "Spin".into()
+            } else {
+                "Attack".into()
+            }),
+            "closes to 3 m (runs past 5 m), guards 50% → a3003 → Spin a3005"
+        );
+        assert_eq!(act_line(&[], |_| "Attack".into()), "stays put");
+    }
+
+    #[test]
+    fn band_helpers_and_memory_cycling_behave_as_expected() {
+        assert_eq!(format_band_range(0.0, 2.5), "0.0–3.0 m");
+        assert_eq!(format_band_range(12.0, 20.0), "12.0 m +");
+        assert!(band_contains(2.0, 4.0, 4.4));
+        assert!(!band_contains(2.0, 4.0, 4.5));
+        assert_eq!(next_memory_value(0.0), 1.0);
+        assert_eq!(next_memory_value(2.0), 0.0);
+        assert_eq!(percent(0.005), "<1%");
     }
 }
