@@ -128,6 +128,13 @@ veyveytool-game = { path = "crates/games/game" }
 # GPUI layout, text shaping and painting are extremely slow without
 # optimizations; keep our own crates quick to rebuild but optimize dependencies
 # so `cargo run` stays responsive (60+ fps while dragging panes).
+# Published binaries (`mise run build:release`): smaller and faster than plain
+# release builds, which source updates use because they build sooner.
+[profile.dist]
+inherits = "release"
+lto = "thin"
+strip = "symbols"
+
 [profile.dev]
 opt-level = 1
 

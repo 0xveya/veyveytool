@@ -22,6 +22,15 @@ run = "cargo test --locked --workspace"
 [tasks.build]
 run = "cargo build --locked"
 
+[tasks."build:release"]
+description = "Build the binary that releases publish, for this system, into target/dist"
+env = { VEYVEYTOOL_INSTALL_KIND = "release", VEYVEYTOOL_REQUIRE_OVERLAY_DLL = "1" }
+run = "cargo build --locked --profile dist --no-default-features --features distributable"
+
+[tasks."check:release"]
+description = "Check a published binary: version, kind, and that it only holds what may be published"
+run = "bash .github/scripts/check-release-binary.sh"
+
 [tasks."build:overlay-dll"]
 description = "Build the in-game overlay DLL (64-bit Windows, needs mingw-w64 on Linux) into target/overlay-dll"
 env = { VEYVEYTOOL_REQUIRE_OVERLAY_DLL = "1" }

@@ -1,0 +1,111 @@
+name: Release
+
+# A `v0.x.y` tag builds and publishes that version. Started by hand, it only
+# builds, and leaves the files on the run's page.
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+  CARGO_INCREMENTAL: 0
+
+jobs:
+  version:
+    name: Version
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+    steps:
+      - uses: actions/checkout@v7
+      - id: version
+        run: |
+          version=$(sed -n '/^\[package\]/,/^\[/s/^version = "\(.*\)"/\1/p' Cargo.toml)
+          if [[ $GITHUB_REF == refs/tags/* && $GITHUB_REF_NAME != "v$version" ]]; then
+            echo "::error::Tag $GITHUB_REF_NAME doesn't match version $version in Cargo.toml"
+            exit 1
+          fi
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+      - name: Release notes
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          awk -v heading="## $VERSION " '
+            index($0, heading) == 1 { found = 1; next }
+            /^## / { found = 0 }
+            found
+          ' CHANGELOG.md | sed '/./,$!d' > notes.md
+          [[ -s notes.md ]] || { echo "::error::CHANGELOG.md has no section for $VERSION"; exit 1; }
+          cat notes.md
+      - uses: actions/upload-artifact@v7
+        with:
+          name: notes
+          path: notes.md
+
+  build:
+    name: Build (${{ matrix.platform }})
+    needs: version
+    strategy:
+      matrix:
+        include:
+          # The oldest runner, so that the binary also starts on systems with
+          # an older glibc.
+          - { platform: linux-x86_64, os: ubuntu-22.04, suffix: "" }
+          # The C runtime goes into the binary: it isn't part of Windows.
+          - { platform: windows-x86_64, os: windows-latest, suffix: .exe, rustflags: -Ctarget-feature=+crt-static }
+    runs-on: ${{ matrix.os }}
+    env:
+      VERSION: ${{ needs.version.outputs.version }}
+    steps:
+      - uses: actions/checkout@v7
+      - if: runner.os == 'Linux'
+        uses: ./.github/actions/linux-deps
+      - uses: jdx/mise-action@v5
+      - uses: Swatinem/rust-cache@v2
+        with:
+          shared-key: release-${{ matrix.platform }}
+      - run: mise run build:release
+        env:
+          RUSTFLAGS: ${{ matrix.rustflags }}
+      - name: Check the binary
+        shell: bash
+        run: |
+          file="veyveytool-$VERSION-${{ matrix.platform }}${{ matrix.suffix }}"
+          mkdir dist
+          cp "target/dist/veyveytool${{ matrix.suffix }}" "dist/$file"
+          mise run check:release "dist/$file" "$VERSION"
+      - uses: actions/upload-artifact@v7
+        with:
+          name: ${{ matrix.platform }}
+          path: dist/*
+          if-no-files-found: error
+
+  publish:
+    name: Publish
+    needs: [version, build]
+    if: github.ref_type == 'tag'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          path: files
+          merge-multiple: true
+      - name: Create the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          mv files/notes.md .
+          cd files
+          sha256sum -- * > SHA256SUMS
+          cat SHA256SUMS
+          # Stays a draft until every file is uploaded, so that the updater
+          # never sees half a release.
+          gh release create "$GITHUB_REF_NAME" --verify-tag --title "$GITHUB_REF_NAME" \
+            --notes-file ../notes.md -- *

@@ -43,3 +43,5 @@ veyveytool uses [ZeroVer](https://0ver.org): the app version (`version` in the r
 - Bump PATCH (`0.1.1` → `0.1.2`) for every push to master that changes something users can see; bump MINOR (`0.1.x` → `0.2.0`) for a big milestone (e.g. moving user data to SQLite).
 - The bump, the `## 0.x.y — YYYY-MM-DD` heading in `CHANGELOG.md` and the code go in the same jj change.
 - Library crates under `crates/` keep their own versions; only the app is bumped.
+- Tag every version once its push passes CI: `git tag -a v0.x.y -m v0.x.y <commit>`, then `git push origin v0.x.y`. The tag starts `.github/workflows/release.yml`, which builds the binaries for Linux and Windows and publishes them with that version's changelog section. `gh workflow run release.yml` only builds, to try a change to the release itself.
+- Published binaries contain only the `distributable` features (`mise run build:release`). Never attach a binary built another way.
