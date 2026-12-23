@@ -1,0 +1,69 @@
+# Maintainer: 0xveya <https://github.com/0xveya>
+pkgname=veyveytool-git
+pkgver=0.5.3.r0.g0000000
+pkgrel=1
+pkgdesc='Practice workspace for Souls games'
+arch=('x86_64')
+url='https://github.com/0xveya/veyveytool'
+license=('GPL-3.0-or-later')
+depends=(
+  'glibc'
+  'hicolor-icon-theme'
+  'libgcc'
+  'libxcb'
+  'libxkbcommon'
+  'libxkbcommon-x11'
+  'systemd-libs'
+  # Loaded at run time.
+  'vulkan-driver'
+  'vulkan-icd-loader'
+  'wayland'
+)
+makedepends=(
+  'cargo'
+  'cmake'
+  'git'
+  # The in-game overlay is a Windows DLL. Cargo also needs that target's
+  # standard library (rustup target add x86_64-pc-windows-gnu); without it the
+  # package has no overlay.
+  'mingw-w64-gcc'
+)
+optdepends=(
+  'curl: look for new releases'
+  'mpv: play the videos of notes from a chosen time'
+  'xdg-desktop-portal: file dialogs'
+  'xdg-utils: open links and files'
+)
+provides=('veyveytool')
+conflicts=('veyveytool')
+# Rust can't link C libraries that were compiled for GCC's LTO.
+options=('!lto' '!debug')
+source=("veyveytool::git+$url.git")
+sha256sums=('SKIP')
+
+pkgver() {
+  cd veyveytool
+  printf '%s.r%s.g%s' \
+    "$(sed -n 's/^version = "\(.*\)"/\1/p;T;q' Cargo.toml)" \
+    "$(git rev-list --count HEAD)" \
+    "$(git rev-parse --short=7 HEAD)"
+}
+
+prepare() {
+  cd veyveytool
+  cargo fetch --locked
+}
+
+build() {
+  cd veyveytool
+  export CARGO_TARGET_DIR=target
+  cargo build --frozen --release --no-default-features --features distributable
+}
+
+package() {
+  cd veyveytool
+  install -Dm755 target/release/veyveytool "$pkgdir/usr/bin/veyveytool"
+  install -Dm644 assets/veyveytool.desktop "$pkgdir/usr/share/applications/veyveytool.desktop"
+  install -Dm644 assets/app-icon-256.png "$pkgdir/usr/share/icons/hicolor/256x256/apps/veyveytool.png"
+  install -Dm644 LICENSE "$pkgdir/usr/share/licenses/$pkgname/LICENSE"
+}

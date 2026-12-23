@@ -1,0 +1,51 @@
+# Maintainer: 0xveya <https://github.com/0xveya>
+# Filled in for each release by release.sh.
+pkgname=veyveytool-bin
+pkgver=@VERSION@
+pkgrel=1
+pkgdesc='Practice workspace for Souls games'
+arch=('x86_64')
+url='https://github.com/0xveya/veyveytool'
+license=('GPL-3.0-or-later')
+depends=(
+  'glibc'
+  'hicolor-icon-theme'
+  'libgcc'
+  'libxcb'
+  'libxkbcommon'
+  'libxkbcommon-x11'
+  'systemd-libs'
+  # Loaded at run time.
+  'vulkan-driver'
+  'vulkan-icd-loader'
+  'wayland'
+)
+optdepends=(
+  'curl: look for new releases'
+  'mpv: play the videos of notes from a chosen time'
+  'xdg-desktop-portal: file dialogs'
+  'xdg-utils: open links and files'
+)
+provides=("veyveytool=$pkgver")
+conflicts=('veyveytool')
+options=('!strip' '!debug')
+_raw="https://raw.githubusercontent.com/0xveya/veyveytool/v$pkgver"
+source=(
+  "$url/releases/download/v$pkgver/veyveytool-$pkgver-linux-x86_64"
+  "veyveytool-$pkgver.desktop::$_raw/assets/veyveytool.desktop"
+  "veyveytool-$pkgver.png::$_raw/assets/app-icon-256.png"
+  "veyveytool-$pkgver-LICENSE::$_raw/LICENSE"
+)
+sha256sums=(
+  '@BINARY@'
+  '@DESKTOP@'
+  '@ICON@'
+  '@LICENSE@'
+)
+
+package() {
+  install -Dm755 "veyveytool-$pkgver-linux-x86_64" "$pkgdir/usr/bin/veyveytool"
+  install -Dm644 "veyveytool-$pkgver.desktop" "$pkgdir/usr/share/applications/veyveytool.desktop"
+  install -Dm644 "veyveytool-$pkgver.png" "$pkgdir/usr/share/icons/hicolor/256x256/apps/veyveytool.png"
+  install -Dm644 "veyveytool-$pkgver-LICENSE" "$pkgdir/usr/share/licenses/$pkgname/LICENSE"
+}

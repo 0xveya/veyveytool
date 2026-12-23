@@ -12,6 +12,7 @@ since your build.
 - An installer for Windows and Linux: it downloads the newest version, installs
   it for your user and opens it. Run it again to repair or remove veyveytool;
   your settings and saves stay.
+- Arch Linux: every release comes with a `PKGBUILD`.
 
 ### Fixed
 - Windows: global hotkeys work with every kind of key, including the numpad,

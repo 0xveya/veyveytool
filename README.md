@@ -22,8 +22,9 @@ Keep games **offline** while attached. veyveytool ships no game files and reads 
 
 - **Windows:** run `veyveytool-setup-windows-x86_64.exe`. It installs for your user, without administrator rights, and adds a Start menu entry. `veyveytool-<version>-windows-x86_64.exe` is the app itself in one file and also runs without installing.
 - **Linux:** `veyveytool-<version>-linux-x86_64` is the app in one file: make it executable and run it. `veyveytool-setup-linux-x86_64` installs it into `~/.local/bin` with a desktop entry and icon.
+- **Arch Linux:** download the release's `PKGBUILD` and run `makepkg -si`. [`packaging/arch`](packaging/arch/) also has one that builds the newest commit.
 
-Installed copies update in **Settings → Updates**.
+Installed copies update in **Settings → Updates**, except packages, which pacman updates.
 
 ## Quick start
 
