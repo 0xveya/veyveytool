@@ -242,10 +242,8 @@ impl Desktop {
         self.map3d_tick_edge_pan(window);
 
         let camera = self.maps.map3d.camera;
-        let cut_top = self.maps.map3d.cut_top;
-        let cut_bottom = self.maps.map3d.cut_bottom;
-        let layers = self.maps.map3d.layers;
-        let shading = self.maps.map3d.shading;
+        let layers = self.maps.map3d.display.layers;
+        let shading = self.maps.map3d.display.shading;
         let map_bytes = parse_map_id_bytes(&scene.map_id);
         let active_sel = self.maps.map3d.selected.clone();
 
@@ -255,20 +253,10 @@ impl Desktop {
         let camera_scene = self.map3d_camera_scene(game, live_player);
         let has_live_player = attached_player.is_some();
 
-        let (render_stats, render_error, has_rendered_image) = {
-            let shown = self.maps.map3d.presentation.borrow();
-            (
-                shown.stats,
-                shown
-                    .error
-                    .clone()
-                    .or_else(|| self.maps.map3d.pipeline.error()),
-                shown.image.is_some(),
-            )
-        };
-        let readout = format_map3d_readout(shading, &scene.stats, full_res, render_stats);
+        let render = self.maps.map3d.renderer.status();
+        let readout = format_map3d_readout(shading, &scene.stats, full_res, render.stats);
 
-        let view_canvas = self.map3d_render_canvas(scene_id, scene.clone());
+        let view_canvas = self.maps.map3d.render_canvas(scene_id, scene.clone());
         let highlight_overlay =
             self.map3d_region_highlight_overlay(&scene, camera, layers, &active_sel);
         let region_hover_callout = self.map3d_region_hover_callout(&scene, layers);
@@ -289,7 +277,7 @@ impl Desktop {
         let click_scene = scene.clone();
         let move_scene = scene.clone();
         let up_scene = scene.clone();
-        let edge_hovered = self.maps.map3d.hovered_region.is_some();
+        let edge_hovered = self.maps.map3d.hover.region.is_some();
         let focus_handle = self.maps.map3d.focus_handle(cx);
 
         div()
@@ -301,8 +289,8 @@ impl Desktop {
             .overflow_hidden()
             .when(edge_hovered, |el| el.cursor_pointer())
             .on_hover(cx.listener(|this, is_over: &bool, _, cx| {
-                if !*is_over && this.maps.map3d.hovered_region.is_some() {
-                    this.maps.map3d.hovered_region = None;
+                if !*is_over && this.maps.map3d.hover.region.is_some() {
+                    this.maps.map3d.hover.region = None;
                     cx.notify();
                 }
             }))
@@ -314,15 +302,15 @@ impl Desktop {
                 cx.listener(move |this, e: &MouseDownEvent, window, cx| {
                     this.maps.map3d.focus_in(window, cx);
                     if e.click_count >= 2 {
-                        this.maps.map3d.drag = None;
-                        this.maps.map3d.press = None;
+                        this.maps.map3d.pointer.drag = None;
+                        this.maps.map3d.pointer.press = None;
                         this.map3d_center_on_cursor(e.position, &click_scene);
                         cx.notify();
                         return;
                     }
                     let kind = drag_kind_for_modifiers(e.modifiers);
-                    this.maps.map3d.drag = Some((e.position, kind));
-                    this.maps.map3d.press = Some((e.position, false));
+                    this.maps.map3d.pointer.drag = Some((e.position, kind));
+                    this.maps.map3d.pointer.press = Some((e.position, false));
                 }),
             )
             .on_mouse_down(
@@ -333,10 +321,10 @@ impl Desktop {
                     }
                     this.maps.map3d.focus_in(window, cx);
                     let kind = drag_kind_for_modifiers(e.modifiers);
-                    this.maps.map3d.drag = Some((e.position, kind));
-                    this.maps.map3d.pan_hold =
+                    this.maps.map3d.pointer.drag = Some((e.position, kind));
+                    this.maps.map3d.pointer.pan_hold =
                         e.modifiers.shift.then(|| (e.position, Instant::now()));
-                    this.maps.map3d.press = None;
+                    this.maps.map3d.pointer.press = None;
                     cx.stop_propagation();
                 }),
             )
@@ -349,8 +337,8 @@ impl Desktop {
             .on_mouse_up(
                 MouseButton::Middle,
                 cx.listener(|this, _, _, cx| {
-                    this.maps.map3d.drag = None;
-                    this.maps.map3d.pan_hold = None;
+                    this.maps.map3d.pointer.drag = None;
+                    this.maps.map3d.pointer.pan_hold = None;
                     cx.notify();
                 }),
             )
@@ -372,7 +360,7 @@ impl Desktop {
             )
             .child(self.map3d_viewport_toolbar(game, cx))
             .child(self.map3d_navigation_gizmo(game, has_live_player, cx))
-            .children(self.map3d_cut_bar(game, cut_top, cut_bottom, cx))
+            .children(self.map3d_cut_bar(game, cx))
             .child(
                 div()
                     .absolute()
@@ -386,7 +374,7 @@ impl Desktop {
                     .border_color(rgb(BORDER))
                     .child(muted(readout).text_size(px(11.))),
             )
-            .children(self.map3d_render_error_overlay(render_error, has_rendered_image, cx))
+            .children(self.map3d_render_error_overlay(render.error, render.has_image, cx))
             .children(region_hover_callout)
             .children(self.map3d_help_overlay(cx))
             .children(picker_overlay)
@@ -448,18 +436,22 @@ impl Desktop {
             if let Some(p) = &attached_player
                 && resolve_player_map_id(&maps, p.map).as_deref() == Some(initial.as_str())
             {
-                self.maps.map3d.pending_focus =
-                    Some((title, initial.clone(), Vec3::from_array(p.coords), true));
+                self.maps.map3d.pending_focus = Some(PendingFocus {
+                    title,
+                    map_id: initial.clone(),
+                    target: Vec3::from_array(p.coords),
+                    player: true,
+                });
             }
             self.maps.map3d.selected_map.insert(title, initial.clone());
             initial
         };
 
-        let full_res = matches!(self.maps.map3d.detail, MapDetail::FullRes { .. });
+        let full_res = self.maps.map3d.display.full_res();
         let scene_key = (title, map_id.clone(), full_res);
         let picker_overlay = self.map3d_picker_overlay(title, &maps, &map_id, window, cx);
         let Some((scene_id, scene)) = self.ensure_map3d_scene(title, &map_id, cx) else {
-            let status = match self.maps.map3d.scenes.get(&scene_key) {
+            let status = match self.maps.map3d.scenes.loads.get(&scene_key) {
                 Some(SceneLoad::Failed(err)) => format!("Failed to load {map_id}: {err}"),
                 _ => format!("Unpacking {map_id}…"),
             };
@@ -479,23 +471,7 @@ impl Desktop {
             );
         };
 
-        if self.maps.map3d.camera_for.as_ref() != Some(&(title, map_id.clone())) {
-            self.maps.map3d.camera = fit_scene(&scene);
-            if let Some((t, m, target, player)) = self.maps.map3d.pending_focus.take() {
-                if t == title && m == map_id {
-                    if player {
-                        frame_player(&mut self.maps.map3d.camera, target);
-                    } else {
-                        self.maps.map3d.camera.target = game_to_view(target);
-                        self.maps.map3d.camera.distance =
-                            self.maps.map3d.camera.distance.clamp(8.0, 32.0);
-                    }
-                } else {
-                    self.maps.map3d.pending_focus = Some((t, m, target, player));
-                }
-            }
-            self.maps.map3d.camera_for = Some((title, map_id));
-        }
+        self.maps.map3d.enter_scene(title, &map_id, &scene);
 
         ResolvedMap3dScene::Ready {
             scene_id,
@@ -508,7 +484,7 @@ impl Desktop {
 
     fn collect_map3d_markers(&mut self, game: Game, map_bytes: Option<[u8; 4]>) -> Vec<Marker3d> {
         let mut projected_markers = Vec::new();
-        if !self.maps.map3d.show_markers {
+        if !self.maps.map3d.display.markers {
             return projected_markers;
         }
         let Some(target_map) = map_bytes else {
@@ -558,7 +534,7 @@ impl Desktop {
         active_sel: &Option<Map3dSelection>,
     ) -> Vec<NotePin3d> {
         let mut note_pins = Vec::new();
-        if !self.maps.map3d.show_markers {
+        if !self.maps.map3d.display.markers {
             return note_pins;
         }
         let edition = veyveytool_core::maps::GameEdition::from(game);
@@ -600,116 +576,6 @@ impl Desktop {
         note_pins
     }
 
-    fn map3d_render_canvas(&self, scene_id: u64, paint_scene: Arc<MapScene>) -> AnyElement {
-        let camera = self.maps.map3d.camera;
-        let cut_top = self.maps.map3d.cut_top;
-        let cut_bottom = self.maps.map3d.cut_bottom;
-        let layers = self.maps.map3d.layers;
-        let shading = self.maps.map3d.shading;
-        let pipeline = self.maps.map3d.pipeline.clone();
-        let presentation = self.maps.map3d.presentation.clone();
-        let painted_bounds = self.maps.map3d.bounds.clone();
-        let moved_at = self.maps.map3d.moved_at.clone();
-
-        canvas(
-            move |bounds, _, _| bounds,
-            move |bounds, _, window, _| {
-                *painted_bounds.borrow_mut() = bounds;
-                // Half resolution while the camera moves keeps dragging and
-                // zooming smooth; the full frame follows once it settles.
-                let moving = moved_at.get().is_some_and(|at| at.elapsed() < SETTLE);
-                if !moving {
-                    moved_at.set(None);
-                }
-                let scale = window.scale_factor() * if moving { 0.5 } else { 1.0 };
-                let w = ((f32::from(bounds.size.width) * scale).min(MAX_MAP_FRAME[0])) as u32;
-                let h = ((f32::from(bounds.size.height) * scale).min(MAX_MAP_FRAME[1])) as u32;
-                if w < 16 || h < 16 {
-                    return;
-                }
-                let key = RenderKey {
-                    scene_id,
-                    camera,
-                    layers: layers.0
-                        & (MapLayers::MAP_PIECES
-                            | MapLayers::OBJECTS
-                            | MapLayers::ENEMIES
-                            | MapLayers::COLLISIONS),
-                    shading,
-                    show_grid: layers.has(MapLayers::GRID),
-                    show_regions: layers.has(MapLayers::REGIONS),
-                    clip_below: cut_bottom,
-                    clip_above: cut_top,
-                    size: [w, h],
-                };
-                let mut shown = presentation.borrow_mut();
-                let mut error_changed = false;
-                if shown.scene_id != Some(scene_id) {
-                    if let Some(old) = shown.image.take() {
-                        let _ = window.drop_image(old);
-                    }
-                    shown.scene_id = Some(scene_id);
-                    if shown.error.take().is_some() {
-                        error_changed = true;
-                    }
-                    pipeline.clear_error();
-                }
-                if shown.submitted.as_ref() != Some(&key) {
-                    pipeline.submit(RenderReq {
-                        key: key.clone(),
-                        scene: paint_scene.clone(),
-                    });
-                    shown.submitted = Some(key.clone());
-                }
-                let (ready, active, err) = pipeline.take();
-                let mut frame_applied = false;
-                let mut decode_err: Option<String> = None;
-                if let Some(frame) = ready
-                    && frame.key.scene_id == scene_id
-                {
-                    if let Some(buf) = image::RgbaImage::from_raw(
-                        frame.key.size[0],
-                        frame.key.size[1],
-                        frame.pixels,
-                    ) {
-                        let img = Arc::new(RenderImage::new(vec![image::Frame::new(buf)]));
-                        if let Some(old) = shown.image.replace(img) {
-                            let _ = window.drop_image(old);
-                        }
-                        shown.stats = frame.stats;
-                        frame_applied = true;
-                    } else {
-                        decode_err = Some(format!(
-                            "Invalid render frame buffer for {}x{}",
-                            frame.key.size[0], frame.key.size[1]
-                        ));
-                    }
-                }
-                if shown.apply_error_state(frame_applied, decode_err.or(err)) {
-                    error_changed = true;
-                }
-                if let Some(img) = &shown.image {
-                    let _ = window.paint_image(
-                        bounds,
-                        bounds,
-                        Corners::default(),
-                        img.clone(),
-                        0,
-                        false,
-                    );
-                }
-                if error_changed {
-                    window.refresh();
-                }
-                if active || moving {
-                    window.request_animation_frame();
-                }
-            },
-        )
-        .size_full()
-        .into_any_element()
-    }
-
     fn map3d_region_highlight_overlay(
         &self,
         scene: &MapScene,
@@ -720,10 +586,11 @@ impl Desktop {
         if !layers.has(MapLayers::REGIONS) {
             return None;
         }
-        let hovered_idx = self.maps.map3d.hovered_region.map(|(i, _)| i).or_else(|| {
+        let hovered_idx = self.maps.map3d.hover.region.map(|(i, _)| i).or_else(|| {
             self.maps
                 .map3d
-                .hovered_pin
+                .hover
+                .pin
                 .as_deref()
                 .and_then(|k| k.strip_prefix("map3d-reg-"))
                 .and_then(|s| s.parse::<usize>().ok())
@@ -807,12 +674,12 @@ impl Desktop {
         layers: MapLayers,
     ) -> Option<AnyElement> {
         if !layers.has(MapLayers::REGIONS)
-            || self.maps.map3d.map_picker_open
+            || self.maps.map3d.picker.open
             || self.maps.map3d.show_help
         {
             return None;
         }
-        let (idx, cursor_local) = self.maps.map3d.hovered_region?;
+        let (idx, cursor_local) = self.maps.map3d.hover.region?;
         let reg = scene.regions.get(idx)?;
         let b = *self.maps.map3d.bounds.borrow();
         let (lx, ly) = region_callout_position(
@@ -879,7 +746,7 @@ impl Desktop {
             e.keystroke.modifiers.control,
             e.keystroke.modifiers.shift,
             e.keystroke.modifiers.alt,
-            self.maps.map3d.map_picker_open,
+            self.maps.map3d.picker.open,
             self.maps.map3d.show_help,
             game,
         ) else {
@@ -909,9 +776,9 @@ impl Desktop {
             cx.notify();
             return;
         }
-        let drag = self.maps.map3d.drag.take();
-        self.maps.map3d.pan_hold = None;
-        let press = self.maps.map3d.press.take();
+        let drag = self.maps.map3d.pointer.drag.take();
+        self.maps.map3d.pointer.pan_hold = None;
+        let press = self.maps.map3d.pointer.press.take();
         match drag {
             Some((_, MapDrag::Axis(axis, false))) => self.maps.map3d.snap_axis(axis),
             // A non-drag click selects a trigger if on an edge, otherwise clears selection.
@@ -934,7 +801,7 @@ impl Desktop {
         scene: &MapScene,
         cx: &mut Context<Self>,
     ) {
-        if self.maps.map3d.camera_drag.is_some() {
+        if self.maps.map3d.pointer.camera_key.is_some() {
             if e.pressed_button.is_none() {
                 self.map3d_camera_drop(cx);
                 cx.notify();
@@ -947,18 +814,18 @@ impl Desktop {
             self.maps.map3d.cancel_drag();
             return;
         }
-        if self.maps.map3d.drag.is_some() {
+        if self.maps.map3d.pointer.drag.is_some() {
             if self.map3d_drag_move(e) {
                 cx.notify();
             }
             return;
         }
-        if !self.maps.map3d.layers.has(MapLayers::REGIONS)
-            || self.maps.map3d.hovered_pin.is_some()
-            || self.maps.map3d.map_picker_open
+        if !self.maps.map3d.display.layers.has(MapLayers::REGIONS)
+            || self.maps.map3d.hover.pin.is_some()
+            || self.maps.map3d.picker.open
             || self.maps.map3d.show_help
         {
-            if self.maps.map3d.hovered_region.take().is_some() {
+            if self.maps.map3d.hover.region.take().is_some() {
                 cx.notify();
             }
             return;
@@ -969,14 +836,14 @@ impl Desktop {
             let local_y = f32::from(e.position.y - b.origin.y);
             (idx, point(px(local_x), px(local_y)))
         });
-        if self.maps.map3d.hovered_region != next {
-            self.maps.map3d.hovered_region = next;
+        if self.maps.map3d.hover.region != next {
+            self.maps.map3d.hover.region = next;
             cx.notify();
         }
     }
 
     fn pick_map3d_region_at(&self, position: Point<Pixels>, scene: &MapScene) -> Option<usize> {
-        if !self.maps.map3d.layers.has(MapLayers::REGIONS) {
+        if !self.maps.map3d.display.layers.has(MapLayers::REGIONS) {
             return None;
         }
         let b = *self.maps.map3d.bounds.borrow();
@@ -1013,8 +880,8 @@ impl Desktop {
         }
         let viewport = [w, h];
         let vp = camera.view_proj(w / h);
-        let show_labels = self.maps.map3d.show_labels;
-        let hovered_pin = self.maps.map3d.hovered_pin.as_deref();
+        let show_labels = self.maps.map3d.display.labels;
+        let hovered_pin = self.maps.map3d.hover.pin.as_deref();
         let mut placer = LabelPlacer::new(viewport);
         let mut pins = Vec::new();
         let mut floating_tags = Vec::new();
@@ -1153,7 +1020,7 @@ impl Desktop {
                     .cursor_pointer()
                     .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
                     .on_hover(cx.listener(move |this, is_over: &bool, _, cx| {
-                        set_hovered_pin(&mut this.maps.map3d.hovered_pin, &hover_id, *is_over);
+                        set_hovered_pin(&mut this.maps.map3d.hover.pin, &hover_id, *is_over);
                         cx.notify();
                     }))
                     .tooltip(move |window, cx| {
@@ -1258,7 +1125,7 @@ impl Desktop {
                     .cursor_pointer()
                     .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
                     .on_hover(cx.listener(move |this, is_over: &bool, _, cx| {
-                        set_hovered_pin(&mut this.maps.map3d.hovered_pin, &hover_id, *is_over);
+                        set_hovered_pin(&mut this.maps.map3d.hover.pin, &hover_id, *is_over);
                         cx.notify();
                     }))
                     .tooltip(move |window, cx| {
@@ -1358,7 +1225,7 @@ impl Desktop {
                     .cursor_pointer()
                     .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
                     .on_hover(cx.listener(move |this, is_over: &bool, _, cx| {
-                        set_hovered_pin(&mut this.maps.map3d.hovered_pin, &hover_id, *is_over);
+                        set_hovered_pin(&mut this.maps.map3d.hover.pin, &hover_id, *is_over);
                         cx.notify();
                     }))
                     .tooltip(move |window, cx| {
@@ -1448,7 +1315,7 @@ impl Desktop {
                     .cursor_pointer()
                     .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
                     .on_hover(cx.listener(move |this, is_over: &bool, _, cx| {
-                        set_hovered_pin(&mut this.maps.map3d.hovered_pin, &hover_id, *is_over);
+                        set_hovered_pin(&mut this.maps.map3d.hover.pin, &hover_id, *is_over);
                         cx.notify();
                     }))
                     .tooltip(move |window, cx| {
@@ -1471,106 +1338,6 @@ impl Desktop {
                     .into_any_element(),
             );
         }
-    }
-
-    fn map3d_cut_bar(
-        &self,
-        game: Game,
-        cut_top: Option<f32>,
-        cut_bottom: Option<f32>,
-        cx: &mut Context<Self>,
-    ) -> Option<AnyElement> {
-        if cut_top.is_none() && cut_bottom.is_none() {
-            return None;
-        }
-        Some(
-            row()
-                .absolute()
-                .bottom_2()
-                .right_2()
-                .gap_2()
-                .items_center()
-                .px_2()
-                .py_1()
-                .rounded(px(4.))
-                .bg(rgba(0x111114dd))
-                .border_1()
-                .border_color(rgb(BORDER))
-                .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
-                .children(cut_top.map(|y| {
-                    row()
-                        .gap_1()
-                        .items_center()
-                        .child(muted(format!("Ceiling ≤ {y:.1}m")).text_size(px(11.)))
-                        .child(
-                            self.button(
-                                "map3d-cut-top-down",
-                                "−",
-                                Action::Map3d(Map3dAction::NudgeCutTop(game, -SLICE_STEP)),
-                                true,
-                                cx,
-                            )
-                            .xsmall()
-                            .ghost()
-                            .tooltip("Lower ceiling cut · ["),
-                        )
-                        .child(
-                            self.button(
-                                "map3d-cut-top-up",
-                                "+",
-                                Action::Map3d(Map3dAction::NudgeCutTop(game, SLICE_STEP)),
-                                true,
-                                cx,
-                            )
-                            .xsmall()
-                            .ghost()
-                            .tooltip("Raise ceiling cut · ]"),
-                        )
-                }))
-                .children(cut_bottom.map(|y| {
-                    row()
-                        .gap_1()
-                        .items_center()
-                        .child(muted(format!("Floor ≥ {y:.1}m")).text_size(px(11.)))
-                        .child(
-                            self.button(
-                                "map3d-cut-bot-down",
-                                "−",
-                                Action::Map3d(Map3dAction::NudgeCutBottom(game, -SLICE_STEP)),
-                                true,
-                                cx,
-                            )
-                            .xsmall()
-                            .ghost()
-                            .tooltip("Lower floor cut · Shift+["),
-                        )
-                        .child(
-                            self.button(
-                                "map3d-cut-bot-up",
-                                "+",
-                                Action::Map3d(Map3dAction::NudgeCutBottom(game, SLICE_STEP)),
-                                true,
-                                cx,
-                            )
-                            .xsmall()
-                            .ghost()
-                            .tooltip("Raise floor cut · Shift+]"),
-                        )
-                }))
-                .child(
-                    self.button(
-                        "map3d-cut-reset",
-                        "Reset",
-                        Action::Map3d(Map3dAction::ResetCuts),
-                        true,
-                        cx,
-                    )
-                    .xsmall()
-                    .ghost()
-                    .tooltip("Clear ceiling and floor cuts · \\"),
-                )
-                .into_any_element(),
-        )
     }
 
     fn map3d_render_error_overlay(

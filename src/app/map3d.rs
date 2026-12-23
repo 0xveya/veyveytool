@@ -2,29 +2,32 @@
 //! environment via `veyveytool_inspector::map3d` and renders it with
 //! `veyveytool_gpu::map::MapGpu` (instanced, frustum-culled, toggleable layers,
 //! Simplified vs Full-Res modes) on a dedicated background worker thread.
+mod actions;
 mod camera_path;
 mod controls;
+mod cuts;
 mod navigation;
+mod picker;
+mod render;
 mod selection;
 mod viewport;
 
 use super::*;
+use cuts::HeightCuts;
 use gpui::component::menu::DropdownMenu as _;
-use std::cell::{Cell, RefCell};
+use picker::MapPicker;
+use render::MapRenderer;
+use std::cell::RefCell;
 use std::rc::Rc;
-use std::sync::{Arc, Condvar, Mutex};
+use std::sync::Arc;
 use std::time::{Duration, Instant};
-use veyveytool_gpu::map::{
-    LineVertex, MapGpu, MapInstanceInput, MapMeshInput, MapRenderStats, MapShading,
-    build_grid_lines,
-};
+use veyveytool_gpu::map::{MapRenderStats, MapShading};
 use veyveytool_inspector::Title;
 use veyveytool_inspector::map3d::{
     MapDetail, MapInfo, MapLayers, MapScene, RegionKind, project_segment,
 };
 use veyveytool_inspector::model::{Camera, Mat4, Vec3, View};
 
-const MAX_MAP_FRAME: [f32; 2] = [2560.0, 1600.0];
 /// Default height-slice step in meters (`[`/`]` and `{`/`}`).
 const SLICE_STEP: f32 = 3.0;
 const SLICE_STEP_FINE: f32 = 0.5;
@@ -40,8 +43,6 @@ const MAX_DISTANCE: f32 = 20_000.0;
 const ZOOM_PER_LINE: f32 = 0.06;
 /// Screen pixels one scroll line pans with Ctrl/Shift held.
 const PAN_PER_LINE: f32 = 20.0;
-/// Render at reduced resolution until the camera has been still this long.
-const SETTLE: Duration = Duration::from_millis(180);
 /// Zoom speeds offered in the view menu (Blender's zoom sensitivity).
 const ZOOM_SPEEDS: [(&str, f32); 4] = [
     ("Slow", 0.5),
@@ -49,226 +50,6 @@ const ZOOM_SPEEDS: [(&str, f32); 4] = [
     ("Fast", 2.0),
     ("Very fast", 3.5),
 ];
-
-#[derive(Clone, PartialEq)]
-struct RenderKey {
-    scene_id: u64,
-    camera: Camera,
-    layers: u32,
-    shading: MapShading,
-    show_grid: bool,
-    show_regions: bool,
-    clip_below: Option<f32>,
-    clip_above: Option<f32>,
-    size: [u32; 2],
-}
-
-struct RenderReq {
-    key: RenderKey,
-    scene: Arc<MapScene>,
-}
-
-struct RenderFrame {
-    key: RenderKey,
-    pixels: Vec<u8>,
-    stats: MapRenderStats,
-}
-
-#[derive(Default)]
-struct WorkerState {
-    pending: Option<RenderReq>,
-    ready: Option<RenderFrame>,
-    busy: bool,
-    closed: bool,
-    error: Option<String>,
-}
-
-struct MapPipeline {
-    state: Arc<(Mutex<WorkerState>, Condvar)>,
-}
-
-impl Default for MapPipeline {
-    fn default() -> Self {
-        let state = Arc::new((Mutex::new(WorkerState::default()), Condvar::new()));
-        let worker = state.clone();
-        let _ = std::thread::Builder::new()
-            .name("map3d-gpu".into())
-            .spawn(move || {
-                let mut gpu: Option<MapGpu> = None;
-                let mut uploaded_scene_id: Option<u64> = None;
-                loop {
-                    let req = {
-                        let (mtx, cv) = &*worker;
-                        let mut st = mtx.lock().unwrap_or_else(|e| e.into_inner());
-                        while st.pending.is_none() && !st.closed {
-                            st = cv.wait(st).unwrap_or_else(|e| e.into_inner());
-                        }
-                        if st.closed {
-                            return;
-                        }
-                        st.busy = true;
-                        st.pending.take().expect("pending map render")
-                    };
-
-                    if gpu.is_none() {
-                        match MapGpu::new() {
-                            Ok(dev) => gpu = Some(dev),
-                            Err(err) => {
-                                let (mtx, _) = &*worker;
-                                let mut st = mtx.lock().unwrap_or_else(|e| e.into_inner());
-                                st.busy = false;
-                                st.error = Some(format!("{err:#}"));
-                                continue;
-                            }
-                        }
-                    }
-
-                    let Some(dev) = gpu.as_mut() else { continue };
-                    if uploaded_scene_id != Some(req.key.scene_id) {
-                        let meshes: Vec<MapMeshInput<'_>> = req
-                            .scene
-                            .meshes
-                            .iter()
-                            .map(|m| MapMeshInput {
-                                positions: &m.positions,
-                                uvs: &m.uvs,
-                                triangles: &m.triangles,
-                                texture: m.texture.as_ref(),
-                            })
-                            .collect();
-                        let instances: Vec<MapInstanceInput> = req
-                            .scene
-                            .instances
-                            .iter()
-                            .map(|inst| MapInstanceInput {
-                                mesh: inst.mesh,
-                                layer: inst.layer,
-                                transform: inst.transform,
-                                world_aabb: inst.world_aabb,
-                                color: inst.color,
-                            })
-                            .collect();
-                        let grid_lines = build_grid_lines(req.scene.bounds);
-                        let mut region_lines: Vec<LineVertex> = Vec::new();
-                        for reg in &req.scene.regions {
-                            let color = reg.kind.color();
-                            for (a, b) in reg.wire_segments() {
-                                region_lines.push(LineVertex {
-                                    pos: a.to_array(),
-                                    color,
-                                });
-                                region_lines.push(LineVertex {
-                                    pos: b.to_array(),
-                                    color,
-                                });
-                            }
-                        }
-                        dev.upload_scene(&meshes, instances, &grid_lines, &region_lines);
-                        uploaded_scene_id = Some(req.key.scene_id);
-                    }
-
-                    dev.set_clip_range(req.key.clip_below, req.key.clip_above);
-                    let res = dev.render(
-                        &req.key.camera,
-                        req.key.size[0],
-                        req.key.size[1],
-                        req.key.layers,
-                        req.key.shading,
-                        req.key.show_grid,
-                        req.key.show_regions,
-                    );
-                    let (mtx, _) = &*worker;
-                    let mut st = mtx.lock().unwrap_or_else(|e| e.into_inner());
-                    st.busy = false;
-                    match res {
-                        Ok((pixels, stats)) => {
-                            st.error = None;
-                            st.ready = Some(RenderFrame {
-                                key: req.key,
-                                pixels,
-                                stats,
-                            });
-                        }
-                        Err(err) => {
-                            st.error = Some(format!("{err:#}"));
-                        }
-                    }
-                }
-            });
-        Self { state }
-    }
-}
-
-impl MapPipeline {
-    fn submit(&self, req: RenderReq) {
-        let (mtx, cv) = &*self.state;
-        let mut st = mtx.lock().unwrap_or_else(|e| e.into_inner());
-        st.pending = Some(req);
-        cv.notify_one();
-    }
-
-    fn take(&self) -> (Option<RenderFrame>, bool, Option<String>) {
-        let (mtx, _) = &*self.state;
-        let mut st = mtx.lock().unwrap_or_else(|e| e.into_inner());
-        let frame = st.ready.take();
-        let active = st.busy || st.pending.is_some();
-        let err = st.error.clone();
-        (frame, active, err)
-    }
-
-    fn error(&self) -> Option<String> {
-        let (mtx, _) = &*self.state;
-        mtx.lock().unwrap_or_else(|e| e.into_inner()).error.clone()
-    }
-
-    fn clear_error(&self) {
-        let (mtx, _) = &*self.state;
-        mtx.lock().unwrap_or_else(|e| e.into_inner()).error = None;
-    }
-}
-
-impl Drop for MapPipeline {
-    fn drop(&mut self) {
-        let (mtx, cv) = &*self.state;
-        let mut st = mtx.lock().unwrap_or_else(|e| e.into_inner());
-        st.closed = true;
-        cv.notify_one();
-    }
-}
-
-#[derive(Default)]
-struct MapPresentation {
-    scene_id: Option<u64>,
-    submitted: Option<RenderKey>,
-    image: Option<Arc<RenderImage>>,
-    stats: MapRenderStats,
-    error: Option<String>,
-}
-
-impl MapPresentation {
-    /// Records the latest render poll outcome and returns `true` when the
-    /// displayed error state changed so the viewport can repaint its overlay.
-    fn apply_error_state(&mut self, frame_applied: bool, err: Option<String>) -> bool {
-        let next = if frame_applied {
-            None
-        } else if err.is_some() {
-            err
-        } else {
-            self.error.clone()
-        };
-        if self.error != next {
-            self.error = next;
-            true
-        } else {
-            false
-        }
-    }
-
-    fn clear_for_retry(&mut self) {
-        self.submitted = None;
-        self.error = None;
-    }
-}
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum MapDrag {
@@ -302,39 +83,98 @@ pub(super) enum Map3dSelection {
     },
 }
 
-pub(super) struct Map3dState {
-    pub(super) selected_map: HashMap<Title, String>,
-    pub(super) detail: MapDetail,
-    pub(super) shading: MapShading,
-    pub(super) layers: MapLayers,
-    pub(super) show_markers: bool,
-    pub(super) show_labels: bool,
-    pub(super) show_gizmo: bool,
-    /// Height slice: hide ceilings above `cut_top` and/or lower floors below `cut_bottom`.
-    pub(super) cut_top: Option<f32>,
-    pub(super) cut_bottom: Option<f32>,
-    pub(super) show_help: bool,
-    pub(super) map_picker_open: bool,
-    map_picker_title: Option<Title>,
-    map_picker_input: Option<Entity<InputState>>,
-    map_picker_sub: Option<Subscription>,
-    map_picker_query: String,
-    map_picker_cursor: usize,
-    map_picker_focus_pending: bool,
-    map_picker_scroll: ScrollHandle,
-    pub(super) selected: Option<Map3dSelection>,
-    hovered_pin: Option<String>,
+/// What the viewport draws and how.
+struct MapDisplay {
+    detail: MapDetail,
+    shading: MapShading,
+    layers: MapLayers,
+    markers: bool,
+    labels: bool,
+    gizmo: bool,
+}
+
+impl Default for MapDisplay {
+    fn default() -> Self {
+        Self {
+            detail: MapDetail::Simplified,
+            shading: MapShading::MatCap,
+            layers: MapLayers::DEFAULT,
+            markers: true,
+            labels: false,
+            gizmo: true,
+        }
+    }
+}
+
+impl MapDisplay {
+    fn full_res(&self) -> bool {
+        matches!(self.detail, MapDetail::FullRes { .. })
+    }
+
+    /// Changes the detail level and picks the shading that suits it.
+    fn set_detail(&mut self, detail: MapDetail) {
+        self.detail = detail;
+        self.shading = match detail {
+            MapDetail::Simplified => MapShading::MatCap,
+            MapDetail::FullRes { .. } => MapShading::Textured,
+        };
+    }
+
+    /// Textures only exist in full resolution, so textured shading loads it.
+    fn set_shading(&mut self, shading: MapShading) {
+        self.shading = shading;
+        if shading == MapShading::Textured && !self.full_res() {
+            self.detail = MapDetail::FullRes { max_texture: 512 };
+        }
+    }
+}
+
+/// Loaded and loading scenes, by game, map and whether they are full resolution.
+struct SceneStore {
+    loads: HashMap<(Title, String, bool), SceneLoad>,
+    next_id: u64,
+}
+
+impl Default for SceneStore {
+    fn default() -> Self {
+        Self {
+            loads: HashMap::new(),
+            next_id: 1,
+        }
+    }
+}
+
+impl SceneStore {
+    /// The loaded scenes of a map, the wanted detail level first.
+    fn loaded(
+        &self,
+        title: Title,
+        map_id: &str,
+        full_res: bool,
+    ) -> impl Iterator<Item = &Arc<MapScene>> {
+        [full_res, !full_res].into_iter().filter_map(move |res| {
+            match self.loads.get(&(title, map_id.to_owned(), res)) {
+                Some(SceneLoad::Ready(_, scene)) => Some(scene),
+                _ => None,
+            }
+        })
+    }
+}
+
+/// The marker or trigger outline under the cursor.
+#[derive(Default)]
+struct MapHover {
+    pin: Option<String>,
     /// Trigger volume currently hovered by its wireframe edge (`(region_index, viewport_local_pos)`).
-    hovered_region: Option<(usize, Point<Pixels>)>,
-    /// Map to focus once its scene loads; `true` frames it as the player.
-    pending_focus: Option<(Title, String, Vec3, bool)>,
-    scenes: HashMap<(Title, String, bool), SceneLoad>,
-    next_scene_id: u64,
-    camera: Camera,
-    camera_for: Option<(Title, String)>,
+    region: Option<(usize, Point<Pixels>)>,
+}
+
+/// Mouse buttons held over the viewport and what they drag.
+#[derive(Default)]
+struct MapPointer {
     drag: Option<(Point<Pixels>, MapDrag)>,
     /// A camera-path key being moved in the map.
-    camera_drag: Option<camera_path::KeyDrag>,
+    camera_key: Option<camera_path::KeyDrag>,
     /// Active sticky Shift+Middle pan hold: `(last_cursor, last_edge_pan_tick)`.
     /// Stays in pan mode while Middle is held and glides continuously when the
     /// cursor is held near or past a viewport edge.
@@ -342,16 +182,38 @@ pub(super) struct Map3dState {
     /// Where the current left/middle press started and whether it has moved
     /// far enough to count as a drag rather than a click.
     press: Option<(Point<Pixels>, bool)>,
+}
+
+/// Where to point the camera once a map's scene loads.
+struct PendingFocus {
+    title: Title,
+    map_id: String,
+    target: Vec3,
+    /// Frame it as the player instead of just centering on it.
+    player: bool,
+}
+
+pub(super) struct Map3dState {
+    selected_map: HashMap<Title, String>,
+    display: MapDisplay,
+    cuts: HeightCuts,
+    show_help: bool,
+    picker: MapPicker,
+    pub(super) selected: Option<Map3dSelection>,
+    hover: MapHover,
+    pointer: MapPointer,
+    scenes: SceneStore,
+    camera: Camera,
+    /// The map the camera was placed in.
+    camera_for: Option<(Title, String)>,
+    pending_focus: Option<PendingFocus>,
     /// The surface point last zoomed toward, reused while the cursor stays put.
     zoom_pivot: Option<(Point<Pixels>, Vec3)>,
-    /// When the camera last moved; frames render at half resolution until it settles.
-    moved_at: Rc<Cell<Option<Instant>>>,
-    pub(super) nav: MapNavigation,
+    nav: MapNavigation,
     nav_state: NavLoad,
     bounds: Rc<RefCell<Bounds<Pixels>>>,
     focus: Option<FocusHandle>,
-    pipeline: Rc<MapPipeline>,
-    presentation: Rc<RefCell<MapPresentation>>,
+    renderer: MapRenderer,
 }
 
 /// Blender-style navigation preferences, saved in `map3d.toml`.
@@ -405,52 +267,110 @@ impl Default for Map3dState {
     fn default() -> Self {
         Self {
             selected_map: HashMap::new(),
-            detail: MapDetail::Simplified,
-            shading: MapShading::MatCap,
-            layers: MapLayers::DEFAULT,
-            show_markers: true,
-            show_labels: false,
-            show_gizmo: true,
-            cut_top: None,
-            cut_bottom: None,
+            display: MapDisplay::default(),
+            cuts: HeightCuts::default(),
             show_help: false,
-            map_picker_open: false,
-            map_picker_title: None,
-            map_picker_input: None,
-            map_picker_sub: None,
-            map_picker_query: String::new(),
-            map_picker_cursor: 0,
-            map_picker_focus_pending: false,
-            map_picker_scroll: ScrollHandle::new(),
+            picker: MapPicker::default(),
             selected: None,
-            hovered_pin: None,
-            hovered_region: None,
-            pending_focus: None,
-            scenes: HashMap::new(),
-            next_scene_id: 1,
+            hover: MapHover::default(),
+            pointer: MapPointer::default(),
+            scenes: SceneStore::default(),
             camera: Camera::fit((Default::default(), Default::default())),
             camera_for: None,
-            drag: None,
-            camera_drag: None,
-            pan_hold: None,
-            press: None,
+            pending_focus: None,
             zoom_pivot: None,
-            moved_at: Rc::new(Cell::new(None)),
             nav: MapNavigation::default(),
             nav_state: NavLoad::Unloaded,
             bounds: Rc::new(RefCell::new(Bounds::default())),
             focus: None,
-            pipeline: Rc::new(MapPipeline::default()),
-            presentation: Rc::new(RefCell::new(MapPresentation::default())),
+            renderer: MapRenderer::default(),
         }
     }
 }
 
 impl Map3dState {
     pub(super) fn cancel_drag(&mut self) {
-        self.drag = None;
-        self.pan_hold = None;
-        self.press = None;
+        self.pointer.drag = None;
+        self.pointer.pan_hold = None;
+        self.pointer.press = None;
+    }
+
+    fn select_map(&mut self, title: Title, map_id: String) {
+        self.selected_map.insert(title, map_id);
+        self.camera_for = None;
+        self.selected = None;
+        self.hover.region = None;
+        self.cuts = HeightCuts::default();
+        self.picker.open = false;
+    }
+
+    /// The help overlay and the map picker replace each other.
+    fn toggle_picker(&mut self) {
+        if self.picker.open {
+            self.picker.open = false;
+        } else {
+            self.show_help = false;
+            self.picker.show();
+        }
+    }
+
+    fn toggle_help(&mut self) {
+        self.show_help = !self.show_help;
+        if self.show_help {
+            self.picker.open = false;
+        }
+    }
+
+    fn toggle_layer(&mut self, flag: u32) {
+        self.display.layers.toggle(flag);
+        if !self.display.layers.has(MapLayers::REGIONS) {
+            self.hover.region = None;
+        }
+    }
+
+    /// Center on a game-space point, near enough to see it.
+    fn focus_point(&mut self, point: Vec3) {
+        aim_camera(&mut self.camera, point, false);
+        self.mark_moved();
+    }
+
+    /// Frame the whole map again on the next frame.
+    fn fit_camera(&mut self) {
+        self.camera_for = None;
+        self.mark_moved();
+    }
+
+    /// Show `map_id` with the camera on `target`, once it is loaded.
+    fn go_to(&mut self, title: Title, map_id: String, target: Vec3, player: bool) {
+        self.selected_map.insert(title, map_id.clone());
+        let place = (title, map_id);
+        if self.camera_for.as_ref() == Some(&place) {
+            aim_camera(&mut self.camera, target, player);
+        } else {
+            let (title, map_id) = place;
+            self.pending_focus = Some(PendingFocus {
+                title,
+                map_id,
+                target,
+                player,
+            });
+        }
+    }
+
+    /// Place the camera in a map it isn't in yet: on the pending focus when
+    /// that is for this map, else framing everything.
+    fn enter_scene(&mut self, title: Title, map_id: &str, scene: &MapScene) {
+        if matches!(&self.camera_for, Some((t, m)) if *t == title && m == map_id) {
+            return;
+        }
+        self.camera = fit_scene(scene);
+        if let Some(focus) = self
+            .pending_focus
+            .take_if(|f| f.title == title && f.map_id == map_id)
+        {
+            aim_camera(&mut self.camera, focus.target, focus.player);
+        }
+        self.camera_for = Some((title, map_id.to_owned()));
     }
 
     fn focus_handle(&mut self, cx: &mut Context<Desktop>) -> FocusHandle {
@@ -463,7 +383,7 @@ impl Map3dState {
     }
 
     fn mark_moved(&self) {
-        self.moved_at.set(Some(Instant::now()));
+        self.renderer.mark_moved();
     }
 
     /// Move the camera so `pivot` (game space) stays put on screen while the
@@ -613,6 +533,17 @@ fn frame_player(camera: &mut Camera, target: Vec3) {
     camera.distance = PLAYER_VIEW_DISTANCE;
 }
 
+/// Point the camera at a game-space position, keeping its angle unless it is
+/// the player's.
+fn aim_camera(camera: &mut Camera, target: Vec3, player: bool) {
+    if player {
+        frame_player(camera, target);
+    } else {
+        camera.target = game_to_view(target);
+        camera.distance = camera.distance.clamp(8.0, 32.0);
+    }
+}
+
 /// Match a live player's `[area, block, region, index]` map ID to an available MSB map.
 /// Exact `mAA_BB_CC_DD` match first, then same `mAA_BB_` area/block fallback.
 fn resolve_player_map_id(maps: &[MapInfo], player_map: [u8; 4]) -> Option<String> {
@@ -658,22 +589,19 @@ impl Desktop {
         map_id: &str,
         cx: &mut Context<Self>,
     ) -> Option<(u64, Arc<MapScene>)> {
-        let full_res = matches!(self.maps.map3d.detail, MapDetail::FullRes { .. });
-        let key = (title, map_id.to_owned(), full_res);
-        match self.maps.map3d.scenes.get(&key) {
+        let key = (title, map_id.to_owned(), self.maps.map3d.display.full_res());
+        match self.maps.map3d.scenes.loads.get(&key) {
             Some(SceneLoad::Ready(id, scene)) => return Some((*id, scene.clone())),
             Some(SceneLoad::Loading | SceneLoad::Failed(_)) => return None,
             None => {}
         }
         let catalog = self.inspector_catalog_arc(title)?;
-        let detail = self.maps.map3d.detail;
+        let detail = self.maps.map3d.display.detail;
         let map_id_owned = map_id.to_owned();
-        let scene_id = self.maps.map3d.next_scene_id;
-        self.maps.map3d.next_scene_id += 1;
-        self.maps
-            .map3d
-            .scenes
-            .insert(key.clone(), SceneLoad::Loading);
+        let scenes = &mut self.maps.map3d.scenes;
+        let scene_id = scenes.next_id;
+        scenes.next_id += 1;
+        scenes.loads.insert(key.clone(), SceneLoad::Loading);
         let load_layers =
             MapLayers(MapLayers::MAP_PIECES | MapLayers::OBJECTS | MapLayers::ENEMIES);
 
@@ -683,20 +611,11 @@ impl Desktop {
                 .spawn(async move { catalog.load_map_scene(&map_id_owned, detail, load_layers) })
                 .await;
             let _ = this.update(cx, |this, cx| {
-                match loaded {
-                    Ok(scene) => {
-                        this.maps
-                            .map3d
-                            .scenes
-                            .insert(key, SceneLoad::Ready(scene_id, Arc::new(scene)));
-                    }
-                    Err(err) => {
-                        this.maps
-                            .map3d
-                            .scenes
-                            .insert(key, SceneLoad::Failed(format!("{err:#}")));
-                    }
-                }
+                let load = match loaded {
+                    Ok(scene) => SceneLoad::Ready(scene_id, Arc::new(scene)),
+                    Err(err) => SceneLoad::Failed(format!("{err:#}")),
+                };
+                this.maps.map3d.scenes.loads.insert(key, load);
                 cx.notify();
                 cx.refresh_windows();
             });
@@ -816,33 +735,9 @@ fn fuzzy_filter_maps(maps: &[MapInfo], query: &str) -> Vec<usize> {
 #[cfg(test)]
 mod tests {
     use super::{
-        Camera, MapInfo, MapPresentation, Vec3, fit_map, frame_player, fuzzy_filter_maps,
-        game_to_view,
+        Camera, MapDetail, MapDisplay, MapInfo, MapShading, Vec3, aim_camera, fit_map,
+        frame_player, fuzzy_filter_maps, game_to_view,
     };
-
-    #[test]
-    fn presentation_tracks_and_clears_render_errors() {
-        let mut presentation = MapPresentation::default();
-        assert!(!presentation.apply_error_state(false, None));
-        assert_eq!(presentation.error, None);
-
-        // Worker reports a GPU error: state transitions and notifies UI.
-        assert!(presentation.apply_error_state(false, Some("no Vulkan adapter".into())));
-        assert_eq!(presentation.error.as_deref(), Some("no Vulkan adapter"));
-
-        // Repeated identical error does not re-trigger refreshes.
-        assert!(!presentation.apply_error_state(false, Some("no Vulkan adapter".into())));
-
-        // A subsequent successful frame clears the error and notifies UI.
-        assert!(presentation.apply_error_state(true, None));
-        assert_eq!(presentation.error, None);
-
-        // Retry clears both submitted key and stored error.
-        assert!(presentation.apply_error_state(false, Some("device lost".into())));
-        presentation.clear_for_retry();
-        assert_eq!(presentation.error, None);
-        assert!(presentation.submitted.is_none());
-    }
 
     #[test]
     fn fuzzy_map_picker_ranks_prefixes_subsequences_and_ids() {
@@ -900,5 +795,31 @@ mod tests {
         let center = (bounds.0 + bounds.1) * 0.5;
         assert!(screen_center_offset(&camera, center) < 1e-3);
         assert_eq!(game_to_view(game_to_view(center)), center);
+    }
+
+    #[test]
+    fn aiming_keeps_the_angle_and_a_readable_distance() {
+        let mut camera = Camera::fit((Vec3::splat(-500.0), Vec3::splat(500.0)));
+        let (yaw, pitch) = (camera.yaw, camera.pitch);
+        let target = Vec3::new(4.0, 2.0, -9.0);
+        aim_camera(&mut camera, target, false);
+        assert_eq!((camera.yaw, camera.pitch), (yaw, pitch));
+        assert_eq!(camera.distance, 32.0);
+        assert!(screen_center_offset(&camera, target) < 1e-3);
+    }
+
+    #[test]
+    fn textured_shading_and_full_detail_go_together() {
+        let mut display = MapDisplay::default();
+        display.set_shading(MapShading::Depth);
+        assert!(!display.full_res());
+        display.set_shading(MapShading::Textured);
+        assert_eq!(display.detail, MapDetail::FullRes { max_texture: 512 });
+        // A chosen texture size survives.
+        display.set_detail(MapDetail::FullRes { max_texture: 1024 });
+        display.set_shading(MapShading::Textured);
+        assert_eq!(display.detail, MapDetail::FullRes { max_texture: 1024 });
+        display.set_detail(MapDetail::Simplified);
+        assert_eq!(display.shading, MapShading::MatCap);
     }
 }

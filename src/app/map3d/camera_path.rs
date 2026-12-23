@@ -129,7 +129,7 @@ impl Desktop {
         cx: &mut Context<Self>,
     ) -> Vec<AnyElement> {
         let accent = self.ui.appearance.accent();
-        let drag = self.maps.map3d.camera_drag;
+        let drag = self.maps.map3d.pointer.camera_key;
         let mut keys = scene.keys.clone();
         if let Some(d) = drag
             && let Some(key) = keys.get_mut(d.index)
@@ -381,7 +381,7 @@ impl Desktop {
                 cx,
             );
         }
-        self.maps.map3d.camera_drag = Some(KeyDrag {
+        self.maps.map3d.pointer.camera_key = Some(KeyDrag {
             index,
             pose,
             current: map,
@@ -391,7 +391,7 @@ impl Desktop {
 
     /// Follow the cursor on the key's height plane, or vertically with Shift.
     pub(super) fn map3d_camera_drag_move(&mut self, position: Point<Pixels>) -> bool {
-        let Some(mut drag) = self.maps.map3d.camera_drag else {
+        let Some(mut drag) = self.maps.map3d.pointer.camera_key else {
             return false;
         };
         let b = *self.maps.map3d.bounds.borrow();
@@ -434,13 +434,13 @@ impl Desktop {
             drag.current.x = hit.x;
             drag.current.z = hit.z;
         }
-        self.maps.map3d.camera_drag = Some(drag);
+        self.maps.map3d.pointer.camera_key = Some(drag);
         true
     }
 
     /// Send the moved key's new world pose.
     pub(super) fn map3d_camera_drop(&mut self, cx: &mut Context<Self>) -> bool {
-        let Some(drag) = self.maps.map3d.camera_drag.take() else {
+        let Some(drag) = self.maps.map3d.pointer.camera_key.take() else {
             return false;
         };
         let Some(scene) = self.map3d_camera_scene_now() else {

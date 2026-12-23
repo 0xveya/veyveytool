@@ -11,21 +11,11 @@ impl Desktop {
     ) -> AnyElement {
         let edition = veyveytool_core::maps::GameEdition::from(game);
         let title = game_to_title(game);
-        let full_res = matches!(self.maps.map3d.detail, MapDetail::FullRes { .. });
-
-        let lookup_scene = |map_id: &str| -> Option<Arc<MapScene>> {
-            let t = title?;
-            for res_flag in [full_res, !full_res] {
-                if let Some(SceneLoad::Ready(_, s)) =
-                    self.maps
-                        .map3d
-                        .scenes
-                        .get(&(t, map_id.to_owned(), res_flag))
-                {
-                    return Some(s.clone());
-                }
-            }
-            None
+        let map = &self.maps.map3d;
+        let lookup_scene = |map_id: &str| {
+            map.scenes
+                .loaded(title?, map_id, map.display.full_res())
+                .next()
         };
 
         let (heading, subtitle, map_id, coords, yaw_rad, accent_color, note_label, region_meta) =
