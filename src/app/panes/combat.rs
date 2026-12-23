@@ -71,202 +71,248 @@ impl Desktop {
             }
             return content(view);
         };
-        match panel {
-            TargetPanel::Overview => {
-                view = view.child(label(target.name.clone()).text_size(px(17.)));
-                if context.game == Game::DarkSouls1 {
-                    view = view.child(row().flex_wrap().gap_1().children(
-                        [0, 25, 50, 75, 100].map(|percent| {
-                            self.button(
-                                format!("target-hp-{percent}"),
-                                format!("{percent}%"),
-                                Action::Ds1Practice(
-                                    veyveytool_core::ds1_practice::Action::TargetHp(percent),
-                                ),
-                                self.ready(),
-                                cx,
-                            )
-                        }),
-                    ));
-                }
-                if let Some(health) = &target.health
-                    && (context.game != Game::DarkSouls1
-                        || self
-                            .snapshot
-                            .ds1_settings
-                            .meters
-                            .contains(&veyveytool_core::ds1_practice::Meter::Health))
-                {
-                    view = view.child(meter("Health", health, 0xf69ac0));
-                }
-                if let Some(distance) = target.distance {
-                    view = view.child(muted(format!("Distance  {distance:.1}")));
-                }
-            }
-            TargetPanel::Poise => {
-                if let Some(poise) = &target.poise
-                    && (context.game != Game::DarkSouls1
-                        || self
-                            .snapshot
-                            .ds1_settings
-                            .meters
-                            .contains(&veyveytool_core::ds1_practice::Meter::Poise))
-                {
-                    view = view.child(meter("Poise", poise, 0xf6c785));
-                }
-                if let Some(posture) = &target.posture {
-                    view = view.child(meter("Posture", posture, 0x9ccef8));
-                }
-                if let Some(timer) = target.timer {
-                    view = view.child(muted(format!("Recovery  {timer:.2} s")));
-                }
-            }
+        view = match panel {
+            TargetPanel::Overview => self.target_overview(view, context, &target, cx),
+            TargetPanel::Poise => self.target_poise(view, context, &target),
             TargetPanel::Resistances if context.game != Game::DarkSouls1 => {
-                for resistance in &target.resistances {
-                    if resistance.immune {
-                        view = view.child(muted(format!("{}  Immune", resistance.label)));
-                    } else if let Some(gauge) = &resistance.gauge {
-                        view = view.child(meter(resistance.label, gauge, 0x9ccef8));
-                    }
-                }
-                if !target.defenses.is_empty() {
-                    view = view.child(label("Damage taken").id("target-damage-taken").tooltip(
-                        |window, cx| {
-                            gpui::component::tooltip::Tooltip::new(
-                                "Share of each hit type's damage this enemy takes",
-                            )
-                            .build(window, cx)
-                        },
-                    ));
-                    for (name, value) in &target.defenses {
-                        view = view.child(
-                            row()
-                                .min_h(px(ROW_HEIGHT))
-                                .gap_2()
-                                .border_b_1()
-                                .border_color(rgb(DIVIDER))
-                                .child(muted(*name).w(px(84.)))
-                                .child(label(format!("{:.0}%", value * 100.))),
-                        );
-                    }
-                }
-                if !target.effects.is_empty() {
-                    view = view.child(label(format!("Effects  {}", target.effects.len())));
-                    for effect in &target.effects {
-                        view = view.child(
-                            row()
-                                .min_h(px(ROW_HEIGHT))
-                                .gap_2()
-                                .border_b_1()
-                                .border_color(rgb(DIVIDER))
-                                .child(label(effect.id.to_string()).w(px(84.)))
-                                .child(muted(match effect.time_left {
-                                    Some(time) => format!("{time:.1} s"),
-                                    None => "Lasting".into(),
-                                })),
-                        );
-                    }
-                }
+                self.target_resistances_generic(view, &target)
             }
-            TargetPanel::Resistances => {
-                if self.snapshot.ds1_settings.resistance_overlay {
-                    if self
-                        .snapshot
-                        .ds1_settings
-                        .meters
-                        .contains(&veyveytool_core::ds1_practice::Meter::Health)
-                        && let Some(health) = &target.health
-                    {
-                        view = view.child(meter("Health", health, 0xf69ac0));
-                    }
-                    if self
-                        .snapshot
-                        .ds1_settings
-                        .meters
-                        .contains(&veyveytool_core::ds1_practice::Meter::Poise)
-                    {
-                        if let Some(poise) = &target.poise {
-                            view = view.child(meter("Poise", poise, 0xf6c785));
-                        }
-                        if let Some(timer) = target.timer {
-                            view = view.child(muted(format!("Recovery  {timer:.2} s")));
-                        }
-                    }
-                    for resistance in &target.resistances {
-                        if resistance
-                            .kind
-                            .is_some_and(|kind| !self.snapshot.ds1_settings.meters.contains(&kind))
-                        {
-                            continue;
-                        }
-                        if resistance.immune {
-                            view = view.child(muted(format!("{}  Immune", resistance.label)));
-                        } else if let Some(gauge) = &resistance.gauge {
-                            view = view.child(meter(resistance.label, gauge, 0x9ccef8));
-                        }
-                    }
-                } else {
-                    view = view.child(
-                        muted("Resistance meters disabled")
-                            .id("resistance-meter-status")
-                            .tooltip(|window, cx| {
-                                gpui::component::tooltip::Tooltip::new(
-                                    "Enable resistance meters in Utility",
-                                )
-                                .build(window, cx)
-                            }),
-                    );
-                }
-            }
+            TargetPanel::Resistances => self.target_resistances_ds1(view, &target),
             TargetPanel::Activity if context.game == Game::DarkSouls1 => {
-                view = view.child(muted(if target.acts.is_empty() {
-                    "This target has no exported AI acts."
-                } else {
-                    "Available AI acts"
-                }));
-                for act in &target.acts {
-                    let Some(battle_id) = target.battle_id else {
-                        continue;
-                    };
-                    let act = *act;
-                    let enemy = battle_id.to_string();
-                    if let Some(editor) = self.act_editor(context, &enemy, act, window, cx) {
-                        view = view.child(editor);
-                        continue;
-                    }
-                    let title = self
-                        .act_name(context.game, &enemy, act)
-                        .map(|name| format!("Act {act} · {name}"))
-                        .unwrap_or_else(|| format!("Repeat Act {act}"));
-                    #[cfg(feature = "inspector")]
-                    let title = match self.inspector_attacks(battle_id, act, cx) {
-                        Some(attacks) if !attacks.is_empty() => format!("{title} · {attacks}"),
-                        _ => title,
-                    };
-                    #[cfg(feature = "inspector")]
-                    let ai_link = self
-                        .icon_button(
-                            format!("act-ai-{act}"),
-                            "flow",
-                            "Open this act's AI, attacks and notes in Bosses & AI",
-                            Action::Inspector(
-                                super::super::inspector::InspectorAction::OpenBattle(
-                                    battle_id,
-                                    Some(act),
-                                ),
-                            ),
-                            true,
-                            cx,
+                self.target_activity_ds1(view, context, &target, window, cx)
+            }
+            TargetPanel::Activity => {
+                self.target_activity_generic(view, context, &target, window, cx)
+            }
+        };
+        if panel == TargetPanel::Activity {
+            view = view.child(self.act_share(context, cx));
+        }
+        content(view)
+    }
+
+    fn target_overview(
+        &self,
+        mut view: Div,
+        context: FeatureContext,
+        target: &veyveytool_core::target::Target,
+        cx: &Context<Self>,
+    ) -> Div {
+        view = view.child(label(target.name.clone()).text_size(px(17.)));
+        if context.game == Game::DarkSouls1 {
+            view = view.child(row().flex_wrap().gap_1().children([0, 25, 50, 75, 100].map(
+                |percent| {
+                    self.button(
+                        format!("target-hp-{percent}"),
+                        format!("{percent}%"),
+                        Action::Ds1Practice(veyveytool_core::ds1_practice::Action::TargetHp(
+                            percent,
+                        )),
+                        self.ready(),
+                        cx,
+                    )
+                },
+            )));
+        }
+        if let Some(health) = &target.health
+            && (context.game != Game::DarkSouls1
+                || self
+                    .snapshot
+                    .ds1_settings
+                    .meters
+                    .contains(&veyveytool_core::ds1_practice::Meter::Health))
+        {
+            view = view.child(meter("Health", health, 0xf69ac0));
+        }
+        if let Some(distance) = target.distance {
+            view = view.child(muted(format!("Distance  {distance:.1}")));
+        }
+        view
+    }
+
+    fn target_poise(
+        &self,
+        mut view: Div,
+        context: FeatureContext,
+        target: &veyveytool_core::target::Target,
+    ) -> Div {
+        if let Some(poise) = &target.poise
+            && (context.game != Game::DarkSouls1
+                || self
+                    .snapshot
+                    .ds1_settings
+                    .meters
+                    .contains(&veyveytool_core::ds1_practice::Meter::Poise))
+        {
+            view = view.child(meter("Poise", poise, 0xf6c785));
+        }
+        if let Some(posture) = &target.posture {
+            view = view.child(meter("Posture", posture, 0x9ccef8));
+        }
+        if let Some(timer) = target.timer {
+            view = view.child(muted(format!("Recovery  {timer:.2} s")));
+        }
+        view
+    }
+
+    fn target_resistances_generic(
+        &self,
+        mut view: Div,
+        target: &veyveytool_core::target::Target,
+    ) -> Div {
+        for resistance in &target.resistances {
+            if resistance.immune {
+                view = view.child(muted(format!("{}  Immune", resistance.label)));
+            } else if let Some(gauge) = &resistance.gauge {
+                view = view.child(meter(resistance.label, gauge, 0x9ccef8));
+            }
+        }
+        if !target.defenses.is_empty() {
+            view = view.child(label("Damage taken").id("target-damage-taken").tooltip(
+                |window, cx| {
+                    gpui::component::tooltip::Tooltip::new(
+                        "Share of each hit type's damage this enemy takes",
+                    )
+                    .build(window, cx)
+                },
+            ));
+            for (name, value) in &target.defenses {
+                view = view.child(
+                    row()
+                        .min_h(px(ROW_HEIGHT))
+                        .gap_2()
+                        .border_b_1()
+                        .border_color(rgb(DIVIDER))
+                        .child(muted(*name).w(px(84.)))
+                        .child(label(format!("{:.0}%", value * 100.))),
+                );
+            }
+        }
+        if !target.effects.is_empty() {
+            view = view.child(label(format!("Effects  {}", target.effects.len())));
+            for effect in &target.effects {
+                view = view.child(
+                    row()
+                        .min_h(px(ROW_HEIGHT))
+                        .gap_2()
+                        .border_b_1()
+                        .border_color(rgb(DIVIDER))
+                        .child(label(effect.id.to_string()).w(px(84.)))
+                        .child(muted(format_effect_time(effect.time_left))),
+                );
+            }
+        }
+        view
+    }
+
+    fn target_resistances_ds1(
+        &self,
+        mut view: Div,
+        target: &veyveytool_core::target::Target,
+    ) -> Div {
+        if !self.snapshot.ds1_settings.resistance_overlay {
+            return view.child(
+                muted("Resistance meters disabled")
+                    .id("resistance-meter-status")
+                    .tooltip(|window, cx| {
+                        gpui::component::tooltip::Tooltip::new(
+                            "Enable resistance meters in Utility",
                         )
-                        .small();
-                    view =
-                        view.child(
-                            row()
-                                .w_full()
-                                .flex_shrink_0()
-                                .gap_1()
-                                .child({
-                                    div()
+                        .build(window, cx)
+                    }),
+            );
+        }
+        if self
+            .snapshot
+            .ds1_settings
+            .meters
+            .contains(&veyveytool_core::ds1_practice::Meter::Health)
+            && let Some(health) = &target.health
+        {
+            view = view.child(meter("Health", health, 0xf69ac0));
+        }
+        if self
+            .snapshot
+            .ds1_settings
+            .meters
+            .contains(&veyveytool_core::ds1_practice::Meter::Poise)
+        {
+            if let Some(poise) = &target.poise {
+                view = view.child(meter("Poise", poise, 0xf6c785));
+            }
+            if let Some(timer) = target.timer {
+                view = view.child(muted(format!("Recovery  {timer:.2} s")));
+            }
+        }
+        for resistance in &target.resistances {
+            if resistance
+                .kind
+                .is_some_and(|kind| !self.snapshot.ds1_settings.meters.contains(&kind))
+            {
+                continue;
+            }
+            if resistance.immune {
+                view = view.child(muted(format!("{}  Immune", resistance.label)));
+            } else if let Some(gauge) = &resistance.gauge {
+                view = view.child(meter(resistance.label, gauge, 0x9ccef8));
+            }
+        }
+        view
+    }
+
+    fn target_activity_ds1(
+        &mut self,
+        mut view: Div,
+        context: FeatureContext,
+        target: &veyveytool_core::target::Target,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Div {
+        view = view.child(muted(if target.acts.is_empty() {
+            "This target has no exported AI acts."
+        } else {
+            "Available AI acts"
+        }));
+        for act in &target.acts {
+            let Some(battle_id) = target.battle_id else {
+                continue;
+            };
+            let act = *act;
+            let enemy = battle_id.to_string();
+            if let Some(editor) = self.act_editor(context, &enemy, act, window, cx) {
+                view = view.child(editor);
+                continue;
+            }
+            let title = self
+                .act_name(context.game, &enemy, act)
+                .map(|name| format!("Act {act} · {name}"))
+                .unwrap_or_else(|| format!("Repeat Act {act}"));
+            #[cfg(feature = "inspector")]
+            let title = match self.inspector_attacks(battle_id, act, cx) {
+                Some(attacks) if !attacks.is_empty() => format!("{title} · {attacks}"),
+                _ => title,
+            };
+            #[cfg(feature = "inspector")]
+            let ai_link = self
+                .icon_button(
+                    format!("act-ai-{act}"),
+                    "flow",
+                    "Open this act's AI, attacks and notes in Bosses & AI",
+                    Action::Inspector(super::super::inspector::InspectorAction::OpenBattle(
+                        battle_id,
+                        Some(act),
+                    )),
+                    true,
+                    cx,
+                )
+                .small();
+            view = view.child(
+                row()
+                    .w_full()
+                    .flex_shrink_0()
+                    .gap_1()
+                    .child(
+                        div()
                             .id(SharedString::from(format!("act-row-{act}")))
                             .flex_1()
                             .on_mouse_down(
@@ -293,83 +339,83 @@ impl Desktop {
                                 .w_full()
                                 .tooltip("Click to repeat · Right-click to name this Act")
                                 .selected(target.repeating_act == Some(act)),
-                            )
-                                })
-                                .children({
-                                    #[cfg(feature = "inspector")]
-                                    {
-                                        Some(ai_link)
-                                    }
-                                    #[cfg(not(feature = "inspector"))]
-                                    {
-                                        None::<Button>
-                                    }
-                                }),
-                        );
-                }
-            }
-            TargetPanel::Activity => {
-                #[cfg(feature = "inspector")]
-                if let Some(title) = super::super::inspector::title_of(context.game) {
-                    self.ensure_catalog(title, cx);
-                }
-                let enemy = veyveytool_core::acts::enemy_key(context.game, &target);
-                let last = target
-                    .last_act
-                    .as_deref()
-                    .and_then(|act| act.trim().parse::<u32>().ok());
-                match last.and_then(|act| self.act_editor(context, &enemy, act, window, cx)) {
-                    Some(editor) => view = view.child(editor),
-                    None => {
-                        let name = last
-                            .and_then(|act| self.act_name(context.game, &enemy, act))
-                            .map(|name| format!(" · {name}"))
-                            .unwrap_or_default();
-                        view = view.child(
-                            row()
-                                .min_h(px(ROW_HEIGHT))
-                                .gap_2()
-                                .border_b_1()
-                                .border_color(rgb(DIVIDER))
-                                .child(muted("Last act").w(px(84.)))
-                                .child(
-                                    label(format!(
-                                        "{}{name}",
-                                        target.last_act.as_deref().unwrap_or("—")
-                                    ))
-                                    .flex_1()
-                                    .truncate(),
-                                )
-                                .children(last.map(|act| {
-                                    self.button(
-                                        "name-last-act",
-                                        "Name",
-                                        Action::EditAct(enemy.clone(), act),
-                                        true,
-                                        cx,
-                                    )
-                                    .small()
-                                    .ghost()
-                                    .tooltip("Name this act; names are saved per enemy")
-                                })),
-                        );
-                    }
-                }
+                            ),
+                    )
+                    .children({
+                        #[cfg(feature = "inspector")]
+                        {
+                            Some(ai_link)
+                        }
+                        #[cfg(not(feature = "inspector"))]
+                        {
+                            None::<Button>
+                        }
+                    }),
+            );
+        }
+        view
+    }
+
+    fn target_activity_generic(
+        &mut self,
+        mut view: Div,
+        context: FeatureContext,
+        target: &veyveytool_core::target::Target,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Div {
+        #[cfg(feature = "inspector")]
+        if let Some(title) = super::super::inspector::title_of(context.game) {
+            self.ensure_catalog(title, cx);
+        }
+        let enemy = veyveytool_core::acts::enemy_key(context.game, target);
+        let last = parse_act_number(target.last_act.as_deref());
+        match last.and_then(|act| self.act_editor(context, &enemy, act, window, cx)) {
+            Some(editor) => view = view.child(editor),
+            None => {
+                let name = last
+                    .and_then(|act| self.act_name(context.game, &enemy, act))
+                    .map(|name| format!(" · {name}"))
+                    .unwrap_or_default();
                 view = view.child(
                     row()
                         .min_h(px(ROW_HEIGHT))
                         .gap_2()
                         .border_b_1()
                         .border_color(rgb(DIVIDER))
-                        .child(muted("Animation").w(px(84.)))
-                        .child(label(target.animation.clone().unwrap_or("—".into())).truncate()),
+                        .child(muted("Last act").w(px(84.)))
+                        .child(
+                            label(format!(
+                                "{}{name}",
+                                target.last_act.as_deref().unwrap_or("—")
+                            ))
+                            .flex_1()
+                            .truncate(),
+                        )
+                        .children(last.map(|act| {
+                            self.button(
+                                "name-last-act",
+                                "Name",
+                                Action::EditAct(enemy.clone(), act),
+                                true,
+                                cx,
+                            )
+                            .small()
+                            .ghost()
+                            .tooltip("Name this act; names are saved per enemy")
+                        })),
                 );
             }
         }
-        if panel == TargetPanel::Activity {
-            view = view.child(self.act_share(context, cx));
-        }
-        content(view)
+        view.child(
+            row()
+                .min_h(px(ROW_HEIGHT))
+                .gap_2()
+                .border_b_1()
+                .border_color(rgb(DIVIDER))
+                .child(muted("Animation").w(px(84.)))
+                .child(label(target.animation.clone().unwrap_or("—".into())).truncate()),
+        )
     }
 
     /// Inline editor for an act name, shown while that act is being named.
@@ -515,13 +561,7 @@ impl Desktop {
                     .border_b_1()
                     .border_color(rgb(DIVIDER))
                     .child(label(effect.id.to_string()).w(px(96.)))
-                    .child(
-                        muted(match effect.time_left {
-                            Some(time) => format!("{time:.1} s"),
-                            None => "Lasting".into(),
-                        })
-                        .flex_1(),
-                    )
+                    .child(muted(format_effect_time(effect.time_left)).flex_1())
                     .child(
                         self.icon_button(
                             format!("remove-effect-{i}-{}", effect.id),
@@ -549,5 +589,34 @@ impl Desktop {
             )
             .vertical_scrollbar(&scroll)
             .into_any_element()
+    }
+}
+
+fn format_effect_time(time_left: Option<f32>) -> String {
+    match time_left {
+        Some(time) => format!("{time:.1} s"),
+        None => "Lasting".into(),
+    }
+}
+
+fn parse_act_number(raw: Option<&str>) -> Option<u32> {
+    raw.and_then(|act| act.trim().parse::<u32>().ok())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{format_effect_time, parse_act_number};
+
+    #[test]
+    fn format_effect_time_formats_seconds_or_lasting() {
+        assert_eq!(format_effect_time(Some(12.34)), "12.3 s");
+        assert_eq!(format_effect_time(None), "Lasting");
+    }
+
+    #[test]
+    fn parse_act_number_trims_and_rejects_non_numeric() {
+        assert_eq!(parse_act_number(Some(" 42 ")), Some(42));
+        assert_eq!(parse_act_number(Some("idle")), None);
+        assert_eq!(parse_act_number(None), None);
     }
 }
