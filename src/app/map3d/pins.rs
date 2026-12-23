@@ -187,8 +187,6 @@ struct Pin {
     key: String,
     at: (f32, f32),
     size: f32,
-    /// From the marker's corner to the point it marks.
-    offset: f32,
     /// Corner radius; round when `None`.
     radius: Option<f32>,
     fill: u32,
@@ -211,8 +209,8 @@ impl Pin {
         div()
             .id(SharedString::from(key))
             .absolute()
-            .left(px(x - self.offset))
-            .top(px(y - self.offset))
+            .left(px(x - self.size * 0.5))
+            .top(px(y - self.size * 0.5))
             .size(px(self.size))
             .map(|d| match self.radius {
                 Some(radius) => d.rounded(px(radius)),
@@ -309,7 +307,6 @@ impl PinLayer<'_> {
                     key,
                     at,
                     size: if active { 12.0 } else { 9.0 },
-                    offset: 5.0,
                     radius: None,
                     fill: if marker.done { 0x3fb950 } else { marker.color },
                     outline: if active {
@@ -355,7 +352,6 @@ impl PinLayer<'_> {
                     key,
                     at,
                     size,
-                    offset: size * 0.5,
                     radius: None,
                     fill: color,
                     outline: if active { 0xffffff } else { 0x160a0a },
@@ -399,7 +395,6 @@ impl PinLayer<'_> {
                     key,
                     at,
                     size,
-                    offset: size * 0.5,
                     radius: Some(2.0),
                     fill: color,
                     outline: if active { 0xffffff } else { 0x090c10 },
@@ -431,7 +426,6 @@ impl PinLayer<'_> {
                     key,
                     at,
                     size,
-                    offset: size * 0.5,
                     radius: Some(2.5),
                     fill: NOTE_COLOR,
                     outline: if active { 0xffffff } else { 0x1a1408 },
