@@ -1,4 +1,6 @@
-use super::*;
+use super::renderer::Target;
+use super::{Blend, EFFECT_EXPOSURE, Quad, Texture, shade};
+use glam::{Mat4, Vec3, Vec4, Vec4Swizzles};
 
 impl Target<'_> {
     pub(super) fn project(&self, vp: &Mat4, p: Vec3) -> Option<Vec3> {
@@ -163,7 +165,6 @@ impl Target<'_> {
 
     /// A textured triangle: perspective-correct UVs, alpha-tested texels
     /// scaled by the flat shading factor `k`.
-    #[allow(clippy::too_many_arguments)]
     pub(super) fn textured(
         &mut self,
         p: [Vec4; 3],
@@ -446,16 +447,6 @@ pub(super) fn text_columns(label: &str) -> usize {
         .map(|c| if c == ' ' { 2 } else { 5 })
         .sum::<usize>()
         + n.saturating_sub(1)
-}
-
-/// "4", "3.5": meters for guide labels.
-pub(super) fn meters(m: f32) -> String {
-    let tenths = (m * 10.0).round() / 10.0;
-    if tenths.fract() == 0.0 {
-        format!("{}", tenths as i64)
-    } else {
-        format!("{tenths:.1}")
-    }
 }
 
 /// A 5×7 glyph (rows top to bottom, 5 bits each) for guide labels: digits,

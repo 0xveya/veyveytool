@@ -20,82 +20,22 @@ pub mod map;
 use anyhow::{Context, Result};
 use std::collections::HashMap;
 use std::sync::{Arc, Weak};
-use veyveytool_viewport::glam::{Mat4, Vec3};
-use veyveytool_viewport::{Blend, Camera, EffectDraws, Overlay, Rig, SpriteTextures, Texture};
+use veyveytool_viewport::glam::Mat4;
+use veyveytool_viewport::{Camera, EffectDraws, MeshPass, Overlay, Rig, Scene, Texture};
 
+mod batch;
+use batch::{Batch, Globals, Material, UNIFORM_ALIGN};
 mod effects;
 use effects::EffectPipelines;
+mod pipeline;
+use pipeline::MeshPipeline;
+mod readback;
+use readback::{check_frame, copy_out, padded_row, unpad, unpad_depth};
+#[cfg(test)]
+mod testing;
 
-const SHADER: &str = r#"
-struct Globals { vp: mat4x4<f32>, light: vec4<f32> };
-struct Draw { color: vec4<f32>, k: f32, cutout: f32, textured: f32, unlit: f32 };
-@group(0) @binding(0) var<uniform> g: Globals;
-@group(0) @binding(1) var<uniform> d: Draw;
-@group(1) @binding(0) var tex: texture_2d<f32>;
-@group(1) @binding(1) var samp: sampler;
-
-struct Out {
-    @builtin(position) clip: vec4<f32>,
-    @location(0) world: vec3<f32>,
-    @location(1) uv: vec2<f32>,
-};
-
-@vertex
-fn vs(@location(0) pos: vec3<f32>, @location(1) uv: vec2<f32>) -> Out {
-    var o: Out;
-    o.clip = g.vp * vec4<f32>(pos, 1.0);
-    o.world = pos;
-    o.uv = uv;
-    return o;
-}
-
-@fragment
-fn fs(i: Out) -> @location(0) vec4<f32> {
-    if (d.unlit > 0.5) {
-        return vec4<f32>(d.color.rgb, 1.0);
-    }
-    let n = normalize(cross(dpdx(i.world), dpdy(i.world)));
-    let k = 0.35 + 0.65 * abs(dot(n, g.light.xyz));
-    var rgb = d.color.rgb * k;
-    if (d.textured > 0.5) {
-        let t = textureSample(tex, samp, i.uv);
-        if (d.cutout > 0.5 && t.a < 96.0 / 255.0) {
-            discard;
-        }
-        rgb = clamp(t.rgb * k * d.k, vec3<f32>(0.0), vec3<f32>(1.0));
-    }
-    return vec4<f32>(rgb, 1.0);
-}
-"#;
-
-#[repr(C)]
-#[derive(Clone, Copy, bytemuck::Pod, bytemuck::Zeroable)]
-struct Vertex {
-    pos: [f32; 3],
-    uv: [f32; 2],
-}
-
-#[repr(C)]
-#[derive(Clone, Copy, bytemuck::Pod, bytemuck::Zeroable)]
-struct Globals {
-    vp: [[f32; 4]; 4],
-    light: [f32; 4],
-}
-
-#[repr(C)]
-#[derive(Clone, Copy, bytemuck::Pod, bytemuck::Zeroable)]
-struct Draw {
-    color: [f32; 4],
-    k: f32,
-    cutout: f32,
-    textured: f32,
-    /// Flat color without shading (act zones on the ground).
-    unlit: f32,
-}
-
-/// Uniform offsets must be multiples of this on every backend.
-const UNIFORM_ALIGN: u64 = 256;
-
+/// The frame's color and depth images, and the buffers they are read back
+/// through.
 struct Targets {
     width: u32,
     height: u32,
@@ -103,17 +43,49 @@ struct Targets {
     depth: wgpu::Texture,
     color_read: wgpu::Buffer,
     depth_read: wgpu::Buffer,
-    row: u32,
+}
+
+impl Targets {
+    /// A pass over both images, cleared to `background` and the far plane.
+    fn clear_pass<'e>(
+        &self,
+        encoder: &'e mut wgpu::CommandEncoder,
+        background: [u8; 3],
+    ) -> wgpu::RenderPass<'e> {
+        let color_view = self.color.create_view(&Default::default());
+        let depth_view = self.depth.create_view(&Default::default());
+        let [r, g, b] = background.map(|c| f64::from(c) / 255.0);
+        encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+            label: Some("meshes"),
+            color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                view: &color_view,
+                depth_slice: None,
+                resolve_target: None,
+                ops: wgpu::Operations {
+                    load: wgpu::LoadOp::Clear(wgpu::Color { r, g, b, a: 1.0 }),
+                    store: wgpu::StoreOp::Store,
+                },
+            })],
+            depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment {
+                view: &depth_view,
+                depth_ops: Some(wgpu::Operations {
+                    load: wgpu::LoadOp::Clear(1.0),
+                    store: wgpu::StoreOp::Store,
+                }),
+                stencil_ops: None,
+            }),
+            timestamp_writes: None,
+            occlusion_query_set: None,
+            multiview_mask: None,
+        })
+    }
 }
 
 /// A device and pipeline for the mesh pass. Create once per worker thread.
 pub struct Gpu {
     device: wgpu::Device,
     queue: wgpu::Queue,
-    pipeline: wgpu::RenderPipeline,
-    globals_layout: wgpu::BindGroupLayout,
-    texture_layout: wgpu::BindGroupLayout,
-    sampler: wgpu::Sampler,
+    mesh: MeshPipeline,
     blank: Option<wgpu::BindGroup>,
     textures: HashMap<usize, (Weak<Texture>, wgpu::BindGroup)>,
     targets: Option<Targets>,
@@ -154,104 +126,11 @@ impl Gpu {
             ..Default::default()
         }))
         .context("Open the GPU device")?;
-        let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
-            label: Some("mesh"),
-            source: wgpu::ShaderSource::Wgsl(SHADER.into()),
-        });
-        let uniform = |binding, dynamic| wgpu::BindGroupLayoutEntry {
-            binding,
-            visibility: wgpu::ShaderStages::VERTEX_FRAGMENT,
-            ty: wgpu::BindingType::Buffer {
-                ty: wgpu::BufferBindingType::Uniform,
-                has_dynamic_offset: dynamic,
-                min_binding_size: None,
-            },
-            count: None,
-        };
-        let globals_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
-            label: Some("globals"),
-            entries: &[uniform(0, false), uniform(1, true)],
-        });
-        let texture_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
-            label: Some("texture"),
-            entries: &[
-                wgpu::BindGroupLayoutEntry {
-                    binding: 0,
-                    visibility: wgpu::ShaderStages::FRAGMENT,
-                    ty: wgpu::BindingType::Texture {
-                        sample_type: wgpu::TextureSampleType::Float { filterable: true },
-                        view_dimension: wgpu::TextureViewDimension::D2,
-                        multisampled: false,
-                    },
-                    count: None,
-                },
-                wgpu::BindGroupLayoutEntry {
-                    binding: 1,
-                    visibility: wgpu::ShaderStages::FRAGMENT,
-                    ty: wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering),
-                    count: None,
-                },
-            ],
-        });
-        let layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
-            label: Some("mesh"),
-            bind_group_layouts: &[Some(&globals_layout), Some(&texture_layout)],
-            immediate_size: 0,
-        });
-        let pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
-            label: Some("mesh"),
-            layout: Some(&layout),
-            vertex: wgpu::VertexState {
-                module: &shader,
-                entry_point: Some("vs"),
-                compilation_options: Default::default(),
-                buffers: &[Some(wgpu::VertexBufferLayout {
-                    array_stride: std::mem::size_of::<Vertex>() as u64,
-                    step_mode: wgpu::VertexStepMode::Vertex,
-                    attributes: &wgpu::vertex_attr_array![0 => Float32x3, 1 => Float32x2],
-                })],
-            },
-            fragment: Some(wgpu::FragmentState {
-                module: &shader,
-                entry_point: Some("fs"),
-                compilation_options: Default::default(),
-                targets: &[Some(wgpu::ColorTargetState {
-                    format: wgpu::TextureFormat::Bgra8Unorm,
-                    blend: None,
-                    write_mask: wgpu::ColorWrites::ALL,
-                })],
-            }),
-            primitive: wgpu::PrimitiveState {
-                cull_mode: None,
-                ..Default::default()
-            },
-            depth_stencil: Some(wgpu::DepthStencilState {
-                format: wgpu::TextureFormat::Depth32Float,
-                depth_write_enabled: Some(true),
-                depth_compare: Some(wgpu::CompareFunction::Less),
-                stencil: Default::default(),
-                bias: Default::default(),
-            }),
-            multisample: Default::default(),
-            multiview_mask: None,
-            cache: None,
-        });
-        let sampler = device.create_sampler(&wgpu::SamplerDescriptor {
-            label: Some("nearest"),
-            address_mode_u: wgpu::AddressMode::Repeat,
-            address_mode_v: wgpu::AddressMode::Repeat,
-            mag_filter: wgpu::FilterMode::Nearest,
-            min_filter: wgpu::FilterMode::Nearest,
-            ..Default::default()
-        });
         let mut gpu = Self {
             blank: None,
+            mesh: MeshPipeline::new(&device),
             device,
             queue,
-            pipeline,
-            globals_layout,
-            texture_layout,
-            sampler,
             textures: HashMap::new(),
             targets: None,
             kept: [None, None],
@@ -322,7 +201,7 @@ impl Gpu {
         let view = gpu_texture.create_view(&Default::default());
         self.device.create_bind_group(&wgpu::BindGroupDescriptor {
             label: None,
-            layout: &self.texture_layout,
+            layout: &self.mesh.texture_layout,
             entries: &[
                 wgpu::BindGroupEntry {
                     binding: 0,
@@ -330,7 +209,7 @@ impl Gpu {
                 },
                 wgpu::BindGroupEntry {
                     binding: 1,
-                    resource: wgpu::BindingResource::Sampler(&self.sampler),
+                    resource: wgpu::BindingResource::Sampler(&self.mesh.sampler),
                 },
             ],
         })
@@ -381,11 +260,10 @@ impl Gpu {
                     view_formats: &[],
                 })
             };
-            let row = (width * 4).div_ceil(256) * 256;
             let buffer = |label| {
                 self.device.create_buffer(&wgpu::BufferDescriptor {
                     label: Some(label),
-                    size: row as u64 * height as u64,
+                    size: u64::from(padded_row(width)) * u64::from(height),
                     usage: wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ,
                     mapped_at_creation: false,
                 })
@@ -397,239 +275,92 @@ impl Gpu {
                 depth: texture(wgpu::TextureFormat::Depth32Float, "depth"),
                 color_read: buffer("color read"),
                 depth_read: buffer("depth read"),
-                row,
             });
         }
     }
 
-    /// Rasterizes the visible meshes of `rig` posed by `bones` at `width` x
+    /// Rasterizes the scene's visible meshes and act zones at `width` x
     /// `height` and returns (BGRA color with the overlay background, NDC depth
     /// with `INFINITY` where nothing was drawn).
-    #[allow(clippy::too_many_arguments)]
     pub fn meshes(
         &mut self,
-        rig: &Rig,
-        bones: &[Mat4],
-        root: Mat4,
-        camera: &Camera,
-        overlay: &Overlay,
+        scene: &Scene,
         width: u32,
         height: u32,
     ) -> Result<(Vec<u8>, Vec<f32>)> {
-        anyhow::ensure!(width > 0 && height > 0, "Empty frame");
-        let max_side = self.limits.max_texture_dimension_2d;
-        anyhow::ensure!(
-            width <= max_side && height <= max_side,
-            "{width}x{height} exceeds the GPU's {max_side} px limit"
-        );
-        anyhow::ensure!(
-            u64::from(width.div_ceil(64) * 256) * u64::from(height) <= self.limits.max_buffer_size,
-            "{width}x{height} read-back exceeds the GPU's buffer limit"
-        );
+        check_frame(width, height, &self.limits)?;
         self.take_error()?;
-        let skin = rig.skin(bones);
-        let mut vertices: Vec<Vertex> = Vec::new();
-        let mut indices: Vec<u32> = Vec::new();
-        let mut skinned: Vec<Vec3> = Vec::new();
-        // (index range, draw uniform, texture)
-        let mut draws: Vec<(std::ops::Range<u32>, Draw, Option<Arc<Texture>>)> = Vec::new();
-        for (mesh_index, mesh) in rig.flver.meshes.iter().enumerate() {
-            if !veyveytool_viewport::visible(mesh, overlay) || mesh.triangles.is_empty() {
-                continue;
-            }
-            skinned.clear();
-            veyveytool_viewport::skin_into(mesh, &skin, root, &mut skinned);
-            let base = vertices.len() as u32;
-            vertices.extend(skinned.iter().zip(&mesh.vertices).map(|(p, v)| Vertex {
-                pos: p.to_array(),
-                uv: v.uv,
-            }));
-            let start = indices.len() as u32;
-            indices.extend(mesh.triangles.iter().flatten().map(|i| base + i));
-            let texture = rig
-                .textures
-                .get(mesh_index)
-                .cloned()
-                .flatten()
-                .filter(|_| overlay.textures);
-            let color = overlay.model.map(|c| c as f32 / 255.0);
-            draws.push((
-                start..indices.len() as u32,
-                Draw {
-                    color: [color[0], color[1], color[2], 1.0],
-                    k: 1.3,
-                    cutout: f32::from(u8::from(veyveytool_viewport::is_cutout(
-                        &mesh.material,
-                        &mesh.mtd,
-                    ))),
-                    textured: f32::from(u8::from(texture.is_some())),
-                    unlit: 0.0,
-                },
-                texture,
-            ));
-        }
-        // Act zones: flat tinted ground sectors, one draw each.
-        for (layer, zone) in overlay.zones.iter().enumerate() {
-            let base = vertices.len() as u32;
-            let start = indices.len() as u32;
-            for triangle in zone.fill(layer) {
-                vertices.extend(triangle.map(|p| Vertex {
-                    pos: p.to_array(),
-                    uv: [0.0; 2],
-                }));
-            }
-            indices.extend(base..vertices.len() as u32);
-            let tint = zone.tint(overlay).map(|c| c as f32 / 255.0);
-            draws.push((
-                start..indices.len() as u32,
-                Draw {
-                    color: [tint[0], tint[1], tint[2], 1.0],
-                    k: 1.0,
-                    cutout: 0.0,
-                    textured: 0.0,
-                    unlit: 1.0,
-                },
-                None,
-            ));
-        }
-        let vp = camera.view_proj(width as f32 / height as f32);
-        let light = veyveytool_viewport::light_dir(camera);
-        let globals = Globals {
-            vp: vp.to_cols_array_2d(),
-            light: [light.x, light.y, light.z, 0.0],
-        };
-        let globals_buffer = self.uniform_buffer(bytemuck::bytes_of(&globals));
-        let mut draw_bytes = vec![0u8; draws.len().max(1) * UNIFORM_ALIGN as usize];
-        for (i, (_, draw, _)) in draws.iter().enumerate() {
-            let at = i * UNIFORM_ALIGN as usize;
-            draw_bytes[at..at + std::mem::size_of::<Draw>()]
-                .copy_from_slice(bytemuck::bytes_of(draw));
-        }
-        let draw_buffer = self.uniform_buffer(&draw_bytes);
-        let globals_group = self.device.create_bind_group(&wgpu::BindGroupDescriptor {
-            label: None,
-            layout: &self.globals_layout,
-            entries: &[
-                wgpu::BindGroupEntry {
-                    binding: 0,
-                    resource: globals_buffer.as_entire_binding(),
-                },
-                wgpu::BindGroupEntry {
-                    binding: 1,
-                    resource: wgpu::BindingResource::Buffer(wgpu::BufferBinding {
-                        buffer: &draw_buffer,
-                        offset: 0,
-                        size: std::num::NonZeroU64::new(std::mem::size_of::<Draw>() as u64),
-                    }),
-                },
-            ],
-        });
-        let textures: Vec<wgpu::BindGroup> = draws
+        let batch = Batch::new(scene);
+        let uniforms = self.uniforms(&batch, &Globals::new(scene.camera, width, height));
+        let textures: Vec<wgpu::BindGroup> = batch
+            .draws
             .iter()
-            .map(|(_, _, texture)| match texture {
+            .map(|draw| match &draw.texture {
                 Some(texture) => self.texture(texture),
                 None => self.blank.clone().expect("blank texture made in new()"),
             })
             .collect();
         self.textures.retain(|_, (weak, _)| weak.strong_count() > 0);
-        let max_buffer = self.limits.max_buffer_size;
-        let vertex_bytes = (std::mem::size_of_val(vertices.as_slice()) as u64).next_power_of_two();
-        let index_bytes = (std::mem::size_of_val(indices.as_slice()) as u64).next_power_of_two();
-        anyhow::ensure!(
-            vertex_bytes <= max_buffer && index_bytes <= max_buffer,
-            "The model needs {} MiB of GPU buffers; this GPU allows {} MiB",
-            vertex_bytes.max(index_bytes) >> 20,
-            max_buffer >> 20
-        );
+        batch.check_size(self.limits.max_buffer_size)?;
         let vertex_buffer = self.reuse(
             0,
-            bytemuck::cast_slice(&vertices),
+            bytemuck::cast_slice(&batch.vertices),
             wgpu::BufferUsages::VERTEX,
         );
-        let index_buffer = self.reuse(1, bytemuck::cast_slice(&indices), wgpu::BufferUsages::INDEX);
-        let bg = overlay.background;
+        let index_buffer = self.reuse(
+            1,
+            bytemuck::cast_slice(&batch.indices),
+            wgpu::BufferUsages::INDEX,
+        );
         self.ensure_targets(width, height);
         let targets = self.targets.as_ref().context("GPU targets")?;
-        let color_view = targets.color.create_view(&Default::default());
-        let depth_view = targets.depth.create_view(&Default::default());
         let mut encoder = self.device.create_command_encoder(&Default::default());
         {
-            let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
-                label: Some("meshes"),
-                color_attachments: &[Some(wgpu::RenderPassColorAttachment {
-                    view: &color_view,
-                    depth_slice: None,
-                    resolve_target: None,
-                    ops: wgpu::Operations {
-                        load: wgpu::LoadOp::Clear(wgpu::Color {
-                            r: f64::from(bg[0]) / 255.0,
-                            g: f64::from(bg[1]) / 255.0,
-                            b: f64::from(bg[2]) / 255.0,
-                            a: 1.0,
-                        }),
-                        store: wgpu::StoreOp::Store,
-                    },
-                })],
-                depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment {
-                    view: &depth_view,
-                    depth_ops: Some(wgpu::Operations {
-                        load: wgpu::LoadOp::Clear(1.0),
-                        store: wgpu::StoreOp::Store,
-                    }),
-                    stencil_ops: None,
-                }),
-                timestamp_writes: None,
-                occlusion_query_set: None,
-                multiview_mask: None,
-            });
-            if !draws.is_empty() {
-                pass.set_pipeline(&self.pipeline);
+            let mut pass = targets.clear_pass(&mut encoder, scene.overlay.background);
+            if !batch.draws.is_empty() {
+                pass.set_pipeline(&self.mesh.pipeline);
                 pass.set_vertex_buffer(0, vertex_buffer.slice(..));
                 pass.set_index_buffer(index_buffer.slice(..), wgpu::IndexFormat::Uint32);
-                for (i, ((range, _, _), texture)) in draws.iter().zip(&textures).enumerate() {
-                    pass.set_bind_group(0, &globals_group, &[(i as u64 * UNIFORM_ALIGN) as u32]);
+                for (i, (draw, texture)) in batch.draws.iter().zip(&textures).enumerate() {
+                    pass.set_bind_group(0, &uniforms, &[(i * UNIFORM_ALIGN) as u32]);
                     pass.set_bind_group(1, texture, &[]);
-                    pass.draw_indexed(range.clone(), 0, 0..1);
+                    pass.draw_indexed(draw.indices.clone(), 0, 0..1);
                 }
             }
         }
-        let extent = wgpu::Extent3d {
-            width,
-            height,
-            depth_or_array_layers: 1,
-        };
-        for (texture, buffer, aspect) in [
-            (
-                &targets.color,
-                &targets.color_read,
-                wgpu::TextureAspect::All,
-            ),
-            (
-                &targets.depth,
-                &targets.depth_read,
-                wgpu::TextureAspect::DepthOnly,
-            ),
-        ] {
-            encoder.copy_texture_to_buffer(
-                wgpu::TexelCopyTextureInfo {
-                    texture,
-                    mip_level: 0,
-                    origin: wgpu::Origin3d::ZERO,
-                    aspect,
-                },
-                wgpu::TexelCopyBufferInfo {
-                    buffer,
-                    layout: wgpu::TexelCopyBufferLayout {
-                        offset: 0,
-                        bytes_per_row: Some(targets.row),
-                        rows_per_image: Some(height),
-                    },
-                },
-                extent,
-            );
-        }
+        use wgpu::TextureAspect::{All, DepthOnly};
+        copy_out(&mut encoder, &targets.color, All, &targets.color_read);
+        copy_out(&mut encoder, &targets.depth, DepthOnly, &targets.depth_read);
         self.queue.submit([encoder.finish()]);
-        let row = targets.row as usize;
+        self.read_frame(targets)
+    }
+
+    /// The frame's globals, and all draws' materials picked by dynamic offset.
+    fn uniforms(&self, batch: &Batch, globals: &Globals) -> wgpu::BindGroup {
+        let globals = self.uniform_buffer(bytemuck::bytes_of(globals));
+        let materials = self.uniform_buffer(&batch.materials());
+        self.device.create_bind_group(&wgpu::BindGroupDescriptor {
+            label: None,
+            layout: &self.mesh.globals_layout,
+            entries: &[
+                wgpu::BindGroupEntry {
+                    binding: 0,
+                    resource: globals.as_entire_binding(),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 1,
+                    resource: wgpu::BindingResource::Buffer(wgpu::BufferBinding {
+                        buffer: &materials,
+                        offset: 0,
+                        size: std::num::NonZeroU64::new(size_of::<Material>() as u64),
+                    }),
+                },
+            ],
+        })
+    }
+
+    /// Waits for the submitted copies and unpacks them as (color, depth).
+    fn read_frame(&self, targets: &Targets) -> Result<(Vec<u8>, Vec<f32>)> {
         // Map both read-backs, then wait for the GPU once.
         let (sender, receiver) = std::sync::mpsc::channel();
         for buffer in [&targets.color_read, &targets.depth_read] {
@@ -641,49 +372,41 @@ impl Gpu {
                 });
         }
         drop(sender);
+        self.wait()?;
+        for result in receiver.iter().take(2) {
+            result.context("Read the GPU frame")?;
+        }
+        let (width, height) = (targets.width, targets.height);
+        let color = {
+            let data = targets
+                .color_read
+                .slice(..)
+                .get_mapped_range()
+                .map_err(|e| anyhow::anyhow!("Map the GPU frame: {e:?}"))?;
+            unpad(&data, width, height)
+        };
+        let depth = {
+            let data = targets
+                .depth_read
+                .slice(..)
+                .get_mapped_range()
+                .map_err(|e| anyhow::anyhow!("Map the GPU depth: {e:?}"))?;
+            unpad_depth(&data, width, height)
+        };
+        targets.color_read.unmap();
+        targets.depth_read.unmap();
+        Ok((color, depth))
+    }
+
+    /// Waits for everything submitted, and reports what went wrong in it.
+    fn wait(&self) -> Result<()> {
         self.device
             .poll(wgpu::PollType::Wait {
                 submission_index: None,
                 timeout: Some(std::time::Duration::from_secs(5)),
             })
             .context("Wait for the GPU")?;
-        self.take_error()?;
-        for result in receiver.iter().take(2) {
-            result.context("Read the GPU frame")?;
-        }
-        let pixels = width as usize * height as usize;
-        let mut color = Vec::with_capacity(pixels * 4);
-        let mut depth = Vec::with_capacity(pixels);
-        {
-            let data = targets
-                .color_read
-                .slice(..)
-                .get_mapped_range()
-                .map_err(|e| anyhow::anyhow!("Map the GPU frame: {e:?}"))?;
-            for y in 0..height as usize {
-                color.extend_from_slice(&data[y * row..y * row + width as usize * 4]);
-            }
-            let data = targets
-                .depth_read
-                .slice(..)
-                .get_mapped_range()
-                .map_err(|e| anyhow::anyhow!("Map the GPU depth: {e:?}"))?;
-            for y in 0..height as usize {
-                depth.extend(
-                    data[y * row..y * row + width as usize * 4]
-                        .as_chunks::<4>()
-                        .0
-                        .iter()
-                        .map(|b| {
-                            let z = f32::from_le_bytes(*b);
-                            if z >= 1.0 { f32::INFINITY } else { z }
-                        }),
-                );
-            }
-        }
-        targets.color_read.unmap();
-        targets.depth_read.unmap();
-        Ok((color, depth))
+        self.take_error()
     }
 
     /// A kept buffer (slot 0 vertices, 1 indices) grown when too small, filled with `bytes`.
@@ -775,11 +498,17 @@ impl Frames {
             renderer.draw(rig, bones, root, camera, overlay);
             return false;
         };
-        let (width, height) = (renderer.width as u32, renderer.height as u32);
-        match gpu.meshes(rig, bones, root, camera, overlay, width, height) {
+        let scene = Scene {
+            rig,
+            bones,
+            root,
+            camera,
+            overlay,
+        };
+        match gpu.meshes(&scene, renderer.width as u32, renderer.height as u32) {
             Ok((color, depth)) => {
                 let what = self.what;
-                let mut pass = |frame: &mut [u8], draws: &EffectDraws| {
+                let mut effects = |frame: &mut [u8], draws: &EffectDraws| {
                     gpu.effects(frame, draws, &overlay.sprite_textures)
                         .inspect_err(|error| {
                             eprintln!(
@@ -788,8 +517,11 @@ impl Frames {
                         })
                         .is_ok()
                 };
-                renderer
-                    .draw_over_with(rig, bones, root, camera, overlay, &color, &depth, &mut pass);
+                let meshes = MeshPass {
+                    color: &color,
+                    depth: &depth,
+                };
+                renderer.draw_over_with(&scene, meshes, &mut effects);
                 true
             }
             Err(error) => {
@@ -802,5 +534,142 @@ impl Frames {
                 false
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use crate::testing::{or_skip, overlay, pose, quad, rig, texture};
+    use crate::{Frames, Gpu};
+    use std::sync::Arc;
+    use veyveytool_viewport::glam::{Mat4, Vec3};
+    use veyveytool_viewport::{Camera, MeshPass, Overlay, Renderer, View};
+
+    fn facing() -> Camera {
+        let mut camera = Camera::fit((Vec3::splat(-1.0), Vec3::splat(2.0)));
+        camera.target = Vec3::Y;
+        camera.distance = 5.0;
+        camera.set_view(View::Front);
+        camera
+    }
+
+    fn pixel(color: &[u8], width: usize, x: usize, y: usize) -> [u8; 4] {
+        let at = (y * width + x) * 4;
+        color[at..at + 4].try_into().unwrap()
+    }
+
+    #[test]
+    fn an_empty_scene_is_background_at_infinite_depth() {
+        let Some(mut gpu) = or_skip(Gpu::new) else {
+            return;
+        };
+        let (rig, camera) = (rig(Vec::new()), facing());
+        let overlay = Overlay {
+            background: [10, 20, 30],
+            ..overlay()
+        };
+        // 65 px: rows need padding on the way back.
+        let (color, depth) = gpu.meshes(&pose(&rig, &overlay, &camera), 65, 3).unwrap();
+        assert_eq!(color, [30, 20, 10, 255].repeat(65 * 3));
+        assert_eq!(depth, vec![f32::INFINITY; 65 * 3]);
+    }
+
+    #[test]
+    fn the_nearer_mesh_wins_whatever_the_order() {
+        let Some(mut gpu) = or_skip(Gpu::new) else {
+            return;
+        };
+        let camera = facing();
+        let overlay = Overlay {
+            background: [0; 3],
+            ..overlay()
+        };
+        let mut frame = |zs: [f32; 2]| {
+            let mut rig = rig(zs.map(|z| quad("a", z)).to_vec());
+            // Green on the mesh at -1, red on the other.
+            for (slot, z) in rig.textures.iter_mut().zip(zs) {
+                let mut t = texture(1, 1);
+                if z > 0.0 {
+                    t.rgba = vec![255, 0, 0, 255];
+                }
+                *slot = Some(Arc::new(t));
+            }
+            gpu.meshes(&pose(&rig, &overlay, &camera), 96, 96).unwrap()
+        };
+        let (color, depth) = frame([-1.0, 1.0]);
+        let (swapped, swapped_depth) = frame([1.0, -1.0]);
+        assert_eq!(color, swapped);
+        assert_eq!(depth, swapped_depth);
+        let [b, g, r, _] = pixel(&color, 96, 48, 48);
+        assert!(g > 100 && r == 0 && b == 0, "{b} {g} {r}");
+        assert!(depth[48 * 96 + 48] < 1.0);
+        assert_eq!(depth[0], f32::INFINITY);
+    }
+
+    #[test]
+    fn the_gpu_frame_matches_the_cpu_frame() {
+        let Some(mut gpu) = or_skip(Gpu::new) else {
+            return;
+        };
+        let mut rig = rig(vec![quad("body", 0.0), quad("hair", 0.8)]);
+        rig.textures[0] = Some(Arc::new(texture(4, 4)));
+        let mut camera = Camera::fit((Vec3::splat(-1.0), Vec3::splat(2.0)));
+        camera.distance = 7.0;
+        let overlay = Overlay {
+            grid: true,
+            ..overlay()
+        };
+        let scene = pose(&rig, &overlay, &camera);
+        let (w, h) = (200, 150);
+        let (color, depth) = gpu.meshes(&scene, w as u32, h as u32).unwrap();
+        let (mut cpu, mut mixed) = (Renderer::new(w, h), Renderer::new(w, h));
+        cpu.draw(&rig, &[], Mat4::IDENTITY, &camera, &overlay);
+        mixed.draw_over(
+            &scene,
+            MeshPass {
+                color: &color,
+                depth: &depth,
+            },
+        );
+        let differing = cpu
+            .color
+            .iter()
+            .zip(&mixed.color)
+            .filter(|(a, b)| a.abs_diff(**b) > 24)
+            .count();
+        // Edges and texel borders may round differently.
+        assert!(
+            differing * 50 < cpu.color.len(),
+            "{differing} of {}",
+            cpu.color.len()
+        );
+    }
+
+    #[test]
+    fn a_refused_frame_leaves_the_device_usable() {
+        let Some(mut gpu) = or_skip(Gpu::new) else {
+            return;
+        };
+        let (rig, camera, overlay) = (rig(vec![quad("a", 0.0)]), facing(), overlay());
+        let scene = pose(&rig, &overlay, &camera);
+        assert!(gpu.meshes(&scene, 0, 10).is_err());
+        assert!(gpu.meshes(&scene, u32::MAX / 8, 10).is_err());
+        gpu.meshes(&scene, 32, 32).unwrap();
+        // A second size replaces the first one's images.
+        let (color, depth) = gpu.meshes(&scene, 100, 40).unwrap();
+        assert_eq!((color.len(), depth.len()), (100 * 40 * 4, 100 * 40));
+    }
+
+    #[test]
+    fn frames_draw_with_or_without_a_device() {
+        let (rig, camera, overlay) = (rig(vec![quad("a", 0.0)]), facing(), overlay());
+        let mut renderer = Renderer::new(64, 64);
+        let mut frames = Frames::new("test");
+        frames.tried = true;
+        let on_gpu = frames.draw(&mut renderer, &rig, &[], Mat4::IDENTITY, &camera, &overlay);
+        assert!(!on_gpu);
+        let [r, g, b] = overlay.background;
+        assert_ne!(pixel(&renderer.color, 64, 32, 32), [b, g, r, 255]);
+        assert_eq!(pixel(&renderer.color, 64, 0, 0), [b, g, r, 255]);
     }
 }

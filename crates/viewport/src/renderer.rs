@@ -1,0 +1,542 @@
+//! The CPU frame: ground guides, stand-in player, model, bones, hitboxes,
+//! effects and labels, drawn in that order with one depth test.
+use super::labels::{Occupied, guide_labels};
+use super::{
+    Camera, EffectDraws, EffectPass, Overlay, Rig, is_cutout, light_dir, player_polar,
+    player_position, shade, skin_into, visible,
+};
+use glam::{Mat4, Vec3, Vec4, Vec4Swizzles};
+
+/// What one frame shows.
+#[derive(Clone, Copy)]
+pub struct Scene<'a> {
+    pub rig: &'a Rig,
+    /// The pose, from [`Rig::bones_at`].
+    pub bones: &'a [Mat4],
+    /// Where the posed model stands.
+    pub root: Mat4,
+    pub camera: &'a Camera,
+    pub overlay: &'a Overlay,
+}
+
+/// The model's meshes already rasterized elsewhere (a GPU pass) at the
+/// renderer's size, act zone fills included ([`super::GroundZone::fill`]).
+#[derive(Clone, Copy)]
+pub struct MeshPass<'a> {
+    /// BGRA, background included.
+    pub color: &'a [u8],
+    /// NDC z, `INFINITY` where empty.
+    pub depth: &'a [f32],
+}
+
+pub struct Renderer {
+    pub width: usize,
+    pub height: usize,
+    /// BGRA, row-major.
+    pub color: Vec<u8>,
+    pub(super) depth: Vec<f32>,
+    skinned: Vec<Vec3>,
+}
+
+pub(super) struct Target<'a> {
+    pub w: usize,
+    pub h: usize,
+    pub color: &'a mut [u8],
+    pub depth: &'a mut [f32],
+}
+
+impl Renderer {
+    pub fn new(width: usize, height: usize) -> Self {
+        let mut r = Self {
+            width: 0,
+            height: 0,
+            color: Vec::new(),
+            depth: Vec::new(),
+            skinned: Vec::new(),
+        };
+        r.resize(width, height);
+        r
+    }
+
+    pub fn resize(&mut self, width: usize, height: usize) {
+        let (w, h) = (width.clamp(16, 4096), height.clamp(16, 4096));
+        if (w, h) != (self.width, self.height) {
+            self.width = w;
+            self.height = h;
+            self.color = vec![0; w * h * 4];
+            self.depth = vec![f32::INFINITY; w * h];
+        }
+    }
+
+    /// Draw `rig` posed by `bones` (from [`Rig::bones_at`]) moved by `root`.
+    pub fn draw(
+        &mut self,
+        rig: &Rig,
+        bones: &[Mat4],
+        root: Mat4,
+        camera: &Camera,
+        overlay: &Overlay,
+    ) {
+        let scene = Scene {
+            rig,
+            bones,
+            root,
+            camera,
+            overlay,
+        };
+        self.render(&scene, None, None);
+    }
+
+    /// Like [`Renderer::draw`] over a finished mesh pass. The grid, rings,
+    /// zone outlines, stand-in player, bones, dummies and hitboxes are drawn
+    /// on top with the same depth test, so the result matches the CPU path.
+    pub fn draw_over(&mut self, scene: &Scene, meshes: MeshPass) {
+        self.render(scene, Some(meshes), None);
+    }
+
+    /// Like [`Renderer::draw_over`], with the effects composited by `effects`
+    /// (a GPU pass) unless it returns false.
+    pub fn draw_over_with(&mut self, scene: &Scene, meshes: MeshPass, effects: EffectPass) {
+        self.render(scene, Some(meshes), Some(effects));
+    }
+
+    fn render(&mut self, scene: &Scene, meshes: Option<MeshPass>, effects: Option<EffectPass>) {
+        self.begin(scene.overlay.background, meshes);
+        let light = light_dir(scene.camera);
+        let mut painter = Painter {
+            scene,
+            vp: scene
+                .camera
+                .view_proj(self.width as f32 / self.height as f32),
+            target: Target {
+                w: self.width,
+                h: self.height,
+                color: &mut self.color,
+                depth: &mut self.depth,
+            },
+        };
+        if meshes.is_none() {
+            painter.zone_fills();
+        }
+        painter.grid_and_rings();
+        painter.angle_spokes();
+        painter.zone_outlines();
+        painter.front_cone();
+        painter.stand_in_player(light);
+        if meshes.is_none() {
+            painter.model(light, &mut self.skinned);
+        }
+        painter.skeleton();
+        painter.dummies();
+        painter.hitboxes();
+        painter.blasts();
+        painter.effects(effects);
+        painter.labels();
+    }
+
+    /// Starts the frame from the mesh pass, or from the bare background.
+    fn begin(&mut self, background: [u8; 3], meshes: Option<MeshPass>) {
+        match meshes {
+            Some(pass)
+                if pass.color.len() == self.color.len() && pass.depth.len() == self.depth.len() =>
+            {
+                self.color.copy_from_slice(pass.color);
+                self.depth.copy_from_slice(pass.depth);
+            }
+            _ => {
+                let [r, g, b] = background;
+                for px in self.color.chunks_exact_mut(4) {
+                    px.copy_from_slice(&[b, g, r, 255]);
+                }
+                self.depth.fill(f32::INFINITY);
+            }
+        }
+    }
+}
+
+/// Draws the parts of one frame into its target.
+struct Painter<'a> {
+    scene: &'a Scene<'a>,
+    vp: Mat4,
+    target: Target<'a>,
+}
+
+impl Painter<'_> {
+    fn line(&mut self, a: Vec3, b: Vec3, rgb: [u8; 3], bias: f32) {
+        self.target.line(&self.vp, a, b, rgb, bias);
+    }
+
+    /// Act zones: a tint just below the ground, so grid lines stay on top.
+    fn zone_fills(&mut self) {
+        let overlay = self.scene.overlay;
+        for (layer, zone) in overlay.zones.iter().enumerate() {
+            let tint = zone.tint(overlay);
+            for triangle in zone.fill(layer) {
+                self.target.clipped_triangle(&self.vp, triangle, tint);
+            }
+        }
+    }
+
+    fn grid_and_rings(&mut self) {
+        let overlay = self.scene.overlay;
+        if overlay.grid {
+            for i in -10..=10 {
+                let f = i as f32;
+                let rgb = if i == 0 {
+                    shade(overlay.line, 1.4)
+                } else {
+                    overlay.line
+                };
+                self.line(Vec3::new(f, 0.0, -10.0), Vec3::new(f, 0.0, 10.0), rgb, 0.0);
+                self.line(Vec3::new(-10.0, 0.0, f), Vec3::new(10.0, 0.0, f), rgb, 0.0);
+            }
+        }
+        for r in &overlay.rings {
+            self.target
+                .circle(&self.vp, Vec3::ZERO, *r, shade(overlay.line, 1.8));
+        }
+    }
+
+    fn angle_spokes(&mut self) {
+        let overlay = self.scene.overlay;
+        if !overlay.angle_guides {
+            return;
+        }
+        let reach = overlay.guide_reach();
+        for i in 0..8 {
+            let a = i as f32 * 45.0;
+            let rgb = if i == 0 {
+                shade(overlay.line, 2.6)
+            } else {
+                shade(overlay.line, 1.5)
+            };
+            self.line(
+                player_position(0.4, a),
+                player_position(reach + 0.3, a),
+                rgb,
+                0.0005,
+            );
+        }
+    }
+
+    fn zone_outlines(&mut self) {
+        let overlay = self.scene.overlay;
+        for zone in &overlay.zones {
+            let edge = shade(overlay.accent, 0.55 + 0.45 * zone.strength.clamp(0.0, 1.0));
+            let inner = zone.arc(zone.from.max(0.0), 0.0);
+            let outer = zone.arc(zone.to.max(zone.from + 0.1), 0.0);
+            for arc in [&inner, &outer] {
+                for pair in arc.windows(2) {
+                    self.line(pair[0], pair[1], edge, 0.0006);
+                }
+            }
+            if zone.span() < 360.0 {
+                for (a, b) in [
+                    (inner[0], outer[0]),
+                    (inner[inner.len() - 1], outer[outer.len() - 1]),
+                ] {
+                    self.line(a, b, edge, 0.0006);
+                }
+            }
+        }
+    }
+
+    fn front_cone(&mut self) {
+        let overlay = self.scene.overlay;
+        if !overlay.front_cone {
+            return;
+        }
+        let reach = overlay.rings.last().copied().unwrap_or(6.0);
+        for a in [-45.0f32, 45.0] {
+            self.line(
+                Vec3::ZERO,
+                player_position(reach, a),
+                shade(overlay.line, 2.2),
+                0.0005,
+            );
+        }
+    }
+
+    fn stand_in_player(&mut self, light: Vec3) {
+        let overlay = self.scene.overlay;
+        let Some((distance, angle)) = overlay.player else {
+            return;
+        };
+        let feet = player_position(distance, angle);
+        self.line(Vec3::ZERO, feet, shade(overlay.accent, 0.6), 0.0005);
+        let t = &mut self.target;
+        t.circle(&self.vp, feet, 0.45, overlay.accent);
+        let facing = (Vec3::ZERO - feet).normalize_or(Vec3::Z);
+        for (a, b, c) in mannequin(feet, facing) {
+            let (Some(pa), Some(pb), Some(pc)) = (
+                t.project(&self.vp, a),
+                t.project(&self.vp, b),
+                t.project(&self.vp, c),
+            ) else {
+                continue;
+            };
+            let n = (b - a).cross(c - a).normalize_or_zero();
+            t.triangle(
+                pa,
+                pb,
+                pc,
+                shade(overlay.accent, 0.45 + 0.55 * n.dot(light).abs()),
+            );
+        }
+    }
+
+    /// The model's visible meshes; `skinned` is scratch kept between frames.
+    #[veyveytool_arena::scratch]
+    fn model(&mut self, light: Vec3, skinned: &mut Vec<Vec3>) {
+        let Scene {
+            rig,
+            bones,
+            root,
+            overlay,
+            ..
+        } = *self.scene;
+        let (t, vp) = (&mut self.target, self.vp);
+        #[scratch]
+        let skin: Vec<Mat4> = bones
+            .iter()
+            .zip(&rig.inv_bind)
+            .map(|(m, inv)| *m * *inv)
+            .collect();
+        for (mesh_index, mesh) in rig.flver.meshes.iter().enumerate() {
+            if !visible(mesh, overlay) {
+                continue;
+            }
+            skinned.clear();
+            skin_into(mesh, &skin, root, skinned);
+            #[scratch]
+            let projected: Vec<Option<Vec4>> =
+                skinned.iter().map(|p| t.project4(&vp, *p)).collect();
+            let cutout = is_cutout(&mesh.material, &mesh.mtd);
+            let texture = rig
+                .textures
+                .get(mesh_index)
+                .cloned()
+                .flatten()
+                .filter(|_| overlay.textures);
+            for tri in &mesh.triangles {
+                let [i, j, k] = tri.map(|i| i as usize);
+                let (Some(a), Some(b), Some(c)) = (projected[i], projected[j], projected[k]) else {
+                    continue;
+                };
+                let n = (skinned[j] - skinned[i])
+                    .cross(skinned[k] - skinned[i])
+                    .normalize_or_zero();
+                let shade_k = 0.35 + 0.65 * n.dot(light).abs();
+                match &texture {
+                    Some(tex) => t.textured(
+                        [a, b, c],
+                        [
+                            mesh.vertices[i].uv,
+                            mesh.vertices[j].uv,
+                            mesh.vertices[k].uv,
+                        ],
+                        tex,
+                        shade_k * 1.3,
+                        cutout,
+                    ),
+                    None => t.triangle(a.xyz(), b.xyz(), c.xyz(), shade(overlay.model, shade_k)),
+                }
+            }
+        }
+    }
+
+    fn skeleton(&mut self) {
+        let Scene {
+            rig,
+            bones,
+            root,
+            overlay,
+            ..
+        } = *self.scene;
+        if !overlay.skeleton {
+            return;
+        }
+        for (i, b) in rig.flver.bones.iter().enumerate() {
+            if let Some(p) = usize::try_from(b.parent).ok().filter(|p| *p < bones.len()) {
+                let a = (root * bones[i].w_axis).xyz();
+                let c = (root * bones[p].w_axis).xyz();
+                self.line(a, c, overlay.accent, 1.0);
+            }
+        }
+    }
+
+    fn dummies(&mut self) {
+        let Scene {
+            rig,
+            bones,
+            root,
+            overlay,
+            ..
+        } = *self.scene;
+        if !overlay.dummies {
+            return;
+        }
+        for d in &rig.flver.dummies {
+            for p in rig.dummies(bones, d.reference_id) {
+                let p = (root * p.extend(1.0)).xyz();
+                for half in [Vec3::X * 0.05, Vec3::Y * 0.05] {
+                    self.line(p - half, p + half, [90, 200, 255], 1.0);
+                }
+            }
+        }
+    }
+
+    fn hitboxes(&mut self) {
+        let Scene {
+            rig,
+            bones,
+            root,
+            overlay,
+            ..
+        } = *self.scene;
+        let place = |id: i16| -> Vec<Vec3> {
+            rig.dummies(bones, id % 1000)
+                .into_iter()
+                .map(|p| (root * p.extend(1.0)).xyz())
+                .collect()
+        };
+        let (t, vp) = (&mut self.target, &self.vp);
+        for hit in &overlay.hitboxes {
+            let a = place(hit.dmy1);
+            let b = if hit.dmy2 >= 0 {
+                place(hit.dmy2)
+            } else {
+                Vec::new()
+            };
+            if hit.launch > 0.0 {
+                for (p, dir) in rig.dummy_frames(bones, hit.dmy1 % 1000) {
+                    let p = (root * p.extend(1.0)).xyz();
+                    let dir = root.transform_vector3(dir).normalize_or(Vec3::NEG_Z);
+                    t.line(vp, p, p + dir * hit.launch, hit.color, 1.0);
+                    t.sphere(vp, p + dir * hit.launch, hit.radius * 0.5, hit.color);
+                }
+            }
+            for (i, p) in a.iter().enumerate() {
+                t.sphere(vp, *p, hit.radius, hit.color);
+                if let Some(q) = b.get(i).or(b.first()) {
+                    t.sphere(vp, *q, hit.radius, hit.color);
+                    t.capsule_sides(vp, *p, *q, hit.radius, hit.color);
+                }
+            }
+        }
+    }
+
+    /// Projectile trails and where explosions reach the ground.
+    fn blasts(&mut self) {
+        let Scene { root, overlay, .. } = *self.scene;
+        for blast in &overlay.blasts {
+            let c = (root * blast.center.extend(1.0)).xyz();
+            if let Some(from) = blast.from {
+                let a = (root * from.extend(1.0)).xyz();
+                self.line(a, c, shade(blast.color, 0.8), 1.0);
+            }
+            let r = blast.radius.max(0.08);
+            if c.y.abs() < r {
+                let ground = (r * r - c.y * c.y).sqrt();
+                if ground > 0.25 && blast.alpha > 0.3 {
+                    let center = Vec3::new(c.x, 0.0, c.z);
+                    self.target.circle(&self.vp, center, ground, blast.color);
+                }
+            }
+        }
+    }
+
+    /// Glows and particles, by `pass` or, without one or when it fails, here.
+    fn effects(&mut self, pass: Option<EffectPass>) {
+        let Scene { root, overlay, .. } = *self.scene;
+        let (t, vp) = (&mut self.target, &self.vp);
+        let draws = EffectDraws::new(overlay, root, *vp);
+        if draws.is_empty() || pass.is_some_and(|pass| pass(t.color, &draws)) {
+            return;
+        }
+        for g in &draws.glows {
+            t.glow_sphere(vp, g.center, g.radius, g.color, g.alpha);
+        }
+        for q in &draws.quads {
+            t.sprite(vp, q, overlay.sprite_textures.0.get(&q.texture));
+        }
+    }
+
+    /// Guide labels, over everything. A label that would overlap one already
+    /// drawn is left out, so zooming out thins them instead of piling them up.
+    fn labels(&mut self) {
+        let Scene {
+            camera, overlay, ..
+        } = *self.scene;
+        let t = &mut self.target;
+        let scale = ((t.h as f32 / 300.0).round() as usize).max(1);
+        let (_, toward) = player_polar(camera.eye());
+        let mut occupied = Occupied::default();
+        for label in guide_labels(overlay, toward) {
+            let Some(at) = t.project(&self.vp, label.at) else {
+                continue;
+            };
+            if occupied.claim(at.x, at.y, &label.text, scale) {
+                t.text(
+                    at.x,
+                    at.y,
+                    &label.text,
+                    label.rgb,
+                    overlay.background,
+                    scale,
+                );
+            }
+        }
+    }
+}
+
+/// A 1.75 m low-poly mannequin standing at `feet`, facing `facing`.
+fn mannequin(feet: Vec3, facing: Vec3) -> Vec<(Vec3, Vec3, Vec3)> {
+    let fwd = Vec3::new(facing.x, 0.0, facing.z).normalize_or(Vec3::Z);
+    let right = Vec3::Y.cross(fwd).normalize_or(Vec3::X);
+    // 7 boxes x 6 faces x 2 triangles.
+    let mut tris = Vec::with_capacity(84);
+    let mut boxy = |center: Vec3, half: Vec3| {
+        let corner = |sx: f32, sy: f32, sz: f32| {
+            feet + right * (center.x + sx * half.x)
+                + Vec3::Y * (center.y + sy * half.y)
+                + fwd * (center.z + sz * half.z)
+        };
+        let faces = [
+            [(-1., -1., 1.), (1., -1., 1.), (1., 1., 1.), (-1., 1., 1.)],
+            [
+                (1., -1., -1.),
+                (-1., -1., -1.),
+                (-1., 1., -1.),
+                (1., 1., -1.),
+            ],
+            [
+                (-1., -1., -1.),
+                (-1., -1., 1.),
+                (-1., 1., 1.),
+                (-1., 1., -1.),
+            ],
+            [(1., -1., 1.), (1., -1., -1.), (1., 1., -1.), (1., 1., 1.)],
+            [(-1., 1., 1.), (1., 1., 1.), (1., 1., -1.), (-1., 1., -1.)],
+            [
+                (-1., -1., -1.),
+                (1., -1., -1.),
+                (1., -1., 1.),
+                (-1., -1., 1.),
+            ],
+        ];
+        for f in faces {
+            let q = f.map(|(x, y, z)| corner(x, y, z));
+            tris.push((q[0], q[1], q[2]));
+            tris.push((q[0], q[2], q[3]));
+        }
+    };
+    boxy(Vec3::new(-0.11, 0.45, 0.0), Vec3::new(0.08, 0.45, 0.09)); // legs
+    boxy(Vec3::new(0.11, 0.45, 0.0), Vec3::new(0.08, 0.45, 0.09));
+    boxy(Vec3::new(0.0, 1.22, 0.0), Vec3::new(0.22, 0.32, 0.12)); // torso
+    boxy(Vec3::new(0.0, 1.66, 0.0), Vec3::new(0.1, 0.11, 0.1)); // head
+    boxy(Vec3::new(-0.3, 1.2, 0.08), Vec3::new(0.06, 0.3, 0.07)); // arms
+    boxy(Vec3::new(0.3, 1.2, 0.08), Vec3::new(0.06, 0.3, 0.07));
+    boxy(Vec3::new(-0.3, 0.92, 0.45), Vec3::new(0.03, 0.03, 0.4)); // sword
+    tris
+}

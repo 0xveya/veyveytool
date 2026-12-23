@@ -1,4 +1,10 @@
-use super::*;
+use super::Gpu;
+use super::readback::{copy_out, unpad_into};
+use anyhow::{Context, Result};
+use std::collections::HashMap;
+use std::ops::Range;
+use std::sync::Arc;
+use veyveytool_viewport::{Blend, EffectDraws, Glow, Quad, SpriteTextures, Texture};
 
 /// Effects: glows ray-cast per pixel on a full-screen triangle, particles as
 /// textured quads. Colors are HDR and tone-mapped like the CPU renderer.
@@ -144,6 +150,21 @@ struct GlowInstance {
     color: [f32; 4],
 }
 
+impl From<&Glow> for GlowInstance {
+    fn from(g: &Glow) -> Self {
+        Self {
+            sphere: [g.center.x, g.center.y, g.center.z, g.radius],
+            // RGB: the BGRA target swaps channels itself.
+            color: [
+                f32::from(g.color[0]) / 255.0,
+                f32::from(g.color[1]) / 255.0,
+                f32::from(g.color[2]) / 255.0,
+                g.alpha,
+            ],
+        }
+    }
+}
+
 #[repr(C)]
 #[derive(Clone, Copy, bytemuck::Pod, bytemuck::Zeroable)]
 struct SpriteVertex {
@@ -162,6 +183,62 @@ fn blend_mode(blend: Blend) -> u32 {
         Blend::Subtract => 2,
         Blend::Multiply => 3,
     }
+}
+
+/// Particles as triangles, in draw order.
+struct SpriteBatch {
+    vertices: Vec<SpriteVertex>,
+    /// Runs of one [`blend_mode`]: (mode, vertices).
+    runs: Vec<(usize, Range<u32>)>,
+}
+
+impl SpriteBatch {
+    /// `layer_of`: texture array layer by effect texture id. Particles whose
+    /// texture has none are soft dots (layer -1).
+    fn new(quads: &[Quad], layer_of: &HashMap<i32, i32>) -> Self {
+        let mut vertices: Vec<SpriteVertex> = Vec::with_capacity(quads.len() * 6);
+        let mut runs: Vec<(usize, Range<u32>)> = Vec::new();
+        for q in quads {
+            let mode = blend_mode(q.blend);
+            let layer = layer_of.get(&q.texture).copied().unwrap_or(-1);
+            let [[u0, v0], _, [u1, v1], _] = q.uvs;
+            let start = vertices.len() as u32;
+            for i in [0, 1, 2, 0, 2, 3] {
+                vertices.push(SpriteVertex {
+                    pos: q.corners[i].to_array(),
+                    uv: q.uvs[i],
+                    color: q.color,
+                    rect: [u0, v0, u1, v1],
+                    layer,
+                    mode,
+                });
+            }
+            match runs.last_mut() {
+                Some((m, range)) if *m == mode as usize => range.end = vertices.len() as u32,
+                _ => runs.push((mode as usize, start..vertices.len() as u32)),
+            }
+        }
+        Self { vertices, runs }
+    }
+}
+
+/// `source` resized to a [`SHEET`] square (nearest texel) in `out`; false when
+/// its pixels are cut short.
+fn resize_to_sheet(source: &Texture, out: &mut [u8]) -> bool {
+    let (w, h) = (source.width.max(1), source.height.max(1));
+    if source.rgba.len() < (w * h * 4) as usize {
+        return false;
+    }
+    for y in 0..SHEET {
+        let sy = y * h / SHEET;
+        for x in 0..SHEET {
+            let sx = x * w / SHEET;
+            let from = ((sy * w + sx) * 4) as usize;
+            let to = ((y * SHEET + x) * 4) as usize;
+            out[to..to + 4].copy_from_slice(&source.rgba[from..from + 4]);
+        }
+    }
+    true
 }
 
 /// The effect pipelines, made on the first frame with effects.
@@ -352,19 +429,8 @@ impl Gpu {
         let mut layer_of = HashMap::new();
         let mut pixels = vec![0u8; (SHEET * SHEET * 4) as usize];
         for (layer, id) in ids.iter().enumerate() {
-            let source = &textures.0[id];
-            let (w, h) = (source.width.max(1), source.height.max(1));
-            if source.rgba.len() < (w * h * 4) as usize {
+            if !resize_to_sheet(&textures.0[id], &mut pixels) {
                 continue;
-            }
-            for y in 0..SHEET {
-                let sy = y * h / SHEET;
-                for x in 0..SHEET {
-                    let sx = x * w / SHEET;
-                    let from = ((sy * w + sx) * 4) as usize;
-                    let to = ((y * SHEET + x) * 4) as usize;
-                    pixels[to..to + 4].copy_from_slice(&source.rgba[from..from + 4]);
-                }
             }
             self.queue.write_texture(
                 wgpu::TexelCopyTextureInfo {
@@ -453,47 +519,13 @@ impl Gpu {
                 resource: globals_buffer.as_entire_binding(),
             }],
         });
-        let glows: Vec<GlowInstance> = draws
-            .glows
-            .iter()
-            .map(|g| GlowInstance {
-                sphere: [g.center.x, g.center.y, g.center.z, g.radius],
-                // RGB: the BGRA target swaps channels itself.
-                color: [
-                    f32::from(g.color[0]) / 255.0,
-                    f32::from(g.color[1]) / 255.0,
-                    f32::from(g.color[2]) / 255.0,
-                    g.alpha,
-                ],
-            })
-            .collect();
-        let mut vertices: Vec<SpriteVertex> = Vec::with_capacity(draws.quads.len() * 6);
-        // (pipeline, vertex range): runs of one blend mode, in draw order.
-        let mut runs: Vec<(usize, std::ops::Range<u32>)> = Vec::new();
-        for q in &draws.quads {
-            let mode = blend_mode(q.blend);
-            let layer = layer_of.get(&q.texture).copied().unwrap_or(-1);
-            let [[u0, v0], _, [u1, v1], _] = q.uvs;
-            let color = q.color;
-            let start = vertices.len() as u32;
-            for i in [0, 1, 2, 0, 2, 3] {
-                vertices.push(SpriteVertex {
-                    pos: q.corners[i].to_array(),
-                    uv: q.uvs[i],
-                    color,
-                    rect: [u0, v0, u1, v1],
-                    layer,
-                    mode,
-                });
-            }
-            match runs.last_mut() {
-                Some((m, range)) if *m == mode as usize => range.end = vertices.len() as u32,
-                _ => runs.push((mode as usize, start..vertices.len() as u32)),
-            }
-        }
+        let glows: Vec<GlowInstance> = draws.glows.iter().map(GlowInstance::from).collect();
+        let sprites = SpriteBatch::new(&draws.quads, layer_of);
         let glow_buffer = self.storage(bytemuck::cast_slice(&glows), wgpu::BufferUsages::VERTEX);
-        let sprite_buffer =
-            self.storage(bytemuck::cast_slice(&vertices), wgpu::BufferUsages::VERTEX);
+        let sprite_buffer = self.storage(
+            bytemuck::cast_slice(&sprites.vertices),
+            wgpu::BufferUsages::VERTEX,
+        );
         let targets = self.targets.as_ref().context("GPU targets")?;
         let fx = self.effects.as_ref().context("effect pipelines")?;
         let sheets = &fx.sheets.as_ref().context("effect sheets")?.2;
@@ -546,34 +578,19 @@ impl Gpu {
                 pass.set_vertex_buffer(0, glow_buffer.slice(..));
                 pass.draw(0..3, 0..glows.len() as u32);
             }
-            if !vertices.is_empty() {
+            if !sprites.vertices.is_empty() {
                 pass.set_vertex_buffer(0, sprite_buffer.slice(..));
-                for (mode, range) in &runs {
+                for (mode, range) in &sprites.runs {
                     pass.set_pipeline(&fx.sprites[*mode]);
                     pass.draw(range.clone(), 0..1);
                 }
             }
         }
-        encoder.copy_texture_to_buffer(
-            wgpu::TexelCopyTextureInfo {
-                texture: &targets.color,
-                mip_level: 0,
-                origin: wgpu::Origin3d::ZERO,
-                aspect: wgpu::TextureAspect::All,
-            },
-            wgpu::TexelCopyBufferInfo {
-                buffer: &targets.color_read,
-                layout: wgpu::TexelCopyBufferLayout {
-                    offset: 0,
-                    bytes_per_row: Some(targets.row),
-                    rows_per_image: Some(height),
-                },
-            },
-            wgpu::Extent3d {
-                width,
-                height,
-                depth_or_array_layers: 1,
-            },
+        copy_out(
+            &mut encoder,
+            &targets.color,
+            wgpu::TextureAspect::All,
+            &targets.color_read,
         );
         self.queue.submit([encoder.finish()]);
         let (sender, receiver) = std::sync::mpsc::channel();
@@ -583,13 +600,7 @@ impl Gpu {
             .map_async(wgpu::MapMode::Read, move |result| {
                 let _ = sender.send(result);
             });
-        self.device
-            .poll(wgpu::PollType::Wait {
-                submission_index: None,
-                timeout: Some(std::time::Duration::from_secs(5)),
-            })
-            .context("Wait for the GPU")?;
-        self.take_error()?;
+        self.wait()?;
         receiver
             .recv()
             .context("Read the GPU effects")?
@@ -600,12 +611,116 @@ impl Gpu {
                 .slice(..)
                 .get_mapped_range()
                 .map_err(|e| anyhow::anyhow!("Map the GPU effects: {e:?}"))?;
-            let (row, line) = (targets.row as usize, width as usize * 4);
-            for (y, out) in color.chunks_exact_mut(line).enumerate() {
-                out.copy_from_slice(&data[y * row..y * row + line]);
-            }
+            unpad_into(&data, width, color);
         }
         targets.color_read.unmap();
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{GlowInstance, SHEET, SpriteBatch, resize_to_sheet};
+    use crate::Gpu;
+    use crate::testing::{or_skip, overlay, pose, rig, texture};
+    use std::collections::HashMap;
+    use std::sync::Arc;
+    use veyveytool_viewport::glam::{Mat4, Vec3};
+    use veyveytool_viewport::{Blend, Camera, EffectDraws, Glow, Quad, SpriteTextures};
+
+    fn quad(texture: i32, blend: Blend) -> Quad {
+        Quad {
+            corners: [
+                Vec3::new(-1.0, 1.0, 0.0),
+                Vec3::new(1.0, 1.0, 0.0),
+                Vec3::new(1.0, -1.0, 0.0),
+                Vec3::new(-1.0, -1.0, 0.0),
+            ],
+            uvs: [[0.5, 0.0], [1.0, 0.0], [1.0, 0.25], [0.5, 0.25]],
+            color: [4.0, 2.0, 1.0, 0.5],
+            texture,
+            blend,
+        }
+    }
+
+    #[test]
+    fn neighbors_with_one_blend_mode_share_a_draw() {
+        use Blend::{Add, Alpha};
+        let quads = [Add, Add, Alpha, Add].map(|b| quad(0, b));
+        let batch = SpriteBatch::new(&quads, &HashMap::new());
+        // The last Add quad can't join the first two: order matters for Alpha.
+        assert_eq!(batch.runs, [(1, 0..12), (0, 12..18), (1, 18..24)]);
+        assert!(SpriteBatch::new(&[], &HashMap::new()).runs.is_empty());
+    }
+
+    #[test]
+    fn particles_carry_their_layer_and_atlas_cell() {
+        let layers = HashMap::from([(70, 3)]);
+        let batch = SpriteBatch::new(&[quad(70, Blend::Alpha), quad(71, Blend::Alpha)], &layers);
+        assert_eq!((batch.vertices[0].layer, batch.vertices[6].layer), (3, -1));
+        assert_eq!(batch.vertices[0].rect, [0.5, 0.0, 1.0, 0.25]);
+        let corner = |i: usize| batch.vertices[i].pos;
+        // Two triangles over the diagonal, covering all four corners.
+        assert_eq!((corner(0), corner(2)), (corner(3), corner(4)));
+        assert_eq!(corner(5), [-1.0, -1.0, 0.0]);
+    }
+
+    #[test]
+    fn glows_keep_rgb_order_for_the_shader() {
+        let glow = GlowInstance::from(&Glow {
+            center: Vec3::new(1.0, 2.0, 3.0),
+            radius: 4.0,
+            color: [255, 51, 0],
+            alpha: 0.7,
+        });
+        assert_eq!(glow.sphere, [1.0, 2.0, 3.0, 4.0]);
+        assert_eq!(glow.color, [1.0, 0.2, 0.0, 0.7]);
+    }
+
+    #[test]
+    fn sheets_stretch_the_source_over_the_square() {
+        let mut out = vec![0u8; (SHEET * SHEET * 4) as usize];
+        assert!(resize_to_sheet(&texture(2, 1), &mut out));
+        let texel = |x: u32, y: u32| &out[((y * SHEET + x) * 4) as usize..][..4];
+        assert_eq!(texel(0, 0), [0, 255, 0, 255]);
+        assert_eq!(texel(SHEET / 2 - 1, SHEET - 1), [0, 255, 0, 255]);
+        assert_eq!(texel(SHEET / 2, 0), [255, 0, 0, 255]);
+        let mut short = texture(8, 8);
+        short.rgba.pop();
+        assert!(!resize_to_sheet(&short, &mut out));
+    }
+
+    #[test]
+    fn effects_need_a_mesh_pass_of_the_same_size() {
+        let Some(mut gpu) = or_skip(Gpu::new) else {
+            return;
+        };
+        let camera = Camera::fit((Vec3::splat(-1.0), Vec3::splat(2.0)));
+        let draws = EffectDraws {
+            vp: camera.view_proj(1.0),
+            glows: vec![Glow {
+                center: camera.target * Vec3::new(1.0, 1.0, -1.0),
+                radius: 1.0,
+                color: [255, 255, 255],
+                alpha: 1.0,
+            }],
+            quads: vec![quad(0, Blend::Add)],
+        };
+        let sheets = SpriteTextures(Arc::new(HashMap::from([(0, texture(4, 4))])));
+        let mut frame = vec![0u8; 64 * 64 * 4];
+        assert!(gpu.effects(&mut frame, &draws, &sheets).is_err());
+        let (rig, overlay) = (rig(Vec::new()), overlay());
+        gpu.meshes(&pose(&rig, &overlay, &camera), 64, 64).unwrap();
+        assert!(gpu.effects(&mut frame[4..], &draws, &sheets).is_err());
+        gpu.effects(&mut frame, &draws, &sheets).unwrap();
+        assert!(frame[(32 * 64 + 32) * 4] > 0, "the glow is in the middle");
+        // Nothing to draw leaves the frame as it was.
+        let nothing = EffectDraws {
+            vp: Mat4::IDENTITY,
+            ..Default::default()
+        };
+        let before = frame.clone();
+        gpu.effects(&mut frame, &nothing, &sheets).unwrap();
+        assert_eq!(frame, before);
     }
 }

@@ -104,9 +104,16 @@ fn main() -> anyhow::Result<()> {
     let t = anim.duration * 0.4;
     let bones = rig.bones_at(Some(&anim), t);
     let root = root_motion(Some(&anim), t);
+    let scene = Scene {
+        rig: &rig,
+        bones: &bones,
+        root,
+        camera: &camera,
+        overlay: &overlay,
+    };
     // Warm-up, then time each path.
     cpu.draw(&rig, &bones, root, &camera, &overlay);
-    let _ = gpu.meshes(&rig, &bones, root, &camera, &overlay, w as u32, h as u32)?;
+    let _ = gpu.meshes(&scene, w as u32, h as u32)?;
     let start = std::time::Instant::now();
     for _ in 0..frames {
         cpu.draw(&rig, &bones, root, &camera, &overlay);
@@ -114,19 +121,25 @@ fn main() -> anyhow::Result<()> {
     let cpu_ms = start.elapsed().as_secs_f64() * 1e3 / frames as f64;
     let start = std::time::Instant::now();
     for _ in 0..frames {
-        let (color, depth) =
-            gpu.meshes(&rig, &bones, root, &camera, &overlay, w as u32, h as u32)?;
-        mixed.draw_over(&rig, &bones, root, &camera, &overlay, &color, &depth);
+        let (color, depth) = gpu.meshes(&scene, w as u32, h as u32)?;
+        let meshes = MeshPass {
+            color: &color,
+            depth: &depth,
+        };
+        mixed.draw_over(&scene, meshes);
     }
     let gpu_ms = start.elapsed().as_secs_f64() * 1e3 / frames as f64;
     // Where the GPU path's time goes.
     let (mut pass, mut over) = (0.0, 0.0);
     for _ in 0..frames {
         let t0 = std::time::Instant::now();
-        let (color, depth) =
-            gpu.meshes(&rig, &bones, root, &camera, &overlay, w as u32, h as u32)?;
+        let (color, depth) = gpu.meshes(&scene, w as u32, h as u32)?;
         let t1 = std::time::Instant::now();
-        mixed.draw_over(&rig, &bones, root, &camera, &overlay, &color, &depth);
+        let meshes = MeshPass {
+            color: &color,
+            depth: &depth,
+        };
+        mixed.draw_over(&scene, meshes);
         pass += (t1 - t0).as_secs_f64();
         over += t1.elapsed().as_secs_f64();
     }
