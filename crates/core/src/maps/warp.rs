@@ -1,9 +1,12 @@
 //! Stable catalog destinations and explicit native-coordinate warp requests.
 //! Execute only through the serialized game service. Catalog coordinates are
 //! sourced from Gubtool; they are not evidence of collision or live calibration.
+mod entries;
+
 use super::GameEdition;
-use crate::library::{self, Library, Operation};
+use crate::library::{self, Operation};
 use anyhow::{Context, Result, ensure};
+use entries::{Entry, entries};
 use serde::{Deserialize, Serialize};
 use veyveytool_games::{Game, bloodborne, darksouls1, darksouls2, darksouls3, eldenring};
 
@@ -136,289 +139,6 @@ pub struct WarpRequest {
     pub target: WarpTarget,
 }
 
-struct Entry {
-    destination: Destination,
-    library: Library,
-    index: usize,
-    resource: usize,
-}
-
-fn coordinate_key(p: [f32; 3]) -> String {
-    p.map(|x| format!("{:08x}", x.to_bits())).join("-")
-}
-fn checkpoint(id: u64) -> NativeFrame {
-    NativeFrame::Checkpoint { id }
-}
-fn yaw(angle: f32) -> Option<Orientation> {
-    Some(Orientation::Yaw {
-        radians: f64::from(angle),
-    })
-}
-fn coords(p: [f32; 3]) -> Option<[f64; 3]> {
-    Some(p.map(f64::from))
-}
-
-fn entries(game: GameEdition) -> Vec<Entry> {
-    let mut result = Vec::new();
-    let mut add = |library: Library,
-                   index,
-                   resource,
-                   id: String,
-                   name: &str,
-                   frame,
-                   coordinates,
-                   orientation| {
-        result.push(Entry {
-            destination: Destination {
-                id,
-                game,
-                name: name.into(),
-                kind: if library == Library::Bosses {
-                    DestinationKind::Boss
-                } else {
-                    DestinationKind::Checkpoint
-                },
-                frame,
-                coordinates,
-                orientation,
-                icon: super::MarkerIcon::for_place(
-                    game,
-                    if library == Library::Bosses {
-                        "boss"
-                    } else {
-                        "checkpoint"
-                    },
-                ),
-                automatic: None,
-                map: None,
-            },
-            library,
-            index,
-            resource,
-        });
-    };
-    match game {
-        GameEdition::DarkSoulsRemastered => {
-            let mut bosses = 0;
-            let mut locations = 0;
-            for (resource, p) in darksouls1::resources::WARP_LOCATIONS.iter().enumerate() {
-                let (library, index) = if p.area == "Boss" {
-                    let n = bosses;
-                    bosses += 1;
-                    (Library::Bosses, n)
-                } else {
-                    let n = locations;
-                    locations += 1;
-                    (Library::Checkpoints, n)
-                };
-                let suffix = p.coords.map_or_else(|| "checkpoint".into(), coordinate_key);
-                add(
-                    library,
-                    index,
-                    resource,
-                    format!("location:{}:{suffix}", p.bonfire),
-                    p.name,
-                    checkpoint(u64::from(p.bonfire)),
-                    p.coords.map(|p| p.map(f64::from)),
-                    p.coords.and(yaw(p.angle)),
-                );
-            }
-        }
-        GameEdition::DarkSouls2Scholar => {
-            for (i, p) in darksouls2::resources::bosses::BOSSES.iter().enumerate() {
-                add(
-                    Library::Bosses,
-                    i,
-                    i,
-                    format!("boss:{}", p.death_flag),
-                    p.name,
-                    NativeFrame::Map {
-                        id: (p.map_id as u32).to_be_bytes(),
-                    },
-                    coords([p.pos[0], p.pos[1], p.pos[2]]),
-                    Some(Orientation::Quaternion {
-                        xyzw: p.quaternion.map(f64::from),
-                    }),
-                );
-            }
-            for (i, p) in darksouls2::resources::bonfires::BONFIRES.iter().enumerate() {
-                add(
-                    Library::Checkpoints,
-                    i,
-                    i,
-                    format!("checkpoint:{}", p.bonfire_id),
-                    p.name,
-                    checkpoint(u64::from(p.bonfire_id)),
-                    None,
-                    None,
-                );
-            }
-        }
-        GameEdition::DarkSouls3 => {
-            for (i, p) in darksouls3::resources::bosses::BOSSES.iter().enumerate() {
-                add(
-                    Library::Bosses,
-                    i,
-                    i,
-                    format!("boss:{}:{}", p.bonfire_id, coordinate_key(p.coords)),
-                    p.name,
-                    checkpoint(u64::from(p.bonfire_id)),
-                    coords(p.coords),
-                    yaw(p.angle),
-                );
-            }
-            for (i, p) in darksouls3::resources::bonfires::BONFIRES.iter().enumerate() {
-                add(
-                    Library::Checkpoints,
-                    i,
-                    i,
-                    format!("checkpoint:{}:{}", p.bonfire_id, p.name),
-                    p.name,
-                    checkpoint(u64::from(p.bonfire_id)),
-                    None,
-                    None,
-                );
-            }
-        }
-        GameEdition::Bloodborne => {
-            for (i, p) in bloodborne::resources::bosses::BOSSES.iter().enumerate() {
-                add(
-                    Library::Bosses,
-                    i,
-                    i,
-                    format!("boss:{}", p.death_flag),
-                    p.name,
-                    checkpoint(u64::from(p.bonfire_id)),
-                    coords(p.coords),
-                    yaw(p.angle),
-                );
-            }
-            for (i, p) in bloodborne::resources::bonfires::BONFIRES.iter().enumerate() {
-                add(
-                    Library::Checkpoints,
-                    i,
-                    i,
-                    format!("checkpoint:{}", p.id),
-                    p.name,
-                    checkpoint(u64::from(p.id)),
-                    None,
-                    None,
-                );
-            }
-        }
-        GameEdition::EldenRing => {
-            for (i, p) in eldenring::resources::bosses::BOSSES.iter().enumerate() {
-                add(
-                    Library::Bosses,
-                    i,
-                    i,
-                    format!(
-                        "boss:{}:{}:{}",
-                        p.block_id,
-                        coordinate_key(p.coords),
-                        p.name
-                    ),
-                    p.name,
-                    NativeFrame::Map {
-                        id: p.block_id.to_be_bytes(),
-                    },
-                    coords(p.coords),
-                    yaw(p.angle),
-                );
-            }
-            for (i, p) in eldenring::resources::graces::GRACES.iter().enumerate() {
-                add(
-                    Library::Checkpoints,
-                    i,
-                    i,
-                    format!("checkpoint:{}", p.grace_entity_id),
-                    p.name,
-                    checkpoint(p.grace_entity_id as u64),
-                    None,
-                    None,
-                );
-            }
-        }
-    }
-    for entry in &mut result {
-        entry.destination.map = match (game, entry.library) {
-            // DSR bonfire IDs start with the area and block: 1012962 → m10_01.
-            (GameEdition::DarkSoulsRemastered, _) => {
-                let id = darksouls1::resources::WARP_LOCATIONS[entry.resource].bonfire;
-                Some([(id / 100_000) as u8, ((id / 10_000) % 10) as u8, 0, 0])
-            }
-            (GameEdition::DarkSouls2Scholar, Library::Bosses) => Some(
-                (darksouls2::resources::bosses::BOSSES[entry.resource].map_id as u32).to_be_bytes(),
-            ),
-            (GameEdition::DarkSouls2Scholar, _) => Some(
-                (darksouls2::resources::bonfires::BONFIRES[entry.resource].map_id as u32)
-                    .to_be_bytes(),
-            ),
-            (GameEdition::DarkSouls3, Library::Bosses) => {
-                let id = darksouls3::resources::bosses::BOSSES[entry.resource].bonfire_id;
-                Some([(id / 100_000) as u8, ((id / 10_000) % 10) as u8, 0, 0])
-            }
-            (GameEdition::DarkSouls3, _) => {
-                let id = darksouls3::resources::bonfires::BONFIRES[entry.resource].bonfire_id;
-                Some([(id / 100_000) as u8, ((id / 10_000) % 10) as u8, 0, 0])
-            }
-            (GameEdition::EldenRing, Library::Bosses) => Some(
-                eldenring::resources::bosses::BOSSES[entry.resource]
-                    .block_id
-                    .to_be_bytes(),
-            ),
-            _ => None,
-        };
-    }
-    for entry in &mut result {
-        use super::{ProgressState, tracking::StatusBinding};
-        let flag = match (game, entry.library) {
-            (GameEdition::DarkSouls2Scholar, Library::Bosses) => {
-                Some(darksouls2::resources::bosses::BOSSES[entry.resource].death_flag)
-            }
-            (GameEdition::Bloodborne, Library::Bosses) => {
-                Some(bloodborne::resources::bosses::BOSSES[entry.resource].death_flag)
-            }
-            (GameEdition::DarkSoulsRemastered, Library::Bosses) => {
-                let name = darksouls1::resources::WARP_LOCATIONS[entry.resource].name;
-                DS1_BOSS_FLAGS
-                    .iter()
-                    .find(|(boss, _)| *boss == name)
-                    .map(|(_, flag)| *flag)
-            }
-            (GameEdition::EldenRing, Library::Bosses) => eldenring::resources::bosses::BOSSES
-                [entry.resource]
-                .flags
-                .first()
-                .map(|f| f.0),
-            _ => None,
-        };
-        entry.destination.automatic = if let Some(flag_id) = flag {
-            Some(StatusBinding::EventFlag {
-                flag_id,
-                when_set: ProgressState::Dead,
-                when_clear: ProgressState::Alive,
-            })
-        } else {
-            match (game, entry.library) {
-                (GameEdition::DarkSouls2Scholar, Library::Checkpoints) => {
-                    Some(StatusBinding::Ds2Bonfire {
-                        bonfire_id: darksouls2::resources::bonfires::BONFIRES[entry.resource]
-                            .bonfire_id,
-                    })
-                }
-                (GameEdition::EldenRing, Library::Checkpoints) => Some(StatusBinding::EventFlag {
-                    flag_id: eldenring::resources::graces::GRACES[entry.resource].flag_id,
-                    when_set: ProgressState::Unlocked,
-                    when_clear: ProgressState::Locked,
-                }),
-                _ => None,
-            }
-        };
-    }
-    result
-}
-
 /// The DS1 destination for a backend warp location `(area, name)`.
 #[cfg(feature = "schematic-maps")]
 pub(crate) fn ds1_destination_id(area: &str, name: &str) -> Option<String> {
@@ -431,37 +151,6 @@ pub(crate) fn ds1_destination_id(area: &str, name: &str) -> Option<String> {
         .map(|e| e.destination.id)
 }
 
-/// DSR boss death flags (the event flags SoulSplitter and the community
-/// autosplitters use), keyed by Gubtool's short boss names.
-const DS1_BOSS_FLAGS: &[(&str, u32)] = &[
-    ("Asylum Demon", 16),
-    ("Sanctuary Guardian", 11210000),
-    ("Artorias", 11210001),
-    ("Bed of Chaos", 10),
-    ("Bell Gargoyles", 3),
-    ("Butterfly", 11200900),
-    ("Capra Demon", 11010902),
-    ("Ceaseless", 11410900),
-    ("Centipede", 11410901),
-    ("Firesage", 11410410),
-    ("Four Kings", 13),
-    ("Gaping Dragon", 2),
-    ("Gwyndolin", 11510900),
-    ("Gwyn", 15),
-    ("Iron Golem", 11),
-    ("Kalameet", 11210004),
-    ("Manus", 11210002),
-    ("Nito", 7),
-    ("Ornstein and Smough", 12),
-    ("Pinwheel", 6),
-    ("Pricilla", 4),
-    ("Quelagg", 9),
-    ("Seath", 14),
-    ("Sif", 5),
-    ("Stray Demon", 11810900),
-    ("Taurus Demon", 11010901),
-];
-
 pub fn destinations(game: GameEdition) -> Vec<Destination> {
     entries(game).into_iter().map(|e| e.destination).collect()
 }
@@ -469,13 +158,13 @@ pub fn destinations(game: GameEdition) -> Vec<Destination> {
 /// Every destination with the area Travel lists it under (empty if unknown).
 #[cfg(any(test, not(feature = "schematic-maps")))]
 pub(super) fn destinations_with_areas(game: GameEdition) -> Vec<(Destination, String)> {
-    let bosses = library::entries(game.backend(), Library::Bosses);
-    let checkpoints = library::entries(game.backend(), Library::Checkpoints);
+    let bosses = library::entries(game.backend(), library::Library::Bosses);
+    let checkpoints = library::entries(game.backend(), library::Library::Checkpoints);
     entries(game)
         .into_iter()
         .map(|entry| {
             let listed = match entry.library {
-                Library::Bosses => &bosses,
+                library::Library::Bosses => &bosses,
                 _ => &checkpoints,
             };
             let area = &listed[entry.index].detail;
