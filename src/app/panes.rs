@@ -1,13 +1,17 @@
+mod browser;
 mod combat;
-mod content;
+mod controls;
 mod drag;
+mod frame;
 mod layout;
 mod notes;
 pub(super) mod presets;
 pub(super) mod skin;
+mod tools;
 mod windows;
 
 use super::*;
+use frame::PaneFrame;
 use gpui::component::{ElementExt as _, switch::Switch};
 use std::{cell::Cell, rc::Rc};
 use veyveytool_core::game::Command;
@@ -23,20 +27,6 @@ const PANE_GAP: f32 = 8.;
 /// Smallest size a pane may be resized to, so content never wraps per letter.
 const MIN_PANE_WIDTH: f32 = 240.;
 const MIN_PANE_HEIGHT: f32 = 120.;
-
-/// The startup spawn item id of an Items entry, when the game can spawn it on
-/// new game.
-fn startup_item(game: Game, library: Library, index: usize) -> Option<u32> {
-    use veyveytool_core::game::darksouls1::resources::ITEMS;
-    if library != Library::Items || !veyveytool_core::startup_spawn::supported(game) {
-        return None;
-    }
-    let id = match game {
-        Game::DarkSouls1 => ITEMS.get(index)?.id,
-        _ => return None,
-    };
-    veyveytool_core::startup_spawn::item_name(game, id).map(|_| id)
-}
 
 /// Minimum extent of a layout subtree along one axis (`vertical` = heights),
 /// keeping its nested split ratios as they are.
@@ -306,7 +296,14 @@ impl Desktop {
             }
             _ => (Scope::Feature(context), pane.label().into()),
         };
-        self.pane_frame(scope, slot, title, Some((context, pane)), host, body, cx)
+        let frame = PaneFrame {
+            scope,
+            slot,
+            title,
+            focus: Some((context, pane)),
+            host,
+        };
+        self.pane_frame(frame, body, cx)
     }
 }
 fn meter(name: &str, gauge: &veyveytool_core::target::Gauge, color: u32) -> AnyElement {
@@ -333,4 +330,110 @@ fn meter(name: &str, gauge: &veyveytool_core::target::Gauge, color: u32) -> AnyE
             ),
         )
         .into_any_element()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{
+        Bounds, Layout, PANE_GAP, Pixels, min_extent, pane_rects, point, px, set_ratio, size,
+    };
+
+    fn split(horizontal: bool, ratio: f32, a: Layout<char>, b: Layout<char>) -> Layout<char> {
+        Layout::Split {
+            horizontal,
+            ratio,
+            a: Box::new(a),
+            b: Box::new(b),
+        }
+    }
+
+    fn pane(value: char) -> Layout<char> {
+        Layout::Pane { value }
+    }
+
+    fn ratio(layout: &Layout<char>) -> f32 {
+        match layout {
+            Layout::Split { ratio, .. } => *ratio,
+            Layout::Pane { .. } => panic!("not a split"),
+        }
+    }
+
+    #[test]
+    fn panes_fill_the_area_with_a_gap_between_them() {
+        let layout = split(
+            false,
+            0.25,
+            pane('a'),
+            split(true, 0.5, pane('b'), pane('c')),
+        );
+        let area = Bounds {
+            origin: point(px(10.), px(20.)),
+            size: size(px(800.), px(400.)),
+        };
+        let mut rects = Vec::new();
+        pane_rects(&layout, area, &mut rects);
+        let rect = |x: f32, y: f32, w: f32, h: f32| -> Bounds<Pixels> {
+            Bounds {
+                origin: point(px(x), px(y)),
+                size: size(px(w), px(h)),
+            }
+        };
+        assert_eq!(
+            rects,
+            [
+                ('a', rect(10., 20., 200., 400.)),
+                ('b', rect(218., 20., 592., 200.)),
+                ('c', rect(218., 228., 592., 192.)),
+            ]
+        );
+    }
+
+    #[test]
+    fn panes_never_get_a_negative_size() {
+        let layout = split(false, 1., pane('a'), pane('b'));
+        let area = Bounds {
+            origin: point(px(0.), px(0.)),
+            size: size(px(100.), px(100.)),
+        };
+        let mut rects = Vec::new();
+        pane_rects(&layout, area, &mut rects);
+        assert_eq!(rects[1].1.size.width, px(0.));
+    }
+
+    #[test]
+    fn the_least_size_adds_up_only_along_the_split() {
+        let beside = split(false, 0.5, pane('a'), pane('b'));
+        assert_eq!(min_extent(&beside, false), (240. + PANE_GAP) / 0.5);
+        assert_eq!(min_extent(&beside, true), 120.);
+        // An uneven split needs room for its small side.
+        let uneven = split(true, 0.1, pane('a'), pane('b'));
+        assert_eq!(min_extent(&uneven, true), 1200.);
+    }
+
+    #[test]
+    fn resizing_leaves_room_for_both_sides() {
+        let resized = |to, total| {
+            let mut layout = split(false, 0.5, pane('a'), pane('b'));
+            set_ratio(&mut layout, &[], false, to, total);
+            ratio(&layout)
+        };
+        assert_eq!(resized(0.6, 1000.), 0.6);
+        assert_eq!(resized(0., 1000.), 0.24);
+        assert_eq!(resized(1., 1000.), 1. - 0.248);
+        // Too small for both: anything but the ends.
+        assert_eq!(resized(0.5, 300.), 0.5);
+        assert_eq!(resized(0., 300.), 0.1);
+    }
+
+    #[test]
+    fn a_path_leads_to_the_split_that_is_resized() {
+        let inner = split(true, 0.5, pane('b'), pane('c'));
+        let mut layout = split(false, 0.5, pane('a'), inner);
+        set_ratio(&mut layout, &[true], true, 0.7, 1000.);
+        assert_eq!(ratio(&layout), 0.5);
+        let Layout::Split { b, .. } = &layout else {
+            panic!("not a split");
+        };
+        assert_eq!(ratio(b), 0.7);
+    }
 }

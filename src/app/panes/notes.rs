@@ -1,3 +1,4 @@
+use super::frame::PaneFrame;
 use super::*;
 
 impl Desktop {
@@ -135,15 +136,14 @@ impl Desktop {
             )
             .child(div().flex_1().min_h_0().child(content))
             .into_any_element();
-        self.pane_frame(
-            Scope::Custom(id),
-            Slot::Notes,
-            "Notes".into(),
-            None,
-            Host::Custom(id),
-            body,
-            cx,
-        )
+        let frame = PaneFrame {
+            scope: Scope::Custom(id),
+            slot: Slot::Notes,
+            title: "Notes".into(),
+            focus: None,
+            host: Host::Custom(id),
+        };
+        self.pane_frame(frame, body, cx)
     }
 
     pub(in crate::app) fn custom_empty(&self, id: u64, cx: &Context<Self>) -> AnyElement {

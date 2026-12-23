@@ -1,3 +1,4 @@
+use super::frame::PaneFrame;
 use super::*;
 
 impl Desktop {
@@ -184,19 +185,26 @@ impl Desktop {
             Scope::Feature(_) => Host::Feature,
             Scope::Custom(id) => Host::Custom(id),
         };
+        let plain = |title: &'static str| PaneFrame {
+            scope,
+            slot,
+            title: title.into(),
+            focus: None,
+            host,
+        };
         match (slot.context(), scope) {
             (Some((context, pane)), _) => self.pane_view(context, pane, host, window, cx),
             (None, Scope::Custom(id)) if slot == Slot::Notes => self.notes_view(id, window, cx),
             (None, Scope::Custom(_)) if slot == Slot::Saves => {
                 let body = self.saves_view(window, cx);
-                self.pane_frame(scope, slot, "Saves".into(), None, host, body, cx)
+                self.pane_frame(plain("Saves"), body, cx)
             }
             (None, _) => {
                 let body = column()
                     .p_3()
                     .child(muted("This pane is not available for its game."))
                     .into_any_element();
-                self.pane_frame(scope, slot, "Unavailable pane".into(), None, host, body, cx)
+                self.pane_frame(plain("Unavailable pane"), body, cx)
             }
         }
     }
@@ -297,240 +305,5 @@ impl Desktop {
                     .into_any_element()
             }
         }
-    }
-
-    /// Shared pane chrome: a compact header that doubles as the drag handle,
-    /// with one hover-revealed action (pop out, dock or remove).
-    #[allow(clippy::too_many_arguments)]
-    pub(super) fn pane_frame(
-        &mut self,
-        scope: Scope,
-        slot: Slot,
-        title: SharedString,
-        focus: Option<(FeatureContext, Pane)>,
-        host: Host,
-        body: AnyElement,
-        cx: &mut Context<Self>,
-    ) -> AnyElement {
-        let key = scope.slot_key(slot);
-        let bounds = self
-            .ui
-            .bounds
-            .entry(key.clone())
-            .or_insert_with(|| Rc::new(Cell::new(Bounds::default())))
-            .clone();
-        let capture = bounds.clone();
-        // While the Saves pane has the keys, no other pane is in use.
-        let saves_in_use =
-            self.saves.has_keys && matches!(host, Host::Custom(id) if self.has_saves_pane(id));
-        let focused = if saves_in_use {
-            slot == Slot::Saves
-        } else {
-            focus
-                .is_some_and(|(context, pane)| self.workspace.ensure(context).focused == Some(pane))
-        };
-        let draggable = host != Host::Detached;
-        let (action, glyph, tip) = match (host, focus) {
-            (Host::Custom(id), _) => (
-                Some(Action::RemoveSlot(id, slot)),
-                "close",
-                "Remove from workspace",
-            ),
-            (Host::Detached, Some((context, pane))) => (
-                Some(Action::Dock(context, pane)),
-                "open",
-                "Dock pane · Ctrl+Shift+O",
-            ),
-            (Host::Feature, Some((context, pane))) => (
-                Some(Action::PopOut(context, pane)),
-                "open",
-                "Pop out pane · Ctrl+Shift+O",
-            ),
-            _ => (None, "open", ""),
-        };
-        let drag_title = title.clone();
-        let header = row()
-            .id(SharedString::from(format!("header-{key}")))
-            .group("pane-header")
-            .h(px(32.))
-            .flex_shrink_0()
-            .pl_2()
-            .pr_1()
-            .gap_1()
-            .bg(rgb(SURFACE))
-            .border_b_1()
-            .border_color(rgb(BORDER))
-            .child(
-                row()
-                    .id(SharedString::from(format!("title-{key}")))
-                    .flex_1()
-                    .h_full()
-                    .gap_1()
-                    // On a canvas the whole header picks the pane up.
-                    .when(
-                        matches!(scope, Scope::Custom(id) if self.workspaces.store.get(id).is_some_and(|w| w.canvas.enabled)),
-                        |s| {
-                            s.cursor_grab().on_mouse_down(
-                                MouseButton::Left,
-                                cx.listener(move |this, event: &MouseDownEvent, _, cx| {
-                                    if let Scope::Custom(id) = scope {
-                                        this.canvas_begin_move(
-                                            id,
-                                            slot,
-                                            event.position,
-                                            event.modifiers.shift,
-                                        );
-                                        cx.stop_propagation();
-                                        cx.notify();
-                                    }
-                                }),
-                            )
-                        },
-                    )
-                    // Drag from the grip; the rest of the header only focuses.
-                    .child(
-                        div()
-                            .id(SharedString::from(format!("handle-{key}")))
-                            .flex_shrink_0()
-                            .h_full()
-                            .flex()
-                            .items_center()
-                            .when(draggable, |s| s.cursor_grab())
-                            .child(icon("grip").size(px(16.)).text_color(rgb(if focused {
-                                self.ui.appearance.accent()
-                            } else {
-                                MUTED
-                            })))
-                            .when(host == Host::Feature, |s| {
-                                s.tooltip(|window, cx| {
-                                    gpui::component::tooltip::Tooltip::new(
-                                        "Drag to rearrange · drop outside the window to pop out",
-                                    )
-                                    .build(window, cx)
-                                })
-                            })
-                            .when(draggable, |s| {
-                                s.on_mouse_down(
-                                    MouseButton::Left,
-                                    cx.listener(move |this, event: &MouseDownEvent, window, cx| {
-                                        if let Scope::Custom(id) = scope
-                                            && this.workspaces.store.get(id).is_some_and(|w| w.canvas.enabled)
-                                        {
-                                            this.canvas_begin_move(
-                                                id,
-                                                slot,
-                                                event.position,
-                                                event.modifiers.shift,
-                                            );
-                                            cx.stop_propagation();
-                                        } else {
-                                            this.begin_drag(
-                                                scope,
-                                                slot,
-                                                drag_title.clone(),
-                                                event.position,
-                                                window,
-                                            );
-                                        }
-                                        cx.notify();
-                                    }),
-                                )
-                            }),
-                    )
-                    .child(
-                        label(title)
-                            .text_size(px(13.))
-                            .font_weight(FontWeight::MEDIUM)
-                            .truncate(),
-                    )
-                    .children((self.ui.modifiers.control && focus.is_some()).then(|| kbd("Ctrl+F6"))),
-            )
-            .child({
-                let zoomed = self.panes.zoomed == Some((scope, slot));
-                let tip = if zoomed {
-                    "Restore layout · Ctrl+Space"
-                } else {
-                    "Fullscreen pane · Ctrl+Space"
-                };
-                div()
-                    .when(!zoomed, |d| {
-                        d.opacity(0.).group_hover("pane-header", |s| s.opacity(1.))
-                    })
-                    .child(
-                        self.button(
-                            format!("zoom-{key}"),
-                            "",
-                            Action::ZoomPane((!zoomed).then_some((scope, slot))),
-                            true,
-                            cx,
-                        )
-                        .accessibility_label(tip)
-                        .ghost()
-                        .xsmall()
-                        .tab_stop(false)
-                        .icon(
-                            icon(if zoomed {
-                                "fullscreen-exit"
-                            } else {
-                                "fullscreen"
-                            })
-                            .size(px(16.)),
-                        )
-                        .tooltip(tip),
-                    )
-            })
-            .children(action.map(|action| {
-                div()
-                    .opacity(0.)
-                    .group_hover("pane-header", |s| s.opacity(1.))
-                    .child(
-                        self.button(format!("window-{key}"), "", action, true, cx)
-                            .accessibility_label(tip)
-                            .ghost()
-                            .xsmall()
-                            .tab_stop(false)
-                            .icon(icon(glyph).size(px(16.)))
-                            .tooltip(tip),
-                    )
-            }));
-        // While dragging, only the outlined "Drop here" slot is accented.
-        let focused = focused && self.panes.drag.as_ref().is_none_or(|d| !d.is_active());
-        let hovered = self.panes.hovered_pane.clone();
-        column()
-            .id(SharedString::from(format!("pane-{key}")))
-            .on_mouse_move(move |_, _, _| {
-                if hovered.get() != Some((scope, slot)) {
-                    hovered.set(Some((scope, slot)));
-                }
-            })
-            // Clicking anywhere in a pane focuses it (capture phase, so the
-            // click still reaches the control under the pointer).
-            .capture_any_mouse_down(cx.listener(move |this, _: &MouseDownEvent, _, cx| {
-                if this.saves.has_keys != (slot == Slot::Saves) {
-                    this.saves.has_keys = slot == Slot::Saves;
-                    cx.notify();
-                }
-                if let Some((context, pane)) = focus
-                    && this.workspace.ensure(context).focused != Some(pane)
-                {
-                    this.workspace.ensure(context).focused = Some(pane);
-                    cx.notify();
-                }
-            }))
-            .relative()
-            .size_full()
-            .bg(rgb(BG))
-            .border_1()
-            .border_color(rgb(if focused {
-                self.ui.appearance.accent()
-            } else {
-                BORDER
-            }))
-            .rounded_md()
-            .overflow_hidden()
-            .child(header)
-            .child(body)
-            .on_prepaint(move |bounds, _, _| capture.set(bounds))
-            .into_any_element()
     }
 }

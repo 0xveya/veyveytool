@@ -1,5 +1,45 @@
 use super::*;
 
+/// How much of a split its first side gets when its divider is dragged here,
+/// and how long the split is.
+fn resize_ratio(position: Point<Pixels>, bounds: Bounds<Pixels>, horizontal: bool) -> (f32, f32) {
+    if horizontal {
+        (
+            (position.y - bounds.origin.y) / bounds.size.height,
+            f32::from(bounds.size.height),
+        )
+    } else {
+        (
+            (position.x - bounds.origin.x) / bounds.size.width,
+            f32::from(bounds.size.width),
+        )
+    }
+}
+
+/// The side of a pane that one dropped on it goes to: whether above or below
+/// (else beside), and whether before. Near where two sides meet it stays on the
+/// `previous` one, so it doesn't flicker.
+fn drop_side(
+    position: Point<Pixels>,
+    bounds: Bounds<Pixels>,
+    previous: Option<(bool, bool)>,
+) -> (bool, bool) {
+    const STICKY: f32 = 0.08;
+    let x = (position.x - bounds.origin.x) / bounds.size.width;
+    let y = (position.y - bounds.origin.y) / bounds.size.height;
+    let (from_x, from_y) = ((x - 0.5).abs(), (y - 0.5).abs());
+    let horizontal = match previous {
+        Some((horizontal, _)) if (from_y - from_x).abs() < STICKY => horizontal,
+        _ => from_y > from_x,
+    };
+    let fraction = if horizontal { y } else { x };
+    let before = match previous {
+        Some((axis, before)) if axis == horizontal && (fraction - 0.5).abs() < STICKY => before,
+        _ => fraction < 0.5,
+    };
+    (horizontal, before)
+}
+
 impl Desktop {
     /// Track the pointer during a drag or resize; returns whether the frame
     /// needs redrawing.
@@ -7,17 +47,7 @@ impl Desktop {
         let mut changed = false;
         if let Some(resize) = &self.panes.resize {
             changed = true;
-            let (ratio, total) = if resize.horizontal {
-                (
-                    (position.y - resize.bounds.origin.y) / resize.bounds.size.height,
-                    f32::from(resize.bounds.size.height),
-                )
-            } else {
-                (
-                    (position.x - resize.bounds.origin.x) / resize.bounds.size.width,
-                    f32::from(resize.bounds.size.width),
-                )
-            };
+            let (ratio, total) = resize_ratio(position, resize.bounds, resize.horizontal);
             let (path, horizontal) = (resize.path.clone(), resize.horizontal);
             match resize.scope {
                 Scope::Feature(context) => {
@@ -46,28 +76,15 @@ impl Desktop {
             }
             drag.active = true;
             changed = true;
-            let mut target = None;
-            for (slot, bounds) in &drag.hitboxes {
-                if *slot == drag.pane || !bounds.contains(&position) {
-                    continue;
-                }
-                let x = (position.x - bounds.origin.x) / bounds.size.width;
-                let y = (position.y - bounds.origin.y) / bounds.size.height;
-                let mut horizontal = (y - 0.5).abs() > (x - 0.5).abs();
-                let previous = drag.target.filter(|(previous, _, _)| previous == slot);
-                if let Some((_, axis, _)) = previous
-                    && ((y - 0.5).abs() - (x - 0.5).abs()).abs() < 0.08
-                {
-                    horizontal = axis;
-                }
-                let fraction = if horizontal { y } else { x };
-                let before = previous
-                    .filter(|(_, axis, _)| *axis == horizontal && (fraction - 0.5).abs() < 0.08)
-                    .map(|(_, _, before)| before)
-                    .unwrap_or(fraction < 0.5);
-                target = Some((*slot, horizontal, before));
-                break;
-            }
+            let target = (drag.hitboxes.iter())
+                .find(|(slot, bounds)| *slot != drag.pane && bounds.contains(&position))
+                .map(|(slot, bounds)| {
+                    let previous = (drag.target)
+                        .filter(|(previous, ..)| previous == slot)
+                        .map(|(_, horizontal, before)| (horizontal, before));
+                    let (horizontal, before) = drop_side(position, *bounds, previous);
+                    (*slot, horizontal, before)
+                });
             if target != drag.target {
                 drag.from = drag.geometry();
                 drag.to = drag.hitboxes.clone();
@@ -204,5 +221,49 @@ impl Desktop {
         }
         cx.notify();
         cx.refresh_windows();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{Bounds, Pixels, drop_side, point, px, resize_ratio, size};
+
+    fn bounds() -> Bounds<Pixels> {
+        Bounds {
+            origin: point(px(100.), px(50.)),
+            size: size(px(200.), px(400.)),
+        }
+    }
+
+    #[test]
+    fn a_pane_goes_to_the_side_it_is_nearest_to() {
+        let at = |x, y| drop_side(point(px(x), px(y)), bounds(), None);
+        let (above, below) = ((true, true), (true, false));
+        let (left, right) = ((false, true), (false, false));
+        assert_eq!(at(200., 60.), above);
+        assert_eq!(at(200., 440.), below);
+        assert_eq!(at(110., 250.), left);
+        assert_eq!(at(290., 250.), right);
+    }
+
+    #[test]
+    fn a_target_holds_on_until_the_pointer_is_clearly_past_it() {
+        let at = |x, y, previous| drop_side(point(px(x), px(y)), bounds(), previous);
+        // On the diagonal, both sides are as near.
+        assert_eq!(at(130., 105., None), (true, true));
+        assert_eq!(at(130., 105., Some((false, true))), (false, true));
+        assert_eq!(at(130., 60., Some((false, true))), (true, true));
+        // Just past the middle.
+        assert_eq!(at(190., 250., Some((false, false))), (false, false));
+        assert_eq!(at(180., 250., Some((false, false))), (false, true));
+    }
+
+    #[test]
+    fn dividers_follow_the_pointer_along_their_axis() {
+        let at = point(px(150.), px(150.));
+        assert_eq!(resize_ratio(at, bounds(), false), (0.25, 200.));
+        assert_eq!(resize_ratio(at, bounds(), true), (0.25, 400.));
+        // Outside; `set_ratio` keeps it in.
+        assert!(resize_ratio(point(px(0.), px(0.)), bounds(), true).0 < 0.);
     }
 }

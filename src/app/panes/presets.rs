@@ -231,68 +231,60 @@ impl Desktop {
                 .into_any_element();
         }
         let kind = kind(context);
-        let names = self.snapshot.er_presets.names(kind);
         let current = self.current_preset(kind);
         let labels = current
             .as_deref()
             .and_then(|name| self.snapshot.er_presets.labels(kind, name))
             .unwrap_or_default();
-        let (noun, entries, run, placeholder) = match kind {
-            Kind::Loadout => ("loadout", "items", "Spawn", "Choose a loadout"),
-            Kind::Graces => ("grace preset", "graces", "Unlock", "Choose a preset"),
-        };
-        let desktop = cx.entity();
-        let selected = current
-            .as_ref()
-            .and_then(|name| names.iter().position(|n| n == name));
-        let has_preset = current.is_some();
-        let confirming = self
+        let header = self.preset_header(context, current.as_deref(), window, cx);
+        let draft = self
             .presets
-            .er_preset_delete
-            .as_ref()
-            .is_some_and(|(k, name)| *k == kind && Some(name) == current.as_ref());
-        let menu = Button::new(SharedString::from(format!("presets-menu-{kind:?}")))
-            .ghost()
-            .icon(icon("more"))
-            .tooltip("Import and export")
-            .accessibility_label("Import and export")
-            .dropdown_menu_with_anchor(Anchor::TopRight, move |menu, _, _| {
-                menu.item(Desktop::menu_action(
-                    &desktop,
-                    "Import TarnishedTool file…",
-                    Action::Preset(PresetAction::ImportFile(kind)),
-                ))
-                .item(Desktop::menu_action(
-                    &desktop,
-                    "Paste from clipboard",
-                    Action::Preset(PresetAction::Paste(kind)),
-                ))
-                .separator()
-                .item(Desktop::menu_action(
-                    &desktop,
-                    "Export to file…",
-                    Action::Preset(PresetAction::ExportFile(kind)),
-                ))
-                .item(Desktop::menu_action(
-                    &desktop,
-                    "Copy as JSON",
-                    Action::Preset(PresetAction::Copy(kind)),
-                ))
-            });
+            .er_preset_draft
+            .clone()
+            .filter(|(k, _)| *k == kind)
+            .map(|(_, draft)| self.preset_draft_row(context, draft, window, cx));
+        column()
+            .size_full()
+            .gap_2()
+            .p_2()
+            .child(header)
+            .children(draft)
+            .child(self.preset_entries(context, current.is_some(), &labels, cx))
+            .when(current.is_some(), |view| {
+                view.child(self.preset_footer(context, !labels.is_empty(), cx))
+            })
+            .into_any_element()
+    }
+
+    /// The choice of preset, with the buttons to make, delete and share one.
+    fn preset_header(
+        &mut self,
+        context: FeatureContext,
+        current: Option<&str>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Div {
+        let kind = kind(context);
+        let noun = kind.noun();
+        let names = self.snapshot.er_presets.names(kind);
         let mut header = row().gap_1();
         if names.is_empty() {
             header = header.child(muted(format!("No {noun}s yet.")).flex_1());
         } else {
+            let selected = current.and_then(|name| names.iter().position(|n| n == name));
             header = header.child(div().flex_1().min_w_0().child(self.select(
                 (context, Selection::Preset(kind)),
                 names,
                 selected,
-                placeholder,
+                match kind {
+                    Kind::Loadout => "Choose a loadout",
+                    Kind::Graces => "Choose a preset",
+                },
                 window,
                 cx,
             )));
         }
-        header = header
+        header
             .child(self.icon_button(
                 format!("preset-new-{kind:?}"),
                 "add",
@@ -301,15 +293,14 @@ impl Desktop {
                 true,
                 cx,
             ))
-            .when(has_preset, |s| {
-                s.child(self.icon_button(
+            .when_some(current, |header, name| {
+                let confirming = (self.presets.er_preset_delete.as_ref())
+                    .is_some_and(|(k, asked)| *k == kind && asked == name);
+                header.child(self.icon_button(
                     format!("preset-delete-{kind:?}"),
                     if confirming { "check" } else { "delete" },
                     if confirming {
-                        format!(
-                            "Click again to delete {}",
-                            current.clone().unwrap_or_default()
-                        )
+                        format!("Click again to delete {name}")
                     } else {
                         format!("Delete {noun}")
                     },
@@ -318,56 +309,70 @@ impl Desktop {
                     cx,
                 ))
             })
-            .child(menu);
-        let mut view = column().size_full().gap_2().p_2().child(header);
-        if let Some((_, draft)) = self
-            .presets
-            .er_preset_draft
-            .clone()
-            .filter(|(k, _)| *k == kind)
-        {
-            view = view.child(
-                row()
-                    .gap_2()
-                    .child(
-                        div().flex_1().child(
-                            self.input(
-                                context,
-                                Field::ErPresetName(kind),
-                                draft,
-                                "Name",
-                                window,
-                                cx,
-                            )
-                            .small(),
-                        ),
+            .child(preset_menu(kind, cx))
+    }
+
+    fn preset_draft_row(
+        &mut self,
+        context: FeatureContext,
+        draft: String,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Div {
+        let kind = kind(context);
+        row()
+            .gap_2()
+            .child(
+                div().flex_1().child(
+                    self.input(
+                        context,
+                        Field::ErPresetName(kind),
+                        draft,
+                        "Name",
+                        window,
+                        cx,
                     )
-                    .child(
-                        self.button(
-                            format!("preset-save-{kind:?}"),
-                            "Create",
-                            Action::Preset(PresetAction::Confirm(kind)),
-                            true,
-                            cx,
-                        )
-                        .small()
-                        .primary(),
-                    )
-                    .child(
-                        self.button(
-                            format!("preset-cancel-{kind:?}"),
-                            "Cancel",
-                            Action::Preset(PresetAction::Cancel),
-                            true,
-                            cx,
-                        )
-                        .small()
-                        .ghost(),
-                    ),
-            );
-        }
+                    .small(),
+                ),
+            )
+            .child(
+                self.button(
+                    format!("preset-save-{kind:?}"),
+                    "Create",
+                    Action::Preset(PresetAction::Confirm(kind)),
+                    true,
+                    cx,
+                )
+                .small()
+                .primary(),
+            )
+            .child(
+                self.button(
+                    format!("preset-cancel-{kind:?}"),
+                    "Cancel",
+                    Action::Preset(PresetAction::Cancel),
+                    true,
+                    cx,
+                )
+                .small()
+                .ghost(),
+            )
+    }
+
+    fn preset_entries(
+        &mut self,
+        context: FeatureContext,
+        has_preset: bool,
+        labels: &[String],
+        cx: &Context<Self>,
+    ) -> impl IntoElement + use<> {
+        let kind = kind(context);
         let mut list = column();
         if has_preset && labels.is_empty() {
+            let entries = match kind {
+                Kind::Loadout => "items",
+                Kind::Graces => "graces",
+            };
             list = list.child(muted(format!("No {entries} yet.")).px_1());
         }
         for (i, text) in labels.iter().enumerate() {
@@ -398,21 +403,29 @@ impl Desktop {
             .entry(format!("presets-{context:?}"))
             .or_default()
             .clone();
-        view = view.child(
-            div()
-                .relative()
-                .flex_1()
-                .min_h_0()
-                .child(
-                    div()
-                        .id(SharedString::from(format!("presets-{context:?}")))
-                        .h_full()
-                        .overflow_y_scroll()
-                        .track_scroll(&scroll)
-                        .child(list),
-                )
-                .vertical_scrollbar(&scroll),
-        );
+        div()
+            .relative()
+            .flex_1()
+            .min_h_0()
+            .child(
+                div()
+                    .id(SharedString::from(format!("presets-{context:?}")))
+                    .h_full()
+                    .overflow_y_scroll()
+                    .track_scroll(&scroll)
+                    .child(list),
+            )
+            .vertical_scrollbar(&scroll)
+    }
+
+    /// Buttons to add the entry selected in the browser and to run the preset.
+    fn preset_footer(
+        &mut self,
+        context: FeatureContext,
+        has_entries: bool,
+        cx: &Context<Self>,
+    ) -> Div {
+        let kind = kind(context);
         let feature = self.workspace.ensure(context);
         let addable = feature.selected.is_some()
             && match kind {
@@ -422,40 +435,69 @@ impl Desktop {
         let attached =
             self.snapshot.connection.is_some() && self.snapshot.game == Some(Game::EldenRing);
         let idle = self.practice.pending.is_none();
-        let add_name = format!("Add to {noun}");
-        if has_preset {
-            view = view.child(
-                row()
-                    .gap_2()
-                    .child(
-                        self.button(
-                            format!("preset-add-{kind:?}"),
-                            add_name,
-                            Action::Preset(PresetAction::Add(context, kind)),
-                            addable && idle,
-                            cx,
-                        )
-                        .small()
-                        .tooltip(match kind {
-                            Kind::Loadout => "Add the selected item with its options",
-                            Kind::Graces => "Add the selected grace",
-                        }),
-                    )
-                    .child(div().flex_1())
-                    .child(
-                        self.button(
-                            format!("preset-run-{kind:?}"),
-                            run,
-                            Action::Preset(PresetAction::Run(kind)),
-                            attached && idle && !labels.is_empty(),
-                            cx,
-                        )
-                        .small()
-                        .primary()
-                        .when(!attached, |s| s.tooltip("Attach to Elden Ring first")),
-                    ),
-            );
-        }
-        view.into_any_element()
+        row()
+            .gap_2()
+            .child(
+                self.button(
+                    format!("preset-add-{kind:?}"),
+                    format!("Add to {}", kind.noun()),
+                    Action::Preset(PresetAction::Add(context, kind)),
+                    addable && idle,
+                    cx,
+                )
+                .small()
+                .tooltip(match kind {
+                    Kind::Loadout => "Add the selected item with its options",
+                    Kind::Graces => "Add the selected grace",
+                }),
+            )
+            .child(div().flex_1())
+            .child(
+                self.button(
+                    format!("preset-run-{kind:?}"),
+                    match kind {
+                        Kind::Loadout => "Spawn",
+                        Kind::Graces => "Unlock",
+                    },
+                    Action::Preset(PresetAction::Run(kind)),
+                    attached && idle && has_entries,
+                    cx,
+                )
+                .small()
+                .primary()
+                .when(!attached, |s| s.tooltip("Attach to Elden Ring first")),
+            )
     }
+}
+
+fn preset_menu(kind: Kind, cx: &Context<Desktop>) -> impl IntoElement + use<> {
+    let desktop = cx.entity();
+    Button::new(SharedString::from(format!("presets-menu-{kind:?}")))
+        .ghost()
+        .icon(icon("more"))
+        .tooltip("Import and export")
+        .accessibility_label("Import and export")
+        .dropdown_menu_with_anchor(Anchor::TopRight, move |menu, _, _| {
+            menu.item(Desktop::menu_action(
+                &desktop,
+                "Import TarnishedTool file…",
+                Action::Preset(PresetAction::ImportFile(kind)),
+            ))
+            .item(Desktop::menu_action(
+                &desktop,
+                "Paste from clipboard",
+                Action::Preset(PresetAction::Paste(kind)),
+            ))
+            .separator()
+            .item(Desktop::menu_action(
+                &desktop,
+                "Export to file…",
+                Action::Preset(PresetAction::ExportFile(kind)),
+            ))
+            .item(Desktop::menu_action(
+                &desktop,
+                "Copy as JSON",
+                Action::Preset(PresetAction::Copy(kind)),
+            ))
+        })
 }

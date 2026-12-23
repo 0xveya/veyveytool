@@ -1,0 +1,430 @@
+//! The library of a feature: its list, and what's done with the entry selected.
+use super::*;
+
+#[derive(Clone, Copy)]
+struct BrowserEntry {
+    context: FeatureContext,
+    library: Library,
+    index: usize,
+}
+
+/// The startup spawn item id of an Items entry, when the game can spawn it on
+/// new game.
+fn startup_item(game: Game, library: Library, index: usize) -> Option<u32> {
+    use veyveytool_core::game::darksouls1::resources::ITEMS;
+    if library != Library::Items || !veyveytool_core::startup_spawn::supported(game) {
+        return None;
+    }
+    let id = match game {
+        Game::DarkSouls1 => ITEMS.get(index)?.id,
+        _ => return None,
+    };
+    veyveytool_core::startup_spawn::item_name(game, id).map(|_| id)
+}
+
+fn ds1_boss_route_hint(name: &str) -> &'static str {
+    match name {
+        "Asylum Demon" => {
+            "Arrives on the upper balcony. Drop into the room and let the encounter begin."
+        }
+        "Sif" => {
+            "Arrives on the bridge, about 43 m before the fog. Cross into the arena; the first encounter also needs the sword cutscene trigger."
+        }
+        "Stray Demon" => {
+            "Arrives upstairs. The return-state floor collapse and drop into the basement are still required."
+        }
+        "Four Kings" => {
+            "Equip Covenant of Artorias before dropping into the Abyss. The shared boss health must be depleted; killing one King is not a full clear."
+        }
+        "Ornstein and Smough" => {
+            "Defeat one boss, wait for the super phase, then defeat the remaining active boss."
+        }
+        "Bed of Chaos" => {
+            "This is a multipart fight. Break both branches and reach the core; destroying an appendage is not a full clear."
+        }
+        "Seath" => {
+            "Enter the Crystal Cave encounter and destroy the immortality crystal before attacking Seath."
+        }
+        "Kalameet" => {
+            "Arrives in the valley. Use the Kalameet setup shortcut and enter the grounded-fight trigger."
+        }
+        "Gwyn" => {
+            "Enter the fog and defeat Gwyn. After his death, wait for the bonfire, then interact with it to complete the ending."
+        }
+        _ => {
+            "Boss warps are approaches. Enter the fog or battle trigger, and wait for the full death sequence before leaving."
+        }
+    }
+}
+
+impl Desktop {
+    pub(super) fn browser_list(
+        &mut self,
+        context: FeatureContext,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let feature = self.workspace.ensure(context);
+        let matched = feature.matched.clone();
+        let selected = feature.selected;
+        let categories = feature.categories.clone();
+        let category = feature
+            .category
+            .as_ref()
+            .and_then(|value| categories.iter().position(|v| v == value));
+        let count = matched.len();
+        let mut content = column().size_full().gap_2().p_2();
+        if !categories.is_empty() {
+            content = content.child(
+                self.select(
+                    (context, Selection::Category),
+                    categories,
+                    category,
+                    "All categories",
+                    window,
+                    cx,
+                )
+                .cleanable(true),
+            );
+        }
+        let entity = cx.entity();
+        let selected_bg = rgba((self.ui.appearance.accent() << 8) | 0x24);
+        let accent = rgb(self.ui.appearance.accent());
+        let list_scroll = self
+            .ui
+            .lists
+            .entry(format!("{context:?}"))
+            .or_default()
+            .clone();
+        let list = uniform_list(
+            SharedString::from(format!("library-{context:?}")),
+            count,
+            cx.processor(
+                move |this,
+                      range: std::ops::Range<usize>,
+                      _: &mut Window,
+                      _cx: &mut Context<Self>| {
+                    let feature = this.workspace.ensure(context);
+                    range
+                        .filter_map(|row| {
+                            matched.get(row).map(|index| {
+                                (
+                                    *index,
+                                    feature.entries[*index].name.clone(),
+                                    feature.entries[*index].detail.clone(),
+                                )
+                            })
+                        })
+                        .map(|(index, name, detail)| {
+                            let entity = entity.clone();
+                            div()
+                                .id(("entry", index))
+                                .w_full()
+                                .role(Role::ListBoxOption)
+                                .aria_label(name.clone())
+                                .aria_description(detail.clone())
+                                .aria_selected(selected == Some(index))
+                                .h(px(48.))
+                                .px_2()
+                                .flex()
+                                .flex_col()
+                                .justify_center()
+                                .rounded_md()
+                                .when(selected == Some(index), |s| s.bg(selected_bg))
+                                .hover(|s| s.bg(rgb(HOVER)))
+                                .cursor_pointer()
+                                .on_click(move |_, window, cx| {
+                                    entity.update(cx, |this, cx| {
+                                        this.action(Action::Select(context, index), window, cx)
+                                    })
+                                })
+                                .child(
+                                    label(name)
+                                        .truncate()
+                                        .when(selected == Some(index), |s| s.text_color(accent)),
+                                )
+                                .child(muted(detail).truncate())
+                                .into_any_element()
+                        })
+                        .collect()
+                },
+            ),
+        )
+        .track_scroll(&list_scroll)
+        .h_full();
+        content
+            .child(if count == 0 {
+                self.no_matches(context, Field::Filter, cx)
+            } else {
+                muted(format!(
+                    "{count} result{}",
+                    if count == 1 { "" } else { "s" }
+                ))
+                .px_2()
+                .into_any_element()
+            })
+            .child(
+                div()
+                    .relative()
+                    .flex_1()
+                    .min_h_0()
+                    .child(list)
+                    .vertical_scrollbar(&list_scroll),
+            )
+            .into_any_element()
+    }
+
+    pub(super) fn browser_detail(
+        &mut self,
+        context: FeatureContext,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let feature = self.workspace.ensure(context);
+        let Some(index) = feature.selected else {
+            return column()
+                .p_3()
+                .child(label("Select an entry").font_weight(FontWeight::MEDIUM))
+                .into_any_element();
+        };
+        let Some(entry) = feature.entries.get(index) else {
+            return muted("Choose a valid entry.").into_any_element();
+        };
+        let library = feature.library;
+        let name = entry.name.clone();
+        let route_hint = (context.game == Game::DarkSouls1 && library == Library::Bosses)
+            .then(|| ds1_boss_route_hint(&name));
+        let detail = entry.detail.clone();
+        let mut view = column()
+            .p_3()
+            .gap_3()
+            .child(
+                label(name)
+                    .text_size(px(16.))
+                    .font_weight(FontWeight::SEMIBOLD),
+            )
+            .child(muted(detail));
+        let disabled_reason = self.browser_disabled_reason(context);
+        let ready = disabled_reason.is_none();
+        if context.game == Game::DarkSouls1 && library == Library::Categories {
+            let progress = &self.snapshot.spawn_progress;
+            view = view
+                .child(muted(format!(
+                    "Spawned {} / {}{}",
+                    progress.done,
+                    progress.total,
+                    if progress.running { " · running" } else { "" }
+                )))
+                .child(self.button(
+                    "cancel-spawn",
+                    "Cancel spawning",
+                    Action::CancelSpawn,
+                    progress.running,
+                    cx,
+                ));
+        }
+        if matches!(library, Library::Items | Library::Categories) {
+            let entry = BrowserEntry {
+                context,
+                library,
+                index,
+            };
+            view = self.append_browser_spawn_controls(view, entry, ready, window, cx);
+        } else {
+            view = view.child(self.browser_travel_actions(context, library, ready, route_hint, cx));
+        }
+        if let Some(reason) = disabled_reason {
+            view = view.child(muted(reason));
+        }
+        let scroll = self
+            .ui
+            .scrolls
+            .entry(format!("details-{context:?}"))
+            .or_default()
+            .clone();
+        div()
+            .id("browser-details")
+            .track_scroll(&scroll)
+            .vertical_scrollbar(&scroll)
+            .flex_1()
+            .min_h_0()
+            .overflow_y_scroll()
+            .child(view)
+            .into_any_element()
+    }
+
+    fn browser_disabled_reason(&self, context: FeatureContext) -> Option<&'static str> {
+        if self.practice.pending.is_some() {
+            Some("Working… wait for the current action to finish.")
+        } else if self.snapshot.connection.is_none() || self.snapshot.game != Some(context.game) {
+            Some("Attach to this game to use its actions.")
+        } else if context.game == Game::DarkSouls1 && !self.snapshot.player_loaded {
+            Some("Load a character first.")
+        } else if context.game == Game::DarkSouls1 && !self.snapshot.ds1_ready {
+            Some("Wait for the game to finish loading.")
+        } else {
+            None
+        }
+    }
+
+    /// What an item is spawned with, and the button that does it.
+    fn append_browser_spawn_controls(
+        &mut self,
+        mut view: Div,
+        entry: BrowserEntry,
+        ready: bool,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Div {
+        let BrowserEntry {
+            context,
+            library,
+            index,
+        } = entry;
+        let feature = self.workspace.ensure(context);
+        let quantity = feature.quantity.clone();
+        let upgrade = feature.upgrade.clone();
+        let modifier = feature.modifier;
+        let affinity = feature.affinity;
+        let mut spawn_hint = None;
+        if let Ok(options) = library::options(context.game, library, index, modifier) {
+            if library == Library::Categories {
+                spawn_hint = options.hint;
+            } else if let Some(limits) = options.hint {
+                view = view.child(muted(limits));
+            }
+            if options.quantity {
+                view = view.child(column().gap_2().child(muted("Quantity")).child(self.input(
+                    context,
+                    Field::Quantity,
+                    quantity,
+                    "1",
+                    window,
+                    cx,
+                )));
+            }
+            if options.upgrade {
+                view = view.child(column().gap_2().child(muted("Upgrade")).child(self.input(
+                    context,
+                    Field::Upgrade,
+                    upgrade,
+                    "0",
+                    window,
+                    cx,
+                )));
+            }
+            if !options.modifiers.is_empty() {
+                view = view.child(column().gap_2().child(muted(options.modifier_label)).child(
+                    self.select(
+                        (context, Selection::Modifier),
+                        options.modifiers.into_iter().map(|c| c.label).collect(),
+                        modifier,
+                        options.modifier_label,
+                        window,
+                        cx,
+                    ),
+                ));
+            }
+            if !options.affinities.is_empty() {
+                view = view.child(column().gap_2().child(muted("Affinity")).child(self.select(
+                    (context, Selection::Affinity),
+                    options.affinities.into_iter().map(|c| c.label).collect(),
+                    affinity,
+                    "Affinity",
+                    window,
+                    cx,
+                )));
+            }
+        }
+        if let Some(id) = startup_item(context.game, library, index) {
+            use veyveytool_core::startup_spawn::{Change, noun};
+            let entry = self.snapshot.startup_spawn.get(context.game);
+            let checked = entry.active() == Some(id);
+            let text = format!("Spawn this {} on new game", noun(context.game));
+            // Unchecking switches the spawn off; checking picks this item.
+            let action = Action::StartupSpawn(
+                context.game,
+                if checked {
+                    Change::Enabled(false)
+                } else {
+                    Change::Item(id)
+                },
+            );
+            view = view.child(
+                row()
+                    .min_h(px(ROW_HEIGHT))
+                    .gap_2()
+                    .child(label(text.clone()).flex_1())
+                    .child(
+                        Switch::new("startup-spawn-item")
+                            .small()
+                            .accessibility_label(text)
+                            .checked(checked)
+                            .on_click(cx.listener(move |this, _, window, cx| {
+                                this.action(action.clone(), window, cx)
+                            })),
+                    ),
+            );
+        }
+        view.child(
+            self.button(
+                "spawn",
+                "Spawn",
+                Action::RunLibrary(context, library::Operation::Spawn),
+                ready,
+                cx,
+            )
+            .primary()
+            .when_some(spawn_hint, |s, hint| s.tooltip(hint)),
+        )
+    }
+
+    fn browser_travel_actions(
+        &self,
+        context: FeatureContext,
+        library: Library,
+        ready: bool,
+        route_hint: Option<&'static str>,
+        cx: &Context<Self>,
+    ) -> Div {
+        let mut actions = row().flex_wrap().gap_2().child(
+            self.button(
+                "warp",
+                "Warp",
+                Action::RunLibrary(context, library::Operation::Warp),
+                ready,
+                cx,
+            )
+            .primary()
+            .when_some(route_hint, |s, hint| s.tooltip(hint)),
+        );
+        for (name, operation) in library::travel_actions(context.game, library) {
+            actions = actions.child(self.button(
+                format!("travel-{name}"),
+                if *operation == library::Operation::UnlockAll
+                    && self.practice.confirm_progression == Some((context, library))
+                {
+                    format!("Confirm {}?", name.to_lowercase())
+                } else {
+                    (*name).into()
+                },
+                Action::RunLibrary(context, *operation),
+                ready,
+                cx,
+            ));
+        }
+        actions
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::ds1_boss_route_hint;
+
+    #[test]
+    fn ds1_boss_route_hint_specializes_known_bosses_and_falls_back() {
+        assert!(ds1_boss_route_hint("Four Kings").contains("Covenant of Artorias"));
+        assert!(ds1_boss_route_hint("Gwyn").contains("bonfire"));
+        assert!(ds1_boss_route_hint("Taurus Demon").starts_with("Boss warps are approaches."));
+    }
+}
