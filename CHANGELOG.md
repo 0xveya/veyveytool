@@ -15,6 +15,7 @@ since your build.
 ### Fixed
 - Dark Souls II: the AI of the Guardian Dragon loads in development builds too.
 - Setting the app icon to the image that's already used no longer deletes it.
+- Bosses & AI: decompiled scripts no longer show statements after a `return`.
 
 ## 0.5.2 — 2026-12-23
 

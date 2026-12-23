@@ -362,12 +362,11 @@ impl<'arena> Sim<'_, '_, 'arena> {
                 Op::Call => self.call(&ins, pc),
                 Op::TailCall => {
                     let text = self.call_text(&ins, pc);
-                    self.emit(format!("return {text}"));
-                    return self.finish(Exit::Return);
+                    return self.leave(format!("return {text}"));
                 }
                 Op::Return => {
-                    self.return_values(&ins, pc);
-                    return self.finish(Exit::Return);
+                    let line = self.return_values(&ins, pc);
+                    return self.leave(line);
                 }
                 Op::ForLoop => return self.numeric_for(&ins, pc),
                 Op::TForLoop => return self.generic_for(&ins, pc),
@@ -546,7 +545,7 @@ impl<'arena> Sim<'_, '_, 'arena> {
         }
     }
 
-    fn return_values(&mut self, ins: &CompactIns, pc: usize) {
+    fn return_values(&mut self, ins: &CompactIns, pc: usize) -> String {
         let (a, b, _) = operands(ins);
         let end = if b == 0 {
             self.open_end(a) + 1
@@ -558,7 +557,7 @@ impl<'arena> Sim<'_, '_, 'arena> {
             line.push_str(if r == a { " " } else { ", " });
             line.push_str(&self.read(r, pc).0);
         }
-        self.emit(line);
+        line
     }
 
     fn numeric_for(&mut self, ins: &CompactIns, pc: usize) -> Exit {
@@ -621,6 +620,13 @@ impl<'arena> Sim<'_, '_, 'arena> {
             yes: self.blocks.of(s[0]),
             no: self.blocks.of(s[1]),
         })
+    }
+
+    /// End the function with `line`, after the values it doesn't return.
+    fn leave(&mut self, line: String) -> Exit {
+        self.finish(Exit::Return);
+        self.emit(line);
+        Exit::Return
     }
 
     /// End the block. Unread values left in registers are emitted in ascending register order.

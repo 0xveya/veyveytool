@@ -110,6 +110,23 @@ fn unread_calls_are_statements_and_read_ones_are_inlined() {
 }
 
 #[test]
+fn values_nothing_reads_come_before_the_return() {
+    let f = function(
+        vec![text("f"), Constant::Number(3.0)],
+        vec![
+            bx(Op::GetGlobal, 0, 0),
+            abc(Op::Call, 0, 1, 2),
+            bx(Op::LoadK, 1, 1),
+            abc(Op::Return, 1, 2, 0),
+        ],
+    );
+    let source = source(f);
+    let lines: Vec<_> = source.lines().collect();
+    assert_eq!(lines.last(), Some(&"return 3"), "{source}");
+    assert!(lines[0].contains("f()"), "{source}");
+}
+
+#[test]
 fn several_results_go_to_locals_or_registers() {
     let call = |locals| {
         let mut f = function(
