@@ -33,4 +33,5 @@ The tests check that every assembled hook fits its code cave slot.
 Written with AI as part of [veyveytool](../../../README.md#credits), rebuilt from
 the [gubtool](https://github.com/scolopendraa/gubtool) fork (GPL-3.0). Many
 practice controls, debug views and boss hooks port
-[TarnishedTool](https://github.com/borgCode/TarnishedTool) (MIT, Shilkey/borgCode).
+[TarnishedTool](https://github.com/borgCode/TarnishedTool) (MIT, Shilkey/borgCode;
+license kept in [`src/resources/LICENSE.TarnishedTool`](src/resources/LICENSE.TarnishedTool)).
