@@ -7,11 +7,19 @@ on:
   workflow_dispatch:
 
 concurrency:
-  group: ci-${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: ${{ github.ref != 'refs/heads/master' }}
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
 
 env:
   CARGO_TERM_COLOR: always
+  CARGO_INCREMENTAL: 0
+  # Runners have two cores: spend them on checking, not on debug info and
+  # fully optimized dependencies.
+  CARGO_PROFILE_DEV_DEBUG: 0
+  CARGO_PROFILE_DEV_OPT_LEVEL: 0
 
 jobs:
   fmt:
@@ -20,59 +28,30 @@ jobs:
     steps:
       - uses: actions/checkout@v7
       - uses: jdx/mise-action@v5
-      - name: Check formatting
-        run: mise run fmt:check
+      - run: mise run fmt:check
 
-  linux:
-    name: Linux
-    runs-on: ubuntu-latest
+  check:
+    name: ${{ matrix.name }} (${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: Clippy, os: ubuntu-latest, tasks: lint }
+          - { name: Tests, os: ubuntu-latest, tasks: test }
+          - { name: Features, os: ubuntu-latest, tasks: "check:features ::: build:overlay-dll" }
+          - { name: Clippy, os: windows-latest, tasks: lint }
+          - { name: Tests, os: windows-latest, tasks: "test ::: build:overlay-dll" }
+    runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v7
-      - name: Install system libraries
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y --no-install-recommends \
-            cmake \
-            g++ \
-            libasound2-dev \
-            libfontconfig1-dev \
-            libfreetype6-dev \
-            libudev-dev \
-            libvulkan-dev \
-            libwayland-dev \
-            libx11-dev \
-            libxcb-randr0-dev \
-            libxcb-render0-dev \
-            libxcb-shape0-dev \
-            libxcb-xfixes0-dev \
-            libxcb1-dev \
-            libxkbcommon-dev \
-            libxkbcommon-x11-dev \
-            mingw-w64 \
-            pkg-config
+      - if: runner.os == 'Linux'
+        uses: ./.github/actions/linux-deps
       - uses: jdx/mise-action@v5
+      - name: Optimize dependencies less
+        shell: bash
+        run: printf '[profile.dev.package."*"]\nopt-level = 1\n' >> "$HOME/.cargo/config.toml"
       - uses: Swatinem/rust-cache@v2
-      - name: Clippy (workspace)
-        run: mise run lint
-      - name: Tests (workspace)
-        run: mise run test
-      - name: Optional features
-        run: mise run check:features
-      - name: Overlay DLL
-        run: mise run build:overlay-dll
-
-  windows:
-    name: Windows
-    runs-on: windows-latest
-    steps:
-      - uses: actions/checkout@v7
-      - uses: jdx/mise-action@v5
-      - uses: Swatinem/rust-cache@v2
-      - name: Clippy (workspace)
-        run: mise run lint
-      - name: Tests (workspace)
-        run: mise run test
-      - name: Optional features
-        run: mise run check:features
-      - name: Overlay DLL
-        run: mise run build:overlay-dll
+        with:
+          shared-key: ${{ matrix.name }}-${{ matrix.os }}
+          cache-on-failure: true
+      - run: mise run --jobs 1 ${{ matrix.tasks }}
