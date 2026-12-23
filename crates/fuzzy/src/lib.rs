@@ -46,18 +46,7 @@ impl Finder {
             .iter()
             .enumerate()
             .filter_map(|(row, (title, detail))| {
-                let mut score = 0;
-                for atom in &pattern.atoms {
-                    let mut find = |text: &Utf32String| atom.score(text.slice(..), matcher);
-                    let (in_title, in_detail) = (find(title), find(detail));
-                    if atom.negative {
-                        in_title.and(in_detail)?;
-                    } else {
-                        // A match in the title counts double.
-                        let title = in_title.map(|score| u32::from(score) * 2);
-                        score += title.max(in_detail.map(u32::from))?;
-                    }
-                }
+                let score = score_atoms(matcher, pattern, title, detail)?;
                 Some((score, title.len(), row))
             })
             .collect();
@@ -85,6 +74,59 @@ impl Finder {
         let [in_title, in_detail] = marked;
         (ranges(title, in_title), ranges(detail, in_detail))
     }
+}
+
+/// Score a single `(title, detail)` pair against `pattern`; titles count double.
+fn score_atoms(
+    matcher: &mut Matcher,
+    pattern: &Pattern,
+    title: &Utf32String,
+    detail: &Utf32String,
+) -> Option<u32> {
+    let mut score = 0u32;
+    for atom in &pattern.atoms {
+        let in_title = atom.score(title.slice(..), matcher);
+        let in_detail = atom.score(detail.slice(..), matcher);
+        if atom.negative {
+            in_title.and(in_detail)?;
+        } else {
+            let title_score = in_title.map(|s| u32::from(s) * 2);
+            score += title_score.max(in_detail.map(u32::from))?;
+        }
+    }
+    Some(score)
+}
+
+/// Whether `haystack` matches every whitespace-separated atom of `query`
+/// (case-insensitive, using the same `nucleo` matcher as [`Finder`]).
+pub fn matches(haystack: &str, query: &str) -> bool {
+    let pattern = Pattern::parse(query, CaseMatching::Ignore, Normalization::Smart);
+    if pattern.atoms.is_empty() {
+        return true;
+    }
+    let mut matcher = Matcher::new(Config::DEFAULT.match_paths());
+    let hay = text(haystack);
+    let empty = Utf32String::default();
+    score_atoms(&mut matcher, &pattern, &hay, &empty).is_some()
+}
+
+/// Score `(id, title, detail)` rows against `query` (case-insensitive),
+/// returning `(score, id)` for every matching row in input order.
+pub fn score_rows<'a>(
+    rows: impl IntoIterator<Item = (usize, &'a str, &'a str)>,
+    query: &str,
+) -> Vec<(u32, usize)> {
+    let pattern = Pattern::parse(query, CaseMatching::Ignore, Normalization::Smart);
+    if pattern.atoms.is_empty() {
+        return rows.into_iter().map(|(id, _, _)| (0, id)).collect();
+    }
+    let mut matcher = Matcher::new(Config::DEFAULT.match_paths());
+    rows.into_iter()
+        .filter_map(|(id, title, detail)| {
+            let score = score_atoms(&mut matcher, &pattern, &text(title), &text(detail))?;
+            Some((score, id))
+        })
+        .collect()
 }
 
 /// One element per `char`; nucleo's own conversion has one per grapheme, which
@@ -165,5 +207,18 @@ mod tests {
         finder.search("boss");
         let name = "e\u{301}e\u{301} boss";
         assert_eq!(&name[finder.marks(name, "").0[0].clone()], "boss");
+    }
+
+    #[test]
+    fn one_shot_matches_and_score_rows_use_the_same_matcher() {
+        assert!(matches("Health · Elden Ring", "elden hlth"));
+        assert!(matches("Firelink Shrine", "FIRELINK"));
+        assert!(!matches("Travel · Elden Ring", "health"));
+        let scored = score_rows(
+            [(0, "Kindled bonfire", "Quelaag"), (1, "Quelaag", "boss")],
+            "quelaag",
+        );
+        assert_eq!(scored.len(), 2);
+        assert!(scored[1].0 > scored[0].0);
     }
 }

@@ -620,111 +620,14 @@ impl Desktop {
     }
 }
 
-/// Score a single lowercase query token against a lowercase haystack.
-/// Higher is better; returns `None` if `needle` is not a fuzzy subsequence.
-fn fuzzy_score_token(haystack: &str, needle: &str) -> Option<i32> {
-    if needle.is_empty() {
-        return Some(0);
-    }
-    if haystack == needle {
-        return Some(1000);
-    }
-    if haystack.starts_with(needle) {
-        let extra = (haystack.len().saturating_sub(needle.len()) as i32).min(100);
-        return Some(500 - extra);
-    }
-    if let Some(pos) = haystack.find(needle) {
-        let boundary = pos == 0
-            || haystack[..pos]
-                .chars()
-                .next_back()
-                .is_some_and(|c| matches!(c, ' ' | '_' | '-' | '/' | '·'));
-        let base = if boundary { 350 } else { 200 };
-        return Some(base - (pos as i32).min(80));
-    }
-
-    let mut need = needle.chars().peekable();
-    let mut score = 40i32;
-    let mut consecutive = 0i32;
-    let mut prev_sep = true;
-    let mut gap = 0i32;
-    let mut started = false;
-
-    for ch in haystack.chars() {
-        let is_sep = matches!(ch, ' ' | '_' | '-' | '/' | '·');
-        if need.peek() == Some(&ch) {
-            need.next();
-            score += 20 + consecutive * 14;
-            if prev_sep {
-                score += 18;
-            }
-            if started {
-                score -= (gap * 2).min(16);
-            }
-            started = true;
-            consecutive += 1;
-            gap = 0;
-        } else {
-            consecutive = 0;
-            if started {
-                gap += 1;
-            }
-        }
-        prev_sep = is_sep;
-    }
-
-    if need.peek().is_none() {
-        Some(score.max(10))
-    } else {
-        None
-    }
-}
-
 /// Fuzzy-filter and rank 3D maps by readable name and map ID.
 fn fuzzy_filter_maps(maps: &[MapInfo], query: &str) -> Vec<usize> {
-    let tokens: Vec<String> = query
-        .split_whitespace()
-        .map(|t| t.to_ascii_lowercase())
-        .filter(|t| !t.is_empty())
-        .collect();
-    if tokens.is_empty() {
-        return (0..maps.len()).collect();
-    }
-    let mut scored: Vec<(i32, usize)> = Vec::new();
-    for (idx, info) in maps.iter().enumerate() {
-        let name_l = info.name.as_deref().unwrap_or("").to_ascii_lowercase();
-        let id_l = info.id.to_ascii_lowercase();
-        let combined = if name_l.is_empty() {
-            id_l.clone()
-        } else {
-            format!("{name_l} {id_l}")
-        };
-        let mut total = 0i32;
-        let mut matched_all = true;
-        for tok in &tokens {
-            let best = [
-                (!name_l.is_empty())
-                    .then(|| fuzzy_score_token(&name_l, tok))
-                    .flatten(),
-                fuzzy_score_token(&id_l, tok),
-                fuzzy_score_token(&combined, tok),
-            ]
-            .into_iter()
-            .flatten()
-            .max();
-            if let Some(s) = best {
-                total += s;
-            } else {
-                matched_all = false;
-                break;
-            }
-        }
-        if matched_all {
-            scored.push((total, idx));
-        }
-    }
-    scored.sort_by(|a, b| b.0.cmp(&a.0).then_with(|| a.1.cmp(&b.1)));
-    scored.into_iter().map(|(_, idx)| idx).collect()
+    let mut finder = veyveytool_fuzzy::Finder::default();
+    finder.set_rows(
+        maps.iter()
+            .map(|info| (info.name.as_deref().unwrap_or(""), info.id.as_str())),
+    );
+    finder.search(query)
 }
 
 #[cfg(test)]

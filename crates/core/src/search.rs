@@ -29,13 +29,11 @@ pub struct Entry {
     pub detail: String,
     pub destination: Destination,
     scope: char,
-    title_key: String,
-    key: String,
+    search_detail: String,
 }
 impl Entry {
     fn new(label: String, detail: String, destination: Destination, scope: char) -> Self {
-        let title_key = normalize(&label);
-        let key = normalize(&format!("{label} {detail}"));
+        let search_detail = detail.clone();
         Self {
             label,
             // Keep feature descriptions searchable without displaying subtitles.
@@ -46,8 +44,7 @@ impl Entry {
             },
             destination,
             scope,
-            title_key,
-            key,
+            search_detail,
         }
     }
 }
@@ -204,55 +201,25 @@ impl Index {
             .chars()
             .next()
             .filter(|c| matches!(c, '>' | '@' | '#'));
-        let query = normalize(if scope.is_some() {
-            &trimmed[1..]
+        let raw = if scope.is_some() {
+            trimmed[1..].trim()
         } else {
             trimmed
-        });
-        let mut found: Vec<_> = self
+        };
+        let query = expand_aliases(raw);
+        let rows = self
             .entries
             .iter()
             .enumerate()
             .filter(|(_, e)| scope.is_none_or(|scope| e.scope == scope))
-            .filter_map(|(i, e)| {
-                let score = if query.is_empty()
-                    || query == e.title_key
-                    || (query == "hp" && e.title_key.starts_with("health"))
-                {
-                    0
-                } else if e.title_key.starts_with(&query) {
-                    1
-                } else {
-                    query.split_whitespace().try_fold(2u16, |score, token| {
-                        let penalty = if e
-                            .title_key
-                            .split_whitespace()
-                            .any(|word| word.starts_with(token))
-                        {
-                            2
-                        } else if e.title_key.contains(token) {
-                            5
-                        } else if e.key.contains(token) {
-                            10
-                        } else if token.len() >= 3 && {
-                            let mut chars = e.title_key.chars();
-                            token.chars().all(|c| chars.any(|other| c == other))
-                        } {
-                            20
-                        } else {
-                            return None;
-                        };
-                        Some(score.saturating_add(penalty))
-                    })?
-                };
-                Some((score, i))
-            })
-            .collect();
-        found.sort_by_key(|(score, i)| {
+            .map(|(i, e)| (i, e.label.as_str(), e.search_detail.as_str()));
+        let mut found = veyveytool_fuzzy::score_rows(rows, &query);
+        found.sort_by_key(|&(score, i)| {
             (
-                matches!(self.entries[*i].destination, Destination::Copy(_)),
-                *score,
-                *i,
+                matches!(self.entries[i].destination, Destination::Copy(_)),
+                u32::MAX - score,
+                self.entries[i].label.len(),
+                i,
             )
         });
         found.into_iter().take(50).map(|(_, i)| i).collect()
@@ -266,25 +233,22 @@ pub fn cli(game: Game, name: &str, value: Option<&str>) -> String {
     }
     command
 }
-/// Match jump-history labels with the palette's case-insensitive word/subsequence rules.
+/// Match labels using the shared fuzzy matcher (`hp` expands to `health`).
 pub fn fuzzy_matches(label: &str, query: &str) -> bool {
-    let label = normalize(label);
-    normalize(query).split_whitespace().all(|word| {
-        label.contains(word)
-            || (word == "hp" && label.contains("health"))
-            || (word.len() >= 3 && {
-                let mut chars = label.chars();
-                word.chars().all(|c| chars.any(|other| c == other))
-            })
-    })
+    let expanded = expand_aliases(query);
+    veyveytool_fuzzy::matches(label, &expanded)
 }
 
-fn normalize(text: &str) -> String {
-    text.chars()
-        .flat_map(char::to_lowercase)
-        .map(|c| if c.is_alphanumeric() { c } else { ' ' })
-        .collect::<String>()
+fn expand_aliases(query: &str) -> String {
+    query
         .split_whitespace()
+        .map(|word| {
+            if word.eq_ignore_ascii_case("hp") {
+                "health"
+            } else {
+                word
+            }
+        })
         .collect::<Vec<_>>()
         .join(" ")
 }
