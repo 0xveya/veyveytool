@@ -21,6 +21,7 @@ Use a combination of computer use and the `veyveytool agent` CLI. Don't rely on 
 ## Version control (jj)
 
 - Make one `jj` change per logical step (`jj describe -m "..."` then `jj new`) instead of bundling unrelated work into a single working-copy change.
+- **Never squash distinct features, refactors, or review/polish passes into one giant commit** — not at the end of a long session, not across a handoff, and not before pushing. Keep each logical layer or piece (new crates, core wiring, UI features, UX/perf fixes, UI declutter passes) in its own self-contained, buildable change, and split with `jj split` if changes accumulated together.
 - Keep each change self-contained, tested, and carrying its own `CHANGELOG.md` line when user-visible.
 - For every AI-assisted change, keep the configured author and add the agent's attribution trailer. In the same trailer block, add one `AI-Model: <model-id>` line per distinct model that contributed, including subagents. Use the exact runtime model ID when available, otherwise the reported model name. Use `unknown` if neither is available. Never guess or log prompts or session IDs.
 - When pushing to git, advance `master` (`jj bookmark set master -r @-`) and run `jj git push`.
