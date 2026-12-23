@@ -54,4 +54,4 @@ tables (`ds2s.tsv`, `er.tsv`) originally referenced
 model, animation, and effect integration builds on format research from
 [SoulsFormats](https://github.com/JKAnderson/SoulsFormats),
 [DSAnimStudio](https://github.com/Meowmaritus/DSAnimStudio), and
-[Nuxe](https://github.com/thefifthmatt/Nuxe).
+[Nuxe](https://github.com/JKAnderson/Nuxe).

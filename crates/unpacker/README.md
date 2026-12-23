@@ -1,6 +1,6 @@
 # veyveytool-unpacker
 
-A cross-platform Rust port of [nuxe](https://github.com/0xveya/Nuxe) for reading FromSoftware BHD5/BDT archives (DS1 PTDE, DS2/SotFS, DS3, Sekiro, Elden Ring) directly without unpacking the game.
+A cross-platform Rust port of [Nuxe](https://github.com/JKAnderson/Nuxe) for reading FromSoftware BHD5/BDT archives (DS1 PTDE, DS2/SotFS, DS3, Sekiro, Elden Ring) directly without unpacking the game.
 
 ## Architecture & performance
 
@@ -15,6 +15,6 @@ Example: `nuxe <game dir> ...`.
 ## Credits
 
 Written with AI as part of [veyveytool](../../README.md#credits).
-- [Nuxe](https://github.com/JKAnderson/Nuxe) and [0xveya/Nuxe](https://github.com/0xveya/Nuxe) (GPL-3.0) — original C# archive reader and unpacker ported to Rust.
+- [Nuxe](https://github.com/JKAnderson/Nuxe) (GPL-3.0) — original C# archive reader and unpacker ported to Rust.
 - [BinderKeys](https://github.com/JKAnderson/BinderKeys) (Apache-2.0, bundled under `data/binder-keys` with feature `bundled-keys`) — RSA keys and filename dictionaries, originally from UXM.
 - [SoulsFormats](https://github.com/JKAnderson/SoulsFormats) (GPL-3.0) — BHD5 format details and Elden Ring AES range quirks.
