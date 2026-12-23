@@ -1,0 +1,315 @@
+//! The scrolling code list, its selection, copying and symbol menus.
+use super::super::*;
+use super::{CachedRow, Document, build_document};
+use gpui::component::ActiveTheme as _;
+use gpui::component::menu::PopupMenu;
+use std::ops::Range;
+
+/// Fixed visual height of one source line inside the virtualized list.
+const CODE_LINE_HEIGHT: f32 = 20.;
+
+/// Everything the list needs to render its visible rows.
+struct CodeRows {
+    document: Document,
+    title: Title,
+    data: Arc<EnemyData>,
+    script: usize,
+    desktop: Entity<Desktop>,
+    font: SharedString,
+    font_size: Pixels,
+    gutter: Pixels,
+    accent: u32,
+}
+
+/// Room for the line numbers, at least three digits wide.
+fn gutter_width(lines: usize) -> f32 {
+    let digits = lines.max(1).ilog10() as usize + 1;
+    (digits.max(3) as f32) * 8.5 + 16.
+}
+
+impl CodeRows {
+    fn row(&self, index: usize, selected: bool) -> AnyElement {
+        let cached = self.document.cached_row(
+            index,
+            ScriptRef {
+                title: self.title,
+                data: &self.data,
+                index: self.script,
+            },
+        );
+        let left = self.document.clone();
+        let right = self.document.clone();
+        let menu = self.document.clone();
+        let click_desktop = self.desktop.clone();
+        let menu_desktop = self.desktop.clone();
+        let accent = self.accent;
+        div()
+            .id(("lua-row", index))
+            .flex()
+            .flex_row()
+            .items_center()
+            .w_full()
+            .h(px(CODE_LINE_HEIGHT))
+            .font_family(self.font.clone())
+            .text_size(self.font_size)
+            .line_height(px(CODE_LINE_HEIGHT))
+            .when(selected, |d| d.bg(rgba((accent << 8) | 0x2a)))
+            .hover(|d| d.bg(rgb(HOVER)))
+            .on_mouse_down(MouseButton::Left, move |e, window, cx| {
+                window.focus(&left.focus, cx);
+                left.select(index, e.modifiers.shift);
+                left.activate_hovered_symbol();
+                cx.notify(click_desktop.entity_id());
+            })
+            .on_mouse_down(MouseButton::Right, move |_, window, cx| {
+                window.focus(&right.focus, cx);
+                right.activate_hovered_symbol();
+            })
+            .context_menu(move |popup, _, _| code_menu(popup, &menu, index, &menu_desktop))
+            .child(
+                div()
+                    .w(self.gutter)
+                    .flex_shrink_0()
+                    .pr_3()
+                    .text_right()
+                    .text_color(rgb(MUTED))
+                    .child(format!("{}", index + 1)),
+            )
+            .child(
+                div()
+                    .flex_1()
+                    .min_w_0()
+                    .whitespace_nowrap()
+                    .overflow_x_hidden()
+                    .text_color(rgb(TEXT))
+                    .child(self.code(index, cached)),
+            )
+            .into_any_element()
+    }
+
+    /// One line's text; its symbols show their raw name on hover.
+    fn code(&self, index: usize, row: CachedRow) -> AnyElement {
+        if row.text.is_empty() {
+            return div().into_any_element();
+        }
+        let hovered = self.document.hovered_symbol.clone();
+        let hover_symbols = row.symbols.clone();
+        let symbols = row.symbols;
+        InteractiveText::new(
+            ("lua-code", index),
+            StyledText::new(row.text).with_highlights(row.highlights),
+        )
+        .on_hover(move |offset, _, _, _| {
+            *hovered.borrow_mut() = offset.and_then(|offset| {
+                hover_symbols
+                    .iter()
+                    .find(|s| s.span.contains(&offset))
+                    .map(|s| s.key.clone())
+            });
+        })
+        .tooltip(move |offset, window, cx| {
+            let symbol = symbols.iter().find(|s| s.span.contains(&offset))?;
+            Some(
+                gpui::component::tooltip::Tooltip::new(format!(
+                    "{:?} · {}",
+                    symbol.key.kind, symbol.key.raw
+                ))
+                .build(window, cx),
+            )
+        })
+        .into_any_element()
+    }
+}
+
+fn code_menu(
+    menu: PopupMenu,
+    document: &Document,
+    index: usize,
+    desktop: &Entity<Desktop>,
+) -> PopupMenu {
+    let symbol = document.pointed_symbol();
+    let (copy, line, all) = (document.clone(), document.clone(), document.clone());
+    let (copy_desktop, line_desktop, all_desktop) =
+        (desktop.clone(), desktop.clone(), desktop.clone());
+    let menu = menu
+        .item(PopupMenuItem::new("Copy").on_click(move |_, _, cx| {
+            let text = copy.selected_text();
+            copy_text(text, "Copied Lua", &copy_desktop, cx);
+        }))
+        .item(PopupMenuItem::new("Copy line").on_click(move |_, _, cx| {
+            let text = line.line_text(index).to_owned();
+            copy_text(text, "Copied line", &line_desktop, cx);
+        }))
+        .item(PopupMenuItem::new("Select all").on_click(move |_, _, cx| {
+            if all.select_all() {
+                all_desktop.update(cx, |_, cx| cx.notify());
+            }
+        }))
+        .separator();
+    let Some(key) = symbol else {
+        return menu
+            .item(PopupMenuItem::new("Rename…").disabled(true))
+            .item(PopupMenuItem::new("Reset name").disabled(true));
+    };
+    menu.item(Desktop::menu_action(
+        desktop,
+        "Rename…",
+        Action::Inspector(InspectorAction::Label(labels::Edit::Rename(key.clone()))),
+    ))
+    .item(Desktop::menu_action(
+        desktop,
+        "Reset name",
+        Action::Inspector(InspectorAction::Label(labels::Edit::Reset(key))),
+    ))
+}
+
+fn copy_text(text: String, status: &str, desktop: &Entity<Desktop>, cx: &mut App) {
+    cx.write_to_clipboard(ClipboardItem::new_string(text));
+    desktop.update(cx, |this, cx| {
+        this.set_status(status.into(), false);
+        cx.notify();
+    });
+}
+
+impl Desktop {
+    /// The source of one function, or of the whole script without one.
+    pub(in crate::app::inspector) fn lua_view(
+        &mut self,
+        source: ScriptRef<'_>,
+        function: Option<usize>,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let key = format!("{}/{function:?}", self.inspector.source_key(source));
+        let inspector = &mut self.inspector;
+        let document = inspector
+            .lua
+            .entry(key.clone())
+            .or_insert_with(|| build_document(source, function, &inspector.labels.book, cx))
+            .clone();
+        let line_count = document.lines.len();
+        let rows = CodeRows {
+            title: source.title,
+            data: source.data.clone(),
+            script: source.index,
+            desktop: cx.entity(),
+            font: cx.theme().mono_font_family.clone(),
+            font_size: cx.theme().mono_font_size,
+            gutter: px(gutter_width(line_count)),
+            accent: self.ui.appearance.accent(),
+            document: document.clone(),
+        };
+        let list = uniform_list(
+            SharedString::from(format!("lua-lines-{key}")),
+            line_count,
+            cx.processor(
+                move |_, range: Range<usize>, _: &mut Window, _: &mut Context<Self>| {
+                    let selected = rows.document.selected_range();
+                    range
+                        .map(|index| {
+                            rows.row(
+                                index,
+                                selected.is_some_and(|(lo, hi)| index >= lo && index <= hi),
+                            )
+                        })
+                        .collect()
+                },
+            ),
+        )
+        .track_scroll(&document.scroll)
+        .size_full();
+        let keys = document.clone();
+        let rename = document.clone();
+        let reset = document.clone();
+        column()
+            .size_full()
+            .when(function.is_none(), |c| {
+                c.child(self.raw_lua_toolbar(key, source.get().battle_id, cx))
+            })
+            .child(
+                div()
+                    .id("lua-document")
+                    .relative()
+                    .flex_1()
+                    .min_h_0()
+                    .track_focus(&document.focus)
+                    .on_key_down(cx.listener(move |this, e: &KeyDownEvent, _, cx| {
+                        let cmd = e.keystroke.modifiers.control || e.keystroke.modifiers.platform;
+                        if cmd && e.keystroke.key.eq_ignore_ascii_case("c") {
+                            cx.write_to_clipboard(ClipboardItem::new_string(keys.selected_text()));
+                            this.set_status("Copied Lua".into(), false);
+                            cx.stop_propagation();
+                        } else if cmd && e.keystroke.key.eq_ignore_ascii_case("a") {
+                            if keys.select_all() {
+                                cx.notify();
+                            }
+                            cx.stop_propagation();
+                        }
+                    }))
+                    .on_action(
+                        cx.listener(move |this, _: &labels::RenameSelected, window, cx| {
+                            if let Some(key) = rename.chosen_symbol() {
+                                this.label_edit(labels::Edit::Rename(key), window, cx);
+                            }
+                        }),
+                    )
+                    .on_action(
+                        cx.listener(move |this, _: &labels::ResetSelected, window, cx| {
+                            if let Some(key) = reset.chosen_symbol() {
+                                this.label_edit(labels::Edit::Reset(key), window, cx);
+                            }
+                        }),
+                    )
+                    .child(list)
+                    .vertical_scrollbar(&document.scroll),
+            )
+            .into_any_element()
+    }
+
+    fn raw_lua_toolbar(&self, key: String, battle: u32, cx: &Context<Self>) -> Div {
+        let desktop = cx.entity();
+        row()
+            .gap_1()
+            .px_2()
+            .py_1()
+            .child(
+                self.chip(
+                    "raw-lua-copy",
+                    "Copy",
+                    InspectorAction::CopyLua(key.clone(), false),
+                    false,
+                    cx,
+                )
+                .xsmall(),
+            )
+            .child(
+                self.chip(
+                    "raw-lua-save",
+                    "Save .lua",
+                    InspectorAction::SaveLua(key.clone(), battle, false),
+                    false,
+                    cx,
+                )
+                .xsmall()
+                .tooltip("Save the reconstructed script to Downloads"),
+            )
+            .child(
+                Button::new("lua-original")
+                    .ghost()
+                    .xsmall()
+                    .label("Original")
+                    .dropdown_caret(true)
+                    .dropdown_menu(move |menu, _, _| {
+                        menu.item(Self::menu_action(
+                            &desktop,
+                            "Copy original",
+                            Action::Inspector(InspectorAction::CopyLua(key.clone(), true)),
+                        ))
+                        .item(Self::menu_action(
+                            &desktop,
+                            "Save original .lua",
+                            Action::Inspector(InspectorAction::SaveLua(key.clone(), battle, true)),
+                        ))
+                    }),
+            )
+    }
+}
