@@ -4,10 +4,22 @@
 //! Every frame, CPU frustum culling + layer bitmask filtering packs only
 //! visible instances into one dynamic instance buffer and renders each unique
 //! mesh with a single instanced draw call.
+use super::readback::{copy_out, padded_row, unpad};
 use anyhow::{Context, Result};
 use std::sync::Arc;
-use veyveytool_viewport::glam::{Mat4, Vec3, Vec4};
+use veyveytool_viewport::glam::{Mat4, Vec3};
 use veyveytool_viewport::{Camera, Texture};
+
+mod cull;
+use cull::{Culler, InstanceRaw, Visible};
+mod lines;
+pub use lines::{build_grid_lines, push_wire_box, push_wire_sphere};
+mod pack;
+use pack::MeshRange;
+mod pipelines;
+use pipelines::{MapGlobals, MapPipelines, Mode};
+mod upload;
+use upload::upload_texture;
 
 /// Visual shading mode for the 3D Map Viewer (inspired by Blender's viewport
 /// shading modes for separating foreground and background architecture).
@@ -37,192 +49,8 @@ impl MapShading {
     }
 }
 
-/// Instances whose bounding sphere covers less than this many pixels (radius)
-/// are not drawn.
-const MIN_PIXEL_RADIUS: f32 = 1.0;
-
 /// Section-cut height that never discards anything.
 const NO_CLIP: f32 = 1.0e30;
-
-const MAP_SHADER: &str = r#"
-struct MapGlobals {
-    vp: mat4x4<f32>,
-    eye: vec4<f32>,    // xyz = camera world position, w = fog scale (1 / view_dist)
-    sun: vec4<f32>,    // xyz = sun dir, w = mode (0=MatCap, 1=Textured, 2=Depth, 3=WireSolid, 4=WireEdge)
-    right: vec4<f32>,  // xyz = camera right basis (for view-space MatCap), w = camera distance
-    up: vec4<f32>,     // xyz = camera up basis
-    clip: vec4<f32>,   // x = clip below (world Y), y = clip above (world Y)
-};
-
-@group(0) @binding(0) var<uniform> globals: MapGlobals;
-@group(1) @binding(0) var albedo_tex: texture_2d<f32>;
-@group(1) @binding(1) var albedo_samp: sampler;
-
-struct VOut {
-    @builtin(position) clip: vec4<f32>,
-    @location(0) world_pos: vec3<f32>,
-    @location(1) uv: vec2<f32>,
-    @location(2) color: vec4<f32>,
-    @location(3) @interpolate(flat) has_tex: f32,
-};
-
-@vertex
-fn vs_map(
-    @location(0) pos: vec3<f32>,
-    @location(1) uv: vec2<f32>,
-    @location(2) m0: vec4<f32>,
-    @location(3) m1: vec4<f32>,
-    @location(4) m2: vec4<f32>,
-    @location(5) m3: vec4<f32>,
-    @location(6) color: vec4<f32>,
-    @location(7) flags: vec4<f32>,
-) -> VOut {
-    let model = mat4x4<f32>(m0, m1, m2, m3);
-    let wp = model * vec4<f32>(pos, 1.0);
-    var out: VOut;
-    out.clip = globals.vp * wp;
-    out.world_pos = wp.xyz;
-    out.uv = uv;
-    out.color = color;
-    out.has_tex = flags.x;
-    return out;
-}
-
-@fragment
-fn fs_map(in: VOut) -> @location(0) vec4<f32> {
-    // Height slice: hide ceilings above `clip.y` and/or lower floors below `clip.x`.
-    if (in.world_pos.y > globals.clip.y || in.world_pos.y < globals.clip.x) {
-        discard;
-    }
-    let mode = i32(globals.sun.w + 0.5);
-    let bg = vec3<f32>(0.075, 0.082, 0.098);
-    let to_eye = globals.eye.xyz - in.world_pos;
-    let dist = length(to_eye);
-    let view_dir = to_eye / max(dist, 0.0001);
-    let fog_t = clamp(1.0 - exp(-dist * globals.eye.w), 0.0, 0.72);
-
-    // Screen-space flat normal flipped to face the camera (handles double-sided FromSoft meshes).
-    let dx = dpdx(in.world_pos);
-    let dy = dpdy(in.world_pos);
-    var n = normalize(cross(dx, dy));
-    if (dot(n, view_dir) < 0.0) {
-        n = -n;
-    }
-
-    // Pass 1 of Hidden-Line Wireframe: dark solid occluder with subtle bevel.
-    if (mode == 3) {
-        let bevel = 0.09 + 0.07 * max(dot(n, normalize(globals.sun.xyz)), 0.0);
-        return vec4<f32>(mix(vec3<f32>(bevel, bevel * 1.05, bevel * 1.15), bg, fog_t * 0.6), 1.0);
-    }
-
-    // Pass 2 of Hidden-Line Wireframe: crisp layer-colored edges fading gently into distance.
-    if (mode == 4) {
-        let edge = mix(in.color.rgb * 1.15, vec3<f32>(0.22, 0.25, 0.30), fog_t * 0.8);
-        return vec4<f32>(clamp(edge, vec3<f32>(0.0), vec3<f32>(1.0)), 1.0);
-    }
-
-    // View-space normal for Blender-style clay MatCap.
-    let nx = dot(n, globals.right.xyz);
-    let ny = dot(n, globals.up.xyz);
-    let nz = clamp(dot(n, view_dir), 0.0, 1.0);
-
-    // Depth-separation mode: foreground warm cream/amber -> midground teal -> background slate-indigo.
-    if (mode == 2) {
-        let cam_d = max(globals.right.w, 12.0);
-        let d = clamp((dist / cam_d - 0.52) / 0.88, 0.0, 1.0);
-        let near_c = vec3<f32>(0.98, 0.84, 0.62);
-        let mid_c  = vec3<f32>(0.32, 0.68, 0.76);
-        let far_c  = vec3<f32>(0.15, 0.20, 0.36);
-        var ramp = mix(near_c, mid_c, clamp(d * 2.0, 0.0, 1.0));
-        if (d > 0.5) {
-            ramp = mix(mid_c, far_c, (d - 0.5) * 2.0);
-        }
-        let lit = ramp * (0.44 + 0.56 * (0.5 + 0.5 * ny) * (0.68 + 0.32 * nz));
-        return vec4<f32>(clamp(lit, vec3<f32>(0.0), vec3<f32>(1.0)), 1.0);
-    }
-
-    // Textured mode (Full Res) when mesh has a decoded texture.
-    if (mode == 1 && in.has_tex > 0.5) {
-        let texel = textureSample(albedo_tex, albedo_samp, in.uv);
-        if (texel.a < 0.35) {
-            discard;
-        }
-        let sun = normalize(globals.sun.xyz);
-        let ndl = max(dot(n, sun), 0.0);
-        let hemi = 0.5 + 0.5 * clamp(n.y, -1.0, 1.0);
-        let shade = 0.34 + 0.50 * ndl + 0.16 * hemi;
-        let col = mix(texel.rgb * shade, bg, fog_t * 0.55);
-        return vec4<f32>(clamp(col, vec3<f32>(0.0), vec3<f32>(1.0)), 1.0);
-    }
-
-    // Blender Studio Clay MatCap (default / Simplified / untextured fallback):
-    // Warm upper-left key + cool lower-right bounce + subtle Fresnel rim + depth fog!
-    let key_l = normalize(vec3<f32>(-0.45, 0.62, 0.64));
-    let fill_l = normalize(vec3<f32>(0.65, -0.30, 0.55));
-    let vn = normalize(vec3<f32>(nx, ny, max(nz, 0.001)));
-    let diff_key = max(dot(vn, key_l), 0.0);
-    let diff_fill = max(dot(vn, fill_l), 0.0);
-    let spec = pow(max(dot(vn, normalize(key_l + vec3<f32>(0.0, 0.0, 1.0))), 0.0), 18.0);
-    let rim = pow(1.0 - nz, 2.4);
-
-    let warm_clay = in.color.rgb * vec3<f32>(1.06, 1.01, 0.96);
-    let cool_bounce = vec3<f32>(0.18, 0.24, 0.34);
-    let shaded = warm_clay * (0.24 + 0.68 * diff_key)
-        + cool_bounce * (0.28 * diff_fill + 0.20 * (0.5 - 0.5 * ny))
-        + vec3<f32>(0.22, 0.21, 0.19) * spec
-        + vec3<f32>(0.26, 0.30, 0.36) * rim * 0.55;
-
-    let final_c = mix(shaded, bg, fog_t * 0.72);
-    return vec4<f32>(clamp(final_c, vec3<f32>(0.0), vec3<f32>(1.0)), 1.0);
-}
-
-struct LineOut {
-    @builtin(position) clip: vec4<f32>,
-    @location(0) color: vec4<f32>,
-};
-
-@vertex
-fn vs_line(@location(0) pos: vec3<f32>, @location(1) color: vec4<f32>) -> LineOut {
-    var out: LineOut;
-    out.clip = globals.vp * vec4<f32>(pos, 1.0);
-    out.color = color;
-    return out;
-}
-
-@fragment
-fn fs_line(in: LineOut) -> @location(0) vec4<f32> {
-    return in.color;
-}
-"#;
-
-#[repr(C)]
-#[derive(Clone, Copy, bytemuck::Pod, bytemuck::Zeroable)]
-struct MapGlobals {
-    vp: [[f32; 4]; 4],
-    eye: [f32; 4],
-    sun: [f32; 4],
-    right: [f32; 4],
-    up: [f32; 4],
-    clip: [f32; 4],
-}
-
-#[repr(C)]
-#[derive(Clone, Copy, bytemuck::Pod, bytemuck::Zeroable)]
-struct MapVertex {
-    pos: [f32; 3],
-    uv: [f32; 2],
-}
-
-#[repr(C)]
-#[derive(Clone, Copy, bytemuck::Pod, bytemuck::Zeroable)]
-struct InstanceRaw {
-    m0: [f32; 4],
-    m1: [f32; 4],
-    m2: [f32; 4],
-    m3: [f32; 4],
-    color: [f32; 4],
-    flags: [f32; 4],
-}
 
 #[repr(C)]
 #[derive(Clone, Copy, bytemuck::Pod, bytemuck::Zeroable)]
@@ -261,12 +89,40 @@ pub struct MapRenderStats {
     pub gpu: bool,
 }
 
-struct MeshSlot {
-    first_index: u32,
-    index_count: u32,
-    base_vertex: i32,
-    has_texture: bool,
-    bind_group: Option<wgpu::BindGroup>,
+/// One frame of the uploaded scene.
+#[derive(Clone, Copy, Debug)]
+pub struct MapView<'a> {
+    pub camera: &'a Camera,
+    pub width: u32,
+    pub height: u32,
+    /// Bitmask of the [`MapInstanceInput::layer`]s shown.
+    pub layers: u32,
+    pub shading: MapShading,
+    pub show_grid: bool,
+    pub show_regions: bool,
+}
+
+/// The camera's position and axes in game space (the camera itself works in a
+/// Z-mirrored one), for culling, MatCap and fog.
+struct ViewBasis {
+    eye: Vec3,
+    right: Vec3,
+    up: Vec3,
+}
+
+impl ViewBasis {
+    fn of(camera: &Camera) -> Self {
+        let mirror = Vec3::new(1.0, 1.0, -1.0);
+        let eye = camera.eye();
+        let forward = (camera.target - eye).normalize_or_zero();
+        let right = forward.cross(Vec3::Y).normalize_or_zero();
+        let up = right.cross(forward).normalize_or_zero();
+        Self {
+            eye: eye * mirror,
+            right: right * mirror,
+            up: up * mirror,
+        }
+    }
 }
 
 struct Targets {
@@ -275,73 +131,36 @@ struct Targets {
     color: wgpu::Texture,
     depth: wgpu::Texture,
     color_read: wgpu::Buffer,
-    row: u32,
 }
+
+/// Line vertices and how many.
+type LineBuffer = (wgpu::Buffer, u32);
 
 struct UploadedScene {
     vbuf: wgpu::Buffer,
     ibuf: wgpu::Buffer,
-    slots: Vec<MeshSlot>,
+    meshes: Vec<MeshRange>,
+    /// By mesh; `None` binds the blank texture.
+    textures: Vec<Option<wgpu::BindGroup>>,
     instances: Vec<MapInstanceInput>,
-    grid_vbuf: Option<(wgpu::Buffer, u32)>,
-    region_vbuf: Option<(wgpu::Buffer, u32)>,
+    grid: Option<LineBuffer>,
+    regions: Option<LineBuffer>,
 }
 
 /// Instanced GPU renderer for full/simplified 3D Souls maps.
 pub struct MapGpu {
     device: wgpu::Device,
     queue: wgpu::Queue,
-    solid_pipeline: wgpu::RenderPipeline,
-    occlude_pipeline: wgpu::RenderPipeline,
-    wire_pipeline: Option<wgpu::RenderPipeline>,
-    line_pipeline: wgpu::RenderPipeline,
-    globals_buf: wgpu::Buffer,
-    globals_bg: wgpu::BindGroup,
-    wire_globals_buf: wgpu::Buffer,
-    wire_globals_bg: wgpu::BindGroup,
-    texture_layout: wgpu::BindGroupLayout,
-    sampler: wgpu::Sampler,
+    pipelines: MapPipelines,
     blank_bg: wgpu::BindGroup,
     targets: Option<Targets>,
+    /// The instance buffer and how many it holds.
     instance_buf: Option<(wgpu::Buffer, usize)>,
     scene: Option<UploadedScene>,
     adapter: String,
-    scratch_buckets: Vec<Vec<usize>>,
-    scratch_raw: Vec<InstanceRaw>,
-    clip_below: f32,
-    clip_above: f32,
-}
-
-/// Extract 6 Gribb-Hartmann frustum planes (`a*x + b*y + c*z + d >= 0` inside)
-/// from a column-major projection-view matrix (`wgpu` Z in `[0, 1]`).
-#[inline]
-fn frustum_planes(vp: Mat4) -> [Vec4; 6] {
-    let r0 = vp.row(0);
-    let r1 = vp.row(1);
-    let r2 = vp.row(2);
-    let r3 = vp.row(3);
-    [
-        r3 + r0, // left
-        r3 - r0, // right
-        r3 + r1, // bottom
-        r3 - r1, // top
-        r2,      // near (z >= 0)
-        r3 - r2, // far (z <= w)
-    ]
-}
-
-#[inline]
-fn aabb_in_frustum(aabb: (Vec3, Vec3), planes: &[Vec4; 6]) -> bool {
-    let (lo, hi) = aabb;
-    for p in planes {
-        let px = if p.x >= 0.0 { hi.x } else { lo.x };
-        let py = if p.y >= 0.0 { hi.y } else { lo.y };
-        let pz = if p.z >= 0.0 { hi.z } else { lo.z };
-        if p.x * px + p.y * py + p.z * pz + p.w < 0.0 {
-            return false;
-        }
-    }
-    true
+    visible: Visible,
+    /// World heights shown.
+    clip: (f32, f32),
 }
 
 impl MapGpu {
@@ -371,271 +190,40 @@ impl MapGpu {
         }))
         .context("Open GPU device for 3D map")?;
 
-        let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
-            label: Some("map3d"),
-            source: wgpu::ShaderSource::Wgsl(MAP_SHADER.into()),
-        });
-
-        let globals_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
-            label: Some("map_globals"),
-            entries: &[wgpu::BindGroupLayoutEntry {
-                binding: 0,
-                visibility: wgpu::ShaderStages::VERTEX_FRAGMENT,
-                ty: wgpu::BindingType::Buffer {
-                    ty: wgpu::BufferBindingType::Uniform,
-                    has_dynamic_offset: false,
-                    min_binding_size: None,
-                },
-                count: None,
-            }],
-        });
-
-        let texture_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
-            label: Some("map_texture"),
-            entries: &[
-                wgpu::BindGroupLayoutEntry {
-                    binding: 0,
-                    visibility: wgpu::ShaderStages::FRAGMENT,
-                    ty: wgpu::BindingType::Texture {
-                        sample_type: wgpu::TextureSampleType::Float { filterable: true },
-                        view_dimension: wgpu::TextureViewDimension::D2,
-                        multisampled: false,
-                    },
-                    count: None,
-                },
-                wgpu::BindGroupLayoutEntry {
-                    binding: 1,
-                    visibility: wgpu::ShaderStages::FRAGMENT,
-                    ty: wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering),
-                    count: None,
-                },
-            ],
-        });
-
-        let globals_buf = device.create_buffer(&wgpu::BufferDescriptor {
-            label: Some("map_globals_buf"),
-            size: std::mem::size_of::<MapGlobals>() as u64,
-            usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
-            mapped_at_creation: false,
-        });
-        let globals_bg = device.create_bind_group(&wgpu::BindGroupDescriptor {
-            label: Some("map_globals_bg"),
-            layout: &globals_layout,
-            entries: &[wgpu::BindGroupEntry {
-                binding: 0,
-                resource: globals_buf.as_entire_binding(),
-            }],
-        });
-        let wire_globals_buf = device.create_buffer(&wgpu::BufferDescriptor {
-            label: Some("map_wire_globals_buf"),
-            size: std::mem::size_of::<MapGlobals>() as u64,
-            usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
-            mapped_at_creation: false,
-        });
-        let wire_globals_bg = device.create_bind_group(&wgpu::BindGroupDescriptor {
-            label: Some("map_wire_globals_bg"),
-            layout: &globals_layout,
-            entries: &[wgpu::BindGroupEntry {
-                binding: 0,
-                resource: wire_globals_buf.as_entire_binding(),
-            }],
-        });
-
-        let sampler = device.create_sampler(&wgpu::SamplerDescriptor {
-            label: Some("map_linear"),
-            address_mode_u: wgpu::AddressMode::Repeat,
-            address_mode_v: wgpu::AddressMode::Repeat,
-            mag_filter: wgpu::FilterMode::Linear,
-            min_filter: wgpu::FilterMode::Linear,
-            mipmap_filter: wgpu::MipmapFilterMode::Linear,
-            anisotropy_clamp: 8,
-            ..Default::default()
-        });
-
-        let map_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
-            label: Some("map_pipeline_layout"),
-            bind_group_layouts: &[Some(&globals_layout), Some(&texture_layout)],
-            immediate_size: 0,
-        });
-
-        let make_mesh_pipeline = |polygon_mode: wgpu::PolygonMode,
-                                  depth_write: bool,
-                                  depth_compare: wgpu::CompareFunction,
-                                  bias: wgpu::DepthBiasState,
-                                  label: &str| {
-            device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
-                label: Some(label),
-                layout: Some(&map_layout),
-                vertex: wgpu::VertexState {
-                    module: &shader,
-                    entry_point: Some("vs_map"),
-                    compilation_options: Default::default(),
-                    buffers: &[
-                        Some(wgpu::VertexBufferLayout {
-                            array_stride: std::mem::size_of::<MapVertex>() as u64,
-                            step_mode: wgpu::VertexStepMode::Vertex,
-                            attributes: &wgpu::vertex_attr_array![0 => Float32x3, 1 => Float32x2],
-                        }),
-                        Some(wgpu::VertexBufferLayout {
-                            array_stride: std::mem::size_of::<InstanceRaw>() as u64,
-                            step_mode: wgpu::VertexStepMode::Instance,
-                            attributes: &wgpu::vertex_attr_array![
-                                2 => Float32x4,
-                                3 => Float32x4,
-                                4 => Float32x4,
-                                5 => Float32x4,
-                                6 => Float32x4,
-                                7 => Float32x4,
-                            ],
-                        }),
-                    ],
-                },
-                fragment: Some(wgpu::FragmentState {
-                    module: &shader,
-                    entry_point: Some("fs_map"),
-                    compilation_options: Default::default(),
-                    targets: &[Some(wgpu::ColorTargetState {
-                        format: wgpu::TextureFormat::Bgra8Unorm,
-                        blend: None,
-                        write_mask: wgpu::ColorWrites::ALL,
-                    })],
-                }),
-                primitive: wgpu::PrimitiveState {
-                    topology: wgpu::PrimitiveTopology::TriangleList,
-                    polygon_mode,
-                    cull_mode: None,
-                    ..Default::default()
-                },
-                depth_stencil: Some(wgpu::DepthStencilState {
-                    format: wgpu::TextureFormat::Depth32Float,
-                    depth_write_enabled: Some(depth_write),
-                    depth_compare: Some(depth_compare),
-                    stencil: Default::default(),
-                    bias,
-                }),
-                multisample: Default::default(),
-                multiview_mask: None,
-                cache: None,
-            })
-        };
-
-        let solid_pipeline = make_mesh_pipeline(
-            wgpu::PolygonMode::Fill,
-            true,
-            wgpu::CompareFunction::Less,
-            Default::default(),
-            "map_solid",
-        );
-        // Depth-biased solid pass for hidden-line wireframe occlusion (prevents z-fighting with edges).
-        let occlude_pipeline = make_mesh_pipeline(
-            wgpu::PolygonMode::Fill,
-            true,
-            wgpu::CompareFunction::Less,
-            wgpu::DepthBiasState {
-                constant: 2,
-                slope_scale: 1.5,
-                clamp: 0.0,
-            },
-            "map_wire_occlude",
-        );
-        let wire_pipeline = supports_wire.then(|| {
-            make_mesh_pipeline(
-                wgpu::PolygonMode::Line,
-                false,
-                wgpu::CompareFunction::LessEqual,
-                Default::default(),
-                "map_wire",
-            )
-        });
-
-        let line_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
-            label: Some("map_line_layout"),
-            bind_group_layouts: &[Some(&globals_layout)],
-            immediate_size: 0,
-        });
-        let line_pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
-            label: Some("map_lines"),
-            layout: Some(&line_layout),
-            vertex: wgpu::VertexState {
-                module: &shader,
-                entry_point: Some("vs_line"),
-                compilation_options: Default::default(),
-                buffers: &[Some(wgpu::VertexBufferLayout {
-                    array_stride: std::mem::size_of::<LineVertex>() as u64,
-                    step_mode: wgpu::VertexStepMode::Vertex,
-                    attributes: &wgpu::vertex_attr_array![0 => Float32x3, 1 => Float32x4],
-                })],
-            },
-            fragment: Some(wgpu::FragmentState {
-                module: &shader,
-                entry_point: Some("fs_line"),
-                compilation_options: Default::default(),
-                targets: &[Some(wgpu::ColorTargetState {
-                    format: wgpu::TextureFormat::Bgra8Unorm,
-                    blend: Some(wgpu::BlendState::ALPHA_BLENDING),
-                    write_mask: wgpu::ColorWrites::ALL,
-                })],
-            }),
-            primitive: wgpu::PrimitiveState {
-                topology: wgpu::PrimitiveTopology::LineList,
-                cull_mode: None,
-                ..Default::default()
-            },
-            depth_stencil: Some(wgpu::DepthStencilState {
-                format: wgpu::TextureFormat::Depth32Float,
-                depth_write_enabled: Some(false),
-                depth_compare: Some(wgpu::CompareFunction::LessEqual),
-                stencil: Default::default(),
-                bias: Default::default(),
-            }),
-            multisample: Default::default(),
-            multiview_mask: None,
-            cache: None,
-        });
-
+        let pipelines = MapPipelines::new(&device);
         let blank_tex = Texture {
             name: String::new(),
             width: 1,
             height: 1,
             rgba: vec![255, 255, 255, 255],
         };
-        let blank_bg = upload_texture(&device, &queue, &texture_layout, &sampler, &blank_tex);
+        let blank_bg = upload_texture(&device, &queue, &pipelines, &blank_tex);
 
         Ok(Self {
             device,
             queue,
-            solid_pipeline,
-            occlude_pipeline,
-            wire_pipeline,
-            line_pipeline,
-            globals_buf,
-            globals_bg,
-            wire_globals_buf,
-            wire_globals_bg,
-            texture_layout,
-            sampler,
+            pipelines,
             blank_bg,
             targets: None,
             instance_buf: None,
             scene: None,
             adapter: format!("{} ({:?})", info.name, info.backend),
-            scratch_buckets: Vec::new(),
-            scratch_raw: Vec::new(),
-            clip_below: -NO_CLIP,
-            clip_above: NO_CLIP,
+            visible: Visible::default(),
+            clip: (-NO_CLIP, NO_CLIP),
         })
     }
 
     /// Hide all map geometry above this world height (a Blender-style section
     /// cut for looking into interiors from above); `None` shows everything.
     pub fn set_clip_above(&mut self, y: Option<f32>) {
-        self.clip_above = y.filter(|y| y.is_finite()).unwrap_or(NO_CLIP);
+        self.clip.1 = y.filter(|y| y.is_finite()).unwrap_or(NO_CLIP);
     }
 
     /// Hide geometry below `below` and/or above `above` (`None` disables either side).
     pub fn set_clip_range(&mut self, below: Option<f32>, above: Option<f32>) {
-        self.clip_below = below.filter(|y| y.is_finite()).unwrap_or(-NO_CLIP);
-        self.clip_above = above.filter(|y| y.is_finite()).unwrap_or(NO_CLIP);
+        let below = below.filter(|y| y.is_finite()).unwrap_or(-NO_CLIP);
+        let above = above.filter(|y| y.is_finite()).unwrap_or(NO_CLIP);
+        self.clip = (below, above);
     }
 
     pub fn adapter(&self) -> &str {
@@ -643,7 +231,7 @@ impl MapGpu {
     }
 
     pub fn supports_wireframe(&self) -> bool {
-        self.wire_pipeline.is_some()
+        self.pipelines.wire.is_some()
     }
 
     fn ensure_targets(&mut self, width: u32, height: u32) {
@@ -679,11 +267,9 @@ impl MapGpu {
             usage: wgpu::TextureUsages::RENDER_ATTACHMENT,
             view_formats: &[],
         });
-        let row = (width * 4).div_ceil(wgpu::COPY_BYTES_PER_ROW_ALIGNMENT)
-            * wgpu::COPY_BYTES_PER_ROW_ALIGNMENT;
         let color_read = self.device.create_buffer(&wgpu::BufferDescriptor {
             label: Some("map_color_read"),
-            size: u64::from(row) * u64::from(height),
+            size: u64::from(padded_row(width)) * u64::from(height),
             usage: wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ,
             mapped_at_creation: false,
         });
@@ -693,294 +279,143 @@ impl MapGpu {
             color,
             depth,
             color_read,
-            row,
         });
     }
 
     /// Render the currently uploaded map scene into a tightly packed BGRA8 buffer.
-    #[allow(clippy::too_many_arguments)]
-    pub fn render(
-        &mut self,
-        camera: &Camera,
-        width: u32,
-        height: u32,
-        visible_layers: u32,
-        shading: MapShading,
-        show_grid: bool,
-        show_regions: bool,
-    ) -> Result<(Vec<u8>, MapRenderStats)> {
+    pub fn render(&mut self, view: &MapView) -> Result<(Vec<u8>, MapRenderStats)> {
         let t0 = std::time::Instant::now();
-        let width = width.max(1);
-        let height = height.max(1);
-        self.ensure_targets(width, height);
-
-        let vp = camera.view_proj(width as f32 / height as f32);
-        let planes = frustum_planes(vp);
-
-        // Camera position and view basis for MatCap and depth fog. The camera
-        // works in a Z-mirrored space; instances and shading use game space.
-        let mirror = Vec3::new(1.0, 1.0, -1.0);
-        let view_eye = camera.eye();
-        let forward = (camera.target - view_eye).normalize_or_zero();
-        let right = forward.cross(Vec3::Y).normalize_or_zero();
-        let up = right.cross(forward).normalize_or_zero();
-        let (eye, right, up) = (view_eye * mirror, right * mirror, up * mirror);
-        let fog_scale = 1.0 / (camera.distance * 2.4).max(40.0);
-        // Instances smaller than about a pixel on screen are skipped: far out,
-        // that is most of a legacy dungeon's clutter.
-        let half_height = if camera.ortho {
-            camera.distance * (camera.fov * 0.5).tan()
-        } else {
-            (camera.fov * 0.5).tan()
+        let view = MapView {
+            width: view.width.max(1),
+            height: view.height.max(1),
+            ..*view
         };
-        let pixels_per_unit = height as f32 * 0.5 / half_height.max(1e-4);
+        self.ensure_targets(view.width, view.height);
 
-        let wire_hidden_line = shading == MapShading::Wireframe && self.wire_pipeline.is_some();
-        let mode_id = match shading {
-            MapShading::MatCap => 0.0,
-            MapShading::Textured => 1.0,
-            MapShading::Depth => 2.0,
-            MapShading::Wireframe => {
-                if wire_hidden_line {
-                    3.0
-                } else {
-                    0.0
-                }
-            }
-        };
-
-        let globals = MapGlobals {
-            vp: vp.to_cols_array_2d(),
-            eye: [eye.x, eye.y, eye.z, fog_scale],
-            sun: [0.45, 0.82, 0.36, mode_id],
-            right: [right.x, right.y, right.z, camera.distance.max(12.0)],
-            up: [up.x, up.y, up.z, 0.0],
-            clip: [self.clip_below, self.clip_above, 0.0, 0.0],
-        };
-        self.queue
-            .write_buffer(&self.globals_buf, 0, bytemuck::bytes_of(&globals));
-
-        if wire_hidden_line {
-            let wire_globals = MapGlobals {
-                sun: [0.45, 0.82, 0.36, 4.0],
-                ..globals
-            };
-            self.queue
-                .write_buffer(&self.wire_globals_buf, 0, bytemuck::bytes_of(&wire_globals));
+        let vp = view
+            .camera
+            .view_proj(view.width as f32 / view.height as f32);
+        let basis = ViewBasis::of(view.camera);
+        let mode = Mode::of(view.shading, self.supports_wireframe());
+        let globals = MapGlobals::new(&view, vp, &basis, self.clip, mode);
+        self.pipelines.globals.write(&self.queue, &globals);
+        if mode == Mode::WireSolid {
+            self.pipelines
+                .wire_globals
+                .write(&self.queue, &globals.with_mode(Mode::WireEdge));
         }
 
-        let mut stats = MapRenderStats {
-            gpu: true,
-            ..Default::default()
+        let mut stats = match &self.scene {
+            Some(scene) => {
+                let culler = Culler::new(&view, vp, &basis, self.clip);
+                self.visible
+                    .gather(&culler, &scene.meshes, &scene.instances)
+            }
+            None => MapRenderStats::default(),
         };
-
-        // Cull instances against layer bitmask + camera frustum and bucket by unique mesh.
-        let mut draw_ranges: Vec<(usize, u32, u32)> = Vec::new();
-        if let Some(scene) = &self.scene {
-            stats.total_instances = scene.instances.len();
-            for b in &mut self.scratch_buckets {
-                b.clear();
-            }
-            if self.scratch_buckets.len() < scene.slots.len() {
-                self.scratch_buckets
-                    .resize_with(scene.slots.len(), Vec::new);
-            }
-            for (idx, inst) in scene.instances.iter().enumerate() {
-                if (inst.layer & visible_layers) == 0 {
-                    continue;
-                }
-                if !aabb_in_frustum(inst.world_aabb, &planes) {
-                    continue;
-                }
-                let (lo, hi) = inst.world_aabb;
-                if lo.y > self.clip_above || hi.y < self.clip_below {
-                    continue;
-                }
-                let radius = (hi - lo).length() * 0.5;
-                let depth = if camera.ortho {
-                    1.0
-                } else {
-                    ((lo + hi) * 0.5).distance(eye).max(radius).max(1e-3)
-                };
-                if radius * pixels_per_unit / depth < MIN_PIXEL_RADIUS {
-                    stats.culled_small += 1;
-                    continue;
-                }
-                if let Some(bucket) = self.scratch_buckets.get_mut(inst.mesh) {
-                    bucket.push(idx);
-                }
-            }
-            self.scratch_raw.clear();
-            for (mesh_idx, bucket) in self.scratch_buckets.iter().enumerate() {
-                if bucket.is_empty() {
-                    continue;
-                }
-                let slot = &scene.slots[mesh_idx];
-                if slot.index_count == 0 {
-                    continue;
-                }
-                let start = self.scratch_raw.len() as u32;
-                let has_tex = if slot.has_texture { 1.0 } else { 0.0 };
-                for &inst_idx in bucket {
-                    let inst = &scene.instances[inst_idx];
-                    let cols = inst.transform.to_cols_array_2d();
-                    self.scratch_raw.push(InstanceRaw {
-                        m0: cols[0],
-                        m1: cols[1],
-                        m2: cols[2],
-                        m3: cols[3],
-                        color: inst.color,
-                        flags: [has_tex, 0.0, 0.0, 0.0],
-                    });
-                }
-                let end = self.scratch_raw.len() as u32;
-                stats.visible_instances += (end - start) as usize;
-                stats.visible_triangles += (slot.index_count as usize / 3) * (end - start) as usize;
-                draw_ranges.push((mesh_idx, start, end));
-            }
-            stats.draw_calls = draw_ranges.len();
-        }
-
-        // Ensure instance buffer capacity.
-        let need_inst = self.scratch_raw.len().max(1);
-        let realloc = self
-            .instance_buf
-            .as_ref()
-            .is_none_or(|(_, cap)| *cap < need_inst);
-        if realloc {
-            let cap = need_inst.next_power_of_two().max(256);
-            let buf = self.device.create_buffer(&wgpu::BufferDescriptor {
-                label: Some("map_instances"),
-                size: (cap * std::mem::size_of::<InstanceRaw>()) as u64,
-                usage: wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST,
-                mapped_at_creation: false,
-            });
-            self.instance_buf = Some((buf, cap));
-        }
-        if !self.scratch_raw.is_empty()
-            && let Some((buf, _)) = &self.instance_buf
-        {
-            self.queue
-                .write_buffer(buf, 0, bytemuck::cast_slice(&self.scratch_raw));
-        }
+        self.upload_instances();
 
         let targets = self.targets.as_ref().expect("targets initialized");
-        let color_view = targets.color.create_view(&Default::default());
-        let depth_view = targets.depth.create_view(&Default::default());
-
         let mut encoder = self
             .device
             .create_command_encoder(&wgpu::CommandEncoderDescriptor {
                 label: Some("map3d_encoder"),
             });
-        {
-            let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
-                label: Some("map3d_pass"),
-                color_attachments: &[Some(wgpu::RenderPassColorAttachment {
-                    view: &color_view,
-                    depth_slice: None,
-                    resolve_target: None,
-                    ops: wgpu::Operations {
-                        load: wgpu::LoadOp::Clear(wgpu::Color {
-                            r: 0.075,
-                            g: 0.082,
-                            b: 0.098,
-                            a: 1.0,
-                        }),
-                        store: wgpu::StoreOp::Store,
-                    },
-                })],
-                depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment {
-                    view: &depth_view,
-                    depth_ops: Some(wgpu::Operations {
-                        load: wgpu::LoadOp::Clear(1.0),
-                        store: wgpu::StoreOp::Store,
-                    }),
-                    stencil_ops: None,
-                }),
-                timestamp_writes: None,
-                occlusion_query_set: None,
-                multiview_mask: None,
-            });
-
-            if let Some(scene) = &self.scene {
-                if !draw_ranges.is_empty()
-                    && let Some((inst_buf, _)) = &self.instance_buf
-                {
-                    let base_pipeline = if wire_hidden_line {
-                        &self.occlude_pipeline
-                    } else {
-                        &self.solid_pipeline
-                    };
-                    pass.set_pipeline(base_pipeline);
-                    pass.set_bind_group(0, &self.globals_bg, &[]);
-                    pass.set_vertex_buffer(0, scene.vbuf.slice(..));
-                    pass.set_vertex_buffer(1, inst_buf.slice(..));
-                    pass.set_index_buffer(scene.ibuf.slice(..), wgpu::IndexFormat::Uint32);
-                    for &(mesh_idx, start, end) in &draw_ranges {
-                        let slot = &scene.slots[mesh_idx];
-                        let bg = slot.bind_group.as_ref().unwrap_or(&self.blank_bg);
-                        pass.set_bind_group(1, bg, &[]);
-                        pass.draw_indexed(
-                            slot.first_index..slot.first_index + slot.index_count,
-                            slot.base_vertex,
-                            start..end,
-                        );
-                    }
-                    // Pass 2 of hidden-line wireframe: draw crisp edges ONLY on visible front faces!
-                    if wire_hidden_line && let Some(wire_pipe) = &self.wire_pipeline {
-                        pass.set_pipeline(wire_pipe);
-                        pass.set_bind_group(0, &self.wire_globals_bg, &[]);
-                        pass.set_bind_group(1, &self.blank_bg, &[]);
-                        for &(mesh_idx, start, end) in &draw_ranges {
-                            let slot = &scene.slots[mesh_idx];
-                            pass.draw_indexed(
-                                slot.first_index..slot.first_index + slot.index_count,
-                                slot.base_vertex,
-                                start..end,
-                            );
-                        }
-                    }
-                }
-
-                if show_grid || show_regions {
-                    pass.set_pipeline(&self.line_pipeline);
-                    pass.set_bind_group(0, &self.globals_bg, &[]);
-                    if show_grid && let Some((buf, count)) = &scene.grid_vbuf {
-                        pass.set_vertex_buffer(0, buf.slice(..));
-                        pass.draw(0..*count, 0..1);
-                    }
-                    if show_regions && let Some((buf, count)) = &scene.region_vbuf {
-                        pass.set_vertex_buffer(0, buf.slice(..));
-                        pass.draw(0..*count, 0..1);
-                    }
-                }
-            }
+        if let Some(scene) = &self.scene {
+            let mut pass = targets.clear_pass(&mut encoder);
+            self.draw_meshes(&mut pass, scene, mode);
+            self.draw_lines(&mut pass, scene, &view);
+        } else {
+            targets.clear_pass(&mut encoder);
         }
-
-        encoder.copy_texture_to_buffer(
-            wgpu::TexelCopyTextureInfo {
-                texture: &targets.color,
-                mip_level: 0,
-                origin: wgpu::Origin3d::ZERO,
-                aspect: wgpu::TextureAspect::All,
-            },
-            wgpu::TexelCopyBufferInfo {
-                buffer: &targets.color_read,
-                layout: wgpu::TexelCopyBufferLayout {
-                    offset: 0,
-                    bytes_per_row: Some(targets.row),
-                    rows_per_image: Some(height),
-                },
-            },
-            wgpu::Extent3d {
-                width,
-                height,
-                depth_or_array_layers: 1,
-            },
+        copy_out(
+            &mut encoder,
+            &targets.color,
+            wgpu::TextureAspect::All,
+            &targets.color_read,
         );
         self.queue.submit(Some(encoder.finish()));
+        let bgra = self.read_color(targets)?;
+        stats.gpu = true;
+        stats.frame_ms = t0.elapsed().as_secs_f64() * 1000.0;
+        Ok((bgra, stats))
+    }
 
+    /// Writes the visible instances, growing their buffer when needed.
+    fn upload_instances(&mut self) {
+        let raw = &self.visible.raw;
+        let need = raw.len().max(1);
+        if self
+            .instance_buf
+            .as_ref()
+            .is_none_or(|(_, capacity)| *capacity < need)
+        {
+            let capacity = need.next_power_of_two().max(256);
+            let buffer = self.device.create_buffer(&wgpu::BufferDescriptor {
+                label: Some("map_instances"),
+                size: (capacity * size_of::<InstanceRaw>()) as u64,
+                usage: wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST,
+                mapped_at_creation: false,
+            });
+            self.instance_buf = Some((buffer, capacity));
+        }
+        if !raw.is_empty()
+            && let Some((buffer, _)) = &self.instance_buf
+        {
+            self.queue
+                .write_buffer(buffer, 0, bytemuck::cast_slice(raw));
+        }
+    }
+
+    fn draw_meshes(&self, pass: &mut wgpu::RenderPass, scene: &UploadedScene, mode: Mode) {
+        let Some((instances, _)) = &self.instance_buf else {
+            return;
+        };
+        if self.visible.draws.is_empty() {
+            return;
+        }
+        let pipelines = &self.pipelines;
+        let wireframe = mode == Mode::WireSolid;
+        pass.set_pipeline(if wireframe {
+            &pipelines.occlude
+        } else {
+            &pipelines.solid
+        });
+        pass.set_bind_group(0, &pipelines.globals.group, &[]);
+        pass.set_vertex_buffer(0, scene.vbuf.slice(..));
+        pass.set_vertex_buffer(1, instances.slice(..));
+        pass.set_index_buffer(scene.ibuf.slice(..), wgpu::IndexFormat::Uint32);
+        for draw in &self.visible.draws {
+            let texture = scene.textures[draw.mesh].as_ref();
+            pass.set_bind_group(1, texture.unwrap_or(&self.blank_bg), &[]);
+            let mesh = &scene.meshes[draw.mesh];
+            pass.draw_indexed(mesh.indices(), mesh.base_vertex, draw.instances.clone());
+        }
+        // Pass 2 of hidden-line wireframe: draw crisp edges ONLY on visible front faces!
+        if wireframe && let Some(wire) = &pipelines.wire {
+            pass.set_pipeline(wire);
+            pass.set_bind_group(0, &pipelines.wire_globals.group, &[]);
+            pass.set_bind_group(1, &self.blank_bg, &[]);
+            for draw in &self.visible.draws {
+                let mesh = &scene.meshes[draw.mesh];
+                pass.draw_indexed(mesh.indices(), mesh.base_vertex, draw.instances.clone());
+            }
+        }
+    }
+
+    fn draw_lines(&self, pass: &mut wgpu::RenderPass, scene: &UploadedScene, view: &MapView) {
+        let grid = scene.grid.as_ref().filter(|_| view.show_grid);
+        let regions = scene.regions.as_ref().filter(|_| view.show_regions);
+        for (buffer, count) in [grid, regions].into_iter().flatten() {
+            pass.set_pipeline(&self.pipelines.line);
+            pass.set_bind_group(0, &self.pipelines.globals.group, &[]);
+            pass.set_vertex_buffer(0, buffer.slice(..));
+            pass.draw(0..*count, 0..1);
+        }
+    }
+
+    /// Waits for the submitted copy and unpacks it.
+    fn read_color(&self, targets: &Targets) -> Result<Vec<u8>> {
         let slice = targets.color_read.slice(..);
         let (tx, rx) = std::sync::mpsc::channel();
         slice.map_async(wgpu::MapMode::Read, move |res| {
@@ -993,22 +428,171 @@ impl MapGpu {
         let mapped = slice
             .get_mapped_range()
             .context("Read mapped GPU color buffer")?;
-        let stride = width as usize * 4;
-        let row = targets.row as usize;
-        let mut bgra = vec![0u8; stride * height as usize];
-        for y in 0..height as usize {
-            bgra[y * stride..(y + 1) * stride].copy_from_slice(&mapped[y * row..y * row + stride]);
-        }
+        let bgra = unpad(&mapped, targets.width, targets.height);
         drop(mapped);
         targets.color_read.unmap();
-
-        stats.frame_ms = t0.elapsed().as_secs_f64() * 1000.0;
-        Ok((bgra, stats))
+        Ok(bgra)
     }
 }
 
-mod upload;
-use upload::upload_texture;
+impl Targets {
+    fn clear_pass<'e>(&self, encoder: &'e mut wgpu::CommandEncoder) -> wgpu::RenderPass<'e> {
+        let color_view = self.color.create_view(&Default::default());
+        let depth_view = self.depth.create_view(&Default::default());
+        encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+            label: Some("map3d_pass"),
+            color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                view: &color_view,
+                depth_slice: None,
+                resolve_target: None,
+                ops: wgpu::Operations {
+                    load: wgpu::LoadOp::Clear(wgpu::Color {
+                        r: 0.075,
+                        g: 0.082,
+                        b: 0.098,
+                        a: 1.0,
+                    }),
+                    store: wgpu::StoreOp::Store,
+                },
+            })],
+            depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment {
+                view: &depth_view,
+                depth_ops: Some(wgpu::Operations {
+                    load: wgpu::LoadOp::Clear(1.0),
+                    store: wgpu::StoreOp::Store,
+                }),
+                stencil_ops: None,
+            }),
+            timestamp_writes: None,
+            occlusion_query_set: None,
+            multiview_mask: None,
+        })
+    }
+}
 
-mod lines;
-pub use lines::{build_grid_lines, push_wire_box, push_wire_sphere};
+#[cfg(test)]
+mod tests {
+    use super::{
+        MapGpu, MapInstanceInput, MapMeshInput, MapShading, MapView, ViewBasis, build_grid_lines,
+    };
+    use crate::testing::{or_skip, texture};
+    use std::sync::Arc;
+    use veyveytool_viewport::Camera;
+    use veyveytool_viewport::glam::{Mat4, Vec3};
+
+    /// Straight down on the origin, 20 m up, 45 px a side.
+    fn above(camera: &mut Camera) -> MapView<'_> {
+        camera.set_view(veyveytool_viewport::View::Top);
+        (camera.target, camera.distance) = (Vec3::ZERO, 20.0);
+        MapView {
+            camera,
+            width: 45,
+            height: 45,
+            layers: 1,
+            shading: MapShading::MatCap,
+            show_grid: false,
+            show_regions: false,
+        }
+    }
+
+    fn center(bgra: &[u8]) -> [u8; 3] {
+        let at = (22 * 45 + 22) * 4;
+        bgra[at..at + 3].try_into().unwrap()
+    }
+
+    /// A 2 m floor tile, once at the origin (layer 1) and once 5 m below it
+    /// (layer 2).
+    fn upload_floor(gpu: &mut MapGpu) {
+        let floor = [
+            [-1.0, 0.0, -1.0],
+            [1.0, 0.0, -1.0],
+            [1.0, 0.0, 1.0],
+            [-1.0, 0.0, 1.0],
+        ];
+        let texture = Arc::new(texture(1, 1));
+        let mesh = MapMeshInput {
+            positions: &floor,
+            uvs: &[[0.0; 2]; 4],
+            triangles: &[[0, 1, 2], [0, 2, 3]],
+            texture: Some(&texture),
+        };
+        let at = |y: f32, layer| MapInstanceInput {
+            mesh: 0,
+            layer,
+            transform: Mat4::from_translation(Vec3::Y * y),
+            world_aabb: (Vec3::new(-1.0, y, -1.0), Vec3::new(1.0, y, 1.0)),
+            color: [0.8, 0.2, 0.2, 1.0],
+        };
+        let grid = build_grid_lines((Vec3::splat(-1.0), Vec3::ONE));
+        gpu.upload_scene(&[mesh], vec![at(0.0, 1), at(-5.0, 2)], &grid, &[]);
+    }
+
+    #[test]
+    fn the_view_basis_is_right_handed_in_game_space() {
+        let mut camera = Camera::fit((Vec3::ZERO, Vec3::splat(3.0)));
+        (camera.yaw, camera.pitch) = (0.6, 0.4);
+        let basis = ViewBasis::of(&camera);
+        let vp = camera.view_proj(1.0);
+        let screen = |p: Vec3| vp.project_point3(p);
+        let ahead = camera.target * Vec3::new(1.0, 1.0, -1.0);
+        let middle = screen(ahead);
+        // A step along each axis moves the point that way on screen.
+        let right = screen(ahead + basis.right) - middle;
+        let up = screen(ahead + basis.up) - middle;
+        assert!(right.x > 0.01 && right.y.abs() < 1e-3, "{right}");
+        assert!(up.y > 0.01 && up.x.abs() < 1e-3, "{up}");
+        assert!((basis.eye.distance(ahead) - camera.distance).abs() < 1e-3);
+    }
+
+    #[test]
+    fn a_frame_before_any_scene_is_plain_background() {
+        let Some(mut gpu) = or_skip(MapGpu::new) else {
+            return;
+        };
+        let mut camera = Camera::fit((Vec3::ZERO, Vec3::ONE));
+        let mut view = above(&mut camera);
+        view.show_grid = true;
+        let (bgra, stats) = gpu.render(&view).unwrap();
+        assert_eq!(bgra.len(), 45 * 45 * 4);
+        assert_eq!(bgra, bgra[..4].repeat(45 * 45));
+        assert_eq!(
+            (stats.total_instances, stats.draw_calls, stats.gpu),
+            (0, 0, true)
+        );
+        // An unlaid-out pane asks for no pixels.
+        (view.width, view.height) = (0, 0);
+        assert_eq!(gpu.render(&view).unwrap().0.len(), 4);
+    }
+
+    #[test]
+    fn layers_clipping_and_shading_change_the_picture() {
+        let Some(mut gpu) = or_skip(MapGpu::new) else {
+            return;
+        };
+        let mut camera = Camera::fit((Vec3::ZERO, Vec3::ONE));
+        let mut view = above(&mut camera);
+        let background = center(&gpu.render(&view).unwrap().0);
+        upload_floor(&mut gpu);
+
+        let (bgra, stats) = gpu.render(&view).unwrap();
+        assert_ne!(center(&bgra), background);
+        assert_eq!((stats.total_instances, stats.visible_instances), (2, 1));
+        assert_eq!((stats.draw_calls, stats.visible_triangles), (1, 2));
+
+        view.shading = MapShading::Textured;
+        let [b, g, r] = center(&gpu.render(&view).unwrap().0);
+        assert!(g > r && g > b, "the texture is green: {b} {g} {r}");
+
+        view.layers = 0b11;
+        gpu.set_clip_range(None, Some(-1.0));
+        let (bgra, stats) = gpu.render(&view).unwrap();
+        assert_eq!(stats.visible_instances, 1);
+        assert_ne!(center(&bgra), background);
+        gpu.set_clip_range(Some(1.0), None);
+        let (bgra, stats) = gpu.render(&view).unwrap();
+        assert_eq!((stats.visible_instances, center(&bgra)), (0, background));
+        // Not a height: no clipping.
+        gpu.set_clip_range(Some(f32::NAN), None);
+        assert_eq!(gpu.render(&view).unwrap().1.visible_instances, 2);
+    }
+}

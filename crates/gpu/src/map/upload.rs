@@ -1,4 +1,13 @@
-use super::*;
+use super::pack::PackedMeshes;
+use super::pipelines::MapPipelines;
+use super::{LineBuffer, LineVertex, MapGpu, MapInstanceInput, MapMeshInput, UploadedScene};
+use std::borrow::Cow;
+use std::collections::HashMap;
+use std::sync::Arc;
+use veyveytool_viewport::Texture;
+
+/// A mip level: width, height, RGBA.
+type Level<'a> = (u32, u32, Cow<'a, [u8]>);
 
 impl MapGpu {
     /// Pack all unique map meshes into a single static vertex + index buffer and
@@ -10,107 +19,46 @@ impl MapGpu {
         grid_lines: &[LineVertex],
         region_lines: &[LineVertex],
     ) {
-        let total_verts: usize = meshes.iter().map(|m| m.positions.len()).sum();
-        let total_indices: usize = meshes.iter().map(|m| m.triangles.len() * 3).sum();
-        let mut vertices = Vec::with_capacity(total_verts.max(1));
-        let mut indices = Vec::with_capacity(total_indices.max(3));
-        let mut slots = Vec::with_capacity(meshes.len());
-
-        let mut tex_cache: std::collections::HashMap<usize, wgpu::BindGroup> =
-            std::collections::HashMap::new();
-
-        for mesh in meshes {
-            let base_vertex = vertices.len() as i32;
-            let first_index = indices.len() as u32;
-            for (i, &pos) in mesh.positions.iter().enumerate() {
-                let uv = mesh.uvs.get(i).copied().unwrap_or([0.0, 0.0]);
-                vertices.push(MapVertex { pos, uv });
-            }
-            for &[a, b, c] in mesh.triangles {
-                indices.push(a);
-                indices.push(b);
-                indices.push(c);
-            }
-            let index_count = indices.len() as u32 - first_index;
-            let (has_texture, bind_group) = match mesh.texture {
-                Some(tex) => {
-                    let ptr = Arc::as_ptr(tex) as usize;
-                    let bg = tex_cache
-                        .entry(ptr)
-                        .or_insert_with(|| {
-                            upload_texture(
-                                &self.device,
-                                &self.queue,
-                                &self.texture_layout,
-                                &self.sampler,
-                                tex,
-                            )
-                        })
-                        .clone();
-                    (true, Some(bg))
-                }
-                None => (false, None),
-            };
-            slots.push(MeshSlot {
-                first_index,
-                index_count,
-                base_vertex,
-                has_texture,
-                bind_group,
-            });
-        }
-
-        if vertices.is_empty() {
-            vertices.push(MapVertex {
-                pos: [0.0; 3],
-                uv: [0.0; 2],
-            });
-        }
-        if indices.is_empty() {
-            indices.extend_from_slice(&[0, 0, 0]);
-        }
-
-        let vbuf = self.create_buffer_init(
-            "map_vbuf",
-            bytemuck::cast_slice(&vertices),
-            wgpu::BufferUsages::VERTEX,
-        );
-        let ibuf = self.create_buffer_init(
-            "map_ibuf",
-            bytemuck::cast_slice(&indices),
-            wgpu::BufferUsages::INDEX,
-        );
-
-        let grid_vbuf = (!grid_lines.is_empty()).then(|| {
-            (
-                self.create_buffer_init(
-                    "map_grid",
-                    bytemuck::cast_slice(grid_lines),
-                    wgpu::BufferUsages::VERTEX,
-                ),
-                grid_lines.len() as u32,
-            )
-        });
-        let region_vbuf = (!region_lines.is_empty()).then(|| {
-            (
-                self.create_buffer_init(
-                    "map_regions",
-                    bytemuck::cast_slice(region_lines),
-                    wgpu::BufferUsages::VERTEX,
-                ),
-                region_lines.len() as u32,
-            )
-        });
-
-        self.scratch_buckets.resize_with(slots.len(), Vec::new);
+        let packed = PackedMeshes::new(meshes);
+        let mut uploaded: HashMap<*const Texture, wgpu::BindGroup> = HashMap::new();
+        let textures = meshes
+            .iter()
+            .map(|mesh| {
+                let texture = mesh.texture?;
+                let group = uploaded.entry(Arc::as_ptr(texture)).or_insert_with(|| {
+                    upload_texture(&self.device, &self.queue, &self.pipelines, texture)
+                });
+                Some(group.clone())
+            })
+            .collect();
+        let vertex = wgpu::BufferUsages::VERTEX;
         self.scene = Some(UploadedScene {
-            vbuf,
-            ibuf,
-            slots,
+            vbuf: self.create_buffer_init(
+                "map_vbuf",
+                bytemuck::cast_slice(&packed.vertices),
+                vertex,
+            ),
+            ibuf: self.create_buffer_init(
+                "map_ibuf",
+                bytemuck::cast_slice(&packed.indices),
+                wgpu::BufferUsages::INDEX,
+            ),
+            meshes: packed.ranges,
+            textures,
             instances,
-            grid_vbuf,
-            region_vbuf,
+            grid: self.line_buffer("map_grid", grid_lines),
+            regions: self.line_buffer("map_regions", region_lines),
         });
+    }
+
+    fn line_buffer(&self, label: &str, lines: &[LineVertex]) -> Option<LineBuffer> {
+        (!lines.is_empty()).then(|| {
+            let bytes = bytemuck::cast_slice(lines);
+            (
+                self.create_buffer_init(label, bytes, wgpu::BufferUsages::VERTEX),
+                lines.len() as u32,
+            )
+        })
     }
 
     fn create_buffer_init(
@@ -142,8 +90,7 @@ impl MapGpu {
 pub(super) fn upload_texture(
     device: &wgpu::Device,
     queue: &wgpu::Queue,
-    layout: &wgpu::BindGroupLayout,
-    sampler: &wgpu::Sampler,
+    pipelines: &MapPipelines,
     tex: &Texture,
 ) -> wgpu::BindGroup {
     let levels = mip_chain(tex);
@@ -186,7 +133,7 @@ pub(super) fn upload_texture(
     let view = handle.create_view(&Default::default());
     device.create_bind_group(&wgpu::BindGroupDescriptor {
         label: Some(&tex.name),
-        layout,
+        layout: &pipelines.texture_layout,
         entries: &[
             wgpu::BindGroupEntry {
                 binding: 0,
@@ -194,7 +141,7 @@ pub(super) fn upload_texture(
             },
             wgpu::BindGroupEntry {
                 binding: 1,
-                resource: wgpu::BindingResource::Sampler(sampler),
+                resource: wgpu::BindingResource::Sampler(&pipelines.sampler),
             },
         ],
     })
@@ -203,9 +150,9 @@ pub(super) fn upload_texture(
 /// The texture and its alpha-weighted box-filtered mip levels down to 1x1, so
 /// distant surfaces sample smoothly without transparent black pixels bleeding
 /// dark halos into cutout foliage/vines.
-fn mip_chain(tex: &Texture) -> Vec<(u32, u32, std::borrow::Cow<'_, [u8]>)> {
+fn mip_chain(tex: &Texture) -> Vec<Level<'_>> {
     let (mut w, mut h) = (tex.width.max(1), tex.height.max(1));
-    let mut levels = vec![(w, h, std::borrow::Cow::Borrowed(&tex.rgba[..]))];
+    let mut levels = vec![(w, h, Cow::Borrowed(&tex.rgba[..]))];
     if tex.rgba.len() < (w * h * 4) as usize {
         return levels;
     }
@@ -249,8 +196,53 @@ fn mip_chain(tex: &Texture) -> Vec<(u32, u32, std::borrow::Cow<'_, [u8]>)> {
                 }
             }
         }
-        levels.push((nw, nh, std::borrow::Cow::Owned(out)));
+        levels.push((nw, nh, Cow::Owned(out)));
         (w, h) = (nw, nh);
     }
     levels
+}
+
+#[cfg(test)]
+mod tests {
+    use super::mip_chain;
+    use std::borrow::Cow;
+    use veyveytool_viewport::Texture;
+
+    fn texture(width: u32, height: u32, rgba: Vec<u8>) -> Texture {
+        Texture {
+            name: "t".into(),
+            width,
+            height,
+            rgba,
+        }
+    }
+
+    #[test]
+    fn levels_halve_down_to_one_pixel() {
+        let t = texture(5, 2, vec![255; 5 * 2 * 4]);
+        let levels = mip_chain(&t);
+        let sizes: Vec<_> = levels.iter().map(|(w, h, _)| (*w, *h)).collect();
+        assert_eq!(sizes, [(5, 2), (2, 1), (1, 1)]);
+        for (w, h, rgba) in &levels {
+            assert_eq!(**rgba, vec![255; (w * h * 4) as usize]);
+        }
+        assert!(matches!(levels[0].2, Cow::Borrowed(_)));
+    }
+
+    #[test]
+    fn transparent_texels_dont_darken_the_average() {
+        let clear = [0, 0, 0, 0];
+        let green = [0, 200, 0, 255];
+        let t = texture(2, 2, [clear, green, clear, clear].concat());
+        assert_eq!(*mip_chain(&t)[1].2, [0, 200, 0, 64]);
+        // All transparent: the plain average, still transparent.
+        let t = texture(2, 1, [[10, 20, 30, 0], [20, 20, 31, 0]].concat());
+        assert_eq!(*mip_chain(&t)[1].2, [15, 20, 31, 0]);
+    }
+
+    #[test]
+    fn cut_short_pixels_keep_only_the_base_level() {
+        let t = texture(4, 4, vec![0; 63]);
+        assert_eq!(mip_chain(&t).len(), 1);
+    }
 }

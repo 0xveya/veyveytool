@@ -2,7 +2,9 @@
 use super::*;
 use std::cell::Cell;
 use std::sync::{Condvar, Mutex, MutexGuard, PoisonError};
-use veyveytool_gpu::map::{LineVertex, MapGpu, MapInstanceInput, MapMeshInput, build_grid_lines};
+use veyveytool_gpu::map::{
+    LineVertex, MapGpu, MapInstanceInput, MapMeshInput, MapView, build_grid_lines,
+};
 
 const MAX_MAP_FRAME: [f32; 2] = [2560.0, 1600.0];
 /// Render at reduced resolution until the camera has been still this long.
@@ -86,15 +88,15 @@ impl SceneGpu {
             self.uploaded = Some(key.scene_id);
         }
         device.set_clip_range(key.cuts.bottom, key.cuts.top);
-        device.render(
-            &key.camera,
-            key.size[0],
-            key.size[1],
-            key.layers,
-            key.shading,
-            key.show_grid,
-            key.show_regions,
-        )
+        device.render(&MapView {
+            camera: &key.camera,
+            width: key.size[0],
+            height: key.size[1],
+            layers: key.layers,
+            shading: key.shading,
+            show_grid: key.show_grid,
+            show_regions: key.show_regions,
+        })
     }
 }
 
