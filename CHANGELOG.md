@@ -105,8 +105,9 @@ since your build.
 
 ### Added
 - Camera: **Player to camera** moves your character to where the camera is,
-  and **Player back** returns it to where it stood (Dark Souls Remastered,
-  Dark Souls III and Elden Ring).
+  and **Player back** returns it to where it stood (live-tested on Dark Souls
+  Remastered; Dark Souls III and Elden Ring support was added without live
+  testing).
 
 ## 0.4.8 — 2026-12-17
 

@@ -3,6 +3,11 @@ use anyhow::{Context, Result, ensure};
 use roxmltree::{Document, Node, ParsingOptions};
 use std::path::Path;
 
+// Planned once hit counting exists: extend setup/import to bring in full run
+// and hit-counter state from AutoHitCounter (borgCode/AutoHitCounter),
+// HitCounterManager (topeterk/HitCounterManager), and peeporun
+// (cometpuppy/peeporun).
+
 /// The runs in a file of splits; see the crate's description for the formats.
 pub fn import(path: &Path) -> Result<Vec<Run>> {
     let bytes = std::fs::read(path).with_context(|| format!("couldn't read {}", path.display()))?;

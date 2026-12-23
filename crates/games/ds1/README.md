@@ -22,6 +22,13 @@ Offsets per version live in `src/offsets/versions.tsv`; assembled hooks are in
 `src/resources`. [FEATURE_PARITY.md](FEATURE_PARITY.md) tracks coverage against
 SilkySouls.
 
+Runtime verification was done on Steam DSR 1.03.1 under Proton (older layouts
+are not live-tested; Disable Events is restricted to 1.03.1, and Prepare to Die
+Edition is not supported). Heal over time restores 3.3% of max HP every 64 ms.
+Skin colors take effect on the next loading screen (or via **Reload area**),
+and each character's original coefficients are backed up in
+`darksouls1-skin-originals.toml` before the first change.
+
 ## Credits
 
 Written with AI as part of [veyveytool](../../../README.md#credits). Practice
