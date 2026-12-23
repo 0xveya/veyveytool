@@ -23,10 +23,12 @@ pub enum Collection {
     /// The map instances' own fields (active instances, id counter) under the
     /// key `state`.
     MapState,
+    /// One run with its splits per item, keyed by its `key`.
+    Run,
 }
 
 impl Collection {
-    pub const ALL: [Self; 7] = [
+    pub const ALL: [Self; 8] = [
         Self::Workspace,
         Self::WorkspaceState,
         Self::LayoutPreset,
@@ -34,6 +36,7 @@ impl Collection {
         Self::PaneLayout,
         Self::MapInstance,
         Self::MapState,
+        Self::Run,
     ];
 
     pub fn name(self) -> &'static str {
@@ -45,6 +48,7 @@ impl Collection {
             Self::PaneLayout => "pane-layout",
             Self::MapInstance => "map-instance",
             Self::MapState => "map-state",
+            Self::Run => "run",
         }
     }
 }
@@ -323,6 +327,11 @@ pub const BROWSER_LAYOUTS: List = List {
 };
 pub const PANE_LAYOUTS: List = List {
     entries: Collection::PaneLayout,
+    state: None,
+    key: ListKey::Key,
+};
+pub const RUNS: List = List {
+    entries: Collection::Run,
     state: None,
     key: ListKey::Key,
 };

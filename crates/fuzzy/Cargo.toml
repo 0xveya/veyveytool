@@ -1,0 +1,10 @@
+[package]
+name = "veyveytool-fuzzy"
+version = "0.1.0"
+edition = "2024"
+publish = false
+license = "GPL-3.0-or-later"
+description = "Fuzzy picker matching, ranking and highlights on the matcher bawa and Helix use"
+
+[dependencies]
+nucleo-matcher = "0.3.1"

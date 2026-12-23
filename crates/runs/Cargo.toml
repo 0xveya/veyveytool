@@ -1,0 +1,16 @@
+[package]
+name = "veyveytool-runs"
+version = "0.1.0"
+edition = "2024"
+publish = false
+license = "GPL-3.0-or-later"
+description = "Runs and their splits, with imports from LiveSplit and HitCounterManager"
+
+[dependencies]
+anyhow = "1"
+fastrand = "2"
+roxmltree = "0.21.2"
+serde = { version = "1", features = ["derive"] }
+
+[dev-dependencies]
+serde_json = "1"

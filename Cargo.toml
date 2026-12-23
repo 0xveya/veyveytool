@@ -38,10 +38,13 @@ bundled-keys = ["veyveytool-unpacker?/bundled-keys", "veyveytool-inspector?/bund
 [dependencies]
 anyhow = "1"
 clap = { version = "4.6", features = ["derive"] }
-tokio = { version = "1", features = ["rt-multi-thread", "time", "net"] }
+tokio = { version = "1", features = ["rt-multi-thread", "sync", "time", "net"] }
 veyveytool-camera = { path = "crates/camera" }
 veyveytool-core = { path = "crates/core", default-features = false }
 veyveytool-update = { path = "crates/update" }
+veyveytool-fuzzy = { path = "crates/fuzzy" }
+veyveytool-runs = { path = "crates/runs" }
+veyveytool-saves = { path = "crates/saves" }
 veyveytool-storage = { path = "crates/storage" }
 veyveytool-controller = { path = "crates/controller", features = ["listen"] }
 veyveytool-gpu = { path = "crates/gpu", optional = true }
@@ -101,6 +104,9 @@ members = [
     "crates/update",
     "crates/gpu",
     "crates/storage",
+    "crates/fuzzy",
+    "crates/runs",
+    "crates/saves",
     "crates/fxr",
     "crates/sfx",
     "crates/overlay",

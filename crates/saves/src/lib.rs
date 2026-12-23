@@ -1,0 +1,30 @@
+//! Save organizer on top of [`bawa_core`], the library bawa runs on.
+//!
+//! Both apps work on one state directory with one on-disk format, so saves,
+//! folders, their order and the active save are the same in either. What only
+//! veyveytool knows about a save lives in bawa's per-entry metadata, under
+//! `veyveytool.` keys (see [`meta`]).
+//!
+//! [`Organizer`] does the work and blocks; [`Worker`] runs it on a thread and
+//! publishes immutable [`View`]s a UI can draw from without waiting for a disk.
+pub mod filter;
+pub mod games;
+pub mod import;
+pub mod keys;
+pub mod meta;
+mod organizer;
+pub mod paths;
+mod prefix;
+mod prefs;
+pub mod quick;
+pub mod settings;
+pub mod tree;
+mod view;
+mod worker;
+
+pub use bawa_core::{
+    EntryId, GameId, Parent, Position, ProfileId, StoredEntryId, default_state_dir, validate_name,
+};
+pub use organizer::{Imported, Organizer, RunOrder, is_v0};
+pub use view::{GameRow, Linked, Node, Paired, ProfileRow, View};
+pub use worker::{Answer, Describe, Event, Request, Worker};
