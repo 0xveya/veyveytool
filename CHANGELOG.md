@@ -16,6 +16,8 @@ since your build.
 - Dark Souls II: the AI of the Guardian Dragon loads in development builds too.
 - Setting the app icon to the image that's already used no longer deletes it.
 - Bosses & AI: decompiled scripts no longer show statements after a `return`.
+- Bosses & AI: the fight tree covers every direction around a boss. It could
+  leave out the last one when the odds change little by little.
 
 ## 0.5.2 — 2026-12-23
 

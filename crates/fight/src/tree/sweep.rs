@@ -124,17 +124,19 @@ pub(super) fn arcs<S>(samples: &[S], same: impl Fn(&S, &S) -> bool) -> Vec<Arc> 
         }];
     };
     let mut out = Vec::new();
-    let mut from = start;
+    let mut first = 0;
     for step in 1..=n {
-        let next = (start + step) % n;
-        if !same(&samples[next], &samples[from]) {
+        let from = (start + first) % n;
+        // `same` may hold for the last and the first direction even though the
+        // arc between them changed bit by bit: the circle still ends here.
+        if step == n || !same(&samples[(start + step) % n], &samples[from]) {
             let edge = from as f32 * ARC_STEP - ARC_STEP / 2.0;
             out.push(Arc {
                 from: edge,
-                to: edge + ((next + n - from) % n) as f32 * ARC_STEP,
+                to: edge + (step - first) as f32 * ARC_STEP,
                 probe: from as f32 * ARC_STEP,
             });
-            from = next;
+            first = step;
         }
     }
     out.sort_by_key(|arc| {

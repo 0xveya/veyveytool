@@ -95,6 +95,19 @@ fn every_direction_can_be_its_own_arc() {
 }
 
 #[test]
+fn answers_that_drift_around_the_circle_still_cover_it() {
+    // The last arc starts close to the first direction and drifts away.
+    let samples = [0, 0, 0, 5, 5, 5, 9, 9, 9, 2, 3, 4];
+    let mut found: Vec<_> = arcs(&samples, |a: &i32, b| a.abs_diff(*b) <= 2)
+        .iter()
+        .map(|arc| (arc.from, arc.to))
+        .collect();
+    found.sort_by(|a, b| a.0.total_cmp(&b.0));
+    let covered: f32 = found.iter().map(|(from, to)| to - from).sum();
+    assert_eq!(covered, 360.0, "{found:?}");
+}
+
+#[test]
 fn ranges_read_the_same_when_only_the_odds_wiggle() {
     let range = |to, chance| Range {
         from: 0.0,
