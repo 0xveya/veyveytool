@@ -1,4 +1,251 @@
+//! The 3D map's toolbars: the map selector above the viewport, and the view
+//! menu, shading and help buttons floating in it.
 use super::*;
+use gpui::component::menu::PopupMenu;
+
+/// Shadings offered in the viewport, Blender style.
+const SHADINGS: [(MapShading, &str); 4] = [
+    (MapShading::Wireframe, "Wireframe · hidden-line edges"),
+    (MapShading::MatCap, "MatCap · Blender studio clay"),
+    (
+        MapShading::Depth,
+        "Depth · foreground / background separation",
+    ),
+    (MapShading::Textured, "Textured · full-res map textures"),
+];
+
+/// A checkable entry of the view menu: name, whether it is on, what it does.
+type ViewToggle = (&'static str, bool, Map3dAction);
+
+/// What the view menu shows, taken when it is drawn.
+struct ViewMenu {
+    game: Game,
+    toggles: [ViewToggle; 11],
+    has_cuts: bool,
+    full_res: bool,
+    nav: MapNavigation,
+}
+
+impl ViewMenu {
+    fn new(m: &Map3dState, game: Game) -> Self {
+        Self {
+            game,
+            toggles: [
+                (
+                    "Map pieces",
+                    m.display.layers.has(MapLayers::MAP_PIECES),
+                    Map3dAction::ToggleLayer(MapLayers::MAP_PIECES),
+                ),
+                (
+                    "Objects",
+                    m.display.layers.has(MapLayers::OBJECTS),
+                    Map3dAction::ToggleLayer(MapLayers::OBJECTS),
+                ),
+                (
+                    "Enemies",
+                    m.display.layers.has(MapLayers::ENEMIES),
+                    Map3dAction::ToggleLayer(MapLayers::ENEMIES),
+                ),
+                (
+                    "Triggers (T)",
+                    m.display.layers.has(MapLayers::REGIONS),
+                    Map3dAction::ToggleLayer(MapLayers::REGIONS),
+                ),
+                (
+                    "Grid",
+                    m.display.layers.has(MapLayers::GRID),
+                    Map3dAction::ToggleLayer(MapLayers::GRID),
+                ),
+                ("Markers", m.display.markers, Map3dAction::ToggleMarkers),
+                ("Labels", m.display.labels, Map3dAction::ToggleLabels),
+                ("Gizmo", m.display.gizmo, Map3dAction::ToggleGizmo),
+                (
+                    "Cut ceilings (C)",
+                    m.cuts.top.is_some(),
+                    Map3dAction::ToggleCutTop(game),
+                ),
+                (
+                    "Cut floors (B)",
+                    m.cuts.bottom.is_some(),
+                    Map3dAction::ToggleCutBottom(game),
+                ),
+                ("Orthographic", m.camera.ortho, Map3dAction::ToggleOrtho),
+            ],
+            has_cuts: m.cuts.any(),
+            full_res: m.display.full_res(),
+            nav: m.nav,
+        }
+    }
+
+    fn fill(&self, mut menu: PopupMenu, desktop: &Entity<Desktop>) -> PopupMenu {
+        for (name, checked, action) in &self.toggles {
+            menu = menu.item(
+                Desktop::menu_action(desktop, (*name).to_owned(), Action::Map3d(action.clone()))
+                    .checked(*checked),
+            );
+        }
+        if self.has_cuts {
+            menu = menu.item(Desktop::menu_action(
+                desktop,
+                "Reset height cuts (\\)",
+                Action::Map3d(Map3dAction::ResetCuts),
+            ));
+        }
+        menu = menu
+            .separator()
+            .item(
+                Desktop::menu_action(
+                    desktop,
+                    "Simplified (instant)",
+                    Action::Map3d(Map3dAction::SetDetail(MapDetail::Simplified)),
+                )
+                .checked(!self.full_res),
+            )
+            .item(
+                Desktop::menu_action(
+                    desktop,
+                    "Full res (textured)",
+                    Action::Map3d(Map3dAction::SetDetail(MapDetail::FullRes {
+                        max_texture: 512,
+                    })),
+                )
+                .checked(self.full_res),
+            )
+            .separator();
+        for (name, speed) in ZOOM_SPEEDS {
+            menu = menu.item(
+                Desktop::menu_action(
+                    desktop,
+                    format!("Zoom speed: {name}"),
+                    Action::Map3d(Map3dAction::SetZoomSpeed(speed)),
+                )
+                .checked((self.nav.zoom_speed - speed).abs() < 0.01),
+            );
+        }
+        menu = menu
+            .item(
+                Desktop::menu_action(
+                    desktop,
+                    "Zoom to mouse position",
+                    Action::Map3d(Map3dAction::ToggleZoomToMouse),
+                )
+                .checked(self.nav.zoom_to_mouse),
+            )
+            .item(
+                Desktop::menu_action(
+                    desktop,
+                    "Invert zoom direction",
+                    Action::Map3d(Map3dAction::ToggleInvertZoom),
+                )
+                .checked(self.nav.invert_zoom),
+            )
+            .separator()
+            .item(Desktop::menu_action(
+                desktop,
+                "Frame all (Home)",
+                Action::Map3d(Map3dAction::FitCamera),
+            ))
+            .item(Desktop::menu_action(
+                desktop,
+                "Frame selected (F)",
+                Action::Map3d(Map3dAction::FrameSelected(self.game)),
+            ));
+        menu.min_w(px(190.))
+    }
+}
+
+/// A little ball shaded the way the mode shades the map.
+fn shading_sphere(mode: MapShading, active: bool) -> AnyElement {
+    match mode {
+        MapShading::Wireframe => div()
+            .relative()
+            .size(px(14.))
+            .rounded_full()
+            .border_1()
+            .border_color(rgb(if active { 0xffffff } else { 0xa8a4b2 }))
+            .child(
+                div()
+                    .absolute()
+                    .left(px(5.5))
+                    .top(px(0.))
+                    .w(px(1.))
+                    .h(px(12.))
+                    .bg(rgb(if active { 0xffffff } else { 0x8e8a98 })),
+            )
+            .child(
+                div()
+                    .absolute()
+                    .left(px(0.))
+                    .top(px(5.5))
+                    .w(px(12.))
+                    .h(px(1.))
+                    .bg(rgb(if active { 0xffffff } else { 0x8e8a98 })),
+            )
+            .into_any_element(),
+        MapShading::MatCap => div()
+            .relative()
+            .size(px(14.))
+            .rounded_full()
+            .bg(rgb(0xa39c96))
+            .border_1()
+            .border_color(rgb(if active { 0xffffff } else { 0x5c5856 }))
+            .child(
+                div()
+                    .absolute()
+                    .left(px(2.5))
+                    .top(px(2.))
+                    .size(px(5.))
+                    .rounded_full()
+                    .bg(rgb(0xe8e2db)),
+            )
+            .into_any_element(),
+        MapShading::Depth => div()
+            .relative()
+            .size(px(14.))
+            .rounded_full()
+            .overflow_hidden()
+            .bg(rgb(0x2d6878))
+            .border_1()
+            .border_color(rgb(if active { 0xffffff } else { 0x457d8c }))
+            .child(
+                div()
+                    .absolute()
+                    .left(px(0.))
+                    .top(px(0.))
+                    .w(px(7.))
+                    .h(px(14.))
+                    .bg(rgb(0xe8c48e)),
+            )
+            .into_any_element(),
+        MapShading::Textured => div()
+            .relative()
+            .size(px(14.))
+            .rounded_full()
+            .overflow_hidden()
+            .bg(rgb(0x4f6853))
+            .border_1()
+            .border_color(rgb(if active { 0xffffff } else { 0x6f8772 }))
+            .child(
+                div()
+                    .absolute()
+                    .left(px(0.))
+                    .top(px(0.))
+                    .w(px(7.))
+                    .h(px(7.))
+                    .bg(rgb(0x8fa876)),
+            )
+            .child(
+                div()
+                    .absolute()
+                    .left(px(7.))
+                    .top(px(7.))
+                    .w(px(7.))
+                    .h(px(7.))
+                    .bg(rgb(0x8fa876)),
+            )
+            .into_any_element(),
+    }
+}
 
 impl Desktop {
     pub(in crate::app) fn map3d_toolbar(&mut self, game: Game, cx: &mut Context<Self>) -> Div {
@@ -37,28 +284,24 @@ impl Desktop {
             .or(player_map)
             .or_else(|| maps.first().map(|m| m.id.clone()));
 
-        let map_picker = {
-            let label_text = current_map
-                .as_deref()
-                .map(|id| {
-                    maps.iter()
-                        .find(|m| m.id == id)
-                        .and_then(|m| m.name.clone())
-                        .unwrap_or_else(|| id.to_owned())
-                })
-                .unwrap_or_else(|| "Select map".to_string());
-            let picker_open = self.maps.map3d.picker.open;
-            Button::new("map3d-picker")
-                .small()
-                .ghost()
-                .selected(picker_open)
-                .label(label_text)
-                .dropdown_caret(true)
-                .tooltip("Fuzzy map picker · M")
-                .on_click(cx.listener(|this, _, _, cx| {
-                    this.map3d_action(Map3dAction::ToggleMapPicker, cx);
-                }))
-        };
+        let map_label = current_map
+            .map(|id| {
+                maps.iter()
+                    .find(|m| m.id == id)
+                    .and_then(|m| m.name.clone())
+                    .unwrap_or(id)
+            })
+            .unwrap_or_else(|| "Select map".to_string());
+        let map_picker = Button::new("map3d-picker")
+            .small()
+            .ghost()
+            .selected(self.maps.map3d.picker.open)
+            .label(map_label)
+            .dropdown_caret(true)
+            .tooltip("Fuzzy map picker · M")
+            .on_click(cx.listener(|this, _, _, cx| {
+                this.map3d_action(Map3dAction::ToggleMapPicker, cx);
+            }));
 
         row()
             .gap_2()
@@ -90,271 +333,6 @@ impl Desktop {
     /// Floating Blender-style viewport overlay (top-left): Settings gear dropdown
     /// for all layers/overlays, shading sphere cluster, and quick Pin Note button.
     pub(super) fn map3d_viewport_toolbar(&self, game: Game, cx: &Context<Self>) -> AnyElement {
-        let desktop = cx.entity();
-        let m = &self.maps.map3d;
-        let is_simplified = matches!(m.display.detail, MapDetail::Simplified);
-        let accent = self.ui.appearance.accent();
-
-        let view_items: Vec<(&'static str, bool, Map3dAction)> = vec![
-            (
-                "Map pieces",
-                m.display.layers.has(MapLayers::MAP_PIECES),
-                Map3dAction::ToggleLayer(MapLayers::MAP_PIECES),
-            ),
-            (
-                "Objects",
-                m.display.layers.has(MapLayers::OBJECTS),
-                Map3dAction::ToggleLayer(MapLayers::OBJECTS),
-            ),
-            (
-                "Enemies",
-                m.display.layers.has(MapLayers::ENEMIES),
-                Map3dAction::ToggleLayer(MapLayers::ENEMIES),
-            ),
-            (
-                "Triggers (T)",
-                m.display.layers.has(MapLayers::REGIONS),
-                Map3dAction::ToggleLayer(MapLayers::REGIONS),
-            ),
-            (
-                "Grid",
-                m.display.layers.has(MapLayers::GRID),
-                Map3dAction::ToggleLayer(MapLayers::GRID),
-            ),
-            ("Markers", m.display.markers, Map3dAction::ToggleMarkers),
-            ("Labels", m.display.labels, Map3dAction::ToggleLabels),
-            ("Gizmo", m.display.gizmo, Map3dAction::ToggleGizmo),
-            (
-                "Cut ceilings (C)",
-                m.cuts.top.is_some(),
-                Map3dAction::ToggleCutTop(game),
-            ),
-            (
-                "Cut floors (B)",
-                m.cuts.bottom.is_some(),
-                Map3dAction::ToggleCutBottom(game),
-            ),
-            ("Orthographic", m.camera.ortho, Map3dAction::ToggleOrtho),
-        ];
-
-        let has_cuts = m.cuts.top.is_some() || m.cuts.bottom.is_some();
-        let nav = m.nav;
-        let view_desktop = desktop.clone();
-        let settings_btn = Button::new("map3d-view-settings")
-            .ghost()
-            .small()
-            .icon(icon("settings"))
-            .tooltip("Layers, grid, gizmo and view options")
-            .accessibility_label("View")
-            .dropdown_menu_with_anchor(Anchor::TopLeft, move |mut menu, _, _| {
-                for (name, checked, action) in &view_items {
-                    menu = menu.item(
-                        Self::menu_action(
-                            &view_desktop,
-                            (*name).to_owned(),
-                            Action::Map3d(action.clone()),
-                        )
-                        .checked(*checked),
-                    );
-                }
-                if has_cuts {
-                    menu = menu.item(Self::menu_action(
-                        &view_desktop,
-                        "Reset height cuts (\\)",
-                        Action::Map3d(Map3dAction::ResetCuts),
-                    ));
-                }
-                menu = menu
-                    .separator()
-                    .item(
-                        Self::menu_action(
-                            &view_desktop,
-                            "Simplified (instant)",
-                            Action::Map3d(Map3dAction::SetDetail(MapDetail::Simplified)),
-                        )
-                        .checked(is_simplified),
-                    )
-                    .item(
-                        Self::menu_action(
-                            &view_desktop,
-                            "Full res (textured)",
-                            Action::Map3d(Map3dAction::SetDetail(MapDetail::FullRes {
-                                max_texture: 512,
-                            })),
-                        )
-                        .checked(!is_simplified),
-                    )
-                    .separator();
-                for (name, speed) in ZOOM_SPEEDS {
-                    menu = menu.item(
-                        Self::menu_action(
-                            &view_desktop,
-                            format!("Zoom speed: {name}"),
-                            Action::Map3d(Map3dAction::SetZoomSpeed(speed)),
-                        )
-                        .checked((nav.zoom_speed - speed).abs() < 0.01),
-                    );
-                }
-                menu = menu
-                    .item(
-                        Self::menu_action(
-                            &view_desktop,
-                            "Zoom to mouse position",
-                            Action::Map3d(Map3dAction::ToggleZoomToMouse),
-                        )
-                        .checked(nav.zoom_to_mouse),
-                    )
-                    .item(
-                        Self::menu_action(
-                            &view_desktop,
-                            "Invert zoom direction",
-                            Action::Map3d(Map3dAction::ToggleInvertZoom),
-                        )
-                        .checked(nav.invert_zoom),
-                    )
-                    .separator()
-                    .item(Self::menu_action(
-                        &view_desktop,
-                        "Frame all (Home)",
-                        Action::Map3d(Map3dAction::FitCamera),
-                    ))
-                    .item(Self::menu_action(
-                        &view_desktop,
-                        "Frame selected (F)",
-                        Action::Map3d(Map3dAction::FrameSelected(game)),
-                    ));
-                menu.min_w(px(190.))
-            });
-
-        // Blender-style viewport shading sphere buttons (Wireframe, MatCap, Depth, Textured).
-        let shading = m.display.shading;
-        let sphere_modes = [
-            (MapShading::Wireframe, "Wireframe · hidden-line edges"),
-            (MapShading::MatCap, "MatCap · Blender studio clay"),
-            (
-                MapShading::Depth,
-                "Depth · foreground / background separation",
-            ),
-            (MapShading::Textured, "Textured · full-res map textures"),
-        ];
-        let mut shading_pill = row()
-            .gap_1()
-            .px_1p5()
-            .py_0p5()
-            .items_center()
-            .rounded_md()
-            .bg(rgba(0x09090bd9));
-        for (mode, tip) in sphere_modes {
-            let active = shading == mode;
-            let sphere: AnyElement = match mode {
-                MapShading::Wireframe => div()
-                    .relative()
-                    .size(px(14.))
-                    .rounded_full()
-                    .border_1()
-                    .border_color(rgb(if active { 0xffffff } else { 0xa8a4b2 }))
-                    .child(
-                        div()
-                            .absolute()
-                            .left(px(5.5))
-                            .top(px(0.))
-                            .w(px(1.))
-                            .h(px(12.))
-                            .bg(rgb(if active { 0xffffff } else { 0x8e8a98 })),
-                    )
-                    .child(
-                        div()
-                            .absolute()
-                            .left(px(0.))
-                            .top(px(5.5))
-                            .w(px(12.))
-                            .h(px(1.))
-                            .bg(rgb(if active { 0xffffff } else { 0x8e8a98 })),
-                    )
-                    .into_any_element(),
-                MapShading::MatCap => div()
-                    .relative()
-                    .size(px(14.))
-                    .rounded_full()
-                    .bg(rgb(0xa39c96))
-                    .border_1()
-                    .border_color(rgb(if active { 0xffffff } else { 0x5c5856 }))
-                    .child(
-                        div()
-                            .absolute()
-                            .left(px(2.5))
-                            .top(px(2.))
-                            .size(px(5.))
-                            .rounded_full()
-                            .bg(rgb(0xe8e2db)),
-                    )
-                    .into_any_element(),
-                MapShading::Depth => div()
-                    .relative()
-                    .size(px(14.))
-                    .rounded_full()
-                    .overflow_hidden()
-                    .bg(rgb(0x2d6878))
-                    .border_1()
-                    .border_color(rgb(if active { 0xffffff } else { 0x457d8c }))
-                    .child(
-                        div()
-                            .absolute()
-                            .left(px(0.))
-                            .top(px(0.))
-                            .w(px(7.))
-                            .h(px(14.))
-                            .bg(rgb(0xe8c48e)),
-                    )
-                    .into_any_element(),
-                MapShading::Textured => div()
-                    .relative()
-                    .size(px(14.))
-                    .rounded_full()
-                    .overflow_hidden()
-                    .bg(rgb(0x4f6853))
-                    .border_1()
-                    .border_color(rgb(if active { 0xffffff } else { 0x6f8772 }))
-                    .child(
-                        div()
-                            .absolute()
-                            .left(px(0.))
-                            .top(px(0.))
-                            .w(px(7.))
-                            .h(px(7.))
-                            .bg(rgb(0x8fa876)),
-                    )
-                    .child(
-                        div()
-                            .absolute()
-                            .left(px(7.))
-                            .top(px(7.))
-                            .w(px(7.))
-                            .h(px(7.))
-                            .bg(rgb(0x8fa876)),
-                    )
-                    .into_any_element(),
-            };
-            shading_pill = shading_pill.child(
-                div()
-                    .id(SharedString::from(format!("map3d-sphere-{mode:?}")))
-                    .p(px(3.))
-                    .rounded(px(4.))
-                    .when(active, |d| d.bg(rgba((accent << 8) | 0x38)))
-                    .hover(|d| d.bg(rgb(HOVER)))
-                    .cursor_pointer()
-                    .tooltip(move |window, cx| {
-                        gpui::component::tooltip::Tooltip::new(tip).build(window, cx)
-                    })
-                    .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
-                    .on_click(cx.listener(move |this, _, _, cx| {
-                        cx.stop_propagation();
-                        this.map3d_action(Map3dAction::SetShading(mode), cx);
-                    }))
-                    .child(sphere),
-            );
-        }
-
         let pin_note = self
             .icon_button(
                 "map3d-pin-note-btn",
@@ -369,7 +347,7 @@ impl Desktop {
         let help_btn = Button::new("map3d-help-btn")
             .ghost()
             .small()
-            .selected(m.show_help)
+            .selected(self.maps.map3d.show_help)
             .label("?")
             .tooltip("3D map controls · ?")
             .accessibility_label("3D map controls")
@@ -389,390 +367,54 @@ impl Desktop {
                     .gap_1()
                     .rounded_md()
                     .bg(rgba(0x09090bd9))
-                    .child(settings_btn)
+                    .child(self.map3d_view_menu(game, cx))
                     .child(pin_note),
             )
-            .child(shading_pill)
+            .child(self.map3d_shading_buttons(cx))
             .child(div().rounded_md().bg(rgba(0x09090bd9)).child(help_btn))
             .into_any_element()
     }
 
-    /// Floating Blender-style orientation gizmo + camera drag tools (top-right),
-    /// matching the Boss 3D viewer's gold UX.
-    pub(super) fn map3d_navigation_gizmo(
-        &self,
-        game: Game,
-        has_live_player: bool,
-        cx: &Context<Self>,
-    ) -> AnyElement {
-        let bounds = self.maps.map3d.bounds.borrow();
-        let width = f32::from(bounds.size.width);
-        let height = f32::from(bounds.size.height);
-        if height > 0. && height < 150. {
-            return div().into_any_element();
-        }
-        let scale = if width < 420. || height < 300. {
-            0.75
-        } else {
-            1.
-        };
-        let camera = self.maps.map3d.camera;
-        let show_gizmo = self.maps.map3d.display.gizmo;
-        let has_selection = self.maps.map3d.selected.is_some()
-            || self
-                .maps
-                .views
-                .get(veyveytool_core::route::game_id(game))
-                .is_some_and(|v| v.selected.is_some());
-        let mut gizmo_el: Option<AnyElement> = None;
-        if show_gizmo {
-            let forward = (camera.target - camera.eye()).normalize_or_zero();
-            let right = Vec3::new(camera.yaw.cos(), 0.0, -camera.yaw.sin());
-            let up = right.cross(forward);
-            let axes = [
-                ("X", Vec3::NEG_X, 0xe36b7a),
-                ("Y", Vec3::Y, 0x7ecb85),
-                ("Z", Vec3::Z, 0x73a9ed),
-            ];
-            let points = axes.map(|(_, dir, color)| {
-                (
-                    (48.0 + dir.dot(right) * 30.0) * scale,
-                    (48.0 - dir.dot(up) * 30.0) * scale,
-                    color,
-                )
-            });
-            let mut gizmo = div()
-                .id("map3d-axis-gizmo")
-                .relative()
-                .w(px(96. * scale))
-                .h(px(96. * scale))
-                .cursor_grab()
-                .child(
-                    canvas(
-                        move |bounds, _, _| bounds,
-                        move |bounds, _, window, _| {
-                            for (x, y, color) in points {
-                                let mut line = PathBuilder::stroke(px(2.));
-                                line.move_to(
-                                    bounds.origin + point(px(48. * scale), px(48. * scale)),
-                                );
-                                line.line_to(bounds.origin + point(px(x), px(y)));
-                                if let Ok(path) = line.build() {
-                                    window.paint_path(path, rgb(color));
-                                }
-                            }
-                        },
-                    )
-                    .size_full(),
-                );
-            let mut order = [0usize, 1, 2];
-            order.sort_by(|a, b| axes[*b].1.dot(forward).total_cmp(&axes[*a].1.dot(forward)));
-            for i in order {
-                let (name, _, color) = axes[i];
-                let (x, y, _) = points[i];
-                gizmo = gizmo.child(
-                    div()
-                        .id(SharedString::from(format!("map3d-axis-{name}")))
-                        .absolute()
-                        .left(px(x - 10. * scale))
-                        .top(px(y - 10. * scale))
-                        .size(px(20. * scale))
-                        .rounded_full()
-                        .bg(rgb(color))
-                        .text_color(rgb(BG))
-                        .text_size(px(11. * scale))
-                        .font_weight(FontWeight::BOLD)
-                        .flex()
-                        .items_center()
-                        .justify_center()
-                        .child(name)
-                        .cursor_pointer()
-                        .tooltip(move |window, cx| {
-                            gpui::component::tooltip::Tooltip::new(match i {
-                                0 => "Right / left · drag to orbit",
-                                1 => "Top / bottom · drag to orbit",
-                                _ => "Front / back · drag to orbit",
-                            })
-                            .build(window, cx)
-                        })
-                        .on_mouse_down(
-                            MouseButton::Left,
-                            cx.listener(move |this, e: &MouseDownEvent, _, cx| {
-                                this.maps.map3d.pointer.drag =
-                                    Some((e.position, MapDrag::Axis(i, false)));
-                                cx.stop_propagation();
-                            }),
-                        ),
-                );
-            }
-            gizmo_el = Some(gizmo.into_any_element());
-        }
-
-        let drag_tool = |id: &'static str, glyph: &str, tip: &'static str, drag: MapDrag| {
-            div()
-                .id(id)
-                .rounded_md()
-                .bg(rgba(0x09090bb3))
-                .cursor_grab()
-                .child(
-                    Button::new(format!("{id}-btn"))
-                        .ghost()
-                        .small()
-                        .icon(icon(glyph))
-                        .accessibility_label(tip)
-                        .tooltip(tip),
-                )
-                .capture_any_mouse_down(cx.listener(move |this, e: &MouseDownEvent, _, cx| {
-                    if e.button != MouseButton::Left {
-                        return;
-                    }
-                    this.maps.map3d.pointer.drag = Some((e.position, drag));
-                    cx.stop_propagation();
-                }))
-        };
-
-        let tools = row()
-            .justify_end()
-            .gap_1()
-            .children(has_live_player.then(|| {
-                self.icon_button(
-                    "map3d-find-me",
-                    "person",
-                    "Jump to player location · P / 0",
-                    Action::Map3d(Map3dAction::JumpToPlayer(game)),
-                    true,
-                    cx,
-                )
-                .small()
-                .bg(rgba(0x09090bb3))
-            }))
-            .child(drag_tool(
-                "map3d-pan-tool",
-                "pan",
-                "Pan · drag",
-                MapDrag::Pan,
-            ))
-            .child(drag_tool(
-                "map3d-zoom-tool",
-                "search",
-                "Zoom · drag",
-                MapDrag::Zoom,
-            ))
-            .child(
-                self.icon_button(
-                    "map3d-ortho-btn",
-                    "target",
-                    if camera.ortho {
-                        "Orthographic (click for perspective)"
-                    } else {
-                        "Perspective (click for orthographic)"
-                    },
-                    Action::Map3d(Map3dAction::ToggleOrtho),
-                    true,
-                    cx,
-                )
-                .small()
-                .selected(camera.ortho)
-                .bg(rgba(0x09090bb3)),
-            )
-            .children(has_selection.then(|| {
-                self.icon_button(
-                    "map3d-frame-selected-btn",
-                    "fullscreen-exit",
-                    "Frame selected · F",
-                    Action::Map3d(Map3dAction::FrameSelected(game)),
-                    true,
-                    cx,
-                )
-                .small()
-                .bg(rgba(0x09090bb3))
-            }))
-            .child(
-                self.icon_button(
-                    "map3d-frame-btn",
-                    "fullscreen",
-                    "Frame all · Home",
-                    Action::Map3d(Map3dAction::FitCamera),
-                    true,
-                    cx,
-                )
-                .small()
-                .bg(rgba(0x09090bb3)),
-            );
-
-        column()
-            .absolute()
-            .top_2()
-            .right_2()
-            .items_end()
-            .gap_1()
-            .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
-            .children(gizmo_el)
-            .child(tools)
-            .into_any_element()
+    fn map3d_view_menu(&self, game: Game, cx: &Context<Self>) -> impl IntoElement {
+        let desktop = cx.entity();
+        let view = ViewMenu::new(&self.maps.map3d, game);
+        Button::new("map3d-view-settings")
+            .ghost()
+            .small()
+            .icon(icon("settings"))
+            .tooltip("Layers, grid, gizmo and view options")
+            .accessibility_label("View")
+            .dropdown_menu_with_anchor(Anchor::TopLeft, move |menu, _, _| view.fill(menu, &desktop))
     }
 
-    /// Floating keyboard & mouse controls cheat-sheet toggled by `?` / `F1` / `H`.
-    pub(super) fn map3d_help_overlay(&self, cx: &Context<Self>) -> Option<AnyElement> {
-        if !self.maps.map3d.show_help {
-            return None;
-        }
-        let key_row = |keys: &'static str, desc: &'static str| {
-            row()
-                .gap_2()
-                .items_center()
-                .justify_between()
-                .py(px(2.))
-                .child(
-                    div()
-                        .px(px(5.))
-                        .py(px(1.))
-                        .rounded(px(3.))
-                        .bg(rgba(0xffffff12))
-                        .border_1()
-                        .border_color(rgb(BORDER))
-                        .text_size(px(11.))
-                        .text_color(rgb(0xe8e4ec))
-                        .whitespace_nowrap()
-                        .child(keys),
-                )
-                .child(muted(desc).text_size(px(11.5)).whitespace_nowrap())
-        };
-
-        let camera_col = column()
-            .flex_1()
-            .gap(px(3.))
-            .child(
-                label("Camera")
-                    .text_size(px(11.5))
-                    .font_weight(FontWeight::SEMIBOLD)
-                    .pb_1(),
-            )
-            .child(key_row("Left drag", "Orbit"))
-            .child(key_row("Shift + drag / Middle", "Pan (edge-glide)"))
-            .child(key_row("Ctrl + drag", "Zoom"))
-            .child(key_row("Wheel", "Zoom to cursor"))
-            .child(key_row("Ctrl / Shift + Wheel", "Pan H / V"))
-            .child(key_row("Double-click", "Center on surface"))
-            .child(key_row("Home", "Frame all"))
-            .child(key_row("F / .", "Frame selected"))
-            .child(key_row("P / 0", "Jump to player"))
-            .child(key_row("1 / 3 / 7 (+Ctrl)", "Axis views"))
-            .child(key_row("5", "Orthographic"));
-
-        let slice_col = column()
-            .flex_1()
-            .gap(px(3.))
-            .child(
-                label("Slicing & Map")
-                    .text_size(px(11.5))
-                    .font_weight(FontWeight::SEMIBOLD)
-                    .pb_1(),
-            )
-            .child(key_row("C", "Cut ceilings"))
-            .child(key_row("B / Shift+C", "Cut floors"))
-            .child(key_row("[ / ]", "Ceiling down / up"))
-            .child(key_row("Shift+[ / ]", "Floor down / up"))
-            .child(key_row("Ctrl / Alt + slice", "0.5 m / 12 m step"))
-            .child(key_row("Alt + Wheel", "Ceiling slice"))
-            .child(key_row("Alt+Shift + Wheel", "Floor slice"))
-            .child(key_row("\\", "Reset cuts"))
-            .child(key_row("T", "Toggle triggers"))
-            .child(key_row("M / Ctrl+P", "Fuzzy map picker"))
-            .child(key_row("? / F1 / H", "Controls"));
-
-        let mut legend = row()
-            .flex_wrap()
-            .gap_x_3()
-            .gap_y_1()
-            .pt_2()
-            .border_t_1()
-            .border_color(rgb(BORDER));
-        for kind in [
-            RegionKind::Boss,
-            RegionKind::Hazard,
-            RegionKind::Transition,
-            RegionKind::Spawn,
-            RegionKind::Invasion,
-            RegionKind::Enemy,
-            RegionKind::Trigger,
-            RegionKind::Environment,
-            RegionKind::Other,
-        ] {
-            legend = legend.child(
-                row()
-                    .gap(px(5.))
-                    .items_center()
-                    .child(div().size(px(8.)).rounded_full().bg(rgb(kind.rgb_hex())))
-                    .child(muted(kind.label()).text_size(px(11.))),
-            );
-        }
-
-        let card = div()
-            .id("map3d-help-card")
-            .w(px(560.))
-            .max_w(px(620.))
-            .p_3()
-            .rounded_lg()
-            .bg(rgb(SURFACE))
-            .border_1()
-            .border_color(rgb(BORDER))
-            .shadow_lg()
-            .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
-            .on_mouse_down(MouseButton::Middle, |_, _, cx| cx.stop_propagation())
-            .on_scroll(|_, _, cx| cx.stop_propagation())
-            .child(
-                row()
-                    .items_center()
-                    .justify_between()
-                    .pb_2()
-                    .mb_2()
-                    .border_b_1()
-                    .border_color(rgb(BORDER))
-                    .child(label("3D Map Controls").font_weight(FontWeight::SEMIBOLD))
-                    .child(
-                        Button::new("map3d-help-close")
-                            .xsmall()
-                            .ghost()
-                            .label("×")
-                            .tooltip("Close · Esc")
-                            .on_click(cx.listener(|this, _, window, cx| {
-                                cx.stop_propagation();
-                                this.maps.map3d.show_help = false;
-                                this.maps.map3d.focus_in(window, cx);
-                                cx.notify();
-                            })),
-                    ),
-            )
-            .child(
-                row()
-                    .gap_4()
-                    .items_start()
-                    .child(camera_col)
-                    .child(slice_col),
-            )
-            .child(div().mt_3().child(legend));
-
-        Some(
-            div()
-                .id("map3d-help-backdrop")
-                .absolute()
-                .inset_0()
-                .flex()
-                .items_center()
-                .justify_center()
-                .bg(rgba(0x00000055))
-                .on_mouse_down(
-                    MouseButton::Left,
-                    cx.listener(|this, _, window, cx| {
+    fn map3d_shading_buttons(&self, cx: &Context<Self>) -> Div {
+        let shading = self.maps.map3d.display.shading;
+        let accent = self.ui.appearance.accent();
+        row()
+            .gap_1()
+            .px_1p5()
+            .py_0p5()
+            .items_center()
+            .rounded_md()
+            .bg(rgba(0x09090bd9))
+            .children(SHADINGS.map(|(mode, tip)| {
+                let active = shading == mode;
+                div()
+                    .id(SharedString::from(format!("map3d-sphere-{mode:?}")))
+                    .p(px(3.))
+                    .rounded(px(4.))
+                    .when(active, |d| d.bg(rgba((accent << 8) | 0x38)))
+                    .hover(|d| d.bg(rgb(HOVER)))
+                    .cursor_pointer()
+                    .tooltip(move |window, cx| {
+                        gpui::component::tooltip::Tooltip::new(tip).build(window, cx)
+                    })
+                    .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+                    .on_click(cx.listener(move |this, _, _, cx| {
                         cx.stop_propagation();
-                        this.maps.map3d.show_help = false;
-                        this.maps.map3d.focus_in(window, cx);
-                        cx.notify();
-                    }),
-                )
-                .child(card)
-                .into_any_element(),
-        )
+                        this.map3d_action(Map3dAction::SetShading(mode), cx);
+                    }))
+                    .child(shading_sphere(mode, active))
+            }))
     }
 }

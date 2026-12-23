@@ -72,6 +72,79 @@ fn frustum(space: CameraSpace, pose: Pose) -> [Vec3; 4] {
     })
 }
 
+/// The path and the frusta of the active key and the live camera.
+fn camera_lines(
+    scene: CameraScene,
+    keys: Vec<(Pose, Vec3)>,
+    vp: Mat4,
+    [w, h]: [f32; 2],
+    accent: u32,
+) -> AnyElement {
+    canvas(
+        |_, _, _| (),
+        move |bounds, _, window, _| {
+            let origin = bounds.origin;
+            let at = |p: Vec3| {
+                project(vp, w, h, p).map(|(x, y)| point(origin.x + px(x), origin.y + px(y)))
+            };
+            let stroke = |window: &mut Window, pts: &[Point<Pixels>], width: f32, color: Hsla| {
+                if pts.len() < 2 {
+                    return;
+                }
+                let mut b = PathBuilder::stroke(px(width));
+                b.move_to(pts[0]);
+                for p in &pts[1..] {
+                    b.line_to(*p);
+                }
+                if let Ok(path) = b.build() {
+                    window.paint_path(path, color);
+                }
+            };
+            window.with_content_mask(Some(ContentMask { bounds }), |window| {
+                let mut run = Vec::new();
+                for p in &scene.line {
+                    match at(*p) {
+                        Some(q) => run.push(q),
+                        None => {
+                            stroke(window, &run, 2., rgb(accent).into());
+                            run.clear();
+                        }
+                    }
+                }
+                stroke(window, &run, 2., rgb(accent).into());
+                let mut frusta: Vec<(Pose, Vec3, Hsla)> = Vec::new();
+                if let Some(i) = scene.active
+                    && let Some((pose, map)) = keys.get(i)
+                {
+                    frusta.push((*pose, *map, rgb(accent).into()));
+                }
+                if let Some(live) = scene.live {
+                    frusta.push((live, scene.space.to_map(live.position), rgb(LIVE).into()));
+                }
+                for (pose, map, color) in frusta {
+                    let shift = map - scene.space.to_map(pose.position);
+                    let corners = frustum(scene.space, pose).map(|c| c + shift);
+                    let Some(apex) = at(map) else {
+                        continue;
+                    };
+                    let pts: Vec<_> = corners.iter().filter_map(|c| at(*c)).collect();
+                    if pts.len() == 4 {
+                        for p in &pts {
+                            stroke(window, &[apex, *p], 1., color);
+                        }
+                        stroke(window, &[pts[0], pts[1], pts[2], pts[3], pts[0]], 1., color);
+                    }
+                }
+            });
+        },
+    )
+    .absolute()
+    .top_0()
+    .left_0()
+    .size_full()
+    .into_any_element()
+}
+
 impl Desktop {
     /// The camera tool's state placed in this map, while the player stands
     /// in it (the only time camera space can be related to map space).
@@ -136,84 +209,13 @@ impl Desktop {
         {
             key.1 = d.current;
         }
-        let lines = {
-            let scene = scene.clone();
-            let keys = keys.clone();
-            canvas(
-                |_, _, _| (),
-                move |bounds, _, window, _| {
-                    let origin = bounds.origin;
-                    let at = |p: Vec3| {
-                        project(vp, w, h, p).map(|(x, y)| point(origin.x + px(x), origin.y + px(y)))
-                    };
-                    let stroke =
-                        |window: &mut Window, pts: &[Point<Pixels>], width: f32, color: Hsla| {
-                            if pts.len() < 2 {
-                                return;
-                            }
-                            let mut b = PathBuilder::stroke(px(width));
-                            b.move_to(pts[0]);
-                            for p in &pts[1..] {
-                                b.line_to(*p);
-                            }
-                            if let Ok(path) = b.build() {
-                                window.paint_path(path, color);
-                            }
-                        };
-                    window.with_content_mask(Some(ContentMask { bounds }), |window| {
-                        let mut run = Vec::new();
-                        for p in &scene.line {
-                            match at(*p) {
-                                Some(q) => run.push(q),
-                                None => {
-                                    stroke(window, &run, 2., rgb(accent).into());
-                                    run.clear();
-                                }
-                            }
-                        }
-                        stroke(window, &run, 2., rgb(accent).into());
-                        let mut frusta: Vec<(Pose, Vec3, Hsla)> = Vec::new();
-                        if let Some(i) = scene.active
-                            && let Some((pose, map)) = keys.get(i)
-                        {
-                            frusta.push((*pose, *map, rgb(accent).into()));
-                        }
-                        if let Some(live) = scene.live {
-                            frusta.push((
-                                live,
-                                scene.space.to_map(live.position),
-                                rgb(LIVE).into(),
-                            ));
-                        }
-                        for (pose, map, color) in frusta {
-                            let shift = map - scene.space.to_map(pose.position);
-                            let corners = frustum(scene.space, pose).map(|c| c + shift);
-                            let Some(apex) = at(map) else {
-                                continue;
-                            };
-                            let pts: Vec<_> = corners.iter().filter_map(|c| at(*c)).collect();
-                            if pts.len() == 4 {
-                                for p in &pts {
-                                    stroke(window, &[apex, *p], 1., color);
-                                }
-                                stroke(
-                                    window,
-                                    &[pts[0], pts[1], pts[2], pts[3], pts[0]],
-                                    1.,
-                                    color,
-                                );
-                            }
-                        }
-                    });
-                },
-            )
-            .absolute()
-            .top_0()
-            .left_0()
-            .size_full()
-            .into_any_element()
-        };
-        let mut out = vec![lines];
+        let mut out = vec![camera_lines(
+            scene.clone(),
+            keys.clone(),
+            vp,
+            [w, h],
+            accent,
+        )];
         for (i, (_, map)) in keys.iter().enumerate() {
             let Some((x, y)) = project(vp, w, h, *map) else {
                 continue;
