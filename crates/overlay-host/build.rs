@@ -39,6 +39,7 @@ fn main() {
     let out = PathBuf::from(std::env::var("OUT_DIR").unwrap());
     let dll = out.join("overlay.dll");
     println!("cargo:rerun-if-env-changed=VEYVEYTOOL_OVERLAY_DLL");
+    println!("cargo:rerun-if-env-changed=VEYVEYTOOL_REQUIRE_OVERLAY_DLL");
     if std::env::var_os("CARGO_FEATURE_BUNDLE_DLL").is_none() {
         std::fs::write(&dll, []).unwrap();
         return;
@@ -59,6 +60,13 @@ fn main() {
         None => build(&root, &out, &dll),
     };
     if let Err(reason) = result {
+        let required = std::env::var("VEYVEYTOOL_REQUIRE_OVERLAY_DLL")
+            .ok()
+            .is_some_and(|v| !v.is_empty() && v != "0");
+        assert!(
+            !required,
+            "overlay DLL build failed with VEYVEYTOOL_REQUIRE_OVERLAY_DLL set: {reason}"
+        );
         println!("cargo:warning=overlay DLL not bundled (in-game drawing unavailable): {reason}");
         std::fs::write(&dll, []).unwrap();
     }

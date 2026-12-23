@@ -7,8 +7,17 @@ run = "cargo run --locked --"
 [tasks.fmt]
 run = "cargo fmt --all"
 
+[tasks."fmt:check"]
+description = "Check formatting across the whole workspace"
+run = "cargo fmt --all -- --check"
+
 [tasks.lint]
-run = "cargo clippy --locked --all-targets -- -D warnings"
+description = "Run clippy across the whole workspace with warnings denied"
+run = "cargo clippy --locked --workspace --all-targets -- -D warnings"
+
+[tasks.test]
+description = "Run all tests across the whole workspace"
+run = "cargo test --locked --workspace"
 
 [tasks.build]
 run = "cargo build --locked"
@@ -24,7 +33,8 @@ env = { RUSTFLAGS = "-C target-cpu=native" }
 run = "cargo test --locked -p veyveytool-formats -p veyveytool-unpacker -p veyveytool-params -p veyveytool-flver -p veyveytool-textures -p veyveytool-havok -p veyveytool-morpheme"
 
 [tasks."build:overlay-dll"]
-description = "Build the in-game overlay DLL (64-bit Windows, needs mingw-w64) into target/overlay-dll"
+description = "Build the in-game overlay DLL (64-bit Windows, needs mingw-w64 on Linux) into target/overlay-dll"
+env = { VEYVEYTOOL_REQUIRE_OVERLAY_DLL = "1" }
 run = "cargo build --locked -p veyveytool-overlay-host --features bundle-dll"
 
 [tasks."test:overlay"]
@@ -51,6 +61,7 @@ cargo check --locked --no-default-features --features inspector
 cargo check --locked --no-default-features --features unpacker
 cargo check --locked --no-default-features --features inspector,unpacker
 cargo check --locked --no-default-features --features inspector,unpacker,oodle
+cargo check --locked --no-default-features --features inspector,unpacker,oodle,bundled-keys
 cargo check --locked --no-default-features --features viewer3d
 cargo check --locked --no-default-features --features viewer3d,unpacker,oodle
 cargo check --locked --no-default-features --features overlay
