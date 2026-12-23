@@ -525,9 +525,9 @@ impl Desktop {
                         self.saves.tree.select(&view, entry);
                     }
                     if self.open_run().is_some()
-                        && !self.run_rows().iter().any(|row| {
-                            matches!(row, runs::RunRow::Save { save, .. } if *save == entry)
-                        })
+                        && !self.run_rows().iter().any(
+                            |row| matches!(row, runs::RunRow::Save { save, .. } if *save == entry),
+                        )
                     {
                         self.show_run(None, cx);
                     }
@@ -1180,9 +1180,7 @@ impl Desktop {
         let order = self
             .open_run()
             .filter(|run| {
-                game.is_none()
-                    || run.game.is_empty()
-                    || game.as_deref() == Some(run.game.as_str())
+                game.is_none() || run.game.is_empty() || game.as_deref() == Some(run.game.as_str())
             })
             .map(veyveytool_core::saves::order);
         let runs = if matches!(action, Quick::Split(_)) && order.is_none() {

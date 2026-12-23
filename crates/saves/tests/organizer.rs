@@ -633,8 +633,18 @@ fn adjacent_splits_sharing_a_save_keep_advancing() {
     drop(organizer);
     let mut organizer = Organizer::open(&setup.state()).unwrap();
     let view = organizer.view();
-    let shared = view.nodes.iter().find(|n| n.name == "shared.sl2").unwrap().id;
-    let later = view.nodes.iter().find(|n| n.name == "later.sl2").unwrap().id;
+    let shared = view
+        .nodes
+        .iter()
+        .find(|n| n.name == "shared.sl2")
+        .unwrap()
+        .id;
+    let later = view
+        .nodes
+        .iter()
+        .find(|n| n.name == "later.sl2")
+        .unwrap()
+        .id;
     let pair = |split: &str| veyveytool_saves::meta::Pair {
         run: "any".into(),
         run_name: "Any%".into(),

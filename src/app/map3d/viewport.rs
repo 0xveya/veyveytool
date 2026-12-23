@@ -338,7 +338,8 @@ impl Desktop {
                 _ => None,
             };
             if hovered_idx.is_some() || selected_idx.is_some() {
-                let mut draw_list: Vec<(Vec<(Vec3, Vec3)>, u32, bool)> = Vec::new();
+                type WireItem = (Vec<(Vec3, Vec3)>, u32, bool);
+                let mut draw_list: Vec<WireItem> = Vec::new();
                 if let Some(idx) = selected_idx
                     && Some(idx) != hovered_idx
                     && let Some(reg) = scene.regions.get(idx)

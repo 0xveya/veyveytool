@@ -64,7 +64,10 @@ pub fn resolve_target_game(
         },
         _ => match targets {
             [only] => TargetGame::Known(*only),
-            _ if crate::custom::GAMES.iter().all(|game| targets.contains(game)) => {
+            _ if crate::custom::GAMES
+                .iter()
+                .all(|game| targets.contains(game)) =>
+            {
                 TargetGame::OpenLibrary
             }
             _ => TargetGame::NoneRunning,
@@ -77,7 +80,8 @@ pub fn foreground_game() -> Option<Game> {
     #[cfg(target_os = "linux")]
     {
         if std::env::var_os("NIRI_SOCKET").is_some()
-            && let Some(app_id) = compositor_app_id("niri", &["msg", "--json", "focused-window"], "app_id")
+            && let Some(app_id) =
+                compositor_app_id("niri", &["msg", "--json", "focused-window"], "app_id")
         {
             return game_from_app_id(&app_id);
         }

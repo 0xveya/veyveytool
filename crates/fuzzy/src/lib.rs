@@ -158,7 +158,9 @@ mod tests {
         assert_eq!(finder.search("ürk ana"), [0]);
         let (title, detail) = finder.marks("türkçe bölüm", "Ana profil");
         assert_eq!(&"türkçe bölüm"[title[0].clone()], "ürk");
-        assert_eq!((title.len(), detail), (1, vec![0..3]));
+        assert_eq!(title.len(), 1);
+        assert_eq!(detail.len(), 1);
+        assert_eq!(detail[0], 0..3);
         // Combining characters don't shift what comes after them.
         finder.search("boss");
         let name = "e\u{301}e\u{301} boss";

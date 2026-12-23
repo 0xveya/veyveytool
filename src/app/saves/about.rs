@@ -175,9 +175,7 @@ impl Desktop {
     pub(super) fn edited(&self) -> Rc<[EntryId]> {
         if self.open_run().is_some() {
             return match &self.saves.row {
-                Some(runs::RunRow::Save { save, .. })
-                    if self.saves.view.node(*save).is_some() =>
-                {
+                Some(runs::RunRow::Save { save, .. }) if self.saves.view.node(*save).is_some() => {
                     Rc::from([*save])
                 }
                 _ => Rc::from([]),

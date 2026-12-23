@@ -319,9 +319,7 @@ fn build_document(
     let mut text = String::with_capacity(est_blocks * 64 + 128);
     let mut lines: Vec<(Range<usize>, usize)> = Vec::with_capacity(est_blocks * 3 + 16);
     let mut scopes_map: HashMap<usize, veyveytool_labels::Scope> = HashMap::new();
-    let original: Option<SharedString>;
-
-    if !has_renames {
+    let original: Option<SharedString> = if !has_renames {
         // Fast path (99% of scripts): write directly into one contiguous buffer
         // with zero symbol-rewriting pass and zero second copy.
         for (index, source) in src.functions.iter().enumerate() {
@@ -333,7 +331,7 @@ fn build_document(
             text.push('\n');
             push_line_ranges(&text, from, index, &mut lines);
         }
-        original = None;
+        None
     } else {
         // Custom renames exist for this script: compute each function's source
         // once, build scopes from that text, and rewrite symbols.
@@ -372,8 +370,8 @@ fn build_document(
         for (index, scope) in scopes.into_iter().enumerate() {
             scopes_map.insert(index, scope);
         }
-        original = Some(raw.into());
-    }
+        Some(raw.into())
+    };
 
     Document {
         text: text.into(),

@@ -231,11 +231,12 @@ fn mip_chain(tex: &Texture) -> Vec<(u32, u32, std::borrow::Cow<'_, [u8]>)> {
                     sum_b += u32::from(src[i + 2]) * a;
                 }
                 let dst = ((y * nw + x) * 4) as usize;
-                if sum_a > 0 {
-                    out[dst] = ((sum_r + sum_a / 2) / sum_a) as u8;
-                    out[dst + 1] = ((sum_g + sum_a / 2) / sum_a) as u8;
-                    out[dst + 2] = ((sum_b + sum_a / 2) / sum_a) as u8;
-                    out[dst + 3] = ((sum_a + 2) / 4) as u8;
+                if let Some(a) = std::num::NonZeroU32::new(sum_a) {
+                    let half = a.get() / 2;
+                    out[dst] = ((sum_r + half) / a) as u8;
+                    out[dst + 1] = ((sum_g + half) / a) as u8;
+                    out[dst + 2] = ((sum_b + half) / a) as u8;
+                    out[dst + 3] = ((a.get() + 2) / 4) as u8;
                 } else {
                     for c in 0..3 {
                         let sum: u32 = coords

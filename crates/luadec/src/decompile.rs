@@ -879,7 +879,7 @@ fn attacks_of_in(text: &str, values: &ArenaHashMap<'_, String, f64>, arena: &Are
             || name.contains("Attack")
             || (name.starts_with("Att") && !name.starts_with("Attr"));
         if sub_goal || is_attack_call {
-            let close = simd::find_matching_bracket(rest[open..].as_bytes())
+            let close = simd::find_matching_bracket(&rest.as_bytes()[open..])
                 .map_or(rest.len(), |c| open + c);
             let inner = &rest[open + 1..close.min(rest.len())];
             args.clear();

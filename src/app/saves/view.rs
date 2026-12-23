@@ -816,15 +816,9 @@ impl Desktop {
                             .flex_1(),
                     )
                     .child(
-                        self.button(
-                            "saves-clear-marks",
-                            "Clear",
-                            run(Command::Reset),
-                            true,
-                            cx,
-                        )
-                        .ghost()
-                        .xsmall(),
+                        self.button("saves-clear-marks", "Clear", run(Command::Reset), true, cx)
+                            .ghost()
+                            .xsmall(),
                     ),
             )
             .into_any_element()
@@ -1118,20 +1112,21 @@ impl Desktop {
             body = body.child(self.save_runs(id, &about, cx));
         }
         if has_links {
-            let mut bound = column()
-                .gap_1()
-                .child(
-                    row()
-                        .child(card_title("Links").flex_1())
-                        .child(self.icon_button(
-                            "save-link",
-                            "add",
-                            "Link a place, item or workspace",
-                            Action::Saves(SavesAction::PickLink),
-                            true,
-                            cx,
-                        )),
-                );
+            let mut bound =
+                column()
+                    .gap_1()
+                    .child(
+                        row()
+                            .child(card_title("Links").flex_1())
+                            .child(self.icon_button(
+                                "save-link",
+                                "add",
+                                "Link a place, item or workspace",
+                                Action::Saves(SavesAction::PickLink),
+                                true,
+                                cx,
+                            )),
+                    );
             for (index, link) in meta.iter().flat_map(|meta| &meta.links).enumerate() {
                 bound = bound.child(
                     row()
@@ -1154,7 +1149,9 @@ impl Desktop {
                                 row()
                                     .w_full()
                                     .gap_2()
-                                    .child(icon(link_glyph(link)).size(px(15.)).text_color(rgb(MUTED)))
+                                    .child(
+                                        icon(link_glyph(link)).size(px(15.)).text_color(rgb(MUTED)),
+                                    )
                                     .child(label(link.name.clone()).truncate()),
                             ),
                         )
@@ -1518,20 +1515,18 @@ impl Desktop {
         column()
             .gap_1()
             .child(
-                row()
-                    .child(card_title("Notes").flex_1())
-                    .child(
-                        self.button(
-                            "save-note-link",
-                            "[[link]]",
-                            Action::Saves(SavesAction::PickNoteLink),
-                            true,
-                            cx,
-                        )
-                        .ghost()
-                        .xsmall()
-                        .tooltip("Insert a [[link]] to a place or item"),
-                    ),
+                row().child(card_title("Notes").flex_1()).child(
+                    self.button(
+                        "save-note-link",
+                        "[[link]]",
+                        Action::Saves(SavesAction::PickNoteLink),
+                        true,
+                        cx,
+                    )
+                    .ghost()
+                    .xsmall()
+                    .tooltip("Insert a [[link]] to a place or item"),
+                ),
             )
             .child(self.note_editor(&state, cx).h(px(130.)))
             .into_any_element()
@@ -1662,11 +1657,7 @@ impl Desktop {
             let danger = Theme::global(cx).danger;
             bar = bar.child(div().flex_1().min_w(px(120.)).child(
                 input.small().when(search_miss, |input| {
-                    input.suffix(
-                        label("0 matches")
-                            .text_size(px(12.))
-                            .text_color(danger),
-                    )
+                    input.suffix(label("0 matches").text_size(px(12.)).text_color(danger))
                 }),
             ));
         }

@@ -625,15 +625,13 @@ impl Desktop {
                         .child(widgets::card_title(name.to_owned()).truncate())
                         .child(muted(view::counted(saves, "save", "saves")).text_size(px(12.))),
                 )
-                .child(
-                    row().gap_2().child(self.button(
-                        "split-add",
-                        "Add a save…",
-                        Action::Saves(SavesAction::PickForSplit),
-                        !view.finder.is_empty(),
-                        cx,
-                    )),
-                ),
+                .child(row().gap_2().child(self.button(
+                    "split-add",
+                    "Add a save…",
+                    Action::Saves(SavesAction::PickForSplit),
+                    !view.finder.is_empty(),
+                    cx,
+                ))),
         )
     }
 

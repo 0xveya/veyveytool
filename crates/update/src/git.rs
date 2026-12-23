@@ -154,8 +154,10 @@ pub fn remote_head(remote: &str, branch: &str) -> Result<String> {
         !branch.starts_with('-') && !branch.contains(".."),
         "Refusing the branch {branch:?}"
     );
-    let out = git(
+    let tmp = std::env::temp_dir();
+    let out = git_with_cwd(
         None,
+        Some(&tmp),
         &["ls-remote", "--", remote, &format!("refs/heads/{branch}")],
     )
     .with_context(|| format!("Ask {remote} for {branch}"))?;
