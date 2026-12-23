@@ -18,11 +18,17 @@ Use a combination of computer use and the `veyveytool agent` CLI. Don't rely on 
   - `batch FILE|-` runs several steps in one process (a new virtual gamepad needs ~4 s before the game sees it, so keep pad steps in one batch).
 - Typical loop: drive the UI with clicks, confirm the effect with `agent state`/`progress`, and take a screenshot of the result. Report what was verified live and what was only unit-tested.
 
-## Version control (jj)
+## Version control (jj) and commits
 
-- Make one `jj` change per logical step (`jj describe -m "..."` then `jj new`) instead of bundling unrelated work into a single working-copy change.
+- Each commit (or `jj` change) makes one logical change. Include everything the change needs — code, tests, docs, `CHANGELOG.md` when user-visible, dependencies, and dev-env changes — and nothing unrelated.
+- Don't split a change into pieces that don't make sense on their own. Each commit has a clear purpose that doesn't depend on a later commit. Don't recommend delaying a necessary part of the change without a good reason.
+- Keep small refactors (renaming a local helper, extracting a small function) in the commit they serve. Commit a substantial refactor (splitting a module, a project-wide rename) separately and first when it is useful on its own and makes the main change easier to review. Keep a refactor and a fix together when the refactor itself fixes the bug, since splitting them would mean deliberately reintroducing the bug in the refactored code.
 - **Never squash distinct features, refactors, or review/polish passes into one giant commit** — not at the end of a long session, not across a handoff, and not before pushing. Keep each logical layer or piece (new crates, core wiring, UI features, UX/perf fixes, UI declutter passes) in its own self-contained, buildable change, and split with `jj split` if changes accumulated together.
-- Keep each change self-contained, tested, and carrying its own `CHANGELOG.md` line when user-visible.
+- Every commit passes the project's checks on its own.
+- Rewrite unpushed history freely to keep it clean: move changes into the commits they belong to, and split, squash, reorder, or reword commits that got messy.
+- Never rewrite commits that have been pushed to `master`. Fix them with a new commit or a revert.
+- Write commit messages and `jj` descriptions directly following the repository's `commit-message` skill (`.agents/skills/commit-message/SKILL.md`) without asking for confirmation first. When a task leaves changes uncommitted for the user to review, suggest a commit message (and changelog entry when relevant) once, and update it only if asked or when the change no longer matches it.
+- Make one `jj` change per logical step (`jj describe -m "..."` then `jj new`) instead of bundling unrelated work into a single working-copy change.
 - For every AI-assisted change, keep the configured author and add the agent's attribution trailer. In the same trailer block, add one `AI-Model: <model-id>` line per distinct model that contributed, including subagents. Use the exact runtime model ID when available, otherwise the reported model name. Use `unknown` if neither is available. Never guess or log prompts or session IDs.
 - When pushing to git, advance `master` (`jj bookmark set master -r @-`) and run `jj git push`.
 
