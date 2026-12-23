@@ -6,6 +6,12 @@ first visit builds a `MapPack` and resolves the remaining destination aliases.
 The 3D viewer reads native placements and geometry from the game installation.
 Game files lack the hand-drawn layouts and route links used by the offline tab.
 
+DS Map publishes no license, so its tables are compiled in only with the
+`schematic-maps` feature. It is on by default for your own builds. Published
+binaries are built with `--no-default-features --features distributable`, where
+`library::pack` builds the pack from the travel catalog instead: every boss and
+checkpoint, without layouts, routes, NPCs or items.
+
 Category icons, filters, manual marks, goals, notes per map instance, 2D/3D
 views and attachment-scoped automatic observation are implemented; marks and
 notes are stored in `data.sqlite`. Each note remembers its place's name, so

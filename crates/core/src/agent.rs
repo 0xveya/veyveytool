@@ -551,7 +551,7 @@ impl Session {
 
 fn places(game: Game, kind: Option<&str>, query: Option<&str>, limit: usize) -> Result<Value> {
     let edition: GameEdition = game.into();
-    let pack = maps::library::schematic(edition)?;
+    let pack = maps::library::pack(edition)?;
     let found: Vec<Value> = pack
         .places
         .iter()
@@ -776,7 +776,7 @@ mod tests {
         );
         assert!(parse("run ds1 'oops").is_err());
         let places = places(Game::DarkSouls1, Some("boss"), Some("asylum"), 5).unwrap();
-        assert_eq!(places["places"][0]["id"], "boss-asylum-demon");
+        assert_eq!(places["places"][0]["name"], "Asylum Demon");
     }
 
     #[test]

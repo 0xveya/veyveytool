@@ -175,7 +175,7 @@ fn world(pack: &MapPack, space: &str, p: [f64; 3]) -> [f32; 2] {
 
 impl Geometry {
     fn build(game: GameEdition) -> anyhow::Result<Self> {
-        let pack = maps::library::schematic(game)?;
+        let pack = maps::library::pack(game)?;
         let places: Vec<[f32; 2]> = pack
             .places
             .iter()
@@ -611,7 +611,7 @@ fn link_icon(id: &str) -> &'static str {
         (Some("place"), Some(game), Some(place)) => veyveytool_core::custom::GAMES
             .into_iter()
             .find(|g| veyveytool_core::route::game_id(*g) == game)
-            .and_then(|g| maps::library::schematic(g.into()).ok())
+            .and_then(|g| maps::library::pack(g.into()).ok())
             .and_then(|pack| pack.places.iter().find(|p| p.id == place))
             .map_or("landmark", |p| icon_name(p.icon)),
         _ => "item",

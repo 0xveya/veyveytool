@@ -4,7 +4,7 @@ use veyveytool_core::maps::{GameEdition, spatial::*, warp::*};
 #[test]
 fn real_map_aliases_share_annotation_and_observation_identity() {
     use veyveytool_core::maps::{AnnotationTarget, library};
-    let pack = library::schematic(GameEdition::Bloodborne).unwrap();
+    let pack = library::pack(GameEdition::Bloodborne).unwrap();
     let place = pack
         .places
         .iter()
@@ -337,14 +337,17 @@ fn calibration_round_trips_rotation_scale_and_translation() {
 fn bundled_packs_load_and_ds1_links_warps_and_kills() {
     use veyveytool_core::maps::{GameEdition, library, warp};
     for game in GameEdition::ALL {
-        library::schematic(game).unwrap();
+        library::pack(game).unwrap();
     }
     let game = GameEdition::DarkSoulsRemastered;
-    let ds1 = library::schematic(game).unwrap();
+    let ds1 = library::pack(game).unwrap();
     let linked = ds1.places.iter().filter(|p| p.warp.is_some()).count();
     assert!(linked >= 50, "only {linked} DS1 places link to warps");
-    for query in ["Chaos Witch Quelaag", "boss-sif", "asylum demon"] {
-        warp::find(game, query).unwrap();
+    warp::find(game, "asylum demon").unwrap();
+    if library::HAS_LAYOUTS {
+        for query in ["Chaos Witch Quelaag", "boss-sif"] {
+            warp::find(game, query).unwrap();
+        }
     }
     assert!(warp::find(game, "zzzz").is_err());
     let bosses: Vec<_> = warp::destinations(game)

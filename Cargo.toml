@@ -6,7 +6,12 @@ publish = false
 license = "GPL-3.0-or-later"
 
 [features]
-default = ["inspector", "viewer3d", "unpacker", "oodle", "bundled-keys", "overlay"]
+default = ["distributable", "schematic-maps"]
+# Everything a published binary may contain.
+distributable = ["inspector", "viewer3d", "unpacker", "oodle", "bundled-keys", "overlay"]
+# The hand-drawn 2D maps in `data/maps` (DS Map publishes no license): only for
+# builds you don't give to anyone else.
+schematic-maps = ["veyveytool-core/schematic-maps"]
 # "Bosses & AI": enemy list, AI flowcharts, attack timelines and strategy
 # notes, plus `veyveytool inspect` and `veyveytool notes`.
 inspector = [

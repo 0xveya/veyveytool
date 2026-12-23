@@ -6,9 +6,12 @@ publish = false
 license = "GPL-3.0-or-later"
 
 [features]
-default = ["inspector"]
+default = ["inspector", "schematic-maps"]
 # The boss/enemy inspector section (AI flowcharts, timelines, notes).
 inspector = []
+# Bundle DS Map's 2D layouts. They have no license: never distribute a build
+# with this feature.
+schematic-maps = ["dep:veyveytool-map-macros"]
 # `agent overlay`: load the in-game overlay DLL and draw test patterns.
 overlay = ["dep:veyveytool-overlay-host"]
 # Also build and embed the overlay DLL (needs a Windows Rust target).
@@ -28,7 +31,7 @@ dirs = "6"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 veyveytool-hotkeys = { path = "../hotkeys" }
-veyveytool-map-macros = { path = "../map-macros" }
+veyveytool-map-macros = { path = "../map-macros", optional = true }
 veyveytool-ipc = { path = "../ipc" }
 veyveytool-runs = { path = "../runs" }
 veyveytool-saves = { path = "../saves" }

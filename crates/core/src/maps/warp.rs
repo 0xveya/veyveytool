@@ -420,6 +420,7 @@ fn entries(game: GameEdition) -> Vec<Entry> {
 }
 
 /// The DS1 destination for a backend warp location `(area, name)`.
+#[cfg(feature = "schematic-maps")]
 pub(crate) fn ds1_destination_id(area: &str, name: &str) -> Option<String> {
     let resource = darksouls1::resources::WARP_LOCATIONS
         .iter()
@@ -463,6 +464,29 @@ const DS1_BOSS_FLAGS: &[(&str, u32)] = &[
 
 pub fn destinations(game: GameEdition) -> Vec<Destination> {
     entries(game).into_iter().map(|e| e.destination).collect()
+}
+
+/// Every destination with the area Travel lists it under (empty if unknown).
+#[cfg(any(test, not(feature = "schematic-maps")))]
+pub(super) fn destinations_with_areas(game: GameEdition) -> Vec<(Destination, String)> {
+    let bosses = library::entries(game.backend(), Library::Bosses);
+    let checkpoints = library::entries(game.backend(), Library::Checkpoints);
+    entries(game)
+        .into_iter()
+        .map(|entry| {
+            let listed = match entry.library {
+                Library::Bosses => &bosses,
+                _ => &checkpoints,
+            };
+            let area = &listed[entry.index].detail;
+            // Dark Souls II lists its checkpoints by map number.
+            let named = area.chars().any(char::is_alphabetic) && area != "Boss";
+            (
+                entry.destination,
+                if named { area.clone() } else { String::new() },
+            )
+        })
+        .collect()
 }
 
 /// Build a validated [`WarpTarget::Point`] for an arbitrary native position in
@@ -559,7 +583,7 @@ pub fn find(game: GameEdition, query: &str) -> Result<WarpTarget> {
             destination_id: query.into(),
         });
     }
-    let pack = super::library::schematic(game)?;
+    let pack = super::library::pack(game)?;
     let linked = |place: &super::Place| match &place.warp {
         Some(target @ WarpTarget::Catalog { .. }) => Some(target.clone()),
         _ => None,

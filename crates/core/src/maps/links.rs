@@ -131,7 +131,7 @@ pub fn resolve(games: &[GameEdition], query: &str) -> Option<Target> {
     for exact in [true, false] {
         let mut best: Option<(usize, Target)> = None;
         for game in &games {
-            if let Ok(pack) = library::schematic(*game) {
+            if let Ok(pack) = library::pack(*game) {
                 for place in &pack.places {
                     let hit = if exact {
                         place.name.to_lowercase() == lower
@@ -217,7 +217,7 @@ pub fn links(games: &[GameEdition], text: &str) -> Vec<Link> {
 pub fn catalog(games: &[GameEdition]) -> Vec<Target> {
     let mut found = Vec::new();
     for game in games {
-        if let Ok(pack) = library::schematic(*game) {
+        if let Ok(pack) = library::pack(*game) {
             found.extend(pack.places.iter().map(|p| place_target(*game, pack, p)));
         }
         let backend = game.backend();
@@ -241,7 +241,7 @@ pub fn catalog(games: &[GameEdition]) -> Vec<Target> {
 pub fn suggest(games: &[GameEdition], query: &str, limit: usize) -> Vec<Target> {
     let mut found = Vec::new();
     for game in games {
-        if let Ok(pack) = library::schematic(*game) {
+        if let Ok(pack) = library::pack(*game) {
             for place in &pack.places {
                 if query.trim().is_empty() || contains_words(&place.name, query) {
                     found.push(place_target(*game, pack, place));
@@ -273,7 +273,7 @@ mod tests {
 
     #[test]
     fn links_resolve_places_items_and_game_prefixes() {
-        let text = "Kill [[Asylum Demon]] then [[ds2: Majula]] and grab [[Black Firebomb]]. [[zzzz-none]] [[";
+        let text = "Kill [[Asylum Demon]] then [[ds2: The Pursuer]] and grab [[Black Firebomb]]. [[zzzz-none]] [[";
         let games = [GameEdition::DarkSoulsRemastered];
         let found = links(&games, text);
         assert_eq!(found.len(), 4);

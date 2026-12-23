@@ -22,16 +22,6 @@ run = "cargo test --locked --workspace"
 [tasks.build]
 run = "cargo build --locked"
 
-[tasks."build:native"]
-description = "Build release binary tuned for this CPU's compile-time SIMD tier (AVX-512 / AVX2+FMA / BMI2+ADX)"
-env = { RUSTFLAGS = "-C target-cpu=native" }
-run = "cargo build --release --locked"
-
-[tasks."test:native"]
-description = "Test format/crypto crates compiled with native SIMD target features"
-env = { RUSTFLAGS = "-C target-cpu=native" }
-run = "cargo test --locked -p veyveytool-formats -p veyveytool-unpacker -p veyveytool-params -p veyveytool-flver -p veyveytool-textures -p veyveytool-havok -p veyveytool-morpheme"
-
 [tasks."build:overlay-dll"]
 description = "Build the in-game overlay DLL (64-bit Windows, needs mingw-w64 on Linux) into target/overlay-dll"
 env = { VEYVEYTOOL_REQUIRE_OVERLAY_DLL = "1" }
@@ -65,7 +55,8 @@ cargo check --locked --no-default-features --features inspector,unpacker,oodle,b
 cargo check --locked --no-default-features --features viewer3d
 cargo check --locked --no-default-features --features viewer3d,unpacker,oodle
 cargo check --locked --no-default-features --features overlay
-cargo check --locked
+cargo check --locked --no-default-features --features distributable
+cargo test --locked -p veyveytool-core --no-default-features
 """
 
 [tasks."test:souls"]
