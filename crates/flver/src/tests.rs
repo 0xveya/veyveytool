@@ -1,3 +1,5 @@
+mod model;
+
 use super::Flver;
 
 fn header() -> Vec<u8> {
