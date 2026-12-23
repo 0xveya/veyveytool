@@ -417,3 +417,107 @@ fn configured_repo_dir_self_test_checks_incremental_target_without_deleting() ->
     );
     Ok(())
 }
+
+/// Name and result of every check that is not about this machine's tools.
+fn folder_checks(report: &SelfTestReport) -> Vec<(&str, bool, &str)> {
+    report
+        .checks
+        .iter()
+        .filter(|c| !matches!(c.name.as_str(), "Git" | "Cargo"))
+        .map(|c| (c.name.as_str(), c.ok, c.detail.as_str()))
+        .collect()
+}
+
+#[test]
+fn self_test_says_when_no_binary_source_is_configured() {
+    let temp = tempfile::tempdir().unwrap();
+    let cfg = UpdateConfig {
+        mode: UpdateMode::Binary,
+        ..Default::default()
+    };
+    let exe = temp.path().join("veyveytool");
+    let report = self_test_with_config(&Provenance::default(), &cfg, Some(&exe));
+    assert!(!report.ok);
+    let checks = folder_checks(&report);
+    assert_eq!(
+        checks[0],
+        (
+            "Binary source",
+            false,
+            "No binary file, folder, or URL configured"
+        )
+    );
+    assert_eq!(checks[1].0, "Install folder permissions");
+    assert!(checks[1].1, "{checks:?}");
+    assert!(
+        report
+            .diagnostics
+            .contains("failed step: SelfTest (failed)")
+    );
+    assert!(report.diagnostics.contains(
+        "[FAIL] Binary source: No binary file, folder, or URL configured\n[OK] Install folder"
+    ));
+}
+
+#[test]
+fn self_test_fails_an_executable_without_a_folder() {
+    let cfg = UpdateConfig {
+        mode: UpdateMode::Binary,
+        ..Default::default()
+    };
+    let report = self_test_with_config(&Provenance::default(), &cfg, Some(Path::new("/")));
+    let checks = folder_checks(&report);
+    assert_eq!(
+        checks[1],
+        (
+            "Install folder permissions",
+            false,
+            "/ has no parent folder"
+        )
+    );
+}
+
+#[test]
+fn self_test_tells_a_dirty_checkout_from_a_missing_one() -> Result<()> {
+    let temp = tempfile::tempdir()?;
+    let repo = temp.path().join("repo");
+    let cfg = UpdateConfig {
+        repo_dir: Some(repo.clone()),
+        ..Default::default()
+    };
+    let exe = temp.path().join("veyveytool");
+    let run = || self_test_with_config(&Provenance::default(), &cfg, Some(&exe));
+
+    let report = run();
+    let names: Vec<_> = report.checks.iter().map(|c| c.name.as_str()).collect();
+    assert_eq!(
+        names,
+        [
+            "Configured repo folder",
+            "Incremental build folder",
+            "Install folder permissions",
+            "Git",
+            "Cargo",
+            "Remote access"
+        ]
+    );
+    let checks = folder_checks(&report);
+    assert!(
+        checks[0]
+            .2
+            .ends_with("repo (parent writable, will clone on update)")
+    );
+    assert!(checks[3].1 && checks[3].2.starts_with("skipped ("));
+    assert!(!repo.exists(), "the test must not create the checkout");
+
+    std::fs::create_dir(&repo)?;
+    assert!(folder_checks(&run())[0].2.ends_with("repo (writable)"));
+
+    run_git(&repo, &["init", "-q", "-b", "master"]);
+    std::fs::write(repo.join("new.txt"), b"mine")?;
+    let report = run();
+    let checks = folder_checks(&report);
+    assert!(!checks[0].1 && checks[0].2.contains("has uncommitted changes"));
+    assert_eq!(std::fs::read(repo.join("new.txt"))?, b"mine");
+    Ok(())
+}
