@@ -1,4 +1,5 @@
 use super::*;
+use veyveytool_luadec::Exit;
 
 /// Original stack-of-Strings decompiler kept in tests to verify exact output equivalence.
 fn decompile_reference(code: &[u8]) -> String {
@@ -158,6 +159,64 @@ fn decompile_ast_matches_reference_on_complex_cases() {
             "mismatch for {case:02x?}"
         );
     }
+}
+
+#[test]
+fn random_code_matches_the_reference() {
+    // Mostly operators and small numbers, so expressions nest, with cut-off
+    // operands, unterminated strings and underflow along the way.
+    const BYTES: [u8; 44] = [
+        0x00, 0x3F, 0x40, 0x41, 0x45, 0x7F, 0x80, 0x81, 0x82, 0x83, 0x84, 0x85, 0x86, 0x87, 0x8A,
+        0x8B, 0x8C, 0x8D, 0x8E, 0x8F, 0x90, 0x91, 0x92, 0x93, 0x94, 0x95, 0x96, 0x97, 0x98, 0x99,
+        0x9A, 0xA5, 0xA6, 0xA7, 0xAE, 0xAF, 0xB6, 0xB7, 0xB8, 0xB9, 0xBA, 0xFF, 0x20, 0x20,
+    ];
+    let mut seed = 0x2545_F491_4F6C_DD1Du64;
+    let mut next = || {
+        seed ^= seed << 13;
+        seed ^= seed >> 7;
+        seed ^= seed << 17;
+        seed
+    };
+    for _ in 0..20_000 {
+        let len = next() as usize % 24;
+        let code: Vec<u8> = (0..len)
+            .map(|_| BYTES[next() as usize % BYTES.len()])
+            .collect();
+        assert_eq!(
+            decompile(&code),
+            decompile_reference(&code),
+            "mismatch for {code:02x?}"
+        );
+    }
+}
+
+#[test]
+fn command_arguments_name_animations_in_any_number_format() {
+    let attacks = |args: Vec<Vec<u8>>| {
+        let c = Command {
+            bank: 1,
+            id: 7,
+            args,
+        };
+        let stmt = scratch_small(|arena| command(arena, &c, &|id| id == 3000));
+        (stmt.text, stmt.attacks.len())
+    };
+    let int = [&[0x82][..], &3000i32.to_le_bytes()].concat();
+    let float = [&[0x80][..], &3000f32.to_le_bytes(), &[0xA1]].concat();
+    let double = [&[0x81][..], &3000f64.to_le_bytes(), &[0xA1]].concat();
+    assert_eq!(
+        attacks(vec![int, float, double]),
+        ("cmd 1:7(3000, 3000, 3000)".into(), 3)
+    );
+    // A string, a negative number, a fraction and an expression are not ids.
+    let text = [&[0xA5][..], b"3\x000\x000\x000\x00", &[0, 0, 0xA1]].concat();
+    let negative = [&[0x82][..], &(-3000i32).to_le_bytes()].concat();
+    let fraction = [&[0x80][..], &3000.5f32.to_le_bytes()].concat();
+    let sum = [&[0x82][..], &3000i32.to_le_bytes(), &[0x41, 0x8C]].concat();
+    assert_eq!(
+        attacks(vec![text, negative, fraction, sum, Vec::new()]),
+        ("cmd 1:7(\"3000\", -3000, 3000.5, 3000 + 1, )".into(), 0)
+    );
 }
 
 #[test]

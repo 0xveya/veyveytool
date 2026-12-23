@@ -1,4 +1,7 @@
 use super::*;
+use anyhow::{Context, Result, bail, ensure};
+use veyveytool_arena::{ArenaHashMap, ArenaVec};
+use veyveytool_formats::reader::{decode_utf16le, find_utf16_nul};
 
 struct R<'a> {
     d: &'a [u8],
