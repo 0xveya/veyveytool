@@ -4,6 +4,10 @@ impl Desktop {
     pub(in crate::app) fn map3d_action(&mut self, action: Map3dAction, cx: &mut Context<Self>) {
         match action {
             Map3dAction::LookThrough(key) => self.map3d_look_through(key),
+            Map3dAction::RetryRender => {
+                self.maps.map3d.presentation.borrow_mut().clear_for_retry();
+                self.maps.map3d.pipeline.clear_error();
+            }
             Map3dAction::Toggle3d(game) => {
                 let view = self.map_view(game);
                 view.view_3d = !view.view_3d;

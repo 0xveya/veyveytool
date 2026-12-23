@@ -215,6 +215,16 @@ impl MapPipeline {
         let err = st.error.clone();
         (frame, active, err)
     }
+
+    fn error(&self) -> Option<String> {
+        let (mtx, _) = &*self.state;
+        mtx.lock().unwrap_or_else(|e| e.into_inner()).error.clone()
+    }
+
+    fn clear_error(&self) {
+        let (mtx, _) = &*self.state;
+        mtx.lock().unwrap_or_else(|e| e.into_inner()).error = None;
+    }
 }
 
 impl Drop for MapPipeline {
@@ -232,6 +242,32 @@ struct MapPresentation {
     submitted: Option<RenderKey>,
     image: Option<Arc<RenderImage>>,
     stats: MapRenderStats,
+    error: Option<String>,
+}
+
+impl MapPresentation {
+    /// Records the latest render poll outcome and returns `true` when the
+    /// displayed error state changed so the viewport can repaint its overlay.
+    fn apply_error_state(&mut self, frame_applied: bool, err: Option<String>) -> bool {
+        let next = if frame_applied {
+            None
+        } else if err.is_some() {
+            err
+        } else {
+            self.error.clone()
+        };
+        if self.error != next {
+            self.error = next;
+            true
+        } else {
+            false
+        }
+    }
+
+    fn clear_for_retry(&mut self) {
+        self.submitted = None;
+        self.error = None;
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -489,6 +525,7 @@ pub(super) enum Map3dAction {
     PinNoteAtCamera(Game),
     /// Look through a camera-path key, or the live free camera with `None`.
     LookThrough(Option<usize>),
+    RetryRender,
 }
 
 /// The viewport camera works in a Z-mirrored space (its view matrix flips Z so
@@ -778,7 +815,34 @@ fn fuzzy_filter_maps(maps: &[MapInfo], query: &str) -> Vec<usize> {
 
 #[cfg(test)]
 mod tests {
-    use super::{Camera, MapInfo, Vec3, fit_map, frame_player, fuzzy_filter_maps, game_to_view};
+    use super::{
+        Camera, MapInfo, MapPresentation, Vec3, fit_map, frame_player, fuzzy_filter_maps,
+        game_to_view,
+    };
+
+    #[test]
+    fn presentation_tracks_and_clears_render_errors() {
+        let mut presentation = MapPresentation::default();
+        assert!(!presentation.apply_error_state(false, None));
+        assert_eq!(presentation.error, None);
+
+        // Worker reports a GPU error: state transitions and notifies UI.
+        assert!(presentation.apply_error_state(false, Some("no Vulkan adapter".into())));
+        assert_eq!(presentation.error.as_deref(), Some("no Vulkan adapter"));
+
+        // Repeated identical error does not re-trigger refreshes.
+        assert!(!presentation.apply_error_state(false, Some("no Vulkan adapter".into())));
+
+        // A subsequent successful frame clears the error and notifies UI.
+        assert!(presentation.apply_error_state(true, None));
+        assert_eq!(presentation.error, None);
+
+        // Retry clears both submitted key and stored error.
+        assert!(presentation.apply_error_state(false, Some("device lost".into())));
+        presentation.clear_for_retry();
+        assert_eq!(presentation.error, None);
+        assert!(presentation.submitted.is_none());
+    }
 
     #[test]
     fn fuzzy_map_picker_ranks_prefixes_subsequences_and_ids() {

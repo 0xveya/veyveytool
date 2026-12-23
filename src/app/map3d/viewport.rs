@@ -218,7 +218,14 @@ impl Desktop {
                 .then_some(p.coords)
         });
 
-        let render_stats = presentation.borrow().stats;
+        let (render_stats, render_error, has_rendered_image) = {
+            let shown = presentation.borrow();
+            (
+                shown.stats,
+                shown.error.clone().or_else(|| pipeline.error()),
+                shown.image.is_some(),
+            )
+        };
         let load_stats = &scene.stats;
         let readout = format!(
             "{} · {:.0} ms load (io {:.0} / parse {:.0}{}) · {:.1} ms frame · {}k tris · {} enemies · {} triggers",
@@ -272,11 +279,16 @@ impl Desktop {
                     size: [w, h],
                 };
                 let mut shown = presentation.borrow_mut();
+                let mut error_changed = false;
                 if shown.scene_id != Some(scene_id) {
                     if let Some(old) = shown.image.take() {
                         let _ = window.drop_image(old);
                     }
                     shown.scene_id = Some(scene_id);
+                    if shown.error.take().is_some() {
+                        error_changed = true;
+                    }
+                    pipeline.clear_error();
                 }
                 if shown.submitted.as_ref() != Some(&key) {
                     pipeline.submit(RenderReq {
@@ -285,20 +297,32 @@ impl Desktop {
                     });
                     shown.submitted = Some(key.clone());
                 }
-                let (ready, active, _err) = pipeline.take();
+                let (ready, active, err) = pipeline.take();
+                let mut frame_applied = false;
+                let mut decode_err: Option<String> = None;
                 if let Some(frame) = ready
                     && frame.key.scene_id == scene_id
-                    && let Some(buf) = image::RgbaImage::from_raw(
+                {
+                    if let Some(buf) = image::RgbaImage::from_raw(
                         frame.key.size[0],
                         frame.key.size[1],
                         frame.pixels,
-                    )
-                {
-                    let img = Arc::new(RenderImage::new(vec![image::Frame::new(buf)]));
-                    if let Some(old) = shown.image.replace(img) {
-                        let _ = window.drop_image(old);
+                    ) {
+                        let img = Arc::new(RenderImage::new(vec![image::Frame::new(buf)]));
+                        if let Some(old) = shown.image.replace(img) {
+                            let _ = window.drop_image(old);
+                        }
+                        shown.stats = frame.stats;
+                        frame_applied = true;
+                    } else {
+                        decode_err = Some(format!(
+                            "Invalid render frame buffer for {}x{}",
+                            frame.key.size[0], frame.key.size[1]
+                        ));
                     }
-                    shown.stats = frame.stats;
+                }
+                if shown.apply_error_state(frame_applied, decode_err.or(err)) {
+                    error_changed = true;
                 }
                 if let Some(img) = &shown.image {
                     let _ = window.paint_image(
@@ -309,6 +333,9 @@ impl Desktop {
                         0,
                         false,
                     );
+                }
+                if error_changed {
+                    window.refresh();
                 }
                 if active || moving {
                     window.request_animation_frame();
@@ -1374,6 +1401,53 @@ impl Desktop {
                     .border_color(rgb(BORDER))
                     .child(muted(readout).text_size(px(11.))),
             )
+            .children(render_error.map(|err| {
+                let danger = Theme::global(cx).danger;
+                let banner = row()
+                    .gap_2()
+                    .items_center()
+                    .max_w(px(560.))
+                    .px_3()
+                    .py_2()
+                    .rounded(px(6.))
+                    .bg(rgba(0x111114ee))
+                    .border_1()
+                    .border_color(danger)
+                    .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+                    .child(
+                        label(format!("3D render failed: {err}"))
+                            .text_size(px(12.))
+                            .text_color(danger)
+                            .flex_1(),
+                    )
+                    .child(
+                        self.button(
+                            "map3d-retry-render",
+                            "Retry",
+                            Action::Map3d(Map3dAction::RetryRender),
+                            true,
+                            cx,
+                        )
+                        .xsmall(),
+                    );
+                if has_rendered_image {
+                    div()
+                        .absolute()
+                        .top(px(48.))
+                        .left_0()
+                        .right_0()
+                        .flex()
+                        .justify_center()
+                        .child(banner)
+                } else {
+                    column()
+                        .absolute()
+                        .inset_0()
+                        .items_center()
+                        .justify_center()
+                        .child(banner)
+                }
+            }))
             .children(region_hover_callout)
             .children(self.map3d_help_overlay(cx))
             .children(picker_overlay)
