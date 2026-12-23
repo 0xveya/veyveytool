@@ -1,6 +1,9 @@
 mod actions;
+mod app_icon;
+mod assets;
 mod fields;
 mod keyboard;
+mod launch;
 mod palette;
 
 mod camera;
@@ -31,7 +34,8 @@ use gpui::component::{
 };
 use gpui::prelude::*;
 use gpui_kit::{self as gpui, *};
-use std::{borrow::Cow, collections::HashMap};
+pub use launch::run;
+use std::{borrow::Cow, collections::HashMap, time::Instant};
 #[cfg(feature = "inspector")]
 use veyveytool_core::config;
 use veyveytool_core::custom::WorkspaceGame as _;
@@ -48,6 +52,8 @@ use veyveytool_core::{
     sidebar::{Edit as PinEdit, Sidebar},
     workspace::{Context as FeatureContext, Location, Pane, Workspace},
 };
+
+use app_icon::{APP_ICON, default_app_icon, install_desktop_icon, load_app_icon, stored_app_icon};
 
 const BG: u32 = 0x09090b;
 const SURFACE: u32 = 0x111114;
@@ -79,81 +85,6 @@ type EventMatchKey = (
 enum LogRow {
     Event(usize),
     Error(usize),
-}
-
-struct Assets;
-impl AssetSource for Assets {
-    fn load(&self, path: &str) -> anyhow::Result<Option<Cow<'static, [u8]>>> {
-        if let Some(name) = path.strip_prefix("material/") {
-            let data: &'static [u8] = match name {
-                "home" => include_bytes!("../../assets/icons/home.svg"),
-                "settings" => include_bytes!("../../assets/icons/settings.svg"),
-                "search" => include_bytes!("../../assets/icons/search.svg"),
-                "refresh" => include_bytes!("../../assets/icons/refresh.svg"),
-                "open" => include_bytes!("../../assets/icons/open.svg"),
-                "more" => include_bytes!("../../assets/icons/more.svg"),
-                "person" => include_bytes!("../../assets/icons/person.svg"),
-                "target" => include_bytes!("../../assets/icons/target.svg"),
-                "travel" => include_bytes!("../../assets/icons/travel.svg"),
-                "items" => include_bytes!("../../assets/icons/items.svg"),
-                "events" => include_bytes!("../../assets/icons/events.svg"),
-                "tools" => include_bytes!("../../assets/icons/tools.svg"),
-                "saves" => include_bytes!("../../assets/icons/saves.svg"),
-                "folder" => include_bytes!("../../assets/icons/folder.svg"),
-                "edit" => include_bytes!("../../assets/icons/edit.svg"),
-                "lock" => include_bytes!("../../assets/icons/lock.svg"),
-                "lock-open" => include_bytes!("../../assets/icons/lock-open.svg"),
-                "pin" => include_bytes!("../../assets/icons/pin.svg"),
-                "close" => include_bytes!("../../assets/icons/close.svg"),
-                "grip" => include_bytes!("../../assets/icons/grip.svg"),
-                "pan" => include_bytes!("../../assets/icons/pan.svg"),
-                "keyboard" => include_bytes!("../../assets/icons/keyboard.svg"),
-                "gamepad" => include_bytes!("../../assets/icons/gamepad.svg"),
-                "terminal" => include_bytes!("../../assets/icons/terminal.svg"),
-                "check" => include_bytes!("../../assets/icons/check.svg"),
-                "expand" => include_bytes!("../../assets/icons/expand.svg"),
-                "chevron" => include_bytes!("../../assets/icons/chevron.svg"),
-                "remove" => include_bytes!("../../assets/icons/remove.svg"),
-                "dashboard" => include_bytes!("../../assets/icons/dashboard.svg"),
-                "add" => include_bytes!("../../assets/icons/add.svg"),
-                "play" => include_bytes!("../../assets/icons/play.svg"),
-                "pause" => include_bytes!("../../assets/icons/pause.svg"),
-                "stop" => include_bytes!("../../assets/icons/stop.svg"),
-                "repeat" => include_bytes!("../../assets/icons/repeat.svg"),
-                "undo" => include_bytes!("../../assets/icons/undo.svg"),
-                "skip-next" => include_bytes!("../../assets/icons/skip-next.svg"),
-                "videocam" => include_bytes!("../../assets/icons/videocam.svg"),
-                "sun" => include_bytes!("../../assets/icons/sun.svg"),
-                "copy" => include_bytes!("../../assets/icons/copy.svg"),
-                "paste" => include_bytes!("../../assets/icons/paste.svg"),
-                "delete" => include_bytes!("../../assets/icons/delete.svg"),
-                "image" => include_bytes!("../../assets/icons/image.svg"),
-                "arrow-up" => include_bytes!("../../assets/icons/arrow-up.svg"),
-                "arrow-down" => include_bytes!("../../assets/icons/arrow-down.svg"),
-                "map" => include_bytes!("../../assets/icons/map.svg"),
-                "flow" => include_bytes!("../../assets/icons/flow.svg"),
-                "sidebar-close" => include_bytes!("../../assets/icons/sidebar-close.svg"),
-                "fullscreen" => include_bytes!("../../assets/icons/fullscreen.svg"),
-                "fullscreen-exit" => include_bytes!("../../assets/icons/fullscreen-exit.svg"),
-                "sidebar-open" => include_bytes!("../../assets/icons/sidebar-open.svg"),
-                _ => return Ok(None),
-            };
-            return Ok(Some(Cow::Borrowed(data)));
-        }
-        if let Some(name) = path
-            .strip_prefix("map-icons/")
-            .and_then(|n| n.strip_suffix(".svg"))
-        {
-            return Ok(veyveytool_core::maps::MarkerIcon::ALL
-                .into_iter()
-                .find(|i| map::icon_name(*i) == name)
-                .map(|i| Cow::Borrowed(i.svg().as_bytes())));
-        }
-        gpui::assets::Assets.load(path)
-    }
-    fn list(&self, path: &str) -> anyhow::Result<Vec<SharedString>> {
-        gpui::assets::Assets.list(path)
-    }
 }
 
 #[derive(Clone)]
@@ -305,6 +236,13 @@ struct PickItem {
 }
 /// Makes a row of typed text, or none if it's of no use.
 type Typed = std::rc::Rc<dyn Fn(&str) -> Option<PickItem>>;
+/// What a row of the palette does.
+enum Chosen {
+    /// One of its own rows, which closes it first.
+    Item(Action),
+    /// A result of the search, or a stop in the jump history.
+    Result(Action),
+}
 struct Palette {
     index: std::sync::Arc<search::Index>,
     query: String,
@@ -341,6 +279,26 @@ impl Palette {
             -1 if self.selected == 0 => last,
             _ => self.selected.saturating_add_signed(amount).min(last),
         };
+    }
+    /// What choosing the row at `index` does. The rows of its own come first.
+    fn chosen(&self, index: usize) -> Option<Chosen> {
+        if let Some(item) = self.picked.get(index) {
+            return Some(Chosen::Item(self.items.get(*item)?.action.clone()));
+        }
+        let entry = *self.matched.get(index - self.picked.len())?;
+        Some(Chosen::Result(if self.history {
+            Action::History(entry)
+        } else {
+            Action::Go(self.index.entries.get(entry)?.destination.clone())
+        }))
+    }
+    /// Search a new index, unless it's the one already used or the jump
+    /// history is shown.
+    fn use_index(&mut self, index: &std::sync::Arc<search::Index>) {
+        if !self.history && !std::sync::Arc::ptr_eq(index, &self.index) {
+            self.index = index.clone();
+            self.matched = self.index.search(&self.query);
+        }
     }
     fn pick(&mut self) {
         // `@game` narrows rows to a game, the same syntax as Ctrl+K.
@@ -434,272 +392,10 @@ pub(super) struct Desktop {
     inspector: inspector::InspectorState,
 }
 
-pub fn run(
-    tab: Tab,
-    game: Option<Game>,
-    section: Option<Section>,
-    mock: bool,
-    enemy: Option<String>,
-) -> anyhow::Result<()> {
-    // Begin opening SQLite storage and loading user stores immediately on a
-    // dedicated thread so all database I/O finishes in parallel with GPUI
-    // platform and GPU/window initialization (ready before frame #0).
-    let (stored_tx, stored_rx) = std::sync::mpsc::sync_channel(1);
-    let _ = std::thread::Builder::new()
-        .name("veyveytool-startup".into())
-        .spawn(move || {
-            let _ = stored_tx.send(saver::load_stored());
-        });
-
-    let mock = mock || std::env::var_os("VEYVEYTOOL_MOCK").is_some_and(|v| v != "0");
-    let game = game.unwrap_or(Game::EldenRing);
-    let (client, mut updates) = service::start(game)?;
-    let mut errors = Vec::new();
-    let pins = Sidebar::load().unwrap_or_else(|error| {
-        errors.push(format!("Load pins: {error:#}"));
-        Sidebar::default()
-    });
-    let bindings = Bindings::load().unwrap_or_else(|error| {
-        errors.push(format!("Load shortcuts: {error:#}"));
-        Bindings::default()
-    });
-    let appearance = Appearance::load().unwrap_or_else(|error| {
-        errors.push(format!("Load appearance: {error:#}"));
-        Appearance::default()
-    });
-    let initial_status = errors.join("; ");
-    let geometry = (game == Game::DarkSouls1)
-        .then(veyveytool_core::ds1_practice::WindowGeometry::load)
-        .transpose()?
-        .unwrap_or_default();
-    let failure = std::rc::Rc::new(std::cell::RefCell::new(None));
-    let report = failure.clone();
-    let stored_rx = std::sync::Arc::new(std::sync::Mutex::new(Some(stored_rx)));
-    gpui::application().with_assets(Assets).run(move |cx| {
-        gpui::init(cx);
-        Theme::change(ThemeMode::Dark, None, cx);
-        set_theme(appearance, cx);
-        let (width, height) = geometry.dimensions();
-        let bounds = Bounds::centered(None, size(px(width), px(height)), cx);
-        let result = gpui::open_window(
-            WindowOptions {
-                app_id: Some("veyveytool".into()),
-                window_bounds: Some(if geometry.maximized {
-                    WindowBounds::Maximized(bounds)
-                } else {
-                    WindowBounds::Windowed(bounds)
-                }),
-                window_min_size: Some(size(px(680.), px(440.))),
-                titlebar: Some(TitlebarOptions {
-                    title: Some("veyveytool".into()),
-                    ..Default::default()
-                }),
-                // GPUI caps unfocused and low-power windows at 30 fps; the 3D
-                // view plays beside the game, and frames only run while
-                // something animates.
-                inactive_frame_interval: None,
-                low_power_frame_interval: None,
-                ..Default::default()
-            },
-            cx,
-            move |window, cx| {
-                cx.new(|cx: &mut Context<Desktop>| {
-                    let workspace = Workspace::new(tab, game, section.unwrap_or_default());
-                    let status = initial_status;
-                    let close = cx.weak_entity();
-                    window.on_window_should_close(cx, move |window, cx| {
-                        let _ = close.update(cx, |this: &mut Desktop, _cx| {
-                            this.persist_before_close(window);
-                        });
-                        // Waits for pending note and workspace saves; quits when they land.
-                        close
-                            .update(cx, |this: &mut Desktop, cx| this.close_requested(cx))
-                            .unwrap_or(true)
-                    });
-                    let _ = updates::launch_path();
-                    let focus = cx.focus_handle();
-                    window.focus(&focus, cx);
-                    // Seed/load DB-backed readable names in the background (the
-                    // bundled Smithbox tables are already active immediately).
-                    cx.spawn(async move |this, cx| {
-                        let result = cx
-                            .background_executor()
-                            .spawn(async move { saver::load_names_background() })
-                            .await;
-                        let _ = this.update(cx, |this, cx| {
-                            if let Err(error) = result {
-                                this.set_status(format!("Readable names: {error:#}"), true);
-                            }
-                            cx.notify();
-                        });
-                    })
-                    .detach();
-                    if !mock {
-                        updates::schedule_checks(window, cx);
-                    }
-                    cx.spawn(async move |this, cx| {
-                        while updates.changed().await.is_ok() {
-                            let snapshot = updates.borrow_and_update().clone();
-                            if this
-                                .update(cx, |this, cx| {
-                                    if this
-                                        .practice
-                                        .pending
-                                        .is_some_and(|revision| snapshot.revision > revision)
-                                    {
-                                        this.practice.pending = None;
-                                        if let Some((context, index)) =
-                                            this.practice.pending_control.take()
-                                            && snapshot
-                                                .notification
-                                                .as_ref()
-                                                .is_none_or(|notice| !notice.error)
-                                            && let Some(input) =
-                                                this.workspace.ensure(context).inputs.get_mut(index)
-                                        {
-                                            input.clear();
-                                        }
-                                    }
-                                    if let Some(palette) = &mut this.ui.palette
-                                        && !palette.history
-                                        && let Some(index) = &snapshot.search
-                                        && !std::sync::Arc::ptr_eq(index, &palette.index)
-                                    {
-                                        palette.index = index.clone();
-                                        palette.matched = palette.index.search(&palette.query);
-                                    }
-                                    this.sync_status();
-                                    let previous =
-                                        this.snapshot.notification.as_ref().map(|n| n.at);
-                                    this.snapshot = snapshot;
-                                    if let Some(notice) = &this.snapshot.notification
-                                        && this
-                                            .feedback
-                                            .notification
-                                            .as_ref()
-                                            .is_none_or(|current| notice.at > current.at)
-                                        && Some(notice.at) != previous
-                                    {
-                                        let notice = notice.clone();
-                                        this.set_status(notice.message.clone(), notice.error);
-                                        this.feedback.notification = Some(notice);
-                                    }
-                                    this.send_queued_skin();
-                                    // Older DS1 builds kept act names in the
-                                    // practice settings; fold them into the
-                                    // shared act book once.
-                                    if this.acts.loaded
-                                        && !this.snapshot.ds1_settings.act_names.is_empty()
-                                        && this
-                                            .acts
-                                            .book
-                                            .merge_legacy_ds1(&this.snapshot.ds1_settings.act_names)
-                                    {
-                                        this.save_now(saver::SaveTarget::ActNames, cx);
-                                    }
-                                    this.hotkey_flash();
-                                    this.sync_map_watch();
-                                    this.track_player();
-                                    let game = this.context().game;
-                                    if let Some(mock) = &this.mock {
-                                        mock.apply(&mut this.snapshot, game);
-                                    }
-                                    cx.notify();
-                                    // Detached pane windows read the desktop from their own
-                                    // window; a full refresh is only needed when one is open.
-                                    if !this.panes.detached.is_empty() {
-                                        cx.refresh_windows();
-                                    }
-                                })
-                                .is_err()
-                            {
-                                break;
-                            }
-                        }
-                    })
-                    .detach();
-                    let mut desktop = Desktop::new(
-                        workspace,
-                        client,
-                        pins,
-                        bindings,
-                        appearance,
-                        status,
-                        (focus, window.window_handle()),
-                    );
-                    #[cfg(feature = "inspector")]
-                    {
-                        desktop.inspector.enemies.pending = enemy.clone();
-                    }
-                    #[cfg(not(feature = "inspector"))]
-                    let _ = &enemy;
-
-                    cx.observe_window_activation(window, |this, window, cx| {
-                        if window.is_window_active() {
-                            this.save_settings_shown();
-                            cx.notify();
-                        }
-                    })
-                    .detach();
-                    desktop.restart_hotkey_listener(cx);
-                    if mock {
-                        let state = mock::Mock::new();
-                        state.apply(&mut desktop.snapshot, game);
-                        desktop.mock = Some(state);
-                        desktop.feedback.status =
-                            "Mock mode: simulated attachment, no game memory is touched".into();
-                    }
-                    desktop.listen_for_save_hotkeys(cx);
-                    // Consume the pre-warmed storage load immediately if it
-                    // finished during GPU/window init (zero blank frames);
-                    // otherwise await it off the UI thread.
-                    if let Some(rx) = stored_rx.lock().unwrap_or_else(|e| e.into_inner()).take() {
-                        match rx.try_recv() {
-                            Ok(result) => desktop.storage_opened(result, cx),
-                            Err(std::sync::mpsc::TryRecvError::Empty) => {
-                                cx.spawn(async move |this, cx| {
-                                    let result = cx
-                                        .background_executor()
-                                        .spawn(async move {
-                                            rx.recv().unwrap_or_else(|_| saver::load_stored())
-                                        })
-                                        .await;
-                                    let _ =
-                                        this.update(cx, |this, cx| this.storage_opened(result, cx));
-                                })
-                                .detach();
-                            }
-                            Err(std::sync::mpsc::TryRecvError::Disconnected) => {
-                                cx.spawn(async move |this, cx| {
-                                    let result = cx
-                                        .background_executor()
-                                        .spawn(async move { saver::load_stored() })
-                                        .await;
-                                    let _ =
-                                        this.update(cx, |this, cx| this.storage_opened(result, cx));
-                                })
-                                .detach();
-                            }
-                        }
-                    }
-                    desktop
-                })
-            },
-        );
-        match result {
-            // Detached panes come back once stored layouts have loaded
-            // (`storage_opened`).
-            Ok(_) => {}
-            Err(error) => {
-                *report.borrow_mut() = Some(error.context("Open workspace"));
-                cx.quit();
-            }
-        }
-    });
-    if let Some(error) = failure.borrow_mut().take() {
-        return Err(error);
-    }
-    Ok(())
+/// Whether the notice from `at` is one the status line should show: later than
+/// the one it `shown`, and not what the service already said the last time.
+fn is_news(at: Instant, shown: Option<Instant>, previous: Option<Instant>) -> bool {
+    shown.is_none_or(|shown| at > shown) && Some(at) != previous
 }
 
 fn set_theme(appearance: Appearance, cx: &mut App) {
@@ -761,13 +457,16 @@ impl Desktop {
     fn new(
         workspace: Workspace,
         client: Client,
-        pins: Sidebar,
-        bindings: Bindings,
-        appearance: Appearance,
-        status: String,
-        window_state: (FocusHandle, AnyWindowHandle),
+        preferences: launch::Preferences,
+        focus: FocusHandle,
+        main_window: AnyWindowHandle,
     ) -> Self {
-        let (focus, main_window) = window_state;
+        let launch::Preferences {
+            pins,
+            bindings,
+            appearance,
+            problems: status,
+        } = preferences;
         let mut desktop = Self {
             workspace,
             client,
@@ -849,6 +548,72 @@ impl Desktop {
                 self.set_status("Working…".into(), false);
             }
             Err(error) => self.set_status(error.to_string(), true),
+        }
+    }
+    /// Take in what the service reports, and draw it.
+    fn receive(&mut self, snapshot: Snapshot, cx: &mut Context<Self>) {
+        self.finish_request(&snapshot);
+        if let (Some(palette), Some(index)) = (&mut self.ui.palette, &snapshot.search) {
+            palette.use_index(index);
+        }
+        self.sync_status();
+        let previous = self.snapshot.notification.as_ref().map(|n| n.at);
+        self.snapshot = snapshot;
+        if let Some(notice) = &self.snapshot.notification
+            && is_news(
+                notice.at,
+                self.feedback.notification.as_ref().map(|shown| shown.at),
+                previous,
+            )
+        {
+            let notice = notice.clone();
+            self.set_status(notice.message.clone(), notice.error);
+            self.feedback.notification = Some(notice);
+        }
+        self.send_queued_skin();
+        // Older DS1 builds kept act names in the practice settings; fold them
+        // into the shared act book once.
+        if self.acts.loaded
+            && !self.snapshot.ds1_settings.act_names.is_empty()
+            && self
+                .acts
+                .book
+                .merge_legacy_ds1(&self.snapshot.ds1_settings.act_names)
+        {
+            self.save_now(saver::SaveTarget::ActNames, cx);
+        }
+        self.hotkey_flash();
+        self.sync_map_watch();
+        self.track_player();
+        let game = self.context().game;
+        if let Some(mock) = &self.mock {
+            mock.apply(&mut self.snapshot, game);
+        }
+        cx.notify();
+        // Detached pane windows read the desktop from their own window; a
+        // full refresh is only needed when one is open.
+        if !self.panes.detached.is_empty() {
+            cx.refresh_windows();
+        }
+    }
+    /// The service got past the pending request: empty its input if it worked.
+    fn finish_request(&mut self, snapshot: &Snapshot) {
+        if self
+            .practice
+            .pending
+            .is_none_or(|revision| snapshot.revision <= revision)
+        {
+            return;
+        }
+        self.practice.pending = None;
+        if let Some((context, index)) = self.practice.pending_control.take()
+            && snapshot
+                .notification
+                .as_ref()
+                .is_none_or(|notice| !notice.error)
+            && let Some(input) = self.workspace.ensure(context).inputs.get_mut(index)
+        {
+            input.clear();
         }
     }
     fn context(&self) -> FeatureContext {
@@ -1376,85 +1141,104 @@ impl Desktop {
     }
 }
 
-/// Image-target id that means "the app icon" rather than a workspace.
-const APP_ICON: u64 = u64::MAX;
+#[cfg(test)]
+mod tests {
+    use super::{Action, Chosen, Destination, Palette, PickItem, Tab, is_news, search};
+    use std::sync::Arc;
+    use std::time::{Duration, Instant};
 
-fn default_app_icon() -> std::sync::Arc<Image> {
-    std::sync::Arc::new(Image::from_bytes(
-        ImageFormat::Png,
-        include_bytes!("../../assets/app-icon-64.png").to_vec(),
-    ))
-}
+    fn index() -> Arc<search::Index> {
+        Arc::new(search::Index::new(super::Game::DarkSouls3))
+    }
 
-fn image_format(path: &std::path::Path) -> Option<ImageFormat> {
-    let extension = path.extension()?.to_str()?.to_ascii_lowercase();
-    Some(match extension.as_str() {
-        "png" => ImageFormat::Png,
-        "jpg" | "jpeg" => ImageFormat::Jpeg,
-        "webp" => ImageFormat::Webp,
-        "gif" => ImageFormat::Gif,
-        "svg" => ImageFormat::Svg,
-        "bmp" => ImageFormat::Bmp,
-        _ => return None,
-    })
-}
-
-/// A custom app icon previously chosen in Settings.
-fn stored_app_icon() -> Option<std::sync::Arc<Image>> {
-    let dir = veyveytool_core::config::dir().ok()?.join("icons");
-    std::fs::read_dir(dir).ok()?.flatten().find_map(|entry| {
-        let path = entry.path();
-        let name = path.file_stem()?.to_str()?;
-        (name == "app-icon")
-            .then(|| image_format(&path))
-            .flatten()
-            .and_then(|format| {
-                Some(std::sync::Arc::new(Image::from_bytes(
-                    format,
-                    std::fs::read(&path).ok()?,
-                )))
-            })
-    })
-}
-
-/// Copy `source` into the config directory as the app icon and load it.
-fn load_app_icon(
-    source: &std::path::Path,
-) -> anyhow::Result<(std::sync::Arc<Image>, std::path::PathBuf)> {
-    let format = image_format(source)
-        .ok_or_else(|| anyhow::anyhow!("Use a PNG, JPG, WebP, GIF, SVG or BMP image"))?;
-    let bytes = std::fs::read(source)?;
-    let dir = veyveytool_core::config::dir()?.join("icons");
-    std::fs::create_dir_all(&dir)?;
-    for entry in std::fs::read_dir(&dir)?.flatten() {
-        if entry.file_name().to_string_lossy().starts_with("app-icon.") {
-            let _ = std::fs::remove_file(entry.path());
+    fn palette(titles: &[&str], index: Arc<search::Index>) -> Palette {
+        Palette {
+            index,
+            query: String::new(),
+            matched: Vec::new(),
+            selected: 0,
+            history: false,
+            items: (titles.iter().zip(0..))
+                .map(|(title, id)| PickItem {
+                    title: (*title).into(),
+                    detail: String::new(),
+                    action: Action::OpenCustom(id),
+                    game: None,
+                })
+                .collect(),
+            picked: Vec::new(),
+            finder: None,
+            only_items: false,
+            placeholder: "",
+            typed: None,
+            window: None,
         }
     }
-    let stored = dir.join(format!("app-icon.{}", format.extension()));
-    if stored != source {
-        std::fs::write(&stored, &bytes)?;
-    }
-    Ok((
-        std::sync::Arc::new(Image::from_bytes(format, bytes)),
-        stored,
-    ))
-}
 
-/// Refresh the installed desktop icon when it is a PNG or SVG, so launchers
-/// match the in-app icon. Returns a note for the status bar.
-fn install_desktop_icon(path: &std::path::Path) -> Option<String> {
-    let home = std::path::PathBuf::from(std::env::var_os("HOME")?);
-    let entry = home.join(".local/share/applications/veyveytool.desktop");
-    if !entry.is_file() {
-        return Some("run `mise run install:desktop` to use it in launchers".into());
+    #[test]
+    fn the_selection_goes_around_only_by_single_rows() {
+        let mut palette = palette(&["a", "b", "c"], index());
+        palette.picked = vec![0, 1, 2];
+        let mut step = |from, amount| {
+            palette.selected = from;
+            palette.step(amount);
+            palette.selected
+        };
+        assert_eq!(step(2, 1), 0);
+        assert_eq!(step(0, -1), 2);
+        assert_eq!(step(1, 7), 2);
+        assert_eq!(step(1, -7), 0);
+        palette.picked.clear();
+        palette.step(-1);
+        assert_eq!(palette.selected, 0);
     }
-    let target = match image_format(path)? {
-        ImageFormat::Png => home.join(".local/share/icons/hicolor/256x256/apps/veyveytool.png"),
-        ImageFormat::Svg => home.join(".local/share/icons/hicolor/scalable/apps/veyveytool.svg"),
-        _ => return Some("launchers keep the old icon (use a PNG or SVG for those)".into()),
-    };
-    std::fs::create_dir_all(target.parent()?).ok()?;
-    std::fs::copy(path, &target).ok()?;
-    Some("launchers update after their icon cache refreshes".into())
+
+    #[test]
+    fn rows_of_its_own_come_before_the_results() {
+        let mut palette = palette(&["a", "b"], index());
+        palette.picked = vec![1];
+        palette.matched = vec![1, 0];
+        assert!(matches!(
+            palette.chosen(0),
+            Some(Chosen::Item(Action::OpenCustom(1)))
+        ));
+        assert!(matches!(
+            palette.chosen(1),
+            Some(Chosen::Result(Action::Go(Destination::Tab(Tab::Practice))))
+        ));
+        assert!(palette.chosen(3).is_none());
+        palette.history = true;
+        assert!(matches!(
+            palette.chosen(2),
+            Some(Chosen::Result(Action::History(0)))
+        ));
+    }
+
+    #[test]
+    fn a_new_index_is_searched_for_what_was_typed() {
+        let mut palette = palette(&[], Arc::new(search::Index::empty()));
+        palette.query = "practice".into();
+        let index = index();
+        palette.use_index(&index);
+        assert!(!palette.matched.is_empty());
+        // The same one again keeps the results.
+        palette.matched = vec![3];
+        palette.use_index(&index);
+        assert_eq!(palette.matched, [3]);
+        // The rows of the history are stops, not entries of an index.
+        palette.history = true;
+        palette.use_index(&self::index());
+        assert_eq!(palette.matched, [3]);
+    }
+
+    #[test]
+    fn a_notice_is_shown_once_and_never_after_a_later_one() {
+        let early = Instant::now();
+        let late = early + Duration::from_secs(1);
+        assert!(is_news(late, None, None));
+        assert!(is_news(late, Some(early), Some(early)));
+        assert!(!is_news(early, Some(late), None));
+        assert!(!is_news(late, Some(late), None));
+        assert!(!is_news(late, Some(early), Some(late)));
+    }
 }
