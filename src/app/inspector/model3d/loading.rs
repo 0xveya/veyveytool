@@ -1,0 +1,220 @@
+//! Background loads for the viewer: its settings, models, effects and clips.
+use super::*;
+
+impl Desktop {
+    pub(super) fn ensure_viewer_settings(&mut self, cx: &mut Context<Self>) {
+        let v = &mut self.inspector.view3d;
+        if v.settings_loaded || v.settings_loading {
+            return;
+        }
+        v.settings_loading = true;
+        let generation = self.inspector.generation;
+        cx.spawn(async move |this, cx| {
+            let result = cx
+                .background_executor()
+                .spawn(async { config::load::<serde_json::Value>("viewer.toml") })
+                .await;
+            let _ = this.update(cx, |this, cx| {
+                if this.inspector.generation != generation {
+                    return;
+                }
+                let v = &mut this.inspector.view3d;
+                v.settings_loaded = true;
+                v.settings_loading = false;
+                match result {
+                    Ok(value) => {
+                        v.quality = TextureQuality::ALL
+                            .into_iter()
+                            .find(|q| Some(q.label()) == value["texture_quality"].as_str())
+                            .unwrap_or_default();
+                    }
+                    Err(e) => this.feedback.status = format!("Load viewer settings: {e:#}"),
+                }
+                cx.notify();
+            });
+        })
+        .detach();
+    }
+
+    pub(super) fn ensure_model(&mut self, title: Title, chr: u32, cx: &mut Context<Self>) {
+        let Some(Load::Ready(catalog)) = self.inspector.enemies.catalogs.get(&title) else {
+            return;
+        };
+        let v = &mut self.inspector.view3d;
+        if !v
+            .sources
+            .get(&title)
+            .is_some_and(|source| Arc::ptr_eq(source, catalog))
+        {
+            v.models.retain(|(t, _), _| *t != title);
+            v.anims.retain(|(t, _, _), _| *t != title);
+            v.effects.retain(|(t, _, _), _| *t != title);
+            v.sources.insert(title, catalog.clone());
+            if v.view_of.is_some_and(|(t, _)| t == title) {
+                v.view_of = None;
+            }
+        }
+        if v.models.contains_key(&(title, chr)) {
+            return;
+        }
+        let catalog = catalog.clone();
+        let quality = self.inspector.view3d.quality;
+        let source = catalog.clone();
+        self.inspector
+            .view3d
+            .models
+            .insert((title, chr), Load::Loading);
+        let generation = self.inspector.generation;
+        cx.spawn(async move |this, cx| {
+            let result = cx
+                .background_executor()
+                .spawn(async move { catalog.model_with_quality(chr, quality) })
+                .await;
+            let _ = this.update(cx, |this, cx| {
+                if this.inspector.generation != generation
+                    || this.inspector.view3d.quality != quality
+                    || !matches!(this.inspector.enemies.catalogs.get(&title), Some(Load::Ready(current)) if Arc::ptr_eq(current, &source))
+                {
+                    return;
+                }
+                this.inspector.view3d.models.insert(
+                    (title, chr),
+                    match result {
+                        Ok(m) => Load::Ready(Arc::new(m)),
+                        Err(e) => Load::Failed(format!("{e:#}")),
+                    },
+                );
+                cx.notify();
+            });
+        })
+        .detach();
+    }
+
+    /// The enemy's effects, loaded once in the background (Elden Ring only:
+    /// other games give none).
+    pub(super) fn effects_3d(
+        &mut self,
+        title: Title,
+        data: &Arc<veyveytool_inspector::EnemyData>,
+        model: &Arc<Model>,
+        cx: &mut Context<Self>,
+    ) -> Option<Arc<Effects>> {
+        if title != Title::EldenRing {
+            return None;
+        }
+        let chr = data.enemy.chr;
+        let variation = data.enemy.behavior_variation;
+        let key = (title, chr, variation);
+        if let Some(state) = self.inspector.view3d.effects.get(&key) {
+            return match state {
+                Load::Ready(effects) => Some(effects.clone()),
+                _ => None,
+            };
+        }
+        let catalog = self.inspector.view3d.sources.get(&title)?.clone();
+        self.inspector.view3d.effects.insert(key, Load::Loading);
+        let (data, model) = (data.clone(), model.clone());
+        cx.spawn(async move |this, cx| {
+            let result = cx
+                .background_executor()
+                .spawn(async move {
+                    let events = data
+                        .tae
+                        .iter()
+                        .flat_map(|t| t.animations.iter())
+                        .flat_map(|a| a.events.iter());
+                    let ids = model.effect_ids(events, variation);
+                    catalog.effects(chr, &ids)
+                })
+                .await;
+            let _ = this.update(cx, |this, cx| {
+                let state = match result {
+                    Ok(effects) => Load::Ready(Arc::new(effects)),
+                    Err(e) => Load::Failed(format!("{e:#}")),
+                };
+                this.inspector.view3d.effects.insert(key, state);
+                cx.notify();
+            });
+        })
+        .detach();
+        None
+    }
+
+    pub(super) fn animation_3d(
+        &mut self,
+        title: Title,
+        chr: u32,
+        model: &Arc<Model>,
+        id: u64,
+        cx: &mut Context<Self>,
+    ) -> Option<Arc<Animation>> {
+        let key = (title, chr, id);
+        if let Some(state) = self.inspector.view3d.anims.get(&key) {
+            return match state {
+                Load::Ready(animation) => Some(animation.clone()),
+                _ => None,
+            };
+        }
+        self.inspector.view3d.anims.insert(key, Load::Loading);
+        let model = model.clone();
+        let source = model.clone();
+        cx.spawn(async move |this, cx| {
+            let result = cx.background_executor().spawn(async move {
+                model.animation(id).map(|a| {
+                    a.map(|a| {
+                        let rest = model.rig.rest_focus(Some(&a));
+                        (Arc::new(a), rest)
+                    })
+                })
+            }).await;
+            let _ = this.update(cx, |this, cx| {
+                if !matches!(this.inspector.view3d.models.get(&(title, chr)), Some(Load::Ready(current)) if Arc::ptr_eq(current, &source)) {
+                    return;
+                }
+                if this.inspector.playback.animation == Some(id) && this.inspector.playback.playing.is_some() {
+                    this.inspector.playback.playing = Some((std::time::Instant::now(), this.inspector.playback.playhead));
+                }
+                this.inspector.view3d.anims.insert(key, match result {
+                    Ok(Some((a, rest))) => {
+                        this.inspector.view3d.rest_focus.insert(key, rest);
+                        Load::Ready(a)
+                    }
+                    Ok(None) => Load::Failed(format!("No playable clip for a{id}")),
+                    Err(e) => Load::Failed(format!("{e:#}")),
+                });
+                cx.notify();
+            });
+        }).detach();
+        None
+    }
+
+    pub(super) fn save_viewer_settings(&mut self, cx: &mut Context<Self>) {
+        if self.inspector.viewer_settings.saving {
+            return;
+        }
+        let Some(quality) = self.inspector.viewer_settings.pending.take() else {
+            return;
+        };
+        self.inspector.viewer_settings.saving = true;
+        cx.spawn(async move |this, cx| {
+            let result = cx
+                .background_executor()
+                .spawn(async move {
+                    config::save(
+                        "viewer.toml",
+                        &serde_json::json!({"texture_quality": quality.label()}),
+                    )
+                })
+                .await;
+            let _ = this.update(cx, |this, cx| {
+                this.inspector.viewer_settings.saving = false;
+                if let Err(error) = result {
+                    this.set_status(format!("Save viewer settings: {error:#}"), true);
+                }
+                this.save_viewer_settings(cx);
+                cx.notify();
+            });
+        })
+        .detach();
+    }
+}
