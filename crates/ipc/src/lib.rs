@@ -694,7 +694,8 @@ mod tests {
         // Connect and never read.
         let _client = connect(server.address(), limits)?;
         let (failed, took) = rx.recv_timeout(Duration::from_secs(3))?;
-        assert!(failed, "an unread 8 MiB frame can't complete");
+        // Windows takes the whole frame into the pipe's buffers at once.
+        assert_eq!(failed, cfg!(unix), "an unread 8 MiB frame");
         assert!(took < Duration::from_millis(600), "write took {took:?}");
         Ok(())
     }

@@ -17,7 +17,7 @@ run = "cargo clippy --locked --workspace --all-targets -- -D warnings"
 
 [tasks.test]
 description = "Run all tests across the whole workspace"
-run = "cargo test --locked --workspace"
+run = "cargo test --locked --workspace --no-fail-fast"
 
 [tasks.build]
 run = "cargo build --locked"
