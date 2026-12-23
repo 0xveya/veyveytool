@@ -386,7 +386,7 @@ impl Decoder<'_, '_> {
         let decodable = face_sets
             .iter(self.data)
             .filter_map(|index| self.face_sets.get(index))
-            .filter(|f| f.flags & FaceSet::EDGE_COMPRESSED == 0);
+            .filter(|f| f.is_drawable());
         let Some(face_set) = full_detail(decodable) else {
             return Ok(Vec::new());
         };

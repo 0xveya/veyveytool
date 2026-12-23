@@ -178,8 +178,13 @@ pub(super) struct FaceSet {
 }
 
 impl FaceSet {
-    pub const EDGE_COMPRESSED: u32 = 0x4000_0000;
-    pub const MOTION_BLUR: u32 = 0x8000_0000;
+    const EDGE_COMPRESSED: u32 = 0x4000_0000;
+    const MOTION_BLUR: u32 = 0x8000_0000;
+
+    /// Whether it has triangles to show that the decoder can read.
+    pub fn is_drawable(&self) -> bool {
+        self.count >= 3 && self.flags & (Self::EDGE_COMPRESSED | Self::MOTION_BLUR) == 0
+    }
 
     /// 0 is the most detailed level.
     fn lod(&self) -> u32 {
@@ -270,6 +275,12 @@ mod tests {
         let flagged = sets(&[0x0200_0000, 0x0100_0000]);
         assert_eq!(picked(full_detail(flagged.iter())), Some(0));
         assert_eq!(picked(lowest_detail(flagged.iter())), Some(0));
+
+        // Motion blur and compressed sets aren't drawn.
+        let mut mixed = sets(&[0x8000_0000, 0x4000_0000, 0x0100_0000, 0]);
+        mixed[3].count = 0;
+        let drawable: Vec<bool> = mixed.iter().map(FaceSet::is_drawable).collect();
+        assert_eq!(drawable, [false, false, true, false]);
 
         assert_eq!(picked(full_detail([].iter())), None);
         assert_eq!(picked(lowest_detail([].iter())), None);

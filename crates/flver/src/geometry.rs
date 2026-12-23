@@ -163,9 +163,7 @@ impl<'a> Decoder<'a> {
         let drawable = face_sets
             .iter(self.data)
             .filter_map(|index| self.face_sets.get(index))
-            .filter(|f| {
-                f.count >= 3 && f.flags & (FaceSet::EDGE_COMPRESSED | FaceSet::MOTION_BLUR) == 0
-            });
+            .filter(|f| f.is_drawable());
         if self.lowest_lod {
             lowest_detail(drawable)
         } else {
