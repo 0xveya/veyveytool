@@ -695,8 +695,8 @@ saving and when restoring.
 Utility's **Skin color** recolors your character's body: a color from the picker,
 or a new random one for every loading screen, limited to chosen hues, to vivid
 colors or to a list of your own. The game builds the skin while loading, so a new
-color shows after the next loading screen; **Reload area** loads the area again
-where you stand. The game saves the color with the
+color shows after the next loading screen, death or quitout; **Reload area** loads
+the area again where you stand. The game saves the color with the
 character, so stay offline with it. veyveytool notes each character's own color
 before the first change (`darksouls1-skin-originals.toml`), and **Original**
 restores it, also after a restart.

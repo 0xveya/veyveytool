@@ -77,8 +77,12 @@ impl Desktop {
             (state, subscription)
         });
         let picker = state.read(cx);
-        // Follow the game, except under the user's hands.
-        if settled && !picker.is_open() && picker.value().map(to_rgb) != shown {
+        let value = picker.value();
+        if let Some(value) = value.filter(|value| value.a < 1.) {
+            // The picker always offers alpha, which skin does not have.
+            state.update(cx, |state, cx| state.set_value(value.alpha(1.), window, cx));
+        } else if settled && !picker.is_open() && value.map(to_rgb) != shown {
+            // Follow the game, except under the user's hands.
             state.update(cx, |state, cx| match shown {
                 Some(shown) => state.set_value(color(shown), window, cx),
                 None => state.clear_value(window, cx),
@@ -231,7 +235,15 @@ impl Desktop {
                 )
                 .ghost()
                 .small()
-                .child(div().size(px(16.)).rounded(px(4.)).bg(color(entry)))
+                .child(
+                    // The edge keeps near-black colors visible.
+                    div()
+                        .size(px(16.))
+                        .rounded(px(4.))
+                        .border_1()
+                        .border_color(rgb(BORDER_STRONG))
+                        .bg(color(entry)),
+                )
                 .accessibility_label(format!("Remove {name}"))
                 .tooltip(format!("Remove {name}")),
             );
