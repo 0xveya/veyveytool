@@ -491,6 +491,7 @@ impl Desktop {
             Event::Used(entry) => self.saves.used = Some((entry, std::time::Instant::now())),
             Event::Error(error) => {
                 self.saves.ready = true;
+                self.saves.reopen_after_view = None;
                 self.set_status(format!("Saves: {error}"), true);
             }
         }

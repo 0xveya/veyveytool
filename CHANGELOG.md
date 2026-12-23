@@ -15,6 +15,8 @@ since your build.
 - Arch Linux: every release comes with a `PKGBUILD`.
 
 ### Fixed
+- Saves: after cancelling a file dialog, the Games window comes back right away
+  and no longer after some later window.
 - Settings → Updates: **Browse** for a binary lets you pick a file. It opened a
   dialog that only took folders.
 - Windows: global hotkeys work with every kind of key, including the numpad,

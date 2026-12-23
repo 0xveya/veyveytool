@@ -297,12 +297,13 @@ impl Desktop {
             return;
         };
         let text = std::mem::take(&mut self.saves.text);
-        let return_to = self.saves.return_to.take();
         window.focus(&self.ui.focus, cx);
+        if let Prompt::Path(wanted) = prompt {
+            return self.path_chosen(wanted, veyveytool_saves::paths::typed(&text), cx);
+        }
+        let return_to = self.saves.return_to.take();
         let request = match prompt {
-            Prompt::Path(wanted) => {
-                return self.path_chosen(wanted, veyveytool_saves::paths::typed(&text), cx);
-            }
+            Prompt::Path(_) => unreachable!(),
             Prompt::Search { from } => return self.finish_search(text, from, cx),
             Prompt::Rename(entry) => Do::Rename(entry, text),
             Prompt::NewFolder(parent) => Do::CreateFolder(parent, text),
@@ -384,12 +385,11 @@ impl Desktop {
             let result = picker.await;
             let _ = this.update(cx, |this, cx| {
                 match result {
-                    Ok(Ok(Some(paths))) => {
-                        if let Some(path) = paths.into_iter().next() {
-                            this.path_chosen(wanted, path, cx);
-                        }
-                    }
-                    Ok(Ok(None)) => {}
+                    Ok(Ok(Some(paths))) => match paths.into_iter().next() {
+                        Some(path) => this.path_chosen(wanted, path, cx),
+                        None => this.reopen_if_returning(cx),
+                    },
+                    Ok(Ok(None)) => this.reopen_if_returning(cx),
                     _ => {
                         // The path is typed instead, in the bar of the Saves tab.
                         this.go(Location {
@@ -407,6 +407,18 @@ impl Desktop {
         .detach();
     }
 
+    fn reopen_if_returning(&mut self, cx: &mut Context<Self>) {
+        if let Some(to) = self.saves.return_to.take() {
+            let desktop = cx.entity();
+            let window = self.ui.main_window;
+            cx.defer(move |cx| {
+                let _ = window.update(cx, |_, window, cx| {
+                    desktop.update(cx, |this, cx| this.reopen_window(to, window, cx));
+                });
+            });
+        }
+    }
+
     pub(super) fn choose_save_file(&mut self, game: Option<GameId>, cx: &mut Context<Self>) {
         self.choose_path(PathFor::SaveFile(game), cx);
     }
@@ -414,17 +426,39 @@ impl Desktop {
     fn path_chosen(&mut self, wanted: PathFor, path: PathBuf, cx: &mut Context<Self>) {
         use veyveytool_saves::Request as Do;
         match wanted {
-            PathFor::Relocate(source) => self.saves.send(Do::Relocate(source, path)),
-            PathFor::ImportFolder => self.saves.send(Do::ImportFolder(path)),
-            PathFor::Splits => self.splits_chosen(&path, cx),
-            PathFor::SaveFile(Some(game)) => self.saves.send(Do::SetSaveFile(game, path)),
+            PathFor::Relocate(source) => {
+                self.saves.return_to = None;
+                self.saves.send(Do::Relocate(source, path));
+            }
+            PathFor::ImportFolder => {
+                self.saves.return_to = None;
+                self.saves.send(Do::ImportFolder(path));
+            }
+            PathFor::Splits => {
+                self.saves.return_to = None;
+                self.splits_chosen(&path, cx);
+            }
+            PathFor::SaveFile(Some(game)) => {
+                finish_return_to(
+                    &mut self.saves.return_to,
+                    &mut self.saves.reopen_after_view,
+                    None,
+                );
+                self.saves.send(Do::SetSaveFile(game, path));
+            }
             PathFor::SaveFile(None) => {
                 // Two games' saves can only be told apart by where they are.
                 let known = veyveytool_saves::games::matching(&path);
                 let games = &self.saves.view.games;
                 match known[..] {
                     [known] if !games.iter().any(|g| g.name == known.folder_name()) => {
-                        self.saves.send(Do::CreateGame(known.folder_name(), path));
+                        let name = known.folder_name();
+                        finish_return_to(
+                            &mut self.saves.return_to,
+                            &mut self.saves.reopen_after_view,
+                            Some(name.clone()),
+                        );
+                        self.saves.send(Do::CreateGame(name, path));
                     }
                     _ => {
                         self.saves.text = String::new();
@@ -509,9 +543,23 @@ impl Desktop {
     }
 }
 
+/// Moves a pending picker return into `reopen_after_view`, clearing `return_to`
+/// so a later unrelated prompt cannot reopen the window.
+fn finish_return_to(
+    return_to: &mut Option<ReturnTo>,
+    reopen_after_view: &mut Option<ReturnTo>,
+    selecting: Option<String>,
+) {
+    *reopen_after_view = return_to.take().map(|to| match selecting {
+        Some(row) => to.selecting(row),
+        None => to,
+    });
+}
+
 #[cfg(test)]
 mod tests {
-    use super::{PathFor, Prompt, RenameCursor, fixture::Library, name_range};
+    use super::{PathFor, Prompt, RenameCursor, finish_return_to, fixture::Library, name_range};
+    use crate::app::saves::{List, windows::ReturnTo};
     use veyveytool_runs::Runs;
 
     #[test]
@@ -590,5 +638,22 @@ mod tests {
         assert_eq!(name_range("a.sl2", true, Start), 0..0);
         assert_eq!(name_range("a.sl2", true, End), 5..5);
         assert_eq!(name_range("v1.0", false, End), 0..4);
+    }
+
+    #[test]
+    fn choosing_a_save_file_clears_return_to_and_queues_reopen() {
+        let mut return_to = Some(ReturnTo::for_test(List::Games));
+        let mut reopen = None;
+        finish_return_to(&mut return_to, &mut reopen, Some("Elden Ring".into()));
+        assert!(return_to.is_none());
+        assert_eq!(
+            reopen.as_ref().and_then(ReturnTo::selected),
+            Some("Elden Ring")
+        );
+
+        // Without a pending return, nothing is queued.
+        finish_return_to(&mut return_to, &mut reopen, None);
+        assert!(return_to.is_none());
+        assert!(reopen.is_none());
     }
 }

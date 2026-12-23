@@ -17,6 +17,20 @@ impl ReturnTo {
             ..self
         }
     }
+
+    #[cfg(test)]
+    pub(super) fn for_test(list: List) -> Self {
+        Self {
+            list,
+            select: None,
+            query: String::new(),
+        }
+    }
+
+    #[cfg(test)]
+    pub(super) fn selected(&self) -> Option<&str> {
+        self.select.as_deref()
+    }
 }
 
 fn window_row(title: &str, detail: String, action: SavesAction) -> PickItem {
