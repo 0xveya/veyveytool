@@ -1,4 +1,5 @@
 use super::*;
+use veyveytool_core::custom::CustomWorkspace;
 
 impl Desktop {
     /// Sidebar width: an icon rail when collapsed.
@@ -80,24 +81,40 @@ impl Desktop {
 
     /// A collapsible, reorderable sidebar group (T3 Code style).
     pub(super) fn sidebar_group(&self, group: SidebarGroup, cx: &Context<Self>) -> AnyElement {
-        let location = self.workspace.location;
-        let game = location.context.game;
-        let collapsed = self.ui.pins.is_collapsed(group);
-        let position = self
-            .ui
-            .pins
-            .groups()
-            .iter()
-            .position(|g| *g == group)
-            .unwrap_or(0);
-        let last = self.ui.pins.groups().len().saturating_sub(1);
-        let workspaces: Vec<_> = self
-            .workspaces
+        let rail = self.ui.pins.is_rail();
+        let mut body = column().gap_1();
+        if rail || !self.ui.pins.is_collapsed(group) {
+            body = body.children(match group {
+                SidebarGroup::Pinned => self.pinned_items(cx),
+                SidebarGroup::Workspaces => self.workspace_rows(cx),
+            });
+        }
+        if rail {
+            return column()
+                .gap_1()
+                .child(div().mt_2().mb_1().mx_2().h(px(1.)).bg(rgb(BORDER)))
+                .child(body)
+                .into_any_element();
+        }
+        column()
+            .child(self.group_header(group, cx))
+            .child(body)
+            .into_any_element()
+    }
+
+    /// Custom workspaces of the current game.
+    fn sidebar_workspaces(&self) -> impl Iterator<Item = &CustomWorkspace> {
+        let game = self.context().game;
+        self.workspaces
             .store
             .entries
             .iter()
-            .filter(|w| w.for_game(game))
-            .collect();
+            .filter(move |w| w.for_game(game))
+    }
+
+    fn group_header(&self, group: SidebarGroup, cx: &Context<Self>) -> Stateful<Div> {
+        let game = self.context().game;
+        let collapsed = self.ui.pins.is_collapsed(group);
         let count = match group {
             SidebarGroup::Pinned => self
                 .ui
@@ -106,11 +123,10 @@ impl Desktop {
                 .iter()
                 .filter(|s| s.available(game))
                 .count(),
-            SidebarGroup::Workspaces => workspaces.len(),
+            SidebarGroup::Workspaces => self.sidebar_workspaces().count(),
         };
-        let key = format!("{group:?}");
-        let header = row()
-            .id(SharedString::from(format!("group-{key}")))
+        row()
+            .id(SharedString::from(format!("group-{group:?}")))
             .group("sidebar-group")
             .relative()
             .h(px(28.))
@@ -149,223 +165,191 @@ impl Desktop {
                     .xsmall(),
                 )
             })
-            // Secondary actions overlay the header on hover instead of taking
-            // space from the title.
-            .child(
-                row()
-                    .absolute()
-                    .top_0()
-                    .right(px(if group == SidebarGroup::Workspaces {
-                        26.
-                    } else {
-                        4.
-                    }))
-                    .h_full()
-                    .gap_0p5()
-                    .pl_2()
-                    .bg(rgb(HOVER))
-                    .opacity(0.)
-                    .group_hover("sidebar-group", |s| s.opacity(1.))
-                    .when(group == SidebarGroup::Workspaces, |s| {
-                        s.child(
-                            self.icon_button(
-                                "workspace-picker",
-                                "search",
-                                "Find a workspace · Ctrl+P",
-                                Action::WorkspacePicker,
-                                true,
-                                cx,
-                            )
-                            .xsmall(),
-                        )
-                        .child(
-                            self.icon_button(
-                                "import-custom",
-                                "paste",
-                                "Paste a workspace share code",
-                                Action::ImportCustom,
-                                true,
-                                cx,
-                            )
-                            .xsmall(),
-                        )
-                    })
-                    .when(position > 0, |s| {
-                        s.child(
-                            self.icon_button(
-                                format!("group-up-{key}"),
-                                "arrow-up",
-                                "Move group up",
-                                Action::Pin(PinEdit::MoveGroup(group, -1)),
-                                true,
-                                cx,
-                            )
-                            .xsmall(),
-                        )
-                    })
-                    .when(position < last, |s| {
-                        s.child(
-                            self.icon_button(
-                                format!("group-down-{key}"),
-                                "arrow-down",
-                                "Move group down",
-                                Action::Pin(PinEdit::MoveGroup(group, 1)),
-                                true,
-                                cx,
-                            )
-                            .xsmall(),
-                        )
-                    }),
-            );
+            .child(self.group_hover_actions(group, cx))
+    }
+
+    /// Secondary actions overlay the header on hover instead of taking space
+    /// from the title.
+    fn group_hover_actions(&self, group: SidebarGroup, cx: &Context<Self>) -> Div {
+        let groups = self.ui.pins.groups();
+        let position = groups.iter().position(|g| *g == group).unwrap_or(0);
+        let last = groups.len().saturating_sub(1);
+        let is_workspaces = group == SidebarGroup::Workspaces;
+        row()
+            .absolute()
+            .top_0()
+            // Clear of the button that adds a workspace.
+            .right(px(if is_workspaces { 26. } else { 4. }))
+            .h_full()
+            .gap_0p5()
+            .pl_2()
+            .bg(rgb(HOVER))
+            .opacity(0.)
+            .group_hover("sidebar-group", |s| s.opacity(1.))
+            .when(is_workspaces, |s| {
+                s.child(
+                    self.icon_button(
+                        "workspace-picker",
+                        "search",
+                        "Find a workspace · Ctrl+P",
+                        Action::WorkspacePicker,
+                        true,
+                        cx,
+                    )
+                    .xsmall(),
+                )
+                .child(
+                    self.icon_button(
+                        "import-custom",
+                        "paste",
+                        "Paste a workspace share code",
+                        Action::ImportCustom,
+                        true,
+                        cx,
+                    )
+                    .xsmall(),
+                )
+            })
+            .when(position > 0, |s| {
+                s.child(
+                    self.icon_button(
+                        format!("group-up-{group:?}"),
+                        "arrow-up",
+                        "Move group up",
+                        Action::Pin(PinEdit::MoveGroup(group, -1)),
+                        true,
+                        cx,
+                    )
+                    .xsmall(),
+                )
+            })
+            .when(position < last, |s| {
+                s.child(
+                    self.icon_button(
+                        format!("group-down-{group:?}"),
+                        "arrow-down",
+                        "Move group down",
+                        Action::Pin(PinEdit::MoveGroup(group, 1)),
+                        true,
+                        cx,
+                    )
+                    .xsmall(),
+                )
+            })
+    }
+
+    fn pinned_items(&self, cx: &Context<Self>) -> Vec<AnyElement> {
+        let location = self.workspace.location;
         let rail = self.ui.pins.is_rail();
-        let mut body = column().gap_1();
-        if !collapsed || rail {
-            match group {
-                SidebarGroup::Pinned => {
-                    for (index, section) in self.ui.pins.pins().iter().copied().enumerate() {
-                        if !section.available(game) {
-                            continue;
-                        }
-                        let item = self.nav(
-                            format!("pin-{index}"),
-                            section.label(),
-                            section_icon(section),
-                            Action::Go(Destination::Feature(section)),
-                            location.tab == Tab::Practice
-                                && location.context.section == section
-                                && self.workspaces.open.is_none(),
-                            cx,
-                        );
-                        body = body.child(self.reorderable(
-                            format!("pin-{index}"),
-                            item.into_any_element(),
-                            (!rail).then_some((
-                                Action::Pin(PinEdit::Move(section, -1)),
-                                Action::Pin(PinEdit::Move(section, 1)),
-                            )),
-                            SidebarDrag {
-                                item: SidebarItem::Pin(section),
-                                group: SharedString::default(),
-                                label: section.label().into(),
-                            },
-                            cx,
-                        ));
-                    }
-                }
-                SidebarGroup::Workspaces => {
-                    let mut sorted = workspaces.clone();
-                    // Group by run but keep the user's order within a run.
-                    sorted.sort_by(|a, b| a.run.cmp(&b.run));
-                    let mut run = None;
-                    for workspace in sorted {
-                        if rail {
-                            let id = workspace.id;
-                            let selected = self.workspaces.open == Some(id);
-                            let item = div()
-                                .id(SharedString::from(format!("custom-menu-{id}")))
-                                .w_full()
-                                .context_menu(workspace_menu(cx.entity(), id))
-                                .child(
-                                    Button::new(SharedString::from(format!("custom-{id}")))
-                                        .ghost()
-                                        .selected(selected)
-                                        .w_full()
-                                        .accessibility_label(workspace.name.clone())
-                                        .tooltip(workspace.name.clone())
-                                        .child(
-                                            row()
-                                                .w_full()
-                                                .justify_center()
-                                                .text_color(rgb(if selected {
-                                                    self.ui.appearance.accent()
-                                                } else {
-                                                    TEXT
-                                                }))
-                                                .child(workspace_icon(workspace)),
-                                        )
-                                        .on_click(cx.listener(move |this, _, window, cx| {
-                                            this.action(Action::OpenCustom(id), window, cx)
-                                        })),
-                                );
-                            body = body.child(self.reorderable(
-                                format!("custom-{id}"),
-                                item.into_any_element(),
-                                None,
-                                SidebarDrag {
-                                    item: SidebarItem::Workspace(id),
-                                    group: workspace.run.clone().into(),
-                                    label: workspace.name.clone().into(),
-                                },
-                                cx,
-                            ));
-                            continue;
-                        }
-                        if !workspace.run.is_empty() && run != Some(workspace.run.as_str()) {
-                            body = body.child(
-                                muted(workspace.run.clone())
-                                    .text_size(px(11.))
-                                    .pl(px(36.))
-                                    .pt_1()
-                                    .truncate(),
-                            );
-                        }
-                        run = Some(workspace.run.as_str());
-                        let id = workspace.id;
-                        let selected = self.workspaces.open == Some(id);
-                        body = body.child(
-                            self.reorderable(
-                                format!("custom-{id}"),
-                                div()
-                                    .id(SharedString::from(format!("custom-menu-{id}")))
-                                    .w_full()
-                                    .child(
-                                        Button::new(SharedString::from(format!("custom-{id}")))
-                                            .ghost()
-                                            .selected(selected)
-                                            .w_full()
-                                            .accessibility_label(workspace.name.clone())
-                                            .child(
-                                                row()
-                                                    .w_full()
-                                                    .gap_3()
-                                                    .text_color(rgb(if selected {
-                                                        self.ui.appearance.accent()
-                                                    } else {
-                                                        TEXT
-                                                    }))
-                                                    .child(workspace_icon(workspace))
-                                                    .child(
-                                                        label(workspace.name.clone()).truncate(),
-                                                    ),
-                                            )
-                                            .on_click(cx.listener(move |this, _, window, cx| {
-                                                this.action(Action::OpenCustom(id), window, cx)
-                                            }))
-                                            .into_any_element(),
-                                    )
-                                    .context_menu(workspace_menu(cx.entity(), id))
-                                    .into_any_element(),
-                                Some((Action::MoveWorkspace(id, -1), Action::MoveWorkspace(id, 1))),
-                                SidebarDrag {
-                                    item: SidebarItem::Workspace(id),
-                                    group: workspace.run.clone().into(),
-                                    label: workspace.name.clone().into(),
-                                },
-                                cx,
-                            ),
-                        );
-                    }
-                }
+        self.ui
+            .pins
+            .pins()
+            .iter()
+            .copied()
+            .enumerate()
+            .filter(|(_, section)| section.available(location.context.game))
+            .map(|(index, section)| {
+                let item = self.nav(
+                    format!("pin-{index}"),
+                    section.label(),
+                    section_icon(section),
+                    Action::Go(Destination::Feature(section)),
+                    location.tab == Tab::Practice
+                        && location.context.section == section
+                        && self.workspaces.open.is_none(),
+                    cx,
+                );
+                self.reorderable(
+                    format!("pin-{index}"),
+                    item.into_any_element(),
+                    (!rail).then_some((
+                        Action::Pin(PinEdit::Move(section, -1)),
+                        Action::Pin(PinEdit::Move(section, 1)),
+                    )),
+                    SidebarDrag {
+                        item: SidebarItem::Pin(section),
+                        group: SharedString::default(),
+                        label: section.label().into(),
+                    },
+                    cx,
+                )
+            })
+            .collect()
+    }
+
+    /// The game's workspaces, with a heading above each run.
+    fn workspace_rows(&self, cx: &Context<Self>) -> Vec<AnyElement> {
+        let rail = self.ui.pins.is_rail();
+        let mut rows = Vec::new();
+        for (heading, workspace) in by_run(self.sidebar_workspaces().collect()) {
+            if let Some(run) = heading.filter(|_| !rail) {
+                rows.push(
+                    muted(run.to_owned())
+                        .text_size(px(11.))
+                        .pl(px(36.))
+                        .pt_1()
+                        .truncate()
+                        .into_any_element(),
+                );
             }
+            rows.push(self.workspace_row(workspace, rail, cx));
         }
-        if self.ui.pins.is_rail() {
-            return column()
-                .gap_1()
-                .child(div().mt_2().mb_1().mx_2().h(px(1.)).bg(rgb(BORDER)))
-                .child(body)
-                .into_any_element();
-        }
-        column().child(header).child(body).into_any_element()
+        rows
+    }
+
+    fn workspace_row(
+        &self,
+        workspace: &CustomWorkspace,
+        rail: bool,
+        cx: &Context<Self>,
+    ) -> AnyElement {
+        let id = workspace.id;
+        let selected = self.workspaces.open == Some(id);
+        let content = row()
+            .w_full()
+            .text_color(rgb(if selected {
+                self.ui.appearance.accent()
+            } else {
+                TEXT
+            }))
+            .child(workspace_icon(workspace));
+        let button = Button::new(SharedString::from(format!("custom-{id}")))
+            .ghost()
+            .selected(selected)
+            .w_full()
+            .accessibility_label(workspace.name.clone())
+            .map(|button| {
+                if rail {
+                    button
+                        .tooltip(workspace.name.clone())
+                        .child(content.justify_center())
+                } else {
+                    button.child(
+                        content
+                            .gap_3()
+                            .child(label(workspace.name.clone()).truncate()),
+                    )
+                }
+            })
+            .on_click(cx.listener(move |this, _, window, cx| {
+                this.action(Action::OpenCustom(id), window, cx)
+            }));
+        let item = div()
+            .id(SharedString::from(format!("custom-menu-{id}")))
+            .w_full()
+            .child(button)
+            .context_menu(workspace_menu(cx.entity(), id));
+        self.reorderable(
+            format!("custom-{id}"),
+            item.into_any_element(),
+            (!rail).then_some((Action::MoveWorkspace(id, -1), Action::MoveWorkspace(id, 1))),
+            SidebarDrag {
+                item: SidebarItem::Workspace(id),
+                group: workspace.run.clone().into(),
+                label: workspace.name.clone().into(),
+            },
+            cx,
+        )
     }
 
     /// Saved layouts for the current feature, plus share and reset actions.
@@ -442,19 +426,98 @@ impl Desktop {
     /// The move that drops `dragged` where `target` is.
     pub(super) fn sidebar_drop(&self, dragged: SidebarItem, target: SidebarItem) -> Option<Action> {
         match (dragged, target) {
-            (SidebarItem::Pin(from), SidebarItem::Pin(to)) if from != to => {
-                let pins = self.ui.pins.pins();
-                let a = pins.iter().position(|s| *s == from)?;
-                let b = pins.iter().position(|s| *s == to)?;
-                Some(Action::Pin(PinEdit::Move(from, b as isize - a as isize)))
+            (SidebarItem::Pin(from), SidebarItem::Pin(to)) => {
+                let by = steps_between(self.ui.pins.pins().iter().copied(), from, to)?;
+                Some(Action::Pin(PinEdit::Move(from, by)))
             }
-            (SidebarItem::Workspace(from), SidebarItem::Workspace(to)) if from != to => {
-                let entries = &self.workspaces.store.entries;
-                let a = entries.iter().position(|w| w.id == from)?;
-                let b = entries.iter().position(|w| w.id == to)?;
-                Some(Action::MoveWorkspace(from, b as isize - a as isize))
+            (SidebarItem::Workspace(from), SidebarItem::Workspace(to)) => {
+                let ids = self.workspaces.store.entries.iter().map(|w| w.id);
+                Some(Action::MoveWorkspace(from, steps_between(ids, from, to)?))
             }
             _ => None,
         }
+    }
+}
+
+/// Group workspaces by run, keeping the user's order within one. The first of
+/// each named run comes with its name.
+fn by_run(mut workspaces: Vec<&CustomWorkspace>) -> Vec<(Option<&str>, &CustomWorkspace)> {
+    workspaces.sort_by(|a, b| a.run.cmp(&b.run));
+    let mut run = "";
+    workspaces
+        .into_iter()
+        .map(|workspace| {
+            let starts = workspace.run != run;
+            run = &workspace.run;
+            (starts.then_some(run), workspace)
+        })
+        .collect()
+}
+
+/// How far `from` moves in `items` to take the place of `to`, if it isn't there.
+fn steps_between<T: PartialEq>(
+    items: impl Iterator<Item = T> + Clone,
+    from: T,
+    to: T,
+) -> Option<isize> {
+    let at = items.clone().position(|item| item == from)?;
+    let target = items.clone().position(|item| item == to)?;
+    (at != target).then(|| target as isize - at as isize)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{Section, SidebarDrag, SidebarItem, by_run, steps_between};
+    use veyveytool_core::custom::Workspaces;
+
+    #[test]
+    fn workspaces_are_grouped_by_run_in_their_own_order() {
+        let mut store = Workspaces::default();
+        for run in ["Glitchless", "", "All Bosses", "Glitchless", ""] {
+            let id = store.create(None);
+            store.get_mut(id).unwrap().run = run.into();
+        }
+        let ids: Vec<_> = store.entries.iter().map(|w| w.id).collect();
+        let rows: Vec<_> = by_run(store.entries.iter().collect())
+            .into_iter()
+            .map(|(heading, workspace)| (heading, workspace.id))
+            .collect();
+        assert_eq!(
+            rows,
+            [
+                (None, ids[1]),
+                (None, ids[4]),
+                (Some("All Bosses"), ids[2]),
+                (Some("Glitchless"), ids[0]),
+                (None, ids[3]),
+            ]
+        );
+        assert!(by_run(Vec::new()).is_empty());
+    }
+
+    #[test]
+    fn a_dropped_item_takes_the_place_of_its_target() {
+        let steps = |from, to| steps_between([10, 20, 30].into_iter(), from, to);
+        assert_eq!(steps(10, 30), Some(2));
+        assert_eq!(steps(30, 20), Some(-1));
+        assert_eq!(steps(20, 20), None);
+        assert_eq!(steps(20, 99), None);
+        assert_eq!(steps(99, 20), None);
+    }
+
+    #[test]
+    fn sidebar_items_only_drop_within_their_group() {
+        let drag = |item, group: &'static str| SidebarDrag {
+            item,
+            group: group.into(),
+            label: "dragged".into(),
+        };
+        let one = drag(SidebarItem::Workspace(1), "Any%");
+        assert!(one.accepts(SidebarItem::Workspace(2), &"Any%".into()));
+        assert!(!one.accepts(SidebarItem::Workspace(1), &"Any%".into()));
+        assert!(!one.accepts(SidebarItem::Workspace(2), &"Glitchless".into()));
+        let pin = drag(SidebarItem::Pin(Section::Player), "");
+        assert!(pin.accepts(SidebarItem::Pin(Section::Travel), &"".into()));
+        assert!(!pin.accepts(SidebarItem::Workspace(2), &"".into()));
     }
 }

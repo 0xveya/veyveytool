@@ -75,7 +75,7 @@ type EventMatchKey = (
 );
 
 /// One row of the event log: an event flag change or an error.
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, Debug, PartialEq)]
 enum LogRow {
     Event(usize),
     Error(usize),
