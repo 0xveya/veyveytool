@@ -8,7 +8,7 @@ on:
 
 concurrency:
   group: ci-${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: ${{ github.ref != 'refs/heads/master' }}
 
 env:
   CARGO_TERM_COLOR: always
@@ -18,8 +18,8 @@ jobs:
     name: Format
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: jdx/mise-action@v2
+      - uses: actions/checkout@v7
+      - uses: jdx/mise-action@v5
       - name: Check formatting
         run: mise run fmt:check
 
@@ -27,7 +27,7 @@ jobs:
     name: Linux
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - name: Install system libraries
         run: |
           sudo apt-get update
@@ -50,7 +50,7 @@ jobs:
             libxkbcommon-x11-dev \
             mingw-w64 \
             pkg-config
-      - uses: jdx/mise-action@v2
+      - uses: jdx/mise-action@v5
       - uses: Swatinem/rust-cache@v2
       - name: Clippy (workspace)
         run: mise run lint
@@ -65,8 +65,8 @@ jobs:
     name: Windows
     runs-on: windows-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: jdx/mise-action@v2
+      - uses: actions/checkout@v7
+      - uses: jdx/mise-action@v5
       - uses: Swatinem/rust-cache@v2
       - name: Clippy (workspace)
         run: mise run lint
