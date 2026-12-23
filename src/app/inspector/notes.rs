@@ -1,3 +1,4 @@
+mod detail;
 use super::*;
 
 /// Strategy notes, the open one and its editors.
@@ -404,73 +405,8 @@ impl Desktop {
             .open
             .filter(|id| self.inspector.notes.book.get(*id).is_some())
         {
-            Some(id) => self.note_detail(id, title, &data, window, cx),
-            None => {
-                let mut list = column().p_2().gap_1();
-                let notes: Vec<veyveytool_notes::Note> = self
-                    .inspector
-                    .notes
-                    .book
-                    .for_encounter(title.short(), chr, &data.enemy.key())
-                    .into_iter()
-                    .cloned()
-                    .collect();
-                if notes.is_empty() {
-                    list = list.child(muted("No notes yet"));
-                }
-                for note in notes {
-                    let id = note.id;
-                    let about_selected = selected_attack.as_ref().is_some_and(|t| note.is_about(t));
-                    list = list.child(
-                        div()
-                            .id(SharedString::from(format!("note-{id}")))
-                            .flex_shrink_0()
-                            .p_2()
-                            .rounded_md()
-                            .border_1()
-                            .border_color(rgb(if about_selected { ATTACK } else { DIVIDER }))
-                            .cursor_pointer()
-                            .hover(|s| s.bg(rgb(HOVER)))
-                            .on_click(cx.listener(move |this, _, window, cx| {
-                                this.inspector_action(InspectorAction::OpenNote(id), window, cx)
-                            }))
-                            .child(
-                                label(note.title.clone())
-                                    .text_size(px(13.))
-                                    .font_weight(FontWeight::MEDIUM),
-                            )
-                            .child(
-                                muted(
-                                    note.targets
-                                        .iter()
-                                        .map(|t| match t {
-                                            NoteTarget::Boss { .. } => "boss".to_owned(),
-                                            NoteTarget::Encounter { .. } => "encounter".to_owned(),
-                                            NoteTarget::Attack { animation, .. } => {
-                                                format!("attack {animation}")
-                                            }
-                                            NoteTarget::Act { act, .. } => format!("act {act}"),
-                                        })
-                                        .chain(
-                                            (!note.media.is_empty())
-                                                .then(|| format!("{} media", note.media.len())),
-                                        )
-                                        .collect::<Vec<_>>()
-                                        .join(" · "),
-                                )
-                                .text_size(px(11.)),
-                            )
-                            .children(
-                                note.body
-                                    .lines()
-                                    .map(plain_markdown_line)
-                                    .find(|l| !l.is_empty())
-                                    .map(|l| muted(l.to_owned()).text_size(px(12.)).truncate()),
-                            ),
-                    );
-                }
-                list.into_any_element()
-            }
+            Some(id) => self.note_detail(id, &data, window, cx),
+            None => self.note_list(title, &data, selected_attack.as_ref(), cx),
         };
         let scroll = self
             .ui
@@ -496,294 +432,74 @@ impl Desktop {
             .into_any_element()
     }
 
-    pub(super) fn note_detail(
-        &mut self,
-        id: u64,
+    fn note_list(
+        &self,
         title: Title,
         data: &EnemyData,
-        window: &mut Window,
-        cx: &mut Context<Self>,
+        selected_attack: Option<&NoteTarget>,
+        cx: &Context<Self>,
     ) -> AnyElement {
-        let Some(note) = self.inspector.notes.book.get(id).cloned() else {
-            return div().into_any_element();
-        };
-        let chr = data.enemy.chr;
-        let title_input = self
-            .draft_input(Draft::Title(id), note.title.clone(), "Title", window, cx)
-            .small();
-        let accent = self.ui.appearance.accent();
-        let mut view = column()
-            .id(SharedString::from(format!("note-drop-{id}")))
+        let notes = self.inspector.notes.book.for_encounter(
+            title.short(),
+            data.enemy.chr,
+            &data.enemy.key(),
+        );
+        column()
             .p_2()
-            .gap_2()
-            .rounded_md()
-            .border_1()
-            .border_color(gpui::transparent_black())
-            // Drop image files to attach them, or a notes bundle to import it.
-            .drag_over::<ExternalPaths>(move |s, _, _, _| s.border_color(rgb(accent)))
-            .on_drop(cx.listener(move |this, paths: &ExternalPaths, _, cx| {
-                this.drop_on_note(id, paths.paths(), cx);
+            .gap_1()
+            .when(notes.is_empty(), |list| list.child(muted("No notes yet")))
+            .children(notes.into_iter().map(|note| {
+                let about_selected = selected_attack.is_some_and(|target| note.is_about(target));
+                note_card(note, about_selected, cx)
             }))
-            .child(
-                row()
-                    .gap_1()
-                    .child(
-                        self.icon_button(
-                            "note-back",
-                            "arrow-up",
-                            "Back to the list",
-                            Action::Inspector(InspectorAction::CloseNote),
-                            true,
-                            cx,
-                        )
-                        .xsmall(),
-                    )
-                    .child(div().flex_1().child(title_input))
-                    .child(
-                        self.icon_button(
-                            format!("note-delete-{id}"),
-                            "delete",
-                            "Delete this note",
-                            Action::Inspector(InspectorAction::DeleteNote(id)),
-                            true,
-                            cx,
-                        )
-                        .xsmall(),
-                    ),
-            );
-        // Attached targets.
-        let mut targets = row().gap_1().flex_wrap();
-        for (i, target) in note.targets.iter().enumerate() {
-            let text = match target {
-                NoteTarget::Encounter { .. } => data.enemy.name(),
-                NoteTarget::Boss { chr } => data
-                    .enemy
-                    .names
-                    .first()
-                    .cloned()
-                    .filter(|_| *chr == data.enemy.chr)
-                    .unwrap_or(format!("c{chr:04}")),
-                NoteTarget::Attack { animation, .. } => format!("attack {animation}"),
-                NoteTarget::Act { act, battle_id } => format!("act {act} ({battle_id})"),
-            };
-            let open = match target {
-                NoteTarget::Attack { animation, .. } => {
-                    Some(InspectorAction::Animation(u64::from(*animation)))
-                }
-                NoteTarget::Act { battle_id, act } => {
-                    Some(InspectorAction::OpenBattle(*battle_id, Some(*act)))
-                }
-                NoteTarget::Boss { .. } | NoteTarget::Encounter { .. } => None,
-            };
-            targets = targets.child(
-                row()
-                    .gap_0p5()
-                    .child(match open {
-                        Some(action) => self
-                            .chip(format!("note-target-{i}"), text, action, false, cx)
-                            .xsmall()
-                            .into_any_element(),
-                        None => muted(text).text_size(px(11.)).px_1().into_any_element(),
-                    })
-                    .child(
-                        self.icon_button(
-                            format!("note-detach-{i}"),
-                            "close",
-                            "Detach",
-                            Action::Inspector(InspectorAction::Detach(id, i)),
-                            true,
-                            cx,
-                        )
-                        .xsmall(),
-                    ),
-            );
-        }
-        if let Some(animation) = self.inspector.playback.animation {
-            let target = NoteTarget::Attack {
-                chr,
-                animation: animation as u32,
-            };
-            if !note.targets.contains(&target) {
-                targets = targets.child(
-                    self.chip(
-                        "note-attach-attack",
-                        format!("+ attack {animation}"),
-                        InspectorAction::Attach(id, target),
-                        false,
-                        cx,
-                    )
-                    .xsmall(),
-                );
-            }
-            targets = targets.child(
-                self.chip(
-                    "note-ref-attack",
-                    format!("insert [[attack:{animation}]]"),
-                    InspectorAction::InsertReference(id, format!("[[attack:{animation}]]")),
-                    false,
-                    cx,
-                )
-                .xsmall(),
-            );
-        }
-        view = view.child(targets);
-        view = view.child(self.body_editor(id, window, cx));
-        // Media.
-        for (index, media) in note.media.iter().enumerate() {
-            let n = index + 1;
-            match media {
-                Media::Image { path, caption } => {
-                    let real = crate::tools::resolve_media(path);
-                    let missing = !real.exists();
-                    view = view.child(
-                        column()
-                            .gap_1()
-                            .child(
-                                row()
-                                    .gap_1()
-                                    .child(
-                                        muted(format!("[[image:{n}]] {caption}"))
-                                            .text_size(px(11.))
-                                            .flex_1(),
-                                    )
-                                    .child(
-                                        self.icon_button(
-                                            format!("media-open-{index}"),
-                                            "open",
-                                            "Open",
-                                            Action::Inspector(InspectorAction::OpenMedia(
-                                                id, index, None,
-                                            )),
-                                            true,
-                                            cx,
-                                        )
-                                        .xsmall(),
-                                    )
-                                    .child(
-                                        self.icon_button(
-                                            format!("media-remove-{index}"),
-                                            "close",
-                                            "Remove",
-                                            Action::Inspector(InspectorAction::RemoveMedia(
-                                                id, index,
-                                            )),
-                                            true,
-                                            cx,
-                                        )
-                                        .xsmall(),
-                                    ),
-                            )
-                            .child(if missing {
-                                label(format!("Missing image: {path}"))
-                                    .text_size(px(12.))
-                                    .text_color(rgb(0xf85149))
-                                    .into_any_element()
-                            } else {
-                                img(real)
-                                    .max_h(px(180.))
-                                    .max_w_full()
-                                    .rounded_md()
-                                    .into_any_element()
-                            }),
-                    );
-                }
-                Media::Video { source, start, .. } => {
-                    view = view.child(
-                        row()
-                            .gap_1()
-                            .child(muted(format!("[[video:{n}]]")).text_size(px(11.)))
-                            .child(label(source.clone()).text_size(px(11.)).truncate().flex_1())
-                            .child(
-                                self.button(
-                                    format!("media-play-{index}"),
-                                    if *start > 0 {
-                                        format!("▶ {}", veyveytool_notes::timestamp(*start))
-                                    } else {
-                                        "▶".into()
-                                    },
-                                    Action::Inspector(InspectorAction::OpenMedia(id, index, None)),
-                                    true,
-                                    cx,
-                                )
-                                .xsmall(),
-                            )
-                            .child(
-                                self.icon_button(
-                                    format!("media-remove-{index}"),
-                                    "close",
-                                    "Remove",
-                                    Action::Inspector(InspectorAction::RemoveMedia(id, index)),
-                                    true,
-                                    cx,
-                                )
-                                .xsmall(),
-                            ),
-                    );
-                }
-            }
-        }
-        let image = self.inspector.notes.image_draft.clone();
-        let video = self.inspector.notes.video_draft.clone();
-        let time = self.inspector.notes.time_draft.clone();
-        view = view
-            .child(
-                row()
-                    .gap_1()
-                    .child(
-                        div().flex_1().child(
-                            self.draft_input(Draft::Image, image, "Image file path", window, cx)
-                                .xsmall(),
-                        ),
-                    )
-                    .child(
-                        self.button(
-                            "note-add-image",
-                            "Add image",
-                            Action::Inspector(InspectorAction::AddImage(id)),
-                            true,
-                            cx,
-                        )
-                        .xsmall(),
-                    )
-                    .child(
-                        self.icon_button(
-                            "note-paste-image",
-                            "paste",
-                            "Paste an image from the clipboard",
-                            Action::Inspector(InspectorAction::PasteImage(id)),
-                            true,
-                            cx,
-                        )
-                        .xsmall(),
-                    ),
-            )
-            .child(
-                row()
-                    .gap_1()
-                    .child(
-                        div().flex_1().child(
-                            self.draft_input(Draft::Video, video, "Video URL or file", window, cx)
-                                .xsmall(),
-                        ),
-                    )
-                    .child(
-                        div().w(px(64.)).child(
-                            self.draft_input(Draft::Time, time, "1:23", window, cx)
-                                .xsmall(),
-                        ),
-                    )
-                    .child(
-                        self.button(
-                            "note-add-video",
-                            "Add video",
-                            Action::Inspector(InspectorAction::AddVideo(id)),
-                            true,
-                            cx,
-                        )
-                        .xsmall(),
-                    ),
-            );
-        let _ = title;
-        view.into_any_element()
+            .into_any_element()
     }
+}
+
+fn note_card(
+    note: &veyveytool_notes::Note,
+    about_selected: bool,
+    cx: &Context<Desktop>,
+) -> impl IntoElement {
+    let id = note.id;
+    div()
+        .id(SharedString::from(format!("note-{id}")))
+        .flex_shrink_0()
+        .p_2()
+        .rounded_md()
+        .border_1()
+        .border_color(rgb(if about_selected { ATTACK } else { DIVIDER }))
+        .cursor_pointer()
+        .hover(|s| s.bg(rgb(HOVER)))
+        .on_click(cx.listener(move |this, _, window, cx| {
+            this.inspector_action(InspectorAction::OpenNote(id), window, cx)
+        }))
+        .child(
+            label(note.title.clone())
+                .text_size(px(13.))
+                .font_weight(FontWeight::MEDIUM),
+        )
+        .child(muted(note_summary(note)).text_size(px(11.)))
+        .children(
+            note.body
+                .lines()
+                .map(plain_markdown_line)
+                .find(|l| !l.is_empty())
+                .map(|l| muted(l).text_size(px(12.)).truncate()),
+        )
+}
+
+/// "boss · attack 3000 · 2 media": what a note is about and holds.
+fn note_summary(note: &veyveytool_notes::Note) -> String {
+    note.targets
+        .iter()
+        .map(|t| match t {
+            NoteTarget::Boss { .. } => "boss".to_owned(),
+            NoteTarget::Encounter { .. } => "encounter".to_owned(),
+            NoteTarget::Attack { animation, .. } => format!("attack {animation}"),
+            NoteTarget::Act { act, .. } => format!("act {act}"),
+        })
+        .chain((!note.media.is_empty()).then(|| format!("{} media", note.media.len())))
+        .collect::<Vec<_>>()
+        .join(" · ")
 }

@@ -1,0 +1,343 @@
+//! The open note: its title, what it is about, its text and its media.
+use super::super::*;
+use super::Draft;
+
+/// How a target reads on its chip in a note opened at `enemy`.
+fn target_label(target: &NoteTarget, enemy: &veyveytool_inspector::Enemy) -> String {
+    match target {
+        NoteTarget::Encounter { .. } => enemy.name(),
+        NoteTarget::Boss { chr } => enemy
+            .names
+            .first()
+            .filter(|_| *chr == enemy.chr)
+            .cloned()
+            .unwrap_or_else(|| format!("c{chr:04}")),
+        NoteTarget::Attack { animation, .. } => format!("attack {animation}"),
+        NoteTarget::Act { act, battle_id } => format!("act {act} ({battle_id})"),
+    }
+}
+
+/// What clicking a target opens, if it leads anywhere.
+fn target_action(target: &NoteTarget) -> Option<InspectorAction> {
+    match target {
+        NoteTarget::Attack { animation, .. } => {
+            Some(InspectorAction::Animation(u64::from(*animation)))
+        }
+        NoteTarget::Act { battle_id, act } => {
+            Some(InspectorAction::OpenBattle(*battle_id, Some(*act)))
+        }
+        NoteTarget::Boss { .. } | NoteTarget::Encounter { .. } => None,
+    }
+}
+
+fn play_label(start: u32) -> String {
+    if start > 0 {
+        format!("▶ {}", veyveytool_notes::timestamp(start))
+    } else {
+        "▶".into()
+    }
+}
+
+impl Desktop {
+    pub(super) fn note_detail(
+        &mut self,
+        id: u64,
+        data: &EnemyData,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let Some(note) = self.inspector.notes.book.get(id).cloned() else {
+            return div().into_any_element();
+        };
+        let accent = self.ui.appearance.accent();
+        column()
+            .id(SharedString::from(format!("note-drop-{id}")))
+            .p_2()
+            .gap_2()
+            .rounded_md()
+            .border_1()
+            .border_color(gpui::transparent_black())
+            // Drop image files to attach them, or a notes bundle to import it.
+            .drag_over::<ExternalPaths>(move |s, _, _, _| s.border_color(rgb(accent)))
+            .on_drop(cx.listener(move |this, paths: &ExternalPaths, _, cx| {
+                this.drop_on_note(id, paths.paths(), cx);
+            }))
+            .child(self.note_title_row(id, note.title.clone(), window, cx))
+            .child(self.note_targets(&note, data, cx))
+            .child(self.body_editor(id, window, cx))
+            .children(
+                note.media
+                    .iter()
+                    .enumerate()
+                    .map(|(index, media)| self.note_media(id, index, media, cx)),
+            )
+            .child(self.add_image_row(id, window, cx))
+            .child(self.add_video_row(id, window, cx))
+            .into_any_element()
+    }
+
+    fn note_title_row(
+        &mut self,
+        id: u64,
+        title: String,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Div {
+        let input = self
+            .draft_input(Draft::Title(id), title, "Title", window, cx)
+            .small();
+        row()
+            .gap_1()
+            .child(
+                self.icon_button(
+                    "note-back",
+                    "arrow-up",
+                    "Back to the list",
+                    Action::Inspector(InspectorAction::CloseNote),
+                    true,
+                    cx,
+                )
+                .xsmall(),
+            )
+            .child(div().flex_1().child(input))
+            .child(
+                self.icon_button(
+                    format!("note-delete-{id}"),
+                    "delete",
+                    "Delete this note",
+                    Action::Inspector(InspectorAction::DeleteNote(id)),
+                    true,
+                    cx,
+                )
+                .xsmall(),
+            )
+    }
+
+    /// What the note is about, and chips to add the selected attack.
+    fn note_targets(
+        &self,
+        note: &veyveytool_notes::Note,
+        data: &EnemyData,
+        cx: &Context<Self>,
+    ) -> Div {
+        let id = note.id;
+        let mut targets = row().gap_1().flex_wrap();
+        for (i, target) in note.targets.iter().enumerate() {
+            let text = target_label(target, &data.enemy);
+            targets = targets.child(
+                row()
+                    .gap_0p5()
+                    .child(match target_action(target) {
+                        Some(action) => self
+                            .chip(format!("note-target-{i}"), text, action, false, cx)
+                            .xsmall()
+                            .into_any_element(),
+                        None => muted(text).text_size(px(11.)).px_1().into_any_element(),
+                    })
+                    .child(
+                        self.icon_button(
+                            format!("note-detach-{i}"),
+                            "close",
+                            "Detach",
+                            Action::Inspector(InspectorAction::Detach(id, i)),
+                            true,
+                            cx,
+                        )
+                        .xsmall(),
+                    ),
+            );
+        }
+        let Some(animation) = self.inspector.playback.animation else {
+            return targets;
+        };
+        let target = NoteTarget::Attack {
+            chr: data.enemy.chr,
+            animation: animation as u32,
+        };
+        if !note.targets.contains(&target) {
+            targets = targets.child(
+                self.chip(
+                    "note-attach-attack",
+                    format!("+ attack {animation}"),
+                    InspectorAction::Attach(id, target),
+                    false,
+                    cx,
+                )
+                .xsmall(),
+            );
+        }
+        targets.child(
+            self.chip(
+                "note-ref-attack",
+                format!("insert [[attack:{animation}]]"),
+                InspectorAction::InsertReference(id, format!("[[attack:{animation}]]")),
+                false,
+                cx,
+            )
+            .xsmall(),
+        )
+    }
+
+    fn note_media(&self, id: u64, index: usize, media: &Media, cx: &Context<Self>) -> Div {
+        let n = index + 1;
+        let remove = self
+            .icon_button(
+                format!("media-remove-{index}"),
+                "close",
+                "Remove",
+                Action::Inspector(InspectorAction::RemoveMedia(id, index)),
+                true,
+                cx,
+            )
+            .xsmall();
+        let open = Action::Inspector(InspectorAction::OpenMedia(id, index, None));
+        match media {
+            Media::Image { path, caption } => column()
+                .gap_1()
+                .child(
+                    row()
+                        .gap_1()
+                        .child(
+                            muted(format!("[[image:{n}]] {caption}"))
+                                .text_size(px(11.))
+                                .flex_1(),
+                        )
+                        .child(
+                            self.icon_button(
+                                format!("media-open-{index}"),
+                                "open",
+                                "Open",
+                                open,
+                                true,
+                                cx,
+                            )
+                            .xsmall(),
+                        )
+                        .child(remove),
+                )
+                .child(note_image(path)),
+            Media::Video { source, start, .. } => row()
+                .gap_1()
+                .child(muted(format!("[[video:{n}]]")).text_size(px(11.)))
+                .child(label(source.clone()).text_size(px(11.)).truncate().flex_1())
+                .child(
+                    self.button(
+                        format!("media-play-{index}"),
+                        play_label(*start),
+                        open,
+                        true,
+                        cx,
+                    )
+                    .xsmall(),
+                )
+                .child(remove),
+        }
+    }
+
+    fn add_image_row(&mut self, id: u64, window: &mut Window, cx: &mut Context<Self>) -> Div {
+        let draft = self.inspector.notes.image_draft.clone();
+        let input = self
+            .draft_input(Draft::Image, draft, "Image file path", window, cx)
+            .xsmall();
+        row()
+            .gap_1()
+            .child(div().flex_1().child(input))
+            .child(
+                self.button(
+                    "note-add-image",
+                    "Add image",
+                    Action::Inspector(InspectorAction::AddImage(id)),
+                    true,
+                    cx,
+                )
+                .xsmall(),
+            )
+            .child(
+                self.icon_button(
+                    "note-paste-image",
+                    "paste",
+                    "Paste an image from the clipboard",
+                    Action::Inspector(InspectorAction::PasteImage(id)),
+                    true,
+                    cx,
+                )
+                .xsmall(),
+            )
+    }
+
+    fn add_video_row(&mut self, id: u64, window: &mut Window, cx: &mut Context<Self>) -> Div {
+        let video = self.inspector.notes.video_draft.clone();
+        let time = self.inspector.notes.time_draft.clone();
+        let video = self
+            .draft_input(Draft::Video, video, "Video URL or file", window, cx)
+            .xsmall();
+        let time = self
+            .draft_input(Draft::Time, time, "1:23", window, cx)
+            .xsmall();
+        row()
+            .gap_1()
+            .child(div().flex_1().child(video))
+            .child(div().w(px(64.)).child(time))
+            .child(
+                self.button(
+                    "note-add-video",
+                    "Add video",
+                    Action::Inspector(InspectorAction::AddVideo(id)),
+                    true,
+                    cx,
+                )
+                .xsmall(),
+            )
+    }
+}
+
+fn note_image(path: &str) -> AnyElement {
+    let real = crate::tools::resolve_media(path);
+    if real.exists() {
+        img(real)
+            .max_h(px(180.))
+            .max_w_full()
+            .rounded_md()
+            .into_any_element()
+    } else {
+        label(format!("Missing image: {path}"))
+            .text_size(px(12.))
+            .text_color(rgb(0xf85149))
+            .into_any_element()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{NoteTarget, play_label, target_label};
+    use veyveytool_inspector::Enemy;
+
+    #[test]
+    fn boss_targets_of_another_enemy_show_their_model() {
+        let enemy = Enemy {
+            id: 1,
+            chr: 2130,
+            npc_param: None,
+            think_param: None,
+            behavior_variation: None,
+            names: vec!["Margit".into()],
+            alias: None,
+            boss: true,
+            battle_ids: vec![213000],
+        };
+        let boss = |chr| target_label(&NoteTarget::Boss { chr }, &enemy);
+        assert_eq!(boss(2130), "Margit");
+        assert_eq!(boss(230), "c0230");
+        let act = NoteTarget::Act {
+            battle_id: 213000,
+            act: 4,
+        };
+        assert_eq!(target_label(&act, &enemy), "act 4 (213000)");
+    }
+
+    #[test]
+    fn videos_show_their_start_only_when_set() {
+        assert_eq!(play_label(0), "▶");
+        assert_eq!(play_label(83), "▶ 1:23");
+    }
+}
