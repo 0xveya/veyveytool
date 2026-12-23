@@ -54,6 +54,12 @@ A GPUI desktop workspace for offline Souls practice. The UI-independent APIs liv
   share codes.
 - [veyveytool-hotkeys](crates/hotkeys/): desktop detection and global hotkey
   registration for niri, Hyprland, KDE Plasma, GNOME and Windows.
+- [veyveytool-saves](crates/saves/): the save organizer on bawa's library, its
+  settings, and imports from other organizers.
+- [veyveytool-runs](crates/runs/): runs and their splits, and importing them from
+  LiveSplit and HitCounterManager.
+- [veyveytool-fuzzy](crates/fuzzy/): fuzzy search for the pickers, the same as
+  bawa's.
 - [veyveytool-formats](crates/formats/): SIMD byte reader, DCX (`zlib-rs` deflate, pure-Rust Oodle Kraken
   and Zstandard), zero-copy lazy `BinderView`, BND3/BND4 and split BHF3/BDT binders.
 - [veyveytool-unpacker](crates/unpacker/): a cross-platform Rust port of
@@ -201,8 +207,7 @@ maps are hand drawn.
 Marks, goals and notes belong to a **map instance**. The instance menu creates
 one per run and edits its run, category, tags and games, so a multi-game run
 keeps separate marks per game. These scopes are the first version of a
-tagging system; stable run and save IDs will slot in once saves and runs
-exist. The canvas and location panel are ordinary panes: add them to custom
+tagging system; stable run IDs will slot in once runs exist. The canvas and location panel are ordinary panes: add them to custom
 workspaces or pop them out.
 
 In any note (workspace notes or a place's notes) write `[[Name]]` to link a
@@ -624,6 +629,90 @@ show the switch disabled and can always be turned off. Older builds saved the
 DSR weapon as `auto_weapon` in `darksouls1-practice.toml`, with no switch; it
 is moved to the new file once, switched on as before.
 
+## Saves
+
+The Saves tab is a save organizer that works on
+[bawa](https://github.com/sarowish/bawa)'s own library through its core crate, so
+it replaces bawa or runs next to it: games, profiles, folders, order and the
+active save are the same in both, and changes show up right away. The keys are
+bawa's too, including the ones in your `config.toml`; **F1** lists them.
+
+- **Import** copies the game's save in, **Load** puts one back, and the lock
+  keeps the game from saving over it. Drag saves and folders to sort them. The
+  save a load replaced is kept, and **More** → **Undo the last load** brings it back.
+- **Details** say what a save is about: boss, weapon, area, NG+, level, or
+  anything you name yourself. Importing while attached fills in what the game
+  tells (see the table). What you set yourself is never overwritten.
+- **Tags** are free words, **notes** are Markdown with the same `[[links]]` as
+  everywhere else, and **links** bind a save or folder to map places, items,
+  workspaces, loadouts and grace presets. A place on the map lists its saves.
+- **Runs** are lists of splits. Pair saves with them and step through a hitless
+  route with the arrows. Splits can be typed, or imported from LiveSplit
+  (`.lss`), HitCounterManager (`.xml`) or a text file. While a run is open,
+  imports go to the split you selected, or to the next boss that's alive.
+- Mark several saves (Space) to edit all of them at once.
+- All of this is in bawa's metadata, so it stays with a save that's moved or
+  renamed in bawa.
+
+| Detected | DSR | DS2 | DS3 | Elden Ring |
+|---|---|---|---|---|
+| Place, area | ✓ | ✓ | ✓ | ✓ |
+| Boss you're near or locked on to | ✓ | ✓ | ✓ | ✓ |
+| Killed bosses | ✓ | ✓ | | ✓ |
+| Level | ✓ | | | ✓ |
+| Weapon | ✓ | | | |
+
+The **filter** takes words of the name and any of these. All of them have to
+match:
+
+| Filter | Shows |
+|---|---|
+| `#hitless` | Saves with that tag |
+| `boss:sif`, `weapon:club`, `ng:0`, `level:<40` | Saves with that detail |
+| `run:any%`, `split:sif` | Saves in a run or for a split |
+| `killed:quelaag`, `alive:sif` | By the bosses killed when it was imported |
+| `has:note` | Saves with a note, a tag, a link… |
+| `-weapon:club` | What doesn't match |
+| `boss:sif,quelaag` | Either of them |
+
+**s** finds a save in the profile by a few letters of its name, **S** in every
+profile, **w** and **W** open the profiles and games, as in bawa.
+
+#### Coming from another organizer
+
+Saves of the SoulsSpeedruns (formerly SpeedSouls) Save Organizer and the Sekiro
+Save Organizer are found by themselves, also in Wine and Proton, with the game,
+profile and folders they were in. **Import all** brings everything over in one
+click. If a folder was moved, **Choose folder…** takes its new place, and
+**Import from a folder…** any other organizer's. Originals are never changed,
+and importing again only adds what's new.
+
+A library of bawa 0.1 has to be upgraded first, which the tab asks about: bawa
+0.1 can't read it afterwards, newer versions can.
+
+#### Settings
+
+Settings → **Saves** and **Saves keys** change bawa's own `config.toml`, so both
+apps behave the same; bawa follows at its next start. Edits made by hand show up
+in the app, and comments are kept. What's under **Only in veyveytool** doesn't
+touch bawa.
+
+#### Hotkeys and terminal
+
+`load`, `next`, `previous`, `random`, `import` and `read-only` can be bound to a
+key or controller in Settings → **Global hotkeys**, and everything works from a
+terminal:
+
+```nu
+veyveytool saves list
+veyveytool saves import "before Quelaag" --game dsr
+veyveytool saves load "before Quelaag"
+veyveytool saves organizers                       # what other organizers have
+veyveytool saves migrate                          # copy it over
+veyveytool saves migrate ~/old-saves --game ds3
+veyveytool command run --game dsr,ds3,er saves next
+```
+
 ## Practice tools
 
 Practice supports Dark Souls Remastered, Dark Souls II, Dark Souls III, and Elden Ring.
@@ -644,8 +733,6 @@ The app ships a temporary icon. Change it in Settings → Appearance → **Chang
 icon** (paste an image or choose a PNG, JPG, WebP, GIF or SVG file). Run
 `mise run install:desktop` once to install the desktop entry and icon for
 launchers; later PNG or SVG icon changes update the launcher icon too.
-
-Saves is an inactive placeholder and is hidden from navigation until it exists.
 
 [Map data](data/maps/README.md) contains the offline schematic tables and their source
 snapshots. The 3D view loads native placements from the installed game.
@@ -833,7 +920,10 @@ References and data:
 |---|---|
 | [BinderKeys](https://github.com/JKAnderson/BinderKeys) (Apache-2.0) | Archive keys and filename dictionaries (bundled), originally from UXM |
 | [DSLuaDecompiler](https://github.com/ElaDiDu/DSLuaDecompiler) (MIT) | Reference for the Lua 5.0 decompiler (no code copied) |
-| [bawa](https://github.com/sarowish/bawa) (MIT) | Save profile layout for the Saves tab |
+| [bawa](https://github.com/sarowish/bawa) (MIT) | `bawa-core`, the save library behind the Saves tab, and its keys |
+| [SoulsSpeedruns Save Organizer](https://github.com/Kahmul/SoulsSpeedruns-Save-Organizer), [Sekiro Save Organizer](https://github.com/Asiern/Sekiro-Save-Organizer) | Where they keep their saves and settings, for importing (no code copied) |
+| [LiveSplit](https://github.com/LiveSplit/LiveSplit), [HitCounterManager](https://github.com/topeterk/HitCounterManager) | Their split files, for importing (no code copied) |
+| [nucleo](https://github.com/helix-editor/nucleo) (MPL-2.0) | Fuzzy matching in the pickers |
 | [DS Map](https://dsmap.link/), Fandom wikis, [noclip.website](https://noclip.website/) | Map schematics, place names and coordinate spot checks (see License) |
 | [MapGenie](https://mapgenie.io/), [Fextralife](https://darksouls.wiki.fextralife.com/Maps) | Referenced only; no markers or images bundled |
 | [Smithbox](https://github.com/vawser/Smithbox) | Independent spot checks of map data; character, map, object, part and event flag names (`crates/names`, GPL-3.0) |

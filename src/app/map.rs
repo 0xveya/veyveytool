@@ -296,6 +296,38 @@ impl Geometry {
         })
     }
 
+    /// The place the player is at, unless it can't be told from others nearby:
+    /// not every place has known coordinates. `checkpoint` is the destination
+    /// of the bonfire the player last rested at.
+    fn place_at(
+        &self,
+        player: &maps::tracking::PlayerPosition,
+        checkpoint: Option<&str>,
+    ) -> Option<usize> {
+        const NEAR: f64 = 40.;
+        let here = || (self.anchors.iter()).filter(|(_, d)| d.map == Some(player.map));
+        let nearest = here()
+            .filter_map(|(place, d)| {
+                let at = d.coordinates?;
+                let squared: f64 = (at.iter().zip(player.coords))
+                    .map(|(a, b)| (a - f64::from(b)).powi(2))
+                    .sum();
+                Some((*place, squared.sqrt()))
+            })
+            .min_by(|a, b| a.1.total_cmp(&b.1));
+        let mut unknown = here().filter(|(_, d)| d.coordinates.is_none());
+        let first = unknown.next();
+        if let Some((place, distance)) = nearest
+            && (distance < NEAR || first.is_none())
+        {
+            return Some(place);
+        }
+        here()
+            .find(|(_, d)| Some(d.id.as_str()) == checkpoint)
+            .or_else(|| first.filter(|_| unknown.next().is_none()))
+            .map(|(place, _)| *place)
+    }
+
     /// Approximate schematic position of the player and the nearest linked
     /// place. Schematic maps are hand drawn, so this blends the places of the
     /// player's native map by inverse distance; with no coordinates in that
@@ -711,6 +743,31 @@ pub(super) enum ScopeTarget {
 #[cfg(test)]
 mod tests {
     use super::{GameEdition, Geometry, WarpTarget};
+
+    #[test]
+    fn a_boss_with_known_coordinates_isnt_nearer_than_the_bonfire() {
+        let geometry = Geometry::build(GameEdition::DarkSoulsRemastered).unwrap();
+        let place = |coords, map, checkpoint| {
+            let player = veyveytool_core::maps::tracking::PlayerPosition { coords, map };
+            let place = geometry.place_at(&player, checkpoint)?;
+            Some(geometry.pack.places[place].id.as_str())
+        };
+        // Read from the game, standing at both bonfires.
+        let burg = ([0.105, -10.02, -59.165], [10, 1, 0, 0]);
+        assert_eq!(
+            place(burg.0, burg.1, Some("location:1012962:checkpoint")),
+            Some("bonfire-undead-burg")
+        );
+        assert_ne!(place(burg.0, burg.1, None), Some("boss-taurus-demon"));
+        assert_eq!(
+            place(
+                [-47.04, -59.78, 52.78],
+                [10, 2, 0, 0],
+                Some("location:1022960:checkpoint")
+            ),
+            Some("bonfire-firelink-shrine")
+        );
+    }
 
     #[test]
     fn boss_places_reuse_travel_boss_warps() {

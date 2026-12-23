@@ -1,6 +1,107 @@
 use super::*;
+use veyveytool_saves::keys::{Command, Window as SavesWindow, WindowCommand};
+
+const RESULT: f32 = 44.;
+
+/// `text` with the parts a query matched in the accent color.
+fn marked(text: String, marks: Vec<std::ops::Range<usize>>, accent: u32) -> StyledText {
+    let marks = marks.into_iter().map(move |range| {
+        let style = HighlightStyle {
+            color: Some(rgb(accent).into()),
+            ..HighlightStyle::default()
+        };
+        (range, style)
+    });
+    StyledText::new(text).with_highlights(marks)
+}
 
 impl Desktop {
+    /// One row of the palette's results.
+    fn palette_row(&mut self, index: usize, cx: &mut Context<Self>) -> Option<AnyElement> {
+        let accent = self.appearance.accent();
+        let palette = self.palette.as_mut()?;
+        let (title, detail) = if let Some(item) = palette.picked.get(index) {
+            let item = &palette.items[*item];
+            (item.title.clone(), item.detail.clone())
+        } else {
+            let entry = *palette.matched.get(index - palette.picked.len())?;
+            if palette.history {
+                let location = self.workspace.history.get(entry)?;
+                (location.label(), "Jump history".to_string())
+            } else {
+                let entry = palette.index.entries.get(entry)?;
+                (entry.label.clone(), entry.detail.clone())
+            }
+        };
+        let (in_title, in_detail) = match &mut palette.finder {
+            Some(finder) if !palette.query.trim().is_empty() => finder.marks(&title, &detail),
+            _ => Default::default(),
+        };
+        let selected = index == palette.selected;
+        let button = Button::new(("result", index))
+            .ghost()
+            .selected(selected)
+            .when(selected, |b| b.bg(rgba((accent << 8) | 0x26)))
+            .w_full()
+            .h(px(RESULT - 4.))
+            .accessibility_label(title.clone())
+            .child(
+                column()
+                    .w_full()
+                    .gap_1()
+                    .items_start()
+                    .child(
+                        div()
+                            .w_full()
+                            .truncate()
+                            .child(marked(title, in_title, accent)),
+                    )
+                    .when(!detail.is_empty(), |texts| {
+                        texts.child(
+                            div()
+                                .w_full()
+                                .truncate()
+                                .text_color(rgb(MUTED))
+                                .text_size(px(13.))
+                                .child(marked(detail, in_detail, accent)),
+                        )
+                    }),
+            )
+            .on_click(cx.listener(move |this, _, window, cx| {
+                this.action(Action::PaletteRun(index), window, cx)
+            }));
+        Some(
+            div()
+                .w_full()
+                .h(px(RESULT))
+                .px_2()
+                .child(button)
+                .into_any_element(),
+        )
+    }
+
+    /// The keys that work in the palette, with what they do.
+    fn palette_keys(&self, window: Option<SavesWindow>) -> Vec<(String, &'static str)> {
+        let mut keys = vec![("↑ ↓".to_owned(), "Navigate"), ("Enter".into(), "Open")];
+        if let Some(window) = window {
+            let config = self.saves.config();
+            for (command, name) in [
+                (WindowCommand::Create, "New"),
+                (WindowCommand::Rename, "Rename"),
+                (WindowCommand::Delete, "Delete"),
+                (WindowCommand::SetSaveFile, "Save file"),
+            ] {
+                if let Some(chord) = config.window_key(window, command) {
+                    keys.push((chord.to_string(), name));
+                }
+            }
+            if let Some(chord) = config.keys(Command::EnterSearch).next() {
+                keys.push((chord.to_string(), "Search"));
+            }
+        }
+        keys
+    }
+
     pub(in crate::app) fn palette_view(
         &mut self,
         window: &mut Window,
@@ -8,35 +109,13 @@ impl Desktop {
     ) -> Option<AnyElement> {
         let palette = self.palette.as_ref()?;
         let query = palette.query.clone();
-        let selected = palette.selected;
         let placeholder = palette.placeholder;
         let only_items = palette.only_items;
-        let picked: Vec<_> = palette
-            .picked
-            .iter()
-            .filter_map(|i| palette.items.get(*i))
-            .map(|item| (item.title.clone(), item.detail.clone()))
-            .collect();
-        let offset = picked.len();
-        let mut rows: Vec<(usize, String, String)> = picked
-            .into_iter()
-            .enumerate()
-            .map(|(index, (title, detail))| (index, title, detail))
-            .collect();
-        if !only_items {
-            rows.extend(palette.matched.iter().enumerate().map(|(index, entry)| {
-                let (title, detail) = if palette.history {
-                    let location = self.workspace.history[*entry];
-                    (location.label(), "Jump history".to_string())
-                } else {
-                    let entry = &palette.index.entries[*entry];
-                    (entry.label.clone(), entry.detail.clone())
-                };
-                (offset + index, title, detail)
-            }));
-        }
+        // The keys are for the search while it has the focus.
+        let picker = (palette.window).filter(|_| self.focus.is_focused(window));
+        let count = palette.rows();
         let total_items = palette.items.len();
-        let shown_items = offset;
+        let shown_items = palette.picked.len();
         let query_empty = query.trim().is_empty();
         let count_badge = only_items.then(|| {
             if query_empty {
@@ -45,6 +124,18 @@ impl Desktop {
                 format!("{shown_items}/{total_items}")
             }
         });
+        let pending_count = palette
+            .window
+            .and_then(|_| self.saves.pending_count())
+            .map(|n| n.to_string());
+        let viewport_h = f32::from(window.viewport_size().height);
+        let max_rows = ((viewport_h * 0.72 - 104.).max(RESULT * 3.) / RESULT).floor() as usize;
+        let visible_rows = count.clamp(1, max_rows.max(3));
+        let results_h = if count == 0 {
+            px(56.)
+        } else {
+            px(visible_rows as f32 * RESULT + 16.)
+        };
         let input = self.input(
             self.context(),
             Field::Palette,
@@ -62,32 +153,39 @@ impl Desktop {
                 state.set_placeholder(placeholder, window, cx)
             });
         }
-        let mut results = column().gap_1().p_2();
-        if rows.is_empty() {
-            results = results.child(self.no_matches(self.context(), Field::Palette, cx));
-        }
-        for (index, title, detail) in rows {
-            results = results.child(
-                Button::new(SharedString::from(format!("result-{index}")))
-                    .ghost()
-                    .selected(index == selected)
-                    .w_full()
-                    .h(px(48.))
-                    .accessibility_label(title.clone())
-                    .child(
-                        column()
-                            .w_full()
-                            .gap_1()
-                            .items_start()
-                            .child(label(title).truncate())
-                            .child(muted(detail).truncate()),
-                    )
-                    .on_click(cx.listener(move |this, _, window, cx| {
-                        this.action(Action::PaletteRun(index), window, cx)
-                    })),
-            );
-        }
-        let palette_scroll = self.scrolls.entry("palette".into()).or_default().clone();
+        let scroll = self.lists.entry("palette".into()).or_default().clone();
+        let results = if count == 0 && query_empty {
+            div()
+                .px_5()
+                .py_2()
+                .child(muted("Nothing here yet"))
+                .into_any_element()
+        } else if count == 0 {
+            div()
+                .p_2()
+                .child(self.no_matches(self.context(), Field::Palette, cx))
+                .into_any_element()
+        } else {
+            uniform_list(
+                "palette-results",
+                count,
+                cx.processor(|this, range: std::ops::Range<usize>, _, cx| {
+                    range
+                        .filter_map(|index| this.palette_row(index, cx))
+                        .collect()
+                }),
+            )
+            .track_scroll(&scroll)
+            .h_full()
+            .into_any_element()
+        };
+        let keys = self.palette_keys(picker).into_iter().map(|(key, name)| {
+            row()
+                .gap_2()
+                .mr_2()
+                .child(kbd(key))
+                .child(muted(name).text_size(px(12.)))
+        });
         let weak = cx.entity().downgrade();
         Some(
             div()
@@ -95,6 +193,7 @@ impl Desktop {
                 .inset_0()
                 .bg(rgba(0x000000aa))
                 .flex()
+                .items_start()
                 .justify_center()
                 .pt(px(70.))
                 .on_mouse_down(
@@ -106,7 +205,8 @@ impl Desktop {
                 .child(
                     column()
                         .w(px(620.))
-                        .h(px(440.))
+                        .max_w(relative(0.92))
+                        .max_h(relative(0.84))
                         .bg(rgb(SURFACE))
                         .border_1()
                         .border_color(rgb(BORDER))
@@ -124,17 +224,17 @@ impl Desktop {
                                 .border_color(rgb(BORDER))
                                 .child(icon("search"))
                                 .child(div().flex_1().child(input))
+                                .children(pending_count.map(kbd))
                                 .children(count_badge.map(|c| muted(c).text_size(px(11.)))),
                         )
                         .child(
                             div()
-                                .id("palette-results")
-                                .track_scroll(&palette_scroll)
-                                .vertical_scrollbar(&palette_scroll)
-                                .flex_1()
+                                .relative()
+                                .h(results_h)
                                 .min_h_0()
-                                .overflow_y_scroll()
-                                .child(results),
+                                .py_2()
+                                .child(results)
+                                .vertical_scrollbar(&scroll),
                         )
                         .child(
                             column()
@@ -146,10 +246,8 @@ impl Desktop {
                                 .child(
                                     row()
                                         .gap_2()
-                                        .child(kbd("↑ ↓"))
-                                        .child(muted("Navigate").text_size(px(12.)))
-                                        .child(kbd("Enter").ml_2())
-                                        .child(muted("Open").text_size(px(12.)))
+                                        .whitespace_nowrap()
+                                        .children(keys)
                                         .child(div().flex_1())
                                         .child(kbd("Esc"))
                                         .child(muted("Close").text_size(px(12.))),

@@ -13,8 +13,10 @@ mod map;
 #[cfg(feature = "viewer3d")]
 mod map3d;
 mod mock;
+mod osd;
 mod panes;
 mod saver;
+mod saves;
 mod scope;
 mod updates;
 mod views;
@@ -96,6 +98,10 @@ impl AssetSource for Assets {
                 "events" => include_bytes!("../../assets/icons/events.svg"),
                 "tools" => include_bytes!("../../assets/icons/tools.svg"),
                 "saves" => include_bytes!("../../assets/icons/saves.svg"),
+                "folder" => include_bytes!("../../assets/icons/folder.svg"),
+                "edit" => include_bytes!("../../assets/icons/edit.svg"),
+                "lock" => include_bytes!("../../assets/icons/lock.svg"),
+                "lock-open" => include_bytes!("../../assets/icons/lock-open.svg"),
                 "pin" => include_bytes!("../../assets/icons/pin.svg"),
                 "close" => include_bytes!("../../assets/icons/close.svg"),
                 "grip" => include_bytes!("../../assets/icons/grip.svg"),
@@ -113,6 +119,7 @@ impl AssetSource for Assets {
                 "pause" => include_bytes!("../../assets/icons/pause.svg"),
                 "stop" => include_bytes!("../../assets/icons/stop.svg"),
                 "repeat" => include_bytes!("../../assets/icons/repeat.svg"),
+                "undo" => include_bytes!("../../assets/icons/undo.svg"),
                 "skip-next" => include_bytes!("../../assets/icons/skip-next.svg"),
                 "videocam" => include_bytes!("../../assets/icons/videocam.svg"),
                 "sun" => include_bytes!("../../assets/icons/sun.svg"),
@@ -150,6 +157,7 @@ impl AssetSource for Assets {
 
 #[derive(Clone)]
 enum Action {
+    SettingsPage(views::SettingsPage),
     Camera(camera::Edit),
     #[cfg(feature = "inspector")]
     GameFolder(inspector::FolderAction),
@@ -245,6 +253,7 @@ enum Action {
     ScopeGame(Game),
     SaveScope,
     CancelScope,
+    Saves(saves::SavesAction),
     CanvasMode(u64, bool),
     CanvasZoom(u64, f32),
     #[cfg(feature = "inspector")]
@@ -270,6 +279,9 @@ enum Field {
     ScopeCategory,
     ScopeTags,
     ImagePath(u64),
+    /// The bar below the save tree.
+    Saves,
+    SavesFilter,
 }
 struct NotesEntry {
     state: Entity<gpui::component::input::TextareaState>,
@@ -290,19 +302,26 @@ struct PickItem {
     /// Game the row belongs to, for `@game` filtering like Ctrl+K.
     game: Option<Game>,
 }
+/// Makes a row of typed text, or none if it's of no use.
+type Typed = std::rc::Rc<dyn Fn(&str) -> Option<PickItem>>;
 struct Palette {
     index: std::sync::Arc<search::Index>,
     query: String,
     matched: Vec<usize>,
     selected: usize,
     history: bool,
-    first_visible: usize,
     /// Extra rows shown before index results.
     items: Vec<PickItem>,
     picked: Vec<usize>,
+    /// Ranks `items`, once something is typed.
+    finder: Option<veyveytool_fuzzy::Finder>,
     /// Show only `items` (a focused picker instead of global search).
     only_items: bool,
     placeholder: &'static str,
+    /// Offers what was typed as a row of its own, after this many others.
+    typed: Option<(usize, Typed)>,
+    /// One of bawa's windows, which takes its keys until a search is typed.
+    window: Option<veyveytool_saves::keys::Window>,
 }
 impl Palette {
     fn rows(&self) -> usize {
@@ -313,145 +332,81 @@ impl Palette {
                 self.matched.len()
             }
     }
+    /// Move the selection, around the ends if it's by one row.
+    fn step(&mut self, amount: isize) {
+        let last = self.rows().saturating_sub(1);
+        self.selected = match amount {
+            1 if self.selected == last => 0,
+            -1 if self.selected == 0 => last,
+            _ => self.selected.saturating_add_signed(amount).min(last),
+        };
+    }
     fn pick(&mut self) {
         // `@game` narrows rows to a game, the same syntax as Ctrl+K.
-        let mut games = Vec::new();
-        let mut words = Vec::new();
-        for word in self.query.split_whitespace() {
-            match word.strip_prefix('@') {
-                Some(game) => games.push(game.to_lowercase()),
-                None => words.push(word),
-            }
-        }
-        let game_ok = |item: &PickItem| {
-            games.iter().all(|wanted| {
-                item.game.is_some_and(|game| {
-                    let names = format!(
-                        "{} {} {}",
-                        game,
-                        veyveytool_core::custom::game_label(game),
-                        veyveytool_core::route::game_id(game)
-                    )
-                    .to_lowercase();
-                    wanted.is_empty() || search::fuzzy_matches(&names, wanted)
-                })
-            })
-        };
-        if self.query.trim().is_empty() && !self.only_items {
+        let typed = self.query.clone();
+        let (games, words): (Vec<_>, Vec<_>) = typed
+            .split_whitespace()
+            .partition(|word| word.starts_with('@'));
+        let query = words.join(" ");
+        if typed.trim().is_empty() && !self.only_items {
             self.picked = Vec::new();
             return;
         }
-        let tokens: Vec<String> = words
-            .iter()
-            .map(|w| w.to_ascii_lowercase())
-            .filter(|w| !w.is_empty())
-            .collect();
-        let mut scored: Vec<(i32, usize)> = Vec::new();
-        for (index, item) in self.items.iter().enumerate() {
-            if !game_ok(item) {
-                continue;
-            }
-            if tokens.is_empty() {
-                scored.push((0, index));
-                continue;
-            }
-            let title_l = item.title.to_ascii_lowercase();
-            let detail_l = item.detail.to_ascii_lowercase();
-            let game_alias = item.game.map_or("", |g| match g {
-                Game::DarkSouls1 => "ds1 dsr dark souls 1 remastered",
-                Game::DarkSouls2 => "ds2 sotfs dark souls 2 scholar",
-                Game::DarkSouls3 => "ds3 dark souls 3",
-                Game::EldenRing => "er elden ring",
-                Game::Bloodborne => "bb bloodborne",
-            });
-            let combined = if game_alias.is_empty() {
-                format!("{title_l} {detail_l}")
-            } else {
-                format!("{title_l} {detail_l} {game_alias}")
-            };
-            let mut total = 0i32;
-            let mut ok = true;
-            for tok in &tokens {
-                let best = [
-                    fuzzy_score_field(&title_l, tok).map(|s| s + 60),
-                    fuzzy_score_field(&detail_l, tok),
-                    fuzzy_score_field(&combined, tok),
-                ]
-                .into_iter()
-                .flatten()
-                .max();
-                if let Some(s) = best {
-                    total += s;
-                } else {
-                    ok = false;
-                    break;
-                }
-            }
-            if ok {
-                scored.push((total, index));
-            }
+        if let Some((count, _)) = &self.typed {
+            self.items.truncate(*count);
         }
-        if !tokens.is_empty() {
-            scored.sort_by(|a, b| b.0.cmp(&a.0).then_with(|| a.1.cmp(&b.1)));
-        }
-        self.picked = scored.into_iter().map(|(_, index)| index).collect();
-    }
-}
-
-/// Rank a single lowercase query token against a lowercase field (exact > prefix
-/// > word-start > substring > subsequence).
-fn fuzzy_score_field(haystack: &str, needle: &str) -> Option<i32> {
-    if needle.is_empty() {
-        return Some(0);
-    }
-    if haystack == needle {
-        return Some(1000);
-    }
-    if haystack.starts_with(needle) {
-        let extra = (haystack.len().saturating_sub(needle.len()) as i32).min(100);
-        return Some(500 - extra);
-    }
-    if let Some(pos) = haystack.find(needle) {
-        let boundary = pos == 0
-            || haystack[..pos]
-                .chars()
-                .next_back()
-                .is_some_and(|c| matches!(c, ' ' | '_' | '-' | '/' | '·'));
-        let base = if boundary { 350 } else { 200 };
-        return Some(base - (pos as i32).min(80));
-    }
-    let mut need = needle.chars().peekable();
-    let mut score = 40i32;
-    let mut consecutive = 0i32;
-    let mut prev_sep = true;
-    let mut gap = 0i32;
-    let mut started = false;
-    for ch in haystack.chars() {
-        let is_sep = matches!(ch, ' ' | '_' | '-' | '/' | '·');
-        if need.peek() == Some(&ch) {
-            need.next();
-            score += 20 + consecutive * 14;
-            if prev_sep {
-                score += 18;
-            }
-            if started {
-                score -= (gap * 2).min(16);
-            }
-            started = true;
-            consecutive += 1;
-            gap = 0;
+        self.picked = if query.is_empty() {
+            (0..self.items.len()).collect()
         } else {
-            consecutive = 0;
-            if started {
-                gap += 1;
-            }
+            self.finder().search(&query)
+        };
+        if let Some((_, item)) = &self.typed
+            && let Some(item) = item(typed.trim())
+            && !(self.items.iter()).any(|other| other.title.eq_ignore_ascii_case(typed.trim()))
+        {
+            self.picked.push(self.items.len());
+            self.items.push(item);
+            return;
         }
-        prev_sep = is_sep;
+        if games.is_empty() {
+            return;
+        }
+        let games: Vec<_> = games.iter().map(|game| game[1..].to_lowercase()).collect();
+        let wanted: Vec<_> = veyveytool_core::custom::GAMES
+            .into_iter()
+            .filter(|game| {
+                let names = format!(
+                    "{game} {} {}",
+                    veyveytool_core::custom::game_label(*game),
+                    veyveytool_core::route::game_id(*game)
+                )
+                .to_lowercase();
+                games
+                    .iter()
+                    .all(|wanted| wanted.is_empty() || search::fuzzy_matches(&names, wanted))
+            })
+            .collect();
+        let items = &self.items;
+        self.picked
+            .retain(|item| items[*item].game.is_some_and(|game| wanted.contains(&game)));
     }
-    if need.peek().is_none() {
-        Some(score.max(10))
-    } else {
-        None
+    fn finder(&mut self) -> &mut veyveytool_fuzzy::Finder {
+        let items = &self.items;
+        self.finder.get_or_insert_with(|| {
+            let mut finder = veyveytool_fuzzy::Finder::default();
+            finder.set_rows(items.iter().map(|item| {
+                let game = match item.game {
+                    None => "",
+                    Some(Game::DarkSouls1) => " ds1 dsr dark souls 1 remastered",
+                    Some(Game::DarkSouls2) => " ds2 sotfs dark souls 2 scholar",
+                    Some(Game::DarkSouls3) => " ds3 dark souls 3",
+                    Some(Game::EldenRing) => " er elden ring",
+                    Some(Game::Bloodborne) => " bb bloodborne",
+                };
+                (&item.title, format!("{}{game}", item.detail))
+            }));
+            finder
+        })
     }
 }
 
@@ -488,6 +443,7 @@ pub(super) struct Desktop {
     modifiers: gpui::Modifiers,
     pending_control: Option<(FeatureContext, usize)>,
     settings_target: Option<&'static str>,
+    settings_page: views::SettingsPage,
     hotkey_edit: Option<(usize, String, bool)>,
     act_edit: Option<(String, u32, String)>,
     acts: veyveytool_core::acts::ActBook,
@@ -544,6 +500,7 @@ pub(super) struct Desktop {
     mock: Option<mock::Mock>,
     app_icon: std::sync::Arc<Image>,
     maps: map::MapState,
+    saves: saves::Saves,
     #[cfg(feature = "inspector")]
     inspector: inspector::InspectorState,
     scope_edit: Option<scope::ScopeEdit>,
@@ -567,6 +524,9 @@ pub(super) struct Desktop {
     hotkeys_active: bool,
     /// An Apply/Remove of global hotkeys is running in the background.
     hotkeys_applying: bool,
+    /// Apply once more when that's done, or remove them.
+    hotkeys_apply_again: Option<bool>,
+    osd: Option<osd::Osd>,
     #[cfg(windows)]
     hotkey_listener: Option<veyveytool_core::desktop_hotkeys::Listener>,
     /// Bumped on every listener restart so stale queued presses are dropped.
@@ -770,6 +730,13 @@ pub fn run(
                     #[cfg(not(feature = "inspector"))]
                     let _ = &enemy;
 
+                    cx.observe_window_activation(window, |this, window, cx| {
+                        if window.is_window_active() {
+                            this.save_settings_shown();
+                            cx.notify();
+                        }
+                    })
+                    .detach();
                     desktop.restart_hotkey_listener(cx);
                     if mock {
                         let state = mock::Mock::new();
@@ -778,6 +745,7 @@ pub fn run(
                         desktop.status =
                             "Mock mode: simulated attachment, no game memory is touched".into();
                     }
+                    desktop.listen_for_save_hotkeys(cx);
                     // Consume the pre-warmed storage load immediately if it
                     // finished during GPU/window init (zero blank frames);
                     // otherwise await it off the UI thread.
@@ -928,6 +896,7 @@ impl Desktop {
             modifiers: gpui::Modifiers::default(),
             pending_control: None,
             settings_target: None,
+            settings_page: Default::default(),
             hotkey_edit: None,
             act_edit: None,
             acts: Default::default(),
@@ -964,6 +933,7 @@ impl Desktop {
             mock: None,
             app_icon: stored_app_icon().unwrap_or_else(default_app_icon),
             maps: Default::default(),
+            saves: Default::default(),
             #[cfg(feature = "inspector")]
             inspector: Default::default(),
             scope_edit: None,
@@ -980,6 +950,8 @@ impl Desktop {
             canvas_pan: None,
             hotkeys_active: true,
             hotkeys_applying: false,
+            hotkeys_apply_again: None,
+            osd: None,
             #[cfg(windows)]
             hotkey_listener: None,
             hotkey_generation: 0,
@@ -1073,6 +1045,7 @@ impl Desktop {
             .iter()
             .any(|f| f.context == location.context);
         self.workspace.open(location);
+        self.save_settings_shown();
         if !existed {
             self.workspace.feature_mut().load_layout(&self.layouts);
         }
@@ -1216,10 +1189,15 @@ impl Desktop {
         if self
             .landing
             .is_some_and(|(_, _, started)| started.elapsed() < LANDING)
+            || self.saves.is_flashing()
         {
             window.request_animation_frame();
         }
-        window.set_window_title(&if self.workspace.location.tab == Tab::Practice {
+        window.set_window_title(&if let Some(workspace) =
+            self.open_custom.and_then(|id| self.custom.get(id))
+        {
+            format!("{} · veyveytool", workspace.name)
+        } else if self.workspace.location.tab == Tab::Practice {
             format!(
                 "{} · {} · veyveytool",
                 self.context().game,
@@ -1385,6 +1363,16 @@ impl Desktop {
                 .timer(std::time::Duration::from_millis(80))
                 .await;
             let _ = this.update_in(cx, |this, window, cx| {
+                // Focusing selects the text, so typing meanwhile must not be
+                // followed by it, and the prompt may be gone by now.
+                let key = this.field_key(this.context(), field, window);
+                let focused = this
+                    .inputs
+                    .get(&key)
+                    .is_some_and(|input| input.state.read(cx).focus_handle(cx).is_focused(window));
+                if focused || (matches!(field, Field::Saves) && !this.save_prompt_is_text()) {
+                    return;
+                }
                 this.focus_field(field, window, cx);
                 cx.notify();
             });
@@ -1402,6 +1390,7 @@ impl Desktop {
                 .values()
                 .chain(self.maps.notes.values())
                 .any(|entry| entry.state.read(cx).focus_handle(cx).is_focused(window))
+            || self.saves.typing(window, cx)
             || self.updates.typing(window, cx)
             || self.inspector_typing(window, cx)
     }

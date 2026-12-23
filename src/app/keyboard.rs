@@ -10,6 +10,10 @@ impl Desktop {
         if self.capture_key(event, window, cx) {
             return;
         }
+        if self.saves_key(event, window, cx) {
+            cx.stop_propagation();
+            return;
+        }
         let raw_key = event.keystroke.key.as_str();
         let held = event.keystroke.modifiers;
         // GPUI folds Shift into punctuation when it normalizes keystrokes.
@@ -70,11 +74,22 @@ impl Desktop {
             cx.stop_propagation();
             cx.notify();
             return;
-        } else if let Some(tab) = self
-            .bindings
-            .find(key, modifiers)
-            .filter(|tab| *tab != Tab::Saves)
+        } else if let Some(palette) = &self.palette
+            && let Some(amount) = match key {
+                // The keys of bawa's fuzzy finder, and pages.
+                "n" if modifiers == Modifiers::CTRL => Some(1),
+                "p" if modifiers == Modifiers::CTRL => Some(-1),
+                "tab" if modifiers == Modifiers::SHIFT => Some(-1),
+                "down" | "tab" if modifiers.is_empty() => Some(1),
+                "up" if modifiers.is_empty() => Some(-1),
+                "pagedown" if modifiers.is_empty() => Some(7),
+                "pageup" if modifiers.is_empty() => Some(-7),
+                _ => None,
+            }
+            && palette.rows() > 0
         {
+            Some(Action::PaletteMove(amount))
+        } else if let Some(tab) = self.bindings.find(key, modifiers) {
             Some(Action::Go(Destination::Tab(tab)))
         } else if modifiers == Modifiers::CTRL && matches!(key, "o" | "i") {
             self.palette = None;
@@ -106,9 +121,14 @@ impl Desktop {
             Some(Action::Palette(String::new()))
         } else if let Some(palette) = &self.palette {
             match key {
+                "escape" if palette.window.is_some() && !self.focus.is_focused(window) => {
+                    // Return from `/` search to list navigation in Games/Profiles/Runs.
+                    window.focus(&self.focus, cx);
+                    cx.stop_propagation();
+                    cx.notify();
+                    return;
+                }
                 "escape" => Some(Action::ClosePalette),
-                "up" => Some(Action::PaletteMove(-1)),
-                "down" => Some(Action::PaletteMove(1)),
                 "enter" => Some(Action::PaletteRun(palette.selected)),
                 _ => None,
             }

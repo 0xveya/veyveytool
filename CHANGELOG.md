@@ -4,13 +4,53 @@ What changed, newest first. veyveytool uses [ZeroVer](https://0ver.org):
 versions stay `0.MINOR.PATCH`. Settings → Updates lists the individual commits
 since your build.
 
-## 0.4.12 — 2026-12-23
+## 0.5.0 — 2026-12-23
 
 ### Added
+- **Saves** tab: a save organizer that shares its library with
+  [bawa](https://github.com/sarowish/bawa). Import, load, sort into profiles and
+  folders, search, and lock the game's save file, with bawa's keys and your own
+  bindings from its config.
+- Saves: importing while you're attached to a game fills in what the save is
+  about, as far as the game tells: place, area, the boss you're at, killed
+  bosses, level and, in Dark Souls Remastered, the weapon. Change any of it or add details of your own.
+- Saves: tags, notes, and links to map places, items, workspaces, loadouts and
+  grace presets. A place on the map lists the saves linked to it. bawa keeps all
+  of it when you move or rename a save.
+- Saves: a filter for all of that, like `boss:sif -#wip level:<40`, and bawa's
+  fuzzy finder for saves, profiles and games.
+- Saves: runs. Pair saves with the splits of a hitless route and step through
+  them in order. Splits come from LiveSplit, HitCounterManager, a text file, or
+  you type them.
+- Saves: bring your saves over from the SoulsSpeedruns (SpeedSouls) Save
+  Organizer and Sekiro Save Organizer with one click. They're found by
+  themselves, also in Wine and Proton, and moved folders can be pointed out. Any
+  other folder of saves works too. The originals stay untouched.
+- Settings → **Saves** and **Saves keys** change bawa's own settings and keys, so
+  both apps behave the same.
+- Saves: drag saves, folders and run splits to reorder or move them, navigate
+  with vim-style counts like `5j` and `12G`, search long run lists with `O`,
+  and add a **Saves** pane to any custom workspace.
+- Hotkeys and controller buttons for loading the active, next, previous,
+  random, or split save, importing, and switching read-only — with a brief
+  on-screen notice over fullscreen games — and `veyveytool saves` for the
+  terminal.
 - Dark Souls Remastered: **Skin color** in Utility. Pick any body color, or get
   a new random one with every loading screen, from the hues or the colors you
   choose. **Reload area** shows a new color right where you stand, and
   **Original** gives the character its own color back.
+
+### Changed
+- **Settings** has a page for each subject, with a list of them on the side.
+- Decluttered the desktop UI: merged the Home game and connection cards,
+  removed the redundant Home practice grid, hid the bottom status bar when
+  idle, collapsed empty Saves metadata sections into a single **Add** menu,
+  sized search pickers to their results, and removed dead or duplicate controls
+  across Practice, Bosses, Utility and Settings.
+
+### Fixed
+- Long lists of keys at the bottom of the search window no longer break in the
+  middle of words, and messages with several lines stay in the status bar.
 
 ## 0.4.11 — 2026-12-17
 

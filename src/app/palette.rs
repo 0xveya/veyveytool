@@ -21,7 +21,9 @@ impl Desktop {
         let items = if history {
             Vec::new()
         } else {
-            self.workspace_items()
+            let mut items = self.workspace_items();
+            items.extend(self.save_items(true));
+            items
         };
         let mut palette = Palette {
             index,
@@ -29,14 +31,18 @@ impl Desktop {
             matched,
             selected: 0,
             history,
-            first_visible: 0,
             items,
             picked: Vec::new(),
+            finder: None,
             only_items: false,
-            placeholder: "Search features, games, commands, workspaces…",
+            placeholder: "Search features, games, commands, workspaces, saves…",
+            typed: None,
+            window: None,
         };
         palette.pick();
+        self.saves.clear_count();
         self.palette = Some(palette);
+        self.show_picked(ScrollStrategy::Top);
         self.focus_field(Field::Palette, window, cx);
     }
 
@@ -54,15 +60,42 @@ impl Desktop {
             matched: Vec::new(),
             selected: 0,
             history: false,
-            first_visible: 0,
             items,
             picked: Vec::new(),
+            finder: None,
             only_items: true,
             placeholder,
+            typed: None,
+            window: None,
         };
         palette.pick();
+        self.saves.clear_count();
         self.palette = Some(palette);
+        self.show_picked(ScrollStrategy::Top);
         self.focus_field(Field::Palette, window, cx);
+    }
+
+    /// [`open_picker`](Self::open_picker) that also takes what isn't listed.
+    pub(super) fn open_combo(
+        &mut self,
+        items: Vec<PickItem>,
+        placeholder: &'static str,
+        typed: impl Fn(&str) -> Option<PickItem> + 'static,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let count = items.len();
+        self.open_picker(items, placeholder, window, cx);
+        if let Some(palette) = &mut self.palette {
+            palette.typed = Some((count, std::rc::Rc::new(typed)));
+        }
+    }
+
+    /// Scroll to the selected row.
+    pub(super) fn show_picked(&self, strategy: ScrollStrategy) {
+        if let (Some(palette), Some(scroll)) = (&self.palette, self.lists.get("palette")) {
+            scroll.scroll_to_item(palette.selected, strategy);
+        }
     }
 
     /// Workspaces for the current game first, then the rest.
@@ -106,12 +139,16 @@ impl Desktop {
                 .into_iter()
                 .filter(|g| *g != current),
         );
-        let mut items = vec![PickItem {
-            title: "Notes".into(),
-            detail: "Free-form text for this workspace".into(),
-            action: Action::AddSlot(id, Slot::Notes),
+        let shared = |title: &str, detail: &str, slot| PickItem {
+            title: title.into(),
+            detail: detail.into(),
+            action: Action::AddSlot(id, slot),
             game: None,
-        }];
+        };
+        let mut items = vec![
+            shared("Notes", "Free-form text for this workspace", Slot::Notes),
+            shared("Saves", "Load, import and sort saves", Slot::Saves),
+        ];
         for game in games {
             for section in Section::ALL
                 .into_iter()

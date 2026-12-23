@@ -293,61 +293,61 @@ impl Desktop {
 
     pub(in crate::app) fn game_folders_view(
         &mut self,
-        window: &mut Window,
+        scroll: ScrollHandle,
         cx: &mut Context<Self>,
     ) -> AnyElement {
         self.ensure_installations(cx);
         let desktop = cx.entity();
         let edition = self.inspector.installations.edition;
-        let scroll = self
-            .scrolls
-            .get(if f32::from(window.viewport_size().width) >= 1100. {
-                "settings-controls"
-            } else {
-                "settings"
-            })
-            .cloned()
-            .unwrap_or_default();
-        let mut view = widgets::card()
-            .id("settings-game-folders")
-            .on_prepaint(self.settings_anchor("Game folders", scroll, cx))
-            .child(
-                row()
-                    .gap_2()
-                    .child(card_title("Game folders").flex_1())
-                    .child(
-                        Button::new("folder-edition")
-                            .small()
-                            .ghost()
-                            .label(edition.label())
-                            .dropdown_caret(true)
-                            .dropdown_menu_with_anchor(Anchor::TopRight, move |mut menu, _, _| {
-                                for edition in Title::ALL {
-                                    menu = menu.item(Desktop::menu_action(
-                                        &desktop,
-                                        edition.label(),
-                                        Action::GameFolder(FolderAction::Edition(edition)),
-                                    ));
-                                }
-                                menu
-                            }),
-                    )
-                    .child(
-                        self.button(
-                            "folder-add",
-                            "Add folder…",
-                            Action::GameFolder(FolderAction::Add),
-                            self.inspector.installations.ready
-                                && !self.inspector.installations.busy
-                                && self.inspector.installations.writable,
-                            cx,
-                        )
-                        .small(),
-                    ),
+        let chosen = edition;
+        let anchor = self.settings_anchor("Game folders", scroll, cx);
+        let mut view = widgets::SettingsSection::new("Game folders")
+            .action(
+                Button::new("folder-edition")
+                    .small()
+                    .ghost()
+                    .label(edition.label())
+                    .tooltip("The game that added folders are for")
+                    .dropdown_caret(true)
+                    .dropdown_menu_with_anchor(Anchor::TopRight, move |mut menu, _, _| {
+                        for edition in Title::ALL {
+                            let action = Action::GameFolder(FolderAction::Edition(edition));
+                            menu = menu.item(
+                                Desktop::menu_action(&desktop, edition.label(), action)
+                                    .checked(edition == chosen),
+                            );
+                        }
+                        menu
+                    }),
+            )
+            .action(
+                self.button(
+                    "folder-path",
+                    "Enter path…",
+                    Action::GameFolder(FolderAction::EnterPath),
+                    self.inspector.installations.writable,
+                    cx,
+                )
+                .small()
+                .ghost(),
+            )
+            .action(
+                self.button(
+                    "folder-add",
+                    "Add folder…",
+                    Action::GameFolder(FolderAction::Add),
+                    self.inspector.installations.ready
+                        && !self.inspector.installations.busy
+                        && self.inspector.installations.writable,
+                    cx,
+                )
+                .small(),
             );
         let state = &self.inspector.installations;
         if !state.ready {
             view = view.child(muted("Finding game folders…"));
+        } else if state.found.installations.is_empty() {
+            view = view.child(muted("No game folders added"));
         }
         for (index, install) in state.found.installations.iter().enumerate() {
             let selected = self
@@ -395,14 +395,14 @@ impl Desktop {
         for error in &state.found.diagnostics {
             view = view.child(
                 label(error.clone())
-                    .text_color(rgb(0xf85149))
+                    .text_color(Theme::global(cx).danger)
                     .text_size(px(12.)),
             );
         }
         if let Some(error) = &state.error {
             view = view.child(
                 label(error.clone())
-                    .text_color(rgb(0xf85149))
+                    .text_color(Theme::global(cx).danger)
                     .text_size(px(12.)),
             );
         }
@@ -426,19 +426,6 @@ impl Desktop {
                     ),
             );
         }
-        view = view.child(
-            row().gap_2().child(
-                self.button(
-                    "folder-path",
-                    "Enter path…",
-                    Action::GameFolder(FolderAction::EnterPath),
-                    state.writable,
-                    cx,
-                )
-                .small()
-                .ghost(),
-            ),
-        );
         if state
             .error
             .as_ref()
@@ -455,7 +442,10 @@ impl Desktop {
                 .small(),
             );
         }
-        view.into_any_element()
+        (view.view())
+            .id("settings-game-folders")
+            .on_prepaint(anchor)
+            .into_any_element()
     }
 
     pub(super) fn installation_selector(&self, title: Title, cx: &Context<Self>) -> AnyElement {

@@ -102,6 +102,8 @@ impl Desktop {
                             tab: Tab::Settings,
                             context: self.context(),
                         });
+                        self.settings_page = views::SettingsPage::with(section);
+                        self.save_settings_shown();
                         self.settings_target = Some(section);
                     }
                     Destination::EventLog => {
@@ -149,6 +151,12 @@ impl Desktop {
                     self.zoom_timer.set(Some(std::time::Instant::now()));
                 }
                 self.zoomed = target;
+                if let Some((panes::Scope::Custom(_), slot)) = target {
+                    self.saves.has_keys = slot == veyveytool_core::custom::Slot::Saves;
+                    if !self.saves.has_keys {
+                        self.saves.clear_count();
+                    }
+                }
             }
             Action::ClearSearch(context, field) => {
                 if matches!(field, Field::Filter) {
@@ -161,22 +169,13 @@ impl Desktop {
             Action::Palette(query) => self.open_palette(&query, false, window, cx),
             Action::ClosePalette => {
                 self.palette = None;
+                self.saves.clear_count();
                 window.focus(&self.focus, cx);
             }
             Action::PaletteMove(amount) => {
                 if let Some(palette) = &mut self.palette {
-                    palette.selected = palette
-                        .selected
-                        .saturating_add_signed(amount)
-                        .min(palette.rows().saturating_sub(1));
-                    if palette.selected < palette.first_visible {
-                        palette.first_visible = palette.selected;
-                    } else if palette.selected >= palette.first_visible + 6 {
-                        palette.first_visible = palette.selected - 5;
-                    }
-                    if let Some(scroll) = self.scrolls.get("palette") {
-                        scroll.set_offset(point(px(0.), px(-(palette.first_visible as f32) * 48.)));
-                    }
+                    palette.step(amount);
+                    self.show_picked(ScrollStrategy::Nearest);
                 }
             }
             Action::PaletteRun(index) => {
@@ -188,6 +187,7 @@ impl Desktop {
                 });
                 if let Some(action) = item {
                     self.palette = None;
+                    self.saves.clear_count();
                     window.focus(&self.focus, cx);
                     self.action(action, window, cx);
                     return;
@@ -560,6 +560,10 @@ impl Desktop {
                 self.open_custom = Some(id);
                 self.confirm_delete = None;
                 self.image_edit = None;
+                if self.has_saves_pane(id) {
+                    self.saves.has_keys = true;
+                    window.focus(&self.focus, cx);
+                }
             }
             Action::CheckUpdates => self.check_updates(false, window, cx),
             Action::InstallUpdate(commit) => self.install_update(commit, false, window, cx),
@@ -600,6 +604,10 @@ impl Desktop {
                         self.place_new_pane(id, slot);
                     }
                     self.save_now(saver::SaveTarget::Workspaces, cx);
+                    if slot == veyveytool_core::custom::Slot::Saves {
+                        self.saves.has_keys = true;
+                        window.focus(&self.focus, cx);
+                    }
                 } else {
                     self.status = "That pane is already in this workspace".into();
                 }
@@ -764,6 +772,7 @@ impl Desktop {
                 // take a while: do it in the background, one at a time, and
                 // only change the active state when it worked.
                 if self.hotkeys_applying {
+                    self.hotkeys_apply_again = Some(remove);
                     return;
                 }
                 self.hotkeys_applying = true;
@@ -779,7 +788,8 @@ impl Desktop {
                         .background_executor()
                         .spawn(async move { hotkeys.apply(desktop, remove) })
                         .await;
-                    let _ = this.update(cx, |this, cx| {
+                    let window = this.update(cx, |this, _| this.main_window);
+                    let again = this.update(cx, |this, cx| {
                         this.hotkeys_applying = false;
                         match result {
                             Ok(message) => {
@@ -796,7 +806,16 @@ impl Desktop {
                         }
                         this.restart_hotkey_listener(cx);
                         cx.notify();
+                        this.hotkeys_apply_again.take()
                     });
+                    // Something was set while this was on its way.
+                    if let (Ok(Some(remove)), Ok(window)) = (again, window) {
+                        let _ = window.update(cx, |_, window, cx| {
+                            this.update(cx, |this, cx| {
+                                this.action(Action::ApplyHotkeys(remove), window, cx)
+                            })
+                        });
+                    }
                 })
                 .detach();
             }
@@ -835,6 +854,17 @@ impl Desktop {
                     self.set_status(format!("Save hotkeys: {error:#}"), true);
                 }
             }
+            Action::SettingsPage(page) => {
+                if self.settings_page == page
+                    && let Some(scroll) = self.scrolls.get(&format!("settings-{page:?}"))
+                {
+                    scroll.set_offset(point(px(0.), px(0.)));
+                }
+                self.settings_page = page;
+                self.save_settings_shown();
+                self.set_capture(None);
+                self.capture_error = None;
+            }
             Action::ToggleHotkeyFlash => {
                 self.hotkeys.flash = !self.hotkeys.flash;
                 if let Err(error) = self.hotkeys.save() {
@@ -850,6 +880,7 @@ impl Desktop {
             Action::ScopeGame(game) => self.toggle_scope_game(game),
             Action::SaveScope => self.save_scope_edit(cx),
             Action::CancelScope => self.scope_edit = None,
+            Action::Saves(action) => self.saves_action(action, window, cx),
             Action::CanvasMode(id, on) => {
                 if let Some(workspace) = self.custom.get_mut(id) {
                     workspace.canvas.enabled = on;

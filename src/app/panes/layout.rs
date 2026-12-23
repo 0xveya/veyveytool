@@ -179,6 +179,10 @@ impl Desktop {
         match (slot.context(), scope) {
             (Some((context, pane)), _) => self.pane_view(context, pane, host, window, cx),
             (None, Scope::Custom(id)) if slot == Slot::Notes => self.notes_view(id, window, cx),
+            (None, Scope::Custom(_)) if slot == Slot::Saves => {
+                let body = self.saves_view(window, cx);
+                self.pane_frame(scope, slot, "Saves".into(), None, host, body, cx)
+            }
             (None, _) => {
                 let body = column()
                     .p_3()
@@ -306,8 +310,15 @@ impl Desktop {
             .or_insert_with(|| Rc::new(Cell::new(Bounds::default())))
             .clone();
         let capture = bounds.clone();
-        let focused = focus
-            .is_some_and(|(context, pane)| self.workspace.ensure(context).focused == Some(pane));
+        // While the Saves pane has the keys, no other pane is in use.
+        let saves_in_use =
+            self.saves.has_keys && matches!(host, Host::Custom(id) if self.has_saves_pane(id));
+        let focused = if saves_in_use {
+            slot == Slot::Saves
+        } else {
+            focus
+                .is_some_and(|(context, pane)| self.workspace.ensure(context).focused == Some(pane))
+        };
         let draggable = host != Host::Detached;
         let (action, glyph, tip) = match (host, focus) {
             (Host::Custom(id), _) => (
@@ -485,6 +496,10 @@ impl Desktop {
             // Clicking anywhere in a pane focuses it (capture phase, so the
             // click still reaches the control under the pointer).
             .capture_any_mouse_down(cx.listener(move |this, _: &MouseDownEvent, _, cx| {
+                if this.saves.has_keys != (slot == Slot::Saves) {
+                    this.saves.has_keys = slot == Slot::Saves;
+                    cx.notify();
+                }
                 if let Some((context, pane)) = focus
                     && this.workspace.ensure(context).focused != Some(pane)
                 {

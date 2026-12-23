@@ -65,30 +65,37 @@ impl Desktop {
         let (title, action) = state.primary_action();
         let enabled =
             !state.checking && !state.installing && !state.testing && unsupported_reason.is_none();
-        let mut view = card()
-            .id("settings-updates")
-            .on_prepaint(self.settings_anchor("Updates", scroll, cx))
-            .child(
-                row()
-                    .gap_2()
-                    .child(card_title("Updates").flex_1())
-                    .child(
-                        Button::new("updates-test")
-                            .small()
-                            .ghost()
-                            .label(if state.testing {
-                                "Testing…"
-                            } else {
-                                "Test update"
-                            })
-                            .disabled(state.testing || state.installing)
-                            .tooltip(
-                                "Create and remove temporary test folders to verify update permissions, git, cargo, or binary source without installing",
-                            )
-                            .on_click(cx.listener(|this, _, _, cx| this.test_updates(cx))),
+        let anchor = self.settings_anchor("Updates", scroll, cx);
+        let show_test = state.testing
+            || state.install_error.is_some()
+            || state.status.as_ref().is_some_and(Result::is_err);
+        let mut view = widgets::SettingsSection::new("Updates");
+        if show_test {
+            view = view.action(
+                Button::new("updates-test")
+                    .small()
+                    .ghost()
+                    .label(if state.testing {
+                        "Testing…"
+                    } else {
+                        "Test update"
+                    })
+                    .disabled(state.testing || state.installing)
+                    .tooltip(
+                        "Create and remove temporary test folders to verify update permissions, git, cargo, or binary source without installing",
                     )
-                    .child(self.button("updates-action",title,action,enabled,cx).small().primary()),
+                    .on_click(cx.listener(|this, _, _, cx| this.test_updates(cx))),
             );
+        }
+        let mut view = view.action(
+            (self
+                .button("updates-action", title, action, enabled, cx)
+                .small()
+                .primary())
+            .when_some(unsupported_reason.clone(), |button, reason| {
+                button.tooltip(reason)
+            }),
+        );
         let version = env!("CARGO_PKG_VERSION");
         let installed = if provenance.commit.is_empty() {
             version.to_owned()
@@ -266,7 +273,7 @@ impl Desktop {
                 Some(Err(error)) => {
                     view = view.child(
                         label(format!("Couldn't check: {error}"))
-                            .text_color(rgb(0xf85149))
+                            .text_color(Theme::global(cx).danger)
                             .text_size(px(12.)),
                     );
                     if let Some(diag) = state.check_diagnostics.clone() {
@@ -411,7 +418,7 @@ impl Desktop {
         if let Some(error) = &state.install_error {
             view = view.child(
                 label(error.clone())
-                    .text_color(rgb(0xf85149))
+                    .text_color(Theme::global(cx).danger)
                     .text_size(px(12.)),
             );
             if let Some(diag) = state.install_diagnostics.clone() {
@@ -451,7 +458,7 @@ impl Desktop {
                         .child(
                             muted(check.detail.clone())
                                 .text_size(px(11.))
-                                .when(!check.ok, |m| m.text_color(rgb(0xf85149)))
+                                .when(!check.ok, |m| m.text_color(Theme::global(cx).danger))
                                 .flex_1(),
                         ),
                 );
@@ -473,7 +480,7 @@ impl Desktop {
             );
             view = view.child(box_view);
         }
-        view
+        view.view().id("settings-updates").on_prepaint(anchor)
     }
 
     pub(in crate::app) fn update_button(

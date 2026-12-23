@@ -4,7 +4,7 @@ mod view;
 use super::*;
 use gpui::component::ElementExt as _;
 use veyveytool_update::{Change, SelfTestReport, Status, Step, UpdateConfig, UpdateMode};
-use widgets::{card, card_title};
+use widgets::card_title;
 
 /// Where this process's binary was when it started (taken once, early).
 pub(super) fn launch_path() -> Option<std::path::PathBuf> {
@@ -448,6 +448,7 @@ impl Desktop {
             self.quitting = false;
             return false;
         }
+        self.saves.close();
         cx.quit();
         true
     }

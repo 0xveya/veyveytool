@@ -1,4 +1,76 @@
 use super::*;
+use widgets::SettingsSection;
+
+mod saves;
+
+/// The subjects of the settings, each on a page of its own.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(in crate::app) enum SettingsPage {
+    #[default]
+    General,
+    Saves,
+    SaveKeys,
+    Games,
+    Hotkeys,
+    Shortcuts,
+    Updates,
+}
+
+impl SettingsPage {
+    const ALL: [Self; 7] = [
+        Self::General,
+        Self::Saves,
+        Self::SaveKeys,
+        Self::Games,
+        Self::Hotkeys,
+        Self::Shortcuts,
+        Self::Updates,
+    ];
+
+    /// The page with the section that's called `name`.
+    pub(in crate::app) fn with(name: &str) -> Self {
+        match name {
+            "Saves" => Self::Saves,
+            "Saves keys" => Self::SaveKeys,
+            "Game folders" | "Startup spawn" | "DS1 shortcuts" => Self::Games,
+            "Global hotkeys" => Self::Hotkeys,
+            "Navigation" | "Practice" => Self::Shortcuts,
+            "Updates" => Self::Updates,
+            _ => Self::General,
+        }
+    }
+
+    pub(in crate::app) fn is_about_saves(self) -> bool {
+        matches!(self, Self::Saves | Self::SaveKeys)
+    }
+
+    fn label(self) -> &'static str {
+        match self {
+            Self::General => "General",
+            Self::Saves => "Saves",
+            Self::SaveKeys => "Saves keys",
+            Self::Games => "Games",
+            Self::Hotkeys => "Global hotkeys",
+            Self::Shortcuts => "Shortcuts",
+            Self::Updates => "Updates",
+        }
+    }
+
+    fn icon(self) -> &'static str {
+        match self {
+            Self::General => "settings",
+            Self::Saves => "saves",
+            Self::SaveKeys => "terminal",
+            Self::Games => "folder",
+            Self::Hotkeys => "gamepad",
+            Self::Shortcuts => "keyboard",
+            Self::Updates => "refresh",
+        }
+    }
+}
+
+const PAGE_WIDTH: f32 = 760.;
+const NAV_WIDTH: f32 = 190.;
 
 impl Desktop {
     pub(super) fn settings_view(
@@ -6,26 +78,123 @@ impl Desktop {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        let page_scroll = self.scrolls.entry("settings".into()).or_default().clone();
-        let wide = f32::from(window.viewport_size().width) >= 1100.;
-        let height =
-            (f32::from(window.viewport_size().height) - HEADER_HEIGHT - 26. - 32.).max(320.);
-        let shortcuts_scroll = self
+        let page = self.settings_page;
+        let scroll = self
             .scrolls
-            .entry("settings-shortcuts".into())
+            .entry(format!("settings-{page:?}"))
             .or_default()
             .clone();
-        let controls_scroll = self
-            .scrolls
-            .entry("settings-controls".into())
-            .or_default()
-            .clone();
-        let scroll = if wide {
-            controls_scroll.clone()
-        } else {
-            page_scroll.clone()
+        let sections: Vec<AnyElement> = match page {
+            SettingsPage::General => vec![self.appearance_view(scroll.clone(), window, cx)],
+            SettingsPage::Saves => self.saves_settings(&scroll, cx),
+            SettingsPage::SaveKeys => self.save_keys_settings(&scroll, cx),
+            SettingsPage::Games => {
+                vec![
+                    #[cfg(feature = "inspector")]
+                    self.game_folders_view(scroll.clone(), cx),
+                    self.startup_spawn_view(scroll.clone(), cx)
+                        .into_any_element(),
+                    self.ds1_shortcuts_view(scroll.clone(), window, cx),
+                ]
+            }
+            SettingsPage::Hotkeys => vec![self.hotkeys_view(window, cx)],
+            SettingsPage::Shortcuts => self.shortcuts_view(&scroll, cx),
+            SettingsPage::Updates => vec![
+                self.updates_view(scroll.clone(), window, cx)
+                    .into_any_element(),
+            ],
         };
-        let mut themes = row().gap_2();
+        let room = f32::from(window.viewport_size().width) - self.sidebar_width(window);
+        let beside = room > PAGE_WIDTH;
+        let nav = SettingsPage::ALL.map(|other| {
+            let updates = other == SettingsPage::Updates && self.updates.available();
+            Button::new(SharedString::from(format!("settings-page-{other:?}")))
+                .ghost()
+                .selected(other == page)
+                .when(beside, |button| button.w_full())
+                .accessibility_label(other.label())
+                .child(
+                    row()
+                        .w_full()
+                        .gap_3()
+                        .when(other == page, |line| {
+                            line.text_color(rgb(self.appearance.accent()))
+                        })
+                        .child(icon(other.icon()))
+                        .child(label(other.label()))
+                        .when(updates, |line| {
+                            line.child(div().flex_1()).child(
+                                div()
+                                    .size(px(7.))
+                                    .rounded_full()
+                                    .bg(rgb(self.appearance.accent())),
+                            )
+                        }),
+                )
+                .on_click(cx.listener(move |this, _, window, cx| {
+                    this.action(Action::SettingsPage(other), window, cx)
+                }))
+        });
+        let nav = if beside {
+            column()
+                .w(px(NAV_WIDTH))
+                .flex_shrink_0()
+                .gap_1()
+                .p_3()
+                .border_r_1()
+                .border_color(rgb(BORDER))
+                .children(nav)
+        } else {
+            row()
+                .flex_shrink_0()
+                .flex_wrap()
+                .gap_1()
+                .px_3()
+                .py_2()
+                .border_b_1()
+                .border_color(rgb(BORDER))
+                .children(nav)
+        };
+        column()
+            .flex_1()
+            .child(page_header().child(page_title("Settings")))
+            .child(
+                div()
+                    .flex()
+                    .flex_1()
+                    .min_h_0()
+                    .when(!beside, |line| line.flex_col())
+                    .child(nav)
+                    .child(
+                        div()
+                            .id("settings-page")
+                            .flex_1()
+                            .min_h_0()
+                            .min_w_0()
+                            .overflow_y_scroll()
+                            .track_scroll(&scroll)
+                            .vertical_scrollbar(&scroll)
+                            .child(
+                                column().items_center().px_6().py_6().child(
+                                    column()
+                                        .w_full()
+                                        .max_w(px(PAGE_WIDTH))
+                                        .gap_8()
+                                        .children(sections),
+                                ),
+                            ),
+                    ),
+            )
+            .into_any_element()
+    }
+
+    fn appearance_view(
+        &mut self,
+        scroll: ScrollHandle,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let mut themes = row().gap_1();
         for appearance in Appearance::ALL {
             let action = Action::Go(Destination::Theme(appearance));
             themes = themes.child(
@@ -49,26 +218,18 @@ impl Desktop {
                     })),
             );
         }
-        let mut appearance = card()
-            .id("settings-appearance")
-            .on_prepaint(self.settings_anchor("Appearance", scroll.clone(), cx))
-            .child(card_title("Appearance"))
-            .child(
+        let mut appearance = SettingsSection::new("Appearance")
+            .setting("Accent color", themes)
+            .setting(
+                "App icon",
                 row()
-                    .gap_4()
-                    .child(label("Accent color").flex_1())
-                    .child(themes),
-            )
-            .child(
-                row()
-                    .gap_2()
+                    .gap_3()
                     .child(
                         img(self.app_icon.clone())
                             .size(px(28.))
                             .rounded(px(6.))
                             .object_fit(ObjectFit::Cover),
                     )
-                    .child(label("App icon").flex_1())
                     .child({
                         let desktop = cx.entity();
                         Button::new("app-icon-change")
@@ -131,97 +292,26 @@ impl Desktop {
                     ),
             );
         }
-        let mut keys = column().gap_2();
-        for (heading, shortcuts) in self.shortcut_groups() {
-            let mut group = column().gap_2();
-            for (name, shortcut) in shortcuts {
-                group = group.child(
-                    row()
-                        .min_h(px(28.))
-                        .gap_4()
-                        .child(label(name).flex_1())
-                        .child(kbd(shortcut)),
-                );
-            }
-            keys = keys.child(
-                group
-                    .id(SharedString::from(format!("settings-{heading}")))
-                    .on_prepaint(self.settings_anchor(
-                        heading,
-                        if wide {
-                            shortcuts_scroll.clone()
-                        } else {
-                            scroll.clone()
-                        },
-                        cx,
-                    )),
-            );
-        }
-        let keyboard = card()
-            .child(card_title("Keyboard shortcuts"))
-            .when(wide, |s| s.h_full())
-            .child(
-                div()
-                    .id("settings-shortcut-list")
-                    .min_h_0()
-                    .when(wide, |s| s.flex_1().overflow_y_scroll())
-                    .when(wide, |s| s.track_scroll(&shortcuts_scroll))
-                    .when(wide, |s| s.vertical_scrollbar(&shortcuts_scroll))
-                    .child(keys.pr(px(10.))),
-            );
-        // Right padding keeps the cards out of the scrollbar's lane.
-        let mut controls = column()
-            .gap_4()
-            .when(wide, |s| s.min_h(px(height)).pr(px(14.)));
-        #[cfg(feature = "inspector")]
-        {
-            controls = controls.child(self.game_folders_view(window, cx));
-        }
-        controls = controls
-            .child(appearance)
-            .child(self.updates_view(scroll.clone(), window, cx))
-            .child(self.hotkeys_view(window, cx))
-            .child(self.startup_spawn_view(scroll.clone(), cx).flex_1());
-        if self.context().game == Game::DarkSouls1 {
-            controls = controls.child(self.ds1_shortcuts_view(scroll.clone(), window, cx));
-        }
-        let page = div()
-            .flex()
-            .w_full()
-            .max_w(px(1800.))
-            .gap_4()
-            .p_4()
-            .when(wide, |s| s.h(px(height + 32.)).items_stretch())
-            .when(!wide, |s| s.flex_col())
-            .child(
-                div()
-                    .id("settings-controls")
-                    .min_w_0()
-                    .when(wide, |s| s.flex_1().h_full().overflow_y_scroll())
-                    .when(wide, |s| s.track_scroll(&controls_scroll))
-                    .when(wide, |s| s.vertical_scrollbar(&controls_scroll))
-                    .child(controls),
-            )
-            .child(
-                div()
-                    .min_w_0()
-                    .when(wide, |s| s.flex_1().h_full())
-                    .child(keyboard),
-            );
-        column()
-            .flex_1()
-            .child(page_header().child(page_title("Settings")))
-            .child(
-                div()
-                    .id("settings-page")
-                    .flex_1()
-                    .min_h_0()
-                    .overflow_y_scroll()
-                    .track_scroll(&page_scroll)
-                    .vertical_scrollbar(&page_scroll)
-                    .child(page),
-            )
+        (appearance.view())
+            .id("settings-appearance")
+            .on_prepaint(self.settings_anchor("Appearance", scroll, cx))
             .into_any_element()
+    }
+
+    /// The app's own shortcuts, which can't be changed.
+    fn shortcuts_view(&self, scroll: &ScrollHandle, cx: &Context<Self>) -> Vec<AnyElement> {
+        (self.shortcut_groups().into_iter())
+            .map(|(heading, shortcuts)| {
+                let mut section = SettingsSection::new(heading);
+                for (name, shortcut) in shortcuts {
+                    section = section.setting(name, kbd(shortcut));
+                }
+                (section.view())
+                    .id(SharedString::from(format!("settings-{heading}")))
+                    .on_prepaint(self.settings_anchor(heading, scroll.clone(), cx))
+                    .into_any_element()
+            })
+            .collect()
     }
 
     /// Every game's new-game item spawn in one place, whichever game is
@@ -231,27 +321,32 @@ impl Desktop {
         scroll: ScrollHandle,
         cx: &mut Context<Self>,
     ) -> Stateful<Div> {
-        let mut content = card()
-            .id("settings-startup-spawn")
-            .gap_2()
-            .on_prepaint(self.settings_anchor("Startup spawn", scroll, cx))
-            .child(card_title("Startup spawn"));
+        let mut content = SettingsSection::new("Startup spawn");
         for game in veyveytool_core::custom::GAMES {
+            let entry = self.snapshot.startup_spawn.get(game);
+            if veyveytool_core::startup_spawn::unsupported_reason(game).is_some() && !entry.enabled
+            {
+                continue;
+            }
             content = content.child(
                 row()
                     .gap_3()
-                    .items_start()
                     .child(
                         div()
                             .w(px(44.))
-                            .pt(px(10.))
                             .flex_shrink_0()
                             .child(muted(veyveytool_core::custom::game_label(game))),
                     )
-                    .child(div().flex_1().child(self.startup_spawn_row(game, cx))),
+                    .child(
+                        div()
+                            .flex_1()
+                            .child(self.startup_spawn_row(game, false, cx)),
+                    ),
             );
         }
-        content
+        (content.view())
+            .id("settings-startup-spawn")
+            .on_prepaint(self.settings_anchor("Startup spawn", scroll, cx))
     }
 
     /// Global hotkeys for any game, registered with the detected desktop.
@@ -262,25 +357,17 @@ impl Desktop {
     ) -> AnyElement {
         let desktop = self.desktop_kind;
         let context = self.context();
-        let mut list = column().gap_1();
+        let mut list: Vec<AnyElement> = Vec::new();
         for index in 0..self.hotkeys.entries.len() {
             let hotkey = self.hotkeys.entries[index].clone();
-            list = list.child(
+            let is_save = hotkey.command == veyveytool_core::saves::COMMAND;
+            list.push(
                 column()
                     .gap_2()
-                    .py_1()
-                    .border_b_1()
-                    .border_color(rgb(DIVIDER))
                     .child(
                         row()
                             .gap_2()
-                            .child(
-                                label(veyveytool_core::desktop_hotkeys::display_name(
-                                    &hotkey.command,
-                                ))
-                                .flex_1()
-                                .truncate(),
-                            )
+                            .child(label(hotkey.label()).flex_1().truncate())
                             .child({
                                 // Which games the hotkey runs in; games without the
                                 // command are disabled and simply skipped.
@@ -316,7 +403,7 @@ impl Desktop {
                         row()
                             .gap_2()
                             .flex_wrap()
-                            .when(hotkey.value.is_some(), |s| {
+                            .when(hotkey.value.is_some() && !is_save, |s| {
                                 s.child(
                                     div().w(px(84.)).child(
                                         self.input(
@@ -344,25 +431,6 @@ impl Desktop {
                                 super::super::capture::Capture::Pad(index),
                                 cx,
                             ))
-                            .child(
-                                row()
-                                    .gap_2()
-                                    .child(muted("Flash").text_size(px(12.)))
-                                    .child(
-                                        Switch::new(SharedString::from(format!(
-                                            "hotkey-flash-{index}"
-                                        )))
-                                        .small()
-                                        .accessibility_label("Flash the control when a hotkey runs")
-                                        .tooltip("Flash matching controls when any hotkey runs")
-                                        .checked(self.hotkeys.flash)
-                                        .on_click(
-                                            cx.listener(|this, _, window, cx| {
-                                                this.action(Action::ToggleHotkeyFlash, window, cx)
-                                            }),
-                                        ),
-                                    ),
-                            )
                             .child(div().flex_1())
                             .child(
                                 self.icon_button(
@@ -375,11 +443,9 @@ impl Desktop {
                                 )
                                 .small(),
                             ),
-                    ),
+                    )
+                    .into_any_element(),
             );
-        }
-        if self.hotkeys.entries.is_empty() {
-            list = list.child(muted("No hotkeys yet"));
         }
         let explain = match desktop {
             veyveytool_core::desktop_hotkeys::Desktop::Kde => {
@@ -395,89 +461,96 @@ impl Desktop {
                 "Adds the bindings to your desktop configuration. A backup is kept and Remove undoes it."
             }
         };
-        card()
-            .id("settings-global-hotkeys")
-            .child(
+        let some = !self.hotkeys.entries.is_empty();
+        let mut section = SettingsSection::new("Global hotkeys");
+        if desktop != veyveytool_core::desktop_hotkeys::Desktop::Other {
+            section =
+                section.action(muted(format!("Detected: {}", desktop.label())).text_size(px(12.)));
+        }
+        if some {
+            section = section.action(
+                self.icon_button(
+                    "hotkey-copy",
+                    "copy",
+                    format!("Copy commands · {explain}"),
+                    Action::CopyHotkeyCommands,
+                    true,
+                    cx,
+                )
+                .small(),
+            );
+        }
+        section = section
+            .action(
+                self.button("hotkey-add", "Add hotkey", Action::AddHotkey, true, cx)
+                    .small()
+                    .icon(icon("add"))
+                    .tooltip("Run a command from anywhere, even with the game focused"),
+            )
+            .children(list);
+        if some {
+            section = section.setting(
+                "Flash the control when a hotkey runs",
+                Switch::new("hotkey-flash")
+                    .small()
+                    .accessibility_label("Flash the control when a hotkey runs")
+                    .checked(self.hotkeys.flash)
+                    .on_click(cx.listener(|this, _, window, cx| {
+                        this.action(Action::ToggleHotkeyFlash, window, cx)
+                    })),
+            );
+        } else {
+            section = section.child(muted("No hotkeys yet"));
+        }
+        if desktop != veyveytool_core::desktop_hotkeys::Desktop::Other && some {
+            section = section.child(
                 row()
                     .gap_2()
-                    .child(card_title("Global hotkeys").flex_1())
-                    .child(muted(format!("Detected: {}", desktop.label())).text_size(px(12.))),
-            )
-            .child(list)
-            .child(
-                row()
                     .flex_wrap()
-                    .gap_2()
                     .child(
-                        self.button("hotkey-add", "Add hotkey", Action::AddHotkey, true, cx)
-                            .icon(icon("add"))
-                            .tooltip("Run a command from anywhere, even with the game focused"),
-                    )
-                    .child(div().flex_1())
-                    .when(!self.hotkeys.entries.is_empty(), |s| {
-                        s.child(
-                            self.icon_button(
-                                "hotkey-copy",
-                                "copy",
-                                "Copy commands",
-                                Action::CopyHotkeyCommands,
-                                true,
-                                cx,
-                            )
-                            .tooltip(format!("Copy commands · {explain}")),
+                        self.button(
+                            "hotkey-apply",
+                            if desktop.in_process() {
+                                "Turn on".to_string()
+                            } else {
+                                format!("Apply to {}", desktop.label())
+                            },
+                            Action::ApplyHotkeys(false),
+                            !self.hotkeys_applying,
+                            cx,
                         )
-                    }),
-            )
-            .when(
-                desktop != veyveytool_core::desktop_hotkeys::Desktop::Other
-                    && !self.hotkeys.entries.is_empty(),
-                |s| {
-                    s.child(
-                        row()
-                            .gap_2()
-                            .flex_wrap()
-                            .child(
-                                self.button(
-                                    "hotkey-apply",
-                                    if desktop.in_process() {
-                                        "Turn on".to_string()
-                                    } else {
-                                        format!("Apply to {}", desktop.label())
-                                    },
-                                    Action::ApplyHotkeys(false),
-                                    !self.hotkeys.entries.is_empty() && !self.hotkeys_applying,
-                                    cx,
-                                )
-                                .primary()
-                                .tooltip(explain),
-                            )
-                            .child(
-                                self.button(
-                                    "hotkey-remove-all",
-                                    if desktop.in_process() {
-                                        "Pause"
-                                    } else {
-                                        "Remove"
-                                    },
-                                    Action::ApplyHotkeys(true),
-                                    !self.hotkeys_applying,
-                                    cx,
-                                )
-                                .ghost(),
-                            )
-                            .child(
-                                self.button(
-                                    "hotkey-open-settings",
-                                    "Open shortcut settings",
-                                    Action::OpenShortcutSettings,
-                                    true,
-                                    cx,
-                                )
-                                .ghost(),
-                            ),
+                        .primary()
+                        .tooltip(explain),
                     )
-                },
-            )
+                    .child(
+                        self.button(
+                            "hotkey-remove-all",
+                            if desktop.in_process() {
+                                "Pause"
+                            } else {
+                                "Remove"
+                            },
+                            Action::ApplyHotkeys(true),
+                            !self.hotkeys_applying,
+                            cx,
+                        )
+                        .ghost(),
+                    )
+                    .child(
+                        self.button(
+                            "hotkey-open-settings",
+                            "Open shortcut settings",
+                            Action::OpenShortcutSettings,
+                            true,
+                            cx,
+                        )
+                        .ghost(),
+                    ),
+            );
+        }
+        section
+            .view()
+            .id("settings-global-hotkeys")
             .into_any_element()
     }
 
@@ -492,28 +565,25 @@ impl Desktop {
             hotkey::SHORTCUTS,
         };
         let context = self.context();
-        let mut content = card()
-            .id("settings-ds1-shortcuts")
-            .on_prepaint(self.settings_anchor("DS1 shortcuts", scroll, cx))
-            .child(card_title("Dark Souls Remastered global shortcuts"))
-            .child(
-                self.button(
-                    "ds1-shortcut-enable",
-                    if self.snapshot.ds1_settings.global_hotkeys {
-                        "Disable global hotkeys"
-                    } else {
-                        "Enable global hotkeys"
-                    },
-                    Action::Ds1Practice(Practice::Toggle(Preference::GlobalHotkeys)),
-                    self.pending.is_none(),
-                    cx,
-                )
-                .tooltip(
-                    "Bindings run only while DSR is foreground and this workspace is attached",
-                ),
-            );
+        let mut content = SettingsSection::new("Dark Souls Remastered shortcuts").setting(
+            "Run while the game is in front",
+            Switch::new("ds1-shortcut-enable")
+                .small()
+                .accessibility_label("Run DS1 shortcuts while the game is in front")
+                .tooltip("Bindings run only while DSR is foreground and this workspace is attached")
+                .checked(self.snapshot.ds1_settings.global_hotkeys)
+                .disabled(self.pending.is_some())
+                .on_click(cx.listener(|this, _, window, cx| {
+                    let toggle = Practice::Toggle(Preference::GlobalHotkeys);
+                    this.action(Action::Ds1Practice(toggle), window, cx)
+                })),
+        );
         for (index, (name, title)) in SHORTCUTS.iter().enumerate() {
-            let mut line = row().gap_3().items_center().child(label(*title).flex_1());
+            let mut line = row()
+                .group("control-row")
+                .gap_3()
+                .items_center()
+                .child(label(*title).flex_1());
             if let Some((edit_index, value, conflict)) = self
                 .hotkey_edit
                 .clone()
@@ -548,18 +618,24 @@ impl Desktop {
                     .and_then(veyveytool_core::action::template_value);
                 line = line
                     .child(
-                        self.button(
-                            format!("copy-hotkey-{index}"),
-                            "Copy command",
-                            Action::Go(Destination::Copy(search::cli(
-                                Game::DarkSouls1,
-                                name,
-                                argument,
-                            ))),
-                            true,
-                            cx,
-                        )
-                        .ghost(),
+                        div()
+                            .opacity(0.)
+                            .group_hover("control-row", |s| s.opacity(1.))
+                            .child(
+                                self.icon_button(
+                                    format!("copy-hotkey-{index}"),
+                                    "terminal",
+                                    "Copy CLI command",
+                                    Action::Go(Destination::Copy(search::cli(
+                                        Game::DarkSouls1,
+                                        name,
+                                        argument,
+                                    ))),
+                                    true,
+                                    cx,
+                                )
+                                .xsmall(),
+                            ),
                     )
                     .child(
                         self.capture_field(
@@ -578,13 +654,18 @@ impl Desktop {
             }
             content = content.child(line);
         }
-        content = content.child(row().gap_3().flex_wrap()
+        if self.desktop_kind == veyveytool_core::desktop_hotkeys::Desktop::Niri {
+            content = content.child(row().gap_3().flex_wrap()
                 .child(self.button("ds1-export-hotkeys", "Export Niri bindings", Action::Ds1Practice(Practice::ExportHotkeys), self.pending.is_none(), cx)
                     .tooltip("Other desktops can use exported commands with their shortcut settings"))
                 .child(self.button("ds1-apply-hotkeys", "Apply to Niri", Action::Ds1Practice(Practice::ApplyNiri { remove: false }), self.pending.is_none(), cx)
                     .tooltip("Installs one managed Niri include and keeps a backup. Existing desktop bindings take precedence. Reapply after edits; disabling global hotkeys takes effect immediately."))
                 .child(self.button("ds1-remove-hotkeys", "Remove Niri include", Action::Ds1Practice(Practice::ApplyNiri { remove: true }), self.pending.is_none(), cx)));
-        content.into_any_element()
+        }
+        (content.view())
+            .id("settings-ds1-shortcuts")
+            .on_prepaint(self.settings_anchor("DS1 shortcuts", scroll, cx))
+            .into_any_element()
     }
 
     pub(in crate::app) fn settings_anchor(

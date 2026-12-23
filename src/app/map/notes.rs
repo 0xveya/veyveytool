@@ -109,7 +109,7 @@ impl Desktop {
             return Vec::new();
         };
         let game = geometry.game.backend();
-        let mut found = Vec::new();
+        let mut found = self.saves.linked_to_place(game, &place.id);
         let workspaces: Vec<(u64, String, String, Vec<GameEdition>)> = self
             .custom
             .entries

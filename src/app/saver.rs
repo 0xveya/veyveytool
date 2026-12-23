@@ -14,6 +14,8 @@ pub(super) enum SaveTarget {
     Layouts,
     Presets,
     MapInstances,
+    /// The runs saves are for.
+    Runs,
     /// Detached windows and canvas views in session.sqlite.
     Session,
     ActNames,
@@ -30,6 +32,11 @@ pub(super) struct Stored {
     presets: anyhow::Result<veyveytool_core::presets::Presets>,
     layouts: anyhow::Result<veyveytool_core::workspace::SavedLayouts>,
     instances: anyhow::Result<veyveytool_core::maps::instances::Instances>,
+    runs: anyhow::Result<veyveytool_runs::Runs>,
+    /// The run that was open in the Saves tab.
+    run: Option<String>,
+    /// Other organizers' saves that were imported or dismissed.
+    imported: std::collections::BTreeSet<String>,
     windows: anyhow::Result<veyveytool_core::workspace::WindowConfig>,
     cameras: std::collections::HashMap<u64, [f32; 2]>,
 }
@@ -56,11 +63,15 @@ pub(super) fn load_stored() -> anyhow::Result<Stored> {
                     .map(Option::unwrap_or_default),
                 Err(error) => Err(anyhow::anyhow!("{error:#}")),
             };
-            let cameras = session
-                .ok()
+            let session = session.ok();
+            let cameras = (session.as_ref())
                 .and_then(|s| s.load("canvas-cameras").ok().flatten())
                 .unwrap_or_default();
-            (session_warnings, windows, cameras)
+            let run = (session.as_ref()).and_then(|s| s.load("saves-run").ok().flatten());
+            let imported = session
+                .and_then(|s| s.load("saves-imported").ok().flatten())
+                .unwrap_or_default();
+            (session_warnings, windows, cameras, run, imported)
         });
 
         let storage = veyveytool_storage::global()?;
@@ -71,9 +82,18 @@ pub(super) fn load_stored() -> anyhow::Result<Stored> {
         let layouts = veyveytool_core::workspace::SavedLayouts::load();
         let instances = veyveytool_core::maps::instances::Instances::load();
 
-        let (session_warnings, windows, cameras) = session_job
-            .join()
-            .unwrap_or_else(|_| (Vec::new(), Ok(Default::default()), Default::default()));
+        let runs = veyveytool_core::saves::load_runs();
+
+        let (session_warnings, windows, cameras, run, imported) =
+            session_job.join().unwrap_or_else(|_| {
+                (
+                    Vec::new(),
+                    Ok(Default::default()),
+                    Default::default(),
+                    None,
+                    Default::default(),
+                )
+            });
         warnings.extend(session_warnings);
 
         Ok(Stored {
@@ -85,6 +105,9 @@ pub(super) fn load_stored() -> anyhow::Result<Stored> {
             presets,
             layouts,
             instances,
+            runs,
+            run,
+            imported,
         })
     })
 }
@@ -162,6 +185,7 @@ impl SaveTarget {
             Self::Layouts => "pane layouts",
             Self::Presets => "saved layouts",
             Self::MapInstances => "map notes",
+            Self::Runs => "runs",
             Self::Session => "window positions",
             Self::ActNames => "act names",
             #[cfg(feature = "inspector")]
@@ -289,16 +313,24 @@ impl Desktop {
             SaveTarget::Session => {
                 let windows = self.window_config();
                 let cameras = self.camera_snapshot();
+                let run = self.saves.run.clone();
+                let imported = self.saves.sources.handled.clone();
                 Box::new(move || {
                     let session = veyveytool_storage::session()?;
                     session.set("detached-panes", &windows)?;
                     session.set("canvas-cameras", &cameras)?;
+                    session.set("saves-run", &run)?;
+                    session.set("saves-imported", &imported)?;
                     Ok(Vec::new())
                 })
             }
             SaveTarget::MapInstances => {
                 let instances = self.maps.instances.clone();
                 Box::new(move || instances.save().map(|()| Vec::new()))
+            }
+            SaveTarget::Runs => {
+                let runs = self.saves.runs.clone();
+                Box::new(move || veyveytool_core::saves::save_runs(&runs).map(|()| Vec::new()))
             }
             SaveTarget::Workspaces => {
                 let workspaces = self.custom.clone();
@@ -423,6 +455,14 @@ impl Desktop {
                     Ok(instances) => self.maps.instances = instances,
                     Err(error) => failed(SaveTarget::MapInstances, error),
                 }
+                self.saves.sources.handled.extend(stored.imported);
+                match stored.runs {
+                    Ok(runs) => {
+                        self.saves.run = stored.run.filter(|run| runs.get(run).is_some());
+                        self.saves.runs = runs;
+                    }
+                    Err(error) => failed(SaveTarget::Runs, error),
+                }
             }
             Err(error) => {
                 self.acts_failed = true;
@@ -431,6 +471,7 @@ impl Desktop {
                     SaveTarget::Presets,
                     SaveTarget::Layouts,
                     SaveTarget::MapInstances,
+                    SaveTarget::Runs,
                 ]);
                 problems.push(format!("Open user data: {error:#}"));
             }
@@ -468,6 +509,7 @@ impl Desktop {
     /// The main window wants to close: true closes now; false keeps it open
     /// until pending saves land (then quits), or shows why they failed.
     pub(super) fn close_requested(&mut self, cx: &mut Context<Self>) -> bool {
+        self.finish_splits(cx);
         if self.discard_on_close {
             // Confirmed: no more retries; only let a write already running finish.
             if self.savers.values().any(|s| s.in_flight) {

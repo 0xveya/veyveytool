@@ -6,6 +6,8 @@ mod settings;
 mod sidebar;
 mod workspace;
 
+pub(super) use settings::SettingsPage;
+
 use super::*;
 use gpui::component::ElementExt as _;
 use gpui::component::menu::DropdownMenu as _;
@@ -50,7 +52,13 @@ impl Desktop {
         };
         let mut nav = column().gap_1().child(palette);
         nav = nav.child(div().h_2());
-        for tab in [Tab::Home, Tab::Practice] {
+        let pinned_active = location.tab == Tab::Practice
+            && self.open_custom.is_none()
+            && self.pins.contains(location.context.section);
+        for tab in [Tab::Home, Tab::Practice, Tab::Saves] {
+            let selected = location.tab == tab
+                && self.open_custom.is_none()
+                && !(tab == Tab::Practice && pinned_active);
             nav = nav.child(self.nav(
                 format!("nav-{tab:?}"),
                 tab.label(),
@@ -60,7 +68,7 @@ impl Desktop {
                     _ => "saves",
                 },
                 Action::Go(Destination::Tab(tab)),
-                location.tab == tab && self.open_custom.is_none(),
+                selected,
                 cx,
             ));
         }
@@ -140,7 +148,7 @@ impl Desktop {
                         "Settings",
                         "settings",
                         Action::Go(Destination::Tab(Tab::Settings)),
-                        location.tab == Tab::Settings,
+                        location.tab == Tab::Settings && self.open_custom.is_none(),
                         cx,
                     )),
             );
@@ -149,20 +157,7 @@ impl Desktop {
             _ if custom.is_some() => self.custom_view(custom.unwrap_or_default(), window, cx),
             Tab::Home => self.home_view(window, cx),
             Tab::Settings => self.settings_view(window, cx),
-            Tab::Saves => column()
-                .flex_1()
-                .child(page_header().child(page_title("Saves")))
-                .child(
-                    column()
-                        .flex_1()
-                        .items_center()
-                        .justify_center()
-                        .gap_2()
-                        .p_4()
-                        .child(icon("saves").size(px(28.)).text_color(rgb(MUTED)))
-                        .child(label("Save management is coming soon")),
-                )
-                .into_any_element(),
+            Tab::Saves => self.saves_view(window, cx),
             Tab::Practice => self.practice_view(window, cx),
         };
         row()
@@ -174,7 +169,7 @@ impl Desktop {
                     .flex_1()
                     .h_full()
                     .child(column().flex_1().min_h_0().child(page))
-                    .child(self.status_line(cx)),
+                    .children(self.status_line(cx)),
             )
             .into_any_element()
     }
@@ -194,7 +189,7 @@ impl Desktop {
         }
     }
 
-    pub(super) fn status_line(&mut self, cx: &mut Context<Self>) -> AnyElement {
+    pub(super) fn status_line(&mut self, cx: &mut Context<Self>) -> Option<AnyElement> {
         self.sync_status();
         if let Some(notice) = &self.notification
             && !notice.error
@@ -225,45 +220,45 @@ impl Desktop {
             })
             .detach();
         }
-        let (text, error) = self
-            .notification
-            .as_ref()
-            .map_or(("Ready".to_string(), false), |notice| {
-                (notice.message.clone(), notice.error)
-            });
+        let notice = self.notification.as_ref()?;
+        let (text, error) = (notice.message.clone(), notice.error);
+        // A message may have several lines, the bar has one.
+        let line = text.split_whitespace().collect::<Vec<_>>().join(" ");
         let tooltip = if error {
             format!("{text} · Click to copy diagnostics")
         } else {
             text.clone()
         };
-        row()
-            .id("status-line")
-            .when_some(
-                self.errors.last().filter(|_| error).cloned(),
-                |row, error| {
-                    row.cursor_pointer()
-                        .on_click(cx.listener(move |this, _, _, cx| {
-                            this.copy_diagnostics(&error, cx);
-                        }))
-                },
-            )
-            .h(px(26.))
-            .flex_shrink_0()
-            .px_4()
-            .gap_2()
-            .border_t_1()
-            .border_color(rgb(BORDER))
-            .text_size(px(12.))
-            .text_color(if error {
-                Theme::global(cx).danger
-            } else {
-                rgb(MUTED).into()
-            })
-            .child(label(text).truncate())
-            .tooltip(move |window, cx| {
-                gpui::component::tooltip::Tooltip::new(tooltip.clone()).build(window, cx)
-            })
-            .into_any_element()
+        Some(
+            row()
+                .id("status-line")
+                .when_some(
+                    self.errors.last().filter(|_| error).cloned(),
+                    |row, error| {
+                        row.cursor_pointer()
+                            .on_click(cx.listener(move |this, _, _, cx| {
+                                this.copy_diagnostics(&error, cx);
+                            }))
+                    },
+                )
+                .h(px(26.))
+                .flex_shrink_0()
+                .px_4()
+                .gap_2()
+                .border_t_1()
+                .border_color(rgb(BORDER))
+                .text_size(px(12.))
+                .text_color(if error {
+                    Theme::global(cx).danger
+                } else {
+                    rgb(MUTED).into()
+                })
+                .child(label(line).flex_1().truncate())
+                .tooltip(move |window, cx| {
+                    gpui::component::tooltip::Tooltip::new(tooltip.clone()).build(window, cx)
+                })
+                .into_any_element(),
+        )
     }
 }
 

@@ -153,6 +153,114 @@ pub(super) fn card_title(text: impl Into<SharedString>) -> Div {
         .font_weight(FontWeight::SEMIBOLD)
 }
 
+/// One subject of the settings: a heading over rows in a box.
+pub(super) struct SettingsSection {
+    title: SharedString,
+    minor: bool,
+    /// What the title says when pointed at.
+    about: Option<SharedString>,
+    actions: Vec<AnyElement>,
+    rows: Vec<AnyElement>,
+}
+
+impl SettingsSection {
+    pub(super) fn new(title: impl Into<SharedString>) -> Self {
+        Self {
+            title: title.into(),
+            minor: false,
+            about: None,
+            actions: Vec::new(),
+            rows: Vec::new(),
+        }
+    }
+
+    /// Part of a bigger section that has a heading of its own.
+    pub(super) fn minor(mut self) -> Self {
+        self.minor = true;
+        self
+    }
+
+    pub(super) fn about(mut self, text: impl Into<SharedString>) -> Self {
+        self.about = Some(text.into());
+        self
+    }
+
+    /// Something at the end of the heading.
+    pub(super) fn action(mut self, element: impl IntoElement) -> Self {
+        self.actions.push(element.into_any_element());
+        self
+    }
+
+    pub(super) fn child(mut self, row: impl IntoElement) -> Self {
+        self.rows.push(row.into_any_element());
+        self
+    }
+
+    pub(super) fn children(mut self, rows: impl IntoIterator<Item = AnyElement>) -> Self {
+        self.rows.extend(rows);
+        self
+    }
+
+    /// What's named on the left and set on the right.
+    pub(super) fn setting(self, name: impl Into<SharedString>, control: impl IntoElement) -> Self {
+        self.child(
+            row()
+                .gap_4()
+                .child(label(name).flex_1().truncate())
+                .child(control),
+        )
+    }
+
+    pub(super) fn view(mut self) -> Div {
+        let rows = (std::mem::take(&mut self.rows).into_iter())
+            .enumerate()
+            .map(|(index, line)| {
+                column()
+                    .justify_center()
+                    .min_h(px(46.))
+                    .px_4()
+                    .py_2()
+                    .when(index > 0, |line| {
+                        line.border_t_1().border_color(rgb(DIVIDER))
+                    })
+                    .child(line)
+            });
+        column().gap_2().child(self.heading()).child(
+            column()
+                .rounded_lg()
+                .bg(rgb(SURFACE))
+                .children(rows.collect::<Vec<_>>()),
+        )
+    }
+
+    /// Only the heading, for sections in it.
+    pub(super) fn heading(self) -> Div {
+        let title = if self.minor {
+            muted(self.title).text_size(px(12.))
+        } else {
+            row()
+                .flex_1()
+                .gap_2()
+                .child(card_title(self.title.clone()))
+                .children(self.about.map(|about| {
+                    div()
+                        .id(self.title)
+                        .text_color(rgb(MUTED))
+                        .child(icon("repeat").size(px(14.)))
+                        .tooltip(move |window, cx| {
+                            gpui::component::tooltip::Tooltip::new(about.clone()).build(window, cx)
+                        })
+                }))
+        };
+        row()
+            .min_h(px(if self.minor { 18. } else { 30. }))
+            .px_1()
+            .gap_2()
+            .child(title)
+            .children(self.actions)
+    }
+}
+
 impl Desktop {
     pub(super) fn select(
         &mut self,

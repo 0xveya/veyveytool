@@ -716,7 +716,13 @@ impl Desktop {
     /// The startup spawn switch for one game: the label names the chosen
     /// item, the hover button copies the CLI command, and the switch is the
     /// one place that turns the spawn on or off.
-    pub(in crate::app) fn startup_spawn_row(&self, game: Game, cx: &mut Context<Self>) -> Div {
+    /// In a list that has dividers of its own if not `divided`.
+    pub(in crate::app) fn startup_spawn_row(
+        &self,
+        game: Game,
+        divided: bool,
+        cx: &mut Context<Self>,
+    ) -> Div {
         use veyveytool_core::startup_spawn::{self as startup, Change};
         let entry = self.snapshot.startup_spawn.get(game);
         let noun = startup::a_noun(game);
@@ -770,11 +776,13 @@ impl Desktop {
         .on_click(cx.listener(move |this, _, window, cx| this.action(action.clone(), window, cx)));
         column()
             .group("control-row")
-            .min_h(px(ROW_HEIGHT))
-            .py(px(6.))
             .justify_center()
-            .border_b_1()
-            .border_color(rgb(DIVIDER))
+            .when(divided, |row| {
+                row.min_h(px(ROW_HEIGHT))
+                    .py(px(6.))
+                    .border_b_1()
+                    .border_color(rgb(DIVIDER))
+            })
             .child(
                 row()
                     .gap_2()
@@ -890,7 +898,7 @@ impl Desktop {
             );
         }
         view = view.child(muted("Startup spawn").text_size(px(12.)).pt_3());
-        view = view.child(self.startup_spawn_row(context.game, cx));
+        view = view.child(self.startup_spawn_row(context.game, true, cx));
         if context.game == Game::DarkSouls1 {
             use veyveytool_core::ds1_practice::{Action as Practice, Meter, Preference};
             let settings = self.snapshot.ds1_settings.clone();

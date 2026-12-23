@@ -249,7 +249,7 @@ impl Render for PaneWindow {
                     column()
                         .size_full()
                         .child(column().flex_1().child(content))
-                        .child(desktop.status_line(cx)),
+                        .children(desktop.status_line(cx)),
                 )
                 .children(desktop.palette_view(window, cx))
         })

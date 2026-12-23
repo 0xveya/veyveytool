@@ -3,6 +3,7 @@
 #![cfg_attr(windows, windows_subsystem = "windows")]
 pub use veyveytool_core::action;
 mod app;
+mod saves_cli;
 #[cfg(feature = "inspector")]
 mod tools;
 mod update_cli;
@@ -91,6 +92,9 @@ enum Command {
     /// straight from an installed game, e.g. `veyveytool inspect dsr c2240`.
     #[cfg(feature = "inspector")]
     Inspect(tools::Inspect),
+    /// Organize game saves in the library bawa uses: list, load, import, and
+    /// copy saves over from other organizers.
+    Saves(saves_cli::Saves),
     /// Check for updates, or build and install the newest commit (works with a
     /// private repository through your own git credentials).
     Update {
@@ -246,6 +250,7 @@ fn main() -> anyhow::Result<()> {
         Some(Command::Inspect(args)) => tools::inspect(args),
         #[cfg(feature = "inspector")]
         Some(Command::Notes { action }) => tools::notes(action),
+        Some(Command::Saves(saves)) => saves_cli::run(saves),
         Some(Command::Update { action }) => update_cli::run(action),
         Some(Command::GameActions {
             action: GameCommand::List { game },
@@ -296,6 +301,26 @@ fn main() -> anyhow::Result<()> {
             #[cfg(not(feature = "inspector"))]
             let enemy: Option<String> = None;
             Ok(app::run(tab, game, open.feature, open.mock, enemy)?)
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use clap::CommandFactory;
+
+    #[test]
+    fn every_command_takes_its_own_game() {
+        Cli::command().debug_assert();
+        for args in [
+            "veyveytool saves --game dsr list",
+            "veyveytool saves load a --game dsr",
+            "veyveytool open --game dsr",
+            "veyveytool --game dsr",
+            "veyveytool command run --game dsr,ds3 saves next",
+        ] {
+            assert!(Cli::try_parse_from(args.split(' ')).is_ok(), "{args}");
         }
     }
 }

@@ -122,7 +122,7 @@ impl Desktop {
             .unwrap_or(1.)
     }
 
-    fn slots_of(&self, id: u64) -> Vec<Slot> {
+    pub(super) fn slots_of(&self, id: u64) -> Vec<Slot> {
         self.custom
             .get(id)
             .and_then(|w| w.layout.as_ref())
@@ -155,6 +155,12 @@ impl Desktop {
     }
 
     fn select_panes(&mut self, id: u64, slots: Vec<Slot>) {
+        if self.open_custom == Some(id) {
+            self.saves.has_keys = slots == [Slot::Saves];
+            if !self.saves.has_keys {
+                self.saves.clear_count();
+            }
+        }
         self.canvas_selection = Some(CanvasSelection { id, slots });
     }
 

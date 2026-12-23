@@ -154,6 +154,40 @@ impl Desktop {
         }
     }
 
+    /// What a control of the attached game shows.
+    pub(in crate::app) fn game_value(
+        &self,
+        game: Game,
+        section: Section,
+        name: &str,
+    ) -> Option<String> {
+        let (_, values) = (self.snapshot.values.iter()).find(|(of, _)| *of == section)?;
+        let control = catalog::controls(game, section)
+            .iter()
+            .position(|control| control.to_string() == name)?;
+        values.get(control)?.clone()
+    }
+
+    /// The names of the areas of a game's map.
+    pub(in crate::app) fn areas(&mut self, game: Game) -> Vec<String> {
+        let geometry = self.geometry(game);
+        (geometry.iter())
+            .flat_map(|geometry| geometry.areas.iter().map(|area| area.name.clone()))
+            .collect()
+    }
+
+    /// The name of the area a map place is in.
+    pub(in crate::app) fn area_of_place(&mut self, game: Game, place: &str) -> Option<String> {
+        let geometry = self.geometry(game)?;
+        let place = geometry
+            .pack
+            .places
+            .iter()
+            .find(|other| other.id == place)?;
+        let area = (geometry.areas.iter()).find(|area| area.id == place.area_id)?;
+        Some(area.name.clone())
+    }
+
     /// The player's estimated schematic position for `game`, if known.
     pub(super) fn player_on_map(
         &self,
@@ -164,6 +198,20 @@ impl Desktop {
             return None;
         }
         geometry.locate(self.snapshot.player.as_ref()?)
+    }
+
+    /// The id and name of the map place the player is at.
+    pub(in crate::app) fn place_of_player(&mut self, game: Game) -> Option<(String, String)> {
+        let geometry = self.geometry(game)?;
+        if self.snapshot.game != Some(game) || self.snapshot.connection.is_none() {
+            return None;
+        }
+        let checkpoint = self
+            .game_value(game, Section::Utility, "Last Bonfire")
+            .map(|bonfire| format!("location:{bonfire}:checkpoint"));
+        let index = geometry.place_at(self.snapshot.player.as_ref()?, checkpoint.as_deref())?;
+        let place = geometry.pack.places.get(index)?;
+        Some((place.id.clone(), place.name.clone()))
     }
 
     /// Extend the walked trail with the latest position estimate.

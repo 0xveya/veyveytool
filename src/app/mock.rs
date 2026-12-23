@@ -15,6 +15,29 @@ fn key(game: Game, section: Section, index: usize) -> (String, usize) {
     (format!("{game:?}/{section:?}"), index)
 }
 
+/// What a real game would tell about a save made in it.
+pub(super) fn facts(game: Game) -> veyveytool_core::facts::Facts {
+    let mut alive = veyveytool_core::facts::boss_names(game);
+    let killed = alive.drain(..alive.len().min(2)).collect();
+    let mut facts = veyveytool_core::facts::Facts {
+        killed: Some(killed),
+        ..Default::default()
+    };
+    let boss = alive.first().cloned();
+    let weapon = (game == Game::DarkSouls1).then(|| "Uchigatana +15".to_owned());
+    for (key, value) in [
+        ("boss", boss),
+        ("weapon", weapon),
+        ("level", Some("42".into())),
+    ] {
+        if let Some(value) = value {
+            facts.fields.insert(key.into(), value);
+        }
+    }
+    facts.alive = alive;
+    facts
+}
+
 pub(super) struct Mock {
     attached: bool,
     values: HashMap<(String, usize), String>,

@@ -45,11 +45,9 @@ impl Desktop {
                             Field::Camera(draft) => {
                                 this.camera_edit(camera::Edit::Submit(draft), cx)
                             }
-                            Field::Palette => {
-                                if let Some(palette) = &this.palette {
-                                    this.action(Action::PaletteRun(palette.selected), window, cx);
-                                }
-                            }
+                            // Its keys are the window's, which get this one
+                            // too: a second run would pick in what opened.
+                            Field::Palette => {}
                             Field::Filter if context.section == Section::Map => {
                                 this.select_first_map_match(context.game, window, cx);
                             }
@@ -66,6 +64,10 @@ impl Desktop {
                                 window,
                                 cx,
                             ),
+                            Field::Saves => {
+                                this.action(Action::Saves(saves::SavesAction::Confirm), window, cx)
+                            }
+                            Field::SavesFilter => window.focus(&this.focus, cx),
                             Field::ImagePath(id) => {
                                 this.action(Action::ConfirmImage(id), window, cx)
                             }
@@ -155,6 +157,8 @@ impl Desktop {
                 .as_ref()
                 .map(|(_, path)| path.clone())
                 .unwrap_or_default(),
+            Field::Saves => self.saves.text.clone(),
+            Field::SavesFilter => self.saves.filter.clone(),
             Field::WorkspaceName(id) => self
                 .custom
                 .get(id)
@@ -174,6 +178,8 @@ impl Desktop {
             Field::ErPresetName(_) => "Name",
             Field::ImagePath(_) => "Path to a PNG, JPG, GIF or SVG",
             Field::WorkspaceName(_) => "Workspace name",
+            Field::Saves => "",
+            Field::SavesFilter => "Filter",
             Field::HotkeyValue(_) => "Value",
             Field::Hotkey => "Ctrl+Alt+F1 (empty to unbind)",
             Field::Palette => "Search features, games, commands…",
@@ -182,9 +188,13 @@ impl Desktop {
         };
         let _ = self.input(context, field, value, placeholder, window, cx);
         let key = self.field_key(context, field, window);
+        let name = matches!(field, Field::Saves).then(|| self.save_name_range());
         self.inputs[&key].state.update(cx, |state, cx| {
             state.focus(window, cx);
-            state.select_all(window, cx);
+            match &name {
+                Some(name) => state.set_selected_range(name.clone(), cx),
+                None => state.select_all(window, cx),
+            }
         });
     }
 
@@ -203,6 +213,8 @@ impl Desktop {
             return;
         }
         match field {
+            Field::Saves => return self.save_text_changed(value),
+            Field::SavesFilter => return self.filter_saves(value),
             Field::Camera(draft) => {
                 self.camera.drafts.insert(draft, value);
                 return;
@@ -257,10 +269,6 @@ impl Desktop {
             if let Some(palette) = &mut self.palette {
                 palette.query = value;
                 palette.selected = 0;
-                palette.first_visible = 0;
-                if let Some(scroll) = self.scrolls.get("palette") {
-                    scroll.set_offset(point(px(0.), px(0.)));
-                }
                 palette.pick();
                 palette.matched = if palette.only_items {
                     Vec::new()
@@ -277,6 +285,7 @@ impl Desktop {
                     palette.index.search(&palette.query)
                 };
             }
+            self.show_picked(ScrollStrategy::Top);
             return;
         }
         let feature = self.workspace.ensure(context);
