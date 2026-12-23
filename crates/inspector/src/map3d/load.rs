@@ -6,8 +6,8 @@ use super::assets::{
 };
 use super::msb::{MsbPart, parse_msb};
 use super::{
-    MapDetail, MapEnemy, MapInfo, MapInstance, MapLayers, MapLoadStats, MapMesh, MapScene,
-    msb_transform, transform_aabb,
+    MapDetail, MapEnemy, MapFootprint, MapInfo, MapInstance, MapLayers, MapLoadStats, MapMesh,
+    MapScene, msb_transform, transform_aabb,
 };
 use crate::{Catalog, Enemy, Source, Title};
 use anyhow::{Context, Result};
@@ -58,6 +58,52 @@ impl Catalog {
             }
         }
         by_id.into_values().collect()
+    }
+
+    /// Read only the MSB placements and regions of `map_id` (no FLVERs or textures).
+    pub fn map_footprint(&self, map_id: &str) -> Result<MapFootprint> {
+        let target_id = map_id.to_ascii_lowercase();
+        let map_info = self
+            .maps()
+            .iter()
+            .find(|m| m.id == target_id)
+            .cloned()
+            .with_context(|| format!("map {map_id} not found in {}", self.title.label()))?;
+        let msb_raw = self.source().read(&map_info.path)?;
+        let parsed = scratch_streaming(|arena| {
+            let dec = dcx::decompress_in(&msb_raw, arena)?;
+            parse_msb(&dec, self.title)
+        })?;
+        let enemy_names = EnemyNames::new(self.title, &self.enemies);
+        let mut points = Vec::with_capacity(parsed.parts.len());
+        let mut enemies = Vec::new();
+        for part in &parsed.parts {
+            let p = part.position;
+            if p.x.is_finite() && p.y.is_finite() && p.z.is_finite() {
+                points.push([p.x, p.z]);
+            }
+            if part.layer == MapLayers::ENEMIES {
+                let (display, is_boss) = enemy_names.get(&part.model_name);
+                if !display.is_empty() && p.x.is_finite() && p.y.is_finite() && p.z.is_finite() {
+                    enemies.push((display, is_boss, [p.x, p.y, p.z]));
+                }
+            }
+        }
+        let regions = parsed
+            .regions
+            .into_iter()
+            .filter(|r| {
+                r.position.x.is_finite() && r.position.y.is_finite() && r.position.z.is_finite()
+            })
+            .map(|r| (r.name, [r.position.x, r.position.y, r.position.z]))
+            .collect();
+        Ok(MapFootprint {
+            id: map_info.id,
+            name: map_info.name,
+            points,
+            enemies,
+            regions,
+        })
     }
 
     /// Unpack and build a 3D [`MapScene`] for `map_id` (e.g. `"m10_01_00_00"`).

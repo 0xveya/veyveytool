@@ -11,9 +11,10 @@ workspace = true
 [features]
 default = ["distributable", "schematic-maps"]
 # Everything a published binary may contain.
-distributable = ["inspector", "viewer3d", "unpacker", "oodle", "bundled-keys", "overlay"]
-# The hand-drawn 2D maps in `data/maps` (DS Map publishes no license): only for
-# builds you don't give to anyone else.
+distributable = ["inspector", "viewer3d", "unpacker", "oodle", "bundled-keys", "overlay", "schematic-maps"]
+# Clean-room 2D schematic map tables in `data/maps/tables/`, generated from
+# installed game MSBs and the GPL-3.0 travel catalogs and compiled in via
+# `veyveytool-map-macros`.
 schematic-maps = ["veyveytool-core/schematic-maps"]
 # "Bosses & AI": enemy list, AI flowcharts, attack timelines and strategy
 # notes, plus `veyveytool inspect` and `veyveytool notes`.
@@ -42,6 +43,10 @@ oodle = [
 overlay = ["veyveytool-core/overlay-bundle"]
 # Compile BinderKeys' archive keys and filename dictionaries into the binary.
 bundled-keys = ["veyveytool-unpacker?/bundled-keys", "veyveytool-inspector?/bundled-keys"]
+
+[[example]]
+name = "build_maps"
+required-features = ["inspector", "unpacker", "viewer3d", "oodle", "bundled-keys"]
 
 [dependencies]
 anyhow = "1"

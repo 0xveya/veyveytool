@@ -75,7 +75,7 @@ Full release history is in [`CHANGELOG.md`](CHANGELOG.md).
 | `oodle` | ✓ | ✓ | Pure-Rust Oodle Kraken and Zstandard decompression |
 | `overlay` | ✓ | ✓ | Builds and embeds `veyveytool-overlay-dll` for in-game drawing |
 | `bundled-keys` | ✓ | ✓ | BinderKeys archive keys and dictionaries (~1 MB) |
-| `schematic-maps` | ✓ | — | Offline 2D schematic layouts from `data/maps/tables/` (excluded from published binaries; see [License](#license)) |
+| `schematic-maps` | ✓ | ✓ | Clean-room 2D schematic map tables in `data/maps/tables/` generated from installed game MSBs and the travel catalogs, compiled in via `veyveytool-map-macros` |
 
 Published binaries are built with `mise run build:release` (`--no-default-features --features distributable`). Check all feature combinations with `mise run check:features`.
 
@@ -110,7 +110,7 @@ Bundled third-party code and data retain their licenses:
 - [Smithbox](https://github.com/vawser/Smithbox) name aliases (GPL-3.0): [`crates/names/data/SOURCE`](crates/names/data/SOURCE)
 - Enemy name tables in `crates/inspector/data/` (DS1–DS3, ER) and original map pin icons in `assets/map-icons/` are GPL-3.0.
 
-**Unlicensed research data excluded from published binaries:** the 2D schematic map tables in `data/maps` were captured from [DS Map](https://dsmap.link/) (no license published) with localized names from Fandom wikis (CC BY-SA 3.0). They are gated behind the optional `schematic-maps` feature, excluded from `distributable` / published release binaries, and checked by `.github/scripts/check-release-binary.sh`.
+- Clean-room 2D map tables in `data/maps/tables/` are generated from installed game MSBs and our GPL-3.0 travel catalogs (`mise run maps:build`) and compiled into all builds (including `distributable` releases) via `veyveytool-map-macros`. No unlicensed DS Map data is bundled; `.github/scripts/check-release-binary.sh` checks that published binaries contain none.
 
 ## Credits
 
@@ -124,7 +124,7 @@ Code ported or adapted (GPL-3.0 unless noted):
 | [DSR-Gadget](https://github.com/JKAnderson/DSR-Gadget) | DSR memory layout references (`crates/games/ds1`) |
 | [DSSkinColorRandomizer](https://github.com/goofball564/DSSkinColorRandomizer) (no license declared, goofball564) | DSR skin color offset, hue ranges, and AndrovT's affine color model (`crates/games/ds1/src/skin.rs`, `crates/core/src/ds1_skin.rs`) |
 | [fromsoftware-rs](https://github.com/vswarte/fromsoftware-rs) (no license declared) | Game class layout references |
-| [Nuxe](https://github.com/JKAnderson/Nuxe) and [0xveya/Nuxe](https://github.com/0xveya/Nuxe) | `crates/unpacker` Rust port |
+| [Nuxe](https://github.com/JKAnderson/Nuxe) | `crates/unpacker` Rust port |
 | [SoulsFormats](https://github.com/JKAnderson/SoulsFormats) | BND/DCX, FLVER2, TPF, PARAM, MATBIN layouts and regulation keys |
 | [SoulsAssetPipeline](https://github.com/Meowmaritus/SoulsAssetPipeline) | Havok (`crates/havok`), morpheme (`crates/morpheme`), ESD (`crates/esd`) |
 | [@cccode/fxr](https://github.com/EvenTorset/fxr) (Unlicense, EvenTorset) | FXR layout, action schema, property semantics (`crates/fxr`) |
@@ -141,7 +141,6 @@ References, libraries, and data:
 | [SoulsSpeedruns Save Organizer](https://github.com/Kahmul/SoulsSpeedruns-Save-Organizer), [Sekiro Save Organizer](https://github.com/Asiern/Sekiro-Save-Organizer) | Save/settings locations for importing (no code copied) |
 | [LiveSplit](https://github.com/LiveSplit/LiveSplit), [HitCounterManager](https://github.com/topeterk/HitCounterManager) | Split file formats for importing (no code copied) |
 | [nucleo](https://github.com/helix-editor/nucleo) (MPL-2.0) | Fuzzy matching (`crates/fuzzy`) |
-| [DS Map](https://dsmap.link/), Fandom wikis, [noclip.website](https://noclip.website/) | Optional `schematic-maps` research data (excluded from release builds) |
 | [Smithbox](https://github.com/vawser/Smithbox) (GPL-3.0) | Character, map, object, part, and event flag names (`crates/names`) |
 | [ESDLang](https://github.com/thefifthmatt/ESDLang) | ESD bytecode opcode reference (`crates/esd`) |
 | [hudhook](https://github.com/veeenu/hudhook), [Dear ImGui](https://github.com/ocornut/imgui) / [imgui-rs](https://github.com/imgui-rs/imgui-rs) (MIT) | In-game DX11/DX12 overlay (`crates/overlay-dll`) |

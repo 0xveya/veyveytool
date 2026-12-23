@@ -72,6 +72,20 @@ pub struct MapInfo {
     pub path: String,
 }
 
+/// Lightweight 2D footprint and named placements read from a single MSB,
+/// without loading FLVER meshes or textures.
+#[derive(Clone, Debug)]
+pub struct MapFootprint {
+    pub id: String,
+    pub name: Option<String>,
+    /// `(x, z)` positions of map pieces, collisions, objects and enemies.
+    pub points: Vec<[f32; 2]>,
+    /// Named characters/enemies `(display_name, is_boss, [x, y, z])`.
+    pub enemies: Vec<(String, bool, [f32; 3])>,
+    /// Regions `(name, [x, y, z])`.
+    pub regions: Vec<(String, [f32; 3])>,
+}
+
 #[derive(Clone, Debug)]
 pub struct MapMesh {
     pub positions: Vec<[f32; 3]>,

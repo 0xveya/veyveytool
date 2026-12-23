@@ -1,83 +1,15 @@
 area	floor	center	name
-cemetery-of-ash		[-437.0,0.0,65.0]	Cemetery of Ash
-firelink-shrine		[-325.0,40.0,-22.0]	Firelink Shrine
-firelink-shrine	fs-ground		Shrine floor
-firelink-shrine	fs-thrones		Thrones & tower gate
-firelink-shrine	fs-roof		Roof & rafters
-untended-graves		[-437.0,-160.0,65.0]	Untended Graves
-high-wall-of-lothric		[-150.0,70.0,-60.0]	High Wall of Lothric
-high-wall-of-lothric	hw-upper-walls		Upper walls
-high-wall-of-lothric	hw-ramparts		Ramparts
-high-wall-of-lothric	hw-chapel		Chapel & lower level
-lothric-castle		[-100.0,150.0,-272.0]	Lothric Castle
-lothric-castle	lc-lower		Castle entry & trench
-lothric-castle	lc-barracks		Dragon bridge
-lothric-castle	lc-upper		Upper gate & bridge
-consumed-kings-garden		[223.0,95.0,-322.0]	Consumed King's Garden
-consumed-kings-garden	ckg-ground		Garden & inner passage
-consumed-kings-garden	ckg-upper		Lifts & raised ground
-grand-archives		[-275.0,190.0,-385.0]	Grand Archives
-grand-archives	ga-interior		Archives interior
-grand-archives	ga-gallery		Upper galleries
-grand-archives	ga-rooftops		Rooftops
-undead-settlement		[-112.0,10.0,153.0]	Undead Settlement
-undead-settlement	uds-sewers		Sewers & pit
-undead-settlement	uds-streets		Streets & graveyard
-undead-settlement	uds-houses		Upper houses
-undead-settlement	uds-tower		Tower top
-road-of-sacrifices		[-37.0,-20.0,353.0]	Road of Sacrifices
-cathedral-of-the-deep		[225.0,10.0,303.0]	Cathedral of the Deep
-cathedral-of-the-deep	cotd-grounds		Chapel & graveyard
-cathedral-of-the-deep	cotd-hall		Cathedral hall
-cathedral-of-the-deep	cotd-roof		Roofs & rafters
-farron-keep		[0.0,-50.0,578.0]	Farron Keep
-farron-keep	fk-swamp		Swamp & fires
-farron-keep	fk-wolf		Wolf tower
-farron-keep	fk-bridge		Broken bridge
-catacombs-of-carthus		[250.0,-120.0,603.0]	Catacombs of Carthus
-catacombs-of-carthus	coc-upper		Upper catacombs
-catacombs-of-carthus	coc-bridge		Rope bridge level
-catacombs-of-carthus	coc-depths		Depths
-smouldering-lake		[263.0,-210.0,753.0]	Smouldering Lake
-smouldering-lake	sl-ruins		Demon ruins
-smouldering-lake	sl-shore		Lake shore
-smouldering-lake	sl-ballista		Ballista ledge
-irithyll-of-the-boreal-valley		[513.0,40.0,440.0]	Irithyll of the Boreal Valley
-irithyll-of-the-boreal-valley	ir-river		River & sewers
-irithyll-of-the-boreal-valley	ir-streets		Streets & church
-irithyll-of-the-boreal-valley	ir-pontiff		Boss approach & court
-irithyll-of-the-boreal-valley	ir-roofs		Upper buttresses
-anor-londo		[588.0,140.0,240.0]	Anor Londo
-anor-londo	al-stairs		Stairs & outer wall
-anor-londo	al-hall		Cathedral interior
-irithyll-dungeon		[413.0,-40.0,653.0]	Irithyll Dungeon
-irithyll-dungeon	id-lower		Lower cells & exits
-irithyll-dungeon	id-giant		Giant chamber
-irithyll-dungeon	id-upper		Upper cellblock
-profaned-capital		[438.0,-120.0,828.0]	Profaned Capital
-profaned-capital	pc-ground		Bridges & mire
-profaned-capital	pc-tower		Ruined tower
-archdragon-peak		[650.0,220.0,720.0]	Archdragon Peak
-archdragon-peak	adp-court		Wyvern courtyard
-archdragon-peak	adp-walkways		Upper walkways
-archdragon-peak	adp-mausoleum		Mausoleum
-archdragon-peak	adp-belfry		Belfry & summit
-kiln-of-the-first-flame		[-560.0,0.0,-250.0]	Kiln of the First Flame
-painted-world-of-ariandel		[300.0,60.0,100.0]	Painted World of Ariandel
-painted-world-of-ariandel	aa-depths		Frozen depths
-painted-world-of-ariandel	aa-snow		Upper snowfield
-painted-world-of-ariandel	aa-village		Village & rooftops
-painted-world-of-ariandel	aa-mountain		Mountain pass
-painted-world-of-ariandel	aa-chapel		Chapel & basement
-dreg-heap		[-720.0,-40.0,-130.0]	The Dreg Heap
-dreg-heap	dh-arena		Demon arena
-dreg-heap	dh-roots		Swamp roots
-dreg-heap	dh-ruins		Earthen ruins
-dreg-heap	dh-upper		Upper ruins
-ringed-city		[-700.0,-140.0,70.0]	The Ringed City
-ringed-city	rc-chasm		Hidden chasm
-ringed-city	rc-grave		Grave & dragon bridge
-ringed-city	rc-streets		Streets & swamp
-ringed-city	rc-church		Church approach
-ringed-city	rc-upper		Lookout & inner wall
-filianores-rest		[-700.0,-140.0,235.0]	Filianore's Rest
+cemetary-of-ash		[-315,0,4.87]	Cemetary of Ash
+high-wall-of-lothric		[-104.3,0,25.14]	High Wall of Lothric
+undead-settlement		[104.98,0,4.21]	Undead Settlement
+road-of-sacrifices		[315,0,-0]	Road of Sacrifices
+cathedral-of-the-deep		[-315,0,-186.48]	Cathedral of the Deep
+catacombs-of-carthus		[-112.18,0,-173.36]	Catacombs of Carthus
+irithyll-of-the-boreal-valley		[110.15,0,-192.71]	Irithyll of the Boreal Valley
+irithyll-dungeon		[315,0,-190]	Irithyll Dungeon
+lothric-castle		[-315,0,-381.69]	Lothric Castle
+archdragon-peak		[-103.5,0,-386.17]	Archdragon Peak
+kiln-of-the-first-flame		[104.96,0,-381.48]	Kiln of the First Flame
+the-painted-world-of-ariandel		[315,0,-380]	The Painted World of Ariandel
+the-dreg-heap		[-315,0,-576.7]	The Dreg Heap
+the-ringed-city		[-105.12,0,-605.63]	The Ringed City

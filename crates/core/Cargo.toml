@@ -12,8 +12,7 @@ workspace = true
 default = ["inspector", "schematic-maps"]
 # The boss/enemy inspector section (AI flowcharts, timelines, notes).
 inspector = []
-# Bundle DS Map's 2D layouts. They have no license: never distribute a build
-# with this feature.
+# Compile the clean-room native-derived 2D schematic map tables into the binary.
 schematic-maps = ["dep:veyveytool-map-macros"]
 # `agent overlay`: load the in-game overlay DLL and draw test patterns.
 overlay = ["dep:veyveytool-overlay-host"]

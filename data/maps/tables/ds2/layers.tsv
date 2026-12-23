@@ -1,48 +1,26 @@
 area	floor	center	name
-things-betwixt		[-230.0,-10.0,170.0]	Things Betwixt
-majula		[0.0,0.0,0.0]	Majula
-forest-of-fallen-giants		[-300.0,10.0,-40.0]	Forest of Fallen Giants
-memory-of-jeigh		[-470.0,50.0,-120.0]	Memory of Jeigh
-heides-tower-of-flame		[260.0,20.0,20.0]	Heide's Tower of Flame
-cathedral-of-blue		[400.0,50.0,70.0]	Cathedral of Blue
-no-mans-wharf		[260.0,-40.0,-190.0]	No-man's Wharf
-the-lost-bastille		[-60.0,40.0,-330.0]	The Lost Bastille
-sinners-rise		[110.0,-10.0,-460.0]	Sinners' Rise
-belfry-luna		[-210.0,130.0,-380.0]	Belfry Luna
-huntsmans-copse		[-330.0,70.0,-250.0]	Huntsman's Copse
-undead-purgatory		[-480.0,100.0,-300.0]	Undead Purgatory
-harvest-valley		[-380.0,60.0,-440.0]	Harvest Valley
-earthen-peak		[-470.0,60.0,-580.0]	Earthen Peak
-earthen-peak	ep-lower		Lower Earthen Peak
-earthen-peak	ep-central		Central Earthen Peak
-earthen-peak	ep-upper		Upper Earthen Peak
-iron-keep		[-330.0,170.0,-720.0]	Iron Keep
-belfry-sol		[-470.0,230.0,-760.0]	Belfry Sol
-shaded-woods		[420.0,30.0,-330.0]	Shaded Woods
-doors-of-pharros		[580.0,-10.0,-230.0]	Doors of Pharros
-brightstone-cove-tseldora		[720.0,-90.0,-150.0]	Brightstone Cove Tseldora
-brightstone-cove-tseldora	bc-upper		Royal Army Campsite & chapel
-brightstone-cove-tseldora	bc-lower		Lower Brightstone Cove
-aldias-keep		[640.0,70.0,-480.0]	Aldia's Keep
-dragon-aerie		[840.0,180.0,-380.0]	Dragon Aerie
-dragon-shrine		[960.0,240.0,-270.0]	Dragon Shrine
-grave-of-saints		[60.0,-80.0,40.0]	Grave of Saints
-the-gutter		[-40.0,-170.0,80.0]	The Gutter
-black-gulch		[50.0,-260.0,130.0]	Black Gulch
-dark-chasm-of-old		[-150.0,-150.0,300.0]	Dark Chasm of Old
-shrine-of-winter		[440.0,70.0,-560.0]	Shrine of Winter
-drangleic-castle		[440.0,100.0,-720.0]	Drangleic Castle
-kings-passage		[600.0,130.0,-780.0]	King's Passage
-shrine-of-amana		[760.0,50.0,-720.0]	Shrine of Amana
-undead-crypt		[900.0,20.0,-640.0]	Undead Crypt
-throne-of-want		[250.0,20.0,-780.0]	Throne of Want
-shulva-sanctum-city		[200.0,-330.0,120.0]	Shulva, Sanctum City
-dragons-sanctum		[360.0,-360.0,180.0]	Dragon's Sanctum
-dragons-rest		[500.0,-420.0,240.0]	Dragon's Rest
-cave-of-the-dead		[200.0,-380.0,300.0]	Cave of the Dead
-brume-tower		[-140.0,210.0,-860.0]	Brume Tower
-iron-passage		[-20.0,190.0,-760.0]	Iron Passage
-memory-of-the-old-iron-king		[-300.0,300.0,-930.0]	Memory of the Old Iron King
-frozen-eleum-loyce		[240.0,140.0,-1040.0]	Frozen Eleum Loyce
-the-old-chaos		[20.0,80.0,-1060.0]	The Old Chaos
-frigid-outskirts		[470.0,110.0,-1120.0]	Frigid Outskirts
+forest-of-fallen-giants		[-420,0,-0]	Forest of Fallen Giants
+heide-s-tower-of-flame		[-210,0,4.84]	Heide's Tower of Flame
+no-man-s-wharf		[0,0,-0]	No-Man's Wharf
+the-lost-bastille		[210,0,1.69]	The Lost Bastille
+huntsman-s-copse		[420,0,-0]	Huntsman's Copse
+harvest-valley		[-420,0,-190]	Harvest Valley
+iron-keep		[-210,0,-194.84]	Iron Keep
+grave-of-saints		[0,0,-190]	Grave of Saints
+the-gutter		[210,0,-191.69]	The Gutter
+shaded-woods		[420,0,-190]	Shaded Woods
+doors-of-pharros		[-420,0,-380]	Doors of Pharros
+brightstone-cove-tseldora		[-210,0,-380]	Brightstone Cove Tseldora
+drangleic-castle		[0,0,-380]	Drangleic Castle
+shrine-of-amana		[210,0,-380]	Shrine of Amana
+undead-crypt		[420,0,-373.47]	Undead Crypt
+aldia-s-keep		[-420,0,-570]	Aldia's Keep
+dragon-aerie		[-210,0,-568.87]	Dragon Aerie
+memory-of-vammar-orro-and-jeigh		[0,0,-570]	Memory of Vammar, Orro, and Jeigh
+dark-chasm-of-old		[210,0,-570]	Dark Chasm of Old
+shulva-sanctum-city		[420,0,-576.53]	Shulva, Sanctum City
+brume-tower		[-421.21,0,-759.99]	Brume Tower
+frozen-eleum-loyce		[-208.79,0,-761.14]	Frozen Eleum Loyce
+things-betwixt		[0,0,-760]	Things Betwixt
+majula		[210,0,-760]	Majula
+path-to-shaded-woods		[420,0,-760]	Path to Shaded Woods

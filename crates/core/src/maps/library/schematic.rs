@@ -1,14 +1,12 @@
-//! DS Map's hand-drawn layouts, with curated links that the name-based
-//! generator could not make.
+//! Clean-room native-derived 2D schematic layouts, with curated fallback
+//! links for any place whose short travel name differs from its display name.
 use crate::maps::{GameEdition, MapPack, warp, warp::WarpTarget};
 use anyhow::{Context, Result};
 
 mod tables;
 
-/// DS Map place → DS1 warp location `(area, name)`. The generator
-/// links only unique exact names; DSR's backend uses short labels such as
-/// "Quelagg" or "Bonfire 1", so these were matched by hand against the
-/// schematic layout. Bosses link their arena warp; bonfires their checkpoint.
+/// Schematic place → DS1 warp location `(area, name)` fallback table for any
+/// place without an explicit `destination` column in `places.tsv`.
 const DS1_ALIASES: &[(&str, &str, &str)] = &[
     ("boss-chaos-witch-quelaag", "Boss", "Quelagg"),
     ("boss-moonlight-butterfly", "Boss", "Butterfly"),

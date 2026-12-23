@@ -781,16 +781,13 @@ mod tests {
 
     #[test]
     fn boss_places_reuse_travel_boss_warps() {
-        let mut gained = 0;
         for game in [
             GameEdition::DarkSoulsRemastered,
             GameEdition::DarkSouls2Scholar,
             GameEdition::DarkSouls3,
             GameEdition::EldenRing,
         ] {
-            let Ok(geometry) = Geometry::build(game) else {
-                continue;
-            };
+            let geometry = Geometry::build(game).unwrap();
             let bosses = geometry
                 .pack
                 .places
@@ -803,11 +800,12 @@ mod tests {
                 .iter()
                 .filter(|p| p.kind == "boss" && p.warp.is_some())
                 .count();
-            println!(
-                "{game:?}: {bosses} bosses, {linked} linked, {} matched by name",
-                geometry.boss_warps.len()
+            assert!(bosses > 0, "{game:?} has no bosses");
+            assert_eq!(
+                linked + geometry.boss_warps.len(),
+                bosses,
+                "{game:?}: every boss place should resolve to a travel warp"
             );
-            gained += geometry.boss_warps.len();
             for (index, id) in &geometry.boss_warps {
                 assert!(matches!(
                     geometry.warp(*index),
@@ -815,6 +813,5 @@ mod tests {
                 ));
             }
         }
-        assert!(gained > 0);
     }
 }

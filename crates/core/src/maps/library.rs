@@ -1,9 +1,9 @@
 //! The map pack bundled for each game.
 //!
-//! With the `schematic-maps` feature this is DS Map's hand-drawn layout. DS Map
-//! publishes no license, so builds for distribution leave the feature out and
-//! get the app's own travel catalog instead: every boss and checkpoint, without
-//! a drawn layout, routes, NPCs or items.
+//! With the `schematic-maps` feature (enabled in `default` and `distributable`)
+//! this compiles the clean-room native-derived TSV tables in `data/maps/tables/`
+//! via `veyveytool-map-macros`. Without it, `catalog` builds a minimal pack
+//! from the travel catalog alone.
 use super::{GameEdition, MapPack};
 use anyhow::Result;
 use std::sync::OnceLock;

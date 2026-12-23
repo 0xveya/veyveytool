@@ -12,6 +12,12 @@ since your build.
   anything. Downloaded binaries do this by default; choose **Releases** to use
   it with your own build too.
 
+### Changed
+- Map: replaced the unlicensed DS Map layouts with clean-room 2D maps built
+  from the games' own files and travel catalogs, so downloaded release binaries
+  include the full 2D map for all five games with every bonfire, grace, lamp
+  and boss warpable.
+
 ### Fixed
 - Dark Souls II: the AI of the Guardian Dragon loads in development builds too.
 - Setting the app icon to the image that's already used no longer deletes it.

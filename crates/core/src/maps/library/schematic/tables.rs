@@ -75,7 +75,7 @@ fn endpoint(id: &str, xyz: Option<Point>) -> RouteEndpoint {
 
 fn evidence(record: &str) -> Evidence {
     Evidence {
-        source_id: "dsmap".into(),
+        source_id: "native".into(),
         record: record.into(),
     }
 }
@@ -169,14 +169,14 @@ pub(super) fn pack(game: GameEdition) -> Result<MapPack> {
         .collect();
     Ok(MapPack {
         schema_version: SCHEMA_VERSION,
-        id: format!("dsmap:{}", rows.id),
+        id: format!("native:{}", rows.id),
         game,
         sources: vec![Source {
-            id: "dsmap".into(),
+            id: "native".into(),
             uri: source.uri.into(),
             observed_on: source.observed_on.into(),
             sha256: Some(source.sha256.into()),
-            reuse: Reuse::Unspecified,
+            reuse: Reuse::LocalGame,
         }],
         spaces,
         layers,

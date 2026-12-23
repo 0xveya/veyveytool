@@ -156,8 +156,7 @@ pub fn destinations(game: GameEdition) -> Vec<Destination> {
 }
 
 /// Every destination with the area Travel lists it under (empty if unknown).
-#[cfg(any(test, not(feature = "schematic-maps")))]
-pub(super) fn destinations_with_areas(game: GameEdition) -> Vec<(Destination, String)> {
+pub fn destinations_with_areas(game: GameEdition) -> Vec<(Destination, String)> {
     let bosses = library::entries(game.backend(), library::Library::Bosses);
     let checkpoints = library::entries(game.backend(), library::Library::Checkpoints);
     entries(game)

@@ -59,7 +59,7 @@ fn map_watch_requires_unique_places_and_valid_catalog_ids() {
         expected_pid: 1234,
         watches: vec![Watch {
             place: PlaceRef {
-                pack_id: "dsmap:bloodborne".into(),
+                pack_id: "native:bloodborne".into(),
                 place_id: "boss-cleric-beast".into(),
             },
             destination_id: destination.id,

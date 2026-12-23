@@ -75,6 +75,10 @@ run = "cargo test --locked -p veyveytool-formats -p veyveytool-unpacker -p veyve
 [tasks."test:core"]
 run = "cargo test --locked -p veyveytool-core"
 
+[tasks."maps:build"]
+description = "Regenerate clean-room 2D map tables from installed game MSBs and travel catalogs"
+run = "cargo run --release --locked --example build_maps --"
+
 [tasks."maps:gather"]
 description = "Rebuild map packs from browser snapshots and optional local game files"
 run = "cargo run --locked -p veyveytool-core --example gather_maps --"
