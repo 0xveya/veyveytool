@@ -10,6 +10,8 @@ pub mod player;
 mod pointer_cache;
 pub mod resources;
 pub mod target;
+#[cfg(test)]
+mod tests;
 pub mod travel;
 pub mod utility;
 // pub mod utils;

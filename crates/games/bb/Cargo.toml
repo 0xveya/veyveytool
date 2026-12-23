@@ -18,3 +18,5 @@ veyveytool-memory.workspace = true
 veyveytool-game = { path = "../game" }
 veyveytool-game-macros = { path = "../macros" }
 
+[dev-dependencies]
+veyveytool-memory = { workspace = true, features = ["testing"] }
