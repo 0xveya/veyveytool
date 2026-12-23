@@ -765,6 +765,9 @@ name = "bumpalo"
 version = "3.20.4"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "87a0cf66fd1eb2fb7b822cb78370d82303750809bc6ba855f3f58e517d3238db"
+dependencies = [
+ "allocator-api2",
+]
 
 [[package]]
 name = "bytemuck"
@@ -8383,6 +8386,7 @@ name = "veyveytool-arena"
 version = "0.1.0"
 dependencies = [
  "allocator-api2",
+ "bumpalo",
  "hashbrown 0.16.1",
  "libc",
  "memmap2",

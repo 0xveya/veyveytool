@@ -3,21 +3,29 @@ use std::fmt::Write as _;
 
 #[test]
 fn vectors_grow_reset_and_reuse_pages() {
-    let mut arena = Arena::new();
+    #[cfg(miri)]
+    let (push_count, fill_count) = (512u64, 1024usize);
+    #[cfg(not(miri))]
+    let (push_count, fill_count) = (100_000u64, 500_000usize);
+    let mut arena = if cfg!(miri) {
+        Arena::with_config(ArenaConfig::small())
+    } else {
+        Arena::new()
+    };
     {
         let mut v = ArenaVec::new_in(&arena);
-        for i in 0..100_000u64 {
+        for i in 0..push_count {
             v.push(i);
         }
-        assert_eq!(v.iter().sum::<u64>(), 99_999 * 100_000 / 2);
+        assert_eq!(v.iter().sum::<u64>(), (push_count - 1) * push_count / 2);
         let w: ArenaVec<u32> = (0..10).collect_in(&arena);
         assert_eq!(w.len(), 10);
     }
     let mapped = arena.mapped();
-    assert!(mapped >= 800_000);
+    assert!(mapped >= (push_count as usize) * 8);
     arena.reset();
     {
-        let v = filled(&arena, 7u8, 500_000);
+        let v = filled(&arena, 7u8, fill_count);
         assert!(v.iter().all(|b| *b == 7));
     }
     assert_eq!(arena.mapped(), mapped, "reset reuses the mapped pages");
@@ -25,12 +33,17 @@ fn vectors_grow_reset_and_reuse_pages() {
 
 #[test]
 fn alignment_and_large_requests() {
-    let arena = Arena::new();
+    let arena = if cfg!(miri) {
+        Arena::with_config(ArenaConfig::small().fixed_chunk(4096))
+    } else {
+        Arena::new()
+    };
     let a: ArenaVec<u8> = (0..3u8).collect_in(&arena);
     let b: ArenaVec<u128> = (0..3u128).collect_in(&arena);
     assert_eq!(b.as_ptr() as usize % std::mem::align_of::<u128>(), 0);
-    let big = filled(&arena, 1u8, 3 * CHUNK);
-    assert_eq!(big.len(), 3 * CHUNK);
+    let big_len = if cfg!(miri) { 8192 } else { 3 * CHUNK };
+    let big = filled(&arena, 1u8, big_len);
+    assert_eq!(big.len(), big_len);
     assert_eq!(a.as_slice(), &[0, 1, 2]);
 }
 
@@ -76,6 +89,23 @@ fn mark_and_rewind_reclaim_space() {
 
 #[test]
 fn reset_policies_trim_or_release_excess_chunks() {
+    if cfg!(miri) {
+        let mut arena = Arena::with_config(
+            ArenaConfig::small()
+                .fixed_chunk(4096)
+                .reset_policy(ResetPolicy::KeepUpTo(8192)),
+        );
+        {
+            let _a = filled(&arena, 1u8, 3500);
+            let _b = filled(&arena, 2u8, 3500);
+            let _c = filled(&arena, 3u8, 3500);
+            let _d = filled(&arena, 4u8, 3500);
+        }
+        assert!(arena.mapped() >= 16_384);
+        arena.reset();
+        assert!(arena.mapped() <= 8192, "KeepUpTo trims trailing chunks");
+        return;
+    }
     let mut arena = Arena::with_config(
         ArenaConfig::parser()
             .fixed_chunk(1 << 20)
@@ -102,7 +132,11 @@ fn reset_policies_trim_or_release_excess_chunks() {
 
 #[test]
 fn allocate_zeroed_handles_fresh_and_dirty_regions() {
-    let mut arena = Arena::with_config(ArenaConfig::frame());
+    let mut arena = if cfg!(miri) {
+        Arena::with_config(ArenaConfig::small())
+    } else {
+        Arena::with_config(ArenaConfig::frame())
+    };
     {
         let dirty = arena.alloc_slice_fill(0xAAu8, 4096);
         assert!(dirty.iter().all(|&b| b == 0xAA));
@@ -238,12 +272,41 @@ fn freed_last_block_is_reused_and_growth_and_shrink_stay_in_place() {
 fn uninit_slice_is_aligned_and_writable() {
     #[repr(C, align(64))]
     struct Line([u8; 64]);
-    scratch_frame(|a| {
+    let check = |a: &Arena| {
         let lines = a.alloc_slice_uninit::<Line>(3);
         assert_eq!(lines.len(), 3);
         assert_eq!(lines.as_ptr() as usize % 64, 0);
         let first = lines[0].write(Line([7; 64]));
         assert_eq!(first.0[63], 7);
         assert!(a.alloc_slice_uninit::<Line>(0).is_empty());
-    });
+    };
+    if cfg!(miri) {
+        scratch_small(check);
+    } else {
+        scratch_frame(check);
+    }
+}
+
+#[test]
+fn grow_zeroed_and_non_last_deallocate() {
+    let mut arena = Arena::with_config(ArenaConfig::small());
+    let first = arena.alloc_slice_fill(0xBBu8, 128);
+    assert_eq!(first[0], 0xBB);
+    let _ = first;
+    arena.reset();
+    // Grow in place across dirty and fresh bytes, and exercise non-last dealloc.
+    let layout_small = Layout::from_size_align(32, 8).unwrap();
+    let layout_big = Layout::from_size_align(256, 8).unwrap();
+    let p1 = (&arena).allocate_zeroed(layout_small).unwrap().cast();
+    // SAFETY: `p1` is a live allocation from `arena` with `layout_small`.
+    let p1 = unsafe { (&arena).grow_zeroed(p1, layout_small, layout_big).unwrap() };
+    // SAFETY: `p1` is valid and zeroed for `layout_big.size()` bytes.
+    assert!(unsafe { p1.as_ref() }.iter().all(|&b| b == 0));
+    let p2 = (&arena).allocate(layout_small).unwrap().cast();
+    // Deallocating a non-last block is a no-op; deallocating the last rewinds.
+    // SAFETY: `p1` and `p2` are live allocations from `arena`.
+    unsafe {
+        (&arena).deallocate(p1.cast(), layout_big);
+        (&arena).deallocate(p2, layout_small);
+    }
 }

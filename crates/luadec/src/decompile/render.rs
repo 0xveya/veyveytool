@@ -62,24 +62,26 @@ impl Graph {
         out
     }
 
+    fn mark_reachable(&self, arena: &Arena, seen: &mut [bool]) {
+        let n = seen.len();
+        let mut stack = arena.vec_with_capacity(n.min(64));
+        stack.push(0usize);
+        while let Some(id) = stack.pop() {
+            if id >= n || seen[id] {
+                continue;
+            }
+            seen[id] = true;
+            for &(t, _) in self.successors_inline(id).as_slice() {
+                stack.push(t);
+            }
+        }
+    }
+
     /// Blocks reachable from the entry (the compiler leaves an implicit
     /// `return` after explicit ones that nothing jumps to).
     pub fn reachable(&self) -> Vec<bool> {
-        let n = self.blocks.len();
-        let mut seen = vec![false; n];
-        veyveytool_arena::scratch_small(|arena| {
-            let mut stack = arena.vec_with_capacity(n.min(64));
-            stack.push(0usize);
-            while let Some(id) = stack.pop() {
-                if id >= n || seen[id] {
-                    continue;
-                }
-                seen[id] = true;
-                for &(t, _) in self.successors_inline(id).as_slice() {
-                    stack.push(t);
-                }
-            }
-        });
+        let mut seen = vec![false; self.blocks.len()];
+        veyveytool_arena::scratch_small(|arena| self.mark_reachable(arena, &mut seen));
         seen
     }
 
@@ -88,8 +90,9 @@ impl Graph {
     /// Unreachable blocks share row 0 after the reachable ones.
     pub fn layout(&self) -> Vec<(usize, usize)> {
         let n = self.blocks.len();
-        let reachable = self.reachable();
         veyveytool_arena::scratch_small(|arena| {
+            let mut reachable = veyveytool_arena::filled(arena, false, n);
+            self.mark_reachable(arena, &mut reachable);
             let row = arena.alloc_slice_zeroed::<usize>(n);
             let mut max_row = 0usize;
             for (id, &is_reach) in reachable.iter().enumerate() {

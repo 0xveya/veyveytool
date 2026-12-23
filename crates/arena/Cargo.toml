@@ -4,7 +4,7 @@ version = "0.1.0"
 edition = "2024"
 publish = false
 license = "GPL-3.0-or-later"
-description = "Fast, customizable bump arenas on stable Rust: inline cursor allocation, configurable mmap/heap backing and reset policies, arena Vec/String/Box/HashMap/HashSet, panic-safe thread-local scratch pools, and the #[scratch] attribute"
+description = "Bump arenas with a profile for each kind of work, vectors, strings, maps and sets in them, per-thread scratch pools and the #[scratch] attribute"
 
 [dependencies]
 allocator-api2 = "0.2"
@@ -15,3 +15,6 @@ veyveytool-arena-macros = { path = "../arena-macros" }
 
 [target.'cfg(unix)'.dependencies]
 libc = "0.2"
+
+[dev-dependencies]
+bumpalo = { version = "3", features = ["allocator-api2"] }

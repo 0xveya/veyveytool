@@ -303,7 +303,7 @@ impl Flver {
             for b in &self.bones {
                 parents.push(b.parent);
             }
-            world_matrices(&parents, |i| self.bones[i].local())
+            world_matrices_in(arena, &parents, |i| self.bones[i].local())
         })
     }
 
@@ -314,37 +314,39 @@ impl Flver {
 
 /// Resolve local matrices into model space for any parent order.
 pub fn world_matrices(parents: &[i16], local: impl Fn(usize) -> Mat4) -> Vec<Mat4> {
+    scratch_small(|arena| world_matrices_in(arena, parents, local))
+}
+
+fn world_matrices_in(arena: &Arena, parents: &[i16], local: impl Fn(usize) -> Mat4) -> Vec<Mat4> {
     let n = parents.len();
     let mut out = vec![Mat4::IDENTITY; n];
-    scratch_small(|arena| {
-        let done = arena.alloc_slice_zeroed::<u8>(n);
-        let mut chain: ArenaVec<usize> = arena.vec();
-        for start in 0..n {
-            if done[start] != 0 {
-                continue;
-            }
-            chain.clear();
-            let mut i = start;
-            while done[i] == 0 && !chain.contains(&i) {
-                chain.push(i);
-                match usize::try_from(parents[i]).ok().filter(|p| *p < n) {
-                    Some(p) => i = p,
-                    None => break,
-                }
-            }
-            for &c in chain.iter().rev() {
-                let parent = usize::try_from(parents[c])
-                    .ok()
-                    .filter(|&p| p < n && done[p] != 0)
-                    .map(|p| out[p]);
-                out[c] = match parent {
-                    Some(pm) => pm * local(c),
-                    None => local(c),
-                };
-                done[c] = 1;
+    let done = arena.alloc_slice_zeroed::<u8>(n);
+    let mut chain: ArenaVec<usize> = arena.vec();
+    for start in 0..n {
+        if done[start] != 0 {
+            continue;
+        }
+        chain.clear();
+        let mut i = start;
+        while done[i] == 0 && !chain.contains(&i) {
+            chain.push(i);
+            match usize::try_from(parents[i]).ok().filter(|p| *p < n) {
+                Some(p) => i = p,
+                None => break,
             }
         }
-    });
+        for &c in chain.iter().rev() {
+            let parent = usize::try_from(parents[c])
+                .ok()
+                .filter(|&p| p < n && done[p] != 0)
+                .map(|p| out[p]);
+            out[c] = match parent {
+                Some(pm) => pm * local(c),
+                None => local(c),
+            };
+            done[c] = 1;
+        }
+    }
     out
 }
 
