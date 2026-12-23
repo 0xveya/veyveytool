@@ -33,6 +33,19 @@ pub(super) fn field_value(key: &str, value: &str) -> String {
     }
 }
 
+/// How what's typed as a field's value is stored: `ng+2` as the number it's
+/// compared by.
+fn typed_value(key: &str, text: &str) -> String {
+    match text.to_lowercase().strip_prefix("ng") {
+        Some(cycle) if key == "ng" => match cycle.trim_start_matches('+') {
+            "" if cycle.is_empty() => "0".to_owned(),
+            "" => "1".to_owned(),
+            number => number.to_owned(),
+        },
+        _ => text.to_owned(),
+    }
+}
+
 pub(super) fn pair_of(run: &Run, split: Option<&veyveytool_runs::Split>) -> Pair {
     Pair {
         run: run.key.clone(),
@@ -84,7 +97,8 @@ impl Desktop {
             // A run of another game isn't what's played.
             run.game.is_empty() || game.is_none_or(|game| game_id(game) == run.game)
         });
-        let split = (run.zip(self.saves.split.as_deref())).and_then(|(run, key)| run.split(key));
+        let split =
+            (run.zip(self.saves.run_list.split.as_deref())).and_then(|(run, key)| run.split(key));
         // Without a chosen split it's the one whose boss is next, if the game
         // can tell.
         let open_run = run.filter(|_| split.is_none()).cloned();
@@ -174,7 +188,7 @@ impl Desktop {
     /// in the tree, all marked entries when any are marked, else the selected entry.
     pub(super) fn edited(&self) -> Rc<[EntryId]> {
         if self.open_run().is_some() {
-            return match &self.saves.row {
+            return match &self.saves.run_list.row {
                 Some(runs::RunRow::Save { save, .. }) if self.saves.view.node(*save).is_some() => {
                     Rc::from([*save])
                 }
@@ -306,15 +320,7 @@ impl Desktop {
         let key = key.to_owned();
         let typed = move |text: &str| {
             (!text.is_empty()).then(|| {
-                // `ng+2` is stored as the number it's compared by.
-                let value = match text.to_lowercase().strip_prefix("ng") {
-                    Some(cycle) if key == "ng" => match cycle.trim_start_matches('+') {
-                        "" if cycle.is_empty() => "0".to_owned(),
-                        "" => "1".to_owned(),
-                        number => number.to_owned(),
-                    },
-                    _ => text.to_owned(),
-                };
+                let value = typed_value(&key, text);
                 let edit = Edit::Field(key.clone(), FieldEdit::Set(value.clone()));
                 edit_row(
                     &entries,
@@ -452,5 +458,27 @@ impl Desktop {
             Extra::Runs => self.open_window(List::Runs, false, window, cx),
         }
         cx.notify();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{field_value, typed_value};
+
+    #[test]
+    fn typed_cycles_are_stored_as_numbers_and_shown_as_typed() {
+        for (typed, stored, shown) in [
+            ("ng", "0", "NG"),
+            ("NG+", "1", "NG+"),
+            ("ng+3", "3", "NG+3"),
+            ("2", "2", "NG+2"),
+        ] {
+            assert_eq!(typed_value("ng", typed), stored);
+            assert_eq!(field_value("ng", stored), shown);
+        }
+        // Only the cycle is written like that.
+        assert_eq!(typed_value("area", "NG tower"), "NG tower");
+        assert_eq!(field_value("level", "1"), "1");
+        assert_eq!(field_value("ng", "many"), "many");
     }
 }

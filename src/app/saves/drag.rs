@@ -273,7 +273,7 @@ impl Desktop {
                 }
                 let edits = [Edit::Pair(from.clone(), false), Edit::Pair(to, true)];
                 self.edit_entries(&[*save], &edits);
-                self.saves.follow = Some(*save);
+                self.saves.run_list.follow = Some(*save);
             }
             _ => {}
         }

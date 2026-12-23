@@ -17,6 +17,19 @@ pub(super) struct SplitsEditor {
     _subscription: Subscription,
 }
 
+/// What's chosen in the list of the open run's splits.
+#[derive(Default)]
+pub(super) struct RunList {
+    /// The split new saves are for.
+    pub(super) split: Option<String>,
+    pub(super) row: Option<RunRow>,
+    /// A save whose row is selected once there is one.
+    pub(super) follow: Option<EntryId>,
+    /// The splits are shown as text.
+    pub(super) editing: bool,
+    pub(super) editor: Option<SplitsEditor>,
+}
+
 /// A row of the open run.
 #[derive(Clone, Debug, PartialEq)]
 pub(super) enum RunRow {
@@ -73,6 +86,22 @@ fn rows(run: &Run, view: &View) -> Vec<RunRow> {
     rows
 }
 
+/// Which of the `rows` a command goes to from the one `at` it, around the ends
+/// unless it has a count. `None` if it isn't about moving.
+fn moved(command: Command, count: Option<usize>, at: Option<usize>, rows: usize) -> Option<usize> {
+    let last = rows.saturating_sub(1);
+    Some(match (command, count) {
+        (Command::OnDown, Some(count)) => at.map_or(count - 1, |at| at + count).min(last),
+        (Command::OnUp, Some(count)) => at.unwrap_or(last + 1).saturating_sub(count),
+        (Command::SelectFirst | Command::SelectLast, Some(count)) => (count - 1).min(last),
+        (Command::OnDown, None) => at.map_or(0, |at| if at == last { 0 } else { at + 1 }),
+        (Command::OnUp, None) => at.map_or(last, |at| at.checked_sub(1).unwrap_or(last)),
+        (Command::SelectFirst, None) => 0,
+        (Command::SelectLast, None) => last,
+        _ => return None,
+    })
+}
+
 /// What a save has to say to be for this split.
 pub(super) fn pair_for(run: &Run, split: &str) -> veyveytool_saves::meta::Pair {
     pair_of(run, run.split(split))
@@ -112,12 +141,12 @@ impl Desktop {
     pub(super) fn show_run(&mut self, run: Option<String>, cx: &mut Context<Self>) {
         self.finish_splits(cx);
         self.saves.run = run;
-        self.saves.split = None;
-        self.saves.row = None;
+        self.saves.run_list.split = None;
+        self.saves.run_list.row = None;
         self.save_now(saver::SaveTarget::Session, cx);
         // Splits first, saves for them after.
         if self.open_run().is_some_and(|run| run.splits.is_empty()) {
-            self.saves.edit_splits = true;
+            self.saves.run_list.editing = true;
         }
     }
 
@@ -215,8 +244,8 @@ impl Desktop {
         self.saves.runs.entries.retain(|run| run.key != key);
         self.save_now(saver::SaveTarget::Runs, cx);
         if self.saves.run.as_deref() == Some(key) {
-            self.saves.edit_splits = false;
-            self.saves.splits = None;
+            self.saves.run_list.editing = false;
+            self.saves.run_list.editor = None;
             self.show_run(None, cx);
         }
     }
@@ -249,12 +278,12 @@ impl Desktop {
     /// Take what's in the editor of the splits.
     pub(in crate::app) fn finish_splits(&mut self, cx: &mut Context<Self>) {
         self.take_splits(cx);
-        self.saves.splits = None;
-        self.saves.edit_splits = false;
+        self.saves.run_list.editor = None;
+        self.saves.run_list.editing = false;
     }
 
     fn take_splits(&mut self, cx: &mut Context<Self>) {
-        let Some(editor) = &self.saves.splits else {
+        let Some(editor) = &self.saves.run_list.editor else {
             return;
         };
         let (key, text) = (editor.run.clone(), editor.state.read(cx).value());
@@ -282,11 +311,11 @@ impl Desktop {
     pub(super) fn select_run_row(&mut self, row: RunRow, cx: &mut Context<Self>) {
         // Only a split itself says where the next import goes. A save may be
         // loaded to play on from, and the game knows how far that is.
-        self.saves.split = match &row {
+        self.saves.run_list.split = match &row {
             RunRow::Split(split) if !split.is_empty() => Some(split.clone()),
             _ => None,
         };
-        self.saves.follow = None;
+        self.saves.run_list.follow = None;
         if let RunRow::Save { save, .. } = &row {
             let view = self.saves.view.clone();
             if view.position(*save).is_some() {
@@ -301,21 +330,21 @@ impl Desktop {
                 self.saves.send(veyveytool_saves::Request::Reveal(*save));
             }
         }
-        self.saves.row = Some(row);
+        self.saves.run_list.row = Some(row);
         cx.notify();
     }
 
     /// Select the row of a save that was just imported or loaded, which may
     /// only be paired a moment later.
     pub(super) fn follow_save(&mut self) {
-        let Some(entry) = self.saves.follow else {
+        let Some(entry) = self.saves.run_list.follow else {
             return;
         };
         let is_it = |row: &RunRow| matches!(row, RunRow::Save { save, .. } if *save == entry);
         let rows = self.run_rows();
         if let Some(at) = rows.iter().position(is_it) {
-            self.saves.row = rows.get(at).cloned();
-            self.saves.follow = None;
+            self.saves.run_list.row = rows.get(at).cloned();
+            self.saves.run_list.follow = None;
             if let Some(scroll) = self.ui.lists.get("saves-run") {
                 scroll.scroll_to_item(at, ScrollStrategy::Nearest);
             }
@@ -330,50 +359,38 @@ impl Desktop {
         cx: &mut Context<Self>,
     ) -> bool {
         let rows = self.run_rows();
-        let last = rows.len().saturating_sub(1);
-        let at = (self.saves.row.as_ref()).and_then(|row| rows.iter().position(|own| own == row));
-        let to = match command {
-            // A count stops at the ends.
-            Command::OnDown if let Some(count) = count => {
-                at.map_or(count - 1, |at| at + count).min(last)
-            }
-            Command::OnUp if let Some(count) = count => {
-                at.unwrap_or(last + 1).saturating_sub(count)
-            }
-            Command::SelectFirst | Command::SelectLast if let Some(count) = count => {
-                (count - 1).min(last)
-            }
-            Command::OnDown => at.map_or(0, |at| if at == last { 0 } else { at + 1 }),
-            Command::OnUp => at.map_or(last, |at| at.checked_sub(1).unwrap_or(last)),
-            Command::SelectFirst => 0,
-            Command::SelectLast => last,
-            // They're about the tree, or about a save when a split is selected.
-            Command::OnLeft
-            | Command::OnRight
-            | Command::JumpToParent
-            | Command::DownDirectory
-            | Command::UpDirectory
-            | Command::OpenAllFolds
-            | Command::CloseAllFolds
-            | Command::MarkEntry
-            | Command::Reset
-            | Command::MoveEntries
-            | Command::MoveEntriesTopLevel
-            | Command::MoveUp
-            | Command::MoveDown
-            | Command::EnterSearch
-            | Command::RepeatLastSearch
-            | Command::RepeatLastSearchBackward
-            | Command::CreateFolder
-            | Command::CreateFolderTopLevel => return true,
-            Command::LoadSaveFile
-            | Command::MarkSaveFile
-            | Command::ReplaceSaveFile
-            | Command::Rename
-            | Command::DeleteFile => {
-                return !matches!(self.saves.row, Some(RunRow::Save { .. }));
-            }
-            _ => return false,
+        let at = (self.saves.run_list.row.as_ref())
+            .and_then(|row| rows.iter().position(|own| own == row));
+        let Some(to) = moved(command, count, at, rows.len()) else {
+            return match command {
+                // They're about the tree, or about a save when a split is selected.
+                Command::OnLeft
+                | Command::OnRight
+                | Command::JumpToParent
+                | Command::DownDirectory
+                | Command::UpDirectory
+                | Command::OpenAllFolds
+                | Command::CloseAllFolds
+                | Command::MarkEntry
+                | Command::Reset
+                | Command::MoveEntries
+                | Command::MoveEntriesTopLevel
+                | Command::MoveUp
+                | Command::MoveDown
+                | Command::EnterSearch
+                | Command::RepeatLastSearch
+                | Command::RepeatLastSearchBackward
+                | Command::CreateFolder
+                | Command::CreateFolderTopLevel => true,
+                Command::LoadSaveFile
+                | Command::MarkSaveFile
+                | Command::ReplaceSaveFile
+                | Command::Rename
+                | Command::DeleteFile => {
+                    !matches!(self.saves.run_list.row, Some(RunRow::Save { .. }))
+                }
+                _ => false,
+            };
         };
         if let Some(row) = rows.get(to) {
             self.select_run_row(row.clone(), cx);
@@ -391,7 +408,7 @@ impl Desktop {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        if self.saves.edit_splits {
+        if self.saves.run_list.editing {
             return self.splits_editor(window, cx);
         }
         let rows: Rc<[RunRow]> = self.run_rows().into();
@@ -448,7 +465,7 @@ impl Desktop {
     ) -> AnyElement {
         let accent = self.ui.appearance.accent();
         let own = rows[index].clone();
-        let selected = self.saves.row.as_ref() == Some(&own);
+        let selected = self.saves.run_list.row.as_ref() == Some(&own);
         let line = row()
             .id(("run-row", index))
             .w_full()
@@ -557,7 +574,7 @@ impl Desktop {
         let Some(run) = self.open_run().cloned() else {
             return column().flex_1().into_any_element();
         };
-        if (self.saves.splits.as_ref()).is_none_or(|editor| editor.run != run.key) {
+        if (self.saves.run_list.editor.as_ref()).is_none_or(|editor| editor.run != run.key) {
             let state = cx.new(|cx| {
                 let mut state = TextareaState::new(window, cx).placeholder("One split per line");
                 state.set_value(run.text(), window, cx);
@@ -570,13 +587,18 @@ impl Desktop {
                         this.take_splits(cx);
                     }
                 });
-            self.saves.splits = Some(SplitsEditor {
+            self.saves.run_list.editor = Some(SplitsEditor {
                 run: run.key.clone(),
                 state,
                 _subscription: subscription,
             });
         }
-        let editor = self.saves.splits.as_ref().expect("it was just made");
+        let editor = self
+            .saves
+            .run_list
+            .editor
+            .as_ref()
+            .expect("it was just made");
         column()
             .flex_1()
             .min_h_0()
@@ -605,7 +627,7 @@ impl Desktop {
 
     /// What the details show while a split and none of its saves is selected.
     pub(super) fn split_details(&self, cx: &Context<Self>) -> Option<Div> {
-        let RunRow::Split(key) = self.saves.row.as_ref()? else {
+        let RunRow::Split(key) = self.saves.run_list.row.as_ref()? else {
             return None;
         };
         let run = self.open_run()?;
@@ -640,7 +662,7 @@ impl Desktop {
         let Some(run) = self.open_run() else {
             return;
         };
-        let split = (self.saves.split.as_deref()).and_then(|key| run.split(key));
+        let split = (self.saves.run_list.split.as_deref()).and_then(|key| run.split(key));
         let pair = pair_of(run, split);
         let items = (self.save_items(true).into_iter())
             .map(|mut item| {
@@ -681,17 +703,13 @@ pub(super) fn summary(meta: &veyveytool_saves::meta::Meta) -> Option<String> {
 
 #[cfg(test)]
 mod tests {
-    use super::{Run, RunRow, View, rows};
+    use super::{Command, Run, RunRow, View, fixture::Library, moved, rows, summary};
     use veyveytool_saves::Paired;
 
     #[test]
     fn every_split_is_listed_with_its_saves() {
-        let dir = tempfile::tempdir().unwrap();
-        let live = dir.path().join("DRAKS0005.sl2");
-        std::fs::write(&live, "x").unwrap();
-        let mut organizer = veyveytool_saves::Organizer::open(&dir.path().join("bawa")).unwrap();
-        organizer.create_game("DSR", &live).unwrap();
-        let [a, b] = [0, 1].map(|_| organizer.import(None, Default::default(), false).unwrap());
+        let mut library = Library::new();
+        let [a, b] = ["a", "b"].map(|name| library.save(None, name));
         let run = Run::new("Any%", ["Asylum".to_owned(), "Taurus".to_owned()]);
         let asylum = run.splits[0].key.clone();
         let paired = |save, split: &str| Paired {
@@ -727,5 +745,57 @@ mod tests {
             ]
         );
         assert_eq!(rows(&run, &View::default()).len(), 2);
+    }
+
+    #[test]
+    fn keys_go_around_the_rows_and_counts_stop_at_the_ends() {
+        let go = |command, count, at| moved(command, count, at, 4);
+        assert_eq!(go(Command::OnDown, None, Some(3)), Some(0));
+        assert_eq!(go(Command::OnUp, None, Some(0)), Some(3));
+        assert_eq!(go(Command::OnDown, Some(9), Some(1)), Some(3));
+        assert_eq!(go(Command::OnUp, Some(9), Some(1)), Some(0));
+        // From outside the list, the first row down and the last up.
+        assert_eq!(go(Command::OnDown, None, None), Some(0));
+        assert_eq!(go(Command::OnUp, None, None), Some(3));
+        assert_eq!(go(Command::OnDown, Some(2), None), Some(1));
+        assert_eq!(go(Command::OnUp, Some(1), None), Some(3));
+        assert_eq!(go(Command::SelectLast, Some(2), None), Some(1));
+        assert_eq!(go(Command::SelectLast, None, Some(0)), Some(3));
+        assert_eq!(go(Command::Rename, None, Some(0)), None);
+        assert_eq!(moved(Command::OnDown, Some(5), None, 0), Some(0));
+    }
+
+    #[test]
+    fn a_row_says_the_most_telling_thing() {
+        use veyveytool_saves::meta::{Link, Meta, Pair, Snapshot};
+        let mut meta = Meta::default();
+        assert_eq!(summary(&meta), None);
+        let taken = Snapshot {
+            place: Some("Firelink Shrine".into()),
+            facts: [("ng".to_owned(), "1".to_owned())].into(),
+            ..Default::default()
+        };
+        meta.snapshot = Some(taken.clone());
+        assert_eq!(summary(&meta).as_deref(), Some("Firelink Shrine"));
+        meta.links = vec![Link {
+            kind: "place".into(),
+            game: String::new(),
+            id: String::new(),
+            name: "Anor Londo".into(),
+        }];
+        assert_eq!(summary(&meta).as_deref(), Some("Anor Londo"));
+        // A run without a split says nothing about where it is.
+        meta.runs = vec![Pair::default()];
+        assert_eq!(summary(&meta).as_deref(), Some("Anor Londo"));
+        meta.runs[0].split_name = "Taurus".into();
+        assert_eq!(summary(&meta).as_deref(), Some("Taurus"));
+        let only_facts = Meta {
+            snapshot: Some(Snapshot {
+                place: None,
+                ..taken
+            }),
+            ..Default::default()
+        };
+        assert_eq!(summary(&only_facts).as_deref(), Some("NG+ NG+"));
     }
 }
