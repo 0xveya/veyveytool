@@ -84,3 +84,117 @@ fn ipdom_matches_diamond_and_nested_if() {
         assert_eq!(ip.as_slice(), &[Some(3), Some(3), Some(3), None]);
     });
 }
+
+fn block(id: usize, stmt: &str, exit: Exit) -> Block {
+    Block {
+        id,
+        start: id,
+        end: id + 1,
+        stmts: (!stmt.is_empty())
+            .then(|| Stmt {
+                text: stmt.into(),
+                attacks: Vec::new(),
+            })
+            .into_iter()
+            .collect(),
+        exit,
+    }
+}
+
+fn branch(cond: &str, yes: usize, no: usize) -> Exit {
+    Exit::Branch {
+        cond: cond.into(),
+        yes,
+        no,
+    }
+}
+
+#[test]
+fn chained_tests_read_as_elseif_unless_something_runs_between() {
+    let chain = |between: &str| {
+        Graph {
+            blocks: vec![
+                block(0, "", branch("a", 1, 2)),
+                block(1, "one()", Exit::Goto(5)),
+                block(2, between, branch("b", 3, 4)),
+                block(3, "two()", Exit::Goto(5)),
+                block(4, "three()", Exit::Goto(5)),
+                block(5, "done()", Exit::Return),
+            ],
+        }
+        .source()
+    };
+    assert_eq!(
+        chain(""),
+        "if a then\n    one()\nelseif b then\n    two()\nelse\n    three()\nend\ndone()\n"
+    );
+    assert_eq!(
+        chain("x()"),
+        "if a then\n    one()\nelse\n    x()\n    if b then\n        two()\n    else\n        three()\n    end\nend\ndone()\n"
+    );
+}
+
+#[test]
+fn an_empty_then_arm_is_negated() {
+    let g = Graph {
+        blocks: vec![
+            block(0, "", branch("a", 2, 1)),
+            block(1, "f()", Exit::Goto(2)),
+            block(2, "done()", Exit::Return),
+        ],
+    };
+    assert_eq!(g.source(), "if not (a) then\n    f()\nend\ndone()\n");
+}
+
+#[test]
+fn back_edges_become_labels_and_gotos() {
+    let g = Graph {
+        blocks: vec![
+            block(0, "f()", branch("a", 1, 0)),
+            block(1, "g()", branch("b", 1, 2)),
+            block(2, "h()", Exit::Goto(0)),
+        ],
+    };
+    assert_eq!(
+        g.source(),
+        "::L0::\nf()\nif not (a) then goto L0 end\n::L1::\ng()\nif b then goto L1 end\nh()\ngoto L0\n"
+    );
+}
+
+#[test]
+fn labels_on_one_line_go_in_block_order_and_unreachable_code_goes_last() {
+    let g = Graph {
+        blocks: vec![
+            // Emits no line of its own, so its label shares the next one's.
+            block(0, "", Exit::Goto(1)),
+            block(1, "f()", branch("a", 0, 2)),
+            block(2, "", branch("b", 1, 3)),
+            block(3, "", Exit::Return),
+            block(4, "lost()", Exit::Goto(3)),
+            block(5, "", Exit::Return),
+        ],
+    };
+    let mut text = String::new();
+    g.write_source_into(&mut text, 1);
+    assert_eq!(
+        text,
+        "    ::L0::\n    ::L1::\n    f()\n    if a then goto L0 end\n    if b then goto L1 end\n    ::L3::\n    ::L4::\n    lost()\n    goto L3\n"
+    );
+}
+
+#[test]
+fn deep_nesting_indents_past_the_prepared_spaces() {
+    let mut out = String::new();
+    push_indent(&mut out, 17);
+    assert_eq!(out, " ".repeat(68));
+}
+
+#[test]
+fn an_empty_graph_has_no_source() {
+    let mut g = Graph {
+        blocks: vec![block(0, "", Exit::Return)],
+    };
+    assert_eq!(g.source(), "");
+    g.blocks[0].exit = Exit::Goto(0);
+    assert_eq!(g.source(), "::L0::\ngoto L0\n");
+}

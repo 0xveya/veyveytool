@@ -1,4 +1,6 @@
+use super::sim::{Blocks, Sim, Slot};
 use super::*;
+use crate::op::MAXSTACK;
 
 #[inline]
 pub(super) fn is_ident(s: &str) -> bool {
@@ -302,7 +304,6 @@ impl<'a, 'arena> Ctx<'a, 'arena> {
         }
         let mut starts = arena.vec::<usize>();
         simd::collect_nonzero_indices(is_leader, &mut starts);
-        let block_of = |pc: usize| starts.partition_point(|s| *s <= pc).saturating_sub(1);
         let mut names = HashMap::new();
         let mut values: ArenaHashMap<'arena, String, f64> = arena.map();
         let mut blocks = Vec::with_capacity(starts.len().max(1));
@@ -320,11 +321,12 @@ impl<'a, 'arena> Ctx<'a, 'arena> {
                 regs: &mut regs,
                 stmts: Vec::new(),
                 multret: None,
+                blocks: Blocks(&starts),
                 names: &mut names,
                 values: &mut values,
                 arena,
             };
-            let exit = sim.run(start, end, &block_of, n);
+            let exit = sim.run(start, end);
             let mut stmts = sim.stmts;
             if let Exit::Return = exit
                 && stmts.last().is_some_and(|s| s.text == "return")

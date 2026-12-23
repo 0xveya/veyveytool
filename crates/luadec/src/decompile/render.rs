@@ -1,4 +1,5 @@
 use super::*;
+use std::fmt::Write as _;
 
 const INDENT: &str = "                                                                ";
 
@@ -171,230 +172,206 @@ impl Graph {
     /// Append readable pseudo-Lua directly into `text` with `base_indent` extra
     /// indentation levels, avoiding per-statement String clones and double copies.
     pub fn write_source_into(&self, text: &mut String, base_indent: usize) {
-        let n = self.blocks.len();
         veyveytool_arena::scratch_small(|arena| {
-            let ipdom = self.ipdom_in(arena);
-            let preds = arena.alloc_slice_zeroed::<usize>(n);
-            for from in 0..n {
-                for &(to, _) in self.successors_inline(from).as_slice() {
-                    preds[to] += 1;
-                }
-            }
-            let mut out: ArenaVec<'_, (usize, EmitLine<'_>)> = arena.vec_with_capacity(n * 3);
-            let emitted = arena.alloc_slice_zeroed::<u8>(n);
-            let labels = arena.alloc_slice_zeroed::<u8>(n);
-            let mut starts = veyveytool_arena::filled(arena, None::<(usize, usize)>, n);
-            self.emit(
-                0,
-                None,
-                base_indent,
-                &ipdom,
-                preds,
-                &mut out,
-                emitted,
-                labels,
-                &mut starts,
-            );
+            let mut writer = Structurer::new(self, arena);
+            writer.walk(0, None, base_indent);
             // Anything unreachable from the structure walk (rare) goes last.
-            for id in 0..n {
-                let block = &self.blocks[id];
-                if emitted[id] == 0
+            for (id, block) in self.blocks.iter().enumerate() {
+                if writer.emitted[id] == 0
                     && !(block.stmts.is_empty() && matches!(block.exit, Exit::Return))
                 {
-                    labels[id] = 1;
-                    self.emit(
-                        id,
-                        None,
-                        base_indent,
-                        &ipdom,
-                        preds,
-                        &mut out,
-                        emitted,
-                        labels,
-                        &mut starts,
-                    );
+                    writer.labels[id] = 1;
+                    writer.walk(id, None, base_indent);
                 }
             }
-            let mut inserts: ArenaVec<'_, (usize, usize, usize)> = arena.vec();
-            for (l, &flag) in labels.iter().enumerate() {
-                if flag != 0
-                    && let Some((at, depth)) = starts[l]
-                {
-                    inserts.push((at, depth, l));
-                }
-            }
-            // Match exact original label ordering when multiple labels target the same line:
-            // original iterated BTreeSet ascending, reverse-sorted by `at` stably, and inserted
-            // into `out`, which places lower label IDs first at identical `at`.
-            inserts.sort_by_key(|&(at, _, l)| (at, l));
-
-            let est_bytes: usize = out
-                .iter()
-                .map(|(d, l)| d * 4 + l.as_str().len() + 1)
-                .sum::<usize>()
-                + inserts.len() * 16;
-            text.reserve(est_bytes);
-            let mut ins_idx = 0usize;
-            for (line_idx, (depth, line)) in out.iter().enumerate() {
-                while ins_idx < inserts.len() && inserts[ins_idx].0 == line_idx {
-                    let (_, ldepth, label) = inserts[ins_idx];
-                    push_indent(text, ldepth);
-                    let _ = writeln!(text, "::L{label}::");
-                    ins_idx += 1;
-                }
-                push_indent(text, *depth);
-                text.push_str(line.as_str());
-                text.push('\n');
-            }
-            while ins_idx < inserts.len() {
-                let (_, ldepth, label) = inserts[ins_idx];
-                push_indent(text, ldepth);
-                let _ = writeln!(text, "::L{label}::");
-                ins_idx += 1;
-            }
+            writer.write_into(text, arena);
         })
     }
+}
 
-    #[allow(clippy::too_many_arguments)]
-    fn emit<'a>(
-        &'a self,
-        first: usize,
-        stop: Option<usize>,
-        depth: usize,
-        ipdom: &[Option<usize>],
-        preds: &[usize],
-        out: &mut ArenaVec<'_, (usize, EmitLine<'a>)>,
-        emitted: &mut [u8],
-        labels: &mut [u8],
-        starts: &mut [Option<(usize, usize)>],
-    ) {
+/// Turns the graph into indented lines, noting which blocks need a label.
+struct Structurer<'g, 'a> {
+    graph: &'g Graph,
+    ipdom: ArenaVec<'a, Option<usize>>,
+    /// How many edges enter each block.
+    preds: &'a [usize],
+    lines: ArenaVec<'a, (usize, EmitLine<'g>)>,
+    emitted: &'a mut [u8],
+    /// Blocks some `goto` names.
+    labels: &'a mut [u8],
+    /// The line and indentation each emitted block starts at.
+    starts: ArenaVec<'a, Option<(usize, usize)>>,
+}
+
+impl<'g, 'a> Structurer<'g, 'a> {
+    fn new(graph: &'g Graph, arena: &'a Arena) -> Self {
+        let n = graph.blocks.len();
+        let ipdom = graph.ipdom_in(arena);
+        let preds = arena.alloc_slice_zeroed::<usize>(n);
+        for from in 0..n {
+            for &(to, _) in graph.successors_inline(from).as_slice() {
+                preds[to] += 1;
+            }
+        }
+        Self {
+            graph,
+            ipdom,
+            preds,
+            lines: arena.vec_with_capacity(n * 3),
+            emitted: arena.alloc_slice_zeroed::<u8>(n),
+            labels: arena.alloc_slice_zeroed::<u8>(n),
+            starts: veyveytool_arena::filled(arena, None, n),
+        }
+    }
+
+    fn line(&mut self, depth: usize, text: String) {
+        self.lines.push((depth, EmitLine::Owned(text)));
+    }
+
+    fn keyword(&mut self, depth: usize, text: &'static str) {
+        self.lines.push((depth, EmitLine::Ref(text)));
+    }
+
+    fn begin(&mut self, id: usize, depth: usize) {
+        self.emitted[id] = 1;
+        self.starts[id] = Some((self.lines.len(), depth));
+    }
+
+    /// Emit blocks from `first` until `stop`, the function's end or a `goto`.
+    fn walk(&mut self, first: usize, stop: Option<usize>, depth: usize) {
+        let graph = self.graph;
         let mut current = Some(first);
         while let Some(id) = current {
             if Some(id) == stop {
                 return;
             }
-            if emitted[id] != 0 {
-                labels[id] = 1;
-                out.push((depth, EmitLine::Owned(format!("goto L{id}"))));
+            if self.emitted[id] != 0 {
+                self.labels[id] = 1;
+                self.line(depth, format!("goto L{id}"));
                 return;
             }
-            emitted[id] = 1;
-            starts[id] = Some((out.len(), depth));
-            let block = &self.blocks[id];
+            self.begin(id, depth);
+            let block = &graph.blocks[id];
             for stmt in &block.stmts {
-                out.push((depth, EmitLine::Ref(stmt.text.as_str())));
+                self.lines.push((depth, EmitLine::Ref(&stmt.text)));
             }
-            match &block.exit {
+            current = match &block.exit {
                 Exit::Return => return,
-                Exit::Goto(t) => {
-                    if self.is_back(id, *t) {
-                        labels[*t] = 1;
-                        out.push((depth, EmitLine::Owned(format!("goto L{t}"))));
-                        return;
-                    }
-                    current = Some(*t);
+                Exit::Goto(t) if graph.is_back(id, *t) => {
+                    self.labels[*t] = 1;
+                    self.line(depth, format!("goto L{t}"));
+                    return;
                 }
+                Exit::Goto(t) => Some(*t),
                 Exit::Branch { cond, yes, no } => {
-                    let (yes, no) = (*yes, *no);
-                    if self.is_back(id, yes) || self.is_back(id, no) {
-                        // Loop footer (for/repeat): jump back while it holds.
-                        let (back, cont, line) = if self.is_back(id, yes) {
-                            (yes, no, format!("if {cond} then goto L{yes} end"))
-                        } else {
-                            (no, yes, format!("if not ({cond}) then goto L{no} end"))
-                        };
-                        labels[back] = 1;
-                        out.push((depth, EmitLine::Owned(line)));
-                        current = Some(cont);
-                        continue;
-                    }
-                    let join = ipdom[id];
-                    if Some(yes) == join {
-                        out.push((depth, EmitLine::Owned(format!("if not ({cond}) then"))));
-                        self.emit(
-                            no,
-                            join,
-                            depth + 1,
-                            ipdom,
-                            preds,
-                            out,
-                            emitted,
-                            labels,
-                            starts,
-                        );
+                    if graph.is_back(id, *yes) || graph.is_back(id, *no) {
+                        Some(self.loop_footer(id, cond, *yes, *no, depth))
                     } else {
-                        out.push((depth, EmitLine::Owned(format!("if {cond} then"))));
-                        self.emit(
-                            yes,
-                            join,
-                            depth + 1,
-                            ipdom,
-                            preds,
-                            out,
-                            emitted,
-                            labels,
-                            starts,
-                        );
-                        let mut no = no;
-                        // `else if` with nothing else in between reads as `elseif`.
-                        while Some(no) != join {
-                            let next = &self.blocks[no];
-                            match &next.exit {
-                                Exit::Branch {
-                                    cond,
-                                    yes,
-                                    no: other,
-                                } if next.stmts.is_empty()
-                                    && preds[no] == 1
-                                    && emitted[no] == 0
-                                    && ipdom[no] == join
-                                    && Some(*yes) != join
-                                    && !self.is_back(no, *yes)
-                                    && !self.is_back(no, *other) =>
-                                {
-                                    emitted[no] = 1;
-                                    starts[no] = Some((out.len(), depth));
-                                    out.push((
-                                        depth,
-                                        EmitLine::Owned(format!("elseif {cond} then")),
-                                    ));
-                                    self.emit(
-                                        *yes,
-                                        join,
-                                        depth + 1,
-                                        ipdom,
-                                        preds,
-                                        out,
-                                        emitted,
-                                        labels,
-                                        starts,
-                                    );
-                                    no = *other;
-                                }
-                                _ => {
-                                    out.push((depth, EmitLine::Ref("else")));
-                                    self.emit(
-                                        no,
-                                        join,
-                                        depth + 1,
-                                        ipdom,
-                                        preds,
-                                        out,
-                                        emitted,
-                                        labels,
-                                        starts,
-                                    );
-                                    break;
-                                }
-                            }
-                        }
+                        self.if_else(id, cond, *yes, *no, depth);
+                        self.ipdom[id]
                     }
-                    out.push((depth, EmitLine::Ref("end")));
-                    current = join;
                 }
-            }
+            };
         }
     }
+
+    /// The end of a for/repeat loop: jump back while it holds. Returns the
+    /// block after the loop.
+    fn loop_footer(&mut self, id: usize, cond: &str, yes: usize, no: usize, depth: usize) -> usize {
+        let (back, after, line) = if self.graph.is_back(id, yes) {
+            (yes, no, format!("if {cond} then goto L{yes} end"))
+        } else {
+            (no, yes, format!("if not ({cond}) then goto L{no} end"))
+        };
+        self.labels[back] = 1;
+        self.line(depth, line);
+        after
+    }
+
+    /// Both arms of a forward branch, up to where they join again.
+    fn if_else(&mut self, id: usize, cond: &str, yes: usize, no: usize, depth: usize) {
+        let join = self.ipdom[id];
+        if Some(yes) == join {
+            self.line(depth, format!("if not ({cond}) then"));
+            self.walk(no, join, depth + 1);
+        } else {
+            self.line(depth, format!("if {cond} then"));
+            self.walk(yes, join, depth + 1);
+            self.else_arms(no, join, depth);
+        }
+        self.keyword(depth, "end");
+    }
+
+    /// `else if` with nothing else in between reads as `elseif`.
+    fn else_arms(&mut self, mut no: usize, join: Option<usize>, depth: usize) {
+        while Some(no) != join {
+            let Some((cond, yes, other)) = self.elseif(no, join) else {
+                self.keyword(depth, "else");
+                self.walk(no, join, depth + 1);
+                return;
+            };
+            self.begin(no, depth);
+            self.line(depth, format!("elseif {cond} then"));
+            self.walk(yes, join, depth + 1);
+            no = other;
+        }
+    }
+
+    /// The condition and arms of `id` if it is only a test that joins at the
+    /// same place as the `if` before it.
+    fn elseif(&self, id: usize, join: Option<usize>) -> Option<(&'g str, usize, usize)> {
+        let graph = self.graph;
+        let block = &graph.blocks[id];
+        let Exit::Branch { cond, yes, no } = &block.exit else {
+            return None;
+        };
+        (block.stmts.is_empty()
+            && self.preds[id] == 1
+            && self.emitted[id] == 0
+            && self.ipdom[id] == join
+            && Some(*yes) != join
+            && !graph.is_back(id, *yes)
+            && !graph.is_back(id, *no))
+        .then_some((cond.as_str(), *yes, *no))
+    }
+
+    fn write_into(self, text: &mut String, arena: &Arena) {
+        let mut inserts: ArenaVec<'_, (usize, usize, usize)> = arena.vec();
+        for (label, &flag) in self.labels.iter().enumerate() {
+            if flag != 0
+                && let Some((at, depth)) = self.starts[label]
+            {
+                inserts.push((at, depth, label));
+            }
+        }
+        // Labels sharing a line go in ascending block order.
+        inserts.sort_by_key(|&(at, _, label)| (at, label));
+
+        let est_bytes: usize = self
+            .lines
+            .iter()
+            .map(|(d, l)| d * 4 + l.as_str().len() + 1)
+            .sum::<usize>()
+            + inserts.len() * 16;
+        text.reserve(est_bytes);
+        let mut inserts = inserts.iter().peekable();
+        for (index, (depth, line)) in self.lines.iter().enumerate() {
+            while let Some(&(_, depth, label)) = inserts.next_if(|insert| insert.0 == index) {
+                push_label(text, depth, label);
+            }
+            push_indent(text, *depth);
+            text.push_str(line.as_str());
+            text.push('\n');
+        }
+        for &(_, depth, label) in inserts {
+            push_label(text, depth, label);
+        }
+    }
+}
+
+fn push_label(text: &mut String, depth: usize, label: usize) {
+    push_indent(text, depth);
+    let _ = writeln!(text, "::L{label}::");
 }
 
 #[cfg(test)]
