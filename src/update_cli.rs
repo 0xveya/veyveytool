@@ -2,9 +2,9 @@
 //! configure source/binary update paths, and the build's provenance (shared with
 //! Settings → Updates).
 use anyhow::Result;
-use clap::Subcommand;
+use clap::{Args, Subcommand};
 use std::path::PathBuf;
-use veyveytool_update::{Provenance, Status, Step, UpdateMode};
+use veyveytool_update::{Provenance, Status, Step, UpdateConfig, UpdateMode};
 
 /// What this binary was built from (see build.rs).
 pub fn provenance() -> Provenance {
@@ -31,95 +31,130 @@ pub enum Action {
     Test,
     /// Show or edit updater settings (`update.toml`): mode, incremental repo
     /// directory, and binary source path/URL.
-    Config {
-        /// Update mode: `source` or `binary`.
-        #[arg(long)]
-        mode: Option<String>,
-        /// Repo directory for source updates (keeps `target/` for incremental builds).
-        #[arg(long)]
-        repo_dir: Option<PathBuf>,
-        /// Reset repo directory back to the automatic managed cache folder.
-        #[arg(long)]
-        clear_repo_dir: bool,
-        /// Binary file, folder, or HTTP(S) URL for binary updates.
-        #[arg(long)]
-        binary_path: Option<String>,
-        /// Clear the configured binary source path/URL.
-        #[arg(long)]
-        clear_binary_path: bool,
-    },
+    Config(ConfigEdit),
+}
+
+// Not a doc comment: clap would show it in place of the command's help.
+#[derive(Args, Default)]
+pub struct ConfigEdit {
+    /// Update mode: `source` or `binary`.
+    #[arg(long)]
+    pub mode: Option<String>,
+    /// Repo directory for source updates (keeps `target/` for incremental builds).
+    #[arg(long)]
+    pub repo_dir: Option<PathBuf>,
+    /// Reset repo directory back to the automatic managed cache folder.
+    #[arg(long)]
+    pub clear_repo_dir: bool,
+    /// Binary file, folder, or HTTP(S) URL for binary updates.
+    #[arg(long)]
+    pub binary_path: Option<String>,
+    /// Clear the configured binary source path/URL.
+    #[arg(long)]
+    pub clear_binary_path: bool,
+}
+
+impl ConfigEdit {
+    /// Whether anything was given to change.
+    fn apply(self, config: &mut UpdateConfig) -> Result<bool> {
+        let mut changed = false;
+        if let Some(mode) = self.mode {
+            config.mode = UpdateMode::parse(&mode)?;
+            changed = true;
+        }
+        if self.clear_repo_dir || self.repo_dir.is_some() {
+            config.repo_dir = self.repo_dir.filter(|_| !self.clear_repo_dir);
+            changed = true;
+        }
+        if self.clear_binary_path || self.binary_path.is_some() {
+            config.binary_path = self.binary_path.filter(|_| !self.clear_binary_path);
+            changed = true;
+        }
+        Ok(changed)
+    }
 }
 
 pub fn run(action: Action) -> Result<()> {
     let mut config = veyveytool_update::load_config();
-    if let Action::Config {
-        mode,
-        repo_dir,
-        clear_repo_dir,
-        binary_path,
-        clear_binary_path,
-    } = action
-    {
-        let mut changed = false;
-        if let Some(m) = mode {
-            config.mode = UpdateMode::parse(&m)?;
-            changed = true;
-        }
-        if clear_repo_dir {
-            config.repo_dir = None;
-            changed = true;
-        } else if let Some(dir) = repo_dir {
-            config.repo_dir = Some(dir);
-            changed = true;
-        }
-        if clear_binary_path {
-            config.binary_path = None;
-            changed = true;
-        } else if let Some(bin) = binary_path {
-            config.binary_path = Some(bin);
-            changed = true;
-        }
-        if changed {
+    if let Action::Config(edit) = action {
+        if edit.apply(&mut config)? {
             veyveytool_update::save_config(&config)?;
         }
-        println!("mode: {}", config.mode.as_str());
-        println!("auto_update: {}", config.auto_update);
-        println!(
-            "repo_dir: {}",
-            config
-                .normalized_repo_dir()
-                .map(|p| format!("{} (incremental)", p.display()))
-                .unwrap_or_else(|| "auto".into())
-        );
-        println!(
-            "binary_path: {}",
-            config
-                .normalized_binary_path()
-                .map(|s| veyveytool_update::sanitize_remote(&s))
-                .unwrap_or_else(|| "(unset)".into())
-        );
-        if let Some(path) = veyveytool_update::config_path() {
-            println!("config file: {}", path.display());
-        }
+        print_config(&config);
         return Ok(());
     }
 
-    let provenance = provenance();
-    println!(
-        "installed {} ({}){} · mode: {}",
-        env!("CARGO_PKG_VERSION"),
-        provenance.short(),
-        if provenance.dirty {
-            " with local changes"
-        } else {
-            ""
-        },
-        config.mode.as_str()
-    );
-    let executable = std::env::current_exe().ok();
+    let updater = Updater {
+        provenance: provenance(),
+        config,
+        executable: std::env::current_exe().ok(),
+    };
+    updater.print_build();
     if matches!(action, Action::Test) {
-        let report =
-            veyveytool_update::self_test_with_config(&provenance, &config, executable.as_deref());
+        return updater.self_test();
+    }
+    if let Some(reason) = veyveytool_update::unsupported_for(&updater.provenance, &updater.config) {
+        anyhow::bail!("{reason}");
+    }
+    let Some(commit) = updater.check()? else {
+        return Ok(());
+    };
+    if matches!(action, Action::Check) {
+        return Ok(());
+    }
+    updater.install(&commit)
+}
+
+fn print_config(config: &UpdateConfig) {
+    println!("mode: {}", config.mode.as_str());
+    println!("auto_update: {}", config.auto_update);
+    println!(
+        "repo_dir: {}",
+        config
+            .normalized_repo_dir()
+            .map(|p| format!("{} (incremental)", p.display()))
+            .unwrap_or_else(|| "auto".into())
+    );
+    println!(
+        "binary_path: {}",
+        config
+            .normalized_binary_path()
+            .map(|s| veyveytool_update::sanitize_remote(&s))
+            .unwrap_or_else(|| "(unset)".into())
+    );
+    if let Some(path) = veyveytool_update::config_path() {
+        println!("config file: {}", path.display());
+    }
+}
+
+/// This build, and how it's set to update.
+struct Updater {
+    provenance: Provenance,
+    config: UpdateConfig,
+    executable: Option<PathBuf>,
+}
+
+impl Updater {
+    fn print_build(&self) {
+        println!(
+            "installed {} ({}){} · mode: {}",
+            env!("CARGO_PKG_VERSION"),
+            self.provenance.short(),
+            if self.provenance.dirty {
+                " with local changes"
+            } else {
+                ""
+            },
+            self.config.mode.as_str()
+        );
+    }
+
+    fn self_test(&self) -> Result<()> {
+        let report = veyveytool_update::self_test_with_config(
+            &self.provenance,
+            &self.config,
+            self.executable.as_deref(),
+        );
         for check in &report.checks {
             println!(
                 "[{}] {}: {}",
@@ -129,142 +164,203 @@ pub fn run(action: Action) -> Result<()> {
             );
         }
         if !report.ok {
-            eprintln!(
-                "\n--- copy-paste diagnostics ---\n{}--- end diagnostics ---",
-                report.diagnostics
-            );
+            print_diagnostics(&report.diagnostics);
             anyhow::bail!("Update self-test failed");
         }
-        return Ok(());
+        Ok(())
     }
-    if let Some(reason) = veyveytool_update::unsupported_for(&provenance, &config) {
-        anyhow::bail!("{reason}");
-    }
-    let status = match veyveytool_update::check_with_config(
-        &provenance,
-        &config,
-        executable.as_deref(),
-        true,
-    ) {
-        Ok(status) => status,
-        Err(error) => {
-            let msg = format!("{error:#}");
-            eprintln!(
-                "\n--- copy-paste diagnostics ---\n{}--- end diagnostics ---",
-                veyveytool_update::diagnostics_with_config(
-                    &provenance,
-                    &config,
-                    "Checking",
-                    executable.as_deref(),
-                    &msg
-                )
-            );
-            return Err(error);
-        }
-    };
-    let commit = match &status {
-        Status::UpToDate => {
-            println!("up to date");
-            return Ok(());
-        }
-        Status::Diverged { remote_commit } => {
-            println!(
-                "this build isn't on {} (remote is at {}); nothing to install",
-                provenance.branch,
-                remote_commit.get(..7).unwrap_or(remote_commit)
-            );
-            return Ok(());
-        }
-        Status::Available {
-            commit,
-            changes,
-            version,
-            ..
-        } => {
-            if config.mode == UpdateMode::Binary {
-                println!(
-                    "binary update ready: {}",
-                    version.as_deref().unwrap_or(commit)
-                );
-            } else {
-                println!(
-                    "{} new commits up to {}{}:",
-                    changes.len(),
-                    commit.get(..7).unwrap_or(commit),
-                    version
-                        .as_deref()
-                        .map(|v| format!(" (version {v})"))
-                        .unwrap_or_default()
-                );
-                for change in changes {
-                    println!(
-                        "  {} {}",
-                        change.commit.get(..7).unwrap_or(&change.commit),
-                        change.subject
-                    );
-                }
+
+    /// Print what's new; the commit to install, if any.
+    fn check(&self) -> Result<Option<String>> {
+        let status = veyveytool_update::check_with_config(
+            &self.provenance,
+            &self.config,
+            self.executable.as_deref(),
+            true,
+        )
+        .inspect_err(|error| self.explain("Checking", error))?;
+        match status {
+            Status::UpToDate => {
+                println!("up to date");
+                Ok(None)
             }
-            commit.clone()
-        }
-    };
-    if matches!(action, Action::Check) {
-        return Ok(());
-    }
-    let executable = executable.ok_or_else(|| anyhow::anyhow!("Can't find the running binary"))?;
-    let mut last_step = "Fetching";
-    let installed = match veyveytool_update::update_if_changed(
-        &provenance,
-        &config,
-        &commit,
-        &executable,
-        &mut |step| {
-            last_step = match &step {
-                Step::Fetching => "Fetching",
-                Step::FetchingDependencies => "FetchingDependencies",
-                Step::Building { .. } => "Building",
-                Step::Installing => "Installing",
-            };
-            match step {
-                Step::Fetching => println!("fetching…"),
-                Step::FetchingDependencies => {
-                    println!("fetching dependencies…")
-                }
-                Step::Building { line, .. } => {
-                    if line.trim_start().starts_with("Compiling veyveytool ")
-                        || line.contains("Finished")
-                        || line.contains("error")
-                    {
-                        println!("  {}", line.trim());
+            Status::Diverged { remote_commit } => {
+                println!(
+                    "this build isn't on {} (remote is at {}); nothing to install",
+                    self.provenance.branch,
+                    short(&remote_commit)
+                );
+                Ok(None)
+            }
+            Status::Available {
+                commit,
+                changes,
+                version,
+                ..
+            } => {
+                if self.config.mode == UpdateMode::Binary {
+                    println!(
+                        "binary update ready: {}",
+                        version.as_deref().unwrap_or(&commit)
+                    );
+                } else {
+                    println!(
+                        "{} new commits up to {}{}:",
+                        changes.len(),
+                        short(&commit),
+                        version
+                            .as_deref()
+                            .map(|v| format!(" (version {v})"))
+                            .unwrap_or_default()
+                    );
+                    for change in &changes {
+                        println!("  {} {}", short(&change.commit), change.subject);
                     }
                 }
-                Step::Installing => println!("installing…"),
+                Ok(Some(commit))
             }
-        },
-    ) {
-        Ok(Some(installed)) => installed,
-        Ok(None) => {
-            println!("up to date");
-            return Ok(());
         }
-        Err(error) => {
-            let msg = format!("{error:#}");
-            eprintln!(
-                "\n--- copy-paste diagnostics ---\n{}--- end diagnostics ---",
-                veyveytool_update::diagnostics_with_config(
-                    &provenance,
-                    &config,
-                    last_step,
-                    Some(&executable),
-                    &msg
-                )
-            );
-            return Err(error);
+    }
+
+    fn install(&self, commit: &str) -> Result<()> {
+        let executable = (self.executable.as_ref())
+            .ok_or_else(|| anyhow::anyhow!("Can't find the running binary"))?;
+        let mut last_step = "Fetching";
+        let installed = veyveytool_update::update_if_changed(
+            &self.provenance,
+            &self.config,
+            commit,
+            executable,
+            &mut |step| {
+                last_step = step_name(&step);
+                match step {
+                    Step::Fetching => println!("fetching…"),
+                    Step::FetchingDependencies => println!("fetching dependencies…"),
+                    Step::Building { line, .. } if is_milestone(&line) => {
+                        println!("  {}", line.trim());
+                    }
+                    Step::Building { .. } => {}
+                    Step::Installing => println!("installing…"),
+                }
+            },
+        )
+        .inspect_err(|error| self.explain(last_step, error))?;
+        match installed {
+            Some(path) => println!("installed {} at {}", short(commit), path.display()),
+            None => println!("up to date"),
         }
-    };
-    println!(
-        "installed {} at {}",
-        commit.get(..7).unwrap_or(&commit),
-        installed.display()
-    );
-    Ok(())
+        Ok(())
+    }
+
+    /// Print what someone needs to find out why `step` failed.
+    fn explain(&self, step: &str, error: &anyhow::Error) {
+        print_diagnostics(&veyveytool_update::diagnostics_with_config(
+            &self.provenance,
+            &self.config,
+            step,
+            self.executable.as_deref(),
+            &format!("{error:#}"),
+        ));
+    }
+}
+
+fn print_diagnostics(diagnostics: &str) {
+    eprintln!("\n--- copy-paste diagnostics ---\n{diagnostics}--- end diagnostics ---");
+}
+
+fn short(commit: &str) -> &str {
+    commit.get(..7).unwrap_or(commit)
+}
+
+/// What the diagnostics call a step.
+fn step_name(step: &Step) -> &'static str {
+    match step {
+        Step::Fetching => "Fetching",
+        Step::FetchingDependencies => "FetchingDependencies",
+        Step::Building { .. } => "Building",
+        Step::Installing => "Installing",
+    }
+}
+
+/// Whether a line of cargo's output is worth showing: not each dependency.
+fn is_milestone(line: &str) -> bool {
+    line.trim_start().starts_with("Compiling veyveytool ")
+        || line.contains("Finished")
+        || line.contains("error")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{ConfigEdit, UpdateConfig, UpdateMode, is_milestone, short};
+
+    fn configured() -> UpdateConfig {
+        UpdateConfig {
+            mode: UpdateMode::Binary,
+            auto_update: true,
+            repo_dir: Some("/repo".into()),
+            binary_path: Some("/bin".into()),
+        }
+    }
+
+    #[test]
+    fn showing_the_settings_changes_nothing() {
+        let mut config = configured();
+        assert!(!ConfigEdit::default().apply(&mut config).unwrap());
+        assert_eq!(config, configured());
+    }
+
+    #[test]
+    fn only_what_is_given_changes() {
+        let mut config = configured();
+        let edit = ConfigEdit {
+            mode: Some("source".into()),
+            binary_path: Some("/other".into()),
+            ..ConfigEdit::default()
+        };
+        assert!(edit.apply(&mut config).unwrap());
+        let expected = UpdateConfig {
+            mode: UpdateMode::Source,
+            binary_path: Some("/other".into()),
+            ..configured()
+        };
+        assert_eq!(config, expected);
+    }
+
+    #[test]
+    fn clearing_wins_over_setting() {
+        let mut config = configured();
+        let edit = ConfigEdit {
+            repo_dir: Some("/other".into()),
+            clear_repo_dir: true,
+            clear_binary_path: true,
+            ..ConfigEdit::default()
+        };
+        assert!(edit.apply(&mut config).unwrap());
+        assert_eq!(config.repo_dir, None);
+        assert_eq!(config.binary_path, None);
+    }
+
+    #[test]
+    fn an_unknown_mode_is_refused() {
+        let edit = ConfigEdit {
+            mode: Some("magic".into()),
+            ..ConfigEdit::default()
+        };
+        assert!(edit.apply(&mut configured()).is_err());
+    }
+
+    #[test]
+    fn a_build_shows_its_own_crate_the_end_and_errors() {
+        assert!(is_milestone("   Compiling veyveytool v0.9.0 (/repo)"));
+        assert!(is_milestone("    Finished `release` profile"));
+        assert!(is_milestone("error[E0308]: mismatched types"));
+        assert!(!is_milestone("   Compiling veyveytool-core v0.1.0"));
+        assert!(!is_milestone("   Compiling serde v1.0.0"));
+    }
+
+    #[test]
+    fn short_commits_stay_as_they_are() {
+        assert_eq!(short("0123456789"), "0123456");
+        assert_eq!(short("abc"), "abc");
+    }
 }
