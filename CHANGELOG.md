@@ -9,6 +9,8 @@ since your build.
 ### Fixed
 - When a game stops late, on Linux, it gets its own state back before it goes
   on. Before, that could end the game.
+- Dark Souls: attaching for the first time, on Linux, no longer sets the last
+  byte of the game's code to 0.
 
 ## 0.5.26 — 2026-12-24
 

@@ -40,6 +40,9 @@ pub(crate) fn non_null(pointer: SysResult<Pointer>) -> SysResult<Pointer> {
 static RUNTIME: Mutex<()> = Mutex::new(());
 const MAGIC: u64 = u64::from_le_bytes(*b"GUBDSR01");
 const SIZE: u32 = 0x8000;
+/// Where the bootstrap's code starts in the gap. The byte in front of it is
+/// the call's running flag, which must not be the game's.
+const CODE: usize = 0x10;
 
 fn bootstrap_code(hint: u64, virtual_alloc: u64, result: u64) -> Vec<u8> {
     // Win64 ABI: shadow space and stack alignment; store the full 64-bit result.
@@ -58,6 +61,7 @@ fn bootstrap_code(hint: u64, virtual_alloc: u64, result: u64) -> Vec<u8> {
 }
 
 fn bootstrap_hint(gap: &[u8; 0x300], base: u64, virtual_alloc: u64, result: u64) -> Option<u64> {
+    let gap = &gap[CODE..];
     let hint = u64::from_le_bytes(gap[6..14].try_into().unwrap());
     let distance = base.checked_sub(hint)?;
     if !(0x30000..0x40000000).contains(&distance) || distance % 0x10000 != 0 {
@@ -177,7 +181,7 @@ fn cave() -> anyhow::Result<Pointer> {
             virtual_alloc,
             result.address,
         );
-        spawn(bootstrap, code, bootstrap + 0x180u64, pe)?;
+        spawn(bootstrap + CODE as u64, code, bootstrap + 0x180u64, pe)?;
         let allocation = sys::read::<u64>(result)?;
         if allocation != 0 {
             sys::write(marker, MAGIC)?;
@@ -309,6 +313,9 @@ pub(crate) fn read_bytes(address: Pointer, length: usize) -> SysResult<Vec<u8>> 
     Ok(bytes)
 }
 
+// The bootstrap and its completion tail end before the marker.
+const _: () = assert!(CODE + 0x60 <= 0x100);
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -320,7 +327,7 @@ mod tests {
     fn stale_gap() -> [u8; 0x300] {
         let code = bootstrap_code(BASE - 0x50000, VIRTUAL_ALLOC, RESULT);
         let mut gap = [0; 0x300];
-        gap[..code.len()].copy_from_slice(&code);
+        gap[CODE..CODE + code.len()].copy_from_slice(&code);
         gap
     }
 
@@ -340,9 +347,11 @@ mod tests {
     #[test]
     fn recognizes_unix_bootstrap_with_completion_flag_setter() {
         let mut gap = stale_gap();
-        let end = bootstrap_code(BASE - 0x50000, VIRTUAL_ALLOC, RESULT).len() - 1;
+        let end = CODE + bootstrap_code(BASE - 0x50000, VIRTUAL_ALLOC, RESULT).len() - 1;
         let mut tail = vec![0x48, 0xb8];
-        tail.extend_from_slice(&(RESULT - 0x109).to_le_bytes());
+        let flag = RESULT - 0x108 + CODE as u64 - 1;
+        assert!(flag >= RESULT - 0x108, "the flag is in the gap");
+        tail.extend_from_slice(&flag.to_le_bytes());
         tail.extend_from_slice(&[0xc6, 0x00, 0x00, 0xc3]);
         gap[end..end + tail.len()].copy_from_slice(&tail);
         gap[0x17f] = 1;
@@ -357,11 +366,11 @@ mod tests {
                 continue;
             }
             let mut gap = stale_gap();
-            gap[index] ^= 1;
+            gap[CODE + index] ^= 1;
             assert_eq!(state(&gap), BootstrapState::Occupied, "byte {index}");
         }
         let mut gap = stale_gap();
-        gap[6..14].copy_from_slice(&BASE.to_le_bytes());
+        gap[CODE + 6..CODE + 14].copy_from_slice(&BASE.to_le_bytes());
         assert_eq!(state(&gap), BootstrapState::Occupied);
         gap = stale_gap();
         gap[0x100] = 1;
@@ -375,7 +384,7 @@ mod tests {
     fn owned_gap_survives_interrupted_code_write() {
         let mut gap = [0; 0x300];
         gap[0x100..0x108].copy_from_slice(&MAGIC.to_le_bytes());
-        gap[..3].copy_from_slice(&[0x48, 0x83, 0xec]);
+        gap[CODE..CODE + 3].copy_from_slice(&[0x48, 0x83, 0xec]);
         assert_eq!(state(&gap), BootstrapState::Available);
         gap[0x108..0x110].copy_from_slice(&BASE.to_le_bytes());
         assert_eq!(state(&gap), BootstrapState::Allocated(BASE));
