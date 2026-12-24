@@ -8,7 +8,10 @@ use anyhow::{Context, Result, ensure};
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
 pub use veyveytool_games::darksouls1::skin::Rgb;
-use veyveytool_games::darksouls1::{self, skin};
+use veyveytool_games::darksouls1::{
+    self,
+    skin::{self, Character},
+};
 
 /// Colors that characters had before their first change, to go back to.
 const ORIGINALS: &str = "darksouls1-skin-originals.toml";
@@ -180,12 +183,43 @@ impl Action {
     }
 }
 
-/// Original coefficients in hex, by character name.
+/// Original coefficients in hex, by [`key`]. Before version 0.5.11, by name only.
 type Originals = BTreeMap<String, String>;
 
+fn key(character: &Character) -> String {
+    format!("{} {}", character.name, to_hex(&character.shape))
+}
+
+/// The original color of a character who has another one now.
+fn original_of(originals: &Originals, character: &Character) -> Result<Option<skin::Coefficients>> {
+    (originals.get(&key(character)))
+        .or_else(|| originals.get(&character.name))
+        .map(|hex| from_hex(hex))
+        .transpose()
+}
+
+/// Files `original` under this character, and no longer under the name, where
+/// another one of that name would find it.
+fn claim(
+    game: &mut impl Skin,
+    mut originals: Originals,
+    character: &Character,
+    original: &skin::Coefficients,
+) -> Result<()> {
+    let hex = to_hex(original);
+    let by_name = originals.get(&character.name) == Some(&hex);
+    if by_name {
+        originals.remove(&character.name);
+    }
+    if originals.insert(key(character), hex.clone()) != Some(hex) || by_name {
+        game.save(&originals)?;
+    }
+    Ok(())
+}
+
 trait Skin {
-    fn read(&self) -> Result<(String, skin::Coefficients)>;
-    fn write(&mut self, name: &str, coefficients: &skin::Coefficients) -> Result<()>;
+    fn read(&self) -> Result<(Character, skin::Coefficients)>;
+    fn write(&mut self, character: &Character, coefficients: &skin::Coefficients) -> Result<()>;
     fn originals(&self) -> Result<Originals>;
     fn save(&mut self, originals: &Originals) -> Result<()>;
 }
@@ -193,14 +227,14 @@ trait Skin {
 struct Game;
 
 impl Skin for Game {
-    fn read(&self) -> Result<(String, skin::Coefficients)> {
+    fn read(&self) -> Result<(Character, skin::Coefficients)> {
         darksouls1::state::snapshot()?.ensure_ready()?;
-        Ok((skin::character_name()?, skin::read()?))
+        Ok((skin::character()?, skin::read()?))
     }
 
-    fn write(&mut self, name: &str, coefficients: &skin::Coefficients) -> Result<()> {
+    fn write(&mut self, character: &Character, coefficients: &skin::Coefficients) -> Result<()> {
         // The game can change characters while the backup is being synced.
-        ensure!(skin::character_name()? == name, "The character changed");
+        ensure!(skin::character()? == *character, "The character changed");
         Ok(skin::write(coefficients)?)
     }
 
@@ -216,7 +250,7 @@ impl Skin for Game {
 /// A loading screen consumes the prepared bytes. Until then we can cancel
 /// that write without relying on the backup or converting through RGB.
 struct Prepared {
-    name: String,
+    character: Character,
     original: skin::Coefficients,
     worn: skin::Coefficients,
     next: skin::Coefficients,
@@ -256,30 +290,25 @@ impl Session {
     }
 
     fn paint(&mut self, game: &mut impl Skin, color: Rgb, random: bool) -> Result<()> {
-        let (name, current) = game.read()?;
-        let mut originals = game.originals()?;
+        let (character, current) = game.read()?;
+        let originals = game.originals()?;
         // A character may already have a generated color from another install.
         // In that case the first color we see is the only recoverable baseline.
-        let saved = originals.get(&name).map(|hex| from_hex(hex)).transpose()?;
-        let original = match saved {
-            Some(saved) if saved == current || skin::is_painted(&current) => saved,
-            _ => {
-                originals.insert(name.clone(), to_hex(&current));
-                game.save(&originals)?;
-                current
-            }
-        };
+        let original = original_of(&originals, &character)?
+            .filter(|saved| *saved == current || skin::is_painted(&current))
+            .unwrap_or(current);
+        claim(game, originals, &character, &original)?;
         let next = skin::encode(color);
-        game.write(&name, &next)?;
+        game.write(&character, &next)?;
         self.due = false;
         self.prepared = random.then(|| {
             let worn = self
                 .prepared
                 .take()
-                .filter(|p| p.name == name && p.next == current)
+                .filter(|p| p.character == character && p.next == current)
                 .map_or(current, |p| p.worn);
             Prepared {
-                name,
+                character,
                 original,
                 worn,
                 next,
@@ -294,11 +323,11 @@ impl Session {
         if !original && prepared.is_none() {
             return Ok("Random skin colors off");
         }
-        let (name, current) = game.read()?;
-        let prepared = prepared.filter(|p| p.name == name && p.next == current);
+        let (character, current) = game.read()?;
+        let prepared = prepared.filter(|p| p.character == character && p.next == current);
         if !original {
             if let Some(prepared) = prepared {
-                game.write(&name, &prepared.worn)?;
+                game.write(&character, &prepared.worn)?;
             }
             return Ok("Random skin colors off");
         }
@@ -307,15 +336,18 @@ impl Session {
         }
         let saved = if let Some(prepared) = prepared {
             prepared.original
-        } else if let Some(saved) = game.originals()?.get(&name) {
-            from_hex(saved)?
+        } else if let originals = game.originals()?
+            && let Some(saved) = original_of(&originals, &character)?
+        {
+            claim(game, originals, &character, &saved)?;
+            saved
         } else {
             return Ok("Random skin colors off. No saved original for this character.");
         };
         if saved == current {
             return Ok("Random skin colors off. Already at the first saved color.");
         }
-        game.write(&name, &saved)?;
+        game.write(&character, &saved)?;
         Ok(if skin::is_painted(&saved) {
             "Previous skin color after the next loading screen"
         } else {
@@ -398,6 +430,7 @@ mod tests {
 
     struct TestSkin {
         name: &'static str,
+        shape: u8,
         current: skin::Coefficients,
         file: String,
         fail_save: bool,
@@ -405,9 +438,17 @@ mod tests {
     }
 
     impl TestSkin {
+        fn character(&self) -> Character {
+            Character {
+                name: self.name.into(),
+                shape: [self.shape; 50],
+            }
+        }
+
         fn new(current: skin::Coefficients) -> Self {
             Self {
                 name: "Vale 🌙",
+                shape: 100,
                 current,
                 file: String::new(),
                 fail_save: false,
@@ -417,13 +458,13 @@ mod tests {
     }
 
     impl Skin for TestSkin {
-        fn read(&self) -> Result<(String, skin::Coefficients)> {
+        fn read(&self) -> Result<(Character, skin::Coefficients)> {
             ensure!(!self.name.is_empty(), "Missing name");
-            Ok((self.name.into(), self.current))
+            Ok((self.character(), self.current))
         }
 
-        fn write(&mut self, name: &str, coefficients: &skin::Coefficients) -> Result<()> {
-            assert_eq!(name, self.name);
+        fn write(&mut self, to: &Character, coefficients: &skin::Coefficients) -> Result<()> {
+            assert_eq!(*to, self.character());
             ensure!(!self.fail_write, "Write failed");
             self.current = *coefficients;
             Ok(())
@@ -459,7 +500,7 @@ mod tests {
                 assert_ne!(game.current, first);
                 assert_eq!(settings.random, matches!(action, Action::Randomize));
                 session.apply_with(Action::Set([0, 255, 0]), &mut settings, &mut game)?;
-                assert_eq!(game.originals()?[game.name], to_hex(&first));
+                assert_eq!(game.originals()?[&key(&game.character())], to_hex(&first));
                 Session::default().apply_with(Action::Original, &mut settings, &mut game)?;
                 assert_eq!(game.current, first);
             }
@@ -476,7 +517,10 @@ mod tests {
         session.prepare(&settings, &mut game)?;
         let red = skin::encode([255, 0, 0]);
         assert_eq!(game.current, red);
-        assert_eq!(game.originals()?[game.name], to_hex(&[123; 50]));
+        assert_eq!(
+            game.originals()?[&key(&game.character())],
+            to_hex(&[123; 50])
+        );
         session.loaded();
         session.prepare(&settings, &mut game)?;
         settings.palette = vec![[0, 255, 0]];
@@ -534,6 +578,46 @@ mod tests {
         assert!(message.contains("No saved original"));
         assert!(!settings.random);
         assert_eq!(game.current, current);
+        Ok(())
+    }
+
+    #[test]
+    fn characters_of_one_name_keep_their_own_colors() -> Result<()> {
+        let mut settings = Settings::default();
+        let mut act = |game: &mut TestSkin, action| {
+            Session::default().apply_with(action, &mut settings, game)
+        };
+        let mut game = TestSkin::new([128; 50]);
+        act(&mut game, Action::Set([0, 0, 255]))?;
+        let first = std::mem::replace(&mut game.current, [120; 50]);
+        game.shape = 90;
+        act(&mut game, Action::Set([0, 255, 0]))?;
+        act(&mut game, Action::Original)?;
+        assert_eq!(game.current, [120; 50]);
+        (game.current, game.shape) = (first, 100);
+        act(&mut game, Action::Original)?;
+        assert_eq!(game.current, [128; 50]);
+        Ok(())
+    }
+
+    #[test]
+    fn a_color_saved_by_name_goes_to_the_first_who_asks() -> Result<()> {
+        let mut settings = Settings::default();
+        let mut act = |game: &mut TestSkin, action| {
+            Session::default().apply_with(action, &mut settings, game)
+        };
+        let painted = skin::encode([0, 0, 255]);
+        for first in [Action::Original, Action::Set([9, 9, 9])] {
+            let mut game = TestSkin::new(painted);
+            game.save(&[(game.name.into(), to_hex(&[128; 50]))].into())?;
+            act(&mut game, first)?;
+            act(&mut game, Action::Original)?;
+            assert_eq!(game.current, [128; 50]);
+            (game.current, game.shape) = (painted, 90);
+            let message = act(&mut game, Action::Original)?;
+            assert!(message.contains("No saved original"));
+            assert_eq!(game.current, painted);
+        }
         Ok(())
     }
 

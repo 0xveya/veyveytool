@@ -19,6 +19,8 @@ since your build.
 - Damaged game archives are reported instead of being read halfway.
 - A note imported without its image never shows or shares an image of yours that
   has the same name.
+- Dark Souls Remastered: two characters with the same name each get their own
+  original skin color back.
 
 ## 0.5.10 — 2026-12-24
 

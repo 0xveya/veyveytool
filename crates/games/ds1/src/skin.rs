@@ -9,7 +9,10 @@ mod model;
 use {
     crate::player,
     model::MODEL,
-    veyveytool_memory::{address::ChainReadExt, sys::sys_error::SysResult},
+    veyveytool_memory::{
+        address::ChainReadExt,
+        sys::{self, sys_error::SysResult},
+    },
 };
 
 /// Red, green, blue.
@@ -17,6 +20,8 @@ pub type Rgb = [u8; 3];
 /// The character's 50 coefficients, one byte each.
 pub type Coefficients = [u8; 50];
 
+/// 50 more coefficients, of the shape of the face, are in front of the color.
+const SHAPE: u64 = 0x4e0;
 const COEFFICIENTS: u64 = 0x512;
 const NAME: u64 = 0xa8;
 
@@ -86,9 +91,21 @@ pub fn write(coefficients: &Coefficients) -> SysResult {
         .write(*coefficients)
 }
 
-pub fn character_name() -> anyhow::Result<String> {
-    let name: [u16; 14] = player::game_data().add_offset(NAME).read()?;
-    decode_name(&name)
+/// What stays the same about a character. Two of the same name differ in the
+/// shape of the face, or had the color of the same preset.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Character {
+    pub name: String,
+    pub shape: Coefficients,
+}
+
+pub fn character() -> anyhow::Result<Character> {
+    let data = player::game_data()?;
+    let name: [u16; 14] = sys::read(data + NAME)?;
+    Ok(Character {
+        name: decode_name(&name)?,
+        shape: sys::read(data + SHAPE)?,
+    })
 }
 
 fn decode_name(name: &[u16]) -> anyhow::Result<String> {
