@@ -4,6 +4,12 @@ What changed, newest first. veyveytool uses [ZeroVer](https://0ver.org):
 versions stay `0.MINOR.PATCH`. Settings → Updates lists the individual commits
 since your build.
 
+## 0.5.12 — 2026-12-24
+
+### Fixed
+- When a controller disconnects while you hold a button on it, hotkeys on other
+  controllers keep working.
+
 ## 0.5.11 — 2026-12-24
 
 ### Fixed

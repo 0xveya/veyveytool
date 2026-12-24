@@ -78,6 +78,7 @@ pub fn listen<Id: Clone + Send + 'static>(
                             gilrs::EventType::ButtonReleased(b, _) => (b, false),
                             gilrs::EventType::Disconnected => {
                                 sources.retain(|(id, _)| *id != event.id);
+                                recognizer.disconnect(DeviceId(usize::from(event.id) as u64));
                                 continue;
                             }
                             _ => continue,

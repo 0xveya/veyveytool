@@ -438,6 +438,17 @@ impl<Id: Clone> Recognizer<Id> {
         fired
     }
 
+    /// A controller is gone, with whatever was held on it: its gesture ends,
+    /// and any other device may start the next one.
+    pub fn disconnect(&mut self, device: DeviceId) {
+        self.held.retain(|(d, _)| *d != device);
+        if self.active == Some(device) {
+            self.active = None;
+            self.pending = None;
+            self.progress.clear();
+        }
+    }
+
     fn held_mut(&mut self, device: DeviceId) -> &mut Buttons {
         let index = match self.held.iter().position(|(d, _)| *d == device) {
             Some(index) => index,

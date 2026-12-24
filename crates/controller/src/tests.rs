@@ -202,6 +202,28 @@ fn a_mirroring_device_does_not_trigger_twice() {
 }
 
 #[test]
+fn a_pad_that_vanishes_does_not_block_the_others() {
+    let mut run = Run::new(&[
+        ("r1", Gesture::chord(&[R1])),
+        ("both", Gesture::chord(&[R1, R2])),
+    ]);
+    run.down(R1, 0);
+    run.r.disconnect(PAD);
+    run.wait(1000);
+    assert!(run.ids().is_empty());
+    run.send(STEAM, Source::Virtual, R1, true, 1100);
+    run.send(STEAM, Source::Virtual, R2, true, 1120);
+    assert_eq!(run.ids(), ["both"]);
+    // Back again, the pad holds nothing.
+    run.send(STEAM, Source::Virtual, R1, false, 1200);
+    run.send(STEAM, Source::Virtual, R2, false, 1200);
+    run.wait(2000);
+    run.down(R1, 2100);
+    run.wait(3000);
+    assert_eq!(run.ids(), ["both", "r1"]);
+}
+
+#[test]
 fn chords_need_one_device() {
     let mut run = Run::new(&[("both", Gesture::chord(&[R1, R2]))]);
     run.send(PAD, Source::Physical, R1, true, 0);
