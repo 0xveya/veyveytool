@@ -20,6 +20,9 @@ pub mod travel;
 pub mod utility;
 pub mod utils;
 
+#[cfg(test)]
+mod tests;
+
 use crate::{
     game_state::GAME_STATE,
     obj_refs::{PLAYER, TARGET},
