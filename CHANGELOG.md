@@ -15,6 +15,8 @@ since your build.
   back, the tool stays, so that detaching again tries it again.
 - Dark Souls Remastered: noclip gives No Damage back also when the character
   can't be read at first. It stayed on.
+- Elden Ring: No Damage is set again after every loading screen. What a load
+  resets in Elden Ring and Dark Souls II is also tried again when it fails.
 
 ## 0.5.22 — 2026-12-24
 

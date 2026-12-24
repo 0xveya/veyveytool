@@ -11,7 +11,10 @@ use {
         LazyLock, Mutex,
         atomic::{AtomicBool, Ordering},
     },
-    veyveytool_game::warp::wait_until,
+    veyveytool_game::{
+        restore::{Owed, Switch},
+        warp::wait_until,
+    },
     veyveytool_memory::{
         address::{Address, holds_object},
         appdata::log_failed,
@@ -27,6 +30,7 @@ pub(crate) static STATE_FLAGS: LazyLock<StateFlags> = LazyLock::new(StateFlags::
 #[derive(Default)]
 pub struct GameState {
     pub loaded: AtomicBool,
+    owed: Owed,
 }
 
 impl GameState {
@@ -39,6 +43,7 @@ impl GameState {
             return;
         };
         if loaded {
+            self.owed.retry();
             if !self.loaded.load(Ordering::Relaxed) {
                 self.loaded.store(true, Ordering::Relaxed);
                 self.on_loaded();
@@ -51,13 +56,14 @@ impl GameState {
     fn on_loaded(&self) {
         pointer_cache().clear_pointers();
         PLAYER.update();
-        STATE_FLAGS.on_loaded();
+        self.owed.restore(AFTER_LOADING);
         log_failed(
             "Restore the list of enemies without AI",
             enemy::clear_disabled_targets(),
         );
     }
     fn on_unloaded(&self) {
+        self.owed.clear();
         pointer_cache().clear_pointers();
         PLAYER.update();
         obj_refs::clear_target();
@@ -65,6 +71,13 @@ impl GameState {
         STATE_FLAGS.on_unloaded();
     }
 }
+
+/// What a load takes away.
+const AFTER_LOADING: &[Switch] = &[Switch {
+    name: "No Death",
+    is_wanted: || is_flag(StateFlag::PlayerNoDeath),
+    turn_on: || Ok(player::player()?.set_no_death(true)?),
+}];
 
 #[derive(Default)]
 pub struct StateFlags {
@@ -92,15 +105,6 @@ impl StateFlags {
         )
         .unwrap_or_default()
             != 0x0
-    }
-
-    pub fn on_loaded(&self) {
-        if self.is_flag(StateFlag::PlayerNoDeath) {
-            log_failed(
-                "Restore No Death",
-                player::player().and_then(|mut chr| chr.set_no_death(true)),
-            );
-        }
     }
 
     pub fn on_unloaded(&self) {

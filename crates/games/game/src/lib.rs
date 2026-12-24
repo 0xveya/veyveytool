@@ -9,6 +9,7 @@ pub mod macros;
 pub mod obj_ref;
 pub mod parse_input;
 pub mod pointer_cache;
+pub mod restore;
 pub mod warp;
 
 pub use const_str::convert_ascii_case;

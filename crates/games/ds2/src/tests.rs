@@ -338,6 +338,24 @@ fn a_load_waits_for_the_switches_it_restores() {
 }
 
 #[test]
+fn a_switch_a_load_could_not_restore_is_restored_later() {
+    play(Scholar1_0_3, || {
+        NoDeath.set(true).unwrap();
+        crate::update();
+        load();
+        unload();
+        write::<i32>(at(PLAYER) + chr::MIN_HEALTH, -99999).unwrap();
+        // The character is there before it can be written.
+        point(at(MANAGER) + manager::PLAYER_CTRL, PLAYER);
+        without_page(PLAYER, crate::update);
+        assert!(crate::is_player_loaded());
+        assert!(!player().unwrap().is_no_death());
+        crate::update();
+        assert!(player().unwrap().is_no_death());
+    });
+}
+
+#[test]
 fn a_fast_quitout_changes_the_menu_between_saves() {
     for version in VERSIONS {
         play(version, || {

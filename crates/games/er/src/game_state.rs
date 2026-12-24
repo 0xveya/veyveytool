@@ -15,9 +15,9 @@ use {
         LazyLock, Mutex,
         atomic::{AtomicBool, Ordering},
     },
+    veyveytool_game::restore::{Owed, Switch},
     veyveytool_memory::{
         address::{Address, ChainReadExt, holds_object},
-        appdata::log_failed,
         slice_ops::*,
         sys::{read, read_pointer, sys_error::SysResult, write, write_address},
     },
@@ -31,8 +31,45 @@ pub(crate) static STATE_FLAGS: LazyLock<StateFlags> = LazyLock::new(StateFlags::
 pub struct GameState {
     pub loaded: AtomicBool,
     has_invoked_load_delayed: AtomicBool,
+    owed: Owed,
     pub dlc: AtomicBool,
 }
+
+/// What a load takes away, by when it can be set again.
+const AFTER_LOADING: &[Switch] = &[
+    Switch {
+        name: "No Damage",
+        is_wanted: || is_flag(StateFlag::PlayerNoDamage),
+        turn_on: || Ok(player::set_no_damage(true)?),
+    },
+    Switch {
+        name: "the rune arc",
+        is_wanted: || is_flag(StateFlag::RuneArc),
+        turn_on: || Ok(player::set_rune_arc(true)?),
+    },
+    Switch {
+        name: "the stutter fix",
+        is_wanted: || is_flag(StateFlag::StutterFix),
+        turn_on: || Ok(utility::StutterFix.set_in_game(true)?),
+    },
+    Switch {
+        name: "hitboxes",
+        is_wanted: || is_flag(StateFlag::Hitboxes),
+        turn_on: || Ok(utility::DrawHitboxes.set_in_game(true)?),
+    },
+];
+const AFTER_FADING_IN: &[Switch] = &[
+    Switch {
+        name: "RFBS health",
+        is_wanted: || is_flag(StateFlag::Rfbs),
+        turn_on: || Ok(player::set_rfbs_hp()?),
+    },
+    Switch {
+        name: "No Death for Torrent",
+        is_wanted: || is_flag(StateFlag::TorrentNoDeath),
+        turn_on: || Ok(player::set_torrent_no_death(true)?),
+    },
+];
 
 #[derive(Default)]
 pub struct StateFlags {
@@ -54,6 +91,7 @@ impl GameState {
             return;
         };
         if loaded {
+            self.owed.retry();
             if !self.has_invoked_load_delayed.load(Ordering::Relaxed) && is_faded_in() {
                 self.on_load_delayed();
                 self.has_invoked_load_delayed.store(true, Ordering::Relaxed);
@@ -76,19 +114,20 @@ impl GameState {
 
     fn on_loaded(&self) {
         self.dlc.store(is_dlc_available(), Ordering::Relaxed);
-        STATE_FLAGS.on_loaded();
         pointer_cache().clear_pointers();
         PLAYER.update();
         TORRENT.update();
+        self.owed.restore(AFTER_LOADING);
         // Nothing was targeted, or it is gone.
         let _ = restore_target();
     }
 
     fn on_load_delayed(&self) {
-        STATE_FLAGS.on_load_delayed();
+        self.owed.restore(AFTER_FADING_IN);
     }
 
     fn on_unloaded(&self) {
+        self.owed.clear();
         crate::ez_state::reset();
         pointer_cache().clear_pointers();
         PLAYER.update();
@@ -121,36 +160,6 @@ impl StateFlags {
         )
         .unwrap_or_default()
             != 0x0
-    }
-
-    pub fn on_loaded(&self) {
-        if self.is_flag(StateFlag::PlayerNoDamage) {
-            log_failed("Restore No Damage", player::set_no_damage(true));
-        }
-        if self.is_flag(StateFlag::RuneArc) {
-            log_failed("Restore the rune arc", player::set_rune_arc(true));
-        }
-        if self.is_flag(StateFlag::StutterFix) {
-            log_failed(
-                "Restore the stutter fix",
-                utility::StutterFix.set_in_game(true),
-            );
-        }
-        if self.is_flag(StateFlag::Hitboxes) {
-            log_failed("Restore hitboxes", utility::DrawHitboxes.set_in_game(true));
-        }
-    }
-
-    pub fn on_load_delayed(&self) {
-        if self.is_flag(StateFlag::Rfbs) {
-            log_failed("Restore RFBS health", player::set_rfbs_hp());
-        }
-        if self.is_flag(StateFlag::TorrentNoDeath) {
-            log_failed(
-                "Restore No Death for Torrent",
-                player::set_torrent_no_death(true),
-            );
-        }
     }
 
     pub fn reset(&self) {
@@ -228,4 +237,67 @@ fn is_dlc_available() -> bool {
         .read::<u8>()
         .map(|val| val == 1)
         .unwrap_or_default()
+}
+
+#[cfg(test)]
+mod tests {
+    use {
+        super::*,
+        crate::offsets::chr_ins,
+        veyveytool_memory::{
+            game_version::{EldenRingVersion, GameVersion},
+            testing::{FakeGame, without_page},
+        },
+    };
+
+    const WORLD: u64 = 0x5000_0000;
+    const PLAYER_INS: u64 = 0x5100_0000;
+    const MODULES: u64 = 0x5200_0000;
+    const DATA: u64 = 0x5300_0000;
+
+    #[test]
+    fn no_damage_is_set_again_after_a_loading_screen() {
+        let version = GameVersion::EldenRing(EldenRingVersion::Version2_7_2);
+        let ([world, flags], mut game) = FakeGame::new(version).run(|| {
+            [
+                BasePointer::WorldChrMan.u64_address(),
+                CaveAddr::StateHandlerFlags.ptr().address,
+            ]
+        });
+        game.put(world, WORLD)
+            .put(flags, [0u8; 0x20])
+            .put(PLAYER_INS + chr_ins::MODULES as u64, MODULES)
+            .put(MODULES + chr_ins::CHR_DATA_MODULE as u64, DATA)
+            .put(DATA + 0x100, [0u8; 0x100])
+            .write(WORLD + 0x1e000, &[0; 0x1000]);
+        game.run(|| {
+            let slot = WORLD + world_chr_man::player_ins() as u64;
+            let show = |player: u64| write::<u64>(slot, player).unwrap();
+            let protected = || {
+                PLAYER.update();
+                crate::obj_refs::player().and_then(|mut player| player.is_no_damage())
+            };
+            let state = GameState::default();
+            set_flag(StateFlag::PlayerNoDamage, true).unwrap();
+            state.update();
+
+            show(PLAYER_INS);
+            state.update();
+            assert!(protected().unwrap());
+
+            // Another character, which can't be written at first.
+            show(0);
+            state.update();
+            player_forgets();
+            show(PLAYER_INS);
+            without_page(DATA, || state.update());
+            assert!(!protected().unwrap());
+            state.update();
+            assert!(protected().unwrap());
+        });
+    }
+
+    fn player_forgets() {
+        write::<u8>(DATA + chr_ins::data_flags() as u64, 0).unwrap();
+    }
 }
