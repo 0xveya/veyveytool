@@ -125,6 +125,22 @@ fn reset_policies_trim_or_release_excess_chunks() {
 }
 
 #[test]
+fn one_big_allocation_is_not_kept_past_the_limit() {
+    const KIB: usize = 1 << 10;
+    for (reset, kept) in [
+        (ResetPolicy::KeepUpTo(16 * KIB), 16 * KIB),
+        (ResetPolicy::ReleasePagesAbove(16 * KIB), 64 * KIB),
+    ] {
+        let mut arena = Arena::with_profile(chunks_of(4 * KIB, reset));
+        drop(filled(&arena, 1u8, 100 * KIB));
+        assert!(arena.mapped() >= 100 * KIB);
+        arena.reset();
+        assert!(arena.mapped() <= kept, "{reset:?} keeps {}", arena.mapped());
+        assert_eq!(*filled(&arena, 2u8, 100), [2; 100]);
+    }
+}
+
+#[test]
 fn allocate_zeroed_handles_fresh_and_dirty_regions() {
     let mut arena = if cfg!(miri) {
         Arena::with_profile(Profile::SMALL)

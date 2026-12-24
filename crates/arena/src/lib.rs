@@ -436,8 +436,13 @@ impl Arena {
     #[cold]
     #[inline(never)]
     fn add_chunk(&self, layout: Layout) -> Result<(), AllocError> {
-        let last = self.chunks.borrow().last().map(|chunk| chunk.len);
         let Profile { first, largest, .. } = self.profile;
+        if self.chunks.borrow().is_empty() && layout.size() > first {
+            // A reset always keeps the first chunk, so that one isn't made for
+            // an allocation that may be bigger than what is worth keeping.
+            self.add_chunk(Layout::new::<u8>())?;
+        }
+        let last = self.chunks.borrow().last().map(|chunk| chunk.len);
         let target = last.map_or(first, |len| len.saturating_mul(2).min(largest));
         let needed = (layout.size().checked_add(layout.align())).ok_or(AllocError)?;
         let size = needed
