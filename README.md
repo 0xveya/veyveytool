@@ -25,7 +25,8 @@
 | Sekiro | ❌ | ✔️ | ❌ | ❌ | ❌ |
 | Bloodborne (shadPS4) | not done | ❌ | ❌ | ❌ | ❌ |
 
-Bloodborne isn't done and hasn't been tested yet.
+Tested in Dark Souls Remastered 1.03.1, Dark Souls II: SotFS 1.03, Dark Souls III 1.15.2 and Elden Ring 1.17.2.
+Older versions are supported too, but are mostly untested.
 
 > [!WARNING]
 > Only use it offline. It changes the running game, which can get you banned.
@@ -110,6 +111,13 @@ Notes, layouts and settings are in these folders:
 | --- | --- | --- |
 | Linux | `~/.config/veyveytool` | `~/.local/share/veyveytool` |
 | Windows | `%APPDATA%\veyveytool` | `%APPDATA%\veyveytool` |
+
+## Limits
+
+- Bloodborne isn't done and hasn't been tested yet.
+- The original Dark Souls and Sekiro only have saves.
+- On Linux, global hotkeys work on niri, Hyprland, GNOME and KDE Plasma.
+- The Windows setup isn't signed.
 
 ## Planned
 
