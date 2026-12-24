@@ -343,9 +343,13 @@ pub fn start(game: Game) -> Result<(Client, watch::Receiver<Snapshot>)> {
                         }
                         _ = ds1_ticker.tick(), if state.snapshot.connection.is_some() && state.game == Game::DarkSouls1 => { state.poll(); }
                         _ = settings_ticker.tick() => {
-                            state.reload_startup_spawn();
+                            let changed = state.reload_changed_files();
                             // It was reported when it failed first.
                             let _ = state.save_camera();
+                            // Nothing to tell, so nothing is drawn again.
+                            if !changed && state.camera.is_none() {
+                                continue;
+                            }
                         }
                     }
                     if let Some(camera) = &state.camera
@@ -495,11 +499,14 @@ impl State {
         }
     }
 
-    /// Pick up startup spawn changes made outside this worker (the CLI or
-    /// another window), so the checkbox never shows a stale state.
-    fn reload_startup_spawn(&mut self) {
+    /// Pick up startup spawn and preset changes made outside this worker (the
+    /// CLI or another window), so nothing shows a stale state. Returns whether
+    /// there were any.
+    fn reload_changed_files(&mut self) -> bool {
+        let mut changed = false;
         let modified = library::presets::Presets::modified();
         if modified != self.er_presets_modified {
+            changed = true;
             self.er_presets_modified = modified;
             match library::presets::Presets::load() {
                 Ok(presets) => self.snapshot.er_presets = presets,
@@ -508,7 +515,7 @@ impl State {
         }
         let modified = crate::startup_spawn::Settings::modified();
         if modified == self.startup_spawn_modified {
-            return;
+            return changed;
         }
         // Report a broken file once, not on every tick.
         self.startup_spawn_modified = modified;
@@ -516,6 +523,7 @@ impl State {
             Ok(settings) => self.snapshot.startup_spawn = settings,
             Err(error) => self.snapshot.notify(format!("{error:#}"), true),
         }
+        true
     }
 
     fn cancel_spawn(&mut self) {

@@ -15,6 +15,7 @@ since your build.
 - Bloodborne: an action waits for one the game hasn't finished, instead of
   replacing it.
 - Dark Souls: a Pyromancy Flame from +10 on is shown with its name.
+- The window is no longer drawn again every second while nothing changes.
 
 ## 0.5.25 — 2026-12-24
 

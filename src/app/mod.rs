@@ -669,7 +669,7 @@ impl Desktop {
         {
             window.request_animation_frame();
         }
-        window.set_window_title(&if let Some(workspace) = self
+        let title = if let Some(workspace) = self
             .workspaces
             .open
             .and_then(|id| self.workspaces.store.get(id))
@@ -683,7 +683,12 @@ impl Desktop {
             )
         } else {
             "veyveytool".into()
-        });
+        };
+        // Every call reaches the desktop, changed or not.
+        if self.ui.title != title {
+            window.set_window_title(&title);
+            self.ui.title = title;
+        }
         self.begin_views(window, cx);
         let content = self.main_view(window, cx);
         if let Some(field) = self.ui.focus_request.take() {

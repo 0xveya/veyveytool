@@ -25,6 +25,8 @@ pub(super) struct UiState {
     pub(super) scrolls: HashMap<String, ScrollHandle>,
     pub(super) lists: HashMap<String, UniformListScrollHandle>,
     pub(super) modifiers: gpui::Modifiers,
+    /// What the main window's title was last set to.
+    pub(super) title: String,
     pub(super) app_icon: Arc<Image>,
     pub(super) osd: Option<osd::Osd>,
     /// The sidebar list being reordered.
@@ -61,6 +63,7 @@ impl UiState {
             scrolls: HashMap::new(),
             lists: HashMap::new(),
             modifiers: gpui::Modifiers::default(),
+            title: String::new(),
             app_icon: stored_app_icon().unwrap_or_else(default_app_icon),
             osd: None,
             reorder: None,
