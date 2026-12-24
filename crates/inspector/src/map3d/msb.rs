@@ -5,6 +5,7 @@ use super::{MapLayers, MapRegion, RegionShape};
 use crate::Title;
 use crate::msb::{offset, raw_eq_ascii, raw_text, u32_at};
 use anyhow::{Context, Result, ensure};
+use veyveytool_formats::budget::Budget;
 use veyveytool_formats::reader::{decode_utf16le, shift_jis};
 use veyveytool_viewport::glam::Vec3;
 
@@ -35,18 +36,6 @@ fn vec3_at(data: &[u8], at: usize) -> Result<Vec3> {
         f32_at(data, at + 4)?,
         f32_at(data, at + 8)?,
     ))
-}
-
-#[inline]
-fn decode_msb_string(data: &[u8], at: usize, wide: bool) -> String {
-    let Ok(raw) = raw_text(data, at, wide) else {
-        return String::new();
-    };
-    if wide {
-        decode_utf16le(raw)
-    } else {
-        shift_jis(raw)
-    }
 }
 
 /// Where one game's MSB keeps the fields read here.
@@ -131,7 +120,14 @@ struct Table<'a> {
 struct Msb<'a> {
     data: &'a [u8],
     layout: Layout,
+    /// Bytes that entries may still take, as many can share one name.
+    budget: Budget,
 }
+
+/// The largest map has a tenth of that.
+const MAX_ENTRIES: usize = 64 << 20;
+/// What an entry takes besides its names.
+const ENTRY: usize = 128;
 
 impl<'a> Msb<'a> {
     fn offset(&self, at: usize) -> Result<usize> {
@@ -163,8 +159,19 @@ impl<'a> Msb<'a> {
 
     /// The name an entry's first field points to, relative to the entry.
     fn name(&self, base: usize) -> Result<String> {
-        let name = base.saturating_add(self.offset(base)?);
-        Ok(decode_msb_string(self.data, name, self.layout.wide))
+        self.text(base.saturating_add(self.offset(base)?))
+    }
+
+    /// The text at `at`, empty where there is none.
+    fn text(&self, at: usize) -> Result<String> {
+        let wide = self.layout.wide;
+        let raw = raw_text(self.data, at, wide).unwrap_or_default();
+        self.budget.take(ENTRY + raw.len())?;
+        Ok(if wide {
+            decode_utf16le(raw)
+        } else {
+            shift_jis(raw)
+        })
     }
 
     fn kind(&self, at: usize) -> Result<u32> {
@@ -190,6 +197,7 @@ impl<'a> Msb<'a> {
         let Some(model_name) = models.get(model).filter(|name| !name.is_empty()) else {
             return Ok(None);
         };
+        self.budget.take(model_name.len())?;
         let place = base + self.layout.part_position;
         Ok(Some(MsbPart {
             position: vec3_at(self.data, place)?,
@@ -203,23 +211,28 @@ impl<'a> Msb<'a> {
 
     /// The region at `base`, the map's `number`th; `None` for cut short or
     /// unused ones.
-    fn region(&self, base: usize, number: usize) -> Option<MapRegion> {
+    fn region(&self, base: usize, number: usize) -> Result<Option<MapRegion>> {
         let layout = &self.layout;
-        let shape_type = self.kind(base + layout.region_shape).ok()?;
-        let position = vec3_at(self.data, base + layout.region_position).ok()?;
-        let rotation_deg = vec3_at(self.data, base + layout.region_position + 12).ok()?;
+        let place = base + layout.region_position;
+        let (Ok(shape_type), Ok(position), Ok(rotation_deg)) = (
+            self.kind(base + layout.region_shape),
+            vec3_at(self.data, place),
+            vec3_at(self.data, place + 12),
+        ) else {
+            return Ok(None);
+        };
         let shape = self.shape(base, shape_type);
         // Only MSB3 and MSBE type their regions.
         let msb_hint = (layout.wide && !layout.narrow_types)
             .then(|| u32_at(self.data, base + 8).ok())
             .flatten()
             .and_then(|kind| msb_region_type(layout.title, kind));
-        let raw_name = self.name(base).unwrap_or_else(|_| {
-            // An unreadable offset counts as 0.
-            decode_msb_string(self.data, base, layout.wide)
-        });
-        let (name, kind) = humanize_region(&raw_name, &shape, msb_hint, number)?;
-        Some(MapRegion {
+        // An unreadable offset counts as 0.
+        let raw_name = self.text(base.saturating_add(self.offset(base).unwrap_or(0)))?;
+        let Some((name, kind)) = humanize_region(&raw_name, &shape, msb_hint, number) else {
+            return Ok(None);
+        };
+        Ok(Some(MapRegion {
             name,
             raw_name,
             kind,
@@ -228,7 +241,7 @@ impl<'a> Msb<'a> {
             position,
             rotation_deg,
             shape,
-        })
+        }))
     }
 
     fn shape(&self, base: usize, kind: u32) -> RegionShape {
@@ -279,6 +292,7 @@ pub(super) fn parse_msb(data: &[u8], title: Title) -> Result<ParsedMsb> {
     let msb = Msb {
         data,
         layout: Layout::of(title),
+        budget: Budget::new(MAX_ENTRIES),
     };
     let wide = msb.layout.wide;
     ensure!(!wide || data.starts_with(b"MSB "), "invalid MSB header");
@@ -302,7 +316,7 @@ pub(super) fn parse_msb(data: &[u8], title: Title) -> Result<ParsedMsb> {
         } else if raw_eq_ascii(table.name, wide, b"POINT_PARAM_ST") {
             regions.reserve(table.len);
             for i in entries {
-                regions.extend(msb.region(msb.entry(&table, i)?, regions.len() + 1));
+                regions.extend(msb.region(msb.entry(&table, i)?, regions.len() + 1)?);
             }
         }
         at = msb.entry(&table, table.len)?;
@@ -570,6 +584,52 @@ mod tests {
                 let msb = parse_msb(&whole[..len], title).unwrap();
                 assert_eq!((msb.parts.len(), msb.regions.len()), (1, 0));
             }
+        }
+    }
+
+    #[test]
+    fn damaged_files_are_read_or_refused() {
+        for title in TITLES {
+            let whole = Builder::new(title)
+                .models(&["m1000", "c1000"])
+                .parts(&[("floor", 0, 0), ("enemy", 2, 1)])
+                .regions(&[("boss", 5, [1.0; 3], 1), ("fog", 2, [1.0; 3], 0)])
+                .build();
+            for at in (0..whole.len() - 4).step_by(4) {
+                for value in [
+                    0,
+                    1,
+                    0x40,
+                    whole.len() as u32 - 1,
+                    i32::MAX as u32,
+                    u32::MAX,
+                ] {
+                    let mut damaged = whole.clone();
+                    damaged[at..at + 4].copy_from_slice(&value.to_le_bytes());
+                    let _ = parse_msb(&damaged, title);
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn many_entries_sharing_a_long_name_are_refused() {
+        let long = "x".repeat(20_000);
+        for title in TITLES {
+            let mut builder = Builder::new(title).models(&["m1000"]);
+            builder = builder.parts(&vec![("", 0, 0); 5_000]);
+            let mut data = builder.build();
+            parse_msb(&data, title).unwrap();
+            let name = data.len();
+            data.extend(builder.text(&long));
+            // Every part, entries of the same size at the end, gets that name.
+            let size = Builder::new(title).entry("").len();
+            for i in 1..=5_000 {
+                let at = name - i * size;
+                builder.put_offset(&mut data, at, name - at);
+            }
+            let error = parse_msb(&data, title).err().unwrap().to_string();
+            assert!(error.contains("too often"), "{error}");
         }
     }
 
