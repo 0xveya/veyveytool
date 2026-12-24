@@ -120,7 +120,7 @@ impl Desktop {
     }
 
     fn controls_ready(&self, context: FeatureContext) -> bool {
-        self.practice.pending.is_none()
+        !self.is_working()
             && (context.game != Game::DarkSouls1 || self.snapshot.ds1_ready)
             && (context.game != Game::DarkSouls1
                 || context.section != Section::Target

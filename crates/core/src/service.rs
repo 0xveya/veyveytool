@@ -141,6 +141,18 @@ pub enum Request {
 }
 
 impl Request {
+    /// Whether it's a write to the game or its settings, over in a moment.
+    pub fn is_quick(&self) -> bool {
+        matches!(
+            self,
+            Self::Control { .. }
+                | Self::Increment { .. }
+                | Self::Ds1Practice(_)
+                | Self::Event(_)
+                | Self::Covenant(_)
+        )
+    }
+
     /// Visible acknowledgement shared by the real and simulated backends.
     pub fn acknowledgement(&self, game: Game) -> String {
         match self {

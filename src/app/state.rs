@@ -245,6 +245,11 @@ pub(super) struct SettingsState {
 #[derive(Default)]
 pub(super) struct PracticeState {
     pub(super) pending: Option<u64>,
+    /// The pending request is over in a moment. Buttons that would go off
+    /// and on again for it would only flicker.
+    pub(super) is_quick: bool,
+    /// What was pressed during a quick request.
+    pub(super) queued: std::collections::VecDeque<Request>,
     /// Attach to the game that the pending scan finds.
     pub(super) attach_found: bool,
     pub(super) pending_control: Option<(FeatureContext, usize)>,

@@ -46,7 +46,7 @@ impl Desktop {
                 Action::Ds1Practice(veyveytool_core::ds1_practice::Action::Toggle(
                     veyveytool_core::ds1_practice::Preference::TargetPolling,
                 )),
-                self.practice.pending.is_none() && self.snapshot.game == Some(context.game),
+                !self.is_working() && self.snapshot.game == Some(context.game),
                 cx,
             ));
         }
@@ -567,7 +567,7 @@ impl Desktop {
                             "close",
                             format!("Remove effect {}", effect.id),
                             Action::RemoveEffect(context, effect.id),
-                            self.practice.pending.is_none(),
+                            !self.is_working(),
                             cx,
                         )
                         .xsmall(),

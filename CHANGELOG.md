@@ -15,6 +15,8 @@ since your build.
 - veyveytool no longer takes settings out of gubtool's folder.
 - You can type any letter in the 3D map's search. Letters that are also
   shortcuts used to be swallowed.
+- Pressing a button no longer makes all the others flicker, and pressing
+  several quickly runs each of them.
 
 ## 0.5.34 — 2026-12-24
 

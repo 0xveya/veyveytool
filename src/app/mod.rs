@@ -77,6 +77,8 @@ const HEADER_HEIGHT: f32 = 52.;
 const SEARCH_WIDTH: f32 = 280.;
 /// How long a jumped-to control stays highlighted.
 const LANDING: std::time::Duration = std::time::Duration::from_millis(900);
+/// How many presses wait for a quick request; more are a stuck key.
+const MAX_QUEUED: usize = 8;
 
 /// The weak reference keeps the history identity unique without copying its rows.
 type EventMatchKey = (
@@ -371,8 +373,12 @@ impl Desktop {
     }
     fn request(&mut self, request: Request) {
         if self.practice.pending.is_some() {
+            if self.practice.is_quick && self.practice.queued.len() < MAX_QUEUED {
+                self.practice.queued.push_back(request);
+            }
             return;
         }
+        let is_quick = request.is_quick();
         let game = self.context().game;
         let acknowledgement = request.acknowledgement(game);
         if let Some(mock) = &mut self.mock
@@ -411,7 +417,10 @@ impl Desktop {
         match self.client.send(request) {
             Ok(()) => {
                 self.practice.pending = Some(self.snapshot.revision);
-                self.set_status("Working…".into(), false);
+                self.practice.is_quick = is_quick;
+                if !is_quick {
+                    self.set_status("Working…".into(), false);
+                }
             }
             Err(error) => self.set_status(error.to_string(), true),
         }
@@ -439,6 +448,7 @@ impl Desktop {
             self.set_status(notice.message.clone(), notice.error);
             self.feedback.notification = Some(notice);
         }
+        self.send_queued();
         self.send_queued_skin();
         self.attach_found(cx);
         // Older DS1 builds kept act names in the practice settings; fold them
@@ -489,6 +499,20 @@ impl Desktop {
             input.clear();
         }
     }
+    fn send_queued(&mut self) {
+        if self.snapshot.connection.is_none() {
+            self.practice.queued.clear();
+        }
+        if self.practice.pending.is_none()
+            && let Some(request) = self.practice.queued.pop_front()
+        {
+            self.request(request);
+        }
+    }
+    /// A request takes long enough that buttons should show it.
+    fn is_working(&self) -> bool {
+        self.practice.pending.is_some() && !self.practice.is_quick
+    }
     fn context(&self) -> FeatureContext {
         self.workspace.location.context
     }
@@ -497,7 +521,7 @@ impl Desktop {
             && (self.snapshot.game != Some(Game::DarkSouls1) || self.snapshot.ds1_ready)
     }
     fn connected(&self) -> bool {
-        self.practice.pending.is_none() && self.snapshot.connection.is_some()
+        !self.is_working() && self.snapshot.connection.is_some()
     }
     fn go(&mut self, mut location: Location) {
         self.workspaces.open = None;

@@ -390,7 +390,7 @@ impl Desktop {
                             "close",
                             format!("Remove {text}"),
                             Action::Preset(PresetAction::Remove(kind, i)),
-                            self.practice.pending.is_none(),
+                            !self.is_working(),
                             cx,
                         )
                         .xsmall(),
@@ -434,7 +434,7 @@ impl Desktop {
             };
         let attached =
             self.snapshot.connection.is_some() && self.snapshot.game == Some(Game::EldenRing);
-        let idle = self.practice.pending.is_none();
+        let idle = !self.is_working();
         row()
             .gap_2()
             .child(

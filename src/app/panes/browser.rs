@@ -254,7 +254,7 @@ impl Desktop {
     }
 
     fn browser_disabled_reason(&self, context: FeatureContext) -> Option<&'static str> {
-        if self.practice.pending.is_some() {
+        if self.is_working() {
             Some("Working… wait for the current action to finish.")
         } else if self.snapshot.connection.is_none() || self.snapshot.game != Some(context.game) {
             Some("Attach to this game to use its actions.")
