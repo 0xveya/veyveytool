@@ -52,8 +52,8 @@ pub use cache::{CacheKindStats, CacheStats, DEFAULT_CACHE_BUDGET_BYTES};
 pub use events::{EVENT_HISTORY_LIMIT, EventRow};
 pub use fights::{Attempt, FIGHTS_FILE, Fights, FoughtBoss, any_fights, fights, fights_if_any};
 pub use items::{
-    BROWSER_LAYOUTS, Collection, Item, LAYOUT_PRESETS, List, ListKey, MAP_INSTANCES, PANE_LAYOUTS,
-    RUNS, STATE, TALLIES, WORKSPACES, preset_key,
+    BROWSER_LAYOUTS, Collection, FEATURE_LAYOUTS, Item, LAYOUT_PRESETS, List, ListKey,
+    MAP_INSTANCES, PANE_LAYOUTS, RUNS, STATE, TALLIES, WORKSPACES, preset_key,
 };
 pub use session::{SESSION_FILE, Session, session};
 

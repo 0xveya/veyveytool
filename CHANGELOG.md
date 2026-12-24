@@ -15,6 +15,11 @@ since your build.
   while a veyveytool window is attached. Every fight keeps what the boss did,
   every hit, and how it ended. `veyveytool agent fights er` lists them.
 
+### Fixed
+
+- Map, Camera and Bosses & AI keep the arrangement of their panes after a
+  restart, like the other pages.
+
 ## 0.6.1 — 2026-12-25
 
 ### Fixed

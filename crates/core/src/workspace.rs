@@ -386,6 +386,8 @@ impl Feature {
                 .browser
                 .find(&self.layout_key(), &expected)
                 .map(|l| map_layout(l, Pane::Browser))
+        } else if self.has_own_panes() {
+            saved.feature.find(&self.layout_key(), &expected)
         } else {
             let expected: Vec<_> = expected
                 .into_iter()
@@ -400,6 +402,14 @@ impl Feature {
                 .map(|l| map_layout(l, Pane::Control))
         }
         .or(Some(default));
+    }
+    /// Whether the page is made of panes of its own instead of the controls or
+    /// a list with details.
+    fn has_own_panes(&self) -> bool {
+        matches!(
+            self.context.section,
+            Section::Map | Section::Camera | Section::Inspector
+        )
     }
     /// The key of this feature's saved layout.
     fn layout_key(&self) -> String {
@@ -423,6 +433,8 @@ impl Feature {
                     _ => BrowserPane::Empty,
                 }),
             );
+        } else if self.has_own_panes() {
+            saved.feature.set(self.layout_key(), layout);
         } else {
             saved.control.set(
                 self.layout_key(),
@@ -703,6 +715,8 @@ impl Feature {
 pub struct SavedLayouts {
     browser: Saved<BrowserPane>,
     control: Saved<ControlPane>,
+    /// Pages with panes of their own.
+    feature: Saved<Pane>,
 }
 
 impl SavedLayouts {
@@ -714,6 +728,7 @@ impl SavedLayouts {
         Ok(Self {
             browser: storage.load_list(&veyveytool_storage::BROWSER_LAYOUTS)?,
             control: storage.load_list(&veyveytool_storage::PANE_LAYOUTS)?,
+            feature: storage.load_list(&veyveytool_storage::FEATURE_LAYOUTS)?,
         })
     }
 
@@ -724,6 +739,7 @@ impl SavedLayouts {
 
     pub fn save_to(&self, storage: &veyveytool_storage::Storage) -> anyhow::Result<()> {
         storage.save_list(&veyveytool_storage::BROWSER_LAYOUTS, &self.browser)?;
-        storage.save_list(&veyveytool_storage::PANE_LAYOUTS, &self.control)
+        storage.save_list(&veyveytool_storage::PANE_LAYOUTS, &self.control)?;
+        storage.save_list(&veyveytool_storage::FEATURE_LAYOUTS, &self.feature)
     }
 }

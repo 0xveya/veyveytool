@@ -110,3 +110,35 @@ fn legacy_toml_stores_import_and_round_trip() {
         json(&layouts)
     );
 }
+
+/// Pages whose panes aren't the usual controls keep their arrangement too.
+#[test]
+fn rearranged_pages_come_back_after_a_restart() {
+    let data = tempfile::tempdir().unwrap();
+    let storage = Storage::open(data.path(), None).unwrap();
+    for section in [
+        Section::Player,
+        Section::Travel,
+        Section::Map,
+        Section::Camera,
+        Section::Inspector,
+    ] {
+        let context = Context {
+            game: Game::EldenRing,
+            section,
+        };
+        let mut feature = Feature::new(context);
+        let panes = feature.default_layout().values();
+        assert!(feature.move_pane(panes[0], panes[1], true, false));
+        let arranged = json(&feature.layout);
+        assert_ne!(arranged, json(&feature.default_layout()));
+
+        let mut layouts = SavedLayouts::load_from(&storage).unwrap();
+        feature.save_layout(&mut layouts);
+        layouts.save_to(&storage).unwrap();
+
+        let mut restarted = Feature::new(context);
+        restarted.load_layout(&SavedLayouts::load_from(&storage).unwrap(), &[]);
+        assert_eq!(json(&restarted.layout), arranged, "{section:?}");
+    }
+}

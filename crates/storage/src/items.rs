@@ -18,6 +18,9 @@ pub enum Collection {
     BrowserLayout,
     /// The last pane layout of each other feature, keyed by feature.
     PaneLayout,
+    /// One saved layout of a page with its own panes (Map, Camera, Bosses &
+    /// AI) per item, keyed by its `key`.
+    FeatureLayout,
     /// One map instance per item, keyed by its id.
     MapInstance,
     /// The map instances' own fields (active instances, id counter) under the
@@ -30,12 +33,13 @@ pub enum Collection {
 }
 
 impl Collection {
-    pub const ALL: [Self; 9] = [
+    pub const ALL: [Self; 10] = [
         Self::Workspace,
         Self::WorkspaceState,
         Self::LayoutPreset,
         Self::BrowserLayout,
         Self::PaneLayout,
+        Self::FeatureLayout,
         Self::MapInstance,
         Self::MapState,
         Self::Run,
@@ -49,6 +53,7 @@ impl Collection {
             Self::LayoutPreset => "layout-preset",
             Self::BrowserLayout => "browser-layout",
             Self::PaneLayout => "pane-layout",
+            Self::FeatureLayout => "feature-layout",
             Self::MapInstance => "map-instance",
             Self::MapState => "map-state",
             Self::Run => "run",
@@ -331,6 +336,11 @@ pub const BROWSER_LAYOUTS: List = List {
 };
 pub const PANE_LAYOUTS: List = List {
     entries: Collection::PaneLayout,
+    state: None,
+    key: ListKey::Key,
+};
+pub const FEATURE_LAYOUTS: List = List {
+    entries: Collection::FeatureLayout,
     state: None,
     key: ListKey::Key,
 };
