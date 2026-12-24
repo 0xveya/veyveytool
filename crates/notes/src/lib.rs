@@ -391,6 +391,9 @@ impl NoteBook {
             for media in &note.media {
                 if let Media::Image { path, .. } = media {
                     let real = resolve_in(media_dirs, path);
+                    if image_extension(&real).is_none() {
+                        continue;
+                    }
                     if files.iter().any(|f: &EmbeddedFile| f.path == *path) {
                         continue;
                     }
@@ -453,10 +456,13 @@ impl NoteBook {
         let mut changed = 0;
         for mut note in bundle.notes {
             for media in &mut note.media {
-                if let Media::Image { path, .. } = media
-                    && let Some(local) = renamed.get(path)
-                {
-                    *path = local.clone();
+                if let Media::Image { path, .. } = media {
+                    *path = match renamed.get(path) {
+                        Some(local) => local.clone(),
+                        // Not in the bundle. Its path would name a file of
+                        // this computer, which the next export would embed.
+                        None => file_name(path).to_owned(),
+                    };
                 }
             }
             match self.notes.iter_mut().find(|n| n.id == note.id) {
@@ -478,6 +484,14 @@ impl NoteBook {
             }
         }
         Ok(changed)
+    }
+}
+
+/// The last part of a path of any system.
+fn file_name(path: &str) -> &str {
+    match path.rsplit(['/', '\\', ':']).next() {
+        Some("." | "..") | None => "",
+        Some(name) => name,
     }
 }
 
@@ -854,5 +868,41 @@ mod tests {
                 .unwrap(),
             0
         );
+    }
+
+    #[test]
+    fn an_imported_note_cannot_embed_files_of_this_computer() {
+        let private = tempfile::tempdir().unwrap();
+        let media = tempfile::tempdir().unwrap();
+        let secret = private.path().join("secret.png");
+        std::fs::write(&secret, "private").unwrap();
+        let mut book = NoteBook::default();
+        for path in [
+            secret.to_str().unwrap(),
+            "../../secret.png",
+            "C:\\Users\\secret.png",
+            "C:secret.png",
+            "..",
+        ] {
+            let mut theirs = NoteBook::default();
+            let id = theirs.create("dsr", "Capra", Vec::new());
+            theirs.edit(id, |note| {
+                note.media.push(Media::Image {
+                    path: path.into(),
+                    caption: String::new(),
+                });
+            });
+            let mut bundle = theirs.export(&[], &[]).unwrap();
+            bundle.files.clear();
+            book.import(bundle, media.path()).unwrap();
+        }
+        for note in &book.notes {
+            let Media::Image { path, .. } = &note.media[0] else {
+                panic!("an image");
+            };
+            assert!(["secret.png", ""].contains(&path.as_str()), "{path}");
+        }
+        let shared = book.export(&[], &[media.path()]).unwrap();
+        assert!(shared.files.is_empty());
     }
 }
