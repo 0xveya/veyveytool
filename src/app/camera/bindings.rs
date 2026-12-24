@@ -87,42 +87,9 @@ impl BindingEdit {
     }
 }
 
-fn keys() -> Vec<Key> {
-    use Key::*;
-    (1..=24)
-        .map(F)
-        .chain((0..=9).map(Num))
-        .chain([
-            NumAdd,
-            NumSubtract,
-            NumMultiply,
-            NumDivide,
-            NumDecimal,
-            Insert,
-            Delete,
-            Home,
-            End,
-            PageUp,
-            PageDown,
-            Up,
-            Down,
-            Left,
-            Right,
-            Space,
-            Pause,
-            ScrollLock,
-        ])
-        .chain(
-            "abcdefghijklmnopqrstuvwxyz0123456789,./;[]\\'-=`"
-                .chars()
-                .map(Char),
-        )
-        .collect()
-}
-
 fn key_label(k: Key) -> String {
     match k {
-        Key::Char(c) => c.to_ascii_uppercase().to_string(),
+        Key::Char(c) => c.to_string(),
         Key::F(n) => format!("F{n}"),
         Key::Num(n) => format!("Num {n}"),
         _ => format!("{k:?}"),
@@ -153,7 +120,7 @@ impl Editor {
         };
         let button = index.and_then(|i| Pad::ALL.get(i).copied());
         match choice {
-            Choice::Key => edit.key = index.and_then(|i| keys().get(i).copied()),
+            Choice::Key => edit.key = index.and_then(|i| Key::all().nth(i)),
             Choice::Button => edit.button = button,
             Choice::Modifier => edit.modifier = button,
             Choice::Path => {}
@@ -267,7 +234,7 @@ impl Desktop {
                 ),
             );
             if let Some(e) = active {
-                let keys = keys();
+                let keys: Vec<Key> = Key::all().collect();
                 let key_choice = self
                     .select(
                         (context, Selection::Camera(Choice::Key)),

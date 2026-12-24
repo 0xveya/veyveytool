@@ -24,6 +24,8 @@ since your build.
 - Dark Souls II: Alsana's Seal Undone looks at both of the flags it sets.
 - Camera: deleting the first keyframe can't push two others onto the same
   moment.
+- Camera: letters picked as a key work, also those picked before, and the picker
+  only offers keys that reach the game.
 
 ## 0.5.18 — 2026-12-24
 

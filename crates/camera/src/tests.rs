@@ -1172,3 +1172,18 @@ fn deleting_the_first_key_keeps_the_others_apart() {
     p.delete().unwrap();
     assert!(p.nodes().is_sorted_by(|a, b| a.time < b.time));
 }
+
+#[test]
+fn a_layout_only_uses_keys_that_reach_the_camera() {
+    for (_, chord) in Keymap::ALL.into_iter().flat_map(|k| Bindings::preset(k).0) {
+        if let Chord::Key(key, _) = chord {
+            assert!(Key::all().any(|k| k == key), "{key:?}");
+        }
+    }
+}
+
+#[test]
+fn letters_picked_as_lowercase_still_work() {
+    let key: Key = serde_json::from_str(r#"{"Char":"w"}"#).unwrap();
+    assert_eq!(key, Key::Char('W'));
+}

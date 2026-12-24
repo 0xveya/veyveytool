@@ -80,7 +80,8 @@ impl Default for Settings {
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
 pub enum Key {
-    Char(char),
+    /// A digit or an uppercase letter.
+    Char(#[serde(deserialize_with = "uppercase")] char),
     F(u8),
     Num(u8),
     NumAdd,
@@ -101,6 +102,43 @@ pub enum Key {
     Space,
     Pause,
     ScrollLock,
+}
+
+/// The key picker used to store letters in lowercase.
+fn uppercase<'de, D: serde::Deserializer<'de>>(from: D) -> Result<char, D::Error> {
+    Ok(char::deserialize(from)?.to_ascii_uppercase())
+}
+
+impl Key {
+    /// Every key that reaches the camera; punctuation doesn't.
+    pub fn all() -> impl Iterator<Item = Key> {
+        use Key::*;
+        let rest = [
+            NumAdd,
+            NumSubtract,
+            NumMultiply,
+            NumDivide,
+            NumDecimal,
+            Insert,
+            Delete,
+            Home,
+            End,
+            PageUp,
+            PageDown,
+            Up,
+            Down,
+            Left,
+            Right,
+            Space,
+            Pause,
+            ScrollLock,
+        ];
+        (1..=24)
+            .map(F)
+            .chain((0..=9).map(Num))
+            .chain(rest)
+            .chain(('A'..='Z').chain('0'..='9').map(Char))
+    }
 }
 
 #[derive(Clone, Copy, Default, PartialEq, Eq, Debug, Serialize, Deserialize)]
@@ -306,8 +344,6 @@ impl Bindings {
         };
         let pad = |b| Chord::Pad(b, None);
         let x = |b| Chord::Pad(b, Some(Button::West));
-        // Only letters, digits, F keys, the numpad and navigation keys reach
-        // the camera through the overlay; punctuation does not.
         let flying = match keymap {
             Keymap::Numpad => [
                 (ToggleInput, key(NumDecimal)),

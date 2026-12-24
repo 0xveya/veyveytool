@@ -121,7 +121,7 @@ fn frame(markers: &[Marker], tint: Option<[u8; 4]>, camera: RemoteCamera) -> Fra
 /// Windows virtual-key code for a binding key.
 fn vk(key: Key) -> Option<u8> {
     Some(match key {
-        Key::Char(c @ ('a'..='z' | 'A'..='Z' | '0'..='9')) => c.to_ascii_uppercase() as u8,
+        Key::Char(c @ ('A'..='Z' | '0'..='9')) => c as u8,
         Key::Char(_) => return None,
         Key::F(n @ 1..=24) => 0x6F + n,
         Key::F(_) => return None,
@@ -148,42 +148,13 @@ fn vk(key: Key) -> Option<u8> {
     })
 }
 
-/// Every key a binding can name.
-fn keys() -> impl Iterator<Item = Key> {
-    let chars = ('A'..='Z').chain('0'..='9').map(Key::Char);
-    let fs = (1..=24).map(Key::F);
-    let nums = (0..=9).map(Key::Num);
-    use Key::*;
-    let rest = [
-        NumAdd,
-        NumSubtract,
-        NumMultiply,
-        NumDivide,
-        NumDecimal,
-        Insert,
-        Delete,
-        Home,
-        End,
-        PageUp,
-        PageDown,
-        Up,
-        Down,
-        Left,
-        Right,
-        Space,
-        Pause,
-        ScrollLock,
-    ];
-    chars.chain(fs).chain(nums).chain(rest)
-}
-
 /// Keys and mouse movement from one overlay sample. Only counts while the
 /// game window is in front, so typing elsewhere never moves the camera.
 pub(super) fn merge(input: &mut Input, sample: &InputState, fresh: bool) {
     if !sample.foreground() || !sample.sampled() {
         return;
     }
-    for key in keys() {
+    for key in Key::all() {
         if vk(key).is_some_and(|code| sample.key(code)) {
             input.keys.insert(key);
         }
@@ -373,6 +344,20 @@ mod tests {
         sample.flags = p::INPUT_SAMPLED;
         merge(&mut background, &sample, true);
         assert!(background.keys.is_empty());
+    }
+
+    #[test]
+    fn every_key_that_can_be_picked_is_sampled() {
+        for key in Key::all() {
+            let mut sample = InputState {
+                flags: p::INPUT_FOREGROUND | p::INPUT_SAMPLED,
+                ..Default::default()
+            };
+            sample.set_key(vk(key).unwrap(), true);
+            let mut input = Input::default();
+            merge(&mut input, &sample, true);
+            assert!(input.keys.iter().eq([&key]), "{key:?}");
+        }
     }
 
     #[test]
