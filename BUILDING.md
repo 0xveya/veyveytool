@@ -8,6 +8,12 @@ mise run run -- open --game elden-ring --feature travel
 
 `--mock` (or `VEYVEYTOOL_MOCK=1`) shows the app as if a game were running. `mise run install:desktop` adds the menu entry and icon on Linux.
 
+## Nix
+
+On x86_64 Linux, `nix develop` opens a shell with everything the tasks here need, including the Rust version from `mise.toml`. With [direnv](https://direnv.net/), run `direnv allow` once and it opens by itself.
+
+If the shell doesn't open after the Rust version in `mise.toml` changed, run `nix flake update rust-overlay`. A new Rust release can take up to a day to appear there.
+
 ## Features
 
 | Feature | Default | Distributable | What it adds |
