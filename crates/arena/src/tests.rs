@@ -257,7 +257,9 @@ fn a_string_is_not_cut_inside_a_character() {
 #[cfg(not(miri))]
 fn a_big_buffer_gets_a_chunk_that_fits() {
     let arena = Arena::with_profile(Profile::STREAMING);
-    arena.alloc_slice_uninit::<u8>(65 << 20);
+    for _ in 0..3 {
+        arena.alloc_slice_uninit::<u8>(65 << 20);
+    }
     let first = Profile::STREAMING.first;
     let lens: Vec<usize> = arena
         .chunks
@@ -265,8 +267,10 @@ fn a_big_buffer_gets_a_chunk_that_fits() {
         .iter()
         .map(|chunk| chunk.len)
         .collect();
-    assert_eq!(lens.len(), 2);
-    assert!(lens[1] > 65 << 20 && lens[1] <= (65 << 20) + 2 * first);
+    assert_eq!(lens.len(), 4);
+    for len in &lens[1..] {
+        assert!((65 << 20..=(65 << 20) + first).contains(len), "{lens:?}");
+    }
 }
 
 #[test]

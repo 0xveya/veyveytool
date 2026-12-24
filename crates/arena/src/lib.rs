@@ -65,8 +65,8 @@ enum ResetPolicy {
     KeepAll,
     /// Unmap/free trailing chunks once total retained bytes exceed this cap (always keeps chunk 0).
     KeepUpTo(usize),
-    /// Keep mappings up to `4 × cap` and drop those beyond. On Unix the memory of mapped chunks
-    /// beyond `cap` goes back to the OS (`MADV_DONTNEED`); on Windows it stays with the mapping.
+    /// Keep mappings up to `4 × cap` and drop those beyond. The memory of mapped chunks beyond
+    /// `cap` goes back to the OS (`MADV_DONTNEED`, `DiscardVirtualMemory` on Windows).
     ReleasePagesAbove(usize),
 }
 
@@ -454,7 +454,11 @@ impl Arena {
         let target = last.map_or(first, |len| len.saturating_mul(2).min(largest));
         let needed = (layout.size().checked_add(layout.align())).ok_or(AllocError)?;
         // One big buffer gets a chunk that fits, with room for a few small ones.
-        let size = needed.checked_next_multiple_of(target).ok_or(AllocError)?;
+        let size = if needed <= target {
+            target
+        } else {
+            needed.checked_next_multiple_of(first).ok_or(AllocError)?
+        };
 
         let chunk = match self.profile.backing {
             Backing::Mmap => Chunk::new_mmap(size)?,
