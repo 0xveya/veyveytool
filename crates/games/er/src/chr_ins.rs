@@ -16,7 +16,10 @@ use {
     },
     anyhow::ensure,
     std::time::Duration,
-    veyveytool_game::pointer_cache::{PointerCache, PointerKey},
+    veyveytool_game::{
+        command::NOTHING_TO_REPEAT,
+        pointer_cache::{PointerCache, PointerKey},
+    },
     veyveytool_memory::asm::DWORD,
     veyveytool_memory::{
         address::{ChainReadExt, POINTER, Pointer},
@@ -190,11 +193,13 @@ impl ChrIns {
             .read::<u8>()
     }
 
-    pub fn set_repeat_last_act(&mut self, state: bool) -> SysResult {
+    pub fn set_repeat_last_act(&mut self, state: bool) -> anyhow::Result<()> {
         let val = if state { self.get_last_act()? } else { 0x0 };
-        self.get_ptr(ResolvedChrPtr::AiThink)
+        ensure!(!state || val != 0, NOTHING_TO_REPEAT);
+        Ok(self
+            .get_ptr(ResolvedChrPtr::AiThink)
             .add_offset(ai_think_offsets::force_act())
-            .write::<u8>(val)
+            .write::<u8>(val)?)
     }
 
     pub fn is_repeat_act(&mut self) -> SysResult<bool> {
@@ -230,7 +235,7 @@ impl ChrIns {
             }
         };
         let cleared = self.set_repeat_last_act(false);
-        waited.and(cleared.map_err(anyhow::Error::from))
+        waited.and(cleared)
     }
 
     pub fn set_disable_ai(&mut self, state: bool) -> SysResult {

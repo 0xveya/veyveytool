@@ -69,6 +69,6 @@ toggle_command!(RepeatLastAction (cli_name = "target-repeat-last-action") {
     }
 
     set(state): {
-        Ok(target()?.set_repeat_last_act(state)?)
+        target()?.set_repeat_last_act(state)
     }
 });

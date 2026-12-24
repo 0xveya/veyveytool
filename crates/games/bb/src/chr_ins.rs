@@ -1,7 +1,10 @@
 use {
     crate::resources::chr_names::CHR_NAMES,
     anyhow::ensure,
-    veyveytool_game::pointer_cache::{PointerCache, PointerKey},
+    veyveytool_game::{
+        command::NOTHING_TO_REPEAT,
+        pointer_cache::{PointerCache, PointerKey},
+    },
     veyveytool_memory::{
         address::{ChainReadExt, Pointer},
         sys::{read, read_pointer, sys_error::SysResult},
@@ -63,11 +66,13 @@ impl ChrIns {
             .read::<u8>()
     }
 
-    pub fn set_repeat_last_act(&mut self, state: bool) -> SysResult {
+    pub fn set_repeat_last_act(&mut self, state: bool) -> anyhow::Result<()> {
         let val = if state { self.last_act()? } else { 0x0 };
-        self.get_ptr(ResolvedChrPtr::AiThink)
+        ensure!(!state || val != 0, NOTHING_TO_REPEAT);
+        Ok(self
+            .get_ptr(ResolvedChrPtr::AiThink)
             .add_offset(0xa61)
-            .write::<u8>(val)
+            .write::<u8>(val)?)
     }
 
     pub fn is_repeat_act(&mut self) -> SysResult<bool> {

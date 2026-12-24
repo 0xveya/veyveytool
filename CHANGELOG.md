@@ -11,6 +11,9 @@ since your build.
   until a character is loaded. Before, using them on the title screen could end
   the game.
 - Elden Ring: restoring a position works while you ride Torrent.
+- "Repeat Last Action" says so when the target hasn't attacked yet.
+- Dark Souls II: the attacks of a target are read right after the game
+  restarted.
 
 ## 0.5.27 — 2026-12-24
 

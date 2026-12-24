@@ -8,8 +8,11 @@ use {
         },
         speffect::{SpEffect, apply_speffect},
     },
-    anyhow::ensure,
-    veyveytool_game::pointer_cache::{PointerCache, PointerKey},
+    anyhow::{Context, ensure},
+    veyveytool_game::{
+        command::NOTHING_TO_REPEAT,
+        pointer_cache::{PointerCache, PointerKey},
+    },
     veyveytool_memory::{
         address::{ChainReadExt, Pointer},
         sys::{read, read_pointer, sys_error::SysResult, write, write_address},
@@ -129,15 +132,14 @@ impl ChrCtrl {
         apply_speffect(speffect_ctrl, speffect)
     }
 
-    pub fn repeat_last_action(&mut self, state: bool) -> SysResult {
+    pub fn repeat_last_action(&mut self, state: bool) -> anyhow::Result<()> {
         if state {
-            if let Some(last_act) = self.last_act() {
-                self.repeat_action(last_act)?;
-            }
-            Ok(())
+            let act = self.last_act().context(NOTHING_TO_REPEAT)?;
+            self.repeat_action(act)?;
         } else {
-            write::<u8>(CaveAddr::ForceActFlag, 0x0)
+            write::<u8>(CaveAddr::ForceActFlag, 0x0)?;
         }
+        Ok(())
     }
 
     pub fn is_action_repeating(&mut self) -> SysResult<bool> {

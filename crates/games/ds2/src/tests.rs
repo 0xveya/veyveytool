@@ -450,6 +450,9 @@ fn a_repeated_attack_comes_from_the_log_of_the_hook() {
             load();
             put_chr(ENEMY, 1020, 250);
             point(CaveAddr::SavedTargetPointer, ENEMY);
+            crate::update();
+            let nothing = target().unwrap().repeat_last_action(true);
+            assert!(nothing.is_err(), "there is no attack yet");
             // Six entries of an AI and its attack, after how many were written.
             let log = CaveAddr::SavedActBuffer.ptr();
             write::<u64>(log + 4u64, ENEMY + 0x5000).unwrap();

@@ -1,5 +1,8 @@
 use {crate::act_array::ActArray, std::fmt::Display, veyveytool_memory::sys::sys_error::SysResult};
 
+/// Turning on "Repeat Last Action" before the target did anything.
+pub const NOTHING_TO_REPEAT: &str = "The target hasn't attacked yet";
+
 #[derive(Clone, Copy)]
 pub enum Command {
     Unit(&'static dyn UnitCommand),

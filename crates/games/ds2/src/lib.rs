@@ -53,6 +53,8 @@ macro_rules! link_command {
 
 pub fn init() {
     GAME_STATE.init();
+    // The log starts over with every game.
+    *enemy::act_logger() = Default::default();
     // Unread flags count as off until the next update reads them.
     let _ = STATE_FLAGS.update();
 }
