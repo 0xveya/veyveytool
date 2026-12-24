@@ -79,7 +79,7 @@ fn read_tpf(data: &[u8], limit: usize) -> Result<Vec<(String, Vec<u8>)>> {
         } else {
             r.sjis_at(name_at).unwrap_or_default()
         };
-        budget.take(size)?;
+        budget.take(name.len() + size)?;
         out.push((name, r.slice(offset, size)?.to_vec()));
     }
     Ok(out)
@@ -94,6 +94,7 @@ enum Format {
     Bgra8,
 }
 
+/// As large as Direct3D 11 allows, which also keeps sizes far below `usize`.
 const MAX_SIDE: u32 = 16384;
 
 /// Decode a DDS to RGBA, using the first mip level no larger than `max` px.
@@ -102,15 +103,8 @@ pub fn decode_dds(name: &str, dds: &[u8], max: u32) -> Result<Texture> {
     ensure!(dds.starts_with(b"DDS "), "not a DDS");
     let height = r.u32_at(12)?;
     let width = r.u32_at(16)?;
-    // Direct3D has no larger ones, and their sizes would overflow.
     ensure!(
         width <= MAX_SIDE && height <= MAX_SIDE,
-        "a texture of {width} x {height}"
-    );
-    // As large as Direct3D 11 allows, which also keeps sizes far below `usize`.
-    const LARGEST: u32 = 16384;
-    ensure!(
-        width <= LARGEST && height <= LARGEST,
         "a DDS of {width}x{height} is too large"
     );
     let mips = r.u32_at(28)?.max(1);
@@ -619,5 +613,24 @@ mod tests {
         for y in 0..7 {
             assert_eq!(cut.rgba[y * 5 * 4..][..20], whole.rgba[y * 8 * 4..][..20]);
         }
+    }
+
+    #[test]
+    fn textures_with_the_same_name_do_not_multiply_it() {
+        let same_names = |count: usize, length: usize| {
+            let name = 0x10 + count * 20;
+            let mut data = vec![0; name];
+            data[..4].copy_from_slice(b"TPF\0");
+            data[8..12].copy_from_slice(&(count as u32).to_le_bytes());
+            for i in 0..count {
+                let at = 0x10 + i * 20 + 12;
+                data[at..at + 4].copy_from_slice(&(name as u32).to_le_bytes());
+            }
+            data.resize(name + length, b'a');
+            data.push(0);
+            data
+        };
+        assert_eq!(tpf(&same_names(3, 1000)).unwrap()[2].0.len(), 1000);
+        assert!(tpf(&same_names(40_000, 100_000)).is_err());
     }
 }

@@ -287,3 +287,39 @@ fn node_spin_and_point_light_work_without_alloc_format() {
     assert!((out[0].size[0] - 1.5).abs() < 1e-5);
     assert!((out[0].color[0] - 0.12).abs() < 1e-5);
 }
+
+#[test]
+fn emitters_in_emitters_do_not_multiply_forever() {
+    let mut node = fountain(1000.0).root.nodes.remove(0);
+    node.configs[0].actions.pop(); // draws nothing
+    for _ in 0..8 {
+        let mut around = node.clone();
+        around.nodes = vec![node];
+        node = around;
+    }
+    let mut effect = fountain(1.0);
+    effect.root.nodes = vec![node];
+    let started = std::time::Instant::now();
+    assert!(sprites(&effect, 0.9, Vec3::ZERO).is_empty());
+    assert!(started.elapsed().as_secs() < 20);
+}
+
+#[test]
+fn a_sheet_of_as_many_frames_as_fit_has_rows() {
+    let mut effect = fountain(1.0);
+    let look = effect.root.nodes[0].configs[0].actions.last_mut().unwrap();
+    let schema = veyveytool_fxr::schema(look.kind).unwrap();
+    let mut at = 0;
+    for (name, kind) in schema.fields1 {
+        if ["columns", "totalFrames"].contains(name) {
+            look.fields1[at] = i32::MAX as u32;
+        }
+        at += match kind {
+            veyveytool_fxr::FieldType::Vec2 => 2,
+            veyveytool_fxr::FieldType::Vec3 => 3,
+            veyveytool_fxr::FieldType::Vec4 => 4,
+            _ => 1,
+        };
+    }
+    assert!(!sprites(&effect, 0.5, Vec3::ZERO).is_empty());
+}

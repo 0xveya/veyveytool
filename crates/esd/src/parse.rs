@@ -9,10 +9,14 @@ struct R<'a> {
     long: bool,
     base: usize,
     budget: Budget,
+    /// Entries of condition lists to look at when counting who refers to what.
+    lookups: Budget,
 }
 
 /// In bytes. The largest scripts of the games take a few MB.
 const BUDGET: usize = 256 << 20;
+/// The largest scripts of the games have some ten thousand conditions.
+const LOOKUPS: usize = 16 << 20;
 
 impl R<'_> {
     #[inline]
@@ -105,6 +109,7 @@ impl R<'_> {
             let stride = if self.long { 8 } else { 4 };
             let sub_base = self.at(subs_at)?;
             let count = subs_n.min(10_000) as usize;
+            self.lookups.take(count)?;
             for i in 0..count {
                 let off = self.var(sub_base + i * stride, 0)?;
                 self.count_condition_refs(off, depth + 1, refs)?;
@@ -216,6 +221,7 @@ pub fn parse(data: &[u8]) -> Result<Esd> {
         long,
         base,
         budget: Budget::new(BUDGET),
+        lookups: Budget::new(LOOKUPS),
     };
     let group_count = r.i32(0x28)?.max(0) as usize;
     let state_size = if long { 0x48 } else { 0x24 };
@@ -225,12 +231,13 @@ pub fn parse(data: &[u8]) -> Result<Esd> {
     let name_at = r.var(p, 2)?;
     let name_len = r.var(p, 3)?;
     p = r.at(groups_at)?;
-    let name = (name_len > 0).then(|| {
-        let s = base + name_at as usize;
-        let slice = data.get(s..).unwrap_or_default();
+    let name = if name_len > 0 {
+        let slice = data.get(r.at(name_at)?..).unwrap_or_default();
         let end = find_utf16_nul(slice).unwrap_or(slice.len() & !1);
-        decode_utf16le(&slice[..end])
-    });
+        Some(decode_utf16le(&slice[..end]))
+    } else {
+        None
+    };
     let group_size = if long { 0x20 } else { 0x10 };
     let stride = if long { 8 } else { 4 };
     scratch_small(|arena| {
@@ -240,6 +247,8 @@ pub fn parse(data: &[u8]) -> Result<Esd> {
             let states_at = r.var(at, 1)?;
             let count = r.var(at, 2)?;
             let n_states = count.clamp(0, 10_000) as usize;
+            r.lookups.take(n_states)?;
+            r.budget.take(n_states * size_of::<State>())?;
             let states_base = if n_states > 0 { r.at(states_at)? } else { 0 };
             for i in 0..n_states {
                 let s = states_base + i * state_size;
@@ -248,6 +257,7 @@ pub fn parse(data: &[u8]) -> Result<Esd> {
                 if conds_n > 0 {
                     let cb = r.at(conds_at)?;
                     let cn = conds_n.min(10_000) as usize;
+                    r.lookups.take(cn)?;
                     for k in 0..cn {
                         let off = r.var(cb + k * stride, 0)?;
                         r.count_condition_refs(off, 0, &mut cond_refs)?;

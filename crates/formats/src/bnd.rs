@@ -233,6 +233,9 @@ impl<'a> BinderView<'a> {
     }
 }
 
+/// What all names of a binder may take, since entries can share one.
+const MAX_NAMES: usize = 64 << 20;
+
 const BIG_ENDIAN: u8 = 0b0000_0001;
 const IDS: u8 = 0b0000_0010;
 const NAMES1: u8 = 0b0000_0100;
@@ -268,7 +271,7 @@ pub fn read(data: &[u8]) -> Result<Vec<BinderFile>> {
     let budget = Budget::new(dcx::MAX_DECOMPRESSED);
     for e in view.entries {
         let file = e.to_binder_file()?;
-        budget.take(file.data.len())?;
+        budget.take(file.name.len() + file.data.len())?;
         files.push(file);
     }
     Ok(files)
@@ -283,7 +286,7 @@ pub fn read_split(header: &[u8], body: &[u8]) -> Result<Vec<BinderFile>> {
     let budget = Budget::new(dcx::MAX_DECOMPRESSED);
     for e in view.entries {
         let file = e.to_binder_file()?;
-        budget.take(file.data.len())?;
+        budget.take(file.name.len() + file.data.len())?;
         files.push(file);
     }
     Ok(files)
@@ -371,6 +374,7 @@ fn parse_bnd3_into<'a>(
     r.skip(12)?; // headers end, unk18, zero
     let cap = (count as usize).min(r.len().saturating_sub(r.pos()) / 16);
     out.reserve_entries(cap);
+    let names = Budget::new(MAX_NAMES);
     let has_long = format & LONG_OFFSETS != 0;
     let has_ids = format & IDS != 0;
     let has_names = format & (NAMES1 | NAMES2) != 0;
@@ -387,7 +391,9 @@ fn parse_bnd3_into<'a>(
         let id = if has_ids { r.i32()? } else { -1 };
         let raw_name = if has_names {
             let at = r.u32()? as usize;
-            RawName::Sjis(r.cstr_bytes_at(at)?)
+            let bytes = r.cstr_bytes_at(at)?;
+            names.take(bytes.len())?;
+            RawName::Sjis(bytes)
         } else {
             RawName::Empty
         };
@@ -432,6 +438,7 @@ fn parse_bnd4_into<'a>(
     let cap = (count as usize).min(r.len().saturating_sub(r.pos()) / 20);
     out.reserve_entries(cap);
     let has_comp = format & COMPRESSION != 0;
+    let names = Budget::new(MAX_NAMES);
     let has_long = format & LONG_OFFSETS != 0;
     let has_ids = format & IDS != 0;
     let has_names = format & (NAMES1 | NAMES2) != 0;
@@ -451,15 +458,16 @@ fn parse_bnd4_into<'a>(
         let id = if has_ids { r.i32()? } else { -1 };
         let raw_name = if has_names {
             let at = r.u32()? as usize;
-            if unicode {
-                let bytes = r.utf16_bytes_at(at)?;
-                if big_endian {
-                    RawName::Utf16Be(bytes)
-                } else {
-                    RawName::Utf16Le(bytes)
-                }
+            let bytes = if unicode {
+                r.utf16_bytes_at(at)?
             } else {
-                RawName::Sjis(r.cstr_bytes_at(at)?)
+                r.cstr_bytes_at(at)?
+            };
+            names.take(bytes.len())?;
+            match (unicode, big_endian) {
+                (false, _) => RawName::Sjis(bytes),
+                (true, true) => RawName::Utf16Be(bytes),
+                (true, false) => RawName::Utf16Le(bytes),
             }
         } else {
             RawName::Empty
@@ -476,4 +484,35 @@ fn parse_bnd4_into<'a>(
         });
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Empty files that all have the same name.
+    fn same_names(count: usize, length: usize) -> Vec<u8> {
+        let name = 0x20 + count * 16;
+        let mut data = vec![0; 0x20];
+        data[..4].copy_from_slice(b"BND3");
+        data[0x0C] = NAMES1;
+        data[0x0E] = 1;
+        data[0x10..0x14].copy_from_slice(&(count as u32).to_le_bytes());
+        for _ in 0..count {
+            for field in [0, 0, name as u32, name as u32] {
+                data.extend(field.to_le_bytes());
+            }
+        }
+        data.resize(name + length, b'a');
+        data.push(0);
+        data
+    }
+
+    #[test]
+    fn files_with_the_same_name_do_not_multiply_it() {
+        let files = read(&same_names(3, 1000)).unwrap();
+        assert_eq!(files.len(), 3);
+        assert_eq!(files[2].name.len(), 1000);
+        assert!(read(&same_names(20_000, 100_000)).is_err());
+    }
 }

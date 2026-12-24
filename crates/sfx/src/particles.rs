@@ -427,7 +427,7 @@ impl<'a> DrawCache<'a> {
 
         let columns = look.int("columns", 1).max(1);
         let total_frames = look.int("totalFrames", 1).max(1);
-        let rows = (total_frames + columns - 1) / columns;
+        let rows = (total_frames - 1) / columns + 1;
 
         Self {
             kind,
@@ -658,12 +658,12 @@ pub(super) fn basic(
     time: f32,
     stop: f32,
     parent: &Space,
-    ctx: &Context,
+    scene: &Scene,
     seed: u32,
     depth: usize,
-    arena: &Arena,
     out: &mut Vec<Sprite>,
 ) {
+    let Scene { ctx, arena, .. } = *scene;
     let mut actions: ArenaVec<&Action> = arena.vec();
     actions.extend(veyveytool_fxr::actions(n));
     let attrs = find(&actions, &["NodeAttributes"]);
@@ -702,10 +702,9 @@ pub(super) fn basic(
                 active,
                 stop,
                 &space,
-                ctx,
+                scene,
                 mix(seed, i as u32, 3),
                 depth + 1,
-                arena,
                 out,
             );
         }
@@ -816,6 +815,10 @@ pub(super) fn basic(
                     stop: ctx.stop,
                     limit: ctx.limit,
                 };
+                let fixed = Scene {
+                    ctx: &fixed,
+                    ..*scene
+                };
                 for (i, c) in n.nodes.iter().enumerate() {
                     walk(
                         c,
@@ -825,7 +828,6 @@ pub(super) fn basic(
                         &fixed,
                         mix(s, i as u32, 4),
                         depth + 1,
-                        arena,
                         out,
                     );
                 }

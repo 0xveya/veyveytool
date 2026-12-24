@@ -14,6 +14,7 @@
 //! and point lights (as a soft glow). Models, distortion and GPU particle
 //! systems are left out.
 use glam::{EulerRot, Mat3, Mat4, Quat, Vec3, Vec4};
+use std::cell::Cell;
 use std::sync::Arc;
 use veyveytool_arena::{Arena, ArenaVec, scratch_frame};
 use veyveytool_fxr::{Action, Arg, Function, Fxr, Node, Property, node, unit};
@@ -60,6 +61,19 @@ pub struct Context<'a> {
     pub limit: usize,
 }
 
+/// Emitters in emitters multiply, even where nothing is drawn. No effect of
+/// the game gets this far.
+const MAX_NODES: u32 = 100_000;
+
+/// One playback of an effect.
+#[derive(Clone, Copy)]
+struct Scene<'a> {
+    ctx: &'a Context<'a>,
+    arena: &'a Arena,
+    /// Nodes that may still be visited.
+    left: &'a Cell<u32>,
+}
+
 /// The sprites of `fxr`, `age` seconds after it started.
 pub fn play(fxr: &Fxr, age: f32, ctx: &Context, seed: u32, out: &mut Vec<Sprite>) {
     if age < 0.0 {
@@ -71,8 +85,14 @@ pub fn play(fxr: &Fxr, age: f32, ctx: &Context, seed: u32, out: &mut Vec<Sprite>
         local: Mat4::IDENTITY,
         anim: None,
     };
+    let left = Cell::new(MAX_NODES);
     scratch_frame(|arena| {
-        walk(&fxr.root, age, ctx.stop, &root, ctx, seed, 0, arena, out);
+        let scene = Scene {
+            ctx,
+            arena,
+            left: &left,
+        };
+        walk(&fxr.root, age, ctx.stop, &root, &scene, seed, 0, out);
     });
 }
 
@@ -228,13 +248,16 @@ fn walk(
     time: f32,
     stop: f32,
     parent: &Space,
-    ctx: &Context,
+    scene: &Scene,
     seed: u32,
     depth: usize,
-    arena: &Arena,
     out: &mut Vec<Sprite>,
 ) {
-    if depth > 12 || out.len() >= ctx.limit || time < 0.0 {
+    let Some(left) = scene.left.get().checked_sub(1) else {
+        return;
+    };
+    scene.left.set(left);
+    if depth > 12 || out.len() >= scene.ctx.limit || time < 0.0 {
         return;
     }
     match n.kind {
@@ -245,37 +268,24 @@ fn walk(
                     time,
                     stop,
                     parent,
-                    ctx,
+                    scene,
                     mix(seed, i as u32, 1),
                     depth + 1,
-                    arena,
                     out,
                 );
             }
         }
         node::LEVELS_OF_DETAIL => {
             if let Some(c) = n.nodes.first() {
-                walk(c, time, stop, parent, ctx, seed, depth + 1, arena, out);
+                walk(c, time, stop, parent, scene, seed, depth + 1, out);
             }
         }
         node::PROXY => {
-            if let Some(fxr) = n.reference().and_then(|id| (ctx.resolve)(id)) {
-                walk(
-                    &fxr.root,
-                    time,
-                    stop,
-                    parent,
-                    ctx,
-                    seed,
-                    depth + 1,
-                    arena,
-                    out,
-                );
+            if let Some(fxr) = n.reference().and_then(|id| (scene.ctx.resolve)(id)) {
+                walk(&fxr.root, time, stop, parent, scene, seed, depth + 1, out);
             }
         }
-        node::BASIC | node::NODE_EMITTER => {
-            basic(n, time, stop, parent, ctx, seed, depth, arena, out)
-        }
+        node::BASIC | node::NODE_EMITTER => basic(n, time, stop, parent, scene, seed, depth, out),
         _ => {
             for (i, c) in n.nodes.iter().enumerate() {
                 walk(
@@ -283,10 +293,9 @@ fn walk(
                     time,
                     stop,
                     parent,
-                    ctx,
+                    scene,
                     mix(seed, i as u32, 2),
                     depth + 1,
-                    arena,
                     out,
                 );
             }

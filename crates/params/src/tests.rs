@@ -34,3 +34,23 @@ fn truncated_row_table_is_rejected() {
     data[0x0A..0x0C].copy_from_slice(&500u16.to_le_bytes());
     assert!(Param::parse(data).is_err());
 }
+
+#[test]
+fn rows_with_the_same_name_do_not_multiply_it() {
+    let named = |rows: usize, length: usize| {
+        let end = 0x30 + rows * 12;
+        let mut data = param(&vec![(0, 0); rows], end + length + 1 + rows);
+        for row in 0..rows {
+            let at = 0x30 + row * 12;
+            let fields = [row, end + length + 1 + row, end];
+            for (i, field) in fields.iter().enumerate() {
+                data[at + i * 4..at + i * 4 + 4].copy_from_slice(&(*field as u32).to_le_bytes());
+            }
+        }
+        data[end..end + length].fill(b'a');
+        data
+    };
+    let few = Param::parse(named(20, 1000)).unwrap();
+    assert_eq!(few.names[&19].len(), 1000);
+    assert!(Param::parse(named(20_000, 100_000)).is_err());
+}

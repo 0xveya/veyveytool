@@ -257,3 +257,11 @@ fn wrong_counts_and_offsets_are_errors() {
         }
     }
 }
+
+#[test]
+fn a_small_clip_never_unfolds_into_a_huge_one() {
+    let rows = [[0; 3]; 10_000];
+    let clip = moving_clip(&[0], 10_000, &[0; 6], &rows);
+    assert!(animation(&clip, &network(100, &[0])).is_ok());
+    assert!(animation(&clip, &network(1000, &[0])).is_err());
+}

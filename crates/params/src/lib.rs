@@ -14,7 +14,7 @@ use aes::cipher::{BlockDecryptMut, KeyIvInit, block_padding::NoPadding};
 use anyhow::{Context, Result, anyhow, bail, ensure};
 use rustc_hash::FxHashMap;
 use veyveytool_formats::reader::{Reader, decode_utf16le, find_utf16_nul, shift_jis};
-use veyveytool_formats::{bnd, dcx};
+use veyveytool_formats::{bnd, budget::Budget, dcx};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Layout {
@@ -33,6 +33,9 @@ pub struct Param {
     data: Vec<u8>,
     names: FxHashMap<i32, String>,
 }
+
+/// What the names of a table's rows may take together.
+const MAX_NAMES: usize = 64 << 20;
 
 impl Param {
     pub fn parse(data: Vec<u8>) -> Result<Self> {
@@ -65,6 +68,8 @@ impl Param {
         let mut second_offset = 0usize;
         let mut max_offset = 0usize;
         let mut single_name_at: Option<usize> = None;
+        // Rows can share a name.
+        let budget = Budget::new(MAX_NAMES);
         let reader = Reader::new(&data);
 
         let mut handle_row = |idx: usize, id: i32, offset: usize, name_at: usize| -> Result<()> {
@@ -89,6 +94,7 @@ impl Param {
                 if unicode {
                     let end = find_utf16_nul(bytes).unwrap_or(bytes.len() & !1);
                     if end > 0 {
+                        budget.take(end)?;
                         let name = decode_utf16le(&bytes[..end]);
                         if !name.trim().is_empty() {
                             names.insert(id, name);
@@ -97,6 +103,7 @@ impl Param {
                 } else if let Ok(raw) = reader.cstr_bytes_at(name_at)
                     && !raw.is_empty()
                 {
+                    budget.take(raw.len())?;
                     let name = shift_jis(raw);
                     if !name.trim().is_empty() {
                         names.insert(id, name);

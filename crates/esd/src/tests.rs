@@ -342,3 +342,26 @@ fn a_small_script_never_unfolds_into_a_huge_one() {
     let error = parse(&nested(12)).unwrap_err();
     assert!(error.to_string().contains("too often"), "{error}");
 }
+
+#[test]
+fn a_name_before_the_file_is_an_error() {
+    let mut script = nested(1);
+    let name = 0x6C + 20 + 2 * 4;
+    script[name + 4] = 1;
+    assert!(parse(&script).is_ok());
+    script[name..name + 4].copy_from_slice(&(-200i32).to_le_bytes());
+    assert!(parse(&script).is_err());
+}
+
+#[test]
+fn an_expression_too_deep_to_write_ends_in_dots() {
+    // 1, then "-" over and over.
+    let negated = |times: usize| {
+        let mut code = vec![0x41];
+        code.resize(times + 1, 0x8D);
+        decompile(&code)
+    };
+    assert_eq!(negated(200), format!("{}1", "-".repeat(200)));
+    let endless = negated(1_000_000);
+    assert!(endless.ends_with('…') && endless.len() < 500, "{endless}");
+}

@@ -51,7 +51,12 @@ enum ExprKind<'a> {
 struct ExprNode<'a> {
     kind: ExprKind<'a>,
     flags: u8,
+    /// How many nodes lie below it at most.
+    depth: u8,
 }
+
+/// Deeper expressions, which no game has, end in `…`: writing them recurses.
+const MAX_DEPTH: u8 = 200;
 
 #[inline]
 fn needs_wrap(flags: u8) -> bool {
@@ -124,9 +129,38 @@ impl<'c, 'a> Builder<'c, 'a> {
 
     #[inline]
     fn node(&mut self, kind: ExprKind<'c>, flags: u8) -> u32 {
+        let depth = match kind {
+            ExprKind::Neg(v) | ExprKind::Not(v) | ExprKind::Id(v) => self.depth(v) + 1,
+            ExprKind::Store { val, .. } => self.depth(val) + 1,
+            ExprKind::Binary { lhs, rhs, .. } => self.depth(lhs).max(self.depth(rhs)) + 1,
+            ExprKind::Call {
+                callee,
+                args_start,
+                args_len,
+            } => {
+                let args = &self.call_args[args_start as usize..][..args_len as usize];
+                let deepest = args.iter().map(|&arg| self.depth(arg)).max();
+                self.depth(callee).max(deepest.unwrap_or(0)) + 1
+            }
+            _ => 0,
+        };
+        let node = if depth > MAX_DEPTH {
+            ExprNode {
+                kind: ExprKind::Static("…"),
+                flags: 0,
+                depth: 0,
+            }
+        } else {
+            ExprNode { kind, flags, depth }
+        };
         let id = self.nodes.len() as u32;
-        self.nodes.push(ExprNode { kind, flags });
+        self.nodes.push(node);
         id
+    }
+
+    #[inline]
+    fn depth(&self, id: u32) -> u8 {
+        self.nodes[id as usize].depth
     }
 
     #[inline]

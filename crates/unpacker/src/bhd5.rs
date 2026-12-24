@@ -2,7 +2,7 @@
 use anyhow::{Result, ensure};
 use smallvec::SmallVec;
 use veyveytool_arena::{Arena, ArenaString};
-use veyveytool_formats::reader::Reader;
+use veyveytool_formats::{budget::Budget, reader::Reader};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, serde::Serialize)]
 pub enum Format {
@@ -50,6 +50,10 @@ pub struct Header {
     pub entries: Vec<Entry>,
 }
 
+/// How many times over a header may be read: entries can share the keys that
+/// others have, and buckets their entries.
+const UNFOLD: usize = 4;
+
 pub fn parse(data: &[u8], format: Format) -> Result<Header> {
     let mut r = Reader::new(data);
     r.magic(b"BHD5")?;
@@ -73,6 +77,12 @@ pub fn parse(data: &[u8], format: Format) -> Result<Header> {
         let at = buckets_offset + bucket * 8;
         total_entries = total_entries.saturating_add(r.u32_at(at)? as usize);
     }
+    let entry_size = match format {
+        Format::DarkSouls1 => 16,
+        Format::DarkSouls2 => 32,
+        Format::DarkSouls3 | Format::EldenRing => 40,
+    };
+    let budget = Budget::new(data.len().saturating_mul(UNFOLD));
     // Each entry is at least 16 bytes; cap pre-allocation on corrupt headers.
     let mut entries = Vec::with_capacity(total_entries.min(r.len() / 16));
     let mut e = r.clone();
@@ -85,6 +95,7 @@ pub fn parse(data: &[u8], format: Format) -> Result<Header> {
             continue;
         }
         e.seek(cursor)?;
+        budget.take((count as usize).saturating_mul(entry_size))?;
         for index in 0..count {
             let (hash, padded, size, offset, _sha, aes);
             if format >= Format::EldenRing {
@@ -115,6 +126,7 @@ pub fn parse(data: &[u8], format: Format) -> Result<Header> {
                 let key: [u8; 16] = k.bytes(16)?.try_into().expect("16 bytes");
                 let range_count = k.u32()?;
                 ensure!(range_count < 10_000, "bad AES range count");
+                budget.take(20 + range_count as usize * 16)?;
                 let mut ranges = SmallVec::with_capacity(range_count as usize);
                 for _ in 0..range_count {
                     ranges.push((k.i64()?, k.i64()?));
@@ -377,5 +389,56 @@ mod tests {
                 );
             }
         }
+    }
+
+    /// `buckets` that all have the same `entries`, which all have the same
+    /// key for `ranges` parts of their files.
+    fn shared(format: Format, buckets: u32, entries: u32, ranges: u32) -> Vec<u8> {
+        let salted = format >= Format::DarkSouls2;
+        let entry_size = if salted { 40 } else { 16 };
+        let table = if salted { 28 } else { 24 };
+        let first = table + buckets * 8;
+        let key = first + entries * entry_size;
+        let mut file = b"BHD5\x01\0\0\0".to_vec();
+        for field in [1, 0, buckets, table, 0]
+            .iter()
+            .take(table as usize / 4 - 2)
+        {
+            file.extend(field.to_le_bytes());
+        }
+        for _ in 0..buckets {
+            file.extend(
+                [entries, first]
+                    .iter()
+                    .flat_map(|field| field.to_le_bytes()),
+            );
+        }
+        file.resize(key as usize, 0);
+        if salted {
+            for entry in 0..entries {
+                let at = (first + entry * entry_size + 24) as usize;
+                file[at..at + 8].copy_from_slice(&u64::from(key).to_le_bytes());
+            }
+            file.extend([0; 16]);
+            file.extend(ranges.to_le_bytes());
+            file.resize(file.len() + ranges as usize * 16, 0);
+        }
+        file
+    }
+
+    #[test]
+    fn a_small_header_never_unfolds_into_a_huge_one() {
+        let one = parse(&shared(Format::DarkSouls1, 1, 100, 0), Format::DarkSouls1).unwrap();
+        assert_eq!(one.entries.len(), 100);
+        assert!(parse(&shared(Format::DarkSouls1, 100, 100, 0), Format::DarkSouls1).is_err());
+        let one = parse(&shared(Format::DarkSouls3, 1, 1, 1000), Format::DarkSouls3).unwrap();
+        assert_eq!(one.entries[0].aes.as_ref().unwrap().ranges.len(), 1000);
+        assert!(
+            parse(
+                &shared(Format::DarkSouls3, 1, 100, 1000),
+                Format::DarkSouls3
+            )
+            .is_err()
+        );
     }
 }

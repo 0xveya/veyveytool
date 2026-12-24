@@ -11,6 +11,8 @@ use veyveytool_arena::{Arena, ArenaVec, scratch_parser};
 use veyveytool_havok::{Animation, RootMotion, Tracks, Transform};
 
 const TRANSLATION_BYTES: usize = 4;
+/// Of all frames of a clip together: 20 minutes of a rig of 200 bones.
+const MAX_TRANSFORMS: usize = 1 << 23;
 const ROTATION_BYTES: usize = 6;
 /// Per animated channel: a mean and a factor index for each axis.
 const INFO_BYTES: usize = 6;
@@ -151,7 +153,12 @@ impl<'d, 'n, 'a> Clip<'d, 'n, 'a> {
                 <= r.d.len() as u128 + t_stride.max(r_stride) as u128,
             "{samples} frames don't fit"
         );
-        let mut out = vec![Transform::IDENTITY; samples * bones];
+        let transforms = samples.saturating_mul(bones);
+        ensure!(
+            transforms <= MAX_TRANSFORMS,
+            "{samples} frames of {bones} bones"
+        );
+        let mut out = vec![Transform::IDENTITY; transforms];
         for f in 0..samples {
             let frame = &mut out[f * bones..(f + 1) * bones];
             frame.copy_from_slice(pose);
