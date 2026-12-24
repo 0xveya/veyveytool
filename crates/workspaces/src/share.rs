@@ -6,15 +6,11 @@
 //! through chat apps: surrounding whitespace and Markdown code fences are
 //! ignored when decoding.
 
-use anyhow::{Context, Result, bail};
-use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD};
-use flate2::{Compression, read::DeflateDecoder, write::DeflateEncoder};
+use anyhow::{Context, Result, bail, ensure};
 use serde::{Serialize, de::DeserializeOwned};
-use std::io::{Read, Write};
+pub use veyveytool_share_code::{DISCORD_LIMIT, size_note};
 
 const PREFIX: &str = "vey1";
-/// Discord's per-message character limit for regular accounts.
-pub const DISCORD_LIMIT: usize = 2000;
 /// Refuse to inflate payloads beyond this size.
 const MAX_DECODED: u64 = 1 << 20;
 /// Refuse codes longer than this before decoding anything (a full payload
@@ -22,78 +18,27 @@ const MAX_DECODED: u64 = 1 << 20;
 pub const MAX_CODE: usize = 1 << 21;
 
 pub fn encode<T: Serialize>(kind: &str, value: &T) -> Result<String> {
-    let json = serde_json::to_vec(value)?;
-    let mut encoder = DeflateEncoder::new(Vec::new(), Compression::best());
-    encoder.write_all(&json)?;
-    let compressed = encoder.finish()?;
-    Ok(format!(
-        "{PREFIX}:{kind}:{}",
-        URL_SAFE_NO_PAD.encode(compressed)
-    ))
-}
-
-/// Strip whitespace and Markdown code fences that chat apps commonly add.
-fn clean(text: &str) -> String {
-    text.trim()
-        .trim_start_matches("```")
-        .trim_end_matches("```")
-        .trim_matches('`')
-        .chars()
-        .filter(|c| !c.is_whitespace())
-        .collect()
+    veyveytool_share_code::encode(&format!("{PREFIX}:{kind}:"), value)
 }
 
 /// The kind of a share code without decoding its payload.
 pub fn kind(text: &str) -> Option<String> {
-    let text = clean(text);
+    let text = veyveytool_share_code::clean(text, MAX_CODE).ok()?;
     let mut parts = text.splitn(3, ':');
     (parts.next()? == PREFIX).then_some(())?;
     parts.next().map(str::to_owned)
 }
 
 pub fn decode<T: DeserializeOwned>(kind: &str, text: &str) -> Result<T> {
-    if text.len() > MAX_CODE * 2 {
-        bail!("That is far too long to be a share code");
-    }
-    let text = clean(text);
-    if text.len() > MAX_CODE {
-        bail!("That is far too long to be a share code");
-    }
+    let text = veyveytool_share_code::clean(text, MAX_CODE)?;
     let mut parts = text.splitn(3, ':');
-    if parts.next() != Some(PREFIX) {
-        bail!("Not a veyveytool share code");
-    }
+    ensure!(parts.next() == Some(PREFIX), "Not a veyveytool share code");
     let found = parts.next().unwrap_or_default();
     if found != kind {
         bail!("This share code contains {found}, not {kind}");
     }
-    let payload = URL_SAFE_NO_PAD
-        .decode(parts.next().unwrap_or_default())
-        .context("The share code is incomplete or damaged")?;
-    let mut json = Vec::new();
-    DeflateDecoder::new(payload.as_slice())
-        .take(MAX_DECODED + 1)
-        .read_to_end(&mut json)
-        .context("The share code is incomplete or damaged")?;
-    if json.len() as u64 > MAX_DECODED {
-        bail!(
-            "The share code unpacks to more than {} KB; refusing it",
-            MAX_DECODED / 1024
-        );
-    }
+    let json = veyveytool_share_code::decode(parts.next().unwrap_or_default(), MAX_DECODED)?;
     serde_json::from_slice(&json).context("The share code is from an incompatible version")
-}
-
-/// Describe a code's length relative to Discord's message limit.
-pub fn size_note(code: &str) -> String {
-    let length = code.chars().count();
-    if length <= DISCORD_LIMIT {
-        format!("{length} characters, fits in one Discord message")
-    } else {
-        format!(
-            "{length} characters, longer than Discord's {DISCORD_LIMIT}-character limit; share it as a file"
-        )
-    }
 }
 
 #[cfg(test)]

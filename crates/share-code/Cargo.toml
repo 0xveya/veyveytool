@@ -1,0 +1,17 @@
+[package]
+name = "veyveytool-share-code"
+version = "0.1.0"
+edition = "2024"
+publish = false
+license = "GPL-3.0-or-later"
+description = "User data as one line of text that survives being pasted through a chat"
+
+[lints]
+workspace = true
+
+[dependencies]
+anyhow = "1"
+base64 = "0.22"
+flate2 = "1"
+serde = "1"
+serde_json = "1"

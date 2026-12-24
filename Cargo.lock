@@ -8415,12 +8415,11 @@ name = "veyveytool-camera"
 version = "0.1.0"
 dependencies = [
  "anyhow",
- "base64",
- "flate2",
  "glam",
  "serde",
  "serde_json",
  "veyveytool-controller",
+ "veyveytool-share-code",
 ]
 
 [[package]]
@@ -8878,6 +8877,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "veyveytool-share-code"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "base64",
+ "flate2",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "veyveytool-storage"
 version = "0.1.0"
 dependencies = [
@@ -8986,11 +8996,10 @@ name = "veyveytool-workspaces"
 version = "0.1.0"
 dependencies = [
  "anyhow",
- "base64",
- "flate2",
  "serde",
  "serde_json",
  "toml 1.2.2+spec-1.1.0",
+ "veyveytool-share-code",
 ]
 
 [[package]]

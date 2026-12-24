@@ -1,16 +1,12 @@
 //! Versioned JSON and compact share-code import/export for camera paths.
 use super::*;
 use anyhow::{Context, Result, bail, ensure};
-use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD};
-use flate2::{Compression, read::DeflateDecoder, write::DeflateEncoder};
 use serde::{Deserialize, Serialize};
-use std::io::{Read, Write};
+pub use veyveytool_share_code::size_note as share_size_note;
 
 pub const SHARE_FORMAT: &str = "veyveytool.camera-path";
 pub const SHARE_VERSION: u32 = 1;
 pub const SHARE_PREFIX: &str = "vvcam1:";
-/// Discord's per-message character limit for regular accounts.
-pub const DISCORD_LIMIT: usize = 2000;
 /// Refuse codes longer than this before decoding anything.
 pub const MAX_CODE: usize = 1 << 20;
 /// Refuse to inflate payloads beyond this size.
@@ -85,25 +81,12 @@ impl SharedPath {
 
     /// Compact chat-friendly share code (`vvcam1:<deflated-base64url>`).
     pub fn to_code(&self) -> Result<String> {
-        let json = serde_json::to_vec(self).context("Serialize camera path")?;
-        let mut encoder = DeflateEncoder::new(Vec::new(), Compression::best());
-        encoder.write_all(&json)?;
-        let compressed = encoder.finish()?;
-        Ok(format!(
-            "{SHARE_PREFIX}{}",
-            URL_SAFE_NO_PAD.encode(compressed)
-        ))
+        veyveytool_share_code::encode(SHARE_PREFIX, self)
     }
 
     /// Decode and validate a `vvcam1:` share code (tolerating chat whitespace and code fences).
     pub fn from_code(code: &str, expected_game: &str) -> Result<Self> {
-        if code.len() > MAX_CODE * 2 {
-            bail!("That is far too long to be a camera path share code");
-        }
-        let cleaned = clean_code(code);
-        if cleaned.len() > MAX_CODE {
-            bail!("That is far too long to be a camera path share code");
-        }
+        let cleaned = veyveytool_share_code::clean(code, MAX_CODE)?;
         let payload_str = if let Some(rest) = cleaned.strip_prefix(SHARE_PREFIX) {
             rest
         } else if let Some((prefix, _)) = cleaned.split_once(':')
@@ -115,22 +98,8 @@ impl SharedPath {
         } else {
             bail!("Not a camera path share code (expected prefix {SHARE_PREFIX})");
         };
-        let compressed = URL_SAFE_NO_PAD
-            .decode(payload_str)
-            .context("The share code is incomplete or damaged")?;
-        let mut json_bytes = Vec::new();
-        DeflateDecoder::new(compressed.as_slice())
-            .take(MAX_DECODED + 1)
-            .read_to_end(&mut json_bytes)
-            .context("The share code is incomplete or damaged")?;
-        if json_bytes.len() as u64 > MAX_DECODED {
-            bail!(
-                "The share code unpacks to more than {} KB; refusing it",
-                MAX_DECODED / 1024
-            );
-        }
-        let json =
-            String::from_utf8(json_bytes).context("The share code is incomplete or damaged")?;
+        let json = veyveytool_share_code::decode(payload_str, MAX_DECODED)?;
+        let json = String::from_utf8(json).context("The share code is incomplete or damaged")?;
         Self::from_json(&json, expected_game)
     }
 
@@ -142,29 +111,6 @@ impl SharedPath {
         } else {
             Self::from_code(trimmed, expected_game)
         }
-    }
-}
-
-/// Strip surrounding Markdown code fences and all whitespace from a pasted share code.
-fn clean_code(text: &str) -> String {
-    text.trim()
-        .trim_start_matches("```")
-        .trim_end_matches("```")
-        .trim_matches('`')
-        .chars()
-        .filter(|c| !c.is_whitespace())
-        .collect()
-}
-
-/// Describe a share code's length relative to Discord's message limit.
-pub fn share_size_note(code: &str) -> String {
-    let length = code.chars().count();
-    if length <= DISCORD_LIMIT {
-        format!("{length} characters, fits in one Discord message")
-    } else {
-        format!(
-            "{length} characters, longer than Discord's {DISCORD_LIMIT}-character limit; share it as a file"
-        )
     }
 }
 

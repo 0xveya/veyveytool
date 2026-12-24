@@ -114,6 +114,7 @@ members = [
     "crates/gpu",
     "crates/storage",
     "crates/fuzzy",
+    "crates/share-code",
     "crates/runs",
     "crates/saves",
     "crates/fxr",
