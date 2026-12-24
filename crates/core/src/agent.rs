@@ -465,7 +465,9 @@ impl Session {
                     }
                     std::thread::sleep(Duration::from_millis(250));
                 }
-                result["loaded"] = json!(self.state(*game).is_ok_and(|s| loaded(&s)));
+                // Short warps keep the player loaded, so only a load that was
+                // seen to start can be reported as done.
+                result["loaded"] = json!(left.then(|| self.state(*game).is_ok_and(|s| loaded(&s))));
                 result
             }
             Step::Flag { game, id, value } => {
