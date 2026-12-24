@@ -61,21 +61,41 @@ pub struct Context<'a> {
     pub limit: usize,
 }
 
-/// Emitters in emitters multiply, even where nothing is drawn. No effect of
-/// the game gets this far.
-const MAX_NODES: u32 = 100_000;
+/// Nodes visited, emissions and particles together. Emitters in emitters
+/// multiply, even where nothing is drawn. No effect of the game gets this far.
+const MAX_WORK: usize = 1_000_000;
 
 /// One playback of an effect.
 #[derive(Clone, Copy)]
 struct Scene<'a> {
     ctx: &'a Context<'a>,
     arena: &'a Arena,
-    /// Nodes that may still be visited.
-    left: &'a Cell<u32>,
+    /// What is left of [`MAX_WORK`].
+    left: &'a Cell<usize>,
+}
+
+impl Scene<'_> {
+    /// Whether `work` more may be done.
+    fn spend(&self, work: usize) -> bool {
+        let left = self.left.get().checked_sub(work);
+        self.left.set(left.unwrap_or(0));
+        left.is_some()
+    }
 }
 
 /// The sprites of `fxr`, `age` seconds after it started.
 pub fn play(fxr: &Fxr, age: f32, ctx: &Context, seed: u32, out: &mut Vec<Sprite>) {
+    play_within(fxr, age, ctx, seed, &Cell::new(MAX_WORK), out);
+}
+
+fn play_within(
+    fxr: &Fxr,
+    age: f32,
+    ctx: &Context,
+    seed: u32,
+    left: &Cell<usize>,
+    out: &mut Vec<Sprite>,
+) {
     if age < 0.0 {
         return;
     }
@@ -85,13 +105,8 @@ pub fn play(fxr: &Fxr, age: f32, ctx: &Context, seed: u32, out: &mut Vec<Sprite>
         local: Mat4::IDENTITY,
         anim: None,
     };
-    let left = Cell::new(MAX_NODES);
     scratch_frame(|arena| {
-        let scene = Scene {
-            ctx,
-            arena,
-            left: &left,
-        };
+        let scene = Scene { ctx, arena, left };
         walk(&fxr.root, age, ctx.stop, &root, &scene, seed, 0, out);
     });
 }
@@ -253,11 +268,7 @@ fn walk(
     depth: usize,
     out: &mut Vec<Sprite>,
 ) {
-    let Some(left) = scene.left.get().checked_sub(1) else {
-        return;
-    };
-    scene.left.set(left);
-    if depth > 12 || out.len() >= scene.ctx.limit || time < 0.0 {
+    if !scene.spend(1) || depth > 12 || out.len() >= scene.ctx.limit || time < 0.0 {
         return;
     }
     match n.kind {

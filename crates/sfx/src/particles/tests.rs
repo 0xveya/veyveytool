@@ -288,20 +288,57 @@ fn node_spin_and_point_light_work_without_alloc_format() {
     assert!((out[0].color[0] - 0.12).abs() < 1e-5);
 }
 
+/// What is left of [`MAX_WORK`] after playing `effect`.
+fn work_left(effect: &Fxr, age: f32) -> usize {
+    let ctx = Context {
+        resolve: &|_| None,
+        transform: &|_| Mat4::IDENTITY,
+        stop: f32::INFINITY,
+        limit: 10_000,
+    };
+    let left = Cell::new(MAX_WORK);
+    let mut out = Vec::new();
+    play_within(effect, age, &ctx, 42, &left, &mut out);
+    assert!(out.is_empty());
+    left.get()
+}
+
 #[test]
 fn emitters_in_emitters_do_not_multiply_forever() {
-    let mut node = fountain(1000.0).root.nodes.remove(0);
-    node.configs[0].actions.pop(); // draws nothing
+    let mut node = fountain(64.0).root.nodes.remove(0);
+    node.kind = node::NODE_EMITTER;
+    node.nodes = Vec::new();
+    let mut effect = fountain(1.0);
+    effect.root.nodes = vec![node.clone()];
+    let alone = MAX_WORK - work_left(&effect, 0.9);
+    assert!((49..1000).contains(&alone), "{alone}");
     for _ in 0..8 {
         let mut around = node.clone();
         around.nodes = vec![node];
         node = around;
     }
-    let mut effect = fountain(1.0);
     effect.root.nodes = vec![node];
-    let started = std::time::Instant::now();
-    assert!(sprites(&effect, 0.9, Vec3::ZERO).is_empty());
-    assert!(started.elapsed().as_secs() < 20);
+    assert_eq!(work_left(&effect, 0.9), 0);
+}
+
+#[test]
+fn particles_that_draw_nothing_cost_too() {
+    let mut effect = fountain(64.0);
+    let node = &mut effect.root.nodes[0];
+    let look = node.configs[0].actions.last_mut().unwrap();
+    let transparent = Property::constant([1.0, 1.0, 1.0, 0.0], 4);
+    let schema = veyveytool_fxr::schema(look.kind).unwrap();
+    for (i, (name, _)) in schema.properties1.iter().enumerate() {
+        match *name {
+            "color1" => look.properties1[i] = transparent.clone(),
+            "blendMode" => look.properties1[i] = constant(2.0),
+            _ => {}
+        }
+    }
+    let once = MAX_WORK - work_left(&effect, 0.9);
+    assert!(once > 9 * 64, "{once}");
+    effect.root.nodes = vec![effect.root.nodes.remove(0); 2000];
+    assert_eq!(work_left(&effect, 0.9), 0);
 }
 
 #[test]

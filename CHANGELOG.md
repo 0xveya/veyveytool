@@ -30,6 +30,8 @@ since your build.
   load. One unreadable moment could skip it.
 - Elden Ring and Bloodborne: reading event flags while the game loads can no
   longer hang.
+- 3D view: an effect or animation never shows the picture of the one before it.
+- Damaged Elden Ring effects can't keep the 3D view busy forever.
 
 ## 0.5.12 — 2026-12-24
 

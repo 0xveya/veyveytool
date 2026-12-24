@@ -692,6 +692,9 @@ pub(super) fn basic(
         anim: (!anim.is_empty()).then_some(anim.as_slice()),
     };
     let emissions = emissions(&actions, active.min(stop), duration, seed, arena);
+    if !scene.spend(emissions.len()) {
+        return;
+    }
     let emitter_node = n.kind == node::NODE_EMITTER;
     // Children of a plain node live in its space while it is active; a node
     // emitter places a copy of its children at every emission.
@@ -766,7 +769,7 @@ pub(super) fn basic(
     for (k, &(emitted, count)) in emissions.iter().enumerate() {
         let mut cached_emission_frame: Option<Mat4> = None;
         for p in 0..count {
-            if out.len() >= ctx.limit {
+            if out.len() >= ctx.limit || !scene.spend(1) {
                 return;
             }
             let s = mix(seed, k as u32, p);
