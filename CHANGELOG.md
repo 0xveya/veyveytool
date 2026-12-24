@@ -17,6 +17,7 @@ since your build.
   silently not being saved.
 - Lines on the ground no longer vanish when one end is behind the camera.
 - Textures with an odd size keep their last row and column in the distance.
+- A 3D map's list of maps keeps your search when its pane moves to another window.
 
 ## 0.5.24 — 2026-12-24
 

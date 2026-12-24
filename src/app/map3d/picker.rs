@@ -204,8 +204,14 @@ impl Desktop {
         let picker = &mut self.maps.map3d.picker;
         picker.input.take_if(|(made_in, ..)| *made_in != id);
         let (_, input, _) = picker.input.get_or_insert_with(|| {
-            let input =
-                cx.new(|cx| InputState::new(window, cx).placeholder("Search maps by name or ID…"));
+            // Another window's field goes on where the last one was.
+            let query = picker.query.clone();
+            let input = cx.new(|cx| {
+                InputState::new(window, cx)
+                    .placeholder("Search maps by name or ID…")
+                    .default_value(query)
+            });
+            input.update(cx, |input, cx| input.focus(window, cx));
             let sub = cx.subscribe_in(
                 &input,
                 window,
