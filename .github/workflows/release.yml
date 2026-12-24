@@ -1,11 +1,20 @@
 name: Release
 
 # A `v0.x.y` tag builds and publishes that version. Started by hand, it only
-# builds, and leaves the files on the run's page.
+# builds, and leaves the files on the run's page. A push to master with a new
+# version or dependency builds too: tags can use master's caches, but not each
+# other's.
 on:
   push:
     tags: ["v*"]
+    branches: [master]
+    # Not looked at for tags.
+    paths: [Cargo.lock, "crates/system-fonts/**", .github/workflows/release.yml, ".github/actions/**"]
   workflow_dispatch:
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: ${{ github.ref_type != 'tag' }}
 
 permissions:
   contents: read
@@ -84,7 +93,7 @@ jobs:
       - uses: ./.github/actions/rust-cache
         with:
           key: release-${{ matrix.binary }}-${{ matrix.platform }}
-          save: true
+          save: ${{ github.ref_type != 'tag' }}
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
         with:
           name: third-party-notices
