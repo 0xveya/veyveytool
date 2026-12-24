@@ -152,7 +152,10 @@ impl Desktop {
         self.ensure_catalog_for(title, cx);
         self.ensure_map3d_navigation(cx);
         let Some(catalog) = self.inspector_catalog_arc(title) else {
-            return message(format!("Reading {}…", title.label()));
+            return message(
+                self.inspector_catalog_error(title)
+                    .unwrap_or_else(|| format!("Reading {}…", title.label())),
+            );
         };
         let maps = catalog.maps();
         if maps.is_empty() {

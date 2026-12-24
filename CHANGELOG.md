@@ -19,6 +19,8 @@ since your build.
   several quickly runs each of them.
 - The message after pressing a button no longer moves the whole page up.
 - Switching the map to 3D opens the place you selected.
+- The 3D map says when it can't find the game's folder. It used to show
+  "Reading" without end.
 - Bosses & AI: a question the charts can't answer, such as whether you stand in
   a certain part of the arena, no longer counts as a yes. Taurus Demon, Asylum
   Demon and Kalameet show their usual moves again instead of one special one.

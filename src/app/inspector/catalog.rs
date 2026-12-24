@@ -192,6 +192,15 @@ impl Desktop {
         }
     }
 
+    /// Why the game's files can't be read, once that is known.
+    #[cfg(feature = "viewer3d")]
+    pub(in crate::app) fn inspector_catalog_error(&self, title: Title) -> Option<String> {
+        match self.inspector.enemies.catalogs.get(&title) {
+            Some(Load::Failed(why)) => Some(why.clone()),
+            _ => None,
+        }
+    }
+
     pub(super) fn ensure_pinned(&mut self, title: Title, cx: &mut Context<Self>) {
         if !self.inspector.enemies.pinned_loaded.insert(title) {
             return;
