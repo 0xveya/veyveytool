@@ -170,28 +170,38 @@ impl Rig {
         count
     }
 
+    /// Model-space positions of every dummy poly.
+    pub fn all_dummies<'a>(&'a self, bones: &'a [Mat4]) -> impl Iterator<Item = Vec3> + 'a {
+        self.all_placed(bones)
+            .map(|(d, m)| m.transform_point3(d.position))
+    }
+
     /// The dummy polys with reference id `id` and where each one's parent
     /// bone is: in bind pose, carried by the attach bone's animation.
     fn placed<'a>(&'a self, bones: &'a [Mat4], id: i16) -> impl Iterator<Item = (&'a Dummy, Mat4)> {
+        self.all_placed(bones)
+            .filter(move |(d, _)| d.reference_id == id)
+    }
+
+    /// Every dummy poly, placed as [`Self::placed`] does.
+    fn all_placed<'a>(&'a self, bones: &'a [Mat4]) -> impl Iterator<Item = (&'a Dummy, Mat4)> {
         let skin = |b: i16| {
             usize::try_from(b)
                 .ok()
                 .and_then(|i| bones.get(i).zip(self.inv_bind.get(i)))
                 .map(|(m, inv)| *m * *inv)
         };
-        (self.flver.dummies.iter())
-            .filter(move |d| d.reference_id == id)
-            .map(move |d| {
-                let parent = usize::try_from(d.parent_bone)
-                    .ok()
-                    .and_then(|i| self.bind.get(i))
-                    .copied()
-                    .unwrap_or(Mat4::IDENTITY);
-                let follow = skin(d.attach_bone)
-                    .or_else(|| skin(d.parent_bone))
-                    .unwrap_or(Mat4::IDENTITY);
-                (d, follow * parent)
-            })
+        (self.flver.dummies.iter()).map(move |d| {
+            let parent = usize::try_from(d.parent_bone)
+                .ok()
+                .and_then(|i| self.bind.get(i))
+                .copied()
+                .unwrap_or(Mat4::IDENTITY);
+            let follow = skin(d.attach_bone)
+                .or_else(|| skin(d.parent_bone))
+                .unwrap_or(Mat4::IDENTITY);
+            (d, follow * parent)
+        })
     }
 
     /// Model-space positions of the dummy polys with reference id `id`

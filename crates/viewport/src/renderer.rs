@@ -380,12 +380,10 @@ impl Painter<'_> {
         if !overlay.dummies {
             return;
         }
-        for d in &rig.flver.dummies {
-            for p in rig.dummies(bones, d.reference_id) {
-                let p = (root * p.extend(1.0)).xyz();
-                for half in [Vec3::X * 0.05, Vec3::Y * 0.05] {
-                    self.line(p - half, p + half, [90, 200, 255], 1.0);
-                }
+        for p in rig.all_dummies(bones) {
+            let p = (root * p.extend(1.0)).xyz();
+            for half in [Vec3::X * 0.05, Vec3::Y * 0.05] {
+                self.line(p - half, p + half, [90, 200, 255], 1.0);
             }
         }
     }
