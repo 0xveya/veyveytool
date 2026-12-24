@@ -306,7 +306,7 @@ fn read_type_table(data: &[u8], type_section: &Section) -> Result<TypeTable> {
                 }
                 b"TNAM" | b"TNA1" => {
                     let count = c.packed()? as usize;
-                    types = Vec::with_capacity(count);
+                    types = Vec::with_capacity(count.min(sub.end - sub.start));
                     for _ in 0..count {
                         let name_idx = c.packed()? as usize;
                         let name = type_strings
@@ -467,7 +467,8 @@ impl<'a> Tagfile<'a> {
             items.push(Item {
                 ty: ti.checked_sub(1),
                 pos: data_start + pos,
-                count,
+                // Nothing is smaller than a byte.
+                count: count.min(data.len()),
             });
         }
         Ok(Self { data, types, items })

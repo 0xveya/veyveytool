@@ -142,12 +142,7 @@ pub(super) struct IndexList {
 impl IndexList {
     /// Reads the `(count, offset)` fields, checks the list lies inside the file
     /// and charges its entries.
-    pub fn read(
-        r: &Reader,
-        budget: &mut Budget,
-        count_at: usize,
-        offset_at: usize,
-    ) -> Result<Self> {
+    pub fn read(r: &Reader, budget: &Budget, count_at: usize, offset_at: usize) -> Result<Self> {
         let count = r.u32_at(count_at)? as usize;
         let offset = r.u32_at(offset_at)? as usize;
         budget.take(r.table(offset, count, 4)?)?;

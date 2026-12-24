@@ -22,7 +22,7 @@ impl Flver {
             "only FLVER2 models are supported (got {version:#x})"
         );
         scratch_parser(|arena| {
-            let mut budget = Budget(MAX_DECODED_ITEMS);
+            let budget = Budget::new(MAX_DECODED_ITEMS);
             let mut at = Header::SIZE;
             // Dummies, materials and bones are skipped without touching them.
             for (count, stride) in [
@@ -35,15 +35,14 @@ impl Flver {
             let mut entries = arena.vec_with_capacity(r.table(at, header.meshes, 0x30)?);
             for _ in 0..header.meshes {
                 entries.push(MeshEntry {
-                    face_sets: IndexList::read(&r, &mut budget, at + 0x20, at + 0x24)?,
-                    buffers: IndexList::read(&r, &mut budget, at + 0x28, at + 0x2C)?,
+                    face_sets: IndexList::read(&r, &budget, at + 0x20, at + 0x24)?,
+                    buffers: IndexList::read(&r, &budget, at + 0x28, at + 0x2C)?,
                 });
                 at += 0x30;
             }
             let face_sets = header.read_face_sets(&r, &mut at, arena)?;
             let buffers = header.read_buffers(&r, &mut at, arena)?;
-            let position_offsets =
-                read_position_offsets(&r, &mut budget, at, header.layouts, arena)?;
+            let position_offsets = read_position_offsets(&r, &budget, at, header.layouts, arena)?;
             header.check_indices(&r, &face_sets)?;
 
             let mut decoder = Decoder {
@@ -76,7 +75,7 @@ struct MeshEntry {
 /// Byte offset of the position in each layout's vertices, `None` without one.
 fn read_position_offsets<'a>(
     r: &Reader,
-    budget: &mut Budget,
+    budget: &Budget,
     mut at: usize,
     layouts: usize,
     arena: &'a Arena,

@@ -2,7 +2,7 @@
 //! control points and static values, decoded once and sampled per frame.
 //! Port of SoulsAssetPipeline's SplineCompressedAnimation (GPL-3.0).
 use crate::{Bone, Transform};
-use anyhow::{Context, Result, bail};
+use anyhow::{Context, Result, bail, ensure};
 use glam::{Quat, Vec3, Vec4};
 
 const STATIC_X: u8 = 1;
@@ -642,7 +642,12 @@ impl SplineAnimation {
         frames: usize,
         frames_per_block: usize,
     ) -> Result<Self> {
-        let mut flat_tracks = Vec::with_capacity(blocks.saturating_mul(tracks));
+        // Each block has the masks of all tracks.
+        ensure!(
+            blocks.saturating_mul(tracks.max(1)) <= data.len().div_ceil(4),
+            "{blocks} blocks of {tracks} tracks don't fit"
+        );
+        let mut flat_tracks = Vec::with_capacity(blocks * tracks);
         let mut knots = Vec::with_capacity(data.len() / 8);
         let mut vec3_points = Vec::with_capacity(data.len() / 16);
         let mut rot_points = Vec::with_capacity(data.len() / 8);
@@ -690,6 +695,11 @@ impl SplineAnimation {
                 });
             }
             r.align(16);
+            // Each takes a byte or more, unless blocks lie on top of each other.
+            ensure!(
+                knots.len() + vec3_points.len() + rot_points.len() <= data.len(),
+                "blocks overlap"
+            );
         }
         Ok(Self {
             frames,

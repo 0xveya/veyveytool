@@ -23,7 +23,7 @@ since your build.
   original skin color back.
 - Dark Souls III and Bloodborne boss warps keep waiting when the game can't be
   read for a moment. They could put you at the wrong place.
-- Damaged animation and effect files can't use up all memory or close the app.
+- Damaged game files can't use up all memory or close the app.
 - KDE hotkeys work from folders with spaces and other unusual characters.
 - Setup's **Try again** opens veyveytool again when that failed, instead of
   installing it again, and setup says when it couldn't look for settings to

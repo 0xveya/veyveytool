@@ -1,13 +1,18 @@
 use super::*;
 use anyhow::{Context, Result, bail, ensure};
 use veyveytool_arena::{ArenaHashMap, ArenaVec};
+use veyveytool_formats::budget::Budget;
 use veyveytool_formats::reader::{decode_utf16le, find_utf16_nul};
 
 struct R<'a> {
     d: &'a [u8],
     long: bool,
     base: usize,
+    budget: Budget,
 }
+
+/// In bytes. The largest scripts of the games take a few MB.
+const BUDGET: usize = 256 << 20;
 
 impl R<'_> {
     #[inline]
@@ -46,6 +51,7 @@ impl R<'_> {
         let step = if self.long { 0x10 } else { 0x8 };
         let start = self.at(offset)?;
         let n_cmds = count.clamp(0, 10_000) as usize;
+        self.budget.take(n_cmds * size_of::<Command>())?;
         let mut out = Vec::with_capacity(n_cmds);
         for i in 0..n_cmds {
             let p = start + i * size;
@@ -62,6 +68,7 @@ impl R<'_> {
             }
             let args_start = self.at(args_at)?;
             let n_args = n.clamp(0, 64) as usize;
+            self.budget.take(n_args * size_of::<Vec<u8>>())?;
             let mut args = Vec::with_capacity(n_args);
             for k in 0..n_args {
                 let q = args_start + k * step;
@@ -69,6 +76,7 @@ impl R<'_> {
                 let s = self.at(off)?;
                 let l = len.max(0) as usize;
                 let end = s.checked_add(l).context("argument")?;
+                self.budget.take(l)?;
                 args.push(self.d.get(s..end).context("argument")?.to_vec());
             }
             out.push(Command { bank, id, args });
@@ -111,17 +119,23 @@ impl R<'_> {
         depth: usize,
         refs: &ArenaHashMap<'_, i64, u32>,
         cache: &mut ArenaHashMap<'_, i64, usize>,
-        pool: &mut ArenaVec<'_, (Condition, u8)>,
+        pool: &mut ArenaVec<'_, Shared>,
     ) -> Result<(Condition, u8)> {
         ensure!(depth < 16, "conditions nest too deep");
         if let Some(&idx) = cache.get(&offset) {
-            let (ref cond, sub_depth) = pool[idx];
+            let Shared {
+                ref cond,
+                sub_depth,
+                size,
+            } = pool[idx];
+            self.budget.take(size)?;
             ensure!(
                 depth + usize::from(sub_depth) < 16,
                 "conditions nest too deep"
             );
             return Ok((cond.clone(), sub_depth));
         }
+        let before = self.budget.left();
         let p = self.at(offset)?;
         let state_offset = self.var(p, 0)?;
         let pass = self.commands(self.var(p, 1)?, self.var(p, 2)?)?;
@@ -133,6 +147,7 @@ impl R<'_> {
         } else {
             let eval_at = self.at(self.var(p, 5)?)?;
             let end = eval_at.checked_add(eval_len).context("evaluator")?;
+            self.budget.take(eval_len)?;
             self.d.get(eval_at..end).context("evaluator")?.to_vec()
         };
         let mut max_sub_depth = 0u8;
@@ -142,6 +157,7 @@ impl R<'_> {
             let stride = if self.long { 8 } else { 4 };
             let sub_base = self.at(subs_at)?;
             let count = subs_n.min(10_000) as usize;
+            self.budget.take(count * size_of::<Condition>())?;
             let mut subs = Vec::with_capacity(count);
             for i in 0..count {
                 let off = self.var(sub_base + i * stride, 0)?;
@@ -166,11 +182,25 @@ impl R<'_> {
         // Only clone into the memoization pool if this condition is actually shared (>1 ref).
         if refs.get(&offset).copied().unwrap_or(0) > 1 {
             let idx = pool.len();
-            pool.push((cond.clone(), max_sub_depth));
+            let size = before - self.budget.left();
+            pool.push(Shared {
+                cond: cond.clone(),
+                sub_depth: max_sub_depth,
+                size,
+            });
             cache.insert(offset, idx);
         }
         Ok((cond, max_sub_depth))
     }
+}
+
+/// A condition that more than one state or condition has.
+struct Shared {
+    cond: Condition,
+    /// How deep the conditions below it go.
+    sub_depth: u8,
+    /// What a copy takes from the budget.
+    size: usize,
 }
 
 pub fn parse(data: &[u8]) -> Result<Esd> {
@@ -185,6 +215,7 @@ pub fn parse(data: &[u8]) -> Result<Esd> {
         d: data,
         long,
         base,
+        budget: Budget::new(BUDGET),
     };
     let group_count = r.i32(0x28)?.max(0) as usize;
     let state_size = if long { 0x48 } else { 0x24 };
@@ -225,7 +256,7 @@ pub fn parse(data: &[u8]) -> Result<Esd> {
             }
         }
         let mut cond_cache: ArenaHashMap<i64, usize> = arena.map();
-        let mut cond_pool: ArenaVec<(Condition, u8)> = arena.vec();
+        let mut cond_pool: ArenaVec<Shared> = arena.vec();
         let mut groups = BTreeMap::new();
         for g in 0..group_count {
             let at = p + g * group_size;
@@ -244,6 +275,7 @@ pub fn parse(data: &[u8]) -> Result<Esd> {
                 } else {
                     let cb = r.at(conds_at)?;
                     let cn = conds_n.min(10_000) as usize;
+                    r.budget.take(cn * size_of::<Condition>())?;
                     let mut list = Vec::with_capacity(cn);
                     for k in 0..cn {
                         let off = r.var(cb + k * stride, 0)?;

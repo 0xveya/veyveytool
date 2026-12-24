@@ -21,7 +21,7 @@ impl Flver {
                 r: &r,
                 header: &header,
                 arena,
-                budget: Budget(items),
+                budget: Budget::new(items),
                 strings: Strings::new(header.unicode, arena),
                 at: Header::SIZE,
             };
@@ -95,7 +95,7 @@ impl<'a> Tables<'_, 'a> {
     /// The string whose offset is stored at `at`.
     fn string(&mut self, at: usize) -> Result<&'a str> {
         let offset = self.r.u32_at(at)? as usize;
-        self.strings.get(self.r, &mut self.budget, offset)
+        self.strings.get(self.r, &self.budget, offset)
     }
 
     fn dummies(&mut self) -> Result<Vec<Dummy>> {
@@ -162,9 +162,9 @@ impl<'a> Tables<'_, 'a> {
                 material: r.u32_at(at + 4)? as usize,
                 dynamic: r.u8_at(at)? != 0,
                 default_bone: r.i32_at(at + 0x10)?,
-                bones: IndexList::read(r, &mut self.budget, at + 0x14, at + 0x1C)?,
-                face_sets: IndexList::read(r, &mut self.budget, at + 0x20, at + 0x24)?,
-                buffers: IndexList::read(r, &mut self.budget, at + 0x28, at + 0x2C)?,
+                bones: IndexList::read(r, &self.budget, at + 0x14, at + 0x1C)?,
+                face_sets: IndexList::read(r, &self.budget, at + 0x20, at + 0x24)?,
+                buffers: IndexList::read(r, &self.budget, at + 0x28, at + 0x2C)?,
             });
             self.at += 0x30;
         }
@@ -237,7 +237,7 @@ impl<'a> Layouts<'a> {
     }
 
     /// The members of `buffer`'s vertices, worked out once per layout and size.
-    fn place(&mut self, budget: &mut Budget, buffer: &Buffer) -> Result<&'a [Member]> {
+    fn place(&mut self, budget: &Budget, buffer: &Buffer) -> Result<&'a [Member]> {
         let &(start, count) = self
             .spans
             .get(buffer.layout)
@@ -309,7 +309,7 @@ impl Decoder<'_, '_> {
         let mut has_bone_indices = false;
         for index in buffers.iter(self.data) {
             let buffer = self.buffers.get(index).context("vertex buffer index")?;
-            let layout = self.layouts.place(&mut self.budget, buffer)?;
+            let layout = self.layouts.place(&self.budget, buffer)?;
             let count = buffer.count.min(vertices);
             // Every reference re-reads its vertices, so charge that work too.
             self.budget

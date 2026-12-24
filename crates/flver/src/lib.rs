@@ -3,9 +3,10 @@
 //! a viewer needs is decoded; materials and UVs are skipped. Layout follows
 //! SoulsFormats' FLVER2 reader (GPL-3.0).
 #![allow(clippy::needless_range_loop, clippy::chunks_exact_to_as_chunks)]
-use anyhow::{Context, Result};
+use anyhow::Result;
 pub use glam::{Mat4, Vec3};
 use veyveytool_arena::{Arena, ArenaHashMap, ArenaVec, scratch_small};
+use veyveytool_formats::budget::Budget;
 use veyveytool_formats::reader::{Reader, decode_utf16le, find_utf16_nul, shift_jis};
 
 #[derive(Clone, Debug)]
@@ -210,8 +211,6 @@ pub const MAX_VERTICES: usize = 16 << 20;
 /// tables shared by many meshes or layouts can't multiply allocations.
 pub const MAX_DECODED_ITEMS: usize = 64 << 20;
 
-struct Budget(usize);
-
 /// Strings decoded once per offset into a scratch arena; every use charges its
 /// bytes to the budget.
 struct Strings<'a> {
@@ -229,7 +228,7 @@ impl<'a> Strings<'a> {
         }
     }
 
-    fn get(&mut self, r: &Reader, budget: &mut Budget, at: usize) -> Result<&'a str> {
+    fn get(&mut self, r: &Reader, budget: &Budget, at: usize) -> Result<&'a str> {
         let text = if let Some(&cached) = self.decoded.get(&at) {
             cached
         } else {
@@ -265,17 +264,6 @@ impl<'a> Strings<'a> {
         };
         budget.take(text.len().max(1))?;
         Ok(text)
-    }
-}
-
-impl Budget {
-    #[inline]
-    fn take(&mut self, items: usize) -> Result<()> {
-        self.0 = self
-            .0
-            .checked_sub(items)
-            .context("model decodes more table entries and indices than allowed")?;
-        Ok(())
     }
 }
 

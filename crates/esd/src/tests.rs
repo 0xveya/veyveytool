@@ -295,3 +295,50 @@ fn functions_flattens_conditions_and_extracts_attacks() {
         Exit::Branch { cond, .. } if cond == "f5() == 1"
     ));
 }
+
+/// A script with one state, whose condition has the next one 64 times, and so
+/// on down `depth` levels.
+fn nested(depth: usize) -> Vec<u8> {
+    const BASE: usize = 0x6C;
+    const MANY: usize = 64;
+    let mut data = vec![0; 0x400 - BASE];
+    let put = |data: &mut Vec<u8>, at: usize, fields: &[usize]| {
+        let bytes: Vec<u8> = fields
+            .iter()
+            .flat_map(|field| (*field as u32).to_le_bytes())
+            .collect();
+        data.resize(data.len().max(at + bytes.len()), 0);
+        data[at..at + bytes.len()].copy_from_slice(&bytes);
+    };
+    let condition = |level: usize| 0x200 + level * 0x200;
+    // The table of groups, the group and its state.
+    put(&mut data, 20, &[0x40]);
+    put(&mut data, 0x40, &[1, 0x60, 1]);
+    put(&mut data, 0x60, &[7, 0x90, 1]);
+    put(&mut data, 0x90, &[condition(0)]);
+    for level in 0..depth {
+        let list = condition(level) + 0x40;
+        let below = if level + 1 < depth { MANY } else { 0 };
+        put(
+            &mut data,
+            condition(level),
+            &[0x60, 0, 0, list, below, 0, 0],
+        );
+        put(&mut data, list, &[condition(level + 1); MANY]);
+    }
+    let mut file = vec![0; BASE];
+    file[..4].copy_from_slice(b"fSSL");
+    file[0x28] = 1;
+    file.extend(data);
+    file
+}
+
+#[test]
+fn a_small_script_never_unfolds_into_a_huge_one() {
+    let esd = parse(&nested(2)).unwrap();
+    let state = &esd.groups[&1][&7];
+    assert_eq!(state.conditions[0].target, Some(7));
+    assert_eq!(state.conditions[0].subconditions.len(), 64);
+    let error = parse(&nested(12)).unwrap_err();
+    assert!(error.to_string().contains("too often"), "{error}");
+}

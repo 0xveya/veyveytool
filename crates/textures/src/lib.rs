@@ -5,6 +5,7 @@
 #![allow(clippy::needless_range_loop, clippy::chunks_exact_to_as_chunks)]
 use anyhow::{Context, Result, anyhow, bail, ensure};
 use veyveytool_formats::reader::{Reader, decode_utf16le, utf16le_contains_ascii};
+use veyveytool_formats::{budget::Budget, dcx::MAX_DECOMPRESSED};
 
 #[derive(Clone, Debug)]
 pub struct Texture {
@@ -54,6 +55,7 @@ fn read_tpf(data: &[u8], limit: usize) -> Result<Vec<(String, Vec<u8>)>> {
     let encoding = r.u8_at(0x0E)?;
     let mut at = 0x10;
     let mut out = Vec::with_capacity(count.min(limit));
+    let budget = Budget::new(MAX_DECOMPRESSED);
     for _ in 0..count {
         if out.len() == limit {
             break;
@@ -76,6 +78,7 @@ fn read_tpf(data: &[u8], limit: usize) -> Result<Vec<(String, Vec<u8>)>> {
         } else {
             r.sjis_at(name_at).unwrap_or_default()
         };
+        budget.take(size)?;
         out.push((name, r.slice(offset, size)?.to_vec()));
     }
     Ok(out)
@@ -90,12 +93,19 @@ enum Format {
     Bgra8,
 }
 
+const MAX_SIDE: u32 = 16384;
+
 /// Decode a DDS to RGBA, using the first mip level no larger than `max` px.
 pub fn decode_dds(name: &str, dds: &[u8], max: u32) -> Result<Texture> {
     let r = Reader::new(dds);
     ensure!(dds.starts_with(b"DDS "), "not a DDS");
     let height = r.u32_at(12)?;
     let width = r.u32_at(16)?;
+    // Direct3D has no larger ones, and their sizes would overflow.
+    ensure!(
+        width <= MAX_SIDE && height <= MAX_SIDE,
+        "a texture of {width} x {height}"
+    );
     // As large as Direct3D 11 allows, which also keeps sizes far below `usize`.
     const LARGEST: u32 = 16384;
     ensure!(

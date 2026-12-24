@@ -1,14 +1,12 @@
 use super::*;
-use std::cell::Cell;
+use veyveytool_formats::budget::Budget;
 
 /// Read an FXR file.
 pub fn read(data: &[u8]) -> Result<Fxr> {
     let r = Reader {
         data,
         base: 0,
-        // Records may share others, but not so many that a small file unfolds
-        // into gigabytes.
-        left: Cell::new(data.len().saturating_mul(UNFOLD)),
+        budget: Budget::new(data.len().saturating_mul(UNFOLD)),
     };
     ensure!(r.u32(0)? == 0x0052_5846, "not an FXR file");
     let version = r.u16(6)?;
@@ -35,8 +33,7 @@ const UNFOLD: usize = 8;
 struct Reader<'a> {
     data: &'a [u8],
     base: u64,
-    /// Bytes that may still be read.
-    left: Cell<usize>,
+    budget: Budget,
 }
 
 impl<'a> Reader<'a> {
@@ -55,7 +52,7 @@ impl<'a> Reader<'a> {
         let bytes = count
             .checked_mul(4)
             .with_context(|| format!("read past the end at {at:#x}"))?;
-        self.spend(bytes)?;
+        self.budget.take(bytes)?;
         self.slice(at, bytes)
     }
     #[inline(always)]
@@ -94,12 +91,6 @@ impl<'a> Reader<'a> {
         ensure!((0..100_000).contains(&n), "bad count {n} at {at:#x}");
         Ok(n as usize)
     }
-    fn spend(&self, bytes: usize) -> Result<()> {
-        let left = self.left.get().checked_sub(bytes);
-        self.left
-            .set(left.context("the file repeats itself too often")?);
-        Ok(())
-    }
     /// Reads `count` records of `size` bytes from `at` on.
     fn records<T>(
         &self,
@@ -111,7 +102,7 @@ impl<'a> Reader<'a> {
         }
         let bytes = count * size;
         self.slice(at, bytes)?;
-        self.spend(bytes)?;
+        self.budget.take(bytes)?;
         let mut out = Vec::with_capacity(count);
         for i in 0..count {
             out.push(read(at + i * size)?);

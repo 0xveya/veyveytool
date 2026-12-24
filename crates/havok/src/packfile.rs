@@ -241,7 +241,8 @@ impl<'a> Packfile<'a> {
     /// `(data start, count)` of the `hkArray` at `p`.
     #[inline]
     pub fn array(&self, p: usize) -> Option<(usize, usize)> {
-        let count = self.u32(p + self.pointer)? as usize;
+        // Nothing is smaller than a byte.
+        let count = (self.u32(p + self.pointer)? as usize).min(self.data.len());
         if count == 0 {
             return Some((0, 0));
         }
@@ -392,7 +393,8 @@ impl<'a, 'arena> PackfileView<'a, 'arena> {
     }
     #[inline]
     pub(crate) fn array(&self, p: usize) -> Option<(usize, usize)> {
-        let count = self.u32(p + self.pointer)? as usize;
+        // Nothing is smaller than a byte.
+        let count = (self.u32(p + self.pointer)? as usize).min(self.data.len());
         if count == 0 {
             return Some((0, 0));
         }

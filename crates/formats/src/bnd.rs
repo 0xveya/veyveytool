@@ -1,6 +1,7 @@
 //! BND3 (DeS/DS1/DS2) and BND4 (DS2+/DS3/SDT/ER) binders, plus zero-copy lazy
 //! [`BinderView`] header scanning so callers can inspect/filter entries before
 //! copying or decompressing payloads.
+use crate::budget::Budget;
 use crate::dcx;
 use crate::reader::{
     Reader, decode_utf16be, decode_utf16le, shift_jis, utf16le_ends_with_ascii_ci,
@@ -264,8 +265,11 @@ pub fn read(data: &[u8]) -> Result<Vec<BinderFile>> {
     let decomp = dcx::decompress_cow(data)?;
     let view = BinderView::parse(&decomp)?;
     let mut files = Vec::with_capacity(view.entries.len());
+    let budget = Budget::new(dcx::MAX_DECOMPRESSED);
     for e in view.entries {
-        files.push(e.to_binder_file()?);
+        let file = e.to_binder_file()?;
+        budget.take(file.data.len())?;
+        files.push(file);
     }
     Ok(files)
 }
@@ -276,8 +280,11 @@ pub fn read_split(header: &[u8], body: &[u8]) -> Result<Vec<BinderFile>> {
     let header = dcx::decompress_cow(header)?;
     let view = BinderView::parse_split(&header, body)?;
     let mut files = Vec::with_capacity(view.entries.len());
+    let budget = Budget::new(dcx::MAX_DECOMPRESSED);
     for e in view.entries {
-        files.push(e.to_binder_file()?);
+        let file = e.to_binder_file()?;
+        budget.take(file.data.len())?;
+        files.push(file);
     }
     Ok(files)
 }

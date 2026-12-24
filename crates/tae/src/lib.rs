@@ -4,6 +4,7 @@
 use anyhow::{Context, Result, bail, ensure};
 use serde::Serialize;
 use smallvec::SmallVec;
+use veyveytool_formats::budget::Budget;
 use veyveytool_formats::reader::Reader;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
@@ -92,6 +93,9 @@ pub struct Tae {
     pub animations: Vec<Animation>,
 }
 
+/// More than any game has in one file, whose animations may share events.
+const MAX_EVENTS: usize = 1 << 20;
+
 pub fn parse(data: &[u8]) -> Result<Tae> {
     let mut r = Reader::new(data);
     r.magic(b"TAE ")?;
@@ -119,12 +123,13 @@ pub fn parse(data: &[u8]) -> Result<Tae> {
     let count = r.table(table_at, count as usize, size * 2)?;
     r.seek(table_at)?;
     let mut animations = Vec::with_capacity(count);
+    let budget = Budget::new(MAX_EVENTS);
     for _ in 0..count {
         let anim_id = r.varint(wide)?;
         let offset = r.varint(wide)? as usize;
         animations.push(Animation {
             id: anim_id,
-            events: read_events(&r, offset, flavor, wide, size)
+            events: read_events(&r, &budget, offset, flavor, wide, size)
                 .with_context(|| format!("animation {anim_id}"))?,
         });
     }
@@ -137,6 +142,7 @@ pub fn parse(data: &[u8]) -> Result<Tae> {
 
 fn read_events(
     r: &Reader,
+    budget: &Budget,
     offset: usize,
     flavor: Flavor,
     wide: bool,
@@ -156,6 +162,7 @@ fn read_events(
     ensure!((0..10_000).contains(&count), "bad event count {count}");
     let headers = headers as usize;
     let count = r.table(headers, count as usize, size * 3)?;
+    budget.take(count)?;
     let mut h = r.clone();
     h.seek(headers)?;
     let mut events = Vec::with_capacity(count);
@@ -350,6 +357,38 @@ pub fn describe(event: &Event, flavor: Flavor) -> (String, Category) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A file whose `animations` all have the one list of `events`.
+    fn sharing(animations: u32, events: u32) -> Vec<u8> {
+        let mut file = vec![0; 0x60];
+        let put = |file: &mut Vec<u8>, at: usize, value: u32| {
+            file[at..at + 4].copy_from_slice(&value.to_le_bytes());
+        };
+        file[..4].copy_from_slice(b"TAE ");
+        put(&mut file, 8, 0x1000B);
+        put(&mut file, 0x54, animations);
+        put(&mut file, 0x58, 0x60);
+        let list = 0x60 + animations * 8;
+        for _ in 0..animations {
+            file.extend([0, list].map(u32::to_le_bytes).concat());
+        }
+        let headers = list + 8;
+        file.extend([events, headers].map(u32::to_le_bytes).concat());
+        let zeros = headers + events * 12;
+        for _ in 0..events {
+            file.extend([zeros; 3].map(u32::to_le_bytes).concat());
+        }
+        file.extend([0; 12]);
+        file
+    }
+
+    #[test]
+    fn animations_can_share_events_but_not_without_end() {
+        let tae = parse(&sharing(3, 2)).unwrap();
+        assert_eq!(tae.animations.len(), 3);
+        assert!(tae.animations.iter().all(|a| a.events.len() == 2));
+        assert!(parse(&sharing(2_000, 9_000)).is_err());
+    }
 
     #[test]
     fn names_ds1_animations() {

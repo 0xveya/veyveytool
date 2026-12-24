@@ -81,7 +81,7 @@ fn repeated_references_to_one_buffer_are_budgeted() {
     let Err(error) = Flver::parse_within(&shared_buffer(500), 10_000) else {
         panic!("500 references x 100 vertices fit a 10k budget")
     };
-    assert!(error.to_string().contains("allowed"), "{error}");
+    assert!(error.to_string().contains("too often"), "{error}");
 }
 
 #[test]
