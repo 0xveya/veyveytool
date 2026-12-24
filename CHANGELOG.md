@@ -21,6 +21,7 @@ since your build.
   and seals, stop at their last upgrade like the others.
 - Elden Ring: the flask of 13 charges can still get its last one.
 - Elden Ring: Mass Revive Bosses works without Shadow of the Erdtree.
+- Dark Souls II: Alsana's Seal Undone looks at both of the flags it sets.
 
 ## 0.5.18 — 2026-12-24
 

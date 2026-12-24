@@ -7,9 +7,8 @@ use {
         },
         pointer_cache::ResolvedPtr,
         resources::{asm_function, bosses::Boss, map_ids::MapId},
-        utils::{area_check, player_loaded_check},
+        utils::area_check,
     },
-    anyhow::anyhow,
     veyveytool_game::{command::ToggleCommand, impl_event_logger, toggle_command},
     veyveytool_memory::{
         address::{Address, POINTER, Pointer},
@@ -18,7 +17,7 @@ use {
         slice_ops::*,
         sys::{
             call::{Arg, Convention},
-            install_hook, is_bit_set, read, read_pointer, set_bit,
+            install_hook, is_bit_set, read, read_pointer,
             sys_error::SysResult,
             write, write_bytes,
         },
@@ -356,7 +355,7 @@ toggle_command!(AavaVisible {
 
 toggle_command!(UndoAlsanasSeal (display = "Alsana's Seal Undone") {
     is: {
-        Ok(EventFlag::EleumLoyceWinds.get()? && EventFlag::EleumLoyceWinds.get()?)
+        Ok(EventFlag::EleumLoyceIce.get()? && EventFlag::EleumLoyceWinds.get()?)
     }
 
     set(state): {
@@ -394,12 +393,3 @@ toggle_command!(FreeLoyceKnightLowerGarrison (display = "Loyce Knight Freed (Low
         EventFlag::LoyceKnightLowerGarrison.set_area_conditional(state, MapId::FrozenEleumLoyce)
     }
 });
-
-fn _set_event_flag_direct(flag_id: u32, state: bool) -> anyhow::Result<()> {
-    player_loaded_check()?;
-    if let Some((byte_addr, bit_mask)) = event_flag_lookup(flag_id)? {
-        Ok(set_bit(byte_addr, bit_mask, state)?)
-    } else {
-        Err(anyhow!("Event flag not found"))
-    }
-}
