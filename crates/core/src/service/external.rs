@@ -72,18 +72,12 @@ impl State {
                 serde_json::json!({ "warped": target })
             }
             "@flag" => {
-                ensure!(
-                    self.game == Game::DarkSouls1,
-                    "Event flags are supported for DS1 only"
-                );
                 self.ensure_ready()?;
                 let value = command.value.as_deref().context("Supply a flag id")?;
                 let mut words = value.split_whitespace();
                 let id: u32 = words.next().context("Supply a flag id")?.parse()?;
-                if let Some(state) = words.next() {
-                    darksouls1::event::set_event(id, state == "on")?;
-                }
-                serde_json::json!({ "flag": id, "set": darksouls1::event::get_event(id)? })
+                let state = words.next().map(|state| state == "on");
+                serde_json::json!({ "flag": id, "set": self.event_flag(id, state)? })
             }
             "@item" => {
                 ensure!(
@@ -149,6 +143,28 @@ impl State {
             other => anyhow::bail!("Unknown agent command {other}"),
         };
         Ok(value.to_string())
+    }
+
+    /// Whether an event flag is set, after setting it to `state`.
+    fn event_flag(&self, id: u32, state: Option<bool>) -> Result<bool> {
+        Ok(match self.game {
+            Game::DarkSouls1 => {
+                use darksouls1::event::{get_event, set_event};
+                state.map_or(Ok(()), |state| set_event(id, state))?;
+                get_event(id)?
+            }
+            Game::DarkSouls2 => {
+                use darksouls2::event::flags::{get_event_flag, set_event_flag};
+                state.map_or(Ok(()), |state| set_event_flag(id, state))?;
+                get_event_flag(id)?
+            }
+            Game::EldenRing => {
+                use veyveytool_games::eldenring::event::{get_event, set_event};
+                state.map_or(Ok(()), |state| set_event(id, state))?;
+                get_event(id)?
+            }
+            other => anyhow::bail!("Event flags aren't supported for {other}"),
+        })
     }
 
     pub(super) async fn external(
