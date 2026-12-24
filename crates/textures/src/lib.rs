@@ -118,6 +118,12 @@ pub fn decode_dds(name: &str, dds: &[u8], max: u32) -> Result<Texture> {
     ensure!(dds.starts_with(b"DDS "), "not a DDS");
     let height = r.u32_at(12)?;
     let width = r.u32_at(16)?;
+    // As large as Direct3D 11 allows, which also keeps sizes far below `usize`.
+    const LARGEST: u32 = 16384;
+    ensure!(
+        width <= LARGEST && height <= LARGEST,
+        "a DDS of {width}x{height} is too large"
+    );
     let mips = r.u32_at(28)?.max(1);
     let pf_flags = r.u32_at(80)?;
     let fourcc = r.slice(84, 4)?;
@@ -156,10 +162,11 @@ pub fn decode_dds(name: &str, dds: &[u8], max: u32) -> Result<Texture> {
         ),
     };
     let level_size = |w: u32, h: u32| -> usize {
+        let (w, h) = (w as usize, h as usize);
         match format {
-            Format::Bc(1) | Format::Bc(4) => (w.div_ceil(4) * h.div_ceil(4) * 8) as usize,
-            Format::Bc(_) => (w.div_ceil(4) * h.div_ceil(4) * 16) as usize,
-            _ => (w * h * 4) as usize,
+            Format::Bc(1) | Format::Bc(4) => w.div_ceil(4) * h.div_ceil(4) * 8,
+            Format::Bc(_) => w.div_ceil(4) * h.div_ceil(4) * 16,
+            _ => w * h * 4,
         }
     };
     let (mut w, mut h) = (width.max(1), height.max(1));
@@ -421,6 +428,22 @@ mod tests {
             texture2ddecoder::decode_bc7(&data16, pw, ph, &mut ref_px).unwrap();
             let tex = decode_dds("bc7", &make_dds_dx10(98, w, h, &data16), 1024).unwrap();
             assert_eq!(tex.rgba, ref_swizzle(&ref_px, pw * ph), "BC7 {w}x{h}");
+        }
+    }
+
+    #[test]
+    fn sizes_the_file_does_not_hold_are_errors() {
+        for (w, h) in [
+            (u32::MAX, 1),
+            (0x8000_0001, 2),
+            (16385, 16385),
+            (16384, 16384),
+        ] {
+            for fourcc in [b"DXT1", b"DXT5"] {
+                assert!(decode_dds("t", &make_dds_fourcc(fourcc, w, h, &[0; 64]), 4096).is_err());
+            }
+            let rgba = make_dds_dx10(28, w, h, &[0; 64]);
+            assert!(decode_dds("t", &rgba, 4096).is_err());
         }
     }
 
