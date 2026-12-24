@@ -242,6 +242,8 @@ impl Target<'_> {
                 let (t0, t1) = ((0.0 - a) / (b - a), (size - a) / (b - a));
                 from = from.max(t0.min(t1));
                 to = to.min(t0.max(t1));
+            } else if a < 0.0 || a >= size {
+                return;
             }
         }
         let (a, b) = (a + (b - a) * from, a + (b - a) * to);
