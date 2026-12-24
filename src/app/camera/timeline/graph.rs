@@ -255,7 +255,7 @@ pub(super) fn track_has(path: &CameraPath, channel: Channel, i: usize) -> bool {
 
 #[cfg(test)]
 mod tests {
-    use super::{Axis, Channel, format_value, grid_step, segment_delta, stored, tick_step};
+    use super::{Axis, Channel, format_value, grid_step, segment_delta, stored, tick_step, ticks};
 
     fn axis(width: f32, span: f32) -> Axis {
         Axis {
