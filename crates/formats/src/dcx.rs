@@ -177,16 +177,23 @@ impl_output!(Vec<u8>, ArenaVec<'_, u8>);
 
 fn unpack(data: &[u8], out: &mut impl Output) -> Result<()> {
     let hdr = parse_header(data)?;
+    let expected = hdr.uncompressed;
     match &hdr.kind {
-        b"DFLT" => inflate(hdr.payload, hdr.uncompressed, out),
+        b"DFLT" => inflate(hdr.payload, expected, out),
         b"EDGE" => bail!("DCX EDGE (PS3) compression is not supported"),
-        b"KRAK" => kraken(hdr.payload, hdr.uncompressed, out),
-        b"ZSTD" => zstd(hdr.payload, hdr.uncompressed, out),
+        b"KRAK" => kraken(hdr.payload, expected, out),
+        b"ZSTD" => zstd(hdr.payload, expected, out),
         other => bail!(
             "unknown DCX compression {:?}",
             String::from_utf8_lossy(other)
         ),
-    }
+    }?;
+    ensure!(
+        out.len() == expected,
+        "DCX payload holds {} of its declared {expected} bytes",
+        out.len()
+    );
+    Ok(())
 }
 
 thread_local! {
@@ -224,9 +231,7 @@ fn inflate(payload: &[u8], expected: usize, out: &mut impl Output) -> Result<()>
             match status {
                 flate2::Status::StreamEnd => break,
                 flate2::Status::Ok | flate2::Status::BufError => {
-                    if read == 0 && written == 0 && input.is_empty() {
-                        break;
-                    }
+                    ensure!(read + written > 0, "DCX payload ends too soon");
                     if out.spare().is_empty() {
                         out.reserve(4096);
                     }
@@ -410,6 +415,22 @@ mod tests {
             let dec = decompress_in(&packed, a).unwrap();
             assert_eq!(&*dec, data.as_slice());
         });
+    }
+
+    #[test]
+    fn half_a_file_is_an_error() {
+        let data = b"hello hello hello hello dcx".repeat(40);
+        let packed = compress_dflt(&data);
+        // Without the checksum at the end, which only closes the stream.
+        let unfinished = packed[..packed.len() - 4].to_vec();
+        let truncated = packed[..packed.len() - 20].to_vec();
+        // Whole, but not as long as it says.
+        let mut short = packed.clone();
+        short[0x1C..0x20].copy_from_slice(&(data.len() as u32 + 1).to_be_bytes());
+        for broken in [unfinished, truncated, short] {
+            assert!(decompress(&broken).is_err());
+            veyveytool_arena::scratch_small(|a| assert!(decompress_in(&broken, a).is_err()));
+        }
     }
 
     #[test]

@@ -16,6 +16,7 @@ since your build.
   when it can't finish, the desktop shortcut on Windows too.
 - Open windows, map views and the open run are kept when only the database of
   your notes and workspaces can't be read.
+- Damaged game archives are reported instead of being read halfway.
 
 ## 0.5.10 — 2026-12-24
 
