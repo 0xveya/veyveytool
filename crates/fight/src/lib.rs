@@ -267,10 +267,7 @@ impl Fight {
         let mut globals = HashMap::new();
         let sit = Situation::default();
         if let Some(main) = functions.iter().find(|f| f.depth == 0) {
-            let mut i = Interp {
-                sit: &sit,
-                assumptions: Default::default(),
-            };
+            let mut i = Interp::new(&sit);
             if let Some(p) = i.run(&main.graph, HashMap::new()).paths.into_iter().next() {
                 globals = p
                     .env
@@ -384,10 +381,7 @@ impl Fight {
     }
 
     fn run_activate(&self, sit: &Situation) -> eval::Run {
-        let mut i = Interp {
-            sit,
-            assumptions: Default::default(),
-        };
+        let mut i = Interp::new(sit);
         match self.activate {
             Some(a) => i.run(&self.functions[a].graph, self.globals.clone()),
             None => eval::Run {
@@ -508,10 +502,7 @@ impl Fight {
     }
 
     fn outcomes(&self, graph: &Graph, sit: &Situation) -> Vec<Outcome> {
-        let mut i = Interp {
-            sit,
-            assumptions: Default::default(),
-        };
+        let mut i = Interp::new(sit);
         let run = i.run(graph, self.globals.clone());
         let mut grouped: Vec<Outcome> = Vec::new();
         for p in run.paths {

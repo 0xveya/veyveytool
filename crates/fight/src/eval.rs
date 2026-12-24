@@ -82,8 +82,12 @@ pub struct Run {
 }
 
 pub struct Interp<'a> {
-    pub sit: &'a Situation,
-    pub assumptions: BTreeSet<String>,
+    sit: &'a Situation,
+    assumptions: BTreeSet<String>,
+    /// How many more paths the current branch may fork into.
+    room: usize,
+    /// Whether a branch had no room, and only its likeliest outcome is in.
+    cut: bool,
 }
 
 const MAX_PATHS: usize = 6000;
@@ -110,7 +114,16 @@ fn is_self(e: &Expr) -> bool {
     matches!(e, Expr::Name(n) if n == "TARGET_SELF")
 }
 
-impl Interp<'_> {
+impl<'a> Interp<'a> {
+    pub fn new(sit: &'a Situation) -> Self {
+        Self {
+            sit,
+            assumptions: BTreeSet::new(),
+            room: 0,
+            cut: false,
+        }
+    }
+
     pub fn run(&mut self, graph: &Graph, env: HashMap<String, Val>) -> Run {
         let index: HashMap<usize, usize> = graph
             .blocks
@@ -174,6 +187,7 @@ impl Interp<'_> {
                 Exit::Branch { cond, yes, no } => {
                     let e = expr::expr(cond);
                     let inline = Self::inline_act(cond);
+                    self.room = MAX_PATHS.saturating_sub(finished.len() + stack.len());
                     for (p, mut forked) in self.branch(&e, path) {
                         if let Some(act) = inline {
                             match (forked.1, forked.0.inline_act) {
@@ -198,7 +212,7 @@ impl Interp<'_> {
         Run {
             paths: finished,
             assumptions: std::mem::take(&mut self.assumptions),
-            incomplete,
+            incomplete: incomplete | std::mem::take(&mut self.cut),
         }
     }
 
@@ -270,7 +284,15 @@ impl Interp<'_> {
         };
         // A comparison with a roll narrows what the roll can be.
         let roll = p.ranges[var];
-        split(roll, op, c)
+        let mut parts = split(roll, op, c);
+        if parts.len() > self.room + 1 {
+            self.cut = true;
+            parts.sort_by(|a, b| b.chance.total_cmp(&a.chance));
+            parts.truncate(1);
+            parts[0].chance = 1.0;
+        }
+        self.room -= parts.len().saturating_sub(1);
+        parts
             .into_iter()
             .map(|part| {
                 let mut p = p.clone();
@@ -779,16 +801,47 @@ mod tests {
         blocks.push(block(last, "ai:SetNumber(0, 1)", Exit::Return));
         blocks.push(block(fails, "", Exit::Return));
         let sit = Situation::default();
-        let mut interp = Interp {
-            sit: &sit,
-            assumptions: BTreeSet::new(),
-        };
+        let mut interp = Interp::new(&sit);
         let run = interp.run(&Graph { blocks }, HashMap::new());
         let weight =
             |paths: &mut dyn Iterator<Item = &Path>| -> f64 { paths.map(|path| path.weight).sum() };
         let all = weight(&mut run.paths.iter());
         assert!((all - 1.0).abs() < 1e-9, "{conditions:?}: {all}");
         weight(&mut run.paths.iter().filter(|path| !path.steps.is_empty()))
+    }
+
+    #[test]
+    fn a_long_condition_does_not_fork_without_end() {
+        // Each of these rolls anew, so each could double the paths.
+        let rolls = vec!["(ai:GetRandam_Int(1, 100) <= 50 or ai:GetRandam_Int(1, 100) <= 50)"; 24];
+        let graph = Graph {
+            blocks: vec![
+                Block {
+                    id: 0,
+                    start: 0,
+                    end: 1,
+                    stmts: Vec::new(),
+                    exit: Exit::Branch {
+                        cond: rolls.join(" and "),
+                        yes: 1,
+                        no: 1,
+                    },
+                },
+                Block {
+                    id: 1,
+                    start: 1,
+                    end: 2,
+                    stmts: Vec::new(),
+                    exit: Exit::Return,
+                },
+            ],
+        };
+        let sit = Situation::default();
+        let run = Interp::new(&sit).run(&graph, HashMap::new());
+        assert!(run.incomplete);
+        assert!(run.paths.len() <= MAX_PATHS + 1, "{}", run.paths.len());
+        let all: f64 = run.paths.iter().map(|path| path.weight).sum();
+        assert!((all - 1.0).abs() < 1e-3, "{all}");
     }
 
     #[test]

@@ -11,6 +11,7 @@ since your build.
   for an answer. Checking a new version before it is installed doesn't either.
 - What changes in the camera tool while it stops is saved too, and what can't be
   saved is tried again.
+- Fights: a script with very long conditions no longer takes all the memory.
 
 ## 0.5.24 — 2026-12-24
 
