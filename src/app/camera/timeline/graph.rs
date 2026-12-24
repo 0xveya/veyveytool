@@ -216,11 +216,20 @@ impl Graph {
 
 /// Ruler steps that keep labels at least ~56 px apart.
 pub(super) fn tick_step(axis: Axis) -> f32 {
-    const STEPS: [f32; 10] = [0.1, 0.25, 0.5, 1., 2., 5., 10., 15., 30., 60.];
-    STEPS
+    let seconds = [0.1, 0.25, 0.5, 1., 2., 5., 10., 15., 30.];
+    let minutes = [1., 2., 5., 10., 30., 60., 120., 360.].map(|m| m * 60.);
+    seconds
         .into_iter()
+        .chain(minutes)
         .find(|s| s / axis.span * axis.width >= 56.)
-        .unwrap_or(120.)
+        .unwrap_or(24. * 60. * 60.)
+}
+
+/// The moments the ruler marks, `step` apart.
+pub(super) fn ticks(axis: Axis, step: f32) -> impl Iterator<Item = f32> {
+    // Counted, as adding a step to a very large time can change nothing.
+    let last = ((axis.span + 1e-4) / step).min(1000.) as usize;
+    (0..=last).map(move |i| i as f32 * step)
 }
 
 pub(super) fn grid_step(range: f32) -> f32 {
@@ -269,8 +278,11 @@ mod tests {
     fn ruler_labels_spread_out_as_the_path_gets_longer() {
         assert_eq!(tick_step(axis(560., 1.)), 0.1);
         assert_eq!(tick_step(axis(560., 60.)), 10.);
-        // Longer than any step can space out.
-        assert_eq!(tick_step(axis(56., 6000.)), 120.);
+        assert_eq!(tick_step(axis(56., 6000.)), 7200.);
+        let marks = |axis| ticks(axis, tick_step(axis)).count();
+        assert_eq!(marks(axis(560., 60.)), 7);
+        assert!(marks(axis(560., 86_400.)) <= 11);
+        assert!(marks(axis(560., f32::MAX)) <= 1001);
     }
 
     #[test]

@@ -193,6 +193,7 @@ fn timeline_edits_preserve_selection_and_strict_order() {
     assert_eq!(p.active(), Some(1));
     assert_eq!(p.node_time(1), Some(0.5));
     assert!(p.retime(1.).is_err() && p.retime(f32::NAN).is_err());
+    assert!(p.retime_at(2, 1e30).is_err() && p.set_duration(1e30).is_err());
     p.retime(0.75).unwrap();
     assert_eq!(p.sample(0.75), Some(frame(0.5).pose));
     assert_eq!(p.replace(frame(2.)), Some(frame(0.5)));
@@ -743,6 +744,13 @@ fn shared_path_validates_keyframe_invariants() {
             .unwrap(),
     )
     .unwrap();
+
+    // A time so large that adding seconds to it changes nothing.
+    let mut endless = base.clone();
+    let last = endless["path"]["nodes"].as_array_mut().unwrap();
+    last.last_mut().unwrap()["time"] = serde_json::json!(1e30);
+    let err = SharedPath::from_json(&endless.to_string(), "elden-ring").unwrap_err();
+    assert!(err.to_string().contains("invalid time"), "{err}");
 
     // Out-of-bounds active index is normalized rather than panicking.
     let mut oob_active = base.clone();

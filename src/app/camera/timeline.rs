@@ -4,7 +4,7 @@ mod graph;
 mod input;
 
 use super::*;
-use graph::{Axis, Graph, format_value, grid_step, key_times, tick_step, track_has};
+use graph::{Axis, Graph, format_value, grid_step, key_times, tick_step, ticks, track_has};
 use std::{cell::Cell, rc::Rc};
 use veyveytool_camera::{Channel, Curve, CurvePreset, Handle, Interpolation, State};
 
@@ -335,8 +335,7 @@ impl Desktop {
                 window.paint_quad(fill(bounds, rgb(BG)));
                 // Ruler.
                 let step = tick_step(axis);
-                let mut t = 0.;
-                while t <= axis.span + 1e-4 {
+                for t in ticks(axis, step) {
                     let x = axis.x(t);
                     stroke(
                         window,
@@ -355,7 +354,6 @@ impl Desktop {
                     if x + 36. < right {
                         paint_text(window, cx, &text, point(px(x + 3.), px(top + 3.)), MUTED);
                     }
-                    t += step;
                 }
                 // Tracks.
                 let times = key_times(path);
@@ -519,8 +517,7 @@ impl Desktop {
                         g += step;
                     }
                     let tstep = tick_step(axis);
-                    let mut t = 0.;
-                    while t <= axis.span + 1e-4 {
+                    for t in ticks(axis, tstep) {
                         let x = axis.x(t);
                         stroke(
                             window,
@@ -528,7 +525,6 @@ impl Desktop {
                             1.,
                             rgb(GRID),
                         );
-                        t += tstep;
                     }
                     if graph.samples.is_empty() && graph.values.iter().all(Option::is_none) {
                         paint_text(

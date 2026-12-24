@@ -6,6 +6,10 @@ use std::sync::OnceLock;
 /// The slowest and fastest a game runs for a shot.
 pub const GAME_SPEED: [f32; 2] = [0.01, 5.];
 
+/// The last moment a keyframe can be at: a day. Far beyond it, a float can't
+/// tell one moment from the next.
+pub const MAX_TIME: f32 = 24. * 60. * 60.;
+
 pub fn clamp_game_speed(speed: f32) -> f32 {
     speed.clamp(GAME_SPEED[0], GAME_SPEED[1])
 }
@@ -106,7 +110,7 @@ impl CameraPath {
     pub fn set_duration(&mut self, seconds: f32) -> Result<()> {
         let duration = self.duration();
         ensure!(
-            duration > 0. && seconds.is_finite() && seconds > 0.,
+            duration > 0. && seconds > 0. && seconds <= MAX_TIME,
             "Invalid duration"
         );
         let mut previous = 0.;
@@ -147,7 +151,7 @@ impl CameraPath {
         let mut previous_time = 0.0_f32;
         for (i, node) in self.nodes.iter_mut().enumerate() {
             ensure!(
-                node.time.is_finite() && node.time >= 0.0,
+                (0.0..=MAX_TIME).contains(&node.time),
                 "Keyframe {} has an invalid time",
                 i + 1
             );
@@ -320,12 +324,16 @@ impl CameraPath {
             "The first key stays at zero, and at constant speed the distance decides about this one",
         )?;
         ensure!(
-            time.is_finite() && time > after && time < before,
+            time > after && time < before,
             "Keyframe times must increase"
         );
-        if self.by_distance() && i + 1 < self.nodes.len() {
-            // Only the hold gets longer or shorter, not the moves after it.
-            let shift = time - self.arc_times()[i * STEPS];
+        // The end of a hold takes what comes after it along, so only the hold
+        // gets longer or shorter.
+        let shift = (self.by_distance() && i + 1 < self.nodes.len())
+            .then(|| time - self.arc_times()[i * STEPS]);
+        let end = shift.map_or(time, |shift| self.duration() + shift);
+        ensure!(end <= MAX_TIME, "A path can't be longer than a day");
+        if let Some(shift) = shift {
             for node in &mut self.nodes[i..] {
                 node.time += shift;
             }
