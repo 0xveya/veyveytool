@@ -100,7 +100,7 @@ veyveytool is developed by steering AI coding agents against explicit architectu
 
 - **Reference-first porting:** game offsets, hooks, and file-format parsers are grounded in established open-source FromSoftware tools and research listed in [Credits](#credits), rather than guesswork.
 - **Crate boundaries and checks:** each subsystem lives in its own library crate so it can be tested independently; CI runs `cargo fmt`, `cargo clippy --workspace --all-targets -- -D warnings` (enforcing `too_many_lines` ≤ 200 and `undocumented_unsafe_blocks`), workspace tests on Linux and Windows, feature-matrix checks, and the MinGW overlay DLL build.
-- **Layered verification:** changes are checked with unit tests, `veyveytool inspect <game> --check` against real installed game archives, screenshots on a headless Wayland desktop (`--mock` with sandboxed config), and live checks against running games via `veyveytool agent`. Every changelog entry and commit records what was verified live versus only unit-tested or mock-tested.
+- **Layered verification:** changes are checked with unit tests, `veyveytool inspect <game> --check` against real installed game archives, screenshots on a headless Wayland desktop (`--mock` with sandboxed config), and live checks against running games via `veyveytool agent`.
 - **Attribution:** AI-assisted commits keep the configured author and record agent co-authorship and `AI-Model` trailers.
 
 ## License
