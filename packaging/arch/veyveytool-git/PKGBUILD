@@ -7,6 +7,7 @@ arch=('x86_64')
 url='https://github.com/0xveya/veyveytool'
 license=('GPL-3.0-or-later')
 depends=(
+  'fontconfig'
   'glibc'
   'hicolor-icon-theme'
   'libgcc'

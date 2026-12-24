@@ -19,6 +19,9 @@ since your build.
   one spot, and graces were on a grid.
 
 ### Fixed
+- veyveytool opens in about a quarter of a second on Linux, also right after a
+  restart. With thousands of fonts installed that took almost five seconds: each
+  was opened twice before anything showed.
 - When the tabs of a game don't all fit, "More" lists them. It was missing in
   windows of medium width.
 - Ctrl+K: the highlighted result has room around its text.

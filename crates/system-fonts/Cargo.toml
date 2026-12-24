@@ -1,0 +1,25 @@
+[package]
+# Stands in for the `fontdb` that GPUI's text and SVG libraries use: see
+# `[patch.crates-io]` in the workspace.
+name = "fontdb"
+version = "0.23.1"
+edition = "2024"
+publish = false
+license = "GPL-3.0-or-later"
+description = "fontdb that asks fontconfig for the system's fonts instead of opening every file"
+
+[lints]
+workspace = true
+
+[features]
+default = ["std", "fs", "memmap", "fontconfig"]
+std = ["scanning/std"]
+fs = ["std", "scanning/fs"]
+memmap = ["fs", "scanning/memmap"]
+fontconfig = ["fs", "scanning/fontconfig"]
+
+[dependencies]
+scanning = { package = "fontdb", version = "0.24", default-features = false }
+
+[target.'cfg(target_os = "linux")'.dependencies]
+fontconfig = "0.11"

@@ -116,6 +116,7 @@ members = [
     "crates/gpu",
     "crates/storage",
     "crates/fuzzy",
+    "crates/system-fonts",
     "crates/share-code",
     "crates/notices",
     "crates/runs",
@@ -127,6 +128,10 @@ members = [
     "crates/overlay-host",
 ]
 resolver = "3"
+
+# GPUI's text and SVG libraries list the fonts of the system through fontdb.
+[patch.crates-io]
+fontdb = { path = "crates/system-fonts" }
 
 [workspace.lints.clippy]
 too_many_lines = "warn"
