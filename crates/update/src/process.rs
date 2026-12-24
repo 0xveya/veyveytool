@@ -54,34 +54,44 @@ fn read(mut file: File) -> Result<Vec<u8>> {
     Ok(bytes)
 }
 
-#[cfg(all(test, unix))]
+#[cfg(test)]
 mod tests {
     use super::*;
 
+    const HANG: &str = if cfg!(windows) {
+        "ping -n 6 127.0.0.1"
+    } else {
+        "exec sleep 5"
+    };
+
     fn run(script: &str, cancel: bool) -> Result<Output> {
-        let mut command = Command::new("sh");
-        command.args(["-c", script]);
+        let mut command = if cfg!(windows) {
+            let mut command = Command::new("cmd");
+            command.arg("/C");
+            command
+        } else {
+            let mut command = Command::new("sh");
+            command.arg("-c");
+            command
+        };
+        command.arg(script);
         output_within(command, Duration::from_secs(1), &AtomicBool::new(cancel))
     }
 
     #[test]
     fn both_outputs_and_the_status_come_back() {
-        let output = run("echo out; echo err >&2; exit 3", false).unwrap();
+        let output = run("echo out&& echo err>&2&& exit 3", false).unwrap();
         assert_eq!(output.status.code(), Some(3));
-        assert_eq!(
-            (&*output.stdout, &*output.stderr),
-            (&b"out\n"[..], &b"err\n"[..])
-        );
+        assert_eq!(output.stdout.trim_ascii(), b"out");
+        assert_eq!(output.stderr.trim_ascii(), b"err");
     }
 
     #[test]
     fn a_program_that_hangs_is_stopped() {
         let started = Instant::now();
-        assert!(run("exec sleep 5", false).is_err());
-        assert_eq!(
-            run("exec sleep 5", true).unwrap_err().to_string(),
-            "Cancelled"
-        );
+        assert!(run(HANG, false).is_err());
+        let error = run(HANG, true).unwrap_err();
+        assert_eq!(error.to_string(), "Cancelled");
         assert!(started.elapsed() < Duration::from_secs(3));
     }
 }
