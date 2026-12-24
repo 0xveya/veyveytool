@@ -9,6 +9,7 @@ since your build.
 ### Fixed
 - Elden Ring: a target from before a loading screen is forgotten instead of
   being read and changed after its character is gone.
+- Dark Souls III: gestures are in the list of items.
 
 ## 0.5.30 — 2026-12-24
 

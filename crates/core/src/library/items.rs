@@ -341,3 +341,28 @@ fn ds1_max_upgrade(item: &ds1::resources::Item, infusion: ds1::item::Infusion) -
         .find(|upgrade| item.spawn_request(1, *upgrade, infusion).is_ok())
         .unwrap_or(0)
 }
+
+#[cfg(test)]
+mod tests {
+    use super::{Library, entries};
+    use veyveytool_games::Game;
+
+    #[test]
+    fn every_category_has_items_in_the_list() {
+        for game in [
+            Game::DarkSouls1,
+            Game::DarkSouls2,
+            Game::DarkSouls3,
+            Game::EldenRing,
+        ] {
+            let items = entries(game, Library::Items);
+            for category in entries(game, Library::Categories) {
+                assert!(
+                    items.iter().any(|item| item.detail == category.name),
+                    "{game:?} has no {}",
+                    category.name
+                );
+            }
+        }
+    }
+}

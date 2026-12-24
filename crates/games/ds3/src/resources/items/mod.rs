@@ -11,7 +11,7 @@ pub mod weapons;
 
 use {
     crate::resources::items::{
-        armor::ARMOR, arrows::ARROWS, consumables::CONSUMABLES,
+        armor::ARMOR, arrows::ARROWS, consumables::CONSUMABLES, gestures::GESTURES,
         key_items::KEY_ITEMS, rings::RINGS, spells::SPELLS, upgrade_materials::UPGRADE_MATERIALS,
         weapons::WEAPONS,
     },
@@ -50,6 +50,7 @@ pub static ITEMS: LazyLock<Vec<Item>> = LazyLock::new(|| {
     items.extend(ARMOR);
     items.extend(ARROWS);
     items.extend(CONSUMABLES);
+    items.extend(GESTURES);
     items.extend(KEY_ITEMS);
     items.extend(RINGS);
     items.extend(SPELLS);
