@@ -111,14 +111,20 @@ impl Desktop {
                 self.saves.run_list.editing = false;
             }
             SavesAction::NewRun => self.ask(Prompt::NewRun, "", window, cx),
-            SavesAction::ImportSplits => self.import_splits(cx),
+            SavesAction::ImportSplits => {
+                self.saves.for_hits = false;
+                self.import_splits(cx);
+            }
             SavesAction::RenameRun(key) => {
                 if let Some(name) = self.saves.runs.get(&key).map(|run| run.name.clone()) {
                     self.ask(Prompt::RenameRun(key), &name, window, cx);
                 }
             }
             SavesAction::DeleteRun(key) => self.ask(Prompt::DeleteRun(key), "", window, cx),
-            SavesAction::EditSplits(true) => self.saves.run_list.editing = true,
+            SavesAction::EditSplits(true) => {
+                self.finish_splits(cx);
+                self.saves.run_list.editing = true;
+            }
             SavesAction::EditSplits(false) => {
                 self.finish_splits(cx);
                 window.focus(&self.ui.focus, cx);

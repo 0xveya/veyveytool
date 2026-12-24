@@ -9,7 +9,7 @@ use std::ops::Range;
 
 /// What a chosen file or folder is for.
 #[derive(Clone, Debug, PartialEq)]
-pub(super) enum PathFor {
+pub(in crate::app) enum PathFor {
     Relocate(String),
     ImportFolder,
     SaveFile(Option<GameId>),
@@ -43,7 +43,7 @@ pub(super) enum Place {
 
 /// What's asked for.
 #[derive(Clone, Debug)]
-pub(super) enum Prompt {
+pub(in crate::app) enum Prompt {
     Rename(EntryId),
     NewFolder(Parent),
     Search {
@@ -270,6 +270,18 @@ fn name_range(name: &str, is_save: bool, cursor: RenameCursor) -> Range<usize> {
 }
 
 impl Desktop {
+    /// Ask in the Hits tab.
+    pub(in crate::app) fn ask_for_hits(
+        &mut self,
+        prompt: Prompt,
+        text: &str,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.ask(prompt, text, window, cx);
+        self.saves.for_hits = true;
+    }
+
     pub(super) fn ask(
         &mut self,
         prompt: Prompt,
@@ -291,6 +303,7 @@ impl Desktop {
         }
         self.saves.text = text.to_owned();
         self.saves.prompt = Some(prompt);
+        self.saves.for_hits = false;
         if is_text {
             self.focus_field(Field::Saves, window, cx);
             self.focus_after_menu(Field::Saves, window, cx);
@@ -443,9 +456,13 @@ impl Desktop {
                     },
                     Ok(Ok(None)) => this.reopen_if_returning(cx),
                     _ => {
-                        // The path is typed instead, in the bar of the Saves tab.
+                        // The path is typed instead, in the bar of the tab.
                         this.go(Location {
-                            tab: Tab::Saves,
+                            tab: if this.saves.for_hits {
+                                Tab::Hits
+                            } else {
+                                Tab::Saves
+                            },
                             context: this.context(),
                         });
                         this.saves.text = String::new();
@@ -526,7 +543,7 @@ impl Desktop {
 
     /// Where the prompt is asked now: rows and details can go away.
     pub(super) fn asked_at(&self, has_details: bool) -> Option<Place> {
-        let prompt = self.saves.prompt.as_ref()?;
+        let prompt = (self.saves.prompt.as_ref()).filter(|_| !self.saves.for_hits)?;
         let tree = &self.saves.tree;
         let is_there = match self.saves.asked {
             Place::Bar => true,
@@ -628,12 +645,13 @@ impl Desktop {
     }
 
     /// The bar above the tree that asks for what no row or details do.
-    pub(super) fn prompt_bar(
+    pub(in crate::app) fn prompt_bar(
         &mut self,
+        for_hits: bool,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Option<AnyElement> {
-        let prompt = self.saves.prompt.clone()?;
+        let prompt = (self.saves.prompt.clone()).filter(|_| self.saves.for_hits == for_hits)?;
         let view = self.saves.view.clone();
         let (question, _) = prompt.question(&view, &self.saves.runs);
         let is_text = prompt.is_text();

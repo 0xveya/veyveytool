@@ -13,6 +13,7 @@ impl AssetSource for Assets {
                 "open" => include_bytes!("../../assets/icons/open.svg"),
                 "more" => include_bytes!("../../assets/icons/more.svg"),
                 "person" => include_bytes!("../../assets/icons/person.svg"),
+                "hits" => include_bytes!("../../assets/icons/hits.svg"),
                 "target" => include_bytes!("../../assets/icons/target.svg"),
                 "travel" => include_bytes!("../../assets/icons/travel.svg"),
                 "items" => include_bytes!("../../assets/icons/items.svg"),

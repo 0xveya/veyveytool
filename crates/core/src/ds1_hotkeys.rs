@@ -249,14 +249,14 @@ struct FocusedWindow {
 pub fn foreground_game() -> Result<bool> {
     #[cfg(windows)]
     {
-        Ok(crate::saves::foreground_game() == Some(veyveytool_games::Game::DarkSouls1))
+        Ok(crate::own::foreground_game() == Some(veyveytool_games::Game::DarkSouls1))
     }
     #[cfg(not(windows))]
     {
         if std::env::var_os("NIRI_SOCKET").is_none()
             && std::env::var_os("HYPRLAND_INSTANCE_SIGNATURE").is_some()
         {
-            return Ok(crate::saves::foreground_game() == Some(veyveytool_games::Game::DarkSouls1));
+            return Ok(crate::own::foreground_game() == Some(veyveytool_games::Game::DarkSouls1));
         }
         ensure!(
             std::env::var_os("NIRI_SOCKET").is_some(),

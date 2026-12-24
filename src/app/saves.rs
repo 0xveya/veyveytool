@@ -11,12 +11,14 @@ mod linking;
 mod list;
 mod prompt;
 mod quick;
-mod runs;
+pub(super) mod runs;
 mod view;
 mod windows;
 
 pub(super) use keys::is_app_key;
-use prompt::{PathFor, Place, Prompt};
+use prompt::PathFor;
+use prompt::Place;
+pub(super) use prompt::Prompt;
 use windows::ReturnTo;
 
 use super::*;
@@ -175,6 +177,8 @@ pub(super) struct Saves {
     prompt: Option<Prompt>,
     /// Where the prompt was asked.
     asked: Place,
+    /// The Hits tab asked for the prompt or the file, so it's about its game.
+    pub(super) for_hits: bool,
     /// What's typed in the prompt.
     pub(super) text: String,
     searched: String,

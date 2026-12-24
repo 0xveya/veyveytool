@@ -4,6 +4,20 @@ What changed, newest first. veyveytool uses [ZeroVer](https://0ver.org):
 versions stay `0.MINOR.PATCH`. Settings → Updates lists the individual commits
 since your build.
 
+## Unreleased
+
+### Added
+- Hits: a new tab that counts the hits you take in each split of a run. It
+  keeps the best attempt, the shortest times and what happened in earlier
+  attempts, and shows how you're doing against the best. It works as a pane in
+  your own workspaces too.
+- Hits count on their own in Dark Souls Remastered, II, III and Elden Ring.
+  Hits within 3 seconds are one, a boss's death goes to the next split and a
+  new game starts another attempt. Each can be changed or turned off in
+  Settings → Hits.
+- Keys and gamepad buttons for the hit counter that work while the game has the
+  focus: add, take back, split, undo, reset and more.
+
 ## 0.5.51 — 2026-12-25
 
 ### Added

@@ -212,7 +212,7 @@ impl Desktop {
         .small()
     }
 
-    fn setting_switch(
+    pub(super) fn setting_switch(
         &self,
         id: &'static str,
         name: &'static str,
@@ -229,7 +229,7 @@ impl Desktop {
     }
 
     /// One of a few values, chosen from a menu.
-    fn setting_choice(
+    pub(super) fn setting_choice(
         &self,
         id: &'static str,
         name: &'static str,
@@ -368,69 +368,20 @@ impl Desktop {
         section
     }
 
-    /// Keys and buttons that work while the game has the focus.
     fn save_hotkeys(&mut self, cx: &mut Context<Self>) -> SettingsSection {
-        use veyveytool_core::desktop_hotkeys::Desktop as System;
         let now = self.saves.preferences;
-        let mut section = SettingsSection::new("Global hotkeys").action(
-            self.icon_button(
-                "settings-all-hotkeys",
-                "open",
-                "All global hotkeys",
-                Action::SettingsPage(SettingsPage::Hotkeys),
-                true,
-                cx,
-            )
-            .small(),
-        );
-        let has_combos = self
-            .hotkeys
-            .config
-            .entries
-            .iter()
-            .any(|hotkey| !hotkey.combo.trim().is_empty());
-        if self.hotkeys.desktop_kind == System::Other && has_combos {
-            section = section.action(
-                self.icon_button(
-                    "settings-copy-hotkeys",
-                    "copy",
-                    "Copy the commands for your desktop's shortcut settings",
-                    Action::CopyHotkeyCommands,
-                    true,
-                    cx,
-                )
-                .small(),
-            );
-        }
-        for (index, (value, name)) in veyveytool_saves::quick::Quick::ALL.iter().enumerate() {
-            let set = (self.save_hotkey_index(index)).map(|at| &self.hotkeys.config.entries[at]);
-            let (combo, pad) = set.map_or_else(Default::default, |hotkey| {
-                (hotkey.combo.clone(), hotkey.pad.clone())
-            });
-            let field = |this: &mut Self, what: &str, text: &str, pad: bool| {
-                let id = format!("save-hotkey-{value}-{what}");
-                this.capture_field(id, text, Capture::Quick(index, pad), cx)
-            };
-            let controls = row()
-                .gap_2()
-                .flex_wrap()
-                .child(field(self, "keys", &combo, false))
-                .child(field(self, "pad", &pad, true));
-            section = section.setting(*name, controls);
-        }
         let name = "Show what a hotkey did over the game";
         let mut to = now;
         to.on_screen = !now.on_screen;
-        section.setting(
+        let switch = self.setting_switch(
+            "saves-on-screen",
             name,
-            self.setting_switch(
-                "saves-on-screen",
-                name,
-                now.on_screen,
-                Action::Saves(SavesAction::Preferences(to)),
-                cx,
-            ),
-        )
+            now.on_screen,
+            Action::Saves(SavesAction::Preferences(to)),
+            cx,
+        );
+        self.own_hotkeys(&veyveytool_core::own::SAVES, cx)
+            .setting(name, switch)
     }
 
     fn own_settings(&self, cx: &Context<Self>) -> SettingsSection {

@@ -176,7 +176,7 @@ impl Desktop {
                     if this.ui.osd.as_ref().is_some_and(|osd| osd.line == line) {
                         this.ui.osd = None;
                     }
-                    veyveytool_core::saves::notify(&text, is_error);
+                    veyveytool_core::own::notify(&text, is_error);
                 }
             });
         })
