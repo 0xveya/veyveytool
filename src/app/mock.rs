@@ -55,6 +55,9 @@ pub(super) struct Mock {
     events: std::sync::Arc<Vec<veyveytool_core::events::EventRow>>,
     since: Instant,
     keeper: Keeper,
+    /// Since when boss fights are being recorded.
+    recording: Option<Instant>,
+    fight_mode: veyveytool_fights::record::Mode,
 }
 
 /// A run that killed every third boss and lit every second bonfire.
@@ -179,6 +182,8 @@ impl Mock {
             events: Default::default(),
             since: Instant::now(),
             keeper: Keeper::default(),
+            recording: None,
+            fight_mode: veyveytool_fights::record::Mode::Attempt,
         }
     }
 
@@ -218,6 +223,42 @@ impl Mock {
             .or_else(|| Self::initial(command, index))
     }
 
+    /// Recording as it would go: some seconds of waiting, then a fight that is
+    /// over after half a minute.
+    pub(super) fn fights(&self) -> veyveytool_core::fights::Status {
+        use std::time::Duration;
+        use veyveytool_core::fights::{Saved, State, Status};
+        const WAIT: Duration = Duration::from_secs(5);
+        const FIGHT: Duration = Duration::from_secs(30);
+        let mut status = Status {
+            mode: self.fight_mode,
+            ..Status::default()
+        };
+        let Some(on) = self.recording else {
+            return status;
+        };
+        let name = "Morgott, the Omen King".to_owned();
+        let (begins, ends) = (on + WAIT, on + WAIT + FIGHT);
+        let now = std::time::Instant::now();
+        status.state = if now >= begins && now < ends {
+            State::Recording {
+                boss: Some(name.clone()),
+                since: begins,
+            }
+        } else {
+            State::Waiting
+        };
+        status.saved = (now >= ends).then(|| Saved {
+            id: 0,
+            number: 60,
+            mode: self.fight_mode,
+            boss: "11000800".into(),
+            boss_name: name,
+            at: ends,
+        });
+        status
+    }
+
     /// Overlay the fake attachment on top of the real service snapshot.
     pub(super) fn apply(&self, snapshot: &mut Snapshot, game: Game) {
         if !self.attached {
@@ -250,6 +291,7 @@ impl Mock {
             coords: [-14., 100., 20. + way],
             map: [60, 42, 36, 0],
         });
+        snapshot.fights = self.fights();
         snapshot.logging = self.logging;
         snapshot.events = self.events.clone();
         snapshot.values = Section::ALL
@@ -410,7 +452,16 @@ impl Mock {
             Request::Preset(_, veyveytool_core::library::presets::Command::Run(_, name)) => {
                 format!("Mock: ran {name}")
             }
-            Request::ErFlask(_) | Request::Fights(_) => {
+            Request::Fights(action) => {
+                use veyveytool_core::fights::Action;
+                match action {
+                    Action::Record(on) => self.recording = on.then(std::time::Instant::now),
+                    Action::Mode(mode) => self.fight_mode = *mode,
+                    Action::Category(_) | Action::Retry => {}
+                }
+                format!("Mock: {}", request.acknowledgement(game))
+            }
+            Request::ErFlask(_) => {
                 format!("Mock: {}", request.acknowledgement(game))
             }
             Request::Scan | Request::Attach(_) => {

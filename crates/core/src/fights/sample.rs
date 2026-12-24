@@ -1,0 +1,354 @@
+//! Invented fights, to show the page without having recorded any.
+//!
+//! The boss does what Morgott can do. When, how often and with what result is
+//! made up, and the same every time.
+use anyhow::Result;
+use veyveytool_fights::{
+    Ticks,
+    attempt::Mark,
+    contact::{Contact, PLAYER},
+    record::{Event, Header, Kind, Mode, Setup, Thing, Timed, Value},
+};
+use veyveytool_storage::Fights;
+
+const SECOND: f64 = 10_000_000.;
+const DAY: i64 = 86_400_000;
+const BOSS: u32 = 1;
+const BOSS_HP: i64 = 18_242;
+const PLAYER_HP: i64 = 455;
+
+struct Move {
+    act: u8,
+    /// Animations with when they begin and how long they are, in seconds.
+    animations: &'static [(i32, f64, f64)],
+    /// When it can hit and with which attack.
+    hits: &'static [(f64, u32)],
+    /// Until the next act.
+    length: f64,
+    /// How often in a hundred it is picked, in each phase.
+    odds: [u32; 2],
+}
+
+const MOVES: &[Move] = &[
+    Move {
+        act: 20,
+        animations: &[(3028, 0.05, 4.17), (3005, 2.75, 3.3)],
+        hits: &[(0.9, 2_130_380), (3.5, 2_130_050)],
+        length: 5.4,
+        odds: [22, 16],
+    },
+    Move {
+        act: 1,
+        animations: &[(3000, 0.05, 3.23), (3001, 1.45, 3.07), (3012, 3.05, 2.83)],
+        hits: &[(0.85, 2_130_000), (2.2, 2_130_020), (3.9, 2_130_230)],
+        length: 5.6,
+        odds: [20, 12],
+    },
+    Move {
+        act: 8,
+        animations: &[(3038, 0.1, 3.17)],
+        hits: &[(0.75, 2_130_460)],
+        length: 2.7,
+        odds: [16, 10],
+    },
+    Move {
+        act: 5,
+        animations: &[(3039, 0.05, 3.07)],
+        hits: &[(0.95, 2_130_470)],
+        length: 2.9,
+        odds: [14, 10],
+    },
+    Move {
+        act: 21,
+        animations: &[(3029, 0.05, 4.5), (3004, 2.98, 4.2)],
+        hits: &[
+            (1.32, 2_130_390),
+            (1.55, 2_130_390),
+            (1.78, 2_130_390),
+            (2.02, 2_130_390),
+            (2.38, 2_130_393),
+            (4.1, 2_130_040),
+        ],
+        length: 6.4,
+        odds: [10, 12],
+    },
+    Move {
+        act: 15,
+        animations: &[(3023, 0.05, 6.13)],
+        hits: &[(1.6, 2_130_330)],
+        length: 5.7,
+        odds: [10, 8],
+    },
+    Move {
+        act: 14,
+        animations: &[(1_003_008, 0.05, 6.33), (3009, 2.1, 4.67)],
+        hits: &[(1.3, 2_130_080), (3.2, 2_130_090)],
+        length: 5.8,
+        odds: [4, 16],
+    },
+    Move {
+        act: 19,
+        animations: &[(1_003_026, 0.05, 8.17)],
+        hits: &[(2.4, 2_130_360)],
+        length: 7.8,
+        odds: [4, 16],
+    },
+];
+
+/// A small random generator, so that every run invents the same fights.
+struct Dice(u64);
+
+impl Dice {
+    fn next(&mut self) -> f64 {
+        self.0 ^= self.0 << 13;
+        self.0 ^= self.0 >> 7;
+        self.0 ^= self.0 << 17;
+        (self.0 >> 11) as f64 / (1u64 << 53) as f64
+    }
+    fn chance(&mut self, chance: f64) -> bool {
+        self.next() < chance
+    }
+    fn between(&mut self, from: f64, to: f64) -> f64 {
+        from + (to - from) * self.next()
+    }
+}
+
+/// Notes what happens in one fight.
+struct Script {
+    events: Vec<(f64, Event)>,
+}
+
+impl Script {
+    fn note(&mut self, at: f64, event: Event) {
+        self.events.push((at, event));
+    }
+    fn mark(&mut self, at: f64, mark: Mark) {
+        self.note(at, Event::Mark(mark));
+    }
+    fn value(&mut self, at: f64, thing: u32, value: Value, now: i64) {
+        self.note(
+            at,
+            Event::Changed {
+                thing,
+                value,
+                detail: 0,
+                now,
+            },
+        );
+    }
+    fn contact(&mut self, at: f64, from: u32, to: u32, attack: u32, damage: i64, hp: i64) {
+        self.note(
+            at,
+            Event::Contact(Contact {
+                attacker: Some(from),
+                victim: to,
+                attack,
+                player_table: from == PLAYER,
+                landed: true,
+                damage: damage as i32,
+                stamina_damage: 0,
+                stagger: 3,
+                hp_before: Some(hp as i32),
+                caller: 0,
+                switches: 0,
+                record: Vec::new(),
+            }),
+        );
+    }
+    fn finish(mut self) -> Vec<Timed> {
+        self.events.sort_by(|a, b| a.0.total_cmp(&b.0));
+        self.events
+            .into_iter()
+            .map(|(at, event)| Timed {
+                at: (at * SECOND) as Ticks,
+                event,
+            })
+            .collect()
+    }
+}
+
+enum End {
+    Kill,
+    Death,
+    /// The player went away.
+    Quit,
+}
+
+/// One fight. `skill` is how likely the player avoids a hit.
+fn fight(dice: &mut Dice, skill: f64, practice: bool, wants: &End) -> Vec<Timed> {
+    let mut script = Script { events: Vec::new() };
+    script.mark(0., Mark::Began);
+    for (number, kind, model, param) in [
+        (PLAYER, Kind::Player, 0, 0),
+        (BOSS, Kind::Boss, 2130, 21_300_534),
+    ] {
+        script.note(
+            0.,
+            Event::Thing(Thing {
+                number,
+                kind,
+                model,
+                param,
+                owner: None,
+            }),
+        );
+    }
+    for (what, now) in [(Setup::Level, 1), (Setup::Cycle, 7)] {
+        script.note(
+            0.,
+            Event::Changed {
+                thing: PLAYER,
+                value: Value::Setup,
+                detail: what as i64,
+                now,
+            },
+        );
+    }
+    for slot in 0..2 {
+        script.note(
+            0.,
+            Event::Changed {
+                thing: PLAYER,
+                value: Value::Equipment,
+                detail: slot,
+                // Iron Ball.
+                now: 21_070_000,
+            },
+        );
+    }
+    let bar = |name| Mark::Bar { thing: BOSS, name };
+    script.mark(0.2, Mark::CanBeMarked);
+    script.mark(0.2, bar(902_130_002));
+    script.value(0.2, PLAYER, Value::MaxHp, PLAYER_HP);
+    script.value(0.2, PLAYER, Value::Hp, PLAYER_HP);
+    script.value(0.2, BOSS, Value::MaxHp, BOSS_HP);
+    script.value(0.2, BOSS, Value::Hp, BOSS_HP);
+    let (mut hp, mut boss_hp) = (PLAYER_HP, BOSS_HP);
+    let mut phase = 0;
+    let mut at = dice.between(1.5, 3.);
+    let quits_at = dice.between(8., 70.);
+    let over = 'fight: loop {
+        let mut pick = dice.between(0., 100.) as u32;
+        let next = MOVES
+            .iter()
+            .find(|candidate| {
+                let odds = candidate.odds[phase];
+                let found = pick < odds;
+                pick = pick.saturating_sub(odds);
+                found
+            })
+            .unwrap_or(&MOVES[0]);
+        let distance = dice.between(1.2, 9.);
+        script.note(
+            at,
+            Event::Act {
+                thing: BOSS,
+                act: next.act,
+                distance: distance as f32,
+                angle: dice.between(-1.5, 1.5) as f32,
+                memory: Vec::new(),
+            },
+        );
+        for &(id, begins, length) in next.animations {
+            script.note(
+                at + begins,
+                Event::Animation {
+                    thing: BOSS,
+                    id,
+                    from: 0.,
+                    length: length as f32,
+                    over: false,
+                },
+            );
+        }
+        for &(hit, attack) in next.hits {
+            if dice.chance(skill) {
+                continue;
+            }
+            let damage = dice.between(210., 480.) as i64;
+            script.contact(at + hit, BOSS, PLAYER, attack, damage, hp);
+            hp = (hp - damage).max(i64::from(practice));
+            script.value(at + hit, PLAYER, Value::Hp, hp);
+            if hp == 0 {
+                script.mark(at + hit, Mark::PlayerDied);
+                break 'fight at + hit + 2.5;
+            }
+        }
+        let mut free = at + next.hits.last().map_or(0.5, |hit| hit.0) + 0.4;
+        while free < at + next.length - 0.5 && dice.chance(0.62) {
+            let damage = dice.between(240., 620.) as i64;
+            script.contact(free, PLAYER, BOSS, 42_032_500, damage, boss_hp);
+            boss_hp = (boss_hp - damage).max(0);
+            script.value(free, BOSS, Value::Hp, boss_hp);
+            free += 1.1;
+        }
+        at += next.length + dice.between(0.1, 0.9);
+        if boss_hp == 0 {
+            script.mark(
+                free,
+                Mark::Down {
+                    thing: BOSS,
+                    down: true,
+                },
+            );
+            script.mark(free + 6., Mark::Ended);
+            script.mark(free + 6.1, Mark::Defeated);
+            return script.finish();
+        }
+        if phase == 0 && boss_hp < BOSS_HP / 2 {
+            phase = 1;
+            script.mark(at, bar(902_130_003));
+        }
+        if hp < PLAYER_HP / 2 {
+            hp = PLAYER_HP;
+            script.value(at, PLAYER, Value::Hp, hp);
+        }
+        if matches!(wants, End::Quit) && at > quits_at {
+            break at;
+        }
+    };
+    script.mark(over, Mark::PlayerLeft);
+    script.finish()
+}
+
+/// Fills an empty store with a week of fights that end at `now`, Unix time in
+/// milliseconds.
+pub fn invent(fights: &Fights, now: i64) -> Result<()> {
+    let mut dice = Dice(0x9e37_79b9_7f4a_7c15);
+    for day in (0..5).rev() {
+        let today = 11 + (4 - day) % 3;
+        for turn in 0..today {
+            let practice = dice.chance(0.55);
+            let wants = if dice.chance(0.14) || practice {
+                End::Quit
+            } else if turn % 6 == 5 && day < 4 {
+                End::Kill
+            } else {
+                End::Death
+            };
+            let skill = match wants {
+                End::Kill => 1.,
+                _ if practice => 0.85,
+                _ => 0.955 - 0.01 * day as f64,
+            };
+            let header = Header {
+                game: crate::route::game_id(veyveytool_games::Game::EldenRing).into(),
+                boss: "11000800".into(),
+                boss_name: "Morgott, the Omen King".into(),
+                category: super::NORMAL,
+                mode: if practice {
+                    Mode::Practice
+                } else {
+                    Mode::Attempt
+                },
+                began_at: now - day * DAY - (today - turn) * 300_000,
+                game_version: "2.7.2".into(),
+            };
+            let events = fight(&mut dice, skill, practice, &wants);
+            let (id, _) = fights.begin(&header)?;
+            fights.add(id, 0, events)?;
+            fights.finish(id)?;
+        }
+    }
+    Ok(())
+}

@@ -1,7 +1,7 @@
 //! What keys do in the whole app: [`command`] says what a key means, and
 //! [`Desktop::key`] does it.
 use super::*;
-use veyveytool_core::workspace::BrowserPane;
+use veyveytool_core::workspace::{BrowserPane, FightsPane};
 
 /// A key with its modifiers, as shortcuts name them.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -228,7 +228,7 @@ fn other_library(library: Library) -> Library {
 
 /// The place in `matched` that's `by` rows from the selected entry, or from
 /// the first if that isn't listed, stopping at the ends.
-fn listed_from(matched: &[usize], selected: Option<usize>, by: isize) -> Option<usize> {
+pub(super) fn listed_from(matched: &[usize], selected: Option<usize>, by: isize) -> Option<usize> {
     let last = matched.len().checked_sub(1)?;
     let current = selected
         .and_then(|entry| matched.iter().position(|other| *other == entry))
@@ -496,6 +496,15 @@ impl Desktop {
             cx.stop_propagation();
             return;
         }
+        let practice = self.workspace.location.tab == Tab::Practice;
+        if practice
+            && self.workspace.feature().focused == Some(Pane::Fights(FightsPane::Attempts))
+            && self.fights_key(key)
+        {
+            cx.stop_propagation();
+            cx.notify();
+            return;
+        }
         let amount = match key {
             "up" => -1,
             "down" => 1,
@@ -505,7 +514,7 @@ impl Desktop {
             "d" => HALF_PAGE,
             _ => return,
         };
-        if self.workspace.location.tab != Tab::Practice {
+        if !practice {
             return;
         }
         let context = self.context();

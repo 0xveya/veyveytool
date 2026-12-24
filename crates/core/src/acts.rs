@@ -118,6 +118,16 @@ impl ActBook {
             .map(String::as_str)
     }
 
+    /// Every named act of an enemy.
+    pub fn named(&self, game: Game, enemy: &str) -> impl Iterator<Item = (u32, String)> {
+        self.games
+            .get(game_id(game))
+            .and_then(|enemies| enemies.get(enemy))
+            .into_iter()
+            .flatten()
+            .filter_map(|(act, name)| Some((act.parse().ok()?, name.clone())))
+    }
+
     /// Set or (with an empty name) clear an act name.
     pub fn set(&mut self, game: Game, enemy: &str, act: u32, name: &str) -> Result<()> {
         let name = name.trim();

@@ -122,6 +122,7 @@ fn rearranged_pages_come_back_after_a_restart() {
         Section::Map,
         Section::Camera,
         Section::Inspector,
+        Section::Fights,
     ] {
         let context = Context {
             game: Game::EldenRing,

@@ -5,6 +5,7 @@ pub mod health;
 pub mod movement;
 pub mod record;
 pub mod recorder;
+pub mod uses;
 
 /// Time in an attempt: the game's 10 MHz clock, from when the attempt began.
 pub type Ticks = u64;

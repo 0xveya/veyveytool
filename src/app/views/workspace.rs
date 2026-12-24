@@ -44,6 +44,9 @@ impl Desktop {
         {
             page = page.child(editor);
         }
+        if context.section == Section::Fights {
+            page = page.children(self.fights_notices(cx));
+        }
         let body = match context.section {
             Section::Help => self.help_view(window),
             Section::Diagnostics => self.diagnostics_view(),
@@ -225,6 +228,12 @@ impl Desktop {
                 if let Some(title) = self.inspector_title(context) {
                     toolbar = toolbar.child(self.encounter_bar(title, window, cx));
                 }
+            }
+            Section::Fights => {
+                toolbar = toolbar
+                    .children(self.fights_boss_picker(cx))
+                    .child(div().flex_1())
+                    .child(self.fights_recording(cx));
             }
             Section::Diagnostics | Section::Help => {}
             _ => toolbar = toolbar.child(search),

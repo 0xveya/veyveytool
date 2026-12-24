@@ -528,6 +528,21 @@ pub fn bar_entity() -> SysResult<u32> {
     read(base(BasePointer::GameDataMan)? + BAR_ENTITY)
 }
 
+/// Who is being fought right now, once a health bar shows it.
+pub fn boss_here() -> SysResult<Option<Identity>> {
+    if !is_fighting()? {
+        return Ok(None);
+    }
+    let Some(bar) = bars()?.first().copied() else {
+        return Ok(None);
+    };
+    let Some(boss) = find(bar.handle)? else {
+        return Ok(None);
+    };
+    let boss = character(boss)?;
+    Ok(Some(identify(boss.npc_param, boss.model, bar_entity()?)))
+}
+
 /// How far from where a fight is entered its boss can stand, in metres.
 const ARENA: f32 = 120.;
 
@@ -622,6 +637,20 @@ pub fn model_name(model: u32) -> Option<&'static str> {
     CHR_NAMES.get(&(model as i32)).copied()
 }
 
+/// What a weapon is called, with its upgrade. `None` for an empty hand.
+pub fn weapon_name(id: i64) -> Option<String> {
+    let id = u32::try_from(id).ok()?;
+    // The last two digits are the upgrade, the two before them the affinity.
+    let kind = id - id % 10_000;
+    let weapon = crate::resources::items::weapons::WEAPONS
+        .iter()
+        .find(|weapon| weapon.id == kind)?;
+    Some(match id % 100 {
+        0 => weapon.name.to_string(),
+        upgrade => format!("{} +{upgrade}", weapon.name),
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -670,6 +699,17 @@ mod tests {
         assert_eq!(find_named(&maliketh, DRAWN), Some(2));
         let soldier = table(&[("DisableFearOfFire", 4)]);
         assert_eq!(find_named(&soldier, DRAWN), None);
+    }
+
+    #[test]
+    fn a_weapon_keeps_its_name_with_an_affinity_and_upgrades() {
+        // From the item table: 0x2ed830.
+        let name = |id| weapon_name(id).unwrap();
+        assert_eq!(name(3_070_000), "Alabaster Lord's Sword");
+        assert_eq!(name(3_070_207), "Alabaster Lord's Sword +7");
+        // Bare hands.
+        assert_eq!(weapon_name(110_000), None);
+        assert_eq!(weapon_name(-1), None);
     }
 
     #[test]

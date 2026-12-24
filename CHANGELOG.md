@@ -14,6 +14,12 @@ since your build.
 - Elden Ring 2.7.2: record boss fights with `veyveytool agent record er on`
   while a veyveytool window is attached. Every fight keeps what the boss did,
   every hit, and how it ended. `veyveytool agent fights er` lists them.
+- Practice has a new page for Elden Ring, Boss stats (`Alt+Shift+B`). Its Record
+  button records every boss fight from then on, as attempts or as practice.
+  The page charts your fights against a boss by how far you got or how long
+  they took. Click one to see it from start to end: what the boss did, what hit
+  you and what you landed. The status line of every page says what is being
+  recorded.
 
 ### Fixed
 

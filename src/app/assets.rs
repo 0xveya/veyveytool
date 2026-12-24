@@ -59,6 +59,7 @@ impl AssetSource for Assets {
                 "arrow-up" => include_bytes!("../../assets/icons/arrow-up.svg"),
                 "arrow-down" => include_bytes!("../../assets/icons/arrow-down.svg"),
                 "map" => include_bytes!("../../assets/icons/map.svg"),
+                "bars" => include_bytes!("../../assets/icons/bars.svg"),
                 "flow" => include_bytes!("../../assets/icons/flow.svg"),
                 "sidebar-close" => include_bytes!("../../assets/icons/sidebar-close.svg"),
                 "fullscreen" => include_bytes!("../../assets/icons/fullscreen.svg"),

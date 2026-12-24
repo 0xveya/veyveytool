@@ -12,6 +12,7 @@
 - No death, noclip, game speed, warps, stats, items and weapons.
 - Repeat a boss's attack, and set its health.
 - See which attacks a boss can pick from where you stand, with its AI, animations and hitboxes.
+- Record boss fights in Elden Ring, and see how every attempt went.
 - Save organizer that shares its library with [bawa](https://github.com/sarowish/bawa).
 - Hit counter that counts hits, splits and attempts by itself, with an overlay for OBS.
 - Import from other save organizers, hit counters and practice tools.

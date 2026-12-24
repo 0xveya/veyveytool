@@ -203,6 +203,7 @@ impl Desktop {
             scope,
             slot,
             title: title.into(),
+            controls: None,
             focus: None,
             host,
         };
@@ -225,6 +226,18 @@ impl Desktop {
                 self.pane_frame(plain("Unavailable pane"), body, cx)
             }
         }
+    }
+
+    /// Whether only the header of a pane shows, so the pane above or below it
+    /// gets the rest of the height.
+    fn is_folded(&self, slot: Slot) -> bool {
+        matches!(
+            slot.context(),
+            Some((
+                _,
+                Pane::Fights(veyveytool_core::workspace::FightsPane::Attempts)
+            ))
+        ) && self.fights.is_folded()
     }
 
     pub(super) fn split_view(
@@ -258,7 +271,13 @@ impl Desktop {
                 b_path.push(true);
                 let enemy_list = horizontal
                     && matches!(&*a, Layout::Pane { value } if value.context().is_some_and(|(_, pane)| pane == Pane::Inspector(veyveytool_core::workspace::InspectorPane::Enemies)));
+                let folds = |this: &Self, layout: &Layout<Slot>| {
+                    horizontal && matches!(layout, Layout::Pane { value } if this.is_folded(*value))
+                };
+                let (folded, below_folded) = (folds(self, &a), folds(self, &b));
+                self.fights.set_foldable(horizontal);
                 let a = self.split_view(scope, *a, a_path, window, cx);
+                self.fights.set_foldable(horizontal);
                 let b = self.split_view(scope, *b, b_path, window, cx);
                 let handle = div()
                     .id(SharedString::from(key))
@@ -305,16 +324,21 @@ impl Desktop {
                         div()
                             .min_h_0()
                             .min_w_0()
-                            .flex_basis(relative(ratio))
+                            .map(|s| match (folded, below_folded) {
+                                // Its header and border.
+                                (true, _) => s.h(dp(FOLDED_HEIGHT)).flex_shrink_0(),
+                                (_, true) => s.flex_1(),
+                                _ => s.flex_basis(relative(ratio)).flex_shrink_0(),
+                            })
                             .when(enemy_list, |d| d.min_h(dp(260.)))
-                            .flex_shrink_0()
                             .overflow_hidden()
                             .child(a),
                     )
                     .child(handle)
                     .child(
                         div()
-                            .flex_1()
+                            .when(!below_folded, |s| s.flex_1())
+                            .when(below_folded, |s| s.h(dp(FOLDED_HEIGHT)).flex_shrink_0())
                             .min_h_0()
                             .min_w_0()
                             .overflow_hidden()

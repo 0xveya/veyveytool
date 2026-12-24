@@ -10,6 +10,8 @@ pub(super) struct PaneFrame {
     pub(super) scope: Scope,
     pub(super) slot: Slot,
     pub(super) title: SharedString,
+    /// Buttons of the pane itself, at the end of the header.
+    pub(super) controls: Option<AnyElement>,
     /// The feature's pane that clicking in it focuses.
     pub(super) focus: Option<(FeatureContext, Pane)>,
     pub(super) host: Host,
@@ -52,7 +54,7 @@ fn has_headings(frame: &PaneFrame) -> bool {
 impl Desktop {
     pub(super) fn pane_frame(
         &mut self,
-        frame: PaneFrame,
+        mut frame: PaneFrame,
         body: AnyElement,
         cx: &mut Context<Self>,
     ) -> AnyElement {
@@ -71,8 +73,9 @@ impl Desktop {
             focus.is_some_and(|(context, pane)| self.is_arranging(scope, context, pane));
         let headings = has_headings(&frame);
         let zoomed = self.panes.zoomed == Some((scope, slot));
-        let header =
-            (!headings || arranging || zoomed).then(|| self.pane_header(&frame, &key, focused, cx));
+        let controls = frame.controls.take();
+        let header = (!headings || arranging || zoomed)
+            .then(|| self.pane_header(&frame, controls, &key, focused, cx));
         // While its layout is edited a pane is a card that moves as a whole;
         // tiles are in cards of their own.
         let body = if arranging && !headings {
@@ -184,6 +187,7 @@ impl Desktop {
     fn pane_header(
         &self,
         frame: &PaneFrame,
+        controls: Option<AnyElement>,
         key: &str,
         focused: bool,
         cx: &Context<Self>,
@@ -237,6 +241,7 @@ impl Desktop {
                             .tooltip(tip),
                     )
             }))
+            .children(controls)
             .children(arranging.then(|| self.hide_button(frame, cx)).flatten());
         if self.canvas_of(scope).is_some() {
             // The canvas has the menu, so that it isn't zoomed with the pane.
@@ -260,6 +265,7 @@ impl Desktop {
             scope,
             slot,
             title: SharedString::default(),
+            controls: None,
             focus: None,
             host: Host::Custom(id),
         };
@@ -477,6 +483,7 @@ mod tests {
                 scope: Scope::Feature(context),
                 slot,
                 title: "".into(),
+                controls: None,
                 focus,
                 host,
             };

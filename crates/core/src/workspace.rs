@@ -79,6 +79,14 @@ pub enum InspectorPane {
     /// The enemy's model posed by the selected animation.
     Model,
 }
+/// Panes of the recorded boss fights.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Deserialize, Serialize)]
+pub enum FightsPane {
+    /// Every fight against the boss.
+    Attempts,
+    /// One of them from start to end.
+    Fight,
+}
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Deserialize, Serialize)]
 pub enum CameraPane {
     Controls,
@@ -94,6 +102,7 @@ pub enum Pane {
     Browser(BrowserPane),
     Map(MapPane),
     Inspector(InspectorPane),
+    Fights(FightsPane),
 }
 impl Pane {
     pub fn label(self) -> &'static str {
@@ -123,6 +132,8 @@ impl Pane {
             Self::Inspector(InspectorPane::Animations) => "Attack",
             Self::Inspector(InspectorPane::Notes) => "Notes",
             Self::Inspector(InspectorPane::Model) => "3D model",
+            Self::Fights(FightsPane::Attempts) => "Attempts",
+            Self::Fights(FightsPane::Fight) => "Fight",
             _ => "Detached",
         }
     }
@@ -286,6 +297,14 @@ impl Feature {
                 }),
             };
         }
+        if self.context.section == Section::Fights {
+            return Layout::Split {
+                horizontal: true,
+                ratio: 0.27,
+                a: Box::new(pane(Pane::Fights(FightsPane::Attempts))),
+                b: Box::new(pane(Pane::Fights(FightsPane::Fight))),
+            };
+        }
         if self.context.section == Section::Map {
             return Layout::Split {
                 horizontal: false,
@@ -408,7 +427,7 @@ impl Feature {
     fn has_own_panes(&self) -> bool {
         matches!(
             self.context.section,
-            Section::Map | Section::Camera | Section::Inspector
+            Section::Map | Section::Camera | Section::Inspector | Section::Fights
         )
     }
     /// The key of this feature's saved layout.

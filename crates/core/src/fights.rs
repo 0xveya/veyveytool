@@ -4,7 +4,9 @@
 //! a game is attached, it keeps two threads: [`sampler`] reads the game once per
 //! frame, and [`writer`] stores what that adds, so a slow disk never delays the
 //! reading.
+pub mod book;
 pub(crate) mod report;
+pub mod sample;
 mod sampler;
 pub mod summary;
 mod writer;
@@ -105,6 +107,9 @@ pub struct Status {
     /// The ID of the fight that is being recorded, once it has one.
     pub current: Option<i64>,
     pub saved: Option<Saved>,
+    /// The boss being fought while recording is off. Only for someone who has
+    /// recorded before.
+    pub missed: Option<String>,
     /// What keeps fights from being recorded completely, until that part works again.
     pub problems: BTreeMap<Part, String>,
     /// Goes up whenever stored fights change, so lists know to load again.
@@ -120,6 +125,7 @@ impl Default for Status {
             category: NORMAL,
             current: None,
             saved: None,
+            missed: None,
             problems: BTreeMap::new(),
             changes: 0,
         }
@@ -168,6 +174,14 @@ impl Shared {
 /// Whether fights can be recorded in the attached game.
 fn supported() -> bool {
     eldenring::fight::supported()
+}
+
+/// Whoever is being fought, for someone who has recorded fights before.
+fn unrecorded() -> Option<String> {
+    if !supported() || !veyveytool_storage::any_fights() {
+        return None;
+    }
+    eldenring::fight::boss_here().ok()?.map(|boss| boss.name)
 }
 
 /// Switches recording on and off for the game service.
@@ -259,6 +273,9 @@ impl Control {
         let on = self.shared.get().is_on();
         if !on || attached != Some(Game::EldenRing) {
             self.release();
+            if !on && attached == Some(Game::EldenRing) {
+                self.shared.get().missed = unrecorded();
+            }
             return;
         }
         let generation = veyveytool_games::attached::generation();
@@ -306,6 +323,7 @@ impl Control {
     pub fn release(&mut self) {
         self.end_worker();
         let mut status = self.shared.get();
+        status.missed = None;
         if status.is_on() {
             status.state = State::NoGame;
         }

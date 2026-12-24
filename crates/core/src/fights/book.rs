@@ -1,0 +1,602 @@
+//! What the Boss stats page shows of the recorded fights.
+use super::summary::{self, Summary};
+use anyhow::Result;
+use std::{
+    collections::{BTreeMap, HashMap, HashSet},
+    sync::Arc,
+};
+use veyveytool_fights::{
+    Ticks,
+    attempt::{self, Cause, Mark, Outcome},
+    contact::{Contact, PLAYER},
+    record::{self, Category, Event, Kind, Mode, Timed, Value},
+    uses::{self, Next, Use},
+};
+use veyveytool_games::eldenring;
+use veyveytool_storage::{Fights, FoughtBoss};
+
+const SECOND: Ticks = 10_000_000;
+
+/// What made an attempt fail.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Fatal {
+    /// An act of the boss.
+    Act(u8),
+    /// An attack of a character whose act isn't known, by the game's ID.
+    Attack(u32),
+    /// Something nobody owned, such as fire on the ground.
+    Hazard,
+    /// A death that nobody else caused, such as a fall.
+    Death,
+}
+
+/// What everyone did to each other in a fight.
+#[derive(Debug, PartialEq)]
+pub struct Story {
+    /// By time, see [`Fights::outline`].
+    pub events: Vec<Timed>,
+    /// What bosses did, in order.
+    pub uses: Vec<Use>,
+}
+
+/// Hits of the same attack this close together, outside of any act, are ticks of
+/// one hit.
+const SAME_HIT: Ticks = SECOND;
+
+impl Story {
+    fn new(events: Vec<Timed>) -> Self {
+        Self {
+            uses: uses::uses(&events),
+            events,
+        }
+    }
+
+    /// How often the player was hit. Several hits of one attack use count once.
+    fn hits(&self) -> usize {
+        let mut by_use = HashSet::new();
+        let mut others = 0;
+        let mut last: HashMap<(Option<u32>, u32), Ticks> = HashMap::new();
+        for (at, contact) in self.taken() {
+            let within = contact
+                .attacker
+                .and_then(|attacker| uses::during(&self.uses, attacker, at));
+            if let Some(place) = within {
+                by_use.insert(place);
+                continue;
+            }
+            let before = last.insert((contact.attacker, contact.attack), at);
+            if before.is_none_or(|before| at - before > SAME_HIT) {
+                others += 1;
+            }
+        }
+        by_use.len() + others
+    }
+
+    /// Contacts that count as the player being hit.
+    fn taken(&self) -> impl Iterator<Item = (Ticks, &Contact)> {
+        self.events.iter().filter_map(|timed| match &timed.event {
+            Event::Contact(contact) if contact.hits_player() => Some((timed.at, contact)),
+            _ => None,
+        })
+    }
+
+    fn fatal(&self, at: Ticks, contact: &Contact) -> Fatal {
+        match contact.attacker {
+            None => Fatal::Hazard,
+            Some(PLAYER) => Fatal::Death,
+            Some(attacker) => uses::during(&self.uses, attacker, at)
+                .map_or(Fatal::Attack(contact.attack), |place| {
+                    Fatal::Act(self.uses[place].act)
+                }),
+        }
+    }
+}
+
+/// One recorded fight in the list.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Entry {
+    pub id: i64,
+    /// Counts the fights against this boss.
+    pub number: i64,
+    pub mode: Mode,
+    pub category: i64,
+    /// Unix time in milliseconds.
+    pub began_at: i64,
+    pub summary: Summary,
+    pub fatal: Option<Fatal>,
+    /// How often the player was hit, several hits of one attack counted once.
+    pub hits: usize,
+    pub story: Arc<Story>,
+    /// Bytes of its movement file, `None` when it is gone.
+    pub movement: Option<u64>,
+}
+
+impl Entry {
+    /// The kill time, or how long the fight went on without a kill.
+    pub fn time(&self) -> Ticks {
+        self.summary
+            .verdict
+            .kill_time
+            .unwrap_or(self.summary.length)
+    }
+}
+
+/// The fights against one boss.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Book {
+    /// Everyone who was fought, the last one first.
+    pub bosses: Vec<FoughtBoss>,
+    pub boss: Option<FoughtBoss>,
+    pub categories: Vec<Category>,
+    /// Oldest first.
+    pub entries: Vec<Entry>,
+    /// Bytes that all recorded fights take, and how much of it is movement.
+    pub size: (u64, u64),
+}
+
+/// Reads the fights against `boss`, or against the last boss that was fought.
+/// Leaves out `current`, which is still being recorded. What didn't change since
+/// `before` isn't read again.
+pub fn load(
+    fights: &Fights,
+    game: &str,
+    boss: Option<&str>,
+    current: Option<i64>,
+    before: Option<&Book>,
+) -> Result<Book> {
+    let bosses = fights.bosses(game)?;
+    let boss = bosses
+        .iter()
+        .find(|known| Some(known.key.as_str()) == boss)
+        .or(bosses.first())
+        .cloned();
+    let categories = fights.categories()?;
+    let mut attempts = match &boss {
+        Some(boss) => fights.attempts(game, &boss.key)?,
+        None => Vec::new(),
+    };
+    attempts.retain(|attempt| Some(attempt.id) != current);
+    let summaries = summary::summarize(&attempts, &categories)?;
+    let known: HashMap<i64, &Arc<Story>> = before
+        .iter()
+        .flat_map(|book| &book.entries)
+        .map(|entry| (entry.id, &entry.story))
+        .collect();
+    let entries = attempts
+        .into_iter()
+        .zip(summaries)
+        .map(|(attempt, summary)| {
+            // One that isn't complete can still grow, in another window.
+            let story = match known.get(&attempt.id) {
+                Some(story) if attempt.complete => Arc::clone(story),
+                _ => Arc::new(Story::new(fights.outline(attempt.id)?)),
+            };
+            let fatal = summary.verdict.failed.map(|(at, cause)| match cause {
+                Cause::Death => Fatal::Death,
+                Cause::Contact(place) => story.fatal(at, &attempt.contacts[place].1),
+            });
+            Ok(Entry {
+                id: attempt.id,
+                number: attempt.number,
+                mode: attempt.header.mode,
+                category: attempt.header.category,
+                began_at: attempt.header.began_at,
+                summary,
+                fatal,
+                hits: story.hits(),
+                story,
+                movement: attempt.movement,
+            })
+        })
+        .collect::<Result<_>>()?;
+    let (database, movement) = fights.size()?;
+    Ok(Book {
+        bosses,
+        boss,
+        categories,
+        entries,
+        size: (database + movement, movement),
+    })
+}
+
+/// How many fights ended in which way.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Tally {
+    pub killed: usize,
+    /// Including bosses that were beaten after failing.
+    pub failed: usize,
+    pub left: usize,
+    pub practice: usize,
+    /// The time and the ID of the fastest attempt that was a kill.
+    pub best: Option<(Ticks, i64)>,
+}
+
+impl Tally {
+    pub fn attempts(&self) -> usize {
+        self.killed + self.failed + self.left
+    }
+}
+
+pub fn tally<'a>(entries: impl IntoIterator<Item = &'a Entry>) -> Tally {
+    let mut tally = Tally::default();
+    for entry in entries {
+        if entry.mode == Mode::Practice {
+            tally.practice += 1;
+            continue;
+        }
+        match entry.summary.outcome {
+            Outcome::Killed => {
+                tally.killed += 1;
+                let time = entry.summary.verdict.kill_time;
+                let time = time.map(|time| (time, entry.id));
+                tally.best = tally.best.into_iter().chain(time).min();
+            }
+            Outcome::KilledAfterFailing | Outcome::Failed => tally.failed += 1,
+            Outcome::Abandoned => tally.left += 1,
+        }
+    }
+    tally
+}
+
+/// What the player fought with.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Setup {
+    /// 0 when it isn't known.
+    pub level: i64,
+    /// How often the game was beaten before.
+    pub cycle: i64,
+    /// The weapons in the right and the left hand, with their upgrades.
+    pub weapons: Vec<String>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum What {
+    /// The boss used an act.
+    Act(u8),
+    /// The boss was staggered and couldn't do anything.
+    Stagger,
+    /// The boss didn't attack.
+    Pause,
+    /// A phase began, counted from 1.
+    Phase(usize),
+    Failed(Fatal),
+    Died,
+    Killed,
+    /// The player went away, or recording stopped.
+    Left,
+}
+
+/// One line of a fight, in the order in which it happened.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Moment {
+    /// Counted from the first health bar, without cutscenes.
+    pub at: Ticks,
+    pub what: What,
+    /// The damage of each hit on the player.
+    pub taken: Vec<i32>,
+    /// How often the player hit, and the damage of it all.
+    pub landed: usize,
+    pub damage: i64,
+}
+
+/// One fight from start to end.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Fight {
+    pub id: i64,
+    pub setup: Setup,
+    pub moments: Vec<Moment>,
+}
+
+pub fn open(fights: &Fights, entry: &Entry) -> Result<Fight> {
+    let events = fights.events(entry.id)?;
+    Ok(Fight {
+        id: entry.id,
+        setup: setup(&events),
+        moments: moments(&events, entry),
+    })
+}
+
+fn setup(events: &[Timed]) -> Setup {
+    let mut setup = Setup::default();
+    let mut weapons = [None; 6];
+    let mut hands = [0, 0];
+    // What changes later isn't what the fight began with.
+    for Timed { event, .. } in events.iter().take_while(|timed| timed.at < SECOND) {
+        let Event::Changed {
+            thing: PLAYER,
+            value,
+            detail,
+            now,
+        } = *event
+        else {
+            continue;
+        };
+        let is = |what: record::Setup| value == Value::Setup && detail == what as i64;
+        if is(record::Setup::Level) {
+            setup.level = now;
+        } else if is(record::Setup::Cycle) {
+            setup.cycle = now;
+        } else if is(record::Setup::RightWeapon) {
+            hands[0] = now;
+        } else if is(record::Setup::LeftWeapon) {
+            hands[1] = now;
+        } else if value == Value::Equipment
+            && let Some(slot) = usize::try_from(detail)
+                .ok()
+                .and_then(|slot| weapons.get_mut(slot))
+        {
+            *slot = Some(now);
+        }
+    }
+    // The game keeps the first left weapon, the first right one, and so on.
+    for (hand, first) in hands.into_iter().zip([1, 0]) {
+        let held = weapons
+            .get(hand.clamp(0, 2) as usize * 2 + first)
+            .copied()
+            .flatten()
+            .and_then(eldenring::fight::weapon_name);
+        setup.weapons.extend(held);
+    }
+    setup
+}
+
+/// `events` in the lines that a reader follows.
+fn moments(events: &[Timed], entry: &Entry) -> Vec<Moment> {
+    let (marks, _) = record::for_judging(events);
+    let bosses: HashSet<u32> = events
+        .iter()
+        .filter_map(|timed| match &timed.event {
+            Event::Thing(thing) if thing.kind == Kind::Boss => Some(thing.number),
+            _ => None,
+        })
+        .collect();
+    let line = |at, what| Moment {
+        at,
+        what,
+        taken: Vec::new(),
+        landed: 0,
+        damage: 0,
+    };
+    let uses = &entry.story.uses;
+    let mut moments: Vec<Moment> = uses
+        .iter()
+        .map(|one| line(one.at, What::Act(one.act)))
+        .collect();
+    // What happened after each use and before the next one, by its place.
+    let mut between: BTreeMap<usize, Moment> = BTreeMap::new();
+    for Timed { at, event } in events {
+        let Event::Contact(contact) = event else {
+            continue;
+        };
+        let taken = contact.hits_player();
+        let landed = contact.attacker == Some(PLAYER)
+            && bosses.contains(&contact.victim)
+            && contact.damage > 0;
+        if !taken && !landed {
+            continue;
+        }
+        let boss = if taken {
+            contact.attacker
+        } else {
+            Some(contact.victim)
+        };
+        let begun = uses.partition_point(|one| one.at <= *at);
+        // The last use of that boss, or of any of them for a hazard.
+        let last = uses[..begun]
+            .iter()
+            .rposition(|one| boss.is_none_or(|boss| one.thing == boss));
+        let moment = match last {
+            Some(last) if *at <= uses[last].until => &mut moments[last],
+            _ => between.entry(begun).or_insert_with(|| {
+                let staggered = last.is_some_and(|last| uses[last].next == Next::Stagger);
+                line(
+                    *at,
+                    if staggered {
+                        What::Stagger
+                    } else {
+                        What::Pause
+                    },
+                )
+            }),
+        };
+        if taken {
+            moment.taken.push(contact.damage);
+        } else {
+            moment.landed += 1;
+            moment.damage += i64::from(contact.damage);
+        }
+    }
+    moments.extend(between.into_values());
+    let verdict = &entry.summary.verdict;
+    moments.extend(
+        verdict
+            .phases
+            .iter()
+            .enumerate()
+            .skip(1)
+            .map(|(place, phase)| line(phase.began, What::Phase(place + 1))),
+    );
+    if let (Some((at, _)), Some(fatal)) = (verdict.failed, entry.fatal) {
+        moments.push(line(at, What::Failed(fatal)));
+    }
+    let died = events
+        .iter()
+        .find(|timed| timed.event == Event::Mark(Mark::PlayerDied));
+    if let Some(died) = died {
+        moments.push(line(died.at, What::Died));
+    }
+    let end = events.last().map_or(0, |last| last.at);
+    if verdict.killed {
+        let last_down = events
+            .iter()
+            .rfind(|timed| matches!(timed.event, Event::Mark(Mark::Down { down: true, .. })));
+        moments.push(line(last_down.map_or(end, |down| down.at), What::Killed));
+    } else if died.is_none() {
+        moments.push(line(end, What::Left));
+    }
+    moments.sort_by_key(|moment| moment.at);
+    for moment in &mut moments {
+        moment.at = attempt::played(&marks, entry.summary.start, moment.at);
+    }
+    moments
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// An invented week of fights has to read like a real one.
+    #[test]
+    fn a_page_tells_how_every_fight_went() {
+        let folder = tempfile::tempdir().unwrap();
+        let fights = Fights::open(folder.path()).unwrap();
+        super::super::sample::invent(&fights, 1_800_000_000_000).unwrap();
+        let book = load(&fights, "elden-ring", None, None, None).unwrap();
+        assert_eq!(book.boss.as_ref().unwrap().name, "Morgott, the Omen King");
+        let tally = tally(&book.entries);
+        assert_eq!(tally.attempts() + tally.practice, book.entries.len());
+        assert!(tally.killed > 0 && tally.failed > 0 && tally.left > 0 && tally.practice > 0);
+        for entry in &book.entries {
+            let left = entry.summary.boss_left.unwrap();
+            let fight = open(&fights, entry).unwrap();
+            let last = fight.moments.last().unwrap();
+            match entry.summary.outcome {
+                Outcome::Killed | Outcome::KilledAfterFailing => {
+                    assert_eq!((last.what, left), (What::Killed, 0.));
+                }
+                Outcome::Failed => {
+                    assert_eq!(last.what, What::Died);
+                    let Some(Fatal::Act(fatal)) = entry.fatal else {
+                        panic!("{:?}", entry.fatal);
+                    };
+                    // The deadly hit is in the line of what it was blamed on.
+                    let hit = fight.moments.iter().rfind(|one| !one.taken.is_empty());
+                    assert_eq!(hit.unwrap().what, What::Act(fatal));
+                }
+                Outcome::Abandoned => assert_eq!(last.what, What::Left),
+            }
+            // Every hit is in exactly one line.
+            let taken: usize = fight.moments.iter().map(|moment| moment.taken.len()).sum();
+            assert_eq!(taken, entry.summary.hits);
+            let lines = fight.moments.iter().filter(|one| !one.taken.is_empty());
+            assert_eq!(entry.hits, lines.count(), "each attack hits once");
+            let damage: i64 = fight.moments.iter().map(|moment| moment.damage).sum();
+            assert!(damage as f32 >= 18_242. * (1. - left) - 1.);
+        }
+        // While it is recorded, a fight hasn't gone any way yet.
+        let last = book.entries.last().unwrap().id;
+        let without = load(&fights, "elden-ring", None, Some(last), Some(&book)).unwrap();
+        assert_eq!(without.entries, book.entries[..book.entries.len() - 1]);
+    }
+
+    /// `events` with the times in seconds, as a fight that was recorded.
+    fn recorded(events: Vec<(f64, Event)>) -> Fight {
+        let folder = tempfile::tempdir().unwrap();
+        let fights = Fights::open(folder.path()).unwrap();
+        let header = record::Header {
+            game: "elden-ring".into(),
+            boss: "1".into(),
+            boss_name: "Someone".into(),
+            category: super::super::NORMAL,
+            mode: Mode::Attempt,
+            began_at: 0,
+            game_version: String::new(),
+        };
+        let (id, _) = fights.begin(&header).unwrap();
+        let events: Vec<Timed> = events
+            .into_iter()
+            .map(|(at, event)| Timed {
+                at: (at * SECOND as f64) as Ticks,
+                event,
+            })
+            .collect();
+        fights.add(id, 0, events).unwrap();
+        let book = load(&fights, "elden-ring", None, None, None).unwrap();
+        open(&fights, &book.entries[0]).unwrap()
+    }
+
+    #[test]
+    fn a_line_has_what_the_player_landed_and_not_what_others_did() {
+        const BOSS: u32 = 1;
+        const SUMMON: u32 = 2;
+        let thing = |number, kind| {
+            Event::Thing(record::Thing {
+                number,
+                kind,
+                model: 0,
+                param: 1,
+                owner: None,
+            })
+        };
+        let plays = |id| Event::Animation {
+            thing: BOSS,
+            id,
+            from: 0.,
+            length: 2.,
+            over: false,
+        };
+        let hit = |attacker, victim, damage| {
+            Event::Contact(Contact {
+                attacker: Some(attacker),
+                victim,
+                attack: 1,
+                player_table: attacker == PLAYER,
+                landed: true,
+                damage,
+                stamina_damage: 0,
+                stagger: 0,
+                hp_before: Some(1000),
+                caller: 0,
+                switches: 0,
+                record: Vec::new(),
+            })
+        };
+        let fight = recorded(vec![
+            (0., Event::Mark(Mark::Began)),
+            (0., thing(BOSS, Kind::Boss)),
+            (0., thing(SUMMON, Kind::Other)),
+            (
+                0.,
+                Event::Mark(Mark::Bar {
+                    thing: BOSS,
+                    name: 1,
+                }),
+            ),
+            // The clock stands still for three seconds.
+            (1., Event::Mark(Mark::Cutscene { on: true })),
+            (4., Event::Mark(Mark::Cutscene { on: false })),
+            (
+                5.,
+                Event::Act {
+                    thing: BOSS,
+                    act: 7,
+                    distance: 1.,
+                    angle: 0.,
+                    memory: Vec::new(),
+                },
+            ),
+            (5., plays(3000)),
+            (6., hit(BOSS, SUMMON, 300)),
+            (6., hit(SUMMON, BOSS, 40)),
+            (6., hit(PLAYER, BOSS, 100)),
+            (6., hit(PLAYER, SUMMON, 9)),
+            (6.5, plays(8000)),
+            (7., hit(PLAYER, BOSS, 500)),
+            (9., Event::Mark(Mark::PlayerLeft)),
+        ]);
+        let lines: Vec<_> = fight
+            .moments
+            .iter()
+            .map(|one| (one.at / SECOND, one.what, one.landed, one.damage))
+            .collect();
+        assert_eq!(
+            lines,
+            [
+                (2, What::Act(7), 1, 100),
+                (4, What::Stagger, 1, 500),
+                (6, What::Left, 0, 0),
+            ]
+        );
+        assert!(fight.moments.iter().all(|one| one.taken.is_empty()));
+    }
+}

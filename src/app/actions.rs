@@ -52,6 +52,7 @@ impl Desktop {
         }
         match action {
             Action::Camera(edit) => self.camera_edit(edit, cx),
+            Action::Fights(edit) => self.edit_fights(edit, window, cx),
             Action::Go(destination) => self.navigate_destination(destination, window, cx),
             Action::Pin(edit) => {
                 let game = self.context().game;

@@ -2,6 +2,7 @@ mod actions;
 mod app_icon;
 mod assets;
 mod fields;
+mod fights;
 mod keyboard;
 mod keyhints;
 mod launch;
@@ -105,6 +106,7 @@ enum LogRow {
 enum Action {
     SettingsPage(views::SettingsPage),
     Camera(camera::Edit),
+    Fights(fights::Edit),
     #[cfg(feature = "inspector")]
     GameFolder(inspector::FolderAction),
     Go(Destination),
@@ -275,6 +277,7 @@ pub(super) struct Desktop {
     settings: state::SettingsState,
     practice: state::PracticeState,
     updates: updates::Updates,
+    fights: fights::FightsState,
     maps: map::MapState,
     saves: saves::Saves,
     hits: hits::Hits,
@@ -360,6 +363,7 @@ fn section_icon(section: Section) -> &'static str {
         Section::Map => "map",
         Section::Camera => "videocam",
         Section::Inspector => "flow",
+        Section::Fights => "bars",
         Section::Items => "items",
         Section::Events => "events",
         Section::Utility => "tools",
@@ -405,6 +409,7 @@ impl Desktop {
             settings: state::SettingsState::default(),
             practice: state::PracticeState::default(),
             updates: Default::default(),
+            fights: Default::default(),
             maps: Default::default(),
             saves: Default::default(),
             hits: Default::default(),
@@ -1049,7 +1054,10 @@ impl Desktop {
 impl Desktop {
     fn has_local_search(&self) -> bool {
         self.workspace.location.tab == Tab::Practice
-            && !matches!(self.context().section, Section::Diagnostics | Section::Help)
+            && !matches!(
+                self.context().section,
+                Section::Diagnostics | Section::Help | Section::Fights
+            )
     }
 
     fn open_history(&mut self, index: usize) {

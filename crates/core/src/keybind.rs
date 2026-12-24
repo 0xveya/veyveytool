@@ -266,17 +266,23 @@ fn update(config: &Config) -> Result<()> {
 }
 
 pub fn feature(section: crate::domain::Section) -> Shortcut {
-    // Camera has its own mnemonic so existing feature numbers stay stable.
-    if section == crate::domain::Section::Camera {
+    use crate::domain::Section;
+    // These have letters of their own, so existing feature numbers stay stable.
+    let letter = |section| match section {
+        Section::Camera => Some('c'),
+        Section::Fights => Some('b'),
+        _ => None,
+    };
+    if let Some(key) = letter(section) {
         return Shortcut {
             modifiers: Modifiers::ALT | Modifiers::SHIFT,
-            key: 'c',
+            key,
         };
     }
-    let index = crate::domain::Section::ALL
-        .iter()
-        .filter(|s| **s != crate::domain::Section::Camera)
-        .position(|entry| *entry == section)
+    let index = Section::ALL
+        .into_iter()
+        .filter(|section| letter(*section).is_none())
+        .position(|entry| entry == section)
         .expect("known feature");
     Shortcut {
         modifiers: Modifiers::ALT | Modifiers::SHIFT,

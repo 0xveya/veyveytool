@@ -231,7 +231,9 @@ impl Desktop {
             })
             .detach();
         }
-        let notice = self.feedback.notification.as_ref()?;
+        let Some(notice) = &self.feedback.notification else {
+            return self.fights_status(cx);
+        };
         let (text, error) = (notice.message.clone(), notice.error);
         // A message may have several lines, the bar has one.
         let line = text.split_whitespace().collect::<Vec<_>>().join(" ");
