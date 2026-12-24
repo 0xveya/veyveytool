@@ -175,9 +175,10 @@ impl Desktop {
         self.inspector.graphs.views[&camera.key].visible(rect)
     }
 
-    /// The view of a graph that is on screen.
-    fn graph_view(&mut self, key: &str) -> &mut View {
-        (self.inspector.graphs.views.get_mut(key)).expect("a graph on screen has a view")
+    /// The view of a graph. A window can still show one after another window
+    /// chose a different enemy, until it is drawn again.
+    fn graph_view(&mut self, key: &str) -> Option<&mut View> {
+        self.inspector.graphs.views.get_mut(key)
     }
 
     pub(super) fn graph_surface(
@@ -212,7 +213,9 @@ impl Desktop {
                     return;
                 };
                 desktop.update(cx, |this, cx| {
-                    let view = this.graph_view(&bounds_key);
+                    let Some(view) = this.graph_view(&bounds_key) else {
+                        return;
+                    };
                     view.bounds = bounds;
                     let size = [f32::from(bounds.size.width), f32::from(bounds.size.height)];
                     if view.auto
@@ -227,7 +230,9 @@ impl Desktop {
                 });
             })
             .on_scroll(cx.listener(move |this, e: &ScrollEvent, _, cx| {
-                let view = this.graph_view(&scroll_key);
+                let Some(view) = this.graph_view(&scroll_key) else {
+                    return;
+                };
                 let delta = e.delta.pixel_delta(px(20.));
                 if e.modifiers.control || e.modifiers.platform {
                     view.zoom(e.position, (f32::from(delta.y) * 0.004).exp());
@@ -244,15 +249,18 @@ impl Desktop {
                 cx.notify();
             }))
             .on_pinch(cx.listener(move |this, e: &PinchEvent, _, cx| {
-                this.graph_view(&pinch_key)
-                    .zoom(e.position, (1. + e.delta).max(0.01));
+                if let Some(view) = this.graph_view(&pinch_key) {
+                    view.zoom(e.position, (1. + e.delta).max(0.01));
+                }
                 cx.stop_propagation();
                 cx.notify();
             }))
             .on_mouse_down(
                 MouseButton::Left,
                 cx.listener(move |this, e: &MouseDownEvent, window, cx| {
-                    let view = this.graph_view(&down_key);
+                    let Some(view) = this.graph_view(&down_key) else {
+                        return;
+                    };
                     view.focus.focus(window, cx);
                     if e.click_count == 2 {
                         view.fit();
@@ -263,7 +271,9 @@ impl Desktop {
                 }),
             )
             .on_mouse_move(cx.listener(move |this, e: &MouseMoveEvent, _, cx| {
-                let view = this.graph_view(&move_key);
+                let Some(view) = this.graph_view(&move_key) else {
+                    return;
+                };
                 if e.pressed_button != Some(MouseButton::Left) {
                     view.drag = None;
                     return;
@@ -284,12 +294,16 @@ impl Desktop {
             .on_mouse_up(
                 MouseButton::Left,
                 cx.listener(move |this, _, _, _| {
-                    this.graph_view(&up_key).drag = None;
+                    if let Some(view) = this.graph_view(&up_key) {
+                        view.drag = None;
+                    }
                 }),
             )
             .key_context("BehaviorGraph")
             .on_action(cx.listener(move |this, _: &FitGraph, _, cx| {
-                this.graph_view(&key_key).fit();
+                if let Some(view) = this.graph_view(&key_key) {
+                    view.fit();
+                }
                 cx.stop_propagation();
                 cx.notify();
             }))

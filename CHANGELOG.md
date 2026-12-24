@@ -11,6 +11,8 @@ since your build.
   if and else in the right place.
 - 3D map: what is selected and the height cuts stay with the game and map they
   were made in, and choosing another game folder loads its maps.
+- Bosses & AI: a graph in its own window no longer closes the app when another
+  boss is chosen in the main one.
 
 ## 0.5.19 — 2026-12-24
 
