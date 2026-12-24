@@ -9,6 +9,8 @@ since your build.
 ### Fixed
 - When a controller disconnects while you hold a button on it, hotkeys on other
   controllers keep working.
+- Exporting notes names the images it had to leave out, and importing the same
+  notes again adds no second copy of one you changed.
 
 ## 0.5.11 — 2026-12-24
 

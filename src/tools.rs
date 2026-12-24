@@ -152,6 +152,9 @@ pub fn notes(action: NotesAction) -> Result<()> {
                 bundle.files.len(),
                 output.display()
             );
+            for image in &bundle.left_out {
+                eprintln!("left out {image}: it is gone, too large or no image");
+            }
         }
         NotesAction::Import { input } => {
             let bundle = veyveytool_notes::Bundle::from_json(&std::fs::read_to_string(&input)?)?;

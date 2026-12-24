@@ -526,15 +526,24 @@ impl Desktop {
             std::fs::create_dir_all(&dir)?;
             let path = dir.join(export_filename(title.short(), chr));
             std::fs::write(&path, bundle.to_json()?)?;
-            Ok((path, bundle.notes.len(), bundle.files.len()))
+            Ok((path, bundle))
         });
         match result {
-            Ok((path, notes, images)) => {
+            Ok((path, bundle)) => {
                 cx.write_to_clipboard(ClipboardItem::new_string(path.display().to_string()));
-                self.feedback.status = format!(
-                    "Exported {notes} notes and {images} images to {} (path copied)",
+                let mut status = format!(
+                    "Exported {} notes and {} images to {} (path copied)",
+                    bundle.notes.len(),
+                    bundle.files.len(),
                     path.display()
                 );
+                if !bundle.left_out.is_empty() {
+                    status += &format!(
+                        ", without images that are gone or too large: {}",
+                        bundle.left_out.join(", ")
+                    );
+                }
+                self.set_status(status, !bundle.left_out.is_empty());
             }
             Err(error) => self.set_status(format!("Export notes: {error:#}"), true),
         }

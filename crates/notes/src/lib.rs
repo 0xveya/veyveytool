@@ -211,9 +211,9 @@ fn chr(text: &str) -> Option<u32> {
 
 /// `83`, `1:23` or `1:02:03` -> seconds.
 pub fn parse_timestamp(text: &str) -> Option<u32> {
-    text.trim()
-        .split(':')
-        .try_fold(0u32, |acc, part| Some(acc * 60 + part.parse::<u32>().ok()?))
+    text.trim().split(':').try_fold(0u32, |acc, part| {
+        acc.checked_mul(60)?.checked_add(part.parse().ok()?)
+    })
 }
 
 pub fn timestamp(seconds: u32) -> String {
@@ -367,7 +367,8 @@ impl NoteBook {
         notes
     }
 
-    /// Bundle `ids` (all notes when empty) with their images embedded.
+    /// Bundle `ids` (all notes when empty) with their images embedded. The
+    /// images that couldn't be are in [`Bundle::left_out`].
     pub fn export(&self, ids: &[u64], media_dirs: &[&Path]) -> Result<Bundle> {
         let notes: Vec<Note> = self
             .notes
@@ -375,28 +376,24 @@ impl NoteBook {
             .filter(|n| ids.is_empty() || ids.contains(&n.id))
             .cloned()
             .collect();
-        let mut files = Vec::new();
-        for note in &notes {
-            for media in &note.media {
-                if let Media::Image { path, .. } = media {
-                    if missing_image(path).is_some() {
-                        continue;
-                    }
-                    let real = resolve_in(media_dirs, path);
-                    if image_extension(&real).is_none() {
-                        continue;
-                    }
-                    if files.iter().any(|f: &EmbeddedFile| f.path == *path) {
-                        continue;
-                    }
-                    match std::fs::read(&real) {
-                        Ok(bytes) if bytes.len() <= MAX_EMBED => files.push(EmbeddedFile {
-                            path: path.clone(),
-                            data: base64::engine::general_purpose::STANDARD.encode(bytes),
-                        }),
-                        _ => {}
-                    }
-                }
+        let mut files: Vec<EmbeddedFile> = Vec::new();
+        let mut left_out: Vec<String> = Vec::new();
+        for media in notes.iter().flat_map(|note| &note.media) {
+            let Media::Image { path, .. } = media else {
+                continue;
+            };
+            if missing_image(path).is_some()
+                || left_out.contains(path)
+                || files.iter().any(|file| file.path == *path)
+            {
+                continue;
+            }
+            match read_image(&resolve_in(media_dirs, path)) {
+                Ok(bytes) => files.push(EmbeddedFile {
+                    path: path.clone(),
+                    data: base64::engine::general_purpose::STANDARD.encode(bytes),
+                }),
+                Err(_) => left_out.push(path.clone()),
             }
         }
         Ok(Bundle {
@@ -404,6 +401,7 @@ impl NoteBook {
             version: 2,
             notes,
             files,
+            left_out,
             labels: Default::default(),
         })
     }
@@ -464,8 +462,16 @@ impl NoteBook {
                     changed += 1;
                 }
                 Some(_) => {
-                    note.id = self.next_id();
                     note.title = format!("{} (imported)", note.title);
+                    // Importing the same bundle again adds no second copy.
+                    let is_here = self.notes.iter().any(|here| {
+                        note.id = here.id;
+                        *here == note
+                    });
+                    if is_here {
+                        continue;
+                    }
+                    note.id = self.next_id();
                     self.notes.push(note);
                     changed += 1;
                 }
@@ -497,7 +503,6 @@ pub fn missing_image(path: &str) -> Option<&str> {
 }
 
 const BUNDLE_FORMAT: &str = "veyveytool-notes";
-const MAX_EMBED: usize = 8 * 1024 * 1024;
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct Bundle {
@@ -508,6 +513,10 @@ pub struct Bundle {
     pub notes: Vec<Note>,
     #[serde(default)]
     pub files: Vec<EmbeddedFile>,
+    /// Images of the notes that are gone, too large or no image, which the
+    /// one who exports should know.
+    #[serde(skip)]
+    pub left_out: Vec<String>,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -563,7 +572,7 @@ pub fn resolve_in(media_dirs: &[&Path], path: &str) -> PathBuf {
 pub const IMAGE_EXTENSIONS: &[&str] = &["png", "jpg", "jpeg", "gif", "webp", "bmp"];
 
 /// Largest image a note takes (and embeds in a bundle).
-pub const MAX_IMAGE: usize = MAX_EMBED;
+pub const MAX_IMAGE: usize = 8 * 1024 * 1024;
 
 /// The lowercase image extension of `path`, if it is one notes accept.
 pub fn image_extension(path: &Path) -> Option<String> {
@@ -622,25 +631,29 @@ pub fn store_media(media_dir: &Path, bytes: &[u8], ext: &str) -> Result<String> 
     }
 }
 
-/// Copy the image file at `source` into `media_dir` (see [`store_media`]).
-pub fn import_image(media_dir: &Path, source: &Path) -> Result<String> {
-    let ext = image_extension(source).with_context(|| {
-        format!(
-            "{} is not an image notes take ({})",
-            source.display(),
-            IMAGE_EXTENSIONS.join(", ")
-        )
-    })?;
-    let size = std::fs::metadata(source)
-        .with_context(|| format!("read {}", source.display()))?
-        .len();
+/// The contents of an image file that notes take.
+fn read_image(source: &Path) -> Result<Vec<u8>> {
+    ensure!(
+        image_extension(source).is_some(),
+        "{} is not an image notes take ({})",
+        source.display(),
+        IMAGE_EXTENSIONS.join(", ")
+    );
+    let read = || format!("read {}", source.display());
+    let size = std::fs::metadata(source).with_context(read)?.len();
     ensure!(
         size <= MAX_IMAGE as u64,
         "{} is larger than {} MB",
         source.display(),
         MAX_IMAGE / (1024 * 1024)
     );
-    let bytes = std::fs::read(source).with_context(|| format!("read {}", source.display()))?;
+    std::fs::read(source).with_context(read)
+}
+
+/// Copy the image file at `source` into `media_dir` (see [`store_media`]).
+pub fn import_image(media_dir: &Path, source: &Path) -> Result<String> {
+    let bytes = read_image(source)?;
+    let ext = image_extension(source).context("not an image")?;
     store_media(media_dir, &bytes, &ext)
 }
 
@@ -869,6 +882,49 @@ mod tests {
                 .unwrap(),
             0
         );
+    }
+
+    #[test]
+    fn an_export_names_the_images_it_leaves_out() {
+        let media = tempfile::tempdir().unwrap();
+        std::fs::write(media.path().join("here.png"), "an image").unwrap();
+        let large = std::fs::File::create(media.path().join("large.png")).unwrap();
+        large.set_len(super::MAX_IMAGE as u64 + 1).unwrap();
+        let mut book = NoteBook::default();
+        let id = book.create("dsr", "Capra", Vec::new());
+        book.edit(id, |note| {
+            note.media = ["here.png", "gone.png", "large.png", "gone.png"]
+                .map(|path| Media::Image {
+                    path: path.into(),
+                    caption: String::new(),
+                })
+                .into();
+        });
+        let bundle = book.export(&[], &[media.path()]).unwrap();
+        assert_eq!(bundle.files.len(), 1);
+        assert_eq!(bundle.left_out, ["gone.png", "large.png"]);
+        assert!(!bundle.to_json().unwrap().contains("left_out"));
+    }
+
+    #[test]
+    fn a_note_changed_here_gets_one_copy_of_the_older_one() {
+        let media = tempfile::tempdir().unwrap();
+        let mut theirs = NoteBook::default();
+        let id = theirs.create("dsr", "Capra", Vec::new());
+        let bundle = theirs.export(&[], &[]).unwrap();
+        let mut book = theirs.clone();
+        book.edit(id, |note| note.body = "Mine".into());
+        for (imported, notes) in [(1, 2), (0, 2)] {
+            assert_eq!(book.import(bundle.clone(), media.path()).unwrap(), imported);
+            assert_eq!(book.notes.len(), notes);
+        }
+    }
+
+    #[test]
+    fn timestamps_beyond_any_video_are_none() {
+        assert_eq!(super::parse_timestamp("1:02:03"), Some(3723));
+        assert_eq!(super::parse_timestamp("99999999:59"), None);
+        assert_eq!(super::parse_timestamp("4294967295:0"), None);
     }
 
     #[test]
