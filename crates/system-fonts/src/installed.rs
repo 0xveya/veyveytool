@@ -154,7 +154,11 @@ mod tests {
     /// On this computer: fontconfig and the files say the same.
     #[test]
     fn the_cache_agrees_with_the_files() {
-        let Some(known) = faces() else { return };
+        let ci = cfg!(target_os = "linux") && std::env::var_os("CI").is_some();
+        let Some(known) = faces() else {
+            assert!(!ci, "CI has fonts, but the cache wasn't read");
+            return;
+        };
         let mut scan = scanning::Database::new();
         scan.load_system_fonts();
         let key = |face: &FaceInfo| match &face.source {
@@ -186,6 +190,8 @@ mod tests {
             known.len(),
             scanned.len()
         );
+        // CI has a few fonts, so that it doesn't compare nothing.
+        assert!(!ci || compared > 0, "They name none of the same files");
         assert!(
             different.len() * 50 <= compared,
             "{} of {compared} differ, such as {:#?}",
