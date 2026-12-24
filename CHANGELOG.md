@@ -25,6 +25,8 @@ since your build.
 - Elden Ring 1.02.3 and older: Infinite Poise reads the right value.
 - Notes: a video whose name begins with a dash can't pass options to mpv, and a
   video file that is gone is reported.
+- Dark Souls II: resetting enemies in an area without any no longer reads past
+  its empty list.
 
 ## 0.5.27 — 2026-12-24
 

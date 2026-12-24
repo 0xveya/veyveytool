@@ -21,7 +21,11 @@ push rbx
 push rsi
 sub rsp, 0x20
 mov rdi, rcx
+cmp QWORD PTR [rdi+0x20], 0x0
+je cleanup
 xor ebx, ebx
+cmp ebx, DWORD PTR [rdi+0x28]
+jnc cleanup
 enemy_generator_ctrl_loop:
 mov rax, QWORD PTR [rdi+0x20]
 mov rcx, QWORD PTR [rax+rbx*0x8]

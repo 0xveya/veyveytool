@@ -19,7 +19,11 @@ lookup_enemy:
 push edi
 push esi
 mov edi, ecx
+cmp DWORD PTR [edi+0x10], 0x0
+je cleanup
 xor esi, esi
+cmp esi, DWORD PTR [edi+0x14]
+jnc cleanup
 enemy_generator_ctrl_loop:
 mov eax, DWORD PTR [edi+0x10]
 mov ecx, DWORD PTR [eax+esi*0x4]
