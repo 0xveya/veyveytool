@@ -44,11 +44,13 @@ impl Desktop {
         let source = ScriptRef {
             title,
             data: &data,
-            index: self.inspector.ai.script.min(data.scripts.len() - 1),
+            index: self.inspector.encounters[title]
+                .ai
+                .script
+                .min(data.scripts.len() - 1),
         };
         let script = source.get();
-        let function = self
-            .inspector
+        let function = self.inspector.encounters[title]
             .ai
             .function
             .filter(|f| *f < script.functions.len())
@@ -63,7 +65,7 @@ impl Desktop {
                 .child(column().p_4().child(muted(reason.to_owned())))
                 .into_any_element();
         }
-        let mode = self.inspector.ai.mode;
+        let mode = self.inspector.encounters[title].ai.mode;
         // Dark Souls II's ezstate AI has no acts to weigh: every mode but
         // the source shows its state flowchart.
         let states = source.is_state_machine();
@@ -121,10 +123,10 @@ impl Desktop {
     }
 
     fn ai_header(&self, source: ScriptRef<'_>, cx: &Context<Self>) -> Div {
-        let ScriptRef { data, .. } = source;
+        let ScriptRef { title, data, .. } = source;
         let script = source.get();
         let code = matches!(
-            self.inspector.ai.mode,
+            self.inspector.encounters[title].ai.mode,
             AiMode::Raw | AiMode::Source | AiMode::Lua
         );
         row()
@@ -158,19 +160,19 @@ impl Desktop {
                     Button::new("script-picker").label(script_label(&script.file)),
                     choices,
                     source.index,
-                    InspectorAction::Script,
+                    (title, EncounterAction::Script),
                     cx,
                 )
             })
             .child(muted(script.battle_id.to_string()).text_size(dp(10.)))
             .child(div().flex_1())
-            .children(self.ai_mode_chips(cx))
-            .when(code, |header| header.child(self.code_mode_chips(cx)))
+            .children(self.ai_mode_chips(title, cx))
+            .when(code, |header| header.child(self.code_mode_chips(title, cx)))
             .child(names_menu(cx))
     }
 
-    fn ai_mode_chips(&self, cx: &Context<Self>) -> [Button; 4] {
-        let current = self.inspector.ai.mode;
+    fn ai_mode_chips(&self, title: Title, cx: &Context<Self>) -> [Button; 4] {
+        let current = self.inspector.encounters[title].ai.mode;
         [
             (
                 AiMode::Fight,
@@ -193,7 +195,7 @@ impl Desktop {
             self.chip(
                 format!("ai-mode-{mode:?}"),
                 text,
-                InspectorAction::AiMode(mode),
+                EncounterAction::AiMode(mode).of(title),
                 current == mode
                     || (mode == AiMode::Raw && matches!(current, AiMode::Source | AiMode::Lua)),
                 cx,
@@ -202,7 +204,7 @@ impl Desktop {
         })
     }
 
-    fn code_mode_chips(&self, cx: &Context<Self>) -> Div {
+    fn code_mode_chips(&self, title: Title, cx: &Context<Self>) -> Div {
         const RAW_LUA: &str = "Whole script reconstructed from bytecode. Original comments and local names are unavailable; output may contain pseudo-Lua.";
         row().gap_1().children(
             [
@@ -214,8 +216,8 @@ impl Desktop {
                 self.chip(
                     format!("code-mode-{mode:?}"),
                     text,
-                    InspectorAction::AiMode(mode),
-                    self.inspector.ai.mode == mode,
+                    EncounterAction::AiMode(mode).of(title),
+                    self.inspector.encounters[title].ai.mode == mode,
                     cx,
                 )
                 .xsmall()
@@ -255,7 +257,7 @@ impl Desktop {
                 self.chip(
                     format!("fn-{i}"),
                     text,
-                    InspectorAction::Function(i),
+                    EncounterAction::Function(i).of(source.title),
                     i == selected,
                     cx,
                 )
@@ -299,18 +301,18 @@ impl Desktop {
                 Button::new("state-group-picker").label(choices[selected].clone()),
                 choices,
                 selected,
-                InspectorAction::Function,
+                (source.title, EncounterAction::Function),
                 cx,
             ))
     }
 }
 
-/// `button` as a dropdown of numbered choices, each sending `action`.
+/// `button` as a dropdown of numbered choices, each sending `action` for the game.
 fn choice_menu(
     button: Button,
     choices: Vec<String>,
     selected: usize,
-    action: fn(usize) -> InspectorAction,
+    (title, action): (Title, fn(usize) -> EncounterAction),
     cx: &Context<Desktop>,
 ) -> AnyElement {
     let desktop = cx.entity();
@@ -326,7 +328,7 @@ fn choice_menu(
                         .checked(i == selected)
                         .on_click(move |_, window, cx| {
                             desktop.update(cx, |this, cx| {
-                                this.inspector_action(action(i), window, cx);
+                                this.inspector_action(action(i).of(title), window, cx);
                             })
                         }),
                 );

@@ -53,6 +53,16 @@ pub(super) fn title_of(game: Game) -> Option<Title> {
     }
 }
 
+fn game_of(title: Title) -> Option<Game> {
+    match title {
+        Title::DarkSoulsRemastered | Title::DarkSoulsPtde => Some(Game::DarkSouls1),
+        Title::DarkSouls2Scholar => Some(Game::DarkSouls2),
+        Title::DarkSouls3 => Some(Game::DarkSouls3),
+        Title::EldenRing => Some(Game::EldenRing),
+        Title::Sekiro => None,
+    }
+}
+
 pub(super) enum Load<T> {
     Loading,
     Ready(T),
@@ -72,17 +82,39 @@ pub(super) enum AiMode {
 
 #[derive(Clone, Debug)]
 pub(super) enum InspectorAction {
-    Select(Title, u32),
-    TogglePin(Title, String),
+    /// For the game whose pane it was clicked in.
+    In(Title, EncounterAction),
     BossesOnly(bool),
-    Script(usize),
-    Function(usize),
-    AiMode(AiMode),
     Label(labels::Edit),
     CopyLua(String, bool),
     SaveLua(String, u32, bool),
     FitGraph(String),
     ExpandNode(graph::Key, usize),
+    #[cfg(feature = "viewer3d")]
+    View3d(View3dAction),
+    OpenNote(u64),
+    CloseNote,
+    DeleteNote(u64),
+    Attach(u64, NoteTarget),
+    Detach(u64, usize),
+    AddImage(u64),
+    PasteImage(u64),
+    AddVideo(u64),
+    RemoveMedia(u64, usize),
+    OpenMedia(u64, usize, Option<u32>),
+    InsertReference(u64, String),
+    ImportNotes,
+}
+
+/// What is done to the enemy a game's panes show.
+#[derive(Clone, Debug)]
+pub(super) enum EncounterAction {
+    Select(u32),
+    TogglePin(String),
+    Reload,
+    Script(usize),
+    Function(usize),
+    AiMode(AiMode),
     /// Play these animations one after another (an act's attack chain).
     PlaySequence(Vec<u64>),
     PlayAct(u32),
@@ -103,25 +135,16 @@ pub(super) enum InspectorAction {
     /// Player distance for the fight overview and the 3D view.
     Stand(f32),
     StandAngle(f32),
-    #[cfg(feature = "viewer3d")]
-    View3d(View3dAction),
     /// From the Target view: show this battle script, optionally at an act.
     OpenBattle(u32, Option<u32>),
-    Reload(Title),
     NewNote(Vec<NoteTarget>),
-    OpenNote(u64),
-    CloseNote,
-    DeleteNote(u64),
-    Attach(u64, NoteTarget),
-    Detach(u64, usize),
-    AddImage(u64),
-    PasteImage(u64),
-    AddVideo(u64),
-    RemoveMedia(u64, usize),
-    OpenMedia(u64, usize, Option<u32>),
-    InsertReference(u64, String),
-    ExportNotes(Title, Option<u32>),
-    ImportNotes,
+    ExportNotes(Option<u32>),
+}
+
+impl EncounterAction {
+    pub(super) fn of(self, title: Title) -> InspectorAction {
+        InspectorAction::In(title, self)
+    }
 }
 
 impl Desktop {

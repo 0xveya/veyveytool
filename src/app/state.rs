@@ -221,7 +221,7 @@ pub(super) struct PresetState {
 #[derive(Default)]
 pub(super) struct ActState {
     pub(super) book: veyveytool_core::acts::ActBook,
-    pub(super) edit: Option<(String, u32, String)>,
+    pub(super) edit: Option<(Game, String, u32, String)>,
     /// Act names arrived from storage (edits wait for them).
     pub(super) loaded: bool,
     /// Storage could not be opened, so act names never arrive.

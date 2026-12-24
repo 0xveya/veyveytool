@@ -120,20 +120,20 @@ impl Desktop {
             .find(|script| self.fight_for(*script).has_activate())
     }
 
-    pub(super) fn situation(&self) -> Situation {
+    pub(super) fn situation(&self, title: Title) -> Situation {
         Situation {
-            distance: self.inspector.player.distance,
-            angle: self.inspector.player.angle,
-            hp: self.inspector.player.boss_hp,
-            numbers: self.inspector.player.memory.clone(),
-            flags: self.inspector.player.flags.clone(),
+            distance: self.inspector.encounters[title].player.distance,
+            angle: self.inspector.encounters[title].player.angle,
+            hp: self.inspector.encounters[title].player.boss_hp,
+            numbers: self.inspector.encounters[title].player.memory.clone(),
+            flags: self.inspector.encounters[title].player.flags.clone(),
             ..Situation::default()
         }
     }
 
     fn fight_results(&mut self, script: ScriptRef<'_>) -> Arc<FightResults> {
         let fight = self.fight_for(script);
-        let sit = self.situation();
+        let sit = self.situation(script.title);
         let key = format!("{}/{sit:?}", self.inspector.source_key(script));
         if let Some((k, r)) = &self.inspector.fights.results
             && *k == key
@@ -170,6 +170,7 @@ impl Desktop {
     /// Conditions the AI checks that the tool can't read, as on/off choices.
     pub(super) fn assumption_row(
         &self,
+        title: Title,
         id: &str,
         assumptions: &[String],
         scope: &veyveytool_labels::Scope,
@@ -180,8 +181,7 @@ impl Desktop {
             .flex_wrap()
             .child(muted("Assume").text_size(dp(11.)));
         for raw in assumptions {
-            let on = self
-                .inspector
+            let on = self.inspector.encounters[title]
                 .player
                 .flags
                 .get(raw)
@@ -196,7 +196,7 @@ impl Desktop {
                 self.chip(
                     format!("{id}-{raw}"),
                     self.named_text(scope, &text),
-                    InspectorAction::Flag(raw.clone(), !on),
+                    EncounterAction::Flag(raw.clone(), !on).of(title),
                     on,
                     cx,
                 )
@@ -214,13 +214,14 @@ impl Desktop {
 
     fn fight_controls(
         &self,
+        title: Title,
         results: &FightResults,
         scope: &veyveytool_labels::Scope,
         cx: &Context<Self>,
     ) -> Div {
-        let stand = self.inspector.player.distance;
-        let angle = self.inspector.player.angle;
-        let hp = self.inspector.player.boss_hp;
+        let stand = self.inspector.encounters[title].player.distance;
+        let angle = self.inspector.encounters[title].player.angle;
+        let hp = self.inspector.encounters[title].player.boss_hp;
         let mut controls = column()
             .flex_shrink_0()
             .gap_1()
@@ -236,7 +237,7 @@ impl Desktop {
                         self.chip(
                             "fight-closer",
                             "−",
-                            InspectorAction::Stand(stand - 0.5),
+                            EncounterAction::Stand(stand - 0.5).of(title),
                             false,
                             cx,
                         )
@@ -251,7 +252,7 @@ impl Desktop {
                         self.chip(
                             "fight-farther",
                             "+",
-                            InspectorAction::Stand(stand + 0.5),
+                            EncounterAction::Stand(stand + 0.5).of(title),
                             false,
                             cx,
                         )
@@ -268,7 +269,7 @@ impl Desktop {
                             self.chip(
                                 format!("fight-angle-{name}"),
                                 name,
-                                InspectorAction::StandAngle(a),
+                                EncounterAction::StandAngle(a).of(title),
                                 (angle - a).abs() < 1.0,
                                 cx,
                             )
@@ -287,7 +288,7 @@ impl Desktop {
                         self.chip(
                             format!("fight-hp-{}", (v * 100.0) as u32),
                             format!("{}%", (v * 100.0) as u32),
-                            InspectorAction::BossHp(v),
+                            EncounterAction::BossHp(v).of(title),
                             (hp - v).abs() < 0.01,
                             cx,
                         )
@@ -300,8 +301,7 @@ impl Desktop {
                 .flex_wrap()
                 .child(muted("AI memory").text_size(dp(11.)));
             for index in &results.memory {
-                let value = self
-                    .inspector
+                let value = self.inspector.encounters[title]
                     .player
                     .memory
                     .get(index)
@@ -312,7 +312,7 @@ impl Desktop {
                     self.chip(
                         format!("fight-mem-{index}"),
                         self.named_text(scope, &format!("#{index} = {value}")),
-                        InspectorAction::Memory(*index, next),
+                        EncounterAction::Memory(*index, next).of(title),
                         value != 0.0,
                         cx,
                     )
@@ -331,6 +331,7 @@ impl Desktop {
         }
         if !results.odds.assumptions.is_empty() {
             controls = controls.child(self.assumption_row(
+                title,
                 "fight-flag",
                 &results.odds.assumptions,
                 scope,
@@ -358,7 +359,7 @@ impl Desktop {
         let text = self.named_text(
             &list.scope,
             &act_line(&outcome.steps, |animation| {
-                self.attack_label(list.game, list.script.data, u64::from(animation))
+                self.attack_label(list.script.title, list.script.data, u64::from(animation))
             }),
         );
         row()
@@ -374,7 +375,7 @@ impl Desktop {
                     self.chip(
                         format!("fight-play-{act}-{index}"),
                         "▶",
-                        InspectorAction::PlaySequence(anims.clone()),
+                        EncounterAction::PlaySequence(anims.clone()).of(list.script.title),
                         false,
                         cx,
                     )
@@ -383,6 +384,7 @@ impl Desktop {
                 );
                 #[cfg(feature = "viewer3d")]
                 let r = r.child(self.copy_gif_icon(
+                    list.script.title,
                     format!("fight-gif-{act}-{index}"),
                     anims.clone(),
                     cx,
@@ -410,7 +412,7 @@ impl Desktop {
                         Some(n) => format!("Act {act:02} · {n}"),
                         None => format!("Act {act:02}"),
                     },
-                    Action::EditAct(list.key.clone(), *act),
+                    Action::EditAct(list.game, list.key.clone(), *act),
                     true,
                     cx,
                 )
@@ -561,7 +563,11 @@ impl Desktop {
                         "{} {}",
                         percent(o.chance),
                         act_line(&o.steps, |animation| {
-                            self.attack_label(list.game, list.script.data, u64::from(animation))
+                            self.attack_label(
+                                list.script.title,
+                                list.script.data,
+                                u64::from(animation),
+                            )
                         })
                     )
                 })
@@ -578,8 +584,8 @@ impl Desktop {
         acts
     }
 
-    fn fight_bands_section(&self, results: &FightResults) -> Div {
-        let stand = self.inspector.player.distance;
+    fn fight_bands_section(&self, title: Title, results: &FightResults) -> Div {
+        let stand = self.inspector.encounters[title].player.distance;
         let mut bands = column()
             .gap_0p5()
             .child(card_title("By distance").text_size(dp(13.)));
@@ -635,7 +641,7 @@ impl Desktop {
         let redirected = (script.index != chosen.index).then_some(chosen.get().file.as_str());
         let scope = script.act_scope();
         let results = self.fight_results(script);
-        let controls = self.fight_controls(&results, &scope, cx);
+        let controls = self.fight_controls(title, &results, &scope, cx);
         let battle_id = script.get().battle_id;
         let list = ActList {
             game: context.game,
@@ -648,7 +654,7 @@ impl Desktop {
                 && self.snapshot.target.as_ref().and_then(|t| t.battle_id) == Some(battle_id),
         };
         let acts = self.fight_acts_section(&list, redirected, cx);
-        let bands = self.fight_bands_section(&results);
+        let bands = self.fight_bands_section(title, &results);
         let scroll = self
             .ui
             .scrolls

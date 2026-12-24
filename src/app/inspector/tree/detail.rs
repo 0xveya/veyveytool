@@ -55,7 +55,13 @@ impl Desktop {
         let Some(node) = tree.acts.get(&act) else {
             return detail;
         };
-        detail = detail.child(self.tree_act_header(context, &view.key, act, window, cx));
+        detail = detail.child(self.tree_act_header(
+            context,
+            view.script.title,
+            (&view.key, act),
+            window,
+            cx,
+        ));
         if !node.observes.is_empty() {
             detail = detail.child(card_title("Combo follow-ups").text_size(px(13.)).mt_1());
             for effect in &node.observes {
@@ -136,8 +142,8 @@ impl Desktop {
     fn tree_act_header(
         &mut self,
         context: FeatureContext,
-        key: &str,
-        act: u32,
+        title: Title,
+        (key, act): (&str, u32),
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Div {
@@ -149,7 +155,7 @@ impl Desktop {
                 self.chip(
                     "tree-back",
                     "← Neutral",
-                    InspectorAction::FocusAct(None),
+                    EncounterAction::FocusAct(None).of(title),
                     false,
                     cx,
                 )
@@ -177,7 +183,7 @@ impl Desktop {
                         self.button(
                             format!("tree-name-{act}"),
                             "Name",
-                            Action::EditAct(key.to_owned(), act),
+                            Action::EditAct(game, key.to_owned(), act),
                             true,
                             cx,
                         )
@@ -213,6 +219,7 @@ impl Desktop {
         id: &str,
         cx: &Context<Self>,
     ) -> Div {
+        let title = view.script.title;
         let mut steps = column().gap_0p5();
         let shown = visible(outcome);
         if shown.is_empty() {
@@ -221,7 +228,7 @@ impl Desktop {
         for (j, step) in shown.into_iter().enumerate() {
             let text = match step {
                 Step::Attack { anim, .. } => {
-                    self.attack_label(view.game, view.script.data, u64::from(*anim))
+                    self.attack_label(view.script.title, view.script.data, u64::from(*anim))
                 }
                 other => self.named_text(&view.scope, &other.describe()),
             };
@@ -235,7 +242,7 @@ impl Desktop {
                     .hover(|s| s.bg(rgb(HOVER)))
                     .on_click(cx.listener(move |this, _, window, cx| {
                         this.inspector_action(
-                            InspectorAction::Animation(u64::from(anim)),
+                            EncounterAction::Animation(u64::from(anim)).of(title),
                             window,
                             cx,
                         )
@@ -295,7 +302,8 @@ impl Desktop {
                                 self.chip(
                                     format!("tree-chain-{act}-{i}"),
                                     "▶ Play",
-                                    InspectorAction::PlaySequence(chain.clone()),
+                                    EncounterAction::PlaySequence(chain.clone())
+                                        .of(view.script.title),
                                     false,
                                     cx,
                                 )
@@ -306,6 +314,7 @@ impl Desktop {
                             #[cfg(feature = "viewer3d")]
                             {
                                 Some(self.copy_gif_button(
+                                    view.script.title,
                                     format!("tree-gif-{act}-{i}"),
                                     chain.clone(),
                                     cx,
@@ -398,7 +407,7 @@ impl Desktop {
                                 play: None,
                                 selected: false,
                                 follows: true,
-                                select: InspectorAction::PlaySequence(chain),
+                                select: EncounterAction::PlaySequence(chain),
                                 name: None,
                                 scale: 1.,
                             },

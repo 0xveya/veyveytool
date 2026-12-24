@@ -12,10 +12,10 @@ pub(super) struct Tile {
     pub preview: Vec<u64>,
     pub fallback: String,
     pub ambiguous: bool,
-    pub play: Option<InspectorAction>,
+    pub play: Option<EncounterAction>,
     pub selected: bool,
     pub follows: bool,
-    pub select: InspectorAction,
+    pub select: EncounterAction,
     pub name: Option<(String, u32)>,
     pub scale: f32,
 }
@@ -43,14 +43,15 @@ impl Desktop {
             .map(|animation| {
                 format!(
                     "{} · a{animation}",
-                    self.attack_label(self.context().game, data, animation)
+                    self.attack_label(title, data, animation)
                 )
             })
             .unwrap_or_else(|| tile.fallback.clone());
         let tooltip = match &tile.name {
             Some((key, act)) => format!(
                 "{}\n{tooltip}",
-                self.act_name(self.context().game, key, *act)
+                game_of(title)
+                    .and_then(|game| self.act_name(game, key, *act))
                     .unwrap_or(&tile.label)
             ),
             None => tooltip,
@@ -61,25 +62,25 @@ impl Desktop {
             .then(|| {
                 tile.name
                     .as_ref()
-                    .map(|(_, act)| InspectorAction::ChooseGif(*act))
+                    .map(|(_, act)| EncounterAction::ChooseGif(*act))
             })
             .flatten();
         let play = tile.chain.clone();
         let play_action = tile
             .play
-            .unwrap_or_else(|| InspectorAction::PlaySequence(play.clone()));
+            .unwrap_or_else(|| EncounterAction::PlaySequence(play.clone()));
         let menu_chain = tile.chain;
         let desktop = cx.entity();
         let name = tile.name;
         #[cfg(feature = "viewer3d")]
         let preview = self
             .act_preview(title, data, &tile.preview, &tile.fallback)
+            .id(SharedString::from(format!("{}-preview", tile.id)))
             .size_full();
         #[cfg(not(feature = "viewer3d"))]
         let preview = {
-            let _ = title;
             div()
-                .id("tile-preview")
+                .id(SharedString::from(format!("{}-preview", tile.id)))
                 .size_full()
                 .flex()
                 .items_center()
@@ -114,7 +115,7 @@ impl Desktop {
                     self.chip(
                         format!("{}-play", tile.id),
                         "▶",
-                        InspectorAction::PlaySequence(play),
+                        EncounterAction::PlaySequence(play).of(title),
                         false,
                         cx,
                     )
@@ -128,7 +129,7 @@ impl Desktop {
                     .group_hover("act-tile", |s| s.opacity(1.))
                     .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
                     .on_click(cx.listener(move |this, _, window, cx| {
-                        this.inspector_action(play_action.clone(), window, cx);
+                        this.inspector_action(play_action.clone().of(title), window, cx);
                         cx.stop_propagation();
                     })),
                 )
@@ -146,7 +147,8 @@ impl Desktop {
                         Action::Inspector(
                             choose
                                 .clone()
-                                .unwrap_or_else(|| InspectorAction::CopyGif(menu_chain.clone())),
+                                .unwrap_or_else(|| EncounterAction::CopyGif(menu_chain.clone()))
+                                .of(title),
                         ),
                     ));
                 }
@@ -156,7 +158,7 @@ impl Desktop {
                     menu = menu.item(Self::menu_action(
                         &desktop,
                         "Name…",
-                        Action::Inspector(InspectorAction::NameAct(key.clone(), *act)),
+                        Action::Inspector(EncounterAction::NameAct(key.clone(), *act).of(title)),
                     ));
                 }
                 menu
@@ -186,7 +188,7 @@ impl Desktop {
             .cursor_pointer()
             .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
             .on_click(cx.listener(move |this, _, window, cx| {
-                this.inspector_action(select.clone(), window, cx)
+                this.inspector_action(select.clone().of(title), window, cx)
             }))
             .child(preview)
             .into_any_element()

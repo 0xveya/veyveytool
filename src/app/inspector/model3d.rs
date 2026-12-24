@@ -144,10 +144,11 @@ impl Desktop {
     /// ranges" is off.
     pub(super) fn ground_zones(
         &self,
+        title: Title,
         act: Option<u32>,
         animation: Option<u64>,
     ) -> Vec<veyveytool_inspector::model::GroundZone> {
-        let Some((_, Some(tree))) = &self.inspector.tree.cache else {
+        let Some((_, Some(tree))) = &self.inspector.encounters[title].tree.cache else {
             return Vec::new();
         };
         if !self.inspector.view3d.show_zones {

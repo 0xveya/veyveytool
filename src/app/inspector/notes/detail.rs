@@ -18,13 +18,13 @@ fn target_label(target: &NoteTarget, enemy: &veyveytool_inspector::Enemy) -> Str
 }
 
 /// What clicking a target opens, if it leads anywhere.
-fn target_action(target: &NoteTarget) -> Option<InspectorAction> {
+fn target_action(title: Title, target: &NoteTarget) -> Option<InspectorAction> {
     match target {
         NoteTarget::Attack { animation, .. } => {
-            Some(InspectorAction::Animation(u64::from(*animation)))
+            Some(EncounterAction::Animation(u64::from(*animation)).of(title))
         }
         NoteTarget::Act { battle_id, act } => {
-            Some(InspectorAction::OpenBattle(*battle_id, Some(*act)))
+            Some(EncounterAction::OpenBattle(*battle_id, Some(*act)).of(title))
         }
         NoteTarget::Boss { .. } | NoteTarget::Encounter { .. } => None,
     }
@@ -41,6 +41,7 @@ fn play_label(start: u32) -> String {
 impl Desktop {
     pub(super) fn note_detail(
         &mut self,
+        title: Title,
         id: u64,
         data: &EnemyData,
         window: &mut Window,
@@ -63,8 +64,8 @@ impl Desktop {
                 this.drop_on_note(id, paths.paths(), cx);
             }))
             .child(self.note_title_row(id, note.title.clone(), window, cx))
-            .child(self.note_targets(&note, data, cx))
-            .child(self.body_editor(id, window, cx))
+            .child(self.note_targets(title, &note, data, cx))
+            .child(self.body_editor(title, id, window, cx))
             .children(
                 note.media
                     .iter()
@@ -116,6 +117,7 @@ impl Desktop {
     /// What the note is about, and chips to add the selected attack.
     fn note_targets(
         &self,
+        title: Title,
         note: &veyveytool_notes::Note,
         data: &EnemyData,
         cx: &Context<Self>,
@@ -127,7 +129,7 @@ impl Desktop {
             targets = targets.child(
                 row()
                     .gap_0p5()
-                    .child(match target_action(target) {
+                    .child(match target_action(title, target) {
                         Some(action) => self
                             .chip(format!("note-target-{i}"), text, action, false, cx)
                             .xsmall()
@@ -147,7 +149,7 @@ impl Desktop {
                     ),
             );
         }
-        let Some(animation) = self.inspector.playback.animation else {
+        let Some(animation) = self.inspector.encounters[title].playback.animation else {
             return targets;
         };
         let target = NoteTarget::Attack {

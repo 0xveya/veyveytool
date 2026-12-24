@@ -4,6 +4,13 @@ What changed, newest first. veyveytool uses [ZeroVer](https://0ver.org):
 versions stay `0.MINOR.PATCH`. Settings → Updates lists the individual commits
 since your build.
 
+## 0.5.21 — 2026-12-24
+
+### Fixed
+- Bosses & AI: each game keeps its own playback, chosen script, distance and
+  health, so a pane in its own window or a workspace no longer acts on the
+  game open in the main window.
+
 ## 0.5.20 — 2026-12-24
 
 ### Fixed

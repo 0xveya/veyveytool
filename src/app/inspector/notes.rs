@@ -160,6 +160,7 @@ impl Desktop {
 
     pub(super) fn body_editor(
         &mut self,
+        title: Title,
         id: u64,
         window: &mut Window,
         cx: &mut Context<Self>,
@@ -230,7 +231,9 @@ impl Desktop {
                 .on_token_click(move |event, window, cx| {
                     let token = event.token().id().to_string();
                     if let Some(desktop) = desktop.upgrade() {
-                        desktop.update(cx, |this, cx| this.open_reference(id, &token, window, cx));
+                        desktop.update(cx, |this, cx| {
+                            this.open_reference(title, id, &token, window, cx)
+                        });
                     }
                 })
                 .h(dp(150.))
@@ -270,6 +273,7 @@ impl Desktop {
     /// Follow a `[[...]]` link: attacks open their timeline, media open.
     pub(super) fn open_reference(
         &mut self,
+        title: Title,
         id: u64,
         token: &str,
         window: &mut Window,
@@ -287,25 +291,26 @@ impl Desktop {
         let Some(reference) = note.references().into_iter().nth(index) else {
             return;
         };
-        let title = self.inspector_title(self.context());
         match reference.kind {
             ReferenceKind::Attack { chr, animation } => {
-                if let (Some(title), Some(chr)) = (title, chr)
+                if let Some(chr) = chr
                     && self.current(title).is_none_or(|data| data.enemy.chr != chr)
                 {
                     self.select_model(title, chr, cx);
                 }
-                self.inspector_action(InspectorAction::Animation(u64::from(animation)), window, cx);
+                self.inspector_action(
+                    EncounterAction::Animation(u64::from(animation)).of(title),
+                    window,
+                    cx,
+                );
             }
             ReferenceKind::Act { battle_id, act } => self.inspector_action(
-                InspectorAction::OpenBattle(battle_id, Some(act)),
+                EncounterAction::OpenBattle(battle_id, Some(act)).of(title),
                 window,
                 cx,
             ),
             ReferenceKind::Boss { chr } => {
-                if let Some(title) = title {
-                    self.select_model(title, chr, cx);
-                }
+                self.select_model(title, chr, cx);
             }
             ReferenceKind::Image { index } | ReferenceKind::Video { index, at: None } => self
                 .inspector_action(
@@ -335,8 +340,7 @@ impl Desktop {
             return div().into_any_element();
         };
         let chr = data.enemy.chr;
-        let selected_attack = self
-            .inspector
+        let selected_attack = self.inspector.encounters[title]
             .playback
             .animation
             .map(|a| NoteTarget::Attack {
@@ -365,11 +369,14 @@ impl Desktop {
                 self.button(
                     "note-new",
                     "New",
-                    Action::Inspector(InspectorAction::NewNote(
-                        std::iter::once(NoteTarget::Boss { chr })
-                            .chain(selected_attack.clone())
-                            .collect(),
-                    )),
+                    Action::Inspector(
+                        EncounterAction::NewNote(
+                            std::iter::once(NoteTarget::Boss { chr })
+                                .chain(selected_attack.clone())
+                                .collect(),
+                        )
+                        .of(title),
+                    ),
                     true,
                     cx,
                 )
@@ -382,7 +389,7 @@ impl Desktop {
                     "notes-export",
                     "copy",
                     "Export this boss's notes (path copied)",
-                    Action::Inspector(InspectorAction::ExportNotes(title, Some(chr))),
+                    Action::Inspector(EncounterAction::ExportNotes(Some(chr)).of(title)),
                     true,
                     cx,
                 )
@@ -403,7 +410,7 @@ impl Desktop {
             // Another game's note stays open for when its pane is back.
             (self.inspector.notes.book.get(*id)).is_some_and(|note| note.game == title.short())
         }) {
-            Some(id) => self.note_detail(id, &data, window, cx),
+            Some(id) => self.note_detail(title, id, &data, window, cx),
             None => self.note_list(title, &data, selected_attack.as_ref(), cx),
         };
         let scroll = self

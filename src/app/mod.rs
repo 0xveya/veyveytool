@@ -128,7 +128,7 @@ enum Action {
     Preset(panes::presets::PresetAction),
     ConfirmHotkey(bool),
     CancelHotkey,
-    EditAct(String, u32),
+    EditAct(Game, String, u32),
     ExportActs(Game),
     ImportActs,
     ConfirmAct,

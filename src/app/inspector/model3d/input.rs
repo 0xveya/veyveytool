@@ -186,8 +186,13 @@ impl Desktop {
                 _ => None,
             }
         });
-        let stand = self.inspector.player.distance;
-        let angle = self.inspector.player.angle;
+        let Some((title, _)) = self.inspector.view3d.view_of else {
+            return false;
+        };
+        let (stand, angle) = {
+            let player = &self.inspector.encounters[title].player;
+            (player.distance, player.angle)
+        };
         let v = &mut self.inspector.view3d;
         let step = 15f32.to_radians();
         match key.trim_start_matches("numpad") {
@@ -235,10 +240,13 @@ impl Desktop {
         }
         let x = f32::from(at.x - b.origin.x);
         let y = f32::from(at.y - b.origin.y);
-        if let Some(p) = v.camera.ground_point(x, y, w, h) {
+        if let Some(p) = v.camera.ground_point(x, y, w, h)
+            && let Some((title, _)) = v.view_of
+        {
             let (d, a) = model::player_polar(p);
-            self.inspector.player.distance = (d * 10.0).round() / 10.0;
-            self.inspector.player.angle = a.round();
+            let player = &mut self.inspector.encounters[title].player;
+            player.distance = (d * 10.0).round() / 10.0;
+            player.angle = a.round();
         }
     }
 }

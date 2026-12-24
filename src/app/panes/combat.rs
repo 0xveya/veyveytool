@@ -293,19 +293,20 @@ impl Desktop {
                 _ => title,
             };
             #[cfg(feature = "inspector")]
-            let ai_link = self
-                .icon_button(
+            let ai_link = self.inspector_title(context).map(|title| {
+                self.icon_button(
                     format!("act-ai-{act}"),
                     "flow",
                     "Open this act's AI, attacks and notes in Bosses & AI",
-                    Action::Inspector(super::super::inspector::InspectorAction::OpenBattle(
-                        battle_id,
-                        Some(act),
-                    )),
+                    Action::Inspector(
+                        super::super::inspector::EncounterAction::OpenBattle(battle_id, Some(act))
+                            .of(title),
+                    ),
                     true,
                     cx,
                 )
-                .small();
+                .small()
+            });
             view = view.child(
                 row()
                     .w_full()
@@ -319,7 +320,7 @@ impl Desktop {
                                 MouseButton::Right,
                                 cx.listener(move |this, _, window, cx| {
                                     this.action(
-                                        Action::EditAct(battle_id.to_string(), act),
+                                        Action::EditAct(context.game, battle_id.to_string(), act),
                                         window,
                                         cx,
                                     );
@@ -344,7 +345,7 @@ impl Desktop {
                     .children({
                         #[cfg(feature = "inspector")]
                         {
-                            Some(ai_link)
+                            ai_link
                         }
                         #[cfg(not(feature = "inspector"))]
                         {
@@ -396,7 +397,7 @@ impl Desktop {
                             self.button(
                                 "name-last-act",
                                 "Name",
-                                Action::EditAct(enemy.clone(), act),
+                                Action::EditAct(context.game, enemy.clone(), act),
                                 true,
                                 cx,
                             )
@@ -427,11 +428,9 @@ impl Desktop {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Option<AnyElement> {
-        let (_, _, draft) = self
-            .acts
-            .edit
-            .clone()
-            .filter(|(e, a, _)| *e == self.act_identity(context.game, enemy) && *a == act)?;
+        let (_, _, _, draft) = self.acts.edit.clone().filter(|(game, e, a, _)| {
+            *game == context.game && *e == self.act_identity(context.game, enemy) && *a == act
+        })?;
         Some(
             column()
                 .flex_shrink_0()

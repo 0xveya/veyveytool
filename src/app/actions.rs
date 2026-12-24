@@ -131,7 +131,7 @@ impl Desktop {
             Action::Ds1Practice(action) => self.request(Request::Ds1Practice(action)),
             Action::StartupSpawn(game, change) => self.request(Request::StartupSpawn(game, change)),
             Action::Preset(action) => self.preset_action(action, window, cx),
-            Action::EditAct(_, _)
+            Action::EditAct(_, _, _)
             | Action::CancelAct
             | Action::ConfirmAct
             | Action::ExportActs(_)
@@ -498,24 +498,23 @@ impl Desktop {
 
     fn act_action(&mut self, action: Action, window: &mut Window, cx: &mut Context<Self>) {
         match action {
-            Action::EditAct(_, _) if !self.acts.loaded => {
+            Action::EditAct(_, _, _) if !self.acts.loaded => {
                 self.set_status(self.acts_not_ready().into(), true);
             }
-            Action::EditAct(enemy, act) => {
+            Action::EditAct(game, enemy, act) => {
                 let name = self
-                    .act_name(self.context().game, &enemy, act)
+                    .act_name(game, &enemy, act)
                     .unwrap_or_default()
                     .to_owned();
-                let enemy = self.act_identity(self.context().game, &enemy);
-                self.acts.edit = Some((enemy, act, name));
+                let enemy = self.act_identity(game, &enemy);
+                self.acts.edit = Some((game, enemy, act, name));
                 self.focus_field(Field::ActName, window, cx);
             }
             Action::CancelAct => self.acts.edit = None,
             Action::ConfirmAct => {
                 if !self.acts.loaded {
                     self.set_status(self.acts_not_ready().into(), true);
-                } else if let Some((enemy, act, name)) = self.acts.edit.clone() {
-                    let game = self.context().game;
+                } else if let Some((game, enemy, act, name)) = self.acts.edit.clone() {
                     match self.acts.book.set(game, &enemy, act, &name) {
                         Ok(()) => {
                             self.save_now(saver::SaveTarget::ActNames, cx);

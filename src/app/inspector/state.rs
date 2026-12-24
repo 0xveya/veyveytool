@@ -5,6 +5,7 @@ use super::{fight, graph, installations, labels, lua, notes, tree};
 use super::{model3d, thumbnails};
 use crate::app::*;
 use std::collections::{BTreeMap, BTreeSet, HashSet, VecDeque};
+use std::ops::{Index, IndexMut};
 use std::sync::Arc;
 use std::time::Instant;
 use veyveytool_inspector::{Catalog, EnemyData, Title};
@@ -15,11 +16,8 @@ pub(in crate::app) struct InspectorState {
     /// Bumped when the game folder changes, so results of older loads are dropped.
     pub(in crate::app) generation: u64,
     pub(in crate::app) enemies: EnemyState,
-    pub(super) ai: AiState,
-    pub(super) playback: Playback,
-    pub(super) player: PlayerState,
+    pub(super) encounters: Encounters,
     pub(super) fights: fight::State,
-    pub(super) tree: tree::State,
     pub(super) graphs: graph::State,
     pub(super) lua: HashMap<String, lua::Document>,
     pub(super) labels: labels::State,
@@ -56,6 +54,33 @@ impl Default for EnemyState {
             bosses_only: true,
             pending: None,
         }
+    }
+}
+
+/// What is on screen of the enemy selected in one game.
+#[derive(Default)]
+pub(super) struct Encounter {
+    pub(super) ai: AiState,
+    pub(super) playback: Playback,
+    pub(super) player: PlayerState,
+    pub(super) tree: tree::State,
+}
+
+/// One for each game: windows and workspaces show panes of several at once.
+#[derive(Default)]
+pub(super) struct Encounters([Encounter; Title::COUNT]);
+
+impl Index<Title> for Encounters {
+    type Output = Encounter;
+
+    fn index(&self, title: Title) -> &Encounter {
+        &self.0[title as usize]
+    }
+}
+
+impl IndexMut<Title> for Encounters {
+    fn index_mut(&mut self, title: Title) -> &mut Encounter {
+        &mut self.0[title as usize]
     }
 }
 
@@ -102,6 +127,16 @@ impl Playback {
         self.playing = Some((Instant::now(), 0.));
     }
 
+    /// Play `animations` one after another, if there are any.
+    pub(super) fn play(&mut self, animations: Vec<u64>) {
+        let mut animations = VecDeque::from(animations);
+        if let Some(first) = animations.pop_front() {
+            self.start(first);
+            self.sequence = animations;
+            self.chain.clear();
+        }
+    }
+
     /// Deselect the animation and forget its chain.
     pub(super) fn clear(&mut self) {
         self.animation = None;
@@ -141,10 +176,11 @@ impl InspectorState {
     }
 
     /// Forget everything derived from the encounter that was on screen.
-    pub(super) fn clear_encounter(&mut self) {
-        self.playback.clear();
+    pub(super) fn clear_encounter(&mut self, title: Title) {
+        let encounter = &mut self.encounters[title];
+        encounter.playback.clear();
+        encounter.tree.clear();
         self.graphs.clear();
-        self.tree.clear();
         self.fights = Default::default();
     }
 
@@ -175,7 +211,7 @@ impl InspectorState {
 
 #[cfg(test)]
 mod tests {
-    use super::{EnemyData, InspectorState, Playback, ScriptRef, Title};
+    use super::{Encounters, EnemyData, InspectorState, Playback, ScriptRef, Title};
     use std::sync::Arc;
 
     #[test]
@@ -221,6 +257,18 @@ mod tests {
         data.scripts[0].file = "213000_battle.lua".into();
         state.generation += 1;
         assert_ne!(first, key(&state, &data));
+    }
+
+    #[test]
+    fn games_have_their_own_playback_and_player() {
+        let mut encounters = Encounters::default();
+        encounters[Title::EldenRing].playback.start(3000);
+        encounters[Title::EldenRing].player.distance = 12.;
+        let other = &encounters[Title::DarkSouls3];
+        assert_eq!(other.playback.animation, None);
+        assert!(other.player.distance != 12.);
+        let shown = encounters[Title::EldenRing].playback.animation;
+        assert_eq!(shown, Some(3000));
     }
 
     #[test]

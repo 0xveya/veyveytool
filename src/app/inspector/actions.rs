@@ -1,3 +1,4 @@
+use super::state::Encounter;
 use super::*;
 
 fn note_heading(enemy_name: &str, targets: &[NoteTarget]) -> String {
@@ -43,22 +44,13 @@ impl Desktop {
         cx: &mut Context<Self>,
     ) {
         use InspectorAction as A;
-        let title = self.inspector_title(self.context());
         match action {
-            A::Select(title, chr) => self.select_enemy(title, chr, cx),
-            A::TogglePin(title, key) => self.toggle_pin(title, key, cx),
-            A::BossesOnly(on) => self.inspector.enemies.bosses_only = on,
-            A::Script(index) => {
-                self.inspector.ai.script = index;
-                self.inspector.ai.function = None;
-            }
-            A::Function(index) => {
-                self.inspector.ai.function = Some(index);
-                if matches!(self.inspector.ai.mode, AiMode::Fight | AiMode::Tree) {
-                    self.inspector.ai.mode = AiMode::Flow;
+            A::In(title, action) => {
+                if !self.encounter_action(title, action, window, cx) {
+                    return;
                 }
             }
-            A::AiMode(mode) => self.inspector.ai.mode = mode,
+            A::BossesOnly(on) => self.inspector.enemies.bosses_only = on,
             A::Label(edit) => self.label_edit(edit, window, cx),
             A::CopyLua(key, original) => self.copy_lua(&key, original, cx),
             A::SaveLua(key, battle, original) => self.save_lua(&key, battle, original, cx),
@@ -72,59 +64,8 @@ impl Desktop {
                     *geometry = Arc::new(geometry.toggle(node));
                 }
             }
-            A::PlayAct(act) => self.play_act(title, act, window, cx),
-            A::PlaySequence(list) => self.play_sequence(list),
-            #[cfg(feature = "viewer3d")]
-            A::CopyGif(animations) => self.copy_gif(animations, cx),
-            A::FocusAct(act) => self.inspector.tree.focus = act,
-            A::NameAct(key, act) => {
-                self.inspector.tree.focus = Some(act);
-                self.action(Action::EditAct(key, act), window, cx);
-            }
-            A::ChooseGif(act) => {
-                self.inspector.ai.mode = AiMode::Tree;
-                self.inspector.tree.focus = Some(act);
-            }
-            A::BossHp(hp) => self.inspector.player.boss_hp = hp.clamp(0.0, 1.0),
-            A::Memory(i, v) => {
-                self.inspector.player.memory.insert(i, v);
-            }
-            A::Flag(key, on) => {
-                self.inspector.player.flags.insert(key, on);
-            }
-            A::Animation(id) => {
-                self.inspector.playback.sequence.clear();
-                self.inspector.playback.chain.clear();
-                self.inspector.playback.start(id);
-            }
-            A::AttacksOnly(on) => self.inspector.playback.attacks_only = on,
-            A::Play => {
-                self.inspector.playback.playing =
-                    Some((std::time::Instant::now(), self.inspector.playback.playhead));
-            }
-            A::Pause => self.inspector.playback.playing = None,
-            A::Stand(d) => self.inspector.player.distance = d.clamp(0.0, 30.0),
-            A::StandAngle(a) => self.inspector.player.angle = a.rem_euclid(360.0),
             #[cfg(feature = "viewer3d")]
             A::View3d(action) => self.view3d_action(action, cx),
-            A::Seek(t) => {
-                self.inspector.playback.playhead = t.max(0.);
-                if self.inspector.playback.playing.is_some() {
-                    self.inspector.playback.playing =
-                        Some((std::time::Instant::now(), self.inspector.playback.playhead));
-                }
-            }
-            A::OpenBattle(battle_id, act) => {
-                if !self.open_battle(battle_id, act, window, cx) {
-                    return;
-                }
-            }
-            A::Reload(title) => self.invalidate_installation(title, cx),
-            A::NewNote(targets) => {
-                if !self.create_note(title, targets, cx) {
-                    return;
-                }
-            }
             A::OpenNote(id) => self.inspector.notes.open = Some(id),
             A::CloseNote => self.inspector.notes.open = None,
             A::DeleteNote(id) => self.delete_note(id, cx),
@@ -157,7 +98,6 @@ impl Desktop {
             }
             A::OpenMedia(id, index, at) => self.open_media(id, index, at, cx),
             A::InsertReference(id, text) => self.insert_note_reference(id, &text, window, cx),
-            A::ExportNotes(title, chr) => self.export_notes(title, chr, cx),
             A::ImportNotes => {
                 if !self.import_notes_from_clipboard(cx) {
                     return;
@@ -165,6 +105,79 @@ impl Desktop {
             }
         }
         cx.notify();
+    }
+
+    /// Returns `false` when nothing changed.
+    fn encounter_action(
+        &mut self,
+        title: Title,
+        action: EncounterAction,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> bool {
+        use EncounterAction as A;
+        let Encounter {
+            ai,
+            playback,
+            player,
+            tree,
+        } = &mut self.inspector.encounters[title];
+        match action {
+            A::Select(chr) => self.select_enemy(title, chr, cx),
+            A::TogglePin(key) => self.toggle_pin(title, key, cx),
+            A::Reload => self.invalidate_installation(title, cx),
+            A::Script(index) => {
+                ai.script = index;
+                ai.function = None;
+            }
+            A::Function(index) => {
+                ai.function = Some(index);
+                if matches!(ai.mode, AiMode::Fight | AiMode::Tree) {
+                    ai.mode = AiMode::Flow;
+                }
+            }
+            A::AiMode(mode) => ai.mode = mode,
+            A::PlayAct(act) => self.play_act(title, act),
+            A::PlaySequence(list) => playback.play(list),
+            #[cfg(feature = "viewer3d")]
+            A::CopyGif(animations) => self.copy_gif(title, animations, cx),
+            A::FocusAct(act) => tree.focus = act,
+            A::NameAct(key, act) => {
+                tree.focus = Some(act);
+                if let Some(game) = game_of(title) {
+                    self.action(Action::EditAct(game, key, act), window, cx);
+                }
+            }
+            A::ChooseGif(act) => {
+                ai.mode = AiMode::Tree;
+                tree.focus = Some(act);
+            }
+            A::BossHp(hp) => player.boss_hp = hp.clamp(0.0, 1.0),
+            A::Memory(index, value) => {
+                player.memory.insert(index, value);
+            }
+            A::Flag(key, on) => {
+                player.flags.insert(key, on);
+            }
+            A::Animation(id) => playback.play(vec![id]),
+            A::AttacksOnly(on) => playback.attacks_only = on,
+            A::Play => playback.playing = Some((std::time::Instant::now(), playback.playhead)),
+            A::Pause => playback.playing = None,
+            A::Seek(time) => {
+                playback.playhead = time.max(0.);
+                if playback.playing.is_some() {
+                    playback.playing = Some((std::time::Instant::now(), playback.playhead));
+                }
+            }
+            A::Stand(distance) => player.distance = distance.clamp(0.0, 30.0),
+            A::StandAngle(angle) => player.angle = angle.rem_euclid(360.0),
+            A::OpenBattle(battle_id, act) => {
+                return self.open_battle(title, battle_id, act, window, cx);
+            }
+            A::NewNote(targets) => return self.create_note(title, targets, cx),
+            A::ExportNotes(chr) => self.export_notes(title, chr, cx),
+        }
+        true
     }
 
     fn toggle_pin(&mut self, title: Title, key: String, cx: &mut Context<Self>) {
@@ -240,96 +253,77 @@ impl Desktop {
         .detach();
     }
 
-    fn play_act(
-        &mut self,
-        title: Option<Title>,
-        act: u32,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        if let Some(title) = title
-            && let Some(data) = self.current(title)
-        {
-            let script = self
-                .inspector
-                .ai
-                .script
-                .min(data.scripts.len().saturating_sub(1));
-            if !data.scripts.is_empty() {
-                let chain = self
-                    .fight_for(ScriptRef {
-                        title,
-                        data: &data,
-                        index: script,
-                    })
-                    .plan(act, &self.situation())
-                    .first()
-                    .map(|outcome| {
-                        outcome
-                            .steps
-                            .iter()
-                            .filter_map(veyveytool_inspector::fight::Step::animation)
-                            .map(u64::from)
-                            .collect()
-                    })
-                    .unwrap_or_default();
-                self.inspector_action(InspectorAction::PlaySequence(chain), window, cx);
-            }
+    /// Play the likeliest attacks of an act where the player stands.
+    fn play_act(&mut self, title: Title, act: u32) {
+        let Some(data) = self.current(title) else {
+            return;
+        };
+        if data.scripts.is_empty() {
+            return;
         }
-    }
-
-    fn play_sequence(&mut self, list: Vec<u64>) {
-        let mut list: std::collections::VecDeque<u64> = list.into();
-        if let Some(first) = list.pop_front() {
-            self.inspector.playback.start(first);
-            self.inspector.playback.sequence = list;
-            self.inspector.playback.chain.clear();
-        }
+        let index = (self.inspector.encounters[title].ai.script).min(data.scripts.len() - 1);
+        let script = ScriptRef {
+            title,
+            data: &data,
+            index,
+        };
+        let plan = (self.fight_for(script)).plan(act, &self.situation(title));
+        let chain = plan.first().map(|outcome| {
+            (outcome.steps.iter())
+                .filter_map(veyveytool_inspector::fight::Step::animation)
+                .map(u64::from)
+                .collect()
+        });
+        self.inspector.encounters[title]
+            .playback
+            .play(chain.unwrap_or_default());
     }
 
     fn open_battle(
         &mut self,
+        title: Title,
         battle_id: u32,
         act: Option<u32>,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> bool {
-        let context = self.context();
-        if let Some(title) = self.inspector_title(context) {
+        // Only the game of the main window has a tab to open it in.
+        if self.inspector_title(self.context()) == Some(title) {
             self.action(
                 Action::Go(Destination::Feature(Section::Inspector)),
                 window,
                 cx,
             );
-            let Some(chr) = self.encounter_for_battle(title, battle_id) else {
-                return false;
-            };
-            if self.inspector.enemies.selected.get(&title) != Some(&chr) {
-                self.select_enemy(title, chr, cx);
-            }
-            if let Some(data) = self.current(title)
-                && let Some(script) = data.scripts.iter().position(|s| s.battle_id == battle_id)
-            {
-                self.inspector.ai.script = script;
-                self.inspector.ai.function = act.and_then(|act| {
-                    data.scripts[script]
-                        .acts
-                        .iter()
-                        .find(|a| a.number == act)
-                        .map(|a| a.function)
-                });
-            }
+        }
+        let Some(chr) = self.encounter_for_battle(title, battle_id) else {
+            return false;
+        };
+        if self.inspector.enemies.selected.get(&title) != Some(&chr) {
+            self.select_enemy(title, chr, cx);
+        }
+        if let Some(data) = self.current(title)
+            && let Some(script) = data.scripts.iter().position(|s| s.battle_id == battle_id)
+        {
+            let ai = &mut self.inspector.encounters[title].ai;
+            ai.script = script;
+            ai.function = act.and_then(|act| {
+                data.scripts[script]
+                    .acts
+                    .iter()
+                    .find(|a| a.number == act)
+                    .map(|a| a.function)
+            });
         }
         true
     }
 
     fn create_note(
         &mut self,
-        title: Option<Title>,
+        title: Title,
         mut targets: Vec<NoteTarget>,
         cx: &mut Context<Self>,
     ) -> bool {
-        if let Some(data) = title.and_then(|title| self.current(title)) {
+        if let Some(data) = self.current(title) {
             targets.retain(|target| !matches!(target, NoteTarget::Boss { .. }));
             targets.push(NoteTarget::Encounter {
                 chr: data.enemy.chr,
@@ -340,7 +334,6 @@ impl Desktop {
             self.notes_not_ready();
             return false;
         }
-        let Some(title) = title else { return false };
         let name = self
             .current(title)
             .map(|d| d.enemy.names.first().cloned().unwrap_or(d.enemy.model()))

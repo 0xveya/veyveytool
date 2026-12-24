@@ -35,6 +35,7 @@ impl View3d {
 impl Desktop {
     pub(in crate::app::inspector) fn copy_gif_button(
         &self,
+        title: Title,
         id: impl Into<SharedString>,
         animations: Vec<u64>,
         cx: &Context<Self>,
@@ -42,7 +43,7 @@ impl Desktop {
         self.button(
             id,
             "Copy GIF",
-            Action::Inspector(InspectorAction::CopyGif(animations)),
+            Action::Inspector(EncounterAction::CopyGif(animations).of(title)),
             self.inspector.view3d.export.is_none(),
             cx,
         )
@@ -53,6 +54,7 @@ impl Desktop {
     /// The same export as `copy_gif_button`, as a compact icon for dense rows.
     pub(in crate::app::inspector) fn copy_gif_icon(
         &self,
+        title: Title,
         id: impl Into<SharedString>,
         animations: Vec<u64>,
         cx: &Context<Self>,
@@ -61,7 +63,7 @@ impl Desktop {
             id,
             "image",
             "Copy as GIF (also saved to Pictures)",
-            Action::Inspector(InspectorAction::CopyGif(animations)),
+            Action::Inspector(EncounterAction::CopyGif(animations).of(title)),
             self.inspector.view3d.export.is_none(),
             cx,
         )
@@ -71,10 +73,11 @@ impl Desktop {
     /// Export `animations` as one GIF, copy it and save it to Pictures.
     pub(in crate::app::inspector) fn copy_gif(
         &mut self,
+        title: Title,
         animations: Vec<u64>,
         cx: &mut Context<Self>,
     ) {
-        let job = match self.gif_job(animations) {
+        let job = match self.gif_job(title, animations) {
             Ok(job) => job,
             Err(reason) => {
                 self.feedback.status = reason.into();
@@ -123,7 +126,7 @@ impl Desktop {
 
     /// Everything the export needs, taken from the 3D view as it is now, or
     /// why it can't start.
-    fn gif_job(&self, animations: Vec<u64>) -> Result<GifJob, &'static str> {
+    fn gif_job(&self, title: Title, animations: Vec<u64>) -> Result<GifJob, &'static str> {
         let v = &self.inspector.view3d;
         if v.export.is_some() {
             return Err("A GIF is already exporting; cancel it in the 3D view first");
@@ -131,9 +134,6 @@ impl Desktop {
         let Some(first) = animations.first().copied() else {
             return Err("This act has no playable animation");
         };
-        let title = self
-            .inspector_title(self.context())
-            .ok_or("Select a supported game before exporting a GIF")?;
         let data = self
             .current(title)
             .ok_or("Select an enemy before exporting a GIF")?;
@@ -142,7 +142,7 @@ impl Desktop {
         };
         let chr = data.enemy.chr;
         let mut overlay = v.overlay.clone();
-        let player = &self.inspector.player;
+        let player = &self.inspector.encounters[title].player;
         overlay.player = Some((player.distance, player.angle));
         overlay.background = hex3(SURFACE);
         overlay.accent = hex3(self.ui.appearance.accent());
@@ -150,7 +150,7 @@ impl Desktop {
         overlay.blasts.clear();
         overlay.sprites.clear();
         // The exported act's own ranges, not whatever the 3D view shows.
-        overlay.zones = self.ground_zones(None, Some(first));
+        overlay.zones = self.ground_zones(title, None, Some(first));
         let effects = if v.show_particles && title == Title::EldenRing {
             match v.effects.get(&(title, chr, data.enemy.behavior_variation)) {
                 Some(Load::Ready(effects)) => GifEffects::Loaded(effects.clone()),

@@ -176,8 +176,8 @@ impl Desktop {
                 if !matches!(this.inspector.view3d.models.get(&(title, chr)), Some(Load::Ready(current)) if Arc::ptr_eq(current, &source)) {
                     return;
                 }
-                if this.inspector.playback.animation == Some(id) && this.inspector.playback.playing.is_some() {
-                    this.inspector.playback.playing = Some((std::time::Instant::now(), this.inspector.playback.playhead));
+                if this.inspector.encounters[title].playback.animation == Some(id) && this.inspector.encounters[title].playback.playing.is_some() {
+                    this.inspector.encounters[title].playback.playing = Some((std::time::Instant::now(), this.inspector.encounters[title].playback.playhead));
                 }
                 this.inspector.view3d.anims.insert(key, match result {
                     Ok(Some((a, rest))) => {

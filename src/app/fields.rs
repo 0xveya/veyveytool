@@ -128,7 +128,7 @@ impl Desktop {
                 .acts
                 .edit
                 .as_ref()
-                .map(|(_, _, value)| value.clone())
+                .map(|(_, _, _, value)| value.clone())
                 .unwrap_or_default(),
             Field::Hotkey => self
                 .hotkeys
@@ -207,7 +207,7 @@ impl Desktop {
 
     pub(super) fn edit(&mut self, context: FeatureContext, field: Field, value: String) {
         if matches!(field, Field::ActName) {
-            if let Some((_, _, draft)) = &mut self.acts.edit {
+            if let Some((_, _, _, draft)) = &mut self.acts.edit {
                 *draft = value;
             }
             return;

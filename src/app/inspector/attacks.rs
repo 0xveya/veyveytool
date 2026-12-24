@@ -29,21 +29,25 @@ impl Desktop {
     }
 
     /// Advance the shared playhead (timeline and 3D view), looping.
-    pub(super) fn tick_playback(&mut self, length: f32, window: &mut Window) {
-        if let Some((started, from)) = self.inspector.playback.playing {
+    pub(super) fn tick_playback(&mut self, title: Title, length: f32, window: &mut Window) {
+        if let Some((started, from)) = self.inspector.encounters[title].playback.playing {
             let t = from + started.elapsed().as_secs_f32();
             if t > length
-                && let Some(next) = self.inspector.playback.sequence.pop_front()
+                && let Some(next) = self.inspector.encounters[title]
+                    .playback
+                    .sequence
+                    .pop_front()
             {
-                if let Some(done) = self.inspector.playback.animation {
-                    self.inspector.playback.chain.push(done);
+                if let Some(done) = self.inspector.encounters[title].playback.animation {
+                    self.inspector.encounters[title].playback.chain.push(done);
                 }
-                self.inspector.playback.start(next);
+                self.inspector.encounters[title].playback.start(next);
                 window.request_animation_frame();
                 return;
             }
-            self.inspector.playback.playhead = if t > length + 0.4 {
-                self.inspector.playback.playing = Some((std::time::Instant::now(), 0.));
+            self.inspector.encounters[title].playback.playhead = if t > length + 0.4 {
+                self.inspector.encounters[title].playback.playing =
+                    Some((std::time::Instant::now(), 0.));
                 0.
             } else {
                 t.min(length)
@@ -112,14 +116,14 @@ impl Desktop {
         vec![enemy.into()]
     }
 
-    pub(super) fn attack_label(&self, game: Game, data: &Arc<EnemyData>, animation: u64) -> String {
+    pub(super) fn attack_label(
+        &self,
+        title: Title,
+        data: &Arc<EnemyData>,
+        animation: u64,
+    ) -> String {
         for (index, script) in data.scripts.iter().enumerate() {
-            let scope = labels::scope(
-                title_of(game).unwrap_or(Title::DarkSoulsRemastered),
-                data,
-                index,
-                None,
-            );
+            let scope = labels::scope(title, data, index, None);
             if let Some(name) = self
                 .inspector
                 .labels
@@ -128,6 +132,9 @@ impl Desktop {
             {
                 return name.into();
             }
+            let Some(game) = game_of(title) else {
+                continue;
+            };
             let key = self.act_key(game, data, script.battle_id);
             for act in &script.acts {
                 if act
@@ -164,12 +171,12 @@ impl Desktop {
         let Some(data) = self.current(title) else {
             return text.into();
         };
-        let game = self.context().game;
         if let Some(animation) = attack {
-            return self.attack_label(game, &data, u64::from(animation));
+            return self.attack_label(title, &data, u64::from(animation));
         }
         if let Some((number, rest)) = text.strip_prefix("Act ").and_then(|s| s.split_once(' '))
             && let Ok(act) = number.parse::<u32>()
+            && let Some(game) = game_of(title)
         {
             let key = self.act_key(game, &data, data.scripts[script_index].battle_id);
             if let Some(name) = self.act_name(game, &key, act) {
@@ -180,7 +187,7 @@ impl Desktop {
             title,
             &data,
             script_index,
-            self.inspector
+            self.inspector.encounters[title]
                 .ai
                 .function
                 .or_else(|| data.scripts[script_index].activate()),
@@ -229,11 +236,11 @@ impl Desktop {
                             .collect(),
                         fallback: act_fallback(script, act),
                         ambiguous: true,
-                        play: Some(InspectorAction::PlayAct(number)),
+                        play: Some(EncounterAction::PlayAct(number)),
                         chain,
                         selected: act.function == function_index,
                         follows: false,
-                        select: InspectorAction::Function(act.function),
+                        select: EncounterAction::Function(act.function),
                         name: Some((key.clone(), number)),
                         scale: 1.,
                     },
@@ -273,11 +280,14 @@ impl Desktop {
         let mut list = column();
         for anim in &tae.animations {
             let used = attacks.get(&(anim.id as u32));
-            if self.inspector.playback.attacks_only && used.is_none() && !attacks.is_empty() {
+            if self.inspector.encounters[title].playback.attacks_only
+                && used.is_none()
+                && !attacks.is_empty()
+            {
                 continue;
             }
             let id = anim.id;
-            let selected = self.inspector.playback.animation == Some(id);
+            let selected = self.inspector.encounters[title].playback.animation == Some(id);
             let notes = self
                 .inspector
                 .notes
@@ -303,7 +313,7 @@ impl Desktop {
                     .when(selected, |s| s.bg(rgb(HOVER)))
                     .hover(|s| s.bg(rgb(HOVER)))
                     .on_click(cx.listener(move |this, _, window, cx| {
-                        this.inspector_action(InspectorAction::Animation(id), window, cx)
+                        this.inspector_action(EncounterAction::Animation(id).of(title), window, cx)
                     }))
                     .child(
                         row()
@@ -316,7 +326,7 @@ impl Desktop {
                                     .min_w_0()
                                     .child(
                                         label(if used.is_some() {
-                                            self.attack_label(self.context().game, data, id)
+                                            self.attack_label(title, data, id)
                                         } else {
                                             anim.name(flavor)
                                         })
@@ -370,8 +380,8 @@ impl Desktop {
                         self.chip(
                             "anims-attacks",
                             "AI attacks",
-                            InspectorAction::AttacksOnly(true),
-                            self.inspector.playback.attacks_only,
+                            EncounterAction::AttacksOnly(true).of(title),
+                            self.inspector.encounters[title].playback.attacks_only,
                             cx,
                         )
                         .xsmall(),
@@ -380,8 +390,8 @@ impl Desktop {
                         self.chip(
                             "anims-all",
                             "All",
-                            InspectorAction::AttacksOnly(false),
-                            !self.inspector.playback.attacks_only,
+                            EncounterAction::AttacksOnly(false).of(title),
+                            !self.inspector.encounters[title].playback.attacks_only,
                             cx,
                         )
                         .xsmall(),
@@ -399,7 +409,7 @@ impl Desktop {
             )
     }
 
-    fn timeline_header(&self, clip: &Clip<'_>, chr: u32, cx: &Context<Self>) -> Div {
+    fn timeline_header(&self, title: Title, clip: &Clip<'_>, chr: u32, cx: &Context<Self>) -> Div {
         let Clip {
             anim,
             flavor,
@@ -409,7 +419,7 @@ impl Desktop {
         let total_frames = clip.total_frames();
         let frame = (playhead * 30.).round() as u32;
         let animation = anim.id as u32;
-        let playing = self.inspector.playback.playing.is_some();
+        let playing = self.inspector.encounters[title].playback.playing.is_some();
         row()
             .flex_shrink_0()
             .flex_wrap()
@@ -442,9 +452,9 @@ impl Desktop {
                             "anim-play",
                             if playing { "Pause" } else { "Play" },
                             if playing {
-                                InspectorAction::Pause
+                                EncounterAction::Pause.of(title)
                             } else {
-                                InspectorAction::Play
+                                EncounterAction::Play.of(title)
                             },
                             playing,
                             cx,
@@ -455,7 +465,7 @@ impl Desktop {
                         self.chip(
                             "anim-back",
                             "−1f",
-                            InspectorAction::Seek(playhead - 1. / 30.),
+                            EncounterAction::Seek(playhead - 1. / 30.).of(title),
                             false,
                             cx,
                         )
@@ -467,7 +477,7 @@ impl Desktop {
                         self.chip(
                             "anim-fwd",
                             "+1f",
-                            InspectorAction::Seek(playhead + 1. / 30.),
+                            EncounterAction::Seek(playhead + 1. / 30.).of(title),
                             false,
                             cx,
                         )
@@ -479,10 +489,13 @@ impl Desktop {
                         self.button(
                             "anim-note",
                             "Note",
-                            Action::Inspector(InspectorAction::NewNote(vec![
-                                NoteTarget::Boss { chr },
-                                NoteTarget::Attack { chr, animation },
-                            ])),
+                            Action::Inspector(
+                                EncounterAction::NewNote(vec![
+                                    NoteTarget::Boss { chr },
+                                    NoteTarget::Attack { chr, animation },
+                                ])
+                                .of(title),
+                            ),
                             true,
                             cx,
                         )
@@ -533,8 +546,7 @@ impl Desktop {
                 }
             });
         let list = self.timeline_animation_list(title, &data, tae, &attacks, narrow, cx);
-        let Some(anim) = self
-            .inspector
+        let Some(anim) = self.inspector.encounters[title]
             .playback
             .animation
             .and_then(|id| tae.animations.iter().find(|a| a.id == id))
@@ -548,16 +560,16 @@ impl Desktop {
         // Without event times (Dark Souls II) the 3D view's clip length
         // drives playback.
         if length > 0.2 {
-            self.tick_playback(length, window);
+            self.tick_playback(title, length, window);
         }
         let clip = Clip {
             anim,
             flavor,
             length,
-            playhead: self.inspector.playback.playhead,
+            playhead: self.inspector.encounters[title].playback.playhead,
         };
         let timeline = timeline_lanes(&clip);
-        let header = self.timeline_header(&clip, data.enemy.chr, cx);
+        let header = self.timeline_header(title, &clip, data.enemy.chr, cx);
         let used = attacks
             .get(&(anim.id as u32))
             .map(Vec::as_slice)

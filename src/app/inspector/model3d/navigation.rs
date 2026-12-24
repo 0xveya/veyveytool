@@ -24,6 +24,7 @@ impl View3d {
 impl Desktop {
     pub(super) fn viewer_toolbar(
         &self,
+        title: Title,
         model: &Model,
         stand: f32,
         angle: f32,
@@ -121,11 +122,11 @@ impl Desktop {
         let player_items = [
             (
                 format!("Nearer · {:.1} m", (stand - 0.5).max(0.0)),
-                InspectorAction::Stand(stand - 0.5),
+                EncounterAction::Stand(stand - 0.5).of(title),
             ),
             (
                 format!("Farther · {:.1} m", stand + 0.5),
-                InspectorAction::Stand(stand + 0.5),
+                EncounterAction::Stand(stand + 0.5).of(title),
             ),
         ]
         .into_iter()
@@ -142,7 +143,7 @@ impl Desktop {
                 (
                     name.to_owned(),
                     (angle - a).abs() < 1.0,
-                    InspectorAction::StandAngle(a),
+                    EncounterAction::StandAngle(a).of(title),
                 )
             }),
         )

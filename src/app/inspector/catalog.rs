@@ -2,7 +2,7 @@ mod list;
 use super::*;
 
 impl Desktop {
-    pub(super) fn inspector_title(&self, context: FeatureContext) -> Option<Title> {
+    pub(in crate::app) fn inspector_title(&self, context: FeatureContext) -> Option<Title> {
         let title = title_of(context.game)?;
         self.inspector
             .installations
@@ -66,7 +66,7 @@ impl Desktop {
                                         .insert(title, Load::Ready(catalog));
                                     this.select_enemy(title, chr, cx);
                                     if let Some(id) = animation {
-                                        this.inspector.playback.start(id);
+                                        this.inspector.encounters[title].playback.start(id);
                                     }
                                     cx.notify();
                                     return;
@@ -126,11 +126,11 @@ impl Desktop {
             self.inspector.view3d.clear_export();
         }
         self.inspector.enemies.selected.insert(title, chr);
-        self.inspector.clear_encounter();
-        self.inspector.ai.script = 0;
-        self.inspector.ai.function = None;
-        self.inspector.tree.focus = None;
-        self.inspector.playback.playhead = 0.;
+        self.inspector.clear_encounter(title);
+        self.inspector.encounters[title].ai.script = 0;
+        self.inspector.encounters[title].ai.function = None;
+        self.inspector.encounters[title].tree.focus = None;
+        self.inspector.encounters[title].playback.playhead = 0.;
         self.inspector.notes.open = None;
         self.ensure_enemy(title, chr, cx);
     }

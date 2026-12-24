@@ -250,7 +250,7 @@ impl Desktop {
             self.button(
                 "inspector-reload",
                 "Retry",
-                Action::Inspector(InspectorAction::Reload(title)),
+                Action::Inspector(EncounterAction::Reload.of(title)),
                 true,
                 cx,
             )
@@ -321,7 +321,7 @@ impl Desktop {
                 })
             })
             .on_click(cx.listener(move |this, _, window, cx| {
-                this.inspector_action(InspectorAction::Select(title, id), window, cx)
+                this.inspector_action(EncounterAction::Select(id).of(title), window, cx)
             }))
             .child(
                 row()
@@ -376,7 +376,11 @@ fn pin_button(
         })
         .on_click(cx.listener(move |this, _, window, cx| {
             cx.stop_propagation();
-            this.inspector_action(InspectorAction::TogglePin(title, key.clone()), window, cx);
+            this.inspector_action(
+                EncounterAction::TogglePin(key.clone()).of(title),
+                window,
+                cx,
+            );
         }))
         .child(
             icon("pin")

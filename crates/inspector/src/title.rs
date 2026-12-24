@@ -14,6 +14,8 @@ pub enum Title {
 }
 
 impl Title {
+    pub const COUNT: usize = Self::EldenRing as usize + 1;
+
     /// The game whose readable-name tables apply to this title.
     pub fn names_game(self) -> Option<veyveytool_names::Game> {
         use veyveytool_names::Game;

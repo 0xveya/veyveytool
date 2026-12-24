@@ -176,7 +176,7 @@ impl Desktop {
             enemy: self.inspector.enemies.selected[&script.title],
             script: script.index,
             function,
-            mode: self.inspector.ai.mode,
+            mode: self.inspector.encounters[script.title].ai.mode,
         };
         let scope = script.scope(Some(function));
         let geometry = self.flow_geometry(script, &key, &scope);
@@ -295,7 +295,7 @@ impl Desktop {
         let plain = geometry.plain();
         let attack = view.title_attack(id);
         let title = if let Some(animation) = attack {
-            self.attack_label(self.context().game, script.data, u64::from(animation))
+            self.attack_label(script.title, script.data, u64::from(animation))
         } else if plain {
             self.behavior_line(script.title, script.index, &geometry.titles[id], None)
         } else {
@@ -317,13 +317,18 @@ impl Desktop {
         let Some(animation) = attack else {
             return heading.into_any_element();
         };
+        let game = script.title;
         heading
             .id(SharedString::from(format!("flow-title-{id}")))
             .text_color(rgb(ATTACK))
             .cursor_pointer()
             .child(muted(format!(" · a{animation}")).text_size(px(10. * scale)))
             .on_click(cx.listener(move |this, _, window, cx| {
-                this.inspector_action(InspectorAction::Animation(u64::from(animation)), window, cx);
+                this.inspector_action(
+                    EncounterAction::Animation(u64::from(animation)).of(game),
+                    window,
+                    cx,
+                );
             }))
             .into_any_element()
     }
@@ -383,12 +388,17 @@ impl Desktop {
         let Some(animation) = *attack else {
             return line.text_color(rgb(TEXT)).into_any_element();
         };
+        let game = script.title;
         line.id(SharedString::from(format!("flow-attack-{id}-{index}")))
             .text_color(rgb(ATTACK))
             .cursor_pointer()
             .hover(|s| s.bg(rgb(HOVER)))
             .on_click(cx.listener(move |this, _, window, cx| {
-                this.inspector_action(InspectorAction::Animation(u64::from(animation)), window, cx)
+                this.inspector_action(
+                    EncounterAction::Animation(u64::from(animation)).of(game),
+                    window,
+                    cx,
+                )
             }))
             .into_any_element()
     }

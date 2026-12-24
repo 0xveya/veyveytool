@@ -17,7 +17,6 @@ const LINE: u32 = 0x3a3842;
 
 /// The tree on screen, its selected act and how its acts are named.
 struct TreeView<'a> {
-    game: Game,
     script: ScriptRef<'a>,
     tree: &'a Tree,
     scope: veyveytool_labels::Scope,
@@ -72,38 +71,39 @@ fn collect_preview_animations(plans: &[Outcome], script_attacks: &[u32]) -> Vec<
 impl Desktop {
     /// The fight tree, built in the background (a second for big scripts).
     fn tree_for(&mut self, script: ScriptRef<'_>, cx: &mut Context<Self>) -> Option<Arc<Tree>> {
+        let title = script.title;
         let fight = self.fight_for(script);
         // HP, angle and distance are swept; memory and assumptions apply.
+        let player = &self.inspector.encounters[title].player;
         let base = Situation {
-            numbers: self.inspector.player.memory.clone(),
-            flags: self.inspector.player.flags.clone(),
+            numbers: player.memory.clone(),
+            flags: player.flags.clone(),
             ..Situation::default()
         };
         let key = format!("{}/{base:?}", self.inspector.source_key(script));
-        if let Some((k, tree)) = &self.inspector.tree.cache
+        if let Some((k, tree)) = &self.inspector.encounters[title].tree.cache
             && *k == key
         {
             return tree.clone();
         }
-        self.inspector.tree.request += 1;
-        let request = self.inspector.tree.request;
+        self.inspector.encounters[title].tree.request += 1;
+        let request = self.inspector.encounters[title].tree.request;
         let generation = self.inspector.generation;
-        let title = script.title;
         let encounter = script.data.enemy.id;
-        self.inspector.tree.cache = Some((key.clone(), None));
+        self.inspector.encounters[title].tree.cache = Some((key.clone(), None));
         cx.spawn(async move |this, cx| {
             let tree = cx
                 .background_executor()
                 .spawn(async move { fight.tree(&base) })
                 .await;
             let _ = this.update(cx, |this, cx| {
-                if this.inspector.tree.request != request
+                if this.inspector.encounters[title].tree.request != request
                     || this.inspector.generation != generation
                     || this.inspector.enemies.selected.get(&title) != Some(&encounter)
                 {
                     return;
                 }
-                if let Some((k, slot)) = &mut this.inspector.tree.cache
+                if let Some((k, slot)) = &mut this.inspector.encounters[title].tree.cache
                     && *k == key
                 {
                     *slot = Some(Arc::new(tree));
@@ -160,7 +160,7 @@ impl Desktop {
                 ambiguous: plans.len() > 1,
                 selected,
                 follows: view.follows.contains(&act),
-                select: InspectorAction::FocusAct(if selected { None } else { Some(act) }),
+                select: EncounterAction::FocusAct(if selected { None } else { Some(act) }),
                 name: Some((view.key.clone(), act)),
                 scale,
             },
@@ -295,16 +295,14 @@ impl Desktop {
                 .into_any_element();
         };
         let title = script.title;
-        let geometry_key = self
-            .inspector
+        let geometry_key = self.inspector.encounters[title]
             .tree
             .cache
             .as_ref()
             .expect("loaded tree")
             .0
             .clone();
-        let geometry = self
-            .inspector
+        let geometry = self.inspector.encounters[title]
             .tree
             .geometry
             .entry(geometry_key.clone())
@@ -315,13 +313,11 @@ impl Desktop {
             window.window_handle().window_id()
         );
         let camera = self.graph_camera(view_key, geometry.size, cx);
-        let focus = self
-            .inspector
+        let focus = self.inspector.encounters[title]
             .tree
             .focus
             .filter(|a| tree.acts.contains_key(a));
         let view = TreeView {
-            game: context.game,
             script,
             tree: &tree,
             scope: script.act_scope(),
@@ -352,8 +348,14 @@ impl Desktop {
                     })
                     .when(!tree.assumptions.is_empty(), |c| {
                         c.child(
-                            self.assumption_row("tree-flag", &tree.assumptions, &view.scope, cx)
-                                .px_2(),
+                            self.assumption_row(
+                                view.script.title,
+                                "tree-flag",
+                                &tree.assumptions,
+                                &view.scope,
+                                cx,
+                            )
+                            .px_2(),
                         )
                     })
                     .child(div().flex_1().min_h_0().child(chart)),

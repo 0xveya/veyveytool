@@ -76,10 +76,7 @@ impl Desktop {
             .get_or_insert_with(|| cx.focus_handle())
             .clone();
         let animation_label = match clip.selected {
-            Some(id) => format!(
-                "{} · a{id}",
-                self.attack_label(self.context().game, &data, id)
-            ),
+            Some(id) => format!("{} · a{id}", self.attack_label(title, &data, id)),
             None => "Idle".into(),
         };
         let surface = div()
@@ -100,9 +97,9 @@ impl Desktop {
                     .map(|e| muted(e).absolute().bottom_2().left_2()),
             )
             .track_focus(&focus);
-        let player = &self.inspector.player;
+        let player = &self.inspector.encounters[title].player;
         Self::viewport_input(surface, cx)
-            .child(self.viewer_toolbar(&model, player.distance, player.angle, cx))
+            .child(self.viewer_toolbar(title, &model, player.distance, player.angle, cx))
             .child(self.navigation_gizmo(cx))
             .child(
                 column()
@@ -130,7 +127,7 @@ impl Desktop {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Clip {
-        let selected = self.inspector.playback.animation;
+        let selected = self.inspector.encounters[title].playback.animation;
         let id = Some(selected.unwrap_or(0)).filter(|id| model.has_animation(*id));
         let animation = id.and_then(|id| self.animation_3d(title, data.enemy.chr, model, id, cx));
         let mut time = 0.0;
@@ -139,8 +136,11 @@ impl Desktop {
                 let anim = tae.animations.iter().find(|a| a.id == selected)?;
                 Some(anim.active_length(tae.flavor))
             });
-            self.tick_playback(clip_length(timeline, animation.duration), window);
-            time = self.inspector.playback.playhead.min(animation.duration);
+            self.tick_playback(title, clip_length(timeline, animation.duration), window);
+            time = self.inspector.encounters[title]
+                .playback
+                .playhead
+                .min(animation.duration);
         }
         Clip {
             selected,
@@ -179,8 +179,8 @@ impl Desktop {
         }
         // Where the act on screen can be picked: the act chosen in the fight
         // tree, else the one whose attack is playing.
-        let zones = self.ground_zones(self.inspector.tree.focus, clip.id);
-        let player = &self.inspector.player;
+        let zones = self.ground_zones(title, self.inspector.encounters[title].tree.focus, clip.id);
+        let player = &self.inspector.encounters[title].player;
         let overlay = &mut self.inspector.view3d.overlay;
         overlay.hitboxes = active.hitboxes;
         overlay.blasts = active.blasts;
@@ -206,7 +206,10 @@ impl Desktop {
         cx: &mut Context<Self>,
     ) -> Scene {
         let (root, rest) = self.chain_start(enemy, model, clip, cx);
-        let playing = self.inspector.playback.playing.is_some();
+        let playing = self.inspector.encounters[enemy.0]
+            .playback
+            .playing
+            .is_some();
         let v = &mut self.inspector.view3d;
         let settling = v
             .last_input
@@ -241,8 +244,7 @@ impl Desktop {
             self.inspector
                 .view3d
                 .rest_of(enemy, model, clip.animation.as_ref().and(clip.id));
-        for (i, id) in self
-            .inspector
+        for (i, id) in self.inspector.encounters[enemy.0]
             .playback
             .chain
             .clone()
