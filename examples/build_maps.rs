@@ -1,13 +1,7 @@
-//! Clean-room generator for `data/maps/tables/<game>/*.tsv`.
-//!
-//! Reads real MSB level geometry and placements from locally installed copies
-//! of Dark Souls Remastered, Dark Souls II SotFS, Dark Souls III and Elden
-//! Ring (through `veyveytool-inspector`), combines them with our GPL-3.0
-//! travel catalogs (`veyveytool-core::maps::warp`) for all five games
-//! (including Bloodborne), and writes the TSVs that `veyveytool-map-macros`
-//! compiles into the binary.
+//! Writes the 2D maps in `data/maps/tables/<game>/` from the installed games'
+//! map files and the travel catalogs. `data/maps/README.md` says how.
 use anyhow::{Context, Result};
-use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::collections::{BTreeSet, HashMap};
 use std::fmt::Write as _;
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -31,8 +25,7 @@ struct PlaceOut {
     id: String,
     kind: &'static str,
     name: String,
-    area: String,
-    destination: Option<String>,
+    destination: String,
     offset: [f64; 3],
 }
 
@@ -162,7 +155,7 @@ fn trim_outliers(pts: &[[f32; 2]]) -> Vec<[f64; 2]> {
     }
 }
 
-/// Clean rounded octagon outline of radius `(rx, rz)`.
+/// The outline of an area without map files: an octagon of radius `(rx, rz)`.
 fn octagon(rx: f64, rz: f64) -> Vec<[f64; 3]> {
     let k = 0.42;
     [
@@ -180,7 +173,7 @@ fn octagon(rx: f64, rz: f64) -> Vec<[f64; 3]> {
     .collect()
 }
 
-/// Load all MSB footprints from an installed game directory.
+/// The outline of every map of an installed game, by map ID.
 fn load_footprints(title: Title) -> HashMap<String, MapFootprint> {
     let mut out = HashMap::new();
     let Some(install) = discover()
@@ -207,11 +200,7 @@ fn load_footprints(title: Title) -> HashMap<String, MapFootprint> {
             out.insert(info.id.clone(), fp);
         }
     }
-    eprintln!(
-        "  loaded {} real MSBs from {}",
-        out.len(),
-        install.root.display()
-    );
+    eprintln!("  read {} maps from {}", out.len(), install.root.display());
     out
 }
 
@@ -285,7 +274,7 @@ fn build_footprint(
     }
 }
 
-/// Geographic seed for games whose MSBs share a real world coordinate space.
+/// Where a map lies in the world, for games whose maps share coordinates.
 fn map_world_seed(game: GameEdition, map_id: &str, pts: &[[f32; 2]]) -> Option<[f64; 2]> {
     match game {
         GameEdition::DarkSoulsRemastered => {
@@ -373,7 +362,7 @@ fn place_positions(
     positions
 }
 
-/// Separate overlapping area circles deterministically while keeping relative layout.
+/// Pushes overlapping areas apart, keeping how they lie to each other.
 fn separate_areas(areas: &mut [AreaData]) {
     let pad = 28.0;
     for _ in 0..160 {
@@ -411,13 +400,13 @@ fn separate_areas(areas: &mut [AreaData]) {
     }
 }
 
-/// Build intra-area MST routes and inter-area progression links.
+/// Joins the places of each area, and each area to the nearest one, with the
+/// shortest lines that reach all of them (Prim's algorithm).
 fn build_routes(areas: &[AreaData]) -> Vec<RouteOut> {
     let mut routes = Vec::new();
     let world_pos =
         |a: &AreaData, p: &PlaceOut| [a.center[0] + p.offset[0], a.center[2] + p.offset[2]];
 
-    // Intra-area Prim MST over places.
     for area in areas {
         let m = area.places.len();
         if m < 2 {
@@ -455,7 +444,6 @@ fn build_routes(areas: &[AreaData]) -> Vec<RouteOut> {
         }
     }
 
-    // Inter-area Prim MST connecting every area to its closest geographic neighbor.
     let n = areas.len();
     if n >= 2 {
         let mut in_tree = vec![false; n];
@@ -516,8 +504,8 @@ fn unique_id(used: &mut BTreeSet<String>, base: String) -> String {
     unreachable!()
 }
 
-/// Normalize DSR boss names like "Quelagg" -> "Chaos Witch Quelaag" where the
-/// travel table uses short labels, keeping canonical names for map searches.
+/// The name on the map: Dark Souls Remastered's travel catalog shortens boss
+/// names, and generic ones such as "Bonfire 1" need their area.
 fn display_name(game: GameEdition, area_name: &str, dest: &Destination) -> String {
     if game == GameEdition::DarkSoulsRemastered && dest.kind == DestinationKind::Boss {
         return match dest.name.as_str() {
@@ -539,8 +527,6 @@ fn display_name(game: GameEdition, area_name: &str, dest: &Destination) -> Strin
         .to_owned();
     }
     let raw = dest.name.trim();
-    // Qualify generic checkpoint labels ("Bonfire", "Bonfire 1", "Entrance", "Start")
-    // with their area name so pins and search results are unambiguous.
     if dest.kind == DestinationKind::Checkpoint {
         if raw.eq_ignore_ascii_case("bonfire") {
             return area_name.to_owned();
@@ -558,305 +544,211 @@ fn display_name(game: GameEdition, area_name: &str, dest: &Destination) -> Strin
     raw.to_owned()
 }
 
-fn build_game(game: GameEdition, out_root: &Path) -> Result<()> {
-    let dir_name = game_dir_name(game);
-    eprintln!("Building clean-room map tables for {dir_name} ({game:?})...");
-    let title = game_title(game);
-    let footprints = title.map(load_footprints).unwrap_or_default();
-
-    // First pass: map native map IDs (`mAA_BB_CC_DD`) and Bloodborne's 3-digit
-    // map codes (`checkpoint:2412950` -> `241`) to known area names from named
-    // travel entries so bosses join the same areas as their checkpoints.
-    let all_dests = warp::destinations_with_areas(game);
-    let mut map_to_area: HashMap<[u8; 4], String> = HashMap::new();
-    let mut bb_code_to_area: HashMap<String, String> = HashMap::new();
-    for (dest, area_name) in &all_dests {
-        let trimmed = area_name.trim();
-        if trimmed.is_empty() {
+/// The travel catalog's destinations by area, in the order it lists the areas.
+fn group_by_area(game: GameEdition, title: Option<Title>) -> Vec<(String, Vec<Destination>)> {
+    let destinations = warp::destinations_with_areas(game);
+    // Bosses, and all of Dark Souls II, are listed without an area. The other
+    // destinations of their map name it.
+    let mut by_map: HashMap<[u8; 4], String> = HashMap::new();
+    let mut by_code: HashMap<String, String> = HashMap::new();
+    for (destination, area) in &destinations {
+        let area = area.trim();
+        if area.is_empty() {
             continue;
         }
-        if let Some(m) = dest.map {
-            map_to_area.entry(m).or_insert_with(|| trimmed.to_owned());
+        if let Some(map) = destination.map {
+            by_map.entry(map).or_insert_with(|| area.to_owned());
         }
-        if game == GameEdition::Bloodborne
-            && let Some(num) = dest.id.strip_prefix("checkpoint:")
-            && num.len() >= 3
-        {
-            bb_code_to_area
-                .entry(num[..3].to_owned())
-                .or_insert_with(|| trimmed.to_owned());
+        if let Some(code) = bloodborne_map(game, destination) {
+            by_code.entry(code).or_insert_with(|| area.to_owned());
         }
     }
-
-    // Group travel catalog destinations by area, resolving unnamed bosses/DS2
-    // bonfires to their native map's real area name.
-    let mut area_order: Vec<String> = Vec::new();
-    let mut by_area: BTreeMap<String, Vec<Destination>> = BTreeMap::new();
-    for (dest, area_name) in all_dests {
-        let label = if !area_name.trim().is_empty() {
-            area_name.trim().to_owned()
-        } else if game == GameEdition::Bloodborne {
-            let code = dest
-                .id
-                .strip_prefix("boss:1")
-                .or_else(|| dest.id.strip_prefix("checkpoint:"))
-                .and_then(|s| s.get(..3));
-            match code {
+    let area_of = |destination: &Destination| {
+        if game == GameEdition::Bloodborne {
+            return match bloodborne_map(game, destination).as_deref() {
                 Some("210") => "Hunter's Dream".to_owned(),
-                Some(c) => bb_code_to_area
-                    .get(c)
-                    .cloned()
+                code => code
+                    .and_then(|code| by_code.get(code).cloned())
                     .unwrap_or_else(|| "Yharnam".to_owned()),
-                None => "Yharnam".to_owned(),
-            }
-        } else if let Some(m) = dest.map {
-            let id = warp::format_map_id(m);
-            map_to_area
-                .get(&m)
-                .cloned()
-                .or_else(|| title.and_then(|t| t.map_name(&id)))
-                .unwrap_or(id)
-        } else {
-            "Overworld".to_owned()
-        };
-        if !by_area.contains_key(&label) {
-            area_order.push(label.clone());
-        }
-        by_area.entry(label).or_default().push(dest);
-    }
-
-    // Reserve `"world"` because `tables.rs` uses it for the root space.
-    let mut used_area_ids = BTreeSet::from(["world".to_owned()]);
-    let mut used_place_ids = BTreeSet::new();
-    let mut areas: Vec<AreaData> = Vec::new();
-    let cols = (area_order.len() as f64).sqrt().ceil().max(1.0) as usize;
-
-    for (idx, area_name) in area_order.iter().enumerate() {
-        let dests = &by_area[area_name];
-        let area_id = unique_id(&mut used_area_ids, slug(area_name));
-
-        // Match MSBs by explicit native map ID first, then by Smithbox map name.
-        let mut map_ids: BTreeSet<String> = BTreeSet::new();
-        for d in dests {
-            if let Some(m) = d.map {
-                let id = warp::format_map_id(m);
-                if footprints.contains_key(&id) {
-                    map_ids.insert(id);
-                }
-            }
-        }
-        if map_ids.is_empty() {
-            let needle = slug(area_name);
-            for (id, fp) in &footprints {
-                if let Some(name) = &fp.name
-                    && slug(name).contains(&needle)
-                {
-                    map_ids.insert(id.clone());
-                }
-            }
-        }
-        let map_id_list: Vec<String> = map_ids.into_iter().collect();
-        let has_real_msb = !map_id_list.is_empty();
-        let fp = build_footprint(game, &map_id_list, &footprints, dests.len());
-
-        let offsets = place_positions(dests, &fp, has_real_msb);
-        let mut places = Vec::with_capacity(dests.len());
-        for (d, offset) in dests.iter().zip(offsets) {
-            let kind = match d.kind {
-                DestinationKind::Boss => "boss",
-                DestinationKind::Checkpoint => "bonfire",
             };
-            let name = display_name(game, area_name, d);
-            let raw_slug = slug(&name);
-            let pid = unique_id(
-                &mut used_place_ids,
-                if raw_slug.is_empty() {
-                    format!("{kind}-{area_id}")
-                } else {
-                    format!("{kind}-{raw_slug}")
-                },
-            );
-            places.push(PlaceOut {
-                id: pid,
-                kind,
-                name,
-                area: area_id.clone(),
-                destination: Some(d.id.clone()),
-                offset,
-            });
         }
+        let Some(map) = destination.map else {
+            return "Overworld".to_owned();
+        };
+        let id = warp::format_map_id(map);
+        by_map
+            .get(&map)
+            .cloned()
+            .or_else(|| title.and_then(|t| t.map_name(&id)))
+            .unwrap_or(id)
+    };
 
-        let default_center = [
-            ((idx % cols) as f64 - (cols as f64 - 1.0) * 0.5) * 210.0,
+    let mut areas: Vec<(String, Vec<Destination>)> = Vec::new();
+    for (destination, area) in destinations {
+        let area = match area.trim() {
+            "" => area_of(&destination),
+            named => named.to_owned(),
+        };
+        match areas.iter_mut().find(|(name, _)| *name == area) {
+            Some((_, destinations)) => destinations.push(destination),
+            None => areas.push((area, vec![destination])),
+        }
+    }
+    areas
+}
+
+/// The three digits of a Bloodborne ID that stand for its map: `241` in
+/// `checkpoint:2412950` and in `boss:12411700`.
+fn bloodborne_map(game: GameEdition, destination: &Destination) -> Option<String> {
+    if game != GameEdition::Bloodborne {
+        return None;
+    }
+    let id = &destination.id;
+    let digits = id
+        .strip_prefix("boss:1")
+        .or_else(|| id.strip_prefix("checkpoint:"))?;
+    digits.get(..3).map(str::to_owned)
+}
+
+/// The map files of an area: those its destinations name, else those with the
+/// area in their name.
+fn maps_of(
+    area: &str,
+    destinations: &[Destination],
+    footprints: &HashMap<String, MapFootprint>,
+) -> Vec<String> {
+    let named: BTreeSet<String> = destinations
+        .iter()
+        .filter_map(|d| d.map.map(warp::format_map_id))
+        .filter(|id| footprints.contains_key(id))
+        .collect();
+    if !named.is_empty() {
+        return named.into_iter().collect();
+    }
+    let area = slug(area);
+    let similar: BTreeSet<String> = footprints
+        .iter()
+        .filter(|(_, map)| map.name.as_ref().is_some_and(|n| slug(n).contains(&area)))
+        .map(|(id, _)| id.clone())
+        .collect();
+    similar.into_iter().collect()
+}
+
+fn build_areas(
+    game: GameEdition,
+    grouped: &[(String, Vec<Destination>)],
+    footprints: &HashMap<String, MapFootprint>,
+) -> Vec<AreaData> {
+    // The app calls the space that holds all areas `world`.
+    let mut area_ids = BTreeSet::from(["world".to_owned()]);
+    let mut place_ids = BTreeSet::new();
+    let columns = (grouped.len() as f64).sqrt().ceil().max(1.0) as usize;
+    let mut areas = Vec::with_capacity(grouped.len());
+    for (index, (name, destinations)) in grouped.iter().enumerate() {
+        let id = unique_id(&mut area_ids, slug(name));
+        let maps = maps_of(name, destinations, footprints);
+        let footprint = build_footprint(game, &maps, footprints, destinations.len());
+        let offsets = place_positions(destinations, &footprint, !maps.is_empty());
+        let places = destinations
+            .iter()
+            .zip(offsets)
+            .map(|(destination, offset)| {
+                let kind = match destination.kind {
+                    DestinationKind::Boss => "boss",
+                    DestinationKind::Checkpoint => "bonfire",
+                };
+                let name = display_name(game, name, destination);
+                let place = match slug(&name) {
+                    empty if empty.is_empty() => format!("{kind}-{id}"),
+                    name => format!("{kind}-{name}"),
+                };
+                PlaceOut {
+                    id: unique_id(&mut place_ids, place),
+                    kind,
+                    name,
+                    destination: destination.id.clone(),
+                    offset,
+                }
+            })
+            .collect();
+        let on_grid = [
+            ((index % columns) as f64 - (columns as f64 - 1.0) * 0.5) * 210.0,
             0.0,
-            -((idx / cols) as f64) * 190.0,
+            -((index / columns) as f64) * 190.0,
         ];
-        let center = fp.world_seed.map_or(default_center, |[x, z]| [x, 0.0, z]);
         areas.push(AreaData {
-            id: area_id,
-            name: area_name.clone(),
-            center,
-            outline: fp.outline,
-            radius: fp.radius,
+            id,
+            name: name.clone(),
+            center: footprint.world_seed.map_or(on_grid, |[x, z]| [x, 0.0, z]),
+            outline: footprint.outline,
+            radius: footprint.radius,
             places,
         });
     }
-
     separate_areas(&mut areas);
-    let routes = build_routes(&areas);
+    areas
+}
 
-    let mut layers_tsv = String::from("area\tfloor\tcenter\tname\n");
-    let mut geometry_tsv = String::from("layer\tkind\tpoints\n");
-    let mut places_tsv = String::from("id\tkind\tname\tarea\tfloor\tdestination\toffset\n");
-    let mut routes_tsv =
-        String::from("id\tkind\tfrom\tfrom_xyz\tto\tto_xyz\tone_way\tvia\trequirements\n");
-
-    for area in &areas {
-        let _ = writeln!(
-            layers_tsv,
-            "{}\t\t{}\t{}",
+fn write_tables(folder: &Path, game: &str, areas: &[AreaData], routes: &[RouteOut]) -> Result<()> {
+    let mut layers = String::from("area\tcenter\tname\n");
+    let mut geometry = String::from("layer\tkind\tpoints\n");
+    let mut places = String::from("id\tkind\tname\tarea\tdestination\toffset\n");
+    for area in areas {
+        writeln!(
+            layers,
+            "{}\t{}\t{}",
             area.id,
             fmt_pt(area.center),
             area.name
-        );
-        let _ = writeln!(
-            geometry_tsv,
-            "{}\toutline\t{}",
-            area.id,
-            fmt_pts(&area.outline)
-        );
-        for p in &area.places {
-            let _ = writeln!(
-                places_tsv,
-                "{}\t{}\t{}\t{}\t\t{}\t{}",
-                p.id,
-                p.kind,
-                p.name,
-                p.area,
-                p.destination.as_deref().unwrap_or(""),
-                fmt_pt(p.offset)
-            );
+        )?;
+        writeln!(geometry, "{}\toutline\t{}", area.id, fmt_pts(&area.outline))?;
+        for place in &area.places {
+            let (id, kind, name) = (&place.id, place.kind, &place.name);
+            let offset = fmt_pt(place.offset);
+            writeln!(
+                places,
+                "{id}\t{kind}\t{name}\t{}\t{}\t{offset}",
+                area.id, place.destination
+            )?;
         }
     }
-    for r in &routes {
-        let _ = writeln!(
-            routes_tsv,
-            "{}\t{}\t{}\t\t{}\t\tfalse\t[]\t[]",
-            r.id, r.kind, r.from, r.to
-        );
+    let mut lines = String::from("id\tkind\tfrom\tto\n");
+    for route in routes {
+        writeln!(
+            lines,
+            "{}\t{}\t{}\t{}",
+            route.id, route.kind, route.from, route.to
+        )?;
     }
+    let source = format!("uri\tobserved_on\nveyveytool://native-maps/{game}\t{OBSERVED_ON}\n");
+    fs::create_dir_all(folder)?;
+    for (name, table) in [
+        ("source", source),
+        ("layers", layers),
+        ("geometry", geometry),
+        ("places", places),
+        ("routes", lines),
+    ] {
+        fs::write(folder.join(name).with_extension("tsv"), table)?;
+    }
+    Ok(())
+}
 
-    // Deterministic FNV-1a/SHA-style digest via sha256sum or simple hex hash for source.tsv.
-    let mut hasher = SimpleSha256::new();
-    hasher.update(layers_tsv.as_bytes());
-    hasher.update(geometry_tsv.as_bytes());
-    hasher.update(places_tsv.as_bytes());
-    hasher.update(routes_tsv.as_bytes());
-    let digest = hasher.hex();
-    let source_tsv = format!(
-        "uri\tobserved_on\tsha256\nveyveytool://native-maps/{dir_name}\t{OBSERVED_ON}\t{digest}\n"
-    );
-
-    let dir = out_root.join(dir_name);
-    fs::create_dir_all(&dir)?;
-    fs::write(dir.join("source.tsv"), source_tsv)?;
-    fs::write(dir.join("layers.tsv"), layers_tsv)?;
-    fs::write(dir.join("geometry.tsv"), geometry_tsv)?;
-    fs::write(dir.join("places.tsv"), places_tsv)?;
-    fs::write(dir.join("routes.tsv"), routes_tsv)?;
+fn build_game(game: GameEdition, out_root: &Path) -> Result<()> {
+    let name = game_dir_name(game);
+    eprintln!("{name}");
+    let title = game_title(game);
+    let footprints = title.map(load_footprints).unwrap_or_default();
+    let areas = build_areas(game, &group_by_area(game, title), &footprints);
+    let routes = build_routes(&areas);
+    write_tables(&out_root.join(name), name, &areas, &routes)?;
     eprintln!(
-        "  wrote {dir_name}: {} areas, {} places, {} routes",
+        "  {} areas, {} places, {} routes",
         areas.len(),
         areas.iter().map(|a| a.places.len()).sum::<usize>(),
         routes.len()
     );
     Ok(())
-}
-
-/// Minimal FIPS 180-4 SHA-256 so the generator needs no extra dependency.
-struct SimpleSha256 {
-    buf: Vec<u8>,
-}
-
-impl SimpleSha256 {
-    fn new() -> Self {
-        Self { buf: Vec::new() }
-    }
-    fn update(&mut self, data: &[u8]) {
-        self.buf.extend_from_slice(data);
-    }
-    fn hex(mut self) -> String {
-        const K: [u32; 64] = [
-            0x428a2f98, 0x71374491, 0xb5c0fbcf, 0xe9b5dba5, 0x3956c25b, 0x59f111f1, 0x923f82a4,
-            0xab1c5ed5, 0xd807aa98, 0x12835b01, 0x243185be, 0x550c7dc3, 0x72be5d74, 0x80deb1fe,
-            0x9bdc06a7, 0xc19bf174, 0xe49b69c1, 0xefbe4786, 0x0fc19dc6, 0x240ca1cc, 0x2de92c6f,
-            0x4a7484aa, 0x5cb0a9dc, 0x76f988da, 0x983e5152, 0xa831c66d, 0xb00327c8, 0xbf597fc7,
-            0xc6e00bf3, 0xd5a79147, 0x06ca6351, 0x14292967, 0x27b70a85, 0x2e1b2138, 0x4d2c6dfc,
-            0x53380d13, 0x650a7354, 0x766a0abb, 0x81c2c92e, 0x92722c85, 0xa2bfe8a1, 0xa81a664b,
-            0xc24b8b70, 0xc76c51a3, 0xd192e819, 0xd6990624, 0xf40e3585, 0x106aa070, 0x19a4c116,
-            0x1e376c08, 0x2748774c, 0x34b0bcb5, 0x391c0cb3, 0x4ed8aa4a, 0x5b9cca4f, 0x682e6ff3,
-            0x748f82ee, 0x78a5636f, 0x84c87814, 0x8cc70208, 0x90befffa, 0xa4506ceb, 0xbef9a3f7,
-            0xc67178f2,
-        ];
-        let mut h: [u32; 8] = [
-            0x6a09e667, 0xbb67ae85, 0x3c6ef372, 0xa54ff53a, 0x510e527f, 0x9b05688c, 0x1f83d9ab,
-            0x5be0cd19,
-        ];
-        let bit_len = (self.buf.len() as u64) * 8;
-        self.buf.push(0x80);
-        while self.buf.len() % 64 != 56 {
-            self.buf.push(0);
-        }
-        self.buf.extend_from_slice(&bit_len.to_be_bytes());
-        for chunk in self.buf.as_chunks::<64>().0 {
-            let mut w = [0u32; 64];
-            for i in 0..16 {
-                w[i] = u32::from_be_bytes([
-                    chunk[i * 4],
-                    chunk[i * 4 + 1],
-                    chunk[i * 4 + 2],
-                    chunk[i * 4 + 3],
-                ]);
-            }
-            for i in 16..64 {
-                let s0 = w[i - 15].rotate_right(7) ^ w[i - 15].rotate_right(18) ^ (w[i - 15] >> 3);
-                let s1 = w[i - 2].rotate_right(17) ^ w[i - 2].rotate_right(19) ^ (w[i - 2] >> 10);
-                w[i] = w[i - 16]
-                    .wrapping_add(s0)
-                    .wrapping_add(w[i - 7])
-                    .wrapping_add(s1);
-            }
-            let [mut a, mut b, mut c, mut d, mut e, mut f, mut g, mut hh] = h;
-            for i in 0..64 {
-                let s1 = e.rotate_right(6) ^ e.rotate_right(11) ^ e.rotate_right(25);
-                let ch = (e & f) ^ ((!e) & g);
-                let t1 = hh
-                    .wrapping_add(s1)
-                    .wrapping_add(ch)
-                    .wrapping_add(K[i])
-                    .wrapping_add(w[i]);
-                let s0 = a.rotate_right(2) ^ a.rotate_right(13) ^ a.rotate_right(22);
-                let maj = (a & b) ^ (a & c) ^ (b & c);
-                let t2 = s0.wrapping_add(maj);
-                hh = g;
-                g = f;
-                f = e;
-                e = d.wrapping_add(t1);
-                d = c;
-                c = b;
-                b = a;
-                a = t1.wrapping_add(t2);
-            }
-            for (slot, delta) in h.iter_mut().zip([a, b, c, d, e, f, g, hh]) {
-                *slot = slot.wrapping_add(delta);
-            }
-        }
-        let mut out = String::with_capacity(64);
-        for word in h {
-            let _ = write!(out, "{word:08x}");
-        }
-        out
-    }
 }
 
 fn main() -> Result<()> {

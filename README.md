@@ -81,7 +81,6 @@ Full release history is in [`CHANGELOG.md`](CHANGELOG.md).
 | `oodle` | ✓ | ✓ | Pure-Rust Oodle Kraken and Zstandard decompression |
 | `overlay` | ✓ | ✓ | Builds and embeds `veyveytool-overlay-dll` for in-game drawing |
 | `bundled-keys` | ✓ | ✓ | BinderKeys archive keys and dictionaries (~1 MB) |
-| `schematic-maps` | ✓ | ✓ | Clean-room 2D schematic map tables in `data/maps/tables/` generated from installed game MSBs and the travel catalogs, compiled in via `veyveytool-map-macros` |
 
 Published binaries are built with `mise run build:release` (`--no-default-features --features distributable`). Check all feature combinations with `mise run check:features`.
 
@@ -115,8 +114,7 @@ Bundled third-party code and data retain their licenses:
 - [Material Symbols](https://fonts.google.com/icons) icons (Apache-2.0): [`assets/icons/LICENSE`](assets/icons/LICENSE)
 - [Smithbox](https://github.com/vawser/Smithbox) name aliases (GPL-3.0): [`crates/names/data/SOURCE`](crates/names/data/SOURCE)
 - Enemy name tables in `crates/inspector/data/` (DS1–DS3, ER) and original map pin icons in `assets/map-icons/` are GPL-3.0.
-
-- Clean-room 2D map tables in `data/maps/tables/` are generated from installed game MSBs and our GPL-3.0 travel catalogs (`mise run maps:build`) and compiled into all builds (including `distributable` releases) via `veyveytool-map-macros`. No unlicensed DS Map data is bundled; `.github/scripts/check-release-binary.sh` checks that published binaries contain none.
+- The 2D maps in [`data/maps/tables`](data/maps/README.md) are made by `mise run maps:build` from installed games and the travel catalogs.
 
 ## Credits
 

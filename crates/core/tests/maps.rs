@@ -344,10 +344,8 @@ fn bundled_packs_load_and_ds1_links_warps_and_kills() {
     let linked = ds1.places.iter().filter(|p| p.warp.is_some()).count();
     assert!(linked >= 50, "only {linked} DS1 places link to warps");
     warp::find(game, "asylum demon").unwrap();
-    if library::HAS_LAYOUTS {
-        for query in ["Chaos Witch Quelaag", "boss-sif"] {
-            warp::find(game, query).unwrap();
-        }
+    for query in ["Chaos Witch Quelaag", "boss-sif"] {
+        warp::find(game, query).unwrap();
     }
     assert!(warp::find(game, "zzzz").is_err());
     let bosses: Vec<_> = warp::destinations(game)

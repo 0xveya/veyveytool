@@ -1,118 +1,118 @@
-id	kind	from	from_xyz	to	to_xyz	one_way	via	requirements
-path-forest-of-fallen-giants-1	path	boss-the-last-giant		bonfire-cardinal-tower		false	[]	[]
-path-forest-of-fallen-giants-2	path	boss-the-last-giant		bonfire-the-place-unbeknownst		false	[]	[]
-path-forest-of-fallen-giants-3	path	bonfire-the-place-unbeknownst		boss-the-pursuer		false	[]	[]
-path-forest-of-fallen-giants-4	path	bonfire-the-place-unbeknownst		bonfire-soldier-s-rest		false	[]	[]
-path-forest-of-fallen-giants-5	path	bonfire-soldier-s-rest		bonfire-crestfallen-s-retreat		false	[]	[]
-path-heide-s-tower-of-flame-1	path	boss-dragonrider		bonfire-tower-of-flame		false	[]	[]
-path-heide-s-tower-of-flame-2	path	bonfire-tower-of-flame		boss-old-dragonslayer		false	[]	[]
-path-heide-s-tower-of-flame-3	path	boss-old-dragonslayer		bonfire-heide-s-ruin		false	[]	[]
-path-heide-s-tower-of-flame-4	path	boss-old-dragonslayer		bonfire-cathedral-of-blue		false	[]	[]
-path-no-man-s-wharf-1	path	boss-flexile-sentry		bonfire-unseen-path-to-heide-s		false	[]	[]
-path-the-lost-bastille-1	path	boss-ruin-sentinels		bonfire-upper-ramparts		false	[]	[]
-path-the-lost-bastille-2	path	boss-ruin-sentinels		boss-the-lost-sinner		false	[]	[]
-path-the-lost-bastille-3	path	boss-the-lost-sinner		bonfire-the-tower-apart		false	[]	[]
-path-the-lost-bastille-4	path	boss-the-lost-sinner		bonfire-the-saltfort		false	[]	[]
-path-the-lost-bastille-5	path	bonfire-upper-ramparts		boss-belfry-gargoyles		false	[]	[]
-path-the-lost-bastille-6	path	bonfire-the-tower-apart		bonfire-mcduff-s-workshop		false	[]	[]
-path-the-lost-bastille-7	path	bonfire-mcduff-s-workshop		bonfire-exile-holding-cells		false	[]	[]
-path-the-lost-bastille-8	path	bonfire-exile-holding-cells		bonfire-straid-s-cell		false	[]	[]
-path-the-lost-bastille-9	path	bonfire-mcduff-s-workshop		bonfire-servant-s-quarters		false	[]	[]
-path-huntsman-s-copse-1	path	boss-executioner-s-chariot		bonfire-undead-purgatory		false	[]	[]
-path-huntsman-s-copse-2	path	bonfire-undead-purgatory		bonfire-bridge-approach		false	[]	[]
-path-huntsman-s-copse-3	path	bonfire-bridge-approach		bonfire-undead-refuge		false	[]	[]
-path-huntsman-s-copse-4	path	bonfire-undead-refuge		bonfire-undead-lockaway		false	[]	[]
-path-huntsman-s-copse-5	path	bonfire-undead-refuge		boss-skeleton-lords		false	[]	[]
-path-harvest-valley-1	path	boss-covetous-demon		boss-mytha-the-baneful-queen		false	[]	[]
-path-harvest-valley-2	path	boss-covetous-demon		bonfire-the-mines		false	[]	[]
-path-harvest-valley-3	path	bonfire-the-mines		bonfire-poison-pool		false	[]	[]
-path-harvest-valley-4	path	bonfire-poison-pool		bonfire-central-earthen-peak		false	[]	[]
-path-harvest-valley-5	path	bonfire-the-mines		bonfire-lower-earthen-peak		false	[]	[]
-path-harvest-valley-6	path	bonfire-the-mines		bonfire-upper-earthen-peak		false	[]	[]
-path-iron-keep-1	path	boss-smelter-demon-red		bonfire-threshold-bridge		false	[]	[]
-path-iron-keep-2	path	bonfire-threshold-bridge		bonfire-eygil-s-idol		false	[]	[]
-path-iron-keep-3	path	boss-smelter-demon-red		bonfire-ironhearth-hall		false	[]	[]
-path-iron-keep-4	path	bonfire-ironhearth-hall		bonfire-belfry-sol-approach		false	[]	[]
-path-iron-keep-5	path	bonfire-ironhearth-hall		boss-old-iron-king		false	[]	[]
-path-grave-of-saints-1	path	boss-royal-rat-vanguard		bonfire-grave-entrance		false	[]	[]
-path-grave-of-saints-2	path	bonfire-grave-entrance		bonfire-harvel-s-resting-place		false	[]	[]
-path-the-gutter-1	path	boss-the-rotten		bonfire-black-gulch-mouth		false	[]	[]
-path-the-gutter-2	path	bonfire-black-gulch-mouth		bonfire-upper-gutter		false	[]	[]
-path-the-gutter-3	path	bonfire-upper-gutter		bonfire-central-gutter		false	[]	[]
-path-the-gutter-4	path	bonfire-central-gutter		bonfire-hidden-chamber		false	[]	[]
-path-shaded-woods-1	path	boss-scorpioness-najka		bonfire-ruined-fork-road		false	[]	[]
-path-shaded-woods-2	path	bonfire-ruined-fork-road		bonfire-shaded-ruins		false	[]	[]
-path-doors-of-pharros-1	path	boss-royal-rat-authority		bonfire-ordeal-s-end		false	[]	[]
-path-doors-of-pharros-2	path	bonfire-ordeal-s-end		bonfire-gyrm-s-respite		false	[]	[]
-path-brightstone-cove-tseldora-1	path	boss-prowling-magus-congregation		bonfire-chapel-threshold		false	[]	[]
-path-brightstone-cove-tseldora-2	path	bonfire-chapel-threshold		bonfire-royal-army-campsite		false	[]	[]
-path-brightstone-cove-tseldora-3	path	bonfire-royal-army-campsite		bonfire-lower-brightstone-cove		false	[]	[]
-path-brightstone-cove-tseldora-4	path	bonfire-chapel-threshold		boss-the-duke-s-dear-freja		false	[]	[]
-path-drangleic-castle-1	path	boss-twin-dragonriders		bonfire-central-castle-drangleic		false	[]	[]
-path-drangleic-castle-2	path	boss-twin-dragonriders		bonfire-forgotten-chamber		false	[]	[]
-path-drangleic-castle-3	path	bonfire-forgotten-chamber		bonfire-king-s-gate		false	[]	[]
-path-drangleic-castle-4	path	bonfire-king-s-gate		bonfire-under-castle-drangleic		false	[]	[]
-path-drangleic-castle-5	path	bonfire-king-s-gate		boss-looking-glass-knight		false	[]	[]
-path-drangleic-castle-6	path	boss-looking-glass-knight		boss-throne-watcher-throne-defender		false	[]	[]
-path-drangleic-castle-7	path	boss-throne-watcher-throne-defender		boss-aldia-scholar-of-the-first-sin		false	[]	[]
-path-drangleic-castle-8	path	boss-throne-watcher-throne-defender		boss-nashandra		false	[]	[]
-path-shrine-of-amana-1	path	boss-demon-of-song		bonfire-tower-of-prayer		false	[]	[]
-path-shrine-of-amana-2	path	bonfire-tower-of-prayer		bonfire-crumbled-ruins		false	[]	[]
-path-shrine-of-amana-3	path	bonfire-tower-of-prayer		bonfire-rhoy-s-resting-place		false	[]	[]
-path-shrine-of-amana-4	path	bonfire-crumbled-ruins		bonfire-rise-of-the-dead		false	[]	[]
-path-undead-crypt-1	path	boss-velstadt-the-royal-aegis		bonfire-undead-ditch		false	[]	[]
-path-undead-crypt-2	path	boss-velstadt-the-royal-aegis		boss-vendrick		false	[]	[]
-path-undead-crypt-3	path	boss-velstadt-the-royal-aegis		bonfire-undead-crypt-entrance		false	[]	[]
-path-aldia-s-keep-1	path	boss-guardian-dragon		bonfire-foregarden		false	[]	[]
-path-aldia-s-keep-2	path	bonfire-foregarden		bonfire-ritual-site		false	[]	[]
-path-dragon-aerie-1	path	boss-ancient-dragon		bonfire-dragon-aerie		false	[]	[]
-path-dragon-aerie-2	path	bonfire-dragon-aerie		bonfire-shrine-entrance		false	[]	[]
-path-shulva-sanctum-city-1	path	boss-worshippers-of-the-dead		bonfire-priestess-s-chamber		false	[]	[]
-path-shulva-sanctum-city-2	path	bonfire-priestess-s-chamber		bonfire-tower-of-prayer-2		false	[]	[]
-path-shulva-sanctum-city-3	path	bonfire-tower-of-prayer-2		bonfire-sanctum-walk		false	[]	[]
-path-shulva-sanctum-city-4	path	bonfire-sanctum-walk		bonfire-hidden-sanctum-chamber		false	[]	[]
-path-shulva-sanctum-city-5	path	bonfire-hidden-sanctum-chamber		boss-elana-the-squalid-queen		false	[]	[]
-path-shulva-sanctum-city-6	path	boss-elana-the-squalid-queen		bonfire-lair-of-the-imperfect		false	[]	[]
-path-shulva-sanctum-city-7	path	boss-elana-the-squalid-queen		bonfire-sanctum-nadir		false	[]	[]
-path-shulva-sanctum-city-8	path	bonfire-priestess-s-chamber		bonfire-sanctum-interior		false	[]	[]
-path-shulva-sanctum-city-9	path	bonfire-hidden-sanctum-chamber		boss-sinh-the-slumbering-dragon		false	[]	[]
-path-brume-tower-1	path	boss-fume-knight		bonfire-upper-floor		false	[]	[]
-path-brume-tower-2	path	bonfire-upper-floor		bonfire-throne-floor		false	[]	[]
-path-brume-tower-3	path	bonfire-throne-floor		boss-smelter-demon-blue		false	[]	[]
-path-brume-tower-4	path	bonfire-throne-floor		bonfire-lowermost-floor		false	[]	[]
-path-brume-tower-5	path	bonfire-lowermost-floor		bonfire-the-smelter-throne		false	[]	[]
-path-brume-tower-6	path	bonfire-the-smelter-throne		bonfire-iron-passage		false	[]	[]
-path-brume-tower-7	path	bonfire-iron-passage		bonfire-foyer		false	[]	[]
-path-brume-tower-8	path	boss-smelter-demon-blue		boss-sir-alonne		false	[]	[]
-path-frozen-eleum-loyce-1	path	boss-aava-the-king-s-pet		bonfire-expulsion-chamber		false	[]	[]
-path-frozen-eleum-loyce-2	path	boss-aava-the-king-s-pet		bonfire-abandoned-dwelling		false	[]	[]
-path-frozen-eleum-loyce-3	path	boss-aava-the-king-s-pet		bonfire-lower-garrison		false	[]	[]
-path-frozen-eleum-loyce-4	path	boss-aava-the-king-s-pet		bonfire-outer-wall		false	[]	[]
-path-frozen-eleum-loyce-5	path	bonfire-abandoned-dwelling		bonfire-inner-wall		false	[]	[]
-path-frozen-eleum-loyce-6	path	bonfire-inner-wall		bonfire-grand-cathedral		false	[]	[]
-path-frozen-eleum-loyce-7	path	bonfire-grand-cathedral		boss-burnt-ivory-king		false	[]	[]
-path-frozen-eleum-loyce-8	path	bonfire-outer-wall		boss-lud-zallen-the-king-s-pets		false	[]	[]
-conn-forest-of-fallen-giants-harvest-valley-1	connection	bonfire-soldier-s-rest		boss-mytha-the-baneful-queen		false	[]	[]
-conn-harvest-valley-doors-of-pharros-2	connection	bonfire-central-earthen-peak		bonfire-gyrm-s-respite		false	[]	[]
-conn-doors-of-pharros-aldia-s-keep-3	connection	boss-royal-rat-authority		bonfire-ritual-site		false	[]	[]
-conn-aldia-s-keep-brume-tower-4	connection	bonfire-ritual-site		boss-sir-alonne		false	[]	[]
-conn-doors-of-pharros-brightstone-cove-tseldora-5	connection	bonfire-ordeal-s-end		bonfire-royal-army-campsite		false	[]	[]
-conn-brightstone-cove-tseldora-iron-keep-6	connection	boss-prowling-magus-congregation		bonfire-belfry-sol-approach		false	[]	[]
-conn-brightstone-cove-tseldora-dragon-aerie-7	connection	boss-the-duke-s-dear-freja		bonfire-shrine-entrance		false	[]	[]
-conn-dragon-aerie-frozen-eleum-loyce-8	connection	boss-ancient-dragon		boss-lud-zallen-the-king-s-pets		false	[]	[]
-conn-iron-keep-heide-s-tower-of-flame-9	connection	boss-old-iron-king		bonfire-cathedral-of-blue		false	[]	[]
-conn-frozen-eleum-loyce-things-betwixt-10	connection	boss-burnt-ivory-king		bonfire-fire-keeper-s-dwelling		false	[]	[]
-conn-things-betwixt-memory-of-vammar-orro-and-jeigh-11	connection	bonfire-fire-keeper-s-dwelling		boss-giant-lord		false	[]	[]
-conn-memory-of-vammar-orro-and-jeigh-drangleic-castle-12	connection	boss-giant-lord		bonfire-under-castle-drangleic		false	[]	[]
-conn-drangleic-castle-grave-of-saints-13	connection	boss-nashandra		bonfire-harvel-s-resting-place		false	[]	[]
-conn-grave-of-saints-no-man-s-wharf-14	connection	boss-royal-rat-vanguard		bonfire-unseen-path-to-heide-s		false	[]	[]
-conn-drangleic-castle-shrine-of-amana-15	connection	boss-twin-dragonriders		boss-demon-of-song		false	[]	[]
-conn-shrine-of-amana-the-gutter-16	connection	boss-demon-of-song		boss-the-rotten		false	[]	[]
-conn-shrine-of-amana-dark-chasm-of-old-17	connection	bonfire-rise-of-the-dead		boss-darklurker		false	[]	[]
-conn-dark-chasm-of-old-majula-18	connection	boss-darklurker		bonfire-far-fire		false	[]	[]
-conn-the-gutter-the-lost-bastille-19	connection	bonfire-upper-gutter		boss-belfry-gargoyles		false	[]	[]
-conn-majula-path-to-shaded-woods-20	connection	bonfire-far-fire		bonfire-old-akelarre		false	[]	[]
-conn-path-to-shaded-woods-shulva-sanctum-city-21	connection	bonfire-old-akelarre		bonfire-sanctum-nadir		false	[]	[]
-conn-shulva-sanctum-city-undead-crypt-22	connection	boss-worshippers-of-the-dead		bonfire-undead-ditch		false	[]	[]
-conn-undead-crypt-shaded-woods-23	connection	boss-vendrick		boss-scorpioness-najka		false	[]	[]
-conn-shaded-woods-huntsman-s-copse-24	connection	bonfire-shaded-ruins		boss-executioner-s-chariot		false	[]	[]
+id	kind	from	to
+path-forest-of-fallen-giants-1	path	boss-the-last-giant	bonfire-cardinal-tower
+path-forest-of-fallen-giants-2	path	boss-the-last-giant	bonfire-the-place-unbeknownst
+path-forest-of-fallen-giants-3	path	bonfire-the-place-unbeknownst	boss-the-pursuer
+path-forest-of-fallen-giants-4	path	bonfire-the-place-unbeknownst	bonfire-soldier-s-rest
+path-forest-of-fallen-giants-5	path	bonfire-soldier-s-rest	bonfire-crestfallen-s-retreat
+path-heide-s-tower-of-flame-1	path	boss-dragonrider	bonfire-tower-of-flame
+path-heide-s-tower-of-flame-2	path	bonfire-tower-of-flame	boss-old-dragonslayer
+path-heide-s-tower-of-flame-3	path	boss-old-dragonslayer	bonfire-heide-s-ruin
+path-heide-s-tower-of-flame-4	path	boss-old-dragonslayer	bonfire-cathedral-of-blue
+path-no-man-s-wharf-1	path	boss-flexile-sentry	bonfire-unseen-path-to-heide-s
+path-the-lost-bastille-1	path	boss-ruin-sentinels	bonfire-upper-ramparts
+path-the-lost-bastille-2	path	boss-ruin-sentinels	boss-the-lost-sinner
+path-the-lost-bastille-3	path	boss-the-lost-sinner	bonfire-the-tower-apart
+path-the-lost-bastille-4	path	boss-the-lost-sinner	bonfire-the-saltfort
+path-the-lost-bastille-5	path	bonfire-upper-ramparts	boss-belfry-gargoyles
+path-the-lost-bastille-6	path	bonfire-the-tower-apart	bonfire-mcduff-s-workshop
+path-the-lost-bastille-7	path	bonfire-mcduff-s-workshop	bonfire-exile-holding-cells
+path-the-lost-bastille-8	path	bonfire-exile-holding-cells	bonfire-straid-s-cell
+path-the-lost-bastille-9	path	bonfire-mcduff-s-workshop	bonfire-servant-s-quarters
+path-huntsman-s-copse-1	path	boss-executioner-s-chariot	bonfire-undead-purgatory
+path-huntsman-s-copse-2	path	bonfire-undead-purgatory	bonfire-bridge-approach
+path-huntsman-s-copse-3	path	bonfire-bridge-approach	bonfire-undead-refuge
+path-huntsman-s-copse-4	path	bonfire-undead-refuge	bonfire-undead-lockaway
+path-huntsman-s-copse-5	path	bonfire-undead-refuge	boss-skeleton-lords
+path-harvest-valley-1	path	boss-covetous-demon	boss-mytha-the-baneful-queen
+path-harvest-valley-2	path	boss-covetous-demon	bonfire-the-mines
+path-harvest-valley-3	path	bonfire-the-mines	bonfire-poison-pool
+path-harvest-valley-4	path	bonfire-poison-pool	bonfire-central-earthen-peak
+path-harvest-valley-5	path	bonfire-the-mines	bonfire-lower-earthen-peak
+path-harvest-valley-6	path	bonfire-the-mines	bonfire-upper-earthen-peak
+path-iron-keep-1	path	boss-smelter-demon-red	bonfire-threshold-bridge
+path-iron-keep-2	path	bonfire-threshold-bridge	bonfire-eygil-s-idol
+path-iron-keep-3	path	boss-smelter-demon-red	bonfire-ironhearth-hall
+path-iron-keep-4	path	bonfire-ironhearth-hall	bonfire-belfry-sol-approach
+path-iron-keep-5	path	bonfire-ironhearth-hall	boss-old-iron-king
+path-grave-of-saints-1	path	boss-royal-rat-vanguard	bonfire-grave-entrance
+path-grave-of-saints-2	path	bonfire-grave-entrance	bonfire-harvel-s-resting-place
+path-the-gutter-1	path	boss-the-rotten	bonfire-black-gulch-mouth
+path-the-gutter-2	path	bonfire-black-gulch-mouth	bonfire-upper-gutter
+path-the-gutter-3	path	bonfire-upper-gutter	bonfire-central-gutter
+path-the-gutter-4	path	bonfire-central-gutter	bonfire-hidden-chamber
+path-shaded-woods-1	path	boss-scorpioness-najka	bonfire-ruined-fork-road
+path-shaded-woods-2	path	bonfire-ruined-fork-road	bonfire-shaded-ruins
+path-doors-of-pharros-1	path	boss-royal-rat-authority	bonfire-ordeal-s-end
+path-doors-of-pharros-2	path	bonfire-ordeal-s-end	bonfire-gyrm-s-respite
+path-brightstone-cove-tseldora-1	path	boss-prowling-magus-congregation	bonfire-chapel-threshold
+path-brightstone-cove-tseldora-2	path	bonfire-chapel-threshold	bonfire-royal-army-campsite
+path-brightstone-cove-tseldora-3	path	bonfire-royal-army-campsite	bonfire-lower-brightstone-cove
+path-brightstone-cove-tseldora-4	path	bonfire-chapel-threshold	boss-the-duke-s-dear-freja
+path-drangleic-castle-1	path	boss-twin-dragonriders	bonfire-central-castle-drangleic
+path-drangleic-castle-2	path	boss-twin-dragonriders	bonfire-forgotten-chamber
+path-drangleic-castle-3	path	bonfire-forgotten-chamber	bonfire-king-s-gate
+path-drangleic-castle-4	path	bonfire-king-s-gate	bonfire-under-castle-drangleic
+path-drangleic-castle-5	path	bonfire-king-s-gate	boss-looking-glass-knight
+path-drangleic-castle-6	path	boss-looking-glass-knight	boss-throne-watcher-throne-defender
+path-drangleic-castle-7	path	boss-throne-watcher-throne-defender	boss-aldia-scholar-of-the-first-sin
+path-drangleic-castle-8	path	boss-throne-watcher-throne-defender	boss-nashandra
+path-shrine-of-amana-1	path	boss-demon-of-song	bonfire-tower-of-prayer
+path-shrine-of-amana-2	path	bonfire-tower-of-prayer	bonfire-crumbled-ruins
+path-shrine-of-amana-3	path	bonfire-tower-of-prayer	bonfire-rhoy-s-resting-place
+path-shrine-of-amana-4	path	bonfire-crumbled-ruins	bonfire-rise-of-the-dead
+path-undead-crypt-1	path	boss-velstadt-the-royal-aegis	bonfire-undead-ditch
+path-undead-crypt-2	path	boss-velstadt-the-royal-aegis	boss-vendrick
+path-undead-crypt-3	path	boss-velstadt-the-royal-aegis	bonfire-undead-crypt-entrance
+path-aldia-s-keep-1	path	boss-guardian-dragon	bonfire-foregarden
+path-aldia-s-keep-2	path	bonfire-foregarden	bonfire-ritual-site
+path-dragon-aerie-1	path	boss-ancient-dragon	bonfire-dragon-aerie
+path-dragon-aerie-2	path	bonfire-dragon-aerie	bonfire-shrine-entrance
+path-shulva-sanctum-city-1	path	boss-worshippers-of-the-dead	bonfire-priestess-s-chamber
+path-shulva-sanctum-city-2	path	bonfire-priestess-s-chamber	bonfire-tower-of-prayer-2
+path-shulva-sanctum-city-3	path	bonfire-tower-of-prayer-2	bonfire-sanctum-walk
+path-shulva-sanctum-city-4	path	bonfire-sanctum-walk	bonfire-hidden-sanctum-chamber
+path-shulva-sanctum-city-5	path	bonfire-hidden-sanctum-chamber	boss-elana-the-squalid-queen
+path-shulva-sanctum-city-6	path	boss-elana-the-squalid-queen	bonfire-lair-of-the-imperfect
+path-shulva-sanctum-city-7	path	boss-elana-the-squalid-queen	bonfire-sanctum-nadir
+path-shulva-sanctum-city-8	path	bonfire-priestess-s-chamber	bonfire-sanctum-interior
+path-shulva-sanctum-city-9	path	bonfire-hidden-sanctum-chamber	boss-sinh-the-slumbering-dragon
+path-brume-tower-1	path	boss-fume-knight	bonfire-upper-floor
+path-brume-tower-2	path	bonfire-upper-floor	bonfire-throne-floor
+path-brume-tower-3	path	bonfire-throne-floor	boss-smelter-demon-blue
+path-brume-tower-4	path	bonfire-throne-floor	bonfire-lowermost-floor
+path-brume-tower-5	path	bonfire-lowermost-floor	bonfire-the-smelter-throne
+path-brume-tower-6	path	bonfire-the-smelter-throne	bonfire-iron-passage
+path-brume-tower-7	path	bonfire-iron-passage	bonfire-foyer
+path-brume-tower-8	path	boss-smelter-demon-blue	boss-sir-alonne
+path-frozen-eleum-loyce-1	path	boss-aava-the-king-s-pet	bonfire-expulsion-chamber
+path-frozen-eleum-loyce-2	path	boss-aava-the-king-s-pet	bonfire-abandoned-dwelling
+path-frozen-eleum-loyce-3	path	boss-aava-the-king-s-pet	bonfire-lower-garrison
+path-frozen-eleum-loyce-4	path	boss-aava-the-king-s-pet	bonfire-outer-wall
+path-frozen-eleum-loyce-5	path	bonfire-abandoned-dwelling	bonfire-inner-wall
+path-frozen-eleum-loyce-6	path	bonfire-inner-wall	bonfire-grand-cathedral
+path-frozen-eleum-loyce-7	path	bonfire-grand-cathedral	boss-burnt-ivory-king
+path-frozen-eleum-loyce-8	path	bonfire-outer-wall	boss-lud-zallen-the-king-s-pets
+conn-forest-of-fallen-giants-harvest-valley-1	connection	bonfire-soldier-s-rest	boss-mytha-the-baneful-queen
+conn-harvest-valley-doors-of-pharros-2	connection	bonfire-central-earthen-peak	bonfire-gyrm-s-respite
+conn-doors-of-pharros-aldia-s-keep-3	connection	boss-royal-rat-authority	bonfire-ritual-site
+conn-aldia-s-keep-brume-tower-4	connection	bonfire-ritual-site	boss-sir-alonne
+conn-doors-of-pharros-brightstone-cove-tseldora-5	connection	bonfire-ordeal-s-end	bonfire-royal-army-campsite
+conn-brightstone-cove-tseldora-iron-keep-6	connection	boss-prowling-magus-congregation	bonfire-belfry-sol-approach
+conn-brightstone-cove-tseldora-dragon-aerie-7	connection	boss-the-duke-s-dear-freja	bonfire-shrine-entrance
+conn-dragon-aerie-frozen-eleum-loyce-8	connection	boss-ancient-dragon	boss-lud-zallen-the-king-s-pets
+conn-iron-keep-heide-s-tower-of-flame-9	connection	boss-old-iron-king	bonfire-cathedral-of-blue
+conn-frozen-eleum-loyce-things-betwixt-10	connection	boss-burnt-ivory-king	bonfire-fire-keeper-s-dwelling
+conn-things-betwixt-memory-of-vammar-orro-and-jeigh-11	connection	bonfire-fire-keeper-s-dwelling	boss-giant-lord
+conn-memory-of-vammar-orro-and-jeigh-drangleic-castle-12	connection	boss-giant-lord	bonfire-under-castle-drangleic
+conn-drangleic-castle-grave-of-saints-13	connection	boss-nashandra	bonfire-harvel-s-resting-place
+conn-grave-of-saints-no-man-s-wharf-14	connection	boss-royal-rat-vanguard	bonfire-unseen-path-to-heide-s
+conn-drangleic-castle-shrine-of-amana-15	connection	boss-twin-dragonriders	boss-demon-of-song
+conn-shrine-of-amana-the-gutter-16	connection	boss-demon-of-song	boss-the-rotten
+conn-shrine-of-amana-dark-chasm-of-old-17	connection	bonfire-rise-of-the-dead	boss-darklurker
+conn-dark-chasm-of-old-majula-18	connection	boss-darklurker	bonfire-far-fire
+conn-the-gutter-the-lost-bastille-19	connection	bonfire-upper-gutter	boss-belfry-gargoyles
+conn-majula-path-to-shaded-woods-20	connection	bonfire-far-fire	bonfire-old-akelarre
+conn-path-to-shaded-woods-shulva-sanctum-city-21	connection	bonfire-old-akelarre	bonfire-sanctum-nadir
+conn-shulva-sanctum-city-undead-crypt-22	connection	boss-worshippers-of-the-dead	bonfire-undead-ditch
+conn-undead-crypt-shaded-woods-23	connection	boss-vendrick	boss-scorpioness-najka
+conn-shaded-woods-huntsman-s-copse-24	connection	bonfire-shaded-ruins	boss-executioner-s-chariot

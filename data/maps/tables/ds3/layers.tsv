@@ -1,15 +1,15 @@
-area	floor	center	name
-cemetary-of-ash		[-315,0,4.87]	Cemetary of Ash
-high-wall-of-lothric		[-104.3,0,25.14]	High Wall of Lothric
-undead-settlement		[104.98,0,4.21]	Undead Settlement
-road-of-sacrifices		[315,0,-0]	Road of Sacrifices
-cathedral-of-the-deep		[-315,0,-186.48]	Cathedral of the Deep
-catacombs-of-carthus		[-112.18,0,-173.36]	Catacombs of Carthus
-irithyll-of-the-boreal-valley		[110.15,0,-192.71]	Irithyll of the Boreal Valley
-irithyll-dungeon		[315,0,-190]	Irithyll Dungeon
-lothric-castle		[-315,0,-381.69]	Lothric Castle
-archdragon-peak		[-103.5,0,-386.17]	Archdragon Peak
-kiln-of-the-first-flame		[104.96,0,-381.48]	Kiln of the First Flame
-the-painted-world-of-ariandel		[315,0,-380]	The Painted World of Ariandel
-the-dreg-heap		[-315,0,-576.7]	The Dreg Heap
-the-ringed-city		[-105.12,0,-605.63]	The Ringed City
+area	center	name
+cemetary-of-ash	[-315,0,4.87]	Cemetary of Ash
+high-wall-of-lothric	[-104.3,0,25.14]	High Wall of Lothric
+undead-settlement	[104.98,0,4.21]	Undead Settlement
+road-of-sacrifices	[315,0,-0]	Road of Sacrifices
+cathedral-of-the-deep	[-315,0,-186.48]	Cathedral of the Deep
+catacombs-of-carthus	[-112.18,0,-173.36]	Catacombs of Carthus
+irithyll-of-the-boreal-valley	[110.15,0,-192.71]	Irithyll of the Boreal Valley
+irithyll-dungeon	[315,0,-190]	Irithyll Dungeon
+lothric-castle	[-315,0,-381.69]	Lothric Castle
+archdragon-peak	[-103.5,0,-386.17]	Archdragon Peak
+kiln-of-the-first-flame	[104.96,0,-381.48]	Kiln of the First Flame
+the-painted-world-of-ariandel	[315,0,-380]	The Painted World of Ariandel
+the-dreg-heap	[-315,0,-576.7]	The Dreg Heap
+the-ringed-city	[-105.12,0,-605.63]	The Ringed City

@@ -9,11 +9,9 @@ license = "GPL-3.0-or-later"
 workspace = true
 
 [features]
-default = ["inspector", "schematic-maps"]
+default = ["inspector"]
 # The boss/enemy inspector section (AI flowcharts, timelines, notes).
 inspector = []
-# Compile the clean-room native-derived 2D schematic map tables into the binary.
-schematic-maps = ["dep:veyveytool-map-macros"]
 # `agent overlay`: load the in-game overlay DLL and draw test patterns.
 overlay = ["dep:veyveytool-overlay-host"]
 # Also build and embed the overlay DLL (needs a Windows Rust target).
@@ -34,7 +32,7 @@ serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 veyveytool-hotkeys = { path = "../hotkeys" }
 veyveytool-fuzzy = { path = "../fuzzy" }
-veyveytool-map-macros = { path = "../map-macros", optional = true }
+veyveytool-map-macros = { path = "../map-macros" }
 veyveytool-ipc = { path = "../ipc" }
 veyveytool-runs = { path = "../runs" }
 veyveytool-saves = { path = "../saves" }

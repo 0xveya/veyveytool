@@ -12,30 +12,12 @@ fn point([x, y, z]: [f64; 3]) -> Tokens {
 fn cell(column: &str, value: &str) -> Result<Tokens, String> {
     let parse_error = |e: serde_json::Error| e.to_string();
     Ok(match column {
-        "offset" => point(serde_json::from_str(value).map_err(parse_error)?),
-        "center" | "from_xyz" | "to_xyz" => {
-            if value.is_empty() {
-                quote!(None)
-            } else {
-                let xyz = point(serde_json::from_str(value).map_err(parse_error)?);
-                quote!(Some(#xyz))
-            }
-        }
-        "points" | "via" => {
+        "offset" | "center" => point(serde_json::from_str(value).map_err(parse_error)?),
+        "points" => {
             let points: Vec<[f64; 3]> = serde_json::from_str(value).map_err(parse_error)?;
             let points = points.into_iter().map(point);
             quote!(&[#(#points),*])
         }
-        "requirements" => {
-            let ids: Vec<String> = serde_json::from_str(value).map_err(parse_error)?;
-            quote!(&[#(#ids),*])
-        }
-        "one_way" => {
-            let flag = value.parse::<bool>().map_err(|e| e.to_string())?;
-            quote!(#flag)
-        }
-        "floor" | "destination" if value.is_empty() => quote!(None),
-        "floor" | "destination" => quote!(Some(#value)),
         _ => quote!(#value),
     })
 }

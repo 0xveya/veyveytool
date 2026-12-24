@@ -9,13 +9,9 @@ license = "GPL-3.0-or-later"
 workspace = true
 
 [features]
-default = ["distributable", "schematic-maps"]
+default = ["distributable"]
 # Everything a published binary may contain.
-distributable = ["inspector", "viewer3d", "unpacker", "oodle", "bundled-keys", "overlay", "schematic-maps"]
-# Clean-room 2D schematic map tables in `data/maps/tables/`, generated from
-# installed game MSBs and the GPL-3.0 travel catalogs and compiled in via
-# `veyveytool-map-macros`.
-schematic-maps = ["veyveytool-core/schematic-maps"]
+distributable = ["inspector", "viewer3d", "unpacker", "oodle", "bundled-keys", "overlay"]
 # "Bosses & AI": enemy list, AI flowcharts, attack timelines and strategy
 # notes, plus `veyveytool inspect` and `veyveytool notes`.
 inspector = [

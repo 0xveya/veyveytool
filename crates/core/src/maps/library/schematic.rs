@@ -1,142 +1,190 @@
-//! Clean-room native-derived 2D schematic layouts, with curated fallback
-//! links for any place whose short travel name differs from its display name.
-use crate::maps::{GameEdition, MapPack, warp, warp::WarpTarget};
-use anyhow::{Context, Result};
+//! The 2D maps of `data/maps/tables`, which `examples/build_maps.rs` makes
+//! from the games' files and the travel catalog.
+use crate::maps::*;
+use veyveytool_map_macros::schematic;
 
-mod tables;
+type Point = [f64; 3];
 
-/// Schematic place → DS1 warp location `(area, name)` fallback table for any
-/// place without an explicit `destination` column in `places.tsv`.
-const DS1_ALIASES: &[(&str, &str, &str)] = &[
-    ("boss-chaos-witch-quelaag", "Boss", "Quelagg"),
-    ("boss-moonlight-butterfly", "Boss", "Butterfly"),
-    ("boss-sif", "Boss", "Sif"),
-    ("boss-four-kings", "Boss", "Four Kings"),
-    ("boss-gravelord-nito", "Boss", "Nito"),
-    ("boss-dark-sun-gwyndolin", "Boss", "Gwyndolin"),
-    ("boss-ornstein-smough", "Boss", "Ornstein and Smough"),
-    ("boss-crossbreed-priscilla", "Boss", "Pricilla"),
-    ("boss-seath", "Boss", "Seath"),
-    ("boss-ceaseless-discharge", "Boss", "Ceaseless"),
-    ("boss-demon-firesage", "Boss", "Firesage"),
-    ("boss-centipede-demon", "Boss", "Centipede"),
-    ("boss-gwyn", "Boss", "Gwyn"),
-    ("boss-black-dragon-kalameet", "Boss", "Kalameet"),
-    ("boss-knight-artorias", "Boss", "Artorias"),
-    ("boss-manus", "Boss", "Manus"),
-    ("bonfire-undead-burg", "Undead Burg", "Bonfire"),
-    ("bonfire-undead-parish", "Undead Parish", "Andre"),
-    ("bonfire-the-depths", "Depths", "Bonfire"),
-    ("bonfire-blighttown-swamp", "Blighttown", "Swamp"),
-    (
-        "bonfire-daughter-of-chaos",
-        "Blighttown",
-        "Quelaag's Domain",
-    ),
-    ("bonfire-great-hollow", "Great Hollow", "Great Hollow"),
-    ("bonfire-ash-lake", "Ash Lake", "Entrance"),
-    ("bonfire-ash-lake-dragon", "Ash Lake", "Covenant"),
-    ("bonfire-catacombs", "The Catacombs", "Bonfire "),
-    ("bonfire-vamos", "The Catacombs", "Vamos"),
-    (
-        "bonfire-tomb-of-the-giants",
-        "Tomb of the Giants",
-        "Bonfire 1",
-    ),
-    (
-        "bonfire-tomb-of-the-giants-lower",
-        "Tomb of the Giants",
-        "Bonfire 2",
-    ),
-    ("bonfire-sens-fortress", "Sen's Fortress", "Bonfire"),
-    ("bonfire-anor-londo", "Anor Londo", "1st Bonfire"),
-    ("bonfire-darkmoon-tomb", "Anor Londo", "Gwyndolin Bonfire"),
-    ("bonfire-anor-interior", "Anor Londo", "Interior"),
-    ("bonfire-painted-world", "Painted World", "Bonfire"),
-    ("bonfire-archives-prison", "The Duke's Archives", "Cell"),
-    (
-        "bonfire-demon-ruins",
-        "Demon Ruins",
-        "Bonfire before Ceaseless",
-    ),
-    (
-        "bonfire-demon-ruins-capra",
-        "Demon Ruins",
-        "Bonfire before Firesage",
-    ),
-    (
-        "bonfire-demon-ruins-firesage",
-        "Demon Ruins",
-        "Bonfire before Centipede",
-    ),
-    (
-        "bonfire-oolacile-township-dungeon",
-        "Oolacile",
-        "Township Dungeon",
-    ),
-];
-
-/// DS2 place name → Gubtool bonfire name where the sources spell it differently.
-const DS2_ALIASES: &[(&str, &str)] = &[
-    ("Harval's Resting Place", "Harvel's Resting Place"),
-    ("Priestess' Chamber", "Priestess's Chamber"),
-    ("Unseen Path to Heide", "Unseen Path to Heide's"),
-    ("The Blue Cathedral", "Cathedral of Blue"),
-];
-
-/// Lowercase letters and digits only, without "the", so "Fire Keepers'
-/// Dwelling" and "Fire Keeper's Dwelling" compare equal.
-fn normalize(name: &str) -> String {
-    name.to_lowercase()
-        .split(|c: char| !c.is_alphanumeric())
-        .filter(|w| !w.is_empty() && *w != "the")
-        .collect::<Vec<_>>()
-        .concat()
+struct Tables {
+    id: &'static str,
+    source: &'static [SourceRow; 1],
+    layers: &'static [LayerRow],
+    geometry: &'static [GeometryRow],
+    places: &'static [PlaceRow],
+    routes: &'static [RouteRow],
 }
 
-/// Link unlinked bonfires and bosses to the one destination of the same kind
-/// whose normalized name matches (or a DS2 alias). Ambiguous names stay unlinked.
-fn link_by_name(game: GameEdition, pack: &mut MapPack) {
-    use warp::DestinationKind;
-    let destinations = warp::destinations(game);
-    for place in pack.places.iter_mut().filter(|p| p.warp.is_none()) {
-        let kind = match place.kind.as_str() {
-            "bonfire" => DestinationKind::Checkpoint,
-            "boss" => DestinationKind::Boss,
-            _ => continue,
-        };
-        let wanted = DS2_ALIASES
-            .iter()
-            .find(|(from, _)| game == GameEdition::DarkSouls2Scholar && *from == place.name)
-            .map_or_else(|| normalize(&place.name), |(_, to)| normalize(to));
-        let mut matches = destinations
-            .iter()
-            .filter(|d| d.kind == kind && normalize(&d.name) == wanted);
-        if let (Some(found), None) = (matches.next(), matches.next()) {
-            place.warp = Some(WarpTarget::Catalog {
-                destination_id: found.id.clone(),
-            });
-        }
+struct SourceRow {
+    uri: &'static str,
+    observed_on: &'static str,
+}
+
+struct LayerRow {
+    area: &'static str,
+    name: &'static str,
+    center: Point,
+}
+
+struct GeometryRow {
+    layer: &'static str,
+    kind: &'static str,
+    points: &'static [Point],
+}
+
+struct PlaceRow {
+    id: &'static str,
+    kind: &'static str,
+    name: &'static str,
+    area: &'static str,
+    offset: Point,
+    destination: &'static str,
+}
+
+struct RouteRow {
+    id: &'static str,
+    kind: &'static str,
+    from: &'static str,
+    to: &'static str,
+}
+
+fn position(space: &str, coordinates: Point) -> Position {
+    Position {
+        space_id: space.into(),
+        coordinates,
+        accuracy: Accuracy::Schematic,
+    }
+}
+
+fn endpoint(place_id: &str) -> RouteEndpoint {
+    RouteEndpoint::Place {
+        place_id: place_id.into(),
+    }
+}
+
+fn evidence(record: &str) -> Evidence {
+    Evidence {
+        source_id: "native".into(),
+        record: record.into(),
     }
 }
 
 pub(super) fn pack(game: GameEdition) -> Result<MapPack> {
-    let mut pack = tables::pack(game)?;
-    if game == GameEdition::DarkSoulsRemastered {
-        for (place_id, area, name) in DS1_ALIASES {
-            let destination = warp::ds1_destination_id(area, name)
-                .with_context(|| format!("DS1 alias {area}/{name}"))?;
-            if let Some(place) = pack
+    let rows = match game {
+        GameEdition::DarkSoulsRemastered => schematic!("ds1"),
+        GameEdition::DarkSouls2Scholar => schematic!("ds2"),
+        GameEdition::DarkSouls3 => schematic!("ds3"),
+        GameEdition::Bloodborne => schematic!("bloodborne"),
+        GameEdition::EldenRing => schematic!("elden-ring"),
+    };
+    let [source] = rows.source;
+    let mut spaces = vec![CoordinateSpace {
+        id: "world".into(),
+        kind: SpaceKind::Schematic,
+        map_id: None,
+        origin: None,
+    }];
+    let mut shapes = rows.geometry.iter().peekable();
+    let mut layers = Vec::with_capacity(rows.layers.len());
+    for row in rows.layers {
+        spaces.push(CoordinateSpace {
+            id: row.area.into(),
+            kind: SpaceKind::Schematic,
+            map_id: None,
+            origin: Some(position("world", row.center)),
+        });
+        let mut geometry = Vec::new();
+        while let Some(shape) = shapes.next_if(|shape| shape.layer == row.area) {
+            geometry.push(Geometry {
+                kind: shape.kind.into(),
+                points: shape.points.to_vec(),
+            });
+        }
+        layers.push(Layer {
+            id: row.area.into(),
+            name: row.name.into(),
+            space_id: row.area.into(),
+            floor_id: None,
+            geometry,
+            asset: None,
+            evidence: evidence(row.area),
+        });
+    }
+    if let Some(shape) = shapes.next() {
+        anyhow::bail!("Unknown or out-of-order geometry for {}", shape.layer);
+    }
+    let places = rows
+        .places
+        .iter()
+        .map(|row| Place {
+            id: row.id.into(),
+            name: row.name.into(),
+            kind: row.kind.into(),
+            icon: MarkerIcon::for_place(game, row.kind),
+            area_id: row.area.into(),
+            floor_id: None,
+            positions: vec![position(row.area, row.offset)],
+            bindings: Vec::new(),
+            evidence: evidence(row.id),
+            warp: Some(warp::WarpTarget::Catalog {
+                destination_id: row.destination.into(),
+            }),
+        })
+        .collect();
+    let routes = rows
+        .routes
+        .iter()
+        .map(|row| Route {
+            id: row.id.into(),
+            kind: row.kind.into(),
+            from: endpoint(row.from),
+            to: endpoint(row.to),
+            one_way: false,
+            via: Vec::new(),
+            requirements: Vec::new(),
+            evidence: evidence(row.id),
+        })
+        .collect();
+    Ok(MapPack {
+        schema_version: SCHEMA_VERSION,
+        id: format!("native:{}", rows.id),
+        game,
+        sources: vec![Source {
+            id: "native".into(),
+            uri: source.uri.into(),
+            observed_on: source.observed_on.into(),
+            sha256: None,
+            reuse: Reuse::LocalGame,
+        }],
+        spaces,
+        layers,
+        places,
+        routes,
+        surfaces: Vec::new(),
+        calibrations: Vec::new(),
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn every_destination_is_on_the_map_once() {
+        for game in GameEdition::ALL {
+            let pack = pack(game).unwrap();
+            let mut on_map: Vec<_> = pack
                 .places
-                .iter_mut()
-                .find(|p| p.id == *place_id && p.warp.is_none())
-            {
-                place.warp = Some(WarpTarget::Catalog {
-                    destination_id: destination,
-                });
-            }
+                .iter()
+                .map(|place| match pack.annotation_target(&place.id).unwrap() {
+                    AnnotationTarget::Destination { destination_id, .. } => destination_id,
+                    other => panic!("{} isn't linked to a destination: {other:?}", place.id),
+                })
+                .collect();
+            let mut destinations: Vec<_> =
+                warp::destinations(game).into_iter().map(|d| d.id).collect();
+            on_map.sort();
+            destinations.sort();
+            assert_eq!(on_map, destinations, "{game:?}");
         }
     }
-    link_by_name(game, &mut pack);
-    Ok(pack)
 }

@@ -77,26 +77,6 @@ fn pick_nearest_place(
 }
 
 impl Desktop {
-    fn map_without_layout(&self, game: Game, cx: &Context<Self>) -> AnyElement {
-        column()
-            .size_full()
-            .items_center()
-            .justify_center()
-            .gap_2()
-            .child(muted("No drawn map in this build"))
-            .child(
-                self.button(
-                    "map-find-empty",
-                    "Find a place",
-                    Action::Map(MapAction::Find(game)),
-                    true,
-                    cx,
-                )
-                .small(),
-            )
-            .into_any_element()
-    }
-
     /// The map canvas pane body.
     pub(in crate::app) fn map_canvas(
         &mut self,
@@ -112,9 +92,6 @@ impl Desktop {
         let Some(geometry) = self.geometry(game) else {
             return muted("This map could not be loaded.").into_any_element();
         };
-        if !maps::library::HAS_LAYOUTS {
-            return self.map_without_layout(game, cx);
-        }
         if std::mem::take(&mut self.maps.reattached) {
             self.save_instances(cx);
         }

@@ -295,30 +295,28 @@ impl Desktop {
 
         row()
             .gap_2()
-            .when(veyveytool_core::maps::library::HAS_LAYOUTS, |bar| {
-                bar.child(
-                    row()
-                        .gap_1()
-                        .child(
-                            self.button(
-                                "map-toggle-2d",
-                                "2D",
-                                Action::Map3d(Map3dAction::Toggle3d(game)),
-                                true,
-                                cx,
-                            )
-                            .small()
-                            .ghost(),
+            .child(
+                row()
+                    .gap_1()
+                    .child(
+                        self.button(
+                            "map-toggle-2d",
+                            "2D",
+                            Action::Map3d(Map3dAction::Toggle3d(game)),
+                            true,
+                            cx,
                         )
-                        .child(
-                            Button::new("map-toggle-3d-active")
-                                .small()
-                                .ghost()
-                                .selected(true)
-                                .label("3D"),
-                        ),
-                )
-            })
+                        .small()
+                        .ghost(),
+                    )
+                    .child(
+                        Button::new("map-toggle-3d-active")
+                            .small()
+                            .ghost()
+                            .selected(true)
+                            .label("3D"),
+                    ),
+            )
             .child(map_picker)
     }
 

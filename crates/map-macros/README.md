@@ -4,12 +4,11 @@ Procedural macro crate that compiles the offline schematic map TSV tables
 under `data/maps/tables/<game>/` into static borrowed Rust slices at build
 time.
 
-Depended on by `veyveytool-core` (`crates/core/src/maps/library/tables.rs`).
+Depended on by `veyveytool-core` (`crates/core/src/maps/library/schematic.rs`).
 
 - `schematic!("<game>")`: reads `source.tsv`, `layers.tsv`, `geometry.tsv`,
   `places.tsv` and `routes.tsv` from `data/maps/tables/<game>/`, validates
-  column headers, field counts, booleans and JSON-encoded point/requirement
-  arrays, and expands to a `Tables` literal referencing the caller's
+  column headers, field counts and JSON-encoded points, and expands to a `Tables` literal referencing the caller's
   `SourceRow`, `LayerRow`, `GeometryRow`, `PlaceRow` and `RouteRow` structs.
 - Dependency tracking: emits `const _: &str = include_str!(...)` for each TSV
   so `rustc` rebuilds when a map table changes on stable Rust.

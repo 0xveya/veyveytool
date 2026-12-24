@@ -60,28 +60,24 @@ impl Desktop {
             true,
             cx,
         ));
-        let bar = if maps::library::HAS_LAYOUTS {
-            bar.child(self.map_categories_menu(game, &geometry, hidden, cx))
-                .child(self.map_areas_menu(game, &geometry, area, cx))
-                .child(self.map_marks_segments(game, marks, cx))
-                .child(
-                    self.button(
-                        "map-routes",
-                        "Routes",
-                        Action::Map(MapAction::Routes(game)),
-                        true,
-                        cx,
-                    )
-                    .small()
-                    .ghost()
-                    .selected(all_routes)
-                    .tooltip("Show every route, or only the selected place's"),
+        bar.child(self.map_categories_menu(game, &geometry, hidden, cx))
+            .child(self.map_areas_menu(game, &geometry, area, cx))
+            .child(self.map_marks_segments(game, marks, cx))
+            .child(
+                self.button(
+                    "map-routes",
+                    "Routes",
+                    Action::Map(MapAction::Routes(game)),
+                    true,
+                    cx,
                 )
-                .child(self.map_trail_menu(game, show_trail, cx))
-        } else {
-            bar
-        };
-        bar.child(self.map_instance_menu(game, edition, cx))
+                .small()
+                .ghost()
+                .selected(all_routes)
+                .tooltip("Show every route, or only the selected place's"),
+            )
+            .child(self.map_trail_menu(game, show_trail, cx))
+            .child(self.map_instance_menu(game, edition, cx))
     }
 
     #[cfg(feature = "viewer3d")]

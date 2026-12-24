@@ -1,7 +1,7 @@
-area	floor	center	name
-yharnam-headstone		[-210,0,6.47]	Yharnam Headstone
-frontier-headstone		[0,0,-0]	Frontier Headstone
-unseen-headstone		[210,0,3.24]	Unseen Headstone
-nightmare-headstone		[-210,0,-196.47]	Nightmare Headstone
-hunter-s-dream		[0,0,-190]	Hunter's Dream
-hunter-s-nightmare-headstone		[210,0,-193.24]	Hunter's Nightmare Headstone
+area	center	name
+yharnam-headstone	[-210,0,6.47]	Yharnam Headstone
+frontier-headstone	[0,0,-0]	Frontier Headstone
+unseen-headstone	[210,0,3.24]	Unseen Headstone
+nightmare-headstone	[-210,0,-196.47]	Nightmare Headstone
+hunter-s-dream	[0,0,-190]	Hunter's Dream
+hunter-s-nightmare-headstone	[210,0,-193.24]	Hunter's Nightmare Headstone

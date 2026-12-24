@@ -10,8 +10,6 @@ use entries::{Entry, entries};
 use serde::{Deserialize, Serialize};
 use veyveytool_games::{Game, bloodborne, darksouls1, darksouls2, darksouls3, eldenring};
 
-pub const BACKEND_REVISION: &str = "8414387592e60bb41edc453d1d499b1cc6f70aa7";
-
 impl GameEdition {
     pub const ALL: [Self; 5] = [
         Self::DarkSoulsRemastered,
@@ -137,18 +135,6 @@ pub struct WarpRequest {
     pub game: GameEdition,
     pub expected_pid: u32,
     pub target: WarpTarget,
-}
-
-/// The DS1 destination for a backend warp location `(area, name)`.
-#[cfg(feature = "schematic-maps")]
-pub(crate) fn ds1_destination_id(area: &str, name: &str) -> Option<String> {
-    let resource = darksouls1::resources::WARP_LOCATIONS
-        .iter()
-        .position(|p| p.area == area && p.name == name)?;
-    entries(GameEdition::DarkSoulsRemastered)
-        .into_iter()
-        .find(|e| e.resource == resource)
-        .map(|e| e.destination.id)
 }
 
 pub fn destinations(game: GameEdition) -> Vec<Destination> {

@@ -1,26 +1,26 @@
-area	floor	center	name
-forest-of-fallen-giants		[-420,0,-0]	Forest of Fallen Giants
-heide-s-tower-of-flame		[-210,0,4.84]	Heide's Tower of Flame
-no-man-s-wharf		[0,0,-0]	No-Man's Wharf
-the-lost-bastille		[210,0,1.69]	The Lost Bastille
-huntsman-s-copse		[420,0,-0]	Huntsman's Copse
-harvest-valley		[-420,0,-190]	Harvest Valley
-iron-keep		[-210,0,-194.84]	Iron Keep
-grave-of-saints		[0,0,-190]	Grave of Saints
-the-gutter		[210,0,-191.69]	The Gutter
-shaded-woods		[420,0,-190]	Shaded Woods
-doors-of-pharros		[-420,0,-380]	Doors of Pharros
-brightstone-cove-tseldora		[-210,0,-380]	Brightstone Cove Tseldora
-drangleic-castle		[0,0,-380]	Drangleic Castle
-shrine-of-amana		[210,0,-380]	Shrine of Amana
-undead-crypt		[420,0,-373.47]	Undead Crypt
-aldia-s-keep		[-420,0,-570]	Aldia's Keep
-dragon-aerie		[-210,0,-568.87]	Dragon Aerie
-memory-of-vammar-orro-and-jeigh		[0,0,-570]	Memory of Vammar, Orro, and Jeigh
-dark-chasm-of-old		[210,0,-570]	Dark Chasm of Old
-shulva-sanctum-city		[420,0,-576.53]	Shulva, Sanctum City
-brume-tower		[-421.21,0,-759.99]	Brume Tower
-frozen-eleum-loyce		[-208.79,0,-761.14]	Frozen Eleum Loyce
-things-betwixt		[0,0,-760]	Things Betwixt
-majula		[210,0,-760]	Majula
-path-to-shaded-woods		[420,0,-760]	Path to Shaded Woods
+area	center	name
+forest-of-fallen-giants	[-420,0,-0]	Forest of Fallen Giants
+heide-s-tower-of-flame	[-210,0,4.84]	Heide's Tower of Flame
+no-man-s-wharf	[0,0,-0]	No-Man's Wharf
+the-lost-bastille	[210,0,1.69]	The Lost Bastille
+huntsman-s-copse	[420,0,-0]	Huntsman's Copse
+harvest-valley	[-420,0,-190]	Harvest Valley
+iron-keep	[-210,0,-194.84]	Iron Keep
+grave-of-saints	[0,0,-190]	Grave of Saints
+the-gutter	[210,0,-191.69]	The Gutter
+shaded-woods	[420,0,-190]	Shaded Woods
+doors-of-pharros	[-420,0,-380]	Doors of Pharros
+brightstone-cove-tseldora	[-210,0,-380]	Brightstone Cove Tseldora
+drangleic-castle	[0,0,-380]	Drangleic Castle
+shrine-of-amana	[210,0,-380]	Shrine of Amana
+undead-crypt	[420,0,-373.47]	Undead Crypt
+aldia-s-keep	[-420,0,-570]	Aldia's Keep
+dragon-aerie	[-210,0,-568.87]	Dragon Aerie
+memory-of-vammar-orro-and-jeigh	[0,0,-570]	Memory of Vammar, Orro, and Jeigh
+dark-chasm-of-old	[210,0,-570]	Dark Chasm of Old
+shulva-sanctum-city	[420,0,-576.53]	Shulva, Sanctum City
+brume-tower	[-421.21,0,-759.99]	Brume Tower
+frozen-eleum-loyce	[-208.79,0,-761.14]	Frozen Eleum Loyce
+things-betwixt	[0,0,-760]	Things Betwixt
+majula	[210,0,-760]	Majula
+path-to-shaded-woods	[420,0,-760]	Path to Shaded Woods

@@ -38,10 +38,10 @@ since your build.
   it with your own build too.
 
 ### Changed
-- Map: replaced the unlicensed DS Map layouts with clean-room 2D maps built
-  from the games' own files and travel catalogs, so downloaded release binaries
-  include the full 2D map for all five games with every bonfire, grace, lamp
-  and boss warpable.
+- Map: new 2D maps for all five games, made from the games' own files, with
+  every boss, bonfire, grace and lamp you can travel to. They replace DS Map's
+  drawings, which nobody may redistribute, so NPCs, items and shortcuts are no
+  longer on them. Bloodborne's areas have a plain shape for now.
 
 ### Fixed
 - Dark Souls II: the AI of the Guardian Dragon loads in development builds too.

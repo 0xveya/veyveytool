@@ -1,21 +1,21 @@
-area	floor	center	name
-northern-undead-asylum		[-420,0,-0]	Northern Undead Asylum
-oolacile		[734.12,0,728.24]	Oolacile
-demon-ruins		[304.54,0,292.57]	Demon Ruins
-undead-burg		[-107.68,0,-206.63]	Undead Burg
-darkroot		[210.62,0,-148.36]	Darkroot
-blighttown		[-141.3,0,286.11]	Blighttown
-depths		[-210.72,0,-45.27]	Depths
-anor-londo		[428.99,0,131.16]	Anor Londo
-kiln-of-the-first-flame		[43.16,0,-156.07]	Kiln of the First Flame
-sen-s-fortress		[167.68,0,172.91]	Sen's Fortress
-tomb-of-the-giants		[-113.46,0,115.76]	Tomb of the Giants
-the-catacombs		[26.45,0,300.32]	The Catacombs
-painted-world		[0,0,-380]	Painted World
-the-duke-s-archives		[179.24,0,440.76]	The Duke's Archives
-ash-lake		[-266.95,0,94.42]	Ash Lake
-firelink-shrine		[28.78,0,156.79]	Firelink Shrine
-great-hollow		[-308.86,0,225.98]	Great Hollow
-lost-izalith		[271.12,0,33.87]	Lost Izalith
-new-londo-ruins		[-51.73,0,-39.25]	New Londo Ruins
-undead-parish		[99.09,0,28.31]	Undead Parish
+area	center	name
+northern-undead-asylum	[-420,0,-0]	Northern Undead Asylum
+oolacile	[734.12,0,728.24]	Oolacile
+demon-ruins	[304.54,0,292.57]	Demon Ruins
+undead-burg	[-107.68,0,-206.63]	Undead Burg
+darkroot	[210.62,0,-148.36]	Darkroot
+blighttown	[-141.3,0,286.11]	Blighttown
+depths	[-210.72,0,-45.27]	Depths
+anor-londo	[428.99,0,131.16]	Anor Londo
+kiln-of-the-first-flame	[43.16,0,-156.07]	Kiln of the First Flame
+sen-s-fortress	[167.68,0,172.91]	Sen's Fortress
+tomb-of-the-giants	[-113.46,0,115.76]	Tomb of the Giants
+the-catacombs	[26.45,0,300.32]	The Catacombs
+painted-world	[0,0,-380]	Painted World
+the-duke-s-archives	[179.24,0,440.76]	The Duke's Archives
+ash-lake	[-266.95,0,94.42]	Ash Lake
+firelink-shrine	[28.78,0,156.79]	Firelink Shrine
+great-hollow	[-308.86,0,225.98]	Great Hollow
+lost-izalith	[271.12,0,33.87]	Lost Izalith
+new-londo-ruins	[-51.73,0,-39.25]	New Londo Ruins
+undead-parish	[99.09,0,28.31]	Undead Parish
