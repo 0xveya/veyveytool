@@ -178,14 +178,21 @@ impl Chunk {
         self.base.addr().get() + self.len
     }
 
+    /// Gives the memory that was written back to the OS.
     fn release_pages(&mut self) {
+        const PAGES: usize = 64 << 10;
+        let written = self.high_water - self.base.addr().get();
+        let written = written.next_multiple_of(PAGES).min(self.len);
+        if written == 0 {
+            return;
+        }
         if let Storage::Mmap(_) = &self._storage {
             #[cfg(unix)]
             {
-                // SAFETY: `base..base+len` is a live anonymous private mapping and no
-                // references into it exist (called only from `&mut Arena`).
+                // SAFETY: `base..base+written` is in a live anonymous private mapping
+                // and no references into it exist (called only from `&mut Arena`).
                 let rc = unsafe {
-                    libc::madvise(self.base.as_ptr().cast(), self.len, libc::MADV_DONTNEED)
+                    libc::madvise(self.base.as_ptr().cast(), written, libc::MADV_DONTNEED)
                 };
                 if rc == 0 {
                     self.high_water = self.base.addr().get();
@@ -193,11 +200,11 @@ impl Chunk {
             }
             // The pages may keep what they hold, so `high_water` stays.
             #[cfg(windows)]
-            // SAFETY: `base..base+len` is a live committed mapping of the
+            // SAFETY: `base..base+written` is in a live committed mapping of the
             // paging file and no references into it exist.
             unsafe {
                 use windows_sys::Win32::System::Memory;
-                Memory::DiscardVirtualMemory(self.base.as_ptr().cast(), self.len);
+                Memory::DiscardVirtualMemory(self.base.as_ptr().cast(), written);
             }
         }
     }
@@ -275,9 +282,10 @@ impl Arena {
     /// Taking `&mut self` proves no container still borrows it.
     #[inline(always)]
     pub fn reset(&mut self) {
-        // Fast path: a single retained chunk (almost every scratch/frame reset).
-        // Avoids any `RefCell` borrow or chunk metadata lookup.
-        if self.chunks.get_mut().len() == 1 {
+        // Fast path: only the first chunk was used (almost every reset). Any
+        // others have been trimmed and released since they last were. Avoids
+        // the `RefCell` and the chunk metadata. `end` is 0 without a chunk.
+        if self.current.get() == 0 && self.end.get() != 0 {
             let base = self.base.get();
             let cur_addr = self.cursor.get().addr();
             if cur_addr > self.high_water.get() {
@@ -323,12 +331,13 @@ impl Arena {
                 let hard_cap = cap.saturating_mul(4).max(cap);
                 let mut total = chunks[0].len;
                 let mut keep_count = 1usize;
-                for c in &mut chunks[1..] {
+                for (index, c) in chunks.iter_mut().enumerate().skip(1) {
                     if total.saturating_add(c.len) > hard_cap {
                         break;
                     }
                     total += c.len;
-                    if total > cap {
+                    // Chunks after the active one weren't used since the last time.
+                    if total > cap && index <= current {
                         c.release_pages();
                     }
                     keep_count += 1;

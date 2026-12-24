@@ -289,6 +289,32 @@ fn released_pages_are_zeroed_again_when_asked_for() {
 }
 
 #[test]
+#[cfg(target_os = "linux")]
+#[cfg(not(miri))]
+fn only_a_chunk_that_was_used_is_released() {
+    let mut arena = Arena::with_profile(Profile::STREAMING);
+    let use_big_chunk = |arena: &mut Arena| {
+        arena.alloc_slice_fill(1u8, 4 << 20);
+        arena.alloc_slice_fill(1u8, 20 << 20);
+        arena.reset();
+    };
+    use_big_chunk(&mut arena);
+    // The second chunk is empty and zero now. Marked behind the arena's back,
+    // it shows whether a reset gave its pages away once more.
+    let mark = arena.chunks.borrow()[1].base;
+    // SAFETY: the chunk is mapped and nothing else uses it.
+    unsafe { mark.write(7) };
+    arena.alloc_slice_fill(1u8, 100);
+    arena.reset();
+    assert_eq!(arena.chunks.borrow().len(), 2);
+    // SAFETY: as above.
+    assert_eq!(unsafe { mark.read() }, 7, "left alone");
+    use_big_chunk(&mut arena);
+    // SAFETY: as above.
+    assert_eq!(unsafe { mark.read() }, 0, "released after it was used");
+}
+
+#[test]
 #[cfg(windows)]
 fn windows_takes_the_pages_of_a_mapping_back() {
     use windows_sys::Win32::System::Memory::DiscardVirtualMemory;
