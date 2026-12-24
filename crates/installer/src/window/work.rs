@@ -36,7 +36,7 @@ impl Task {
     fn run(&self, job: Job, progress: &dyn Fn(Progress)) -> Result<Outcome> {
         match job {
             Job::Install => self.install(progress),
-            Job::Search => self.setup.offers().map(Outcome::Found),
+            Job::Search => self.setup.offers(&self.cancel).map(Outcome::Found),
             Job::Import => self
                 .setup
                 .import(&self.import, &mut |done, total| {
@@ -62,7 +62,7 @@ impl Task {
         let offers = if update {
             Ok(Vec::new())
         } else {
-            self.setup.offers()
+            self.setup.offers(&self.cancel)
         };
         Ok(Outcome::Installed { version, offers })
     }

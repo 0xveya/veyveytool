@@ -6,6 +6,9 @@ use serde::Deserialize;
 use std::io::{BufRead, BufReader, Read};
 use std::path::Path;
 use std::process::{Command, Stdio};
+use std::sync::atomic::AtomicBool;
+use std::time::Duration;
+use veyveytool_update::output_within;
 
 /// Something to import, in the app's own words.
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
@@ -33,8 +36,10 @@ fn app(executable: &Path) -> Command {
     command
 }
 
-pub fn offers(executable: &Path) -> Result<Vec<Offer>> {
-    let output = (app(executable).output()).context("Can't ask veyveytool what to import")?;
+pub fn offers(executable: &Path, cancel: &AtomicBool) -> Result<Vec<Offer>> {
+    const LONGEST: Duration = Duration::from_secs(60);
+    let output = output_within(app(executable), LONGEST, cancel)
+        .context("Can't ask veyveytool what to import")?;
     if !output.status.success() {
         bail!("{}", String::from_utf8_lossy(&output.stderr).trim());
     }
@@ -75,6 +80,7 @@ pub fn import(
 mod tests {
     use super::{Offer, import, offers};
     use std::path::PathBuf;
+    use std::sync::atomic::AtomicBool;
 
     /// A stand-in for the app that runs `script`. Another process writes it:
     /// while this one has it open for writing, a test that starts something
@@ -100,15 +106,26 @@ mod tests {
             title: "DS3".into(),
             detail: "2 saves".into(),
         };
-        assert_eq!(offers(&app).unwrap(), [offer]);
+        assert_eq!(offers(&app, &AtomicBool::new(false)).unwrap(), [offer]);
     }
 
     #[test]
     fn a_version_that_cannot_import_is_an_error() {
         let folder = tempfile::tempdir().unwrap();
         let app = app(&folder, "echo 'unknown command' >&2; exit 2");
-        let error = offers(&app).unwrap_err().to_string();
+        let error = offers(&app, &AtomicBool::new(false))
+            .unwrap_err()
+            .to_string();
         assert_eq!(error, "unknown command");
+    }
+
+    #[test]
+    fn looking_for_offers_can_be_cancelled() {
+        let folder = tempfile::tempdir().unwrap();
+        let app = app(&folder, "exec sleep 5");
+        let started = std::time::Instant::now();
+        assert!(offers(&app, &AtomicBool::new(true)).is_err());
+        assert!(started.elapsed().as_secs() < 3);
     }
 
     #[test]

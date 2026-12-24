@@ -3,16 +3,18 @@
 use crate::build::install;
 use crate::config::is_url;
 use crate::fs::{
-    GIVE_UP_WHEN_QUIET, curl_basics, download_file, probe_dir_writable, quiet_command, retry_io,
+    GIVE_UP_WHEN_QUIET, curl_basics, download_file, probe_dir_writable, quiet_command,
 };
 use crate::git::{redact, sanitize_remote};
 use crate::lock::{InstallLock, lock_folder};
+use crate::process::output_within;
 use crate::{Status, Step};
 use anyhow::{Context, Result, bail, ensure};
-use std::io::{BufRead, BufReader, Read};
+use std::io::Read;
 use std::path::{Path, PathBuf};
 use std::process::{Command, ExitStatus, Stdio};
-use std::time::{Duration, Instant};
+use std::sync::atomic::AtomicBool;
+use std::time::Duration;
 
 pub(crate) fn binary_filename() -> &'static str {
     if cfg!(windows) {
@@ -92,43 +94,17 @@ pub(crate) fn check_starts(file: &Path, source: &str, program: &str) -> Result<(
     Ok(())
 }
 
-/// How `command` ends and the first line it says, in no more time than
-/// `longest`. Something it started may run on and keep its output open.
+/// How `command` ends and what it says, in no more time than `longest`.
 pub(crate) fn ask(
-    mut command: Command,
+    command: Command,
     source: &str,
     longest: Duration,
 ) -> Result<(ExitStatus, String)> {
-    command
-        .stdin(Stdio::null())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::null());
-    let mut child =
-        retry_io(|| command.spawn()).with_context(|| format!("{source} doesn't start"))?;
-    let started = Instant::now();
-    let output = child.stdout.take().context("No output")?;
-    let (send, answer) = std::sync::mpsc::channel();
-    std::thread::spawn(move || {
-        let mut line = String::new();
-        let read = BufReader::new(output.take(1000)).read_line(&mut line);
-        // Nobody waits for it any more when it took too long.
-        let _ = send.send(read.map(|_| line));
-    });
-    let status = loop {
-        if let Some(status) = child.try_wait()? {
-            break status;
-        }
-        if started.elapsed() > longest {
-            child.kill()?;
-            child.wait()?;
-            bail!("{source} doesn't tell its version");
-        }
-        std::thread::sleep(Duration::from_millis(20));
-    };
-    let answer = answer
-        .recv_timeout(longest.saturating_sub(started.elapsed()))
-        .with_context(|| format!("{source} doesn't tell its version"))??;
-    Ok((status, answer))
+    let silent = || format!("{source} doesn't tell its version");
+    let output = output_within(command, longest, &AtomicBool::new(false)).with_context(silent)?;
+    ensure!(!output.stdout.is_empty(), silent());
+    let answer = String::from_utf8_lossy(&output.stdout).into_owned();
+    Ok((output.status, answer))
 }
 
 /// Whether a file starts like a program of this system does, unlike an error

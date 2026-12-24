@@ -4,6 +4,12 @@ What changed, newest first. veyveytool uses [ZeroVer](https://0ver.org):
 versions stay `0.MINOR.PATCH`. Settings → Updates lists the individual commits
 since your build.
 
+## 0.5.25 — 2026-12-24
+
+### Fixed
+- Setup can be closed while it looks for things to import, and doesn't wait forever
+  for an answer. Checking a new version before it is installed doesn't either.
+
 ## 0.5.24 — 2026-12-24
 
 ### Fixed

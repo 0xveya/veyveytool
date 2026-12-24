@@ -6,6 +6,7 @@ use std::ops::ControlFlow;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::sync::Mutex;
+use std::sync::atomic::AtomicBool;
 use std::time::Duration;
 use veyveytool_update::{DOWNLOAD, GitHub, InstallLock, lock_folder};
 
@@ -162,8 +163,8 @@ impl Setup {
     }
 
     /// What the installed app can take over from other tools.
-    pub fn offers(&self) -> Result<Vec<Offer>> {
-        import::offers(&self.layout.executable)
+    pub fn offers(&self, cancel: &AtomicBool) -> Result<Vec<Offer>> {
+        import::offers(&self.layout.executable, cancel)
     }
 
     /// Has the installed app import the offers with these ids and returns what
