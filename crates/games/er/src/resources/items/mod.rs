@@ -26,8 +26,7 @@ use {
         weapons::WEAPONS,
     },
     clap::ValueEnum,
-    once_cell::sync::Lazy,
-    std::fmt,
+    std::{fmt, sync::LazyLock},
 };
 
 #[derive(Clone, Copy)]
@@ -63,7 +62,7 @@ impl Item {
     }
 }
 
-pub static ITEMS: Lazy<Vec<Item>> = Lazy::new(|| {
+pub static ITEMS: LazyLock<Vec<Item>> = LazyLock::new(|| {
     let mut items: Vec<Item> = Vec::new();
     items.extend(ARMOR);
     items.extend(ARROWS);

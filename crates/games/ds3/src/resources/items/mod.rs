@@ -11,11 +11,11 @@ pub mod weapons;
 
 use {
     crate::resources::items::{
-        armor::ARMOR, arrows::ARROWS, consumables::CONSUMABLES, key_items::KEY_ITEMS, rings::RINGS,
-        spells::SPELLS, upgrade_materials::UPGRADE_MATERIALS, weapons::WEAPONS,
+        armor::ARMOR, arrows::ARROWS, consumables::CONSUMABLES,
+        key_items::KEY_ITEMS, rings::RINGS, spells::SPELLS, upgrade_materials::UPGRADE_MATERIALS,
+        weapons::WEAPONS,
     },
-    once_cell::sync::Lazy,
-    std::fmt,
+    std::{fmt, sync::LazyLock},
 };
 
 #[derive(Clone, Copy)]
@@ -45,7 +45,7 @@ impl Item {
     }
 }
 
-pub static ITEMS: Lazy<Vec<Item>> = Lazy::new(|| {
+pub static ITEMS: LazyLock<Vec<Item>> = LazyLock::new(|| {
     let mut items: Vec<Item> = Vec::new();
     items.extend(ARMOR);
     items.extend(ARROWS);
