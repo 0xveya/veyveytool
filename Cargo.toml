@@ -129,6 +129,7 @@ members = [
     "crates/gpu",
     "crates/storage",
     "crates/fuzzy",
+    "crates/links",
     "crates/system-fonts",
     "crates/share-code",
     "crates/notices",

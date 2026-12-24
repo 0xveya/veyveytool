@@ -8777,6 +8777,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "veyveytool-links"
+version = "0.1.0"
+dependencies = [
+ "serde",
+]
+
+[[package]]
 name = "veyveytool-luadec"
 version = "0.1.0"
 dependencies = [
@@ -8894,6 +8901,8 @@ dependencies = [
  "roxmltree 0.21.2",
  "serde",
  "serde_json",
+ "veyveytool-links",
+ "veyveytool-workspaces",
 ]
 
 [[package]]
@@ -8909,6 +8918,7 @@ dependencies = [
  "tempfile",
  "toml 1.2.2+spec-1.1.0",
  "toml_edit 0.25.15+spec-1.1.0",
+ "veyveytool-links",
  "windows-sys 0.61.2",
 ]
 

@@ -14,6 +14,8 @@ anyhow = "1"
 fastrand = "2"
 roxmltree = "0.21.2"
 serde = { version = "1", features = ["derive"] }
+veyveytool-links = { path = "../links" }
+veyveytool-workspaces = { path = "../workspaces" }
 
 [dev-dependencies]
 serde_json = "1"
