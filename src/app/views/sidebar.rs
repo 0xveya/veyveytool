@@ -90,15 +90,19 @@ impl Desktop {
             .child(div().flex_1())
             .when(group == SidebarGroup::Workspaces, |s| {
                 s.child(
-                    self.icon_button(
-                        "new-custom",
-                        "add",
-                        "New workspace",
-                        Action::NewCustom,
-                        true,
-                        cx,
-                    )
-                    .xsmall(),
+                    div()
+                        .child(
+                            self.icon_button(
+                                "new-custom",
+                                "add",
+                                "New workspace",
+                                Action::NewCustom,
+                                true,
+                                cx,
+                            )
+                            .xsmall(),
+                        )
+                        .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation()),
                 )
             })
             .child(self.group_hover_actions(group, cx))
@@ -122,6 +126,8 @@ impl Desktop {
             .bg(rgb(HOVER))
             .opacity(0.)
             .group_hover("sidebar-group", |s| s.opacity(1.))
+            // A click on one of them would also fold the group.
+            .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
             .when(is_workspaces, |s| {
                 s.child(
                     self.icon_button(

@@ -12,6 +12,7 @@ since your build.
 - Maximizing a pane works on a canvas.
 - On a canvas, Alt and an arrow go to the pane that is really that way, not to
   one beside it.
+- Buttons on a heading in the sidebar no longer fold it as well.
 
 ## 0.5.31 — 2026-12-24
 
