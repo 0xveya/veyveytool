@@ -399,12 +399,10 @@ impl Desktop {
                 )
                 .xsmall(),
             );
-        let body = match self
-            .inspector
-            .notes
-            .open
-            .filter(|id| self.inspector.notes.book.get(*id).is_some())
-        {
+        let body = match self.inspector.notes.open.filter(|id| {
+            // Another game's note stays open for when its pane is back.
+            (self.inspector.notes.book.get(*id)).is_some_and(|note| note.game == title.short())
+        }) {
             Some(id) => self.note_detail(id, &data, window, cx),
             None => self.note_list(title, &data, selected_attack.as_ref(), cx),
         };

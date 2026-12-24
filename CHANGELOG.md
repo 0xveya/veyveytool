@@ -13,6 +13,7 @@ since your build.
   were made in, and choosing another game folder loads its maps.
 - Bosses & AI: a graph in its own window no longer closes the app when another
   boss is chosen in the main one.
+- Bosses & AI: the notes pane no longer shows a note of the game used before.
 
 ## 0.5.19 — 2026-12-24
 
