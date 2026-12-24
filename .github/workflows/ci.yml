@@ -26,8 +26,8 @@ jobs:
     name: Format
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v7
-      - uses: jdx/mise-action@v5
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: jdx/mise-action@c722c743dbd892aaee8cd40b27c07c71f159aa28 # v5
       - run: mise run fmt:check
 
   check:
@@ -43,14 +43,14 @@ jobs:
           - { name: Tests, os: windows-latest, tasks: "test ::: build:overlay-dll" }
     runs-on: ${{ matrix.os }}
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
       - if: runner.os == 'Linux'
         uses: ./.github/actions/linux-deps
-      - uses: jdx/mise-action@v5
+      - uses: jdx/mise-action@c722c743dbd892aaee8cd40b27c07c71f159aa28 # v5
       - name: Optimize dependencies less
         shell: bash
         run: printf '[profile.dev.package."*"]\nopt-level = 1\n' >> "$HOME/.cargo/config.toml"
-      - uses: Swatinem/rust-cache@v2
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
         with:
           shared-key: ${{ matrix.name }}-${{ matrix.os }}
           cache-on-failure: true

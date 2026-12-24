@@ -21,7 +21,7 @@ jobs:
     outputs:
       version: ${{ steps.version.outputs.version }}
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
       - id: version
         run: |
           version=$(sed -n '/^\[package\]/,/^\[/s/^version = "\(.*\)"/\1/p' Cargo.toml)
@@ -42,7 +42,7 @@ jobs:
           [[ -s changes.md ]] || { echo "::error::CHANGELOG.md has no section for $VERSION"; exit 1; }
           { sed "s/@VERSION@/$VERSION/g" packaging/downloads.md; echo; cat changes.md; } > notes.md
           cat notes.md
-      - uses: actions/upload-artifact@v7
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: notes
           path: notes.md
@@ -64,11 +64,11 @@ jobs:
     env:
       VERSION: ${{ needs.version.outputs.version }}
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
       - if: runner.os == 'Linux'
         uses: ./.github/actions/linux-deps
-      - uses: jdx/mise-action@v5
-      - uses: Swatinem/rust-cache@v2
+      - uses: jdx/mise-action@c722c743dbd892aaee8cd40b27c07c71f159aa28 # v5
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
         with:
           shared-key: release-${{ matrix.binary }}-${{ matrix.platform }}
       - run: mise run build:${{ matrix.binary == 'app' && 'release' || 'setup' }}
@@ -92,7 +92,7 @@ jobs:
         run: |
           packaging/arch/veyveytool-bin/release.sh "dist/veyveytool-$VERSION-linux-x86_64" arch
           cp arch/PKGBUILD dist/
-      - uses: actions/upload-artifact@v7
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: ${{ matrix.binary }}-${{ matrix.platform }}
           path: dist/*
@@ -105,17 +105,25 @@ jobs:
     runs-on: ubuntu-latest
     permissions:
       contents: write
+      # To sign where the files came from.
+      id-token: write
+      attestations: write
     steps:
-      - uses: actions/download-artifact@v8
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
         with:
           path: files
           merge-multiple: true
+      - run: mv files/notes.md .
+      # GitHub only stores these for public repositories.
+      - if: ${{ !github.event.repository.private }}
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4
+        with:
+          subject-path: files/*
       - name: Create the release
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
         run: |
-          mv files/notes.md .
           cd files
           sha256sum -- * > SHA256SUMS
           cat SHA256SUMS

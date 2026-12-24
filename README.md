@@ -98,7 +98,7 @@ Full release history is in [`CHANGELOG.md`](CHANGELOG.md).
 | `overlay` | ✓ | ✓ | Builds and embeds `veyveytool-overlay-dll` for in-game drawing |
 | `bundled-keys` | ✓ | ✓ | BinderKeys archive keys and dictionaries (~1 MB) |
 
-Published binaries are built with `mise run build:release` (`--no-default-features --features distributable`). Check all feature combinations with `mise run check:features`.
+Published binaries are built with `mise run build:release` (`--no-default-features --features distributable`). `gh attestation verify <file> -R 0xveya/veyveytool` shows which commit and workflow run made a download. Check all feature combinations with `mise run check:features`.
 
 ## Workspace crates
 
