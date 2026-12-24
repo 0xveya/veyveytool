@@ -31,8 +31,11 @@ pub fn output_within(
         }
         let cancelled = cancel.load(Ordering::Relaxed);
         if cancelled || started.elapsed() > longest {
-            child.kill()?;
-            child.wait()?;
+            // It can't be stopped when it is just ending. Waiting for one that
+            // goes on would never end.
+            if child.kill().is_ok() {
+                child.wait()?;
+            }
             if cancelled {
                 bail!("Cancelled");
             }
