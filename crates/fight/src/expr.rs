@@ -110,11 +110,13 @@ fn lex(s: &str) -> Option<Vec<Tok>> {
             while i < b.len() && b[i] != q {
                 if b[i] == b'\\' && i + 1 < b.len() {
                     i += 1;
-                    v.push(match b[i] {
-                        b'n' => '\n',
-                        b't' => '\t',
-                        o => o as char,
+                    let ch = s[i..].chars().next()?;
+                    v.push(match ch {
+                        'n' => '\n',
+                        't' => '\t',
+                        other => other,
                     });
+                    i += ch.len_utf8() - 1;
                 } else {
                     let ch = s[i..].chars().next()?;
                     v.push(ch);
