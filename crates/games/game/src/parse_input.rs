@@ -1,7 +1,4 @@
-use {
-    crate::act_array::ActArray,
-    std::{any::TypeId, collections::HashMap},
-};
+use crate::act_array::ActArray;
 
 pub trait ParseInput: Sized {
     fn parse_input(s: &str) -> Option<Self>;
@@ -40,47 +37,6 @@ macro_rules! impl_for_other {
 
 impl_for_int!(u8, u16, u32, u64, usize, i8, i16, i32, i64, isize);
 impl_for_other!(f32, f64, ActArray);
-
-pub struct ParseRegistry {
-    registry: HashMap<TypeId, CanParseFn>,
-}
-
-type CanParseFn = fn(&str) -> bool;
-
-impl ParseRegistry {
-    pub fn init() -> Self {
-        let mut reg = Self {
-            registry: HashMap::new(),
-        };
-        reg.register_all();
-        reg
-    }
-
-    fn register_all(&mut self) {
-        self.register::<u8>();
-        self.register::<u16>();
-        self.register::<u32>();
-        self.register::<u64>();
-        self.register::<usize>();
-        self.register::<i8>();
-        self.register::<i16>();
-        self.register::<i32>();
-        self.register::<i64>();
-        self.register::<isize>();
-
-        self.register::<f32>();
-        self.register::<f64>();
-        self.register::<ActArray>();
-    }
-
-    fn register<T>(&mut self)
-    where
-        T: ParseInput + 'static,
-    {
-        self.registry
-            .insert(TypeId::of::<T>(), |s| T::parse_input(s).is_some());
-    }
-}
 
 pub fn title_case_from_pascal_case(string: &str) -> String {
     /// Words that read as acronyms: `DisableAi` is "Disable AI".
