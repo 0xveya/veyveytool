@@ -1,8 +1,9 @@
 use std::{error::Error, fmt::Display};
 
-#[derive(Debug, Clone, Copy)]
+/// The options that couldn't be applied. The game is attached all the same.
+#[derive(Debug, Clone)]
 pub struct ApplyAttachError {
-    pub error_count: usize,
+    pub options: Vec<&'static str>,
 }
 
 impl Error for ApplyAttachError {}
@@ -11,8 +12,8 @@ impl Display for ApplyAttachError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         write!(
             f,
-            "{} error(s) occurred while applying attach preferences",
-            self.error_count
+            "Attached, but these attach options failed: {}. errors.log says why",
+            self.options.join(", ")
         )
     }
 }

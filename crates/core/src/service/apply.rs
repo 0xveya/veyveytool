@@ -163,11 +163,10 @@ impl State {
             self.snapshot.connection.is_none(),
             "Already attached to a game"
         );
-        self.snapshot.connection = Some(
-            connection::connect(self.game, pid)
-                .await
-                .map_err(anyhow::Error::msg)?,
-        );
+        let (label, failed) = connection::connect(self.game, pid)
+            .await
+            .map_err(anyhow::Error::msg)?;
+        self.snapshot.connection = Some(label);
         self.snapshot.pid = Some(pid);
         self.map_watches.clear();
         self.snapshot.map = None;
@@ -180,7 +179,8 @@ impl State {
         }
         self.ds1.reset();
         self.poll();
-        Ok(())
+        // It is attached, only this has to be said.
+        failed.map_or(Ok(()), |failed| Err(failed.into()))
     }
 
     fn detach(&mut self) {

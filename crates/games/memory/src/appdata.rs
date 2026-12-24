@@ -1,4 +1,8 @@
-use std::{fmt::Display, fs, path::PathBuf};
+use std::{
+    fmt::Display,
+    fs,
+    path::{Path, PathBuf},
+};
 
 #[derive(Debug, Clone, PartialEq)]
 pub enum AppDataError {
@@ -31,8 +35,13 @@ pub fn app_data_dir() -> Result<PathBuf, AppDataError> {
 const MAX_LINES: usize = 500;
 
 pub fn log_error(err: &impl Display) -> Result<(), AppDataError> {
+    log_error_in(&app_data_dir()?, err)
+}
+
+/// Like [`log_error`], in the `errors.log` of the data folder `dir`.
+pub fn log_error_in(dir: &Path, err: &impl Display) -> Result<(), AppDataError> {
     let msg = err.to_string();
-    let log_path = app_data_dir()?.join("errors.log");
+    let log_path = dir.join("errors.log");
 
     let contents = if log_path.exists() {
         fs::read_to_string(&log_path)?

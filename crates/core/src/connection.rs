@@ -1,4 +1,5 @@
 use anyhow::{Context, Result};
+use veyveytool_game::config::attach::attach_config_error::ApplyAttachError;
 use veyveytool_games::{Command, Game, OptCmd, ValCmd, attached};
 
 pub fn scan() -> Vec<Process> {
@@ -13,7 +14,8 @@ pub fn scan() -> Vec<Process> {
         .collect()
 }
 
-pub async fn connect(game: Game, pid: u32) -> Result<String, String> {
+/// Attaches, and says what of the attach options failed.
+pub async fn connect(game: Game, pid: u32) -> Result<(String, Option<ApplyAttachError>), String> {
     let result = async {
         {
             attached::refresh_processes();
@@ -25,9 +27,13 @@ pub async fn connect(game: Game, pid: u32) -> Result<String, String> {
             process.attach()?;
         }
 
-        veyveytool_games::attach(game).await?;
+        let failed = match veyveytool_games::attach(game).await {
+            Ok(()) => None,
+            Err(error) => Some(error.downcast::<ApplyAttachError>()?),
+        };
         attached::detach_if_invalid();
-        Ok::<_, anyhow::Error>(format!("{} · PID {}", attached::game_version()?, pid))
+        let label = format!("{} · PID {}", attached::game_version()?, pid);
+        Ok::<_, anyhow::Error>((label, failed))
     }
     .await;
     if result.is_err() {

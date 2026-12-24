@@ -7,6 +7,11 @@ since your build.
 ## 0.5.35 — 2026-12-24
 
 ### Fixed
+- An empty or older file with attach options no longer keeps veyveytool from
+  attaching. Options the file doesn't have are off, and a damaged file is set
+  aside.
+- Attaching works even if one of the attach options can't be turned on.
+  veyveytool stays attached and says which one it was.
 - veyveytool no longer takes settings out of gubtool's folder.
 
 ## 0.5.34 — 2026-12-24

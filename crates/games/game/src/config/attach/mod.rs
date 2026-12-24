@@ -18,7 +18,7 @@ use {
         path::{Path, PathBuf},
         sync::{LazyLock, RwLock, RwLockReadGuard},
     },
-    veyveytool_memory::appdata::{AppDataError, app_data_dir, log_error},
+    veyveytool_memory::appdata::{AppDataError, app_data_dir, log_error, log_error_in},
 };
 
 pub(crate) static CONFIG: LazyLock<RwLock<AttachConfig>> = LazyLock::new(|| {
@@ -38,7 +38,9 @@ pub fn read_config() -> RwLockReadGuard<'static, AttachConfig> {
         .unwrap_or_else(std::sync::PoisonError::into_inner)
 }
 
+// Options that a file doesn't have, because it's older or empty, are off.
 #[derive(Serialize, Deserialize, Debug, Default, Clone)]
+#[serde(default)]
 pub struct AttachConfig {
     pub dark_souls_2: Ds2AttachConfig,
     pub dark_souls_3: Ds3AttachConfig,
@@ -49,7 +51,20 @@ pub struct AttachConfig {
 impl AttachConfig {
     fn load(path: &Path) -> Result<Self, AppDataError> {
         match fs::read_to_string(path) {
-            Ok(contents) => Ok(toml::from_str(&contents)?),
+            Ok(contents) => match toml::from_str(&contents) {
+                Ok(config) => Ok(config),
+                Err(error) => {
+                    // It'd fail each time and couldn't be saved over.
+                    let kept = path.with_extension("toml.broken");
+                    fs::rename(path, &kept)?;
+                    let note = format!(
+                        "Attach options start over, the damaged file is kept as {}: {error}",
+                        kept.display()
+                    );
+                    let _ = log_error_in(path.parent().unwrap_or(path), &note);
+                    Ok(Self::default())
+                }
+            },
             Err(err) if err.kind() == std::io::ErrorKind::NotFound => Ok(Self::default()),
             Err(err) => Err(err.into()),
         }
@@ -105,36 +120,35 @@ impl Config for AttachConfig {
 }
 
 pub fn apply_attach_entries(attach_entries: &[&dyn AttachEntry]) -> Result<(), ApplyAttachError> {
-    let mut errors = Vec::new();
+    let mut options = Vec::new();
     {
         let mut config = CONFIG
             .write()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
         match AttachConfig::read() {
             Ok(latest) => *config = latest,
+            // The options as last read are better than none.
             Err(error) => {
                 let _ = log_error(&error);
-                return Err(ApplyAttachError { error_count: 1 });
             }
         }
     }
 
     for entry in attach_entries {
-        if let Err(err) = entry.apply() {
-            errors.push(err);
+        if let Err(error) = entry.apply() {
+            let _ = log_error(&format!("{}: {error:#}", entry.name()));
+            options.push(entry.name());
         }
     }
-    let len = errors.len();
-    for err in errors {
-        let _ = log_error(&err);
+    if options.is_empty() {
+        Ok(())
+    } else {
+        Err(ApplyAttachError { options })
     }
-    if len > 0 {
-        return Err(ApplyAttachError { error_count: len });
-    }
-    Ok(())
 }
 
 pub trait AttachEntry: Sync {
+    fn name(&self) -> &'static str;
     fn apply(&self) -> anyhow::Result<()>;
 }
 
@@ -159,6 +173,9 @@ macro_rules! impl_attach_field_bool {
         }
 
         impl $crate::config::attach::AttachEntry for $struct_name {
+            fn name(&self) -> &'static str {
+                stringify!($struct_name)
+            }
             fn apply(&self) -> anyhow::Result<()> {
                 if veyveytool_game::command::ToggleCommand::is(self)? {
                     veyveytool_game::command::ToggleCommand::set(&$module::$struct_name, true)
@@ -190,6 +207,9 @@ macro_rules! impl_attach_field_option {
         }
 
         impl $crate::config::attach::AttachEntry for $struct_name {
+            fn name(&self) -> &'static str {
+                stringify!($struct_name)
+            }
             fn apply(&self) -> anyhow::Result<()> {
                 if let Some(val) = veyveytool_game::command::OptionCommand::get(self) {
                     veyveytool_game::command::ValueCommand::<$type>::set(
@@ -240,6 +260,34 @@ macro_rules! register_attach_entry {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn empty_old_and_damaged_files_can_be_read_and_changed() {
+        let dir = std::env::temp_dir().join(format!("veyveytool-old-{}", std::process::id()));
+        fs::create_dir(&dir).unwrap();
+        let path = dir.join("attach_options.toml");
+        for (text, no_damage) in [
+            ("", false),
+            ("[elden_ring]\nNoDamage = true\n", true),
+            ("[elden_ring\nNoDamage = tr", false),
+        ] {
+            fs::write(&path, text).unwrap();
+            let mut config = AttachConfig::load(&path).unwrap();
+            assert_eq!(config.elden_ring.NoDamage, no_damage, "{text:?}");
+            config
+                .save_change(&path, |c| c.dark_souls_2.NoDeath = true)
+                .unwrap();
+            let saved = AttachConfig::load(&path).unwrap();
+            assert!(saved.dark_souls_2.NoDeath, "{text:?}");
+            assert_eq!(saved.elden_ring.NoDamage, no_damage, "{text:?}");
+        }
+        assert_eq!(
+            fs::read_to_string(path.with_extension("toml.broken")).unwrap(),
+            "[elden_ring\nNoDamage = tr"
+        );
+        let log = fs::read_to_string(dir.join("errors.log")).unwrap();
+        assert!(log.contains("attach_options.toml.broken"), "{log}");
+        fs::remove_dir_all(dir).unwrap();
+    }
     #[test]
     fn resident_saves_merge_and_failed_writes_keep_the_live_value() {
         let dir = std::env::temp_dir().join(format!("veyveytool-settings-{}", std::process::id()));
