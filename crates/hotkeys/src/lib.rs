@@ -688,7 +688,11 @@ fn kde_launchers(dir: &Path) -> Result<Vec<PathBuf>> {
             .to_str()
             .and_then(|name| name.strip_prefix("veyveytool-hotkey-"))
             .and_then(|name| name.strip_suffix(".desktop"));
-        if number.is_some_and(|number| number.bytes().all(|byte| byte.is_ascii_digit())) {
+        if number.is_some_and(|number| {
+            number
+                .parse::<usize>()
+                .is_ok_and(|n| n.to_string() == number)
+        }) {
             launchers.push(entry.path());
         }
     }
@@ -824,7 +828,13 @@ mod tests {
         assert!(kde_launchers(&dir.path().join("none")).unwrap().is_empty());
         let ours = dir.path().join("veyveytool-hotkey-12.desktop");
         fs::write(&ours, "").unwrap();
-        for other in ["mine.desktop", "1.desktop.bak", "2"] {
+        for other in [
+            "mine.desktop",
+            "1.desktop.bak",
+            "2",
+            ".desktop",
+            "+3.desktop",
+        ] {
             fs::write(dir.path().join(format!("veyveytool-hotkey-{other}")), "").unwrap();
         }
         assert_eq!(kde_launchers(dir.path()).unwrap(), [ours]);
