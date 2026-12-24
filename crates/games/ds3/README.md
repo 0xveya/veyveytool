@@ -11,9 +11,17 @@ Dark Souls III, from the launch patch through 1.15.2.
   On 1.13 and newer the player model is faded out; on 1.12 and older Hide player
   makes enemies unable to see or hear you instead.
 - `utils`: shops, menus and talk scripts.
+- **Counting hits (`hits`)**: which places in the game to hook so that hits on
+  the player are counted, for 1.03.1 to 1.15.2 (`src/hits.tsv`, routines in
+  `src/resources/asm_hits`).
 
 Offsets per version live in `src/offsets/module_offsets/versions.tsv`.
 
 ## Credits
 
 Written with AI as part of [veyveytool](../../../README.md#credits), using [gubtool](https://github.com/scolopendraa/gubtool) (GPL-3.0) as a reference.
+
+How hits are counted ports
+[AutoHitCounter](https://github.com/borgCode/AutoHitCounter) (MIT,
+Shilkey/borgCode; license kept in
+[`src/resources/LICENSE.AutoHitCounter`](src/resources/LICENSE.AutoHitCounter)).

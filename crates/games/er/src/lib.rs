@@ -8,6 +8,7 @@ pub mod event;
 mod ez_state;
 pub mod flask;
 pub mod game_state;
+pub mod hits;
 pub mod item;
 mod obj_refs;
 mod offsets;

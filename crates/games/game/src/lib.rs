@@ -6,6 +6,7 @@ pub mod config;
 pub mod event_flags;
 pub mod event_log;
 pub mod health;
+pub mod hits;
 pub mod macros;
 pub mod obj_ref;
 pub mod pointer_cache;

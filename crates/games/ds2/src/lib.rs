@@ -6,6 +6,7 @@ pub mod covenant;
 mod enemy;
 pub mod event;
 pub mod game_state;
+pub mod hits;
 pub mod item;
 pub mod menu;
 mod obj_refs;

@@ -32,6 +32,8 @@ pub enum CaveAddr {
 
     ItemSpawnOutput = 0x250, // 0x200
 
+    HitMemory = 0x450, // u64
+
     StateHandlerFlags = 0xf00, // 0x100
     // Hooks
     SaveTargetHook = 0x1000,        // 0x1D
@@ -100,6 +102,7 @@ mod tests {
         (EnvResult, value::<crate::ez_state::Value>()),
         (WarpEntry, bytes(0x4)),
         (ItemSpawnOutput, bytes(0x200)),
+        (HitMemory, bytes(0x8)),
         (StateHandlerFlags, bytes(0x100)),
         (DllPath, bytes(0x208)),
         (CustomFunction, cave::custom_function()),

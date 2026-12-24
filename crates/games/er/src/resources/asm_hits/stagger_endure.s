@@ -1,0 +1,12 @@
+# From AutoHitCounter, see LICENSE.AutoHitCounter.
+cmp BYTE PTR [rip+stagger_flag], 0x0
+je original
+test al, al
+je exit
+inc DWORD PTR [rip+hits]
+exit:
+mov BYTE PTR [rip+stagger_flag], 0x0
+original:
+xorps xmm9, xmm9
+test al, al
+jmp resume

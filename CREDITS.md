@@ -7,6 +7,7 @@ Code ported or adapted (GPL-3.0 unless noted):
 | [gubtool](https://github.com/scolopendraa/gubtool) (GPL-3.0) | Reference for game crates, practice commands and travel catalogs; DS2/ER enemy names |
 | [TarnishedTool](https://github.com/borgCode/TarnishedTool) (MIT, Shilkey/borgCode) | Elden Ring practice controls, signatures, offsets, hooks (`crates/games/er`) |
 | [SilkySouls](https://github.com/borgCode/SilkySouls) (MIT, Shilkey/borgCode) | DSR practice tools, act repetition hooks, 23 global hotkey actions (`crates/games/ds1`) |
+| [AutoHitCounter](https://github.com/borgCode/AutoHitCounter) (MIT, Shilkey/borgCode) | Counting hits in DSR, DS2, DS3 and Elden Ring: hooks and where they go (`hits` in `crates/games/{ds1,ds2,ds3,er}`) |
 | [DSR-Gadget](https://github.com/JKAnderson/DSR-Gadget) | DSR memory layout references (`crates/games/ds1`) |
 | [fromsoftware-rs](https://github.com/vswarte/fromsoftware-rs) (non-AI variants of MIT and Apache-2.0; no code copied) | Game class layout references |
 | [Nuxe](https://github.com/JKAnderson/Nuxe) | `crates/unpacker` Rust port |
@@ -37,6 +38,7 @@ References, libraries, and data:
 `veyveytool licenses` prints the licenses of all crates in a published binary. Bundled code and data retain theirs:
 - [SilkySouls](https://github.com/borgCode/SilkySouls) (MIT): [`crates/games/ds1/src/resources/LICENSE.SilkySouls`](crates/games/ds1/src/resources/LICENSE.SilkySouls)
 - [TarnishedTool](https://github.com/borgCode/TarnishedTool) (MIT): [`crates/games/er/src/resources/LICENSE.TarnishedTool`](crates/games/er/src/resources/LICENSE.TarnishedTool)
+- [AutoHitCounter](https://github.com/borgCode/AutoHitCounter) (MIT): `LICENSE.AutoHitCounter` in `crates/games/{ds1,ds2,ds3,er}/src/resources`
 - [BinderKeys](https://github.com/JKAnderson/BinderKeys) (Apache-2.0): [`crates/unpacker/data/binder-keys/LICENSE`](crates/unpacker/data/binder-keys/LICENSE)
 - [Material Symbols](https://fonts.google.com/icons) icons (Apache-2.0): [`assets/icons/LICENSE`](assets/icons/LICENSE)
 - [Smithbox](https://github.com/vawser/Smithbox) name aliases (GPL-3.0): [`crates/names/data/SOURCE`](crates/names/data/SOURCE)

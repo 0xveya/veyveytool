@@ -15,6 +15,9 @@ Elden Ring (1.02 and newer).
   warps, event flags, EMEVD commands and item, Ash of War and affinity spawns.
 - **Camera (`camera`, `camera.tsv`)**: free camera, pause, HUD toggle, time of
   day and sun angle.
+- **Counting hits (`hits`)**: which places in the game to hook so that hits on
+  the player are counted, for 1.02 to 2.7.2 (`src/hits.tsv`, routines in
+  `src/resources/asm_hits`).
 
 Offsets for 1.02 through 2.7.2 live in `src/offsets/module_offsets/versions.tsv`.
 Newer controls find their code by signature (`src/scanned.tsv`) so they keep
@@ -35,3 +38,8 @@ Written with AI as part of [veyveytool](../../../README.md#credits), using
 practice controls, debug views and boss hooks port
 [TarnishedTool](https://github.com/borgCode/TarnishedTool) (MIT, Shilkey/borgCode;
 license kept in [`src/resources/LICENSE.TarnishedTool`](src/resources/LICENSE.TarnishedTool)).
+
+How hits are counted ports
+[AutoHitCounter](https://github.com/borgCode/AutoHitCounter) (MIT,
+Shilkey/borgCode; license kept in
+[`src/resources/LICENSE.AutoHitCounter`](src/resources/LICENSE.AutoHitCounter)).

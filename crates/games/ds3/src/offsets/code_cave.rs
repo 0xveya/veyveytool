@@ -14,6 +14,8 @@ pub enum CaveAddr {
 
     SavedTargetPointer = 0x960, // u64
 
+    HitMemory = 0x970, // u64
+
     // Hooks
     EventLogHook = 0x1000,   // 0x43
     WarpCoordsHook = 0x1050, // 0x21
@@ -44,6 +46,7 @@ mod tests {
         (ItemSpawnOutput, bytes(0x10)),
         (TalkCommandArgs, bytes(0x10)),
         (SavedTargetPointer, bytes(0x8)),
+        (HitMemory, bytes(0x8)),
         (CustomFunction, cave::custom_function()),
         (EventLogWriteIdx, bytes(0x4)),
         (EventLogBuffer, bytes(0x1000)),
