@@ -10,6 +10,8 @@ since your build.
 - A shared canvas workspace keeps where its panes are. It used to arrive as
   tiles.
 - Maximizing a pane works on a canvas.
+- On a canvas, Alt and an arrow go to the pane that is really that way, not to
+  one beside it.
 
 ## 0.5.31 — 2026-12-24
 

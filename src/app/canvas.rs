@@ -637,25 +637,25 @@ impl Desktop {
         let frames = self.frames_of(id);
         let selected = self.selected(id).first().copied();
         let view = self.canvas_viewport(id).get();
+        let Some(first) = frames.first() else {
+            return;
+        };
+        let (x, y) = self.canvas_point(id, view.center());
+        let (w, h) = (0., 0.);
         let from = selected
-            .and_then(|slot| frames.iter().find(|f| f.slot == slot))
-            .map(Frame::center)
-            .unwrap_or_else(|| self.canvas_point(id, view.center()));
+            .and_then(|slot| frames.iter().find(|f| f.slot == slot).copied())
+            .unwrap_or(Frame {
+                x,
+                y,
+                w,
+                h,
+                ..*first
+            });
         let best = frames
             .iter()
             .filter(|f| Some(f.slot) != selected)
-            .filter_map(|f| {
-                let (cx, cy) = f.center();
-                let (vx, vy) = (cx - from.0, cy - from.1);
-                let along = vx * dx + vy * dy;
-                if along <= 1. {
-                    return None;
-                }
-                let across = (vx * dy - vy * dx).abs();
-                // Prefer panes straight ahead over closer ones off to the side.
-                Some((along + across * 2., f))
-            })
-            .min_by(|a, b| a.0.total_cmp(&b.0))
+            .filter_map(|f| Some((from.towards(f, (dx, dy))?, f)))
+            .min_by(|(a, _), (b, _)| a.0.cmp(&b.0).then(a.1.total_cmp(&b.1)))
             .map(|(_, f)| *f);
         if let Some(frame) = best {
             self.select_panes(id, vec![frame.slot]);

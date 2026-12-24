@@ -106,6 +106,21 @@ impl<S> Frame<S> {
     pub fn contains(&self, x: f32, y: f32) -> bool {
         x >= self.x && x <= self.right() && y >= self.y && y <= self.bottom()
     }
+    /// How far `other` is in direction `(dx, dy)`, for finding the nearest one,
+    /// or nothing if it isn't that way. Frames that lie past this one's edge
+    /// come before those that only reach further, and frames straight ahead
+    /// before closer ones off to the side.
+    pub fn towards<T>(&self, other: &Frame<T>, (dx, dy): (f32, f32)) -> Option<(bool, f32)> {
+        let (from, to) = (self.center(), other.center());
+        let (vx, vy) = (to.0 - from.0, to.1 - from.1);
+        let along = vx * dx + vy * dy;
+        if along <= 1. {
+            return None;
+        }
+        let apart = ((self.w + other.w) * dx.abs() + (self.h + other.h) * dy.abs()) / 2.;
+        let across = (vx * dy - vy * dx).abs();
+        Some((along < apart, along + across * 2.))
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
@@ -421,6 +436,28 @@ impl<S: Copy + PartialEq + Serialize + DeserializeOwned> Workspaces<S> {
 
 #[cfg(test)]
 mod tests {
+
+    #[test]
+    fn up_goes_to_the_pane_above_and_not_to_one_beside() {
+        let frame = |slot, x, y, w, h| Frame { slot, x, y, w, h };
+        let saves = frame("saves", 1800., 820., 520., 560.);
+        let others = [
+            frame("map", 1800., 60., 1080., 720.),
+            frame("player", 2360., 820., 520., 360.),
+            frame("notes", 1100., 760., 620., 560.),
+        ];
+        let nearest = |way| {
+            others
+                .iter()
+                .filter_map(|other| Some((saves.towards(other, way)?, other.slot)))
+                .min_by(|a, b| a.0.partial_cmp(&b.0).expect("finite"))
+                .map(|(_, slot)| slot)
+        };
+        assert_eq!(nearest((0., -1.)), Some("map"));
+        assert_eq!(nearest((1., 0.)), Some("player"));
+        assert_eq!(nearest((-1., 0.)), Some("notes"));
+        assert_eq!(nearest((0., 1.)), None);
+    }
 
     #[test]
     fn a_shared_canvas_keeps_its_arrangement() {
