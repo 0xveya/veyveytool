@@ -21,7 +21,7 @@
 //! another process added in the meantime survive.
 use anyhow::{Context, Result, bail};
 use sqlx::{
-    SqlitePool,
+    AssertSqlSafe, SqlSafeStr, SqlitePool,
     migrate::{Migration, MigrationType, Migrator},
     sqlite::{SqliteConnectOptions, SqliteJournalMode, SqlitePoolOptions, SqliteSynchronous},
 };
@@ -108,7 +108,7 @@ fn migrator(migrations: &'static [(i64, &'static str, &'static str)]) -> Migrato
                         version,
                         Cow::Borrowed(description),
                         MigrationType::Simple,
-                        Cow::Borrowed(sql),
+                        sql.into_sql_str(),
                         false,
                     )
                 })
@@ -406,7 +406,7 @@ async fn accept_crlf(
             version,
             migration.description.clone(),
             migration.migration_type,
-            Cow::Owned(migration.sql.replace('\n', "\r\n")),
+            AssertSqlSafe(migration.sql.as_str().replace('\n', "\r\n")).into_sql_str(),
             migration.no_tx,
         );
         if *found == *crlf.checksum {

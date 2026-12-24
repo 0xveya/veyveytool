@@ -4,6 +4,13 @@ What changed, newest first. veyveytool uses [ZeroVer](https://0ver.org):
 versions stay `0.MINOR.PATCH`. Settings → Updates lists the individual commits
 since your build.
 
+## 0.6.1 — 2026-12-25
+
+### Fixed
+
+- A rare SQLite bug that could damage the file with your notes, workspaces and
+  settings while two veyveytool windows were writing to it.
+
 ## 0.6.0 — 2026-12-25
 
 ### Added
