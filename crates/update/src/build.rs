@@ -415,7 +415,7 @@ fn cargo(dir: &Path) -> Command {
         quiet_command("cargo")
     };
     command.current_dir(dir).stdin(Stdio::null());
-    non_interactive(&mut command);
+    non_interactive(&mut command, Some(dir));
     command
 }
 

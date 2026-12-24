@@ -16,6 +16,8 @@ since your build.
   replacing it.
 - Dark Souls: a Pyromancy Flame from +10 on is shown with its name.
 - The window is no longer drawn again every second while nothing changes.
+- Updating leaves your own `GIT_SSH_COMMAND` as it is, and respects the SSH
+  command of the repository it updates.
 
 ## 0.5.25 — 2026-12-24
 

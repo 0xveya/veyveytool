@@ -60,7 +60,7 @@ fn run_git(dir: Option<&Path>, cwd: Option<&Path>, args: &[&str]) -> Result<Outp
     }
     // Never block on a password prompt: fail with git's message instead.
     command.args(args).stdin(Stdio::null());
-    non_interactive(&mut command);
+    non_interactive(&mut command, dir.or(cwd));
     match command.output() {
         Ok(output) => Ok(output),
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
@@ -72,20 +72,24 @@ fn run_git(dir: Option<&Path>, cwd: Option<&Path>, args: &[&str]) -> Result<Outp
 
 /// Never block on a password or host-key prompt. The user's own SSH setup
 /// (`GIT_SSH_COMMAND`, `GIT_SSH`, `core.sshCommand`) is kept; only plain `ssh`
-/// gets batch-mode options added.
-pub(crate) fn non_interactive(command: &mut Command) {
+/// gets batch-mode options added. `dir` is where `command` works, as a
+/// repository may have a setup of its own.
+pub(crate) fn non_interactive(command: &mut Command, dir: Option<&Path>) {
     command.env("GIT_TERMINAL_PROMPT", "0");
-    let configured = std::env::var_os("GIT_SSH").is_some()
+    let configured = ["GIT_SSH_COMMAND", "GIT_SSH"]
+        .iter()
+        .any(|name| std::env::var_os(name).is_some())
         || quiet_command("git")
+            .arg("-C")
+            .arg(dir.unwrap_or(Path::new(".")))
             .args(["config", "--get", "core.sshCommand"])
             .stdin(Stdio::null())
             .output()
             .is_ok_and(|o| o.status.success() && !o.stdout.is_empty());
     if !configured {
-        let base = std::env::var("GIT_SSH_COMMAND").unwrap_or_else(|_| "ssh".into());
         command.env(
             "GIT_SSH_COMMAND",
-            format!("{base} -o BatchMode=yes -o ConnectTimeout=10"),
+            "ssh -o BatchMode=yes -o ConnectTimeout=10",
         );
     }
 }

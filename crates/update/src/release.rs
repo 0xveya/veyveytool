@@ -196,7 +196,7 @@ fn find_token() -> Option<String> {
     }
     let mut command = quiet_command("git");
     command.args(["credential", "fill"]);
-    non_interactive(&mut command);
+    non_interactive(&mut command, None);
     // Credential managers may open a window of their own; a check in the
     // background must not.
     command.env("GCM_INTERACTIVE", "never");
