@@ -26,6 +26,14 @@ impl Desktop {
             Map3dAction::Toggle3d(game) => {
                 let view = self.map_view(game);
                 view.view_3d = !view.view_3d;
+                // From the flat map to the place that's selected there.
+                if view.view_3d
+                    && let Some(title) = game_to_title(game)
+                    && let Some((map, point)) = self.map3d_selected_place(game)
+                {
+                    let map_id = veyveytool_core::maps::warp::format_map_id(map);
+                    self.maps.map3d.go_to(title, map_id, point, false);
+                }
             }
             Map3dAction::SelectMap(title, id) => map.select_map(title, id),
             Map3dAction::ToggleMapPicker => map.toggle_picker(),
@@ -187,17 +195,21 @@ impl Desktop {
             Some(Map3dSelection::Note { coordinates, .. }) => {
                 Some(Vec3::from_array(coordinates.map(|v| v as f32)))
             }
-            None => {
-                let index = self
-                    .maps
-                    .views
-                    .get(veyveytool_core::route::game_id(game))?
-                    .selected?;
-                let geometry = self.geometry(game)?;
-                let (_, dest) = geometry.anchors.iter().find(|(i, _)| *i == index)?;
-                Some(Vec3::from_array(dest.coordinates?.map(|v| v as f32)))
-            }
+            None => Some(self.map3d_selected_place(game)?.1),
         }
+    }
+
+    /// The map and position of the place selected on the schematic map.
+    fn map3d_selected_place(&mut self, game: Game) -> Option<([u8; 4], Vec3)> {
+        let index = self
+            .maps
+            .views
+            .get(veyveytool_core::route::game_id(game))?
+            .selected?;
+        let geometry = self.geometry(game)?;
+        let (_, dest) = geometry.anchors.iter().find(|(i, _)| *i == index)?;
+        let point = Vec3::from_array(dest.coordinates?.map(|v| v as f32));
+        Some((dest.map?, point))
     }
 }
 

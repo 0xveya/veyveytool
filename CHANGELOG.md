@@ -17,6 +17,7 @@ since your build.
   shortcuts used to be swallowed.
 - Pressing a button no longer makes all the others flicker, and pressing
   several quickly runs each of them.
+- Switching the map to 3D opens the place you selected.
 
 ## 0.5.34 — 2026-12-24
 
