@@ -60,10 +60,11 @@ fn face(font: &Pattern) -> Option<(FaceInfo, bool)> {
             .get_string(FC_POSTSCRIPT_NAME)
             .unwrap_or_default()
             .to_owned(),
+        // Going by its name, fontconfig calls a font oblique that says of itself
+        // that it's italic. Text only ever asks for italic.
         style: match number(FC_SLANT, 0) {
-            100 => Style::Italic,
-            110 => Style::Oblique,
-            _ => Style::Normal,
+            0 => Style::Normal,
+            _ => Style::Italic,
         },
         weight: Weight(open_type_weight(number(FC_WEIGHT, 80))),
         stretch: stretch(number(FC_WIDTH, 100)),
@@ -172,7 +173,10 @@ mod tests {
                 .families
                 .iter()
                 .any(|(name, _)| *name == face.families[0].0);
-            if !has_family || file.style != face.style || file.weight.0.abs_diff(face.weight.0) > 50
+            let is_slanted = |face: &FaceInfo| face.style != Style::Normal;
+            if !has_family
+                || is_slanted(file) != is_slanted(face)
+                || file.weight.0.abs_diff(face.weight.0) > 50
             {
                 different.push((face, *file));
             }
