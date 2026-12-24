@@ -1,5 +1,6 @@
 //! What warping to a position needs in every game: code of the game that is
 //! only replaced for the length of one loading screen, and waits that end.
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 use veyveytool_memory::{
     address::{Address, Pointer},
@@ -11,6 +12,17 @@ use veyveytool_memory::{
 /// so this is generous.
 const LOAD_TIMEOUT: Duration = Duration::from_secs(60);
 const POLL: Duration = Duration::from_millis(20);
+
+static STOPPING: AtomicBool = AtomicBool::new(false);
+
+/// Tells waits that block their thread to end, or that they may go on.
+pub fn set_stopping(stopping: bool) {
+    STOPPING.store(stopping, Ordering::Relaxed);
+}
+
+pub fn is_stopping() -> bool {
+    STOPPING.load(Ordering::Relaxed)
+}
 
 /// Code of the game that a hook replaces until this is dropped, however the
 /// warp ends.

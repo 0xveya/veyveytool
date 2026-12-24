@@ -5,7 +5,7 @@ use {
         player,
     },
     std::sync::Mutex,
-    veyveytool_game::{unit_command, value_command},
+    veyveytool_game::{unit_command, value_command, warp::is_stopping},
     veyveytool_memory::{
         address::ChainReadExt,
         sys::{self, call::Arg, sys_error::SysResult},
@@ -307,6 +307,7 @@ fn wait_for(loaded: bool, coords: Option<[f32; 3]>) -> anyhow::Result<()> {
     };
     let start = std::time::Instant::now();
     while start.elapsed() < LOAD_TIMEOUT {
+        anyhow::ensure!(!is_stopping(), "veyveytool is closing");
         let menu = crate::utility::menu()?;
         let is_loaded = sys::read::<u32>(menu + 0x258u64)? != 0;
         let is_fading = sys::read::<u32>(menu + 0xb8u64)? != 0;

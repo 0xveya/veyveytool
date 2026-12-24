@@ -203,6 +203,7 @@ impl Drop for Worker {
     fn drop(&mut self) {
         self.ipc.take();
         self.sender.take();
+        veyveytool_game::warp::set_stopping(true);
         if let Some(thread) = self.thread.take()
             && thread.join().is_err()
         {
@@ -243,6 +244,7 @@ pub fn start(game: Game) -> Result<(Client, watch::Receiver<Snapshot>)> {
         }
     }
     let guard = Guard;
+    veyveytool_game::warp::set_stopping(false);
     let ds1_settings = crate::ds1_practice::Settings::load()?;
     let startup_spawn = crate::startup_spawn::Settings::load()?;
     let (er_presets, er_presets_note) = match library::presets::Presets::load() {
