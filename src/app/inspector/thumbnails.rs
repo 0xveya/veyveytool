@@ -210,7 +210,7 @@ impl Desktop {
         let hover = self.inspector.thumbnails.hover.clone();
 
         div()
-            .id("hover-thumbnail")
+            .id(("hover-thumbnail", animations.first().copied().unwrap_or(0)))
             .flex_shrink_0()
             .relative()
             .rounded(px(4.))
