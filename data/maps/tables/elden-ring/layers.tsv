@@ -1,58 +1,55 @@
 area	center	name
-limgrave	[170.77,0,-762.68]	Limgrave
-weeping-peninsula	[168,0,-1652]	Weeping Peninsula
-liurnia-of-the-lakes	[-865.44,0,132.35]	Liurnia of the Lakes
-altus-plateau	[-267.27,0,1132.73]	Altus Plateau
-capital-outskirts	[350,0,1190]	Capital Outskirts
-leyndell-royal-capital	[315,0,0.5]	Leyndell, Royal Capital
-mt-gelmir	[-805,0,1295]	Mt. Gelmir
-caelid	[980,0,-822.5]	Caelid
-volcano-manor	[-735,0,-175.91]	Volcano Manor
-greyoll-s-dragonbarrow	[1204,0,-364]	Greyoll's Dragonbarrow
-forbidden-lands	[910,0,1050]	Forbidden Lands
-mountaintops-of-the-giants	[1376.67,0,1680]	Mountaintops of the Giants
-consecrated-snowfields	[980,0,1715]	Consecrated Snowfields
-mohgwyn-palace	[315,0,-190.5]	Mohgwyn Palace
-miquella-s-haligtree	[525,0,-182.67]	Miquella's Haligtree
-siofra-river	[735,0,-190]	Siofra River
-ainsel-river	[-750.44,0,-395.18]	Ainsel River
-nokron-eternal-city	[-533.75,0,-378.84]	Nokron, Eternal City
-deeproot-depths	[-310.42,0,-380.07]	Deeproot Depths
-lake-of-rot	[-96.91,0,-380]	Lake of Rot
-crumbling-farum-azula	[116.52,0,-380]	Crumbling Farum Azula
-subterranean-shunning-grounds	[315,0,-380]	Subterranean Shunning Grounds
-leyndell-ashen-capital	[525,0,-387.33]	Leyndell, Ashen Capital
-gravesite-plain	[1710.66,0,777.59]	Gravesite Plain
-scadu-atlus	[2157.78,0,1086.67]	Scadu Atlus
-rauh-base	[1473.33,0,1226.67]	Rauh Base
-cerulean-coast	[1813.14,0,91.52]	Cerulean Coast
-charo-s-hidden-grave	[1728.46,0,273.3]	Charo's Hidden Grave
-jagged-peak	[2453.33,0,340]	Jagged Peak
-abyssal-woods	[315.34,0,-569.54]	Abyssal Woods
-scaduview	[2500,0,1460]	Scaduview
-enir-ilim	[735,0,-570]	Enir-Ilim
-roundtable-hold	[-735,0,-760]	Roundtable Hold
-stranded-graveyard	[0,0,-1190]	Stranded Graveyard
-stormhill	[-700,0,-1310]	Stormhill
-stormveil-castle	[-280,0,-700]	Stormveil Castle
-bellum-highway	[-857.25,0,382.47]	Bellum Highway
-ruin-strewn-precipice	[-1540,0,-280]	Ruin-Strewn Precipice
-moonlight-altar	[-2023.64,0,-1438.18]	Moonlight Altar
-academy-of-raya-lucaria	[-1023.21,0,266.32]	Academy of Raya Lucaria
-subterranean-shunning-grounds-2	[-735,0,-950]	Subterranean Shunning-Grounds
-stone-platform	[-525,0,-950]	Stone Platform
-swamp-of-aeonia	[-315,0,-950]	Swamp of Aeonia
-flame-peak	[455,0,341.25]	Flame Peak
-consecrated-snowfield	[-44.8,0,649.6]	Consecrated Snowfield
-elphael-brace-of-the-haligtree	[315,0,-950]	Elphael, Brace of the Haligtree
-ainsel-river-main	[525,0,-950]	Ainsel River Main
-castle-ensis	[1866.01,0,917.41]	Castle Ensis
-stone-coffin-fissure	[1800,0,-360]	Stone Coffin Fissure
-foot-of-the-jagged-peak	[1750.21,0,-89.36]	Foot of the Jagged Peak
-belurat-tower-settlement	[-315,0,-1140]	Belurat, Tower Settlement
-ancient-ruins-of-rauh	[1333.33,0,1000]	Ancient Ruins of Rauh
-scadu-altus	[1456.77,0,448.39]	Scadu Altus
-midra-s-manse	[2080,0,410]	Midra's Manse
-shadow-keep	[2049.85,0,1309.25]	Shadow Keep
-shadow-keep-church-district	[735,0,-1140]	Shadow Keep, Church District
-specimen-storehouse	[2086.82,0,1494.08]	Specimen Storehouse
+limgrave	[30.19,0,-501.3]	Limgrave
+weeping-peninsula	[62.95,0,-902.1]	Weeping Peninsula
+liurnia-of-the-lakes	[-437.03,0,-87.83]	Liurnia of the Lakes
+altus-plateau	[-130.38,0,672.03]	Altus Plateau
+capital-outskirts	[-38.32,0,476.2]	Capital Outskirts
+leyndell-royal-capital	[286.25,0,228.92]	Leyndell, Royal Capital
+mt-gelmir	[-338.78,0,725.78]	Mt. Gelmir
+caelid	[599.31,0,-357.28]	Caelid
+volcano-manor	[-550.33,0,673.57]	Volcano Manor
+greyoll-s-dragonbarrow	[639.97,0,-121.06]	Greyoll's Dragonbarrow
+forbidden-lands	[462.12,0,551.33]	Forbidden Lands
+mountaintops-of-the-giants	[740.65,0,903.3]	Mountaintops of the Giants
+consecrated-snowfield	[451.2,0,982.96]	Consecrated Snowfield
+mohgwyn-palace	[673.2,0,-547.94]	Mohgwyn Palace
+miquella-s-haligtree	[624.98,0,1192.23]	Miquella's Haligtree
+siofra-river	[250.8,0,-531.42]	Siofra River
+ainsel-river	[-576.01,0,395.06]	Ainsel River
+nokron-eternal-city	[360.46,0,-323.82]	Nokron, Eternal City
+deeproot-depths	[274.41,0,799.76]	Deeproot Depths
+lake-of-rot	[-317.93,0,95.14]	Lake of Rot
+crumbling-farum-azula	[539.21,0,759.34]	Crumbling Farum Azula
+subterranean-shunning-grounds	[276.63,0,446.1]	Subterranean Shunning-Grounds
+leyndell-ashen-capital	[136.64,0,618.16]	Leyndell, Ashen Capital
+gravesite-plain	[1201.78,0,55.12]	Gravesite Plain
+scadu-altus	[1500.58,0,224.37]	Scadu Altus
+rauh-base	[1170.06,0,479.04]	Rauh Base
+cerulean-coast	[1311.49,0,-325.83]	Cerulean Coast
+charo-s-hidden-grave	[1241.54,0,-137.24]	Charo's Hidden Grave
+jagged-peak	[1705.98,0,-128.42]	Jagged Peak
+abyssal-woods	[1567.2,0,3.71]	Abyssal Woods
+scaduview	[1667.26,0,550.98]	Scaduview
+enir-ilim	[933.67,0,262.81]	Enir-Ilim
+roundtable-hold	[-219.96,0,-668.13]	Roundtable Hold
+stranded-graveyard	[28.58,0,-691.48]	Stranded Graveyard
+stormhill	[-85.24,0,-328.8]	Stormhill
+stormveil-castle	[-256.23,0,-428.53]	Stormveil Castle
+bellum-highway	[-302.58,0,371.05]	Bellum Highway
+ruin-strewn-precipice	[-382.57,0,538.3]	Ruin-Strewn Precipice
+moonlight-altar	[-610.59,0,-217.73]	Moonlight Altar
+academy-of-raya-lucaria	[-600.88,0,109.78]	Academy of Raya Lucaria
+stone-platform	[409.39,0,-1141.55]	Stone Platform
+swamp-of-aeonia	[497.01,0,-540.69]	Swamp of Aeonia
+flame-peak	[725.84,0,672.84]	Flame Peak
+elphael-brace-of-the-haligtree	[559.86,0,1358.85]	Elphael, Brace of the Haligtree
+ainsel-river-main	[-453.95,0,233.54]	Ainsel River Main
+castle-ensis	[1291.91,0,214.47]	Castle Ensis
+stone-coffin-fissure	[1422.12,0,-504.46]	Stone Coffin Fissure
+foot-of-the-jagged-peak	[1532.02,0,-178.95]	Foot of the Jagged Peak
+belurat-tower-settlement	[1020.68,0,110.42]	Belurat, Tower Settlement
+ancient-ruins-of-rauh	[1127.16,0,284.71]	Ancient Ruins of Rauh
+midra-s-manse	[1405.8,0,-80.49]	Midra's Manse
+shadow-keep	[1357.57,0,632.38]	Shadow Keep
+shadow-keep-church-district	[1529.08,0,437.89]	Shadow Keep, Church District
+specimen-storehouse	[1357.3,0,467.02]	Specimen Storehouse

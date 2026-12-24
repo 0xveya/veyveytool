@@ -12,20 +12,26 @@ mise run maps:build
 ```
 
 It needs Dark Souls Remastered, Dark Souls II: Scholar of the First Sin, Dark
-Souls III and Elden Ring installed, and uses two sources:
+Souls III and Elden Ring installed, stops when one of their maps can't be read,
+and uses two sources:
 
-- **The games' own map files.** Each outline is the convex hull of the placed
-  parts in an area's MSB files, leaving out the few that are far away. Bosses
-  and checkpoints with known coordinates are placed inside it by them.
-- **The app's travel catalogs**, for names, areas and warp targets.
+- **The games' own files.** Each outline is the convex hull of the placed parts
+  in an area's MSB files, leaving out the few that are far away. Elden Ring's
+  parameters say where its dungeons and graces lie in the overworld.
+- **The app's travel catalogs**, for names, areas, warp targets and most
+  coordinates.
 
 What the maps don't show:
 
 - Bloodborne's areas have a plain shape and its places are laid out on a grid,
   because the generator can't read its files.
-- Places without known coordinates are laid out on a grid in their area.
-- Areas are pushed apart so that they don't overlap, and the lines join the
-  nearest places. They are not paths through the level.
+- Places without known coordinates are laid out on a grid in their area. In
+  Dark Souls II and III those are the bonfires.
+- Areas keep their direction from each other, but are larger than they should
+  be and pushed apart so that they don't overlap. Those outside a shared world
+  are in rows below it. Places that would cover each other are moved apart
+  inside their area.
+- The lines join the nearest places. They are not paths through the level.
 - Distances and sizes are not to scale. The 3D map shows the real geometry.
 
 | Table | Columns |

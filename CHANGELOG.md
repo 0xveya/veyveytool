@@ -4,6 +4,18 @@ What changed, newest first. veyveytool uses [ZeroVer](https://0ver.org):
 versions stay `0.MINOR.PATCH`. Settings → Updates lists the individual commits
 since your build.
 
+## 0.5.8 — 2026-12-24
+
+### Changed
+- The 2D map of Elden Ring has the shape of the game: areas, dungeons and graces
+  are where the game puts them. The overworld was drawn as if all of it lay in
+  one spot, and graces were on a grid.
+
+### Fixed
+- 2D maps: every place is inside its area and none covers another.
+- Consecrated Snowfield, Scadu Altus and the Subterranean Shunning-Grounds are
+  no longer listed twice on Elden Ring's map.
+
 ## 0.5.7 — 2026-12-24
 
 ### Added

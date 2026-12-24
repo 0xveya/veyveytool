@@ -2,7 +2,7 @@ use crate::{Catalog, Source, Title};
 use anyhow::Result;
 use std::path::Path;
 use std::sync::Arc;
-use veyveytool_params::{GameParams, Layout, decrypt_regulation};
+use veyveytool_params::{GameParams, Layout, decrypt_regulation, overworld::Overworld};
 
 pub(crate) fn load_params(
     title: Title,
@@ -38,6 +38,12 @@ impl Catalog {
             .as_ref()
             .ok()
             .cloned()
+    }
+    /// Where Elden Ring's dungeons and graces lie.
+    pub fn overworld(&self) -> Result<Overworld> {
+        anyhow::ensure!(self.title == Title::EldenRing, "only Elden Ring has them");
+        let raw = std::fs::read(self.dir.join("regulation.bin"))?;
+        Overworld::read(&decrypt_regulation(&raw, Layout::Er)?)
     }
     pub fn params_error(&self) -> Option<&str> {
         self.params.get()?.as_ref().err().map(String::as_str)

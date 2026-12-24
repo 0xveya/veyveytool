@@ -201,6 +201,7 @@ fn i16_at(row: &[u8], at: usize) -> Option<i16> {
     Some(i16::from_le_bytes(row.get(at..at + 2)?.try_into().ok()?))
 }
 
+pub mod overworld;
 mod regulation;
 pub use regulation::decrypt_regulation;
 

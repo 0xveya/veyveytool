@@ -6,6 +6,7 @@ FromSoftware PARAM tables and encrypted regulations: DSR's `GameParam.parambnd.d
 
 - **Regulations (`decrypt_regulation`):** AES-256-CBC, then DCX.
 - **Zero-copy selective loading (`GameParams::from_binder`):** scans the binder lazily via `veyveytool_formats::bnd::with_entries`, extracting only the 5 tables needed (`AtkParam_Npc`, `BehaviorParam`, `NpcParam`, `Bullet`/`BulletParam`, `NpcThinkParam`) and decoding row names only for `NpcParam`.
+- **Elden Ring's own map (`overworld`):** where dungeons lie in the overworld (`WorldMapLegacyConvParam`) and where its graces are (`BonfireWarpParam`).
 - **Tables (`Param::parse`):** rows by id, with their names in UTF-16 or Shift-JIS.
 - **Gameplay queries:** NpcParam behavior variations and display masks, BehaviorParam references, AtkParam_Npc hit spheres/capsules, and BulletParam projectile trees (`bullet_tree`: flight life, distance, speed, growth, fan/pitch, spawned child bullets, and damage element).
 

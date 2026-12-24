@@ -131,4 +131,35 @@ mod tests {
             }
         }
     }
+
+    #[test]
+    fn every_place_lies_in_its_area_with_room_to_click_it() {
+        for game in GameEdition::ALL {
+            let pack = pack(game).unwrap();
+            for area in &pack.areas {
+                let outline: Vec<_> = area.outline.iter().map(|p| [p[0], p[2]]).collect();
+                let places: Vec<_> = pack
+                    .places
+                    .iter()
+                    .filter(|place| place.area_id == area.id)
+                    .map(|place| (&place.id, [place.offset[0], place.offset[2]]))
+                    .collect();
+                for (index, (id, [x, z])) in places.iter().enumerate() {
+                    // The outlines are convex and counterclockwise.
+                    let next = outline.iter().cycle().skip(1);
+                    assert!(
+                        outline.iter().zip(next).all(|(a, b)| {
+                            (b[0] - a[0]) * (z - a[1]) >= (b[1] - a[1]) * (x - a[0])
+                        }),
+                        "{game:?}: {id} is outside {}",
+                        area.id
+                    );
+                    for (other, at) in &places[..index] {
+                        let apart = (x - at[0]).hypot(z - at[1]);
+                        assert!(apart > 8.0, "{game:?}: {id} covers {other}");
+                    }
+                }
+            }
+        }
+    }
 }

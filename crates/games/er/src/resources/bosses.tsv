@@ -135,13 +135,13 @@ Fire Giant	Mountaintops of the Giants	true	&[47601050]	1010054400	&[ (1252520800
 Roundtable Knight Vyke	Mountaintops of the Giants	false	&[523040050]	1010120704	&[(1053560800, false), (530515, false)]	&[]	[-44.75, 1667.17, -92.46]	-2.12	false	&[1010120704]	false
 Spiritcaller Snail	Mountaintops of the Giants	false	&[41402950]	521535488	&[(31220800, false), (9248, false), (520480, false)]	&[]	[-51.9, 1579.07, -100.5]	-0.03	false	&[521535488]	false
 Ulcerated Tree Spirit	Mountaintops of the Giants	false	&[46400032]	504496128	&[(30180800, false), (9218, false), (520180, false)]	&[]	[-103.34, 1477.71, 157.6]	1.32	false	&[504496128]	false
-Astel, Stars of Darkness	Consecrated Snowfields	false	&[46200952]	537591808	&[(32110800, false), (9268, false), (520680, false)]	&[(32110590, false), (32110801, false)]	[49.54, 1207.97, 68.18]	-2.99	false	&[537591808]	false
-Death Rite Bird	Consecrated Snowfields	true	&[49801052]	1009793280	&[(1048570800, false), (1048577700, false)]	&[]	[-32.51, 1261.99, 100.6]	1.99	true	&[1009793280]	false
-Great Wyrm Theodorix	Consecrated Snowfields	false	&[49110052]	1009924096	&[(1050560800, false), (530550, false)]	&[]	[-53.3, 1255.08, -10.44]	-1.73	false	&[1009924096]	false
-Misbegotten Crusader	Consecrated Snowfields	false	&[34601952]	520880128	&[(31120800, false), (9247, false), (520470, false)]	&[]	[-26.85, 1194.36, 94.62]	-2.44	false	&[520880128]	false
-Night's Cavalry Duo	Consecrated Snowfields	true	&[31501052, 31500052]	1009792768	&[(1248550800, false), (1048557710, false)]	&[]	[93.41, 1266.51, 80.82]	-0.01	true	&[1009792768]	false
-Putrid Avatar	Consecrated Snowfields	true	&[48110052]	1009924352	&[(1050570850, false), (65130, false), (65170, false)]	&[]	[-92.51, 1386.87, -99.69]	-3.0	false	&[1009924352]	false
-Putrid Grave Warden Duelist	Consecrated Snowfields	false	&[34000952]	504561664	&[(30190800, false), (9219, false), (520190, false)]	&[]	[44.98, 1375.02, -154.33]	-1.22	false	&[504561664]	false
+Astel, Stars of Darkness	Consecrated Snowfield	false	&[46200952]	537591808	&[(32110800, false), (9268, false), (520680, false)]	&[(32110590, false), (32110801, false)]	[49.54, 1207.97, 68.18]	-2.99	false	&[537591808]	false
+Death Rite Bird	Consecrated Snowfield	true	&[49801052]	1009793280	&[(1048570800, false), (1048577700, false)]	&[]	[-32.51, 1261.99, 100.6]	1.99	true	&[1009793280]	false
+Great Wyrm Theodorix	Consecrated Snowfield	false	&[49110052]	1009924096	&[(1050560800, false), (530550, false)]	&[]	[-53.3, 1255.08, -10.44]	-1.73	false	&[1009924096]	false
+Misbegotten Crusader	Consecrated Snowfield	false	&[34601952]	520880128	&[(31120800, false), (9247, false), (520470, false)]	&[]	[-26.85, 1194.36, 94.62]	-2.44	false	&[520880128]	false
+Night's Cavalry Duo	Consecrated Snowfield	true	&[31501052, 31500052]	1009792768	&[(1248550800, false), (1048557710, false)]	&[]	[93.41, 1266.51, 80.82]	-0.01	true	&[1009792768]	false
+Putrid Avatar	Consecrated Snowfield	true	&[48110052]	1009924352	&[(1050570850, false), (65130, false), (65170, false)]	&[]	[-92.51, 1386.87, -99.69]	-3.0	false	&[1009924352]	false
+Putrid Grave Warden Duelist	Consecrated Snowfield	false	&[34000952]	504561664	&[(30190800, false), (9219, false), (520190, false)]	&[]	[44.98, 1375.02, -154.33]	-1.22	false	&[504561664]	false
 Mohg, Lord of Blood	Mohgwyn Palace	false	&[48000068]	201654272	&[ (12050800, false), (9112, false), (510120, false), (71250, false), (12050700, false), (12050750, false), (12059261, false), (4440, false), (4445, false), ]	&[(12050801, false)]	[1614.64, -505.78, 1205.17]	1.98	false	&[201654272]	false
 Loretta, Knight of the Haligtree	Miquella's Haligtree	true	&[32520054]	251658240	&[ (15000850, false), (9119, false), (510190, false), (71505, false), ]	&[(15000851, false)]	[141.56, 431.78, 213.93]	-2.34	false	&[251658240]	false
 Malenia, Blade of Miquella	Miquella's Haligtree	true	&[21200056, 21202056]	251658240	&[ (15000800, false), (9120, false), (510200, false), (71500, false), ]	&[(15000801, false)]	[45.99, 54.64, 520.38]	0.92	false	&[251658240]	false
@@ -159,8 +159,8 @@ Dragonkin Soldier	Lake of Rot	true	&[46500262]	201392128	&[(12010850, false)]	&[
 Dragonlord Placidusax	Crumbling Farum Azula	false	&[45200072]	218103808	&[ (13000830, false), (9115, false), (510150, false), (71301, false), ]	&[]	[53.68, -186.71, 405.86]	0.14	false	&[218103808]	false
 Godskin Duo	Crumbling Farum Azula	false	&[35600972]	218103808	&[ (13000850, false), (9114, false), (510140, false), (71302, false), ]	&[(13000851, false)]	[22.82, -38.97, 394.00]	2.81	false	&[218103808]	false
 Maliketh, the Black Blade	Crumbling Farum Azula	true	&[21101072]	218103808	&[ (13000800, false), (13003700, false), (13002805, false), (9365, false), (13009205, false), (13002120, false), (9116, false), (510160, false), (71300, false), ]	&[(13000801, false)]	[132.56, -32.8, 394.95]	-1.22	false	&[218103808]	false
-Esgar, Priest of Blood	Subterranean Shunning Grounds	false	&[523860000]	587202560	&[(35000850, false), (9222, false), (520220, false)]	&[]	[-183.41, -153.54, -286.83]	0.78	false	&[587202560]	false
-Mohg, the Omen	Subterranean Shunning Grounds	false	&[48001935]	587202560	&[ (35000800, false), (9125, false), (510250, false), (73500, false), ]	&[(35000801, false)]	[38.09, -298.7, -101.4]	-2.08	false	&[587202560]	false
+Esgar, Priest of Blood	Subterranean Shunning-Grounds	false	&[523860000]	587202560	&[(35000850, false), (9222, false), (520220, false)]	&[]	[-183.41, -153.54, -286.83]	0.78	false	&[587202560]	false
+Mohg, the Omen	Subterranean Shunning-Grounds	false	&[48001935]	587202560	&[ (35000800, false), (9125, false), (510250, false), (73500, false), ]	&[(35000801, false)]	[38.09, -298.7, -101.4]	-2.08	false	&[587202560]	false
 Radagon of the Golden Order & Elden Beast	Leyndell, Ashen Capital	true	&[22000078]	318767104	&[ (19000800, false), (9123, false), (510230, false), (19002810, false), (19001100, false), (19000804, false), (19005014, false), (19005013, false), (19005011, false), (19005000, false), (19002800, false), (71900, false), ]	&[]	[84.41, 79.07, -478.42]	-0.62	false	&[318767104]	false
 Godfrey, First Elden Lord (Hoarah Loux)	Leyndell, Ashen Capital	true	&[47210070]	184877056	&[ (11050800, false), (9107, false), (510070, false), (71120, false), ]	&[(11050801, false)]	[4.1, 64.98, -372.18]	-0.73	false	&[184877056]	false
 Sir Gideon Ofnir, the All-Knowing	Leyndell, Ashen Capital	true	&[523240070]	184877056	&[ (11050850, false), (9106, false), (510060, false), (71121, false), ]	&[(11050851, false)]	[-182.57, 29.87, -386.47]	-1.57	false	&[184877056]	false
@@ -172,21 +172,21 @@ Ghostflame Dragon	Gravesite Plain	true	&[58600080]	1026435840	&[(2045440800, fal
 Lamenter	Gravesite Plain	true	&[524270084]	687996928	&[(41020800, false), (9277, false), (520770, false)]	&[]	[131.76, 20.81, 8.27]	-0.96	false	&[687996928]	true
 Rellana, Twin Moon Knight	Gravesite Plain	true	&[53000082]	1026567168	&[ (2048440800, false), (9190, false), (510900, false), (76823, false), ]	&[]	[-58.12, 427.01, 14.26]	-3.14	false	&[1026567168]	true
 Red Bear	Gravesite Plain	true	&[524210095]	1026436352	&[(2046450800, false), (530900, false)]	&[]	[98.24, 395.92, -62.7]	-0.62	false	&[1026436352]	true
-Black Knight Edreed	Scadu Atlus	true	&[58400690]	1026632448	&[(2049430850, false)]	&[]	[51.52, 396.48, -82.79]	-0.87	false	&[1026632448]	true
-Black Knight Garrew	Scadu Atlus	true	&[58400590]	1026501888	&[(2047450800, false)]	&[]	[-32.66, 354.07, -120.69]	0.72	false	&[1026501888]	true
-Commander Gaius	Scadu Atlus	true	&[50000092]	1026633728	&[ (2049480800, false), (9164, false), (510640, false), (76930, false), ]	&[(2049480801, false)]	[47.49, 583.85, -48.13]	-2.63	false	&[1026633984]	true
-Count Ymir, Mother of Fingers	Scadu Atlus	true	&[524200190]	1026764032	&[(2051450800, false), (400664, false)]	&[]	[-90.98, 472.02, 38.3]	0.02	false	&[1026764032]	true
-Curseblade Labirith	Scadu Atlus	true	&[50400190]	687931392	&[(41010800, false), (9276, false), (520760, false)]	&[]	[-173.37, 191.35, 70.14]	2.17	false	&[687931392]	true
-Death Knight (Twin Axes)	Scadu Atlus	true	&[50700081]	671088640	&[(40000800, false), (9270, false), (520700, false)]	&[]	[-397.88, 114.01, -34.1]	1.39	false	&[671088640]	true
-Dryleaf Dane	Scadu Atlus	true	&[524250190]	1026632704	&[ (2049440800, false), (400730, false), (2049449211, false), (4909, false), (2049442703, false), ]	&[]	[-54.73, 351.25, 119.46]	-1.09	false	&[1026632704]	true
-Ghostflame Dragon	Scadu Atlus	true	&[58600090]	1026632448	&[(2049430800, false), (530945, false)]	&[]	[-22.68, 405.52, 77.27]	-2.96	false	&[1026632448]	true
-Golden Hippopotamus	Scadu Atlus	true	&[50100098]	352321536	&[(21000850, false), (9144, false), (510440, false)]	&[]	[62.09, 157.06, 107.72]	-2.68	false	&[352321536]	true
-Messmer The Impaler	Scadu Atlus	true	&[51301099]	352387072	&[ (21010800, false), (9146, false), (510460, false), (72110, false), ]	&[(21018542, false), (21010801, false)]	[97.11, 351.76, 318.32]	2.86	false	&[352387072]	true
-Metyr, Mother of Fingers	Scadu Atlus	true	&[52000097]	1026764288	&[ (25000800, false), (9155, false), (510550, false), (72500, false), ]	&[]	[-103.69, 423.23, -109.0]	2.87	false	&[419430400]	true
-Rakshasa	Scadu Atlus	true	&[524230091]	1026763776	&[(2051440800, false), (530830, false)]	&[]	[-13.03, 162.91, 78.79]	-2.35	false	&[1026763776]	true
-Ralva the Great Red Bear	Scadu Atlus	true	&[58200990]	1026633216	&[(2049450800, false), (530930, false)]	&[]	[36.31, 405.9, -99.81]	-0.51	false	&[1026633216]	true
-Tree Sentinel (Shield)	Scadu Atlus	true	&[62510093]	1026699008	&[(2050480860, false), (530950, false)]	&[]	[-48.11, 553.42, 109.64]	-2.02	false	&[1026699008]	true
-Tree Sentinel (Torch)	Scadu Atlus	true	&[62511093]	1026699008	&[(2050470800, false), (530935, false)]	&[]	[-48.11, 553.42, 109.64]	-2.02	false	&[1026699008]	true
+Black Knight Edreed	Scadu Altus	true	&[58400690]	1026632448	&[(2049430850, false)]	&[]	[51.52, 396.48, -82.79]	-0.87	false	&[1026632448]	true
+Black Knight Garrew	Scadu Altus	true	&[58400590]	1026501888	&[(2047450800, false)]	&[]	[-32.66, 354.07, -120.69]	0.72	false	&[1026501888]	true
+Commander Gaius	Scadu Altus	true	&[50000092]	1026633728	&[ (2049480800, false), (9164, false), (510640, false), (76930, false), ]	&[(2049480801, false)]	[47.49, 583.85, -48.13]	-2.63	false	&[1026633984]	true
+Count Ymir, Mother of Fingers	Scadu Altus	true	&[524200190]	1026764032	&[(2051450800, false), (400664, false)]	&[]	[-90.98, 472.02, 38.3]	0.02	false	&[1026764032]	true
+Curseblade Labirith	Scadu Altus	true	&[50400190]	687931392	&[(41010800, false), (9276, false), (520760, false)]	&[]	[-173.37, 191.35, 70.14]	2.17	false	&[687931392]	true
+Death Knight (Twin Axes)	Scadu Altus	true	&[50700081]	671088640	&[(40000800, false), (9270, false), (520700, false)]	&[]	[-397.88, 114.01, -34.1]	1.39	false	&[671088640]	true
+Dryleaf Dane	Scadu Altus	true	&[524250190]	1026632704	&[ (2049440800, false), (400730, false), (2049449211, false), (4909, false), (2049442703, false), ]	&[]	[-54.73, 351.25, 119.46]	-1.09	false	&[1026632704]	true
+Ghostflame Dragon	Scadu Altus	true	&[58600090]	1026632448	&[(2049430800, false), (530945, false)]	&[]	[-22.68, 405.52, 77.27]	-2.96	false	&[1026632448]	true
+Golden Hippopotamus	Scadu Altus	true	&[50100098]	352321536	&[(21000850, false), (9144, false), (510440, false)]	&[]	[62.09, 157.06, 107.72]	-2.68	false	&[352321536]	true
+Messmer The Impaler	Scadu Altus	true	&[51301099]	352387072	&[ (21010800, false), (9146, false), (510460, false), (72110, false), ]	&[(21018542, false), (21010801, false)]	[97.11, 351.76, 318.32]	2.86	false	&[352387072]	true
+Metyr, Mother of Fingers	Scadu Altus	true	&[52000097]	1026764288	&[ (25000800, false), (9155, false), (510550, false), (72500, false), ]	&[]	[-103.69, 423.23, -109.0]	2.87	false	&[419430400]	true
+Rakshasa	Scadu Altus	true	&[524230091]	1026763776	&[(2051440800, false), (530830, false)]	&[]	[-13.03, 162.91, 78.79]	-2.35	false	&[1026763776]	true
+Ralva the Great Red Bear	Scadu Altus	true	&[58200990]	1026633216	&[(2049450800, false), (530930, false)]	&[]	[36.31, 405.9, -99.81]	-0.51	false	&[1026633216]	true
+Tree Sentinel (Shield)	Scadu Altus	true	&[62510093]	1026699008	&[(2050480860, false), (530950, false)]	&[]	[-48.11, 553.42, 109.64]	-2.02	false	&[1026699008]	true
+Tree Sentinel (Torch)	Scadu Altus	true	&[62511093]	1026699008	&[(2050470800, false), (530935, false)]	&[]	[-48.11, 553.42, 109.64]	-2.02	false	&[1026699008]	true
 Death Knight (Longhaft Axe)	Rauh Base	true	&[50701095]	671154176	&[ (40010800, false), (9271, false), (520710, false), (520711, false), ]	&[]	[168.46, 150.02, -117.1]	-0.68	false	&[671154176]	true
 Divine Beast Dancing Lion	Rauh Base	true	&[52100094]	1026436608	&[(2046460800, false), (530940, false)]	&[]	[-74.51, 533.8, 11.26]	-0.37	false	&[1026436608]	true
 Romina, Saint of the Bud	Rauh Base	true	&[50300094]	1026305536	&[ (2044450800, false), (9160, false), (510600, false), (76945, false), ]	&[]	[-46.26, 625.38, -77.72]	0.26	false	&[1026305536]	true
