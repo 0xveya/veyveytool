@@ -427,3 +427,33 @@ fn recording_starts_over_when_the_pad_vanishes() {
     let gesture = r.finish(Duration::from_millis(7000)).unwrap();
     assert_eq!(gesture.to_string(), "L1");
 }
+
+#[cfg(feature = "listen")]
+#[test]
+fn a_waiting_chord_fires_while_a_stick_keeps_moving() {
+    use crate::listen::{Input, Reader, Signal};
+    let (send, signals) = std::sync::mpsc::channel();
+    // R1 waits a moment in case R2 follows.
+    let bindings = vec![
+        ("r1", Gesture::chord(&[R1])),
+        ("both", Gesture::chord(&[R1, R2])),
+    ];
+    let mut reader = Reader {
+        recognizer: Recognizer::new(bindings, Timing::default()).unwrap(),
+        sources: Vec::new(),
+        send,
+    };
+    let mut step = |input, at| {
+        reader
+            .step(Some((0usize, input)), Duration::from_millis(at), |_| {
+                Source::Physical
+            })
+            .unwrap();
+        signals
+            .try_iter()
+            .any(|signal| matches!(signal, Signal::Fired("r1")))
+    };
+    assert!(!step(Input::Button(R1, true), 0));
+    // Never a pause between events that would let the listener time out.
+    assert!((1..=400).any(|at| step(Input::Other, at * 5)));
+}

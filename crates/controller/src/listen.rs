@@ -52,7 +52,7 @@ pub fn listen<Id: Clone + Send + 'static>(
     timing: Timing,
     send: Sender<Signal<Id>>,
 ) -> Result<Listener, Invalid> {
-    let mut recognizer = Recognizer::new(bindings, timing)?;
+    let recognizer = Recognizer::new(bindings, timing)?;
     let stop = Arc::new(AtomicBool::new(false));
     let epoch = Instant::now();
     let failed = send.clone();
@@ -68,56 +68,24 @@ pub fn listen<Id: Clone + Send + 'static>(
                         return;
                     }
                 };
-                let mut sources: Vec<(gilrs::GamepadId, Source)> = Vec::new();
+                let mut reader = Reader {
+                    recognizer,
+                    sources: Vec::new(),
+                    send,
+                };
                 while !stop.load(Ordering::Relaxed) {
-                    let wait = recognizer
+                    let wait = reader
+                        .recognizer
                         .next_deadline()
                         .map_or(POLL, |d| d.saturating_sub(epoch.elapsed()).min(POLL));
-                    if let Some(event) = gilrs.next_event_blocking(Some(wait)) {
-                        let (button, pressed) = match event.event {
-                            gilrs::EventType::ButtonPressed(b, _) => (b, true),
-                            gilrs::EventType::ButtonReleased(b, _) => (b, false),
-                            gilrs::EventType::Disconnected => {
-                                sources.retain(|(id, _)| *id != event.id);
-                                let device = DeviceId(usize::from(event.id) as u64);
-                                recognizer.disconnect(device);
-                                if send.send(Signal::Disconnected(device)).is_err() {
-                                    return;
-                                }
-                                continue;
-                            }
-                            _ => continue,
-                        };
-                        let Some(button) = map(button) else { continue };
-                        let source = match sources.iter().find(|(id, _)| *id == event.id) {
-                            Some((_, source)) => *source,
-                            None => {
-                                let pad = gilrs.gamepad(event.id);
-                                let source = source_of(pad.name(), pad.vendor_id());
-                                sources.push((event.id, source));
-                                source
-                            }
-                        };
-                        let event = Event {
-                            device: DeviceId(usize::from(event.id) as u64),
-                            source,
-                            button,
-                            pressed,
-                            at: epoch.elapsed(),
-                        };
-                        if send.send(Signal::Event(event)).is_err() {
-                            return;
-                        }
-                        for id in recognizer.event(event) {
-                            if send.send(Signal::Fired(id)).is_err() {
-                                return;
-                            }
-                        }
-                    }
-                    for id in recognizer.tick(epoch.elapsed()) {
-                        if send.send(Signal::Fired(id)).is_err() {
-                            return;
-                        }
+                    let event = gilrs.next_event_blocking(Some(wait));
+                    let event = event.map(|event| (event.id, Input::of(event.event)));
+                    let source = |id| {
+                        let pad = gilrs.gamepad(id);
+                        source_of(pad.name(), pad.vendor_id())
+                    };
+                    if reader.step(event, epoch.elapsed(), source).is_err() {
+                        return;
                     }
                 }
             }
@@ -126,6 +94,104 @@ pub fn listen<Id: Clone + Send + 'static>(
         let _ = failed.send(Signal::Failed(format!("Read controllers: {error}")));
     }
     Ok(Listener { stop, epoch })
+}
+
+/// What an event means for the bindings.
+#[derive(Clone, Copy, Debug)]
+pub(crate) enum Input {
+    Button(Button, bool),
+    Gone,
+    /// Sticks, and buttons without a name.
+    Other,
+}
+
+impl Input {
+    fn of(event: gilrs::EventType) -> Self {
+        use gilrs::EventType::{ButtonPressed, ButtonReleased, Disconnected};
+        let (button, pressed) = match event {
+            ButtonPressed(button, _) => (button, true),
+            ButtonReleased(button, _) => (button, false),
+            Disconnected => return Self::Gone,
+            _ => return Self::Other,
+        };
+        map(button).map_or(Self::Other, |button| Self::Button(button, pressed))
+    }
+}
+
+/// Nobody receives signals any more.
+#[derive(Debug)]
+pub(crate) struct Closed;
+
+/// What the listener's thread does with the events it gets. `Pad` is how
+/// gilrs tells controllers apart.
+pub(crate) struct Reader<Id, Pad> {
+    pub recognizer: Recognizer<Id>,
+    pub sources: Vec<(Pad, Source)>,
+    pub send: Sender<Signal<Id>>,
+}
+
+impl<Id: Clone, Pad: Copy + PartialEq + Into<usize>> Reader<Id, Pad> {
+    /// Takes one event, or none when nothing came in time. A moving stick
+    /// sends events all the time, so what waits is due after any event.
+    pub fn step(
+        &mut self,
+        event: Option<(Pad, Input)>,
+        at: Duration,
+        source: impl FnOnce(Pad) -> Source,
+    ) -> Result<(), Closed> {
+        match event {
+            Some((pad, Input::Button(button, pressed))) => {
+                self.button(pad, button, pressed, at, source)?;
+            }
+            Some((pad, Input::Gone)) => {
+                self.sources.retain(|(id, _)| *id != pad);
+                let device = DeviceId(pad.into() as u64);
+                self.recognizer.disconnect(device);
+                self.signal(Signal::Disconnected(device))?;
+            }
+            Some((_, Input::Other)) | None => {}
+        }
+        let due = self.recognizer.tick(at);
+        self.fired(due)
+    }
+
+    fn button(
+        &mut self,
+        pad: Pad,
+        button: Button,
+        pressed: bool,
+        at: Duration,
+        source: impl FnOnce(Pad) -> Source,
+    ) -> Result<(), Closed> {
+        let known = self.sources.iter().find(|(id, _)| *id == pad);
+        let source = match known {
+            Some((_, source)) => *source,
+            None => {
+                let source = source(pad);
+                self.sources.push((pad, source));
+                source
+            }
+        };
+        let event = Event {
+            device: DeviceId(pad.into() as u64),
+            source,
+            button,
+            pressed,
+            at,
+        };
+        self.signal(Signal::Event(event))?;
+        let ids = self.recognizer.event(event);
+        self.fired(ids)
+    }
+
+    fn fired(&self, ids: Vec<Id>) -> Result<(), Closed> {
+        ids.into_iter()
+            .try_for_each(|id| self.signal(Signal::Fired(id)))
+    }
+
+    fn signal(&self, signal: Signal<Id>) -> Result<(), Closed> {
+        self.send.send(signal).map_err(|_| Closed)
+    }
 }
 
 /// Steam Input's virtual pads use Valve's vendor id; veyveytool's own
