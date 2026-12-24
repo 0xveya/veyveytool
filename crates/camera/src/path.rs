@@ -278,17 +278,22 @@ impl CameraPath {
             middle
         } else {
             // No room: what comes after makes a second of it.
-            ensure!(
-                self.nodes.is_empty() || self.duration() + 1. <= MAX_TIME,
-                "A path can't be longer than a day"
-            );
+            let mut later: Vec<f32> = self.nodes[i..].iter().map(|n| n.time + 1.).collect();
+            // Two keys close together can round onto the same moment.
+            for at in 1..later.len() {
+                later[at] = later[at].max(later[at - 1].next_up());
+            }
             let time = match self.nodes.get(i) {
                 _ if i == 0 => 0.,
                 Some(next) => next.time,
                 None => self.duration() + 1.,
             };
-            for later in &mut self.nodes[i..] {
-                later.time += 1.;
+            ensure!(
+                later.last().copied().unwrap_or(time) <= MAX_TIME,
+                "A path can't be longer than a day"
+            );
+            for (node, time) in self.nodes[i..].iter_mut().zip(later) {
+                node.time = time;
             }
             time
         };

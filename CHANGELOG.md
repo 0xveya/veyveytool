@@ -15,6 +15,8 @@ since your build.
   instead of written into the game.
 - Two windows: when both add a map instance or workspace at once, the later one
   no longer changes which one the other has open.
+- Camera: a keyframe put before others can't push two of them onto the same
+  moment.
 
 ## 0.5.16 — 2026-12-24
 

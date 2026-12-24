@@ -337,6 +337,16 @@ fn a_hold_too_short_to_tell_changes_nothing() {
 }
 
 #[test]
+fn keys_pushed_along_stay_apart() {
+    let mut p = path(&[0., 1.]);
+    p.retime_at(1, 1e-8).unwrap();
+    p.select(0);
+    p.insert_before(frame(2.)).unwrap();
+    assert!(p.nodes().is_sorted_by(|a, b| a.time < b.time));
+    near(p.duration(), 1.);
+}
+
+#[test]
 fn a_path_stops_growing_at_a_day() {
     let mut p = path(&[0., 1.]);
     p.retime_at(1, path::MAX_TIME - 1.).unwrap();
