@@ -7,6 +7,7 @@ use {
     veyveytool_game::{command::ValueCommand, toggle_command, unit_command, value_command},
     veyveytool_memory::{
         address::{ChainReadExt, Pointer},
+        slice_ops::read_from_slice,
         sys::{self, sys_error::SysResult},
     },
 };
@@ -178,12 +179,14 @@ pub fn available_acts() -> anyhow::Result<Vec<u32>> {
     anyhow::ensure!(size <= 20, "invalid Lua global table size");
     let nodes = mem::non_null(sys::read_pointer(lua + 0x20u64))?;
     let mut acts = Vec::new();
-    for index in 0..(1u64 << size) {
-        let node = nodes + index * 40;
-        if sys::read::<u32>(node)? != 4 {
-            continue;
+    let mut strings = Vec::new();
+    mem::each_record(nodes, 1 << size, 40, |node| {
+        if read_from_slice::<u32>(node, 0)? == 4 {
+            strings.push(mem::ptr(read_from_slice(node, 8)?));
         }
-        let string = mem::non_null(sys::read_pointer(node + 8u64))?;
+        Ok(())
+    })?;
+    for string in strings.into_iter().filter(|string| !string.is_null()) {
         let len = sys::read::<u32>(string + 0x10u64)?;
         if len == 0 || len > 200 {
             continue;

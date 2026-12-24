@@ -6,6 +6,7 @@ use {
         address::Pointer,
         attached,
         game_version::Game,
+        slice_ops::read_from_slice,
         sys::{
             self,
             call::{self, Arg},
@@ -309,14 +310,33 @@ pub(crate) fn characters() -> anyhow::Result<Vec<Pointer>> {
             continue;
         }
         let entries = non_null(sys::read_pointer(block + 0x50u64))?;
-        for index in 0..count {
-            let pointer = sys::read_pointer(entries + index as u64 * 0x38)?;
+        each_record(entries, count as usize, 0x38, |entry| {
+            let pointer = ptr(read_from_slice(entry, 0)?);
             if !pointer.is_null() {
                 characters.push(pointer);
             }
-        }
+            Ok(())
+        })?;
     }
     Ok(characters)
+}
+
+/// Go through records that lie next to each other, a page's worth at a time.
+pub(crate) fn each_record(
+    first: Pointer,
+    count: usize,
+    size: usize,
+    mut visit: impl FnMut(&[u8]) -> SysResult,
+) -> SysResult {
+    let mut bytes = vec![0; size * count.min(0x10000 / size)];
+    let mut done = 0;
+    while done < count {
+        let part = &mut bytes[..size * (count - done).min(0x10000 / size)];
+        sys::read_bytes(first + (done * size) as u64, part)?;
+        part.chunks_exact(size).try_for_each(&mut visit)?;
+        done += part.len() / size;
+    }
+    Ok(())
 }
 
 pub(crate) fn read_bytes(address: Pointer, length: usize) -> SysResult<Vec<u8>> {
