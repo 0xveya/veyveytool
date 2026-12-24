@@ -19,16 +19,28 @@ pub fn is_installed(layout: &Layout) -> bool {
 }
 
 pub fn register(layout: &Layout, _version: &str, _choices: Choices) -> Result<()> {
-    // The app replaces the icon when the user picks another one.
-    if !layout.icon.exists() {
+    // The app replaces the icon when the user picks another one. One that was
+    // there before the first installation isn't setup's to remove.
+    let there = layout.icon.exists();
+    let foreign = there && !owns_icon(layout) && std::fs::read(&layout.icon)? != ICON;
+    let entry = desktop_entry::text(&layout.executable, foreign)?;
+    if !there {
         write(&layout.icon, ICON)?;
     }
-    let entry = desktop_entry::text(&layout.executable)?;
-    write(&layout.launcher, entry.as_bytes())
+    let written = write(&layout.launcher, entry.as_bytes());
+    if written.is_err() && !there {
+        remove(&layout.icon)?;
+    }
+    written
 }
 
-/// A failed [`register`] leaves nothing: its last step is the entry, and setup
-/// removes the icon.
+/// Whether the icon came with setup, or from the app since.
+fn owns_icon(layout: &Layout) -> bool {
+    let entry = std::fs::read_to_string(&layout.launcher).unwrap_or_default();
+    desktop_entry::is_ours(&entry) && !desktop_entry::has_foreign_icon(&entry)
+}
+
+/// [`register`] itself leaves nothing when it fails.
 pub fn undo_register(_layout: &Layout) {}
 
 /// Writes all of the file or nothing.
@@ -47,6 +59,9 @@ fn write(file: &Path, content: &[u8]) -> Result<()> {
 }
 
 pub fn unregister(layout: &Layout) -> Result<()> {
+    if owns_icon(layout) {
+        remove(&layout.icon)?;
+    }
     remove(&layout.launcher)
 }
 

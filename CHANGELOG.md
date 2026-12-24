@@ -12,6 +12,8 @@ since your build.
 - Updating from a file or an address of your own checks that the new veyveytool
   starts before it replaces yours.
 - Updating from source keeps looking for updates where your build came from.
+- Setup leaves an icon alone that was there before it, and takes everything back
+  when it can't finish, the desktop shortcut on Windows too.
 
 ## 0.5.10 — 2026-12-24
 

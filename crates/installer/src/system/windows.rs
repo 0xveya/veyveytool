@@ -40,17 +40,10 @@ pub fn register(layout: &Layout, version: &str, choices: Choices) -> Result<()> 
     if let Some(setup) = &layout.setup {
         copy_setup(setup)?;
     }
-    std::fs::write(&layout.icon, ICON)
-        .with_context(|| format!("Can't write {}", layout.icon.display()))?;
-    create_shortcut(&layout.launcher, layout)?;
     let on_desktop = layout
         .desktop_shortcut
         .as_deref()
         .filter(|_| choices.desktop_shortcut);
-    if let Some(shortcut) = on_desktop {
-        create_shortcut(shortcut, layout)?;
-    }
-
     let size = [Some(&layout.executable), layout.setup.as_ref()]
         .into_iter()
         .flatten()
@@ -62,7 +55,15 @@ pub fn register(layout: &Layout, version: &str, choices: Choices) -> Result<()> 
         let shortcut = Value::Text(shortcut.display().to_string());
         values.push((listing::DESKTOP_SHORTCUT, shortcut));
     }
-    list(key(layout), &values).context("Can't add veyveytool to the list of installed apps")
+    // First, as removing the desktop shortcut takes the list.
+    list(key(layout), &values).context("Can't add veyveytool to the list of installed apps")?;
+
+    std::fs::write(&layout.icon, ICON)
+        .with_context(|| format!("Can't write {}", layout.icon.display()))?;
+    if let Some(shortcut) = on_desktop {
+        create_shortcut(shortcut, layout)?;
+    }
+    create_shortcut(&layout.launcher, layout)
 }
 
 fn list(key: &str, values: &[(&str, Value)]) -> windows_registry::Result<()> {
@@ -77,6 +78,7 @@ fn list(key: &str, values: &[(&str, Value)]) -> windows_registry::Result<()> {
 }
 
 pub fn unregister(layout: &Layout) -> Result<()> {
+    remove(&layout.icon)?;
     remove(&layout.launcher)?;
     let on_desktop = CURRENT_USER
         .open(key(layout))
@@ -92,7 +94,7 @@ pub fn unregister(layout: &Layout) -> Result<()> {
         .context("Can't remove veyveytool from the list of installed apps")
 }
 
-/// Removes what a failed first [`register`] left, except the icon.
+/// Removes what a failed first [`register`] left.
 pub fn undo_register(layout: &Layout) {
     let _ = unregister(layout);
     let _ = remove(&layout.launcher);

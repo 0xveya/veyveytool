@@ -57,7 +57,11 @@ fn layout(home: &Path) -> Layout {
         let key = home.file_name().unwrap().to_string_lossy();
         Layout {
             listing: Some(format!(r"Software\veyveytool-tests\{key}")),
-            ..Layout::windows(&home.join("local"), &home.join("roaming"), None)
+            ..Layout::windows(
+                &home.join("local"),
+                &home.join("roaming"),
+                Some(&home.join("desktop")),
+            )
         }
     } else {
         Layout::linux(home, &home.join("data"))
@@ -165,6 +169,22 @@ fn an_icon_the_user_picked_stays() {
     setup.install(Choices::default(), &mut quietly).unwrap();
     let icon = std::fs::read(&setup.layout().icon).unwrap();
     assert_eq!(icon, b"picked");
+}
+
+#[cfg(not(windows))]
+#[test]
+fn an_icon_from_before_setup_stays_to_the_end() {
+    let home = tempfile::tempdir().unwrap();
+    let (setup, _) = setup(home.path());
+    let icon = &setup.layout().icon;
+    std::fs::create_dir_all(icon.parent().unwrap()).unwrap();
+    std::fs::write(icon, "someone else's").unwrap();
+    for _ in 0..2 {
+        setup.install(Choices::default(), &mut quietly).unwrap();
+    }
+    setup.uninstall().unwrap();
+    assert_eq!(files(home.path()), ["veyveytool.png"]);
+    assert_eq!(std::fs::read(icon).unwrap(), b"someone else's");
 }
 
 #[test]
@@ -276,8 +296,15 @@ fn an_installation_that_cannot_finish_is_undone() {
     let menu = setup.layout().launcher.parent().unwrap();
     std::fs::create_dir_all(menu.parent().unwrap()).unwrap();
     std::fs::write(menu, "in the way").unwrap();
+    if let Some(shortcut) = &setup.layout().desktop_shortcut {
+        std::fs::create_dir_all(shortcut.parent().unwrap()).unwrap();
+    }
     let blocker = files(home.path());
-    assert!(setup.install(Choices::default(), &mut quietly).is_err());
+    let everything = Choices {
+        desktop_shortcut: true,
+        replace: false,
+    };
+    assert!(setup.install(everything, &mut quietly).is_err());
     assert_eq!(files(home.path()), blocker);
     assert!(!setup.is_installed());
 
