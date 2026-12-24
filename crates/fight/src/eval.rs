@@ -7,7 +7,7 @@
 use crate::expr::{self, Bin, Expr, Stmt};
 use crate::{Situation, Step};
 use std::collections::{BTreeMap, HashMap};
-use veyveytool_luadec::{Exit, Graph};
+use veyveytool_luadec::{Block, Exit, Graph};
 
 #[derive(Clone, Debug, PartialEq)]
 pub enum Val {
@@ -137,6 +137,56 @@ pub struct Interp<'a> {
 
 const MAX_PATHS: usize = 6000;
 
+/// A function's graph with its lines parsed: the survey runs it thousands
+/// of times.
+pub struct Program {
+    blocks: Vec<Lines>,
+    /// Block ids as places in `blocks`.
+    index: HashMap<usize, usize>,
+}
+
+struct Lines {
+    id: usize,
+    stmts: Vec<Stmt>,
+    exit: Next,
+}
+
+enum Next {
+    Return,
+    Goto(usize),
+    Branch {
+        cond: Expr,
+        /// See [`Interp::inline_act`].
+        inline: Option<u32>,
+        yes: usize,
+        no: usize,
+    },
+}
+
+impl Program {
+    pub fn new(graph: &Graph) -> Self {
+        let lines = |block: &Block| Lines {
+            id: block.id,
+            stmts: block.stmts.iter().map(|s| expr::stmt(&s.text)).collect(),
+            exit: match &block.exit {
+                Exit::Return => Next::Return,
+                Exit::Goto(to) => Next::Goto(*to),
+                Exit::Branch { cond, yes, no } => Next::Branch {
+                    cond: expr::expr(cond),
+                    inline: Interp::inline_act(cond),
+                    yes: *yes,
+                    no: *no,
+                },
+            },
+        };
+        let index = graph.blocks.iter().enumerate().map(|(i, b)| (b.id, i));
+        Self {
+            index: index.collect(),
+            blocks: graph.blocks.iter().map(lines).collect(),
+        }
+    }
+}
+
 fn dir_center(name: &str) -> Option<f32> {
     Some(match name {
         "AI_DIR_TYPE_F" => 0.0,
@@ -169,15 +219,9 @@ impl<'a> Interp<'a> {
         }
     }
 
-    pub fn run(&mut self, graph: &Graph, env: HashMap<String, Val>) -> Run {
-        let index: HashMap<usize, usize> = graph
-            .blocks
-            .iter()
-            .enumerate()
-            .map(|(i, b)| (b.id, i))
-            .collect();
+    pub fn run(&mut self, program: &Program, env: HashMap<String, Val>) -> Run {
         let mut stack = vec![Path {
-            block: graph.blocks.first().map(|b| b.id).unwrap_or(0),
+            block: program.blocks.first().map(|b| b.id).unwrap_or(0),
             weight: 1.0,
             env,
             ranges: Vec::new(),
@@ -201,7 +245,7 @@ impl<'a> Interp<'a> {
                 finished.push(path);
                 continue;
             }
-            let Some(&bi) = index.get(&path.block) else {
+            let Some(&bi) = program.index.get(&path.block) else {
                 finished.push(path);
                 continue;
             };
@@ -212,9 +256,9 @@ impl<'a> Interp<'a> {
                 finished.push(path);
                 continue;
             }
-            let block = &graph.blocks[bi];
+            let block = &program.blocks[bi];
             for s in &block.stmts {
-                self.exec(&expr::stmt(&s.text), &mut path);
+                self.exec(s, &mut path);
                 if path.done || path.battle.is_some() {
                     break;
                 }
@@ -224,17 +268,20 @@ impl<'a> Interp<'a> {
                 continue;
             }
             match &block.exit {
-                Exit::Return => finished.push(path),
-                Exit::Goto(b) => {
+                Next::Return => finished.push(path),
+                Next::Goto(b) => {
                     path.block = *b;
                     stack.push(path);
                 }
-                Exit::Branch { cond, yes, no } => {
-                    let e = expr::expr(cond);
-                    let inline = Self::inline_act(cond);
+                Next::Branch {
+                    cond,
+                    inline,
+                    yes,
+                    no,
+                } => {
                     self.room = MAX_PATHS.saturating_sub(finished.len() + stack.len());
-                    for (p, mut forked) in self.branch(&e, path) {
-                        if let Some(act) = inline {
+                    for (p, mut forked) in self.branch(cond, path) {
+                        if let Some(act) = *inline {
                             match (forked.1, forked.0.inline_act) {
                                 (true, None | Some((_, false))) => {
                                     forked.0.inline_act = Some((act, true))
@@ -825,7 +872,7 @@ fn compare(op: Bin, a: &Val, b: &Val) -> bool {
 mod tests {
     use super::*;
     use crate::human;
-    use veyveytool_luadec::{Block, Stmt as Line};
+    use veyveytool_luadec::Stmt as Line;
 
     const ROLL: &str = "roll = ai:GetRandam_Int(1, 100)";
 
@@ -859,7 +906,7 @@ mod tests {
         blocks.push(block(fails, "", Exit::Return));
         let sit = Situation::default();
         let mut interp = Interp::new(&sit);
-        let run = interp.run(&Graph { blocks }, HashMap::new());
+        let run = interp.run(&Program::new(&Graph { blocks }), HashMap::new());
         let weight =
             |paths: &mut dyn Iterator<Item = &Path>| -> f64 { paths.map(|path| path.weight).sum() };
         let all = weight(&mut run.paths.iter());
@@ -894,7 +941,7 @@ mod tests {
             ],
         };
         let sit = Situation::default();
-        let run = Interp::new(&sit).run(&graph, HashMap::new());
+        let run = Interp::new(&sit).run(&Program::new(&graph), HashMap::new());
         assert!(run.incomplete);
         assert!(run.paths.len() <= MAX_PATHS + 1, "{}", run.paths.len());
         let all: f64 = run.paths.iter().map(|path| path.weight).sum();

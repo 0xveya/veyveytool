@@ -19,7 +19,7 @@ mod tree;
 
 pub use tree::{ActNode, Combo, ComboRange, Phase, Range, Side, State, Tree, Zone};
 
-use eval::{Interp, Val};
+use eval::{Interp, Program, Val};
 use serde::Serialize;
 use std::collections::{BTreeMap, HashMap};
 use veyveytool_luadec::{Block, Exit, FunctionView, Graph, Stmt as LuaStmt};
@@ -236,6 +236,8 @@ pub struct Outcome {
 
 pub struct Fight {
     functions: Vec<FunctionView>,
+    /// `functions`, parsed.
+    programs: Vec<Program>,
     globals: HashMap<String, Val>,
     activate: Option<usize>,
     weights: Option<String>,
@@ -264,11 +266,17 @@ pub fn act_number(function: &str) -> Option<u32> {
 impl Fight {
     pub fn new(functions: &[FunctionView]) -> Self {
         let functions = functions.to_vec();
+        let programs: Vec<Program> = functions.iter().map(|f| Program::new(&f.graph)).collect();
         let mut globals = HashMap::new();
         let sit = Situation::default();
-        if let Some(main) = functions.iter().find(|f| f.depth == 0) {
+        if let Some(main) = functions.iter().position(|f| f.depth == 0) {
             let mut i = Interp::new(&sit);
-            if let Some(p) = i.run(&main.graph, HashMap::new()).paths.into_iter().next() {
+            if let Some(p) = i
+                .run(&programs[main], HashMap::new())
+                .paths
+                .into_iter()
+                .next()
+            {
                 globals = p
                     .env
                     .into_iter()
@@ -344,6 +352,7 @@ impl Fight {
         });
         let mut fight = Self {
             functions,
+            programs,
             globals,
             activate,
             weights,
@@ -383,7 +392,7 @@ impl Fight {
     fn run_activate(&self, sit: &Situation) -> eval::Run {
         let mut i = Interp::new(sit);
         match self.activate {
-            Some(a) => i.run(&self.functions[a].graph, self.globals.clone()),
+            Some(a) => i.run(&self.programs[a], self.globals.clone()),
             None => eval::Run {
                 paths: Vec::new(),
                 assumptions: Default::default(),
@@ -491,19 +500,21 @@ impl Fight {
 
     /// The function an act runs (`None` for a default approach-and-attack).
     pub fn act_function(&self, act: u32) -> Option<&FunctionView> {
-        let name = self.act_funcs.get(&act);
-        name.and_then(|n| find(&self.functions, n))
-            .or_else(|| {
-                self.functions
-                    .iter()
-                    .position(|f| f.depth > 0 && act_number(&f.name) == Some(act))
-            })
-            .map(|i| &self.functions[i])
+        self.act_index(act).map(|i| &self.functions[i])
     }
 
-    fn outcomes(&self, graph: &Graph, sit: &Situation) -> Vec<Outcome> {
+    fn act_index(&self, act: u32) -> Option<usize> {
+        let name = self.act_funcs.get(&act);
+        name.and_then(|n| find(&self.functions, n)).or_else(|| {
+            self.functions
+                .iter()
+                .position(|f| f.depth > 0 && act_number(&f.name) == Some(act))
+        })
+    }
+
+    fn outcomes(&self, function: usize, sit: &Situation) -> Vec<Outcome> {
         let mut i = Interp::new(sit);
-        let run = i.run(graph, self.globals.clone());
+        let run = i.run(&self.programs[function], self.globals.clone());
         let mut grouped: Vec<Outcome> = Vec::new();
         for p in run.paths {
             if let Some(o) = grouped.iter_mut().find(|o| o.steps == p.steps) {
@@ -521,8 +532,8 @@ impl Fight {
 
     /// What act `act` does where you stand, as weighted step sequences.
     pub fn plan(&self, act: u32, sit: &Situation) -> Vec<Outcome> {
-        if let Some(f) = self.act_function(act) {
-            return self.outcomes(&f.graph, sit);
+        if let Some(function) = self.act_index(act) {
+            return self.outcomes(function, sit);
         }
         // Inline picks: the Activate paths that took this act.
         let run = self.run_activate(sit);
@@ -571,7 +582,11 @@ impl Fight {
     /// The goal's Interrupt function (follow-ups when watched effects
     /// appear, guard breaks, parries).
     pub fn interrupt(&self) -> Option<&FunctionView> {
-        self.functions.iter().find(|f| {
+        self.interrupt_index().map(|i| &self.functions[i])
+    }
+
+    fn interrupt_index(&self) -> Option<usize> {
+        self.functions.iter().position(|f| {
             f.depth > 0 && (f.name.ends_with("Interrupt") || f.name.ends_with("Interupt"))
         })
     }
@@ -580,7 +595,7 @@ impl Fight {
     /// Interrupt function run with that effect on the boss, as weighted
     /// step sequences (empty steps: no follow-up).
     pub fn combo(&self, effect: i64, sit: &Situation) -> Vec<Outcome> {
-        let Some(f) = self.interrupt() else {
+        let Some(interrupt) = self.interrupt_index() else {
             return Vec::new();
         };
         let mut sit = sit.clone();
@@ -588,19 +603,21 @@ impl Fight {
             .insert("IsInterupt(INTERUPT_ActivateSpecialEffect)".into(), true);
         sit.flags
             .insert(format!("HasSpecialEffectId(TARGET_SELF, {effect})"), true);
-        self.outcomes(&f.graph, &sit)
+        self.outcomes(interrupt, &sit)
     }
 
     pub fn after(&self) -> Option<&FunctionView> {
-        self.after
-            .as_ref()
-            .and_then(|n| find(&self.functions, n))
-            .map(|i| &self.functions[i])
+        self.after_index().map(|i| &self.functions[i])
+    }
+
+    fn after_index(&self) -> Option<usize> {
+        let name = self.after.as_ref()?;
+        find(&self.functions, name)
     }
 
     pub fn after_plan(&self, sit: &Situation) -> Vec<Outcome> {
-        self.after()
-            .map(|f| self.outcomes(&f.graph, sit))
+        self.after_index()
+            .map(|function| self.outcomes(function, sit))
             .unwrap_or_default()
     }
 
