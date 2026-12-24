@@ -1,0 +1,44 @@
+# Credits
+
+Code ported or adapted (GPL-3.0 unless noted):
+
+| Project | Used for |
+|---|---|
+| [gubtool](https://github.com/scolopendraa/gubtool) (GPL-3.0) | Reference for game crates, practice commands and travel catalogs; DS2/ER enemy names |
+| [TarnishedTool](https://github.com/borgCode/TarnishedTool) (MIT, Shilkey/borgCode) | Elden Ring practice controls, signatures, offsets, hooks (`crates/games/er`) |
+| [SilkySouls](https://github.com/borgCode/SilkySouls) (MIT, Shilkey/borgCode) | DSR practice tools, act repetition hooks, 23 global hotkey actions (`crates/games/ds1`) |
+| [DSR-Gadget](https://github.com/JKAnderson/DSR-Gadget) | DSR memory layout references (`crates/games/ds1`) |
+| [fromsoftware-rs](https://github.com/vswarte/fromsoftware-rs) (non-AI variants of MIT and Apache-2.0; no code copied) | Game class layout references |
+| [Nuxe](https://github.com/JKAnderson/Nuxe) | `crates/unpacker` Rust port |
+| [SoulsFormats](https://github.com/JKAnderson/SoulsFormats) | BND/DCX, FLVER2, TPF, PARAM, MATBIN layouts and regulation keys |
+| [SoulsAssetPipeline](https://github.com/Meowmaritus/SoulsAssetPipeline) | Havok (`crates/havok`), morpheme (`crates/morpheme`), ESD (`crates/esd`) |
+| [@cccode/fxr](https://github.com/EvenTorset/fxr) (Unlicense, EvenTorset) | FXR layout, action schema, property semantics (`crates/fxr`) |
+| [DSAnimStudio](https://github.com/Meowmaritus/DSAnimStudio) | TAE event meanings, skinning, dummy polys, hitbox pipeline, param offsets |
+| [SoulSplitter](https://github.com/FrankvdStam/SoulSplitter) | DSR boss death flags (cross-checked) |
+
+References, libraries, and data:
+
+| Project | Used for |
+|---|---|
+| [BinderKeys](https://github.com/JKAnderson/BinderKeys) (Apache-2.0) | Archive keys and filename dictionaries |
+| [DSLuaDecompiler](https://github.com/ElaDiDu/DSLuaDecompiler) (MIT) | Lua 5.0 decompiler reference (no code copied) |
+| [bawa](https://github.com/sarowish/bawa) (MIT) | `bawa-core` save library and keybindings |
+| [SoulsSpeedruns Save Organizer](https://github.com/Kahmul/SoulsSpeedruns-Save-Organizer), [Sekiro Save Organizer](https://github.com/Asiern/Sekiro-Save-Organizer) | Save/settings locations for importing (no code copied) |
+| [DSSkinColorRandomizer](https://github.com/goofball564/DSSkinColorRandomizer) | The idea, and where Dark Souls Remastered keeps the skin color (no code or data copied) |
+| [LiveSplit](https://github.com/LiveSplit/LiveSplit), [HitCounterManager](https://github.com/topeterk/HitCounterManager) | Split file formats for importing (no code copied) |
+| [nucleo](https://github.com/helix-editor/nucleo) (MPL-2.0) | Fuzzy matching (`crates/fuzzy`) |
+| [Smithbox](https://github.com/vawser/Smithbox) (GPL-3.0) | Character and map names (`crates/names`) |
+| [ESDLang](https://github.com/thefifthmatt/ESDLang) | ESD bytecode opcode reference (`crates/esd`) |
+| [hudhook](https://github.com/veeenu/hudhook), [Dear ImGui](https://github.com/ocornut/imgui) / [imgui-rs](https://github.com/imgui-rs/imgui-rs) (MIT) | In-game DX11/DX12 overlay (`crates/overlay-dll`) |
+| [texture2ddecoder](https://crates.io/crates/texture2ddecoder), [oozextract](https://crates.io/crates/oozextract), [ruzstd](https://crates.io/crates/ruzstd), [zlib-rs](https://crates.io/crates/zlib-rs), [allocator-api2](https://crates.io/crates/allocator-api2), [hashbrown](https://crates.io/crates/hashbrown), [memchr](https://crates.io/crates/memchr), [rayon](https://crates.io/crates/rayon), [glam](https://crates.io/crates/glam) | Format decoding, compression, arena allocator, SIMD, and parallelism (MIT/Apache-2.0) |
+
+## Licenses of bundled code and data
+
+`veyveytool licenses` prints the licenses of all crates in a published binary. Bundled code and data retain theirs:
+- [SilkySouls](https://github.com/borgCode/SilkySouls) (MIT): [`crates/games/ds1/src/resources/LICENSE.SilkySouls`](crates/games/ds1/src/resources/LICENSE.SilkySouls)
+- [TarnishedTool](https://github.com/borgCode/TarnishedTool) (MIT): [`crates/games/er/src/resources/LICENSE.TarnishedTool`](crates/games/er/src/resources/LICENSE.TarnishedTool)
+- [BinderKeys](https://github.com/JKAnderson/BinderKeys) (Apache-2.0): [`crates/unpacker/data/binder-keys/LICENSE`](crates/unpacker/data/binder-keys/LICENSE)
+- [Material Symbols](https://fonts.google.com/icons) icons (Apache-2.0): [`assets/icons/LICENSE`](assets/icons/LICENSE)
+- [Smithbox](https://github.com/vawser/Smithbox) name aliases (GPL-3.0): [`crates/names/data/SOURCE`](crates/names/data/SOURCE)
+- Enemy name tables in `crates/inspector/data/` (DS1–DS3, ER) and original map pin icons in `assets/map-icons/` are GPL-3.0.
+- The 2D maps in [`data/maps/tables`](data/maps/README.md) are made by `mise run maps:build` from installed games and the travel catalogs.
