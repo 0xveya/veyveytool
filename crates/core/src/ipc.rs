@@ -590,7 +590,7 @@ mod tests {
             .serve(
                 listening,
                 limits(),
-                1,
+                MAX_CONNECTIONS,
                 move |mut connection| {
                     let packet: Packet =
                         toml::from_str(&read_text(&mut connection).unwrap()).unwrap();
