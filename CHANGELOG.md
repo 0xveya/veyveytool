@@ -15,6 +15,8 @@ since your build.
 - Dark Souls III: the menus open without a leftover value from the command
   before them.
 - Dark Souls: turning on a debug drawing calls the game the way it expects.
+- Dark Souls: two kinds of enemies showed their bleed and toxic immunity the
+  wrong way round.
 
 ## 0.5.18 — 2026-12-24
 

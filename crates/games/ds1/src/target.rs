@@ -114,22 +114,18 @@ pub struct Resistances {
     pub bleed: Resistance,
 }
 
+/// Whether an enemy can't be poisoned, made to bleed or poisoned by toxic. Its
+/// effect is numbered 9PBTC, with a 1 for everything that works on it.
+fn immunities(effect: u32) -> [bool; 3] {
+    [1000, 100, 10]
+        .map(|digit| (90000..=91111).contains(&effect) && (effect / digit).is_multiple_of(10))
+}
+
 pub fn resistances() -> anyhow::Result<Resistances> {
     let target = pointer()?;
     let param = mem::non_null(Ok(target).read_ptr(offsets::high(0x580)).read_ptr(8))?;
     let immunity = sys::read::<u32>(param + 0x50u64)?;
-    let poison = matches!(
-        immunity,
-        90000 | 90001 | 90010 | 90101 | 90011 | 90100 | 90111 | 90110
-    );
-    let toxic = matches!(
-        immunity,
-        90000 | 90001 | 90011 | 90100 | 91001 | 91000 | 91100 | 91101
-    );
-    let bleed = matches!(
-        immunity,
-        90000 | 90001 | 90010 | 90101 | 91001 | 91000 | 91011 | 91010
-    );
+    let [poison, bleed, toxic] = immunities(immunity);
     let meter = |current, max, immune| -> SysResult<Resistance> {
         Ok(Resistance {
             current: sys::read::<u32>(target + offsets::high(current))? as f32,
@@ -196,4 +192,19 @@ pub fn available_acts() -> anyhow::Result<Vec<u32>> {
     acts.sort_unstable();
     acts.dedup();
     Ok(acts)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::immunities;
+
+    #[test]
+    fn a_zero_in_the_effect_is_an_immunity() {
+        assert_eq!(immunities(90000), [true; 3]);
+        assert_eq!(immunities(91111), [false; 3]);
+        assert_eq!(immunities(90011), [true, true, false]);
+        assert_eq!(immunities(90101), [true, false, true]);
+        assert_eq!(immunities(91001), [false, true, true]);
+        assert_eq!(immunities(0), [false; 3]);
+    }
 }
