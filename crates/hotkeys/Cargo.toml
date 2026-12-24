@@ -13,6 +13,7 @@ workspace = true
 anyhow = "1"
 dirs = "6"
 tempfile = "3"
+veyveytool-desktop-entry = { path = "../desktop-entry" }
 
 [target.'cfg(windows)'.dependencies]
 windows-sys = { version = "0.61", features = [

@@ -24,6 +24,7 @@ since your build.
 - Dark Souls III and Bloodborne boss warps keep waiting when the game can't be
   read for a moment. They could put you at the wrong place.
 - Damaged animation and effect files can't use up all memory or close the app.
+- KDE hotkeys work from folders with spaces and other unusual characters.
 
 ## 0.5.10 — 2026-12-24
 

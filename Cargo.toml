@@ -98,6 +98,7 @@ members = [
     "crates/hotkeys",
     "crates/controller",
     "crates/camera",
+    "crates/desktop-entry",
     "crates/windows-resource",
     "crates/workspaces",
     "crates/formats",

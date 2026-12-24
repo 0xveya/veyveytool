@@ -24,6 +24,7 @@ gpui-kit = { version = "0.11.0", default-features = false, features = ["x11"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 tempfile = "3"
+veyveytool-desktop-entry = { path = "../desktop-entry" }
 veyveytool-update = { path = "../update" }
 
 [target.'cfg(windows)'.dependencies]

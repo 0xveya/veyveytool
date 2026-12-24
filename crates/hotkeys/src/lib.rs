@@ -637,7 +637,30 @@ fn apply_windows(bindings: &[Binding], remove: bool) -> Result<String> {
     ))
 }
 
+/// The launcher whose shortcut KDE binds.
+fn kde_launcher(hotkey: &Binding) -> Result<String> {
+    let program = hotkey.program.to_string_lossy();
+    let arguments = hotkey.args.iter().map(String::as_str);
+    let exec = veyveytool_desktop_entry::exec(std::iter::once(&*program).chain(arguments))?;
+    for value in [&hotkey.label, &hotkey.combo] {
+        ensure!(
+            !value.contains(char::is_control),
+            "A launcher can't be named {value:?}"
+        );
+    }
+    Ok(format!(
+        "[Desktop Entry]\nType=Application\nName=veyveytool: {}\nExec={exec}\nIcon=veyveytool\nNoDisplay=false\nX-KDE-Shortcuts={}\n",
+        hotkey.label.replace('\\', r"\\"),
+        hotkey.combo.replace('\\', r"\\"),
+    ))
+}
+
 fn apply_kde(bindings: &[Binding], remove: bool) -> Result<String> {
+    // Before anything is removed, as one of them may be impossible.
+    let entries = bindings
+        .iter()
+        .map(kde_launcher)
+        .collect::<Result<Vec<_>>>()?;
     let dir = dirs::data_dir()
         .context("Missing data directory")?
         .join("applications");
@@ -653,16 +676,9 @@ fn apply_kde(bindings: &[Binding], remove: bool) -> Result<String> {
     if remove {
         return Ok("Removed veyveytool hotkey launchers".into());
     }
-    for (index, hotkey) in bindings.iter().enumerate() {
-        atomic_write(
-            &dir.join(format!("veyveytool-hotkey-{index}.desktop")),
-            &format!(
-                "[Desktop Entry]\nType=Application\nName=veyveytool: {}\nExec={}\nIcon=veyveytool\nNoDisplay=false\nX-KDE-Shortcuts={}\n",
-                hotkey.label,
-                hotkey.shell_line(),
-                hotkey.combo
-            ),
-        )?;
+    for (index, entry) in entries.iter().enumerate() {
+        let file = dir.join(format!("veyveytool-hotkey-{index}.desktop"));
+        atomic_write(&file, entry)?;
     }
     let _ = Command::new("kbuildsycoca6").status();
     open_settings(Desktop::Kde)?;
@@ -824,6 +840,21 @@ mod tests {
         assert!(from_keystroke("shift", false, false, true, false).is_none());
         assert!(render_combo("", Desktop::Niri).is_err());
         assert!(combination("K").is_err());
+    }
+
+    #[test]
+    fn kde_launchers_quote_like_desktop_entries() {
+        let mut binding = Binding {
+            combo: "Ctrl+F1".into(),
+            label: "Warp".into(),
+            program: "/home/my files/veyveytool".into(),
+            args: vec!["run".into(), "it's 50%".into()],
+        };
+        let entry = kde_launcher(&binding).unwrap();
+        assert!(entry.contains("\nExec=\"/home/my files/veyveytool\" run \"it's 50%%\"\n"));
+        assert!(entry.ends_with("\nX-KDE-Shortcuts=Ctrl+F1\n"));
+        binding.label = "Warp\nHidden=true".into();
+        assert!(kde_launcher(&binding).is_err());
     }
 
     #[test]

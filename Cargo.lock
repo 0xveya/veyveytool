@@ -8483,6 +8483,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "veyveytool-desktop-entry"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+]
+
+[[package]]
 name = "veyveytool-ds1"
 version = "0.0.1"
 dependencies = [
@@ -8678,6 +8685,7 @@ dependencies = [
  "anyhow",
  "dirs 6.0.0",
  "tempfile",
+ "veyveytool-desktop-entry",
  "windows-sys 0.61.2",
 ]
 
@@ -8724,6 +8732,7 @@ dependencies = [
  "serde_json",
  "sha2 0.10.9",
  "tempfile",
+ "veyveytool-desktop-entry",
  "veyveytool-notices",
  "veyveytool-update",
  "veyveytool-windows-resource",
