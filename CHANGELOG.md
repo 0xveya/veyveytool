@@ -4,6 +4,12 @@ What changed, newest first. veyveytool uses [ZeroVer](https://0ver.org):
 versions stay `0.MINOR.PATCH`. Settings → Updates lists the individual commits
 since your build.
 
+## 0.5.14 — 2026-12-24
+
+### Fixed
+- Two windows, or veyveytool and bawa, can load a save at the same moment. The
+  game's save could end up as a mix of both.
+
 ## 0.5.13 — 2026-12-24
 
 ### Fixed

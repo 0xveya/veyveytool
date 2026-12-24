@@ -15,6 +15,7 @@ use std::{
     fs,
     path::{Path, PathBuf},
     sync::atomic::{AtomicBool, Ordering},
+    time::{Duration, Instant},
 };
 
 const V0_STATE: &str = ".state";
@@ -58,6 +59,9 @@ const BEFORE_LOAD: &str = ".veyveytool-before-load";
 
 /// Where bawa says what was loaded last, as its `format` module describes.
 const LOAD_RECORD: &str = ".last-load.json";
+
+/// What bawa locks while it changes the state directory or loads a save.
+const LOCK_FILE: &str = ".lock";
 
 /// Whether the state directory was written by bawa 0.1, which can't read it
 /// anymore once it's opened by a newer version or by [`Organizer::open`].
@@ -192,6 +196,41 @@ impl Organizer {
         self.state_dir.join(BEFORE_LOAD).join(name)
     }
 
+    /// Keeps other windows and bawa from loading or changing anything until
+    /// it's dropped. The library takes the same lock for what it reads or
+    /// writes on disk, so nothing of that may be called meanwhile.
+    fn lock(&self) -> Result<fs::File> {
+        let path = self.state_dir.join(LOCK_FILE);
+        let file = fs::OpenOptions::new()
+            .read(true)
+            .write(true)
+            .create(true)
+            .truncate(false)
+            .open(&path)
+            .with_context(|| format!("couldn't open {}", path.display()))?;
+        let start = Instant::now();
+        loop {
+            match file.try_lock() {
+                Ok(()) => return Ok(file),
+                Err(fs::TryLockError::WouldBlock) if start.elapsed() < Duration::from_secs(3) => {
+                    std::thread::sleep(Duration::from_millis(10));
+                }
+                Err(fs::TryLockError::WouldBlock) => {
+                    bail!("another app is busy with the saves; try again")
+                }
+                // The library does without there too.
+                Err(fs::TryLockError::Error(error))
+                    if error.kind() == std::io::ErrorKind::Unsupported =>
+                {
+                    return Ok(file);
+                }
+                Err(fs::TryLockError::Error(error)) => {
+                    return Err(error).with_context(|| format!("couldn't lock {}", path.display()));
+                }
+            }
+        }
+    }
+
     /// Keep a copy of the game's save, whole or not at all.
     fn keep(&self, file: &Path, kept: &Path) -> Result<()> {
         let staged = kept.with_added_extension("new");
@@ -208,6 +247,7 @@ impl Organizer {
     pub fn undo_load(&mut self) -> Result<()> {
         let game = self.game()?;
         let file = self.writable_save_file(game)?;
+        let _lock = self.lock()?;
         let kept = self.before_load(&file);
         if !kept.exists() {
             bail!("nothing was loaded yet");
@@ -324,6 +364,7 @@ impl Organizer {
             .name()
             .to_string_lossy()
             .into_owned();
+        let lock = self.lock()?;
         let source = self.path(save).context("the save no longer exists")?;
         let source = fs::File::open(source).with_context(|| format!("couldn't read {name}"))?;
         let kept = self.before_load(&file);
@@ -348,6 +389,7 @@ impl Organizer {
         if self.tell_others(save).is_some() {
             self.told = Some(name.clone());
         }
+        drop(lock);
         written?;
         if mark_active {
             self.library

@@ -746,6 +746,40 @@ fn undoing_a_load_only_touches_the_file_it_replaced() {
 }
 
 #[test]
+fn loads_of_two_windows_never_mix() {
+    let setup = Setup::new();
+    let mut organizer = setup.organizer();
+    let first = organizer.import(None, Map::new(), false).unwrap();
+    let second = organizer.import(None, Map::new(), false).unwrap();
+    let contents = [vec![1u8; 3 << 18], vec![2u8; 2 << 18]];
+    for (save, content) in [first, second].into_iter().zip(&contents) {
+        fs::write(organizer.path(save).unwrap(), content).unwrap();
+    }
+    fs::write(&setup.game_save, &contents[0]).unwrap();
+    let names = [first, second].map(|save| organizer.path(save).unwrap());
+    std::thread::scope(|scope| {
+        for path in &names {
+            let setup = &setup;
+            scope.spawn(move || {
+                let mut organizer = Organizer::open(&setup.state()).unwrap();
+                let nodes = organizer.view().nodes;
+                let save = (nodes.iter().map(|node| node.id))
+                    .find(|id| organizer.path(*id).as_ref() == Some(path))
+                    .unwrap();
+                for _ in 0..4 {
+                    organizer.load(save, false).unwrap();
+                }
+            });
+        }
+    });
+    let live = fs::read(&setup.game_save).unwrap();
+    assert!(contents.contains(&live), "a mix of both");
+    organizer.undo_load().unwrap();
+    let kept = fs::read(&setup.game_save).unwrap();
+    assert!(contents.contains(&kept), "a mix of both");
+}
+
+#[test]
 fn an_undo_that_fails_keeps_the_save() {
     let setup = Setup::new();
     let mut organizer = setup.organizer();
