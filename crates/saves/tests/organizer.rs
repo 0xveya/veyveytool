@@ -867,13 +867,11 @@ fn a_note_waits_until_it_can_be_written() {
     let _ = save;
     // A folder where the state file goes makes writing it fail.
     let state = setup.state().join("DSR/Main/.state.json");
-    let before = fs::read(&state).unwrap();
     fs::remove_file(&state).unwrap();
     fs::create_dir(&state).unwrap();
     worker.send(Request::Note(entry, "kept".into()));
     while !matches!(next(), Event::Error(_)) {}
     fs::remove_dir(&state).unwrap();
-    fs::write(&state, before).unwrap();
     drop(worker);
     let view = Organizer::open(&setup.state()).unwrap().view();
     assert_eq!(view.nodes[0].meta.as_ref().unwrap().note, "kept");

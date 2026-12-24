@@ -286,6 +286,7 @@ impl State {
                     }
                     Ok(Message::Quit) | Err(RecvTimeoutError::Disconnected) => {
                         self.write_notes();
+                        self.publish();
                         return;
                     }
                 }
