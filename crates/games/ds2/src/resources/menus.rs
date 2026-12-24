@@ -19,14 +19,13 @@ pub enum MenuType {
     ReallocatePoints = 0x1a,
 }
 
-pub const MENUS: [MenuType; 12] = [
+pub const MENUS: [MenuType; 11] = [
     MenuType::LevelUp,
     MenuType::Sell,
     MenuType::Reinforcement,
     MenuType::ReallocatePoints,
     MenuType::GiveEquipment,
     MenuType::Infusion,
-    MenuType::ReallocatePoints,
     MenuType::Incense,
     MenuType::Covenants,
     MenuType::ReinforcePyro,

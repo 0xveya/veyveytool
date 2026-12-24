@@ -153,3 +153,22 @@ pub const DS1_MENUS: &[(&str, &dyn veyveytool_game::command::UnitCommand)] = &[
     ("Weapon Upgrade", &darksouls1::menu::UpgradeWeaponMenu),
     ("Armor Upgrade", &darksouls1::menu::UpgradeArmorMenu),
 ];
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::collections::HashSet;
+
+    /// The lists find what was picked by its name.
+    #[test]
+    fn every_choice_has_its_own_name() {
+        for game in crate::custom::GAMES {
+            for group in Utility::new(game).groups {
+                let mut seen = HashSet::new();
+                for Choice(_, name) in &group.choices {
+                    assert!(seen.insert(name), "{game}: {:?} {name} twice", group.tool);
+                }
+            }
+        }
+    }
+}

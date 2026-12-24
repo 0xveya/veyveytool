@@ -1,6 +1,8 @@
 use super::*;
+use std::{cell::Cell, rc::Rc};
+
 use gpui::component::{
-    IndexPath,
+    ElementExt as _, IndexPath,
     menu::{DropdownMenu as _, PopupMenuItem},
     select::{SearchableVec, Select, SelectEvent, SelectState},
 };
@@ -19,6 +21,10 @@ pub(super) struct SelectEntry {
     state: Entity<SelectState<SearchableVec<String>>>,
     choices: Vec<String>,
     selected: Option<usize>,
+    /// The choice that takes the most room.
+    longest: SharedString,
+    /// How wide the control was last drawn.
+    width: Rc<Cell<Pixels>>,
     _subscription: Subscription,
 }
 impl Desktop {
@@ -342,10 +348,13 @@ impl Desktop {
                     cx.notify();
                     cx.refresh_windows();
                 });
+            let longest = choices.iter().max_by_key(|c| c.chars().count());
             self.ui.selects.insert(
                 key.clone(),
                 SelectEntry {
                     state,
+                    longest: longest.cloned().unwrap_or_default().into(),
+                    width: Rc::default(),
                     choices,
                     selected,
                     _subscription: subscription,
@@ -363,6 +372,8 @@ impl Desktop {
             select: Select::new(&entry.state)
                 .placeholder(placeholder)
                 .accessibility_label(placeholder),
+            longest: entry.longest.clone(),
+            width: entry.width.clone(),
             disabled: false,
             cleanable: false,
         }
@@ -372,6 +383,8 @@ impl Desktop {
 #[derive(gpui::IntoElement)]
 pub(super) struct Picker {
     select: Select<SearchableVec<String>>,
+    longest: SharedString,
+    width: Rc<Cell<Pixels>>,
     disabled: bool,
     cleanable: bool,
 }
@@ -386,12 +399,39 @@ impl Picker {
     }
 }
 impl RenderOnce for Picker {
-    fn render(self, _: &mut Window, _: &mut App) -> impl IntoElement {
-        div().w_full().h(dp(32.)).flex_shrink_0().child(
-            self.select
-                .disabled(self.disabled)
-                .cleanable(self.cleanable),
-        )
+    fn render(self, window: &mut Window, _: &mut App) -> impl IntoElement {
+        let list = list_width(self.longest, self.width.get(), window);
+        let width = self.width;
+        div()
+            .w_full()
+            .h(dp(32.))
+            .flex_shrink_0()
+            .on_prepaint(move |bounds, _, _| width.set(bounds.size.width))
+            .child(
+                self.select
+                    .menu_width(list)
+                    .disabled(self.disabled)
+                    .cleanable(self.cleanable),
+            )
+    }
+}
+
+/// How wide the list under a control must be to show `longest` in full. It is
+/// never narrower than the control, which is `control` wide.
+fn list_width(longest: SharedString, control: Pixels, window: &Window) -> Length {
+    // The row's padding and its check mark.
+    let around = dp(56.);
+    let size = rems(0.875).to_pixels(window.rem_size());
+    let run = window.text_style().to_run(longest.len());
+    let text = window
+        .text_system()
+        .shape_line(longest, size, &[run], None)
+        .width();
+    let needed = (text + around).min(dp(440.));
+    if needed > control {
+        needed.into()
+    } else {
+        Length::Auto
     }
 }
 
