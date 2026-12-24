@@ -148,6 +148,7 @@ pub fn decode_dds(name: &str, dds: &[u8], max: u32) -> Result<Texture> {
         }
     };
     let (mut w, mut h) = (width.max(1), height.max(1));
+    let max = max.max(1);
     let mut offset = data_at;
     let mut level = 0;
     while level + 1 < mips && (w > max || h > max) {
