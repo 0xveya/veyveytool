@@ -370,7 +370,7 @@ impl Gpu {
                 });
         }
         drop(sender);
-        self.wait()?;
+        self.errors.wait(&self.device)?;
         for result in receiver.iter().take(2) {
             result.context("Read the GPU frame")?;
         }
@@ -394,17 +394,6 @@ impl Gpu {
         targets.color_read.unmap();
         targets.depth_read.unmap();
         Ok((color, depth))
-    }
-
-    /// Waits for everything submitted, and reports what went wrong in it.
-    fn wait(&self) -> Result<()> {
-        self.device
-            .poll(wgpu::PollType::Wait {
-                submission_index: None,
-                timeout: Some(std::time::Duration::from_secs(5)),
-            })
-            .context("Wait for the GPU")?;
-        self.errors.check()
     }
 
     /// A kept buffer (slot 0 vertices, 1 indices) grown when too small, filled with `bytes`.

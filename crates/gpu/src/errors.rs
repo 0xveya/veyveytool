@@ -1,6 +1,8 @@
 //! What wgpu reports outside of a call's result, such as running out of GPU
 //! memory. Without a handler it panics.
+use anyhow::Context;
 use std::sync::{Arc, Mutex, PoisonError};
+use std::time::Duration;
 
 /// The first error a device reported since it was last asked.
 #[derive(Clone, Default)]
@@ -24,6 +26,18 @@ impl DeviceErrors {
             wgpu::Error::OutOfMemory { .. } => "Not enough free GPU memory".to_owned(),
             _ => format!("GPU error: {error}"),
         });
+    }
+
+    /// Waits for everything submitted to `device`, and fails with what went
+    /// wrong in it, or when it takes longer than any frame does.
+    pub fn wait(&self, device: &wgpu::Device) -> anyhow::Result<()> {
+        device
+            .poll(wgpu::PollType::Wait {
+                submission_index: None,
+                timeout: Some(Duration::from_secs(5)),
+            })
+            .context("Wait for the GPU")?;
+        self.check()
     }
 
     /// Fails with the error reported since the last call, if any.

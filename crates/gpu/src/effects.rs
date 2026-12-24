@@ -600,7 +600,7 @@ impl Gpu {
             .map_async(wgpu::MapMode::Read, move |result| {
                 let _ = sender.send(result);
             });
-        self.wait()?;
+        self.errors.wait(&self.device)?;
         receiver
             .recv()
             .context("Read the GPU effects")?

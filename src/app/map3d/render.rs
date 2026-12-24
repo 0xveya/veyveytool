@@ -77,14 +77,24 @@ struct SceneGpu {
 }
 
 impl SceneGpu {
+    /// A device that failed may still be busy with the frame, so the next one
+    /// starts on a new device.
     fn draw(&mut self, req: &RenderReq) -> anyhow::Result<(Vec<u8>, MapRenderStats)> {
+        let drawn = self.try_draw(req);
+        if drawn.is_err() {
+            *self = Self::default();
+        }
+        drawn
+    }
+
+    fn try_draw(&mut self, req: &RenderReq) -> anyhow::Result<(Vec<u8>, MapRenderStats)> {
         let device = match &mut self.device {
             Some(device) => device,
             None => self.device.insert(MapGpu::new()?),
         };
         let key = &req.key;
         if self.uploaded != Some(key.scene_id) {
-            upload_scene(device, &req.scene);
+            upload_scene(device, &req.scene)?;
             self.uploaded = Some(key.scene_id);
         }
         device.set_clip_range(key.cuts.bottom, key.cuts.top);
@@ -100,7 +110,7 @@ impl SceneGpu {
     }
 }
 
-fn upload_scene(device: &mut MapGpu, scene: &MapScene) {
+fn upload_scene(device: &mut MapGpu, scene: &MapScene) -> anyhow::Result<()> {
     let meshes: Vec<MapMeshInput<'_>> = scene
         .meshes
         .iter()
@@ -135,7 +145,7 @@ fn upload_scene(device: &mut MapGpu, scene: &MapScene) {
             }
         }
     }
-    device.upload_scene(&meshes, instances, &grid_lines, &region_lines);
+    device.upload_scene(&meshes, instances, &grid_lines, &region_lines)
 }
 
 fn run_worker(shared: &Shared) {

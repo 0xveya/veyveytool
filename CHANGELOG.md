@@ -26,6 +26,8 @@ since your build.
   is loaded beside it.
 - Notes with a damaged id or time are refused on import. One of them kept all
   your notes from being saved.
+- The 3D map says when the graphics card stopped answering, and recovers. It
+  waited forever.
 
 ## 0.5.11 — 2026-12-24
 

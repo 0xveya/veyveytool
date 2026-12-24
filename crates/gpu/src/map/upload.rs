@@ -1,6 +1,7 @@
 use super::pack::PackedMeshes;
 use super::pipelines::MapPipelines;
 use super::{LineBuffer, LineVertex, MapGpu, MapInstanceInput, MapMeshInput, UploadedScene};
+use anyhow::Result;
 use std::borrow::Cow;
 use std::collections::HashMap;
 use std::sync::Arc;
@@ -22,10 +23,10 @@ impl MapGpu {
         instances: Vec<MapInstanceInput>,
         grid_lines: &[LineVertex],
         region_lines: &[LineVertex],
-    ) {
+    ) -> Result<()> {
         // Two big maps at once may not fit in GPU memory.
         self.scene = None;
-        let _ = self.device.poll(wgpu::PollType::wait_indefinitely());
+        self.errors.wait(&self.device)?;
         let packed = PackedMeshes::new(meshes);
         let mut uploaded: HashMap<*const Texture, wgpu::BindGroup> = HashMap::new();
         let textures = meshes
@@ -44,28 +45,28 @@ impl MapGpu {
                 "map_vbuf",
                 bytemuck::cast_slice(&packed.vertices),
                 vertex,
-            ),
+            )?,
             ibuf: self.create_buffer_init(
                 "map_ibuf",
                 bytemuck::cast_slice(&packed.indices),
                 wgpu::BufferUsages::INDEX,
-            ),
+            )?,
             meshes: packed.ranges,
             textures,
             instances,
-            grid: self.line_buffer("map_grid", grid_lines),
-            regions: self.line_buffer("map_regions", region_lines),
+            grid: self.line_buffer("map_grid", grid_lines)?,
+            regions: self.line_buffer("map_regions", region_lines)?,
         });
+        Ok(())
     }
 
-    fn line_buffer(&self, label: &str, lines: &[LineVertex]) -> Option<LineBuffer> {
-        (!lines.is_empty()).then(|| {
-            let bytes = bytemuck::cast_slice(lines);
-            (
-                self.create_buffer_init(label, bytes, wgpu::BufferUsages::VERTEX),
-                lines.len() as u32,
-            )
-        })
+    fn line_buffer(&self, label: &str, lines: &[LineVertex]) -> Result<Option<LineBuffer>> {
+        if lines.is_empty() {
+            return Ok(None);
+        }
+        let bytes = bytemuck::cast_slice(lines);
+        let buffer = self.create_buffer_init(label, bytes, wgpu::BufferUsages::VERTEX)?;
+        Ok(Some((buffer, lines.len() as u32)))
     }
 
     /// A buffer with `bytes`, whole 4-byte words of them and at least one.
@@ -74,7 +75,7 @@ impl MapGpu {
         label: &str,
         bytes: &[u8],
         usage: wgpu::BufferUsages,
-    ) -> wgpu::Buffer {
+    ) -> Result<wgpu::Buffer> {
         let buffer = self.device.create_buffer(&wgpu::BufferDescriptor {
             label: Some(label),
             size: bytes.len() as u64,
@@ -87,10 +88,10 @@ impl MapGpu {
             if chunk.len() == UPLOAD_CHUNK {
                 // Frees the copy this chunk was uploaded from.
                 self.queue.submit([]);
-                let _ = self.device.poll(wgpu::PollType::wait_indefinitely());
+                self.errors.wait(&self.device)?;
             }
         }
-        buffer
+        Ok(buffer)
     }
 }
 

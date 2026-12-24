@@ -422,8 +422,7 @@ impl MapGpu {
         slice.map_async(wgpu::MapMode::Read, move |res| {
             let _ = tx.send(res);
         });
-        let _ = self.device.poll(wgpu::PollType::wait_indefinitely());
-        self.errors.check()?;
+        self.errors.wait(&self.device)?;
         rx.recv()
             .context("GPU readback channel closed")?
             .context("Map GPU color buffer")?;
@@ -526,7 +525,8 @@ mod tests {
             color: [0.8, 0.2, 0.2, 1.0],
         };
         let grid = build_grid_lines((Vec3::splat(-1.0), Vec3::ONE));
-        gpu.upload_scene(&[mesh], vec![at(0.0, 1), at(-5.0, 2)], &grid, &[]);
+        gpu.upload_scene(&[mesh], vec![at(0.0, 1), at(-5.0, 2)], &grid, &[])
+            .unwrap();
     }
 
     #[test]
