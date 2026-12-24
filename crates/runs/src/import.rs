@@ -1,12 +1,7 @@
-use crate::{Run, lines};
+use crate::{Run, Split, rows};
 use anyhow::{Context, Result, ensure};
 use roxmltree::{Document, Node, ParsingOptions};
 use std::path::Path;
-
-// Planned once hit counting exists: extend setup/import to bring in full run
-// and hit-counter state from AutoHitCounter (borgCode/AutoHitCounter),
-// HitCounterManager (topeterk/HitCounterManager), and peeporun
-// (cometpuppy/peeporun).
 
 /// The runs in a file of splits; see the crate's description for the formats.
 pub fn import(path: &Path) -> Result<Vec<Run>> {
@@ -18,7 +13,9 @@ pub fn import(path: &Path) -> Result<Vec<Run>> {
 
 fn parse(text: &str, name: &str) -> Result<Vec<Run>> {
     let text = text.trim_start_matches('\u{feff}').trim_start();
-    let runs = if text.starts_with('<') {
+    let runs = if text.starts_with(crate::share::PREFIX) {
+        vec![Run::from_code(text)?]
+    } else if text.starts_with('<') {
         let options = ParsingOptions {
             allow_dtd: false,
             ..ParsingOptions::default()
@@ -32,7 +29,13 @@ fn parse(text: &str, name: &str) -> Result<Vec<Run>> {
         }
     } else {
         ensure!(!text.contains('\0'), "it isn't text");
-        vec![Run::new(name, lines(text))]
+        let splits = (rows(text).into_iter())
+            .map(|row| Split {
+                group: row.group,
+                ..Split::new(row.name)
+            })
+            .collect();
+        vec![Run::with(name, splits)]
     };
     let runs: Vec<_> = (runs.into_iter())
         .filter(|run| !run.splits.is_empty())
@@ -65,26 +68,69 @@ fn livesplit(root: Node, file: &str) -> Run {
     } else {
         name.join(" ")
     };
-    let splits = children(child(root, "Segments"), "Segment").filter_map(|segment| {
-        let name = text(segment, "Name")?;
-        // `-name` is a subsplit, and `{group}name` the last one of a group.
-        let name = match name.strip_prefix('{').and_then(|rest| rest.split_once('}')) {
-            Some((group, "")) => group,
-            Some((_, name)) => name,
-            None => name.strip_prefix('-').unwrap_or(name),
+    let mut splits: Vec<Split> = Vec::new();
+    // Where the group that hasn't ended yet starts.
+    let mut group = None;
+    for segment in children(child(root, "Segments"), "Segment") {
+        let Some(name) = text(segment, "Name") else {
+            continue;
         };
-        Some(name.trim().to_owned()).filter(|name| !name.is_empty())
-    });
-    Run::new(name, splits)
+        // `-name` is a subsplit, and `{group}name` the last one of a group.
+        // Without `{group}` the last one's name is the group's.
+        let (name, end) = match name.strip_prefix('{').and_then(|rest| rest.split_once('}')) {
+            Some((heading, "")) => (heading, Some(heading)),
+            Some((heading, name)) => (name, Some(heading)),
+            None => match name.strip_prefix('-') {
+                Some(name) => (name, None),
+                None => (name, Some(name)),
+            },
+        };
+        let name = name.trim();
+        if !name.is_empty() {
+            splits.push(Split::new(name));
+        }
+        match end {
+            None => {
+                group.get_or_insert(splits.len().saturating_sub(1));
+            }
+            Some(heading) => {
+                for split in group
+                    .take()
+                    .and_then(|from| splits.get_mut(from..))
+                    .into_iter()
+                    .flatten()
+                {
+                    split.group = heading.trim().to_owned();
+                }
+            }
+        }
+    }
+    Run::with(name, splits)
 }
 
 fn hit_counter_manager(root: Node) -> Vec<Run> {
     let list = child(root, "Profiles").and_then(|profiles| child(profiles, "ProfileList"));
     children(list, "Profile")
         .map(|profile| {
-            let splits = children(child(profile, "Rows"), "ProfileRow")
-                .filter_map(|split| Some(text(split, "Title")?.to_owned()));
-            Run::new(text(profile, "Name").unwrap_or("Unnamed"), splits)
+            let mut splits: Vec<Split> = Vec::new();
+            for row in children(child(profile, "Rows"), "ProfileRow") {
+                // The counts of the others belong to their places in the list.
+                let mut split = Split::new(
+                    text(row, "Title")
+                        .map_or_else(|| format!("Split {}", splits.len() + 1), str::to_owned),
+                );
+                // A subsplit belongs to the split before it.
+                if text(row, "SubSplit") == Some("true")
+                    && let Some(before) = splits.last_mut()
+                {
+                    if before.group.is_empty() {
+                        before.group.clone_from(&before.name);
+                    }
+                    split.group.clone_from(&before.group);
+                }
+                splits.push(split);
+            }
+            Run::with(text(profile, "Name").unwrap_or("Unnamed"), splits)
         })
         .collect()
 }
@@ -121,6 +167,8 @@ mod tests {
                 "Ornstein & Smough"
             ]
         );
+        let groups: Vec<_> = runs[0].splits.iter().map(|split| &split.group).collect();
+        assert_eq!(groups, ["", "Parish", "Parish", ""]);
     }
 
     #[test]
@@ -130,6 +178,8 @@ mod tests {
 <Profile><Name>DS1 Hitless</Name><Rows>
 <ProfileRow><Title>Taurus</Title><Hits>2</Hits></ProfileRow>
 <ProfileRow><Title>Sif</Title><SubSplit>false</SubSplit></ProfileRow>
+<ProfileRow><Title>Cat</Title><SubSplit>true</SubSplit></ProfileRow>
+<ProfileRow><Title /></ProfileRow>
 </Rows></Profile>
 <Profile><Name>Empty</Name><Rows /></Profile>
 </ProfileList></Profiles></SettingsRoot>";
@@ -137,8 +187,10 @@ mod tests {
         assert_eq!(runs.len(), 1);
         assert_eq!(
             (runs[0].name.as_str(), names(&runs[0])),
-            ("DS1 Hitless", vec!["Taurus", "Sif"])
+            ("DS1 Hitless", vec!["Taurus", "Sif", "Cat", "Split 4"])
         );
+        let groups: Vec<_> = runs[0].splits.iter().map(|split| &split.group).collect();
+        assert_eq!(groups, ["", "Sif", "Sif", ""]);
     }
 
     #[test]

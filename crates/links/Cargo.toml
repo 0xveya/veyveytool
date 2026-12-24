@@ -1,0 +1,13 @@
+[package]
+name = "veyveytool-links"
+version = "0.1.0"
+edition = "2024"
+publish = false
+license = "GPL-3.0-or-later"
+description = "Links from a save or a split to a place, an item or anything else in the app"
+
+[lints]
+workspace = true
+
+[dependencies]
+serde = { version = "1", features = ["derive"] }
