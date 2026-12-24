@@ -118,6 +118,10 @@ pub(super) fn upload_texture(
         view_formats: &[],
     });
     for (level, (w, h, rgba)) in levels.iter().enumerate() {
+        // Pixels cut short stay blank; wgpu would panic over them.
+        if rgba.len() < (*w as usize) * (*h as usize) * 4 {
+            continue;
+        }
         queue.write_texture(
             wgpu::TexelCopyTextureInfo {
                 texture: &handle,
@@ -161,7 +165,7 @@ pub(super) fn upload_texture(
 fn mip_chain(tex: &Texture) -> Vec<Level<'_>> {
     let (mut w, mut h) = (tex.width.max(1), tex.height.max(1));
     let mut levels = vec![(w, h, Cow::Borrowed(&tex.rgba[..]))];
-    if tex.rgba.len() < (w * h * 4) as usize {
+    if tex.rgba.len() < w as usize * h as usize * 4 {
         return levels;
     }
     while w > 1 || h > 1 {
