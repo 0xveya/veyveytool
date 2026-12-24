@@ -8373,6 +8373,7 @@ dependencies = [
  "veyveytool-labels",
  "veyveytool-names",
  "veyveytool-notes",
+ "veyveytool-notices",
  "veyveytool-runs",
  "veyveytool-saves",
  "veyveytool-storage",
@@ -8707,6 +8708,7 @@ dependencies = [
  "serde_json",
  "sha2 0.10.9",
  "tempfile",
+ "veyveytool-notices",
  "veyveytool-update",
  "windows 0.62.2",
  "windows-registry 0.6.1",
@@ -8804,6 +8806,10 @@ dependencies = [
  "tempfile",
  "veyveytool-labels",
 ]
+
+[[package]]
+name = "veyveytool-notices"
+version = "0.1.0"
 
 [[package]]
 name = "veyveytool-overlay"

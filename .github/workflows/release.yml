@@ -47,9 +47,22 @@ jobs:
           name: notes
           path: notes.md
 
+  notices:
+    name: Third-party notices
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: jdx/mise-action@c722c743dbd892aaee8cd40b27c07c71f159aa28 # v5
+      - run: mise run notices
+      - run: mv target/notices.txt THIRD-PARTY-NOTICES.txt
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: third-party-notices
+          path: THIRD-PARTY-NOTICES.txt
+
   build:
     name: Build (${{ matrix.binary }}, ${{ matrix.platform }})
-    needs: version
+    needs: [version, notices]
     strategy:
       matrix:
         binary: [app, setup]
@@ -71,9 +84,14 @@ jobs:
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
         with:
           shared-key: release-${{ matrix.binary }}-${{ matrix.platform }}
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          name: third-party-notices
+          path: target
       - run: mise run build:${{ matrix.binary == 'app' && 'release' || 'setup' }}
         env:
           RUSTFLAGS: ${{ matrix.rustflags }}
+          VEYVEYTOOL_NOTICES: ${{ github.workspace }}/target/THIRD-PARTY-NOTICES.txt
       - name: Check the binary
         shell: bash
         run: |
@@ -100,7 +118,7 @@ jobs:
 
   publish:
     name: Publish
-    needs: [version, build]
+    needs: [version, notices, build]
     if: github.event_name == 'push' && github.ref_type == 'tag'
     runs-on: ubuntu-latest
     permissions:

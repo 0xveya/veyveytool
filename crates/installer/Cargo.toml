@@ -14,6 +14,7 @@ name = "veyveytool-setup"
 path = "src/main.rs"
 
 [dependencies]
+veyveytool-notices = { path = "../notices" }
 anyhow = "1"
 async-channel = "2"
 clap = { version = "4.6", features = ["derive"] }

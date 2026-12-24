@@ -102,7 +102,7 @@ Published binaries are built with `mise run build:release` (`--no-default-featur
 
 ## Workspace crates
 
-- **App & core:** [`core`](crates/core/), [`workspaces`](crates/workspaces/), [`storage`](crates/storage/), [`fuzzy`](crates/fuzzy/), [`share-code`](crates/share-code/), [`ipc`](crates/ipc/), [`update`](crates/update/), [`installer`](crates/installer/)
+- **App & core:** [`core`](crates/core/), [`workspaces`](crates/workspaces/), [`storage`](crates/storage/), [`fuzzy`](crates/fuzzy/), [`share-code`](crates/share-code/), [`notices`](crates/notices/), [`ipc`](crates/ipc/), [`update`](crates/update/), [`installer`](crates/installer/)
 - **Live games & input:** [`games`](crates/games/) ([`ds1`](crates/games/ds1/), [`ds2`](crates/games/ds2/), [`ds3`](crates/games/ds3/), [`er`](crates/games/er/), [`bb`](crates/games/bb/), [`game`](crates/games/game/), [`memory`](crates/games/memory/), [`macros`](crates/games/macros/)), [`camera`](crates/camera/), [`hotkeys`](crates/hotkeys/), [`controller`](crates/controller/), [`overlay`](crates/overlay/), [`overlay-dll`](crates/overlay-dll/), [`overlay-host`](crates/overlay-host/)
 - **Saves & runs:** [`saves`](crates/saves/), [`runs`](crates/runs/)
 - **Inspection & formats:** [`inspector`](crates/inspector/), [`formats`](crates/formats/), [`unpacker`](crates/unpacker/), [`luadec`](crates/luadec/), [`esd`](crates/esd/), [`fight`](crates/fight/), [`tae`](crates/tae/), [`params`](crates/params/), [`flver`](crates/flver/), [`havok`](crates/havok/), [`morpheme`](crates/morpheme/), [`textures`](crates/textures/), [`fxr`](crates/fxr/), [`sfx`](crates/sfx/), [`viewport`](crates/viewport/), [`gpu`](crates/gpu/), [`thumbnails`](crates/thumbnails/), [`notes`](crates/notes/), [`labels`](crates/labels/), [`names`](crates/names/), [`map-macros`](crates/map-macros/)
@@ -123,7 +123,7 @@ veyveytool is developed by steering AI coding agents against explicit architectu
 
 veyveytool is free software under the GNU General Public License, version 3 or (at your option) any later version; see [`LICENSE`](LICENSE).
 
-Bundled third-party code and data retain their licenses:
+`veyveytool licenses` prints the licenses of all crates in a published binary. Bundled code and data retain theirs:
 - [SilkySouls](https://github.com/borgCode/SilkySouls) (MIT): [`crates/games/ds1/src/resources/LICENSE.SilkySouls`](crates/games/ds1/src/resources/LICENSE.SilkySouls)
 - [TarnishedTool](https://github.com/borgCode/TarnishedTool) (MIT): [`crates/games/er/src/resources/LICENSE.TarnishedTool`](crates/games/er/src/resources/LICENSE.TarnishedTool)
 - [BinderKeys](https://github.com/JKAnderson/BinderKeys) (Apache-2.0): [`crates/unpacker/data/binder-keys/LICENSE`](crates/unpacker/data/binder-keys/LICENSE)
@@ -138,12 +138,12 @@ Code ported or adapted (GPL-3.0 unless noted):
 
 | Project | Used for |
 |---|---|
-| [gubtool](https://github.com/scolopendraa/gubtool) (GPL-3.0, reference only; the earlier fork is dead and no longer used) | Early reference for game crates, practice commands, travel catalogs, and DS2/ER enemy names |
+| [gubtool](https://github.com/scolopendraa/gubtool) (GPL-3.0) | Reference for game crates, practice commands, travel catalogs, and DS2/ER enemy names |
 | [TarnishedTool](https://github.com/borgCode/TarnishedTool) (MIT, Shilkey/borgCode) | Elden Ring practice controls, signatures, offsets, hooks (`crates/games/er`) |
 | [SilkySouls](https://github.com/borgCode/SilkySouls) (MIT, Shilkey/borgCode) | DSR practice tools, act repetition hooks, 23 global hotkey actions (`crates/games/ds1`) |
 | [DSR-Gadget](https://github.com/JKAnderson/DSR-Gadget) | DSR memory layout references (`crates/games/ds1`) |
 | [DSSkinColorRandomizer](https://github.com/goofball564/DSSkinColorRandomizer) (no license declared, goofball564) | DSR skin color offset, hue ranges, and AndrovT's affine color model (`crates/games/ds1/src/skin.rs`, `crates/core/src/ds1_skin.rs`) |
-| [fromsoftware-rs](https://github.com/vswarte/fromsoftware-rs) (no license declared) | Game class layout references |
+| [fromsoftware-rs](https://github.com/vswarte/fromsoftware-rs) (non-AI variants of MIT and Apache-2.0; no code copied) | Game class layout references |
 | [Nuxe](https://github.com/JKAnderson/Nuxe) | `crates/unpacker` Rust port |
 | [SoulsFormats](https://github.com/JKAnderson/SoulsFormats) | BND/DCX, FLVER2, TPF, PARAM, MATBIN layouts and regulation keys |
 | [SoulsAssetPipeline](https://github.com/Meowmaritus/SoulsAssetPipeline) | Havok (`crates/havok`), morpheme (`crates/morpheme`), ESD (`crates/esd`) |

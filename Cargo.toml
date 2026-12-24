@@ -62,6 +62,7 @@ veyveytool-inspector = { path = "crates/inspector", optional = true, default-fea
 veyveytool-labels = { path = "crates/labels", optional = true }
 veyveytool-names = { path = "crates/names" }
 veyveytool-notes = { path = "crates/notes", optional = true }
+veyveytool-notices = { path = "crates/notices" }
 veyveytool-thumbnails = { path = "crates/thumbnails", optional = true }
 veyveytool-unpacker = { path = "crates/unpacker", optional = true, default-features = false, features = ["cli"] }
 gpui-kit = "0.11.0"
@@ -116,6 +117,7 @@ members = [
     "crates/storage",
     "crates/fuzzy",
     "crates/share-code",
+    "crates/notices",
     "crates/runs",
     "crates/saves",
     "crates/fxr",

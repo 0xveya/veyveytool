@@ -11,9 +11,11 @@ fail() {
 shown=$("$binary" --version | tr -d '\r')
 case $(basename "$binary") in
 veyveytool-setup-*)
+    licenses=--licenses
     [[ $shown == "veyveytool-setup "* ]] || fail "reports \"$shown\""
     ;;
 *)
+    licenses=licenses
     [[ $shown == "veyveytool $version" ]] || fail "reports \"$shown\", expected version $version"
     config=$(mktemp -d)
     trap 'rm -rf "$config"' EXIT
@@ -21,6 +23,8 @@ veyveytool-setup-*)
         fail "doesn't update from releases: built without VEYVEYTOOL_INSTALL_KIND=release"
     ;;
 esac
+[[ $("$binary" $licenses | wc -l) -gt 1000 ]] ||
+    fail "has no third-party notices: built without VEYVEYTOOL_NOTICES"
 
 case $binary in
 *.exe)

@@ -31,6 +31,11 @@ run = "cargo build --locked --profile dist --no-default-features --features dist
 description = "Build the installer that releases publish, for this system, into target/setup"
 run = "cargo build --locked --profile setup -p veyveytool-installer"
 
+[tasks.notices]
+description = "Write the licences of everything in the published binaries to target/notices.txt"
+tools = { "github:EmbarkStudios/cargo-about" = "0.9.3" }
+run = "bash .github/scripts/notices.sh target/notices.txt"
+
 [tasks."check:release"]
 description = "Check a binary before it is published: version, kind, missing libraries"
 run = "bash .github/scripts/check-release-binary.sh"

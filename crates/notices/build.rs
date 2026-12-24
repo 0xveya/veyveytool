@@ -1,0 +1,18 @@
+//! Puts the file that `VEYVEYTOOL_NOTICES` names where `lib.rs` includes it.
+use std::path::Path;
+
+const DEVELOPMENT: &str = "This is a development build. `mise run notices` writes the licences.\n";
+
+fn main() {
+    println!("cargo:rerun-if-env-changed=VEYVEYTOOL_NOTICES");
+    let text = match std::env::var_os("VEYVEYTOOL_NOTICES") {
+        Some(file) if !file.is_empty() => {
+            println!("cargo:rerun-if-changed={}", Path::new(&file).display());
+            std::fs::read_to_string(&file)
+                .unwrap_or_else(|error| panic!("{}: {error}", Path::new(&file).display()))
+        }
+        _ => DEVELOPMENT.to_owned(),
+    };
+    let out = std::env::var_os("OUT_DIR").unwrap();
+    std::fs::write(Path::new(&out).join("notices.txt"), text).unwrap();
+}

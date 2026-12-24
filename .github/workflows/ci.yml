@@ -39,6 +39,7 @@ jobs:
           - { name: Clippy, os: ubuntu-latest, tasks: lint }
           - { name: Tests, os: ubuntu-latest, tasks: test }
           - { name: Features, os: ubuntu-latest, tasks: "check:features ::: build:overlay-dll" }
+          - { name: Licences, os: ubuntu-latest, tasks: notices }
           - { name: Clippy, os: windows-latest, tasks: lint }
           - { name: Tests, os: windows-latest, tasks: "test ::: build:overlay-dll" }
     runs-on: ${{ matrix.os }}

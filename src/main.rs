@@ -105,6 +105,8 @@ enum Command {
         #[command(subcommand)]
         action: update_cli::Action,
     },
+    /// Print the licences of the software and data in this program.
+    Licenses,
     /// Export, import or list strategy notes.
     #[cfg(feature = "inspector")]
     Notes {
@@ -281,6 +283,7 @@ fn main() -> anyhow::Result<()> {
         Some(Command::Saves(saves)) => saves_cli::run(saves),
         Some(Command::Import(args)) => import_cli::run(&args),
         Some(Command::Update { action }) => update_cli::run(action),
+        Some(Command::Licenses) => Ok(veyveytool_notices::print()?),
         Some(Command::GameActions {
             action: GameCommand::List { game },
         }) => {

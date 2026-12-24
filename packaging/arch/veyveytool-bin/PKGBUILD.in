@@ -48,4 +48,5 @@ package() {
   install -Dm644 "veyveytool-$pkgver.desktop" "$pkgdir/usr/share/applications/veyveytool.desktop"
   install -Dm644 "veyveytool-$pkgver.png" "$pkgdir/usr/share/icons/hicolor/256x256/apps/veyveytool.png"
   install -Dm644 "veyveytool-$pkgver-LICENSE" "$pkgdir/usr/share/licenses/$pkgname/LICENSE"
+  "$pkgdir/usr/bin/veyveytool" licenses >"$pkgdir/usr/share/licenses/$pkgname/THIRD-PARTY-NOTICES.txt"
 }

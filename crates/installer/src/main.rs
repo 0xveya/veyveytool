@@ -30,6 +30,9 @@ struct Cli {
     /// Replace a veyveytool that came from somewhere else.
     #[arg(long, requires = "silent", conflicts_with = "uninstall")]
     replace: bool,
+    /// Print the licences of the software and data in this program.
+    #[arg(long, exclusive = true)]
+    licenses: bool,
     /// Stand-in for GitHub's API, for tests.
     #[arg(long, hide = true)]
     api: Option<String>,
@@ -56,6 +59,9 @@ impl Cli {
     }
 
     fn run(&self) -> Result<()> {
+        if self.licenses {
+            return Ok(veyveytool_notices::print()?);
+        }
         let setup = Arc::new(self.setup()?);
         let done = if self.silent {
             self.run_silently(&setup)

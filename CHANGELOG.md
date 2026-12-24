@@ -6,6 +6,9 @@ since your build.
 
 ## 0.5.7 — 2026-12-24
 
+### Added
+- `veyveytool licenses` prints the licences of the software and data inside.
+
 ### Fixed
 - Boss warps in Dark Souls II, Dark Souls III, Elden Ring and Bloodborne give up
   with a message when the game closes or never loads. veyveytool stopped
