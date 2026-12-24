@@ -13,6 +13,8 @@ since your build.
   it was.
 - Detaching while the camera tool changes the game: when something can't be given
   back, the tool stays, so that detaching again tries it again.
+- Dark Souls Remastered: noclip gives No Damage back also when the character
+  can't be read at first. It stayed on.
 
 ## 0.5.22 — 2026-12-24
 

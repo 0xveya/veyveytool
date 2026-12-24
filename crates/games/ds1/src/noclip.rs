@@ -7,7 +7,10 @@ use {
     veyveytool_game::{command::ToggleCommand, toggle_command, value_command},
     veyveytool_memory::{
         address::Pointer,
-        sys::{self, sys_error::SysResult},
+        sys::{
+            self,
+            sys_error::{SysError, SysResult},
+        },
     },
 };
 
@@ -179,16 +182,78 @@ fn restore_flags(cave: Pointer) -> anyhow::Result<()> {
     let death = player::NoDeath.set(flags[0] != 0);
     // The other flag belongs to the player, who may be a new one by now.
     let saved = sys::read::<u64>(cave + DATA + 16u64)?;
-    if player::pointer().is_ok_and(|player| saved == player.address) {
-        player::NoDamage.set(flags[1] != 0)?;
+    match player::pointer() {
+        Ok(player) if saved == player.address => player::NoDamage.set(flags[1] != 0)?,
+        // The one that had it is gone, and the flag with it.
+        Ok(_) | Err(SysError::NullPointer { .. }) => {}
+        // It may still have it.
+        Err(error) => return Err(error.into()),
     }
     death
 }
 
 value_command!(NoClipSpeed, f32 {
-    get: { sys::read::<f32>(mem::read_cave().map_err(|_| veyveytool_memory::sys::sys_error::SysError::NotAttached)? + DATA + 4u64).map(|value| if value == 0.0 { 1.0 } else { value / 0.2 }) }
+    get: { sys::read::<f32>(mem::read_cave().map_err(|_| SysError::NotAttached)? + DATA + 4u64).map(|value| if value == 0.0 { 1.0 } else { value / 0.2 }) }
     set(val): {
         anyhow::ensure!(val.is_finite() && val > 0.0, "noclip speed must be finite and positive");
         mem::with_cave(|cave| Ok(sys::write(cave + DATA + 4u64, val * 0.2)?))
     }
 });
+
+#[cfg(test)]
+mod tests {
+    use {
+        super::*,
+        veyveytool_memory::{
+            game_version::{DarkSouls1Version, GameVersion},
+            testing::{FakeGame, without_page},
+        },
+    };
+
+    const CAVE: u64 = 0x2000_0000;
+    const WORLD: u64 = 0x3000_0000;
+    const PLAYER: u64 = 0x4000_0000;
+
+    fn game() -> FakeGame {
+        let version = GameVersion::DarkSouls1(DarkSouls1Version::Version1_0_3_1);
+        let ([world, flags], mut game) = FakeGame::new(version).run(|| {
+            [Offset::WorldChrMan, Offset::DebugFlags].map(|offset| offset.get().unwrap().address)
+        });
+        game.put(world, WORLD)
+            .put(WORLD + 0x68, PLAYER)
+            .put(PLAYER + 0x500, 0u64)
+            .put(CAVE + DATA, 0u64)
+            .put(flags, 0u64);
+        game
+    }
+
+    /// The player can be hurt, and then noclip takes over.
+    fn take() -> Pointer {
+        let cave = mem::ptr(CAVE);
+        player::NoDamage.set(false).unwrap();
+        take_flags(cave).unwrap();
+        player::NoDamage.set(true).unwrap();
+        cave
+    }
+
+    #[test]
+    fn a_player_that_cannot_be_read_is_still_owed_its_flag() {
+        game().run(|| {
+            let cave = take();
+            without_page(WORLD, || assert!(give_back(cave, &[]).is_err()));
+            assert!(player::NoDamage.is().unwrap());
+            give_back(cave, &[]).unwrap();
+            assert!(!player::NoDamage.is().unwrap());
+        });
+    }
+
+    #[test]
+    fn a_player_that_is_gone_is_owed_nothing() {
+        game().run(|| {
+            let cave = take();
+            sys::write(mem::ptr(WORLD + 0x68), 0u64).unwrap();
+            give_back(cave, &[]).unwrap();
+            assert_eq!(sys::read::<u8>(cave + DATA + OWED).unwrap(), 0);
+        });
+    }
+}
