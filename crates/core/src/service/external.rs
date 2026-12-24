@@ -29,10 +29,6 @@ impl State {
             }
             "@progress" => {
                 self.ensure_ready()?;
-                ensure!(
-                    self.player_loaded(),
-                    "Wait for the player to finish loading"
-                );
                 let pid = self.snapshot.pid.context("Attach first")?;
                 let destinations: Vec<_> = crate::maps::warp::destinations(game)
                     .into_iter()
@@ -85,10 +81,6 @@ impl State {
                     "Item spawning from the agent is supported for DS1 only"
                 );
                 self.ensure_ready()?;
-                ensure!(
-                    self.player_loaded(),
-                    "Wait for the player to finish loading"
-                );
                 let value = command.value.as_deref().context("Supply an item")?;
                 let (quantity, query) = value.split_once(' ').context("Supply an item")?;
                 let quantity: u32 = quantity.parse()?;

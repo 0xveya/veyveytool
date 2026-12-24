@@ -3,6 +3,7 @@ use {
         mem::run_custom_function,
         offsets::{code_cave::CaveAddr, module_offsets::Function},
         resources::ASM,
+        utils::player_loaded_check,
     },
     veyveytool_memory::asm::DWORD,
     veyveytool_memory::{address::POINTER, sys::write_args},
@@ -21,6 +22,7 @@ impl TalkCommand {
 }
 
 fn execute_talk_command(command_id: u32, params: &'static [i32]) -> anyhow::Result<()> {
+    player_loaded_check()?;
     write_args(CaveAddr::TalkCommandArgs, params)?;
 
     let mut fun = ASM.get_function("execute_talk_command");

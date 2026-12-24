@@ -4,6 +4,7 @@ use {
         offsets::{code_cave::CaveAddr, module_offsets::Function},
         pointer_cache::ResolvedPtr,
         resources::ASM,
+        utils::player_loaded_check,
     },
     veyveytool_game::{command::ToggleCommand, impl_event_logger, toggle_command, unit_command},
     veyveytool_memory::{
@@ -44,6 +45,8 @@ toggle_command!(StartEventLogger {
 });
 
 fn set_event_flag(flag_id: u32, state: bool) -> anyhow::Result<()> {
+    player_loaded_check()?;
+
     let args = [
         Arg::Ptr(ResolvedPtr::EventFlagMan.get()?),
         Arg::U32(flag_id),

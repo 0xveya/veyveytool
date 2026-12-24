@@ -18,6 +18,13 @@ pub(crate) enum DlcError {
     Dlc2,
 }
 
+/// Item, event and talk calls follow objects that exist only in the world.
+pub(crate) fn player_loaded_check() -> anyhow::Result<()> {
+    crate::mem::ensure_game()?;
+    anyhow::ensure!(crate::is_player_loaded(), "Player not loaded");
+    Ok(())
+}
+
 pub(crate) fn dlc_check(dlc: u8) -> anyhow::Result<()> {
     if dlc == 0 {
         return Ok(());

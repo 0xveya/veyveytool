@@ -400,8 +400,12 @@ fn put_code(game: &mut FakeGame) {
 
 #[test]
 fn setting_a_flag_hands_its_id_to_the_games_function() {
+    play(game(), || {
+        let refused = set_event_flag(1, true).unwrap_err();
+        assert_eq!(refused.to_string(), "Player not loaded");
+    });
     for (state, encoded) in [(true, 1u32), (false, 0)] {
-        let mut game = game();
+        let mut game = loaded();
         put_code(&mut game);
         // Nothing executes the fake's code, so the call times out.
         let (result, game) = play(game, || set_event_flag(12_411_800, state));

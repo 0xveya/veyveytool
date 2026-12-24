@@ -13,7 +13,7 @@ use {
                 spells::SPELLS, upgrade_materials::UPGRADE_MATERIALS, weapons::WEAPONS,
             },
         },
-        utils::{DlcError, dlc_check},
+        utils::{DlcError, dlc_check, player_loaded_check},
     },
     veyveytool_memory::{address::POINTER, sys::write_args},
 };
@@ -37,7 +37,7 @@ impl ItemSpawnRequest {
         };
         self.upgrade = self.upgrade.min(max_upgrade);
 
-        self.quantity = self.quantity.min(self.max_quantity());
+        self.quantity = self.quantity.clamp(1, self.max_quantity().max(1));
 
         if !item.infusable {
             self.infusion = Infusion::Normal
@@ -45,6 +45,7 @@ impl ItemSpawnRequest {
     }
 
     pub fn spawn(&mut self) -> anyhow::Result<()> {
+        player_loaded_check()?;
         let item = self.item;
 
         dlc_check(item.dlc)?;

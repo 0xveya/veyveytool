@@ -210,6 +210,27 @@ fn debug_flags_are_one_byte_each() {
 }
 
 #[test]
+fn nothing_is_called_without_a_character() {
+    play(DarkSouls3Version::Version1_15_2, || {
+        let refused = |result: anyhow::Result<()>| {
+            assert_eq!(result.unwrap_err().to_string(), "Player not loaded");
+        };
+        let mut request = crate::item::ItemSpawnRequest {
+            item: crate::resources::items::ITEMS[0],
+            quantity: 0,
+            upgrade: 0,
+            infusion: crate::resources::items::infusions::Infusion::Normal,
+        };
+        refused(request.spawn());
+        refused(crate::event::UnlockMidir.execute());
+        refused(crate::resources::talk_commands::MENUS[0].execute());
+        refused(crate::resources::bonfires::BONFIRES[0].warp());
+        request.clamp_values();
+        assert_eq!(request.quantity, 1);
+    });
+}
+
+#[test]
 fn a_save_is_read_and_changed_through_its_pointers() {
     for version in VERSIONS {
         play(version, || {

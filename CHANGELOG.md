@@ -4,6 +4,13 @@ What changed, newest first. veyveytool uses [ZeroVer](https://0ver.org):
 versions stay `0.MINOR.PATCH`. Settings → Updates lists the individual commits
 since your build.
 
+## 0.5.28 — 2026-12-24
+
+### Fixed
+- Dark Souls III and Bloodborne: items, warps, menus and events are refused
+  until a character is loaded. Before, using them on the title screen could end
+  the game.
+
 ## 0.5.27 — 2026-12-24
 
 ### Fixed

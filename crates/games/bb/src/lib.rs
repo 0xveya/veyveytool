@@ -59,6 +59,13 @@ mod mem {
         }
     }
 
+    /// Event and warp calls follow objects that exist only in the world.
+    pub fn player_loaded_check() -> anyhow::Result<()> {
+        ensure_game()?;
+        anyhow::ensure!(crate::is_player_loaded(), "Player not loaded");
+        Ok(())
+    }
+
     pub fn crate_game() -> Game {
         Game::Bloodborne
     }

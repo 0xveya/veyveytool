@@ -531,11 +531,14 @@ impl State {
         self.snapshot.spawn_progress.running = false;
     }
 
+    /// What acts on the character or the world needs both to be there.
     fn ensure_ready(&self) -> Result<()> {
         if self.game == Game::DarkSouls1 {
-            darksouls1::state::snapshot()?.ensure_ready()?;
+            darksouls1::state::snapshot()?.ensure_ready()
+        } else {
+            ensure!(self.player_loaded(), "Load a character first");
+            Ok(())
         }
-        Ok(())
     }
 
     fn spawn_one(&mut self) {
@@ -768,10 +771,6 @@ impl State {
 
     fn facts(&self) -> Result<crate::facts::Facts> {
         self.ensure_ready()?;
-        ensure!(
-            self.player_loaded(),
-            "Wait for the player to finish loading"
-        );
         Ok(crate::facts::read(
             self.game,
             self.snapshot.player.as_ref(),

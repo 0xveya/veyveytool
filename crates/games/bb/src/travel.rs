@@ -1,7 +1,7 @@
 use {
     crate::{
         game_state,
-        mem::run_custom_function,
+        mem::{player_loaded_check, run_custom_function},
         offsets::{
             code_cave::{hook_cave::HookCaveAddr, misc_cave::CaveAddr},
             module_offsets::{Function, Hook},
@@ -88,6 +88,7 @@ async fn bonfire_warp_with_coords_and_angle(
 }
 
 fn bonfire_warp(bonfire_id: u32) -> anyhow::Result<()> {
+    player_loaded_check()?;
     let mut fun = ASM.get_function("bonfire_warp");
     fun.patch::<DWORD>("id", bonfire_id);
     fun.patch::<POINTER>("fn_bonfire_warp", Function::BonfireWarp);

@@ -1,6 +1,6 @@
 use {
     crate::{
-        mem::run_custom_function,
+        mem::{player_loaded_check, run_custom_function},
         offsets::{
             code_cave::{event_cave::EventCaveAddr, hook_cave::HookCaveAddr},
             module_offsets::{BasePointer, Function},
@@ -19,6 +19,7 @@ use {
 };
 
 pub fn set_event_flag(event_id: u32, state: bool) -> anyhow::Result<()> {
+    player_loaded_check()?;
     let mut fun = ASM.get_function("set_event");
     fun.patch::<POINTER>("sprj_event_flag_man_ptr", BasePointer::SprjEventFlagMan);
     fun.patch::<DWORD>("event_id", event_id);

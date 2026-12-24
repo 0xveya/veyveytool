@@ -377,10 +377,6 @@ impl State {
 
     pub(super) async fn map_warp(&mut self, target: &crate::maps::warp::WarpTarget) -> Result<()> {
         self.ensure_ready()?;
-        ensure!(
-            self.player_loaded(),
-            "Wait for the player to finish loading"
-        );
         crate::maps::warp::validate(self.game.into(), target)?;
         self.snapshot.map = None;
         self.map_last_poll = None;

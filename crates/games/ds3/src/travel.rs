@@ -7,7 +7,7 @@ use {
             module_offsets::{Function, Hook},
         },
         resources::{ASM, bonfires::Bonfire, bosses::Boss},
-        utils::dlc_check,
+        utils::{dlc_check, player_loaded_check},
     },
     veyveytool_game::warp::{TemporaryHook, wait_until},
     veyveytool_memory::asm::DWORD,
@@ -18,6 +18,8 @@ use {
 };
 
 fn bonfire_warp(bonfire_id: u32) -> anyhow::Result<()> {
+    player_loaded_check()?;
+
     let dark_cemetary = if matches!(bonfire_id, 4001953 | 4001954) {
         10
     } else {
