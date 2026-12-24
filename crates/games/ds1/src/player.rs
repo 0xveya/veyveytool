@@ -224,10 +224,10 @@ pub fn soul_level() -> SysResult<u32> {
 #[repr(u64)]
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum WeaponSlot {
-    RightHand1 = 0x328,
-    RightHand2 = 0x32c,
     LeftHand1 = 0x324,
-    LeftHand2 = 0x330,
+    RightHand1 = 0x328,
+    LeftHand2 = 0x32c,
+    RightHand2 = 0x330,
 }
 
 /// The id of the weapon in a slot, bare hands included.

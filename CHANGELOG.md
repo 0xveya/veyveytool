@@ -9,6 +9,8 @@ since your build.
 ### Fixed
 - Dark Souls: a target's list of acts no longer has those of another enemy whose
   number ends the same.
+- Dark Souls: the second weapon of the right and the left hand are no longer
+  mixed up when you break a weapon.
 
 ## 0.5.28 — 2026-12-24
 
