@@ -13,6 +13,7 @@ use {
         attached::{self, is_32},
         sys::{
             call::{Arg, Convention},
+            sys_error::SysResult,
             write, write_address,
         },
     },
@@ -68,7 +69,8 @@ fn opened() -> MutexGuard<'static, Option<u64>> {
 
 /// Lets the character act again once the menu we opened is closed.
 pub(crate) fn update() {
-    if opened().is_some() && !is_menu_open() {
+    // While that can't be read, the menu may well be open.
+    if opened().is_some() && matches!(is_menu_open(), Ok(false)) {
         close_state();
     }
 }
@@ -87,10 +89,8 @@ fn close_state() {
     *opened = None;
 }
 
-pub fn is_menu_open() -> bool {
-    game_manager_imp::fe_item_select_menu_chain()
-        .follow_pointers()
-        .is_ok()
+pub fn is_menu_open() -> SysResult<bool> {
+    game_manager_imp::fe_item_select_menu_chain().is_complete()
 }
 
 fn set_menu_open_chr_state(state: bool) -> anyhow::Result<()> {

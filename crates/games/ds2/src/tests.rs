@@ -165,6 +165,26 @@ fn unload() {
     crate::update();
 }
 
+#[test]
+fn an_unreadable_menu_is_neither_open_nor_closed() {
+    use crate::menu::is_menu_open;
+    play(Scholar1_0_3, || {
+        load();
+        assert!(!is_menu_open().unwrap(), "nothing there");
+        let chain = crate::offsets::game_manager_imp::fe_item_select_menu_chain();
+        let objects = [MANAGER, NODES, BITS, FLAGS, ENEMY, EVENTS, PLAYER];
+        for (pair, offset) in objects.windows(2).zip(chain.offsets) {
+            point(at(pair[0]) + *offset, pair[1]);
+        }
+        assert!(is_menu_open().unwrap());
+        assert!(without_page(BITS, is_menu_open).is_err());
+        point(at(EVENTS) + chain.offsets[5], 0);
+        assert!(is_menu_open().unwrap(), "it is still being made");
+        point(at(ENEMY) + chain.offsets[4], 0);
+        assert!(!is_menu_open().unwrap(), "closed");
+    });
+}
+
 /// Code near every place a toggle changes.
 fn code() -> Vec<u8> {
     let places = [
@@ -325,19 +345,6 @@ fn no_death_waits_for_a_save_but_says_when_it_fails() {
 }
 
 #[test]
-fn a_load_waits_for_the_switches_it_restores() {
-    play(Scholar1_0_3, || {
-        NoDeath.set(true).unwrap();
-        crate::update();
-        let flags = CaveAddr::StateHandlerFlags.ptr().address;
-        without_page(flags, load);
-        assert!(!crate::is_player_loaded());
-        crate::update();
-        assert!(player().unwrap().is_no_death() && crate::is_player_loaded());
-    });
-}
-
-#[test]
 fn a_switch_a_load_could_not_restore_is_restored_later() {
     play(Scholar1_0_3, || {
         NoDeath.set(true).unwrap();
@@ -352,6 +359,19 @@ fn a_switch_a_load_could_not_restore_is_restored_later() {
         assert!(!player().unwrap().is_no_death());
         crate::update();
         assert!(player().unwrap().is_no_death());
+    });
+}
+
+#[test]
+fn a_load_waits_for_the_switches_it_restores() {
+    play(Scholar1_0_3, || {
+        NoDeath.set(true).unwrap();
+        crate::update();
+        let flags = CaveAddr::StateHandlerFlags.ptr().address;
+        without_page(flags, load);
+        assert!(!crate::is_player_loaded());
+        crate::update();
+        assert!(player().unwrap().is_no_death() && crate::is_player_loaded());
     });
 }
 

@@ -243,28 +243,32 @@ pub fn install_hook_and_patch_return_offset(
 pub struct PointerChain<A: Address> {
     pub start: A,
     pub offsets: &'static [i32],
-    pub read_final: bool,
 }
 
 impl<A: Address> PointerChain<A> {
     #[track_caller]
     pub fn follow_pointers(&self) -> SysResult<Pointer> {
         let mut pointer = read_pointer(self.start)?;
-
         let Some((last, rest)) = self.offsets.split_last() else {
             return Ok(pointer);
         };
         for offset in rest {
-            pointer = read_pointer(pointer + *offset)?
+            pointer = read_pointer(pointer + *offset)?;
         }
+        Ok(pointer + *last)
+    }
 
-        if self.read_final {
-            pointer = read_pointer(pointer + *last)?
-        } else {
-            pointer = pointer + *last
+    /// Whether every object on the way is there. An error says neither.
+    #[track_caller]
+    pub fn is_complete(&self) -> SysResult<bool> {
+        let mut pointer = read_pointer(self.start)?;
+        for offset in self.offsets.split_last().map_or(&[][..], |(_, rest)| rest) {
+            if pointer.is_null() {
+                return Ok(false);
+            }
+            pointer = read_pointer(pointer + *offset)?;
         }
-
-        Ok(pointer)
+        Ok(!pointer.is_null())
     }
 }
 
@@ -281,18 +285,34 @@ mod tests {
     #[test]
     fn pointer_chain_follows_offsets() {
         let mut game = FakeGame::new(GameVersion::EldenRing(EldenRingVersion::Version2_7_2));
-        game.put(0x1000u64, 0x2000u64)
-            .put(0x2010u64, 0x3000u64)
-            .put(0x3020u64, 0x4000u64);
+        game.put(0x1000u64, 0x2000u64).put(0x2010u64, 0x3000u64);
         game.run(|| {
-            let chain = |read_final| PointerChain {
+            let chain = PointerChain {
                 start: 0x1000u64,
                 offsets: &[0x10, 0x20],
-                read_final,
             };
-            assert_eq!(chain(true).follow_pointers().unwrap().address, 0x4000);
-            assert_eq!(chain(false).follow_pointers().unwrap().address, 0x3020);
+            assert_eq!(chain.follow_pointers().unwrap().address, 0x3020);
         });
+    }
+
+    #[test]
+    fn a_missing_object_is_not_an_unreadable_one() {
+        let game = |object: u64| {
+            let mut game = FakeGame::new(GameVersion::EldenRing(EldenRingVersion::Version2_7_2));
+            game.put(0x1000u64, 0x2000u64).put(0x2010u64, object);
+            game
+        };
+        let chain = PointerChain {
+            start: 0x1000u64,
+            offsets: &[0x10, 0x20, 0x30],
+        };
+        let complete = || chain.is_complete();
+        // What the last one points at may still be missing.
+        let mut there = game(0x3000);
+        there.put(0x3020u64, 0x4000u64);
+        assert!(there.run(complete).0.unwrap());
+        assert!(!game(0).run(complete).0.unwrap());
+        assert!(game(0x9000).run(complete).0.is_err());
     }
 
     /// 32-bit games store 4-byte pointers.
@@ -308,7 +328,6 @@ mod tests {
             let chain = PointerChain {
                 start: 0x1000u64,
                 offsets: &[0x8, 0x0],
-                read_final: false,
             };
             assert_eq!(chain.follow_pointers().unwrap().address, 0x3000);
         });
@@ -322,7 +341,6 @@ mod tests {
             let chain = PointerChain {
                 start: 0x1000u64,
                 offsets: &[],
-                read_final: true,
             };
             assert_eq!(chain.follow_pointers().unwrap().address, 0x2000);
         });

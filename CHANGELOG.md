@@ -28,6 +28,8 @@ since your build.
 - Global hotkeys: turning them off on KDE only removes launchers veyveytool made
   and says when it can't. On Hyprland a reload that failed is no longer reported
   as done.
+- Dark Souls II: a menu opened from veyveytool keeps the character still until it
+  is really closed, also when the game can't be read for a moment.
 
 ## 0.5.22 — 2026-12-24
 

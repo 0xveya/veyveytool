@@ -70,12 +70,10 @@ pub fn player_coords_chain() -> PointerChain<BasePointer> {
         true => PointerChain {
             start: BasePointer::GameManagerImp,
             offsets: &[0x280, 0xc, 0x168, 0xc, 0x4, 0x120],
-            read_final: false,
         },
         false => PointerChain {
             start: BasePointer::GameManagerImp,
             offsets: &[0x660, 0x18, 0x1f8, 0x18, 0x8, 0x1a0],
-            read_final: false,
         },
     }
 }
@@ -85,17 +83,16 @@ pub const DL_BACK_ALLOCATOR: Offset = Offset {
     x64: 0x22e0,
 };
 
+/// Ends in the slot of the menu, which is still empty in the first frames.
 pub fn fe_item_select_menu_chain() -> PointerChain<BasePointer> {
     match is_32() {
         true => PointerChain {
             start: BasePointer::GameManagerImp,
             offsets: &[0xcc4, 0x88, 0x8, 0x1c, 0x18, 0x18],
-            read_final: true,
         },
         false => PointerChain {
             start: BasePointer::GameManagerImp,
             offsets: &[0x22e0, 0x110, 0x10, 0x38, 0x30, 0x30],
-            read_final: true,
         },
     }
 }
