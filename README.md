@@ -135,6 +135,16 @@ This is 100% AI slop and I know it. But somehow it works, so I'll take it.
 
 The rules the agents work by are in [AGENTS.md](AGENTS.md).
 
+## Contributing
+
+I don't care if you just slop it in as well, but please use a decent model.
+
+- **Pull requests:** have your agent test its code in a real loop: `mise run lint`, `mise run test`, start the app, and try it in the game. If you don't plan to do that, don't bother and let me add it.
+- **Ideas:** if you don't want to burn the tokens yourself, open a [feature request](https://github.com/0xveya/veyveytool/issues/new?template=feature.yml), or a pull request with a vague idea in a comment, and I'll add it.
+- **Bugs:** click the error at the bottom of the window to copy its diagnostics, and paste them into a [bug report](https://github.com/0xveya/veyveytool/issues/new?template=bug.yml).
+
+[BUILDING.md](BUILDING.md) has how to build it.
+
 ## Credits
 
 Most of this exists because other people worked out these games first, above all

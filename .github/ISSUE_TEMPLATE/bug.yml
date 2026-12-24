@@ -1,0 +1,45 @@
+name: Bug or error
+description: Something is broken, or shows an error
+labels: [bug]
+body:
+  - type: textarea
+    id: diagnostics
+    attributes:
+      label: Diagnostics
+      description: |
+        Click the error at the bottom of the window to copy it, or use **Copy diagnostics** in the event log.
+        In a terminal, paste the whole output instead. File paths in it can contain your user name.
+        If there was no error, write down the version from the home screen.
+      render: text
+    validations:
+      required: true
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened?
+      description: What you did, what you expected and what you got instead. A screenshot or video helps.
+    validations:
+      required: true
+  - type: dropdown
+    id: game
+    attributes:
+      label: Game
+      options:
+        - Not about one game
+        - Dark Souls (original)
+        - Dark Souls Remastered
+        - "Dark Souls II (original)"
+        - "Dark Souls II: Scholar of the First Sin"
+        - Dark Souls III
+        - Elden Ring
+        - Sekiro
+        - Bloodborne (shadPS4)
+    validations:
+      required: true
+  - type: input
+    id: setup
+    attributes:
+      label: System and game version
+      placeholder: Windows 11, Elden Ring 1.17.2
+    validations:
+      required: true

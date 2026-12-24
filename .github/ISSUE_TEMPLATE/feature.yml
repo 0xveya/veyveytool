@@ -1,0 +1,11 @@
+name: Feature request
+description: An idea, it can be vague
+labels: [enhancement]
+body:
+  - type: textarea
+    id: idea
+    attributes:
+      label: What do you want?
+      description: A rough idea is enough. If another tool already does it, link it.
+    validations:
+      required: true
