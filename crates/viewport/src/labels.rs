@@ -37,7 +37,7 @@ pub(super) fn guide_labels(overlay: &Overlay, toward: f32) -> Vec<Label> {
             for a in [zone.start, zone.end] {
                 add(
                     player_position(outer + 0.45, a),
-                    format!("{}°", a.rem_euclid(360.0).round() as u32),
+                    format!("{}°", a.round().rem_euclid(360.0) as u32),
                     rgb,
                 );
             }
