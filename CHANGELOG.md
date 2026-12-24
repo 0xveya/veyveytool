@@ -18,6 +18,8 @@ since your build.
 - Loading a save keeps the game's current one also when bawa just changed which
   file the game uses, and a load that fails no longer takes away what you could
   undo.
+- A controller button that is bound on its own, together with another one and as
+  a double tap works for all three. The double tap never did.
 
 ## 0.5.11 — 2026-12-24
 

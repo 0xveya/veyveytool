@@ -150,6 +150,40 @@ fn single_waits_for_double_and_double_beats_single() {
 }
 
 #[test]
+fn single_chord_and_double_on_one_button_all_work() {
+    let bindings = [
+        ("one", Gesture::chord(&[R1])),
+        ("both", Gesture::chord(&[R1, R2])),
+        ("twice", Gesture::sequence(&[&[R1], &[R1]])),
+    ];
+    let mut run = Run::new(&bindings);
+    run.tap(R1, 0);
+    run.wait(1000);
+    assert_eq!(run.ids(), ["one"]);
+
+    let mut run = Run::new(&bindings);
+    run.tap(R1, 0);
+    run.tap(R1, 150);
+    run.wait(1000);
+    assert_eq!(run.ids(), ["twice"]);
+
+    let mut run = Run::new(&bindings);
+    run.down(R1, 0);
+    run.down(R2, 30);
+    run.wait(1000);
+    assert_eq!(run.ids(), ["both"]);
+
+    // Held too long to grow, but not to be the first of two.
+    let mut run = Run::new(&bindings);
+    run.down(R1, 0);
+    run.wait(200);
+    run.up(R1, 210);
+    run.tap(R1, 280);
+    run.wait(1000);
+    assert_eq!(run.ids(), ["twice"]);
+}
+
+#[test]
 fn sequence_with_a_chord_step() {
     let mut run = Run::new(&[("menu", Gesture::sequence(&[&[Select], &[R1, R2]]))]);
     run.tap(Select, 0);

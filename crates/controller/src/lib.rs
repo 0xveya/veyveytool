@@ -321,6 +321,8 @@ struct Pending {
     /// Waiting for a bigger chord (fires early when a button is let go)
     /// rather than for the next step of a sequence.
     chord: bool,
+    /// Whether a longer sequence starts with it too.
+    longer: bool,
 }
 
 pub struct Recognizer<Id> {
@@ -378,6 +380,9 @@ impl<Id: Clone> Recognizer<Id> {
     /// Fire what waited long enough and forget sequences that timed out.
     pub fn tick(&mut self, now: Duration) -> Vec<Id> {
         let mut fired = Vec::new();
+        if self.pending.is_some_and(|p| p.chord && now >= p.deadline) {
+            self.chord_is_whole(&mut fired);
+        }
         if let Some(pending) = self.pending
             && now >= pending.deadline
         {
@@ -420,14 +425,7 @@ impl<Id: Clone> Recognizer<Id> {
                 .is_some_and(|last| last.contains(event.button))
             {
                 self.intact = false;
-                if let Some(pending) = self.pending
-                    && pending.chord
-                {
-                    // A button of the waiting chord was let go: it can't grow.
-                    self.pending = None;
-                    fired.push(self.bindings[pending.binding].0.clone());
-                    self.progress.clear();
-                }
+                self.chord_is_whole(&mut fired);
             }
             self.release_lock();
             return fired;
@@ -436,6 +434,22 @@ impl<Id: Clone> Recognizer<Id> {
         self.step(now_held, event.at, &mut fired);
         self.release_lock();
         fired
+    }
+
+    /// The chord that waits can't grow anymore, by time or because a button of
+    /// it was let go. It fires, unless it can still be the start of a sequence.
+    fn chord_is_whole(&mut self, fired: &mut Vec<Id>) {
+        let Some(pending) = self.pending.as_mut().filter(|pending| pending.chord) else {
+            return;
+        };
+        if pending.longer {
+            pending.chord = false;
+            pending.deadline = self.last_step + self.timing.step_gap;
+        } else {
+            fired.push(self.bindings[pending.binding].0.clone());
+            self.pending = None;
+            self.progress.clear();
+        }
     }
 
     /// A controller is gone, with whatever was held on it: its gesture ends,
@@ -539,6 +553,7 @@ impl<Id: Clone> Recognizer<Id> {
                     binding,
                     deadline: at + self.timing.chord_window,
                     chord: true,
+                    longer,
                 });
             }
             Some(binding) if longer => {
@@ -546,6 +561,7 @@ impl<Id: Clone> Recognizer<Id> {
                     binding,
                     deadline: at + self.timing.step_gap,
                     chord: false,
+                    longer,
                 });
             }
             Some(binding) => {
