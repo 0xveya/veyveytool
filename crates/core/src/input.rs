@@ -270,37 +270,6 @@ pub fn send(presses: &[Press]) -> Result<()> {
     }
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn release_runs_unless_done() {
-        let released = std::cell::Cell::new(0);
-        drop(Release::new(|| released.set(released.get() + 1)));
-        assert_eq!(released.get(), 1, "dropped early: released");
-        Release::new(|| released.set(released.get() + 1)).done();
-        assert_eq!(released.get(), 1, "normal path releases itself");
-        let caught = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-            let _held = Release::new(|| released.set(released.get() + 1));
-            panic!("interrupted while holding");
-        }));
-        assert!(caught.is_err());
-        assert_eq!(released.get(), 2, "released while unwinding");
-    }
-
-    #[test]
-    fn key_steps_parse_holds_and_chords() {
-        let words: Vec<String> = ["w", "2", "shift+w", "1.5", "e"].map(String::from).to_vec();
-        let presses = parse(&words).unwrap();
-        assert_eq!(presses.len(), 3);
-        assert_eq!(presses[0].hold, Duration::from_secs(2));
-        assert_eq!(presses[1].keys.len(), 2);
-        assert_eq!(presses[2].hold, Duration::from_millis(120));
-        assert!(parse(&["nope".to_string()]).is_err());
-    }
-}
-
 /// Buttons and stick directions of the virtual gamepad (Xbox 360 layout).
 const PAD: &[&str] = &[
     "a", "b", "x", "y", "lb", "rb", "lt", "rt", "back", "start", "guide", "ls", "rs", "up", "down",
@@ -502,5 +471,36 @@ pub fn send_pad(presses: &[PadPress]) -> Result<()> {
     {
         let _ = presses;
         anyhow::bail!("The virtual gamepad is Linux-only; use keyboard input on this platform")
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn release_runs_unless_done() {
+        let released = std::cell::Cell::new(0);
+        drop(Release::new(|| released.set(released.get() + 1)));
+        assert_eq!(released.get(), 1, "dropped early: released");
+        Release::new(|| released.set(released.get() + 1)).done();
+        assert_eq!(released.get(), 1, "normal path releases itself");
+        let caught = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            let _held = Release::new(|| released.set(released.get() + 1));
+            panic!("interrupted while holding");
+        }));
+        assert!(caught.is_err());
+        assert_eq!(released.get(), 2, "released while unwinding");
+    }
+
+    #[test]
+    fn key_steps_parse_holds_and_chords() {
+        let words: Vec<String> = ["w", "2", "shift+w", "1.5", "e"].map(String::from).to_vec();
+        let presses = parse(&words).unwrap();
+        assert_eq!(presses.len(), 3);
+        assert_eq!(presses[0].hold, Duration::from_secs(2));
+        assert_eq!(presses[1].keys.len(), 2);
+        assert_eq!(presses[2].hold, Duration::from_millis(120));
+        assert!(parse(&["nope".to_string()]).is_err());
     }
 }
