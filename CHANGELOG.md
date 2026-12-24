@@ -10,6 +10,8 @@ since your build.
 - Elden Ring: a target from before a loading screen is forgotten instead of
   being read and changed after its character is gone.
 - Dark Souls III: gestures are in the list of items.
+- Elden Ring: Infinite Poise, Torrent Anywhere and Map In Combat are never left
+  half on when the game refuses a part of them.
 
 ## 0.5.30 — 2026-12-24
 

@@ -18,7 +18,7 @@ use {
         },
         pointer_cache::ResolvedPtr,
         resources::ASM,
-        utils::{dlc_check, player_loaded_check},
+        utils::{dlc_check, player_loaded_check, switch_both},
     },
     anyhow::Context,
     strum::Display,
@@ -253,17 +253,14 @@ toggle_command!(TorrentAnywhere {
     }
 
     set(state): {
-        match state {
-            true => {
-                write_bytes(Patch::TorrentDisabledUnderworld, &[0x30, 0xc0, 0x90])?;
-                write_bytes(Patch::WhistleDisabled, &[0x30, 0xc0, 0x90])?;
-            }
-            false => {
-                write_bytes(Patch::TorrentDisabledUnderworld, &[0x0f, 0x95, 0xc0])?;
-                write_bytes(Patch::WhistleDisabled, &[0x0f, 0x95, 0xc0])?;
-            }
-        }
-        Ok(())
+        let patch = |at: Patch| {
+            move |on| write_bytes(at, if on { &[0x30, 0xc0, 0x90] } else { &[0x0f, 0x95, 0xc0] })
+        };
+        Ok(switch_both(
+            state,
+            patch(Patch::TorrentDisabledUnderworld),
+            patch(Patch::WhistleDisabled),
+        )?)
     }
 });
 
@@ -351,9 +348,7 @@ toggle_command!(InfinitePoise {
     }
 
     set(state): {
-        set_infinite_poise_hook(state)?;
-        set_no_grab_hook(state)?;
-        Ok(())
+        Ok(switch_both(state, set_infinite_poise_hook, set_no_grab_hook)?)
     }
 });
 

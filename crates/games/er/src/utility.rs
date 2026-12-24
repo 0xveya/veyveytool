@@ -10,7 +10,7 @@ use {
         },
         pointer_cache::ResolvedPtr,
         resources::ASM,
-        utils::player_loaded_check,
+        utils::{player_loaded_check, switch_both},
     },
     veyveytool_game::{toggle_command, unit_command, value_command},
     veyveytool_memory::{
@@ -234,17 +234,11 @@ toggle_command!(MapInCombat {
     }
 
     set(state): {
-        match state {
-            true => {
-                write::<u8>(Patch::OpenMap, 0xeb)?;
-                write_bytes(Patch::CloseMap, &[0x90; 3])?
-            }
-            false => {
-                write::<u8>(Patch::OpenMap, 0x74)?;
-                write_bytes(Patch::CloseMap, &[0xff, 0x50, 0x60])?
-            }
-        }
-        Ok(())
+        Ok(switch_both(
+            state,
+            |on| write::<u8>(Patch::OpenMap, if on { 0xeb } else { 0x74 }),
+            |on| write_bytes(Patch::CloseMap, if on { &[0x90; 3] } else { &[0xff, 0x50, 0x60] }),
+        )?)
     }
 });
 

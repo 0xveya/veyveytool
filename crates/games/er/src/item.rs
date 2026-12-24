@@ -21,7 +21,7 @@ use {
         },
         utils::{
             DlcError, DlcVersionError, TarnishedPackError, dlc_check, dlc_version_check,
-            player_loaded_check, tarnised_pack_version_check,
+            player_loaded_check, tarnished_pack_version_check,
         },
     },
     veyveytool_memory::{address::POINTER, slice_ops::*, sys::write_args},
@@ -65,7 +65,7 @@ impl ItemSpawnRequest {
         }
 
         if self.item.tarnished_pack {
-            tarnised_pack_version_check()?;
+            tarnished_pack_version_check()?;
         }
 
         self.clamp_values();
