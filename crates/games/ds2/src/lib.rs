@@ -8,6 +8,7 @@ mod enemy;
 pub mod event;
 pub mod game_state;
 mod health;
+pub mod hits;
 pub mod item;
 pub mod menu;
 mod obj_refs;

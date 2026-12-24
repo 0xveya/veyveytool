@@ -12,6 +12,10 @@ What every game crate shares.
   (`pointer_key_index!`), so a lookup is an index and a compare.
 - **Attach options (`config`)**: per-game options applied when attaching
   (Dark Souls II, Dark Souls III, Elden Ring, Bloodborne), with typed errors.
+- **Counting hits (`hits`)**: hooks a game's own hit handling so that each hit
+  on the player adds one to a counter in the game's memory. They go in all or
+  none, only over code that's known, and come out again. A game crate gives the
+  routines and a table with their places per version.
 - `act_array`, `event_log`, `parse_input`: act lists for the repeat-act tools,
   the in-game event log reader and argument parsing for value commands.
 

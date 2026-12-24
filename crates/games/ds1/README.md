@@ -17,6 +17,9 @@ Dark Souls Remastered (1.01 through 1.03.1).
   for the Camera tab.
 - **Menus and scripts (`menu`, `script`)**: open shops and menus, run event and
   talk scripts.
+- **Counting hits (`hits`)**: which places in the game to hook so that hits on
+  the player are counted, for 1.03.0 and 1.03.1 (`src/hits.tsv`, routines in
+  `src/resources/asm_hits`).
 
 Offsets per version live in `src/offsets/versions.tsv`; assembled hooks are in
 `src/resources`. [FEATURE_PARITY.md](FEATURE_PARITY.md) tracks coverage against
@@ -40,3 +43,8 @@ was the idea of goofball564's
 [DSSkinColorRandomizer](https://github.com/goofball564/DSSkinColorRandomizer),
 which showed where the game keeps it. The colors themselves are worked out from
 the game's own face data (`mise run skin:model`).
+
+How hits are counted ports
+[AutoHitCounter](https://github.com/borgCode/AutoHitCounter) (MIT,
+Shilkey/borgCode; license kept in
+[`src/resources/LICENSE.AutoHitCounter`](src/resources/LICENSE.AutoHitCounter)).
