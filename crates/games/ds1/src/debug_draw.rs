@@ -99,3 +99,19 @@ toggle_command!(DrawSoundView {
         Ok(sys::write(Offset::DrawSoundView.get()?, u8::from(state))?)
     }
 });
+
+#[cfg(test)]
+mod tests {
+    /// The hook sits in the middle of a function, where the stack is aligned.
+    #[test]
+    fn the_draw_plans_are_allocated_on_an_aligned_stack() {
+        const SAVES: std::ops::Range<usize> = 0x14..0x2b;
+        let code: &[u8] = &include!("resources/LoadedEnableDraw.rs");
+        let pushes = code[SAVES].iter().filter(|b| (0x50..0x58).contains(*b));
+        let [0x48, 0x83, 0xec, reserved] = code[SAVES.end..SAVES.end + 4] else {
+            panic!("sub rsp");
+        };
+        assert_eq!((pushes.count() * 8 + usize::from(reserved)) % 16, 0);
+        assert_eq!(code[0x203..0x207], [0x48, 0x83, 0xc4, reserved]);
+    }
+}

@@ -14,6 +14,7 @@ since your build.
   one the right number of levels.
 - Dark Souls III: the menus open without a leftover value from the command
   before them.
+- Dark Souls: turning on a debug drawing calls the game the way it expects.
 
 ## 0.5.18 — 2026-12-24
 
