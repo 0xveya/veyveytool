@@ -13,6 +13,8 @@ since your build.
 - Elden Ring: Infinite Poise, Torrent Anywhere and Map In Combat are never left
   half on when the game refuses a part of them.
 - A target's health can only be set to 0 to 100 percent.
+- Elden Ring: Kill All But Target no longer stops at a character that is just
+  appearing.
 
 ## 0.5.30 — 2026-12-24
 

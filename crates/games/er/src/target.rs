@@ -15,7 +15,11 @@ use {
     veyveytool_memory::asm::DWORD,
     veyveytool_memory::{
         address::{Address, ChainReadExt, POINTER},
-        sys::{install_hook, read, read_pointer, sys_error::SysResult, write, write_bytes},
+        sys::{
+            install_hook, read, read_pointer,
+            sys_error::{SysError, SysResult},
+            write, write_bytes,
+        },
     },
 };
 
@@ -294,7 +298,11 @@ unit_command!(KillAllButTarget (display = "Kill All But Target") (cli_name = "ta
         if read::<u32>(u64::from(chr) + CHR_ID)? == SKIPPED_CHR_ID {
             continue;
         }
-        crate::chr_ins::ChrIns::new(chr).set_hp(0)?;
+        match crate::chr_ins::ChrIns::new(chr).set_hp(0) {
+            // It is only just appearing or already going.
+            Err(SysError::NullPointer { .. }) => {}
+            killed => killed?,
+        }
     }
     Ok(())
 });
