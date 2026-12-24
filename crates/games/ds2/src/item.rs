@@ -37,24 +37,21 @@ pub struct ItemSpawnRequest {
 
 impl ItemSpawnRequest {
     pub fn clamp_values(&mut self) {
-        if self.upgrade as i32 > self.item.max_upgrade.unwrap_or_default() {
-            self.upgrade = self.item.max_upgrade.unwrap_or_default() as u32
-        }
-
-        if self.quantity as i32 > self.item.stack_size {
-            self.quantity = self.item.stack_size as u32
-        }
+        let max_upgrade = self.item.max_upgrade.unwrap_or_default();
+        self.upgrade = self.upgrade.min(max_upgrade.unsigned_abs());
+        self.quantity = self.quantity.min(self.item.stack_size.unsigned_abs());
 
         if !self.item.available_infusions().contains(&self.infusion) {
             self.infusion = Infusion::Normal
         }
     }
 
-    pub fn spawn(&self) -> anyhow::Result<()> {
+    pub fn spawn(&mut self) -> anyhow::Result<()> {
         player_loaded_check()?;
         if self.item.scholar_only {
             scholar_check()?;
         }
+        self.clamp_values();
 
         itemspawn(
             self.item.id,
@@ -111,8 +108,8 @@ fn itemspawn(
         _item_struct_start: 0,
         item_id,
         durability: durability as f32,
-        quantity: quantity as u16,
-        upgrade: upgrade as u8,
+        quantity: u16::try_from(quantity)?,
+        upgrade: u8::try_from(upgrade)?,
         infusion: infusion as u8,
     };
 
@@ -158,7 +155,6 @@ pub fn mass_spawn(
             upgrade,
             infusion,
         };
-        spawn_request.clamp_values();
 
         if let Err(err) = spawn_request.spawn()
             && !err.is::<ScholarError>()
@@ -183,5 +179,27 @@ impl Item {
             })
         }
         infusions
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_huge_number_is_only_as_many_as_the_item_allows() {
+        let item = Item {
+            stack_size: 99,
+            max_upgrade: Some(10),
+            ..Item::default()
+        };
+        let mut request = ItemSpawnRequest {
+            item,
+            quantity: u32::MAX,
+            upgrade: 1 << 31,
+            infusion: Infusion::Normal,
+        };
+        request.clamp_values();
+        assert_eq!((request.quantity, request.upgrade), (99, 10));
     }
 }

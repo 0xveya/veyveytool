@@ -7,26 +7,29 @@ since your build.
 ## 0.5.25 — 2026-12-24
 
 ### Fixed
-- Setup can be closed while it looks for things to import, and doesn't wait forever
-  for an answer. Checking a new version before it is installed doesn't either.
+- Setup can be closed while it looks for things to import, and doesn't wait
+  forever for an answer. Checking a new version before it is installed doesn't
+  either.
 - What changes in the camera tool while it stops is saved too, and what can't be
   saved is tried again.
 - Fights: a script with very long conditions no longer takes all the memory.
 - An effect file that is cut off is an error instead of showing wrong curves.
-- A new choice that another veyveytool window saved first is reported, instead of
-  silently not being saved.
+- A new choice that another veyveytool window saved first is reported, instead
+  of silently not being saved.
 - Lines on the ground no longer vanish when one end is behind the camera.
 - Textures with an odd size keep their last row and column in the distance.
-- A 3D map's list of maps keeps your search when its pane moves to another window.
+- A 3D map's list of maps keeps your search when its pane moves to another
+  window.
 - What a loading screen takes away is set again even when the player couldn't be
   found right after it.
 - Elden Ring: spawning items no longer lets the game write next to where dialogs
   keep theirs.
-- When a game takes too long over an action, the next one waits for it to finish.
-  It could replace what the game was still doing.
+- When a game takes too long over an action, the next one waits for it to
+  finish. It could replace what the game was still doing.
 - Stats that would take the level below 1 are refused before anything changes in
   Elden Ring, Bloodborne and Dark Souls II, and a stat goes back when the game
   can't level up. More than 999,999,999 runes are as many as Elden Ring holds.
+- Dark Souls II: a huge number of items gives as many as you can hold.
 
 ## 0.5.24 — 2026-12-24
 

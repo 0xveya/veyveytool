@@ -205,7 +205,6 @@ pub fn execute(action: &Action) -> Result<()> {
                 upgrade,
                 infusion,
             };
-            request.clamp_values();
             request.spawn()
         }
         Game::DarkSouls3 => {

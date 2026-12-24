@@ -32,7 +32,7 @@ pub struct Item {
 }
 
 impl Item {
-    const fn default() -> Self {
+    pub(crate) const fn default() -> Self {
         Self {
             id: 0,
             name: "",
