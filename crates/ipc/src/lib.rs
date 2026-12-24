@@ -313,9 +313,14 @@ pub fn request(
 ) -> Result<Vec<u8>> {
     let exchange = |address: &Address, frame: &[u8]| -> Result<Vec<u8>> {
         let mut connection = connect(address, limits)?;
-        connection.write_frame(frame)?;
+        let sent = connection.write_frame(frame);
         connection.limits.io_timeout = reply_timeout;
-        connection.read_frame_max(max_reply)
+        // A busy server replies and hangs up without reading the request, which
+        // can fail the write. Its reply is still there.
+        match (connection.read_frame_max(max_reply), sent) {
+            (Err(_), Err(unsent)) => Err(unsent),
+            (reply, _) => reply,
+        }
     };
     if tokio::runtime::Handle::try_current().is_err() {
         return exchange(address, frame);
