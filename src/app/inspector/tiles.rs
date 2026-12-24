@@ -112,26 +112,22 @@ impl Desktop {
             )
             .when(!play.is_empty(), |d| {
                 d.child(
-                    self.chip(
-                        format!("{}-play", tile.id),
-                        "▶",
-                        EncounterAction::PlaySequence(play).of(title),
-                        false,
-                        cx,
-                    )
-                    .xsmall()
-                    .absolute()
-                    .left(px(39. * scale))
-                    .top(px(36. * scale))
-                    .size(px(32. * scale))
-                    .text_size(px(15. * scale))
-                    .opacity(0.)
-                    .group_hover("act-tile", |s| s.opacity(1.))
-                    .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
-                    .on_click(cx.listener(move |this, _, window, cx| {
-                        this.inspector_action(play_action.clone().of(title), window, cx);
-                        cx.stop_propagation();
-                    })),
+                    Button::new(SharedString::from(format!("{}-play", tile.id)))
+                        .label("▶")
+                        .ghost()
+                        .xsmall()
+                        .absolute()
+                        .left(px(39. * scale))
+                        .top(px(36. * scale))
+                        .size(px(32. * scale))
+                        .text_size(px(15. * scale))
+                        .opacity(0.)
+                        .group_hover("act-tile", |s| s.opacity(1.))
+                        .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+                        .on_click(cx.listener(move |this, _, window, cx| {
+                            this.inspector_action(play_action.clone().of(title), window, cx);
+                            cx.stop_propagation();
+                        })),
                 )
             })
             .context_menu(move |mut menu, _, _| {
