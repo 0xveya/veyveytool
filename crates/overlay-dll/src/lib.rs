@@ -8,7 +8,6 @@
 //! Each present it also writes an input sample (see
 //! `veyveytool_overlay::input`) for the app's camera tool.
 #![cfg(windows)]
-#![allow(clippy::missing_safety_doc)]
 
 use hudhook::imgui::{self, Context, Io, Ui, sys};
 use hudhook::windows::Win32::Foundation::{HINSTANCE, HWND, LPARAM, WPARAM};
@@ -623,6 +622,8 @@ fn start(module: HINSTANCE) {
     }
 }
 
+/// # Safety
+/// Only for the loader to call, with the module's own handle.
 #[unsafe(no_mangle)]
 pub unsafe extern "system" fn DllMain(
     module: HINSTANCE,
