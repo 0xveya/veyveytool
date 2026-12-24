@@ -10,6 +10,7 @@ since your build.
 - Dark Souls III and Bloodborne: items, warps, menus and events are refused
   until a character is loaded. Before, using them on the title screen could end
   the game.
+- Elden Ring: restoring a position works while you ride Torrent.
 
 ## 0.5.27 — 2026-12-24
 

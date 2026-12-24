@@ -712,15 +712,14 @@ fn restore_position(slot: usize) -> anyhow::Result<()> {
     let to = absolute(saved.map, saved.block);
     let from = absolute(map_coords()?, block);
     let delta = [to[0] - from[0], to[1] - from[1], to[2] - from[2]];
-    let mut player = player()?;
-    let coords = player.local_coords()?;
-    player.set_local_coords([
+    let coords = body_coords()?;
+    set_body_coords([
         coords[0] + delta[0],
         coords[1] + delta[1],
         coords[2] + delta[2],
     ])?;
     write(
-        player.base + world_chr_man::player_ins_offsets::current_map_angle(),
+        player()?.base + world_chr_man::player_ins_offsets::current_map_angle(),
         saved.angle,
     )?;
     Ok(())
