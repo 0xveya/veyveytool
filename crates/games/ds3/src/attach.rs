@@ -4,6 +4,7 @@ use {
     veyveytool_game::command::ToggleCommand,
     veyveytool_game::config::attach::{AttachEntry, apply_attach_entries},
     veyveytool_memory::{
+        appdata::log_failed,
         attached::{self},
         game_version::Game,
     },
@@ -22,7 +23,7 @@ pub async fn attach() -> anyhow::Result<()> {
         return Ok(());
     }
 
-    let _ = utility::disable_logos();
+    log_failed("Skip the logos", utility::disable_logos());
 
     target::SaveTargetHook.set(true)?;
     apply_attach_entries(&DARK_SOULS_3_ATTACH_ENTRIES)?;

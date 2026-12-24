@@ -283,6 +283,19 @@ fn no_death_is_set_again_after_a_loading_screen() {
 }
 
 #[test]
+fn no_death_waits_for_a_save_but_says_when_it_fails() {
+    play(Scholar1_0_3, || {
+        NoDeath.set(true).unwrap();
+        crate::update();
+        load();
+        assert!(player().unwrap().is_no_death(), "set in the title menu");
+        point(at(MANAGER) + manager::PLAYER_CTRL, 0x10);
+        crate::reset();
+        assert!(NoDeath.set(false).is_err());
+    });
+}
+
+#[test]
 fn a_fast_quitout_changes_the_menu_between_saves() {
     for version in VERSIONS {
         play(version, || {

@@ -69,7 +69,9 @@ toggle_command!(NoDeath {
 
     set(state): {
         game_state::set_flag(StateFlag::PlayerNoDeath, state)?;
-        let _ = player().and_then(|mut chr| chr.set_no_death(state));
+        if game_state::is_loaded() {
+            player()?.set_no_death(state)?;
+        }
         Ok(())
     }
 });

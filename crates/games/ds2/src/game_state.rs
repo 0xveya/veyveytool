@@ -14,6 +14,7 @@ use {
     veyveytool_game::warp::wait_until,
     veyveytool_memory::{
         address::{Address, ChainReadExt},
+        appdata::log_failed,
         slice_ops::*,
         sys::{read, read_pointer, sys_error::SysResult, write},
     },
@@ -47,7 +48,10 @@ impl GameState {
         pointer_cache().clear_pointers();
         PLAYER.update();
         STATE_FLAGS.on_loaded();
-        let _ = enemy::clear_disabled_targets();
+        log_failed(
+            "Restore the list of enemies without AI",
+            enemy::clear_disabled_targets(),
+        );
     }
     fn on_unloaded(&self) {
         pointer_cache().clear_pointers();
@@ -86,15 +90,24 @@ impl StateFlags {
 
     pub fn on_loaded(&self) {
         if self.is_flag(StateFlag::PlayerNoDeath) {
-            let _ = player::player().and_then(|mut chr| chr.set_no_death(true));
+            log_failed(
+                "Restore No Death",
+                player::player().and_then(|mut chr| chr.set_no_death(true)),
+            );
         }
     }
 
     pub fn on_unloaded(&self) {
         if self.is_flag(StateFlag::FastQuitout) {
-            let _ = utility::FastQuitout.set_hook(true);
+            log_failed(
+                "Restore the fast quitout",
+                utility::FastQuitout.set_hook(true),
+            );
         } else if utility::FastQuitout.is_hook().unwrap_or(false) {
-            let _ = utility::FastQuitout.set_hook(false);
+            log_failed(
+                "Restore the normal quitout",
+                utility::FastQuitout.set_hook(false),
+            );
         }
     }
 
@@ -124,7 +137,7 @@ pub enum StateFlag {
     FastQuitout = 0x1,
 }
 
-fn is_loaded() -> bool {
+pub fn is_loaded() -> bool {
     read_pointer(BasePointer::GameManagerImp)
         .read_ptr(game_manager_imp::PLAYER_CTRL)
         .map(|val| val != 0x0)

@@ -17,6 +17,7 @@ use {
     },
     veyveytool_memory::{
         address::{Address, ChainReadExt},
+        appdata::log_failed,
         slice_ops::*,
         sys::{read, read_pointer, sys_error::SysResult, write, write_address},
     },
@@ -75,6 +76,7 @@ impl GameState {
         pointer_cache().clear_pointers();
         PLAYER.update();
         TORRENT.update();
+        // Nothing was targeted, or it is gone.
         let _ = restore_target();
     }
 
@@ -87,6 +89,7 @@ impl GameState {
         pointer_cache().clear_pointers();
         PLAYER.update();
         TORRENT.update();
+        // Fails when nothing is targeted.
         let _ = save_target();
     }
 
@@ -116,25 +119,31 @@ impl StateFlags {
 
     pub fn on_loaded(&self) {
         if self.is_flag(StateFlag::PlayerNoDamage) {
-            let _ = player::set_no_damage(true);
+            log_failed("Restore No Damage", player::set_no_damage(true));
         }
         if self.is_flag(StateFlag::RuneArc) {
-            let _ = player::set_rune_arc(true);
+            log_failed("Restore the rune arc", player::set_rune_arc(true));
         }
         if self.is_flag(StateFlag::StutterFix) {
-            let _ = utility::StutterFix.set_in_game(true);
+            log_failed(
+                "Restore the stutter fix",
+                utility::StutterFix.set_in_game(true),
+            );
         }
         if self.is_flag(StateFlag::Hitboxes) {
-            let _ = utility::DrawHitboxes.set_in_game(true);
+            log_failed("Restore hitboxes", utility::DrawHitboxes.set_in_game(true));
         }
     }
 
     pub fn on_load_delayed(&self) {
         if self.is_flag(StateFlag::Rfbs) {
-            let _ = player::set_rfbs_hp();
+            log_failed("Restore RFBS health", player::set_rfbs_hp());
         }
         if self.is_flag(StateFlag::TorrentNoDeath) {
-            let _ = player::set_torrent_no_death(true);
+            log_failed(
+                "Restore No Death for Torrent",
+                player::set_torrent_no_death(true),
+            );
         }
     }
 
@@ -181,7 +190,7 @@ pub enum StateFlag {
     Hitboxes = 0x5,
 }
 
-fn is_loaded() -> bool {
+pub fn is_loaded() -> bool {
     read_pointer(BasePointer::WorldChrMan)
         .read_ptr(world_chr_man::player_ins())
         .map(|val| val != 0)

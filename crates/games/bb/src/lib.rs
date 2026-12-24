@@ -3,7 +3,6 @@ pub mod attach;
 pub mod chr_ins;
 pub mod event;
 mod game_state;
-// pub mod item;
 mod obj_refs;
 mod offsets;
 pub mod player;
@@ -14,8 +13,8 @@ pub mod target;
 mod tests;
 pub mod travel;
 pub mod utility;
-// pub mod utils;
 
+pub use attach::attach;
 use {
     crate::{
         game_state::GAME_STATE,
@@ -25,8 +24,6 @@ use {
     std::sync::atomic::Ordering,
     veyveytool_game::command_registry::{CommandRegistration, CommandRegistry},
 };
-// use crate::{game_state::GAME_STATE, obj_refs::{PLAYER, TARGET}, pointer_cache::pointer_cache};
-pub use attach::attach;
 
 mod mem {
     use {
@@ -66,6 +63,9 @@ mod mem {
         Game::Bloodborne
     }
 
+    /// What the trampoline's hook replaces, and puts back once it ran.
+    const TRAMPOLINE_ORIGINAL: [u8; 5] = [0x48, 0x89, 0xe5, 0x41, 0x57];
+
     pub fn run_custom_function(fun: veyveytool_memory::asm::AsmFunction) -> anyhow::Result<()> {
         write::<u8>(CaveAddr::CustomFunctionCompletionFlag, 0x0)?;
         write_bytes(CaveAddr::CustomFunction, &fun.bytes)?;
@@ -88,6 +88,8 @@ mod mem {
                 return Ok(());
             }
             if start.elapsed() > timeout {
+                // Not later, when nobody expects it anymore.
+                write_bytes(Hook::Trampoline, &TRAMPOLINE_ORIGINAL)?;
                 bail!("Custom function did not complete after {:?}", timeout)
             }
             thread::sleep(Duration::from_micros(200))
@@ -108,7 +110,6 @@ macro_rules! link_command {
 
 pub fn init() {
     GAME_STATE.init();
-    let _ = target::install_target_hook();
 }
 
 pub fn reset() {

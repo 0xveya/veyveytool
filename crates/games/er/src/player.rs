@@ -144,7 +144,9 @@ toggle_command!(NoDamage {
 
     set(state): {
         game_state::set_flag(StateFlag::PlayerNoDamage, state)?;
-        let _ = set_no_damage(state);
+        if game_state::is_loaded() {
+            set_no_damage(state)?;
+        }
         Ok(())
 
     }
@@ -190,7 +192,9 @@ toggle_command!(RuneArc {
 
     set(state): {
         game_state::set_flag(StateFlag::RuneArc, state)?;
-        let _ = set_rune_arc(state);
+        if game_state::is_loaded() {
+            set_rune_arc(state)?;
+        }
         Ok(())
     }
 });
@@ -327,7 +331,9 @@ toggle_command!(TorrentNoDeath {
 
     set(state): {
         game_state::set_flag(StateFlag::TorrentNoDeath, state)?;
-        let _ = set_torrent_no_death(state);
+        if game_state::is_loaded() {
+            set_torrent_no_death(state)?;
+        }
         Ok(())
     }
 });

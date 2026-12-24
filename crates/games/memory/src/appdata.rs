@@ -81,6 +81,14 @@ pub fn log_error(err: &impl Display) -> Result<(), AppDataError> {
     Ok(())
 }
 
+/// Note in `errors.log` that `what` failed, for work nobody waits for.
+pub fn log_failed<E: Display>(what: &str, result: Result<(), E>) {
+    if let Err(error) = result {
+        // Without a log there is nowhere left to say it.
+        let _ = log_error(&format!("{what}: {error}"));
+    }
+}
+
 impl From<std::env::VarError> for AppDataError {
     fn from(err: std::env::VarError) -> Self {
         Self::Env(err)

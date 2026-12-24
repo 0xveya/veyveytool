@@ -3,6 +3,7 @@ use {
     std::time::Duration,
     veyveytool_game::config::attach::{AttachEntry, apply_attach_entries},
     veyveytool_memory::{
+        appdata::log_failed,
         attached::{self},
         game_version::Game,
     },
@@ -21,7 +22,7 @@ pub async fn attach() -> anyhow::Result<()> {
         return Ok(());
     }
 
-    let _ = target::install_target_hook();
+    log_failed("Follow the target", target::install_target_hook());
     apply_attach_entries(&BLOODBORNE_ATTACH_ENTRIES)?;
     Ok(())
 }

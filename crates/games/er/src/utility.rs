@@ -135,7 +135,9 @@ toggle_command!(DrawHitboxes {
 
     set(state): {
         game_state::set_flag(StateFlag::Hitboxes, state)?;
-        let _ = DrawHitboxes.set_in_game(state);
+        if game_state::is_loaded() {
+            DrawHitboxes.set_in_game(state)?;
+        }
         Ok(())
     }
 });
@@ -185,7 +187,9 @@ toggle_command!(StutterFix {
 
     set(state): {
         game_state::set_flag(StateFlag::StutterFix, state)?;
-        let _ = StutterFix.set_in_game(state);
+        if game_state::is_loaded() {
+            StutterFix.set_in_game(state)?;
+        }
         Ok(())
     }
 });
