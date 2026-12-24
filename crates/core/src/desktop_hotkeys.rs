@@ -48,6 +48,23 @@ impl Hotkey {
         }
     }
 
+    /// Whether its command runs with a value the user chooses.
+    pub fn takes_value(&self) -> bool {
+        self.command != crate::saves::COMMAND
+            && crate::custom::GAMES.into_iter().any(|game| {
+                veyveytool_games::commands(game)
+                    .get_command(&self.command)
+                    .and_then(crate::action::template_value)
+                    .is_some()
+            })
+    }
+
+    /// The value to run the command with; none while it is left empty.
+    pub fn argument(&self) -> Option<String> {
+        let value = self.value.as_deref()?.trim();
+        (!value.is_empty()).then(|| value.to_owned())
+    }
+
     /// What it does, in a few words.
     pub fn label(&self) -> String {
         let value = self.value.as_deref().map(str::trim);
@@ -68,7 +85,7 @@ impl Hotkey {
             self.targets().join(","),
             self.command.clone(),
         ];
-        args.extend(self.value.clone());
+        args.extend(self.argument());
         Binding {
             combo: self.combo.clone(),
             label: if self.command == crate::saves::COMMAND {
@@ -274,7 +291,7 @@ pub fn listen_blocking() -> Result<()> {
                         })
                         .collect();
                     if let Err(error) =
-                        crate::hotkey::run_any(&games, None, &hotkey.command, hotkey.value.clone())
+                        crate::hotkey::run_any(&games, None, &hotkey.command, hotkey.argument())
                     {
                         eprintln!("{} ({}): {error:#}", hotkey.command, hotkey.combo);
                     }
@@ -299,6 +316,25 @@ pub fn listen_blocking() -> Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_value_left_empty_keeps_its_field_and_runs_without_one() {
+        let mut hotkey = Hotkey {
+            game: "elden-ring".into(),
+            games: Vec::new(),
+            command: "no-death".into(),
+            value: Some(" on ".into()),
+            combo: String::new(),
+            pad: String::new(),
+        };
+        assert!(hotkey.takes_value());
+        assert_eq!(hotkey.argument().as_deref(), Some("on"));
+        hotkey.value = Some("  ".into());
+        assert!(hotkey.takes_value());
+        assert_eq!(hotkey.argument(), None);
+        hotkey.command = crate::saves::COMMAND.into();
+        assert!(!hotkey.takes_value());
+    }
 
     #[test]
     fn hotkeys_map_to_command_run_bindings() {

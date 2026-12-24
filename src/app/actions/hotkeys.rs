@@ -53,9 +53,7 @@ impl Desktop {
                         pad: String::new(),
                     });
                 let index = self.hotkeys.config.entries.len() - 1;
-                if let Err(error) = self.hotkeys.config.save() {
-                    self.set_status(format!("Save hotkeys: {error:#}"), true);
-                }
+                self.save_now(saver::SaveTarget::Hotkeys, cx);
                 // Start recording right away: the next key press is the shortcut.
                 self.hotkeys.capture_error = None;
                 self.set_capture(Some(capture::Capture::Global(index)), cx);
@@ -68,9 +66,7 @@ impl Desktop {
                     self.ui.inputs.retain(|key, _| !key.contains("Hotkey"));
                 }
                 self.set_capture(None, cx);
-                if let Err(error) = self.hotkeys.config.save() {
-                    self.set_status(format!("Save hotkeys: {error:#}"), true);
-                }
+                self.save_now(saver::SaveTarget::Hotkeys, cx);
                 self.restart_hotkey_listener(cx);
             }
             Action::ApplyHotkeys(remove) => return self.apply_global_hotkeys(remove, cx),
@@ -96,15 +92,11 @@ impl Desktop {
                     let id = veyveytool_core::route::game_id(game);
                     hotkey.games = toggle_hotkey_game_targets(hotkey.targets(), id);
                 }
-                if let Err(error) = self.hotkeys.config.save() {
-                    self.set_status(format!("Save hotkeys: {error:#}"), true);
-                }
+                self.save_now(saver::SaveTarget::Hotkeys, cx);
             }
             Action::ToggleHotkeyFlash => {
                 self.hotkeys.config.flash = !self.hotkeys.config.flash;
-                if let Err(error) = self.hotkeys.config.save() {
-                    self.set_status(format!("Save hotkeys: {error:#}"), true);
-                }
+                self.save_now(saver::SaveTarget::Hotkeys, cx);
             }
             _ => {}
         }

@@ -61,7 +61,7 @@ impl Desktop {
                 if matches!(field, Field::Filter) {
                     self.workspace.ensure(context).category = None;
                 }
-                self.edit(context, field, String::new());
+                self.edit(context, field, String::new(), cx);
                 self.focus_field(field, window, cx);
             }
             Action::GamePicker => self.open_palette("@", false, window, cx),

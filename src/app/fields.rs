@@ -36,7 +36,8 @@ impl Desktop {
                 cx.subscribe_in(&state, window, move |this, state, event, window, cx| {
                     match event {
                         InputEvent::Change => {
-                            this.edit(context, field, state.read(cx).value().to_string());
+                            let value = state.read(cx).value().to_string();
+                            this.edit(context, field, value, cx);
                             if matches!(field, Field::WorkspaceName(_)) {
                                 this.schedule_custom_save(cx);
                             }
@@ -205,7 +206,13 @@ impl Desktop {
         });
     }
 
-    pub(super) fn edit(&mut self, context: FeatureContext, field: Field, value: String) {
+    pub(super) fn edit(
+        &mut self,
+        context: FeatureContext,
+        field: Field,
+        value: String,
+        cx: &mut Context<Self>,
+    ) {
         if matches!(field, Field::ActName) {
             if let Some((_, _, _, draft)) = &mut self.acts.edit {
                 *draft = value;
@@ -263,11 +270,9 @@ impl Desktop {
             }
             Field::HotkeyValue(index) => {
                 if let Some(hotkey) = self.hotkeys.config.entries.get_mut(index) {
-                    hotkey.value = (!value.trim().is_empty()).then(|| value.trim().into());
+                    hotkey.value = Some(value);
                 }
-                if let Err(error) = self.hotkeys.config.save() {
-                    self.set_status(format!("Save hotkeys: {error:#}"), true);
-                }
+                self.schedule_save(saver::SaveTarget::Hotkeys, cx);
                 return;
             }
             _ => {}

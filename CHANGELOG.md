@@ -10,6 +10,7 @@ since your build.
 - Bosses & AI: each game keeps its own playback, chosen script, distance and
   health, so a pane in its own window or a workspace no longer acts on the
   game open in the main window.
+- Settings: emptying the value of a global hotkey no longer removes its field.
 
 ## 0.5.20 — 2026-12-24
 

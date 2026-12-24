@@ -297,10 +297,9 @@ impl Desktop {
                 self.set_capture(None, cx);
                 self.hotkeys.capture_error = None;
                 self.edit_hotkey(target, |hotkey| hotkey.combo.clone_from(&combo));
-                let saved = self.hotkeys.config.save();
+                self.save_now(saver::SaveTarget::Hotkeys, cx);
                 self.restart_hotkey_listener(cx);
                 if matches!(target, Capture::Quick(..))
-                    && saved.is_ok()
                     && self.hotkeys.desktop_kind != veyveytool_core::desktop_hotkeys::Desktop::Other
                     && (!self.hotkeys.desktop_kind.in_process() || !combo.is_empty())
                 {
@@ -318,9 +317,7 @@ impl Desktop {
                 let listening = self.hotkeys.active && self.hotkeys.listener.is_some();
                 #[cfg(not(windows))]
                 let listening = false;
-                if let Err(error) = saved {
-                    self.set_status(format!("Save hotkeys: {error:#}"), true);
-                } else if !combo.is_empty()
+                if !combo.is_empty()
                     && self.hotkeys.desktop_kind.in_process()
                     && self.hotkeys.active
                     && !listening
@@ -463,14 +460,13 @@ impl Desktop {
                 .unwrap_or_default();
             command = hotkey.label();
         });
-        let saved = self.hotkeys.config.save();
+        self.save_now(saver::SaveTarget::Hotkeys, cx);
         // Clearing a gesture can remove an empty row and shift indices for the
         // keyboard listener too, so restart both.
         self.restart_hotkey_listener(cx);
-        match (saved, gesture) {
-            (Err(error), _) => self.set_status(format!("Save hotkeys: {error:#}"), true),
-            (Ok(()), Some(gesture)) => self.set_status(format!("{gesture} runs {command}"), false),
-            (Ok(()), None) => self.set_status("Cleared the controller gesture".into(), false),
+        match gesture {
+            Some(gesture) => self.set_status(format!("{gesture} runs {command}"), false),
+            None => self.set_status("Cleared the controller gesture".into(), false),
         }
         cx.notify();
     }
@@ -601,7 +597,7 @@ impl Desktop {
                         .find(|game| veyveytool_core::route::game_id(*game) == id)
                 })
                 .collect();
-            let value = hotkey.value.clone();
+            let value = hotkey.argument();
             if let Err(error) =
                 veyveytool_core::hotkey::run_any(&targets, None, &hotkey.command, value)
             {
@@ -633,7 +629,7 @@ impl Desktop {
                 game: game.into(),
                 pid: None,
                 name: hotkey.command.clone(),
-                value: hotkey.value.clone(),
+                value: hotkey.argument(),
             },
             reply,
             cancelled: Default::default(),
@@ -660,7 +656,7 @@ impl Desktop {
         self.request(Request::Control {
             section,
             index,
-            input: hotkey.value.clone().unwrap_or_default(),
+            input: hotkey.argument().unwrap_or_default(),
             clear: false,
         });
         if self.hotkeys.config.flash {

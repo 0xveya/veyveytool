@@ -97,7 +97,7 @@ impl Desktop {
     ) -> AnyElement {
         let context = self.context();
         let hotkey = self.hotkeys.config.entries[index].clone();
-        let has_value = hotkey.command != veyveytool_core::saves::COMMAND;
+        let value = (hotkey.takes_value()).then(|| hotkey.value.clone().unwrap_or_default());
         column()
             .gap_2()
             .child(
@@ -110,7 +110,7 @@ impl Desktop {
                 row()
                     .gap_2()
                     .flex_wrap()
-                    .when_some(hotkey.value.filter(|_| has_value), |s, value| {
+                    .when_some(value, |s, value| {
                         s.child(
                             div().w(dp(84.)).child(
                                 self.input(

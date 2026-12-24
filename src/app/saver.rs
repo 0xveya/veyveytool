@@ -23,6 +23,8 @@ pub(super) enum SaveTarget {
     /// Detached windows and canvas views in session.sqlite.
     Session,
     ActNames,
+    /// Global hotkeys.
+    Hotkeys,
     #[cfg(feature = "inspector")]
     StrategyNotes,
 }
@@ -174,6 +176,7 @@ impl SaveTarget {
             Self::Runs => "runs",
             Self::Session => "window positions",
             Self::ActNames => "act names",
+            Self::Hotkeys => "hotkeys",
             #[cfg(feature = "inspector")]
             Self::StrategyNotes => "strategy notes",
         }
@@ -332,6 +335,10 @@ impl Desktop {
             SaveTarget::ActNames => {
                 let acts = self.acts.book.clone();
                 Box::new(move || acts.save().map(|()| Vec::new()))
+            }
+            SaveTarget::Hotkeys => {
+                let hotkeys = self.hotkeys.config.clone();
+                Box::new(move || hotkeys.save().map(|()| Vec::new()))
             }
             #[cfg(feature = "inspector")]
             SaveTarget::StrategyNotes => {
