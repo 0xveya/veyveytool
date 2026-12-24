@@ -66,9 +66,12 @@ pub(crate) fn files_identical(a: &Path, b: &Path) -> Result<bool> {
     }
 }
 
-/// Makes sure that `file` is all of a veyveytool that starts here, before it
+/// What a veyveytool answers to `--version`, before the number.
+pub(crate) const PROGRAM: &str = "veyveytool";
+
+/// Makes sure that `file` is all of a `program` that starts here, before it
 /// replaces the one that does. `source` is where it came from.
-pub(crate) fn check_starts(file: &Path, source: &str) -> Result<()> {
+pub(crate) fn check_starts(file: &Path, source: &str, program: &str) -> Result<()> {
     const LONGEST: Duration = Duration::from_secs(20);
     ensure!(is_program(file)?, "{source} is no program for this system");
     #[cfg(unix)]
@@ -80,7 +83,7 @@ pub(crate) fn check_starts(file: &Path, source: &str) -> Result<()> {
     command
         .arg("--version")
         .stdin(Stdio::null())
-        .stdout(Stdio::null())
+        .stdout(Stdio::piped())
         .stderr(Stdio::null());
     let mut child =
         retry_io(|| command.spawn()).with_context(|| format!("{source} doesn't start"))?;
@@ -97,6 +100,13 @@ pub(crate) fn check_starts(file: &Path, source: &str) -> Result<()> {
         std::thread::sleep(Duration::from_millis(20));
     };
     ensure!(status.success(), "{source} doesn't start ({status})");
+    let mut answer = String::new();
+    let output = child.stdout.take().context("No output")?;
+    output.take(1000).read_to_string(&mut answer)?;
+    ensure!(
+        answer.split(' ').next() == Some(program),
+        "{source} is another program than {program}"
+    );
     Ok(())
 }
 
@@ -187,10 +197,12 @@ pub(crate) fn check_binary(source: &str, executable: Option<&Path>) -> Result<St
     })
 }
 
-/// Download (if URL) or copy (if local file/folder) and atomically swap into `executable`.
+/// Download (if URL) or copy (if local file/folder) and atomically swap into
+/// `executable`, if it is a `program`, which is [`PROGRAM`] outside of tests.
 pub(crate) fn update_binary(
     source: &str,
     executable: &Path,
+    program: &str,
     progress: &mut dyn FnMut(Step),
 ) -> Result<Option<PathBuf>> {
     if let Some(install_dir) = executable.parent() {
@@ -237,7 +249,7 @@ pub(crate) fn update_binary(
         if files_identical(&download, executable)? {
             return Ok(None);
         }
-        check_starts(&download, &sanitize_remote(source))?;
+        check_starts(&download, &sanitize_remote(source), program)?;
         progress(Step::Installing);
         install(&download, executable, &lock)?;
         return Ok(Some(executable.to_owned()));
@@ -259,7 +271,7 @@ pub(crate) fn update_binary(
     let folder = executable.parent().context("The binary has no folder")?;
     let copy = download_file(folder)?;
     std::fs::copy(&file, &copy).with_context(|| format!("Copy {}", file.display()))?;
-    check_starts(&copy, &file.display().to_string())?;
+    check_starts(&copy, &file.display().to_string(), program)?;
     progress(Step::Installing);
     install(&copy, executable, &lock)?;
     Ok(Some(executable.to_owned()))

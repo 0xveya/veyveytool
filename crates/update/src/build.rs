@@ -1,5 +1,5 @@
 //! Source update checking, Cargo/mise builds, changelog parsing, and atomic binary swap.
-use crate::binary::{check_binary, update_binary};
+use crate::binary::{PROGRAM, check_binary, update_binary};
 use crate::config::{UpdateConfig, UpdateMode};
 use crate::fs::{
     TempTarget, cache_dir, download_file, ensure_writable_dir, probe_dir_writable, quiet_command,
@@ -239,7 +239,7 @@ pub fn update_if_changed(
             let source = config
                 .normalized_binary_path()
                 .context("Set a binary file, folder, or URL in Settings → Updates")?;
-            return update_binary(&source, executable, progress);
+            return update_binary(&source, executable, PROGRAM, progress);
         }
         UpdateMode::Release => {
             release::update(provenance, commit, executable, progress)?;

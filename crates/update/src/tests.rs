@@ -477,8 +477,9 @@ fn only_a_program_is_one() -> Result<()> {
     Ok(())
 }
 
-/// Something that knows `--version` like veyveytool does.
+/// Something that knows `--version` like veyveytool does, and its name.
 const PROGRAM: &str = env!("CARGO");
+const NAME: &str = "cargo";
 
 #[test]
 fn a_binary_that_does_not_start_replaces_nothing() -> Result<()> {
@@ -491,10 +492,24 @@ fn a_binary_that_does_not_start_replaces_nothing() -> Result<()> {
     for content in [b"new-binary-v2", &program[..program.len() / 50]] {
         std::fs::write(&source, content)?;
         let source = source.to_str().unwrap();
-        assert!(crate::binary::update_binary(source, &exe, &mut |_| {}).is_err());
+        assert!(crate::binary::update_binary(source, &exe, NAME, &mut |_| {}).is_err());
         assert_eq!(std::fs::read(&exe)?, b"old");
         assert_eq!(std::fs::read_dir(temp.path())?.count(), 2);
     }
+    Ok(())
+}
+
+#[test]
+fn another_program_replaces_nothing() -> Result<()> {
+    let temp = tempfile::tempdir()?;
+    let exe = temp.path().join("installed");
+    std::fs::write(&exe, "old")?;
+    let update = |name| crate::binary::update_binary(PROGRAM, &exe, name, &mut |_| {});
+    let error = update(crate::binary::PROGRAM).unwrap_err();
+    assert!(error.to_string().contains("another program"), "{error}");
+    assert_eq!(std::fs::read(&exe)?, b"old");
+    update(NAME)?;
+    assert_ne!(std::fs::read(&exe)?, b"old");
     Ok(())
 }
 
@@ -556,10 +571,11 @@ fn binary_mode_checks_and_installs_from_file_or_folder() -> Result<()> {
     assert!(matches!(status, Status::Available { .. }));
 
     let mut steps = Vec::new();
-    let installed = update_with_config(&prov, &cfg, "binary", &exe, &mut |s| {
+    let source = drop_dir.to_str().unwrap();
+    let installed = crate::binary::update_binary(source, &exe, NAME, &mut |s| {
         steps.push(format!("{s:?}"));
     })?;
-    assert_eq!(installed, exe);
+    assert_eq!(installed.as_ref(), Some(&exe));
     assert!(crate::binary::files_identical(&exe, &src_bin)?);
     assert_eq!(std::fs::read(exe.with_extension("old"))?, b"old-binary-v1");
 

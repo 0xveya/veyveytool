@@ -28,6 +28,8 @@ since your build.
   your notes from being saved.
 - The 3D map says when the graphics card stopped answering, and recovers. It
   waited forever.
+- Updating from a file or an address of your own only takes a veyveytool, no
+  other program.
 
 ## 0.5.11 — 2026-12-24
 
