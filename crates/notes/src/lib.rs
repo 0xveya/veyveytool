@@ -70,6 +70,12 @@ impl Media {
         }
     }
 
+    /// Whether a video is a web address. Anything else is a file.
+    pub fn is_online(&self) -> bool {
+        matches!(self, Self::Video { source, .. }
+            if source.starts_with("https://") || source.starts_with("http://"))
+    }
+
     /// Where to open a video at its start time: YouTube/Twitch URLs get a
     /// `t=` parameter; files are returned as-is (players take `--start`).
     pub fn video_url(&self, at: Option<u32>) -> Option<String> {
@@ -77,7 +83,7 @@ impl Media {
             return None;
         };
         let seconds = at.unwrap_or(*start);
-        if seconds == 0 || !source.starts_with("http") {
+        if seconds == 0 || !self.is_online() {
             return Some(source.clone());
         }
         let joiner = if source.contains('?') { '&' } else { '?' };
@@ -897,6 +903,21 @@ mod tests {
                 .unwrap(),
             0
         );
+    }
+
+    #[test]
+    fn a_file_is_not_a_web_address() {
+        let video = |source: &str| Media::Video {
+            source: source.into(),
+            start: 5,
+            caption: String::new(),
+        };
+        assert!(video("https://youtu.be/x").is_online());
+        assert!(video("http://example.com/x").is_online());
+        for file in ["http-runs/a.mp4", "/home/me/a.mp4", "--script=x.lua"] {
+            assert!(!video(file).is_online());
+            assert_eq!(video(file).video_url(None).unwrap(), file);
+        }
     }
 
     #[test]
