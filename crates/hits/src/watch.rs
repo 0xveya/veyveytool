@@ -46,6 +46,8 @@ impl Default for Rules {
 /// The game at one moment. Its counts only go up and may start anywhere.
 #[derive(Clone, Copy, Debug)]
 pub struct Seen<'a> {
+    /// The game's id.
+    pub game: &'a str,
     /// Another one when the counts have started over.
     pub session: u64,
     pub hits: u32,
@@ -108,8 +110,15 @@ impl Watcher {
         };
         if runs > 0 {
             self.last_flags.clear();
-            if rules.new_game && !after.now.is_fresh(run) {
-                step(Step::Reset, &mut after);
+            let at = after.position(run);
+            // A run through several games goes on in the next one.
+            let next = (at..run.splits.len()).find(|split| run.game_of(*split) == seen.game);
+            if !run.starts_game(0) || run.game_of(0) == seen.game {
+                if rules.new_game && !after.now.is_fresh(run) {
+                    step(Step::Reset, &mut after);
+                }
+            } else if let Some(next) = next.filter(|next| rules.new_game && *next != at) {
+                step(Step::Go(next), &mut after);
             }
         }
         if hits > 0 {
@@ -128,8 +137,11 @@ impl Watcher {
             let at = after.position(run);
             let split = (run.splits.iter().enumerate())
                 .skip(at)
-                .find(|(_, split)| {
-                    split.flag == Some(flag) && !after.now.ahead.contains(&split.key)
+                .find(|(at, split)| {
+                    let game = run.game_of(*at);
+                    split.flag == Some(flag)
+                        && (game.is_empty() || game == seen.game)
+                        && !after.now.ahead.contains(&split.key)
                 })
                 .map(|(split, _)| split);
             if let Some(split) = split {
@@ -174,6 +186,7 @@ mod tests {
     use super::*;
 
     struct Game {
+        id: &'static str,
         run: Run,
         tally: Tally,
         watcher: Watcher,
@@ -194,6 +207,7 @@ mod tests {
                 split.flag = *flag;
             }
             let mut game = Self {
+                id: "elden-ring",
                 run,
                 tally: Tally::default(),
                 watcher: Watcher::default(),
@@ -212,6 +226,7 @@ mod tests {
         fn look(&mut self, after_ms: u64) -> Vec<Step> {
             self.now_ms += after_ms;
             let seen = Seen {
+                game: self.id,
                 session: 1,
                 hits: self.hits,
                 runs: self.runs,
@@ -299,6 +314,30 @@ mod tests {
         game.runs += 1;
         assert_eq!(game.look(100), [Step::Reset]);
         assert_eq!(game.tally.attempts, 1);
+    }
+
+    #[test]
+    fn a_run_through_several_games_goes_on_in_the_next() {
+        let mut game = Game::new(&[Some(10), None, Some(10), None]);
+        for (split, id) in game.run.splits.iter_mut().zip([3, 3, 4, 4]) {
+            split.game = format!("game-{id}");
+        }
+        game.id = "game-3";
+        game.set(10);
+        assert_eq!(game.look(100), [Step::Done(0)]);
+        // The last one there has no flag; the next game's start ends it.
+        game.id = "game-4";
+        game.runs += 1;
+        assert_eq!(game.look(9000), [Step::Go(2)]);
+        game.set(10);
+        assert_eq!(game.look(9000), [Step::Done(2)]);
+        // Only the first game starts it over.
+        game.runs += 1;
+        assert_eq!(game.look(9000), []);
+        game.id = "game-3";
+        game.set(10);
+        game.runs += 1;
+        assert_eq!(game.look(9000), [Step::Reset, Step::Done(0)]);
     }
 
     #[test]

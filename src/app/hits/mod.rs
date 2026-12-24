@@ -86,7 +86,7 @@ impl Desktop {
     /// The run whose hits are counted in this game.
     fn run_of(&self, game: &str) -> Option<&Run> {
         let run = self.saves.runs.get(self.hits.runs.get(game)?)?;
-        (run.game.is_empty() || run.game == game).then_some(run)
+        run.is_in(game).then_some(run)
     }
 
     /// The run of the game that's open.
@@ -147,14 +147,15 @@ impl Desktop {
         let feed = self.snapshot.hits.clone();
         let run = self.snapshot.game.and_then(|game| {
             let run = self.run_of(game_id(game))?;
-            (!run.splits.is_empty()).then(|| run.clone())
+            (!run.splits.is_empty()).then(|| (game_id(game), run.clone()))
         });
-        let Some(run) = run.filter(|_| feed.counting != Counting::Off) else {
+        let Some((game, run)) = run.filter(|_| feed.counting != Counting::Off) else {
             self.hits.watcher = Watcher::default();
             return;
         };
         let flags: Vec<_> = feed.flags.iter().copied().collect();
         let seen = Seen {
+            game,
             session: feed.session,
             hits: feed.hits,
             runs: feed.runs,
