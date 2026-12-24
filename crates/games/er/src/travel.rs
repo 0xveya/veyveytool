@@ -56,6 +56,19 @@ pub async fn warp_to_block_id(
     hook_warp_coord(coords, angle, is_night).await
 }
 
+/// Warps like [`warp_to_block_id`] and returns when the warp is over. The
+/// caller may be on a runtime of its own, which can't wait inside itself.
+pub fn warp_and_wait(block_id: i32, coords: [f32; 3], angle: f32) -> anyhow::Result<()> {
+    let warp = || {
+        tokio::runtime::Builder::new_current_thread()
+            .enable_time()
+            .build()?
+            .block_on(warp_to_block_id(block_id, coords, angle, false))
+    };
+    std::thread::scope(|scope| scope.spawn(warp).join())
+        .map_err(|_| anyhow::anyhow!("The warp panicked"))?
+}
+
 async fn hook_warp_coord(coords: [f32; 3], angle: f32, is_night: bool) -> anyhow::Result<()> {
     let mut target_coords: [u8; 16] = [0; 16];
     write_to_slice::<f32>(&mut target_coords, 0, coords[0])?;

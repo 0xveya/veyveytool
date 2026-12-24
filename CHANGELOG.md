@@ -20,6 +20,8 @@ since your build.
 - Controller shortcuts that wait for a second button work while a stick moves.
 - Dark Souls II and Elden Ring: an item you can't hold any more of isn't
   spawned, instead of asking the game for none or fewer.
+- Elden Ring: restoring a position saved in another cave, dungeon or world warps
+  there. It moved you within the current one. When the warp fails, you see why.
 
 ## 0.5.27 — 2026-12-24
 

@@ -667,8 +667,14 @@ struct SavedPosition {
 
 static POSITIONS: std::sync::Mutex<[Option<SavedPosition>; 2]> = std::sync::Mutex::new([None; 2]);
 
-/// Map coordinates in a space shared by every overworld tile; legacy areas
-/// keep their own coordinates.
+/// Whether positions in two map blocks can be compared through [`absolute`]:
+/// the tiles of one overworld can, any other block only with itself.
+fn share_space(a: u32, b: u32) -> bool {
+    a == b || a >> 24 == b >> 24 && matches!(a >> 24, 0x3c | 0x3d)
+}
+
+/// Map coordinates in a space shared by every tile of an overworld; legacy
+/// areas keep their own coordinates.
 fn absolute(map: [f32; 3], block: u32) -> [f32; 3] {
     const GRID: f32 = 256.;
     match (block >> 24) & 0xff {
@@ -693,21 +699,15 @@ fn save_position(slot: usize) -> anyhow::Result<()> {
     Ok(())
 }
 
-/// Moves the player within the same area; anywhere else warps there.
+/// Moves the player within the same area; anywhere else warps there, which
+/// takes a loading screen.
 fn restore_position(slot: usize) -> anyhow::Result<()> {
     crate::utils::player_loaded_check()?;
     let saved = POSITIONS.lock().unwrap_or_else(|e| e.into_inner())[slot]
         .ok_or_else(|| anyhow::anyhow!("No saved position"))?;
     let block = player()?.block_id()?;
-    if (block >> 24) != (saved.block >> 24) {
-        let runtime = tokio::runtime::Handle::try_current()?;
-        runtime.spawn(crate::travel::warp_to_block_id(
-            saved.block as i32,
-            saved.map,
-            saved.angle,
-            false,
-        ));
-        return Ok(());
+    if !share_space(block, saved.block) {
+        return crate::travel::warp_and_wait(saved.block as i32, saved.map, saved.angle);
     }
     let to = absolute(saved.map, saved.block);
     let from = absolute(map_coords()?, block);
@@ -740,6 +740,19 @@ mod tests {
         assert!(level_after(9, 14, 0).is_err());
         assert!(level_after(713, 98, 99).is_err());
         assert!(level_after(i32::MAX, 0, 99).is_err());
+    }
+
+    #[test]
+    fn only_the_tiles_of_one_overworld_are_compared() {
+        use super::share_space;
+        assert!(share_space(0x3c2a_3600, 0x3c2b_3700));
+        assert!(share_space(0x0a00_0000, 0x0a00_0000));
+        assert!(
+            !share_space(0x3c2a_3600, 0x3d2a_3600),
+            "the DLC's overworld"
+        );
+        assert!(!share_space(0x1f00_0000, 0x1f01_0000), "another cave");
+        assert!(!share_space(0x0a00_0000, 0x0a01_0000));
     }
 
     #[test]

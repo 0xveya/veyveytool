@@ -86,6 +86,7 @@ pub async fn wait_until(
             attached::generation() == owner,
             "The game closed during the warp"
         );
+        anyhow::ensure!(!is_stopping(), "veyveytool is closing");
         if done()? {
             return Ok(());
         }
