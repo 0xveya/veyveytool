@@ -48,6 +48,24 @@ fn node_radius(node: &veyveytool_params::BulletNode) -> f32 {
         .max(node.hits.iter().map(|h| h.radius).fold(0.0f32, f32::max))
 }
 
+/// The bullets in flight at a moment.
+#[derive(Default)]
+pub(super) struct Volley {
+    pub(super) shots: Vec<Shot>,
+    /// Steps and bullets simulated for them, also those that carry no attack.
+    work: usize,
+}
+
+impl Volley {
+    const MAX_SHOTS: usize = 400;
+    /// A few milliseconds. The busiest attacks need a hundredth of that.
+    const MAX_WORK: usize = 500_000;
+
+    pub(super) fn full(&self) -> bool {
+        self.shots.len() > Self::MAX_SHOTS || self.work > Self::MAX_WORK
+    }
+}
+
 /// Simulate bullet `index` of `tree` fired from `p` toward `dir` `age`
 /// seconds ago (clip space, ground at y = 0), with the bullets it creates.
 /// The direction a bullet is fired in, and the enemy's facing when the
@@ -65,14 +83,15 @@ pub(super) fn fly(
     aim: Aim,
     age: f32,
     depth: usize,
-    out: &mut Vec<Shot>,
+    out: &mut Volley,
 ) {
     use veyveytool_params::BulletChild;
     let node = &tree[index];
     let f = node.flight;
-    if age < 0.0 || depth > 5 || out.len() > 400 {
+    if age < 0.0 || depth > 5 || out.full() {
         return;
     }
+    out.work += 1;
     // Markers that carry no attack only place other bullets.
     let harmless = node.hits.is_empty() && node_radius(node) <= 0.15;
     let children: Vec<(BulletChild, usize)> = tree
@@ -139,11 +158,10 @@ pub(super) fn fly(
                 break;
             }
         }
+        out.work += path.len();
         let position = |when: f32| {
-            path.iter()
-                .rev()
-                .find(|(t, _)| *t <= when)
-                .map_or(p, |(_, at)| *at)
+            let passed = path.partition_point(|(t, _)| *t <= when);
+            path[passed.saturating_sub(1)].1
         };
         // Explosions linger a moment so short ones can be seen; projectiles
         // are gone when they land.
@@ -155,7 +173,7 @@ pub(super) fn fly(
             } else {
                 node_radius(node)
             };
-            out.push(Shot {
+            out.shots.push(Shot {
                 blast: Blast {
                     center: position(age),
                     radius: grown,
@@ -190,7 +208,7 @@ pub(super) fn fly(
                 BulletChild::Along => {
                     let every = if f.interval > 0.0 { f.interval } else { 0.1 };
                     let mut when = every;
-                    while when <= ended.min(age) && out.len() <= 400 {
+                    while when <= ended.min(age) && !out.full() {
                         fly(
                             tree,
                             *child,

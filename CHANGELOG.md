@@ -17,6 +17,8 @@ since your build.
   also when the first try fails.
 - A damaged skeleton or animation file is reported, where a small one could fill
   the memory.
+- An enemy bullet that drops others almost without pause no longer freezes the
+  3D view.
 
 ## 0.5.13 — 2026-12-24
 

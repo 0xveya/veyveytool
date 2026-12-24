@@ -303,11 +303,11 @@ impl Model {
                     for (p, dir) in self.rig.dummy_frames(&bones, spawn % 1000) {
                         let p = then.transform_point3(p);
                         let dir = then.transform_vector3(dir).normalize_or(Vec3::Z);
-                        let mut shots = Vec::new();
+                        let mut volley = Volley::default();
                         let facing = then.transform_vector3(Vec3::NEG_Z);
                         let dir = Aim { dir, facing };
-                        fly(&tree, 0, p, dir, time - e.start, 0, &mut shots);
-                        for (i, shot) in shots.into_iter().enumerate() {
+                        fly(&tree, 0, p, dir, time - e.start, 0, &mut volley);
+                        for (i, shot) in volley.shots.into_iter().enumerate() {
                             let mut b = shot.blast;
                             b.center = now.transform_point3(b.center);
                             b.from = b.from.map(|f| now.transform_point3(f));
@@ -371,7 +371,7 @@ struct Shot {
 mod load;
 
 mod bullets;
-use bullets::{AMBER, Aim, bullet_labels, fly};
+use bullets::{AMBER, Aim, Volley, bullet_labels, fly};
 
 #[cfg(test)]
 mod tests {
@@ -443,17 +443,17 @@ mod tests {
             facing: Vec3::NEG_Z,
         };
         let fired = Vec3::new(1.0, 2.0, -1.0);
-        let mut out = Vec::new();
+        let mut out = Volley::default();
         fly(&tree, 0, fired, aim, 0.2, 0, &mut out);
-        assert_eq!(out.len(), 1);
-        assert_eq!(out[0].blast.radius, 3.5);
-        assert!(out[0].blast.center.y.abs() < 1e-4);
-        assert!((out[0].blast.center.x - 1.0).abs() < 1e-3);
-        assert_eq!(out[0].blast.color, [255, 200, 80]);
+        assert_eq!(out.shots.len(), 1);
+        assert_eq!(out.shots[0].blast.radius, 3.5);
+        assert!(out.shots[0].blast.center.y.abs() < 1e-4);
+        assert!((out.shots[0].blast.center.x - 1.0).abs() < 1e-3);
+        assert_eq!(out.shots[0].blast.color, [255, 200, 80]);
         // Gone (and faded) after its life and the linger.
-        out.clear();
+        out = Volley::default();
         fly(&tree, 0, fired, aim, 1.0, 0, &mut out);
-        assert!(out.is_empty());
+        assert!(out.shots.is_empty());
         // A ring of 4 level bullets at 10 m/s for 0.5 s ends 5 m out.
         let ring = [node(
             3,
@@ -468,12 +468,39 @@ mod tests {
                 ..Flight::default()
             },
         )];
-        out.clear();
+        out = Volley::default();
         fly(&ring, 0, Vec3::new(0.0, 1.0, 0.0), aim, 0.5, 0, &mut out);
-        assert_eq!(out.len(), 4);
-        for shot in &out {
+        assert_eq!(out.shots.len(), 4);
+        for shot in &out.shots {
             let flat = Vec3::new(shot.blast.center.x, 0.0, shot.blast.center.z).length();
             assert!((flat - 5.0).abs() < 0.2, "{flat}");
         }
+    }
+
+    #[test]
+    fn a_bullet_that_drops_others_without_end_stops() {
+        use veyveytool_params::{BulletChild, Flight};
+        let flight = Flight {
+            life: 20.0,
+            speed: 1.0,
+            count: 64,
+            interval: 1e-10,
+            ..Flight::default()
+        };
+        let mut tree = vec![node(1, None, None, 0.0, flight)];
+        for parent in 0..4 {
+            let along = Some(BulletChild::Along);
+            tree.push(node(2, along, Some(parent), 0.0, flight));
+        }
+        for node in &mut tree {
+            node.hits.clear();
+        }
+        let aim = Aim {
+            dir: Vec3::NEG_Z,
+            facing: Vec3::NEG_Z,
+        };
+        let mut out = Volley::default();
+        fly(&tree, 0, Vec3::Y, aim, 15.0, 0, &mut out);
+        assert!(out.shots.is_empty() && out.full());
     }
 }
