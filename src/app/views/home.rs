@@ -98,7 +98,7 @@ impl Desktop {
             )
     }
 
-    /// The selected game, with the general tools beside it when `wide`.
+    /// The selected game, with status and general tools beside it when `wide`.
     fn home_cards(&self, wide: bool, cx: &Context<Self>) -> Div {
         div()
             .flex()
@@ -116,9 +116,133 @@ impl Desktop {
                 column()
                     .when(!wide, |s| s.w_full())
                     .gap_4()
-                    .when(wide, |s| s.w(px(260.)).flex_shrink_0())
+                    .when(wide, |s| s.w(px(280.)).flex_shrink_0())
+                    .child(self.health_card(cx))
                     .child(self.tools_card(cx)),
             )
+    }
+
+    fn health_card(&self, cx: &Context<Self>) -> Div {
+        let update = home_update_summary(&self.updates);
+        let hotkeys = home_hotkeys_summary(
+            &self.hotkeys.config.entries,
+            self.hotkeys.desktop_kind.in_process(),
+            self.hotkeys.active,
+        );
+        let errors = self.feedback.errors.len();
+        let error_label = match errors {
+            0 => "No errors".to_owned(),
+            1 => "1 error".to_owned(),
+            n => format!("{n} errors"),
+        };
+        let open_settings = |page: SettingsPage| {
+            cx.listener(move |this, _, window, cx| {
+                this.action(Action::SettingsPage(page), window, cx);
+                this.action(Action::Go(Destination::Tab(Tab::Settings)), window, cx);
+            })
+        };
+        let update_action = match update.action {
+            HomeUpdateAction::Restart => self
+                .button(
+                    "home-update-restart",
+                    "Restart",
+                    Action::RestartApp,
+                    true,
+                    cx,
+                )
+                .xsmall()
+                .primary()
+                .into_any_element(),
+            HomeUpdateAction::Install(commit) => self
+                .button(
+                    "home-update-install",
+                    "Update",
+                    Action::InstallUpdate(commit),
+                    true,
+                    cx,
+                )
+                .xsmall()
+                .primary()
+                .into_any_element(),
+            HomeUpdateAction::Check { busy } => self
+                .icon_button(
+                    "home-update-check",
+                    "refresh",
+                    "Check for updates",
+                    Action::CheckUpdates,
+                    !busy,
+                    cx,
+                )
+                .xsmall()
+                .into_any_element(),
+        };
+        let update_row = row()
+            .id("home-health-updates")
+            .gap_2()
+            .p_2()
+            .rounded_md()
+            .cursor_pointer()
+            .hover(|s| s.bg(rgb(HOVER)))
+            .on_click(open_settings(SettingsPage::Updates))
+            .child(
+                column()
+                    .flex_1()
+                    .min_w_0()
+                    .child(label(format!("v{}", env!("CARGO_PKG_VERSION"))).text_size(px(13.)))
+                    .child(
+                        label(update.detail)
+                            .text_size(px(12.))
+                            .text_color(if update.is_error {
+                                Theme::global(cx).danger
+                            } else if update.highlight {
+                                rgb(self.ui.appearance.accent()).into()
+                            } else {
+                                rgb(MUTED).into()
+                            })
+                            .truncate(),
+                    ),
+            )
+            .child(update_action);
+        let hotkeys_row = row()
+            .id("home-health-hotkeys")
+            .gap_2()
+            .p_2()
+            .rounded_md()
+            .cursor_pointer()
+            .hover(|s| s.bg(rgb(HOVER)))
+            .on_click(open_settings(SettingsPage::Hotkeys))
+            .child(label("Hotkeys").text_size(px(13.)).flex_1())
+            .child(muted(hotkeys).text_size(px(12.)));
+        let errors_row = row()
+            .id("home-health-errors")
+            .gap_2()
+            .p_2()
+            .rounded_md()
+            .cursor_pointer()
+            .hover(|s| s.bg(rgb(HOVER)))
+            .on_click(cx.listener(|this, _, window, cx| {
+                this.action(
+                    Action::Go(Destination::Feature(Section::Events)),
+                    window,
+                    cx,
+                );
+            }))
+            .child(label("Session").text_size(px(13.)).flex_1())
+            .child(
+                label(error_label)
+                    .text_size(px(12.))
+                    .text_color(if errors > 0 {
+                        Theme::global(cx).danger
+                    } else {
+                        rgb(MUTED).into()
+                    }),
+            );
+        card()
+            .gap_0p5()
+            .p_2()
+            .child(update_row)
+            .child(hotkeys_row)
+            .child(errors_row)
     }
 
     fn game_card(&self, cx: &Context<Self>) -> Div {
@@ -242,6 +366,117 @@ impl Desktop {
     }
 }
 
+#[derive(Debug, PartialEq, Eq)]
+enum HomeUpdateAction {
+    Restart,
+    Install(String),
+    Check { busy: bool },
+}
+
+#[derive(Debug, PartialEq, Eq)]
+struct HomeUpdateSummary {
+    detail: String,
+    action: HomeUpdateAction,
+    highlight: bool,
+    is_error: bool,
+}
+
+fn home_update_summary(updates: &updates::Updates) -> HomeUpdateSummary {
+    use veyveytool_update::Status;
+    if let Some(version) = &updates.installed {
+        return HomeUpdateSummary {
+            detail: format!("Restart for {version}"),
+            action: HomeUpdateAction::Restart,
+            highlight: true,
+            is_error: false,
+        };
+    }
+    if updates.installing {
+        return HomeUpdateSummary {
+            detail: "Installing update…".into(),
+            action: HomeUpdateAction::Check { busy: true },
+            highlight: true,
+            is_error: false,
+        };
+    }
+    if updates.checking {
+        return HomeUpdateSummary {
+            detail: "Checking…".into(),
+            action: HomeUpdateAction::Check { busy: true },
+            highlight: false,
+            is_error: false,
+        };
+    }
+    if updates.install_error.is_some() {
+        return HomeUpdateSummary {
+            detail: "Update failed".into(),
+            action: HomeUpdateAction::Check { busy: false },
+            highlight: false,
+            is_error: true,
+        };
+    }
+    match &updates.status {
+        Some(Ok(Status::Available {
+            commit, version, ..
+        })) => {
+            let label = version.as_deref().unwrap_or_else(|| {
+                let short = commit.trim_start_matches('v');
+                short.get(..7).unwrap_or(short)
+            });
+            HomeUpdateSummary {
+                detail: format!("Update available ({label})"),
+                action: HomeUpdateAction::Install(commit.clone()),
+                highlight: true,
+                is_error: false,
+            }
+        }
+        Some(Ok(Status::UpToDate)) => HomeUpdateSummary {
+            detail: "Up to date".into(),
+            action: HomeUpdateAction::Check { busy: false },
+            highlight: false,
+            is_error: false,
+        },
+        Some(Ok(Status::Diverged { .. })) => HomeUpdateSummary {
+            detail: "Local changes".into(),
+            action: HomeUpdateAction::Check { busy: false },
+            highlight: false,
+            is_error: false,
+        },
+        Some(Err(_)) => HomeUpdateSummary {
+            detail: "Check failed".into(),
+            action: HomeUpdateAction::Check { busy: false },
+            highlight: false,
+            is_error: true,
+        },
+        None => HomeUpdateSummary {
+            detail: "Not checked".into(),
+            action: HomeUpdateAction::Check { busy: false },
+            highlight: false,
+            is_error: false,
+        },
+    }
+}
+
+fn home_hotkeys_summary(
+    entries: &[veyveytool_core::desktop_hotkeys::Hotkey],
+    in_process: bool,
+    active: bool,
+) -> String {
+    let bound = entries
+        .iter()
+        .filter(|h| !h.combo.trim().is_empty() || !h.pad.trim().is_empty())
+        .count();
+    if bound == 0 {
+        "None".into()
+    } else if in_process && !active {
+        format!("{bound} paused")
+    } else if in_process {
+        format!("{bound} active")
+    } else {
+        format!("{bound} set")
+    }
+}
+
 /// The running processes that are `game`, which are the ones it can attach to.
 fn processes_of(processes: &[Process], game: Game) -> Vec<&Process> {
     processes.iter().filter(|p| p.game == game).collect()
@@ -249,7 +484,12 @@ fn processes_of(processes: &[Process], game: Game) -> Vec<&Process> {
 
 #[cfg(test)]
 mod tests {
-    use super::{Game, Process, processes_of};
+    use super::{
+        Game, HomeUpdateAction, Process, home_hotkeys_summary, home_update_summary, processes_of,
+        updates::Updates,
+    };
+    use veyveytool_core::desktop_hotkeys::Hotkey;
+    use veyveytool_update::Status;
 
     #[test]
     fn only_processes_of_the_selected_game_can_be_attached() {
@@ -269,5 +509,57 @@ mod tests {
         };
         assert_eq!(pids(Game::EldenRing), [1, 3]);
         assert!(pids(Game::DarkSouls1).is_empty());
+    }
+
+    #[test]
+    fn home_update_summary_reflects_each_state() {
+        let mut u = Updates::default();
+        assert_eq!(home_update_summary(&u).detail, "Not checked");
+        u.checking = true;
+        assert_eq!(
+            home_update_summary(&u).action,
+            HomeUpdateAction::Check { busy: true }
+        );
+        u.checking = false;
+        u.status = Some(Ok(Status::Available {
+            commit: "v0.5.5".into(),
+            version: Some("0.5.5".into()),
+            changelog: None,
+            changes: Vec::new(),
+        }));
+        let available = home_update_summary(&u);
+        assert!(available.highlight);
+        assert_eq!(available.action, HomeUpdateAction::Install("v0.5.5".into()));
+        u.installed = Some("0.5.5".into());
+        assert_eq!(home_update_summary(&u).action, HomeUpdateAction::Restart);
+    }
+
+    #[test]
+    fn home_hotkeys_summary_counts_bound_entries_and_pause_state() {
+        let bound = Hotkey {
+            game: "dark-souls-1".into(),
+            games: Vec::new(),
+            command: "no-death".into(),
+            value: None,
+            combo: "F5".into(),
+            pad: String::new(),
+        };
+        let empty = Hotkey {
+            combo: String::new(),
+            ..bound.clone()
+        };
+        assert_eq!(
+            home_hotkeys_summary(std::slice::from_ref(&empty), true, true),
+            "None"
+        );
+        assert_eq!(
+            home_hotkeys_summary(&[bound.clone(), empty], true, true),
+            "1 active"
+        );
+        assert_eq!(
+            home_hotkeys_summary(std::slice::from_ref(&bound), true, false),
+            "1 paused"
+        );
+        assert_eq!(home_hotkeys_summary(&[bound], false, true), "1 set");
     }
 }

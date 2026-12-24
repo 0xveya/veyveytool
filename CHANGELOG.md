@@ -6,6 +6,10 @@ since your build.
 
 ## 0.5.4 — 2026-12-24
 
+### Added
+- Home shows your version and whether there's a newer one, with a button to
+  update, plus how many hotkeys are set and how many errors came up.
+
 ### Fixed
 - Windows: global hotkeys work with every kind of key, including the numpad,
   `Pause`, `ScrollLock`, shifted digits, `Alt` and `Win`. Settings records them
