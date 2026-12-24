@@ -321,6 +321,52 @@ fn upgrading_backs_up_first() {
 }
 
 #[test]
+fn a_database_from_a_windows_build_with_crlf_scripts_opens() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join(FILE);
+    let crlf: Vec<_> = (MIGRATIONS[..6].iter())
+        .map(|&(version, name, sql)| {
+            let sql: &'static str = sql.replace('\n', "\r\n").leak();
+            (version, name, sql)
+        })
+        .collect();
+    let crlf: &'static [_] = crlf.leak();
+    let runtime = Runtime::new().unwrap();
+    runtime
+        .run(async move {
+            let pool = connect(&path).await?;
+            migrate(&pool, &path, crlf).await?;
+            let mut conn = pool.acquire().await?;
+            notes::put(&mut conn, &note(1, "Margit"), true).await?;
+            drop(conn);
+            pool.close().await;
+            Ok(())
+        })
+        .unwrap();
+    for _ in 0..2 {
+        let storage = Storage::open(dir.path(), None).unwrap();
+        assert_eq!(storage.notes().unwrap().notes, vec![note(1, "Margit")]);
+    }
+}
+
+#[test]
+fn a_changed_script_is_still_refused() {
+    static CHANGED: &[(i64, &str, &str)] = &[(1, "user data", "CREATE TABLE other (id);")];
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join(FILE);
+    let runtime = Runtime::new().unwrap();
+    runtime
+        .run(async move {
+            let pool = connect(&path).await?;
+            migrate(&pool, &path, CHANGED).await?;
+            pool.close().await;
+            Ok(())
+        })
+        .unwrap();
+    assert!(Storage::open(dir.path(), None).is_err());
+}
+
+#[test]
 fn items_round_trip_in_order_and_diff() {
     let dir = tempfile::tempdir().unwrap();
     let app = Storage::open(dir.path(), None).unwrap();

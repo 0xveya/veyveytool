@@ -372,12 +372,52 @@ async fn migrate(
             .await
             .context("Back up the database before upgrading it")?;
     }
+    if !applied.is_empty() {
+        accept_crlf(pool, migrations).await?;
+    }
     // Always run the migrator: with nothing pending it still checks that the
     // applied migrations match this build's (checksums, no failed ones).
     migrator(migrations)
         .run(pool)
         .await
         .with_context(|| format!("Upgrade {}", path.display()))
+}
+
+/// Windows builds up to 0.5.8 had these scripts with CRLF line endings, so the
+/// checksums they left behind are of the same scripts written differently.
+/// Replaces those with the checksums of the scripts in this build.
+async fn accept_crlf(
+    pool: &SqlitePool,
+    migrations: &'static [(i64, &'static str, &'static str)],
+) -> Result<()> {
+    let applied: Vec<(i64, Vec<u8>)> =
+        sqlx::query_as("SELECT version, checksum FROM _sqlx_migrations")
+            .fetch_all(pool)
+            .await?;
+    for migration in migrator(migrations).iter() {
+        let version = migration.version;
+        let Some((_, found)) = applied.iter().find(|(applied, _)| *applied == version) else {
+            continue;
+        };
+        if *found == *migration.checksum {
+            continue;
+        }
+        let crlf = Migration::new(
+            version,
+            migration.description.clone(),
+            migration.migration_type,
+            Cow::Owned(migration.sql.replace('\n', "\r\n")),
+            migration.no_tx,
+        );
+        if *found == *crlf.checksum {
+            sqlx::query("UPDATE _sqlx_migrations SET checksum = ? WHERE version = ?")
+                .bind(migration.checksum.as_ref())
+                .bind(version)
+                .execute(pool)
+                .await?;
+        }
+    }
+    Ok(())
 }
 
 async fn vacuum_into(pool: &SqlitePool, target: &Path) -> Result<()> {
