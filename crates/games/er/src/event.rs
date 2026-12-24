@@ -168,6 +168,8 @@ unit_command!(UnlockMetyr {
 unit_command!(MassReviveBosses {
     BOSSES
         .iter()
+        // Without the DLC there is nothing to revive there.
+        .filter(|boss| !boss.dlc || crate::is_dlc_available())
         .try_for_each(|boss| boss.revive(true))
 });
 

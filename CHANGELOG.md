@@ -20,6 +20,7 @@ since your build.
 - Elden Ring: 30 weapons that can't take an Ash of War, such as the crossbows
   and seals, stop at their last upgrade like the others.
 - Elden Ring: the flask of 13 charges can still get its last one.
+- Elden Ring: Mass Revive Bosses works without Shadow of the Erdtree.
 
 ## 0.5.18 — 2026-12-24
 
