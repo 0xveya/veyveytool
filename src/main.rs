@@ -3,6 +3,7 @@
 #![cfg_attr(windows, windows_subsystem = "windows")]
 pub use veyveytool_core::action;
 mod app;
+mod import_cli;
 mod saves_cli;
 #[cfg(feature = "inspector")]
 mod tools;
@@ -95,6 +96,9 @@ enum Command {
     /// Organize game saves in the library bawa uses: list, load, import, and
     /// copy saves over from other organizers.
     Saves(saves_cli::Saves),
+    /// Take over what other tools on this computer have: the saves of other
+    /// organizers.
+    Import(import_cli::Import),
     /// Check for updates, or build and install the newest commit (works with a
     /// private repository through your own git credentials).
     Update {
@@ -275,6 +279,7 @@ fn main() -> anyhow::Result<()> {
         #[cfg(feature = "inspector")]
         Some(Command::Notes { action }) => tools::notes(action),
         Some(Command::Saves(saves)) => saves_cli::run(saves),
+        Some(Command::Import(args)) => import_cli::run(&args),
         Some(Command::Update { action }) => update_cli::run(action),
         Some(Command::GameActions {
             action: GameCommand::List { game },

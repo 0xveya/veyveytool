@@ -12,6 +12,7 @@ pub mod games;
 pub mod import;
 pub mod keys;
 pub mod meta;
+mod migrate;
 mod organizer;
 pub mod paths;
 mod prefix;
@@ -25,6 +26,7 @@ mod worker;
 pub use bawa_core::{
     EntryId, GameId, Parent, Position, ProfileId, StoredEntryId, default_state_dir, validate_name,
 };
+pub use migrate::{Migrated, migrate};
 pub use organizer::{Imported, Organizer, RunOrder, is_v0};
 pub use view::{GameRow, Linked, Node, Paired, ProfileRow, View};
 pub use worker::{Answer, Describe, Event, Request, Worker};

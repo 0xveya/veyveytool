@@ -6,6 +6,7 @@ use crate::{
     import::{self, Source},
     is_v0,
     meta::{self, Edit, Link, Pair, Snapshot},
+    migrate,
     quick::{self, Quick},
 };
 use anyhow::{Context, Result, ensure};
@@ -716,73 +717,26 @@ impl State {
     /// Imports the sources nothing has to be asked about.
     fn import_sources(&mut self, sources: Vec<Source>) -> Result<()> {
         let organizer = self.organizer.as_mut().expect("it was opened");
-        let (mut ready, mut waiting): (Vec<_>, Vec<_>) =
-            sources.into_iter().partition(Source::is_ready);
         self.stop.import.store(false, Ordering::SeqCst);
         if self.stop.quit.load(Ordering::SeqCst) {
             return Ok(());
         }
         let emit = &mut self.emit;
-        let results = organizer.import_sources(&mut ready, &self.stop.import, |done, total| {
+        let migrated = migrate(organizer, sources, &self.stop.import, |done, total| {
             emit(Event::Progress(done, total));
         })?;
-        let mut done = Vec::new();
-        let (mut copied, mut there, mut games) = (0, 0, Vec::new());
-        let mut unread: Vec<PathBuf> = Vec::new();
-        let mut errors = Vec::new();
-        for (mut source, result) in ready.into_iter().zip(results) {
-            match result {
-                Ok(imported) => {
-                    copied += imported.copied;
-                    there += imported.there;
-                    unread.append(&mut source.unread);
-                    unread.extend(imported.failed.into_iter().map(|(file, _)| file));
-                    games.push((source.game, organizer.has_save_file(imported.game)));
-                    done.push(source.id);
-                }
-                Err(error) => {
-                    errors.push(format!("{}: {error:#}", source.game));
-                    source.problem = Some(format!("{error:#}"));
-                    waiting.push(source);
-                }
-            }
+        if let Some(message) = migrated.message {
+            self.emit(Event::Message(message));
         }
-        if !done.is_empty() {
-            self.emit(Event::Message(summary(copied, there, &games, &unread)));
-        }
-        self.emit(Event::Imported { done, waiting });
-        if !errors.is_empty() {
-            anyhow::bail!(errors.join("; "));
+        self.emit(Event::Imported {
+            done: migrated.done,
+            waiting: migrated.waiting,
+        });
+        if !migrated.errors.is_empty() {
+            anyhow::bail!(migrated.errors.join("; "));
         }
         Ok(())
     }
-}
-
-/// What an import into these games did, and whether they can be loaded.
-fn summary(copied: usize, there: usize, games: &[(String, bool)], unread: &[PathBuf]) -> String {
-    let saves = if copied == 1 { "save" } else { "saves" };
-    let mut text = match games {
-        [(game, _)] => format!("Imported {copied} {saves} of {game}"),
-        _ => format!("Imported {copied} {saves} of {} games", games.len()),
-    };
-    if there > 0 {
-        text += &format!(", {there} already here");
-    }
-    if let Some(first) = unread.first() {
-        text += &format!(
-            ", {} couldn't be read, like {}",
-            unread.len(),
-            first.display()
-        );
-    }
-    let missing: Vec<_> = (games.iter())
-        .filter(|(_, has_file)| !has_file)
-        .map(|(game, _)| game.as_str())
-        .collect();
-    if !missing.is_empty() {
-        text += &format!(" · Choose the save file of {}", missing.join(" and "));
-    }
-    text
 }
 
 fn describe_import(describe: &Describe) -> Map<String, Value> {
