@@ -17,7 +17,7 @@ macro_rules! declare_command {
 
     (@display $f:ident, $struct_name:ident) => {{
         let raw_name = stringify!($struct_name);
-        let formatted = $crate::parse_input::title_case_from_pascal_case(&raw_name);
+        let formatted = $crate::title_case::title_case_from_pascal_case(&raw_name);
 
         write!($f, "{}", formatted)
     }};

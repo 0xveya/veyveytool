@@ -1,8 +1,4 @@
-use {
-    crate::{act_array::ActArray, parse_input::ParseInput},
-    std::fmt::Display,
-    veyveytool_memory::sys::sys_error::SysResult,
-};
+use {crate::act_array::ActArray, std::fmt::Display, veyveytool_memory::sys::sys_error::SysResult};
 
 #[derive(Clone, Copy)]
 pub enum Command {
@@ -65,7 +61,7 @@ pub trait StatCommand: Send + Sync + Display {
 
 pub trait OptionCommand<T>: Send + Sync + Display
 where
-    T: Display + Send + 'static + ParseInput + Default,
+    T: Display + Send + 'static + Default,
 {
     fn get(&self) -> Option<T>;
     fn set(&self, val: Option<T>) -> anyhow::Result<()>;
@@ -73,7 +69,7 @@ where
 
 pub trait ValueCommand<T>: Send + Sync + Display
 where
-    T: Display + Send + 'static + ParseInput + Default,
+    T: Display + Send + 'static + Default,
 {
     fn get(&self) -> SysResult<T>;
     fn set(&self, val: T) -> anyhow::Result<()>;

@@ -1,43 +1,4 @@
-use crate::act_array::ActArray;
-
-pub trait ParseInput: Sized {
-    fn parse_input(s: &str) -> Option<Self>;
-}
-
-macro_rules! impl_for_int {
-    ($($t:ty),*) => {
-        $(
-            impl ParseInput for $t {
-                fn parse_input(s: &str) -> Option<Self> {
-                    let s = s.trim();
-
-                    if let Some(hex) = s.strip_prefix("0x") {
-                        return <$t>::from_str_radix(hex, 16).ok();
-                    }
-                    s.parse::<$t>().ok()
-                }
-            }
-        )*
-    };
-}
-
-macro_rules! impl_for_other {
-    ($($t:ty),*) => {
-        $(
-            impl ParseInput for $t {
-                fn parse_input(s: &str) -> Option<Self> {
-                    let s = s.trim();
-
-                    s.parse::<$t>().ok()
-                }
-            }
-        )*
-    };
-}
-
-impl_for_int!(u8, u16, u32, u64, usize, i8, i16, i32, i64, isize);
-impl_for_other!(f32, f64, ActArray);
-
+/// "NoDeath" becomes "No Death".
 pub fn title_case_from_pascal_case(string: &str) -> String {
     /// Words that read as acronyms: `DisableAi` is "Disable AI".
     const ACRONYMS: &[&str] = &["Ai", "Dlc", "Fp", "Fps", "Hp", "Hud", "Npc", "Rfbs"];
