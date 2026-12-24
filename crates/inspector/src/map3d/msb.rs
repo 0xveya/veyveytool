@@ -157,6 +157,11 @@ impl<'a> Msb<'a> {
         self.offset(table.offsets + i * self.layout.offset_width())
     }
 
+    /// How many entries of `table` there can be.
+    fn room(&self, table: &Table) -> usize {
+        table.len.min(self.budget.left() / ENTRY)
+    }
+
     /// The name an entry's first field points to, relative to the entry.
     fn name(&self, base: usize) -> Result<String> {
         self.text(base.saturating_add(self.offset(base)?))
@@ -304,17 +309,17 @@ pub(super) fn parse_msb(data: &[u8], title: Title) -> Result<ParsedMsb> {
         let table = msb.table(at)?;
         let entries = 0..table.len;
         if raw_eq_ascii(table.name, wide, b"MODEL_PARAM_ST") {
-            models.reserve(table.len);
+            models.reserve(msb.room(&table));
             for i in entries {
                 models.push(msb.name(msb.entry(&table, i)?)?);
             }
         } else if raw_eq_ascii(table.name, wide, b"PARTS_PARAM_ST") {
-            parts.reserve(table.len);
+            parts.reserve(msb.room(&table));
             for i in entries {
                 parts.extend(msb.part(msb.entry(&table, i)?, &models)?);
             }
         } else if raw_eq_ascii(table.name, wide, b"POINT_PARAM_ST") {
-            regions.reserve(table.len);
+            regions.reserve(msb.room(&table));
             for i in entries {
                 regions.extend(msb.region(msb.entry(&table, i)?, regions.len() + 1)?);
             }

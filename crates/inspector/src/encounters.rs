@@ -4,6 +4,7 @@ use crate::{Source, Title};
 use anyhow::{Context, Result, ensure};
 use rayon::prelude::*;
 use std::collections::BTreeSet;
+use veyveytool_formats::budget::Budget;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub(crate) struct Placement {
@@ -89,6 +90,10 @@ fn parse_chr_model_id(raw: &[u8], wide: bool) -> Option<u32> {
     }
 }
 
+/// What the entries of a map may take; the largest map has a tenth of that.
+const MAX_ENTRIES: usize = 64 << 20;
+const ENTRY: usize = 16;
+
 fn parse(data: &[u8], title: Title) -> Result<Vec<Placement>> {
     let wide = matches!(title, Title::DarkSouls3 | Title::EldenRing);
     ensure!(!wide || data.starts_with(b"MSB "), "invalid MSB header");
@@ -120,6 +125,7 @@ fn parse(data: &[u8], title: Title) -> Result<Vec<Placement>> {
         let mut table = if wide { 16 } else { 0 };
         let mut models = arena.vec::<Option<u32>>();
         let mut out = Vec::new();
+        let budget = Budget::new(MAX_ENTRIES);
         // Tables form a linked list; bound it so corrupt cycles cannot hang discovery.
         for _ in 0..32 {
             let count = u32_at(data, table + if wide { 4 } else { 8 })? as usize;
@@ -134,15 +140,17 @@ fn parse(data: &[u8], title: Title) -> Result<Vec<Placement>> {
             let is_models = raw_eq_ascii(name_raw, wide, b"MODEL_PARAM_ST");
             let is_parts = !is_models && raw_eq_ascii(name_raw, wide, b"PARTS_PARAM_ST");
             if is_models {
-                models.reserve(count - 1);
+                models.reserve((count - 1).min(budget.left() / ENTRY));
                 for i in 0..count - 1 {
                     let base = offset(data, entries + i * width, wide)?;
                     let raw = raw_text(data, relative(data, base, 0, wide)?, wide)?;
+                    budget.take(ENTRY + raw.len())?;
                     models.push(parse_chr_model_id(raw, wide));
                 }
             } else if is_parts {
                 for i in 0..count - 1 {
                     let base = offset(data, entries + i * width, wide)?;
+                    budget.take(ENTRY)?;
                     let kind = u32_at(data, base + kind_off)?;
                     if !matches!(kind, 2 | 10) {
                         continue;
