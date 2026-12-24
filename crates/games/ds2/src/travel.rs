@@ -91,7 +91,7 @@ impl Boss {
         warp(request)?;
 
         if self.name == "Flexile Sentry" {
-            game_state::wait_for_reload().await;
+            game_state::wait_for_reload().await?;
             event::FlexileShipDocked.set(true)?;
         }
 

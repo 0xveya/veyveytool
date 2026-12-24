@@ -173,7 +173,7 @@ impl Boss {
         set_event_flag(self.death_flag, false)?;
 
         tokio::try_join!(self.warp(), async {
-            game_state::wait_for_reload().await;
+            game_state::wait_for_reload().await?;
 
             for flag in self.revive_flags {
                 set_event_flag(*flag, false)?;

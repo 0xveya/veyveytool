@@ -9,7 +9,7 @@ use {
         resources::{ASM, bonfires::Bonfire, bosses::Boss},
         utils::dlc_check,
     },
-    std::time::Duration,
+    veyveytool_game::warp::{TemporaryHook, wait_until},
     veyveytool_memory::asm::DWORD,
     veyveytool_memory::{
         address::{POINTER, Pointer},
@@ -55,36 +55,40 @@ async fn bonfire_warp_with_coords(
     angle_hook.patch::<POINTER>("property_loc", CaveAddr::WarpAngle);
     angle_hook.patch::<DWORD>("property_offset", 0xa50);
 
-    while game_state::is_loaded() {
-        tokio::time::sleep(Duration::from_millis(20)).await;
-    }
+    wait_until("The warp didn't start", || Ok(!game_state::is_loaded())).await?;
 
-    install_hook(
-        &coords_hook.bytes,
-        CaveAddr::WarpCoordsHook,
+    let coords_hook = TemporaryHook::new(
         Hook::WarpCoords,
-        8,
+        &[0x66, 0x0f, 0x7f, 0x80, 0x40, 0x0a, 0x00, 0x00],
+        || {
+            install_hook(
+                &coords_hook.bytes,
+                CaveAddr::WarpCoordsHook,
+                Hook::WarpCoords,
+                8,
+            )
+        },
     )?;
-    install_hook(
-        &angle_hook.bytes,
-        CaveAddr::WarpAngleHook,
+    let angle_hook = TemporaryHook::new(
         Hook::WarpAngle,
-        8,
+        &[0x66, 0x0f, 0x7f, 0x80, 0x50, 0x0a, 0x00, 0x00],
+        || {
+            install_hook(
+                &angle_hook.bytes,
+                CaveAddr::WarpAngleHook,
+                Hook::WarpAngle,
+                8,
+            )
+        },
     )?;
 
-    while !game_state::is_loaded() {
-        tokio::time::sleep(Duration::from_millis(20)).await;
-    }
+    wait_until("The game didn't finish loading", || {
+        Ok(game_state::is_loaded())
+    })
+    .await?;
 
-    write::<[u8; 8]>(
-        Hook::WarpCoords,
-        [0x66, 0x0f, 0x7f, 0x80, 0x40, 0x0a, 0x00, 0x00],
-    )?;
-    write::<[u8; 8]>(
-        Hook::WarpAngle,
-        [0x66, 0x0f, 0x7f, 0x80, 0x50, 0x0a, 0x00, 0x00],
-    )?;
-
+    coords_hook.remove()?;
+    angle_hook.remove()?;
     Ok(())
 }
 

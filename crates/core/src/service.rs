@@ -312,7 +312,12 @@ pub fn start(game: Game) -> Result<(Client, watch::Receiver<Snapshot>)> {
                                 Request::External { command, .. } if command.name.starts_with('@')
                             );
                             let watch = matches!(request, Request::WatchMap(_) | Request::Facts(_) | Request::Camera(_) | Request::OpenCamera { .. });
-                            match state.serialized(request).await {
+                            // Closing the app doesn't wait for a loading screen.
+                            let done = tokio::select! {
+                                done = state.serialized(request) => done,
+                                () = closed(&commands) => break,
+                            };
+                            match done {
                                 Ok(_) if agent || watch => {}
                                 Ok(message) => state.snapshot.notify(message, false),
                                 Err(_) if agent => {}
@@ -363,6 +368,13 @@ pub fn start(game: Game) -> Result<(Client, watch::Receiver<Snapshot>)> {
         },
         receiver,
     ))
+}
+
+/// Waits until no client is left.
+async fn closed(commands: &mpsc::Receiver<Request>) {
+    while !commands.is_closed() {
+        tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+    }
 }
 
 struct State {

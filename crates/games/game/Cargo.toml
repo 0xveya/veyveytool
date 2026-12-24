@@ -18,3 +18,8 @@ strum = { version = "0.28", features = ["derive"] }
 veyveytool-memory.workspace = true
 toml = "1.0.6"
 const-str = "1.1.0"
+tokio = { version = "1.52.3", features = ["time"] }
+
+[dev-dependencies]
+tokio = { version = "1.52.3", features = ["rt", "macros", "test-util"] }
+veyveytool-memory = { workspace = true, features = ["testing"] }

@@ -11,7 +11,7 @@ use {
         resources::{ASM, bosses::Boss, graces::Grace},
         utils::{dlc_check, player_loaded_check},
     },
-    std::time::Duration,
+    veyveytool_game::warp::{TemporaryHook, wait_until},
     veyveytool_memory::asm::{DWORD, QWORD},
     veyveytool_memory::{
         address::{Address, ChainReadExt, POINTER},
@@ -69,40 +69,43 @@ async fn hook_warp_coord(coords: [f32; 3], angle: f32, is_night: bool) -> anyhow
     fun.patch_rel32("new_val", code_loc, CaveAddr::WarpCoords, 4)?;
     fun.patch::<DWORD>("property_offset", 0xaa0);
     fun.patch_rel32("hook_loc", code_loc, Hook::WarpCoordWrite.add(7), 4)?;
-    install_hook(&fun.bytes, code_loc, Hook::WarpCoordWrite, 7)?;
+    let coords_hook = TemporaryHook::new(Hook::WarpCoordWrite, &COORD_HOOK_ORIGINAL, || {
+        install_hook(&fun.bytes, code_loc, Hook::WarpCoordWrite, 7)
+    })?;
 
     let mut fun = ASM.get_function("warp_coord_angle_hook");
     let code_loc = CaveAddr::WarpAngleHook;
     fun.patch_rel32("new_val", code_loc, CaveAddr::WarpAngle, 4)?;
     fun.patch::<DWORD>("property_offset", 0xab0);
     fun.patch_rel32("hook_loc", code_loc, Hook::WarpAngleWrite.add(7), 4)?;
-    install_hook(&fun.bytes, code_loc, Hook::WarpAngleWrite, 7)?;
+    let angle_hook = TemporaryHook::new(Hook::WarpAngleWrite, &ANGLE_HOOK_ORIGINAL, || {
+        install_hook(&fun.bytes, code_loc, Hook::WarpAngleWrite, 7)
+    })?;
 
-    wait_to_unhook_warp(is_night).await
+    wait_for_arrival().await?;
+    if is_night {
+        emevd::set_night()?;
+    }
+    coords_hook.remove()?;
+    angle_hook.remove()?;
+    Ok(())
 }
 
 const COORD_HOOK_ORIGINAL: [u8; 7] = [0x0f, 0x11, 0x80, 0xa0, 0x0a, 0x00, 0x00];
 const ANGLE_HOOK_ORIGINAL: [u8; 7] = [0x0f, 0x11, 0x80, 0xb0, 0x0a, 0x00, 0x00];
-async fn wait_to_unhook_warp(is_night: bool) -> anyhow::Result<()> {
+
+/// Waits until the screen has faded out and in again.
+async fn wait_for_arrival() -> anyhow::Result<()> {
     let is_faded_ptr = ResolvedPtr::MenuMan
         .get()
         .add_offset(menu_man::is_fading())?;
+    let is_faded = || is_bit_set(is_faded_ptr, menu_man::fade_bit_flags::IS_FADE_SCREEN);
 
-    while !is_bit_set(is_faded_ptr, menu_man::fade_bit_flags::IS_FADE_SCREEN)? {
-        tokio::time::sleep(Duration::from_millis(20)).await;
-    }
-
-    while is_bit_set(is_faded_ptr, menu_man::fade_bit_flags::IS_FADE_SCREEN)? {
-        tokio::time::sleep(Duration::from_millis(20)).await;
-    }
-
-    if is_night {
-        emevd::set_night()?;
-    }
-
-    write_bytes(Hook::WarpCoordWrite, &COORD_HOOK_ORIGINAL)?;
-    write_bytes(Hook::WarpAngleWrite, &ANGLE_HOOK_ORIGINAL)?;
-    Ok(())
+    wait_until("The warp didn't start", is_faded).await?;
+    wait_until("The game didn't finish loading", || {
+        is_faded().map(|faded| !faded)
+    })
+    .await
 }
 
 impl Boss {

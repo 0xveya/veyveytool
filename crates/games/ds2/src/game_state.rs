@@ -7,13 +7,11 @@ use {
         pointer_cache::pointer_cache,
         utility,
     },
-    std::{
-        sync::{
-            LazyLock, Mutex,
-            atomic::{AtomicBool, Ordering},
-        },
-        time::Duration,
+    std::sync::{
+        LazyLock, Mutex,
+        atomic::{AtomicBool, Ordering},
     },
+    veyveytool_game::warp::wait_until,
     veyveytool_memory::{
         address::{Address, ChainReadExt},
         slice_ops::*,
@@ -133,14 +131,11 @@ fn is_loaded() -> bool {
         .unwrap_or_default()
 }
 
-pub async fn wait_for_reload() {
-    while is_player_loaded() {
+pub async fn wait_for_reload() -> anyhow::Result<()> {
+    let is_loaded = || {
         GAME_STATE.update();
-        tokio::time::sleep(Duration::from_millis(50)).await;
-    }
-
-    while !is_player_loaded() {
-        GAME_STATE.update();
-        tokio::time::sleep(Duration::from_millis(50)).await;
-    }
+        is_player_loaded()
+    };
+    wait_until("The warp didn't start", || Ok(!is_loaded())).await?;
+    wait_until("The game didn't finish loading", || Ok(is_loaded())).await
 }

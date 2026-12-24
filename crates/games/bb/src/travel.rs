@@ -9,7 +9,7 @@ use {
         pointer_cache::ResolvedPtr,
         resources::{ASM, bonfires::Bonfire, bosses::Boss},
     },
-    std::time::Duration,
+    veyveytool_game::warp::{TemporaryHook, wait_until},
     veyveytool_memory::asm::DWORD,
     veyveytool_memory::{
         address::{ChainReadExt, POINTER},
@@ -47,31 +47,40 @@ async fn bonfire_warp_with_coords_and_angle(
 
     bonfire_warp(bonfire_id)?;
 
-    while game_state::is_loaded() {
-        tokio::time::sleep(Duration::from_millis(20)).await;
-    }
+    wait_until("The warp didn't start", || Ok(!game_state::is_loaded())).await?;
 
-    install_hook_and_patch_return_offset(
-        coords_hook,
-        HookCaveAddr::WarpCoords,
+    let coords_hook = TemporaryHook::new(
         Hook::WarpCoords,
-        8,
+        &[0xc5, 0xf8, 0x29, 0x80, 0xe0, 0x01, 0x00, 0x00],
+        || {
+            install_hook_and_patch_return_offset(
+                coords_hook,
+                HookCaveAddr::WarpCoords,
+                Hook::WarpCoords,
+                8,
+            )
+        },
     )?;
-    install_hook_and_patch_return_offset(angle_hook, HookCaveAddr::WarpAngle, Hook::WarpAngle, 8)?;
-
-    while is_loading_screen()? {
-        tokio::time::sleep(Duration::from_millis(20)).await;
-    }
-
-    write::<[u8; 8]>(
-        Hook::WarpCoords,
-        [0xc5, 0xf8, 0x29, 0x80, 0xe0, 0x01, 0x00, 0x00],
-    )?;
-    write::<[u8; 8]>(
+    let angle_hook = TemporaryHook::new(
         Hook::WarpAngle,
-        [0xc5, 0xf8, 0x29, 0x80, 0xd0, 0x01, 0x00, 0x00],
+        &[0xc5, 0xf8, 0x29, 0x80, 0xd0, 0x01, 0x00, 0x00],
+        || {
+            install_hook_and_patch_return_offset(
+                angle_hook,
+                HookCaveAddr::WarpAngle,
+                Hook::WarpAngle,
+                8,
+            )
+        },
     )?;
 
+    wait_until("The game didn't finish loading", || {
+        is_loading_screen().map(|loading| !loading)
+    })
+    .await?;
+
+    coords_hook.remove()?;
+    angle_hook.remove()?;
     Ok(())
 }
 

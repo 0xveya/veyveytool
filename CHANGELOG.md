@@ -4,6 +4,14 @@ What changed, newest first. veyveytool uses [ZeroVer](https://0ver.org):
 versions stay `0.MINOR.PATCH`. Settings → Updates lists the individual commits
 since your build.
 
+## 0.5.7 — 2026-12-24
+
+### Fixed
+- Boss warps in Dark Souls II, Dark Souls III, Elden Ring and Bloodborne give up
+  with a message when the game closes or never loads. veyveytool stopped
+  responding, and what it had changed in the game stayed changed.
+- Closing veyveytool during a warp doesn't wait for the loading screen.
+
 ## 0.5.6 — 2026-12-24
 
 ### Added
