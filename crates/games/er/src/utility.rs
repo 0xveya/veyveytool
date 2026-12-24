@@ -155,7 +155,7 @@ impl DrawHitboxes {
         ResolvedPtr::DamageManager
             .get()
             .add_offset(damage_manager::hitbox_view_a())
-            .write::<i64>(state as i64)
+            .write::<u8>(state as u8)
     }
 }
 
