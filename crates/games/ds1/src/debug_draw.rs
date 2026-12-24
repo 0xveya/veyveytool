@@ -56,8 +56,9 @@ fn enable() -> anyhow::Result<()> {
             mem::set_hook(code, hook, &[0x33, 0xf6, 0x45, 0x33, 0xed], &bytes, true)?;
             // The assembly clears its one-shot flag after constructing the draw plans.
             let start = std::time::Instant::now();
-            while sys::read::<u8>(flag)? != 0 && start.elapsed() < std::time::Duration::from_secs(2)
-            {
+            let waiting = || start.elapsed() < std::time::Duration::from_secs(2);
+            // A failed read also ends the wait: the hook has to go either way.
+            while sys::read::<u8>(flag).is_ok_and(|flag| flag != 0) && waiting() {
                 std::thread::sleep(std::time::Duration::from_millis(5));
             }
             mem::set_hook(code, hook, &[0x33, 0xf6, 0x45, 0x33, 0xed], &[], false)?;
