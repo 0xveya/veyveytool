@@ -99,11 +99,17 @@ impl Infusion {
 /// `Chaos Uchigatana +5`. `None` for bare hands and ids that aren't weapons.
 pub fn weapon_name(id: u32) -> Option<String> {
     use crate::resources::{ITEMS, ItemGroup, UpgradeType};
-    let base = id - id % 1000;
+    // Every upgrade of a Pyromancy Flame takes 100, so it goes on past 1000.
+    const PYROMANCY_FLAME: std::ops::Range<u32> = 1_330_000..1_332_000;
+    let base = if PYROMANCY_FLAME.contains(&id) {
+        PYROMANCY_FLAME.start
+    } else {
+        id - id % 1000
+    };
     let item = (ITEMS.iter()).find(|item| item.id == base && item.group == ItemGroup::Weapons)?;
     let (infusion, upgrade) = match item.upgrade_type {
         UpgradeType::PyromancyFlame | UpgradeType::PyromancyAscended => {
-            (Infusion::Normal, id % 1000 / 100)
+            (Infusion::Normal, (id - base) / 100)
         }
         _ => (Infusion::ALL[(id % 1000 / 100) as usize], id % 100),
     };
@@ -193,7 +199,13 @@ mod tests {
             (id("Uchigatana"), "Uchigatana"),
             (id("Uchigatana") + 15, "Uchigatana +15"),
             (id("Uchigatana") + 905, "Chaos Uchigatana +5"),
-            (id("Pyromancy Flame") + 1500 - 600, "Pyromancy Flame +9"),
+            (id("Pyromancy Flame") + 900, "Pyromancy Flame +9"),
+            (id("Pyromancy Flame") + 1000, "Pyromancy Flame +10"),
+            (id("Pyromancy Flame") + 1500, "Pyromancy Flame +15"),
+            (
+                id("Pyromancy Flame (Ascended)") + 500,
+                "Pyromancy Flame (Ascended) +5",
+            ),
         ] {
             assert_eq!(weapon_name(id).as_deref(), Some(name));
         }

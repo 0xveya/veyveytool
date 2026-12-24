@@ -14,6 +14,7 @@ since your build.
   unfinished.
 - Bloodborne: an action waits for one the game hasn't finished, instead of
   replacing it.
+- Dark Souls: a Pyromancy Flame from +10 on is shown with its name.
 
 ## 0.5.25 — 2026-12-24
 
