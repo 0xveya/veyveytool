@@ -145,8 +145,9 @@ since your build.
 - Loading a save writes exactly the file veyveytool checked, also when bawa
   changes the game's save file at that moment. When a load can't be taken back,
   a copy of what you had always stays.
-- Linux: the in-game overlay is found, and an older one replaced, also after its
-  file was cleaned out of the cache. The game could end up with two of them.
+- Linux: an overlay already in the game is found also after its file was cleaned
+  out of the cache. The game could end up with two of them. An older one that
+  can't be replaced any more asks for a restart of the game.
 - A controller button bound on its own and as a triple tap still works when you
   tap it twice. Those taps did nothing.
 - Recording a controller hotkey starts over when the controller disconnects
