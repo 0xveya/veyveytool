@@ -486,8 +486,18 @@ impl Drop for Server {
         if started.elapsed() > Duration::from_secs(5) {
             eprintln!("IPC shutdown waited {:?} for handlers", started.elapsed());
         }
-        // Shuts down in the background: dropping the server inside async code is fine.
-        drop(self.runtime.take());
+        // Waits, because until the runtime is gone Windows can still let a client
+        // connect to the pipe. On its own thread, because blocking on a runtime
+        // inside async code panics.
+        if let Some(runtime) = self.runtime.take().and_then(|mut runtime| runtime.0.take()) {
+            let stopped = thread::Builder::new()
+                .name("veyveytool-ipc-stop".into())
+                .spawn(move || runtime.shutdown_timeout(Duration::from_secs(1)))
+                .map(thread::JoinHandle::join);
+            if !matches!(stopped, Ok(Ok(()))) {
+                eprintln!("IPC runtime didn't stop cleanly");
+            }
+        }
         if let Address::Socket(path) = &self.address
             && let Err(error) = std::fs::remove_file(path)
             && error.kind() != std::io::ErrorKind::NotFound
