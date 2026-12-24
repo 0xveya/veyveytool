@@ -15,7 +15,7 @@ use std::collections::BTreeMap;
 mod survey;
 mod sweep;
 
-#[derive(Clone, Debug, Serialize)]
+#[derive(Clone, Debug, Default, Serialize)]
 pub struct Tree {
     /// The usual fight, then what it does when a question nobody can answer
     /// from the script (a special effect on itself, where you stand, …) has
@@ -23,6 +23,11 @@ pub struct Tree {
     pub states: Vec<State>,
     /// Interrupt follow-ups (combos) per state and watched effect.
     pub combos: Vec<Combo>,
+    /// Effects it watches for whatever it does. Which of its animations
+    /// start them is in the game's animation events: [`Tree::with_signals`].
+    pub watches: Vec<i64>,
+    /// Animations that start an effect it follows up on.
+    pub signals: BTreeMap<u32, Vec<i64>>,
     /// Questions with an assumed answer that would change what it picks:
     /// change them in [`Situation::flags`].
     pub assumptions: BTreeMap<String, bool>,
@@ -47,6 +52,45 @@ pub struct Zone {
 }
 
 impl Tree {
+    /// Ties the follow-ups to the acts they come after, with the effects
+    /// each animation starts.
+    pub fn with_signals(mut self, animations: &BTreeMap<u32, Vec<i64>>) -> Self {
+        let follows = |effect: &&i64| self.combos.iter().any(|combo| combo.effect == **effect);
+        self.signals = animations
+            .iter()
+            .map(|(animation, effects)| (*animation, effects.iter().filter(follows).copied()))
+            .map(|(animation, effects)| (animation, effects.collect::<Vec<_>>()))
+            .filter(|(_, effects)| !effects.is_empty())
+            .collect();
+        for node in self.acts.values_mut() {
+            for effect in signalled(&self.signals, &node.plan) {
+                if self.watches.contains(&effect) && !node.observes.contains(&effect) {
+                    node.observes.push(effect);
+                }
+            }
+        }
+        self
+    }
+
+    /// The effects that may follow `outcomes`: the ones they watch for
+    /// themselves, and the ones their animations start.
+    pub fn next_effects(&self, outcomes: &[Outcome]) -> Vec<i64> {
+        let mut effects = Vec::new();
+        let watched = outcomes
+            .iter()
+            .flat_map(|o| &o.steps)
+            .filter_map(|s| match s {
+                Step::Observe(effect) => Some(*effect),
+                _ => None,
+            });
+        for effect in watched.chain(signalled(&self.signals, outcomes)) {
+            let follows = self.combos.iter().any(|combo| combo.effect == effect);
+            if follows && !effects.contains(&effect) {
+                effects.push(effect);
+            }
+        }
+        effects
+    }
     /// Every place `act` can be picked, across states and HP phases (the same
     /// band and span keeps its highest chance).
     pub fn zones(&self, act: u32) -> Vec<Zone> {
@@ -232,7 +276,22 @@ pub struct Combo {
     /// tables are merged).
     pub places: Vec<(usize, usize)>,
     pub effect: i64,
+    pub sides: Vec<ComboSide>,
+}
+
+/// Where you are around the boss when it follows up.
+#[derive(Clone, Debug, Serialize)]
+pub struct ComboSide {
+    /// As in [`Side::spans`].
+    pub spans: Vec<(f32, f32)>,
     pub ranges: Vec<ComboRange>,
+}
+
+/// The effects the animations of `outcomes` start.
+fn signalled(signals: &BTreeMap<u32, Vec<i64>>, outcomes: &[Outcome]) -> Vec<i64> {
+    let steps = outcomes.iter().flat_map(|outcome| &outcome.steps);
+    let effects = steps.filter_map(|step| signals.get(&step.animation()?));
+    effects.flatten().copied().collect()
 }
 
 #[derive(Clone, Debug, Serialize)]
@@ -257,44 +316,69 @@ impl ComboRange {
 
 impl Side {
     pub fn label(&self) -> String {
-        if self.spans.iter().any(|(from, to)| to - from >= 359.0) {
-            return "Any angle".into();
-        }
-        let names: Vec<&str> = self
-            .spans
-            .iter()
-            .map(|(from, to)| {
-                let mid = (from + (to - from) / 2.0).rem_euclid(360.0);
-                [
-                    "Front",
-                    "Front-right",
-                    "Right",
-                    "Behind-right",
-                    "Behind",
-                    "Behind-left",
-                    "Left",
-                    "Front-left",
-                ][(((mid + 22.5) / 45.0) as usize) % 8]
-            })
-            .collect();
-        let mut text = names.join(" or ");
-        if let Some(first) = text.get_mut(0..1) {
-            first.make_ascii_uppercase();
-        }
-        text
+        spans_label(&self.spans)
     }
 
     /// The angle spans as numbers, "315°–45°, 75°–285°".
     pub fn degrees(&self) -> String {
-        if self.spans.iter().any(|(from, to)| to - from >= 359.0) {
-            return "all around".into();
-        }
-        self.spans
-            .iter()
-            .map(|(a, b)| format!("{:.0}°–{:.0}°", a.rem_euclid(360.0), b.rem_euclid(360.0)))
-            .collect::<Vec<_>>()
-            .join(", ")
+        spans_degrees(&self.spans)
     }
+}
+
+impl ComboSide {
+    pub fn label(&self) -> String {
+        spans_label(&self.spans)
+    }
+
+    pub fn degrees(&self) -> String {
+        spans_degrees(&self.spans)
+    }
+
+    pub fn is_all_around(&self) -> bool {
+        all_around(&self.spans)
+    }
+}
+
+fn all_around(spans: &[(f32, f32)]) -> bool {
+    spans.iter().any(|(from, to)| to - from >= 359.0)
+}
+
+fn spans_label(spans: &[(f32, f32)]) -> String {
+    if all_around(spans) {
+        return "Any angle".into();
+    }
+    let names: Vec<&str> = spans
+        .iter()
+        .map(|(from, to)| {
+            let mid = (from + (to - from) / 2.0).rem_euclid(360.0);
+            [
+                "Front",
+                "Front-right",
+                "Right",
+                "Behind-right",
+                "Behind",
+                "Behind-left",
+                "Left",
+                "Front-left",
+            ][(((mid + 22.5) / 45.0) as usize) % 8]
+        })
+        .collect();
+    let mut text = names.join(" or ");
+    if let Some(first) = text.get_mut(0..1) {
+        first.make_ascii_uppercase();
+    }
+    text
+}
+
+fn spans_degrees(spans: &[(f32, f32)]) -> String {
+    if all_around(spans) {
+        return "all around".into();
+    }
+    spans
+        .iter()
+        .map(|(a, b)| format!("{:.0}°–{:.0}°", a.rem_euclid(360.0), b.rem_euclid(360.0)))
+        .collect::<Vec<_>>()
+        .join(", ")
 }
 
 impl Range {

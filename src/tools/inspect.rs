@@ -94,7 +94,7 @@ pub fn inspect(args: Inspect) -> Result<()> {
         for script in &data.scripts {
             let fight = Fight::new(&script.functions);
             if fight.has_activate() {
-                print_tree(&script.file, &fight);
+                print_tree(&script.file, &fight, &data.started_effects());
             }
         }
         return Ok(());
@@ -280,9 +280,9 @@ fn list(catalog: &Catalog, all: bool, json: bool) -> Result<()> {
     Ok(())
 }
 
-fn print_tree(file: &str, fight: &Fight) {
+fn print_tree(file: &str, fight: &Fight, effects: &veyveytool_inspector::Started) {
     let started = std::time::Instant::now();
-    let tree = fight.tree(&Situation::default());
+    let tree = veyveytool_inspector::tie_follow_ups(fight.tree(&Situation::default()), effects);
     println!(
         "\n{} ({:.2}s{})",
         file,
@@ -318,7 +318,7 @@ fn print_tree(file: &str, fight: &Fight) {
             }
         );
         if !node.observes.is_empty() {
-            println!("      watches {:?}", node.observes);
+            println!("      followed up on {:?}", node.observes);
         }
     }
     for combo in &tree.combos {
@@ -328,9 +328,12 @@ fn print_tree(file: &str, fight: &Fight) {
             tree.places_label(&combo.places)
                 .unwrap_or_else(|| "always".into())
         );
-        for range in &combo.ranges {
-            let outcomes: Vec<String> = range.outcomes.iter().map(outcome_text).collect();
-            println!("    {:<22} {}", range.label(), outcomes.join(" · "));
+        for side in &combo.sides {
+            println!("    {} ({})", side.label(), side.degrees());
+            for range in &side.ranges {
+                let outcomes: Vec<String> = range.outcomes.iter().map(outcome_text).collect();
+                println!("      {:<22} {}", range.label(), outcomes.join(" · "));
+            }
         }
     }
     if !tree.assumptions.is_empty() {

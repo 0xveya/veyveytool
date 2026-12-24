@@ -578,6 +578,29 @@ impl<'a> Interp<'a> {
             "GetEventRequest" | "GetTimer" | "GetIdTimer" | "GetRemainingAttackCoolTime" => {
                 Val::Usually(call_text(), 0.0)
             }
+            // A follow-up is a reaction to one signal, and nothing else.
+            "IsInterupt" if sit.signal.is_some() => {
+                let kind = args.first().map(Expr::text).unwrap_or_default();
+                Val::Bool(kind == "INTERUPT_ActivateSpecialEffect")
+            }
+            "GetSpecialEffectActivateInterruptType" if sit.signal.is_some() => {
+                Val::Num(sit.signal.unwrap_or_default() as f64)
+            }
+            "GetSpecialEffectActivateInterruptId" if sit.signal.is_some() => {
+                let effect = self.num_arg(args, 0, path).map(|n| n as i64);
+                Val::Bool(effect == sit.signal)
+            }
+            "HasSpecialEffectId"
+                if sit.signal.is_some()
+                    && args.first().is_some_and(is_self)
+                    && self.num_arg(args, 1, path).map(|n| n as i64) == sit.signal =>
+            {
+                Val::Bool(true)
+            }
+            "Replaning" | "Replanning" => {
+                path.steps.push(Step::Replan);
+                Val::Nil
+            }
             // Seconds: long enough ago for any script.
             "GetAttackPassedTime" => Val::Usually(call_text(), 9999.0),
             "GetMapHitRadius" => Val::Num(0.6),

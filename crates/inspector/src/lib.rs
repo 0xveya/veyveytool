@@ -17,10 +17,12 @@ pub mod map3d;
 pub mod model;
 mod msb;
 mod params;
+mod signals;
 pub mod source;
 mod title;
 
 pub use catalog::{Act, Catalog, Enemy, EnemyData, Script, SearchMatch, act_number};
+pub use signals::{Started, tie_follow_ups};
 pub use source::Source;
 pub use title::{
     Discovery, Installation, InstallationConfig, InstallationSource, Title, discover,

@@ -3,7 +3,7 @@
 use super::super::fight::percent;
 use super::super::*;
 use super::{LINE, TreeView, anims};
-use veyveytool_inspector::fight::{Outcome, Step, Tree};
+use veyveytool_inspector::fight::{Outcome, Step};
 
 /// Steps a player sees (memory writes are bookkeeping).
 fn visible(outcome: &Outcome) -> Vec<&Step> {
@@ -20,20 +20,6 @@ fn active_cooldowns(cooldowns: &[String]) -> Vec<&str> {
         .filter(|c| !c.contains("within 0s"))
         .map(String::as_str)
         .collect()
-}
-
-/// Effects the outcomes watch for next that have follow-ups of their own.
-fn chained_effects(tree: &Tree, outcomes: &[Outcome]) -> Vec<i64> {
-    let mut next = Vec::new();
-    for step in outcomes.iter().flat_map(|outcome| &outcome.steps) {
-        if let Step::Observe(effect) = step
-            && !next.contains(effect)
-            && tree.combos.iter().any(|combo| combo.effect == *effect)
-        {
-            next.push(*effect);
-        }
-    }
-    next
 }
 
 impl Desktop {
@@ -62,9 +48,16 @@ impl Desktop {
             window,
             cx,
         ));
-        if !node.observes.is_empty() {
-            detail = detail.child(card_title("Combo follow-ups").text_size(px(13.)).mt_1());
-            for effect in &node.observes {
+        // Without animation events nobody knows which act they come after.
+        let (heading, effects) = if node.observes.is_empty() && tree.signals.is_empty() {
+            ("Combo follow-ups after any act", &tree.watches)
+        } else {
+            ("Combo follow-ups", &node.observes)
+        };
+        let follows = |effect: &&i64| tree.combos.iter().any(|combo| combo.effect == **effect);
+        if effects.iter().any(|effect| follows(&effect)) {
+            detail = detail.child(card_title(heading).text_size(px(13.)).mt_1());
+            for effect in effects.iter().filter(follows) {
                 let mut path = Vec::new();
                 detail = detail.child(self.combo_view(
                     view,
@@ -378,14 +371,31 @@ impl Desktop {
                         .child(places),
                 );
             }
-            for (ri, range) in combo.ranges.iter().enumerate() {
+            let ranges = combo.sides.iter().flat_map(|side| {
+                let rows = side.ranges.iter().enumerate();
+                rows.map(move |(index, range)| (side, index == 0, range))
+            });
+            for (ri, (side, starts, range)) in ranges.enumerate() {
+                if starts && !side.is_all_around() {
+                    out = out.child(
+                        muted(format!("{} ({})", side.label(), side.degrees())).text_size(px(11.)),
+                    );
+                }
                 let mut chips = row().gap_2().flex_wrap();
                 for (oi, outcome) in range.outcomes.iter().enumerate() {
                     let chain = anims(outcome);
                     if chain.is_empty() {
+                        let steps: Vec<String> = visible(outcome)
+                            .iter()
+                            .map(|step| self.named_text(&view.scope, &step.describe()))
+                            .collect();
+                        let does = if steps.is_empty() {
+                            "nothing".to_owned()
+                        } else {
+                            steps.join(" → ")
+                        };
                         chips = chips.child(
-                            muted(format!("nothing {}", percent(outcome.chance)))
-                                .text_size(px(11.)),
+                            muted(format!("{does} {}", percent(outcome.chance))).text_size(px(11.)),
                         );
                     } else {
                         let animation = chain[0];
@@ -434,7 +444,7 @@ impl Desktop {
                                 .child(chips),
                         ),
                 );
-                for e in chained_effects(tree, &range.outcomes) {
+                for e in tree.next_effects(&range.outcomes) {
                     out = out.child(self.combo_view(
                         view,
                         e,
@@ -453,8 +463,7 @@ impl Desktop {
 
 #[cfg(test)]
 mod tests {
-    use super::{Outcome, Step, Tree, active_cooldowns, chained_effects};
-    use veyveytool_inspector::fight::Combo;
+    use super::active_cooldowns;
 
     #[test]
     fn active_cooldowns_drops_zero_second_entries() {
@@ -464,29 +473,5 @@ mod tests {
             "twice within 0s".to_owned(),
         ];
         assert_eq!(active_cooldowns(&raw), vec!["not within 8s"]);
-    }
-
-    #[test]
-    fn only_effects_with_follow_ups_chain_and_only_once() {
-        let combo = |effect| Combo {
-            places: vec![(0, 0)],
-            effect,
-            ranges: vec![],
-        };
-        let tree = Tree {
-            states: vec![],
-            combos: vec![combo(10), combo(20)],
-            assumptions: Default::default(),
-            acts: Default::default(),
-            after: vec![],
-            incomplete: false,
-        };
-        let watching = |effects: &[i64]| Outcome {
-            chance: 0.5,
-            steps: effects.iter().copied().map(Step::Observe).collect(),
-        };
-        let outcomes = [watching(&[20, 99]), watching(&[10, 20])];
-        assert_eq!(chained_effects(&tree, &outcomes), [20, 10]);
-        assert!(chained_effects(&tree, &[]).is_empty());
     }
 }

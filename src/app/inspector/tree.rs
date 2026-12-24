@@ -91,11 +91,14 @@ impl Desktop {
         let generation = self.inspector.generation;
         let encounter = script.data.enemy.id;
         self.inspector.encounters[title].tree.cache = Some((key.clone(), None));
+        let started = script.data.started_effects();
         cx.spawn(async move |this, cx| {
-            let tree = cx
-                .background_executor()
-                .spawn(async move { fight.tree(&base) })
-                .await;
+            let tree =
+                cx.background_executor()
+                    .spawn(async move {
+                        veyveytool_inspector::tie_follow_ups(fight.tree(&base), &started)
+                    })
+                    .await;
             let _ = this.update(cx, |this, cx| {
                 if this.inspector.encounters[title].tree.request != request
                     || this.inspector.generation != generation

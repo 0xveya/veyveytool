@@ -17,7 +17,9 @@ pub mod expr;
 pub mod human;
 mod tree;
 
-pub use tree::{ActNode, Combo, ComboRange, First, Phase, Range, Side, State, Tree, Zone};
+pub use tree::{
+    ActNode, Combo, ComboRange, ComboSide, First, Phase, Range, Side, State, Tree, Zone,
+};
 
 use eval::{Interp, Program, Val};
 use serde::Serialize;
@@ -39,6 +41,8 @@ pub struct Situation {
     /// Answers to questions the overview cannot know (special effects,
     /// places, timers), keyed as in [`Odds::assumptions`].
     pub flags: BTreeMap<String, bool>,
+    /// The watched effect that just started on it, in [`Fight::combo`].
+    pub signal: Option<i64>,
 }
 
 impl Default for Situation {
@@ -50,6 +54,7 @@ impl Default for Situation {
             player_hp: 1.0,
             numbers: BTreeMap::new(),
             flags: BTreeMap::new(),
+            signal: None,
         }
     }
 }
@@ -77,6 +82,8 @@ pub enum Step {
     /// Watches for a special effect on itself (set by the animation); when
     /// it appears, the Interrupt function picks a follow-up.
     Observe(i64),
+    /// Drops what it was doing and picks an act again.
+    Replan,
     Call(String),
 }
 
@@ -190,6 +197,7 @@ impl Step {
                 format!("Remembers #{index} = {}", expr::num(*value))
             }
             Step::Observe(effect) => format!("Watches for effect {effect} (combo follow-up)"),
+            Step::Replan => "Picks a new act".to_owned(),
             Step::Call(name) if name.contains("ActAfter") || name.contains("GetWellSpace") => {
                 "Repositions (after-act spacing)".to_owned()
             }
@@ -513,17 +521,35 @@ impl Fight {
     }
 
     fn outcomes(&self, function: usize, sit: &Situation) -> Vec<Outcome> {
+        self.outcomes_within(function, sit, 2)
+    }
+
+    /// `outcomes`, with the acts the function calls by name done as well,
+    /// `depth` calls deep.
+    fn outcomes_within(&self, function: usize, sit: &Situation, depth: u8) -> Vec<Outcome> {
         let mut i = Interp::new(sit);
         let run = i.run(&self.programs[function], self.globals.clone());
         let mut grouped: Vec<Outcome> = Vec::new();
-        for p in run.paths {
-            if let Some(o) = grouped.iter_mut().find(|o| o.steps == p.steps) {
-                o.chance += p.weight;
+        let mut add = |chance: f64, steps: Vec<Step>| {
+            if let Some(o) = grouped.iter_mut().find(|o| o.steps == steps) {
+                o.chance += chance;
             } else {
-                grouped.push(Outcome {
-                    chance: p.weight,
-                    steps: p.steps,
-                });
+                grouped.push(Outcome { chance, steps });
+            }
+        };
+        for p in run.paths {
+            let called = p.battle.as_ref().filter(|_| depth > 0).and_then(|battle| {
+                let (act, name) = battle.funcs.first_key_value()?;
+                find(&self.functions, name).or_else(|| self.act_index(*act))
+            });
+            let Some(called) = called else {
+                add(p.weight, p.steps);
+                continue;
+            };
+            for then in self.outcomes_within(called, sit, depth - 1) {
+                let mut steps = p.steps.clone();
+                steps.extend(then.steps);
+                add(p.weight * then.chance, steps);
             }
         }
         grouped.sort_by(|a, b| b.chance.total_cmp(&a.chance));
@@ -598,11 +624,10 @@ impl Fight {
         let Some(interrupt) = self.interrupt_index() else {
             return Vec::new();
         };
-        let mut sit = sit.clone();
-        sit.flags
-            .insert("IsInterupt(INTERUPT_ActivateSpecialEffect)".into(), true);
-        sit.flags
-            .insert(format!("HasSpecialEffectId(TARGET_SELF, {effect})"), true);
+        let sit = Situation {
+            signal: Some(effect),
+            ..sit.clone()
+        };
         self.outcomes(interrupt, &sit)
     }
 

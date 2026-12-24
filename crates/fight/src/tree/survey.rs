@@ -1,6 +1,6 @@
 //! Builds the [`Tree`]: runs the fight over situations and keeps what differs.
 use super::sweep::{ARC_STEP, Picks, Sweep, arcs, close, close_all, percent, same_ranges};
-use super::{ActNode, Combo, ComboRange, First, Phase, Range, Side, State, Tree};
+use super::{ActNode, Combo, ComboRange, ComboSide, First, Phase, Range, Side, State, Tree};
 use crate::{Fight, Odds, Outcome, Situation, Step};
 use std::collections::BTreeMap;
 
@@ -35,8 +35,11 @@ impl Fight {
             .iter()
             .map(|(act, sit)| (*act, self.act_node(*act, sit)))
             .collect();
+        let watches = self.watches(&situations);
         Tree {
-            combos: self.combos(&acts, &situations),
+            combos: self.combos(&acts, &watches, &situations),
+            watches,
+            signals: BTreeMap::new(),
             assumptions: self.open_questions(&states, &situations),
             acts,
             after: self.after_plan(base),
@@ -77,38 +80,60 @@ impl Fight {
         }
     }
 
-    /// Combo follow-ups: every watched effect, chained, in every state.
-    fn combos(&self, acts: &BTreeMap<u32, ActNode>, situations: &[Vec<Situation>]) -> Vec<Combo> {
+    /// Effects `Activate` watches for, whatever it picks then.
+    fn watches(&self, situations: &[Vec<Situation>]) -> Vec<i64> {
+        let mut out = Vec::new();
+        for (_, sit) in places(situations) {
+            for step in self.run_activate(sit).paths.iter().flat_map(|p| &p.steps) {
+                if let Step::Observe(effect) = step
+                    && !out.contains(effect)
+                {
+                    out.push(*effect);
+                }
+            }
+        }
+        out
+    }
+
+    /// Combo follow-ups: every watched effect, chained, in every phase.
+    fn combos(
+        &self,
+        acts: &BTreeMap<u32, ActNode>,
+        watches: &[i64],
+        situations: &[Vec<Situation>],
+    ) -> Vec<Combo> {
         let mut combos: Vec<Combo> = Vec::new();
         for (place, sit) in places(situations) {
-            let mut queue: Vec<i64> = acts.values().flat_map(|n| n.observes.clone()).collect();
+            let own = acts.values().flat_map(|n| &n.observes);
+            let mut queue: Vec<i64> = own.chain(watches).copied().collect();
             let mut done: Vec<i64> = Vec::new();
             while let Some(effect) = queue.pop() {
-                if done.contains(&effect) || done.len() > 40 {
+                if done.contains(&effect) || done.len() > 60 {
                     continue;
                 }
                 done.push(effect);
-                let ranges = self.combo_ranges(effect, sit);
-                for range in &ranges {
-                    queue.extend(observed(&range.outcomes));
-                }
-                let plays_something = ranges
+                let sides = self.combo_sides(effect, sit);
+                let outcomes = |sides: &[ComboSide]| -> Vec<Outcome> {
+                    let ranges = sides.iter().flat_map(|side| &side.ranges);
+                    ranges.flat_map(|range| range.outcomes.clone()).collect()
+                };
+                let outcomes = outcomes(&sides);
+                queue.extend(observed(&outcomes));
+                let does_something = outcomes
                     .iter()
-                    .flat_map(|r| &r.outcomes)
-                    .flat_map(|o| &o.steps)
-                    .any(|s| s.animation().is_some());
-                if !plays_something {
+                    .any(|o| o.steps.iter().any(|step| !step.is_bookkeeping()));
+                if !does_something {
                     continue;
                 }
                 match combos
                     .iter_mut()
-                    .find(|c| c.effect == effect && same_combo(&c.ranges, &ranges))
+                    .find(|c| c.effect == effect && same_combo(&c.sides, &sides))
                 {
                     Some(c) => c.places.push(place),
                     None => combos.push(Combo {
                         places: vec![place],
                         effect,
-                        ranges,
+                        sides,
                     }),
                 }
             }
@@ -116,11 +141,44 @@ impl Fight {
         combos
     }
 
-    fn combo_ranges(&self, effect: i64, sit: &Situation) -> Vec<ComboRange> {
+    /// The follow-ups of `effect` by where you are around it.
+    fn combo_sides(&self, effect: i64, sit: &Situation) -> Vec<ComboSide> {
+        let at = |angle: f32| Situation {
+            angle,
+            ..sit.clone()
+        };
+        let around: Vec<Vec<FollowUps>> = (0..12)
+            .map(|i| {
+                let ranges = self.combo_ranges(effect, &at(i as f32 * ARC_STEP), false);
+                ranges
+                    .iter()
+                    .map(|range| follow_ups(&range.outcomes))
+                    .collect()
+            })
+            .collect();
+        let mut sides: Vec<ComboSide> = Vec::new();
+        for arc in arcs(&around, |a, b| a == b) {
+            let ranges = self.combo_ranges(effect, &at(arc.direction()), true);
+            let span = (arc.from, arc.to);
+            match sides
+                .iter_mut()
+                .find(|side| same_combo_ranges(&side.ranges, &ranges))
+            {
+                Some(side) => side.spans.push(span),
+                None => sides.push(ComboSide {
+                    spans: vec![span],
+                    ranges,
+                }),
+            }
+        }
+        sides
+    }
+
+    fn combo_ranges(&self, effect: i64, sit: &Situation, exact: bool) -> Vec<ComboRange> {
         let sweep = Sweep {
             end: MAX_COMBO_DIST,
-            step: 0.5,
-            exact: true,
+            step: if exact { 0.5 } else { 1.5 },
+            exact,
         };
         let sample = |distance: f32| {
             let outcomes = self.combo(
@@ -130,14 +188,7 @@ impl Fight {
                     ..sit.clone()
                 },
             );
-            let key: Vec<(Vec<u32>, u32)> = outcomes
-                .iter()
-                .map(|o| {
-                    let animations = o.steps.iter().filter_map(Step::animation);
-                    (animations.collect(), percent(o.chance))
-                })
-                .collect();
-            (key, outcomes)
+            (follow_ups(&outcomes), outcomes)
         };
         sweep
             .bands(sample, |a, b| a == b, |_, _| {})
@@ -658,16 +709,31 @@ fn observed(outcomes: &[Outcome]) -> Vec<i64> {
     out
 }
 
-fn same_combo(a: &[ComboRange], b: &[ComboRange]) -> bool {
-    let same_outcomes = |a: &[Outcome], b: &[Outcome]| {
-        a.len() == b.len()
-            && a.iter()
-                .zip(b)
-                .all(|(p, q)| p.steps == q.steps && (p.chance - q.chance).abs() < 0.005)
-    };
+/// What follows and how often, for comparing: the steps a player sees and
+/// whole percents.
+type FollowUps = Vec<(Vec<Step>, u32)>;
+
+fn follow_ups(outcomes: &[Outcome]) -> FollowUps {
+    outcomes
+        .iter()
+        .map(|o| {
+            let seen = o.steps.iter().filter(|step| !step.is_bookkeeping());
+            (seen.cloned().collect(), percent(o.chance))
+        })
+        .collect()
+}
+
+fn same_combo(a: &[ComboSide], b: &[ComboSide]) -> bool {
+    a.len() == b.len()
+        && a.iter()
+            .zip(b)
+            .all(|(x, y)| x.spans == y.spans && same_combo_ranges(&x.ranges, &y.ranges))
+}
+
+fn same_combo_ranges(a: &[ComboRange], b: &[ComboRange]) -> bool {
     a.len() == b.len()
         && a.iter().zip(b).all(|(x, y)| {
-            x.from == y.from && x.to == y.to && same_outcomes(&x.outcomes, &y.outcomes)
+            (x.from, x.to) == (y.from, y.to) && follow_ups(&x.outcomes) == follow_ups(&y.outcomes)
         })
 }
 

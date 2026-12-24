@@ -205,11 +205,7 @@ mod tests {
                     }],
                 }],
             }],
-            combos: vec![],
-            assumptions: Default::default(),
-            acts: Default::default(),
-            after: vec![],
-            incomplete: false,
+            ..Default::default()
         }
     }
 

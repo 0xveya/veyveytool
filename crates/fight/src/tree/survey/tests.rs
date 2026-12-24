@@ -1,4 +1,4 @@
-use crate::{Fight, First, Situation, Step, Tree, human};
+use crate::{ComboSide, Fight, First, Situation, Step, Tree, human};
 use veyveytool_luadec::{Block, Exit, FunctionView, Graph, Stmt};
 
 /// A function of the given blocks: their statements and where they lead.
@@ -589,7 +589,8 @@ fn combos_split_by_distance_and_chain() {
     assert_eq!(tree.acts[&1].observes, [77]);
     let effects: Vec<i64> = tree.combos.iter().map(|c| c.effect).collect();
     assert_eq!(effects, [77, 78], "78 is only watched by the first combo");
-    let ranges = &tree.combos[0].ranges;
+    assert!(tree.combos[0].sides[0].is_all_around());
+    let ranges = &tree.combos[0].sides[0].ranges;
     assert_eq!(ranges[0].label(), "distance < 5");
     assert_eq!(
         ranges[0].outcomes[0].steps[0].animation(),
@@ -598,12 +599,101 @@ fn combos_split_by_distance_and_chain() {
     );
     assert_eq!(ranges[1].label(), "5 ≤ distance");
     assert!(ranges[1].outcomes[0].steps.is_empty());
-    let chained = &tree.combos[1].ranges;
+    let chained = &tree.combos[1].sides[0].ranges;
     assert_eq!(chained.len(), 1);
     assert!(matches!(
         chained[0].outcomes[0].steps[..],
         [Step::Attack { anim: 3020, .. }]
     ));
+}
+
+/// An `Interrupt` that returns after the first of `cases` that holds.
+fn interrupt(cases: &[(&str, &str)]) -> FunctionView {
+    let last = cases.len() * 2;
+    let mut blocks: Vec<(Vec<&str>, Exit)> = Vec::new();
+    for (index, (cond, does)) in cases.iter().enumerate() {
+        let branch = Exit::Branch {
+            cond: (*cond).into(),
+            yes: index * 2 + 1,
+            no: if index + 1 == cases.len() {
+                last
+            } else {
+                index * 2 + 2
+            },
+        };
+        blocks.push((Vec::new(), branch));
+        blocks.push((vec![does], Exit::Return));
+    }
+    blocks.push((Vec::new(), Exit::Return));
+    let blocks: Vec<(&[&str], Exit)> = blocks
+        .iter()
+        .map(|(stmts, exit)| (&stmts[..], exit.clone()))
+        .collect();
+    function("Boss_Interrupt", &blocks)
+}
+
+#[test]
+fn follow_ups_watched_for_from_the_start_belong_to_the_animation_that_starts_them() {
+    let started = "ai:IsInterupt(INTERUPT_ActivateSpecialEffect) and ai:GetSpecialEffectActivateInterruptType(0) == 5026";
+    let other = "ai:IsInterupt(INTERUPT_ActivateSpecialEffect) and ai:GetSpecialEffectActivateInterruptId(5027)";
+    let behind = format!("{other} and ai:IsInsideTarget(TARGET_ENE_0, AI_DIR_TYPE_B, 180)");
+    let tree = tree(&[
+        cases(
+            &[],
+            "w[1], w[2], x, y = 50, 50, ai:AddObserveSpecialEffectAttribute(TARGET_SELF, 5026), ai:AddObserveSpecialEffectAttribute(TARGET_SELF, 5027)",
+        ),
+        attack(1, 3000),
+        attack(2, 3001),
+        attack(20, 3020),
+        interrupt(&[
+            (
+                "ai:IsInterupt(INTERUPT_Damaged)",
+                "goal:AddSubGoal(GOAL_COMMON_Attack, 10, 666, TARGET_ENE_0)",
+            ),
+            (started, "Boss_Act20(ai, goal, paramTbl)"),
+            (
+                &behind,
+                "goal:AddSubGoal(GOAL_COMMON_Attack, 10, 3021, TARGET_ENE_0)",
+            ),
+            (other, "ai:Replaning()"),
+        ]),
+    ]);
+    // Which act they come after is not in the script.
+    assert_eq!(tree.watches, [5026, 5027]);
+    assert!(tree.acts.values().all(|act| act.observes.is_empty()));
+    let combo = |effect: i64| tree.combos.iter().find(|c| c.effect == effect).unwrap();
+    let does = |side: &ComboSide| -> Vec<String> {
+        let steps = side
+            .ranges
+            .iter()
+            .flat_map(|r| &r.outcomes)
+            .flat_map(|o| &o.steps);
+        steps.map(Step::describe).collect()
+    };
+    // The act it calls by name is what follows.
+    let [all] = &combo(5026).sides[..] else {
+        panic!("{:?}", combo(5026).sides);
+    };
+    assert_eq!(does(all), ["Attack 3020"]);
+    let sides: Vec<(String, Vec<String>)> = combo(5027)
+        .sides
+        .iter()
+        .map(|side| (side.label(), does(side)))
+        .collect();
+    assert_eq!(
+        sides,
+        [
+            ("Front".to_owned(), vec!["Picks a new act".to_owned()]),
+            ("Behind".to_owned(), vec!["Attack 3021".to_owned()]),
+        ]
+    );
+
+    let signals = [(3000, vec![5026, 9]), (3020, vec![5027]), (3001, vec![9])].into();
+    let tree = tree.with_signals(&signals);
+    assert_eq!(tree.acts[&1].observes, [5026]);
+    assert!(tree.acts[&2].observes.is_empty());
+    let after = &tree.combos.iter().find(|c| c.effect == 5026).unwrap().sides[0].ranges[0];
+    assert_eq!(tree.next_effects(&after.outcomes), [5027]);
 }
 
 #[test]

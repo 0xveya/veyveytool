@@ -29,6 +29,10 @@ since your build.
 - Bosses & AI: moves a boss only has in a certain state, such as while you guard
   or while it has a special effect, get a part of their own in the tree, with
   that condition written in front.
+- Bosses & AI: combo follow-ups that depend on where you stand are shown for
+  Dark Souls III, and for Margit, the Fire Giant, Mohg, Godrick and more in
+  Elden Ring. They are listed under the move they come after, by angle and
+  distance.
 
 ## 0.5.34 — 2026-12-24
 
