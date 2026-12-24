@@ -16,10 +16,12 @@ permissions:
 env:
   CARGO_TERM_COLOR: always
   CARGO_INCREMENTAL: 0
-  # Runners have two cores: spend them on checking, not on debug info and
-  # fully optimized dependencies.
+  # Spend the runners' few cores on checking, not on debug info and fully
+  # optimized dependencies.
   CARGO_PROFILE_DEV_DEBUG: 0
   CARGO_PROFILE_DEV_OPT_LEVEL: 0
+  # Links the many test programs faster than Microsoft's linker.
+  CARGO_TARGET_X86_64_PC_WINDOWS_MSVC_LINKER: rust-lld
 
 jobs:
   fmt:
