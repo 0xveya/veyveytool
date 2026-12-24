@@ -292,19 +292,21 @@ impl Desktop {
 }
 
 fn note_image(path: &str) -> AnyElement {
-    let real = crate::tools::resolve_media(path);
-    if real.exists() {
-        img(real)
+    let missing = veyveytool_notes::missing_image(path);
+    let file = missing
+        .is_none()
+        .then(|| crate::tools::resolve_media(path))
+        .filter(|file| file.exists());
+    match file {
+        Some(file) => img(file)
             .max_h(dp(180.))
             .max_w_full()
             .rounded_md()
-            .into_any_element()
-    } else {
-        let name = veyveytool_notes::missing_image(path).unwrap_or(path);
-        label(format!("Missing image: {name}"))
+            .into_any_element(),
+        None => label(format!("Missing image: {}", missing.unwrap_or(path)))
             .text_size(dp(12.))
             .text_color(rgb(0xf85149))
-            .into_any_element()
+            .into_any_element(),
     }
 }
 
