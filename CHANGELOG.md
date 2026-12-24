@@ -16,6 +16,7 @@ since your build.
 - A new choice that another veyveytool window saved first is reported, instead of
   silently not being saved.
 - Lines on the ground no longer vanish when one end is behind the camera.
+- Textures with an odd size keep their last row and column in the distance.
 
 ## 0.5.24 — 2026-12-24
 

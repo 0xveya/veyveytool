@@ -172,46 +172,58 @@ fn mip_chain(tex: &Texture) -> Vec<Level<'_>> {
         let (nw, nh) = ((w / 2).max(1), (h / 2).max(1));
         let src = &levels.last().expect("base level").2;
         let mut out = vec![0u8; (nw * nh * 4) as usize];
+        let texel = |x: u32, y: u32| ((y * w + x) * 4) as usize;
+        let halves = w.is_multiple_of(2) && h.is_multiple_of(2);
+        // The texels a smaller one covers: two, or three if one would be left.
+        let covered = |at: u32, from: u32, to: u32| at * from / to..((at + 1) * from).div_ceil(to);
         for y in 0..nh {
             for x in 0..nw {
-                let (x0, y0) = ((x * 2).min(w - 1), (y * 2).min(h - 1));
-                let (x1, y1) = ((x0 + 1).min(w - 1), (y0 + 1).min(h - 1));
-                let coords = [(x0, y0), (x1, y0), (x0, y1), (x1, y1)];
-                let mut sum_a = 0u32;
-                let mut sum_r = 0u32;
-                let mut sum_g = 0u32;
-                let mut sum_b = 0u32;
-                for (px, py) in coords {
-                    let i = ((py * w + px) * 4) as usize;
-                    let a = u32::from(src[i + 3]);
-                    sum_a += a;
-                    sum_r += u32::from(src[i]) * a;
-                    sum_g += u32::from(src[i + 1]) * a;
-                    sum_b += u32::from(src[i + 2]) * a;
-                }
-                let dst = ((y * nw + x) * 4) as usize;
-                if let Some(a) = std::num::NonZeroU32::new(sum_a) {
-                    let half = a.get() / 2;
-                    out[dst] = ((sum_r + half) / a) as u8;
-                    out[dst + 1] = ((sum_g + half) / a) as u8;
-                    out[dst + 2] = ((sum_b + half) / a) as u8;
-                    out[dst + 3] = ((a.get() + 2) / 4) as u8;
+                let color = if halves {
+                    let (x, y) = (x * 2, y * 2);
+                    let square = [(x, y), (x + 1, y), (x, y + 1), (x + 1, y + 1)];
+                    average(src, &square.map(|(x, y)| texel(x, y)))
                 } else {
-                    for c in 0..3 {
-                        let sum: u32 = coords
-                            .iter()
-                            .map(|&(px, py)| u32::from(src[((py * w + px) * 4 + c) as usize]))
-                            .sum();
-                        out[dst + c as usize] = ((sum + 2) / 4) as u8;
+                    let mut texels = [0; 9];
+                    let mut count = 0;
+                    for y in covered(y, h, nh) {
+                        for x in covered(x, w, nw) {
+                            texels[count] = texel(x, y);
+                            count += 1;
+                        }
                     }
-                    out[dst + 3] = 0;
-                }
+                    average(src, &texels[..count])
+                };
+                let at = ((y * nw + x) * 4) as usize;
+                out[at..at + 4].copy_from_slice(&color);
             }
         }
         levels.push((nw, nh, Cow::Owned(out)));
         (w, h) = (nw, nh);
     }
     levels
+}
+
+/// The average color of the texels at `texels`, weighted by their alpha.
+#[inline(always)]
+fn average(rgba: &[u8], texels: &[usize]) -> [u8; 4] {
+    let count = texels.len() as u32;
+    let alpha: u32 = texels.iter().map(|&at| u32::from(rgba[at + 3])).sum();
+    let channel = |c: usize| {
+        let texels = texels.iter();
+        let (sum, weight): (u32, u32) = if alpha == 0 {
+            (texels.map(|&at| u32::from(rgba[at + c])).sum(), count)
+        } else {
+            let weighted = |&at: &usize| u32::from(rgba[at + c]) * u32::from(rgba[at + 3]);
+            (texels.map(weighted).sum(), alpha)
+        };
+        ((sum + weight / 2) / weight) as u8
+    };
+    [
+        channel(0),
+        channel(1),
+        channel(2),
+        ((alpha + count / 2) / count) as u8,
+    ]
 }
 
 #[cfg(test)]
@@ -247,6 +259,9 @@ mod tests {
         let green = [0, 200, 0, 255];
         let t = texture(2, 2, [clear, green, clear, clear].concat());
         assert_eq!(*mip_chain(&t)[1].2, [0, 200, 0, 64]);
+        // The last column of an odd width counts too.
+        let t = texture(3, 1, [clear, clear, green].concat());
+        assert_eq!(*mip_chain(&t)[1].2, [0, 200, 0, 85]);
         // All transparent: the plain average, still transparent.
         let t = texture(2, 1, [[10, 20, 30, 0], [20, 20, 31, 0]].concat());
         assert_eq!(*mip_chain(&t)[1].2, [15, 20, 31, 0]);
