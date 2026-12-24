@@ -56,16 +56,9 @@ impl Session {
                 let mut warnings = Vec::new();
                 let pool = match open_checked(&path).await {
                     Ok(pool) => pool,
-                    Err(error) if is_newer(&error) => return Err(error),
+                    Err(error) if !is_damaged(&error) => return Err(error),
                     Err(error) => {
-                        let aside = path.with_extension(format!("sqlite.broken-{}", now()));
-                        for suffix in ["", "-wal", "-shm"] {
-                            let from = PathBuf::from(format!("{}{suffix}", path.display()));
-                            if from.exists() {
-                                let to = PathBuf::from(format!("{}{suffix}", aside.display()));
-                                let _ = std::fs::rename(&from, &to);
-                            }
-                        }
+                        let aside = set_aside(&path)?;
                         warnings.push(format!(
                             "Window positions were reset: {} could not be used ({error:#}); kept as {}",
                             path.display(),
@@ -140,8 +133,19 @@ async fn open_checked(path: &Path) -> Result<SqlitePool> {
     Ok(pool)
 }
 
-fn is_newer(error: &anyhow::Error) -> bool {
-    format!("{error:#}").contains("newer veyveytool")
+/// Moves a damaged database and its logs out of the way, and says where to.
+fn set_aside(path: &Path) -> Result<PathBuf> {
+    let beside = |path: &Path, suffix| PathBuf::from(format!("{}{suffix}", path.display()));
+    let aside = path.with_extension(format!("sqlite.broken-{}", now()));
+    for suffix in ["", "-wal", "-shm"] {
+        match std::fs::rename(beside(path, suffix), beside(&aside, suffix)) {
+            Err(error) if error.kind() != std::io::ErrorKind::NotFound => {
+                return Err(error).with_context(|| format!("Move {} aside", path.display()));
+            }
+            _ => {}
+        }
+    }
+    Ok(aside)
 }
 
 async fn put(pool: &SqlitePool, key: &str, data: &str) -> Result<()> {

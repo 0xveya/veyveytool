@@ -280,13 +280,40 @@ async fn connect(path: &Path) -> Result<SqlitePool> {
         .await
         .with_context(|| format!("Check {}", path.display()))?;
     if check != "ok" {
-        bail!(
-            "{} is damaged ({check}). It was left as it is; restore a backup from {}",
+        return Err(anyhow::Error::new(Damaged(check)).context(format!(
+            "{} is damaged. It was left as it is; restore a backup from {}",
             path.display(),
             backup_dir(path).display()
-        );
+        )));
     }
     Ok(pool)
+}
+
+/// What SQLite's own check found wrong.
+#[derive(Debug)]
+struct Damaged(String);
+
+impl std::fmt::Display for Damaged {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(&self.0)
+    }
+}
+
+impl std::error::Error for Damaged {}
+
+/// Whether the file itself is broken, not only locked, unreadable or on a full
+/// disk.
+fn is_damaged(error: &anyhow::Error) -> bool {
+    const CORRUPT: u32 = 11;
+    const NOT_A_DATABASE: u32 = 26;
+    error.chain().any(|cause| {
+        cause.is::<Damaged>()
+            || cause
+                .downcast_ref::<sqlx::Error>()
+                .and_then(|error| error.as_database_error()?.code()?.parse::<u32>().ok())
+                // The low byte is the kind of error, the rest says more.
+                .is_some_and(|code| [CORRUPT, NOT_A_DATABASE].contains(&(code & 0xff)))
+    })
 }
 
 fn backup_dir(path: &Path) -> PathBuf {

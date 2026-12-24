@@ -203,45 +203,36 @@ impl Desktop {
         }
     }
 
-    pub(in crate::app) fn restore_windows(
-        &mut self,
-        stored: anyhow::Result<WindowConfig>,
-        cx: &mut Context<Self>,
-    ) {
-        match stored {
-            Ok(config) => {
-                for record in &config.windows {
-                    if let Some(context) = record.context() {
-                        let detached: Vec<_> = config
-                            .windows
-                            .iter()
-                            .filter(|r| r.context() == Some(context))
-                            .map(|r| r.pane)
-                            .collect();
-                        self.workspace
-                            .ensure(context)
-                            .load_layout_with_detached(&self.panes.layouts, &detached);
-                    }
-                }
-                for record in config.windows {
-                    if let Some(context) = record.context() {
-                        let [width, height] = record.size();
-                        self.open_pane(
-                            context,
-                            record.pane,
-                            (
-                                size(px(width), px(height)),
-                                record
-                                    .position
-                                    .filter(|p| p.iter().all(|v| v.is_finite()))
-                                    .map(|p| point(px(p[0]), px(p[1]))),
-                            ),
-                            cx,
-                        );
-                    }
-                }
+    pub(in crate::app) fn restore_windows(&mut self, config: WindowConfig, cx: &mut Context<Self>) {
+        for record in &config.windows {
+            if let Some(context) = record.context() {
+                let detached: Vec<_> = config
+                    .windows
+                    .iter()
+                    .filter(|r| r.context() == Some(context))
+                    .map(|r| r.pane)
+                    .collect();
+                self.workspace
+                    .ensure(context)
+                    .load_layout_with_detached(&self.panes.layouts, &detached);
             }
-            Err(error) => self.set_status(format!("Load windows: {error:#}"), true),
+        }
+        for record in config.windows {
+            if let Some(context) = record.context() {
+                let [width, height] = record.size();
+                self.open_pane(
+                    context,
+                    record.pane,
+                    (
+                        size(px(width), px(height)),
+                        record
+                            .position
+                            .filter(|p| p.iter().all(|v| v.is_finite()))
+                            .map(|p| point(px(p[0]), px(p[1]))),
+                    ),
+                    cx,
+                );
+            }
         }
     }
 }

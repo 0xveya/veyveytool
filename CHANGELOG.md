@@ -12,6 +12,8 @@ since your build.
   responding, and what it had changed in the game stayed changed.
 - Closing veyveytool during a warp doesn't wait for the loading screen.
 - Searching the places of a map is about three times as fast.
+- Window positions are only reset when their file is damaged, and what couldn't
+  be read isn't overwritten.
 
 ## 0.5.6 — 2026-12-24
 

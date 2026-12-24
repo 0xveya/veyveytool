@@ -33,12 +33,28 @@ pub(super) struct Stored {
     layouts: anyhow::Result<veyveytool_core::workspace::SavedLayouts>,
     instances: anyhow::Result<veyveytool_core::maps::instances::Instances>,
     runs: anyhow::Result<veyveytool_runs::Runs>,
+    session: anyhow::Result<SessionItems>,
+}
+
+/// What `session.sqlite` holds: how things were left, not data.
+#[derive(Default)]
+struct SessionItems {
+    windows: veyveytool_core::workspace::WindowConfig,
+    cameras: std::collections::HashMap<u64, [f32; 2]>,
     /// The run that was open in the Saves tab.
     run: Option<String>,
     /// Other organizers' saves that were imported or dismissed.
     imported: std::collections::BTreeSet<String>,
-    windows: anyhow::Result<veyveytool_core::workspace::WindowConfig>,
-    cameras: std::collections::HashMap<u64, [f32; 2]>,
+}
+
+fn load_session() -> anyhow::Result<SessionItems> {
+    let session = veyveytool_storage::session()?;
+    Ok(SessionItems {
+        windows: session.load("detached-panes")?.unwrap_or_default(),
+        cameras: session.load("canvas-cameras")?.unwrap_or_default(),
+        run: session.load("saves-run")?,
+        imported: session.load("saves-imported")?.unwrap_or_default(),
+    })
 }
 
 /// Open storage (migrating and importing the first time) and load every
@@ -51,28 +67,7 @@ pub(super) struct Stored {
 pub(super) fn load_stored() -> anyhow::Result<Stored> {
     std::thread::scope(|scope| {
         // Open session.sqlite in parallel with data.sqlite.
-        let session_job = scope.spawn(|| {
-            let mut session_warnings = Vec::new();
-            let session = veyveytool_storage::session();
-            if let Ok(session) = &session {
-                session_warnings.extend(session.warnings().iter().cloned());
-            }
-            let windows = match &session {
-                Ok(session) => session
-                    .load("detached-panes")
-                    .map(Option::unwrap_or_default),
-                Err(error) => Err(anyhow::anyhow!("{error:#}")),
-            };
-            let session = session.ok();
-            let cameras = (session.as_ref())
-                .and_then(|s| s.load("canvas-cameras").ok().flatten())
-                .unwrap_or_default();
-            let run = (session.as_ref()).and_then(|s| s.load("saves-run").ok().flatten());
-            let imported = session
-                .and_then(|s| s.load("saves-imported").ok().flatten())
-                .unwrap_or_default();
-            (session_warnings, windows, cameras, run, imported)
-        });
+        let session = scope.spawn(load_session);
 
         let storage = veyveytool_storage::global()?;
         let mut warnings = storage.warnings().to_vec();
@@ -84,30 +79,20 @@ pub(super) fn load_stored() -> anyhow::Result<Stored> {
 
         let runs = veyveytool_core::saves::load_runs();
 
-        let (session_warnings, windows, cameras, run, imported) =
-            session_job.join().unwrap_or_else(|_| {
-                (
-                    Vec::new(),
-                    Ok(Default::default()),
-                    Default::default(),
-                    None,
-                    Default::default(),
-                )
-            });
-        warnings.extend(session_warnings);
+        let session = (session.join()).unwrap_or_else(|_| Err(anyhow::anyhow!("it panicked")));
+        if let Ok(session) = veyveytool_storage::session() {
+            warnings.extend(session.warnings().iter().cloned());
+        }
 
         Ok(Stored {
             warnings,
-            windows,
-            cameras,
             acts,
             custom,
             presets,
             layouts,
             instances,
             runs,
-            run,
-            imported,
+            session,
         })
     })
 }
@@ -420,12 +405,10 @@ impl Desktop {
         cx: &mut Context<Self>,
     ) {
         let mut problems = Vec::new();
-        let mut windows = Ok(Default::default());
+        let mut session = SessionItems::default();
         match result {
             Ok(stored) => {
                 problems.extend(stored.warnings);
-                windows = stored.windows;
-                self.restore_cameras(stored.cameras);
                 match stored.acts {
                     Ok(acts) => {
                         self.acts.book = acts;
@@ -456,10 +439,13 @@ impl Desktop {
                     Ok(instances) => self.maps.instances = instances,
                     Err(error) => failed(SaveTarget::MapInstances, error),
                 }
-                self.saves.sources.handled.extend(stored.imported);
+                match stored.session {
+                    Ok(stored) => session = stored,
+                    Err(error) => failed(SaveTarget::Session, error),
+                }
                 match stored.runs {
                     Ok(runs) => {
-                        self.saves.run = stored.run.filter(|run| runs.get(run).is_some());
+                        self.saves.run = session.run.take().filter(|run| runs.get(run).is_some());
                         self.saves.runs = runs;
                     }
                     Err(error) => failed(SaveTarget::Runs, error),
@@ -477,6 +463,8 @@ impl Desktop {
                 problems.push(format!("Open user data: {error:#}"));
             }
         }
+        self.restore_cameras(session.cameras);
+        self.saves.sources.handled.extend(session.imported);
         self.persistence.stores_loaded = true;
         for feature in &mut self.workspace.features {
             feature.load_layout(&self.panes.layouts);
@@ -484,7 +472,7 @@ impl Desktop {
         // Defer secondary detached windows so opening them never re-enters the
         // main window's `open_window` callback and never delays frame #0.
         cx.spawn(async move |this, cx| {
-            let _ = this.update(cx, |this, cx| this.restore_windows(windows, cx));
+            let _ = this.update(cx, |this, cx| this.restore_windows(session.windows, cx));
         })
         .detach();
         if !problems.is_empty() {

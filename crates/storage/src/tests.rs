@@ -709,6 +709,18 @@ fn damaged_session_is_set_aside_and_recreated() {
 }
 
 #[test]
+fn a_session_that_only_cannot_be_opened_stays_where_it_is() {
+    let data = tempfile::tempdir().unwrap();
+    std::fs::create_dir(data.path().join(SESSION_FILE)).unwrap();
+    assert!(Session::open(data.path(), None).is_err());
+    let left: Vec<_> = std::fs::read_dir(data.path())
+        .unwrap()
+        .map(|entry| entry.unwrap().file_name())
+        .collect();
+    assert_eq!(left, [SESSION_FILE]);
+}
+
+#[test]
 fn event_history_appends_prunes_and_clears_per_game() {
     let dir = tempfile::tempdir().unwrap();
     let storage = Storage::open(dir.path(), None).unwrap();
