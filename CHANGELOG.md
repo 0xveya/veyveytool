@@ -11,6 +11,9 @@ since your build.
   health, so a pane in its own window or a workspace no longer acts on the
   game open in the main window.
 - Settings: emptying the value of a global hotkey no longer removes its field.
+- 3D map and 3D model: opened in two windows or twice in a workspace, one pane
+  shows the view and the others offer to take it, instead of both redrawing it
+  for each other. The 2D map fits every pane it is in.
 
 ## 0.5.20 — 2026-12-24
 

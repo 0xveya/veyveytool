@@ -24,6 +24,7 @@ mod scale;
 mod scope;
 mod state;
 mod updates;
+mod viewports;
 mod views;
 mod widgets;
 
@@ -133,6 +134,9 @@ enum Action {
     ImportActs,
     ConfirmAct,
     CancelAct,
+    /// Move a 3D view to this pane.
+    #[cfg(feature = "viewer3d")]
+    ShowHere(viewports::Place),
     ShowLog(bool),
     EventRead(FeatureContext),
     EventWrite(FeatureContext, bool),
@@ -680,6 +684,7 @@ impl Desktop {
         } else {
             "veyveytool".into()
         });
+        self.begin_views(window, cx);
         let content = self.main_view(window, cx);
         if let Some(field) = self.ui.focus_request.take() {
             self.focus_field(field, window, cx);

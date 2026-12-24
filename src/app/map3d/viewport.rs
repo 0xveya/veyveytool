@@ -1,5 +1,6 @@
 //! The 3D map pane: finds the scene to show and stacks the rendered map, its
 //! markers, controls and overlays.
+use super::super::viewports::Viewport;
 use super::*;
 use veyveytool_core::maps::tracking::PlayerPosition;
 use veyveytool_inspector::map3d::MapLoadStats;
@@ -61,6 +62,9 @@ impl Desktop {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> AnyElement {
+        if let Err(elsewhere) = self.claim_view(Viewport::Map3d(game), window, cx) {
+            return elsewhere;
+        }
         let attached_player =
             if self.snapshot.game == Some(game) && self.snapshot.connection.is_some() {
                 self.snapshot.player

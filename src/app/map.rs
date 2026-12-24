@@ -61,8 +61,6 @@ pub(super) struct View {
     /// Estimated schematic positions the player passed through this session.
     trail: Vec<[f32; 2]>,
     pub(super) show_trail: bool,
-    /// Canvas size of the last automatic fit.
-    fit_size: [f32; 2],
     /// Show the 3D environment viewer instead of the 2D schematic.
     #[cfg(feature = "viewer3d")]
     pub(super) view_3d: bool,
@@ -91,7 +89,6 @@ impl Default for View {
             drag: None,
             glide: None,
             auto: true,
-            fit_size: [0.; 2],
             trail: Vec::new(),
             show_trail: true,
             #[cfg(feature = "viewer3d")]

@@ -86,6 +86,8 @@ pub(super) struct FeedbackState {
 /// Pane layout, pop-out windows, drag/resize gestures, and zoom state.
 pub(super) struct PaneState {
     pub(super) detached: Vec<panes::Detached>,
+    /// The maps and 3D views on screen.
+    pub(super) views: viewports::Viewports,
     pub(super) drag: Option<panes::Drag>,
     pub(super) resize: Option<panes::Resize>,
     /// The pane shown alone in its workspace (Ctrl+Space).
@@ -102,6 +104,7 @@ impl Default for PaneState {
     fn default() -> Self {
         Self {
             detached: Vec::new(),
+            views: Default::default(),
             drag: None,
             resize: None,
             zoomed: None,

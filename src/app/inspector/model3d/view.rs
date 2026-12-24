@@ -2,6 +2,7 @@
 //! and labels over it.
 use super::scene::{Clip, Scene, clip_length, timing_log};
 use super::*;
+use crate::app::viewports::Viewport;
 use veyveytool_inspector::model::{Active, Mat4, SpriteTextures, root_motion};
 
 fn notice(text: String) -> AnyElement {
@@ -50,6 +51,11 @@ impl Desktop {
     ) -> AnyElement {
         if let Some(placeholder) = self.placeholder(title) {
             return placeholder;
+        }
+        if let Some(game) = game_of(title)
+            && let Err(elsewhere) = self.claim_view(Viewport::Model(game), window, cx)
+        {
+            return elsewhere;
         }
         self.ensure_viewer_settings(cx);
         if !self.inspector.view3d.settings_loaded {

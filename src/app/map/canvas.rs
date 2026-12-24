@@ -1,5 +1,6 @@
 use super::paint::{MapPaintData, paint_map_scene};
 use super::*;
+use crate::app::viewports::Viewport;
 
 /// Advance a cubic ease-out camera glide; returns `(center, finished)`.
 fn advance_glide(from: [f32; 2], to: [f32; 2], elapsed_secs: f32) -> ([f32; 2], bool) {
@@ -26,22 +27,20 @@ fn clamp_map_scale(scale: f32, factor: f32) -> f32 {
     (scale * factor).clamp(0.05, 60.)
 }
 
-/// Where the canvas looks, and how to refit it when its size changes.
+/// Where the canvas looks, and what it fits until someone moves it.
 struct MapCamera {
     center: [f32; 2],
     scale: f32,
-    /// Refit whenever the pane is resized.
+    /// Fit the map to whatever size the pane has.
     auto: bool,
-    /// Pane size of the last fit.
-    fit_size: [f32; 2],
     fit_bounds: ([f32; 2], [f32; 2]),
 }
 
 impl MapCamera {
-    /// The new `(center, scale)` when the map must be fitted to `size` again.
-    fn refit(&self, size: [f32; 2]) -> Option<([f32; 2], f32)> {
-        let stale = self.scale <= 0. || (self.auto && size != self.fit_size);
-        (stale && size[0] > 1.).then(|| fit_camera(self.fit_bounds, size))
+    /// The `(center, scale)` that fits the map to `size`, unless it was moved.
+    fn fitted(&self, size: [f32; 2]) -> Option<([f32; 2], f32)> {
+        let fits = self.scale <= 0. || self.auto;
+        (fits && size[0] > 1.).then(|| fit_camera(self.fit_bounds, size))
     }
 }
 
@@ -99,10 +98,8 @@ impl Desktop {
         let hit_visible = visible.clone();
         let shown = visible.len();
         let accent = self.ui.appearance.accent();
-        let key = format!(
-            "map-canvas-{game:?}-{:?}",
-            window.window_handle().window_id()
-        );
+        let place = self.view_place(Viewport::Map(game), window);
+        let key = format!("map-canvas-{game:?}-{:?}-{}", place.window, place.nth);
         let bounds_cell = self
             .ui
             .bounds
@@ -125,7 +122,6 @@ impl Desktop {
             center: view.center,
             scale: view.scale,
             auto: view.auto,
-            fit_size: view.fit_size,
             fit_bounds: geometry.area_bounds(view.area.as_deref()),
         };
         let paint_data = MapPaintData {
@@ -195,27 +191,50 @@ impl Desktop {
         canvas(
             move |bounds, _, _| bounds,
             move |bounds, _, window, cx| {
-                bounds_cell.set(bounds);
+                let resized = bounds_cell.replace(bounds).size != bounds.size;
                 let (mut center, mut scale) = (camera.center, camera.scale);
                 let now = [f32::from(bounds.size.width), f32::from(bounds.size.height)];
-                if let Some(fitted) = camera.refit(now) {
+                if let Some(fitted) = camera.fitted(now) {
+                    let first = scale <= 0.;
                     (center, scale) = fitted;
                     if let Some(desktop) = desktop.upgrade() {
                         desktop.update(cx, |this, _| {
                             let view = this.map_view(game);
                             view.scale = scale;
                             view.center = center;
-                            view.fit_size = now;
                         });
                     }
                     // Filters that depend on zoom need one more frame.
-                    window.request_animation_frame();
+                    if first || resized {
+                        window.request_animation_frame();
+                    }
                 }
                 paint_map_scene(&paint_data, bounds, center, scale, window, cx);
             },
         )
         .size_full()
         .into_any_element()
+    }
+
+    /// Another pane may have fitted the map to its own size last; the pointer
+    /// means what is drawn in this one.
+    fn settle_map_fit(
+        &mut self,
+        game: Game,
+        geometry: &Geometry,
+        bounds_cell: &Cell<Bounds<Pixels>>,
+    ) {
+        let size = bounds_cell.get().size;
+        let view = self.map_view(game);
+        let camera = MapCamera {
+            center: view.center,
+            scale: view.scale,
+            auto: view.auto,
+            fit_bounds: geometry.area_bounds(view.area.as_deref()),
+        };
+        if let Some(fitted) = camera.fitted([size.width.into(), size.height.into()]) {
+            (view.center, view.scale) = fitted;
+        }
     }
 
     fn map_screen_to_world(
@@ -276,12 +295,19 @@ impl Desktop {
         bounds_cell: Rc<Cell<Bounds<Pixels>>>,
         cx: &Context<Self>,
     ) -> Stateful<Div> {
+        let settle = {
+            let (geometry, bounds_cell) = (geometry.clone(), bounds_cell.clone());
+            Rc::new(move |this: &mut Self| this.settle_map_fit(game, &geometry, &bounds_cell))
+        };
+        let (scroll_settle, pinch_settle) = (settle.clone(), settle.clone());
+        let (middle_settle, move_settle) = (settle.clone(), settle.clone());
         let scroll_bounds = bounds_cell.clone();
         let pinch_bounds = bounds_cell.clone();
         let move_bounds = bounds_cell.clone();
         let move_geometry = geometry.clone();
         let move_visible = visible.clone();
         el.on_scroll(cx.listener(move |this, event: &ScrollEvent, _, cx| {
+            scroll_settle(this);
             let delta = event.delta.pixel_delta(px(20.));
             if event.modifiers.control || event.modifiers.platform {
                 // Ctrl+wheel, and Windows/X11 touchpad pinches, zoom.
@@ -303,12 +329,14 @@ impl Desktop {
             cx.notify();
         }))
         .on_pinch(cx.listener(move |this, event: &PinchEvent, _, cx| {
+            pinch_settle(this);
             this.map_zoom_at(game, &pinch_bounds, event.position, 1. + event.delta);
             cx.notify();
         }))
         .on_mouse_down(
             MouseButton::Left,
             cx.listener(move |this, event: &MouseDownEvent, _, cx| {
+                settle(this);
                 let view = this.map_view(game);
                 view.glide = None;
                 view.drag = Some((event.position, view.center, false));
@@ -321,6 +349,7 @@ impl Desktop {
                 if this.workspaces.pan.is_some() {
                     return;
                 }
+                middle_settle(this);
                 let view = this.map_view(game);
                 view.glide = None;
                 view.drag = Some((event.position, view.center, true));
@@ -332,6 +361,7 @@ impl Desktop {
                 this.map_view(game).drag = None;
                 return;
             }
+            move_settle(this);
             let hovered = this.map_pick_place(
                 game,
                 &move_geometry,
@@ -563,22 +593,21 @@ mod tests {
     }
 
     #[test]
-    fn camera_refits_before_the_first_layout_and_on_resize() {
+    fn each_pane_fits_the_map_to_its_own_size_until_it_is_moved() {
         let camera = |scale, auto| MapCamera {
             center: [0., 0.],
             scale,
             auto,
-            fit_size: [400., 200.],
             fit_bounds: ([-100., -50.], [100., 50.]),
         };
         // Never fitted yet, whatever the mode.
-        assert!(camera(0., false).refit([400., 200.]).is_some());
-        // Same size keeps the view; a resize refits only in automatic mode.
-        assert!(camera(2., true).refit([400., 200.]).is_none());
-        assert!(camera(2., true).refit([500., 200.]).is_some());
-        assert!(camera(2., false).refit([500., 200.]).is_none());
+        assert!(camera(0., false).fitted([400., 200.]).is_some());
+        // Whatever another pane fitted last doesn't matter.
+        let scale = |size| camera(2., true).fitted(size).unwrap().1;
+        assert!(scale([400., 200.]) < scale([800., 400.]));
+        assert!(camera(2., false).fitted([500., 200.]).is_none());
         // A pane without a size yet cannot be fitted.
-        assert!(camera(0., true).refit([0., 0.]).is_none());
+        assert!(camera(0., true).fitted([0., 0.]).is_none());
     }
 
     #[test]

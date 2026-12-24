@@ -211,6 +211,8 @@ impl Desktop {
             Action::Saves(action) => self.saves_action(action, window, cx),
             Action::PopOut(context, pane) => self.pop_out(context, pane, cx),
             Action::Dock(context, pane) => self.dock(context, pane, window, cx),
+            #[cfg(feature = "viewer3d")]
+            Action::ShowHere(place) => self.show_here(place, cx),
         }
         self.sync_status();
         cx.notify();

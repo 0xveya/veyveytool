@@ -223,6 +223,7 @@ struct PaneWindow {
 impl Render for PaneWindow {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         self.desktop.update(cx, |desktop, cx| {
+            desktop.begin_views(window, cx);
             let content = desktop.pane_view(self.context, self.pane, Host::Detached, window, cx);
             div()
                 .size_full()
