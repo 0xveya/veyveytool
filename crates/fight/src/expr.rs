@@ -55,9 +55,9 @@ enum Tok {
     Sym(&'static str),
 }
 
-const SYMS: [&str; 26] = [
-    "...", "==", "~=", "<=", ">=", "..", "::", "<", ">", "=", "+", "-", "*", "/", "%", "^", "#",
-    "(", ")", "{", "}", "[", "]", ";", ":", ",",
+const SYMS: [&str; 27] = [
+    "...", "==", "~=", "<=", ">=", "..", ".", "::", "<", ">", "=", "+", "-", "*", "/", "%", "^",
+    "#", "(", ")", "{", "}", "[", "]", ";", ":", ",",
 ];
 
 fn lex(s: &str) -> Option<Vec<Tok>> {
@@ -476,6 +476,10 @@ mod tests {
         ));
         assert!(matches!(expr("a and not b or c"), Expr::Bin(Bin::Or, ..)));
         assert!(matches!(stmt("return GetWellSpace_Odds"), Stmt::Return(_)));
+        assert!(matches!(
+            stmt("Goal.Update = table.getn(list)"),
+            Stmt::Assign(..)
+        ));
         assert_eq!(
             expr("16.8 - x:F(TARGET_SELF) + 1").text(),
             "16.8 - x:F(TARGET_SELF) + 1"
@@ -495,7 +499,7 @@ mod tests {
             assert!(!matches!(expr(&nested(100)), Expr::Opaque(_)), "{open}");
             assert!(matches!(expr(&nested(100_000)), Expr::Opaque(_)), "{open}");
         }
-        for suffix in ["[1]", "()", ":f()"] {
+        for suffix in [".y", "[1]", "()", ":f()"] {
             let text = format!("x{}", suffix.repeat(100_000));
             assert!(matches!(expr(&text), Expr::Opaque(_)), "{suffix}");
         }
