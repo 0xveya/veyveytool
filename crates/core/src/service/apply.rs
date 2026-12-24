@@ -18,6 +18,12 @@ impl State {
             }
             Request::Attach(pid) => self.attach(pid).await?,
             Request::Detach => self.detach(),
+            Request::CountHits(on) => {
+                self.hits.wanted = on;
+                if self.snapshot.connection.is_some() {
+                    self.poll_hits();
+                }
+            }
             Request::Control {
                 section,
                 index,
@@ -193,6 +199,7 @@ impl State {
         self.map_last_poll = None;
         self.snapshot.map = None;
         self.cancel_spawn();
+        self.stop_hits();
         attached::detach();
         self.ds1.reset();
         self.snapshot.connection = None;

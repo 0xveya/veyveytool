@@ -6,10 +6,12 @@ pub use veyveytool_ds1 as darksouls1;
 pub use veyveytool_ds2 as darksouls2;
 pub use veyveytool_ds3 as darksouls3;
 pub use veyveytool_er as eldenring;
+use veyveytool_memory::sys::sys_error::SysResult;
 pub use {
     veyveytool_game::{
         command::{Command, OptCmd, ValCmd},
         command_registry::{CommandAction, CommandRegistration, CommandRegistry},
+        hits::{Counts, HitCounter},
     },
     veyveytool_memory::{attached, frame, game_version::Game, sys::remote_reads},
 };
@@ -55,26 +57,45 @@ pub struct Lifecycle {
     pub update: fn(),
     pub is_player_loaded: fn() -> bool,
     pub commands: &'static CommandRegistry,
+    /// Counts hits on the player, in the games where that can be done.
+    pub hits: Option<&'static HitCounter>,
+    /// The loaded character's play time in milliseconds, in the games where
+    /// it's known.
+    pub play_time: Option<fn() -> SysResult<u32>>,
 }
 
 macro_rules! lifecycle {
-    ($game:ident) => {
+    ($game:ident, $hits:expr, $play_time:expr) => {
         Lifecycle {
             init: $game::init,
             reset: $game::reset,
             update: $game::update,
             is_player_loaded: $game::is_player_loaded,
             commands: &$game::COMMAND_REGISTER,
+            hits: $hits,
+            play_time: $play_time,
         }
     };
 }
 
 static LIFECYCLES: [Lifecycle; 5] = [
-    lifecycle!(darksouls1),
-    lifecycle!(darksouls2),
-    lifecycle!(darksouls3),
-    lifecycle!(bloodborne),
-    lifecycle!(eldenring),
+    lifecycle!(
+        darksouls1,
+        Some(&darksouls1::hits::HITS),
+        Some(darksouls1::state::play_time)
+    ),
+    lifecycle!(darksouls2, Some(&darksouls2::hits::HITS), None),
+    lifecycle!(
+        darksouls3,
+        Some(&darksouls3::hits::HITS),
+        Some(darksouls3::utility::play_time)
+    ),
+    lifecycle!(bloodborne, None, None),
+    lifecycle!(
+        eldenring,
+        Some(&eldenring::hits::HITS),
+        Some(eldenring::utility::play_time)
+    ),
 ];
 
 pub fn lifecycle(game: Game) -> &'static Lifecycle {

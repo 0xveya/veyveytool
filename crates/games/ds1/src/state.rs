@@ -42,6 +42,12 @@ pub fn snapshot() -> SysResult<Snapshot> {
     })
 }
 
+/// The character's play time in milliseconds.
+pub fn play_time() -> SysResult<u32> {
+    let game = mem::non_null(sys::read_pointer(Offset::GameDataMan.get()?))?;
+    sys::read(game + 0xa4u64)
+}
+
 #[derive(Debug, Default, Clone, Copy)]
 pub struct Transitions {
     pub loaded: bool,
