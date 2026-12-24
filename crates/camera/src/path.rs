@@ -3,6 +3,13 @@ use super::*;
 use anyhow::{Context, Result, ensure};
 use std::sync::OnceLock;
 
+/// The slowest and fastest a game runs for a shot.
+pub const GAME_SPEED: [f32; 2] = [0.01, 5.];
+
+pub fn clamp_game_speed(speed: f32) -> f32 {
+    speed.clamp(GAME_SPEED[0], GAME_SPEED[1])
+}
+
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub enum Mode {
     #[default]
@@ -189,12 +196,13 @@ impl CameraPath {
                     i + 1
                 );
             }
-            if let Some(speed) = node.frame.game_speed {
+            if let Some(speed) = &mut node.frame.game_speed {
                 ensure!(
-                    speed.is_finite() && speed > 0.0,
+                    speed.is_finite() && *speed > 0.0,
                     "Keyframe {} has an invalid game speed",
                     i + 1
                 );
+                *speed = clamp_game_speed(*speed);
             }
         }
         self.active = match self.active {
@@ -396,7 +404,7 @@ impl CameraPath {
                 if let Some(v) = v {
                     ensure!(v.is_finite() && v > 0., "Invalid game speed");
                 }
-                node.frame.game_speed = v.map(|s| s.clamp(0.01, 10.));
+                node.frame.game_speed = v.map(clamp_game_speed);
             }
         }
         Ok(())
@@ -563,6 +571,13 @@ impl CameraPath {
             return Some(self.arc_times()[i * STEPS]);
         }
         Some(node.time)
+    }
+
+    /// Whether keyframe `i` is reached at its own time. With constant speed
+    /// only the last one is; the distance decides about those before it.
+    pub fn sets_time(&self, i: usize) -> bool {
+        let by_distance = self.constant_speed && !self.arc_times().is_empty();
+        i > 0 && (!by_distance || i + 1 == self.nodes.len())
     }
 
     /// Segment index, raw fraction within it, and whether distance-based

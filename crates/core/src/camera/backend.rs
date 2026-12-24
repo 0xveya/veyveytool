@@ -564,7 +564,7 @@ impl CameraBackend for Backend {
     }
     fn set_speed(&mut self, speed: f32) -> Result<()> {
         ensure!(speed.is_finite(), "Invalid game speed");
-        self.controls.speed = speed.clamp(0.01, 5.);
+        self.controls.speed = veyveytool_camera::clamp_game_speed(speed);
         self.controls.speed_enabled = true;
         self.apply_speed()
     }

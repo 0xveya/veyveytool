@@ -40,7 +40,7 @@ pub(super) fn stored(channel: Channel, value: f32) -> Option<f32> {
         Channel::Motion => return None,
         Channel::Fov => value.clamp(1., 179.).to_radians(),
         Channel::TimeOfDay => value.rem_euclid(24.),
-        Channel::GameSpeed => value.clamp(0.01, 10.),
+        Channel::GameSpeed => veyveytool_camera::clamp_game_speed(value),
     })
 }
 pub(super) fn format_value(channel: Channel, value: f32) -> String {
@@ -100,7 +100,7 @@ pub(super) struct Graph {
 
 impl Graph {
     pub(super) fn new(path: &CameraPath, channel: Channel, columns: usize) -> Self {
-        let times: Vec<f32> = path.nodes().iter().map(|n| n.time).collect();
+        let times = key_times(path);
         let values = key_values(path, channel);
         let duration = path.duration();
         // Sample per segment so Hold steps and unkeyed gaps stay visible.
@@ -233,6 +233,13 @@ pub(super) fn grid_step(range: f32) -> f32 {
         .unwrap_or(raw)
 }
 
+/// When playback reaches each key.
+pub(super) fn key_times(path: &CameraPath) -> Vec<f32> {
+    (0..path.nodes().len())
+        .filter_map(|i| path.node_time(i))
+        .collect()
+}
+
 pub(super) fn track_has(path: &CameraPath, channel: Channel, i: usize) -> bool {
     path.key_value(i, channel).is_some()
 }
@@ -293,6 +300,7 @@ mod tests {
         assert_eq!(stored(Channel::TimeOfDay, 25.5), Some(1.5));
         assert_eq!(stored(Channel::TimeOfDay, -1.), Some(23.));
         assert_eq!(stored(Channel::GameSpeed, 0.), Some(0.01));
+        assert_eq!(stored(Channel::GameSpeed, 9.), Some(5.));
         // Unwrapped hours read as a clock again.
         assert_eq!(format_value(Channel::TimeOfDay, 25.5), "01:30");
         assert_eq!(format_value(Channel::TimeOfDay, -0.5), "23:30");

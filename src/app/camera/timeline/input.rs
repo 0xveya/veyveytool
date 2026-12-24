@@ -1,5 +1,5 @@
 //! Pointer input on the timeline: scrubbing, and dragging keys and handles.
-use super::graph::{segment_delta, stored};
+use super::graph::{key_times, segment_delta, stored};
 use super::*;
 
 impl Desktop {
@@ -91,14 +91,15 @@ impl Desktop {
             cx.notify();
             return;
         }
-        let hit = (0..path.nodes().len())
+        let times = key_times(&path);
+        let hit = (0..times.len())
             .filter(|&i| track_has(&path, channel, i))
             .min_by(|&a, &b| {
-                let da = (axis.x(path.nodes()[a].time) - x).abs();
-                let db = (axis.x(path.nodes()[b].time) - x).abs();
+                let da = (axis.x(times[a]) - x).abs();
+                let db = (axis.x(times[b]) - x).abs();
                 da.total_cmp(&db)
             })
-            .filter(|&i| (axis.x(path.nodes()[i].time) - x).abs() <= HIT);
+            .filter(|&i| (axis.x(times[i]) - x).abs() <= HIT);
         self.camera.timeline.channel = channel;
         match hit {
             Some(i) => {
@@ -184,7 +185,7 @@ impl Desktop {
                 let original = self.snapshot.camera.as_ref().and_then(|v| v.path.as_ref());
                 let span = original.map_or(path.duration(), |p| p.duration());
                 let axis = Axis::new(bounds, span);
-                if index > 0 {
+                if path.sets_time(index) {
                     let nodes = path.nodes();
                     let lo = nodes[index - 1].time + 0.01;
                     let hi = nodes.get(index + 1).map_or(f32::MAX, |n| n.time - 0.01);

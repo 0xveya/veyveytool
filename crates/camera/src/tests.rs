@@ -283,6 +283,7 @@ fn constant_speed_rebuilds_after_geometry_changes() {
     let mut p = path(&[0., 1., 10.]);
     p.constant_speed = true;
     near(p.node_time(1).unwrap(), 0.2);
+    assert_eq!([0, 1, 2].map(|i| p.sets_time(i)), [false, false, true]);
     for i in 0..=20 {
         let x = p.sample(i as f32 / 10.).unwrap().position.x;
         assert!((x - i as f32 / 2.).abs() < 0.003, "{x}");

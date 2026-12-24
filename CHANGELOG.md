@@ -24,6 +24,8 @@ since your build.
   halfway. It waited for a button that was never let go.
 - Camera: what the free camera changed is given back even when the game can't be
   written for a moment. Noclip could leave No Death on or gravity off.
+- Camera: with constant speed the timeline shows keys where playback reaches
+  them. Game speed keys stop at 5×, the fastest a shot plays.
 
 ## 0.5.12 — 2026-12-24
 

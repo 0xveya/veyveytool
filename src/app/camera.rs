@@ -267,7 +267,10 @@ impl Desktop {
         cx: &mut Context<Self>,
     ) -> Div {
         let (name, min, max, step) = match track {
-            Track::Speed => ("Speed", 0.01, 5., 0.01),
+            Track::Speed => {
+                let [min, max] = veyveytool_camera::GAME_SPEED;
+                ("Speed", min, max, 0.01)
+            }
             Track::Fov => ("FoV", 1., 179., 0.1),
             Track::Sun => ("Time", 0., 23.99, 0.01),
             Track::Tension => ("Tension", 0., 1., 0.01),

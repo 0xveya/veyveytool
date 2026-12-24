@@ -4,7 +4,7 @@ mod graph;
 mod input;
 
 use super::*;
-use graph::{Axis, Graph, format_value, grid_step, tick_step, track_has};
+use graph::{Axis, Graph, format_value, grid_step, key_times, tick_step, track_has};
 use std::{cell::Cell, rc::Rc};
 use veyveytool_camera::{Channel, Curve, CurvePreset, Handle, Interpolation, State};
 
@@ -358,6 +358,7 @@ impl Desktop {
                     t += step;
                 }
                 // Tracks.
+                let times = key_times(path);
                 for (row, &ch) in rows.iter().enumerate() {
                     let y0 = top + RULER + row as f32 * TRACK;
                     let mid = y0 + TRACK * 0.5;
@@ -398,8 +399,8 @@ impl Desktop {
                             stroke(
                                 window,
                                 &[
-                                    point(px(axis.x(path.nodes()[pair[0]].time)), px(mid)),
-                                    point(px(axis.x(path.nodes()[pair[1]].time)), px(mid)),
+                                    point(px(axis.x(times[pair[0]])), px(mid)),
+                                    point(px(axis.x(times[pair[1]])), px(mid)),
                                 ],
                                 2.,
                                 rgb(BORDER_STRONG),
@@ -415,7 +416,7 @@ impl Desktop {
                         };
                         key_glyph(
                             window,
-                            point(px(axis.x(path.nodes()[i].time)), px(mid)),
+                            point(px(axis.x(times[i])), px(mid)),
                             kind,
                             color.into(),
                         );
