@@ -111,9 +111,9 @@ Published binaries are built with `mise run build:release` (`--no-default-featur
 
 ## Methodology
 
-> *Draft written from repository history and [`AGENTS.md`](AGENTS.md) for the author to review and edit.*
+This is 100% AI slop and I know it. But somehow it works, so I'll take it.
 
-veyveytool is developed by steering AI coding agents against explicit architecture, UI, and verification rules documented in [`AGENTS.md`](AGENTS.md):
+How the slop gets made (the agents' rules are in [`AGENTS.md`](AGENTS.md)):
 
 - **Reference-first porting:** game offsets, hooks, and file-format parsers are grounded in established open-source FromSoftware tools and research listed in [Credits](#credits), rather than guesswork.
 - **Crate boundaries and checks:** each subsystem lives in its own library crate so it can be tested independently; CI runs `cargo fmt`, `cargo clippy --workspace --all-targets -- -D warnings` (enforcing `too_many_lines` ≤ 200 and `undocumented_unsafe_blocks`), workspace tests on Linux and Windows, feature-matrix checks, and the MinGW overlay DLL build.
