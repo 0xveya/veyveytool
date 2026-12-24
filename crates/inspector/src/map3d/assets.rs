@@ -1,6 +1,5 @@
 use super::{MapLayers, MapMesh};
 use crate::{Source, Title};
-use anyhow::Result;
 use rayon::prelude::*;
 use rustc_hash::FxHashMap;
 use std::sync::Arc;
@@ -169,14 +168,11 @@ pub(super) fn ds2_map_pieces(
         format!("/model/map/{map_id}.mapbhd"),
         format!("/model/map/{map_id}.mapbdt"),
     ];
-    let [Ok(bhd), Ok(bdt)]: [Result<Vec<u8>>; 2] = source
-        .read_batch(&[paths[0].as_str(), paths[1].as_str()])
-        .try_into()
-        .unwrap_or_else(|_| [Err(anyhow::anyhow!("")), Err(anyhow::anyhow!(""))])
-    else {
+    let files = source.read_batch(&[paths[0].as_str(), paths[1].as_str()]);
+    let [Ok(bhd), Ok(bdt)] = files.as_slice() else {
         return out;
     };
-    let _ = bnd::with_split_entries(&bhd, &bdt, |entries| {
+    let _ = bnd::with_split_entries(bhd, bdt, |entries| {
         for entry in entries {
             let name = entry.name();
             let file = name

@@ -570,8 +570,8 @@ impl Organizer {
         let game = self.library.game(self.game()?)?;
         let file = &self.writable_save_file(game.id())?;
         let known = games::identify(&game.name().to_string_lossy(), Some(file));
-        if read_only && known.is_some_and(|known| !known.read_only) {
-            bail!("{} doesn't run with a read-only save", known.unwrap().name);
+        if let Some(known) = known.filter(|known| read_only && !known.read_only) {
+            bail!("{} doesn't run with a read-only save", known.name);
         }
         set_read_only(file, read_only)
     }

@@ -189,7 +189,6 @@ impl Desktop {
                 .child(kbd(key))
                 .child(muted(name).text_size(dp(12.)))
         });
-        let weak = cx.entity().downgrade();
         Some(
             div()
                 .absolute()
@@ -257,9 +256,6 @@ impl Desktop {
                                 ),
                         ),
                 )
-                .on_mouse_up(MouseButton::Left, move |_, _, _| {
-                    let _ = &weak;
-                })
                 .into_any_element(),
         )
     }

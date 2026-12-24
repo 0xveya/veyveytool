@@ -95,20 +95,6 @@ toggle_command!(NoDeath {
     }
 });
 
-// toggle_command!(InfiniteConsumables {
-//     is: {
-//         read::<u8>(Patch::SetVialCount)
-//             .map(|val| val == 0x90)
-//     }
-//     set(state): {
-//         let bytes = match state {
-//             true => [0x90; 4],
-//             false => [0x44, 0x89, 0x63, 0x08],
-//         };
-//         Ok(write::<[u8; 4]>(Patch::SetVialCount, bytes)?)
-//     }
-// });
-
 value_command!(Health, i32 {
     get: {
         player()?.get_hp()

@@ -37,10 +37,6 @@ pub enum Data {
     ChrDbgFlags,
 }
 
-// #[base_address]
-// pub enum ExternalFunctionPointer {
-// }
-
 mod r#struct {
     #[derive(Debug)]
     pub struct ModuleOffsets {

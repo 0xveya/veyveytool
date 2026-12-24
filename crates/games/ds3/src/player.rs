@@ -89,16 +89,3 @@ value_command!(Souls, u32 {
         Ok(())
     }
 });
-
-// toggle_command!(Ember {
-//     is: {
-//         Ok(player_game_data().ember != 0)
-//     }
-//     set(state): {
-//         ResolvedPtr::PlayerGameData
-//             .get()
-//             .add_offset(0x100)
-//             .write::<u8>(state as u8)?;
-//         Ok(())
-//     }
-// });
