@@ -471,4 +471,28 @@ mod tests {
         let row = 59 * 80 * 4;
         assert!((0..80).all(|x| t.color[row + x * 4 + 2] == tint[0]));
     }
+
+    /// A line from in front of the camera to behind it goes to the screen's
+    /// edge, without gaps.
+    #[test]
+    fn a_line_past_the_camera_is_drawn_up_to_the_edge() {
+        let mut camera = Camera::fit((Vec3::splat(-1.0), Vec3::splat(1.0)));
+        camera.look_from(Vec3::new(0.0, 1.5, 4.0), Vec3::ZERO);
+        let mut t = Renderer::new(80, 60);
+        let mut target = Target {
+            w: t.width,
+            h: t.height,
+            color: &mut t.color,
+            depth: &mut t.depth,
+        };
+        target.color.fill(0);
+        target.depth.fill(f32::MAX);
+        let vp = camera.view_proj(80.0 / 60.0);
+        let (ahead, behind) = (Vec3::ZERO, Vec3::new(0.0, 0.0, 30.0));
+        target.line(&vp, ahead, behind, [255, 0, 0], 0.0);
+        for y in 32..60 {
+            let row = &t.color[y * 80 * 4..(y + 1) * 80 * 4];
+            assert!(row.chunks(4).any(|pixel| pixel[2] == 255), "row {y}");
+        }
+    }
 }

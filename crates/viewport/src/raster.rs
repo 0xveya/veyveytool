@@ -2,7 +2,17 @@ use super::renderer::Target;
 use super::{Blend, EFFECT_EXPOSURE, Quad, Texture, shade};
 use glam::{Mat4, Vec3, Vec4, Vec4Swizzles};
 
+/// How far in front of the camera things begin that reach behind it.
+const NEAR: f32 = 0.0501;
+
 impl Target<'_> {
+    /// Screen x, y and depth of a point in front of the camera.
+    fn to_screen(&self, clip: Vec4) -> Vec3 {
+        let v = clip.xyz() / clip.w;
+        let (w, h) = (self.w as f32, self.h as f32);
+        Vec3::new((v.x * 0.5 + 0.5) * w, (0.5 - v.y * 0.5) * h, v.z)
+    }
+
     pub(super) fn project(&self, vp: &Mat4, p: Vec3) -> Option<Vec3> {
         self.project4(vp, p).map(|v| v.xyz())
     }
@@ -25,7 +35,6 @@ impl Target<'_> {
     /// A flat triangle in world space, clipped at the near plane so a ground
     /// zone reaching behind the camera still fills up to the screen's edge.
     pub(super) fn clipped_triangle(&mut self, vp: &Mat4, triangle: [Vec3; 3], rgb: [u8; 3]) {
-        const NEAR: f32 = 0.0501;
         let clip = triangle.map(|p| *vp * p.extend(1.0));
         let mut poly = [Vec4::ZERO; 4];
         let mut n = 0;
@@ -40,13 +49,8 @@ impl Target<'_> {
                 n += 1;
             }
         }
-        let (w, h) = (self.w as f32, self.h as f32);
-        let screen = |c: Vec4| {
-            let v = c.xyz() / c.w;
-            Vec3::new((v.x * 0.5 + 0.5) * w, (0.5 - v.y * 0.5) * h, v.z)
-        };
         for i in 1..n.saturating_sub(1) {
-            let (a, b, c) = (screen(poly[0]), screen(poly[i]), screen(poly[i + 1]));
+            let [a, b, c] = [poly[0], poly[i], poly[i + 1]].map(|corner| self.to_screen(corner));
             self.triangle(a, b, c, rgb);
         }
     }
@@ -220,10 +224,31 @@ impl Target<'_> {
     }
 
     pub(super) fn line(&mut self, vp: &Mat4, p: Vec3, q: Vec3, rgb: [u8; 3], bias: f32) {
-        let (Some(a), Some(b)) = (self.project(vp, p), self.project(vp, q)) else {
+        let [a, b] = [p, q].map(|p| *vp * p.extend(1.0));
+        if a.w.max(b.w) <= NEAR {
             return;
+        }
+        let clip = |end: Vec4, other: Vec4| {
+            if end.w >= NEAR {
+                return end;
+            }
+            end + (other - end) * ((NEAR - end.w) / (other.w - end.w))
         };
-        let steps = (b.x - a.x).abs().max((b.y - a.y).abs()).ceil().min(4000.0) as usize + 1;
+        let (a, b) = (self.to_screen(clip(a, b)), self.to_screen(clip(b, a)));
+        // Only what is on the screen, as one end may be very far outside.
+        let (mut from, mut to) = (0.0_f32, 1.0_f32);
+        for (a, b, size) in [(a.x, b.x, self.w as f32), (a.y, b.y, self.h as f32)] {
+            if a != b {
+                let (t0, t1) = ((0.0 - a) / (b - a), (size - a) / (b - a));
+                from = from.max(t0.min(t1));
+                to = to.min(t0.max(t1));
+            }
+        }
+        let (a, b) = (a + (b - a) * from, a + (b - a) * to);
+        if from >= to {
+            return;
+        }
+        let steps = (b.x - a.x).abs().max((b.y - a.y).abs()).ceil() as usize + 1;
         for s in 0..=steps {
             let t = s as f32 / steps as f32;
             let x = a.x + (b.x - a.x) * t;
