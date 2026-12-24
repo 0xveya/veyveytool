@@ -3,6 +3,7 @@
 #![cfg_attr(windows, windows_subsystem = "windows")]
 pub use veyveytool_core::action;
 mod app;
+mod import;
 mod import_cli;
 mod saves_cli;
 #[cfg(feature = "inspector")]

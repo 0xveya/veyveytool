@@ -1,14 +1,10 @@
 //! `veyveytool import`: what other tools on this computer have that can be
 //! taken over, and taking it over. Setup shows it after installing.
-use anyhow::{Context, Result, ensure};
+use crate::import::{self, Offer};
+use anyhow::{Result, ensure};
 use clap::Args;
 use serde_json::json;
-use std::{collections::BTreeSet, io::Write, sync::atomic::AtomicBool};
-use veyveytool_saves::{
-    default_state_dir,
-    import::{self, Source},
-    migrate, quick,
-};
+use std::{io::Write, path::PathBuf};
 
 #[derive(Args)]
 pub struct Import {
@@ -18,6 +14,12 @@ pub struct Import {
     /// Take over everything found.
     #[arg(long, conflicts_with = "ids")]
     all: bool,
+    /// Look only in this file or folder.
+    #[arg(long, value_name = "PATH", hide = true)]
+    from: Option<PathBuf>,
+    /// Replace what is set here already. Saves always come beside the others.
+    #[arg(long, hide = true)]
+    replace: bool,
     /// Print JSON: the offers as one array, or while importing one object per
     /// line, `{"done":3,"total":40}` and last `{"imported":"…"}`.
     #[arg(long)]
@@ -25,41 +27,39 @@ pub struct Import {
 }
 
 pub fn run(args: &Import) -> Result<()> {
-    let mut sources = import::detect();
-    // The others need a question answered, which the Saves tab asks.
-    sources.retain(Source::is_ready);
+    let mut found = import::find(args.from.as_deref())?;
     if args.ids.is_empty() && !args.all {
-        list(&sources, args.json);
+        let offers: Vec<_> = found.iter().map(import::Found::offer).collect();
+        if args.json {
+            println!("{}", json!(offers));
+        } else {
+            print!("{}", listed(&offers));
+        }
         return Ok(());
     }
     if !args.all {
+        let offered: Vec<_> = found.iter().map(|found| found.offer().id).collect();
         for id in &args.ids {
-            let known = sources.iter().any(|source| source.id == *id);
-            ensure!(known, "{id:?} isn't there anymore");
+            ensure!(offered.contains(id), "{id:?} isn't there anymore");
         }
-        sources.retain(|source| args.ids.contains(&source.id));
+        found.retain(|found| args.ids.contains(&found.offer().id));
     }
-    ensure!(!sources.is_empty(), "Nothing to import was found");
+    ensure!(!found.is_empty(), "Nothing to import was found");
 
-    let dir = default_state_dir().context("no folder for app data")?;
-    let mut organizer = quick::open(&dir)?;
-    let never = AtomicBool::new(false);
-    let migrated = migrate(&mut organizer, sources, &never, |done, total| {
+    let imported = import::import(found, args.replace, &mut |done, total| {
         if args.json {
             say(&json!({ "done": done, "total": total }).to_string());
         }
     })?;
-    if !migrated.done.is_empty() {
-        remember(migrated.done)?;
-    }
-    if let Some(message) = &migrated.message {
+    if !imported.messages.is_empty() {
+        let message = imported.messages.join("\n");
         if args.json {
             say(&json!({ "imported": message }).to_string());
         } else {
             println!("{message}");
         }
     }
-    ensure!(migrated.errors.is_empty(), migrated.errors.join("; "));
+    ensure!(imported.errors.is_empty(), imported.errors.join("; "));
     Ok(())
 }
 
@@ -69,57 +69,44 @@ fn say(line: &str) {
     let _ = writeln!(out, "{line}").and_then(|()| out.flush());
 }
 
-fn list(sources: &[Source], json: bool) {
-    if json {
-        let offers: Vec<_> = sources.iter().map(offer).collect();
-        println!("{}", json!(offers));
-        return;
+fn listed(offers: &[Offer]) -> String {
+    if offers.is_empty() {
+        return "Nothing to import was found\n".into();
     }
-    for source in sources {
-        println!("{} · {}", source.game, detail(source));
+    let mut text = String::new();
+    for offer in offers {
+        text += &format!("{} · {}\n", offer.title, offer.detail);
+        for (sign, lines) in [
+            ('+', &offer.brings),
+            ('~', &offer.replaces),
+            ('-', &offer.left),
+        ] {
+            for line in lines {
+                text += &format!("  {sign} {line}\n");
+            }
+        }
     }
-    if sources.is_empty() {
-        println!("Nothing to import was found");
-    }
-}
-
-fn offer(source: &Source) -> serde_json::Value {
-    json!({ "id": source.id, "title": source.game, "detail": detail(source) })
-}
-
-fn detail(source: &Source) -> String {
-    let saves = source.saves();
-    let word = if saves == 1 { "save" } else { "saves" };
-    format!("{saves} {word} from {}", source.organizer)
-}
-
-/// The window doesn't offer again what's been imported.
-fn remember(ids: Vec<String>) -> Result<()> {
-    let session = veyveytool_storage::session()?;
-    let mut imported: BTreeSet<String> = session.load("saves-imported")?.unwrap_or_default();
-    imported.extend(ids);
-    session.set("saves-imported", &imported)
+    text
 }
 
 #[cfg(test)]
 mod tests {
-    use super::{detail, offer};
+    use super::{Offer, listed};
 
     #[test]
-    fn an_offer_says_what_it_brings() {
-        let dir = tempfile::tempdir().unwrap();
-        let folder = dir.path().join("Any%");
-        std::fs::create_dir(&folder).unwrap();
-        std::fs::write(folder.join("asylum.sl2"), "save").unwrap();
-        let mut sources = veyveytool_saves::import::folder(dir.path(), &[]).unwrap();
-        let mut source = sources.remove(0);
-        source.set_game("Dark Souls Remastered");
-        assert!(detail(&source).starts_with("1 save from "));
-        std::fs::write(folder.join("capra.sl2"), "another").unwrap();
-        source.read();
-        let offer = offer(&source);
-        assert_eq!(offer["title"], "Dark Souls Remastered");
-        assert_eq!(offer["id"], source.id);
-        assert!(offer["detail"].as_str().unwrap().starts_with("2 saves"));
+    fn a_list_tells_apart_what_comes_and_what_stays() {
+        let offer = Offer {
+            title: "TarnishedTool".into(),
+            detail: "Elden Ring".into(),
+            brings: vec!["No Death · F1".into()],
+            replaces: vec!["One Shot · F2 → F3".into()],
+            left: vec!["Set Scadu Level".into()],
+            ..Offer::default()
+        };
+        assert_eq!(
+            listed(&[offer]),
+            "TarnishedTool · Elden Ring\n  + No Death · F1\n  ~ One Shot · F2 → F3\n  - Set Scadu Level\n"
+        );
+        assert_eq!(listed(&[]), "Nothing to import was found\n");
     }
 }
