@@ -670,7 +670,7 @@ fn save_manager(
         }) else {
             continue;
         };
-        let Ok(file) = from.metadata() else {
+        let Some(file) = from.metadata().ok().filter(fs::Metadata::is_file) else {
             unread.push(from);
             continue;
         };
@@ -1026,12 +1026,16 @@ mod tests {
     #[test]
     fn the_save_managers_list_names_its_saves() {
         let dir = tempfile::tempdir().unwrap();
-        write(dir.path(), &["saves/1.sl2", "saves/2.sl2"]);
+        write(
+            dir.path(),
+            &["saves/1.sl2", "saves/2.sl2", "saves/dir.sl2/x"],
+        );
         let list = serde_json::json!({
             "saves": [
                 { "path": "saves/1.sl2", "name": "O/S", "category": "Bosses" },
                 { "path": "saves/2.sl2", "name": "start.sl2", "category": "" },
                 { "path": "saves/gone.sl2", "name": "gone" },
+                { "path": "saves/dir.sl2", "name": "a folder" },
             ],
             "settings": { "saveFileLocation": "/games/DRAKS0005.sl2" },
         });

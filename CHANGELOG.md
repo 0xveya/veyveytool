@@ -12,6 +12,8 @@ since your build.
 - Camera: at constant speed the last keyframe can go to any time after the
   holds; the moves share what's left. It used to stop at a time that showed
   nowhere.
+- Importing saves: a folder that a save manager lists as a save is reported
+  as unreadable instead of failing the import.
 
 ## 0.5.15 — 2026-12-24
 
