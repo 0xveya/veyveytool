@@ -1,5 +1,5 @@
 //! Scanners over decompiled text, which is mostly short. AVX-512 reads a rest of
-//! any length with one masked load, so it is faster than a loop from 8 to 12
+//! any length with one masked load, so it is faster than a loop from 3 to 12
 //! bytes on (at 64 bytes 4 to 37 times); AVX2 needs a whole register of text.
 use super::*;
 
