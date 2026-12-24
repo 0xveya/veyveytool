@@ -36,7 +36,9 @@ impl_event_logger!(
     BbEventLogger,
     "bloodborne",
     EventCaveAddr::EventLogWriteIdx,
-    EventCaveAddr::EventLogBuffer
+    EventCaveAddr::EventLogBuffer,
+    Function::SetEvent,
+    HookCaveAddr::EventLog
 );
 
 const EVENT_LOG_HOOK_ORIGINAL: [u8; 6] = [0x41, 0x89, 0xd0, 0x8b, 0x4f, 0x1c];

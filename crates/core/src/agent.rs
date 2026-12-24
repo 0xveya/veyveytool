@@ -27,6 +27,11 @@ pub enum Step {
     State {
         game: Game,
     },
+    /// Count hits, which `state` then shows, until it's turned off.
+    Hits {
+        game: Game,
+        on: bool,
+    },
     /// Run a practice command (see `command list`).
     Run {
         game: Game,
@@ -115,6 +120,7 @@ Batch steps, one per line (# starts a comment):
   item <game> <name or id> [count]  spawn an item (ds1), e.g. item ds1 \"Homeward Bone\" 5
   progress <game>
   facts <game>
+  hits <game> on|off
   bench <game> [ticks]              time control and target reads (default 200 ticks)
   places <game> [--kind K] [--query Q] [--limit N]
   wait <game> attached|loaded [seconds]
@@ -236,6 +242,14 @@ pub fn parse_words(words: &[String]) -> Result<Step> {
         }
         "progress" => Step::Progress { game: game()? },
         "facts" => Step::Facts { game: game()? },
+        "hits" => Step::Hits {
+            game: game()?,
+            on: match arg(2, "on or off")? {
+                "on" => true,
+                "off" => false,
+                other => bail!("hits {other}: use on or off"),
+            },
+        },
         "bench" => Step::Bench {
             game: game()?,
             ticks: words.get(2).map_or(Ok(200), |n| n.parse())?,
@@ -492,6 +506,10 @@ impl Session {
                 "@item",
                 Some(format!("{quantity} {item}")),
             )?)?,
+            Step::Hits { game, on } => {
+                let on = if *on { "on" } else { "off" };
+                serde_json::from_str(&self.command(*game, "@hits", Some(on.into()))?)?
+            }
             Step::Facts { game } => serde_json::from_str(&self.command(*game, "@facts", None)?)?,
             Step::Progress { game } => {
                 serde_json::from_str(&self.command(*game, "@progress", None)?)?

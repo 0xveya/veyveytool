@@ -90,7 +90,9 @@ impl_event_logger!(
     ErEventLogger,
     "eldenring",
     CaveAddr::EventLogWriteIdx,
-    CaveAddr::EventLogBuffer
+    CaveAddr::EventLogBuffer,
+    Function::SetEvent,
+    CaveAddr::EventLogHook
 );
 
 const EVENT_LOG_HOOK_ORIGINAL: [u8; 5] = [0x48, 0x89, 0x5c, 0x24, 0x08];

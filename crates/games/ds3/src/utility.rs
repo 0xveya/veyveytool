@@ -50,6 +50,13 @@ value_command!(ClearCount, u32 {
     }
 });
 
+/// The character's play time in milliseconds.
+pub fn play_time() -> SysResult<u32> {
+    (ResolvedPtr::GameDataMan.get())
+        .add_offset(0xa4)
+        .read::<u32>()
+}
+
 value_command!(GameSpeed, f32 {
     get: {
         read::<f32>(Patch::GameSpeed)

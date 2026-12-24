@@ -21,7 +21,14 @@ pub enum Action {
 
 pub struct Events {
     logger: Box<dyn EventLogger>,
+    /// Reads the same records for the hit counter, which starts and stops on
+    /// its own and leaves nothing out.
+    watcher: Box<dyn EventLogger>,
     hook: &'static dyn ToggleCommand,
+    /// The hit counter reads flags.
+    watching: bool,
+    /// The hook is in only for the hit counter; nothing goes into the history.
+    borrowed: bool,
     enabled: bool,
     game: &'static str,
     history: Arc<Vec<EventRow>>,
@@ -49,27 +56,35 @@ pub fn date(at_ms: i64) -> String {
         .unwrap_or_default()
 }
 
+/// Leaves out what was recorded until now.
+fn skip(logger: &mut dyn EventLogger) -> anyhow::Result<()> {
+    logger.poll()?;
+    logger.event_log_mut().records.clear();
+    Ok(())
+}
+
 impl Events {
     pub fn new(game: Game) -> Option<Self> {
-        let (logger, hook): (Box<dyn EventLogger>, &dyn ToggleCommand) = match game {
+        type New = fn() -> Box<dyn EventLogger>;
+        let (new, hook): (New, &dyn ToggleCommand) = match game {
             Game::DarkSouls1 => (
-                Box::new(darksouls1::event::Ds1EventLogger::default()),
+                || Box::new(darksouls1::event::Ds1EventLogger::default()),
                 &darksouls1::event::StartEventLogger,
             ),
             Game::DarkSouls2 => (
-                Box::new(darksouls2::event::Ds2EventLogger::default()),
+                || Box::new(darksouls2::event::Ds2EventLogger::default()),
                 &darksouls2::event::StartEventLogger,
             ),
             Game::DarkSouls3 => (
-                Box::new(darksouls3::event::Ds3EventLogger::default()),
+                || Box::new(darksouls3::event::Ds3EventLogger::default()),
                 &darksouls3::event::StartEventLogger,
             ),
             Game::Bloodborne => (
-                Box::new(bloodborne::event::BbEventLogger::default()),
+                || Box::new(bloodborne::event::BbEventLogger::default()),
                 &bloodborne::event::StartEventLogger,
             ),
             Game::EldenRing => (
-                Box::new(eldenring::event::ErEventLogger::default()),
+                || Box::new(eldenring::event::ErEventLogger::default()),
                 &eldenring::event::StartEventLogger,
             ),
         };
@@ -80,9 +95,15 @@ impl Events {
             Ok(rows) => (rows, None),
             Err(error) => (Vec::new(), Some(format!("{error:#}"))),
         };
+        // A flag may be set again without having been cleared.
+        let mut watcher = new();
+        watcher.toggle_show_duplicates();
         Some(Self {
-            logger,
+            logger: new(),
+            watcher,
             hook,
+            watching: false,
+            borrowed: false,
             enabled: false,
             game,
             history: Arc::new(history),
@@ -93,7 +114,7 @@ impl Events {
     /// Read new events. Returns a message when saving the history failed for
     /// the first time (rows stay in memory either way).
     pub fn poll(&mut self) -> anyhow::Result<Option<String>> {
-        self.enabled = self.hook.is()?;
+        self.enabled = self.hook.is()? && !self.borrowed;
         if !self.enabled {
             return Ok(None);
         }
@@ -133,9 +154,18 @@ impl Events {
     pub fn apply(&mut self, action: Action) -> anyhow::Result<String> {
         let storage = veyveytool_storage::global();
         match action {
+            Action::Toggle if self.watching => {
+                // The hook stays in for the hit counter either way.
+                self.borrowed = !self.borrowed;
+                if !self.borrowed {
+                    skip(self.logger.as_mut())?;
+                }
+            }
             Action::Toggle => self.logger.toggle_hook()?,
             Action::Clear => {
                 self.logger.clear()?;
+                // It may have started the game's own count again.
+                skip(self.watcher.as_mut())?;
                 self.history = Arc::new(Vec::new());
                 storage?.clear_events(self.game)?;
             }
@@ -175,6 +205,54 @@ impl Events {
         }
         file.flush()?;
         Ok(path)
+    }
+
+    /// Starts or stops reading flags for the hit counter.
+    pub fn watch(&mut self, on: bool) -> anyhow::Result<()> {
+        if on == self.watching {
+            return Ok(());
+        }
+        if on {
+            let was_in = self.hook.is()?;
+            anyhow::ensure!(
+                !was_in || self.watcher.is_ours()?,
+                "Another tool already reads the game's event flags"
+            );
+            if !was_in {
+                self.hook.set(true)?;
+            }
+            self.borrowed = !was_in;
+            self.watching = true;
+            if let Err(error) = skip(self.watcher.as_mut()) {
+                self.watch(false)?;
+                return Err(error);
+            }
+        } else {
+            if self.borrowed && self.watcher.is_ours()? {
+                self.hook.set(false)?;
+            }
+            self.borrowed = false;
+            self.watching = false;
+        }
+        Ok(())
+    }
+
+    /// The game is gone, and the hook with it.
+    pub fn forget(&mut self) {
+        self.watching = false;
+        self.borrowed = false;
+    }
+
+    /// The flags set since the last call, each as often as it was.
+    pub fn flags(&mut self) -> anyhow::Result<Vec<u32>> {
+        if !self.watching {
+            return Ok(Vec::new());
+        }
+        self.watcher.poll()?;
+        Ok((self.watcher.event_log_mut().records.drain(..))
+            .filter(|record| record.state)
+            .map(|record| record.event_id)
+            .collect())
     }
 
     pub fn enabled(&self) -> bool {

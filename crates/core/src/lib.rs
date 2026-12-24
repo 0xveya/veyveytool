@@ -16,6 +16,7 @@ pub mod ds1_hotkeys;
 pub mod ds1_practice;
 pub mod ds1_skin;
 pub mod groups;
+pub mod hits;
 pub mod hotkey;
 pub mod input;
 pub mod ipc;

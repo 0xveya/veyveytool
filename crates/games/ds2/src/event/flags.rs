@@ -123,7 +123,9 @@ impl_event_logger!(
     Ds2EventLogger,
     "darksouls2",
     CaveAddr::EventLogWriteIdx,
-    CaveAddr::EventLogBuffer
+    CaveAddr::EventLogBuffer,
+    Hook::EventLog,
+    CaveAddr::EventLogHook
 );
 
 const EVENT_LOG_HOOK_ORIGINAL: [u8; 5] = [0xb8, 0x59, 0x17, 0xb7, 0xd1];

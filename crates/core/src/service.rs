@@ -51,6 +51,8 @@ pub struct Snapshot {
     pub player: Option<crate::maps::tracking::PlayerPosition>,
     /// Raw DS2 transform, kept for diagnostics of the position reader.
     pub ds2_transform: Option<[f32; 16]>,
+    /// What the hit counter counts from.
+    pub hits: std::sync::Arc<crate::hits::Feed>,
 }
 
 /// A status event, ordered by when it happened rather than its source.
@@ -117,6 +119,8 @@ pub enum Request {
     /// isn't loaded.
     Facts(tokio::sync::oneshot::Sender<crate::facts::Facts>),
     Event(events::Action),
+    /// Count hits in the attached game, or stop it.
+    CountHits(bool),
     Utility(utility::Tool, usize),
     ErFlask(flask::Action),
     Covenant(u8),
@@ -169,7 +173,7 @@ impl Request {
             }
             Self::Library(action) => action.acknowledgement(),
             Self::MapWarp(_) => "Map warp requested".into(),
-            Self::WatchMap(_) | Self::Facts(_) => String::new(),
+            Self::WatchMap(_) | Self::Facts(_) | Self::CountHits(_) => String::new(),
             Self::Event(action) => format!("Event log: {action:?}"),
             Self::Utility(tool, _) => format!("Opened {}", tool.label()),
             Self::ErFlask(action) => match action {
@@ -293,6 +297,7 @@ pub fn start(game: Game) -> Result<(Client, watch::Receiver<Snapshot>)> {
                     ds1: crate::ds1_practice::Runtime::new(ds1_settings),
                     snapshot: Snapshot::default(),
                     events: events::Events::new(game),
+                    hits: crate::hits::Watch::default(),
                     acts_error: None,
                     startup_spawn_modified: crate::startup_spawn::Settings::modified(),
                     er_presets_modified: library::presets::Presets::modified(),
@@ -332,7 +337,7 @@ pub fn start(game: Game) -> Result<(Client, watch::Receiver<Snapshot>)> {
                                 &request,
                                 Request::External { command, .. } if command.name.starts_with('@')
                             );
-                            let watch = matches!(request, Request::WatchMap(_) | Request::Facts(_) | Request::Camera(_) | Request::OpenCamera { .. });
+                            let watch = matches!(request, Request::WatchMap(_) | Request::Facts(_) | Request::CountHits(_) | Request::Camera(_) | Request::OpenCamera { .. });
                             // Closing the app doesn't wait for a loading screen.
                             let done = tokio::select! {
                                 done = state.serialized(request) => done,
@@ -381,6 +386,7 @@ pub fn start(game: Game) -> Result<(Client, watch::Receiver<Snapshot>)> {
                     eprintln!("Restore camera: {error:#}");
                 }
                 if state.snapshot.connection.is_some() {
+                    state.stop_hits();
                     attached::detach();
                 }
             });
@@ -413,6 +419,7 @@ struct State {
     game: Game,
     snapshot: Snapshot,
     events: Option<events::Events>,
+    hits: crate::hits::Watch,
     /// The last target-acts error shown (it is polled, so shown once).
     acts_error: Option<String>,
     ds1: crate::ds1_practice::Runtime,
@@ -722,6 +729,11 @@ impl State {
             self.snapshot.target = None;
             self.snapshot.player_effects.clear();
             self.snapshot.values.clear();
+            self.hits.reset();
+            if let Some(events) = &mut self.events {
+                events.forget();
+            }
+            self.publish_hits();
             self.snapshot
                 .notify("The game process closed.".into(), true);
             return;
@@ -751,6 +763,7 @@ impl State {
                 self.snapshot.events = history;
             }
         }
+        self.poll_hits();
         self.poll_map();
         self.snapshot.diagnostics = vec![
             ("Process", attached::comm().unwrap_or_default().to_owned()),
@@ -785,6 +798,27 @@ impl State {
                 .into(),
             ),
         ];
+    }
+
+    fn poll_hits(&mut self) {
+        let is_loaded = self.snapshot.player_loaded;
+        (self.hits).poll(self.game, is_loaded, self.events.as_mut());
+        self.publish_hits();
+    }
+
+    fn stop_hits(&mut self) {
+        if let Err(error) = self.hits.stop(self.game, self.events.as_mut()) {
+            let message = format!("The hit counter is still in the game: {error:#}");
+            self.snapshot.notify(message, true);
+        }
+        self.hits.reset();
+        self.publish_hits();
+    }
+
+    fn publish_hits(&mut self) {
+        if *self.snapshot.hits != self.hits.feed {
+            self.snapshot.hits = std::sync::Arc::new(self.hits.feed.clone());
+        }
     }
 
     fn facts(&self) -> Result<crate::facts::Facts> {

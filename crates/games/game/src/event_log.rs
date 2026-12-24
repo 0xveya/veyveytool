@@ -125,6 +125,9 @@ pub trait EventLogger {
     fn write_idx(&self) -> SysResult<i32>;
     fn clear_cave(&self) -> SysResult;
     fn toggle_hook(&self) -> anyhow::Result<()>;
+    /// Whether the hook in the game is the one that fills this buffer, and
+    /// not another tool's.
+    fn is_ours(&self) -> SysResult<bool>;
 
     /// Reads new records. The writer index comes first, so the 4 KiB ring is
     /// only read when something was written, and always holds every record
@@ -195,7 +198,7 @@ impl From<std::io::Error> for ExportError {
 
 #[macro_export]
 macro_rules! impl_event_logger {
-    ($struct:ident, $file_prefix:literal, $write_idx:path, $buffer:path) => {
+    ($struct:ident, $file_prefix:literal, $write_idx:path, $buffer:path, $site:path, $code:path) => {
         #[derive(Default)]
         pub struct $struct {
             event_log: $crate::event_log::EventLog,
@@ -223,6 +226,9 @@ macro_rules! impl_event_logger {
             }
             fn toggle_hook(&self) -> anyhow::Result<()> {
                 StartEventLogger.toggle()
+            }
+            fn is_ours(&self) -> SysResult<bool> {
+                veyveytool_memory::sys::jumps_to($site, $code)
             }
         }
     };
