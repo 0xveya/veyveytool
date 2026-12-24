@@ -1,0 +1,21 @@
+[package]
+name = "veyveytool-stream"
+version = "0.1.0"
+edition = "2024"
+publish = false
+license = "GPL-3.0-or-later"
+description = "Shows a run on stream: a local page with one address, updated live, for our own designs and those of other hit counters"
+
+[lints]
+workspace = true
+
+[dependencies]
+anyhow = "1"
+base64 = "0.22"
+httparse = "1"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+sha1 = "0.10"
+tempfile = "3"
+veyveytool-hits = { path = "../hits" }
+veyveytool-runs = { path = "../runs" }

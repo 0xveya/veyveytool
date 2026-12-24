@@ -8984,6 +8984,21 @@ dependencies = [
 ]
 
 [[package]]
+name = "veyveytool-stream"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "base64",
+ "httparse",
+ "serde",
+ "serde_json",
+ "sha1",
+ "tempfile",
+ "veyveytool-hits",
+ "veyveytool-runs",
+]
+
+[[package]]
 name = "veyveytool-tae"
 version = "0.1.0"
 dependencies = [

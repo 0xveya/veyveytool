@@ -1,0 +1,177 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>Bar</title>
+    <style>
+      :root {
+        --accent: #e8b75c;
+        --hit: #ff7a66;
+        --clean: #8fd6a4;
+        --plate: 78%;
+        --size: 24px;
+        --font: "Segoe UI", system-ui, sans-serif;
+        color: #f4efe6;
+        font: 600 var(--size) / 1.2 var(--font);
+        font-variant-numeric: tabular-nums;
+      }
+      body {
+        margin: 0;
+        overflow: hidden;
+      }
+      [hidden] {
+        display: none !important;
+      }
+      main {
+        padding: 0.45em 0.8em 0.55em;
+        border-radius: 0.4em;
+        background: rgb(16 14 13 / var(--plate));
+        text-shadow: 0 0.05em 0.15em rgb(0 0 0 / 80%);
+      }
+      #line {
+        display: flex;
+        gap: 1.2em;
+        align-items: baseline;
+        margin: 0;
+      }
+      #split {
+        flex: 1;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+      }
+      .part {
+        display: flex;
+        gap: 0.4em;
+        align-items: baseline;
+        white-space: nowrap;
+      }
+      dt {
+        color: rgb(244 239 230 / 72%);
+        font-size: 0.65em;
+      }
+      dd {
+        margin: 0;
+      }
+      dd.is-hit {
+        color: var(--hit);
+      }
+      ol {
+        display: flex;
+        gap: 0.12em;
+        margin: 0.35em 0 0;
+        padding: 0;
+        list-style: none;
+      }
+      li {
+        flex: 1;
+        block-size: 0.22em;
+        background: rgb(244 239 230 / 22%);
+        transition: background-color 0.25s;
+      }
+      li.is-done {
+        background: var(--clean);
+      }
+      li.is-now {
+        background: var(--accent);
+      }
+      li.is-hit {
+        background: var(--hit);
+      }
+      li.is-now.is-hit {
+        background: linear-gradient(90deg, var(--hit) 50%, var(--accent) 50%);
+      }
+      @media (prefers-reduced-motion: no-preference) {
+        .is-new {
+          animation: land 0.45s cubic-bezier(0.2, 0.9, 0.3, 1.2);
+        }
+      }
+      @keyframes land {
+        from {
+          transform: scale(1.8);
+        }
+      }
+    </style>
+  </head>
+  <body>
+    <main hidden>
+      <dl id="line">
+        <div id="split"></div>
+        <div class="part"><dt>Here</dt><dd id="here"></dd></div>
+        <div class="part"><dt>Hits</dt><dd id="hits"></dd></div>
+        <div class="part" data-kind="best"><dt>PB</dt><dd id="best"></dd></div>
+        <div class="part" data-kind="attempts"><dt>Try</dt><dd id="attempt"></dd></div>
+        <div class="part" data-kind="time"><dt>Time</dt><dd id="time"></dd></div>
+      </dl>
+      <ol aria-hidden="true"></ol>
+    </main>
+
+    <script>
+      "use strict";
+      const FIRST = {
+        accent: "",
+        font: "",
+        size: 24,
+        plate: 78,
+        attempts: true,
+        best: true,
+        time: false,
+      };
+      const root = document.documentElement;
+      const get = (id) => document.getElementById(id);
+
+      const clock = (ms) => {
+        const seconds = Math.floor(ms / 1000);
+        const parts = [Math.floor(seconds / 3600), Math.floor(seconds / 60) % 60, seconds % 60];
+        return parts.map((part, i) => (i ? String(part).padStart(2, "0") : part)).join(":");
+      };
+
+      function count(element, hits, isSame) {
+        const before = Number(element.textContent || hits);
+        element.textContent = hits;
+        element.classList.toggle("is-hit", hits > 0);
+        element.classList.remove("is-new");
+        if (!isSame || hits <= before) return;
+        void element.offsetWidth;
+        element.classList.add("is-new");
+      }
+
+      let last;
+      veyveytool.listen(({ scene, style }) => {
+        style = { ...FIRST, ...style };
+        const set = (name, value) =>
+          value ? root.style.setProperty(name, value) : root.style.removeProperty(name);
+        set("--accent", style.accent);
+        set("--font", style.font && `"${style.font}", system-ui, sans-serif`);
+        set("--size", `${style.size}px`);
+        set("--plate", `${style.plate}%`);
+        for (const part of document.querySelectorAll("[data-kind]")) {
+          part.hidden = !style[part.dataset.kind];
+        }
+
+        const { splits, at } = scene;
+        document.querySelector("main").hidden = !splits.length;
+        const isOver = at >= splits.length;
+        const now = splits[Math.min(at, splits.length - 1)];
+        get("split").textContent = isOver ? scene.run : now.name;
+        get("here").parentElement.hidden = isOver;
+        if (now) count(get("here"), now.hits, last === at);
+        count(get("hits"), scene.hits, true);
+        last = at;
+        get("best").textContent = scene.bestHits ?? "–";
+        get("attempt").textContent = scene.attempts + 1;
+        get("time").textContent = clock(scene.timeMs);
+
+        const list = document.querySelector("ol");
+        while (list.children.length > splits.length) list.lastChild.remove();
+        while (list.children.length < splits.length) list.append(document.createElement("li"));
+        splits.forEach((split, index) => {
+          const { classList } = list.children[index];
+          classList.toggle("is-done", split.isDone);
+          classList.toggle("is-now", index === at);
+          classList.toggle("is-hit", split.hits > 0);
+        });
+      });
+    </script>
+  </body>
+</html>
