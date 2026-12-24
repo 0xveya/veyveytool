@@ -20,6 +20,7 @@ use {
         resources::ASM,
         utils::{dlc_check, player_loaded_check},
     },
+    anyhow::Context,
     strum::Display,
     veyveytool_game::{
         command::StatCommand, toggle_command, unit_command, value_command, value_command_set,
@@ -229,7 +230,7 @@ value_command!(Runes, u32 (cli_name = "souls") {
 
     set(val): {
         let current_amount = player_game_data()?.rune_count;
-        let to_give = val as i32 - current_amount as i32;
+        let to_give = i64::from(val.min(999_999_999)) - i64::from(current_amount);
         give_runes(to_give as u64)
     }
 });
@@ -581,11 +582,11 @@ impl StatCommand for Stat {
     }
 
     fn set(&self, val: u32) -> anyhow::Result<()> {
-        set_stat(*self, val as i32)
+        set_stat(*self, val)
     }
 }
 
-fn set_stat(stat: Stat, val: i32) -> anyhow::Result<()> {
+fn set_stat(stat: Stat, val: u32) -> anyhow::Result<()> {
     player_loaded_check()?;
 
     match stat {
@@ -595,39 +596,41 @@ fn set_stat(stat: Stat, val: i32) -> anyhow::Result<()> {
             ResolvedPtr::PlayerGameData
                 .get()
                 .add_offset(stat as i32)
-                .write::<u8>((val as u8).clamp(0, 20))?;
+                .write::<u8>(val.min(20) as u8)?;
         }
         _ => {
-            let val = val.clamp(0, 99);
+            let val = val.min(99) as i32;
 
             let game_data = ResolvedPtr::PlayerGameData.get()?;
             let current_val = read::<i32>(game_data + stat as u64)?;
 
-            let diff = val - current_val;
             let current_level = read::<i32>(game_data + PlayerGameDataOffset::RuneLevel as u64)?;
+            let new_level = level_after(current_level, current_val, val)?;
 
-            if val > current_val {
-                let mut rune_cost = 0;
-                for i in 1..=diff {
-                    rune_cost += level_up_cost(current_level + i);
-                }
-                let current_rune_mem =
-                    read::<u32>(game_data + PlayerGameDataOffset::RuneMemory as u64)?;
-                let new_rune_mem =
-                    std::cmp::min(current_rune_mem as u64 + rune_cost as u64, 0xffffffff);
-                write::<u32>(
-                    game_data + PlayerGameDataOffset::RuneMemory as u64,
-                    new_rune_mem as u32,
-                )?;
+            if new_level > current_level {
+                let rune_cost: u32 = (current_level + 1..=new_level)
+                    .map(|level| level_up_cost(level) as u32)
+                    .sum();
+                let rune_memory = game_data + PlayerGameDataOffset::RuneMemory as u64;
+                let spent = read::<u32>(rune_memory)?;
+                write::<u32>(rune_memory, spent.saturating_add(rune_cost))?;
             }
             write::<i32>(
                 game_data + PlayerGameDataOffset::RuneLevel as u64,
-                current_level + diff,
+                new_level,
             )?;
             write::<i32>(game_data + stat as u64, val)?;
         }
     }
     Ok(())
+}
+
+/// The level that belongs to a stat going from `old` to `new`.
+fn level_after(level: i32, old: i32, new: i32) -> anyhow::Result<i32> {
+    level
+        .checked_add(new.saturating_sub(old))
+        .filter(|level| (1..=713).contains(level))
+        .context("This would put the rune level outside 1 to 713")
 }
 
 fn level_up_cost(next_level: i32) -> i32 {
@@ -730,6 +733,16 @@ unit_command!(RestorePosition2 { restore_position(1) });
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn a_stat_never_takes_the_level_out_of_range() {
+        use super::level_after;
+        assert_eq!(level_after(9, 14, 15).unwrap(), 10);
+        assert_eq!(level_after(9, 14, 6).unwrap(), 1);
+        assert!(level_after(9, 14, 0).is_err());
+        assert!(level_after(713, 98, 99).is_err());
+        assert!(level_after(i32::MAX, 0, 99).is_err());
+    }
+
     #[test]
     fn overworld_tiles_share_one_space() {
         let a = super::absolute([10., 5., 20.], 0x3c2a_3600);

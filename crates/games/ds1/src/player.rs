@@ -148,6 +148,12 @@ pub fn set_stat(stat: Stat, value: u32) -> anyhow::Result<()> {
             Offset::LevelUp.get()?,
             &[Arg::Ptr(block), Arg::Ptr(cave + 0x1400u64)],
         );
+        if let Err(error) = &result
+            && !sys::may_have_run(error)
+        {
+            sys::write(data + offset, old)?;
+            return result;
+        }
         sys::write(data + 0x94u64, souls)?;
         sys::write(
             data + 0x98u64,

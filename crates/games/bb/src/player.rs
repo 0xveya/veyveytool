@@ -10,6 +10,7 @@ use {
         pointer_cache::ResolvedPtr,
         resources::ASM,
     },
+    anyhow::Context,
     strum::Display,
     veyveytool_game::{command::StatCommand, toggle_command, value_command},
     veyveytool_memory::{
@@ -215,7 +216,11 @@ impl StatCommand for Stat {
             Self::Arcane => s.arcane,
         };
 
-        let diff = val as i32 - orig as i32;
+        let level = (s.level)
+            .checked_add_unsigned(val)
+            .and_then(|level| level.checked_sub_unsigned(orig))
+            .filter(|level| *level > 0)
+            .context("This would put the level below 1")?;
 
         match self {
             Self::Vitality => s.vitality = val,
@@ -228,7 +233,7 @@ impl StatCommand for Stat {
 
         let levelup = LevelUpStruct {
             _pad: 0,
-            level: s.level + diff,
+            level,
             vitality: s.vitality,
             endurance: s.endurance,
             strength: s.strength,

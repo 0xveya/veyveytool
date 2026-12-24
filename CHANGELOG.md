@@ -24,6 +24,9 @@ since your build.
   keep theirs.
 - When a game takes too long over an action, the next one waits for it to finish.
   It could replace what the game was still doing.
+- Stats that would take the level below 1 are refused before anything changes in
+  Elden Ring, Bloodborne and Dark Souls II, and a stat goes back when the game
+  can't level up. More than 999,999,999 runes are as many as Elden Ring holds.
 
 ## 0.5.24 — 2026-12-24
 

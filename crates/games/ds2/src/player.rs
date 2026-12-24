@@ -23,7 +23,7 @@ use {
         slice_ops::*,
         sys::{
             call::{Arg, Convention},
-            install_hook, install_hook_and_patch_return_offset, read,
+            install_hook, install_hook_and_patch_return_offset, may_have_run, read,
             sys_error::SysResult,
             write, write_bytes,
         },
@@ -413,23 +413,28 @@ impl StatCommand for Stat {
 
         let stat_loc = stats_base.map(|addr| addr + *self as u64);
 
-        let new_stat = val.clamp(0, 99) as u16;
+        let new_stat = val.min(99) as u16;
         let current_stat = stat_loc.read::<u16>()?;
         let num_levels = new_stat as i32 - current_stat as i32;
-
-        stat_loc.write::<u16>(new_stat)?;
 
         let is_negative = num_levels <= 0;
 
         let current_level = player_stats_entity
             .add_offset(stats_offsets::SOUL_LEVEL)
             .read::<i32>()?;
+        anyhow::ensure!(
+            current_level
+                .checked_add(num_levels)
+                .is_some_and(|level| level > 0),
+            "This would put the soul level below 1"
+        );
 
         let current_souls = player_stats_entity
             .add_offset(stats_offsets::SOULS)
             .read::<i32>()?;
 
-        let stat_bytes = stats_base.read::<[u8; 22]>()?;
+        let mut stat_bytes = stats_base.read::<[u8; 22]>()?;
+        write_to_slice::<u16>(&mut stat_bytes, *self as u64, new_stat)?;
 
         let negative_flag_loc = CaveAddr::NegativeFlag;
         let buffer_loc = CaveAddr::LevelUpBuffer.ptr();
@@ -444,9 +449,6 @@ impl StatCommand for Stat {
         };
 
         let negative_patch_loc = Function::LevelUp.add(NEGATIVE_LEVEL_PATCH.resolve());
-        if is_negative {
-            write::<u8>(negative_patch_loc, 0x85)?;
-        }
 
         let mut fun = asm_function("level_up");
 
@@ -466,11 +468,22 @@ impl StatCommand for Stat {
         fun.patch::<POINTER>("buffer", buffer_loc);
         fun.patch::<POINTER>("fn_level_up", Function::LevelUp);
 
-        let leveled = run_custom_function(fun);
+        stat_loc.write::<u16>(new_stat)?;
+        let leveled = (|| {
+            if is_negative {
+                write::<u8>(negative_patch_loc, 0x85)?;
+            }
+            run_custom_function(fun)
+        })();
         if is_negative {
             write::<u8>(negative_patch_loc, 0x84)?;
         }
-        leveled?;
+        if let Err(error) = leveled {
+            if !may_have_run(&error) {
+                stat_loc.write::<u16>(current_stat)?;
+            }
+            return Err(error);
+        }
 
         let new_souls = player_stats_entity
             .add_offset(stats_offsets::SOULS)
