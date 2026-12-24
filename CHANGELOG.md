@@ -9,8 +9,8 @@ since your build.
 ### Fixed
 - A damaged enemy script is reported, where a few bytes of it could fill the
   memory or close the app.
-- Attack chances that depend on a roll being exactly one number are right. They
-  counted as certain.
+- Attack chances that depend on a roll being exactly one number, or on several
+  comparisons with one roll, are right. They counted as certain.
 - Fight trees understand script lines with `table.field` in them.
 - The in-game overlay shows its picture again after the game briefly lost it.
 - Loading a save writes exactly the file veyveytool checked, also when bawa

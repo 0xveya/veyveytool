@@ -1,4 +1,5 @@
 //! Plain-English conditions and statements for the fight flowchart.
+use crate::eval;
 use crate::expr::{self, Bin, Expr, Stmt};
 use std::collections::HashMap;
 
@@ -207,18 +208,8 @@ pub fn condition(e: &Expr, b: &Bindings) -> String {
                     && let (Some(Expr::Num(lo)), Some(Expr::Num(hi)), Expr::Num(c)) =
                         (a.first(), a.get(1), y)
                 {
-                    let total = hi - lo + 1.0;
-                    let equal = f64::from((*lo..=*hi).contains(c));
-                    let hit = match op {
-                        Bin::Le => c - lo + 1.0,
-                        Bin::Lt => c - lo,
-                        Bin::Ge => hi - c + 1.0,
-                        Bin::Gt => hi - c,
-                        Bin::Ne => total - equal,
-                        _ => equal,
-                    }
-                    .clamp(0.0, total);
-                    return format!("{}% chance", expr::num((hit / total * 100.0).round()));
+                    let chance = eval::chance((lo.min(*hi), lo.max(*hi), true), op, *c);
+                    return format!("{}% chance", expr::num((chance * 100.0).round()));
                 }
                 if m == "GetDist" || m == "GetDistXZ" {
                     return format!("distance {} {value}", sym(op));

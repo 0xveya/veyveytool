@@ -227,9 +227,19 @@ impl Interp<'_> {
 
     /// Fork `path` on `cond`: `(probability, (path, taken))` for each outcome.
     fn branch(&mut self, cond: &Expr, path: Path) -> Vec<(f64, (Path, bool))> {
+        if let Expr::Not(cond) = cond {
+            let mut forks = self.branch(cond, path);
+            for (_, (_, taken)) in &mut forks {
+                *taken = !*taken;
+            }
+            return forks;
+        }
         // A single comparison against a roll narrows that roll's range.
         if let Expr::Bin(op, a, b) = cond
-            && matches!(op, Bin::Lt | Bin::Le | Bin::Gt | Bin::Ge)
+            && matches!(
+                op,
+                Bin::Lt | Bin::Le | Bin::Gt | Bin::Ge | Bin::Eq | Bin::Ne
+            )
         {
             let mut p = path.clone();
             let va = self.eval(a, &mut p);
@@ -240,32 +250,15 @@ impl Interp<'_> {
                 _ => (None, None, *op),
             };
             if let (Some(var), Some(c)) = (var, c) {
-                let (lo, hi, int) = p.ranges[var];
-                let (t, f) = split(lo, hi, int, op, c);
-                let size = |r: Option<(f64, f64)>| match r {
-                    Some((a, b)) if int => (b - a + 1.0).max(0.0),
-                    Some((a, b)) => (b - a).max(0.0),
-                    None => 0.0,
-                };
-                let total = if int { hi - lo + 1.0 } else { hi - lo };
-                let pt = if total > 0.0 {
-                    size(t) / total
-                } else if t.is_some() {
-                    1.0
-                } else {
-                    0.0
-                };
-                let mut out = Vec::new();
-                if let Some(r) = t {
-                    let mut yes = p.clone();
-                    yes.ranges[var] = (r.0, r.1, int);
-                    out.push((pt, (yes, true)));
-                }
-                if let Some(r) = f {
-                    let mut no = p;
-                    no.ranges[var] = (r.0, r.1, int);
-                    out.push((1.0 - pt, (no, false)));
-                }
+                let roll = p.ranges[var];
+                let out = split(roll, op, c)
+                    .into_iter()
+                    .map(|part| {
+                        let mut p = p.clone();
+                        p.ranges[var] = (part.lo, part.hi, roll.2);
+                        (part.chance, (p, part.taken))
+                    })
+                    .collect();
                 return out;
             }
         }
@@ -288,23 +281,7 @@ impl Interp<'_> {
             Expr::Bin(op @ (Bin::Lt | Bin::Le | Bin::Gt | Bin::Ge | Bin::Eq | Bin::Ne), a, b) => {
                 let va = self.eval(a, path);
                 let vb = self.eval(b, path);
-                let roll = |v: usize, c: f64, op: Bin, path: &Path| {
-                    let (lo, hi, int) = path.ranges[v];
-                    if matches!(op, Bin::Eq | Bin::Ne) {
-                        let hit = int && c.fract() == 0. && (lo..=hi).contains(&c);
-                        let equal = if hit { 1. / (hi - lo + 1.) } else { 0. };
-                        return if op == Bin::Eq { equal } else { 1. - equal };
-                    }
-                    let (t, _) = split(lo, hi, int, op, c);
-                    let total = if int { hi - lo + 1.0 } else { hi - lo };
-                    match t {
-                        Some((a, b)) if total > 0.0 => {
-                            (if int { b - a + 1.0 } else { b - a }).max(0.0) / total
-                        }
-                        Some(_) => 1.0,
-                        None => 0.0,
-                    }
-                };
+                let roll = |v: usize, c: f64, op: Bin, path: &Path| chance(path.ranges[v], op, c);
                 match (&va, &vb) {
                     (Val::Rand(v), x) if x.num().is_some() => roll(*v, x.num().unwrap(), *op, path),
                     (x, Val::Rand(v)) if x.num().is_some() => {
@@ -419,8 +396,11 @@ impl Interp<'_> {
             }
             "GetDistY" | "GetDistYSigned" => Val::Num(0.0),
             "GetRandam_Int" | "GetRandam_Float" => {
-                let lo = self.num_arg(args, 0, path).unwrap_or(1.0);
-                let hi = self.num_arg(args, 1, path).unwrap_or(100.0);
+                let mut end = |i, or| {
+                    let number = self.num_arg(args, i, path);
+                    number.filter(|n| n.is_finite()).unwrap_or(or)
+                };
+                let (lo, hi) = (end(0, 1.0), end(1, 100.0));
                 path.ranges
                     .push((lo.min(hi), hi.max(lo), name == "GetRandam_Int"));
                 Val::Rand(path.ranges.len() - 1)
@@ -690,34 +670,59 @@ fn flip(op: Bin) -> Bin {
     }
 }
 
-/// Split a roll range on `roll op c`: (true range, false range).
-#[allow(clippy::type_complexity)]
-fn split(lo: f64, hi: f64, int: bool, op: Bin, c: f64) -> (Option<(f64, f64)>, Option<(f64, f64)>) {
+/// Part of a roll's range, after a comparison.
+struct Part {
+    lo: f64,
+    hi: f64,
+    /// Whether the comparison holds there.
+    taken: bool,
+    chance: f64,
+}
+
+/// Split the range of a roll (from, to, whole numbers only) on `roll op c`.
+/// Two parts can have the same outcome, on both sides of a single number.
+fn split((lo, hi, int): (f64, f64, bool), op: Bin, c: f64) -> Vec<Part> {
     let step = if int { 1.0 } else { 0.0 };
-    let clamp = |a: f64, b: f64| {
-        (a <= b)
-            .then_some((a.max(lo), b.min(hi)))
-            .filter(|(a, b)| a <= b)
+    let floor = if int { c.floor() } else { c };
+    let ceil = if int { c.ceil() } else { c };
+    let equal = op == Bin::Eq;
+    let parts = match op {
+        // Nothing compares to what isn't a number.
+        _ if c.is_nan() => vec![(lo, hi, op == Bin::Ne)],
+        Bin::Le => vec![(lo, floor, true), (floor + step, hi, false)],
+        Bin::Lt => vec![(lo, ceil - step, true), (ceil, hi, false)],
+        Bin::Ge => vec![(ceil, hi, true), (lo, ceil - step, false)],
+        Bin::Gt => vec![(floor + step, hi, true), (lo, floor, false)],
+        // One number of a roll with fractions never comes up.
+        _ if int && c.fract() == 0.0 && (lo..=hi).contains(&c) => {
+            vec![(c, c, equal), (lo, c - 1.0, !equal), (c + 1.0, hi, !equal)]
+        }
+        _ => vec![(lo, hi, !equal)],
     };
-    match op {
-        Bin::Le => {
-            let c = if int { c.floor() } else { c };
-            (clamp(lo, c), clamp(c + step, hi))
-        }
-        Bin::Lt => {
-            let c = if int { c.ceil() - 1.0 } else { c };
-            (clamp(lo, c), clamp(c + step, hi))
-        }
-        Bin::Ge => {
-            let c = if int { c.ceil() } else { c };
-            (clamp(c, hi), clamp(lo, c - step))
-        }
-        Bin::Gt => {
-            let c = if int { c.floor() + 1.0 } else { c };
-            (clamp(c, hi), clamp(lo, c - step))
-        }
-        _ => (Some((lo, hi)), Some((lo, hi))),
+    let total = hi - lo + step;
+    let mut parts: Vec<_> = parts
+        .into_iter()
+        .map(|(a, b, taken)| (a.max(lo), b.min(hi), taken))
+        .filter(|(a, b, _)| a <= b)
+        .map(|(lo, hi, taken)| Part {
+            lo,
+            hi,
+            taken,
+            chance: (hi - lo + step) / total,
+        })
+        .collect();
+    if total <= 0.0 {
+        // Only one number to roll, which the first part is about.
+        parts.truncate(1);
+        parts.iter_mut().for_each(|part| part.chance = 1.0);
     }
+    parts
+}
+
+/// How likely `roll op c` is.
+pub(crate) fn chance(roll: (f64, f64, bool), op: Bin, c: f64) -> f64 {
+    let taken = split(roll, op, c).into_iter().filter(|part| part.taken);
+    taken.map(|part| part.chance).sum()
 }
 
 fn compare(op: Bin, a: &Val, b: &Val) -> bool {
@@ -749,55 +754,89 @@ mod tests {
     use crate::human;
     use veyveytool_luadec::{Block, Stmt as Line};
 
+    const ROLL: &str = "roll = ai:GetRandam_Int(1, 100)";
+
+    /// How likely all of `conditions` hold for one [`ROLL`], one after the
+    /// other.
+    fn all_hold(conditions: &[&str]) -> f64 {
+        let block = |id, text: &str, exit| Block {
+            id,
+            start: id,
+            end: id + 1,
+            stmts: vec![Line {
+                text: text.into(),
+                attacks: Vec::new(),
+            }],
+            exit,
+        };
+        let (last, fails) = (conditions.len(), conditions.len() + 1);
+        let mut blocks: Vec<_> = conditions
+            .iter()
+            .enumerate()
+            .map(|(i, cond)| {
+                let exit = Exit::Branch {
+                    cond: (*cond).into(),
+                    yes: i + 1,
+                    no: fails,
+                };
+                block(i, if i == 0 { ROLL } else { "" }, exit)
+            })
+            .collect();
+        blocks.push(block(last, "ai:SetNumber(0, 1)", Exit::Return));
+        blocks.push(block(fails, "", Exit::Return));
+        let sit = Situation::default();
+        let mut interp = Interp {
+            sit: &sit,
+            assumptions: BTreeSet::new(),
+        };
+        let run = interp.run(&Graph { blocks }, HashMap::new());
+        let weight =
+            |paths: &mut dyn Iterator<Item = &Path>| -> f64 { paths.map(|path| path.weight).sum() };
+        let all = weight(&mut run.paths.iter());
+        assert!((all - 1.0).abs() < 1e-9, "{conditions:?}: {all}");
+        weight(&mut run.paths.iter().filter(|path| !path.steps.is_empty()))
+    }
+
     #[test]
     fn a_roll_of_one_number_is_as_likely_as_any_other() {
-        let roll = "roll = ai:GetRandam_Int(1, 100)";
         for (cond, chance, text) in [
             ("roll == 5", 0.01, "1% chance"),
             ("roll ~= 5", 0.99, "99% chance"),
+            ("not (roll == 5)", 0.99, "not (1% chance)"),
             ("roll == 500", 0., "0% chance"),
             ("roll <= 20", 0.2, "20% chance"),
+            ("roll < 20.5", 0.2, "20% chance"),
+            ("20 >= roll", 0.2, "20% chance"),
+            ("roll > 100", 0., "0% chance"),
         ] {
-            let block = |id, stmts: &[&str], exit| Block {
-                id,
-                start: id,
-                end: id + 1,
-                stmts: stmts
-                    .iter()
-                    .map(|text| Line {
-                        text: (*text).into(),
-                        attacks: Vec::new(),
-                    })
-                    .collect(),
-                exit,
-            };
-            let branch = Exit::Branch {
-                cond: cond.into(),
-                yes: 1,
-                no: 2,
-            };
-            let graph = Graph {
-                blocks: vec![
-                    block(0, &[roll], branch),
-                    block(1, &["ai:SetNumber(0, 1)"], Exit::Return),
-                    block(2, &[], Exit::Return),
-                ],
-            };
-            let sit = Situation::default();
-            let mut interp = Interp {
-                sit: &sit,
-                assumptions: BTreeSet::new(),
-            };
-            let run = interp.run(&graph, HashMap::new());
-            let taken: f64 = run
-                .paths
-                .iter()
-                .filter(|path| !path.steps.is_empty())
-                .map(|path| path.weight)
-                .sum();
+            let taken = all_hold(&[cond]);
             assert!((taken - chance).abs() < 1e-9, "{cond}: {taken}");
-            let bound = human::bindings([roll.to_owned()].into_iter());
+            let bound = human::bindings([ROLL.to_owned()].into_iter());
             assert_eq!(human::condition(&expr::expr(cond), &bound), text);
         }
+    }
+
+    #[test]
+    fn every_comparison_narrows_what_a_roll_still_can_be() {
+        for (conditions, chance) in [
+            (&["roll ~= 5", "roll <= 5"][..], 0.04),
+            (&["roll ~= 5", "roll == 5"], 0.),
+            (&["roll == 5", "roll ~= 6"], 0.01),
+            (&["roll == 5", "roll == 5"], 0.01),
+            (&["not (roll > 10)", "roll ~= 1", "roll ~= 10"], 0.08),
+        ] {
+            let taken = all_hold(conditions);
+            assert!((taken - chance).abs() < 1e-9, "{conditions:?}: {taken}");
+        }
+    }
+
+    #[test]
+    fn a_roll_written_backwards_is_no_problem() {
+        let cond = expr::expr("ai:GetRandam_Int(100, 1) <= 20");
+        let text = human::condition(&cond, &human::Bindings::new());
+        assert_eq!(text, "20% chance");
+        let one = split((3.0, 3.0, false), Bin::Le, 3.0);
+        assert_eq!((one.len(), one[0].taken, one[0].chance), (1, true, 1.0));
+        assert_eq!(chance((1.0, 4.0, true), Bin::Lt, f64::NAN), 0.0);
     }
 }
