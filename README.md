@@ -1,4 +1,4 @@
-# veyveytool
+# <img src="assets/app-icon-256.png" alt="" width="48" align="top"> veyveytool
 
 **veyveytool** is a practice tool and save organizer for Souls games, for Windows and Linux.
 
