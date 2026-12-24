@@ -163,29 +163,43 @@ fn run_worker(shared: &Shared) {
 }
 
 /// The render thread; it draws only the newest request and ends with this.
+#[derive(Default)]
 struct MapPipeline {
     shared: Arc<Shared>,
-}
-
-impl Default for MapPipeline {
-    fn default() -> Self {
-        let shared = Arc::new(Shared::default());
-        let worker = shared.clone();
-        let _ = std::thread::Builder::new()
-            .name("map3d-gpu".into())
-            .spawn(move || run_worker(&worker));
-        Self { shared }
-    }
+    worker: RefCell<Option<std::thread::JoinHandle<()>>>,
 }
 
 impl MapPipeline {
+    /// Starts the thread for the first request, and again if it ended.
     fn submit(&self, req: RenderReq) {
-        self.shared.lock().pending = Some(req);
+        let mut worker = self.worker.borrow_mut();
+        if worker.as_ref().is_none_or(|worker| worker.is_finished()) {
+            let shared = self.shared.clone();
+            let started = std::thread::Builder::new()
+                .name("map3d-gpu".into())
+                .spawn(move || run_worker(&shared));
+            match started {
+                Ok(started) => *worker = Some(started),
+                Err(error) => {
+                    let text = format!("The map's render thread couldn't start: {error}");
+                    self.shared.lock().error = Some(text);
+                    return;
+                }
+            }
+        }
+        let mut st = self.shared.lock();
+        st.pending = Some(req);
         self.shared.wake.notify_one();
     }
 
     fn take(&self) -> (Option<RenderFrame>, bool, Option<String>) {
+        let ended = (self.worker.borrow().as_ref()).is_some_and(|worker| worker.is_finished());
         let mut st = self.shared.lock();
+        if ended && (st.busy || st.pending.is_some()) {
+            st.busy = false;
+            st.pending = None;
+            st.error = Some("The map's render thread stopped".into());
+        }
         let frame = st.ready.take();
         let active = st.busy || st.pending.is_some();
         (frame, active, st.error.clone())
@@ -276,10 +290,11 @@ impl MapPresentation {
         Ok(())
     }
 
-    fn paint(&self, bounds: Bounds<Pixels>, window: &mut Window) {
+    fn paint(&self, bounds: Bounds<Pixels>, window: &mut Window) -> anyhow::Result<()> {
         if let Some(img) = &self.image {
-            let _ = window.paint_image(bounds, bounds, Corners::default(), img.clone(), 0, false);
+            window.paint_image(bounds, bounds, Corners::default(), img.clone(), 0, false)?;
         }
+        Ok(())
     }
 }
 
@@ -386,7 +401,9 @@ impl Map3dState {
                 let frame_applied = matches!(applied, Some(Ok(())));
                 let decode_err = applied.and_then(Result::err);
                 error_changed |= shown.apply_error_state(frame_applied, decode_err.or(err));
-                shown.paint(bounds, window);
+                if let Err(error) = shown.paint(bounds, window) {
+                    error_changed |= shown.apply_error_state(false, Some(format!("{error:#}")));
+                }
                 if error_changed {
                     window.refresh();
                 }
@@ -402,7 +419,9 @@ impl Map3dState {
 
 #[cfg(test)]
 mod tests {
-    use super::{Camera, FrameSetup, HeightCuts, MapLayers, MapPresentation, MapShading, Shared};
+    use super::{
+        Camera, FrameSetup, HeightCuts, MapLayers, MapPipeline, MapPresentation, MapShading, Shared,
+    };
 
     #[test]
     fn presentation_tracks_and_clears_render_errors() {
@@ -443,6 +462,20 @@ mod tests {
         let key = setup(MapLayers::GRID).key([64, 32]);
         assert_eq!(key.layers, 0);
         assert!(key.show_grid && !key.show_regions);
+    }
+
+    #[test]
+    fn a_worker_that_stopped_is_an_error_and_not_an_endless_wait() {
+        let pipeline = MapPipeline::default();
+        let ended = std::thread::spawn(|| {});
+        while !ended.is_finished() {
+            std::thread::yield_now();
+        }
+        *pipeline.worker.borrow_mut() = Some(ended);
+        pipeline.shared.lock().busy = true;
+        let (_, active, error) = pipeline.take();
+        assert!(!active);
+        assert!(error.is_some_and(|error| error.contains("stopped")));
     }
 
     #[test]

@@ -14,6 +14,8 @@ since your build.
 - Searching the places of a map is about three times as fast.
 - Window positions are only reset when their file is damaged, and what couldn't
   be read isn't overwritten.
+- The 3D map says when its picture can't be drawn or its renderer stops. It
+  could keep waiting.
 
 ## 0.5.6 — 2026-12-24
 
