@@ -519,7 +519,8 @@ fn hyprland_binds(bindings: &[Binding]) -> Result<String> {
         binds.push_str(&format!(
             "bind = {}, exec, {}\n",
             render_combo(&hotkey.combo, Desktop::Hyprland)?,
-            hotkey.shell_line()
+            // A single # starts a comment, also in quotes.
+            hotkey.shell_line().replace('#', "##")
         ));
     }
     Ok(binds)
@@ -868,6 +869,21 @@ mod tests {
         assert!(entry.ends_with("\nX-KDE-Shortcuts=Ctrl+F1\n"));
         binding.label = "Warp\nHidden=true".into();
         assert!(kde_launcher(&binding).is_err());
+    }
+
+    #[test]
+    fn a_comment_sign_stays_in_a_hyprland_command() {
+        let binding = Binding {
+            combo: "Ctrl+F1".into(),
+            label: "Load".into(),
+            program: "/opt/veyveytool".into(),
+            args: vec!["Boss #2".into()],
+        };
+        let binds = hyprland_binds(&[binding]).unwrap();
+        assert!(
+            binds.ends_with("exec, /opt/veyveytool 'Boss ##2'\n"),
+            "{binds}"
+        );
     }
 
     #[cfg(unix)]

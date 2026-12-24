@@ -10,6 +10,7 @@ since your build.
 - Turning on hotkeys for niri or Hyprland keeps a config that's linked to your
   dotfiles linked, and as readable as it was. veyveytool's own settings too.
 - Hyprland: hotkeys load when the config folder isn't `~/.config`.
+- Hyprland: a hotkey works when what it runs has a `#` in its name.
 
 ## 0.5.14 — 2026-12-24
 
