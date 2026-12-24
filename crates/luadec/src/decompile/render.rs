@@ -192,6 +192,10 @@ impl Graph {
     }
 }
 
+/// As deep as Lua's own compiler lets blocks nest. What branches deeper is
+/// written with `goto`.
+const MAX_DEPTH: usize = 200;
+
 /// Turns the graph into indented lines, noting which blocks need a label.
 struct Structurer<'g, 'a> {
     graph: &'g Graph,
@@ -269,6 +273,10 @@ impl<'g, 'a> Structurer<'g, 'a> {
                 Exit::Branch { cond, yes, no } => {
                     if graph.is_back(id, *yes) || graph.is_back(id, *no) {
                         Some(self.loop_footer(id, cond, *yes, *no, depth))
+                    } else if depth >= MAX_DEPTH {
+                        self.labels[*yes] = 1;
+                        self.line(depth, format!("if {cond} then goto L{yes} end"));
+                        Some(*no)
                     } else {
                         self.if_else(id, cond, *yes, *no, depth);
                         self.ipdom[id]

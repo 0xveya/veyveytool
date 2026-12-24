@@ -8,7 +8,7 @@ since your build.
 
 ### Fixed
 - A damaged enemy script is reported, where a few bytes of it could fill the
-  memory.
+  memory or close the app.
 
 ## 0.5.12 — 2026-12-24
 

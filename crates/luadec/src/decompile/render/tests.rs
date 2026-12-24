@@ -198,3 +198,24 @@ fn an_empty_graph_has_no_source() {
     g.blocks[0].exit = Exit::Goto(0);
     assert_eq!(g.source(), "::L0::\ngoto L0\n");
 }
+
+#[test]
+fn branches_nested_too_deep_become_gotos() {
+    // Each `if` holds the next one, and all of them end at the last block.
+    let nested = |count: usize| Graph {
+        blocks: (0..=count)
+            .map(|id| {
+                let exit = if id < count {
+                    branch("c", id + 1, count)
+                } else {
+                    Exit::Return
+                };
+                block(id, &format!("s{id}()"), exit)
+            })
+            .collect(),
+    };
+    assert!(!nested(150).source().contains("goto"));
+    let source = nested(50_000).source();
+    assert!(source.contains("if c then goto L"));
+    assert_eq!(source.matches("()\n").count(), 50_001, "every block once");
+}

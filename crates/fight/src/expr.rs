@@ -133,12 +133,25 @@ fn lex(s: &str) -> Option<Vec<Tok>> {
     Some(out)
 }
 
+/// Operators, calls and brackets one statement may hold. Each can put its
+/// operands one level deeper, and everything that reads the result recurses.
+/// No statement in Dark Souls Remastered has more than 40.
+const MAX_LINKS: usize = 1000;
+
 struct P {
     t: Vec<Tok>,
     i: usize,
+    links: usize,
 }
 
 impl P {
+    fn new(t: Vec<Tok>) -> Self {
+        Self { t, i: 0, links: 0 }
+    }
+    fn link(&mut self) -> Option<()> {
+        self.links += 1;
+        (self.links <= MAX_LINKS).then_some(())
+    }
     fn peek(&self) -> Option<&Tok> {
         self.t.get(self.i)
     }
@@ -184,10 +197,13 @@ impl P {
 
     fn expr(&mut self, limit: u8) -> Option<Expr> {
         let mut left = if self.eat("not") {
+            self.link()?;
             Expr::Not(Box::new(self.expr(8)?))
         } else if self.eat("-") {
+            self.link()?;
             Expr::Neg(Box::new(self.expr(8)?))
         } else if self.eat("#") {
+            self.link()?;
             Expr::Len(Box::new(self.expr(8)?))
         } else {
             self.simple()?
@@ -197,6 +213,7 @@ impl P {
                 break;
             }
             self.i += 1;
+            self.link()?;
             let right = self.expr(rp)?;
             left = Expr::Bin(op, Box::new(left), Box::new(right));
         }
@@ -227,6 +244,7 @@ impl P {
     }
 
     fn table(&mut self) -> Option<Expr> {
+        self.link()?;
         self.expect("{")?;
         let mut fields = Vec::new();
         while !self.sym("}") {
@@ -282,6 +300,7 @@ impl P {
             }
             Tok::Sym("(") => {
                 self.i += 1;
+                self.link()?;
                 let e = self.expr(0)?;
                 self.expect(")")?;
                 e
@@ -290,6 +309,7 @@ impl P {
         };
         loop {
             if self.eat(".") {
+                self.link()?;
                 let Some(Tok::Name(n)) = self.peek().cloned() else {
                     return None;
                 };
@@ -297,10 +317,12 @@ impl P {
                 e = Expr::Index(Box::new(e), Box::new(Expr::Str(n)));
             } else if self.sym("[") {
                 self.i += 1;
+                self.link()?;
                 let k = self.expr(0)?;
                 self.expect("]")?;
                 e = Expr::Index(Box::new(e), Box::new(k));
             } else if self.eat(":") {
+                self.link()?;
                 let Some(Tok::Name(n)) = self.peek().cloned() else {
                     return None;
                 };
@@ -308,6 +330,7 @@ impl P {
                 let args = self.args()?;
                 e = Expr::Method(Box::new(e), n, args);
             } else if self.sym("(") || self.sym("{") || matches!(self.peek(), Some(Tok::Str(_))) {
+                self.link()?;
                 let args = self.args()?;
                 e = Expr::Call(Box::new(e), args);
             } else {
@@ -320,7 +343,7 @@ impl P {
 pub fn expr(text: &str) -> Expr {
     lex(text)
         .and_then(|t| {
-            let mut p = P { t, i: 0 };
+            let mut p = P::new(t);
             let e = p.expr(0)?;
             (p.i == p.t.len()).then_some(e)
         })
@@ -333,7 +356,7 @@ pub fn stmt(text: &str) -> Stmt {
         return Stmt::Other(t.to_owned());
     }
     let parsed = lex(t).and_then(|toks| {
-        let mut p = P { t: toks, i: 0 };
+        let mut p = P::new(toks);
         let local = p.eat("local");
         if p.eat("return") {
             let mut out = Vec::new();
@@ -457,5 +480,24 @@ mod tests {
             expr("16.8 - x:F(TARGET_SELF) + 1").text(),
             "16.8 - x:F(TARGET_SELF) + 1"
         );
+    }
+
+    #[test]
+    fn endless_nesting_stays_text() {
+        for (open, close) in [
+            ("not ", ""),
+            ("- ", ""),
+            ("(", ")"),
+            ("{", "}"),
+            ("x + ", ""),
+        ] {
+            let nested = |times| format!("{}x{}", open.repeat(times), close.repeat(times));
+            assert!(!matches!(expr(&nested(100)), Expr::Opaque(_)), "{open}");
+            assert!(matches!(expr(&nested(100_000)), Expr::Opaque(_)), "{open}");
+        }
+        for suffix in ["[1]", "()", ":f()"] {
+            let text = format!("x{}", suffix.repeat(100_000));
+            assert!(matches!(expr(&text), Expr::Opaque(_)), "{suffix}");
+        }
     }
 }
