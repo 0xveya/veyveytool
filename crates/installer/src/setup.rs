@@ -123,7 +123,7 @@ impl Setup {
         }
         // It may have been opened while the download ran.
         ensure_closed(executable)?;
-        let registered = system::Registration::now(&self.layout)?;
+        let registered = system::Registration::now(&self.layout, choices)?;
         let previous = veyveytool_update::install(&download, executable, &lock)?;
         if let Err(mut error) = system::register(&self.layout, &version, choices) {
             for undone in [

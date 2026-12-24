@@ -331,6 +331,19 @@ fn listed(setup: &Setup) -> Vec<String> {
 
 #[cfg(windows)]
 #[test]
+fn a_desktop_shortcut_nobody_asked_for_is_not_looked_at() {
+    let home = tempfile::tempdir().unwrap();
+    let (setup, _) = setup(home.path());
+    // A folder of its name can't be read as a file.
+    let shortcut = setup.layout().desktop_shortcut.as_ref().unwrap();
+    std::fs::create_dir_all(shortcut).unwrap();
+    setup.install(Choices::default(), &mut quietly).unwrap();
+    setup.uninstall().unwrap();
+    assert!(shortcut.is_dir());
+}
+
+#[cfg(windows)]
+#[test]
 fn an_update_that_cannot_finish_leaves_the_old_version_listed() {
     let home = tempfile::tempdir().unwrap();
     let (setup, release) = setup(home.path());
@@ -364,7 +377,7 @@ fn what_cannot_be_put_back_keeps_nothing_else_from_it() {
     setup.install(Choices::default(), &mut quietly).unwrap();
     let layout = setup.layout();
     let (list, launcher) = (listed(&setup), std::fs::read(&layout.launcher).unwrap());
-    let before = crate::system::Registration::now(layout).unwrap();
+    let before = crate::system::Registration::now(layout, Choices::default()).unwrap();
     crate::system::register(layout, "0.9.9", Choices::default()).unwrap();
     std::fs::write(&layout.launcher, "changed").unwrap();
     // A folder can't be written over.

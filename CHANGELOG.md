@@ -19,6 +19,8 @@ since your build.
   resets in Elden Ring and Dark Souls II is also tried again when it fails.
 - AI scripts made to exhaust memory are also refused when only their conditions
   are long.
+- Setup on Windows no longer reads or changes a desktop shortcut you didn't ask
+  for.
 
 ## 0.5.22 — 2026-12-24
 

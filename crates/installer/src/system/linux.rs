@@ -45,7 +45,7 @@ fn owns_icon(layout: &Layout) -> bool {
 pub struct Registration;
 
 impl Registration {
-    pub fn now(_layout: &Layout) -> Result<Self> {
+    pub fn now(_layout: &Layout, _choices: Choices) -> Result<Self> {
         Ok(Self)
     }
 

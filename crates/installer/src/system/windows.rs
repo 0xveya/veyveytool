@@ -41,10 +41,7 @@ pub fn register(layout: &Layout, version: &str, choices: Choices) -> Result<()> 
     if let Some(setup) = &layout.setup {
         copy_setup(setup)?;
     }
-    let on_desktop = layout
-        .desktop_shortcut
-        .as_deref()
-        .filter(|_| choices.desktop_shortcut);
+    let on_desktop = desktop_shortcut(layout, choices);
     let size = [Some(&layout.executable), layout.setup.as_ref()]
         .into_iter()
         .flatten()
@@ -65,6 +62,14 @@ pub fn register(layout: &Layout, version: &str, choices: Choices) -> Result<()> 
         create_shortcut(shortcut, layout)?;
     }
     create_shortcut(&layout.launcher, layout)
+}
+
+/// The desktop shortcut, if one was asked for. Nobody touches it otherwise.
+fn desktop_shortcut(layout: &Layout, choices: Choices) -> Option<&PathBuf> {
+    layout
+        .desktop_shortcut
+        .as_ref()
+        .filter(|_| choices.desktop_shortcut)
 }
 
 fn list(key: &str, values: &[(&str, Value)]) -> windows_registry::Result<()> {
@@ -104,11 +109,11 @@ pub struct Registration {
 }
 
 impl Registration {
-    pub fn now(layout: &Layout) -> Result<Self> {
+    pub fn now(layout: &Layout, choices: Choices) -> Result<Self> {
         let files = [
             layout.setup.as_ref(),
             Some(&layout.icon),
-            layout.desktop_shortcut.as_ref(),
+            desktop_shortcut(layout, choices),
             Some(&layout.launcher),
         ];
         let files = files.into_iter().flatten().map(|file| {
