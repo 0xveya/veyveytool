@@ -24,6 +24,8 @@ since your build.
   off halfway.
 - An older overlay that can't leave a running game is named, and no second one
   is loaded beside it.
+- Notes with a damaged id or time are refused on import. One of them kept all
+  your notes from being saved.
 
 ## 0.5.11 — 2026-12-24
 

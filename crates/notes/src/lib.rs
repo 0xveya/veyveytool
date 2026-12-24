@@ -433,6 +433,16 @@ impl NoteBook {
             "bundle version {} is newer than this build",
             bundle.version
         );
+        // The database holds no larger ones, and one alone would keep all other
+        // notes from being saved.
+        const LARGEST: u64 = i64::MAX as u64;
+        for note in &bundle.notes {
+            ensure!(
+                note.id <= LARGEST && note.updated <= LARGEST,
+                "the note \"{}\" has a damaged id or time",
+                note.title
+            );
+        }
         let mut renamed = std::collections::HashMap::new();
         for file in &bundle.files {
             let bytes = base64::engine::general_purpose::STANDARD
@@ -925,6 +935,31 @@ mod tests {
         assert_eq!(super::parse_timestamp("1:02:03"), Some(3723));
         assert_eq!(super::parse_timestamp("99999999:59"), None);
         assert_eq!(super::parse_timestamp("4294967295:0"), None);
+    }
+
+    #[test]
+    fn a_note_the_database_cannot_hold_imports_nothing() {
+        let media = tempfile::tempdir().unwrap();
+        let mut theirs = super::NoteBook::default();
+        let first = theirs.create("dark-souls-1", "good", Vec::new());
+        let mut bundle = theirs.export(&[first], &[]).unwrap();
+        bundle.files.push(super::EmbeddedFile {
+            path: "a.png".into(),
+            data: "AAAA".into(),
+        });
+        for damage in [
+            |note: &mut super::Note| note.id = u64::MAX,
+            |note: &mut super::Note| note.updated = 1 << 63,
+        ] {
+            let mut bundle = bundle.clone();
+            let mut note = bundle.notes[0].clone();
+            damage(&mut note);
+            bundle.notes.push(note);
+            let mut ours = super::NoteBook::default();
+            assert!(ours.import(bundle, media.path()).is_err());
+            assert!(ours.notes.is_empty());
+            assert_eq!(std::fs::read_dir(media.path()).unwrap().count(), 0);
+        }
     }
 
     #[test]
