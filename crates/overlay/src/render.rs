@@ -673,19 +673,18 @@ impl Reader {
         read(0, &mut head);
         if u64_at(&head, header::MAGIC) != p::MAGIC || u32_at(&head, header::VERSION) != p::VERSION
         {
-            self.valid = false;
+            self.forget();
             return Poll::NoHeader;
         }
         let slot_size = u32_at(&head, header::SLOT_SIZE) as usize;
         let slots = u32_at(&head, header::SLOTS_OFFSET) as usize;
         let active = u32_at(&head, header::ACTIVE);
         if active as usize >= p::SLOT_COUNT {
-            self.valid = false;
-            self.key = None;
+            self.forget();
             return Poll::Empty;
         }
         if !(p::SLOT_HEADER_SIZE..=p::MAX_SLOT_SIZE).contains(&slot_size) {
-            self.valid = false;
+            self.forget();
             return Poll::Invalid(Invalid::Length);
         }
         let base = slots + active as usize * slot_size;
@@ -718,6 +717,12 @@ impl Reader {
         self.key = Some((active, before));
         self.valid = true;
         Poll::Updated
+    }
+
+    /// Nothing is drawn, and the next whole frame counts as a new one.
+    fn forget(&mut self) {
+        self.valid = false;
+        self.key = None;
     }
 
     fn reject(&mut self, active: u32, seq: u32, e: Invalid) -> Poll {

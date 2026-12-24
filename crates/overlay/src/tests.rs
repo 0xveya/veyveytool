@@ -260,6 +260,21 @@ fn frames_publish_and_render_through_the_buffer() {
 }
 
 #[test]
+fn a_frame_returns_after_the_header_was_gone() {
+    let memory = Memory::new();
+    let mut overlay = Overlay::connect(&memory, BASE).unwrap();
+    let mut frame = Frame::new();
+    frame.text([0., 0.], "still here", Color::WHITE, 12.);
+    overlay.publish(&frame).unwrap();
+    let mut reader = Reader::new();
+    assert_eq!(reader.poll(|o, b| memory.local(o, b)), Poll::Updated);
+    assert_eq!(reader.poll(|_, b| b.fill(0)), Poll::NoHeader);
+    assert!(reader.frame().is_none());
+    assert_eq!(reader.poll(|o, b| memory.local(o, b)), Poll::Updated);
+    assert!(reader.frame().is_some());
+}
+
+#[test]
 fn half_written_slots_keep_the_previous_frame() {
     let memory = Memory::new();
     let mut overlay = Overlay::connect(&memory, BASE).unwrap();

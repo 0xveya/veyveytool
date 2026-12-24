@@ -12,6 +12,7 @@ since your build.
 - Attack chances that depend on a roll being exactly one number are right. They
   counted as certain.
 - Fight trees understand script lines with `table.field` in them.
+- The in-game overlay shows its picture again after the game briefly lost it.
 
 ## 0.5.12 — 2026-12-24
 
