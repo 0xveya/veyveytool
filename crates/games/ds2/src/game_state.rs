@@ -38,6 +38,8 @@ impl GameState {
         self.loaded.store(is_loaded(), Ordering::Relaxed);
     }
     pub fn update(&self) {
+        // Tried again until it works.
+        let _ = player::restore_level_check();
         // A load restores what the flags say, once. Without them it has to wait.
         let Ok(loaded) = loaded().and_then(|loaded| STATE_FLAGS.update().map(|()| loaded)) else {
             return;

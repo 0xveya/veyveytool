@@ -62,6 +62,7 @@ fn play<R>(version: DarkSouls2Version, f: impl FnOnce() -> R) -> R {
             BasePointer::GameManagerImp.ptr(),
             Data::MapId.ptr(),
             Function::SetEvent.ptr(),
+            Function::LevelUp.ptr() + 0x30u64,
             Function::ChrSetAction.ptr(),
             Hook::LockedTargetPointer.ptr(),
             Hook::PlayerNoDamage.ptr(),
@@ -308,6 +309,24 @@ fn a_save_is_read_through_both_layouts() {
             assert_eq!(read::<u8>(quit).unwrap(), 6);
             unload();
             assert!(!is_player_loaded() && player().is_err());
+        });
+    }
+}
+
+#[test]
+fn a_level_that_could_not_be_taken_away_leaves_everything_as_it_was() {
+    for version in VERSIONS {
+        play(version, || {
+            load();
+            let stats = at(PLAYER + 0x1000);
+            write(stats + stats_offsets::STATS, [20u16; 11]).unwrap();
+            write::<i32>(stats + stats_offsets::SOUL_LEVEL, 50).unwrap();
+            let check = Function::LevelUp.ptr() + if is_32() { 0x32u64 } else { 0x39 };
+            write::<u8>(check, 0x84).unwrap();
+            // Nothing runs the code of a made-up game.
+            assert!(Stat::Vigor.set(10).is_err(), "{version}");
+            assert_eq!(Stat::Vigor.get().unwrap(), 20, "{version}");
+            assert_eq!(read::<u8>(check).unwrap(), 0x84, "{version}");
         });
     }
 }

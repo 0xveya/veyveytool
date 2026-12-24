@@ -9,6 +9,9 @@ since your build.
 ### Fixed
 - veyveytool no longer stands still for 15 seconds when the game ends in the
   middle of an action.
+- Dark Souls II: lowering a stat no longer changes the game's code back while
+  the game still runs it, and changes nothing while an earlier action is
+  unfinished.
 
 ## 0.5.25 — 2026-12-24
 

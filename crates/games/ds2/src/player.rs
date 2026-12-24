@@ -14,6 +14,7 @@ use {
         speffect,
         utils::player_loaded_check,
     },
+    std::sync::atomic::{AtomicBool, Ordering},
     strum::Display,
     veyveytool_game::{command::StatCommand, toggle_command, unit_command, value_command},
     veyveytool_memory::{
@@ -23,9 +24,10 @@ use {
         slice_ops::*,
         sys::{
             call::{Arg, Convention},
-            install_hook, install_hook_and_patch_return_offset, may_have_run, read,
+            ensure_no_late_call, install_hook, install_hook_and_patch_return_offset, may_have_run,
+            read,
             sys_error::SysResult,
-            write, write_bytes,
+            write, write_args, write_bytes,
         },
     },
 };
@@ -436,19 +438,16 @@ impl StatCommand for Stat {
         let mut stat_bytes = stats_base.read::<[u8; 22]>()?;
         write_to_slice::<u16>(&mut stat_bytes, *self as u64, new_stat)?;
 
+        // Everything from here on is read by the call, or by one still running.
+        ensure_no_late_call()?;
+        restore_level_check()?;
+
         let negative_flag_loc = CaveAddr::NegativeFlag;
         let buffer_loc = CaveAddr::LevelUpBuffer.ptr();
 
         let buffer = level_up_buffer(stat_bytes, num_levels, current_level, current_souls)?;
-        write_bytes(buffer_loc, &buffer)?;
-        write::<u8>(negative_flag_loc, is_negative as u8)?;
-
-        const NEGATIVE_LEVEL_PATCH: Offset = Offset {
-            x86: 0x32,
-            x64: 0x39,
-        };
-
-        let negative_patch_loc = Function::LevelUp.add(NEGATIVE_LEVEL_PATCH.resolve());
+        write_args(buffer_loc, &buffer)?;
+        write_args(negative_flag_loc, &[is_negative as u8])?;
 
         let mut fun = asm_function("level_up");
 
@@ -471,13 +470,12 @@ impl StatCommand for Stat {
         stat_loc.write::<u16>(new_stat)?;
         let leveled = (|| {
             if is_negative {
-                write::<u8>(negative_patch_loc, 0x85)?;
+                invert_level_check()?;
             }
             run_custom_function(fun)
         })();
-        if is_negative {
-            write::<u8>(negative_patch_loc, 0x84)?;
-        }
+        // Not yet while the call still runs; `update` tries again.
+        let restored = restore_level_check();
         if let Err(error) = leveled {
             if !may_have_run(&error) {
                 stat_loc.write::<u16>(current_stat)?;
@@ -489,8 +487,36 @@ impl StatCommand for Stat {
             .add_offset(stats_offsets::SOULS)
             .read::<i32>()?;
 
-        give_souls(current_souls - new_souls)
+        give_souls(current_souls - new_souls)?;
+        Ok(restored?)
     }
+}
+
+/// Whether the game's level-up function takes levels away instead.
+static LEVEL_CHECK_INVERTED: AtomicBool = AtomicBool::new(false);
+
+/// The condition of the jump that refuses a level that isn't higher.
+fn write_level_check(condition: u8) -> SysResult {
+    const LEVEL_CHECK: Offset = Offset {
+        x86: 0x32,
+        x64: 0x39,
+    };
+    write::<u8>(Function::LevelUp.add(LEVEL_CHECK.resolve()), condition)
+}
+
+fn invert_level_check() -> SysResult {
+    LEVEL_CHECK_INVERTED.store(true, Ordering::Relaxed);
+    write_level_check(0x85)
+}
+
+/// Lets the game level up as usual again, once no call needs it otherwise.
+pub(crate) fn restore_level_check() -> SysResult {
+    if LEVEL_CHECK_INVERTED.load(Ordering::Relaxed) {
+        ensure_no_late_call()?;
+        write_level_check(0x84)?;
+        LEVEL_CHECK_INVERTED.store(false, Ordering::Relaxed);
+    }
+    Ok(())
 }
 
 pub fn position() -> SysResult<[f32; 16]> {
