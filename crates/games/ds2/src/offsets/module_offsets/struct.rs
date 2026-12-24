@@ -50,7 +50,6 @@ pub struct ModuleOffsets {
     pub map_id: u64,
     pub kernel32_create_thread: u64,
     pub kernel32_close_handle: u64,
-    pub kernel32_sleep: u64,
     pub kernel32_load_library_w: u64,
     pub disable_ai: u64,
     pub trigger_ng: u64,

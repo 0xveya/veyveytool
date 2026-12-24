@@ -44,7 +44,6 @@ NO_BACKSTEP	NoBackstep	0x38ea22	19	Absolute	e8 ? ? ? ? 32 c0 48 83 c4 28 c3 e8 ?
 MAP_ID	MapId	0x1da784	2	Relative:4	8b 15 ? ? ? ? 8b c2 25 00 00 00 ff 3d 00 00 00 32
 KERNEL32_CREATE_THREAD	KERNEL32.DLL::CreateThread	0x6dd262	25	Relative:4	48 8d 44 24 68 48 8b f9 48 89 44 24 28 33 c9 c7 44 24 20 00 00 00 00
 KERNEL32_CLOSE_HANDLE	KERNEL32.DLL::CloseHandle	0xc52d2a	6	Relative:4	48 8b 4d e7 ff 15 ? ? ? ? 8b 45 ? 44 8b 45 ? 48 8b 4d ?
-KERNEL32_SLEEP	KERNEL32.DLL::Sleep	0x870d3f	15	Relative:4	f7 e9 c1 fa 06 8b ca c1 e9 1f 03 ca
 KERNEL32_LOAD_LIBRARY_W	KERNEL32.DLL::LoadLibraryW	0xacea90	9	Relative:4	48 8d 0d ? ? ? ? ff 15 ? ? ? ? 48 8b f0 48 8d 0d ? ? ? ? ff 15 ? ? ? ?
 DISABLE_AI	DisableAi	0x423394	3	Absolute	48 8b 03 48 8b d7 48 8b cb ff 50 38 48 8b 5b ? 48 85 db 75 ?
 TRIGGER_NG	TriggerNg()	0xd8780	0	Absolute	48 83 ec 28 48 8b 0d ? ? ? ? 48 8b 01 ff 90 98 00 00 00 48 8b 0d ? ? ? ?

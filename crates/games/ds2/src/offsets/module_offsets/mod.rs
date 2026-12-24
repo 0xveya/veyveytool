@@ -73,6 +73,5 @@ pub enum Data {
 pub enum ExternalFunctionPointer {
     Kernel32CreateThread,
     Kernel32CloseHandle,
-    Kernel32Sleep,
     Kernel32LoadLibraryW,
 }

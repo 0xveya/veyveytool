@@ -24,8 +24,6 @@ pub enum PlayerGameDataOffset {
     RuneArc = 0xff,
 }
 
-pub mod options_offsets {}
-
 pub const IGT: i32 = 0xa0;
 pub const NEW_GAME: i32 = 0x120;
 

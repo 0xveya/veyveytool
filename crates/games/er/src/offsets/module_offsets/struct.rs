@@ -59,7 +59,6 @@ pub struct ModuleOffsets {
     pub kernel32_create_thread: u64,
     pub kernel32_close_handle: u64,
     pub kernel32_load_library_w: u64,
-    pub lua_event_system: u64,
     pub bad_quit_message: u64,
 }
 

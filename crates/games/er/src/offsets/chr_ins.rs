@@ -85,8 +85,6 @@ pub mod ai_think_offsets {
             _ => 0xe9c1,
         }
     }
-
-    pub mod attack_comp_offsets {}
 }
 
 pub mod ride_offsets {

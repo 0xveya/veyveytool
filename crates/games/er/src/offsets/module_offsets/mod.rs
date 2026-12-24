@@ -19,7 +19,6 @@ pub enum BasePointer {
     CsFlipperImp,
     CsDlcImp,
     LockTgtManImp,
-    LuaEventSystem,
 }
 
 #[base_address]
