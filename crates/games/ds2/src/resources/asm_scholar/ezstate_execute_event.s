@@ -24,6 +24,8 @@ mov DWORD PTR [rbp-0x1f8], ebx
 xor edi, edi
 movabs rax, OFFSET params_loc
 lea rsi, [rax]
+test ebx, ebx
+jz execute
 param_loop:
 mov eax, DWORD PTR [rsi+rdi*4]
 lea r8, [rbp-0xf8]
@@ -36,6 +38,7 @@ call QWORD PTR [rax+0x8]
 inc edi
 cmp edi, ebx
 jl param_loop
+execute:
 lea rcx, [rbp-0x1e8]
 lea rdx, [rbp-0x3f8]
 xor r8d, r8d

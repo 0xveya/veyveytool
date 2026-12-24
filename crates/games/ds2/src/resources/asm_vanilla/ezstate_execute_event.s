@@ -28,6 +28,8 @@ mov ebx, OFFSET params_len
 mov DWORD PTR [ebp-0x14], ebx
 xor edi, edi
 mov esi, OFFSET params_loc
+test ebx, ebx
+jz execute
 param_loop:
 mov eax, DWORD PTR [esi+edi*4]
 lea ecx, [ebp-0x110]
@@ -41,6 +43,7 @@ call edx
 inc edi
 cmp edi, ebx
 jl param_loop
+execute:
 lea ecx, [ebp-0x190]
 push 0x0
 lea eax, [ebp-0x110]

@@ -12,6 +12,8 @@ since your build.
   lock on.
 - Dark Souls II: changing a stat tells the game the right souls, and lowering
   one the right number of levels.
+- Dark Souls III: the menus open without a leftover value from the command
+  before them.
 
 ## 0.5.18 — 2026-12-24
 
