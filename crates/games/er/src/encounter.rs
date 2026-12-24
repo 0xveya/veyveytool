@@ -49,9 +49,11 @@ fn locked_lion() -> anyhow::Result<Option<u32>> {
 
 fn clear_effects(lion: &Lion) -> anyhow::Result<()> {
     if let Ok(mut chr) = ChrIns::from_entity_id(lion.entity) {
+        let mut result = Ok(());
         for effect in UNLOCK_EFFECTS {
-            chr.remove_speffect(effect)?;
+            result = result.and(chr.remove_speffect(effect));
         }
+        return result;
     }
     Ok(())
 }
@@ -72,10 +74,14 @@ fn lock(lion: &Lion, on: bool) -> anyhow::Result<()> {
             Ok(())
         })?;
         for effect in LOCK_EFFECTS {
-            if let Err(err) = chr.set_speffect(effect) {
-                scanned::LION_COOLDOWN_LOCK.set(false)?;
-                clear_effects(lion)?;
-                return Err(err);
+            if let Err(error) = chr.set_speffect(effect) {
+                let undone = scanned::LION_COOLDOWN_LOCK
+                    .set(false)
+                    .and(clear_effects(lion));
+                return Err(match undone {
+                    Ok(()) => error,
+                    Err(undo) => error.context(format!("Couldn't undo the lock: {undo:#}")),
+                });
             }
         }
     } else {
