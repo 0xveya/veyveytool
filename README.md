@@ -79,7 +79,7 @@ Start your game, then veyveytool. Press `Ctrl+K` to search everything.
 | `Ctrl++` / `Ctrl+-` / `Ctrl+0` | Change the size of everything |
 | `Ctrl+,` | Open settings |
 
-To update, open `Settings`, then `Updates`. The Arch package updates when you build it again.
+To update, open `Settings`, then `Updates`. On Arch, run the install commands again.
 
 ### Command line
 
