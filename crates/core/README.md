@@ -82,11 +82,10 @@ workspace root. A fork can depend on this crate by path with
 Written with AI as part of [veyveytool](../../README.md#credits). Game bindings,
 memory patterns, and practice-tool catalogs build on
 [gubtool](https://github.com/scolopendraa/gubtool),
-[SilkySouls](https://github.com/306bobby/SilkySouls),
+[SilkySouls](https://github.com/borgCode/SilkySouls),
 [DSR-Gadget](https://github.com/JKAnderson/DSR-Gadget),
 [fromsoftware-rs](https://github.com/vswarte/fromsoftware-rs),
 [SoulSplitter](https://github.com/FrankvdStam/SoulSplitter),
-[TarnishedTool](https://github.com/0xveya/TarnishedTool),
-[bawa](https://github.com/sarowish/bawa), and map datasets derived from
-[Smithbox](https://github.com/vawser/Smithbox) and
-[noclip.website](https://noclip.website/).
+[TarnishedTool](https://github.com/borgCode/TarnishedTool),
+and [bawa](https://github.com/sarowish/bawa). The 2D maps are made from the
+games' files, as [`data/maps`](../../data/maps/README.md) says.

@@ -1,6 +1,7 @@
 //! Stable catalog destinations and explicit native-coordinate warp requests.
-//! Execute only through the serialized game service. Catalog coordinates are
-//! sourced from Gubtool; they are not evidence of collision or live calibration.
+//! Execute only through the serialized game service. Catalog coordinates
+//! come from the tables of the game crates; they are not evidence of collision or
+//! live calibration.
 mod entries;
 
 use super::GameEdition;

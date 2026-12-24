@@ -46,7 +46,7 @@ fn legacy_toml_stores_import_and_round_trip() {
     let mut instances = Instances::default();
     let place = AnnotationTarget::Place {
         place: PlaceRef {
-            pack_id: "dsmap:ds1".into(),
+            pack_id: "native:ds1".into(),
             place_id: "boss-asylum-demon".into(),
         },
     };

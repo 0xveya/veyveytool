@@ -1,5 +1,5 @@
 //! BC1 to BC5 blocks decoded straight to RGBA, a row of four pixels at a time.
-//! 3 to 5x as fast as `texture2ddecoder` and bit-exact with it.
+//! 2 to 3x as fast as `texture2ddecoder` and bit-exact with it.
 use std::arch::x86_64::*;
 
 type Rows = [__m128i; 4];

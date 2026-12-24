@@ -241,7 +241,7 @@ mod tests {
         assert!(all.active(game).is_none());
         let target = AnnotationTarget::Place {
             place: PlaceRef {
-                pack_id: "dsmap:ds1".into(),
+                pack_id: "native:ds1".into(),
                 place_id: "boss-asylum-demon".into(),
             },
         };
@@ -280,7 +280,7 @@ mod tests {
         let game = GameEdition::DarkSoulsRemastered;
         let place = |id: &str| AnnotationTarget::Place {
             place: PlaceRef {
-                pack_id: "dsmap:ds1".into(),
+                pack_id: "native:ds1".into(),
                 place_id: id.into(),
             },
         };

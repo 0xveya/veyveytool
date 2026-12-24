@@ -84,7 +84,7 @@ since your build.
 - Home shows your version and whether there's a newer one, with a button to
   update, plus how many hotkeys are set and how many errors came up.
 - An installer for Windows and Linux: it downloads the newest version, installs
-  it for your user and opens it. Run it again to repair or remove veyveytool;
+  it for your user and offers to open it. Run it again to repair or remove veyveytool;
   your settings and saves stay.
 - Arch Linux: every release comes with a `PKGBUILD`.
 

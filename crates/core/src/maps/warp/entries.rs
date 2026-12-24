@@ -239,7 +239,7 @@ fn death_flag(flag_id: u32) -> StatusBinding {
 }
 
 /// DSR boss death flags (the event flags SoulSplitter and the community
-/// autosplitters use), keyed by Gubtool's short boss names.
+/// autosplitters use), keyed by the travel catalog's short boss names.
 const DS1_BOSS_FLAGS: &[(&str, u32)] = &[
     ("Asylum Demon", 16),
     ("Sanctuary Guardian", 11210000),

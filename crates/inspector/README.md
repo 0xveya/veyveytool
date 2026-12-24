@@ -38,7 +38,7 @@ DSR, single-file archive reads for the rest via `veyveytool-unpacker`).
   headers, catalogs and map indices in `session.sqlite` through
   `veyveytool-storage`.
 - Name tables: `data/ds1r.tsv`, `data/ds2s.tsv`, `data/ds3.tsv` and
-  `data/er.tsv` (GPL-3.0; DS2/ER tables originally referenced gubtool).
+  `data/er.tsv` (GPL-3.0; the DS2 and ER tables are from gubtool).
 - Readable names for unnamed enemies and maps come from
   [veyveytool-names](../names/README.md) (Smithbox tables).
 
@@ -49,7 +49,7 @@ benchmark suite). The CLI equivalent is `veyveytool inspect … [--check | --tre
 ## Credits
 
 Written with AI as part of [veyveytool](../../README.md#credits). Enemy name
-tables (`ds2s.tsv`, `er.tsv`) originally referenced
+tables (`ds2s.tsv`, `er.tsv`) are from
 [gubtool](https://github.com/scolopendraa/gubtool) (GPL-3.0); archive,
 model, animation, and effect integration builds on format research from
 [SoulsFormats](https://github.com/JKAnderson/SoulsFormats),
