@@ -130,7 +130,9 @@ impl GameKind {
                 "Data1.bhd",
                 "Data2.bhd",
                 "Data3.bhd",
+                "dlc01.bhd",
                 "sd/sd.bhd",
+                "sd/sd_dlc01.bhd",
             ],
         }
     }

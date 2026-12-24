@@ -714,7 +714,7 @@ impl GameFiles {
             let mut map = FxHashMap::default();
             let mut stack = vec![self.dir.clone()];
             // A link can lead back up, so follow each one's target only once.
-            let mut linked = HashSet::new();
+            let mut linked: HashSet<_> = self.dir.canonicalize().into_iter().collect();
             while let Some(dir) = stack.pop() {
                 let Ok(entries) = std::fs::read_dir(&dir) else {
                     continue;

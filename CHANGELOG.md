@@ -14,6 +14,7 @@ since your build.
 - 3D map and 3D model: opened in two windows or twice in a workspace, one pane
   shows the view and the others offer to take it, instead of both redrawing it
   for each other. The 2D map fits every pane it is in.
+- Elden Ring Nightreign: files of its DLC archives are found.
 
 ## 0.5.20 — 2026-12-24
 
