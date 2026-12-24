@@ -2,7 +2,11 @@ name: CI
 
 on:
   push:
-    branches: [master]
+    # Pushing to a `check/` branch checks work before it goes to master,
+    # without compiling everything at home.
+    branches: [master, "check/**"]
+    # The files in the top folder that nothing is built from.
+    paths-ignore: ["*.md", ".github/ISSUE_TEMPLATE/**", ".github/pull_request_template.md"]
   pull_request:
   workflow_dispatch:
 
