@@ -115,6 +115,7 @@ impl Desktop {
             .store
             .entries
             .iter()
+            .filter(|w| w.notes.contains("[["))
             .map(|w| {
                 let games = scope_games(&w.scope(), game);
                 (w.id, w.name.clone(), w.notes.clone(), games)
@@ -136,6 +137,7 @@ impl Desktop {
             .map(|i| {
                 i.notes
                     .iter()
+                    .filter(|n| n.note.contains("[["))
                     .map(|n| (n.target.clone(), n.note.clone()))
                     .collect()
             })
