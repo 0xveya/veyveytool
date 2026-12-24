@@ -10,6 +10,8 @@ use std::cell::RefCell;
 use std::io::Read;
 use std::mem::MaybeUninit;
 use std::ops::{Deref, DerefMut};
+#[cfg(feature = "oodle")]
+use std::panic::AssertUnwindSafe;
 use veyveytool_arena::{Arena, ArenaVec};
 
 /// Byte slice that is either borrowed from the input or backed by a scratch [`Arena`].
@@ -345,15 +347,35 @@ thread_local! {
 
 #[cfg(feature = "oodle")]
 fn kraken(payload: &[u8], expected: usize, out: &mut impl Output) -> Result<()> {
-    // Oodle needs the whole output up front.
-    out.resize(expected);
-    let written = KRAKEN.with(|cell| {
-        cell.borrow_mut()
-            .read_from_slice(payload, out)
-            .map_err(|e| anyhow::anyhow!("Kraken decompression failed: {e:?}"))
-    })?;
-    out.truncate(written);
-    Ok(())
+    // Oodle wants the output's size up front and reads on in blocks of this
+    // size, so a header that lies about it is found out by a part of it.
+    const BLOCK: usize = 0x40000;
+    let mut size = reserve(payload, expected).next_multiple_of(BLOCK);
+    loop {
+        size = size.min(expected);
+        out.resize(size);
+        let written = kraken_blocks(payload, out)?;
+        if written < size || size == expected {
+            out.truncate(written);
+            return Ok(());
+        }
+        size *= 8;
+    }
+}
+
+#[cfg(feature = "oodle")]
+fn kraken_blocks(payload: &[u8], out: &mut [u8]) -> Result<usize> {
+    KRAKEN.with_borrow_mut(|extractor| {
+        // It has assertions that damaged data fails.
+        let read = AssertUnwindSafe(|| extractor.read_from_slice(payload, out));
+        match std::panic::catch_unwind(read) {
+            Ok(read) => read.map_err(|e| anyhow::anyhow!("Kraken decompression failed: {e:?}")),
+            Err(_) => {
+                *extractor = oozextract::Extractor::new();
+                bail!("Kraken decompression failed: the data is damaged")
+            }
+        }
+    })
 }
 
 #[cfg(not(feature = "oodle"))]
@@ -437,6 +459,65 @@ mod tests {
     fn passes_through_plain_data() {
         assert_eq!(decompress(b"BND3").unwrap(), b"BND3");
         assert!(matches!(decompress_cow(b"BND3").unwrap(), Cow::Borrowed(_)));
+    }
+}
+
+#[cfg(all(test, feature = "oodle"))]
+mod kraken_tests {
+    use super::*;
+
+    const BLOCK: usize = 0x40000;
+
+    fn dcx(payload: &[u8], uncompressed: usize) -> Vec<u8> {
+        let mut data = compress_dflt(b"");
+        data.truncate(0x4C);
+        data[0x1C..0x20].copy_from_slice(&(uncompressed as u32).to_be_bytes());
+        data[0x20..0x24].copy_from_slice(&(payload.len() as u32).to_be_bytes());
+        data[0x28..0x2C].copy_from_slice(b"KRAK");
+        data.extend_from_slice(payload);
+        data
+    }
+
+    /// A block that is one byte over and over.
+    fn filled(byte: u8) -> [u8; 6] {
+        [0x8C, 0x06, 0x07, 0xFF, 0xFF, byte]
+    }
+
+    #[test]
+    fn what_shrinks_a_lot_is_read_whole() {
+        let blocks: Vec<u8> = (0..20).collect();
+        let payload: Vec<u8> = blocks.iter().flat_map(|byte| filled(*byte)).collect();
+        let size = blocks.len() * BLOCK - 1000;
+        let read = decompress(&dcx(&payload, size)).unwrap();
+        assert_eq!(read.len(), size);
+        assert!(
+            (read.chunks(BLOCK).zip(&blocks))
+                .all(|(chunk, byte)| chunk.iter().all(|read| read == byte))
+        );
+    }
+
+    #[test]
+    fn a_size_that_is_a_lie_takes_little_memory() {
+        let mut out = Vec::new();
+        assert!(decompress_into(&dcx(&filled(7), MAX_DECOMPRESSED), &mut out).is_err());
+        assert!(out.capacity() <= 8 * BLOCK);
+    }
+
+    #[test]
+    fn damaged_blocks_are_errors() {
+        let mut state = 1u32;
+        let mut refused = 0;
+        for _ in 0..3000 {
+            let mut payload = vec![0x8C, 0x06, 0, 0, 99];
+            payload.extend((0..100).map(|_| {
+                state = state.wrapping_mul(1664525).wrapping_add(1013904223);
+                (state >> 24) as u8
+            }));
+            refused += usize::from(decompress(&dcx(&payload, 5000)).is_err());
+        }
+        assert!(refused > 2900, "{refused}");
+        // The next file is read as if nothing had happened.
+        assert_eq!(decompress(&dcx(&filled(7), 5000)).unwrap(), [7; 5000]);
     }
 }
 
