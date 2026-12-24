@@ -488,7 +488,8 @@ mod tests {
             ..Flight::default()
         };
         let mut tree = vec![node(1, None, None, 0.0, flight)];
-        for parent in 0..4 {
+        // Deeper than bullets fly.
+        for parent in 0..6 {
             let along = Some(BulletChild::Along);
             tree.push(node(2, along, Some(parent), 0.0, flight));
         }

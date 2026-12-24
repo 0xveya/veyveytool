@@ -88,10 +88,11 @@ pub(super) fn fly(
     use veyveytool_params::BulletChild;
     let node = &tree[index];
     let f = node.flight;
+    // A child that doesn't fly counts too: a tiny interval asks for many.
+    out.work += 1;
     if age < 0.0 || depth > 5 || out.full() {
         return;
     }
-    out.work += 1;
     // Markers that carry no attack only place other bullets.
     let harmless = node.hits.is_empty() && node_radius(node) <= 0.15;
     let children: Vec<(BulletChild, usize)> = tree
@@ -111,6 +112,9 @@ pub(super) fn fly(
         }
     };
     for shot in 0..f.count {
+        if out.full() {
+            return;
+        }
         // Fanned clockwise around the vertical (as `player_position`), then
         // pitched. A fan or a wave leaving bullets behind runs level.
         let yaw = veyveytool_viewport::glam::Quat::from_rotation_y(
