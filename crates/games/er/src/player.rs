@@ -368,6 +368,9 @@ fn infinite_poise_bytes_original() -> [u8; 7] {
 fn set_infinite_poise_hook(state: bool) -> SysResult {
     if state {
         let mut fun = ASM.get_function("infinite_poise_hook");
+        // It starts with the instructions its jump replaces.
+        let replaced = infinite_poise_bytes_original();
+        fun.bytes[..replaced.len()].copy_from_slice(&replaced);
 
         fun.patch::<POINTER>("world_chr_man", BasePointer::WorldChrMan);
         fun.patch::<DWORD>("player_ins_off", world_chr_man::player_ins() as u32);

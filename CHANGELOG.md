@@ -22,6 +22,7 @@ since your build.
   spawned, instead of asking the game for none or fewer.
 - Elden Ring: restoring a position saved in another cave, dungeon or world warps
   there. It moved you within the current one. When the warp fails, you see why.
+- Elden Ring 1.02.3 and older: Infinite Poise reads the right value.
 
 ## 0.5.27 — 2026-12-24
 
