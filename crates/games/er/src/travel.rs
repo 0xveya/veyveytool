@@ -16,11 +16,28 @@ use {
     veyveytool_memory::{
         address::{Address, ChainReadExt, POINTER},
         slice_ops::*,
-        sys::{call::Arg, install_hook, is_bit_set, write, write_args, write_bytes},
+        sys::{
+            call::Arg, install_hook, is_bit_set, sys_error::SysResult, write, write_args,
+            write_bytes,
+        },
     },
 };
 
+/// A second warp during a loading screen ends on the title screen.
+fn ensure_not_loading() -> anyhow::Result<()> {
+    anyhow::ensure!(!is_faded()?, "Wait for the loading screen to end");
+    Ok(())
+}
+
+fn is_faded() -> SysResult<bool> {
+    let fading = ResolvedPtr::MenuMan
+        .get()
+        .add_offset(menu_man::is_fading())?;
+    is_bit_set(fading, menu_man::fade_bit_flags::IS_FADE_SCREEN)
+}
+
 pub fn warp_to_grace(grace_id: i64) -> anyhow::Result<()> {
+    ensure_not_loading()?;
     let mut fun = ASM.get_function("warp_to_grace");
 
     fun.patch::<POINTER>("world_chr_man", BasePointer::WorldChrMan);
@@ -36,6 +53,7 @@ pub async fn warp_to_block_id(
     angle: f32,
     is_night: bool,
 ) -> anyhow::Result<()> {
+    ensure_not_loading()?;
     let area = (block_id >> 24) & 0xff;
     let block = (block_id >> 16) & 0xff;
     let map = (block_id >> 8) & 0xff;
@@ -112,11 +130,6 @@ const ANGLE_HOOK_ORIGINAL: [u8; 7] = [0x0f, 0x11, 0x80, 0xb0, 0x0a, 0x00, 0x00];
 
 /// Waits until the screen has faded out and in again.
 async fn wait_for_arrival() -> anyhow::Result<()> {
-    let is_faded_ptr = ResolvedPtr::MenuMan
-        .get()
-        .add_offset(menu_man::is_fading())?;
-    let is_faded = || is_bit_set(is_faded_ptr, menu_man::fade_bit_flags::IS_FADE_SCREEN);
-
     wait_until("The warp didn't start", is_faded).await?;
     wait_until("The game didn't finish loading", || {
         is_faded().map(|faded| !faded)

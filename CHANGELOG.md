@@ -28,6 +28,8 @@ since your build.
 - Dark Souls II: resetting enemies in an area without any no longer reads past
   its empty list.
 - Dark Souls III: a target from before a loading screen isn't used after it.
+- Elden Ring: a warp during a loading screen is refused. The game ended on the
+  title screen.
 
 ## 0.5.27 — 2026-12-24
 
