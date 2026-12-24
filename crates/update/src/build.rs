@@ -6,7 +6,7 @@ use crate::fs::{
     retry_io, sync_file,
 };
 use crate::git::{explain, git, is_ancestor, non_interactive, remote_head, sync_clone};
-use crate::lock::{self, InstallLock};
+use crate::lock::{self, InstallLock, lock_folder};
 use crate::{Change, Provenance, Status, Step, release, unsupported};
 use anyhow::{Context, Result, bail, ensure};
 use std::path::{Path, PathBuf};
@@ -254,6 +254,9 @@ pub fn update_if_changed(
         commit.len() >= 7 && commit.chars().all(|c| c.is_ascii_hexdigit()),
         "Not a commit id: {commit}"
     );
+    // Held for the whole build: what another update installs meanwhile would be
+    // replaced by what this one started from.
+    let installation = InstallLock::take(&lock_folder(), executable)?;
     progress(Step::Fetching);
     let custom_repo = config.normalized_repo_dir();
     let incremental = custom_repo.is_some();
@@ -286,13 +289,13 @@ pub fn update_if_changed(
         ensure_writable_dir(&target_dir)?;
         let built = build(&source, &target_dir, provenance, progress)?;
         progress(Step::Installing);
-        install(&built, executable, &InstallLock::wait(executable)?)?;
+        install(&built, executable, &installation)?;
     } else {
         // Managed cache mode: compile in a temporary folder removed afterwards.
         let target = TempTarget::new(dir.parent())?;
         let built = build(&source, target.path(), provenance, progress)?;
         progress(Step::Installing);
-        install(&built, executable, &InstallLock::wait(executable)?)?;
+        install(&built, executable, &installation)?;
         drop(target);
     }
     Ok(Some(executable.to_owned()))

@@ -36,12 +36,22 @@ fn install_replaces_the_previous_backup() {
     let built = dir.path().join("built");
     std::fs::write(&exe, b"old").unwrap();
     std::fs::write(&built, b"new").unwrap();
-    install(&built, &exe, &InstallLock::wait(&exe).unwrap()).unwrap();
+    install(
+        &built,
+        &exe,
+        &InstallLock::take(&lock_folder(), &exe).unwrap(),
+    )
+    .unwrap();
     assert_eq!(std::fs::read(&exe).unwrap(), b"new");
     assert_eq!(std::fs::read(exe.with_extension("old")).unwrap(), b"old");
     // Again: the previous backup is replaced, no staging file is left.
     std::fs::write(&built, b"newer").unwrap();
-    install(&built, &exe, &InstallLock::wait(&exe).unwrap()).unwrap();
+    install(
+        &built,
+        &exe,
+        &InstallLock::take(&lock_folder(), &exe).unwrap(),
+    )
+    .unwrap();
     assert_eq!(std::fs::read(&exe).unwrap(), b"newer");
     assert_eq!(std::fs::read(exe.with_extension("old")).unwrap(), b"new");
     assert_eq!(std::fs::read_dir(dir.path()).unwrap().count(), 3);
@@ -157,7 +167,7 @@ fn install_swaps_and_keeps_a_backup() -> Result<()> {
     let built = temp.path().join("built");
     std::fs::write(&exe, b"old")?;
     std::fs::write(&built, b"new")?;
-    let lock = InstallLock::wait(&exe)?;
+    let lock = InstallLock::take(&lock_folder(), &exe)?;
     install(&built, &exe, &lock)?;
     assert_eq!(std::fs::read(&exe)?, b"new");
     assert_eq!(std::fs::read(exe.with_extension("old"))?, b"old");

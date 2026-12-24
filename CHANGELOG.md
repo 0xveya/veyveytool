@@ -30,6 +30,8 @@ since your build.
   waited forever.
 - Updating from a file or an address of your own only takes a veyveytool, no
   other program.
+- An update from source can no longer undo another update that finished while it
+  was still building.
 
 ## 0.5.11 — 2026-12-24
 

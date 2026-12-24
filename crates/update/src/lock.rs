@@ -31,13 +31,6 @@ impl InstallLock {
             Err(TryLockError::Error(error)) => Err(error).context("Lock the installation"),
         }
     }
-
-    /// Like [`take`](Self::take), but waits for the other to finish.
-    pub(crate) fn wait(executable: &Path) -> Result<Self> {
-        let file = open(&lock_folder(), "install", executable)?;
-        file.lock().context("Wait for another update to finish")?;
-        Ok(Self { file })
-    }
 }
 
 /// Fetching, checking out and building in the clone at `dir` must see one
@@ -95,11 +88,7 @@ mod tests {
         let same = temp.path().join(".").join("veyveytool");
         assert!(InstallLock::take(&lock_folder(), &same).is_err());
         InstallLock::take(&lock_folder(), &temp.path().join("other"))?;
-        let waiting = std::thread::spawn(move || InstallLock::wait(&executable).is_ok());
-        std::thread::sleep(std::time::Duration::from_millis(50));
-        assert!(!waiting.is_finished());
         drop(held);
-        assert!(waiting.join().unwrap());
         InstallLock::take(&lock_folder(), &same)?;
         Ok(())
     }
