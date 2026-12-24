@@ -21,7 +21,10 @@ pub fn parse_maps(maps: &str) -> Vec<Module> {
             *field = &rest[..end];
             rest = &rest[end..];
         }
+        // The kernel adds this once the file is gone from the disk. The module
+        // is as loaded as before.
         let path = rest.trim();
+        let path = path.strip_suffix(" (deleted)").unwrap_or(path);
         if path.is_empty() || u64::from_str_radix(fields[2], 16) != Ok(0) {
             continue;
         }

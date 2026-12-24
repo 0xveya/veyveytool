@@ -16,6 +16,8 @@ since your build.
 - Loading a save writes exactly the file veyveytool checked, also when bawa
   changes the game's save file at that moment. When a load can't be taken back,
   a copy of what you had always stays.
+- Linux: the in-game overlay is found, and an older one replaced, also after its
+  file was cleaned out of the cache. The game could end up with two of them.
 
 ## 0.5.12 — 2026-12-24
 

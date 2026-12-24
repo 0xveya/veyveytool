@@ -29,6 +29,19 @@ fn module_bases_come_from_the_offset_zero_mapping() {
     assert_eq!(modules.len(), 3);
 }
 
+#[test]
+fn a_module_whose_file_is_gone_is_still_loaded() {
+    let maps = MAPS.replace("ff00ff.dll\n", "ff00ff.dll (deleted)\n");
+    assert_ne!(maps, MAPS);
+    let modules = modules::parse_maps(&maps);
+    let overlay = modules.iter().find(|m| m.name.starts_with(FILE_PREFIX));
+    assert_eq!(
+        overlay.unwrap().name,
+        "veyveytool-overlay-00ff00ff00ff00ff.dll"
+    );
+    assert_eq!(overlay.unwrap().base, 0x7f0000000000);
+}
+
 #[cfg(unix)]
 #[test]
 fn wine_paths_use_the_z_drive() {
