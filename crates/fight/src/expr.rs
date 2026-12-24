@@ -137,8 +137,9 @@ fn lex(s: &str) -> Option<Vec<Tok>> {
 
 /// Operators, calls and brackets one statement may hold. Each can put its
 /// operands one level deeper, and everything that reads the result recurses.
-/// No statement in Dark Souls Remastered has more than 40.
-const MAX_LINKS: usize = 1000;
+/// No statement in Dark Souls Remastered has more than 40. An unoptimized
+/// build needs several kilobytes of stack for each.
+const MAX_LINKS: usize = 250;
 
 struct P {
     t: Vec<Tok>,
