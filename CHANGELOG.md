@@ -4,6 +4,12 @@ What changed, newest first. veyveytool uses [ZeroVer](https://0ver.org):
 versions stay `0.MINOR.PATCH`. Settings → Updates lists the individual commits
 since your build.
 
+## 0.5.31 — 2026-12-24
+
+### Fixed
+- Elden Ring: a target from before a loading screen is forgotten instead of
+  being read and changed after its character is gone.
+
 ## 0.5.30 — 2026-12-24
 
 ### Changed

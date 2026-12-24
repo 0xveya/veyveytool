@@ -1,7 +1,7 @@
 use {
     crate::{
         chr_ins::ChrIns,
-        obj_refs::{PLAYER, TORRENT},
+        obj_refs::{PLAYER, TORRENT, clear_target},
         offsets::{
             code_cave::CaveAddr, cs_dlc_imp, game_data_man, menu_man, module_offsets::BasePointer,
             world_chr_man,
@@ -139,6 +139,8 @@ impl GameState {
         TORRENT.update();
         // Fails when nothing is targeted.
         let _ = save_target();
+        // Its character is freed. The handle finds it again after loading.
+        clear_target();
     }
 
     fn on_new_game(&self) {}
@@ -188,6 +190,8 @@ pub fn set_flag(flag_offset: StateFlag, state: bool) -> SysResult {
 }
 
 fn save_target() -> SysResult {
+    // An older handle must not come back when this one can't be read.
+    write_address(CaveAddr::SavedHandle, 0x0)?;
     let handle = target()?.handle()?;
     write_address(CaveAddr::SavedHandle, handle)
 }
@@ -303,6 +307,28 @@ mod tests {
             assert!(protected().is_err());
             state.update();
             assert!(protected().unwrap());
+        });
+    }
+
+    #[test]
+    fn a_target_is_gone_after_a_loading_screen() {
+        let version = GameVersion::EldenRing(EldenRingVersion::Version2_7_2);
+        let ([saved, handle], mut game) = FakeGame::new(version).run(|| {
+            [CaveAddr::SavedTargetPointer, CaveAddr::SavedHandle].map(|at| at.ptr().address)
+        });
+        game.put(saved, PLAYER_INS).put(handle, 0x1234u64);
+        game.run(|| {
+            crate::obj_refs::TARGET.update();
+            assert!(target().is_ok());
+            GameState::default().on_unloaded();
+            assert!(target().is_err());
+            assert!(
+                read_pointer(CaveAddr::SavedTargetPointer)
+                    .unwrap()
+                    .is_null()
+            );
+            // Its own handle couldn't be read, and an older one is not kept.
+            assert!(read_pointer(CaveAddr::SavedHandle).unwrap().is_null());
         });
     }
 

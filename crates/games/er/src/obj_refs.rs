@@ -13,6 +13,7 @@ use {
         sys::{
             read_pointer,
             sys_error::{PointerType, SysResult},
+            write_address,
         },
     },
 };
@@ -52,6 +53,11 @@ pub static TARGET: LazyLock<Target> = LazyLock::new(Target::new);
 
 pub fn target() -> SysResult<ObjGuard<'static, ChrIns>> {
     TARGET.obj()
+}
+
+pub fn clear_target() {
+    let _ = write_address(CaveAddr::SavedTargetPointer, 0x0);
+    TARGET.clear();
 }
 
 impl ObjUpdater<ChrIns> for TargetUpdater {
