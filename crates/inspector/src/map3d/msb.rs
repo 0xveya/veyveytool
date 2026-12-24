@@ -3,8 +3,9 @@
 use super::region::{humanize_region, msb_region_type};
 use super::{MapLayers, MapRegion, RegionShape};
 use crate::Title;
+use crate::msb::{offset, raw_eq_ascii, raw_text, u32_at};
 use anyhow::{Context, Result, ensure};
-use veyveytool_formats::reader::{decode_utf16le, find_utf16_nul, shift_jis};
+use veyveytool_formats::reader::{decode_utf16le, shift_jis};
 use veyveytool_viewport::glam::Vec3;
 
 #[derive(Clone, Debug)]
@@ -23,13 +24,6 @@ pub(super) struct ParsedMsb {
 }
 
 #[inline(always)]
-fn u32_at(data: &[u8], at: usize) -> Result<u32> {
-    let end = at.checked_add(4).context("MSB offset overflow")?;
-    let b = data.get(at..end).context("truncated MSB")?;
-    Ok(u32::from_le_bytes([b[0], b[1], b[2], b[3]]))
-}
-
-#[inline(always)]
 fn f32_at(data: &[u8], at: usize) -> Result<f32> {
     Ok(f32::from_bits(u32_at(data, at)?))
 }
@@ -43,32 +37,6 @@ fn vec3_at(data: &[u8], at: usize) -> Result<Vec3> {
     ))
 }
 
-#[inline(always)]
-fn offset(data: &[u8], at: usize, wide: bool) -> Result<usize> {
-    let val = if wide {
-        let end = at.checked_add(8).context("MSB offset overflow")?;
-        let b = data.get(at..end).context("truncated MSB")?;
-        u64::from_le_bytes(b.try_into()?)
-    } else {
-        u64::from(u32_at(data, at)?)
-    };
-    let val = usize::try_from(val)?;
-    ensure!(val <= data.len(), "MSB offset outside file");
-    Ok(val)
-}
-
-#[inline]
-fn raw_text(data: &[u8], at: usize, wide: bool) -> Result<&[u8]> {
-    let tail = data.get(at..).context("MSB string outside file")?;
-    if wide {
-        let len = find_utf16_nul(tail).context("unterminated MSB string")?;
-        Ok(&tail[..len])
-    } else {
-        let end = memchr::memchr(0, tail).context("unterminated MSB string")?;
-        Ok(&tail[..end])
-    }
-}
-
 #[inline]
 fn decode_msb_string(data: &[u8], at: usize, wide: bool) -> String {
     let Ok(raw) = raw_text(data, at, wide) else {
@@ -78,21 +46,6 @@ fn decode_msb_string(data: &[u8], at: usize, wide: bool) -> String {
         decode_utf16le(raw)
     } else {
         shift_jis(raw)
-    }
-}
-
-#[inline]
-fn raw_eq_ascii(raw: &[u8], wide: bool, expected: &[u8]) -> bool {
-    if wide {
-        raw.len() == expected.len() * 2
-            && raw
-                .as_chunks::<2>()
-                .0
-                .iter()
-                .zip(expected)
-                .all(|(c, &e)| c[1] == 0 && c[0] == e)
-    } else {
-        raw == expected
     }
 }
 
