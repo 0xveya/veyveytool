@@ -225,15 +225,11 @@ fn attach_parent_console() {
         },
     };
     let is_valid = |h: *mut core::ffi::c_void| !h.is_null() && h != INVALID_HANDLE_VALUE;
-    // SAFETY: GetStdHandle takes standard handle constants and returns null or
-    // INVALID_HANDLE_VALUE when no handle is inherited.
-    let saved = [
-        (STD_INPUT_HANDLE, unsafe { GetStdHandle(STD_INPUT_HANDLE) }),
-        (STD_OUTPUT_HANDLE, unsafe {
-            GetStdHandle(STD_OUTPUT_HANDLE)
-        }),
-        (STD_ERROR_HANDLE, unsafe { GetStdHandle(STD_ERROR_HANDLE) }),
-    ];
+    let saved = [STD_INPUT_HANDLE, STD_OUTPUT_HANDLE, STD_ERROR_HANDLE].map(|kind| {
+        // SAFETY: GetStdHandle has no preconditions and returns null or
+        // INVALID_HANDLE_VALUE when there is no handle.
+        (kind, unsafe { GetStdHandle(kind) })
+    });
     if saved.iter().all(|&(_, h)| is_valid(h)) {
         return;
     }
