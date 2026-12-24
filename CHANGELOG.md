@@ -14,6 +14,8 @@ since your build.
   you to pick the only entry of a list.
 
 ### Fixed
+- Window positions are remembered again. When no run was open in Saves, the next
+  start said it couldn't read them.
 - Elden Ring: warping to a boss no longer crashes the game.
 - Dark Souls II: veyveytool keeps working while a shop or another menu it opened
   is up. The game is also told again that a menu is open.

@@ -117,13 +117,15 @@ impl Session {
         })
     }
 
-    /// The value under `key` read as `T`, if present.
+    /// The value under `key` read as `T`, if present. A stored `null` (what
+    /// [`set`](Self::set) writes for `None`) counts as nothing stored.
     pub fn load<T: serde::de::DeserializeOwned>(&self, key: &str) -> Result<Option<T>> {
-        self.get(key)?
-            .map(|data| {
+        match self.get(key)? {
+            Some(data) => {
                 serde_json::from_str(&data).with_context(|| format!("Read session {key:?}"))
-            })
-            .transpose()
+            }
+            None => Ok(None),
+        }
     }
 }
 

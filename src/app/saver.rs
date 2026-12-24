@@ -51,14 +51,22 @@ struct SessionItems {
     imported: std::collections::BTreeSet<String>,
 }
 
-fn load_session() -> anyhow::Result<SessionItems> {
-    let session = veyveytool_storage::session()?;
-    Ok(SessionItems {
-        windows: session.load("detached-panes")?.unwrap_or_default(),
-        cameras: session.load("canvas-cameras")?.unwrap_or_default(),
-        run: session.load("saves-run")?,
-        imported: session.load("saves-imported")?.unwrap_or_default(),
-    })
+impl SessionItems {
+    fn load(session: &veyveytool_storage::Session) -> anyhow::Result<Self> {
+        Ok(Self {
+            windows: session.load("detached-panes")?.unwrap_or_default(),
+            cameras: session.load("canvas-cameras")?.unwrap_or_default(),
+            run: session.load("saves-run")?,
+            imported: session.load("saves-imported")?.unwrap_or_default(),
+        })
+    }
+
+    fn save(&self, session: &veyveytool_storage::Session) -> anyhow::Result<()> {
+        session.set("detached-panes", &self.windows)?;
+        session.set("canvas-cameras", &self.cameras)?;
+        session.set("saves-run", &self.run)?;
+        session.set("saves-imported", &self.imported)
+    }
 }
 
 /// Open storage (migrating and importing the first time) and load every
@@ -71,7 +79,7 @@ fn load_session() -> anyhow::Result<SessionItems> {
 pub(super) fn load_stored() -> anyhow::Result<Stored> {
     std::thread::scope(|scope| {
         // Open session.sqlite in parallel with data.sqlite.
-        let session = scope.spawn(load_session);
+        let session = scope.spawn(|| SessionItems::load(veyveytool_storage::session()?));
 
         let storage = veyveytool_storage::global()?;
         let mut warnings = storage.warnings().to_vec();
@@ -311,16 +319,14 @@ impl Desktop {
                 Box::new(move || presets.save().map(|()| Vec::new()))
             }
             SaveTarget::Session => {
-                let windows = self.window_config();
-                let cameras = self.camera_snapshot();
-                let run = self.saves.run.clone();
-                let imported = self.saves.sources.handled.clone();
+                let items = SessionItems {
+                    windows: self.window_config(),
+                    cameras: self.camera_snapshot(),
+                    run: self.saves.run.clone(),
+                    imported: self.saves.sources.handled.clone(),
+                };
                 Box::new(move || {
-                    let session = veyveytool_storage::session()?;
-                    session.set("detached-panes", &windows)?;
-                    session.set("canvas-cameras", &cameras)?;
-                    session.set("saves-run", &run)?;
-                    session.set("saves-imported", &imported)?;
+                    items.save(veyveytool_storage::session()?)?;
                     Ok(Vec::new())
                 })
             }
@@ -645,5 +651,24 @@ mod tests {
             "Dodge **left** at `attack:3000` then `Act 1`."
         );
         assert_eq!(super::markdown_with_links("[[open", |_| None), "[[open");
+    }
+
+    #[test]
+    fn a_session_reads_back_what_it_wrote() {
+        let dir = tempfile::tempdir().unwrap();
+        let session = veyveytool_storage::Session::open(dir.path(), None).unwrap();
+        for run in [None, Some("any%".to_owned()), None] {
+            let items = super::SessionItems {
+                run,
+                cameras: [(3, [1.5, -2.0])].into(),
+                imported: ["organizer".to_owned()].into(),
+                ..Default::default()
+            };
+            items.save(&session).unwrap();
+            let read = super::SessionItems::load(&session).unwrap();
+            assert_eq!(read.run, items.run);
+            assert_eq!(read.cameras, items.cameras);
+            assert_eq!(read.imported, items.imported);
+        }
     }
 }
