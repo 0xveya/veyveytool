@@ -313,16 +313,25 @@ impl CameraPath {
         self.arc_times.take();
         Some(old)
     }
+    /// Make the active keyframe be reached at `time`.
     pub fn retime(&mut self, time: f32) -> Result<()> {
         let i = self.active.context("No active node")?;
+        let (after, before) = self.time_range(i).context(
+            "The first key stays at zero, and at constant speed the distance decides about this one",
+        )?;
         ensure!(
-            time.is_finite()
-                && i > 0
-                && time > self.nodes[i - 1].time
-                && self.nodes.get(i + 1).is_none_or(|next| time < next.time),
-            "The first node stays at zero and keyframe times must increase"
+            time.is_finite() && time > after && time < before,
+            "Keyframe times must increase"
         );
-        self.nodes[i].time = time;
+        if self.by_distance() && i + 1 < self.nodes.len() {
+            // Only the hold gets longer or shorter, not the moves after it.
+            let shift = time - self.arc_times()[i * STEPS];
+            for node in &mut self.nodes[i..] {
+                node.time += shift;
+            }
+        } else {
+            self.nodes[i].time = time;
+        }
         self.arc_times.take();
         Ok(())
     }
@@ -567,17 +576,29 @@ impl CameraPath {
     /// Effective time for a node, accounting for distance-based playback.
     pub fn node_time(&self, i: usize) -> Option<f32> {
         let node = self.nodes.get(i)?;
-        if self.constant_speed && !self.arc_times().is_empty() {
+        if self.by_distance() {
             return Some(self.arc_times()[i * STEPS]);
         }
         Some(node.time)
     }
 
-    /// Whether keyframe `i` is reached at its own time. With constant speed
-    /// only the last one is; the distance decides about those before it.
-    pub fn sets_time(&self, i: usize) -> bool {
-        let by_distance = self.constant_speed && !self.arc_times().is_empty();
-        i > 0 && (!by_distance || i + 1 == self.nodes.len())
+    /// Whether the distance decides when a keyframe is reached.
+    fn by_distance(&self) -> bool {
+        self.constant_speed && !self.arc_times().is_empty()
+    }
+
+    /// The times keyframe `i` can be moved between; `None` if it has none of
+    /// its own. At constant speed only the last one does, and the end of a
+    /// hold, where the camera stays in one place.
+    pub fn time_range(&self, i: usize) -> Option<(f32, f32)> {
+        let previous = self.nodes.get(i.checked_sub(1)?)?;
+        let node = self.nodes.get(i)?;
+        let next = self.nodes.get(i + 1);
+        if self.by_distance() && next.is_some() {
+            let holds = previous.frame.pose.position == node.frame.pose.position;
+            return holds.then(|| (self.arc_times()[(i - 1) * STEPS], f32::INFINITY));
+        }
+        Some((previous.time, next.map_or(f32::INFINITY, |next| next.time)))
     }
 
     /// Segment index, raw fraction within it, and whether distance-based

@@ -20,6 +20,9 @@ since your build.
 - An enemy bullet that drops others almost without pause no longer freezes the
   3D view.
 - Attack chances are right when only one number can be rolled.
+- Camera: at constant speed only keys that have a time of their own can be given
+  one. The end of a hold goes exactly where you put it, and the moves after it
+  keep their length.
 
 ## 0.5.13 — 2026-12-24
 

@@ -185,10 +185,8 @@ impl Desktop {
                 let original = self.snapshot.camera.as_ref().and_then(|v| v.path.as_ref());
                 let span = original.map_or(path.duration(), |p| p.duration());
                 let axis = Axis::new(bounds, span);
-                if path.sets_time(index) {
-                    let nodes = path.nodes();
-                    let lo = nodes[index - 1].time + 0.01;
-                    let hi = nodes.get(index + 1).map_or(f32::MAX, |n| n.time - 0.01);
+                if let Some((after, before)) = path.time_range(index) {
+                    let (lo, hi) = (after + 0.01, before - 0.01);
                     let t = ((x - axis.left) / axis.width * axis.span).clamp(lo, hi.max(lo));
                     let _ = path.retime_at(index, (t * 100.).round() / 100.);
                 }
@@ -288,8 +286,10 @@ impl Desktop {
                 else {
                     return;
                 };
-                if new.time != old.time {
-                    self.camera_edit(Edit::Send(C::RetimeNode(index, new.time)), cx);
+                if new.time != old.time
+                    && let Some(time) = edited.node_time(index)
+                {
+                    self.camera_edit(Edit::Send(C::RetimeNode(index, time)), cx);
                 }
                 let value = edited.key_value(index, channel);
                 if channel != Channel::Motion && value != original.key_value(index, channel) {

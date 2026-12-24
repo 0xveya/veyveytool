@@ -352,7 +352,7 @@ impl Desktop {
                             "node-time",
                             "Set time",
                             Action::Camera(Edit::Submit(Draft::Time)),
-                            i > 0,
+                            p.time_range(i).is_some(),
                             cx,
                         )
                         .small()

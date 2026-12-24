@@ -283,7 +283,9 @@ fn constant_speed_rebuilds_after_geometry_changes() {
     let mut p = path(&[0., 1., 10.]);
     p.constant_speed = true;
     near(p.node_time(1).unwrap(), 0.2);
-    assert_eq!([0, 1, 2].map(|i| p.sets_time(i)), [false, false, true]);
+    let movable = |p: &CameraPath| [0, 1, 2].map(|i| p.time_range(i).is_some());
+    assert_eq!(movable(&p), [false, false, true]);
+    assert!(p.retime_at(1, 0.5).is_err());
     for i in 0..=20 {
         let x = p.sample(i as f32 / 10.).unwrap().position.x;
         assert!((x - i as f32 / 2.).abs() < 0.003, "{x}");
@@ -533,8 +535,12 @@ fn constant_speed_preserves_stationary_zoom_and_retimes_it() {
     let mid = p.sample(1.).unwrap();
     near(mid.position.x, 1.);
     near(mid.fov, (Pose::default().fov + 0.5) * 0.5);
-    p.retime(1.5).unwrap();
-    near(p.node_time(2).unwrap() - p.node_time(1).unwrap(), 0.5);
+    // The end of the hold goes where it's put, and only the hold changes.
+    p.retime(1.).unwrap();
+    near(p.node_time(1).unwrap(), 0.5);
+    near(p.node_time(2).unwrap(), 1.);
+    near(p.duration(), 2.5);
+    assert!(p.retime(0.4).is_err() && p.retime_at(1, 0.4).is_err());
 }
 
 #[test]
