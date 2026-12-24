@@ -26,7 +26,13 @@ pub(super) struct UiState {
     pub(super) modifiers: gpui::Modifiers,
     pub(super) app_icon: Arc<Image>,
     pub(super) osd: Option<osd::Osd>,
+    /// The sidebar list being reordered.
+    pub(super) reorder: Option<views::Reorder>,
+    pub(super) sidebar_bounds: SidebarBounds,
 }
+
+/// Where each item of the sidebar was last drawn.
+type SidebarBounds = std::cell::RefCell<HashMap<views::SidebarItem, Rc<Cell<Bounds<Pixels>>>>>;
 
 impl UiState {
     pub(super) fn new(
@@ -54,6 +60,8 @@ impl UiState {
             modifiers: gpui::Modifiers::default(),
             app_icon: stored_app_icon().unwrap_or_else(default_app_icon),
             osd: None,
+            reorder: None,
+            sidebar_bounds: Default::default(),
         }
     }
 }

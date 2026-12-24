@@ -11,6 +11,8 @@ const DEBOUNCE: std::time::Duration = std::time::Duration::from_millis(400);
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub(super) enum SaveTarget {
     Workspaces,
+    /// Pins and groups.
+    Sidebar,
     Layouts,
     Presets,
     MapInstances,
@@ -167,6 +169,7 @@ impl SaveTarget {
     fn what(self) -> &'static str {
         match self {
             Self::Workspaces => "workspaces",
+            Self::Sidebar => "the sidebar",
             Self::Layouts => "pane layouts",
             Self::Presets => "saved layouts",
             Self::MapInstances => "map notes",
@@ -288,6 +291,10 @@ impl Desktop {
             return;
         }
         let write: Write = match target {
+            SaveTarget::Sidebar => {
+                let sidebar = self.ui.pins.clone();
+                Box::new(move || sidebar.save().map(|()| Vec::new()))
+            }
             SaveTarget::Layouts => {
                 let layouts = self.panes.layouts.clone();
                 Box::new(move || layouts.save().map(|()| Vec::new()))

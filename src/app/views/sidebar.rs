@@ -1,4 +1,7 @@
+mod reorder;
+
 use super::*;
+pub(in crate::app) use reorder::Reorder;
 use veyveytool_core::custom::CustomWorkspace;
 
 impl Desktop {
@@ -11,72 +14,6 @@ impl Desktop {
         } else {
             216.
         }
-    }
-
-    /// A sidebar row with move up/down buttons revealed on hover.
-    pub(super) fn reorderable(
-        &self,
-        key: String,
-        item: AnyElement,
-        arrows: Option<(Action, Action)>,
-        drag: SidebarDrag,
-        cx: &Context<Self>,
-    ) -> AnyElement {
-        let target = drag.item;
-        let target_group = drag.group.clone();
-        let drop_group = drag.group.clone();
-        let accent = self.ui.appearance.accent();
-        div()
-            .id(SharedString::from(format!("reorder-{key}")))
-            .group("sidebar-item")
-            .relative()
-            .rounded_md()
-            // Drag an item onto another to move it there.
-            .on_drag(drag, |drag: &SidebarDrag, _, _, cx| {
-                let label = drag.label.clone();
-                cx.new(|_| DragPreview(label))
-            })
-            .drag_over::<SidebarDrag>(move |style, dragged, _, _| {
-                if dragged.accepts(target, &target_group) {
-                    style.bg(rgba((accent << 8) | 0x30))
-                } else {
-                    style
-                }
-            })
-            .on_drop(cx.listener(move |this, dragged: &SidebarDrag, window, cx| {
-                if dragged.accepts(target, &drop_group)
-                    && let Some(action) = this.sidebar_drop(dragged.item, target)
-                {
-                    this.action(action, window, cx);
-                }
-            }))
-            .child(item)
-            .children(arrows.map(|(up, down)| {
-                row()
-                    .absolute()
-                    .top_0()
-                    .right_1()
-                    .h_full()
-                    .gap_0p5()
-                    .opacity(0.)
-                    .group_hover("sidebar-item", |s| s.opacity(1.))
-                    .child(
-                        self.icon_button(format!("{key}-up"), "arrow-up", "Move up", up, true, cx)
-                            .xsmall(),
-                    )
-                    .child(
-                        self.icon_button(
-                            format!("{key}-down"),
-                            "arrow-down",
-                            "Move down",
-                            down,
-                            true,
-                            cx,
-                        )
-                        .xsmall(),
-                    )
-            }))
-            .into_any_element()
     }
 
     /// A collapsible, reorderable sidebar group (T3 Code style).
@@ -96,9 +33,8 @@ impl Desktop {
                 .child(body)
                 .into_any_element();
         }
-        column()
-            .child(self.group_header(group, cx))
-            .child(body)
+        let content = column().child(self.group_header(group, cx)).child(body);
+        self.reorderable(SidebarItem::Group(group), content, cx)
             .into_any_element()
     }
 
@@ -240,17 +176,16 @@ impl Desktop {
 
     fn pinned_items(&self, cx: &Context<Self>) -> Vec<AnyElement> {
         let location = self.workspace.location;
-        let rail = self.ui.pins.is_rail();
-        self.ui
-            .pins
-            .pins()
-            .iter()
-            .copied()
-            .enumerate()
-            .filter(|(_, section)| section.available(location.context.game))
-            .map(|(index, section)| {
+        let mut pins: Vec<_> = (self.ui.pins.pins().iter().copied())
+            .filter(|section| section.available(location.context.game))
+            .collect();
+        if let Some(reorder) = &self.ui.reorder {
+            reorder.sort(&mut pins, |section| SidebarItem::Pin(*section));
+        }
+        pins.into_iter()
+            .map(|section| {
                 let item = self.nav(
-                    format!("pin-{index}"),
+                    format!("pin-{section:?}"),
                     section.label(),
                     section_icon(section),
                     Action::Go(Destination::Feature(section)),
@@ -259,20 +194,8 @@ impl Desktop {
                         && self.workspaces.open.is_none(),
                     cx,
                 );
-                self.reorderable(
-                    format!("pin-{index}"),
-                    item.into_any_element(),
-                    (!rail).then_some((
-                        Action::Pin(PinEdit::Move(section, -1)),
-                        Action::Pin(PinEdit::Move(section, 1)),
-                    )),
-                    SidebarDrag {
-                        item: SidebarItem::Pin(section),
-                        group: SharedString::default(),
-                        label: section.label().into(),
-                    },
-                    cx,
-                )
+                self.reorderable(SidebarItem::Pin(section), item, cx)
+                    .into_any_element()
             })
             .collect()
     }
@@ -281,7 +204,12 @@ impl Desktop {
     fn workspace_rows(&self, cx: &Context<Self>) -> Vec<AnyElement> {
         let rail = self.ui.pins.is_rail();
         let mut rows = Vec::new();
-        for (heading, workspace) in by_run(self.sidebar_workspaces().collect()) {
+        let mut workspaces: Vec<_> = self.sidebar_workspaces().collect();
+        workspaces.sort_by(|a, b| a.run.cmp(&b.run));
+        if let Some(reorder) = &self.ui.reorder {
+            reorder.sort(&mut workspaces, |w| SidebarItem::Workspace(w.id));
+        }
+        for (heading, workspace) in by_run(workspaces) {
             if let Some(run) = heading.filter(|_| !rail) {
                 rows.push(
                     muted(run.to_owned())
@@ -339,17 +267,8 @@ impl Desktop {
             .w_full()
             .child(button)
             .context_menu(workspace_menu(cx.entity(), id));
-        self.reorderable(
-            format!("custom-{id}"),
-            item.into_any_element(),
-            (!rail).then_some((Action::MoveWorkspace(id, -1), Action::MoveWorkspace(id, 1))),
-            SidebarDrag {
-                item: SidebarItem::Workspace(id),
-                group: workspace.run.clone().into(),
-                label: workspace.name.clone().into(),
-            },
-            cx,
-        )
+        self.reorderable(SidebarItem::Workspace(id), item, cx)
+            .into_any_element()
     }
 
     /// Saved layouts for the current feature, plus share and reset actions.
@@ -422,21 +341,6 @@ impl Desktop {
             })
             .into_any_element()
     }
-
-    /// The move that drops `dragged` where `target` is.
-    pub(super) fn sidebar_drop(&self, dragged: SidebarItem, target: SidebarItem) -> Option<Action> {
-        match (dragged, target) {
-            (SidebarItem::Pin(from), SidebarItem::Pin(to)) => {
-                let by = steps_between(self.ui.pins.pins().iter().copied(), from, to)?;
-                Some(Action::Pin(PinEdit::Move(from, by)))
-            }
-            (SidebarItem::Workspace(from), SidebarItem::Workspace(to)) => {
-                let ids = self.workspaces.store.entries.iter().map(|w| w.id);
-                Some(Action::MoveWorkspace(from, steps_between(ids, from, to)?))
-            }
-            _ => None,
-        }
-    }
 }
 
 /// Group workspaces by run, keeping the user's order within one. The first of
@@ -454,20 +358,9 @@ fn by_run(mut workspaces: Vec<&CustomWorkspace>) -> Vec<(Option<&str>, &CustomWo
         .collect()
 }
 
-/// How far `from` moves in `items` to take the place of `to`, if it isn't there.
-fn steps_between<T: PartialEq>(
-    items: impl Iterator<Item = T> + Clone,
-    from: T,
-    to: T,
-) -> Option<isize> {
-    let at = items.clone().position(|item| item == from)?;
-    let target = items.clone().position(|item| item == to)?;
-    (at != target).then(|| target as isize - at as isize)
-}
-
 #[cfg(test)]
 mod tests {
-    use super::{Section, SidebarDrag, SidebarItem, by_run, steps_between};
+    use super::by_run;
     use veyveytool_core::custom::Workspaces;
 
     #[test]
@@ -493,31 +386,5 @@ mod tests {
             ]
         );
         assert!(by_run(Vec::new()).is_empty());
-    }
-
-    #[test]
-    fn a_dropped_item_takes_the_place_of_its_target() {
-        let steps = |from, to| steps_between([10, 20, 30].into_iter(), from, to);
-        assert_eq!(steps(10, 30), Some(2));
-        assert_eq!(steps(30, 20), Some(-1));
-        assert_eq!(steps(20, 20), None);
-        assert_eq!(steps(20, 99), None);
-        assert_eq!(steps(99, 20), None);
-    }
-
-    #[test]
-    fn sidebar_items_only_drop_within_their_group() {
-        let drag = |item, group: &'static str| SidebarDrag {
-            item,
-            group: group.into(),
-            label: "dragged".into(),
-        };
-        let one = drag(SidebarItem::Workspace(1), "Any%");
-        assert!(one.accepts(SidebarItem::Workspace(2), &"Any%".into()));
-        assert!(!one.accepts(SidebarItem::Workspace(1), &"Any%".into()));
-        assert!(!one.accepts(SidebarItem::Workspace(2), &"Glitchless".into()));
-        let pin = drag(SidebarItem::Pin(Section::Player), "");
-        assert!(pin.accepts(SidebarItem::Pin(Section::Travel), &"".into()));
-        assert!(!pin.accepts(SidebarItem::Workspace(2), &"".into()));
     }
 }

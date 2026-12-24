@@ -7,6 +7,7 @@ mod sidebar;
 mod workspace;
 
 pub(super) use settings::SettingsPage;
+pub(super) use sidebar::Reorder;
 
 use super::*;
 use gpui::component::ElementExt as _;
@@ -72,7 +73,14 @@ impl Desktop {
                 cx,
             ));
         }
-        for group in self.ui.pins.groups().to_vec() {
+        let mut groups = self.ui.pins.groups().to_vec();
+        if let Some(reorder) = &self.ui.reorder {
+            reorder.sort(&mut groups, |group| SidebarItem::Group(*group));
+            if reorder.is_sliding() {
+                window.request_animation_frame();
+            }
+        }
+        for group in groups {
             nav = nav.child(self.sidebar_group(group, cx));
         }
         let toggle = self
@@ -322,49 +330,13 @@ fn workspace_menu(
     }
 }
 
-/// What is being dragged in the sidebar.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+/// Something in the sidebar that can be dragged to another place in its list.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub(super) enum SidebarItem {
     Pin(Section),
     Workspace(u64),
+    Group(SidebarGroup),
 }
 
-impl SidebarItem {
-    fn same_list(self, other: Self) -> bool {
-        matches!(
-            (self, other),
-            (Self::Pin(_), Self::Pin(_)) | (Self::Workspace(_), Self::Workspace(_))
-        )
-    }
-}
-
-#[derive(Clone)]
-pub(super) struct SidebarDrag {
-    item: SidebarItem,
-    /// Items reorder within one group (a workspace run); "" for pins.
-    group: SharedString,
-    label: SharedString,
-}
-
-impl SidebarDrag {
-    /// Whether dropping this on `target` (in `group`) moves it there.
-    fn accepts(&self, target: SidebarItem, group: &SharedString) -> bool {
-        self.item.same_list(target) && self.item != target && &self.group == group
-    }
-}
-
-/// The label that follows the pointer while dragging a sidebar item.
-struct DragPreview(SharedString);
-
-impl Render for DragPreview {
-    fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
-        div()
-            .px_3()
-            .py_1()
-            .rounded_md()
-            .bg(rgb(HOVER))
-            .text_color(rgb(TEXT))
-            .text_size(px(13.))
-            .child(self.0.clone())
-    }
-}
+/// Marks a drag from the sidebar. `Reorder` knows of what.
+pub(super) struct SidebarDrag;

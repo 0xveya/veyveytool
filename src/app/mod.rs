@@ -707,7 +707,20 @@ impl Desktop {
                     }
                 }),
             )
+            .on_drag_move(
+                cx.listener(|this, event: &DragMoveEvent<views::SidebarDrag>, _, cx| {
+                    this.reorder_to(event.event.position.y, cx);
+                }),
+            )
+            .on_drop(cx.listener(|this, _: &views::SidebarDrag, window, cx| {
+                this.finish_reorder(window, cx);
+            }))
             .on_mouse_move(cx.listener(|this, event: &MouseMoveEvent, _, cx| {
+                // Let go outside the window.
+                if this.ui.reorder.is_some() && !cx.has_active_drag() {
+                    this.ui.reorder = None;
+                    cx.notify();
+                }
                 if (this.panes.drag.is_some() || this.panes.resize.is_some())
                     && this.pointer(event.position)
                 {

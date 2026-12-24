@@ -7,6 +7,9 @@ since your build.
 ## 0.5.8 — 2026-12-24
 
 ### Changed
+- Drag pins, workspaces and groups in the sidebar like panes: what you drag
+  follows the pointer, the others make room, and Esc puts it back. Pinning,
+  folding and moving no longer wait for the disk.
 - The 2D map of Elden Ring has the shape of the game: areas, dungeons and graces
   are where the game puts them. The overworld was drawn as if all of it lay in
   one spot, and graces were on a grid.

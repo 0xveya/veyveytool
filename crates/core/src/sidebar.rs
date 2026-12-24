@@ -17,7 +17,7 @@ pub enum Edit {
 }
 
 /// Reorderable, collapsible groups in the sidebar.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, Serialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Deserialize, Serialize)]
 #[serde(rename_all = "kebab-case")]
 pub enum Group {
     Pinned,
@@ -103,11 +103,11 @@ impl Sidebar {
         self.pins.contains(&section)
     }
 
-    pub fn edited(&self, edit: Edit) -> Result<Self> {
-        let mut sidebar = self.clone();
+    pub fn edit(&mut self, edit: Edit) {
+        let sidebar = self;
         match edit {
             Edit::Toggle(section) => {
-                if self.contains(section) {
+                if sidebar.contains(section) {
                     sidebar.pins.retain(|item| *item != section);
                 } else {
                     sidebar.pins.push(section);
@@ -140,7 +140,9 @@ impl Sidebar {
                 }
             }
         }
-        config::save(FILE, &sidebar)?;
-        Ok(sidebar)
+    }
+
+    pub fn save(&self) -> Result<()> {
+        config::save(FILE, self)
     }
 }

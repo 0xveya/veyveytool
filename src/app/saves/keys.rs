@@ -85,10 +85,6 @@ impl Desktop {
         };
         let held = event.keystroke.modifiers;
         let key = event.keystroke.key.as_str();
-        if key == "escape" && cx.stop_active_drag(window) {
-            self.saves.drop = None;
-            return true;
-        }
         let is_app = is_app_key(&event.keystroke);
         let chord = Chord::new(key, held.control, held.alt, held.shift);
         // Only a command that comes right after it has a count.

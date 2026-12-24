@@ -245,6 +245,13 @@ impl Desktop {
         if self.capture_key(event, window, cx) {
             return;
         }
+        if event.keystroke.key == "escape" && cx.stop_active_drag(window) {
+            self.saves.forget_drop();
+            self.ui.reorder = None;
+            cx.notify();
+            cx.stop_propagation();
+            return;
+        }
         if self.saves_key(event, window, cx) {
             cx.stop_propagation();
             return;

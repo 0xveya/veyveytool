@@ -195,6 +195,11 @@ pub(super) struct Saves {
 }
 
 impl Saves {
+    /// Forgets where a drag that was given up would have dropped its entry.
+    pub(super) fn forget_drop(&mut self) {
+        self.drop = None;
+    }
+
     pub(super) fn clear_count(&mut self) {
         self.count.take();
     }
