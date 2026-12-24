@@ -1,5 +1,8 @@
 # <img src="assets/app-icon-256.png" alt="" width="48" align="top"> veyveytool
 
+> [!CAUTION]
+> This project is fully vibe coded. AI agents wrote the code, the tests and this README.
+
 **veyveytool** is a practice tool and save organizer for Souls games, for Windows and Linux.
 
 ![The attacks Champion Gundyr can pick at three metres, with one of them playing](assets/screenshot.webp)
