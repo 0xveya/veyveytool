@@ -19,7 +19,7 @@ current user without administrator rights and removes it again.
 - **Uninstall**: removes only files setup and later updates wrote; user settings
   and saves stay untouched.
 
-Build a size-optimised binary with `cargo build --locked --profile setup -p veyveytool-installer`.
+Build a size-optimised binary with `mise run build:setup`.
 Run unit tests with `cargo test --locked -p veyveytool-installer`.
 
 ## Credits

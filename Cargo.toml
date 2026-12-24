@@ -141,7 +141,7 @@ inherits = "release"
 lto = "thin"
 strip = "symbols"
 
-# The installer is a download before the download.
+# The installer (`mise run build:setup`) is a download before the download.
 [profile.setup]
 inherits = "release"
 opt-level = "s"

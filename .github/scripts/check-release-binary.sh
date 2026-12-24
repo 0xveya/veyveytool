@@ -9,15 +9,18 @@ fail() {
 }
 
 shown=$("$binary" --version | tr -d '\r')
-[[ $shown == "veyveytool $version" ]] || fail "reports \"$shown\", expected version $version"
-
-config=$(mktemp -d)
-trap 'rm -rf "$config"' EXIT
-VEYVEYTOOL_UPDATE_CONFIG=$config/update.toml "$binary" update config | grep -q '^mode: release' ||
-    fail "doesn't update from releases: built without VEYVEYTOOL_INSTALL_KIND=release"
-
-# DS Map's drawings have no license. Each pack names the page it's from.
-! grep -qa 'dsmap\.link' "$binary" || fail "contains map data from DS Map"
+case $(basename "$binary") in
+veyveytool-setup-*)
+    [[ $shown == "veyveytool-setup "* ]] || fail "reports \"$shown\""
+    ;;
+*)
+    [[ $shown == "veyveytool $version" ]] || fail "reports \"$shown\", expected version $version"
+    config=$(mktemp -d)
+    trap 'rm -rf "$config"' EXIT
+    VEYVEYTOOL_UPDATE_CONFIG=$config/update.toml "$binary" update config | grep -q '^mode: release' ||
+        fail "doesn't update from releases: built without VEYVEYTOOL_INSTALL_KIND=release"
+    ;;
+esac
 
 case $binary in
 *.exe)

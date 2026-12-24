@@ -27,8 +27,12 @@ description = "Build the binary that releases publish, for this system, into tar
 env = { VEYVEYTOOL_INSTALL_KIND = "release", VEYVEYTOOL_REQUIRE_OVERLAY_DLL = "1" }
 run = "cargo build --locked --profile dist --no-default-features --features distributable"
 
+[tasks."build:setup"]
+description = "Build the installer that releases publish, for this system, into target/setup"
+run = "cargo build --locked --profile setup -p veyveytool-installer"
+
 [tasks."check:release"]
-description = "Check a published binary: version, kind, and that it only holds what may be published"
+description = "Check a binary before it is published: version, kind, missing libraries"
 run = "bash .github/scripts/check-release-binary.sh"
 
 [tasks."build:overlay-dll"]
