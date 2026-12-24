@@ -767,6 +767,53 @@ fn an_undo_that_fails_keeps_the_save() {
 }
 
 #[test]
+fn a_load_that_fails_keeps_what_the_last_one_replaced() {
+    let setup = Setup::new();
+    let mut organizer = setup.organizer();
+    let save = organizer.import(None, Map::new(), true).unwrap();
+    fs::write(&setup.game_save, "progress").unwrap();
+    organizer.load(save, true).unwrap();
+    fs::write(&setup.game_save, "later").unwrap();
+    fs::remove_file(organizer.path(save).unwrap()).unwrap();
+    assert!(organizer.load(save, true).is_err());
+    assert_eq!(fs::read_to_string(&setup.game_save).unwrap(), "later");
+    organizer.undo_load().unwrap();
+    assert_eq!(fs::read_to_string(&setup.game_save).unwrap(), "progress");
+    let kept = fs::read_dir(setup.state().join(".veyveytool-before-load")).unwrap();
+    assert_eq!(kept.count(), 1);
+}
+
+#[test]
+fn a_load_goes_where_another_app_set_the_save_file() {
+    let setup = Setup::new();
+    let mut organizer = setup.organizer();
+    let save = organizer.import(None, Map::new(), true).unwrap();
+    let other = setup.dir.path().join("elsewhere/other.sl2");
+    fs::create_dir_all(other.parent().unwrap()).unwrap();
+    fs::write(&other, "other").unwrap();
+    let mut theirs = Organizer::open(&setup.state()).unwrap();
+    let same_game = theirs.view().game.unwrap();
+    theirs.set_save_file(same_game, &other).unwrap();
+
+    // A demo that may only write the first one refuses.
+    organizer.confine(setup.dir.path().join("game"));
+    assert!(organizer.load(save, true).is_err());
+    assert_eq!(fs::read_to_string(&other).unwrap(), "other");
+
+    let mut organizer = Organizer::open(&setup.state()).unwrap();
+    let game_save = setup.dir.path().join("game/DRAKS0005.sl2");
+    theirs.set_save_file(same_game, &game_save).unwrap();
+    organizer.catch_up().unwrap();
+    theirs.set_save_file(same_game, &other).unwrap();
+    let save = organizer.view().nodes[0].id;
+    organizer.load(save, true).unwrap();
+    assert_eq!(fs::read_to_string(&other).unwrap(), "live");
+    organizer.undo_load().unwrap();
+    assert_eq!(fs::read_to_string(&other).unwrap(), "other");
+    assert_eq!(fs::read_to_string(&setup.game_save).unwrap(), "live");
+}
+
+#[test]
 fn a_demo_never_writes_a_real_save() {
     let setup = Setup::new();
     let mut organizer = setup.organizer();

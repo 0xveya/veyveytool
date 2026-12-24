@@ -15,6 +15,9 @@ since your build.
   than white show all their colours. Some blocks were black.
 - Damaged Elden Ring files, scripts, effects and animations are reported, where
   some still closed the app or took up its memory.
+- Loading a save keeps the game's current one also when bawa just changed which
+  file the game uses, and a load that fails no longer takes away what you could
+  undo.
 
 ## 0.5.11 — 2026-12-24
 

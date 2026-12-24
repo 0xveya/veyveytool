@@ -153,8 +153,10 @@ impl Organizer {
         self.confined = Some(folder);
     }
 
-    /// The game's save file, if it may be written.
-    fn writable_save_file(&self, game: GameId) -> Result<PathBuf> {
+    /// The game's save file as it is set now, also by another app, if it may
+    /// be written.
+    fn writable_save_file(&mut self, game: GameId) -> Result<PathBuf> {
+        self.read_game(game)?;
         let file = self
             .library
             .game(game)?
@@ -306,26 +308,55 @@ impl Organizer {
         let game = self.game_of(save.profile())?;
         let file = self.writable_save_file(game)?;
         let kept = self.before_load(&file);
-        let had_save = file.exists();
-        if had_save {
-            self.keep(&file, &kept)?;
+        // Until the save is loaded, what the last load replaced stays there.
+        let replaced = file.exists().then(|| kept.with_added_extension("replaced"));
+        if let Some(replaced) = &replaced {
+            self.keep(&file, replaced)?;
         }
-        with_writable(&file, || {
-            let result = self.library.load(save, mark_active);
-            if let Err(Error::Load { .. }) = &result
-                && had_save
-            {
-                // It was being overwritten and may be cut short.
-                return Err(put_back(result.unwrap_err().into(), &kept, &file));
+        let loaded = with_writable(&file, || {
+            Ok(match self.library.load(save, mark_active) {
+                Ok(()) => None,
+                // Only the mark of the active save is missing.
+                Err(error @ Error::LoadNotRecorded { .. }) => Some(error),
+                Err(error) => {
+                    let halfway = matches!(&error, Error::Load { path, .. } if *path == file);
+                    return Err(match &replaced {
+                        Some(replaced) if halfway => put_back(error.into(), replaced, &file),
+                        _ => error.into(),
+                    });
+                }
+            })
+        });
+        let not_marked = match loaded {
+            Ok(not_marked) => not_marked,
+            Err(error) => {
+                if let Some(replaced) = &replaced {
+                    let _ = fs::remove_file(replaced);
+                }
+                return Err(error);
             }
-            Ok(result?)
-        })?;
-        if !had_save {
+        };
+        match &replaced {
+            Some(replaced) => {
+                fs::rename(replaced, &kept).context("couldn't keep the save that was replaced")?;
+            }
             // What was kept is from an earlier load, not what this one replaced.
-            let _ = fs::remove_file(&kept);
+            None => {
+                let _ = fs::remove_file(&kept);
+            }
         }
         // Up to 0.5.5 it was kept under the game's name.
         let _ = fs::remove_file(kept.with_file_name(self.library.game(game)?.name()));
+        // bawa reads the path again itself and has no way to say which one it
+        // may write, so all that is left is to say so if it changed meanwhile.
+        let written = self.library.game(game)?.save_file_path();
+        if written != Some(&*file) {
+            let written = written.unwrap_or(&file).display();
+            bail!("the game's save file was changed to {written} while loading, without a copy");
+        }
+        if let Some(error) = not_marked {
+            return Err(error.into());
+        }
         self.last_split = None;
         Ok(name)
     }
@@ -567,8 +598,9 @@ impl Organizer {
 
     /// Keep the game from saving over its save file, or let it again.
     pub fn set_read_only(&mut self, read_only: bool) -> Result<()> {
-        let game = self.library.game(self.game()?)?;
-        let file = &self.writable_save_file(game.id())?;
+        let game = self.game()?;
+        let file = &self.writable_save_file(game)?;
+        let game = self.library.game(game)?;
         let known = games::identify(&game.name().to_string_lossy(), Some(file));
         if let Some(known) = known.filter(|known| read_only && !known.read_only) {
             bail!("{} doesn't run with a read-only save", known.name);
