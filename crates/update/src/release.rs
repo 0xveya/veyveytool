@@ -5,7 +5,9 @@
 //! the GitHub CLI's login or git's stored credential for github.com. It is only
 //! sent to the API, on curl's standard input and never as an argument.
 use crate::build::install;
-use crate::fs::{curl_basics, download_file, probe_dir_writable, quiet_command};
+use crate::fs::{
+    GIVE_UP_WHEN_QUIET, curl_basics, download_file, probe_dir_writable, quiet_command,
+};
 use crate::git::non_interactive;
 use crate::lock::{InstallLock, lock_folder};
 use crate::{Provenance, Status, Step};
@@ -269,8 +271,7 @@ fn request(
     if sink.is_none() {
         command.args(["--max-time", "30"]);
     } else {
-        // Gives up on a connection that went quiet.
-        command.args(["--speed-limit", "1", "--speed-time", "30"]);
+        command.args(GIVE_UP_WHEN_QUIET);
     }
     command.args(["--", url]);
     let mut config = format!("header = \"Accept: {accept}\"\n");

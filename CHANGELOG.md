@@ -23,6 +23,8 @@ since your build.
   for.
 - Fight trees: "and" and "or" between comparisons of the same roll give the right
   chance. "1 or 2" of four counted as 44% instead of 50%.
+- Updates: a download from your own link gives up when nothing arrives for half a
+  minute, and checking the new program never waits longer than 20 seconds.
 
 ## 0.5.22 — 2026-12-24
 

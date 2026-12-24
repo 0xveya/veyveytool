@@ -35,6 +35,9 @@ pub(crate) fn curl_basics(url: &str) -> &'static [&'static str] {
     }
 }
 
+/// What makes curl end a download that got nothing for half a minute.
+pub(crate) const GIVE_UP_WHEN_QUIET: [&str; 4] = ["--speed-limit", "1", "--speed-time", "30"];
+
 /// An empty file in `folder` to download to, removed when dropped.
 pub(crate) fn download_file(folder: &Path) -> Result<tempfile::TempPath> {
     let (prefix, suffix) = crate::DOWNLOAD;

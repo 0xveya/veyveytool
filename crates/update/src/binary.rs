@@ -2,14 +2,16 @@
 //! a folder containing `veyveytool[.exe]`, or a direct HTTP(S) download URL.
 use crate::build::install;
 use crate::config::is_url;
-use crate::fs::{curl_basics, download_file, probe_dir_writable, quiet_command, retry_io};
+use crate::fs::{
+    GIVE_UP_WHEN_QUIET, curl_basics, download_file, probe_dir_writable, quiet_command, retry_io,
+};
 use crate::git::{redact, sanitize_remote};
 use crate::lock::{InstallLock, lock_folder};
 use crate::{Status, Step};
 use anyhow::{Context, Result, bail, ensure};
-use std::io::Read;
+use std::io::{BufRead, BufReader, Read};
 use std::path::{Path, PathBuf};
-use std::process::Stdio;
+use std::process::{Command, ExitStatus, Stdio};
 use std::time::{Duration, Instant};
 
 pub(crate) fn binary_filename() -> &'static str {
@@ -80,34 +82,53 @@ pub(crate) fn check_starts(file: &Path, source: &str, program: &str) -> Result<(
         std::fs::set_permissions(file, std::fs::Permissions::from_mode(0o755))?;
     }
     let mut command = quiet_command(file);
+    command.arg("--version");
+    let (status, answer) = ask(command, source, LONGEST)?;
+    ensure!(status.success(), "{source} doesn't start ({status})");
+    ensure!(
+        answer.split(' ').next() == Some(program),
+        "{source} is another program than {program}"
+    );
+    Ok(())
+}
+
+/// How `command` ends and the first line it says, in no more time than
+/// `longest`. Something it started may run on and keep its output open.
+pub(crate) fn ask(
+    mut command: Command,
+    source: &str,
+    longest: Duration,
+) -> Result<(ExitStatus, String)> {
     command
-        .arg("--version")
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
         .stderr(Stdio::null());
     let mut child =
         retry_io(|| command.spawn()).with_context(|| format!("{source} doesn't start"))?;
     let started = Instant::now();
+    let output = child.stdout.take().context("No output")?;
+    let (send, answer) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+        let mut line = String::new();
+        let read = BufReader::new(output.take(1000)).read_line(&mut line);
+        // Nobody waits for it any more when it took too long.
+        let _ = send.send(read.map(|_| line));
+    });
     let status = loop {
         if let Some(status) = child.try_wait()? {
             break status;
         }
-        if started.elapsed() > LONGEST {
+        if started.elapsed() > longest {
             child.kill()?;
             child.wait()?;
             bail!("{source} doesn't tell its version");
         }
         std::thread::sleep(Duration::from_millis(20));
     };
-    ensure!(status.success(), "{source} doesn't start ({status})");
-    let mut answer = String::new();
-    let output = child.stdout.take().context("No output")?;
-    output.take(1000).read_to_string(&mut answer)?;
-    ensure!(
-        answer.split(' ').next() == Some(program),
-        "{source} is another program than {program}"
-    );
-    Ok(())
+    let answer = answer
+        .recv_timeout(longest.saturating_sub(started.elapsed()))
+        .with_context(|| format!("{source} doesn't tell its version"))??;
+    Ok((status, answer))
 }
 
 /// Whether a file starts like a program of this system does, unlike an error
@@ -224,7 +245,9 @@ pub(crate) fn update_binary(
         let download = download_file(parent)?;
         let out = quiet_command("curl")
             .args(curl_basics(source))
-            .args(["-fSL", "--connect-timeout", "15", "--output"])
+            .args(["-fSL", "--connect-timeout", "15"])
+            .args(GIVE_UP_WHEN_QUIET)
+            .arg("--output")
             .arg(&download)
             .args(["--", source])
             .stdin(Stdio::null())

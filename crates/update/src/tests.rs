@@ -750,3 +750,21 @@ fn self_test_tells_a_checkout_from_a_missing_one() -> Result<()> {
     assert_eq!(std::fs::read(repo.join("new.txt"))?, b"mine");
     Ok(())
 }
+
+#[cfg(unix)]
+#[test]
+fn a_program_that_leaves_another_behind_still_answers() {
+    let ask = |script: &str| {
+        let mut command = quiet_command("sh");
+        command.args(["-c", script]);
+        crate::binary::ask(command, "it", std::time::Duration::from_secs(1))
+    };
+    let (status, answer) = ask("sleep 3 & echo tool 1").unwrap();
+    assert!(status.success());
+    assert_eq!(answer, "tool 1\n");
+    // Neither of these ever says anything.
+    for silent in ["sleep 3 &", "exec sleep 3"] {
+        let error = ask(silent).unwrap_err().to_string();
+        assert_eq!(error, "it doesn't tell its version");
+    }
+}
