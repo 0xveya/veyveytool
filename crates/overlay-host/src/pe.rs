@@ -49,11 +49,11 @@ pub fn sections(pe: &[u8]) -> Result<Vec<Section>> {
 fn rva_to_offset(sections: &[Section], rva: u32) -> Result<usize> {
     sections
         .iter()
-        .find(|s| {
-            rva >= s.virtual_address && rva < s.virtual_address + s.raw_size.max(s.virtual_size)
+        .find_map(|s| {
+            let inside = rva.checked_sub(s.virtual_address)?;
+            (inside < s.raw_size).then(|| s.raw_offset as usize + inside as usize)
         })
-        .map(|s| (rva - s.virtual_address + s.raw_offset) as usize)
-        .with_context(|| format!("RVA {rva:#x} is outside every section"))
+        .with_context(|| format!("RVA {rva:#x} is in no section of the file"))
 }
 
 /// The RVA of an exported symbol in a 64-bit PE file on disk.
@@ -71,11 +71,11 @@ pub fn export_rva(pe: &[u8], name: &str) -> Result<u32> {
     let ordinals = rva_to_offset(&sections, u32_at(pe, dir + 36)?)?;
     for i in 0..u32_at(pe, dir + 24)? as usize {
         let at = rva_to_offset(&sections, u32_at(pe, names + i * 4)?)?;
-        let end = pe[at..]
-            .iter()
+        let exported = pe.get(at..).context("PE truncated")?;
+        let end = (exported.iter())
             .position(|&b| b == 0)
             .context("unterminated export name")?;
-        if &pe[at..at + end] == name.as_bytes() {
+        if &exported[..end] == name.as_bytes() {
             let ordinal = u16_at(pe, ordinals + i * 2)? as usize;
             return u32_at(pe, functions + ordinal * 4);
         }

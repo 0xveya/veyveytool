@@ -100,6 +100,13 @@ fn export_rvas_are_found_by_name() {
     assert!(pe::export_rva(&pe, "Missing").is_err());
     assert!(pe::export_rva(&pe[..0x100], "DllMain").is_err());
     assert!(pe::export_rva(b"not a pe", "DllMain").is_err());
+    // A name that would be past the end of the file, or outside the section.
+    for (raw_size, name) in [(0x4000u32, 0x3000u32), (0x200, 0x1200), (0x200, 0xfff)] {
+        let mut pe = fake_dll();
+        pe[0x198..0x19c].copy_from_slice(&raw_size.to_le_bytes());
+        pe[0x250..0x254].copy_from_slice(&name.to_le_bytes());
+        assert!(pe::export_rva(&pe, "DllMain").is_err(), "{name:#x}");
+    }
     assert_eq!(pe::sections(&pe).unwrap()[0].virtual_address, 0x1000);
 }
 
