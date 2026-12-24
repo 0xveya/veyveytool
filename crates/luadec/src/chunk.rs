@@ -82,6 +82,13 @@ fn parse_header<'a>(data: &'a [u8]) -> Result<(Reader<'a>, Layout)> {
         layout.op + layout.a + layout.b + layout.c == u32::BITS,
         "the parts of an instruction don't fill it"
     );
+    ensure!(
+        (1..=8).contains(&layout.op)
+            && [layout.a, layout.b, layout.c]
+                .iter()
+                .all(|bits| (1..=16).contains(bits)),
+        "unsupported instruction parts"
+    );
     ensure!(layout.number == 8, "only double lua_Number is supported");
     r.f64()?; // test number
     Ok((r, layout))
@@ -304,7 +311,15 @@ mod tests {
     #[test]
     fn instructions_have_32_bits() {
         assert!(parse(&nested([6, 9, 9, 8], 1)).is_ok());
-        for sizes in [[6, 8, 9, 255], [33, 0, 0, 0], [6, 8, 9, 8]] {
+        for sizes in [
+            [6, 8, 9, 255],
+            [33, 0, 0, 0],
+            [6, 8, 9, 8],
+            [32, 0, 0, 0],
+            [9, 7, 8, 8],
+            [6, 17, 8, 1],
+            [8, 8, 16, 0],
+        ] {
             assert!(parse(&nested(sizes, 1)).is_err(), "{sizes:?}");
         }
     }
