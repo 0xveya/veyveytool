@@ -66,5 +66,10 @@ package() {
   install -Dm755 target/release/veyveytool "$pkgdir/usr/bin/veyveytool"
   install -Dm644 assets/veyveytool.desktop "$pkgdir/usr/share/applications/veyveytool.desktop"
   install -Dm644 assets/app-icon-256.png "$pkgdir/usr/share/icons/hicolor/256x256/apps/veyveytool.png"
-  install -Dm644 LICENSE "$pkgdir/usr/share/licenses/$pkgname/LICENSE"
+  local licenses="$pkgdir/usr/share/licenses/$pkgname"
+  install -Dm644 LICENSE "$licenses/LICENSE"
+  install -Dm644 crates/games/ds1/src/resources/LICENSE.SilkySouls "$licenses/LICENSE.SilkySouls"
+  install -Dm644 crates/games/er/src/resources/LICENSE.TarnishedTool "$licenses/LICENSE.TarnishedTool"
+  install -Dm644 crates/unpacker/data/binder-keys/LICENSE "$licenses/LICENSE.BinderKeys"
+  install -Dm644 assets/icons/LICENSE "$licenses/LICENSE.MaterialSymbols"
 }
