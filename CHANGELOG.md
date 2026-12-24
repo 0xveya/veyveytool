@@ -15,6 +15,7 @@ since your build.
   one spot, and graces were on a grid.
 
 ### Fixed
+- Ctrl+K: the highlighted result has room around its text.
 - 2D maps: every place is inside its area and none covers another.
 - Consecrated Snowfield, Scadu Altus and the Subterranean Shunning-Grounds are
   no longer listed twice on Elden Ring's map.

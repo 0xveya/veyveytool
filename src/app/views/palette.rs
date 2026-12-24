@@ -1,7 +1,8 @@
 use super::*;
 use veyveytool_saves::keys::{Command, Window as SavesWindow, WindowCommand};
 
-const RESULT: f32 = 44.;
+/// The height of a result: two lines and the room around them.
+const RESULT: f32 = 52.;
 
 /// `text` with the parts a query matched in the accent color.
 fn marked(text: String, marks: Vec<std::ops::Range<usize>>, accent: u32) -> StyledText {
@@ -43,17 +44,18 @@ impl Desktop {
             .selected(selected)
             .when(selected, |b| b.bg(rgba((accent << 8) | 0x26)))
             .w_full()
-            .h(px(RESULT - 4.))
+            .h(px(RESULT - 2.))
             .accessibility_label(title.clone())
             .child(
                 column()
                     .w_full()
-                    .gap_1()
+                    .px_1()
                     .items_start()
                     .child(
                         div()
                             .w_full()
                             .truncate()
+                            .line_height(px(20.))
                             .child(marked(title, in_title, accent)),
                     )
                     .when(!detail.is_empty(), |texts| {
@@ -63,6 +65,7 @@ impl Desktop {
                                 .truncate()
                                 .text_color(rgb(MUTED))
                                 .text_size(px(13.))
+                                .line_height(px(17.))
                                 .child(marked(detail, in_detail, accent)),
                         )
                     }),
