@@ -549,7 +549,11 @@ fn apply_hyprland(bindings: &[Binding], remove: bool, state: &Path) -> Result<St
         let source = format!("source = {} {HYPR_MARK}", managed.replace('#', "##"));
         atomic_write(&main, &format!("{base}{source}\n"))?;
     }
-    let _ = Command::new("hyprctl").arg("reload").status();
+    let reload = Command::new("hyprctl").arg("reload").status();
+    ensure!(
+        reload.is_ok_and(|status| status.success()),
+        "Hyprland's configuration was changed, but hyprctl reload failed; reload Hyprland yourself"
+    );
     Ok(if remove {
         "Removed veyveytool hotkeys from Hyprland".into()
     } else {
@@ -669,6 +673,28 @@ fn kde_launcher(hotkey: &Binding) -> Result<String> {
     ))
 }
 
+/// The launchers in `dir` that [`apply_kde`] made, which numbers them.
+fn kde_launchers(dir: &Path) -> Result<Vec<PathBuf>> {
+    let unreadable = || format!("Can't read {}", dir.display());
+    let entries = match fs::read_dir(dir) {
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(Vec::new()),
+        entries => entries.with_context(unreadable)?,
+    };
+    let mut launchers = Vec::new();
+    for entry in entries {
+        let entry = entry.with_context(unreadable)?;
+        let name = entry.file_name();
+        let number = name
+            .to_str()
+            .and_then(|name| name.strip_prefix("veyveytool-hotkey-"))
+            .and_then(|name| name.strip_suffix(".desktop"));
+        if number.is_some_and(|number| number.bytes().all(|byte| byte.is_ascii_digit())) {
+            launchers.push(entry.path());
+        }
+    }
+    Ok(launchers)
+}
+
 fn apply_kde(bindings: &[Binding], remove: bool) -> Result<String> {
     // Before anything is removed, as one of them may be impossible.
     let entries = bindings
@@ -678,14 +704,9 @@ fn apply_kde(bindings: &[Binding], remove: bool) -> Result<String> {
     let dir = dirs::data_dir()
         .context("Missing data directory")?
         .join("applications");
-    for entry in fs::read_dir(&dir).into_iter().flatten().flatten() {
-        if entry
-            .file_name()
-            .to_string_lossy()
-            .starts_with("veyveytool-hotkey-")
-        {
-            let _ = fs::remove_file(entry.path());
-        }
+    for launcher in kde_launchers(&dir)? {
+        fs::remove_file(&launcher)
+            .with_context(|| format!("Can't remove {}", launcher.display()))?;
     }
     if remove {
         return Ok("Removed veyveytool hotkey launchers".into());
@@ -796,6 +817,18 @@ mod win;
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_our_own_kde_launchers_are_found() {
+        let dir = tempfile::tempdir().unwrap();
+        assert!(kde_launchers(&dir.path().join("none")).unwrap().is_empty());
+        let ours = dir.path().join("veyveytool-hotkey-12.desktop");
+        fs::write(&ours, "").unwrap();
+        for other in ["mine.desktop", "1.desktop.bak", "2"] {
+            fs::write(dir.path().join(format!("veyveytool-hotkey-{other}")), "").unwrap();
+        }
+        assert_eq!(kde_launchers(dir.path()).unwrap(), [ours]);
+    }
 
     #[test]
     fn combos_render_for_each_desktop() {

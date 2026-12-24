@@ -25,6 +25,9 @@ since your build.
   chance. "1 or 2" of four counted as 44% instead of 50%.
 - Updates: a download from your own link gives up when nothing arrives for half a
   minute, and checking the new program never waits longer than 20 seconds.
+- Global hotkeys: turning them off on KDE only removes launchers veyveytool made
+  and says when it can't. On Hyprland a reload that failed is no longer reported
+  as done.
 
 ## 0.5.22 — 2026-12-24
 
