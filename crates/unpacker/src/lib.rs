@@ -15,7 +15,7 @@ use anyhow::{Context, Result, bail, ensure};
 use bhd5::{Entry, Format, Header};
 use rustc_hash::FxHashMap;
 use std::borrow::Cow;
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::fs::File;
 use std::io::{Read, Seek, SeekFrom, Write};
 use std::path::{Path, PathBuf};
@@ -713,6 +713,8 @@ impl GameFiles {
         self.loose.get_or_init(|| {
             let mut map = FxHashMap::default();
             let mut stack = vec![self.dir.clone()];
+            // A link can lead back up, so follow each one's target only once.
+            let mut linked = HashSet::new();
             while let Some(dir) = stack.pop() {
                 let Ok(entries) = std::fs::read_dir(&dir) else {
                     continue;
@@ -720,7 +722,11 @@ impl GameFiles {
                 for entry in entries.flatten() {
                     let path = entry.path();
                     if path.is_dir() {
-                        stack.push(path);
+                        let follow = !path.is_symlink()
+                            || (path.canonicalize()).is_ok_and(|target| linked.insert(target));
+                        if follow {
+                            stack.push(path);
+                        }
                     } else if let Ok(rel) = path.strip_prefix(&self.dir)
                         && let Some(rel) = rel.to_str()
                     {
