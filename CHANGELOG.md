@@ -13,6 +13,8 @@ since your build.
 - On a canvas, Alt and an arrow go to the pane that is really that way, not to
   one beside it.
 - Buttons on a heading in the sidebar no longer fold it as well.
+- Windows: a damaged file with window positions is replaced even if something
+  still has it open for a moment.
 
 ## 0.5.31 — 2026-12-24
 

@@ -780,6 +780,28 @@ fn a_session_with_a_damaged_page_is_set_aside() {
     assert_eq!(session.load::<String>("k").unwrap(), None);
 }
 
+#[cfg(windows)]
+#[test]
+fn a_damaged_session_that_is_still_open_is_set_aside_a_little_later() {
+    use std::os::windows::fs::OpenOptionsExt;
+    let data = tempfile::tempdir().unwrap();
+    let path = data.path().join(SESSION_FILE);
+    std::fs::write(&path, "not a database, and long enough to be looked at").unwrap();
+    // Others may read and write it, but not move it.
+    let open = std::fs::OpenOptions::new()
+        .read(true)
+        .share_mode(1 | 2)
+        .open(&path)
+        .unwrap();
+    let closer = std::thread::spawn(move || {
+        std::thread::sleep(std::time::Duration::from_millis(500));
+        drop(open);
+    });
+    let session = Session::open(data.path(), None).unwrap();
+    assert_eq!(session.warnings().len(), 1, "{:?}", session.warnings());
+    closer.join().unwrap();
+}
+
 fn place_of(bytes: &[u8], text: &[u8]) -> usize {
     (bytes.windows(text.len()))
         .position(|window| window == text)

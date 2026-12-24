@@ -6,6 +6,7 @@
 //! started fresh instead of blocking the app. A newer schema is still left
 //! alone. `detached-panes.toml` from the config folder is imported once.
 use super::*;
+use std::time::Instant;
 
 pub const SESSION_FILE: &str = "session.sqlite";
 
@@ -152,7 +153,7 @@ fn set_aside(path: &Path) -> Result<PathBuf> {
     let beside = |path: &Path, suffix| PathBuf::from(format!("{}{suffix}", path.display()));
     let aside = path.with_extension(format!("sqlite.broken-{}", now()));
     for suffix in ["", "-wal", "-shm"] {
-        match std::fs::rename(beside(path, suffix), beside(&aside, suffix)) {
+        match rename_when_closed(&beside(path, suffix), &beside(&aside, suffix)) {
             Err(error) if error.kind() != std::io::ErrorKind::NotFound => {
                 return Err(error).with_context(|| format!("Move {} aside", path.display()));
             }
@@ -160,6 +161,26 @@ fn set_aside(path: &Path) -> Result<PathBuf> {
         }
     }
     Ok(aside)
+}
+
+/// Renames a file. On Windows it waits a moment for whoever still has it open:
+/// SQLite's thread closes the file a little after the pool says so, and virus
+/// scanners look at files that just changed.
+fn rename_when_closed(from: &Path, to: &Path) -> std::io::Result<()> {
+    const SHARING_VIOLATION: i32 = 32;
+    let give_up = Instant::now() + Duration::from_secs(2);
+    loop {
+        match std::fs::rename(from, to) {
+            Err(error)
+                if cfg!(windows)
+                    && error.raw_os_error() == Some(SHARING_VIOLATION)
+                    && Instant::now() < give_up =>
+            {
+                std::thread::sleep(Duration::from_millis(20));
+            }
+            result => return result,
+        }
+    }
 }
 
 async fn put(pool: &SqlitePool, key: &str, data: &str) -> Result<()> {
