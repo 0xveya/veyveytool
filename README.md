@@ -5,7 +5,7 @@
 
 **veyveytool** is a practice tool and save organizer for Souls games, for Windows and Linux.
 
-![The attacks Champion Gundyr can pick at three metres, with one of them playing](assets/screenshot.webp)
+![Moving a pane on a canvas, playing an attack from Malenia's behavior tree, then her 3D model, notes, saves and a 3D map, and sharing the layout as a code](assets/demo.webp)
 
 ## Features
 
