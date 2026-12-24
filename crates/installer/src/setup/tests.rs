@@ -163,10 +163,12 @@ fn a_damaged_or_cancelled_download_changes_nothing() {
 fn a_running_app_is_left_alone() {
     let home = tempfile::tempdir().unwrap();
     let (setup, release) = setup(home.path());
-    publish(&release, "0.5.3", &std::fs::read("/bin/sleep").unwrap());
+    // A shell, as `sleep` can be a program that looks at its own name.
+    publish(&release, "0.5.3", &std::fs::read("/bin/sh").unwrap());
     setup.install(Choices::default(), &mut quietly).unwrap();
     let mut app = std::process::Command::new(&setup.layout().executable)
-        .arg("60")
+        .args(["-c", "read line"])
+        .stdin(std::process::Stdio::piped())
         .spawn()
         .unwrap();
 
