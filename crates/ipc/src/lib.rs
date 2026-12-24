@@ -450,19 +450,12 @@ impl Server {
                         busy(&mut connection);
                         continue;
                     }
-                    active.fetch_add(1, Ordering::AcqRel);
+                    let place = Place::take(&active);
                     let handle = handle.clone();
-                    let active = active.clone();
                     let worker = thread::Builder::new()
                         .name("veyveytool-ipc-conn".into())
                         .spawn(move || {
-                            struct Done(Arc<AtomicUsize>);
-                            impl Drop for Done {
-                                fn drop(&mut self) {
-                                    self.0.fetch_sub(1, Ordering::AcqRel);
-                                }
-                            }
-                            let _done = Done(active);
+                            let _place = place;
                             handle(connection);
                         });
                     match worker {
@@ -476,6 +469,22 @@ impl Server {
             })?;
         self.thread = Some(thread);
         Ok(())
+    }
+}
+
+/// One of the connections served at once, until it is dropped.
+struct Place(Arc<AtomicUsize>);
+
+impl Place {
+    fn take(active: &Arc<AtomicUsize>) -> Self {
+        active.fetch_add(1, Ordering::AcqRel);
+        Self(active.clone())
+    }
+}
+
+impl Drop for Place {
+    fn drop(&mut self) {
+        self.0.fetch_sub(1, Ordering::AcqRel);
     }
 }
 
