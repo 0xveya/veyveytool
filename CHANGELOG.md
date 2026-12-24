@@ -11,6 +11,8 @@ since your build.
   upgrades call the game the way it expects. They could have crashed it.
 - Dark Souls II: Scholar of the First Sin: the same for spawning stacks of items
   and for skipping the Ivory King's gauntlet.
+- Elden Ring and Dark Souls III: an FPS cap of 0 and negative speeds are refused
+  instead of written into the game.
 
 ## 0.5.16 — 2026-12-24
 

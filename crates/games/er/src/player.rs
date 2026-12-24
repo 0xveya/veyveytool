@@ -176,6 +176,7 @@ value_command!(AnimationSpeed, f32 {
     }
 
     set(val): {
+        anyhow::ensure!(val.is_finite() && val >= 0.0, "The animation speed can't be negative");
         Ok(player()?.set_animation_speed(val)?)
     }
 });

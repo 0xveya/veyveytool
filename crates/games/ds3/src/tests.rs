@@ -229,7 +229,12 @@ fn the_frame_rate_is_60_until_it_is_unlocked() {
         FpsCap.set(144.).unwrap();
         assert_eq!(FpsCap.get().unwrap(), 144.);
         GameSpeed.set(0.5).unwrap();
+        for bad in [-1., f32::NAN, f32::INFINITY] {
+            assert!(GameSpeed.set(bad).is_err() && FpsCap.set(bad).is_err());
+        }
+        assert!(FpsCap.set(0.).is_err());
         assert_eq!(GameSpeed.get().unwrap(), 0.5);
+        assert_eq!(FpsCap.get().unwrap(), 144.);
     });
 }
 

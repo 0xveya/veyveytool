@@ -56,6 +56,7 @@ value_command!(GameSpeed, f32 {
     }
 
     set(val): {
+        anyhow::ensure!(val.is_finite() && val >= 0.0, "The game speed can't be negative");
         Ok(write::<f32>(Patch::GameSpeed, val)?)
     }
 });
@@ -79,6 +80,7 @@ value_command!(FpsCap, f32 {
     }
 
     set(val): {
+        anyhow::ensure!(val.is_finite() && val > 0.0, "Enter an FPS cap above 0");
         ResolvedPtr::SprjFlipperImp
             .get()
             .add_offset(0x358)
