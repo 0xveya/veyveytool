@@ -914,3 +914,18 @@ fn a_list_that_lost_an_entry_to_another_window_keeps_their_state() {
     assert!(mine.save_list(&MAP_INSTANCES, &list("mine")).is_err());
     assert_eq!(load(&open()).unwrap(), list("theirs"));
 }
+
+#[test]
+fn a_state_that_another_window_saved_first_is_reported() {
+    let dir = tempfile::tempdir().unwrap();
+    let open = || Storage::open(dir.path(), None).unwrap();
+    let (mine, theirs) = (open(), open());
+    let list = |name: &str| serde_json::json!({ "entries": [], "active": name });
+    for storage in [&mine, &theirs] {
+        storage
+            .load_list::<serde_json::Value>(&MAP_INSTANCES)
+            .unwrap();
+    }
+    theirs.save_list(&MAP_INSTANCES, &list("theirs")).unwrap();
+    assert!(mine.save_list(&MAP_INSTANCES, &list("mine")).is_err());
+}

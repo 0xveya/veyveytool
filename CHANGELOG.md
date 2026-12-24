@@ -13,6 +13,8 @@ since your build.
   saved is tried again.
 - Fights: a script with very long conditions no longer takes all the memory.
 - An effect file that is cut off is an error instead of showing wrong curves.
+- A new choice that another veyveytool window saved first is reported, instead of
+  silently not being saved.
 
 ## 0.5.24 — 2026-12-24
 

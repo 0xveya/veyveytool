@@ -416,9 +416,9 @@ impl Storage {
     /// list isn't saved then, since it can point to that entry.
     pub fn save_list<T: serde::Serialize>(&self, list: &List, value: &T) -> Result<()> {
         let (items, state) = list.split(serde_json::to_value(value)?)?;
-        let skipped = self.save_items(list.entries, &items)?;
+        let mut skipped = self.save_items(list.entries, &items)?;
         if let (Some(collection), Some(state), true) = (list.state, state, skipped.is_empty()) {
-            self.save_items(collection, &[state])?;
+            skipped = self.save_items(collection, &[state])?;
         }
         anyhow::ensure!(
             skipped.is_empty(),
