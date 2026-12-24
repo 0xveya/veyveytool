@@ -177,15 +177,19 @@ impl Desktop {
             true
         };
         let game_id = title.short().to_owned();
-        cx.spawn(async move |_, cx| {
-            let _ = cx
+        cx.spawn(async move |this, cx| {
+            let stored = cx
                 .background_executor()
                 .spawn(async move {
-                    if let Ok(storage) = veyveytool_storage::global() {
-                        let _ = storage.set_pinned_entity(&game_id, &key, now_pinned);
-                    }
+                    veyveytool_storage::global()?.set_pinned_entity(&game_id, &key, now_pinned)
                 })
                 .await;
+            if let Err(error) = stored {
+                let _ = this.update(cx, |this, cx| {
+                    this.set_status(format!("Remember the pin: {error:#}"), true);
+                    cx.notify();
+                });
+            }
         })
         .detach();
     }
@@ -506,9 +510,8 @@ impl Desktop {
             .filter(|n| n.game == title.short() && chr.is_none_or(|c| n.about_boss(c)))
             .map(|n| n.id)
             .collect();
-        let result = crate::tools::notes_path().and_then(|(dir, media)| {
+        let result = crate::tools::notes_path().and_then(|(dir, _)| {
             anyhow::ensure!(!ids.is_empty(), "No notes to export");
-            let _ = media;
             let dirs = crate::tools::media_dirs();
             let refs: Vec<&std::path::Path> = dirs.iter().map(|d| d.as_path()).collect();
             let mut bundle = self.inspector.notes.book.export(&ids, &refs)?;

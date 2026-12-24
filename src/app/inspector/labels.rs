@@ -204,11 +204,15 @@ impl Desktop {
             }
             Edit::Reset(key) => {
                 if self.inspector.labels.writable {
-                    let _ = self.inspector.labels.book.set(key, "");
-                    self.inspector.labels.edit = None;
-                    self.labels_changed();
-                    self.save_labels(cx);
-                    self.set_status("Reset symbol name".into(), false);
+                    match self.inspector.labels.book.set(key, "") {
+                        Ok(()) => {
+                            self.inspector.labels.edit = None;
+                            self.labels_changed();
+                            self.save_labels(cx);
+                            self.set_status("Reset symbol name".into(), false);
+                        }
+                        Err(error) => self.set_status(format!("Reset: {error:#}"), true),
+                    }
                 }
             }
             Edit::Cancel => self.inspector.labels.edit = None,
