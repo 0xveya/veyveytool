@@ -6,10 +6,11 @@ use {
         resources::menus::{MenuType, Shop, Trade},
         utils::player_loaded_check,
     },
-    std::time::Duration,
+    std::sync::{Mutex, MutexGuard, PoisonError},
     veyveytool_memory::{
         address::Address,
-        attached::is_32,
+        appdata::log_failed,
+        attached::{self, is_32},
         sys::{
             call::{Arg, Convention},
             write, write_address,
@@ -51,15 +52,32 @@ pub fn open_menu(menu_type: MenuType) -> anyhow::Result<()> {
     ];
 
     set_menu_open_chr_state(true)?;
-    run_game_function(Function::OpenMenu, &args, Convention::Thiscall)?;
+    *opened() = Some(attached::generation());
+    let result = run_game_function(Function::OpenMenu, &args, Convention::Thiscall);
+    if result.is_err() {
+        close_state();
+    }
+    result
+}
 
-    tokio::spawn(async {
-        while is_menu_open() {
-            tokio::time::sleep(Duration::from_millis(100)).await;
-        }
-        set_menu_open_chr_state(false)
-    });
-    Ok(())
+/// The game, by its attachment, that has a menu open that we opened.
+fn opened() -> MutexGuard<'static, Option<u64>> {
+    static OPENED: Mutex<Option<u64>> = Mutex::new(None);
+    OPENED.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+/// Lets the character act again once the menu we opened is closed.
+pub(crate) fn update() {
+    if opened().is_some() && !is_menu_open() {
+        close_state();
+    }
+}
+
+fn close_state() {
+    // Another game has nothing of ours open.
+    if opened().take() == Some(attached::generation()) {
+        log_failed("Leave the menu", set_menu_open_chr_state(false));
+    }
 }
 
 pub fn is_menu_open() -> bool {

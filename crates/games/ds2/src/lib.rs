@@ -67,6 +67,7 @@ pub fn update() {
     GAME_STATE.update();
     let _ = enemy::act_logger().update();
     TARGET.update();
+    menu::update();
 }
 
 pub fn is_player_loaded() -> bool {
