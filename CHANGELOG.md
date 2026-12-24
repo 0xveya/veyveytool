@@ -19,6 +19,7 @@ since your build.
   wrong way round.
 - Elden Ring: 30 weapons that can't take an Ash of War, such as the crossbows
   and seals, stop at their last upgrade like the others.
+- Elden Ring: the flask of 13 charges can still get its last one.
 
 ## 0.5.18 — 2026-12-24
 

@@ -16,6 +16,7 @@ const SACRED_TEAR: i32 = 10020;
 const CRIMSON: i32 = 1000;
 const CERULEAN: i32 = 1050;
 const MAX_TIER: i32 = 12;
+const MAX_CHARGES: i32 = 14;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Action {
@@ -68,7 +69,10 @@ fn replace(from: i32, to: i32) -> Result<()> {
 
 fn allocation(kind: i32) -> Result<i32> {
     let charges = query(&[109, kind])?;
-    ensure!((0..=14).contains(&charges), "Invalid flask allocation");
+    ensure!(
+        (0..=MAX_CHARGES).contains(&charges),
+        "Invalid flask allocation"
+    );
     Ok(charges)
 }
 
@@ -115,7 +119,7 @@ impl Action {
                 20011001
             }
             Upgrade::Charges { crimson, cerulean } => {
-                if crimson + cerulean >= 13 {
+                if crimson + cerulean >= MAX_CHARGES {
                     message(13040120)?;
                     return Ok(None);
                 }
