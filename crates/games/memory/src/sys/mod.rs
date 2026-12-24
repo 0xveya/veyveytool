@@ -225,8 +225,19 @@ pub fn install_hook(
     hook_location.validate_game()?;
 
     let hookbytes = get_hook_bytes(code_location, hook_location, original_instruction_size)?;
-    write_bytes(code_location, code)?;
-    write_bytes(hook_location, &hookbytes)
+    write_changed(code_location, code)?;
+    write_changed(hook_location, &hookbytes)
+}
+
+/// The game may be running a hook that is already there, so code that stays
+/// the same isn't written again.
+#[track_caller]
+fn write_changed(location: impl Address, bytes: &[u8]) -> SysResult {
+    let mut current = vec![0; bytes.len()];
+    if read_bytes(location, &mut current).is_ok() && current == bytes {
+        return Ok(());
+    }
+    write_bytes(location, bytes)
 }
 
 #[track_caller]
