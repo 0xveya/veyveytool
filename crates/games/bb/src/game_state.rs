@@ -25,6 +25,7 @@ impl GameState {
     pub fn update(&self) {
         let Ok(loaded) = loaded() else { return };
         if loaded {
+            PLAYER.find_missing();
             if !self.loaded.load(Ordering::Relaxed) {
                 self.loaded.store(true, Ordering::Relaxed);
                 self.on_loaded();

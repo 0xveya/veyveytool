@@ -80,6 +80,14 @@ where
         U::update(&mut self.current().1);
     }
 
+    /// Look for it again if the last time failed.
+    pub fn find_missing(&self) {
+        let mut current = self.current();
+        if current.1.is_none() {
+            U::update(&mut current.1);
+        }
+    }
+
     pub fn obj(&self) -> SysResult<ObjGuard<'_, T>> {
         let guard = self.current();
         if guard.1.is_none() {

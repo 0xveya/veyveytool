@@ -67,7 +67,11 @@ const AFTER_FADING_IN: &[Switch] = &[
     Switch {
         name: "No Death for Torrent",
         is_wanted: || is_flag(StateFlag::TorrentNoDeath),
-        turn_on: || Ok(player::set_torrent_no_death(true)?),
+        turn_on: || {
+            // Not always there yet when the player is.
+            TORRENT.find_missing();
+            Ok(player::set_torrent_no_death(true)?)
+        },
     },
 ];
 
@@ -91,11 +95,8 @@ impl GameState {
             return;
         };
         if loaded {
+            PLAYER.find_missing();
             self.owed.retry();
-            if !self.has_invoked_load_delayed.load(Ordering::Relaxed) && is_faded_in() {
-                self.on_load_delayed();
-                self.has_invoked_load_delayed.store(true, Ordering::Relaxed);
-            }
             if !self.loaded.load(Ordering::Relaxed) {
                 self.loaded.store(true, Ordering::Relaxed);
                 self.on_loaded();
@@ -103,6 +104,10 @@ impl GameState {
                 if is_new_game() {
                     self.on_new_game();
                 }
+            }
+            if !self.has_invoked_load_delayed.load(Ordering::Relaxed) && is_faded_in() {
+                self.on_load_delayed();
+                self.has_invoked_load_delayed.store(true, Ordering::Relaxed);
             }
         } else if self.loaded.load(Ordering::Relaxed) {
             self.on_unloaded();
@@ -273,10 +278,8 @@ mod tests {
         game.run(|| {
             let slot = WORLD + world_chr_man::player_ins() as u64;
             let show = |player: u64| write::<u64>(slot, player).unwrap();
-            let protected = || {
-                PLAYER.update();
-                crate::obj_refs::player().and_then(|mut player| player.is_no_damage())
-            };
+            let protected =
+                || crate::obj_refs::player().and_then(|mut player| player.is_no_damage());
             let state = GameState::default();
             set_flag(StateFlag::PlayerNoDamage, true).unwrap();
             state.update();
@@ -292,6 +295,12 @@ mod tests {
             show(PLAYER_INS);
             without_page(DATA, || state.update());
             assert!(!protected().unwrap());
+            state.update();
+            assert!(protected().unwrap());
+
+            // The player wasn't found, and nothing loads again to look for it.
+            PLAYER.clear();
+            assert!(protected().is_err());
             state.update();
             assert!(protected().unwrap());
         });

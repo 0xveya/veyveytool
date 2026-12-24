@@ -43,6 +43,7 @@ impl GameState {
             return;
         };
         if loaded {
+            PLAYER.find_missing();
             self.owed.retry();
             if !self.loaded.load(Ordering::Relaxed) {
                 self.loaded.store(true, Ordering::Relaxed);
