@@ -254,6 +254,11 @@ impl Desktop {
                             }))
                     },
                 )
+                // Confirmations come with every press and go by themselves. They
+                // lie over the page, so it doesn't move each time.
+                .when(!error, |row| {
+                    row.absolute().bottom_0().left_0().right_0().bg(rgb(BG))
+                })
                 .h(dp(26.))
                 .flex_shrink_0()
                 .px_4()

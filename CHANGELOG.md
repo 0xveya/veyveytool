@@ -17,6 +17,7 @@ since your build.
   shortcuts used to be swallowed.
 - Pressing a button no longer makes all the others flicker, and pressing
   several quickly runs each of them.
+- The message after pressing a button no longer moves the whole page up.
 - Switching the map to 3D opens the place you selected.
 - Bosses & AI: a question the charts can't answer, such as whether you stand in
   a certain part of the arena, no longer counts as a yes. Taurus Demon, Asylum
