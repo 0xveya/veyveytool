@@ -18,6 +18,7 @@ since your build.
 - The window is no longer drawn again every second while nothing changes.
 - Updating leaves your own `GIT_SSH_COMMAND` as it is, and respects the SSH
   command of the repository it updates.
+- Reading big archives takes less memory, most of all on Windows.
 
 ## 0.5.25 — 2026-12-24
 

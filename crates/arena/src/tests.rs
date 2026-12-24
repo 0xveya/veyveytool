@@ -252,3 +252,47 @@ fn a_string_is_not_cut_inside_a_character() {
         s.truncate(1);
     });
 }
+
+#[test]
+#[cfg(not(miri))]
+fn a_big_buffer_gets_a_chunk_that_fits() {
+    let arena = Arena::with_profile(Profile::STREAMING);
+    arena.alloc_slice_uninit::<u8>(65 << 20);
+    let first = Profile::STREAMING.first;
+    let lens: Vec<usize> = arena
+        .chunks
+        .borrow()
+        .iter()
+        .map(|chunk| chunk.len)
+        .collect();
+    assert_eq!(lens.len(), 2);
+    assert!(lens[1] > 65 << 20 && lens[1] <= (65 << 20) + 2 * first);
+}
+
+#[test]
+#[cfg(not(miri))]
+fn released_pages_are_zeroed_again_when_asked_for() {
+    let mut arena = Arena::with_profile(Profile::STREAMING);
+    for _ in 0..3 {
+        // The second chunk is past what stays in memory.
+        for size in [4 << 20, 20 << 20] {
+            let bytes = arena.alloc_slice_zeroed::<u8>(size);
+            assert!(bytes.iter().all(|&byte| byte == 0));
+            bytes.fill(0xaa);
+        }
+        arena.reset();
+    }
+}
+
+#[test]
+#[cfg(windows)]
+fn windows_takes_the_pages_of_a_mapping_back() {
+    use windows_sys::Win32::System::Memory::DiscardVirtualMemory;
+    let chunk = Chunk::new_mmap(1 << 20).unwrap();
+    // SAFETY: the mapping is alive and nothing else uses it.
+    let error = unsafe {
+        chunk.base.write_bytes(1, chunk.len);
+        DiscardVirtualMemory(chunk.base.as_ptr().cast(), chunk.len)
+    };
+    assert_eq!(error, 0);
+}

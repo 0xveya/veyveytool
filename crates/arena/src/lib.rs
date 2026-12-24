@@ -191,6 +191,14 @@ impl Chunk {
                     self.high_water = self.base.addr().get();
                 }
             }
+            // The pages may keep what they hold, so `high_water` stays.
+            #[cfg(windows)]
+            // SAFETY: `base..base+len` is a live committed mapping of the
+            // paging file and no references into it exist.
+            unsafe {
+                use windows_sys::Win32::System::Memory;
+                Memory::DiscardVirtualMemory(self.base.as_ptr().cast(), self.len);
+            }
         }
     }
 }
@@ -445,10 +453,8 @@ impl Arena {
         let last = self.chunks.borrow().last().map(|chunk| chunk.len);
         let target = last.map_or(first, |len| len.saturating_mul(2).min(largest));
         let needed = (layout.size().checked_add(layout.align())).ok_or(AllocError)?;
-        let size = needed
-            .max(target)
-            .checked_next_power_of_two()
-            .ok_or(AllocError)?;
+        // One big buffer gets a chunk that fits, with room for a few small ones.
+        let size = needed.checked_next_multiple_of(target).ok_or(AllocError)?;
 
         let chunk = match self.profile.backing {
             Backing::Mmap => Chunk::new_mmap(size)?,
