@@ -1150,11 +1150,11 @@ mod tests {
         write(
             dir.path(),
             &[
-                "1063904079/DRAKS0005.sl2",
-                "1063904079/desktop.ini",
-                "1063904079/notes.txt",
-                "1063904079/Any%/Capra/DRAKS0005.sl2",
-                "1063904079/All Bosses/start",
+                "123456789/DRAKS0005.sl2",
+                "123456789/desktop.ini",
+                "123456789/notes.txt",
+                "123456789/Any%/Capra/DRAKS0005.sl2",
+                "123456789/All Bosses/start",
                 "loose/Any%/DRAKS0005.sl2",
                 "loose/Any%/zones/a.sl2",
                 "all/DS3/Any%/Vordt",
@@ -1163,7 +1163,7 @@ mod tests {
             ],
         );
         let read = |name: &str| folder(&dir.path().join(name), &[]).unwrap();
-        let default = read("1063904079");
+        let default = read("123456789");
         assert_eq!(
             targets(&default[0]),
             ["All Bosses/start", "Any%/Capra/DRAKS0005.sl2"]
