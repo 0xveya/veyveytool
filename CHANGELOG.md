@@ -16,6 +16,8 @@ since your build.
   be read isn't overwritten.
 - The 3D map says when its picture can't be drawn or its renderer stops. It
   could keep waiting.
+- A new app icon also reaches launchers when `XDG_DATA_HOME` is set, and says
+  why when it can't.
 
 ## 0.5.6 — 2026-12-24
 

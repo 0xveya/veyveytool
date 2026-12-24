@@ -882,10 +882,13 @@ impl Desktop {
             match load_app_icon(&path) {
                 Ok((image, stored)) => {
                     self.ui.app_icon = image;
-                    self.feedback.status = match install_desktop_icon(&stored) {
-                        Some(note) => format!("Updated the app icon; {note}"),
-                        None => "Updated the app icon".into(),
-                    };
+                    match install_desktop_icon(&stored) {
+                        Ok(note) => self.set_status(format!("Updated the app icon{note}"), false),
+                        Err(error) => self.set_status(
+                            format!("Updated the app icon, but not in launchers: {error:#}"),
+                            true,
+                        ),
+                    }
                 }
                 Err(error) => self.set_status(format!("App icon: {error:#}"), true),
             }

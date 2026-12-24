@@ -75,27 +75,55 @@ fn replace_app_icon(
     Ok(stored)
 }
 
-/// Refresh the installed desktop icon when it is a PNG or SVG, so launchers
-/// match the in-app icon. Returns a note for the status bar.
-pub(super) fn install_desktop_icon(path: &std::path::Path) -> Option<String> {
-    let home = std::path::PathBuf::from(std::env::var_os("HOME")?);
-    let entry = home.join(".local/share/applications/veyveytool.desktop");
-    if !entry.is_file() {
-        return Some("run `mise run install:desktop` to use it in launchers".into());
+/// Gives launchers the same icon as the app, where setup or `mise run
+/// install:desktop` made a menu entry, and says what became of it.
+pub(super) fn install_desktop_icon(path: &std::path::Path) -> anyhow::Result<&'static str> {
+    if cfg!(windows) {
+        return Ok("");
     }
-    let target = match image_format(path)? {
-        ImageFormat::Png => home.join(".local/share/icons/hicolor/256x256/apps/veyveytool.png"),
-        ImageFormat::Svg => home.join(".local/share/icons/hicolor/scalable/apps/veyveytool.svg"),
-        _ => return Some("launchers keep the old icon (use a PNG or SVG for those)".into()),
+    let data = dirs::data_dir().ok_or_else(|| anyhow::anyhow!("Can't find your data folder"))?;
+    replace_launcher_icon(&data, path)
+}
+
+fn replace_launcher_icon(
+    data: &std::path::Path,
+    path: &std::path::Path,
+) -> anyhow::Result<&'static str> {
+    if !data.join("applications/veyveytool.desktop").is_file() {
+        return Ok("; launchers keep theirs");
+    }
+    let target = match image_format(path) {
+        Some(ImageFormat::Png) => "icons/hicolor/256x256/apps/veyveytool.png",
+        Some(ImageFormat::Svg) => "icons/hicolor/scalable/apps/veyveytool.svg",
+        _ => return Ok("; launchers keep theirs (use a PNG or SVG for those)"),
     };
-    std::fs::create_dir_all(target.parent()?).ok()?;
-    std::fs::copy(path, &target).ok()?;
-    Some("launchers update after their icon cache refreshes".into())
+    let target = data.join(target);
+    std::fs::create_dir_all(target.parent().expect("it's in a folder"))?;
+    std::fs::copy(path, &target)
+        .map_err(|error| anyhow::anyhow!("{}: {error}", target.display()))?;
+    Ok("; launchers update after their icon cache refreshes")
 }
 
 #[cfg(test)]
 mod tests {
-    use super::replace_app_icon;
+    use super::{replace_app_icon, replace_launcher_icon};
+
+    #[test]
+    fn launchers_get_the_icon_only_where_veyveytool_is_in_the_menu() {
+        let dir = tempfile::tempdir().unwrap();
+        let (data, icon) = (dir.path().join("data"), dir.path().join("app-icon.png"));
+        std::fs::write(&icon, "new").unwrap();
+        let shown = data.join("icons/hicolor/256x256/apps/veyveytool.png");
+        assert!(replace_launcher_icon(&data, &icon).is_ok());
+        assert!(!shown.exists());
+        std::fs::create_dir_all(data.join("applications")).unwrap();
+        std::fs::write(data.join("applications/veyveytool.desktop"), "").unwrap();
+        replace_launcher_icon(&data, &icon).unwrap();
+        assert_eq!(std::fs::read(&shown).unwrap(), b"new");
+        std::fs::remove_file(&shown).unwrap();
+        std::fs::create_dir(&shown).unwrap();
+        assert!(replace_launcher_icon(&data, &icon).is_err());
+    }
 
     #[test]
     fn a_new_icon_replaces_the_old_one_even_if_it_is_the_same_file() {

@@ -8356,6 +8356,7 @@ version = "0.5.7"
 dependencies = [
  "anyhow",
  "clap",
+ "dirs 6.0.0",
  "gpui-kit",
  "image",
  "lsp-types",
