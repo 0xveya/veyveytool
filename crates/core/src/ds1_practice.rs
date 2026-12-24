@@ -1,6 +1,6 @@
 //! Frontend-owned Dark Souls Remastered practice preferences and session state.
 use crate::config;
-use anyhow::Result;
+use anyhow::{Context as _, Result};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeSet;
 
@@ -683,19 +683,20 @@ impl Runtime {
 
     pub fn poll(&mut self) -> Result<()> {
         use veyveytool_game::command::{ToggleCommand, ValueCommand};
-        use veyveytool_games::{Command, Game, commands, darksouls1 as ds1};
+        use veyveytool_games::{Game, darksouls1 as ds1};
         let snapshot = ds1::state::snapshot()?;
         let transition = self.tracker.observe(snapshot);
         if transition.unloaded {
             self.skin = Default::default();
-            ds1::target::repeat_act(None)?;
             self.session.acts = None;
-            ds1::event::DisableEvents.set(false)?;
+            self.pending_load = false;
+            self.pending_new_game = false;
+            let stopped = ds1::target::repeat_act(None);
+            let events = ds1::event::DisableEvents.set(false);
             if self.settings.sticky_flags.remove("disable-events") {
                 self.settings.save()?;
             }
-            self.pending_load = false;
-            self.pending_new_game = false;
+            stopped.and(events)?;
         }
         self.pending_load |= transition.loaded;
         self.pending_new_game |= transition.new_game;
@@ -722,26 +723,17 @@ impl Runtime {
         }
         if std::mem::take(&mut self.pending_load) {
             self.skin.loaded();
-            ds1::target::SaveTargetHook.set(self.settings.target_polling)?;
-            if self.settings.visible_dark_areas {
-                ds1::utility::set_visible_dark_areas(true)?;
-            }
-            for key in &self.settings.sticky_flags {
-                if key == "all-no-damage" {
-                    continue;
-                }
-                if let Some(Command::Toggle(toggle)) = commands(Game::DarkSouls1).get_command(key) {
-                    toggle.set(true)?;
-                }
-            }
+            self.apply_after_load()?;
         }
         if self.settings.sticky_flags.contains("all-no-damage") && !ds1::player::AllNoDamage.is()? {
             ds1::player::AllNoDamage.set(true)?;
         }
         if std::mem::take(&mut self.pending_new_game) {
-            if self.settings.auto_new_game_seven {
-                ds1::player::NewGame.set(7)?;
-            }
+            let seven = if self.settings.auto_new_game_seven {
+                ds1::player::NewGame.set(7)
+            } else {
+                Ok(())
+            };
             // Read the file now rather than keeping a copy: unchecking the
             // spawn anywhere (window, CLI, another veyveytool) must stop it.
             if let Some(id) = crate::startup_spawn::Settings::load()?
@@ -750,6 +742,7 @@ impl Runtime {
             {
                 crate::startup_spawn::spawn(Game::DarkSouls1, id)?;
             }
+            seven?;
         }
         self.skin.poll(&self.settings.skin)?;
         if snapshot.loaded && ds1::practice::HealEnemiesOnHit.is()? {
@@ -763,6 +756,27 @@ impl Runtime {
             }
         }
         Ok(())
+    }
+
+    /// Everything that stays on over a loading screen. One that fails doesn't
+    /// keep the others off; the first failure is returned.
+    fn apply_after_load(&self) -> Result<()> {
+        use veyveytool_game::command::ToggleCommand;
+        use veyveytool_games::{Command, Game, commands, darksouls1 as ds1};
+        let mut applied = ds1::target::SaveTargetHook.set(self.settings.target_polling);
+        if self.settings.visible_dark_areas {
+            applied = applied.and(ds1::utility::set_visible_dark_areas(true));
+        }
+        for key in &self.settings.sticky_flags {
+            if key == "all-no-damage" {
+                continue;
+            }
+            if let Some(Command::Toggle(toggle)) = commands(Game::DarkSouls1).get_command(key) {
+                let set = toggle.set(true);
+                applied = applied.and(set.with_context(|| format!("Turn {key} on again")));
+            }
+        }
+        applied
     }
 }
 

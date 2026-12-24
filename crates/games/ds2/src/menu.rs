@@ -74,10 +74,17 @@ pub(crate) fn update() {
 }
 
 fn close_state() {
+    let mut opened = opened();
     // Another game has nothing of ours open.
-    if opened().take() == Some(attached::generation()) {
-        log_failed("Leave the menu", set_menu_open_chr_state(false));
+    if *opened == Some(attached::generation()) {
+        let left = set_menu_open_chr_state(false);
+        if left.is_err() {
+            // The next update tries again; the character can't act until then.
+            log_failed("Leave the menu", left);
+            return;
+        }
     }
+    *opened = None;
 }
 
 pub fn is_menu_open() -> bool {

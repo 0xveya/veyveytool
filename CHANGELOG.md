@@ -9,6 +9,12 @@ since your build.
 ### Fixed
 - Two windows, or veyveytool and bawa, can load a save at the same moment. The
   game's save could end up as a mix of both.
+- Dark Souls: one setting that can't be turned on again after a loading screen
+  no longer keeps the others off.
+- Dark Souls: the picture gets its own colors back after the camera's light
+  control even when the game can't be written for a moment.
+- Dark Souls II: the character can move again after a menu veyveytool opened,
+  also when the first try fails.
 
 ## 0.5.13 — 2026-12-24
 

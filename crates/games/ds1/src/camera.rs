@@ -274,12 +274,15 @@ pub fn set_light_hour(hour: Option<f32>) -> Result<()> {
             write::<u8>(render + FILTER_ON, 1)?;
         }
         None => {
-            if let Some((owner, on, filter)) = saved.take()
+            if let Some((owner, on, filter)) = *saved
                 && owner == generation
             {
+                // What can't be given back stays saved for the next try.
+                let switched = write::<u8>(render + FILTER_ON, on);
                 write(render + FILTER, filter)?;
-                write::<u8>(render + FILTER_ON, on)?;
+                switched?;
             }
+            *saved = None;
         }
     }
     Ok(())
