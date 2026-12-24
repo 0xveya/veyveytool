@@ -24,7 +24,7 @@ use {
         utils::{ScholarError, player_loaded_check, scholar_check},
     },
     std::{thread, time::Duration},
-    veyveytool_memory::{address::POINTER, sys::write},
+    veyveytool_memory::{address::POINTER, sys::write_args},
 };
 
 #[derive(Clone)]
@@ -116,7 +116,7 @@ fn itemspawn(
         infusion: infusion as u8,
     };
 
-    write::<ItemArgs>(CaveAddr::ItemArgs, args)?;
+    write_args(CaveAddr::ItemArgs, &[args])?;
 
     let mut fun = asm_function("item_spawn");
 

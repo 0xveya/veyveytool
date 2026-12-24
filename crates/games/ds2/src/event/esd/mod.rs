@@ -11,7 +11,7 @@ use {
     veyveytool_memory::asm::DWORD,
     veyveytool_memory::{
         address::{Offset, POINTER, Pointer},
-        sys::{read, read_pointer, sys_error::SysResult, write},
+        sys::{read, read_pointer, sys_error::SysResult, write_args},
     },
 };
 
@@ -29,7 +29,7 @@ struct EventCommand {
 fn execute_esd_event(event: &EventCommand, map_id: MapId) -> anyhow::Result<()> {
     area_check(map_id)?;
 
-    write::<[i32; 3]>(CaveAddr::EzStateParams, event.params)?;
+    write_args(CaveAddr::EzStateParams, &event.params)?;
 
     let mut fun = asm_function("ezstate_execute_event");
 

@@ -24,11 +24,7 @@ use {
             player_loaded_check, tarnised_pack_version_check,
         },
     },
-    veyveytool_memory::{
-        address::POINTER,
-        slice_ops::*,
-        sys::{write, write_bytes},
-    },
+    veyveytool_memory::{address::POINTER, slice_ops::*, sys::write_args},
 };
 
 pub struct ItemSpawnRequest {
@@ -140,9 +136,12 @@ fn itemspawn(
     fun.patch::<POINTER>("output", CaveAddr::ItemSpawnOutput);
     fun.patch::<POINTER>("fn_item_spawn", Function::ItemSpawn);
 
-    write::<u8>(CaveAddr::ShouldCheckQuantity, is_quantity_adjustable as u8)?;
-    write::<i32>(CaveAddr::MaxQuantity, max_quantity as i32)?;
-    write_bytes(CaveAddr::ItemSpawnStruct, &item_struct)?;
+    write_args(
+        CaveAddr::ShouldCheckQuantity,
+        &[is_quantity_adjustable as u8],
+    )?;
+    write_args(CaveAddr::MaxQuantity, &[max_quantity as i32])?;
+    write_args(CaveAddr::ItemSpawnStruct, &item_struct)?;
 
     run_custom_function(fun)
 }

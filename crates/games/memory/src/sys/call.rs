@@ -79,7 +79,7 @@ pub fn overlay_loader(import: impl Address, path: impl Address, bytes: &[u8]) ->
         bytes.len() <= 0x208,
         "Overlay path exceeds 260 UTF-16 units"
     );
-    super::write_bytes(path, bytes)?;
+    super::write_args(path, bytes)?;
     let mut load = ASM64.get_function("load_library");
     load.patch::<POINTER>("path_loc", path.u64_address());
     load.patch::<POINTER>("load_library_w_loc", import.u64_address());

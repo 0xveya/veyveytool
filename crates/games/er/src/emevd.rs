@@ -9,12 +9,12 @@ use {
         utils::player_loaded_check,
     },
     veyveytool_memory::asm::DWORD,
-    veyveytool_memory::{address::POINTER, slice_ops::*, sys::write_bytes},
+    veyveytool_memory::{address::POINTER, slice_ops::*, sys::write_args},
 };
 
 fn execute_emevd_command(group_id: i32, command_id: i32, args: &[u8]) -> anyhow::Result<()> {
     anyhow::ensure!(args.len() <= 0x30, "Too many event command arguments");
-    write_bytes(CaveAddr::EmevdArgs, args)?;
+    write_args(CaveAddr::EmevdArgs, args)?;
 
     let mut fun = ASM.get_function("execute_emevd_command");
 

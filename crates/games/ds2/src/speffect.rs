@@ -7,7 +7,7 @@ use {
         address::{Address, Pointer},
         sys::{
             call::{Arg, Convention},
-            write,
+            write_args,
         },
     },
 };
@@ -25,7 +25,7 @@ pub struct SpEffect {
 }
 
 pub fn apply_speffect(chr_speffect_ctrl: Pointer, speffect: SpEffect) -> anyhow::Result<()> {
-    write::<SpEffect>(CaveAddr::SpEffectStruct, speffect)?;
+    write_args(CaveAddr::SpEffectStruct, &[speffect])?;
 
     let args = [
         Arg::Ptr(chr_speffect_ctrl),

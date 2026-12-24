@@ -5,7 +5,7 @@ use veyveytool_memory::{
     address::{Address, POINTER},
     asm::{AsmFunction, DWORD},
     attached::PerAttachment,
-    sys::{read, write},
+    sys::{read, write, write_args},
 };
 
 static NPC_TALK: PerAttachment<()> = PerAttachment::new();
@@ -67,7 +67,7 @@ pub(crate) fn query(args: &[i32]) -> Result<i32> {
             &scanned::NPC_EZ_STATE_TALK_CTOR,
         )?))
     })?;
-    write(CaveAddr::EnvParams, values)?;
+    write_args(CaveAddr::EnvParams, &[values])?;
     write(CaveAddr::EnvResult, Value::default())?;
     run_custom_function(execute_env_query(function, args.len()))?;
     let result = read::<Value>(CaveAddr::EnvResult)?;

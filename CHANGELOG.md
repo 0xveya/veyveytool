@@ -22,6 +22,8 @@ since your build.
   found right after it.
 - Elden Ring: spawning items no longer lets the game write next to where dialogs
   keep theirs.
+- When a game takes too long over an action, the next one waits for it to finish.
+  It could replace what the game was still doing.
 
 ## 0.5.24 — 2026-12-24
 

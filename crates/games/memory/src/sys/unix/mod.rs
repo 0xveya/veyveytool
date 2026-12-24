@@ -4,7 +4,7 @@ use {
         attached,
         slice_ops::{SliceError, write_to_slice},
         sys::{
-            ASM32, ASM64, read,
+            ASM32, ASM64, Pid, read,
             sys_error::{AccessType, PtraceAction, SysError, SysResult, WriteType},
             write, write_bytes,
         },
@@ -34,6 +34,12 @@ const REMOTE_THREAD_TIMEOUT: Duration = Duration::from_secs(2);
 /// One exact read of the attached process; counted for `agent bench`.
 #[track_caller]
 pub(super) fn read_remote(address: u64, buf: &mut [u8]) -> SysResult {
+    read_process(pid()?, address, buf)
+}
+
+/// One exact read of any process.
+#[track_caller]
+fn read_process(pid: nix::unistd::Pid, address: u64, buf: &mut [u8]) -> SysResult {
     let size = buf.len();
     let remote_iov = RemoteIoVec {
         base: address as usize,
@@ -41,7 +47,7 @@ pub(super) fn read_remote(address: u64, buf: &mut [u8]) -> SysResult {
     };
 
     let nread =
-        process_vm_readv(pid()?, &mut [IoSliceMut::new(buf)], &[remote_iov]).map_err(|err| {
+        process_vm_readv(pid, &mut [IoSliceMut::new(buf)], &[remote_iov]).map_err(|err| {
             SysError::io(
                 AccessType::Read("bytes"),
                 address,
@@ -136,6 +142,24 @@ pub(super) fn write_remote(
     Ok(())
 }
 
+/// A remote call and the flag it clears when it is over.
+pub(super) struct Running {
+    pid: Pid,
+    flag: u64,
+}
+
+impl Running {
+    pub(super) fn new(pid: Pid, flag: u64) -> Self {
+        Self { pid, flag }
+    }
+
+    /// Whether it still runs. A process that can't be read any more ended.
+    pub(super) fn is_running(&self) -> bool {
+        let mut flag = [0];
+        read_process(self.pid.as_nix(), self.flag, &mut flag).is_ok() && flag != [0]
+    }
+}
+
 pub fn spawn_thread_join(
     spawn_code_address: impl Address,
     thread_start_address: impl Address,
@@ -143,6 +167,8 @@ pub fn spawn_thread_join(
     create_thread_ptr_loc: impl Address,
     close_handle_ptr_loc: impl Address,
 ) -> SysResult {
+    super::ensure_no_late_call()?;
+    let game = attached::pid()?;
     let running_flag = thread_start_address.u64_address().saturating_sub(1);
     write::<u8>(running_flag, 0x1)?;
 
@@ -176,6 +202,7 @@ pub fn spawn_thread_join(
             return Ok(());
         }
         if start.elapsed() > timeout {
+            super::late::remember(game, Running::new(game, running_flag));
             return Err(SysError::RemoteThreadReturn { timeout });
         }
         thread::sleep(Duration::from_micros(200))

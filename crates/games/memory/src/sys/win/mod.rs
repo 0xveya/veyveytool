@@ -7,9 +7,12 @@ use {
             write_bytes,
         },
     },
-    std::time::Duration,
+    std::{
+        os::windows::io::{AsRawHandle, FromRawHandle, OwnedHandle},
+        time::Duration,
+    },
     windows::Win32::{
-        Foundation::{CloseHandle, WAIT_OBJECT_0},
+        Foundation::{HANDLE, WAIT_OBJECT_0},
         System::{
             Diagnostics::Debug::{ReadProcessMemory, WriteProcessMemory},
             Threading::{CreateRemoteThread, LPTHREAD_START_ROUTINE, WaitForSingleObject},
@@ -116,9 +119,28 @@ pub(super) fn write_remote(
     Ok(())
 }
 
+/// The thread of a remote call.
+pub(super) struct Running(OwnedHandle);
+
+impl Running {
+    /// Whether it still runs after this time.
+    fn runs_for(&self, time: Duration) -> bool {
+        // SAFETY: the handle is open as long as `self`.
+        let waited =
+            unsafe { WaitForSingleObject(HANDLE(self.0.as_raw_handle()), time.as_millis() as u32) };
+        waited != WAIT_OBJECT_0
+    }
+
+    pub(super) fn is_running(&self) -> bool {
+        self.runs_for(Duration::ZERO)
+    }
+}
+
 pub fn spawn_thread_join(thread_start_address: impl Address, thread_code: Vec<u8>) -> SysResult {
     const TIMEOUT: Duration = Duration::from_secs(2);
 
+    super::ensure_no_late_call()?;
+    let game = attached::pid()?;
     write_bytes(thread_start_address, &thread_code)?;
     // SAFETY: `LPTHREAD_START_ROUTINE` is a nullable function pointer, the same
     // size as the address. This process never calls it.
@@ -131,18 +153,16 @@ pub fn spawn_thread_join(thread_start_address: impl Address, thread_code: Vec<u8
         .map_err(|err| SysError::RemoteThreadCreate {
             os_error: err.code().0,
         })?;
-    // SAFETY: `thread` was just opened by us and is closed only here.
-    let finished = unsafe {
-        let finished = WaitForSingleObject(thread, TIMEOUT.as_millis() as u32);
-        let _ = CloseHandle(thread);
-        finished
-    };
+    // SAFETY: `thread` was just opened by us and has no other owner.
+    let thread = Running(unsafe { OwnedHandle::from_raw_handle(thread.0) });
+    let finished = !thread.runs_for(TIMEOUT);
     // The remote thread changed memory behind our back.
     crate::frame::invalidate();
 
-    if finished == WAIT_OBJECT_0 {
+    if finished {
         Ok(())
     } else {
+        super::late::remember(game, thread);
         Err(SysError::RemoteThreadReturn { timeout: TIMEOUT })
     }
 }

@@ -1,10 +1,14 @@
 pub mod call;
 pub mod import_macro;
+mod late;
 pub mod pid;
 pub mod sys_error;
 
-pub use pid::*;
 use veyveytool_memory::asm::AsmFunction;
+pub use {
+    late::{ensure_no_late_call, may_have_run},
+    pid::*,
+};
 
 #[cfg(unix)]
 mod unix;
@@ -100,6 +104,13 @@ pub fn write_bytes(address: impl Address, data: &[u8]) -> SysResult {
     .flatten();
     crate::frame::invalidate();
     result
+}
+
+/// Writes what a remote call reads, unless a call still runs that may read it.
+#[track_caller]
+pub fn write_args<T: NoUninit>(address: impl Address, args: &[T]) -> SysResult {
+    ensure_no_late_call()?;
+    write_bytes(address, bytemuck::cast_slice(args))
 }
 
 static ASM32: AsmFolder = veyveytool_game_macros::asm_folder!("src/sys/resources/asm32", x86);

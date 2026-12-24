@@ -16,7 +16,7 @@ use {
     veyveytool_memory::{
         address::{Address, ChainReadExt, POINTER},
         slice_ops::*,
-        sys::{call::Arg, install_hook, is_bit_set, write, write_bytes},
+        sys::{call::Arg, install_hook, is_bit_set, write, write_args, write_bytes},
     },
 };
 
@@ -42,7 +42,7 @@ pub async fn warp_to_block_id(
     let alt_no = block_id & 0xff;
 
     // Which of the map's entries to come out of; 0 is none in particular.
-    write::<i32>(CaveAddr::WarpEntry, 0)?;
+    write_args(CaveAddr::WarpEntry, &[0_i32])?;
     let args = [
         Arg::I32(area),
         Arg::I32(block),

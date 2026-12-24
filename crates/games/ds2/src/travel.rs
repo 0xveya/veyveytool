@@ -12,7 +12,7 @@ use {
         address::Address,
         sys::{
             call::{Arg, Convention},
-            write,
+            write_args,
         },
     },
 };
@@ -114,7 +114,7 @@ impl Bonfire {
 }
 
 fn warp(request: WarpRequest) -> anyhow::Result<()> {
-    write::<WarpRequest>(CaveAddr::WarpRequestStruct, request)?;
+    write_args(CaveAddr::WarpRequestStruct, &[request])?;
 
     let args = [
         Arg::Ptr(ResolvedPtr::WarpManager.get()?),

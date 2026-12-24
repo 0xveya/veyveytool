@@ -13,21 +13,23 @@ use {
         attached::{self, is_32},
         sys::{
             call::{Arg, Convention},
+            ensure_no_late_call,
             sys_error::SysResult,
-            write, write_address,
+            write, write_address, write_args,
         },
     },
 };
 
 pub fn open_shop(shop: Shop) -> anyhow::Result<()> {
-    write::<u32>(CaveAddr::NpcTalkArgs.add(0x4), shop as u32)?;
-    write::<u32>(CaveAddr::NpcTalkArgs.add(0x8), shop as u32 + 999)?;
+    let shop = shop as u32;
+    write_args(CaveAddr::NpcTalkArgs.add(0x4), &[shop, shop + 999])?;
     open_menu(MenuType::Shop)
 }
 
 pub fn open_trade(trade: Trade) -> anyhow::Result<()> {
-    write::<u32>(CaveAddr::NpcTalkArgs.add(0x14), trade as u32)?;
-    write::<u32>(CaveAddr::NpcTalkArgs.add(0x2c), trade as u32 + 999)?;
+    let trade = trade as u32;
+    write_args(CaveAddr::NpcTalkArgs.add(0x14), &[trade])?;
+    write_args(CaveAddr::NpcTalkArgs.add(0x2c), &[trade + 999])?;
     open_menu(MenuType::Trading)
 }
 
@@ -37,6 +39,7 @@ pub fn open_menu(menu_type: MenuType) -> anyhow::Result<()> {
     let args_loc = CaveAddr::OpenMenuArgs.ptr();
     let npc_args_loc = CaveAddr::NpcTalkArgs.ptr();
 
+    ensure_no_late_call()?;
     write_address(args_loc, npc_args_loc)?;
     if is_32() {
         write::<u8>(args_loc + 0x4, menu_type as u8)?;

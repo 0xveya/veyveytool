@@ -5,7 +5,7 @@ use {
         resources::ASM,
     },
     veyveytool_memory::asm::DWORD,
-    veyveytool_memory::{address::POINTER, sys::write_bytes},
+    veyveytool_memory::{address::POINTER, sys::write_args},
 };
 
 pub struct TalkCommand {
@@ -21,9 +21,7 @@ impl TalkCommand {
 }
 
 fn execute_talk_command(command_id: u32, params: &'static [i32]) -> anyhow::Result<()> {
-    let arg_bytes: Vec<u8> = params.iter().flat_map(|arg| arg.to_le_bytes()).collect();
-
-    write_bytes(CaveAddr::TalkCommandArgs, &arg_bytes)?;
+    write_args(CaveAddr::TalkCommandArgs, params)?;
 
     let mut fun = ASM.get_function("execute_talk_command");
 

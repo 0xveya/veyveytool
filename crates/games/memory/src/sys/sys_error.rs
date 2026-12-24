@@ -34,6 +34,7 @@ pub enum SysError {
     RemoteThreadReturn {
         timeout: std::time::Duration,
     },
+    RemoteCallRunning,
     NotAttached,
     UnsupportedFeature {
         feature: &'static str,
@@ -275,6 +276,9 @@ impl Display for SysError {
             }
             Self::InvalidGame { expected } => {
                 write!(f, "Not attached to {expected}")
+            }
+            Self::RemoteCallRunning => {
+                write!(f, "The game hasn't finished the last action yet")
             }
             Self::NotAttached => {
                 write!(f, "No attached process")

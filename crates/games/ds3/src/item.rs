@@ -15,7 +15,7 @@ use {
         },
         utils::{DlcError, dlc_check},
     },
-    veyveytool_memory::{address::POINTER, sys::write},
+    veyveytool_memory::{address::POINTER, sys::write_args},
 };
 
 #[derive(Clone)]
@@ -99,7 +99,7 @@ fn itemspawn(
     max_quantity: u32,
     adjust_quantity: bool,
 ) -> anyhow::Result<()> {
-    let bytes = ItemArgs {
+    let args = ItemArgs {
         adjust_quantity: adjust_quantity as u32,
         max_quantity,
         _item_struct_start: 1,
@@ -107,7 +107,7 @@ fn itemspawn(
         quantity,
         durability: 100,
     };
-    write::<ItemArgs>(CaveAddr::ItemArgs, bytes)?;
+    write_args(CaveAddr::ItemArgs, &[args])?;
 
     let mut fun = ASM.get_function("item_spawn");
 

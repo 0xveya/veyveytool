@@ -21,7 +21,9 @@ use {
     veyveytool_memory::asm::DWORD,
     veyveytool_memory::{
         address::{Address, POINTER},
-        sys::{call::Arg, install_hook, read, sys_error::SysResult, write, write_bytes},
+        sys::{
+            call::Arg, install_hook, read, sys_error::SysResult, write, write_args, write_bytes,
+        },
     },
 };
 
@@ -47,7 +49,6 @@ pub fn execute_talk_command(
     chr_handle: u64,
 ) -> anyhow::Result<()> {
     ensure!(params.len() <= 10, "Too many talk command arguments");
-    let bytes: Vec<u8> = params.iter().flat_map(|&x| x.to_le_bytes()).collect();
 
     let mut fun = ASM.get_function("execute_talk_command");
 
@@ -61,7 +62,7 @@ pub fn execute_talk_command(
     fun.patch::<POINTER>("params_loc", CaveAddr::EzStateParams);
     fun.patch::<POINTER>("fn_execute_talk_command", Function::ExecuteTalkCommand);
 
-    write_bytes(CaveAddr::EzStateParams, &bytes)?;
+    write_args(CaveAddr::EzStateParams, params)?;
     run_custom_function(fun)
 }
 
