@@ -95,7 +95,7 @@ impl Desktop {
     /// A 3D selection replaces the place selected on the schematic map.
     fn map3d_select(&mut self, game: Game, selection: Option<Map3dSelection>) {
         self.map_view(game).selected = None;
-        self.maps.map3d.selected = selection;
+        self.maps.map3d.selected = selection.map(|selection| (game, selection));
     }
 
     fn map3d_toggle_ceiling(&mut self, game: Game) {
@@ -177,7 +177,7 @@ impl Desktop {
                 .loaded(title, map_id, map.display.full_res())
                 .next()
         };
-        match &map.selected {
+        match map.selected(game) {
             Some(Map3dSelection::Enemy { map_id, index }) => {
                 Some(scene(map_id)?.enemies.get(*index)?.position)
             }

@@ -122,7 +122,7 @@ impl Desktop {
 
     fn map3d_camera_tools(&self, game: Game, has_live_player: bool, cx: &Context<Self>) -> Div {
         let camera = self.maps.map3d.camera;
-        let has_selection = self.maps.map3d.selected.is_some()
+        let has_selection = self.maps.map3d.selected(game).is_some()
             || self
                 .maps
                 .views

@@ -145,6 +145,7 @@ impl Desktop {
         {
             self.inspector.view3d.invalidate();
             self.inspector.view3d = View3d::default();
+            self.maps.map3d.forget_scenes();
         }
         self.ensure_catalog(title, cx);
     }

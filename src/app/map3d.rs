@@ -206,13 +206,16 @@ pub(super) struct Map3dState {
     cuts: HeightCuts,
     show_help: bool,
     picker: MapPicker,
-    pub(super) selected: Option<Map3dSelection>,
+    /// What is selected in a game's 3D map. The games share this state.
+    selected: Option<(Game, Map3dSelection)>,
     hover: MapHover,
     pointer: MapPointer,
     scenes: SceneStore,
     camera: Camera,
     /// The map the camera was placed in.
     camera_for: Option<(Title, String)>,
+    /// Frame the whole map again on the next frame.
+    refit: bool,
     pending_focus: Option<PendingFocus>,
     /// The surface point last zoomed toward, reused while the cursor stays put.
     zoom_pivot: Option<(Point<Pixels>, Vec3)>,
@@ -284,6 +287,7 @@ impl Default for Map3dState {
             scenes: SceneStore::default(),
             camera: Camera::fit((Default::default(), Default::default())),
             camera_for: None,
+            refit: false,
             pending_focus: None,
             zoom_pivot: None,
             nav: MapNavigation::default(),
@@ -296,6 +300,23 @@ impl Default for Map3dState {
 }
 
 impl Map3dState {
+    pub(super) fn selected(&self, game: Game) -> Option<&Map3dSelection> {
+        let (of, selection) = self.selected.as_ref()?;
+        (*of == game).then_some(selection)
+    }
+
+    pub(super) fn deselect(&mut self, game: Game) {
+        self.selected.take_if(|(of, _)| *of == game);
+    }
+
+    /// Drop every scene, as the game folders changed.
+    pub(super) fn forget_scenes(&mut self) {
+        self.scenes.loads.clear();
+        self.camera_for = None;
+        self.selected = None;
+        self.hover.region = None;
+    }
+
     pub(super) fn cancel_drag(&mut self) {
         self.pointer.drag = None;
         self.pointer.pan_hold = None;
@@ -304,7 +325,7 @@ impl Map3dState {
 
     fn select_map(&mut self, title: Title, map_id: String) {
         self.selected_map.insert(title, map_id);
-        self.camera_for = None;
+        self.refit = true;
         self.selected = None;
         self.hover.region = None;
         self.cuts = HeightCuts::default();
@@ -343,7 +364,7 @@ impl Map3dState {
 
     /// Frame the whole map again on the next frame.
     fn fit_camera(&mut self) {
-        self.camera_for = None;
+        self.refit = true;
         self.mark_moved();
     }
 
@@ -353,6 +374,7 @@ impl Map3dState {
         if previous.as_ref() != Some(&map_id) {
             self.cuts = HeightCuts::default();
         }
+        self.refit = false;
         let place = (title, map_id);
         if self.camera_for.as_ref() == Some(&place) {
             aim_camera(&mut self.camera, target, player);
@@ -370,9 +392,14 @@ impl Map3dState {
     /// Place the camera in a map it isn't in yet: on the pending focus when
     /// that is for this map, else framing everything.
     fn enter_scene(&mut self, title: Title, map_id: &str, scene: &MapScene) {
-        if matches!(&self.camera_for, Some((t, m)) if *t == title && m == map_id) {
+        let entered = !matches!(&self.camera_for, Some((t, m)) if *t == title && m == map_id);
+        if !entered && !self.refit {
             return;
         }
+        if entered {
+            self.cuts = HeightCuts::default();
+        }
+        self.refit = false;
         self.camera = fit_scene(scene);
         if let Some(focus) = self
             .pending_focus
@@ -591,6 +618,7 @@ impl Desktop {
             None => {}
         }
         let catalog = self.inspector_catalog_arc(title)?;
+        let generation = self.inspector.generation;
         let detail = self.maps.map3d.display.detail;
         let map_id_owned = map_id.to_owned();
         let scenes = &mut self.maps.map3d.scenes;
@@ -606,6 +634,9 @@ impl Desktop {
                 .spawn(async move { catalog.load_map_scene(&map_id_owned, detail, load_layers) })
                 .await;
             let _ = this.update(cx, |this, cx| {
+                if this.inspector.generation != generation {
+                    return;
+                }
                 let load = match loaded {
                     Ok(scene) => SceneLoad::Ready(scene_id, Arc::new(scene)),
                     Err(err) => SceneLoad::Failed(format!("{err:#}")),
@@ -633,8 +664,9 @@ fn fuzzy_filter_maps(maps: &[MapInfo], query: &str) -> Vec<usize> {
 #[cfg(test)]
 mod tests {
     use super::{
-        Camera, Map3dState, MapDetail, MapDisplay, MapInfo, MapShading, Title, Vec3, aim_camera,
-        fit_map, frame_player, fuzzy_filter_maps, game_to_view,
+        Camera, Game, Map3dSelection, Map3dState, MapDetail, MapDisplay, MapInfo, MapScene,
+        MapShading, Title, Vec3, aim_camera, fit_map, frame_player, fuzzy_filter_maps,
+        game_to_view,
     };
 
     #[test]
@@ -704,6 +736,45 @@ mod tests {
         assert_eq!((camera.yaw, camera.pitch), (yaw, pitch));
         assert_eq!(camera.distance, 32.0);
         assert!(screen_center_offset(&camera, target) < 1e-3);
+    }
+
+    #[test]
+    fn a_selection_belongs_to_one_game() {
+        let mut state = Map3dState::default();
+        let note = Map3dSelection::Note {
+            map_id: "m10_00_00_00".into(),
+            coordinates: [1.0, 2.0, 3.0],
+            label: String::new(),
+        };
+        state.selected = Some((Game::DarkSouls1, note.clone()));
+        assert_eq!(state.selected(Game::DarkSouls1), Some(&note));
+        assert_eq!(state.selected(Game::EldenRing), None);
+        state.deselect(Game::EldenRing);
+        assert_eq!(state.selected(Game::DarkSouls1), Some(&note));
+        state.deselect(Game::DarkSouls1);
+        assert_eq!(state.selected(Game::DarkSouls1), None);
+    }
+
+    #[test]
+    fn entering_another_games_map_drops_the_cuts_but_fitting_keeps_them() {
+        let mut state = Map3dState::default();
+        let scene = MapScene {
+            map_id: "m30_00_00_00".into(),
+            detail: MapDetail::Simplified,
+            meshes: Vec::new(),
+            instances: Vec::new(),
+            enemies: Vec::new(),
+            regions: Vec::new(),
+            bounds: (Vec3::ZERO, Vec3::splat(50.0)),
+            stats: Default::default(),
+        };
+        state.enter_scene(Title::DarkSouls3, "m30_00_00_00", &scene);
+        state.cuts.set_top(20.0, (0.0, 50.0));
+        state.fit_camera();
+        state.enter_scene(Title::DarkSouls3, "m30_00_00_00", &scene);
+        assert!(state.cuts.any() && !state.refit);
+        state.enter_scene(Title::EldenRing, "m30_00_00_00", &scene);
+        assert!(!state.cuts.any());
     }
 
     #[test]

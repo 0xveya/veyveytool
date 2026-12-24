@@ -102,7 +102,7 @@ impl Desktop {
             .when(edge_hovered, |el| el.cursor_pointer());
         Self::attach_map3d_input(viewport, game, &scene, cx)
             .child(self.maps.map3d.render_canvas(id, scene.clone()))
-            .children(self.map3d_region_highlight(&scene))
+            .children(self.map3d_region_highlight(game, &scene))
             .children(pins)
             .children(
                 camera_scene

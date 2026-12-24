@@ -156,7 +156,7 @@ impl Desktop {
         let geometry = self.geometry(game);
         #[cfg(feature = "viewer3d")]
         {
-            self.maps.map3d.selected = None;
+            self.maps.map3d.deselect(game);
         }
         let view = self.map_view(game);
         view.selected = index;

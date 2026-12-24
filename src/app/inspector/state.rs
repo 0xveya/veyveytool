@@ -13,7 +13,7 @@ use veyveytool_inspector::{Catalog, EnemyData, Title};
 pub(in crate::app) struct InspectorState {
     pub(super) installations: installations::State,
     /// Bumped when the game folder changes, so results of older loads are dropped.
-    pub(super) generation: u64,
+    pub(in crate::app) generation: u64,
     pub(in crate::app) enemies: EnemyState,
     pub(super) ai: AiState,
     pub(super) playback: Playback,

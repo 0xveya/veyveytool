@@ -88,13 +88,17 @@ fn region_callout_position(cursor: [f32; 2], viewport: [f32; 2]) -> (f32, f32) {
 
 impl Desktop {
     /// Outlines of the selected and hovered triggers, the hovered one on top.
-    pub(super) fn map3d_region_highlight(&self, scene: &MapScene) -> Option<AnyElement> {
+    pub(super) fn map3d_region_highlight(
+        &self,
+        game: Game,
+        scene: &MapScene,
+    ) -> Option<AnyElement> {
         let map = &self.maps.map3d;
         if !map.display.layers.has(MapLayers::REGIONS) {
             return None;
         }
         let hovered = map.hover.region_index();
-        let selected = match &map.selected {
+        let selected = match map.selected(game) {
             Some(Map3dSelection::Region { map_id, index }) if *map_id == scene.map_id => {
                 Some(*index)
             }

@@ -95,7 +95,7 @@ impl Desktop {
         };
         let selected = self.map_view(game).selected;
         #[cfg(feature = "viewer3d")]
-        let sel_3d = self.maps.map3d.selected.clone();
+        let sel_3d = self.maps.map3d.selected(game).cloned();
         let body = {
             #[cfg(feature = "viewer3d")]
             if let Some(sel) = sel_3d.as_ref() {

@@ -469,7 +469,7 @@ impl Desktop {
             vp,
             viewport,
             focus: game_to_view(map.camera.target),
-            selected: map.selected.as_ref(),
+            selected: map.selected(game),
             hovered: map.hover.pin.as_deref(),
             show_labels: map.display.labels,
             placer: LabelPlacer::new(viewport),
@@ -569,7 +569,7 @@ impl Desktop {
             };
             let preview = note.note.lines().next().unwrap_or_default().to_string();
             let selected = matches!(
-                &self.maps.map3d.selected,
+                self.maps.map3d.selected(game),
                 Some(Map3dSelection::Note {
                     map_id: m,
                     coordinates: c,

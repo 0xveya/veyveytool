@@ -9,6 +9,8 @@ since your build.
 ### Fixed
 - Dark Souls II: the pseudo-Lua of a boss's states puts what runs after an
   if and else in the right place.
+- 3D map: what is selected and the height cuts stay with the game and map they
+  were made in, and choosing another game folder loads its maps.
 
 ## 0.5.19 — 2026-12-24
 
