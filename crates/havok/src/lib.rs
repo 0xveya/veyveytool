@@ -184,17 +184,22 @@ impl Animation {
                 let row_a = a * n;
                 let row_b = b * n;
                 let additive = self.additive;
-                for track in 0..n {
+                // The count comes from the file; only these can have a bone.
+                let mapped = if self.track_to_bone.is_empty() {
+                    out.len()
+                } else {
+                    self.track_to_bone.len()
+                };
+                for track in 0..n.min(mapped) {
                     let Some(bone) = self.bone_of(track) else {
                         continue;
                     };
                     let Some(slot) = out.get_mut(bone) else {
                         continue;
                     };
-                    let ta = transforms
-                        .get(row_a + track)
-                        .copied()
-                        .unwrap_or(Transform::IDENTITY);
+                    let Some(&ta) = transforms.get(row_a + track) else {
+                        continue;
+                    };
                     let tb = transforms.get(row_b + track).copied().unwrap_or(ta);
                     let sampled = if a == b || t == 0.0 {
                         ta
@@ -658,6 +663,28 @@ mod tests {
         assert!((out[1].translation - Vec3::new(1.0, 2.0, 3.0)).length() < 1e-5);
         assert!((out[1].scale - Vec3::splat(1.5)).length() < 1e-5);
         assert_eq!(anim.pose(&skel, 0.5), out);
+    }
+
+    #[test]
+    fn tracks_without_samples_keep_the_reference_pose() {
+        let skel = skeleton(vec![bone(-1, 1.0), bone(0, 2.0)]);
+        let reference: Vec<_> = skel.bones.iter().map(|b| b.reference).collect();
+        for track_to_bone in [vec![], vec![1]] {
+            let anim = Animation {
+                duration: 1.0,
+                frame_duration: 1.0,
+                // Would take minutes if each were looked at.
+                track_count: usize::MAX,
+                tracks: Tracks::Interleaved {
+                    frames: 0,
+                    transforms: Vec::new(),
+                },
+                track_to_bone,
+                additive: false,
+                root_motion: None,
+            };
+            assert_eq!(anim.pose(&skel, 0.5), reference);
+        }
     }
 
     #[test]
