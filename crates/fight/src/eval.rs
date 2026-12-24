@@ -683,6 +683,16 @@ struct Part {
 /// Two parts can have the same outcome, on both sides of a single number.
 fn split((lo, hi, int): (f64, f64, bool), op: Bin, c: f64) -> Vec<Part> {
     let step = if int { 1.0 } else { 0.0 };
+    let total = hi - lo + step;
+    if total <= 0.0 {
+        // Only one number to roll.
+        return vec![Part {
+            lo,
+            hi,
+            taken: holds(op, lo, c),
+            chance: 1.0,
+        }];
+    }
     let floor = if int { c.floor() } else { c };
     let ceil = if int { c.ceil() } else { c };
     let equal = op == Bin::Eq;
@@ -699,8 +709,7 @@ fn split((lo, hi, int): (f64, f64, bool), op: Bin, c: f64) -> Vec<Part> {
         }
         _ => vec![(lo, hi, !equal)],
     };
-    let total = hi - lo + step;
-    let mut parts: Vec<_> = parts
+    parts
         .into_iter()
         .map(|(a, b, taken)| (a.max(lo), b.min(hi), taken))
         .filter(|(a, b, _)| a <= b)
@@ -710,13 +719,7 @@ fn split((lo, hi, int): (f64, f64, bool), op: Bin, c: f64) -> Vec<Part> {
             taken,
             chance: (hi - lo + step) / total,
         })
-        .collect();
-    if total <= 0.0 {
-        // Only one number to roll, which the first part is about.
-        parts.truncate(1);
-        parts.iter_mut().for_each(|part| part.chance = 1.0);
-    }
-    parts
+        .collect()
 }
 
 /// How likely `roll op c` is.
@@ -725,16 +728,21 @@ pub(crate) fn chance(roll: (f64, f64, bool), op: Bin, c: f64) -> f64 {
     taken.map(|part| part.chance).sum()
 }
 
+/// Whether `x op y` is true.
+fn holds(op: Bin, x: f64, y: f64) -> bool {
+    match op {
+        Bin::Lt => x < y,
+        Bin::Le => x <= y,
+        Bin::Gt => x > y,
+        Bin::Ge => x >= y,
+        Bin::Eq => x == y,
+        _ => x != y,
+    }
+}
+
 fn compare(op: Bin, a: &Val, b: &Val) -> bool {
     match (a.num(), b.num()) {
-        (Some(x), Some(y)) => match op {
-            Bin::Lt => x < y,
-            Bin::Le => x <= y,
-            Bin::Gt => x > y,
-            Bin::Ge => x >= y,
-            Bin::Eq => x == y,
-            _ => x != y,
-        },
+        (Some(x), Some(y)) => holds(op, x, y),
         _ => match op {
             Bin::Eq => {
                 a == b || (matches!(a, Val::Unknown(_)) && matches!(b, Val::Nil | Val::Bool(false)))
@@ -835,8 +843,16 @@ mod tests {
         let cond = expr::expr("ai:GetRandam_Int(100, 1) <= 20");
         let text = human::condition(&cond, &human::Bindings::new());
         assert_eq!(text, "20% chance");
-        let one = split((3.0, 3.0, false), Bin::Le, 3.0);
-        assert_eq!((one.len(), one[0].taken, one[0].chance), (1, true, 1.0));
+        // Only one number to roll, which a comparison holds for or doesn't.
+        use Bin::*;
+        for op in [Lt, Le, Gt, Ge, Eq, Ne] {
+            for c in [2.0, 3.0, 4.0] {
+                for int in [false, true] {
+                    let certain = f64::from(holds(op, 3.0, c));
+                    assert_eq!(chance((3.0, 3.0, int), op, c), certain, "{op:?} {c}");
+                }
+            }
+        }
         assert_eq!(chance((1.0, 4.0, true), Bin::Lt, f64::NAN), 0.0);
     }
 }

@@ -19,6 +19,7 @@ since your build.
   the memory.
 - An enemy bullet that drops others almost without pause no longer freezes the
   3D view.
+- Attack chances are right when only one number can be rolled.
 
 ## 0.5.13 — 2026-12-24
 
