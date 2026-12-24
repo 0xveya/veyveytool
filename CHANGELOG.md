@@ -18,6 +18,8 @@ since your build.
   game look it up ten times a second in the Lost Bastille. Opening and closing
   it are now two actions; a hotkey for the old one has to be set again.
 - Controller shortcuts that wait for a second button work while a stick moves.
+- Dark Souls II and Elden Ring: an item you can't hold any more of isn't
+  spawned, instead of asking the game for none or fewer.
 
 ## 0.5.27 — 2026-12-24
 

@@ -24,6 +24,7 @@ cmp eax, DWORD PTR [ebp+0x8] # max_quantity
 jle skip_adjust
 mov eax, DWORD PTR [ebp+0x8]
 sub eax, DWORD PTR [ebp+0x4]
+jle cleanup # nothing fits
 mov WORD PTR [ebp+0x20], ax
 skip_adjust:
 mov ecx, ebx
@@ -45,6 +46,7 @@ mov ecx, DWORD PTR [edi+0xCC4]
 push ebx
 mov eax, OFFSET fn_show_item_dialogue
 call eax
+cleanup:
 pop edi
 pop esi
 pop ebx

@@ -13,6 +13,7 @@ add edx, eax
 cmp edx, edi
 jle skip_quantity_adjust
 sub edi, eax
+jle cleanup # nothing fits
 mov DWORD PTR [rbx+0x48], edi
 skip_quantity_adjust:
 movabs rcx, OFFSET map_item_man_impl
@@ -22,5 +23,6 @@ movabs r8, OFFSET output
 xor r9d, r9d
 movabs rax, OFFSET fn_item_spawn
 call rax
+cleanup:
 add rsp, 0x28
 ret

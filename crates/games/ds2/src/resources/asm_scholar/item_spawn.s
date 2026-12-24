@@ -25,6 +25,7 @@ cmp eax, DWORD PTR [rbx+0x8] # max_quantity
 jle skip_adjust
 mov eax, DWORD PTR [rbx+0x8]
 sub eax, DWORD PTR [rbx+0x4]
+jle cleanup # nothing fits
 mov WORD PTR [rbx+0x20], ax
 skip_adjust:
 sub rsp, 0x208
@@ -46,6 +47,7 @@ mov rdx, r15
 movabs rax, OFFSET fn_show_item_dialogue
 call rax
 add rsp, 0x208
+cleanup:
 pop r15
 pop r14
 pop r13
