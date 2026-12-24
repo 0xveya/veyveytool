@@ -7,6 +7,7 @@
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 use std::collections::BTreeMap;
+pub use veyveytool_links::Link;
 
 pub const NOTE: &str = "veyveytool.note";
 pub const LINKS: &str = "veyveytool.links";
@@ -21,27 +22,6 @@ pub const READ_ONLY: &str = "veyveytool.read_only";
 pub const KNOWN_FIELDS: [&str; 5] = ["boss", "weapon", "area", "ng", "level"];
 /// What tags are called where fields are named.
 pub const TAG_KEY: &str = "tag";
-
-/// Something in the app a save is bound to: a map place, an item, a workspace.
-///
-/// `id` is stable within `kind` and `game`; `name` is what to show when the
-/// target can't be found anymore.
-#[derive(Clone, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
-pub struct Link {
-    /// `place`, `item`, `workspace`, `loadout` or `graces`.
-    pub kind: String,
-    /// The game id (`dark-souls-1`), empty for links that have none.
-    #[serde(default, skip_serializing_if = "String::is_empty")]
-    pub game: String,
-    pub id: String,
-    pub name: String,
-}
-
-impl Link {
-    pub fn same_target(&self, other: &Self) -> bool {
-        (&self.kind, &self.game, &self.id) == (&other.kind, &other.game, &other.id)
-    }
-}
 
 /// What the attached game said when the save was imported.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
