@@ -51,7 +51,8 @@ fn parse_sections<'a>(file: &'a [u8]) -> Result<ParsedSections<'a>> {
     let version = u32_at(file, 0x0C).context("header")?;
     let pointer = file[0x10] as usize;
     let mut at = if version >= 0x0B {
-        0x40 + i16::from_le_bytes([file[0x3E], file[0x3F]]) as usize
+        let padding = i16::from_le_bytes([file[0x3E], file[0x3F]]);
+        0x40 + usize::try_from(padding).context("negative header padding")?
     } else {
         0x40
     };
@@ -409,5 +410,23 @@ impl<'a, 'arena> PackfileView<'a, 'arena> {
         let rest = self.data.get(at..)?;
         let end = memchr::memchr(0, rest)?;
         Some(String::from_utf8_lossy(&rest[..end]).into_owned())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::Packfile;
+
+    #[test]
+    fn sections_before_the_header_are_an_error() {
+        let mut file = vec![0; 0x200];
+        file[..4].copy_from_slice(&[0x57, 0xE0, 0xE0, 0x57]);
+        file[0x0C] = 0x0B;
+        file[0x11] = 1;
+        assert!(Packfile::parse(&file).is_ok());
+        for padding in [-1i16, -0x41, i16::MIN, i16::MAX] {
+            file[0x3E..0x40].copy_from_slice(&padding.to_le_bytes());
+            assert!(Packfile::parse(&file).is_err());
+        }
     }
 }

@@ -224,3 +224,36 @@ fn a_truncated_header_is_an_error() {
         assert!(animation(&clip[..len], &net).is_err(), "{len} bytes");
     }
 }
+
+#[test]
+fn wrong_counts_and_offsets_are_errors() {
+    let net = network(2, &[0, 1]);
+    let clip = moving_clip(&[0, 1], 2, &[0; 12], &[[0; 3]; 4]);
+    assert!(animation(&clip, &net).is_ok());
+    let segment = u64::from_le_bytes(clip[8..16].try_into().unwrap()) as usize;
+    let fields = [
+        0x08,
+        0x40,
+        0x50,
+        0x78,
+        0x80,
+        segment,
+        segment + 4,
+        segment + 16,
+    ];
+    for at in fields {
+        for wrong in [i32::MAX as u64, u64::MAX - 1, i64::MAX as u64] {
+            let mut clip = clip.clone();
+            // Not the count or offset after a count of four bytes.
+            let bytes = if [0x78, segment, segment + 4].contains(&at) {
+                &(wrong as u32 & i32::MAX as u32).to_le_bytes()[..]
+            } else {
+                &wrong.to_le_bytes()
+            };
+            clip[at..at + bytes.len()].copy_from_slice(bytes);
+            let result = animation(&clip, &net);
+            // More channels than the list has are left out.
+            assert!(result.is_err() || at == segment + 4, "{at:#x} = {wrong:#x}");
+        }
+    }
+}

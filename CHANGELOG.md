@@ -23,6 +23,7 @@ since your build.
   original skin color back.
 - Dark Souls III and Bloodborne boss warps keep waiting when the game can't be
   read for a moment. They could put you at the wrong place.
+- Damaged animation and effect files can't use up all memory or close the app.
 
 ## 0.5.10 — 2026-12-24
 

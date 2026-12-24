@@ -55,8 +55,8 @@ struct Clip<'d, 'n, 'a> {
 impl<'d, 'n, 'a> Clip<'d, 'n, 'a> {
     fn read(r: R<'d>, net: &'n Network, arena: &'a Arena) -> Result<Self> {
         let factors = |count: usize, base: usize| -> Result<ArenaVec<'a, Factor>> {
-            let count = r.i32(count)?.max(0) as usize;
-            let base = r.u64(base)? as usize;
+            let base = r.offset(base)?;
+            let count = r.count(count, base, 24)?;
             let mut out = arena.vec_with_capacity(count);
             for i in 0..count {
                 out.push(factor(&r, base + i * 24)?);
@@ -64,10 +64,10 @@ impl<'d, 'n, 'a> Clip<'d, 'n, 'a> {
             Ok(out)
         };
         Ok(Self {
-            static_t: indices_in(&r, r.u64(0x40)? as usize, arena)?,
-            static_r: indices_in(&r, r.u64(0x48)? as usize, arena)?,
-            dynamic_t: indices_in(&r, r.u64(r.u64(0x50)? as usize)? as usize, arena)?,
-            dynamic_r: indices_in(&r, r.u64(r.u64(0x58)? as usize)? as usize, arena)?,
+            static_t: indices_in(&r, r.offset(0x40)?, arena)?,
+            static_r: indices_in(&r, r.offset(0x48)?, arena)?,
+            dynamic_t: indices_in(&r, r.offset(r.offset(0x50)?)?, arena)?,
+            dynamic_r: indices_in(&r, r.offset(r.offset(0x58)?)?, arena)?,
             t_factors: factors(0x78, 0x80)?,
             r_factors: factors(0x7C, 0x88)?,
             r,
@@ -94,7 +94,7 @@ impl<'d, 'n, 'a> Clip<'d, 'n, 'a> {
         for b in bones {
             pose.push(b.reference);
         }
-        let seg = r.u64(0x90)? as usize;
+        let seg = r.offset(0x90)?;
         if seg == 0 {
             return Ok(pose);
         }
@@ -102,8 +102,8 @@ impl<'d, 'n, 'a> Clip<'d, 'n, 'a> {
         let rn = r.i32(seg + 4)?.max(0) as usize;
         let tf = factor(r, seg + 8)?;
         let rf = factor(r, seg + 32)?;
-        let t_at = seg + r.u64(seg + 56)? as usize;
-        let r_at = seg + r.u64(seg + 64)? as usize;
+        let t_at = r.follow(seg, seg + 56)?;
+        let r_at = r.follow(seg, seg + 64)?;
         for (i, &channel) in self.static_t.iter().take(tn).enumerate() {
             if let Some(b) = self.bone_of(channel) {
                 pose[b].translation = to_y_up_vec3(translation(r, t_at + i * 6, tf)?);
@@ -120,20 +120,20 @@ impl<'d, 'n, 'a> Clip<'d, 'n, 'a> {
     /// `pose` with the animated channels of each frame, and the frame count.
     fn sampled_frames(&self, pose: &[Transform]) -> Result<Option<(usize, Vec<Transform>)>> {
         let r = &self.r;
-        let seg = r.u64(0x08)? as usize;
+        let seg = r.offset(0x08)?;
         if seg == 0 {
             return Ok(None);
         }
         let samples = r.i32(seg)?.max(0) as usize;
         let tn = r.i32(seg + 4)?.max(0) as usize;
         let rn = r.i32(seg + 8)?.max(0) as usize;
-        let at = |p: usize| -> Result<usize> { Ok(seg + r.u64(p)? as usize) };
-        let t_frames = at(seg + 16)?;
-        let t_info = at(seg + 24)?;
-        let r_frames = at(seg + 32)?;
-        let r_info = at(seg + 40)?;
+        let t_frames = r.follow(seg, seg + 16)?;
+        let t_info = r.follow(seg, seg + 24)?;
+        let r_frames = r.follow(seg, seg + 32)?;
+        let r_info = r.follow(seg, seg + 40)?;
         let means = factor(r, 0x60)?;
-        if samples == 0 {
+        // Without channels that move, every frame is the still pose.
+        if samples == 0 || tn + rn == 0 {
             return Ok(None);
         }
         // Built once, outside the frame loop.
@@ -145,6 +145,12 @@ impl<'d, 'n, 'a> Clip<'d, 'n, 'a> {
         let t_row = t_tables.bone.len() * TRANSLATION_BYTES;
         let r_row = r_tables.bone.len() * ROTATION_BYTES;
         let bones = pose.len();
+        // The last row may be cut off.
+        ensure!(
+            samples as u128 * t_stride.max(r_stride) as u128
+                <= r.d.len() as u128 + t_stride.max(r_stride) as u128,
+            "{samples} frames don't fit"
+        );
         let mut out = vec![Transform::IDENTITY; samples * bones];
         for f in 0..samples {
             let frame = &mut out[f * bones..(f + 1) * bones];
@@ -310,24 +316,25 @@ impl<'a> Axes<'a> {
 
 /// Translation and yaw per sample.
 fn root_motion(r: &R, duration: f32) -> Result<Option<RootMotion>> {
-    let seg = r.u64(0xB8)? as usize;
+    let seg = r.offset(0xB8)?;
     if seg == 0 {
         return Ok(None);
     }
     let samples = r.i32(seg + 0x24)?.max(0) as usize;
     let f = factor(r, seg + 0x28)?;
-    let t_ptr = r.u64(seg + 0x58)? as usize;
-    let q_ptr = r.u64(seg + 0x60)? as usize;
+    // At the segment itself when there is none.
+    let t_at = r.follow(seg, seg + 0x58)?;
+    let q_at = r.follow(seg, seg + 0x60)?;
     let samples = samples.min(10_000);
     let mut out = Vec::with_capacity(samples);
     for i in 0..samples {
-        let t = if t_ptr > 0 {
-            packed(r.u32(seg + t_ptr + i * 4)?, f)
+        let t = if t_at > seg {
+            packed(r.u32(t_at + i * 4)?, f)
         } else {
             Vec3::ZERO
         };
-        let yaw = if q_ptr > 0 {
-            let q = rotation(r, seg + q_ptr + i * 6, f)?;
+        let yaw = if q_at > seg {
+            let q = rotation(r, q_at + i * 6, f)?;
             q.to_euler(glam::EulerRot::ZXY).0
         } else {
             0.0

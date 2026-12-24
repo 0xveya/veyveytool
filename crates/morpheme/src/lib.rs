@@ -65,8 +65,33 @@ impl R<'_> {
             self.f32(p + 12)?,
         ))
     }
+    /// The place an offset at `p` from the start of the file leads to.
+    #[inline]
+    fn offset(&self, p: usize) -> Result<usize> {
+        self.follow(0, p)
+    }
+    /// The place an offset at `p` from `base` leads to. Offsets of empty lists
+    /// can be anything, so only reading there fails.
+    #[inline]
+    fn follow(&self, base: usize, p: usize) -> Result<usize> {
+        /// Past every file, and far from where adding to it wraps around.
+        const NOWHERE: u64 = 1 << 48;
+        Ok(base + self.u64(p)?.min(NOWHERE) as usize)
+    }
+    /// How many entries of `size` bytes the count at `p` says are at `at`.
+    /// Checked against the file, as a wrong one would allocate gigabytes.
+    fn count(&self, p: usize, at: usize, size: usize) -> Result<usize> {
+        let count = self.i32(p)?.max(0) as usize;
+        ensure!(
+            count <= self.d.len().saturating_sub(at) / size,
+            "{count} entries don't fit"
+        );
+        Ok(count)
+    }
     fn cstr(&self, p: usize) -> String {
+        const LONGEST: usize = 256;
         let rest = self.d.get(p..).unwrap_or_default();
+        let rest = &rest[..rest.len().min(LONGEST)];
         let end = rest.iter().position(|b| *b == 0).unwrap_or(rest.len());
         String::from_utf8_lossy(&rest[..end]).into_owned()
     }
@@ -119,7 +144,7 @@ pub fn network(data: &[u8]) -> Result<Network> {
             continue;
         }
         let kind = r.u32(at + 8)?;
-        let size = r.u64(at + 0x20)? as usize;
+        let size = usize::try_from(r.u64(at + 0x20)?)?;
         let alignment = r.u32(at + 0x28)? as usize;
         let start = align(at + 0x30, alignment.clamp(1, 64));
         match kind {
@@ -127,7 +152,7 @@ pub fn network(data: &[u8]) -> Result<Network> {
             2 if channels.is_empty() => channels = anim_map(&r, start).unwrap_or_default(),
             _ => {}
         }
-        at = start + size;
+        at = start.checked_add(size).context("a bundle past the end")?;
     }
     Ok(Network {
         skeleton: skeleton.context("no rig in the morpheme network")?,
@@ -137,39 +162,40 @@ pub fn network(data: &[u8]) -> Result<Network> {
 
 fn rig(r: &R, start: usize) -> Result<Skeleton> {
     scratch_small(|arena| {
-        let hierarchy = start + r.u64(start + 0x20)? as usize;
-        let names_table = start + r.u64(start + 0x30)? as usize;
-        let bind = start + r.u64(start + 0x38)? as usize;
+        let hierarchy = r.follow(start, start + 0x20)?;
+        let names_table = r.follow(start, start + 0x30)?;
+        let bind = r.follow(start, start + 0x38)?;
         let count = r.i32(hierarchy)? as usize;
         ensure!(count > 0 && count < 2000, "bad rig bone count {count}");
         // A zero offset means the array follows the 16-byte header.
-        let parents_ptr = r.u64(align(hierarchy + 4, 8))? as usize;
-        let parents_at = hierarchy + if parents_ptr == 0 { 16 } else { parents_ptr };
+        let parents_at = match r.follow(hierarchy, align(hierarchy + 4, 8))? {
+            at if at == hierarchy => hierarchy + 16,
+            at => at,
+        };
         let mut parents = arena.vec_with_capacity::<i32>(count);
         for i in 0..count {
             parents.push(r.i32(parents_at + i * 4)?);
         }
-        let entries = r.i32(names_table)? as usize;
-        let offsets_at = names_table + r.u64(names_table + 0x10)? as usize;
-        let strings_at = names_table + r.u64(names_table + 0x18)? as usize;
+        let entries = r.i32(names_table)?.max(0) as usize;
+        let offsets_at = r.follow(names_table, names_table + 0x10)?;
+        let strings_at = r.follow(names_table, names_table + 0x18)?;
         let name_count = entries.min(count);
         let mut names = arena.vec_with_capacity::<String>(name_count);
         for i in 0..name_count {
-            names.push(r.cstr(strings_at + r.i32(offsets_at + i * 4)? as usize));
+            names.push(r.cstr(strings_at + r.u32(offsets_at + i * 4)? as usize));
         }
         // Bind pose: an attribute holding a transform buffer.
-        let buffer_ptr = r.u64(bind + 0x10)? as usize;
-        let data = align(bind + buffer_ptr, 0x10);
-        let per_element = r.i32(data + 0x10)? as usize;
-        let elements = r.i32(data + 0x18)? as usize;
-        let descriptors = data + r.u64(data + 0x20)? as usize;
-        let pointers = data + r.u64(data + 0x28)? as usize;
+        let data = align(r.follow(bind, bind + 0x10)?, 0x10);
+        let per_element = r.i32(data + 0x10)?.max(0) as usize;
+        let elements = r.i32(data + 0x18)?.max(0) as usize;
+        let descriptors = r.follow(data, data + 0x20)?;
+        let pointers = r.follow(data, data + 0x28)?;
         let translations = arena.alloc_slice_fill(Vec3::ZERO, count);
         let rotations = arena.alloc_slice_fill(Quat::IDENTITY, count);
         for e in 0..elements.min(8) {
             let kind = r.i32(descriptors + e * 12)?;
             let size = r.i32(descriptors + e * 12 + 4)?.max(12) as usize;
-            let base = data + r.u64(pointers + e * 8)? as usize;
+            let base = r.follow(data, pointers + e * 8)?;
             for i in 0..per_element.min(count) {
                 match kind {
                     2 => translations[i] = r.vec3(base + i * size)?,
@@ -200,18 +226,18 @@ fn rig(r: &R, start: usize) -> Result<Skeleton> {
 
 fn anim_map(r: &R, start: usize) -> Result<Vec<u16>> {
     let kind = r.u64(start)?;
-    let table = start + r.u64(start + 0x20)? as usize;
+    let table = r.follow(start, start + 0x20)?;
     match kind {
         // Anim channel -> rig bone table.
         1 => {
-            let n = r.u32(table)? as usize;
-            let entries = table + r.u64(table + 8)? as usize;
+            let entries = r.follow(table, table + 8)?;
+            let n = r.count(table, entries, 2)?;
             (0..n).map(|i| r.u16(entries + i * 2)).collect()
         }
         // (rig, anim) pairs.
         0 => {
-            let n = r.i32(table)? as usize;
-            let pairs = table + r.u64(table + 8)? as usize;
+            let pairs = r.follow(table, table + 8)?;
+            let n = r.count(table, pairs, 4)?;
             let mut out = vec![u16::MAX; n];
             for i in 0..n {
                 let rig = r.u16(pairs + i * 4)?;
@@ -283,8 +309,8 @@ fn tqa(v: Vec3) -> Quat {
 pub fn rotation_channels(data: &[u8], net: &Network) -> Result<(Vec<usize>, Vec<usize>)> {
     scratch_small(|arena| {
         let r = R { d: data };
-        let static_r = indices_in(&r, r.u64(0x48)? as usize, arena)?;
-        let dynamic_r = indices_in(&r, r.u64(r.u64(0x58)? as usize)? as usize, arena)?;
+        let static_r = indices_in(&r, r.offset(0x48)?, arena)?;
+        let dynamic_r = indices_in(&r, r.offset(r.offset(0x58)?)?, arena)?;
         let map = |list: &[u16]| -> Vec<usize> {
             list.iter()
                 .filter_map(|&c| net.channels.get(c as usize).map(|b| *b as usize))

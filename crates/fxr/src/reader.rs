@@ -1,8 +1,15 @@
 use super::*;
+use std::cell::Cell;
 
 /// Read an FXR file.
 pub fn read(data: &[u8]) -> Result<Fxr> {
-    let r = Reader { data, base: 0 };
+    let r = Reader {
+        data,
+        base: 0,
+        // Records may share others, but not so many that a small file unfolds
+        // into gigabytes.
+        left: Cell::new(data.len().saturating_mul(UNFOLD)),
+    };
     ensure!(r.u32(0)? == 0x0052_5846, "not an FXR file");
     let version = r.u16(6)?;
     ensure!(version == 5, "FXR version {version} (only Elden Ring's 5)");
@@ -16,14 +23,20 @@ pub fn read(data: &[u8]) -> Result<Fxr> {
     let r = Reader {
         data,
         base: states_ptr.wrapping_sub(states as u64),
+        ..r
     };
     let root = read_node(&r, node_offset, 0).context("read nodes")?;
     Ok(Fxr { id, root })
 }
 
+/// How many times over a file may be read.
+const UNFOLD: usize = 8;
+
 struct Reader<'a> {
     data: &'a [u8],
     base: u64,
+    /// Bytes that may still be read.
+    left: Cell<usize>,
 }
 
 impl<'a> Reader<'a> {
@@ -42,6 +55,7 @@ impl<'a> Reader<'a> {
         let bytes = count
             .checked_mul(4)
             .with_context(|| format!("read past the end at {at:#x}"))?;
+        self.spend(bytes)?;
         self.slice(at, bytes)
     }
     #[inline(always)]
@@ -80,6 +94,30 @@ impl<'a> Reader<'a> {
         ensure!((0..100_000).contains(&n), "bad count {n} at {at:#x}");
         Ok(n as usize)
     }
+    fn spend(&self, bytes: usize) -> Result<()> {
+        let left = self.left.get().checked_sub(bytes);
+        self.left
+            .set(left.context("the file repeats itself too often")?);
+        Ok(())
+    }
+    /// Reads `count` records of `size` bytes from `at` on.
+    fn records<T>(
+        &self,
+        (at, count, size): (usize, usize, usize),
+        read: impl Fn(usize) -> Result<T>,
+    ) -> Result<Vec<T>> {
+        if count == 0 {
+            return Ok(Vec::new());
+        }
+        let bytes = count * size;
+        self.slice(at, bytes)?;
+        self.spend(bytes)?;
+        let mut out = Vec::with_capacity(count);
+        for i in 0..count {
+            out.push(read(at + i * size)?);
+        }
+        Ok(out)
+    }
 }
 
 #[inline(always)]
@@ -107,18 +145,9 @@ fn read_node(r: &Reader, at: usize, depth: usize) -> Result<Node> {
         (r.offset(at + 24)?, r.offset(at + 32)?, r.offset(at + 40)?);
     const NODE: usize = 48;
     const CONFIG: usize = 32;
-    let mut child_nodes = Vec::with_capacity(nodes);
-    for i in 0..nodes {
-        child_nodes.push(read_node(r, node_at + i * NODE, depth + 1)?);
-    }
-    let mut child_configs = Vec::with_capacity(configs);
-    for i in 0..configs {
-        child_configs.push(read_config(r, config_at + i * CONFIG)?);
-    }
-    let mut child_actions = Vec::with_capacity(actions);
-    for i in 0..actions {
-        child_actions.push(read_action(r, action_at + i * ACTION)?);
-    }
+    let child_nodes = r.records((node_at, nodes, NODE), |at| read_node(r, at, depth + 1))?;
+    let child_configs = r.records((config_at, configs, CONFIG), |at| read_config(r, at))?;
+    let child_actions = r.records((action_at, actions, ACTION), |at| read_action(r, at))?;
     Ok(Node {
         kind,
         nodes: child_nodes,
@@ -131,14 +160,8 @@ fn read_config(r: &Reader, at: usize) -> Result<Config> {
     let kind = r.i16(at)?;
     let actions = r.count(at + 12)?;
     let action_at = r.offset(at + 24)?;
-    let mut list = Vec::with_capacity(actions);
-    for i in 0..actions {
-        list.push(read_action(r, action_at + i * ACTION)?);
-    }
-    Ok(Config {
-        kind,
-        actions: list,
-    })
+    let actions = r.records((action_at, actions, ACTION), |at| read_action(r, at))?;
+    Ok(Config { kind, actions })
 }
 
 const ACTION: usize = 64;
@@ -164,18 +187,10 @@ fn read_action(r: &Reader, at: usize) -> Result<Action> {
     const PROPERTY: usize = 40;
     let fields1 = raw(field_at, fields1_n)?;
     let fields2 = raw(field_at + fields1_n * 4, fields2_n)?;
-    let mut properties1 = Vec::with_capacity(properties1_n);
-    for i in 0..properties1_n {
-        properties1.push(read_property(r, property_at + i * PROPERTY, true)?);
-    }
-    let mut properties2 = Vec::with_capacity(properties2_n);
-    for i in 0..properties2_n {
-        properties2.push(read_property(
-            r,
-            property_at + (properties1_n + i) * PROPERTY,
-            true,
-        )?);
-    }
+    let property = |at| read_property(r, at);
+    let properties1 = r.records((property_at, properties1_n, PROPERTY), property)?;
+    let after = property_at.wrapping_add(properties1_n * PROPERTY);
+    let properties2 = r.records((after, properties2_n, PROPERTY), property)?;
     Ok(Action {
         kind,
         fields1,
@@ -185,25 +200,13 @@ fn read_action(r: &Reader, at: usize) -> Result<Action> {
     })
 }
 
-fn read_property(r: &Reader, at: usize, modifiable: bool) -> Result<Property> {
+fn read_property(r: &Reader, at: usize) -> Result<Property> {
     let type_a = r.i16(at)? as u16;
     let components = (type_a & 0b11) as usize + 1;
     let function = (type_a >> 4) & 0b1111;
     let looping = (type_a >> 12) & 1 == 1;
-    let modifiers = if modifiable {
-        let mod_at = r.offset(at + 24)?;
-        let mods = r.count(at + 32)?;
-        if mods > 0 {
-            r.slice(mod_at, mods * MODIFIER)?;
-        }
-        let mut out = Vec::with_capacity(mods);
-        for i in 0..mods {
-            out.push(read_modifier(r, mod_at + i * MODIFIER)?);
-        }
-        out
-    } else {
-        Vec::new()
-    };
+    let modifiers = (r.offset(at + 24)?, r.count(at + 32)?, MODIFIER);
+    let modifiers = r.records(modifiers, |at| read_modifier(r, at))?;
     let (function, keyframes) = match function {
         0 => (Function::Constant, vec![key(0.0, [0.0; 4])]),
         1 => (Function::Constant, vec![key(0.0, [1.0; 4])]),
@@ -222,7 +225,7 @@ fn read_property(r: &Reader, at: usize, modifiable: bool) -> Result<Property> {
             let field_at = r.offset(at + 16)?;
             let field_bytes = r.u32_slice(field_at, count)?;
             let n = field_u32(field_bytes, count, 0) as usize;
-            ensure!(n < 10_000, "bad keyframe count {n}");
+            ensure!(n < 10_000 && n <= count, "bad keyframe count {n}");
             let c = components;
             let vector = |from: usize| {
                 let mut v = [0.0; 4];
@@ -324,4 +327,81 @@ fn read_modifier(r: &Reader, at: usize) -> Result<Modifier> {
         38 | 39 => Modifier::External,
         other => bail!("unknown modifier type {other}"),
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const FIRST: usize = 0x40;
+    const NODE: usize = 48;
+
+    fn put(file: &mut [u8], at: usize, bytes: &[u8]) {
+        file[at..at + bytes.len()].copy_from_slice(bytes);
+    }
+
+    /// A file of `count` nodes in a row, which `set` connects.
+    fn nodes(count: usize, set: impl Fn(&mut [u8], usize, usize)) -> Vec<u8> {
+        let mut file = vec![0; FIRST + count * NODE];
+        put(&mut file, 0, b"FXR\0");
+        put(&mut file, 6, &5u16.to_le_bytes());
+        // Its state list says that the file was loaded at address 0.
+        put(&mut file, 16, &0x30u32.to_le_bytes());
+        put(&mut file, 40, &(FIRST as u32).to_le_bytes());
+        for i in 0..count {
+            let at = FIRST + i * NODE;
+            put(&mut file, at, &(i as u16).to_le_bytes());
+            set(&mut file, i, at);
+        }
+        file
+    }
+
+    fn children(file: &mut [u8], at: usize, count: u32, first: usize) {
+        put(file, at + 16, &count.to_le_bytes());
+        put(file, at + 40, &(first as u64).to_le_bytes());
+    }
+
+    #[test]
+    fn nodes_are_read_in_order() {
+        let file = nodes(3, |file, i, at| {
+            if i == 0 {
+                children(file, at, 2, FIRST + NODE);
+            }
+        });
+        let root = read(&file).unwrap().root;
+        let kinds: Vec<_> = root.nodes.iter().map(|node| node.kind).collect();
+        assert_eq!(kinds, [1, 2]);
+    }
+
+    #[test]
+    fn a_small_file_never_unfolds_into_a_huge_one() {
+        // Each node has the next one twice, which makes 2^40 of them.
+        let twice = nodes(42, |file, i, at| {
+            if i < 40 {
+                children(file, at, 2, at + NODE);
+                put(file, at + NODE, &(i as u16 + 1).to_le_bytes());
+            }
+        });
+        let error = format!("{:#}", read(&twice).unwrap_err());
+        assert!(error.contains("too often"), "{error}");
+        let itself = nodes(1, |file, _, at| children(file, at, 1, at));
+        assert!(read(&itself).is_err());
+    }
+
+    #[test]
+    fn counts_and_offsets_past_the_end_are_errors() {
+        for (count, first) in [
+            (99_999, FIRST),
+            (u32::MAX, FIRST),
+            (1, usize::MAX),
+            (2, usize::MAX - NODE),
+        ] {
+            let file = nodes(1, |file, _, at| children(file, at, count, first));
+            assert!(read(&file).is_err());
+        }
+        let whole = nodes(1, |_, _, _| {});
+        for end in 0..whole.len() {
+            assert!(read(&whole[..end]).is_err());
+        }
+    }
 }

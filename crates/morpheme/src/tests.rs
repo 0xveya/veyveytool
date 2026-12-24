@@ -266,3 +266,25 @@ fn synthetic_nsa_decodes_static_and_dynamic() {
     assert_eq!(transforms[2].translation, Vec3::new(11.0, 33.0, 22.0));
     assert_eq!(transforms[3].translation, Vec3::new(6.0, 10.0, 8.0));
 }
+
+/// A network with one bundle of each kind, whose offsets all lead nowhere.
+#[test]
+fn a_network_of_wrong_offsets_is_an_error() {
+    let bundle = |kind: u32, fill: u8| {
+        let mut out = vec![fill; 0x200];
+        out[..4].copy_from_slice(&0x18u32.to_le_bytes());
+        out[4..8].copy_from_slice(&6u32.to_le_bytes());
+        out[8..12].copy_from_slice(&kind.to_le_bytes());
+        out[0x20..0x28].copy_from_slice(&0x1D0u64.to_le_bytes());
+        out[0x28..0x2C].copy_from_slice(&16u32.to_le_bytes());
+        out
+    };
+    for fill in [0, 1, 0x10, 0x7F, 0x80, 0xFF] {
+        assert!(network(&bundle(1, fill)).is_err());
+        // The map of an animation may be missing, the rig may not.
+        assert!(network(&bundle(2, fill)).is_err());
+    }
+    let mut endless = bundle(2, 0);
+    endless[0x20..0x28].copy_from_slice(&u64::MAX.to_le_bytes());
+    assert!(network(&endless).is_err());
+}
