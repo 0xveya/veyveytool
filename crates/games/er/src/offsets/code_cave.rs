@@ -28,6 +28,8 @@ pub enum CaveAddr {
     EnvParams = 0x1d0,    // 6 EzState values
     EnvResult = 0x230,    // 1 EzState value
 
+    WarpEntry = 0x240, // i32
+
     StateHandlerFlags = 0xf00, // 0x100
     // Hooks
     SaveTargetHook = 0x1000,        // 0x1D
@@ -94,6 +96,7 @@ mod tests {
         (SavedNpcTalk, bytes(0x70)),
         (EnvParams, bytes(0x60)),
         (EnvResult, bytes(0x10)),
+        (WarpEntry, bytes(0x4)),
         (StateHandlerFlags, bytes(0x100)),
         (DllPath, bytes(0x208)),
         (CustomFunction, cave::custom_function()),

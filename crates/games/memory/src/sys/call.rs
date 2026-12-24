@@ -36,8 +36,12 @@ pub enum Convention {
 
 pub fn practice_call(function: impl Address, args: &[Arg], abi: Convention) -> Result<Vec<u8>> {
     function.validate_game()?;
-    ensure!(args.len() <= 4, "Expected at most four practice arguments");
-    let mut values = [0; 4];
+    // A 64-bit call takes the fifth from the stack.
+    let mut values = [0; 5];
+    ensure!(
+        args.len() <= values.len(),
+        "Expected at most five arguments"
+    );
     for (out, arg) in values.iter_mut().zip(args) {
         *out = arg.value();
     }
@@ -54,8 +58,12 @@ pub fn practice_call(function: impl Address, args: &[Arg], abi: Convention) -> R
         ASM64.get_function("practice")
     };
     call.patch::<POINTER>("function", function.u64_address());
-    let count = if attached::is_32() { args.len() } else { 4 };
-    for (name, value) in ["arg0", "arg1", "arg2", "arg3"]
+    let count = if attached::is_32() {
+        args.len()
+    } else {
+        values.len()
+    };
+    for (name, value) in ["arg0", "arg1", "arg2", "arg3", "arg4"]
         .into_iter()
         .zip(values)
         .take(count)
@@ -121,6 +129,12 @@ mod tests {
             assert_eq!(at(&code, "practice", &ASM64, "function"), FUNCTION);
             assert_eq!(at(&code, "practice", &ASM64, "arg0"), 1);
             assert_eq!(at(&code, "practice", &ASM64, "arg3"), 0xffff_ffff);
+            assert_eq!(at(&code, "practice", &ASM64, "arg4"), 0, "not a leftover");
+            let args = [1, 2, 3, 4, 5].map(Arg::U64);
+            let code = practice_call(FUNCTION, &args, Convention::Cdecl).unwrap();
+            assert_eq!(at(&code, "practice", &ASM64, "arg4"), 5);
+            let args = [0; 6].map(Arg::U64);
+            assert!(practice_call(FUNCTION, &args, Convention::Cdecl).is_err());
         });
 
         let ds2 = FakeGame::new(GameVersion::DarkSouls2(DarkSouls2Version::Vanilla1_0_12));

@@ -6,7 +6,7 @@ use {
         resources::menus::{MenuType, Shop, Trade},
         utils::player_loaded_check,
     },
-    std::{thread, time::Duration},
+    std::time::Duration,
     veyveytool_memory::{
         address::Address,
         attached::is_32,
@@ -55,7 +55,7 @@ pub fn open_menu(menu_type: MenuType) -> anyhow::Result<()> {
 
     tokio::spawn(async {
         while is_menu_open() {
-            thread::sleep(Duration::from_millis(100));
+            tokio::time::sleep(Duration::from_millis(100)).await;
         }
         set_menu_open_chr_state(false)
     });
@@ -69,8 +69,10 @@ pub fn is_menu_open() -> bool {
 }
 
 fn set_menu_open_chr_state(state: bool) -> anyhow::Result<()> {
+    const MENU_OPEN: u32 = 0x11;
     let args = [
         Arg::Ptr(ResolvedPtr::DlBackAllocator.get()?),
+        Arg::U32(MENU_OPEN),
         Arg::U8(state as u8),
     ];
 

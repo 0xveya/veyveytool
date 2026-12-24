@@ -12,6 +12,9 @@ since your build.
   an older version keep their saved original.
 
 ### Fixed
+- Elden Ring: warping to a boss no longer crashes the game.
+- Dark Souls II: veyveytool keeps working while a shop or another menu it opened
+  is up. The game is also told again that a menu is open.
 - Dark Souls II: an enemy whose AI was turned off twice stays on once it's
   turned back on.
 - Dark Souls II: when lowering a stat fails, the game's level-up code is put

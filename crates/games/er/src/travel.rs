@@ -41,11 +41,14 @@ pub async fn warp_to_block_id(
     let map = (block_id >> 8) & 0xff;
     let alt_no = block_id & 0xff;
 
+    // Which of the map's entries to come out of; 0 is none in particular.
+    write::<i32>(CaveAddr::WarpEntry, 0)?;
     let args = [
         Arg::I32(area),
         Arg::I32(block),
         Arg::I32(map),
         Arg::I32(alt_no),
+        Arg::Ptr(CaveAddr::WarpEntry.ptr()),
     ];
 
     run_game_function(Function::BlockWarp, &args)?;
