@@ -25,6 +25,8 @@ pub enum CaveAddr {
     DisableAllExceptTarget = 0x6ff, // u8
     DisabledEnemies = 0x700,        // 0x104
 
+    HitMemory = 0x810, // u64
+
     StateHandlerFlags = 0xf00, // 0x100
     // Hooks
     InfinitePoiseHook = 0x1030, // 0x2C
@@ -82,6 +84,7 @@ mod tests {
         (SpEffectStruct, value::<crate::speffect::SpEffect>()),
         (DisableAllExceptTarget, bytes(0x1)),
         (DisabledEnemies, bytes(0x104)),
+        (HitMemory, bytes(0x8)),
         (StateHandlerFlags, bytes(0x100)),
         (CameraSpeed, bytes(0x4)),
         (DllPath, bytes(0x208)),

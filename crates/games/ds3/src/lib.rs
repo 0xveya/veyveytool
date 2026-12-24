@@ -10,6 +10,7 @@ pub mod debug_draw;
 pub mod esd;
 pub mod event;
 mod game_state;
+pub mod hits;
 pub mod item;
 mod obj_refs;
 mod offsets;
