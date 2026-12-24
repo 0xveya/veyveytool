@@ -818,6 +818,23 @@ fn a_load_that_fails_keeps_what_the_last_one_replaced() {
 }
 
 #[test]
+fn a_copy_an_earlier_load_left_is_never_written_over() {
+    let setup = Setup::new();
+    let mut organizer = setup.organizer();
+    let save = organizer.import(None, Map::new(), true).unwrap();
+    organizer.load(save, true).unwrap();
+    let folder = setup.state().join(".veyveytool-before-load");
+    let kept = fs::read_dir(&folder).unwrap().next().unwrap().unwrap();
+    // What a load leaves when the game's save can't be put back.
+    let left = kept.path().with_added_extension("replaced-1");
+    fs::write(&left, "the only good copy").unwrap();
+    organizer.load(save, true).unwrap();
+    organizer.undo_load().unwrap();
+    assert_eq!(fs::read_to_string(&left).unwrap(), "the only good copy");
+    assert_eq!(fs::read_dir(&folder).unwrap().count(), 2);
+}
+
+#[test]
 fn a_load_goes_where_another_app_set_the_save_file() {
     let setup = Setup::new();
     let mut organizer = setup.organizer();

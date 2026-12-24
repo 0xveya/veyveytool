@@ -4,6 +4,12 @@ What changed, newest first. veyveytool uses [ZeroVer](https://0ver.org):
 versions stay `0.MINOR.PATCH`. Settings → Updates lists the individual commits
 since your build.
 
+## 0.5.23 — 2026-12-24
+
+### Fixed
+- When a load can't be taken back, the copy of what you had stays under a name
+  of its own. The next load could write over it.
+
 ## 0.5.22 — 2026-12-24
 
 ### Fixed

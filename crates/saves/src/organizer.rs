@@ -252,11 +252,11 @@ impl Organizer {
         if !kept.exists() {
             bail!("nothing was loaded yet");
         }
-        let current = kept.with_added_extension("undone");
+        let current = free_name(&kept);
         let source = fs::File::open(&kept).context("couldn't read the save that was replaced")?;
         self.keep(&file, &current)?;
         let written = write_save(source, &file, Some(&current))?;
-        fs::rename(&current, &kept).context("couldn't keep the save that was undone")?;
+        promote(&current, &kept)?;
         written
     }
 
@@ -369,7 +369,7 @@ impl Organizer {
         let source = fs::File::open(source).with_context(|| format!("couldn't read {name}"))?;
         let kept = self.before_load(&file);
         // Until the save is loaded, what the last load replaced stays there.
-        let replaced = file.exists().then(|| kept.with_added_extension("replaced"));
+        let replaced = file.exists().then(|| free_name(&kept));
         if let Some(replaced) = &replaced {
             self.keep(&file, replaced)?;
         }
@@ -377,7 +377,7 @@ impl Organizer {
         self.last_split = None;
         match &replaced {
             Some(replaced) => {
-                fs::rename(replaced, &kept).context("couldn't keep the save that was replaced")?;
+                promote(replaced, &kept)?;
             }
             // What was kept is from an earlier load, not what this one replaced.
             None => {
@@ -937,8 +937,27 @@ fn overwrite(source: &mut fs::File, to: &Path) -> Result<()> {
     copy().with_context(|| format!("couldn't write {}", to.display()))
 }
 
+/// A name next to `kept` for a copy that isn't in its place yet. It is never
+/// one that is in use: a copy that couldn't be put back stays under its name.
+fn free_name(kept: &Path) -> PathBuf {
+    (1..)
+        .map(|number| kept.with_added_extension(format!("replaced-{number}")))
+        .find(|path| !path.exists())
+        .expect("some number is free")
+}
+
+/// Make `copy` what undoing the load brings back.
+fn promote(copy: &Path, kept: &Path) -> Result<()> {
+    fs::rename(copy, kept).with_context(|| {
+        format!(
+            "the save was loaded, but undoing that won't work; what it replaced is kept in {}",
+            copy.display()
+        )
+    })
+}
+
 /// Write `good` over the game's save again after `error` left it unfinished,
-/// and remove it. If that fails too, it is moved to where no load writes.
+/// and remove it. If that fails too, it stays where it is.
 fn put_back(error: anyhow::Error, good: &Path, file: &Path) -> anyhow::Error {
     let restored = fs::File::open(good)
         .map_err(anyhow::Error::from)
@@ -947,15 +966,7 @@ fn put_back(error: anyhow::Error, good: &Path, file: &Path) -> anyhow::Error {
         let _ = fs::remove_file(good);
         return error.context("the game's save was put back");
     }
-    let rescued = (1..)
-        .map(|number| good.with_added_extension(format!("rescued-{number}")))
-        .find(|path| !path.exists())
-        .expect("some number is free");
-    let safe = match fs::rename(good, &rescued) {
-        Ok(()) => &rescued,
-        Err(_) => good,
-    };
-    error.context(format!("the game's save is kept in {}", safe.display()))
+    error.context(format!("the game's save is kept in {}", good.display()))
 }
 
 /// Where a write to `path` ends up, also when the file isn't there yet.
@@ -1118,22 +1129,22 @@ mod tests {
     use super::*;
 
     #[test]
-    fn a_save_that_cannot_be_put_back_is_moved_out_of_the_way() {
+    fn a_save_that_cannot_be_put_back_stays_and_keeps_its_name() {
         let dir = tempfile::tempdir().unwrap();
-        let good = dir.path().join("save.sl2");
+        let kept = dir.path().join("save.sl2");
         // A folder where the file goes can't be written.
         let file = dir.path().join("game");
         fs::create_dir(&file).unwrap();
         for number in 1..3 {
+            let good = free_name(&kept);
+            assert!(good.ends_with(format!("save.sl2.replaced-{number}")));
             fs::write(&good, format!("progress {number}")).unwrap();
             let error = put_back(anyhow::anyhow!("disk full"), &good, &file);
-            let rescued = dir.path().join(format!("save.sl2.rescued-{number}"));
-            assert!(error.to_string().contains(&*rescued.to_string_lossy()));
+            assert!(error.to_string().contains(&*good.to_string_lossy()));
             assert_eq!(
-                fs::read_to_string(rescued).unwrap(),
+                fs::read_to_string(good).unwrap(),
                 format!("progress {number}")
             );
-            assert!(!good.exists());
         }
     }
 
@@ -1150,28 +1161,14 @@ mod tests {
         assert!(!good.exists());
     }
 
-    #[cfg(target_os = "linux")]
     #[test]
-    fn a_save_that_cannot_be_moved_either_stays_where_it_is_named() {
-        use std::os::unix::fs::PermissionsExt;
+    fn a_copy_that_cannot_be_promoted_is_named() {
         let dir = tempfile::tempdir().unwrap();
-        let folder = dir.path().join("kept");
-        let file = dir.path().join("game");
-        fs::create_dir(&file).unwrap();
-        fs::create_dir(&folder).unwrap();
-        let good = folder.join("save.sl2");
-        fs::write(&good, "progress").unwrap();
-        fs::set_permissions(&folder, fs::Permissions::from_mode(0o555)).unwrap();
-        let source = fs::File::open(&good).unwrap();
-        let error = write_save(source, &file, Some(&good)).unwrap_err();
-        fs::set_permissions(&folder, fs::Permissions::from_mode(0o755)).unwrap();
-        // Root may move it anyway.
-        let kept = [good, folder.join("save.sl2.rescued-1")]
-            .into_iter()
-            .find(|path| path.exists())
-            .expect("it is kept");
-        assert!(error.to_string().contains(&*kept.to_string_lossy()));
-        assert_eq!(fs::read_to_string(&kept).unwrap(), "progress");
+        let copy = dir.path().join("save.sl2.replaced-1");
+        fs::write(&copy, "progress").unwrap();
+        let error = promote(&copy, &dir.path().join("none/save.sl2")).unwrap_err();
+        assert!(error.to_string().contains(&*copy.to_string_lossy()));
+        assert_eq!(fs::read_to_string(&copy).unwrap(), "progress");
     }
 
     #[cfg(unix)]
