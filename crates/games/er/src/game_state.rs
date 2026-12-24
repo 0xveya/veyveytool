@@ -16,7 +16,7 @@ use {
         atomic::{AtomicBool, Ordering},
     },
     veyveytool_memory::{
-        address::{Address, ChainReadExt},
+        address::{Address, ChainReadExt, holds_object},
         appdata::log_failed,
         slice_ops::*,
         sys::{read, read_pointer, sys_error::SysResult, write, write_address},
@@ -49,7 +49,8 @@ impl GameState {
     }
 
     pub fn update(&self) {
-        if is_loaded() {
+        let Ok(loaded) = loaded() else { return };
+        if loaded {
             if !self.has_invoked_load_delayed.load(Ordering::Relaxed) && is_faded_in() {
                 self.on_load_delayed();
                 self.has_invoked_load_delayed.store(true, Ordering::Relaxed);
@@ -191,10 +192,12 @@ pub enum StateFlag {
 }
 
 pub fn is_loaded() -> bool {
-    read_pointer(BasePointer::WorldChrMan)
-        .read_ptr(world_chr_man::player_ins())
-        .map(|val| val != 0)
-        .unwrap_or_default()
+    loaded().unwrap_or(false)
+}
+
+/// Whether the player is there, or an error when that can't be read right now.
+fn loaded() -> SysResult<bool> {
+    holds_object(BasePointer::WorldChrMan, world_chr_man::player_ins())
 }
 
 fn is_faded_in() -> bool {

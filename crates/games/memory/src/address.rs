@@ -87,6 +87,15 @@ impl From<u64> for Pointer {
     }
 }
 
+/// Whether the object that `base` points at is there and has another one at
+/// `offset`, such as the player of the world. An error says neither: the game
+/// may be freeing it right now.
+#[track_caller]
+pub fn holds_object<T: PointerOffset>(base: impl Address, offset: T) -> SysResult<bool> {
+    let object = read_pointer(base)?;
+    Ok(object != 0 && Ok(object).read_ptr(offset)? != 0)
+}
+
 #[allow(clippy::wrong_self_convention)] // chained on owned results
 pub trait ChainReadExt {
     fn read_ptr<T: PointerOffset>(self, offset: T) -> SysResult<Pointer>;

@@ -55,7 +55,10 @@ async fn bonfire_warp_with_coords(
     angle_hook.patch::<POINTER>("property_loc", CaveAddr::WarpAngle);
     angle_hook.patch::<DWORD>("property_offset", 0xa50);
 
-    wait_until("The warp didn't start", || Ok(!game_state::is_loaded())).await?;
+    wait_until("The warp didn't start", || {
+        Ok(matches!(game_state::loaded(), Ok(false)))
+    })
+    .await?;
 
     let coords_hook = TemporaryHook::new(
         Hook::WarpCoords,

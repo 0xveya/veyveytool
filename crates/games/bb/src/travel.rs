@@ -47,7 +47,10 @@ async fn bonfire_warp_with_coords_and_angle(
 
     bonfire_warp(bonfire_id)?;
 
-    wait_until("The warp didn't start", || Ok(!game_state::is_loaded())).await?;
+    wait_until("The warp didn't start", || {
+        Ok(matches!(game_state::loaded(), Ok(false)))
+    })
+    .await?;
 
     let coords_hook = TemporaryHook::new(
         Hook::WarpCoords,

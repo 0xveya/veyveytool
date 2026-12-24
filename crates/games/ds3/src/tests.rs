@@ -284,3 +284,20 @@ fn places_of_a_dlc_need_that_dlc() {
         assert!(dlc_check(1).is_err() && dlc_check(3).is_err());
     });
 }
+
+#[test]
+fn what_cannot_be_read_neither_loads_nor_unloads() {
+    use crate::game_state::{is_loaded, loaded};
+    const FREED: u64 = 0x7_0000_0000;
+    play(Version1_15_2, || {
+        load();
+        assert!(is_player_loaded() && matches!(loaded(), Ok(true)));
+        point(BasePointer::WorldChrManImp, FREED);
+        crate::update();
+        assert!(loaded().is_err() && !is_loaded());
+        assert!(is_player_loaded(), "nothing said the player left");
+        point(BasePointer::WorldChrManImp, 0);
+        crate::update();
+        assert!(matches!(loaded(), Ok(false)) && !is_player_loaded());
+    });
+}

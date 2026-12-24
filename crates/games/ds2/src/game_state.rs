@@ -13,10 +13,10 @@ use {
     },
     veyveytool_game::warp::wait_until,
     veyveytool_memory::{
-        address::{Address, ChainReadExt},
+        address::{Address, holds_object},
         appdata::log_failed,
         slice_ops::*,
-        sys::{read, read_pointer, sys_error::SysResult, write},
+        sys::{read, sys_error::SysResult, write},
     },
 };
 
@@ -34,7 +34,8 @@ impl GameState {
         self.loaded.store(is_loaded(), Ordering::Relaxed);
     }
     pub fn update(&self) {
-        if is_loaded() {
+        let Ok(loaded) = loaded() else { return };
+        if loaded {
             if !self.loaded.load(Ordering::Relaxed) {
                 self.loaded.store(true, Ordering::Relaxed);
                 self.on_loaded();
@@ -138,10 +139,12 @@ pub enum StateFlag {
 }
 
 pub fn is_loaded() -> bool {
-    read_pointer(BasePointer::GameManagerImp)
-        .read_ptr(game_manager_imp::PLAYER_CTRL)
-        .map(|val| val != 0x0)
-        .unwrap_or_default()
+    loaded().unwrap_or(false)
+}
+
+/// Whether the player is there, or an error when that can't be read right now.
+fn loaded() -> SysResult<bool> {
+    holds_object(BasePointer::GameManagerImp, game_manager_imp::PLAYER_CTRL)
 }
 
 pub async fn wait_for_reload() -> anyhow::Result<()> {
