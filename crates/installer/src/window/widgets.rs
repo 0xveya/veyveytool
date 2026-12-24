@@ -35,9 +35,13 @@ fn button(label: &'static str, tip: Option<SharedString>) -> Button {
 }
 
 /// The one thing to do on a page.
-pub fn main_button(label: &'static str, focus: &FocusHandle, tip: Option<SharedString>) -> Button {
+pub fn main_button(
+    label: &'static str,
+    focus: Option<&FocusHandle>,
+    tip: Option<SharedString>,
+) -> Button {
     button(label, tip)
-        .track_focus(focus)
+        .when_some(focus, |button, focus| button.track_focus(focus))
         .size_full()
         .rounded(px(12.))
         .border_2()
@@ -61,13 +65,16 @@ pub fn quiet_button(label: &'static str, tip: Option<SharedString>) -> Button {
         .hover(|button| button.bg(rgb(HOVER)).text_color(rgb(TEXT)))
 }
 
+/// A box to tick with its label, and what there is to know about it below.
 pub fn checkbox(
-    id: &'static str,
-    label: &'static str,
+    id: impl Into<ElementId>,
+    label: SharedString,
+    detail: Option<SharedString>,
     checked: bool,
     on_change: impl Fn(&bool, &mut Window, &mut App) + 'static,
 ) -> impl IntoElement {
     let mark = div()
+        .flex_none()
         .size(px(18.))
         .rounded(px(6.))
         .flex()
@@ -75,15 +82,19 @@ pub fn checkbox(
         .justify_center()
         .bg(rgb(if checked { ACCENT } else { SURFACE }))
         .when(checked, |mark| mark.child(tick()));
+    let detail = detail.map(|detail| {
+        let small = div().text_size(px(12.)).text_color(rgb(MUTED));
+        small.child(detail)
+    });
     Checkbox::new(id)
         .checked(checked)
-        .accessibility_label(label)
+        .accessibility_label(label.clone())
         .on_change(move |state, _, window, cx| {
             on_change(&(state == base::CheckboxState::Checked), window, cx);
         })
         .flex()
         .items_center()
-        .gap(px(9.))
+        .gap(px(11.))
         .px(px(10.))
         .py(px(6.))
         .rounded(px(8.))
@@ -91,10 +102,17 @@ pub fn checkbox(
         .border_color(transparent_black())
         .focus_visible(|row| row.border_color(rgb(BORDER_STRONG)))
         .cursor_pointer()
-        .text_color(rgb(MUTED))
-        .hover(|row| row.text_color(rgb(TEXT)))
+        .text_color(rgb(if detail.is_some() { TEXT } else { MUTED }))
+        .hover(|row| row.bg(rgb(HOVER)).text_color(rgb(TEXT)))
         .child(mark)
-        .child(label)
+        .child(
+            div()
+                .min_w_0()
+                .flex()
+                .flex_col()
+                .child(label)
+                .children(detail),
+        )
 }
 
 fn tick() -> impl IntoElement {

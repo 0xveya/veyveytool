@@ -1,3 +1,4 @@
+use crate::import::{self, Offer};
 use crate::layout::DOWNLOAD;
 use crate::{Layout, REPOSITORY, system};
 use anyhow::{Context, Result, bail};
@@ -135,6 +136,18 @@ impl Setup {
             let _ = std::fs::remove_dir(layout.folder());
         }
         Ok(())
+    }
+
+    /// What the installed app can take over from other tools.
+    pub fn offers(&self) -> Result<Vec<Offer>> {
+        import::offers(&self.layout.executable)
+    }
+
+    /// Has the installed app import the offers with these ids and returns what
+    /// it says about it. `progress` gets how many files are done, and of how
+    /// many. The app finishes on its own if setup ends early.
+    pub fn import(&self, ids: &[String], progress: &mut dyn FnMut(usize, usize)) -> Result<String> {
+        import::import(&self.layout.executable, ids, progress)
     }
 
     /// Starts the installed app, which goes on when setup ends.

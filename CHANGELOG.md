@@ -7,8 +7,15 @@ since your build.
 ## 0.5.5 — 2026-12-24
 
 ### Added
+- Setup looks for saves in other save organizers after installing, lists what it
+  found and brings over what you tick.
 - `veyveytool import` lists and imports the saves of other organizers from a
   terminal.
+
+### Changed
+- Setup moves more smoothly: pages fade into each other, the button turns into
+  the progress bar and back, and the mascot hops when you click it. On desktops
+  that tile windows it stays in the middle.
 
 ## 0.5.4 — 2026-12-24
 

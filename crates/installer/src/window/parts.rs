@@ -1,0 +1,156 @@
+//! What stands below the title of each page. A page that is leaving is drawn
+//! too while it fades, so everything here takes the page to draw.
+use super::page::{Job, Page};
+use super::{MUTED, SetupWindow, widgets};
+use gpui_kit::prelude::*;
+use gpui_kit::*;
+
+type Handler = fn(&mut SetupWindow, &mut Window, &mut Context<SetupWindow>);
+
+/// A button of a page: its label, its tooltip and what it does.
+struct Action {
+    label: &'static str,
+    tip: Option<SharedString>,
+    run: Handler,
+}
+
+impl Action {
+    fn new(label: &'static str, run: Handler) -> Self {
+        let tip = None;
+        Self { label, tip, run }
+    }
+
+    fn tip(self, tip: impl Into<SharedString>) -> Self {
+        let tip = Some(tip.into());
+        Self { tip, ..self }
+    }
+}
+
+const INSTALL: Handler = |this, window, cx| this.start(Job::Install, window, cx);
+const IMPORT: Handler = |this, window, cx| this.start(Job::Import, window, cx);
+const UNINSTALL: Handler = |this, window, cx| this.start(Job::Uninstall, window, cx);
+const CLOSE: Handler = |_, _, cx| cx.quit();
+const OPEN: Handler = |this, window, cx| this.open_app(window, cx);
+const SKIP_IMPORT: Handler = |this, window, cx| {
+    let page = this.installed(None);
+    this.show(page, window, cx);
+};
+
+impl SetupWindow {
+    /// What the main button of a page does; none while it works.
+    fn first(&self, page: &Page) -> Option<Action> {
+        let folder = || self.setup.layout().folder().display().to_string();
+        Some(match page {
+            Page::Start { installed: false } => Action::new("Install", INSTALL).tip(folder()),
+            Page::Start { installed: true } => Action::new("Update", INSTALL).tip(folder()),
+            Page::ConfirmUninstall => {
+                Action::new("Uninstall", UNINSTALL).tip("Settings and saves stay")
+            }
+            Page::Working { .. } => return None,
+            Page::Offers(offers) if offers.iter().any(|(_, ticked)| *ticked) => {
+                Action::new("Import", Self::import_ticked)
+            }
+            Page::Offers(_) => Action::new("Continue", SKIP_IMPORT),
+            Page::Installed { .. } => Action::new("Open veyveytool", OPEN),
+            Page::Uninstalled => Action::new("Close", CLOSE),
+            Page::Failed { job, .. } => {
+                let again = match job {
+                    Job::Install => INSTALL,
+                    Job::Import => IMPORT,
+                    Job::Uninstall => UNINSTALL,
+                };
+                Action::new("Try again", again)
+            }
+        })
+    }
+
+    fn second(page: &Page) -> Option<Action> {
+        Some(match page {
+            Page::Start { installed: true } => Action::new("Uninstall", |this, window, cx| {
+                this.show(Page::ConfirmUninstall, window, cx);
+            }),
+            Page::ConfirmUninstall => Action::new("Cancel", |this, window, cx| {
+                this.show(Page::Start { installed: true }, window, cx);
+            }),
+            Page::Offers(_)
+            | Page::Failed {
+                job: Job::Import, ..
+            } => Action::new("Skip", SKIP_IMPORT).tip("The Saves tab still offers them"),
+            Page::Installed { .. } | Page::Failed { .. } => Action::new("Close", CLOSE),
+            Page::Start { .. } | Page::Working { .. } | Page::Uninstalled => return None,
+        })
+    }
+
+    /// The main button of a page, or the progress bar while it works.
+    pub fn main_part(&self, page: &Page, current: bool, cx: &Context<Self>) -> AnyElement {
+        let Some(Action { label, tip, run }) = self.first(page) else {
+            return widgets::progress_bar(self.filled.at).into_any_element();
+        };
+        widgets::main_button(label, current.then_some(&self.main_button), tip)
+            .on_click(cx.listener(move |this, _, window, cx| run(this, window, cx)))
+            .into_any_element()
+    }
+
+    pub fn quiet_part(page: &Page, cx: &Context<Self>) -> Option<AnyElement> {
+        let Action { label, tip, run } = Self::second(page)?;
+        let button = widgets::quiet_button(label, tip)
+            .on_click(cx.listener(move |this, _, window, cx| run(this, window, cx)));
+        Some(button.into_any_element())
+    }
+
+    /// What stands between the title and the buttons.
+    pub fn details(&self, page: &Page, cx: &Context<Self>) -> Option<AnyElement> {
+        let line = |text: SharedString| {
+            div()
+                .id("line")
+                .w_full()
+                .max_h_full()
+                .overflow_y_scroll()
+                .text_size(px(13.))
+                .text_color(rgb(MUTED))
+                .text_center()
+                .child(text)
+                .into_any_element()
+        };
+        match page {
+            Page::Start { installed: false } if self.setup.layout().desktop_shortcut.is_some() => {
+                Some(
+                    widgets::checkbox(
+                        "desktop-shortcut",
+                        "Desktop shortcut".into(),
+                        None,
+                        self.choices.desktop_shortcut,
+                        cx.listener(|this, checked: &bool, _, cx| {
+                            this.choices.desktop_shortcut = *checked;
+                            cx.notify();
+                        }),
+                    )
+                    .into_any_element(),
+                )
+            }
+            Page::Working { .. } => page.amount(self.filled.at).map(|text| line(text.into())),
+            Page::Offers(offers) => {
+                let rows = offers.iter().enumerate().map(|(index, (offer, ticked))| {
+                    widgets::checkbox(
+                        ("offer", index),
+                        offer.title.clone().into(),
+                        Some(offer.detail.clone().into()),
+                        *ticked,
+                        cx.listener(move |this, checked: &bool, _, cx| {
+                            if let Page::Offers(offers) = &mut this.page {
+                                offers[index].1 = *checked;
+                                cx.notify();
+                            }
+                        }),
+                    )
+                });
+                let list = div().id("offers").size_full().overflow_y_scroll();
+                let list = list.flex().flex_col().gap(px(2.)).children(rows);
+                Some(list.into_any_element())
+            }
+            Page::Installed { imported, .. } => imported.clone().map(line),
+            Page::Failed { message, .. } => Some(line(message.clone())),
+            Page::Start { .. } | Page::ConfirmUninstall | Page::Uninstalled => None,
+        }
+    }
+}

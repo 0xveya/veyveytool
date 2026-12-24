@@ -16,6 +16,10 @@ current user without administrator rights and removes it again.
   reduced motion) with install, update/repair, uninstall and launch steps. Pass
   `--silent` for unattended runs (`--open`, `--desktop-shortcut`, `--uninstall`);
   hidden `--api` and `--repository` flags override GitHub for tests.
+- **Import**: after a first installation, setup lists what the app found with
+  `veyveytool import --json` (saves of other organizers) and has it import what
+  you tick with `veyveytool import --json -- ID…`. Setup shows whatever the
+  installed version offers, so new kinds of imports only need the app.
 - **Uninstall**: removes only files setup and later updates wrote; user settings
   and saves stay untouched.
 

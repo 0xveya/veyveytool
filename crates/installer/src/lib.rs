@@ -7,9 +7,11 @@
 //! `system` make the app known to the desktop: a Start menu shortcut and the
 //! list of apps on Windows, a desktop entry on Linux.
 //!
-//! Nothing here touches the app's settings or saves.
+//! Nothing here touches the app's settings or saves; the installed app itself
+//! does, when [`import`] asks it to take over what other tools have.
 
 mod desktop_entry;
+pub mod import;
 mod layout;
 pub mod listing;
 mod setup;

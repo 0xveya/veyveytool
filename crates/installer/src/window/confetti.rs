@@ -79,10 +79,19 @@ fn thrown(piece: u32, since: f32) -> Option<Piece> {
     })
 }
 
-fn pieces(mood: Mood, since: f32, clock: f32) -> Vec<Piece> {
+/// `drift` is how visible the drifting pieces are, from 0 to 1, and the size of
+/// the mascot's stage, which they stay on.
+fn pieces(mood: Mood, (drift, stage): (f32, f32), since: f32, clock: f32) -> Vec<Piece> {
     let mut pieces = Vec::new();
-    if mood != Mood::Asleep && mood != Mood::Dizzy {
-        pieces.extend((0..DRIFTING).map(|piece| drifting(piece, clock)));
+    if drift > 0. {
+        pieces.extend((0..DRIFTING).map(|piece| {
+            let piece = drifting(piece, clock);
+            Piece {
+                y: piece.y * stage,
+                opacity: piece.opacity * drift.min(1.),
+                ..piece
+            }
+        }));
     }
     if mood == Mood::Cheering {
         pieces.extend((0..BURST).filter_map(|piece| thrown(piece, since)));
@@ -90,9 +99,9 @@ fn pieces(mood: Mood, since: f32, clock: f32) -> Vec<Piece> {
     pieces
 }
 
-pub fn layer(mood: Mood, since: f32, clock: f32) -> impl IntoElement {
+pub fn layer(mood: Mood, drift: (f32, f32), since: f32, clock: f32) -> impl IntoElement {
     canvas(
-        move |_, _, _| pieces(mood, since, clock),
+        move |_, _, _| pieces(mood, drift, since, clock),
         |bounds, pieces, window, _| {
             for piece in pieces {
                 paint(piece, bounds.origin, window);
@@ -135,7 +144,7 @@ mod tests {
     #[test]
     fn a_burst_rises_falls_and_ends() {
         let burst = |since| {
-            let all = pieces(Mood::Cheering, since, 1.);
+            let all = pieces(Mood::Cheering, (1., 1.), since, 1.);
             all[super::DRIFTING as usize..].to_vec()
         };
         assert!(burst(0.).is_empty());
@@ -152,7 +161,7 @@ mod tests {
     fn pieces_are_never_brighter_than_paint() {
         for frame in 0..400 {
             let time = frame as f32 / 60.;
-            for piece in pieces(Mood::Cheering, time, time) {
+            for piece in pieces(Mood::Cheering, (1., 1.), time, time) {
                 assert!((0. ..=1.).contains(&piece.opacity), "{piece:?}");
             }
         }

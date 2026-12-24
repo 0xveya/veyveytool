@@ -1,19 +1,24 @@
 //! The setup window: one [`Page`] at a time below a mascot that acts it out.
 mod confetti;
 mod mascot;
+mod motion;
+mod page;
+mod parts;
 mod widgets;
+mod work;
 
 use anyhow::{Context as _, Result};
 use gpui_kit::prelude::*;
 use gpui_kit::{self as gpui, *};
-use mascot::{Mood, Pose};
+use mascot::Mascot;
+use motion::{Spring, ease};
+use page::{Job, Page};
 use std::cell::RefCell;
-use std::ops::ControlFlow;
 use std::rc::Rc;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::time::{Duration, Instant};
-use veyveytool_installer::{Choices, Setup, Step};
+use std::time::Instant;
+use veyveytool_installer::{Choices, Setup};
 
 // The app's colors.
 const BG: u32 = 0x09090b;
@@ -25,54 +30,44 @@ const MUTED: u32 = 0xb7b3c0;
 const ACCENT: u32 = 0xf69ac0;
 
 const SIZE: (f32, f32) = (440., 540.);
-/// How long the parts of a page take to appear.
-const ENTER: Duration = Duration::from_millis(420);
-const FILL: Duration = Duration::from_millis(400);
+/// Seconds the parts of a page take to go, and those of the next to come.
+const LEAVE: f32 = 0.16;
+const ENTER: f32 = 0.5;
 
-#[derive(Clone, Copy, PartialEq)]
-enum Job {
-    Install,
-    Uninstall,
+fn mix(from: f32, to: f32, at: f32) -> f32 {
+    from + (to - from) * at
 }
 
-/// A step of setup. What comes between choosing and installing, or after it,
-/// gets its own variant.
-enum Page {
-    Start { installed: bool },
-    ConfirmUninstall,
-    Working { job: Job, step: Option<Step> },
-    Installed { version: String },
-    Uninstalled,
-    Failed { job: Job, message: SharedString },
-}
-
-impl Page {
-    fn mood(&self) -> Mood {
-        match self {
-            Self::Start { .. } => Mood::Idle,
-            Self::ConfirmUninstall => Mood::Worried,
-            Self::Working { .. } => Mood::Hopping,
-            Self::Installed { .. } => Mood::Cheering,
-            Self::Uninstalled => Mood::Asleep,
-            Self::Failed { .. } => Mood::Dizzy,
-        }
-    }
+/// The title and the one it replaced.
+struct Title {
+    text: SharedString,
+    before: SharedString,
+    since: Instant,
 }
 
 struct SetupWindow {
     setup: Arc<Setup>,
     choices: Choices,
+    /// What the last installation installed.
+    version: String,
+    /// Ids of the offers to import.
+    import: Vec<String>,
     page: Page,
-    /// Counts pages, so each one plays its entrance.
-    turn: usize,
+    /// The page before, drawn while it fades.
+    leaving: Option<Page>,
     page_since: Instant,
+    title: Title,
     opened: Instant,
-    /// The mascot when the page changed, and in the last frame.
-    pose_before: Pose,
-    pose: Pose,
-    /// Filled share of the progress bar, following the real one smoothly.
-    filled: f32,
     last_frame: Instant,
+    mascot: Mascot,
+    /// Size of the mascot's stage.
+    stage: Spring,
+    /// Filled share of the progress bar.
+    filled: Spring,
+    /// From the button at 0 to the progress bar at 1.
+    thin: Spring,
+    /// How visible the drifting confetti is.
+    drift: Spring,
     icon: Arc<Image>,
     main_button: FocusHandle,
     cancel: Arc<AtomicBool>,
@@ -132,316 +127,238 @@ impl SetupWindow {
         let main_button = cx.focus_handle();
         window.focus(&main_button, cx);
         let now = Instant::now();
+        let page = if uninstall && installed {
+            Page::ConfirmUninstall
+        } else {
+            Page::Start { installed }
+        };
         Self {
             setup,
             choices,
-            page: if uninstall && installed {
-                Page::ConfirmUninstall
-            } else {
-                Page::Start { installed }
-            },
-            turn: 0,
+            version: String::new(),
+            import: Vec::new(),
+            leaving: None,
             page_since: now,
+            title: Title {
+                text: page.title(),
+                before: SharedString::default(),
+                since: now,
+            },
             opened: now,
-            pose_before: Pose::default(),
-            pose: Pose::default(),
-            filled: 0.,
             last_frame: now,
+            mascot: Mascot::new(page.mood()),
+            stage: Spring::new(1., 11., 0.8),
+            filled: Spring::new(0., 13., 1.),
+            thin: Spring::new(0., 17., 0.75),
+            drift: Spring::new(0., 3., 1.),
             icon: Arc::new(Image::from_bytes(
                 ImageFormat::Png,
                 include_bytes!("../../../assets/app-icon-256.png").to_vec(),
             )),
             main_button,
             cancel: Arc::default(),
+            page,
         }
     }
 
-    /// Whether the window may close now. While working it first cancels, and
-    /// the end of the work closes it.
+    /// Whether the window may close now. An installation is cancelled first,
+    /// and its end closes the window; the app imports on without setup.
     fn close_requested(&mut self) -> bool {
         self.cancel.store(true, Ordering::Relaxed);
-        !matches!(self.page, Page::Working { .. })
+        let importing = matches!(
+            self.page,
+            Page::Working {
+                job: Job::Import,
+                ..
+            }
+        );
+        importing || !self.page.is_working()
     }
 
     fn show(&mut self, page: Page, window: &mut Window, cx: &mut Context<Self>) {
-        self.page = page;
-        self.turn += 1;
+        self.leaving = Some(std::mem::replace(&mut self.page, page));
         self.page_since = Instant::now();
-        self.pose_before = self.pose;
         window.focus(&self.main_button, cx);
         cx.notify();
     }
 
-    fn start(&mut self, job: Job, window: &mut Window, cx: &mut Context<Self>) {
-        self.filled = 0.;
-        self.cancel = Arc::default();
-        self.show(Page::Working { job, step: None }, window, cx);
-
-        let (sender, steps) = async_channel::unbounded();
-        let (setup, choices, cancel) = (self.setup.clone(), self.choices, self.cancel.clone());
-        let work = cx.background_executor().spawn(async move {
-            match job {
-                Job::Install => setup.install(choices, &mut |step| {
-                    let _ = sender.send_blocking(step);
-                    if cancel.load(Ordering::Relaxed) {
-                        ControlFlow::Break(())
-                    } else {
-                        ControlFlow::Continue(())
-                    }
-                }),
-                Job::Uninstall => setup.uninstall().map(|()| String::new()),
-            }
-        });
-        cx.spawn_in(window, async move |this, cx| {
-            while let Ok(latest) = steps.recv().await {
-                this.update(cx, |this, cx| {
-                    if let Page::Working { step, .. } = &mut this.page {
-                        *step = Some(latest);
-                        cx.notify();
-                    }
-                })?;
-            }
-            let result = work.await;
-            if job == Job::Install && result.is_ok() {
-                // Lets the bar fill up before it turns into a button.
-                cx.background_executor().timer(FILL).await;
-            }
-            this.update_in(cx, |this, window, cx| {
-                this.finished(job, result, window, cx);
-            })
-        })
-        .detach_and_log_err(cx);
+    fn installed(&self, imported: Option<SharedString>) -> Page {
+        let version = self.version.clone();
+        Page::Installed { version, imported }
     }
 
-    fn finished(
-        &mut self,
-        job: Job,
-        result: Result<String>,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        if self.cancel.load(Ordering::Relaxed) {
-            cx.quit();
-            return;
-        }
-        let page = match (result, job) {
-            (Ok(version), Job::Install) => Page::Installed { version },
-            (Ok(_), Job::Uninstall) => Page::Uninstalled,
-            (Err(error), job) => Page::Failed {
-                job,
-                message: format!("{error:#}").into(),
-            },
-        };
-        self.show(page, window, cx);
-    }
-
-    fn open_app(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        match self.setup.open() {
-            Ok(()) => cx.quit(),
-            Err(error) => {
-                let message = format!("{error:#}").into();
-                let job = Job::Install;
-                self.show(Page::Failed { job, message }, window, cx);
-            }
-        }
-    }
-
-    /// Moves the mascot and the progress bar on to this frame.
+    /// Moves everything on to this frame.
     fn advance(&mut self, window: &Window, cx: &App) {
         let now = Instant::now();
         let elapsed = now.duration_since(self.last_frame).as_secs_f32();
         self.last_frame = now;
-        let target = self.progress();
+        // The title also changes while a page works.
+        let text = self.page.title();
+        if text != self.title.text {
+            let before = std::mem::replace(&mut self.title.text, text);
+            (self.title.before, self.title.since) = (before, now);
+        }
+        let mood = self.page.mood();
+        let calm = matches!(self.page, Page::Uninstalled | Page::Failed { .. });
+        let working = self.page.is_working();
+        // The bar stays as it is while it turns back into a button.
+        let done = if working {
+            self.page.done()
+        } else {
+            self.filled.at
+        };
+        let springs = [
+            (&mut self.stage, self.page.stage()),
+            (&mut self.filled, done),
+            (&mut self.thin, if working { 1. } else { 0. }),
+            (&mut self.drift, if calm { 0. } else { 1. }),
+        ];
         if cx.reduce_motion() {
-            self.filled = target;
-            self.pose = self.page.mood().rest();
+            springs.into_iter().for_each(|(spring, to)| spring.rest(to));
+            self.mascot.rest(mood);
+            self.leaving = None;
             return;
         }
-        self.filled += (target - self.filled) * (1. - (-elapsed * 9.).exp());
-        self.pose = self.page.mood().pose(
-            self.page_since.elapsed().as_secs_f32(),
-            self.opened.elapsed().as_secs_f32(),
-            self.pose_before,
-        );
+        for (spring, to) in springs {
+            spring.follow(to, elapsed);
+        }
+        let width = f32::from(window.viewport_size().width).max(1.);
+        let mouse = f32::from(window.mouse_position().x) / width * 2. - 1.;
+        self.mascot.advance(mood, elapsed, mouse);
+        if self.page_since.elapsed().as_secs_f32() > LEAVE {
+            self.leaving = None;
+        }
         window.request_animation_frame();
     }
 
-    /// How much of the work is done, from 0 to 1.
-    fn progress(&self) -> f32 {
-        /// What the download takes of the bar.
-        const DOWNLOAD: f64 = 0.95;
-        match &self.page {
-            Page::Working {
-                step: Some(Step::Downloading { bytes, total, .. }),
-                ..
-            } if *total > 0 => (*bytes as f64 / *total as f64 * DOWNLOAD).min(DOWNLOAD) as f32,
-            Page::Working {
-                step: Some(Step::Installing { .. }),
-                ..
-            } => 1.,
-            _ => 0.,
+    /// How far a part that came `since` has appeared, later the further down
+    /// its `place` is.
+    fn appeared(since: Instant, place: usize, cx: &App) -> f32 {
+        if cx.reduce_motion() {
+            return 1.;
         }
+        let delay = 0.1 + 0.06 * place as f32;
+        ease(since.elapsed().as_secs_f32(), delay, ENTER)
     }
 
-    fn title(&self) -> SharedString {
-        match &self.page {
-            Page::Start { .. } => "veyveytool".into(),
-            Page::ConfirmUninstall => "Uninstall veyveytool?".into(),
-            Page::Working { job, step } => match (job, step) {
-                (Job::Uninstall, _) => "Uninstalling".into(),
-                (_, None) => "Connecting".into(),
-                (_, Some(Step::Downloading { version, .. })) => {
-                    format!("Downloading {version}").into()
-                }
-                (_, Some(Step::Installing { version })) => format!("Installing {version}").into(),
-            },
-            Page::Installed { version } => format!("veyveytool {version} is ready").into(),
-            Page::Uninstalled => "veyveytool is uninstalled".into(),
-            Page::Failed { job, .. } => match job {
-                Job::Install => "Couldn't install veyveytool".into(),
-                Job::Uninstall => "Couldn't uninstall veyveytool".into(),
-            },
+    /// How far what was there before is gone.
+    fn left(since: Instant, cx: &App) -> f32 {
+        if cx.reduce_motion() {
+            return 1.;
         }
+        (since.elapsed().as_secs_f32() / LEAVE).min(1.)
     }
 
-    /// What stands between the title and the buttons.
-    fn details(&self, cx: &Context<Self>) -> Option<AnyElement> {
-        let line = |text: SharedString| {
-            div()
-                .text_size(px(13.))
-                .text_color(rgb(MUTED))
-                .text_center()
-                .child(text)
-        };
-        match &self.page {
-            Page::Start { installed: false } if self.setup.layout().desktop_shortcut.is_some() => {
-                Some(
-                    widgets::checkbox(
-                        "desktop-shortcut",
-                        "Desktop shortcut",
-                        self.choices.desktop_shortcut,
-                        cx.listener(|this, checked: &bool, _, cx| {
-                            this.choices.desktop_shortcut = *checked;
-                            cx.notify();
-                        }),
-                    )
-                    .into_any_element(),
-                )
-            }
-            Page::Working {
-                step: Some(Step::Downloading { bytes, total, .. }),
-                ..
-            } if *total > 0 => Some(line(megabytes(*bytes, *total).into()).into_any_element()),
-            Page::Failed { message, .. } => Some(
-                line(message.clone())
-                    .id("message")
-                    .max_h(px(96.))
-                    .overflow_y_scroll()
-                    .into_any_element(),
-            ),
-            _ => None,
-        }
+    fn title(&self, cx: &App) -> Div {
+        let Title {
+            text,
+            before,
+            since,
+        } = &self.title;
+        let line = |text: &SharedString| div().w_full().text_center().child(text.clone());
+        let left = Self::left(*since, cx);
+        div()
+            .relative()
+            .flex_none()
+            .w_full()
+            .h(px(32.))
+            .text_size(px(22.))
+            .font_weight(FontWeight::SEMIBOLD)
+            .when(left < 1., |title| title.child(leave(line(before), left)))
+            .child(enter(line(text), Self::appeared(*since, 0, cx)))
     }
 
-    fn buttons(&self, cx: &Context<Self>) -> Div {
-        type Handler = fn(&mut SetupWindow, &mut Window, &mut Context<SetupWindow>);
-        let install: Handler = |this, window, cx| this.start(Job::Install, window, cx);
-        let uninstall: Handler = |this, window, cx| this.start(Job::Uninstall, window, cx);
-        let close: Handler = |_, _, cx| cx.quit();
-        let main = |label: &'static str, tip: Option<SharedString>, run: Handler| {
-            widgets::main_button(label, &self.main_button, tip)
-                .on_click(cx.listener(move |this, _, window, cx| run(this, window, cx)))
-                .into_any_element()
-        };
-        let quiet = |label: &'static str, tip: Option<SharedString>, run: Handler| {
-            widgets::quiet_button(label, tip)
-                .on_click(cx.listener(move |this, _, window, cx| run(this, window, cx)))
-                .into_any_element()
-        };
-        let folder = || Some(self.setup.layout().folder().display().to_string().into());
-        let (first, second) = match &self.page {
-            Page::Start { installed: false } => (main("Install", folder(), install), None),
-            Page::Start { installed: true } => (
-                main("Update", folder(), install),
-                Some(quiet("Uninstall", None, |this, window, cx| {
-                    this.show(Page::ConfirmUninstall, window, cx);
-                })),
-            ),
-            Page::ConfirmUninstall => (
-                main(
-                    "Uninstall",
-                    Some("Settings and saves stay".into()),
-                    uninstall,
-                ),
-                Some(quiet("Cancel", None, |this, window, cx| {
-                    this.show(Page::Start { installed: true }, window, cx);
-                })),
-            ),
-            Page::Working { .. } => (widgets::progress_bar(self.filled).into_any_element(), None),
-            Page::Installed { .. } => (
-                main("Open veyveytool", None, |this, window, cx| {
-                    this.open_app(window, cx);
+    /// Both layers fill the same place, the one that comes and the one that
+    /// goes.
+    fn details_layers(&self, cx: &Context<Self>) -> Div {
+        let row = |details| div().size_full().flex().justify_center().child(details);
+        let leaving = self.leaving.as_ref();
+        let old = leaving.and_then(|page| self.details(page, cx));
+        let new = self.details(&self.page, cx);
+        div()
+            .relative()
+            .flex_1()
+            .min_h_0()
+            .w_full()
+            .mt(px(10.))
+            .mb(px(10.))
+            .children(
+                old.map(|old| {
+                    leave(row(old), Self::left(self.page_since, cx)).id("leaving-details")
                 }),
-                Some(quiet("Close", None, close)),
-            ),
-            Page::Uninstalled => (main("Close", None, close), None),
-            Page::Failed { job, .. } => {
-                let retry = match job {
-                    Job::Install => install,
-                    Job::Uninstall => uninstall,
-                };
-                (
-                    main("Try again", None, retry),
-                    Some(quiet("Close", None, close)),
-                )
-            }
+            )
+            .children(
+                new.map(|new| {
+                    enter(row(new), Self::appeared(self.page_since, 1, cx)).id("details")
+                }),
+            )
+    }
+
+    /// The button turns into the progress bar and back: the slot changes its
+    /// height while one shows through the other.
+    fn slot(&self, cx: &Context<Self>) -> Div {
+        let left = Self::left(self.page_since, cx);
+        let layer = |part, opacity: f32| {
+            let layer = div().absolute().top_0().left_0().size_full();
+            layer.opacity(opacity).child(part)
         };
-        // The button and the progress bar grow out of each other.
-        let (from, to) = match self.page {
-            Page::Working { .. } => (widgets::BUTTON_HEIGHT, widgets::BAR_HEIGHT),
-            _ if self.turn == 0 => (widgets::BUTTON_HEIGHT, widgets::BUTTON_HEIGHT),
-            _ => (widgets::BAR_HEIGHT, widgets::BUTTON_HEIGHT),
+        let current = self.main_part(&self.page, true, cx);
+        let old = (self.leaving.as_ref()).map(|page| {
+            div()
+                .id("leaving-main")
+                .size_full()
+                .child(self.main_part(page, false, cx))
+        });
+        let height = mix(widgets::BUTTON_HEIGHT, widgets::BAR_HEIGHT, self.thin.at);
+        let slot = div().relative().w_full().h(px(height));
+        let slot = match old {
+            None => slot.child(layer(current, 1.)),
+            Some(old) if self.page.is_working() => slot
+                .child(layer(current, 1.))
+                .child(layer(old.into_any_element(), 1. - left)),
+            Some(old) => slot
+                .child(layer(old.into_any_element(), 1.))
+                .child(layer(current, left)),
         };
-        let slot = div()
+        div()
+            .flex_none()
             .h(px(widgets::BUTTON_HEIGHT))
             .w_full()
             .flex()
             .items_center()
-            .child(
-                div()
-                    .w_full()
-                    .rounded(px(12.))
-                    .overflow_hidden()
-                    .child(first)
-                    .with_animation(
-                        ("slot", self.turn),
-                        Animation::new(ENTER).with_easing(ease_out_quint()),
-                        move |slot, at| slot.h(px(from + (to - from) * at)),
-                    ),
-            );
-        let below = div().h(px(36.)).w_full().flex().justify_center();
-        div()
-            .w_full()
-            .flex()
-            .flex_col()
-            .gap(px(10.))
             .child(slot)
-            .child(below.children(second.map(|button| self.enter("second", 2, button))))
     }
 
-    /// Fades and slides a part of the page in, later the further down it is.
-    fn enter(&self, id: &'static str, place: usize, part: impl IntoElement) -> impl IntoElement {
-        let delay = 0.12 * place as f32;
-        let ease = ease_out_quint();
-        div().child(part).with_animation(
-            (id, self.turn),
-            Animation::new(ENTER + Duration::from_millis(90 * place as u64)),
-            move |part, at| {
-                let at = ease(((at - delay) / (1. - delay)).clamp(0., 1.));
-                part.opacity(at).top(px(14. * (1. - at)))
-            },
-        )
+    fn quiet_layers(&self, cx: &Context<Self>) -> Div {
+        let row = |button| div().w_full().flex().justify_center().child(button);
+        let leaving = self.leaving.as_ref();
+        let old = leaving.and_then(|page| Self::quiet_part(page, cx));
+        let new = Self::quiet_part(&self.page, cx);
+        div()
+            .relative()
+            .flex_none()
+            .mt(px(10.))
+            .h(px(36.))
+            .w_full()
+            .children(
+                old.map(|old| leave(row(old), Self::left(self.page_since, cx)).id("leaving-quiet")),
+            )
+            .children(
+                new.map(|new| enter(row(new), Self::appeared(self.page_since, 2, cx)).id("quiet")),
+            )
     }
+}
+
+/// Fades a part in while it slides up to its place.
+fn enter(part: Div, at: f32) -> Div {
+    let part = part.absolute().left_0().top(px(14. * (1. - at)));
+    part.opacity(at)
+}
+
+/// Fades a part out while it slides on up.
+fn leave(part: Div, at: f32) -> Div {
+    let part = part.absolute().left_0().top(px(-10. * at * at));
+    part.opacity(1. - at)
 }
 
 impl Render for SetupWindow {
@@ -449,21 +366,58 @@ impl Render for SetupWindow {
         self.advance(window, cx);
         let since = self.page_since.elapsed().as_secs_f32();
         let clock = self.opened.elapsed().as_secs_f32();
-        let mood = self.page.mood();
-        // The words change without the page while it works.
-        let title = div()
-            .text_size(px(22.))
-            .font_weight(FontWeight::SEMIBOLD)
-            .text_center()
-            .child(self.title());
-        let details = self
-            .details(cx)
-            .map(|details| self.enter("details", 1, details).into_any_element());
+        let stage_height = mascot::STAGE_HEIGHT * self.stage.at;
+        let poke = div()
+            .id("mascot")
+            .absolute()
+            .top(px(stage_height * 0.3))
+            .left(px((SIZE.0 - stage_height * 0.5) / 2.))
+            .size(px(stage_height * 0.5))
+            .on_click(cx.listener(|this, _, _, _| this.mascot.poke()));
+        let page = div()
+            .relative()
+            .flex_none()
+            .w(px(SIZE.0))
+            .h(px(SIZE.1))
+            .when(!cx.reduce_motion(), |page| {
+                page.child(confetti::layer(
+                    self.page.mood(),
+                    (self.drift.at, self.stage.at),
+                    since,
+                    clock,
+                ))
+            })
+            .child(self.mascot.stage(&self.icon, self.stage.at))
+            .child(poke)
+            .child(
+                div()
+                    .absolute()
+                    .left_0()
+                    .right_0()
+                    .bottom_0()
+                    .top(px(stage_height))
+                    .px(px(40.))
+                    .pb(px(22.))
+                    .flex()
+                    .flex_col()
+                    .items_center()
+                    .child(self.title(cx))
+                    .child(self.details_layers(cx))
+                    .child(self.slot(cx))
+                    .child(self.quiet_layers(cx)),
+            )
+            // A button that is fading does nothing anymore.
+            .when(self.leaving.is_some(), |page| {
+                page.child(div().absolute().inset_0().occlude())
+            });
+        // Some desktops give the window another size; the page keeps its own.
         div()
             .id("setup")
             .tab_group()
-            .relative()
             .size_full()
+            .flex()
+            .items_center()
+            .justify_center()
             .bg(rgb(BG))
             .text_color(rgb(TEXT))
             .text_size(px(14.))
@@ -477,53 +431,6 @@ impl Render for SetupWindow {
                     }
                 }
             }))
-            .when(!cx.reduce_motion(), |page| {
-                page.child(confetti::layer(mood, since, clock))
-            })
-            .child(mascot::stage(self.icon.clone(), self.pose, mood))
-            .child(
-                div()
-                    .absolute()
-                    .left_0()
-                    .right_0()
-                    .bottom_0()
-                    .h(px(SIZE.1 - mascot::STAGE_HEIGHT))
-                    .px(px(40.))
-                    .pb(px(22.))
-                    .flex()
-                    .flex_col()
-                    .items_center()
-                    .child(self.enter("title", 0, title))
-                    .child(
-                        div()
-                            .flex_1()
-                            .w_full()
-                            .pt(px(12.))
-                            .flex()
-                            .justify_center()
-                            .children(details),
-                    )
-                    .child(self.buttons(cx)),
-            )
-    }
-}
-
-fn megabytes(bytes: u64, total: u64) -> String {
-    let megabytes = |bytes: u64| bytes as f64 / 1e6;
-    format!(
-        "{:.1} of {:.1} MB",
-        megabytes(bytes.min(total)),
-        megabytes(total)
-    )
-}
-
-#[cfg(test)]
-mod tests {
-    use super::megabytes;
-
-    #[test]
-    fn sizes_have_one_decimal() {
-        assert_eq!(megabytes(0, 96_040_000), "0.0 of 96.0 MB");
-        assert_eq!(megabytes(41_260_000, 96_040_000), "41.3 of 96.0 MB");
+            .child(page)
     }
 }
