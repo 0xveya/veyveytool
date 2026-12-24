@@ -58,6 +58,7 @@ veyveytool-camera = { path = "crates/camera" }
 veyveytool-core = { path = "crates/core", default-features = false }
 veyveytool-update = { path = "crates/update" }
 veyveytool-fuzzy = { path = "crates/fuzzy" }
+veyveytool-hits = { path = "crates/hits" }
 veyveytool-runs = { path = "crates/runs" }
 veyveytool-saves = { path = "crates/saves" }
 veyveytool-storage = { path = "crates/storage" }

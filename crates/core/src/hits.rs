@@ -2,11 +2,98 @@
 //! hit counter.
 use crate::events::Events;
 use anyhow::Result;
+use serde::{Deserialize, Serialize};
 use std::{
-    collections::VecDeque,
+    collections::{BTreeMap, VecDeque},
     time::{Duration, Instant},
 };
 use veyveytool_games::{Counts, Game, HitCounter, lifecycle};
+use veyveytool_hits::{Rules, Tally};
+
+pub const COMMAND: &str = "hits";
+/// Argument forms accepted by [`COMMAND`], for `command list`.
+pub const ARGUMENT: &str = "add|remove|add-on-the-way|next|previous|undo|reset|save-best";
+
+/// What is counted on its own, and how.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(default, rename_all = "kebab-case")]
+pub struct Preferences {
+    /// Count hits the player takes.
+    pub hits: bool,
+    /// Go to the next split when the game sets a split's event flag.
+    pub splits: bool,
+    /// Start another attempt on a new game.
+    pub new_game: bool,
+    /// Hits this many milliseconds apart or less are one.
+    pub apart_ms: u64,
+    /// Show what a hotkey did over the game.
+    pub on_screen: bool,
+}
+
+impl Default for Preferences {
+    fn default() -> Self {
+        let rules = Rules::default();
+        Self {
+            hits: rules.hits,
+            splits: rules.splits,
+            new_game: rules.new_game,
+            apart_ms: rules.apart_ms,
+            on_screen: false,
+        }
+    }
+}
+
+impl Preferences {
+    const FILE: &str = "hits.toml";
+
+    pub fn load() -> Result<Self> {
+        crate::config::load(Self::FILE)
+    }
+
+    pub fn save(&self) -> Result<()> {
+        crate::config::save(Self::FILE, self)
+    }
+
+    pub fn rules(&self) -> Rules {
+        Rules {
+            hits: self.hits,
+            splits: self.splits,
+            new_game: self.new_game,
+            apart_ms: self.apart_ms,
+        }
+    }
+}
+
+#[derive(Serialize, Deserialize)]
+struct Tallies {
+    #[serde(default)]
+    entries: Vec<Entry>,
+}
+
+#[derive(Serialize, Deserialize)]
+struct Entry {
+    /// The run's.
+    key: String,
+    #[serde(flatten)]
+    tally: Tally,
+}
+
+/// What was counted, by the runs' keys.
+pub fn load_tallies() -> Result<BTreeMap<String, Tally>> {
+    let list: Tallies = veyveytool_storage::global()?.load_list(&veyveytool_storage::TALLIES)?;
+    Ok((list.entries.into_iter())
+        .map(|entry| (entry.key, entry.tally))
+        .collect())
+}
+
+/// Blocks on the database; call it off the UI thread.
+pub fn save_tallies(tallies: BTreeMap<String, Tally>) -> Result<()> {
+    let entries = (tallies.into_iter())
+        .map(|(key, tally)| Entry { key, tally })
+        .collect();
+    let list = Tallies { entries };
+    veyveytool_storage::global()?.save_list(&veyveytool_storage::TALLIES, &list)
+}
 
 /// How many flags a [`Feed`] holds. Whoever reads it is never this far behind.
 const FLAGS: usize = 256;

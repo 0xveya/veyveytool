@@ -44,7 +44,7 @@ impl Desktop {
             )
         })
         .collect();
-        for tab in [Tab::Home, Tab::Practice, Tab::Saves, Tab::Settings] {
+        for tab in Tab::ALL {
             if let Some(shortcut) = self.ui.bindings.for_tab(tab) {
                 groups[0].1.push((tab.label().into(), shortcut.to_string()));
             }

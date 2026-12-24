@@ -9,15 +9,26 @@ pub enum Tab {
     Home,
     Practice,
     Saves,
+    Hits,
     Settings,
 }
 
 impl Tab {
+    /// As they are listed.
+    pub const ALL: [Self; 5] = [
+        Self::Home,
+        Self::Practice,
+        Self::Saves,
+        Self::Hits,
+        Self::Settings,
+    ];
+
     pub fn label(self) -> &'static str {
         match self {
             Self::Home => "Home",
             Self::Practice => "Practice",
             Self::Saves => "Saves",
+            Self::Hits => "Hits",
             Self::Settings => "Settings",
         }
     }

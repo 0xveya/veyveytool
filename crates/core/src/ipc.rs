@@ -108,7 +108,7 @@ impl Server {
     pub fn start(
         sender: tokio::sync::mpsc::Sender<Request>,
         updates: tokio::sync::watch::Receiver<Snapshot>,
-        saves: crate::saves::Inbox,
+        own: crate::own::Inbox,
     ) -> Result<Self> {
         let directory = directory()?;
         fs::create_dir_all(&directory)?;
@@ -152,8 +152,7 @@ impl Server {
             limits(),
             MAX_CONNECTIONS,
             move |mut connection| {
-                if let Err(error) = serve(&mut connection, &token, &sender, &updates, &saves, &stop)
-                {
+                if let Err(error) = serve(&mut connection, &token, &sender, &updates, &own, &stop) {
                     let reply = Reply {
                         error: Some(format!("{error:#}")),
                         ..Reply::default()
@@ -194,7 +193,7 @@ fn serve(
     token: &str,
     sender: &tokio::sync::mpsc::Sender<Request>,
     updates: &tokio::sync::watch::Receiver<Snapshot>,
-    saves: &crate::saves::Inbox,
+    own: &crate::own::Inbox,
     stop: &AtomicBool,
 ) -> Result<()> {
     let packet: Packet = toml::from_str(&read_text(stream)?)?;
@@ -215,8 +214,8 @@ fn serve(
         command.name.len() <= 128 && command.value.as_ref().is_none_or(|v| v.len() <= 4096),
         "Command is too long"
     );
-    if command.name == crate::saves::COMMAND {
-        let answer = saves.ask(command.game, command.value);
+    if let Some(name) = crate::own::get(&command.name) {
+        let answer = own.ask(name, command.game, command.value);
         let declined = answer.is_none();
         let (output, error) = match answer {
             Some(Ok(output)) => (Some(output), None),
@@ -353,13 +352,13 @@ pub fn forward_to_resident(command: Command) -> Result<Forwarded> {
     forward_in(&directory()?, command)
 }
 
-/// Have a window run a save command, best the one attached to its game. `None`
+/// Have a window run a command of its own, best the one attached to its game. `None`
 /// if there's none that can, and nothing was done.
-pub fn forward_saves(command: Command) -> Result<Option<veyveytool_saves::Answer>> {
-    forward_saves_in(&directory()?, &command)
+pub fn forward_own(command: Command) -> Result<Option<veyveytool_saves::Answer>> {
+    forward_own_in(&directory()?, &command)
 }
 
-fn forward_saves_in(
+fn forward_own_in(
     directory: &std::path::Path,
     command: &Command,
 ) -> Result<Option<veyveytool_saves::Answer>> {
@@ -390,7 +389,7 @@ fn forward_saves_in(
             Some(command.clone()),
             COMMAND_TIMEOUT + IO_TIMEOUT,
         )
-        .context("The veyveytool window didn't answer; look at the save before trying again")?;
+        .context("The veyveytool window didn't answer; look at it before trying again")?;
         if !reply.declined {
             return Ok(Some(match reply.error {
                 Some(error) => Err(error),
@@ -616,7 +615,7 @@ mod tests {
     }
 
     #[test]
-    fn save_commands_go_to_a_window_or_back() {
+    fn own_commands_go_to_a_window_or_back() {
         let saves = || Command {
             game: String::new(),
             name: crate::saves::COMMAND.into(),
@@ -624,7 +623,7 @@ mod tests {
         };
         let probe = || Some(Reply::default());
         let dir = tempfile::tempdir().unwrap();
-        assert_eq!(forward_saves_in(dir.path(), &saves()).unwrap(), None);
+        assert_eq!(forward_own_in(dir.path(), &saves()).unwrap(), None);
         let declined = Reply {
             declined: true,
             ..Default::default()
@@ -637,13 +636,13 @@ mod tests {
             dir.path(),
             vec![probe(), Some(declined), probe(), Some(failed), None],
         );
-        assert_eq!(forward_saves_in(dir.path(), &saves()).unwrap(), None);
+        assert_eq!(forward_own_in(dir.path(), &saves()).unwrap(), None);
         assert_eq!(
-            forward_saves_in(dir.path(), &saves()).unwrap(),
+            forward_own_in(dir.path(), &saves()).unwrap(),
             Some(Err("no save is active".into()))
         );
         // A window that can't even say what it's attached to is passed over.
-        assert_eq!(forward_saves_in(dir.path(), &saves()).unwrap(), None);
+        assert_eq!(forward_own_in(dir.path(), &saves()).unwrap(), None);
         assert_eq!(commands.load(std::sync::atomic::Ordering::SeqCst), 2);
     }
 

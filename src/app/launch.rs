@@ -192,7 +192,8 @@ impl Launch {
             desktop.feedback.status =
                 "Mock mode: simulated attachment, no game memory is touched".into();
         }
-        desktop.listen_for_save_hotkeys(cx);
+        desktop.read_hit_settings();
+        desktop.listen_for_own_hotkeys(cx);
         desktop.open_storage(self.stored, cx);
         desktop
     }

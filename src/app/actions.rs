@@ -219,6 +219,7 @@ impl Desktop {
             Action::SaveScope => self.save_scope_edit(cx),
             Action::CancelScope => self.practice.scope_edit = None,
             Action::Saves(action) => self.saves_action(action, window, cx),
+            Action::Hits(action) => self.hits_action(action, window, cx),
             Action::PopOut(context, pane) => self.pop_out(context, pane, cx),
             Action::Dock(context, pane) => self.dock(context, pane, window, cx),
             #[cfg(feature = "viewer3d")]

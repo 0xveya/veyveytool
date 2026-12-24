@@ -55,7 +55,7 @@ impl Desktop {
         let mut nav = column().gap_1().child(palette);
         nav = nav.child(div().h_2());
         let open = self.workspaces.open.is_some();
-        for tab in [Tab::Home, Tab::Practice, Tab::Saves] {
+        for tab in [Tab::Home, Tab::Practice, Tab::Saves, Tab::Hits] {
             nav = nav.child(match tab {
                 Tab::Practice => self.practice_pages(location.tab == tab && !open, cx),
                 Tab::Saves => self.saves_group(location.tab == tab && !open, cx),
@@ -63,7 +63,7 @@ impl Desktop {
                     .nav(
                         format!("nav-{tab:?}"),
                         tab.label(),
-                        "home",
+                        if tab == Tab::Hits { "hits" } else { "home" },
                         Action::Go(Destination::Tab(tab)),
                         location.tab == tab && !open,
                         cx,
@@ -166,6 +166,7 @@ impl Desktop {
             Tab::Home => self.home_view(window, cx),
             Tab::Settings => self.settings_view(window, cx),
             Tab::Saves => self.saves_view(window, cx),
+            Tab::Hits => self.hits_view(window, cx),
             Tab::Practice => self.practice_view(window, cx),
         };
         row()

@@ -1,6 +1,7 @@
 use super::*;
 use widgets::SettingsSection;
 
+mod hits;
 mod hotkeys;
 mod saves;
 
@@ -11,6 +12,7 @@ pub(in crate::app) enum SettingsPage {
     General,
     Saves,
     SaveKeys,
+    Hits,
     Games,
     Hotkeys,
     Shortcuts,
@@ -18,10 +20,11 @@ pub(in crate::app) enum SettingsPage {
 }
 
 impl SettingsPage {
-    const ALL: [Self; 7] = [
+    const ALL: [Self; 8] = [
         Self::General,
         Self::Saves,
         Self::SaveKeys,
+        Self::Hits,
         Self::Games,
         Self::Hotkeys,
         Self::Shortcuts,
@@ -33,6 +36,7 @@ impl SettingsPage {
         match name {
             "Saves" => Self::Saves,
             "Saves keys" => Self::SaveKeys,
+            "Hits" => Self::Hits,
             "Game folders" | "Startup spawn" | "DS1 shortcuts" => Self::Games,
             "Global hotkeys" => Self::Hotkeys,
             "Navigation" | "Practice" => Self::Shortcuts,
@@ -50,6 +54,7 @@ impl SettingsPage {
             Self::General => "General",
             Self::Saves => "Saves",
             Self::SaveKeys => "Saves keys",
+            Self::Hits => "Hits",
             Self::Games => "Games",
             Self::Hotkeys => "Global hotkeys",
             Self::Shortcuts => "Shortcuts",
@@ -62,6 +67,7 @@ impl SettingsPage {
             Self::General => "settings",
             Self::Saves => "saves",
             Self::SaveKeys => "terminal",
+            Self::Hits => "hits",
             Self::Games => "folder",
             Self::Hotkeys => "gamepad",
             Self::Shortcuts => "keyboard",
@@ -90,6 +96,7 @@ impl Desktop {
             SettingsPage::General => vec![self.appearance_view(scroll.clone(), window, cx)],
             SettingsPage::Saves => self.saves_settings(&scroll, cx),
             SettingsPage::SaveKeys => self.save_keys_settings(&scroll, cx),
+            SettingsPage::Hits => self.hits_settings(&scroll, cx),
             SettingsPage::Games => {
                 vec![
                     #[cfg(feature = "inspector")]

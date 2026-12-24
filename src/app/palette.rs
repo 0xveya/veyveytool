@@ -325,6 +325,7 @@ impl Desktop {
         let mut items = vec![
             shared("Notes", "Free-form text for this workspace", Slot::Notes),
             shared("Saves", "Load, import and sort saves", Slot::Saves),
+            shared("Hits", "Splits with hits, best and attempts", Slot::Hits),
         ];
         for game in games {
             for section in Section::ALL

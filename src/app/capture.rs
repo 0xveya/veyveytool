@@ -12,9 +12,9 @@ pub(super) enum Capture {
     Ds1(usize),
     /// The controller gesture of a global hotkey row.
     Pad(usize),
-    /// The keys, or the controller gesture, for one of the save hotkeys, which
-    /// only gets a row once it has any.
-    Quick(usize, bool),
+    /// The keys, or the controller gesture, for one form of a command of the
+    /// app's own, which only gets a row once it has any.
+    Own(&'static str, &'static str, bool),
     /// Another key for something in the Saves tab, and in bawa.
     Saves(veyveytool_saves::keys::Bound),
 }
@@ -27,7 +27,7 @@ impl Desktop {
             self.hotkeys.record_generation += 1;
             let raw_capture = matches!(
                 target,
-                Some(Capture::Global(_) | Capture::Ds1(_) | Capture::Quick(_, false))
+                Some(Capture::Global(_) | Capture::Ds1(_) | Capture::Own(.., false))
             );
             if raw_capture {
                 let generation = self.hotkeys.record_generation;
@@ -109,7 +109,7 @@ impl Desktop {
             .map(|(_, text)| text.clone());
         let recording = self.hotkeys.capture == Some(target);
         let accent = self.ui.appearance.accent();
-        let pad = matches!(target, Capture::Pad(_) | Capture::Quick(_, true));
+        let pad = matches!(target, Capture::Pad(_) | Capture::Own(.., true));
         let text = if recording && pad {
             "Press buttons…".to_string()
         } else if recording {
@@ -206,7 +206,7 @@ impl Desktop {
             cx.notify();
             return true;
         }
-        if matches!(target, Capture::Pad(_) | Capture::Quick(_, true)) {
+        if matches!(target, Capture::Pad(_) | Capture::Own(.., true)) {
             // Keys don't record a controller gesture; Backspace clears it.
             if plain && matches!(key, "backspace" | "delete") {
                 self.set_pad(target, None, cx);
@@ -273,7 +273,7 @@ impl Desktop {
             },
         };
         match target {
-            Capture::Global(_) | Capture::Quick(..) => {
+            Capture::Global(_) | Capture::Own(..) => {
                 let index = self.hotkey_index(target);
                 if !combo.is_empty()
                     && let Some(hotkey) = self
@@ -299,7 +299,7 @@ impl Desktop {
                 self.edit_hotkey(target, |hotkey| hotkey.combo.clone_from(&combo));
                 self.save_now(saver::SaveTarget::Hotkeys, cx);
                 self.restart_hotkey_listener(cx);
-                if matches!(target, Capture::Quick(..))
+                if matches!(target, Capture::Own(..))
                     && self.hotkeys.desktop_kind != veyveytool_core::desktop_hotkeys::Desktop::Other
                     && (!self.hotkeys.desktop_kind.in_process() || !combo.is_empty())
                 {
@@ -363,20 +363,18 @@ impl Desktop {
     fn hotkey_index(&self, target: Capture) -> Option<usize> {
         match target {
             Capture::Global(index) | Capture::Pad(index) => Some(index),
-            Capture::Quick(quick, _) => self.save_hotkey_index(quick),
+            Capture::Own(name, form, _) => self.own_hotkey_index(name, form),
             Capture::Ds1(_) | Capture::Saves(_) => None,
         }
     }
 
-    pub(super) fn save_hotkey_index(&self, quick: usize) -> Option<usize> {
-        let (value, _) = veyveytool_saves::quick::Quick::ALL.get(quick)?;
+    pub(super) fn own_hotkey_index(&self, name: &str, form: &str) -> Option<usize> {
         (self.hotkeys.config.entries.iter()).position(|hotkey| {
-            hotkey.command == veyveytool_core::saves::COMMAND
-                && hotkey.value.as_deref().map(str::trim) == Some(*value)
+            hotkey.command == name && hotkey.value.as_deref().map(str::trim) == Some(form)
         })
     }
 
-    /// Change the hotkey a field is for. A save hotkey gets its row now, for
+    /// Change the hotkey a field is for. One of our own gets its row now, for
     /// every game, and has none without a way to run it.
     fn edit_hotkey(
         &mut self,
@@ -388,13 +386,12 @@ impl Desktop {
         let entries = &mut self.hotkeys.config.entries;
         let index = match (index, target) {
             (Some(index), _) => index,
-            (None, Capture::Quick(quick, _)) => {
-                let command = veyveytool_core::saves::COMMAND;
+            (None, Capture::Own(command, form, _)) => {
                 entries.push(veyveytool_core::desktop_hotkeys::Hotkey {
                     game,
                     games: veyveytool_core::desktop_hotkeys::games_with(command),
                     command: command.into(),
-                    value: Some(veyveytool_saves::quick::Quick::ALL[quick].0.into()),
+                    value: Some(form.into()),
                     combo: String::new(),
                     pad: String::new(),
                 });
@@ -406,8 +403,7 @@ impl Desktop {
             return;
         };
         change(hotkey);
-        if matches!(target, Capture::Quick(..)) && hotkey.combo.is_empty() && hotkey.pad.is_empty()
-        {
+        if matches!(target, Capture::Own(..)) && hotkey.combo.is_empty() && hotkey.pad.is_empty() {
             entries.remove(index);
             // Field states are keyed by row; rebuild them.
             self.ui.inputs.retain(|key, _| !key.contains("Hotkey"));
@@ -538,7 +534,7 @@ impl Desktop {
     ) {
         use veyveytool_controller::Signal;
         let recording = match self.hotkeys.capture {
-            Some(target @ (Capture::Pad(_) | Capture::Quick(_, true)))
+            Some(target @ (Capture::Pad(_) | Capture::Own(.., true)))
                 if self.hotkeys.pad_recorder.is_some() =>
             {
                 Some(target)
@@ -584,8 +580,8 @@ impl Desktop {
         let Some(hotkey) = self.hotkeys.config.entries.get(index).cloned() else {
             return;
         };
-        if hotkey.command == veyveytool_core::saves::COMMAND {
-            return self.saves_hotkey(&hotkey.targets(), hotkey.value.as_deref(), cx);
+        if let Some(own) = veyveytool_core::own::get(&hotkey.command) {
+            return self.own_hotkey(own, &hotkey.targets(), hotkey.value.as_deref(), cx);
         }
         if hotkey.command == veyveytool_core::startup_spawn::COMMAND {
             let targets: Vec<Game> = hotkey

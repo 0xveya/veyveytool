@@ -30,6 +30,8 @@ pub enum Slot {
     Notes,
     /// The save organizer, which has a game of its own open.
     Saves,
+    /// The hit counter of the open game.
+    Hits,
 }
 
 impl Slot {
@@ -55,7 +57,7 @@ impl Slot {
                     .available(game)
                     .then_some((Context { game, section }, pane))
             }
-            Self::Notes | Self::Saves => None,
+            Self::Notes | Self::Saves | Self::Hits => None,
         }
     }
 
@@ -65,6 +67,7 @@ impl Slot {
             Some((context, pane)) => format!("{} · {}", context.section.label(), pane.label()),
             None if self == Self::Notes => "Notes".into(),
             None if self == Self::Saves => "Saves".into(),
+            None if self == Self::Hits => "Hits".into(),
             None => "Unavailable pane".into(),
         }
     }

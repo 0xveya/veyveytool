@@ -59,9 +59,11 @@ impl Hotkey {
     }
 
     fn is_any(&self, is: impl Fn(&Command) -> bool) -> bool {
-        (crate::custom::GAMES.into_iter())
-            .filter_map(|game| veyveytool_games::commands(game).get_command(&self.command))
-            .any(is)
+        // A key of our own isn't a command of a game.
+        crate::own::get(&self.command).is_none()
+            && (crate::custom::GAMES.into_iter())
+                .filter_map(|game| veyveytool_games::commands(game).get_command(&self.command))
+                .any(is)
     }
 
     /// The value to run the command with; none while it is left empty.
@@ -73,13 +75,10 @@ impl Hotkey {
     /// What it does, in a few words.
     pub fn label(&self) -> String {
         let value = self.value.as_deref().map(str::trim);
-        (self.command == crate::saves::COMMAND)
-            .then(|| crate::saves::hotkeys().find(|(name, _)| Some(*name) == value))
-            .flatten()
-            .map_or_else(
-                || display_name(&self.command),
-                |(_, label)| label.to_owned(),
-            )
+        crate::own::get(&self.command).map_or_else(
+            || display_name(&self.command),
+            |own| own.description(value).to_owned(),
+        )
     }
 
     fn binding(&self, program: &Path) -> Binding {
@@ -93,7 +92,7 @@ impl Hotkey {
         args.extend(self.argument());
         Binding {
             combo: self.combo.clone(),
-            label: if self.command == crate::saves::COMMAND {
+            label: if crate::own::get(&self.command).is_some() {
                 format!("veyveytool: {}", self.label())
             } else {
                 format!("veyveytool: {}", self.command)
@@ -131,7 +130,7 @@ pub fn games_with(name: &str) -> Vec<String> {
     crate::custom::GAMES
         .into_iter()
         .filter(|game| {
-            name == crate::saves::COMMAND
+            crate::own::get(name).is_some()
                 || veyveytool_games::commands(*game)
                     .get_command(name)
                     .is_some()
@@ -143,8 +142,8 @@ pub fn games_with(name: &str) -> Vec<String> {
 /// Readable name for a bindable command ("animation-speed" -> "Animation Speed"),
 /// taken from the first game that has it; falls back to the raw name.
 pub fn display_name(name: &str) -> String {
-    if name == crate::saves::COMMAND {
-        return "Saves".into();
+    if let Some(own) = crate::own::get(name) {
+        return own.label.into();
     }
     crate::custom::GAMES
         .into_iter()
@@ -171,12 +170,14 @@ pub fn commands(game: Game) -> Vec<(String, Option<String>, String)> {
                 entry.command.to_string(),
             )
         })
-        .chain(crate::saves::hotkeys().map(|(value, description)| {
-            (
-                crate::saves::COMMAND.to_owned(),
-                Some(value.to_owned()),
-                description.to_owned(),
-            )
+        .chain(crate::own::ALL.into_iter().flat_map(|own| {
+            (own.forms.iter()).map(|(value, description)| {
+                (
+                    own.name.to_owned(),
+                    Some((*value).to_owned()),
+                    (*description).to_owned(),
+                )
+            })
         }))
         .collect();
     list.sort();

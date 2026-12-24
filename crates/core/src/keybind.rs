@@ -142,6 +142,13 @@ impl Default for Bindings {
                 },
             ),
             (
+                Tab::Hits,
+                Shortcut {
+                    modifiers: Modifiers::ALT,
+                    key: '4',
+                },
+            ),
+            (
                 Tab::Settings,
                 Shortcut {
                     modifiers: Modifiers::CTRL,
@@ -167,11 +174,18 @@ impl Bindings {
                         .parse()
                         .with_context(|| format!("Invalid {} shortcut", tab.label()))?,
                 ),
+                // It came later than the others, so a key that one of them
+                // was given stays theirs.
+                None if tab == Tab::Hits => defaults.for_tab(tab).filter(|shortcut| {
+                    let mut set = config.bindings.values();
+                    set.all(|taken| taken.parse().ok() != Some(*shortcut))
+                }),
                 None => defaults.for_tab(tab),
             };
-            let shortcut = shortcut
-                .filter(|shortcut| !shortcut.opens_palette())
-                .or_else(|| defaults.for_tab(tab));
+            let shortcut = match shortcut {
+                Some(shortcut) if shortcut.opens_palette() => defaults.for_tab(tab),
+                shortcut => shortcut,
+            };
             if let Some(shortcut) = shortcut {
                 if let Some((taken_by, _)) =
                     bindings.iter().find(|(_, binding)| binding == &shortcut)
@@ -241,6 +255,7 @@ fn tab_id(tab: Tab) -> &'static str {
         Tab::Home => "home",
         Tab::Practice => "practice",
         Tab::Saves => "saves",
+        Tab::Hits => "hits",
         Tab::Settings => "settings",
     }
 }

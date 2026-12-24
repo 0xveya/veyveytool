@@ -187,6 +187,12 @@ impl Mock {
         snapshot.game = Some(game);
         snapshot.pid = Some(4242);
         snapshot.player_loaded = true;
+        if snapshot.hits.counting != veyveytool_core::hits::Counting::On {
+            snapshot.hits = std::sync::Arc::new(veyveytool_core::hits::Feed {
+                counting: veyveytool_core::hits::Counting::On,
+                ..Default::default()
+            });
+        }
         snapshot.ds1_ready = true;
         let effects: &[(u32, Option<f32>)] = match game {
             Game::EldenRing => &[(3450, None), (110, Some(12.4)), (1680, Some(41.))],
