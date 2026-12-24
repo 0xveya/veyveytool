@@ -15,6 +15,7 @@ since your build.
   can be undone is undone, and the first error is the one you see.
 - Recording a controller shortcut no longer picks the wrong controller when a
   button held on another one is let go.
+- `veyveytool agent` takes names with quotes in them.
 
 ## 0.5.26 — 2026-12-24
 

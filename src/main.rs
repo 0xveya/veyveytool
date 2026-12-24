@@ -187,25 +187,8 @@ fn agent(step: Vec<String>) -> anyhow::Result<()> {
             Err(error) => fail(error),
         },
         _ => {
-            // Re-quote so the line parses exactly like a batch line.
-            let line = step
-                .iter()
-                .map(|a| {
-                    if a.is_empty()
-                        || a.chars().any(char::is_whitespace)
-                        || a.starts_with(['"', '\''])
-                    {
-                        format!("\"{a}\"")
-                    } else {
-                        a.clone()
-                    }
-                })
-                .collect::<Vec<_>>()
-                .join(" ");
-            let result = agent::parse(&line).and_then(|parsed| {
-                let parsed = parsed.ok_or_else(|| anyhow::anyhow!("Empty step"))?;
-                agent::Session::default().execute(&parsed)
-            });
+            let result =
+                agent::parse_words(&step).and_then(|step| agent::Session::default().execute(&step));
             match result {
                 Ok(value) => {
                     println!("{}", serde_json::json!({ "ok": true, "result": value }));

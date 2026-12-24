@@ -181,7 +181,13 @@ pub fn parse(line: &str) -> Result<Option<Step>> {
     if line.is_empty() || line.starts_with('#') {
         return Ok(None);
     }
-    let words = words(line)?;
+    parse_words(&words(line)?).map(Some)
+}
+
+/// Parse a step that is split into words already, like the arguments of a
+/// command line.
+pub fn parse_words(words: &[String]) -> Result<Step> {
+    ensure!(!words.is_empty(), "Empty step");
     let arg = |i: usize, what: &str| -> Result<&str> {
         words
             .get(i)
@@ -189,7 +195,7 @@ pub fn parse(line: &str) -> Result<Option<Step>> {
             .with_context(|| format!("{} needs {what}", words[0]))
     };
     let game = || parse_game(arg(1, "a game")?);
-    Ok(Some(match words[0].as_str() {
+    Ok(match words[0].as_str() {
         "status" => Step::Status,
         "state" => Step::State { game: game()? },
         "run" => Step::Run {
@@ -298,7 +304,7 @@ pub fn parse(line: &str) -> Result<Option<Step>> {
             arg(1, "milliseconds")?.parse::<u64>()?.min(600_000),
         )),
         other => bail!("Unknown step {other:?}\n{HELP}"),
-    }))
+    })
 }
 
 /// A headless game worker owned by this process.
@@ -741,6 +747,19 @@ pub fn serve(game: Game) -> Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn arguments_keep_their_quotes_and_spaces() {
+        let step = ["warp", "ds1", "The \"Old\" Hero # 2"].map(String::from);
+        assert_eq!(
+            parse_words(&step).unwrap(),
+            Step::Warp {
+                game: Game::DarkSouls1,
+                target: "The \"Old\" Hero # 2".into()
+            }
+        );
+        assert!(parse_words(&[]).is_err());
+    }
 
     #[test]
     fn batch_lines_parse_with_quotes_and_comments() {
