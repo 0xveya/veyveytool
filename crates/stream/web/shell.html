@@ -1,0 +1,29 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>veyveytool overlay</title>
+    <style>
+      html,
+      body {
+        margin: 0;
+        block-size: 100%;
+        overflow: hidden;
+        background: transparent;
+      }
+      iframe {
+        position: fixed;
+        inset: 0;
+        inline-size: 100%;
+        block-size: 100%;
+        border: 0;
+      }
+      /* A new design takes the old one's place once it's drawn. */
+      iframe:not(.is-ready) {
+        opacity: 0;
+      }
+    </style>
+    <script src="/shell.js" defer></script>
+  </head>
+  <body></body>
+</html>
