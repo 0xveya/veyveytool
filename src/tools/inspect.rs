@@ -4,7 +4,7 @@ use anyhow::{Context, Result};
 use clap::Args;
 use std::path::PathBuf;
 use veyveytool_inspector::{
-    Catalog, EnemyData, Fight, Script, Situation, Title,
+    Catalog, EnemyData, Fight, Script, Situation,
     fight::{Outcome, Step},
 };
 
@@ -247,7 +247,8 @@ fn check_enemy(catalog: &Catalog, enemy: &veyveytool_inspector::Enemy) -> (Strin
             // Human-type enemies are assembled from equipment parts and
             // have no chrbnd of their own.
             let parts_built = format!("{e:#}").contains("not found");
-            failed |= catalog.title != Title::DarkSouls2Scholar && !parts_built;
+            failed |=
+                catalog.title != veyveytool_inspector::Title::DarkSouls2Scholar && !parts_built;
             parts.push(if parts_built {
                 "no model binder (built from equipment parts)".to_owned()
             } else {

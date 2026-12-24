@@ -63,6 +63,7 @@ install -Dm644 assets/veyveytool.desktop ~/.local/share/applications/veyveytool.
 
 [tasks."check:features"]
 description = "Check the app with each optional feature set"
+env = { CARGO_BUILD_WARNINGS = "deny" }
 run = """
 cargo check --locked --no-default-features
 cargo check --locked --no-default-features --features inspector
