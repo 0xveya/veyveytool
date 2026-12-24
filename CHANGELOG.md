@@ -10,6 +10,8 @@ since your build.
 - Dark Souls III: turning off what remembers the locked on enemy puts the
   game's own code back. It wrote a wrong instruction, which could crash the next
   lock on.
+- Dark Souls II: changing a stat tells the game the right souls, and lowering
+  one the right number of levels.
 
 ## 0.5.18 — 2026-12-24
 

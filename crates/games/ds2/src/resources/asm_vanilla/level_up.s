@@ -25,8 +25,8 @@ call eax
 mov ecx, OFFSET stats_entity
 mov ecx, DWORD PTR [ecx+0xe8]
 mov DWORD PTR [current_souls], ecx
-mov edx, DWORD PTR [required_souls]
 enough_souls:
+mov edx, DWORD PTR [required_souls]
 sub ecx, edx
 mov DWORD PTR [souls_after], ecx
 mov ecx, OFFSET stats_entity

@@ -40,8 +40,8 @@ movabs rdx, OFFSET required_souls
 mov edx, DWORD PTR [rdx]
 enough_souls:
 sub ecx, edx
-movabs rcx, OFFSET souls_after
-mov DWORD PTR [rcx], ecx
+movabs r8, OFFSET souls_after
+mov DWORD PTR [r8], ecx
 movabs rcx, OFFSET stats_entity
 movabs rdx, OFFSET buffer
 sub rsp, 0x148

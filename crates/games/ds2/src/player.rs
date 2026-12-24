@@ -348,6 +348,32 @@ impl Stats {
     }
 }
 
+const NUM_LEVELS_SHORT: u64 = 0xe2;
+const NUM_LEVELS_INT: u64 = 0xe8;
+const CURRENT_LEVEL: u64 = 0xec;
+const NEW_LEVEL: u64 = 0xf0;
+const CURRENT_SOULS: u64 = 0xf4;
+const SOULS_AFTER: u64 = 0xf8;
+const REQUIRED_SOULS: u64 = 0xfc;
+
+/// What the game's level up reads: the stats to end up with, how many levels
+/// they are apart (negative to take some away), the level and the souls.
+fn level_up_buffer(
+    stats: [u8; 22],
+    levels: i32,
+    level: i32,
+    souls: i32,
+) -> Result<[u8; 0x100], SliceError> {
+    let mut buffer = [0; 0x100];
+    write_to_slice::<[u8; 22]>(&mut buffer, 0, stats)?;
+    write_to_slice::<i16>(&mut buffer, NUM_LEVELS_SHORT, levels as i16)?;
+    write_to_slice::<i32>(&mut buffer, NUM_LEVELS_INT, levels)?;
+    write_to_slice::<i32>(&mut buffer, CURRENT_LEVEL, level)?;
+    write_to_slice::<i32>(&mut buffer, NEW_LEVEL, level + levels)?;
+    write_to_slice::<i32>(&mut buffer, CURRENT_SOULS, souls)?;
+    Ok(buffer)
+}
+
 #[repr(u64)]
 #[derive(Debug, Clone, Copy, Display)]
 pub enum Stat {
@@ -395,14 +421,6 @@ impl StatCommand for Stat {
 
         let is_negative = num_levels <= 0;
 
-        const NUM_LEVELS_SHORT: u64 = 0xe2;
-        const NUM_LEVELS_INT: u64 = 0xe8;
-        const CURRENT_LEVEL: u64 = 0xec;
-        const NEW_LEVEL: u64 = 0xf0;
-        const CURRENT_SOULS: u64 = 0xf4;
-        const SOULS_AFTER: u64 = 0xf8;
-        const REQUIRED_SOULS: u64 = 0xfc;
-
         let current_level = player_stats_entity
             .add_offset(stats_offsets::SOUL_LEVEL)
             .read::<i32>()?;
@@ -416,15 +434,7 @@ impl StatCommand for Stat {
         let negative_flag_loc = CaveAddr::NegativeFlag;
         let buffer_loc = CaveAddr::LevelUpBuffer.ptr();
 
-        let mut buffer = [0x0; 0x100];
-
-        write_to_slice::<[u8; 22]>(&mut buffer, 0, stat_bytes)?;
-        write_to_slice::<i32>(&mut buffer, CURRENT_LEVEL, current_level)?;
-        write_to_slice::<u16>(&mut buffer, NUM_LEVELS_SHORT, num_levels as u8)?;
-        write_to_slice::<i32>(&mut buffer, NUM_LEVELS_INT, num_levels)?;
-        write_to_slice::<i32>(&mut buffer, NEW_LEVEL, current_level + num_levels)?;
-        write_to_slice::<i32>(&mut buffer, CURRENT_SOULS, current_souls)?;
-
+        let buffer = level_up_buffer(stat_bytes, num_levels, current_level, current_souls)?;
         write_bytes(buffer_loc, &buffer)?;
         write::<u8>(negative_flag_loc, is_negative as u8)?;
 
@@ -473,4 +483,18 @@ impl StatCommand for Stat {
 pub fn position() -> SysResult<[f32; 16]> {
     let pointer = game_manager_imp::player_coords_chain().follow_pointers()?;
     read::<[f32; 16]>(pointer)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn taking_levels_away_is_a_negative_number_in_both_sizes() {
+        let sent = level_up_buffer([18; 22], -2, 50, 900).unwrap();
+        let short = read_from_slice::<i16>(&sent, NUM_LEVELS_SHORT).unwrap();
+        assert_eq!(short, -2);
+        let long = read_from_slice::<[i32; 4]>(&sent, NUM_LEVELS_INT).unwrap();
+        assert_eq!(long, [-2, 50, 48, 900]);
+    }
 }
