@@ -105,29 +105,6 @@ fn split_acts(function: &mut FunctionView) {
     function.graph.blocks = blocks;
 }
 
-/// ESD states precede their condition blocks in storage; visit in flow order.
-fn esd_layout(graph: &veyveytool_inspector::Graph) -> Vec<(usize, usize)> {
-    let mut order: Vec<_> = (0..graph.blocks.len()).collect();
-    order.sort_by_key(|i| graph.blocks[*i].start);
-    let mut rows = vec![0; order.len()];
-    for id in &order {
-        for (next, _) in graph.successors(*id) {
-            if !graph.is_back(*id, next) {
-                rows[next] = rows[next].max(rows[*id] + 1);
-            }
-        }
-    }
-    let mut columns = HashMap::<usize, usize>::new();
-    rows.into_iter()
-        .map(|row| {
-            let column = columns.entry(row).or_default();
-            let result = (*column, row);
-            *column += 1;
-            result
-        })
-        .collect()
-}
-
 /// From, to, the branch label ("yes", "no" or empty) and whether it loops back.
 pub(in crate::app::inspector) type Edge = (usize, usize, &'static str, bool);
 /// A node's line and the attack it plays.
@@ -393,11 +370,7 @@ impl FlowGeometry {
             .map(|(id, block)| style.height(block, &titles[id], lines[id].len()))
             .collect();
         let reachable = graph.reachable();
-        let mut places = if style == Style::States {
-            esd_layout(graph)
-        } else {
-            graph.layout()
-        };
+        let mut places = graph.layout();
         for (id, place) in places.iter_mut().enumerate() {
             if !reachable[id] {
                 *place = (0, 0);

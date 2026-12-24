@@ -219,3 +219,32 @@ fn branches_nested_too_deep_become_gotos() {
     assert!(source.contains("if c then goto L"));
     assert_eq!(source.matches("()\n").count(), 50_001, "every block once");
 }
+
+#[test]
+fn a_state_machines_blocks_are_read_in_the_order_they_run() {
+    // Numbered as `veyveytool-esd` does: states, then checks, then what a
+    // check does on the way. The last state runs where both arms join.
+    let mut g = Graph {
+        blocks: vec![
+            block(0, "first()", Exit::Goto(2)),
+            block(1, "last()", Exit::Return),
+            block(2, "", branch("a", 3, 4)),
+            block(3, "yes()", Exit::Goto(1)),
+            block(4, "no()", Exit::Goto(1)),
+        ],
+    };
+    for (block, start) in g.blocks.iter_mut().zip([0, 4, 1, 2, 3]) {
+        block.start = start;
+    }
+    assert_eq!(
+        g.source(),
+        "first()\nif a then\n    yes()\nelse\n    no()\nend\nlast()\n"
+    );
+    assert_eq!(g.layout(), [(0, 0), (0, 3), (0, 1), (0, 2), (1, 2)]);
+}
+
+#[test]
+fn a_graph_without_blocks_has_no_source() {
+    assert_eq!(Graph::default().source(), "");
+    assert!(Graph::default().layout().is_empty());
+}

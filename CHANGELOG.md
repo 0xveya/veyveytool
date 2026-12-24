@@ -4,6 +4,12 @@ What changed, newest first. veyveytool uses [ZeroVer](https://0ver.org):
 versions stay `0.MINOR.PATCH`. Settings → Updates lists the individual commits
 since your build.
 
+## 0.5.20 — 2026-12-24
+
+### Fixed
+- Dark Souls II: the pseudo-Lua of a boss's states puts what runs after an
+  if and else in the right place.
+
 ## 0.5.19 — 2026-12-24
 
 ### Fixed

@@ -85,18 +85,38 @@ impl Graph {
         seen
     }
 
+    /// Where a block stands in the code. Ids needn't follow it: a state
+    /// machine numbers its states before its conditions.
+    #[inline]
+    fn position(&self, id: usize) -> (usize, usize) {
+        (self.blocks[id].start, id)
+    }
+
+    /// Every id by [`Self::position`], so forward edges only lead further on.
+    fn in_order<'a>(&self, arena: &'a Arena) -> &'a [usize] {
+        let ids = arena.alloc_slice_fill(0usize, self.blocks.len());
+        for (id, slot) in ids.iter_mut().enumerate() {
+            *slot = id;
+        }
+        if !ids.is_sorted_by_key(|&id| self.position(id)) {
+            ids.sort_unstable_by_key(|&id| self.position(id));
+        }
+        ids
+    }
+
     /// (column, row) for each block: rows are the longest forward path from
-    /// the entry, columns order blocks within a row by bytecode position.
+    /// the entry, columns order blocks within a row by their position in the code.
     /// Unreachable blocks share row 0 after the reachable ones.
     pub fn layout(&self) -> Vec<(usize, usize)> {
         let n = self.blocks.len();
         veyveytool_arena::scratch_small(|arena| {
             let mut reachable = veyveytool_arena::filled(arena, false, n);
             self.mark_reachable(arena, &mut reachable);
+            let order = self.in_order(arena);
             let row = arena.alloc_slice_zeroed::<usize>(n);
             let mut max_row = 0usize;
-            for (id, &is_reach) in reachable.iter().enumerate() {
-                if !is_reach {
+            for &id in order {
+                if !reachable[id] {
                     continue;
                 }
                 let next_r = row[id] + 1;
@@ -109,15 +129,8 @@ impl Graph {
             }
             let used = arena.alloc_slice_zeroed::<usize>(max_row + 1);
             let mut out = vec![(0usize, 0usize); n];
-            for (id, &is_reach) in reachable.iter().enumerate() {
-                if is_reach {
-                    let r = row[id];
-                    out[id] = (used[r], r);
-                    used[r] += 1;
-                }
-            }
-            for (id, &is_reach) in reachable.iter().enumerate() {
-                if !is_reach {
+            for reached in [true, false] {
+                for &id in order.iter().filter(|&&id| reachable[id] == reached) {
                     let r = row[id];
                     out[id] = (used[r], r);
                     used[r] += 1;
@@ -128,24 +141,23 @@ impl Graph {
     }
 
     /// Immediate post-dominator over forward edges (`None` = function exit).
-    /// Because every forward edge satisfies `to > id`, one reverse pass with
-    /// Cooper-Harvey-Kennedy pointer intersection computes exact `ipdom` in O(E).
+    /// Every forward edge leads to a later position, so one pass from the last
+    /// block to the first with Cooper-Harvey-Kennedy pointer intersection
+    /// computes exact `ipdom`.
     fn ipdom_in<'a>(&self, arena: &'a Arena) -> ArenaVec<'a, Option<usize>> {
         let n = self.blocks.len();
         let mut ipdom = veyveytool_arena::filled(arena, None::<usize>, n);
-        #[inline]
-        fn intersect(ipdom: &[Option<usize>], mut a: usize, mut b: usize) -> Option<usize> {
+        let intersect = |ipdom: &[Option<usize>], mut a: usize, mut b: usize| {
             while a != b {
-                while a < b {
+                if self.position(a) < self.position(b) {
                     a = ipdom[a]?;
-                }
-                while b < a {
+                } else {
                     b = ipdom[b]?;
                 }
             }
             Some(a)
-        }
-        for id in (0..n).rev() {
+        };
+        for &id in self.in_order(arena).iter().rev() {
             let mut dom: Option<usize> = None;
             let mut has_succ = false;
             for &(to, _) in self.successors_inline(id).as_slice() {
@@ -175,6 +187,9 @@ impl Graph {
     /// Append readable pseudo-Lua directly into `text` with `base_indent` extra
     /// indentation levels, avoiding per-statement String clones and double copies.
     pub fn write_source_into(&self, text: &mut String, base_indent: usize) {
+        if self.blocks.is_empty() {
+            return;
+        }
         veyveytool_arena::scratch_small(|arena| {
             let mut writer = Structurer::new(self, arena);
             writer.walk(0, None, base_indent);
