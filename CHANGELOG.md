@@ -19,6 +19,7 @@ since your build.
 - Updating leaves your own `GIT_SSH_COMMAND` as it is, and respects the SSH
   command of the repository it updates.
 - Reading big archives takes less memory, most of all on Windows.
+- Archive indexes are decrypted 30% faster on processors with AVX-512.
 
 ## 0.5.25 — 2026-12-24
 

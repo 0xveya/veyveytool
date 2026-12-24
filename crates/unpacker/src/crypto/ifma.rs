@@ -118,7 +118,6 @@ fn mont_mul_8way<const L: usize>(
 ) -> [std::arch::x86_64::__m512i; L] {
     use std::arch::x86_64::*;
     let zero = _mm512_setzero_si512();
-    let mask52 = _mm512_set1_epi64(MASK52 as i64);
     let mut t = [zero; 42];
     for &ai in a.iter().take(L) {
         for j in 0..L {
@@ -138,15 +137,76 @@ fn mont_mul_8way<const L: usize>(
         }
         t[L + 1] = zero;
     }
-    // Single carry propagation pass normalizes every limb to `< 2^52`.
-    let mut out = [zero; L];
-    let mut carry = zero;
-    for j in 0..L {
-        let sum = _mm512_add_epi64(t[j], carry);
-        out[j] = _mm512_and_si512(sum, mask52);
+    carry_limbs(&t)
+}
+
+/// Every limb with less than 52 bits, in one pass of carries.
+#[cfg(target_arch = "x86_64")]
+#[target_feature(enable = "avx512ifma,avx512vl")]
+#[inline]
+fn carry_limbs<const L: usize>(
+    limbs: &[std::arch::x86_64::__m512i],
+) -> [std::arch::x86_64::__m512i; L] {
+    use std::arch::x86_64::*;
+    let mask52 = _mm512_set1_epi64(MASK52 as i64);
+    let mut out = [_mm512_setzero_si512(); L];
+    let mut carry = _mm512_setzero_si512();
+    for (out, &limb) in out.iter_mut().zip(limbs) {
+        let sum = _mm512_add_epi64(limb, carry);
+        *out = _mm512_and_si512(sum, mask52);
         carry = _mm512_srli_epi64::<52>(sum);
     }
     out
+}
+
+/// `mont_mul_8way(a, a)`: every product of two different limbs is needed twice
+/// but made once.
+#[cfg(target_arch = "x86_64")]
+#[target_feature(enable = "avx512ifma,avx512vl")]
+#[inline]
+fn mont_sqr_8way<const L: usize>(
+    a: &[std::arch::x86_64::__m512i; L],
+    n: &[std::arch::x86_64::__m512i; L],
+    n0_inv: std::arch::x86_64::__m512i,
+) -> [std::arch::x86_64::__m512i; L] {
+    use std::arch::x86_64::*;
+    let mut t = [_mm512_setzero_si512(); 81];
+    for i in 0..L {
+        for j in i + 1..L {
+            t[i + j] = _mm512_madd52lo_epu64(t[i + j], a[i], a[j]);
+            t[i + j + 1] = _mm512_madd52hi_epu64(t[i + j + 1], a[i], a[j]);
+        }
+    }
+    for i in 0..L {
+        let (low, high) = (t[2 * i], t[2 * i + 1]);
+        t[2 * i] = _mm512_madd52lo_epu64(_mm512_add_epi64(low, low), a[i], a[i]);
+        t[2 * i + 1] = _mm512_madd52hi_epu64(_mm512_add_epi64(high, high), a[i], a[i]);
+    }
+    reduce_limbs(t, n, n0_inv)
+}
+
+/// `t * R_52^{-1} mod n` of up to `2 * L` limbs, not quite reduced. A limb is a
+/// sum of at most `4 * L` halves of products, which 64 bits have room for.
+#[cfg(target_arch = "x86_64")]
+#[target_feature(enable = "avx512ifma,avx512vl")]
+#[inline]
+fn reduce_limbs<const L: usize>(
+    mut t: [std::arch::x86_64::__m512i; 81],
+    n: &[std::arch::x86_64::__m512i; L],
+    n0_inv: std::arch::x86_64::__m512i,
+) -> [std::arch::x86_64::__m512i; L] {
+    use std::arch::x86_64::*;
+    for i in 0..L {
+        let m = _mm512_madd52lo_epu64(_mm512_setzero_si512(), t[i], n0_inv);
+        let low = _mm512_madd52lo_epu64(t[i], m, n[0]);
+        t[i + 1] = _mm512_add_epi64(t[i + 1], _mm512_srli_epi64::<52>(low));
+        t[i + 1] = _mm512_madd52hi_epu64(t[i + 1], m, n[0]);
+        for j in 1..L {
+            t[i + j] = _mm512_madd52lo_epu64(t[i + j], m, n[j]);
+            t[i + j + 1] = _mm512_madd52hi_epu64(t[i + j + 1], m, n[j]);
+        }
+    }
+    carry_limbs(&t[L..])
 }
 
 /// 8-way parallel Montgomery reduction (`a * R_52^{-1} mod n`) with final canonical subtraction.
@@ -160,10 +220,9 @@ fn mont_reduce_8way<const L: usize>(
 ) -> [std::arch::x86_64::__m512i; L] {
     use std::arch::x86_64::*;
     let zero = _mm512_setzero_si512();
-    let one_limb = _mm512_set1_epi64(1);
-    let mut one = [zero; L];
-    one[0] = one_limb;
-    let res = mont_mul_8way::<L>(a, &one, n, n0_inv);
+    let mut t = [zero; 81];
+    t[..L].copy_from_slice(a);
+    let res = reduce_limbs::<L>(t, n, n0_inv);
 
     // Conditional subtraction `res - n` per lane when `res >= n`.
     let mask52 = _mm512_set1_epi64(MASK52 as i64);
@@ -231,7 +290,7 @@ pub(super) fn decrypt_8way_ifma_fixed<const L: usize>(
     if exp_bits <= 64 {
         let exp = exp_limbs.first().copied().unwrap_or(0);
         for bit in (0..exp_bits).rev() {
-            acc = mont_mul_8way::<L>(&acc, &acc, &n_vec, n0_inv);
+            acc = mont_sqr_8way::<L>(&acc, &n_vec, n0_inv);
             if (exp >> bit) & 1 != 0 {
                 acc = mont_mul_8way::<L>(&acc, &base_m, &n_vec, n0_inv);
             }
@@ -239,7 +298,7 @@ pub(super) fn decrypt_8way_ifma_fixed<const L: usize>(
     } else {
         // 5-bit sliding window: exponent is shared across all 8 lanes (zero divergence).
         let mut odd = [[zero; L]; 16];
-        let g2 = mont_mul_8way::<L>(&base_m, &base_m, &n_vec, n0_inv);
+        let g2 = mont_sqr_8way::<L>(&base_m, &n_vec, n0_inv);
         odd[0] = base_m;
         for i in 1..16 {
             odd[i] = mont_mul_8way::<L>(&odd[i - 1], &g2, &n_vec, n0_inv);
@@ -249,7 +308,7 @@ pub(super) fn decrypt_8way_ifma_fixed<const L: usize>(
         while i > 0 {
             if !exp_bit(exp_limbs, i - 1) {
                 if started {
-                    acc = mont_mul_8way::<L>(&acc, &acc, &n_vec, n0_inv);
+                    acc = mont_sqr_8way::<L>(&acc, &n_vec, n0_inv);
                 }
                 i -= 1;
             } else {
@@ -264,7 +323,7 @@ pub(super) fn decrypt_8way_ifma_fixed<const L: usize>(
                 }
                 if started {
                     for _ in 0..w_len {
-                        acc = mont_mul_8way::<L>(&acc, &acc, &n_vec, n0_inv);
+                        acc = mont_sqr_8way::<L>(&acc, &n_vec, n0_inv);
                     }
                     acc = mont_mul_8way::<L>(&acc, &odd[val >> 1], &n_vec, n0_inv);
                 } else {
