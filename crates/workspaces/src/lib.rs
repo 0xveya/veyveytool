@@ -186,6 +186,21 @@ impl<S: PartialEq + Copy> Canvas<S> {
         }
     }
 
+    /// A canvas somebody else made, with every number in its range.
+    fn checked(self, slots: &[S]) -> Self {
+        let mut canvas = Self {
+            enabled: self.enabled,
+            ..Self::default()
+        };
+        canvas.set_zoom(self.zoom);
+        for frame in self.frames {
+            if slots.contains(&frame.slot) {
+                canvas.set_frame(frame);
+            }
+        }
+        canvas
+    }
+
     /// Forget frames of slots no longer in `slots`.
     pub fn retain(&mut self, slots: &[S]) {
         self.frames.retain(|f| slots.contains(&f.slot));
@@ -239,6 +254,9 @@ struct Shared<S> {
     tags: Vec<String>,
     #[serde(default)]
     games: Vec<String>,
+    /// Left out by versions that only shared tiles.
+    #[serde(default, skip_serializing_if = "canvas_off")]
+    canvas: Canvas<S>,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -346,6 +364,7 @@ impl<S: Copy + PartialEq + Serialize + DeserializeOwned> Workspaces<S> {
                 category: workspace.category.clone(),
                 tags: workspace.tags.clone(),
                 games: workspace.games.clone(),
+                canvas: workspace.canvas.clone(),
             },
         )
     }
@@ -370,6 +389,8 @@ impl<S: Copy + PartialEq + Serialize + DeserializeOwned> Workspaces<S> {
             layout.validate()?;
             layout.normalize();
         }
+        let slots = layout.as_ref().map(Layout::values).unwrap_or_default();
+        let canvas = shared.canvas.checked(&slots);
         // Keep imported names distinct from existing workspaces.
         let mut name = shared.name.clone();
         let mut copy = 2;
@@ -392,7 +413,7 @@ impl<S: Copy + PartialEq + Serialize + DeserializeOwned> Workspaces<S> {
             games: shared.games.into_iter().take(8).collect(),
             run_id: None,
             save_id: None,
-            canvas: Canvas::default(),
+            canvas,
         });
         Ok(id)
     }
@@ -400,6 +421,32 @@ impl<S: Copy + PartialEq + Serialize + DeserializeOwned> Workspaces<S> {
 
 #[cfg(test)]
 mod tests {
+
+    #[test]
+    fn a_shared_canvas_keeps_its_arrangement() {
+        let mut mine = Workspaces::<u8>::default();
+        let id = mine.create(None);
+        mine.add(id, 1);
+        mine.add(id, 2);
+        let frame = |slot, x| Frame {
+            slot,
+            x,
+            y: 40.,
+            w: 600.,
+            h: 500.,
+        };
+        let canvas = &mut mine.get_mut(id).unwrap().canvas;
+        canvas.enabled = true;
+        canvas.zoom = 90.;
+        canvas.frames = vec![frame(1, 0.), frame(2, 900.), frame(7, 0.)];
+        let mut friend = Workspaces::default();
+        let copy = friend.import(&mine.export(id).unwrap()).unwrap();
+        let canvas = &friend.get(copy).unwrap().canvas;
+        assert!(canvas.enabled);
+        assert_eq!(canvas.zoom, Canvas::<u8>::MAX_ZOOM);
+        // The third belongs to no pane.
+        assert_eq!(canvas.frames, [frame(1, 0.), frame(2, 900.)]);
+    }
 
     #[test]
     fn strip_canvas_becomes_frames_in_order() {

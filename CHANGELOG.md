@@ -4,6 +4,12 @@ What changed, newest first. veyveytool uses [ZeroVer](https://0ver.org):
 versions stay `0.MINOR.PATCH`. Settings → Updates lists the individual commits
 since your build.
 
+## 0.5.32 — 2026-12-24
+
+### Fixed
+- A shared canvas workspace keeps where its panes are. It used to arrive as
+  tiles.
+
 ## 0.5.31 — 2026-12-24
 
 ### Fixed
