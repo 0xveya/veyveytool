@@ -536,39 +536,53 @@ impl ImguiRenderLoop for Overlay {
 }
 
 /// DLL names the game's own executable imports, read from its mapped image.
+/// A header that doesn't make sense, or that something unmapped, gives none.
 fn exe_imports() -> Vec<String> {
-    // SAFETY: the main module's headers and import directory stay mapped for
-    // the process lifetime; every offset is checked against SizeOfImage.
-    unsafe {
-        let Ok(module) = GetModuleHandleW(windows::core::PCWSTR::null()) else {
-            return Vec::new();
-        };
-        let base = module.0 as *const u8;
-        let u32_at = |at: usize| base.add(at).cast::<u32>().read_unaligned();
-        if base.cast::<u16>().read_unaligned() != 0x5a4d {
-            return Vec::new();
-        }
-        let nt = u32_at(0x3c) as usize;
-        let optional = nt + 24;
-        if u32_at(nt) != 0x4550 || base.add(optional).cast::<u16>().read_unaligned() != 0x20b {
-            return Vec::new();
-        }
-        let image_size = u32_at(optional + 56) as usize;
-        let imports = u32_at(optional + 120) as usize;
-        let mut names = Vec::new();
-        let mut at = imports;
-        while imports != 0 && at + 20 <= image_size && names.len() < 512 {
-            let name = u32_at(at + 12) as usize;
-            if name == 0 || name >= image_size {
-                break;
-            }
-            let bytes = std::slice::from_raw_parts(base.add(name), (image_size - name).min(256));
-            let end = bytes.iter().position(|&b| b == 0).unwrap_or(bytes.len());
-            names.push(String::from_utf8_lossy(&bytes[..end]).to_ascii_lowercase());
-            at += 20;
-        }
-        names
+    // SAFETY: a plain lookup of the module the process started with.
+    let Ok(module) = (unsafe { GetModuleHandleW(windows::core::PCWSTR::null()) }) else {
+        return Vec::new();
+    };
+    let mut names = Vec::new();
+    let _ = read_imports(module.0 as u64, &mut names);
+    names
+}
+
+/// Adds the names to `names` until one can't be read.
+fn read_imports(base: u64, names: &mut Vec<String>) -> Option<()> {
+    const DIRECTORY_SIZE: u64 = 20;
+    let u16_at = |at: u64| {
+        let mut b = [0; 2];
+        read_game(base + at, &mut b).then(|| u16::from_le_bytes(b))
+    };
+    let u32_at = |at: u64| {
+        let mut b = [0; 4];
+        read_game(base + at, &mut b).then(|| u64::from(u32::from_le_bytes(b)))
+    };
+    if u16_at(0)? != 0x5a4d {
+        return None;
     }
+    let nt = u32_at(0x3c)?;
+    let optional = nt + 24;
+    if u32_at(nt)? != 0x4550 || u16_at(optional)? != 0x20b {
+        return None;
+    }
+    let image_size = u32_at(optional + 56)?;
+    let mut at = u32_at(optional + 120)?;
+    while at != 0 && at + DIRECTORY_SIZE <= image_size && names.len() < 512 {
+        let name = u32_at(at + 12)?;
+        if name == 0 || name >= image_size {
+            break;
+        }
+        let mut bytes = [0; 64];
+        let held = bytes.len().min((image_size - name) as usize);
+        if !read_game(base + name, &mut bytes[..held]) {
+            return None;
+        }
+        let end = bytes.iter().position(|&b| b == 0).unwrap_or(bytes.len());
+        names.push(String::from_utf8_lossy(&bytes[..end]).to_ascii_lowercase());
+        at += DIRECTORY_SIZE;
+    }
+    Some(())
 }
 
 /// The API the game renders with: what its executable imports (Proton loads
