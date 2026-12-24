@@ -200,12 +200,16 @@ impl Desktop {
 
     /// The canvas that is on screen and listening for its keys, if any.
     fn active_canvas(&self) -> Option<u64> {
-        self.workspaces.open.filter(|id| {
-            self.workspaces
-                .store
-                .get(*id)
-                .is_some_and(|w| w.canvas.enabled)
-        })
+        self.workspaces.open.filter(|id| self.shows_canvas(*id))
+    }
+
+    /// Whether workspace `id` is a canvas, and not hidden by a maximized pane.
+    pub(super) fn shows_canvas(&self, id: u64) -> bool {
+        let maximized = self.panes.zoomed.is_some_and(|(scope, slot)| {
+            scope == panes::Scope::Custom(id) && self.slots_of(id).contains(&slot)
+        });
+        !maximized
+            && (self.workspaces.store.get(id)).is_some_and(|workspace| workspace.canvas.enabled)
     }
 
     /// Zoom by `factor`, keeping the canvas point under `anchor` (window px;

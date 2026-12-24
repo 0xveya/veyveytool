@@ -9,6 +9,7 @@ since your build.
 ### Fixed
 - A shared canvas workspace keeps where its panes are. It used to arrive as
   tiles.
+- Maximizing a pane works on a canvas.
 
 ## 0.5.31 — 2026-12-24
 

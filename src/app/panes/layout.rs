@@ -23,12 +23,7 @@ impl Desktop {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        if self
-            .workspaces
-            .store
-            .get(id)
-            .is_some_and(|w| w.canvas.enabled)
-        {
+        if self.shows_canvas(id) {
             return self.custom_canvas_view(id, window, cx);
         }
         let layout = self.workspaces.store.get(id).and_then(|w| w.layout.clone());

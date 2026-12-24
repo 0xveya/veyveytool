@@ -109,12 +109,10 @@ impl Desktop {
             .is_some_and(|(context, pane)| self.workspace.ensure(context).focused == Some(pane))
     }
 
-    /// The workspace of a scope, if its panes are on a canvas.
+    /// The workspace of a scope, if its panes are shown on a canvas.
     fn canvas_of(&self, scope: Scope) -> Option<u64> {
         match scope {
-            Scope::Custom(id) => (self.workspaces.store.get(id))
-                .is_some_and(|w| w.canvas.enabled)
-                .then_some(id),
+            Scope::Custom(id) => self.shows_canvas(id).then_some(id),
             _ => None,
         }
     }
