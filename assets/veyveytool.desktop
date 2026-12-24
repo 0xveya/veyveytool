@@ -1,7 +1,7 @@
 [Desktop Entry]
 Type=Application
 Name=veyveytool
-Comment=Souls practice workspace
+Comment=A practice tool for Souls games
 Exec=veyveytool
 Icon=veyveytool
 Terminal=false

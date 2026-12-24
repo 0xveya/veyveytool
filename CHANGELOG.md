@@ -4,6 +4,13 @@ What changed, newest first. veyveytool uses [ZeroVer](https://0ver.org):
 versions stay `0.MINOR.PATCH`. Settings → Updates lists the individual commits
 since your build.
 
+## 0.5.30 — 2026-12-24
+
+### Changed
+- `veyveytool --help` is shorter and easier to read.
+- Game folders in Bosses & AI are shown from your home folder, like
+  `~/.local/share/Steam`.
+
 ## 0.5.29 — 2026-12-24
 
 ### Fixed

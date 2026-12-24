@@ -23,7 +23,7 @@ use veyveytool_core::keybind;
 #[derive(Parser)]
 #[command(
     version,
-    about = "Souls practice workspace",
+    about = "A practice tool for Souls games",
     args_conflicts_with_subcommands = true
 )]
 struct Cli {
@@ -35,16 +35,16 @@ struct Cli {
 
 #[derive(Args, Default)]
 struct Open {
-    /// Select a workspace tab.
+    /// The page to open.
     #[arg(long, value_enum, conflicts_with = "feature")]
     tab: Option<Tab>,
-    /// Select the game in the practice workspace.
+    /// The game to practice.
     #[arg(long, value_enum)]
     game: Option<GameArg>,
-    /// Jump directly to a practice feature.
+    /// The practice page to open.
     #[arg(long, value_enum)]
     feature: Option<Section>,
-    /// Simulate an attached game so the full UI can be explored without one.
+    /// Try the app without a game.
     #[arg(long)]
     mock: bool,
     /// Open "Bosses & AI" on this enemy (model id like c2240 or a name);
@@ -56,58 +56,52 @@ struct Open {
 
 #[derive(Subcommand)]
 enum Command {
-    /// Open the desktop workspace.
+    /// Open the app.
     Open(Open),
-    /// Discover and run practice actions headlessly for desktop hotkeys.
+    /// Run a practice command, for example from a desktop hotkey.
     #[command(name = "command")]
     GameActions {
         #[command(subcommand)]
         action: GameCommand,
     },
-    /// Control a game from scripts and AI agents: every step prints one JSON
-    /// object, e.g. `veyveytool agent warp ds1 "Asylum Demon"`.
+    /// Control a game from a script, with JSON output.
     #[command(after_help = veyveytool_core::agent::HELP)]
     Agent {
         /// `batch [FILE|-] [--keep-going]`, `serve <game>`, or one step.
         #[arg(trailing_var_arg = true, allow_hyphen_values = true, required = true)]
         step: Vec<String>,
     },
-    /// Global hotkeys without the window (Windows: a keyboard hook).
+    /// Use the global hotkeys without opening the app.
     Hotkeys {
         #[command(subcommand)]
         action: HotkeysCommand,
     },
-    /// Configure shortcuts inside the desktop window.
+    /// Change the shortcuts inside the app.
     Keybind {
         #[command(subcommand)]
         action: keybind::Action,
     },
-    /// Inspect, list and extract FromSoftware BDT archives (a cross-platform
-    /// Rust port of nuxe), e.g. `veyveytool unpack extract <game-dir> /chr/c2240.anibnd.dcx -o out`.
+    /// List and unpack a game's archives.
     #[cfg(feature = "unpacker")]
     Unpack {
         #[command(subcommand)]
         action: veyveytool_unpacker::cli::Action,
     },
-    /// Boss and enemy AI (decompiled), acts, attacks and animation events read
-    /// straight from an installed game, e.g. `veyveytool inspect dsr c2240`.
+    /// Show the AI, attacks and animations of an enemy.
     #[cfg(feature = "inspector")]
     Inspect(tools::Inspect),
-    /// Organize game saves in the library bawa uses: list, load, import, and
-    /// copy saves over from other organizers.
+    /// Organize save files, in the same library as bawa.
     Saves(saves_cli::Saves),
-    /// Take over what other tools on this computer have: the saves of other
-    /// organizers.
+    /// Import from other tools on this computer.
     Import(import_cli::Import),
-    /// Check for updates, or build and install the newest commit (works with a
-    /// private repository through your own git credentials).
+    /// Check for updates and install them.
     Update {
         #[command(subcommand)]
         action: update_cli::Action,
     },
-    /// Print the licences of the software and data in this program.
+    /// Print the licenses of everything veyveytool uses.
     Licenses,
-    /// Export, import or list strategy notes.
+    /// List, export and import strategy notes.
     #[cfg(feature = "inspector")]
     Notes {
         #[command(subcommand)]

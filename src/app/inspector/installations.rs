@@ -378,7 +378,7 @@ impl Desktop {
                             ),
                     )
                     .child(
-                        muted(install.root.display().to_string())
+                        muted(veyveytool_saves::paths::short(&install.root))
                             .text_size(dp(11.))
                             .truncate(),
                     ),
@@ -453,7 +453,7 @@ impl Desktop {
             .collect();
         let label = self
             .chosen_installation(title)
-            .map(|install| format!("{} · {}", install.source.label(), install.root.display()))
+            .map(|install| place(&install))
             .unwrap_or_else(|| "Choose game folder".into());
         Button::new("inspector-installation")
             .xsmall()
@@ -464,7 +464,7 @@ impl Desktop {
                 for install in &installs {
                     menu = menu.item(Desktop::menu_action(
                         &desktop,
-                        format!("{} · {}", install.source.label(), install.root.display()),
+                        place(install),
                         Action::GameFolder(FolderAction::Use(install.id.clone())),
                     ));
                 }
@@ -484,4 +484,9 @@ fn edition_group(title: Title) -> &'static str {
     } else {
         title.short()
     }
+}
+
+fn place(install: &Installation) -> String {
+    let root = veyveytool_saves::paths::short(&install.root);
+    format!("{} · {root}", install.source.label())
 }
