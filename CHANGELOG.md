@@ -4,6 +4,15 @@ What changed, newest first. veyveytool uses [ZeroVer](https://0ver.org):
 versions stay `0.MINOR.PATCH`. Settings → Updates lists the individual commits
 since your build.
 
+## 0.5.9 — 2026-12-24
+
+### Changed
+
+- Dark Souls Remastered skin colors are now worked out from the game's own face
+  data. They come out closer to the picked color, and the random ones cover the
+  whole color wheel. Characters colored with an older version keep their saved
+  original.
+
 ## 0.5.8 — 2026-12-24
 
 ### Added

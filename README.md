@@ -143,7 +143,6 @@ Code ported or adapted (GPL-3.0 unless noted):
 | [TarnishedTool](https://github.com/borgCode/TarnishedTool) (MIT, Shilkey/borgCode) | Elden Ring practice controls, signatures, offsets, hooks (`crates/games/er`) |
 | [SilkySouls](https://github.com/borgCode/SilkySouls) (MIT, Shilkey/borgCode) | DSR practice tools, act repetition hooks, 23 global hotkey actions (`crates/games/ds1`) |
 | [DSR-Gadget](https://github.com/JKAnderson/DSR-Gadget) | DSR memory layout references (`crates/games/ds1`) |
-| [DSSkinColorRandomizer](https://github.com/goofball564/DSSkinColorRandomizer) (no license declared, goofball564) | DSR skin color offset, hue ranges, and AndrovT's affine color model (`crates/games/ds1/src/skin.rs`, `crates/core/src/ds1_skin.rs`) |
 | [fromsoftware-rs](https://github.com/vswarte/fromsoftware-rs) (non-AI variants of MIT and Apache-2.0; no code copied) | Game class layout references |
 | [Nuxe](https://github.com/JKAnderson/Nuxe) | `crates/unpacker` Rust port |
 | [SoulsFormats](https://github.com/JKAnderson/SoulsFormats) | BND/DCX, FLVER2, TPF, PARAM, MATBIN layouts and regulation keys |
@@ -160,6 +159,7 @@ References, libraries, and data:
 | [DSLuaDecompiler](https://github.com/ElaDiDu/DSLuaDecompiler) (MIT) | Lua 5.0 decompiler reference (no code copied) |
 | [bawa](https://github.com/sarowish/bawa) (MIT) | `bawa-core` save library and keybindings |
 | [SoulsSpeedruns Save Organizer](https://github.com/Kahmul/SoulsSpeedruns-Save-Organizer), [Sekiro Save Organizer](https://github.com/Asiern/Sekiro-Save-Organizer) | Save/settings locations for importing (no code copied) |
+| [DSSkinColorRandomizer](https://github.com/goofball564/DSSkinColorRandomizer) | The idea, and where Dark Souls Remastered keeps the skin color (no code or data copied) |
 | [LiveSplit](https://github.com/LiveSplit/LiveSplit), [HitCounterManager](https://github.com/topeterk/HitCounterManager) | Split file formats for importing (no code copied) |
 | [nucleo](https://github.com/helix-editor/nucleo) (MPL-2.0) | Fuzzy matching (`crates/fuzzy`) |
 | [Smithbox](https://github.com/vawser/Smithbox) (GPL-3.0) | Character, map, object, part, and event flag names (`crates/names`) |

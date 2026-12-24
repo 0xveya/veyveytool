@@ -35,6 +35,8 @@ Written with AI as part of [veyveytool](../../../README.md#credits). Practice
 tools port [SilkySouls](https://github.com/borgCode/SilkySouls) (MIT, Shilkey;
 license kept in [`src/resources/LICENSE.SilkySouls`](src/resources/LICENSE.SilkySouls)),
 with memory layout references from
-[DSR-Gadget](https://github.com/JKAnderson/DSR-Gadget). Skin colors come from
-goofball564's [DSSkinColorRandomizer](https://github.com/goofball564/DSSkinColorRandomizer),
-which uses AndrovT's Color Picker model.
+[DSR-Gadget](https://github.com/JKAnderson/DSR-Gadget). Changing the skin color
+was the idea of goofball564's
+[DSSkinColorRandomizer](https://github.com/goofball564/DSSkinColorRandomizer),
+which showed where the game keeps it. The colors themselves are worked out from
+the game's own face data (`mise run skin:model`).

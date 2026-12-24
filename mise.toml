@@ -88,3 +88,7 @@ run = "cargo test --locked -p veyveytool-core"
 description = "Regenerate the 2D maps from the installed games and the travel catalogs"
 run = "cargo run --release --locked --example build_maps --"
 
+[tasks."skin:model"]
+description = "Work out Dark Souls Remastered's skin colors from its folder"
+run = "cargo run --locked --example build_skin --"
+

@@ -1,6 +1,6 @@
 [package]
 name = "veyveytool"
-version = "0.5.8"
+version = "0.5.9"
 edition = "2024"
 publish = false
 license = "GPL-3.0-or-later"
@@ -43,6 +43,10 @@ bundled-keys = ["veyveytool-unpacker?/bundled-keys", "veyveytool-inspector?/bund
 [[example]]
 name = "build_maps"
 required-features = ["inspector", "unpacker", "viewer3d", "oodle", "bundled-keys"]
+
+[[example]]
+name = "build_skin"
+required-features = ["inspector"]
 
 [dependencies]
 anyhow = "1"

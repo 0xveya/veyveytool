@@ -1,9 +1,8 @@
 //! Dark Souls Remastered skin colors: one picked color, or a new random one for
-//! every loading screen (a port of goofball564's DSSkinColorRandomizer).
+//! every loading screen.
 //!
 //! The game builds the skin while loading, so a color set now shows after the
-//! next load. The original script rewrites it all the time to have a fresh one
-//! ready for that; here each load prepares the color for the one after it.
+//! next load. Each load prepares the color for the one after it.
 use crate::config;
 use anyhow::{Context, Result, ensure};
 use serde::{Deserialize, Serialize};
@@ -61,16 +60,16 @@ impl Hue {
     /// Degrees on the color wheel; past 360 wraps around to red.
     fn range(self) -> (f64, f64) {
         match self {
-            Self::Red => (345., 375.),
-            Self::Orange => (30., 40.),
-            Self::Yellow => (45., 65.),
-            Self::Green => (80., 140.),
-            Self::Cyan => (150., 200.),
-            Self::Blue => (210., 260.),
-            Self::Violet => (265., 275.),
-            Self::Magenta => (280., 315.),
-            Self::Warm => (345., 420.),
-            Self::Cool => (90., 315.),
+            Self::Red => (340., 375.),
+            Self::Orange => (15., 42.),
+            Self::Yellow => (42., 70.),
+            Self::Green => (70., 160.),
+            Self::Cyan => (160., 200.),
+            Self::Blue => (200., 255.),
+            Self::Violet => (255., 290.),
+            Self::Magenta => (290., 340.),
+            Self::Warm => (290., 430.),
+            Self::Cool => (70., 290.),
         }
     }
 }
@@ -103,15 +102,8 @@ impl Settings {
         let hue = low + fastrand::f64() * (high - low);
         let (mut saturation, mut lightness) = (fastrand::f64(), fastrand::f64());
         if self.vivid {
-            lightness = 0.4 + lightness * 0.5;
-            // Half saturation is enough at medium lightness; toward either end
-            // only full saturation still reads as a color.
-            let least = if lightness > 0.5 {
-                0.5 + (lightness - 0.5) * (0.5 / 0.4)
-            } else {
-                0.5 + (0.5 - lightness) * (0.5 / 0.1)
-            };
-            saturation = least + saturation * (1. - least);
+            saturation = 0.65 + saturation * 0.35;
+            lightness = 0.38 + lightness * 0.3;
         }
         from_hsl(hue % 360., saturation, lightness)
     }
@@ -270,7 +262,7 @@ impl Session {
         // In that case the first color we see is the only recoverable baseline.
         let saved = originals.get(&name).map(|hex| from_hex(hex)).transpose()?;
         let original = match saved {
-            Some(saved) if saved == current || skin::decode(&current).is_some() => saved,
+            Some(saved) if saved == current || skin::is_painted(&current) => saved,
             _ => {
                 originals.insert(name.clone(), to_hex(&current));
                 game.save(&originals)?;
@@ -310,7 +302,7 @@ impl Session {
             }
             return Ok("Random skin colors off");
         }
-        if skin::decode(&current).is_none() {
+        if !skin::is_painted(&current) {
             return Ok("Original skin color already set");
         }
         let saved = if let Some(prepared) = prepared {
@@ -324,7 +316,7 @@ impl Session {
             return Ok("Random skin colors off. Already at the first saved color.");
         }
         game.write(&name, &saved)?;
-        Ok(if skin::decode(&saved).is_some() {
+        Ok(if skin::is_painted(&saved) {
             "Previous skin color after the next loading screen"
         } else {
             "Original skin color after the next loading screen"
@@ -639,7 +631,7 @@ mod tests {
                 let color = settings.pick();
                 let (max, min) = (color.iter().max().unwrap(), color.iter().min().unwrap());
                 let lightness = (f64::from(*max) + f64::from(*min)) / 510.;
-                assert!((0.39..=0.91).contains(&lightness), "{color:?}");
+                assert!((0.37..=0.69).contains(&lightness), "{color:?}");
                 // Rounding to bytes moves the hue of pale colors slightly.
                 let hue = hue(color);
                 assert!(
