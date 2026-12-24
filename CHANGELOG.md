@@ -20,6 +20,8 @@ since your build.
   undo.
 - A controller button that is bound on its own, together with another one and as
   a double tap works for all three. The double tap never did.
+- The in-game overlay keeps showing the last picture when the next one is cut
+  off halfway.
 
 ## 0.5.11 — 2026-12-24
 

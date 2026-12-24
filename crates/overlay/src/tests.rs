@@ -268,6 +268,7 @@ fn half_written_slots_keep_the_previous_frame() {
     overlay.publish(&frame).unwrap();
     let mut reader = Reader::new();
     assert_eq!(reader.poll(|o, b| memory.local(o, b)), Poll::Updated);
+    let first = (reader.frame().unwrap().to_vec(), reader.key());
     // The app died halfway through the next frame: sequence odd, active moved.
     let slot1 = p::SLOTS_OFFSET + p::DEFAULT_SLOT_SIZE;
     memory
@@ -277,7 +278,7 @@ fn half_written_slots_keep_the_previous_frame() {
         .write(BASE + header::ACTIVE as u64, &1u32.to_le_bytes())
         .unwrap();
     assert_eq!(reader.poll(|o, b| memory.local(o, b)), Poll::Torn);
-    assert!(reader.frame().is_some(), "the old frame stays drawable");
+    assert_eq!(reader.frame(), Some(&*first.0));
     // A sequence that changes during the copy is torn too.
     memory
         .write(BASE + slot1 as u64, &2u32.to_le_bytes())
@@ -293,6 +294,13 @@ fn half_written_slots_keep_the_previous_frame() {
         }
     });
     assert_eq!(poll, Poll::Torn);
+    assert_eq!(calls, 2);
+    assert_eq!(
+        reader.frame(),
+        Some(&*first.0),
+        "the old frame is still drawn"
+    );
+    assert_eq!(reader.key(), first.1);
     // A reconnecting app continues from the stored sequences.
     let mut again = Overlay::connect(&memory, BASE).unwrap();
     again.publish(&frame).unwrap();

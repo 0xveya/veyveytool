@@ -647,6 +647,8 @@ pub enum Poll {
 #[derive(Default)]
 pub struct Reader {
     image: Vec<u8>,
+    /// Where the next frame is copied to, until it's known to be whole.
+    next: Vec<u8>,
     key: Option<(u32, u32)>,
     valid: bool,
 }
@@ -702,25 +704,20 @@ impl Reader {
         if len > slot_size - p::SLOT_HEADER_SIZE {
             return self.reject(active, before, Invalid::Length);
         }
-        let mut image = std::mem::take(&mut self.image);
-        image.clear();
-        image.resize(p::SLOT_HEADER_SIZE + len, 0);
-        read(base, &mut image);
+        self.next.clear();
+        self.next.resize(p::SLOT_HEADER_SIZE + len, 0);
+        read(base, &mut self.next);
         read(base + slot::SEQ, &mut seq);
         if u32::from_le_bytes(seq) != before {
-            self.image = image;
             return Poll::Torn;
         }
-        let result = validate(&image);
-        self.image = image;
-        match result {
-            Ok(_) => {
-                self.key = Some((active, before));
-                self.valid = true;
-                Poll::Updated
-            }
-            Err(e) => self.reject(active, before, e),
+        if let Err(e) = validate(&self.next) {
+            return self.reject(active, before, e);
         }
+        std::mem::swap(&mut self.image, &mut self.next);
+        self.key = Some((active, before));
+        self.valid = true;
+        Poll::Updated
     }
 
     fn reject(&mut self, active: u32, seq: u32, e: Invalid) -> Poll {
