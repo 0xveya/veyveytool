@@ -114,6 +114,10 @@ since your build.
   your settings and saves stay.
 - Arch Linux: every release comes with a `PKGBUILD`.
 
+### Changed
+- `veyveytool agent warp` answers `"loaded": null` when it saw no loading screen
+  and can't tell whether the warp is done.
+
 ### Fixed
 - Map: every boss and grace of Elden Ring is marked by itself while you play.
   Only the first 256 were.
