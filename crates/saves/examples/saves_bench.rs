@@ -1,5 +1,5 @@
 //! Times the organizer on a large library: `cargo run --release -p
-//! veyveytool-saves --example bench [saves]`. Works in a temporary folder.
+//! veyveytool-saves --example saves_bench [saves]`. Works in a temporary folder.
 use bawa_core::{Parent, Position};
 use std::{fs, hint::black_box, time::Instant};
 use veyveytool_saves::{Organizer, import, keys::Command, meta, quick, tree::Tree};
