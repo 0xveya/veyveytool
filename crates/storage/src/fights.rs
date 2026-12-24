@@ -7,7 +7,10 @@
 use super::*;
 use flate2::{Compression, bufread::ZlibDecoder, write::ZlibEncoder};
 use sqlx::{Row, Sqlite, Transaction, sqlite::SqliteRow};
-use std::io::{Read, Write};
+use std::{
+    io::{Read, Write},
+    sync::Arc,
+};
 use veyveytool_fights::{
     Ticks,
     attempt::{FailsOn, Mark, Noted},
@@ -75,6 +78,17 @@ pub fn fights() -> Result<&'static Fights> {
         let _ = FIGHTS.set(Fights::open(&data_dir()?)?);
     }
     FIGHTS.get().context("The recorded fights aren't open")
+}
+
+/// Like [`fights`], but `None` when nothing was ever stored, so that asking
+/// doesn't create anything.
+pub fn fights_if_any() -> Result<Option<&'static Fights>> {
+    any_fights().then(fights).transpose()
+}
+
+/// Whether anything was ever stored, without opening it.
+pub fn any_fights() -> bool {
+    data_dir().is_ok_and(|dir| dir.join(FIGHTS_FILE).exists())
 }
 
 impl Fights {
@@ -186,15 +200,31 @@ impl Fights {
 
     /// Adds what happened next, all of it or nothing. `first` is how many events
     /// the attempt already has.
-    pub fn add(&self, attempt: i64, first: usize, events: Vec<Timed>) -> Result<()> {
+    pub fn add(
+        &self,
+        attempt: i64,
+        first: usize,
+        events: impl Into<Arc<Vec<Timed>>>,
+    ) -> Result<()> {
         let pool = self.pool.clone();
+        let events = events.into();
         self.runtime.run(async move {
             let mut tx = pool.begin_with(WRITE).await?;
-            for (seq, timed) in (first as i64..).zip(&events) {
+            for (seq, timed) in (first as i64..).zip(&*events) {
                 insert(&mut tx, attempt, seq, timed).await?;
             }
             tx.commit().await?;
             Ok(())
+        })
+    }
+
+    /// Whether an attempt is still there.
+    pub fn has(&self, attempt: i64) -> Result<bool> {
+        let pool = self.pool.clone();
+        self.runtime.run(async move {
+            let sql = "SELECT EXISTS (SELECT 1 FROM attempt WHERE id = ?)";
+            let there = sqlx::query_scalar(sql).bind(attempt);
+            Ok(there.fetch_one(&pool).await?)
         })
     }
 

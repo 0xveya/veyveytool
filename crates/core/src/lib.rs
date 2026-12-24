@@ -39,6 +39,7 @@ pub mod appearance;
 pub mod arrangement;
 pub mod events;
 pub mod facts;
+pub mod fights;
 pub mod keybind;
 pub mod search;
 pub mod service;

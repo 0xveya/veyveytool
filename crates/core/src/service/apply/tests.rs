@@ -10,6 +10,7 @@ use veyveytool_games::eldenring::flask;
 fn detached(game: Game) -> State {
     State {
         damage: None,
+        fights: Default::default(),
         camera: None,
         camera_unsaved: None,
         game,

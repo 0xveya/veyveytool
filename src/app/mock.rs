@@ -410,7 +410,9 @@ impl Mock {
             Request::Preset(_, veyveytool_core::library::presets::Command::Run(_, name)) => {
                 format!("Mock: ran {name}")
             }
-            Request::ErFlask(_) => format!("Mock: {}", request.acknowledgement(game)),
+            Request::ErFlask(_) | Request::Fights(_) => {
+                format!("Mock: {}", request.acknowledgement(game))
+            }
             Request::Scan | Request::Attach(_) => {
                 self.attached = true;
                 "Mock: attached".into()

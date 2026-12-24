@@ -45,6 +45,8 @@ pub struct Snapshot {
     /// Event flag history, oldest first (shared; rebuilt only on change).
     pub events: std::sync::Arc<Vec<events::EventRow>>,
     pub diagnostics: Vec<(&'static str, String)>,
+    /// Whether boss fights are recorded, and how that goes.
+    pub fights: crate::fights::Status,
     /// The latest command run through a global hotkey: (sequence, name).
     pub hotkey: Option<(u64, String)>,
     /// Where the player stands in native coordinates, when the game exposes it.
@@ -136,6 +138,8 @@ pub enum Request {
     /// Edit or run an Elden Ring loadout or grace preset.
     Preset(Game, library::presets::Command),
     CancelSpawn,
+    /// Switch recording boss fights on or off, or how it is done.
+    Fights(crate::fights::Action),
     SelectDestination {
         game: Game,
         library: library::Library,
@@ -204,6 +208,7 @@ impl Request {
             },
             Self::Preset(_, library::presets::Command::Edit(_)) => "Presets saved".into(),
             Self::CancelSpawn => "Cancelled spawning".into(),
+            Self::Fights(action) => action.acknowledgement().into(),
             Self::SelectDestination {
                 game,
                 library,
@@ -301,6 +306,7 @@ pub fn start(game: Game) -> Result<(Client, watch::Receiver<Snapshot>)> {
                 let mut state = State {
                     game,
                     damage: None,
+                    fights: crate::fights::Control::new(),
                     camera: None,
                     camera_unsaved: None,
                     ds1_destination: None,
@@ -330,6 +336,7 @@ pub fn start(game: Game) -> Result<(Client, watch::Receiver<Snapshot>)> {
                     state.snapshot.events = events.history();
                 }
                 state.refresh_values();
+                state.snapshot.fights = state.fights.status();
                 updates.send_replace(state.snapshot.clone());
                 let mut ticker = tokio::time::interval(std::time::Duration::from_millis(100));
                 let mut spawn_ticker = tokio::time::interval(std::time::Duration::from_millis(10));
@@ -395,12 +402,14 @@ pub fn start(game: Game) -> Result<(Client, watch::Receiver<Snapshot>)> {
                     {
                         state.snapshot.notify(format!("Camera: {error:#}"), true);
                     }
+                    state.snapshot.fights = state.fights.status();
                     updates.send_replace(state.snapshot.clone());
                 }
                 if let Err(error) = state.stop_camera().await {
                     eprintln!("Restore camera: {error:#}");
                 }
-                // Takes its hook out while the game is still attached.
+                // These take their hook out while the game is still attached.
+                state.fights.release();
                 state.damage = None;
                 if state.snapshot.connection.is_some() {
                     state.let_go_of_settings();
@@ -433,6 +442,7 @@ async fn closed(commands: &mpsc::Receiver<Request>) {
 struct State {
     /// Collects hits for an agent.
     damage: Option<crate::damage::Collector>,
+    fights: crate::fights::Control,
     camera: Option<crate::camera::Worker>,
     /// What the last camera couldn't save.
     camera_unsaved: Option<crate::camera::Unsaved>,
@@ -763,6 +773,7 @@ impl State {
             self.snapshot.map = None;
             self.cancel_spawn();
             self.damage = None;
+            self.fights.release();
             self.snapshot.connection = None;
             self.snapshot.ds1_ready = false;
             self.snapshot.pid = None;
@@ -782,6 +793,7 @@ impl State {
         // One page cache per tick: the pages the last tick read are fetched
         // together, so the whole observation costs one or two syscalls.
         veyveytool_games::frame::scope(|| self.observe());
+        self.fights.poll(Some(self.game));
         if let Some(dialog) = self.flask.take() {
             match dialog.poll() {
                 Ok(None) => self.flask = Some(dialog),

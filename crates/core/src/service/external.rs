@@ -2,7 +2,7 @@ use super::*;
 
 impl State {
     /// Agent commands: `@state`, `@progress`, `@hits on|off`, `@facts`, `@warp <target>`, `@flag <id> [on|off]`
-    /// `@item <quantity> <name or id>`, `@damage start <seconds>|stop` and `@overlay <action>` (`@camera` runs in
+    /// `@item <quantity> <name or id>`, `@damage start <seconds>|stop`, `@record [on|off|…]` and `@overlay <action>` (`@camera` runs in
     /// `serialized`, which owns the camera lock).
     async fn agent(&mut self, command: &crate::ipc::Command) -> Result<String> {
         let game: crate::maps::GameEdition = self.game.into();
@@ -135,6 +135,14 @@ impl State {
                 }
                 _ => anyhow::bail!("Use start <seconds> or stop"),
             },
+            "@record" => {
+                if let Some(action) = crate::fights::report::parse(command.value.as_deref())? {
+                    self.fights.apply(action)?;
+                    let attached = self.snapshot.connection.is_some();
+                    self.fights.poll(attached.then_some(self.game));
+                }
+                crate::fights::report::status(&self.fights.status())
+            }
             "@bench" => {
                 self.ensure_ready()?;
                 let ticks: usize = command.value.as_deref().unwrap_or("200").parse()?;

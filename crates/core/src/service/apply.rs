@@ -81,6 +81,7 @@ impl State {
             }
             Request::ErFlask(action) => self.open_flask(action)?,
             Request::CancelSpawn => self.cancel_spawn(),
+            Request::Fights(action) => self.fights.apply(action)?,
             Request::StartupSpawn(game, change) => return self.startup_spawn(game, change),
             Request::Preset(game, command) => return self.preset(game, command),
             Request::Ds1Practice(action) => {
@@ -208,6 +209,7 @@ impl State {
         self.stop_hits();
         // Takes its hook out while the game is still attached.
         self.damage = None;
+        self.fights.release();
         attached::detach();
         self.ds1.reset();
         self.snapshot.connection = None;

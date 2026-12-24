@@ -11,6 +11,9 @@ since your build.
 - Elden Ring 2.7.2: `veyveytool agent damage er` lists every hit during some
   seconds, with the attack, who landed it and its full damage, even with No
   Death on.
+- Elden Ring 2.7.2: record boss fights with `veyveytool agent record er on`
+  while a veyveytool window is attached. Every fight keeps what the boss did,
+  every hit, and how it ended. `veyveytool agent fights er` lists them.
 
 ## 0.6.1 — 2026-12-25
 

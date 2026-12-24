@@ -50,7 +50,7 @@ mod session;
 pub use acts::ActName;
 pub use cache::{CacheKindStats, CacheStats, DEFAULT_CACHE_BUDGET_BYTES};
 pub use events::{EVENT_HISTORY_LIMIT, EventRow};
-pub use fights::{Attempt, FIGHTS_FILE, Fights, FoughtBoss, fights};
+pub use fights::{Attempt, FIGHTS_FILE, Fights, FoughtBoss, any_fights, fights, fights_if_any};
 pub use items::{
     BROWSER_LAYOUTS, Collection, Item, LAYOUT_PRESETS, List, ListKey, MAP_INSTANCES, PANE_LAYOUTS,
     RUNS, STATE, TALLIES, WORKSPACES, preset_key,
