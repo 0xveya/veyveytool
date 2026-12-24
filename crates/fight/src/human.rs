@@ -208,12 +208,14 @@ pub fn condition(e: &Expr, b: &Bindings) -> String {
                         (a.first(), a.get(1), y)
                 {
                     let total = hi - lo + 1.0;
+                    let equal = f64::from((*lo..=*hi).contains(c));
                     let hit = match op {
                         Bin::Le => c - lo + 1.0,
                         Bin::Lt => c - lo,
                         Bin::Ge => hi - c + 1.0,
                         Bin::Gt => hi - c,
-                        _ => 1.0,
+                        Bin::Ne => total - equal,
+                        _ => equal,
                     }
                     .clamp(0.0, total);
                     return format!("{}% chance", expr::num((hit / total * 100.0).round()));

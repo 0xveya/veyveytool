@@ -181,7 +181,7 @@ impl Interp<'_> {
                                     forked.0.inline_act = Some((act, true))
                                 }
                                 (false, None | Some((_, false))) => {
-                                    forked.0.inline_act = Some((act + 1, false))
+                                    forked.0.inline_act = Some((act.saturating_add(1), false))
                                 }
                                 _ => {}
                             }
@@ -290,6 +290,11 @@ impl Interp<'_> {
                 let vb = self.eval(b, path);
                 let roll = |v: usize, c: f64, op: Bin, path: &Path| {
                     let (lo, hi, int) = path.ranges[v];
+                    if matches!(op, Bin::Eq | Bin::Ne) {
+                        let hit = int && c.fract() == 0. && (lo..=hi).contains(&c);
+                        let equal = if hit { 1. / (hi - lo + 1.) } else { 0. };
+                        return if op == Bin::Eq { equal } else { 1. - equal };
+                    }
                     let (t, _) = split(lo, hi, int, op, c);
                     let total = if int { hi - lo + 1.0 } else { hi - lo };
                     match t {
@@ -735,5 +740,64 @@ fn compare(op: Bin, a: &Val, b: &Val) -> bool {
             }
             _ => false,
         },
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::human;
+    use veyveytool_luadec::{Block, Stmt as Line};
+
+    #[test]
+    fn a_roll_of_one_number_is_as_likely_as_any_other() {
+        let roll = "roll = ai:GetRandam_Int(1, 100)";
+        for (cond, chance, text) in [
+            ("roll == 5", 0.01, "1% chance"),
+            ("roll ~= 5", 0.99, "99% chance"),
+            ("roll == 500", 0., "0% chance"),
+            ("roll <= 20", 0.2, "20% chance"),
+        ] {
+            let block = |id, stmts: &[&str], exit| Block {
+                id,
+                start: id,
+                end: id + 1,
+                stmts: stmts
+                    .iter()
+                    .map(|text| Line {
+                        text: (*text).into(),
+                        attacks: Vec::new(),
+                    })
+                    .collect(),
+                exit,
+            };
+            let branch = Exit::Branch {
+                cond: cond.into(),
+                yes: 1,
+                no: 2,
+            };
+            let graph = Graph {
+                blocks: vec![
+                    block(0, &[roll], branch),
+                    block(1, &["ai:SetNumber(0, 1)"], Exit::Return),
+                    block(2, &[], Exit::Return),
+                ],
+            };
+            let sit = Situation::default();
+            let mut interp = Interp {
+                sit: &sit,
+                assumptions: BTreeSet::new(),
+            };
+            let run = interp.run(&graph, HashMap::new());
+            let taken: f64 = run
+                .paths
+                .iter()
+                .filter(|path| !path.steps.is_empty())
+                .map(|path| path.weight)
+                .sum();
+            assert!((taken - chance).abs() < 1e-9, "{cond}: {taken}");
+            let bound = human::bindings([roll.to_owned()].into_iter());
+            assert_eq!(human::condition(&expr::expr(cond), &bound), text);
+        }
     }
 }

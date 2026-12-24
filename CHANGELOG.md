@@ -9,6 +9,8 @@ since your build.
 ### Fixed
 - A damaged enemy script is reported, where a few bytes of it could fill the
   memory or close the app.
+- Attack chances that depend on a roll being exactly one number are right. They
+  counted as certain.
 - Fight trees understand script lines with `table.field` in them.
 
 ## 0.5.12 — 2026-12-24
