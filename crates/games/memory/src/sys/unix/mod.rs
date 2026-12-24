@@ -235,7 +235,7 @@ impl Traced {
             completion: None,
             pending: None,
             stopped: false,
-            attached: true,
+            attached: false,
         };
         match ptrace::seize(pid, ptrace::Options::empty()) {
             Ok(()) => {}
@@ -243,6 +243,7 @@ impl Traced {
             // stopped only after cleanup gave up), leaving the game frozen.
             // Take it back so this call resumes it.
             Err(nix::errno::Errno::EPERM) if traced_by_this_thread(pid) => {
+                traced.attached = true;
                 if tracing_stopped(pid) {
                     traced.stopped = true;
                     return Ok(traced);
@@ -250,6 +251,7 @@ impl Traced {
             }
             Err(e) => return Err(SysError::ptrace(PtraceAction::Attach, e)),
         }
+        traced.attached = true;
         traced.interrupt()?;
         Ok(traced)
     }
@@ -375,20 +377,30 @@ impl Traced {
     /// interrupt stop; detaching before that fails and the stop would then
     /// freeze the game for good. Keep waiting for it.
     fn detach_when_stopped(&mut self) {
+        use nix::{
+            errno::Errno,
+            sys::wait::{WaitPidFlag, WaitStatus},
+        };
         let until = Instant::now() + STALE_STOP_WAIT;
         while Instant::now() < until {
             if ptrace::detach(self.pid, self.pending).is_ok() {
                 self.attached = false;
                 return;
             }
-            if let Ok(
-                nix::sys::wait::WaitStatus::Stopped(..)
-                | nix::sys::wait::WaitStatus::PtraceEvent(..),
-            ) = waitpid(self.pid, Some(nix::sys::wait::WaitPidFlag::WNOHANG))
-                && let Some(restore) = &self.restore
-                && restore(self.pid).is_ok()
-            {
-                self.restore = None;
+            match waitpid(self.pid, Some(WaitPidFlag::WNOHANG)) {
+                Ok(WaitStatus::Stopped(..) | WaitStatus::PtraceEvent(..)) => {
+                    if let Some(restore) = &self.restore
+                        && restore(self.pid).is_ok()
+                    {
+                        self.restore = None;
+                    }
+                }
+                // The game ended.
+                Ok(WaitStatus::Exited(..) | WaitStatus::Signaled(..)) | Err(Errno::ECHILD) => {
+                    self.attached = false;
+                    return;
+                }
+                _ => {}
             }
             thread::sleep(Duration::from_millis(5));
         }
@@ -712,6 +724,25 @@ mod tests {
         );
         assert!(restored.load(Ordering::SeqCst));
         assert!(status.unwrap().lines().any(|line| line == "TracerPid:	0"));
+    }
+
+    #[test]
+    fn a_game_that_is_gone_is_not_waited_for() {
+        use std::process::Command;
+        let started = Instant::now();
+        let deadline = started + REMOTE_THREAD_TIMEOUT;
+        let mut ended = Command::new("true").spawn().unwrap();
+        ended.wait().unwrap();
+        let ended = nix::unistd::Pid::from_raw(ended.id() as i32);
+        assert!(Traced::attach(ended, deadline).is_err());
+        // This one ends while it is attached.
+        let mut child = Command::new("sleep").arg("10").spawn().unwrap();
+        let pid = nix::unistd::Pid::from_raw(child.id() as i32);
+        let traced = Traced::attach(pid, deadline).unwrap();
+        child.kill().unwrap();
+        child.wait().unwrap();
+        drop(traced);
+        assert!(started.elapsed() < STALE_STOP_WAIT / 2);
     }
 
     #[test]

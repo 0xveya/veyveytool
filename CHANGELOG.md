@@ -4,6 +4,12 @@ What changed, newest first. veyveytool uses [ZeroVer](https://0ver.org):
 versions stay `0.MINOR.PATCH`. Settings → Updates lists the individual commits
 since your build.
 
+## 0.5.26 — 2026-12-24
+
+### Fixed
+- veyveytool no longer stands still for 15 seconds when the game ends in the
+  middle of an action.
+
 ## 0.5.25 — 2026-12-24
 
 ### Fixed
