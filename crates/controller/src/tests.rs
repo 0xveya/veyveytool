@@ -391,6 +391,22 @@ fn recorder_captures_chords_and_sequences() {
 }
 
 #[test]
+fn letting_go_of_another_controller_does_not_choose_it() {
+    let mut r = Recorder::new(Timing::default());
+    r.event(Event {
+        device: STEAM,
+        source: Source::Virtual,
+        button: L1,
+        pressed: false,
+        at: Duration::ZERO,
+    });
+    record(&mut r, R1, true, 10);
+    record(&mut r, R1, false, 60);
+    let gesture = r.finish(Duration::from_millis(1000)).unwrap();
+    assert_eq!(gesture.to_string(), "R1");
+}
+
+#[test]
 fn recording_starts_over_when_the_pad_vanishes() {
     let mut r = Recorder::new(Timing::default());
     record(&mut r, R1, true, 0);

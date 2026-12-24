@@ -33,7 +33,8 @@ impl Recorder {
     pub fn event(&mut self, event: Event) {
         if event.source == Source::Synthetic
             || self.device.is_some_and(|d| d != event.device)
-            || self.steps.len() > MAX_STEPS
+            // A button that was down before recording picks no controller.
+            || (self.device.is_none() && !event.pressed)
         {
             return;
         }

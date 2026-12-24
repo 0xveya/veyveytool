@@ -13,6 +13,8 @@ since your build.
   byte of the game's code to 0.
 - Dark Souls: when a repeated attack or a warp fails halfway, everything that
   can be undone is undone, and the first error is the one you see.
+- Recording a controller shortcut no longer picks the wrong controller when a
+  button held on another one is let go.
 
 ## 0.5.26 — 2026-12-24
 
