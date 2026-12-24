@@ -6,7 +6,7 @@ use crate::fs::{
     TempTarget, cache_dir, cache_dir_candidates, probe_dir_writable, quiet_command,
     remove_dir_force, retry_io, sync_file,
 };
-use crate::git::{git, remote_head, sanitize_remote};
+use crate::git::{git, redact, remote_head, sanitize_remote};
 use crate::{Provenance, SelfTestCheck, SelfTestReport, release, unsupported};
 use anyhow::{Context, Result, ensure};
 use std::path::Path;
@@ -173,7 +173,7 @@ pub fn diagnostics_with_config(
     let _ = writeln!(out, "failed step: {step}");
     let _ = writeln!(out, "error:");
     let _ = writeln!(out, "{error}");
-    out
+    redact(&out)
 }
 
 /// Exercise a directory with create/write/read-only-file/remove (like a git
@@ -367,15 +367,8 @@ fn repo_folder(repo: &Path) -> Result<String> {
     }
     probe_dir_writable(repo)?;
     let note = if repo.join(".git").is_dir() {
-        let dirty = git(Some(repo), &["status", "--porcelain"])
-            .map(|s| !s.trim().is_empty())
-            .unwrap_or(false);
-        ensure!(
-            !dirty,
-            "{} has uncommitted changes (commit/stash or pick a dedicated folder)",
-            repo.display()
-        );
-        "git checkout clean & writable"
+        git(Some(repo), &["rev-parse", "--git-dir"])?;
+        "git checkout, writable"
     } else {
         "writable"
     };
@@ -394,8 +387,8 @@ fn incremental_folder(repo: &Path, executable: Option<&Path>) -> Result<String> 
 }
 
 fn temp_build_folder(cache_parent: Option<&Path>) -> Result<String> {
-    let target = TempTarget::new("selftest", cache_parent)?;
-    let path = target.0.clone();
+    let target = TempTarget::new(cache_parent)?;
+    let path = target.path().to_owned();
     let used = test_dir_lifecycle(&path, "build");
     drop(target);
     used?;

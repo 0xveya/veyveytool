@@ -16,6 +16,7 @@ impl Desktop {
         let mode = self.updates.config.mode;
         let state = &self.updates;
         let busy = state.checking || state.installing || state.installed.is_some();
+        let no_auto_update = state.config.no_auto_update();
         let unsupported_reason = veyveytool_update::unsupported_for(&provenance, &state.config);
         let (title, action) = state.primary_action();
         let enabled =
@@ -69,9 +70,9 @@ impl Desktop {
                         Switch::new("updates-auto")
                             .small()
                             .accessibility_label("Auto-update and restart")
-                            .tooltip("Check now, at startup and hourly. Install updates in the background, save and restart. Only use sources you trust.")
-                            .checked(state.config.auto_update)
-                            .disabled(!state.config.auto_update && busy)
+                            .tooltip(no_auto_update.unwrap_or("Check now, at startup and hourly. Install updates in the background, save and restart. Only use sources you trust."))
+                            .checked(state.config.auto_update && no_auto_update.is_none())
+                            .disabled(no_auto_update.is_some() || !state.config.auto_update && busy)
                             .on_click(cx.listener(|this, _, window, cx| {
                                 this.toggle_auto_update(window, cx);
                             })),

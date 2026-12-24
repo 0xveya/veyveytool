@@ -1,9 +1,9 @@
 //! Git helpers: non-interactive remote queries, clone syncing, error explanations,
 //! and credential redaction.
 use crate::fs::{ensure_writable_dir, quiet_command, remove_dir_force};
-use anyhow::{Context, Result, bail, ensure};
+use anyhow::{Context, Result, anyhow, bail, ensure};
 use std::path::Path;
-use std::process::{Command, Stdio};
+use std::process::{Command, Output, Stdio};
 
 pub(crate) fn git(dir: Option<&Path>, args: &[&str]) -> Result<String> {
     git_with_cwd(dir, None, args)
@@ -14,11 +14,45 @@ pub(crate) fn git_with_cwd(
     cwd: Option<&Path>,
     args: &[&str],
 ) -> Result<String> {
+    let output = run_git(dir, cwd, args)?;
+    if !output.status.success() {
+        return Err(failure(args, &output));
+    }
+    Ok(String::from_utf8_lossy(&output.stdout).trim().to_owned())
+}
+
+/// The answer of a git command that says no with exit code 1.
+fn git_asks(dir: &Path, args: &[&str]) -> Result<bool> {
+    let output = run_git(Some(dir), None, args)?;
+    match output.status.code() {
+        Some(0) => Ok(true),
+        Some(1) => Ok(false),
+        _ => Err(failure(args, &output)),
+    }
+}
+
+/// Whether `commit` is `descendant` or came before it. Not so for a commit the
+/// repository doesn't have.
+pub(crate) fn is_ancestor(dir: &Path, commit: &str, descendant: &str) -> Result<bool> {
+    Ok(git_asks(dir, &["cat-file", "-e", commit])?
+        && git_asks(
+            dir,
+            &["merge-base", "--is-ancestor", "--", commit, descendant],
+        )?)
+}
+
+fn failure(args: &[&str], output: &Output) -> anyhow::Error {
+    let stderr = redact(String::from_utf8_lossy(&output.stderr).trim());
+    let command = redact(&args.join(" "));
+    match explain(&stderr) {
+        Some(help) => anyhow!("{help}\n(git {command}: {stderr})"),
+        None => anyhow!("git {command}: {stderr}"),
+    }
+}
+
+fn run_git(dir: Option<&Path>, cwd: Option<&Path>, args: &[&str]) -> Result<Output> {
     let mut command = quiet_command("git");
     if let Some(dir) = dir {
-        // The update clone is managed by veyveytool; avoid Windows "dubious
-        // ownership" failures when a user switches between elevated and normal runs.
-        command.args(["-c", "safe.directory=*"]);
         command.arg("-C").arg(dir);
     }
     if let Some(cwd) = cwd {
@@ -27,22 +61,13 @@ pub(crate) fn git_with_cwd(
     // Never block on a password prompt: fail with git's message instead.
     command.args(args).stdin(Stdio::null());
     non_interactive(&mut command);
-    let output = match command.output() {
-        Ok(output) => output,
+    match command.output() {
+        Ok(output) => Ok(output),
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
             bail!("git isn't installed (or not on PATH). Install git, then check again")
         }
-        Err(error) => return Err(error).context("Run git"),
-    };
-    if !output.status.success() {
-        let stderr = String::from_utf8_lossy(&output.stderr);
-        let stderr = stderr.trim();
-        match explain(stderr) {
-            Some(help) => bail!("{help}\n(git {}: {stderr})", args.join(" ")),
-            None => bail!("git {}: {stderr}", args.join(" ")),
-        }
+        Err(error) => Err(error).context("Run git"),
     }
-    Ok(String::from_utf8_lossy(&output.stdout).trim().to_owned())
 }
 
 /// Never block on a password or host-key prompt. The user's own SSH setup
@@ -160,11 +185,11 @@ pub fn remote_head(remote: &str, branch: &str) -> Result<String> {
         Some(&tmp),
         &["ls-remote", "--", remote, &format!("refs/heads/{branch}")],
     )
-    .with_context(|| format!("Ask {remote} for {branch}"))?;
+    .with_context(|| format!("Ask {} for {branch}", sanitize_remote(remote)))?;
     let commit = out
         .split_whitespace()
         .next()
-        .with_context(|| format!("{remote} has no branch {branch}"))?;
+        .with_context(|| format!("{} has no branch {branch}", sanitize_remote(remote)))?;
     Ok(commit.to_owned())
 }
 
@@ -178,8 +203,8 @@ pub(crate) fn sync_clone(
     allow_reclone: bool,
 ) -> Result<String> {
     if dir.join(".git").is_dir() {
-        let updated = git(Some(dir), &["remote", "set-url", "--", "origin", remote])
-            .and_then(|_| git(Some(dir), &["fetch", "--quiet", "origin", branch]));
+        // By address: `origin` belongs to whoever made the checkout.
+        let updated = git(Some(dir), &["fetch", "--quiet", "--", remote, branch]);
         if let Err(error) = updated {
             let msg = format!("{error:#}");
             // Network and remote-auth problems are reported as they are; any
@@ -223,20 +248,45 @@ pub(crate) fn sync_clone(
         .or_else(|_| git(Some(dir), &["rev-parse", &format!("origin/{branch}")]))
 }
 
-/// Strip embedded credentials (`https://user:pass@host/...`) from a git remote
-/// URL before putting it into a shareable diagnostics report.
+/// [`sanitize_remote`] for every address in a text, like an error message.
+pub fn redact(text: &str) -> String {
+    let mut clean = String::with_capacity(text.len());
+    let mut rest = text;
+    while let Some(at) = rest.find("://") {
+        let scheme = rest[..at]
+            .rfind(|c: char| !c.is_ascii_alphanumeric() && c != '+')
+            .map_or(0, |i| {
+                i + rest[i..].chars().next().map_or(1, char::len_utf8)
+            });
+        let end = rest[at..]
+            .find(|c: char| c.is_whitespace() || "'\"<>`".contains(c))
+            .map_or(rest.len(), |i| at + i);
+        clean.push_str(&rest[..scheme]);
+        clean.push_str(&sanitize_remote(&rest[scheme..end]));
+        rest = &rest[end..];
+    }
+    clean + rest
+}
+
+/// Strip credentials (`https://user:pass@host/...`, and whatever follows a `?`,
+/// like the signature of a download link) from an address before showing it or
+/// putting it into a shareable diagnostics report.
 pub fn sanitize_remote(remote: &str) -> String {
+    let (remote, query) = match remote.split_once('?') {
+        Some((address, _)) if address.contains("://") => (address, "?***"),
+        _ => (remote, ""),
+    };
     if let Some(scheme_end) = remote.find("://") {
         let after_scheme = &remote[scheme_end + 3..];
         let authority_end = after_scheme.find('/').unwrap_or(after_scheme.len());
         let authority = &after_scheme[..authority_end];
         if let Some(at) = authority.rfind('@') {
             return format!(
-                "{}***@{}",
+                "{}***@{}{query}",
                 &remote[..scheme_end + 3],
                 &after_scheme[at + 1..]
             );
         }
     }
-    remote.to_owned()
+    format!("{remote}{query}")
 }

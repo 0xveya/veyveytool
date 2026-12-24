@@ -272,6 +272,11 @@ fn choose_cache_dir_skips_unwritable_parent_and_falls_back() -> Result<()> {
     let good = temp.path().join("good").join("update-source");
     let chosen = choose_cache_dir_from(&[bad, good.clone()])?;
     assert_eq!(chosen, good);
+    // What is in a folder stays, whoever it belongs to.
+    std::fs::create_dir_all(&good)?;
+    std::fs::write(good.join("mine"), "")?;
+    choose_cache_dir_from(std::slice::from_ref(&good))?;
+    assert!(good.join("mine").exists());
     Ok(())
 }
 
@@ -286,7 +291,14 @@ fn diagnostics_report_includes_context_and_redacts_tokens() {
         branch: "master".into(),
         source: PathBuf::new(),
     };
-    let report = diagnostics(&p, "Fetching", None, "Access is denied (os error 5)");
+    // What git says about the same remote, and a signed link.
+    let failed = remote_head("https://ghp_supersecret@localhost:1/x.git", "master");
+    let error = format!(
+        "Access is denied (os error 5)\n{:#}\n'https://cdn/x?sig=ghp_supersecret'",
+        failed.unwrap_err()
+    );
+    let report = diagnostics(&p, "Fetching", None, &error);
+    assert!(report.contains("'https://cdn/x?***'"));
     assert!(report.contains("0.2.29"));
     assert!(report.contains("abcdef1"));
     assert!(report.contains("failed step: Fetching"));
@@ -335,12 +347,132 @@ fn config_round_trips_windows_paths_and_modes() -> Result<()> {
     };
     let missing = temp.path().join("missing.toml");
     assert_eq!(load_config_from(&missing, release.clone())?, release);
-    std::fs::write(&path, "auto_update = true\n")?;
+    std::fs::write(&path, "auto_update = true # at night\n")?;
     let loaded = load_config_from(&path, release)?;
     assert_eq!(
         (loaded.mode, loaded.auto_update),
         (UpdateMode::Release, true)
     );
+    Ok(())
+}
+
+#[test]
+fn a_broken_config_is_reported_and_kept() -> Result<()> {
+    use crate::config::{load_config_from, save_config_to};
+    let temp = tempfile::tempdir()?;
+    let path = temp.path().join("update.toml");
+    for text in ["mode = \"nightly\"\n", "auto_update = yes\n"] {
+        std::fs::write(&path, text)?;
+        assert!(load_config_from(&path, UpdateConfig::default()).is_err());
+        save_config_to(&path, &UpdateConfig::default())?;
+        assert_eq!(
+            std::fs::read_to_string(path.with_extension("toml.invalid"))?,
+            text
+        );
+        assert!(load_config_from(&path, UpdateConfig::default()).is_ok());
+    }
+    Ok(())
+}
+
+#[test]
+fn updates_over_plain_http_need_a_person() {
+    let config = |path: &str| UpdateConfig {
+        mode: UpdateMode::Binary,
+        binary_path: Some(path.into()),
+        ..Default::default()
+    };
+    assert!(config("http://nas/veyveytool").no_auto_update().is_some());
+    for path in ["https://nas/veyveytool", "/mnt/nas/veyveytool"] {
+        assert!(config(path).no_auto_update().is_none(), "{path}");
+    }
+}
+
+#[test]
+fn an_update_in_a_checkout_leaves_the_checkout_alone() -> Result<()> {
+    let temp = tempfile::tempdir()?;
+    let repo = temp.path().join("repo");
+    std::fs::create_dir(&repo)?;
+    run_git(&repo, &["init", "-q", "-b", "work"]);
+    run_git(&repo, &["remote", "add", "origin", "git@example.com:mine"]);
+    std::fs::write(repo.join("file"), "first")?;
+    run_git(&repo, &["add", "file"]);
+    run_git(&repo, &["commit", "-q", "-m", "first"]);
+    let first = git(Some(&repo), &["rev-parse", "HEAD"])?;
+    std::fs::write(repo.join("file"), "second")?;
+    run_git(&repo, &["commit", "-q", "-a", "-m", "second"]);
+    let second = git(Some(&repo), &["rev-parse", "HEAD"])?;
+    std::fs::write(repo.join("file"), "not committed")?;
+
+    let remote = repo.to_str().unwrap();
+    assert_eq!(
+        crate::git::sync_clone(&repo, remote, "work", false)?,
+        second
+    );
+    for (commit, text) in [(&first, "first"), (&second, "second")] {
+        let source = crate::build::worktree(&repo, commit)?;
+        assert_eq!(std::fs::read_to_string(source.join("file"))?, text);
+    }
+    assert_eq!(std::fs::read_to_string(repo.join("file"))?, "not committed");
+    assert_eq!(git(Some(&repo), &["branch", "--show-current"])?, "work");
+    assert_eq!(
+        git(Some(&repo), &["remote", "get-url", "origin"])?,
+        "git@example.com:mine"
+    );
+    Ok(())
+}
+
+#[test]
+fn a_failing_git_is_not_an_unknown_commit() -> Result<()> {
+    let temp = tempfile::tempdir()?;
+    let missing = "0123456789abcdef0123456789abcdef01234567";
+    assert!(crate::git::is_ancestor(temp.path(), missing, missing).is_err());
+    run_git(temp.path(), &["init", "-q", "-b", "master"]);
+    assert!(!crate::git::is_ancestor(temp.path(), missing, missing)?);
+    Ok(())
+}
+
+#[test]
+fn build_folders_in_use_survive_other_updates() -> Result<()> {
+    use crate::fs::TempTarget;
+    let temp = tempfile::tempdir()?;
+    let root = || std::iter::once(temp.path().to_owned());
+    let running = TempTarget::in_first(root())?;
+    let abandoned = temp.path().join("vt-update-crashed");
+    let foreign = temp.path().join("vt-update-of-something-else");
+    for folder in [&abandoned, &foreign] {
+        std::fs::create_dir(folder)?;
+    }
+    std::fs::write(abandoned.join(".in-use"), "")?;
+
+    let other = TempTarget::in_first(root())?;
+    assert!(running.path().is_dir() && foreign.is_dir());
+    assert!(!abandoned.exists());
+    let path = other.path().to_owned();
+    drop(other);
+    assert!(!path.exists() && running.path().is_dir());
+    Ok(())
+}
+
+#[test]
+fn a_package_managers_binary_is_left_to_it() {
+    for mode in [UpdateMode::Source, UpdateMode::Binary, UpdateMode::Release] {
+        let config = UpdateConfig {
+            mode,
+            ..Default::default()
+        };
+        let path = Path::new("/usr/bin/veyveytool");
+        let update = update_if_changed(&Provenance::default(), &config, "x", path, &mut |_| {});
+        assert!(update.unwrap_err().to_string().contains("package manager"));
+    }
+}
+
+#[test]
+fn only_a_program_is_one() -> Result<()> {
+    let temp = tempfile::tempdir()?;
+    let page = temp.path().join("page");
+    std::fs::write(&page, "<!doctype html>")?;
+    assert!(!crate::binary::is_program(&page)?);
+    assert!(crate::binary::is_program(&std::env::current_exe()?)?);
     Ok(())
 }
 
@@ -496,7 +628,7 @@ fn self_test_fails_an_executable_without_a_folder() {
 }
 
 #[test]
-fn self_test_tells_a_dirty_checkout_from_a_missing_one() -> Result<()> {
+fn self_test_tells_a_checkout_from_a_missing_one() -> Result<()> {
     let temp = tempfile::tempdir()?;
     let repo = temp.path().join("repo");
     let cfg = UpdateConfig {
@@ -535,7 +667,8 @@ fn self_test_tells_a_dirty_checkout_from_a_missing_one() -> Result<()> {
     std::fs::write(repo.join("new.txt"), b"mine")?;
     let report = run();
     let checks = folder_checks(&report);
-    assert!(!checks[0].1 && checks[0].2.contains("has uncommitted changes"));
+    // Updates build in a worktree, so changes are in nobody's way.
+    assert!(checks[0].1 && checks[0].2.ends_with("(git checkout, writable)"));
     assert_eq!(std::fs::read(repo.join("new.txt"))?, b"mine");
     Ok(())
 }

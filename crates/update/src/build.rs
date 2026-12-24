@@ -1,12 +1,11 @@
 //! Source update checking, Cargo/mise builds, changelog parsing, and atomic binary swap.
-use crate::DOWNLOAD;
 use crate::binary::{check_binary, update_binary};
 use crate::config::{UpdateConfig, UpdateMode};
 use crate::fs::{
-    TempTarget, cache_dir, ensure_writable_dir, lock, probe_dir_writable, quiet_command, retry_io,
-    sync_file,
+    TempTarget, cache_dir, download_file, ensure_writable_dir, lock, probe_dir_writable,
+    quiet_command, retry_io, sync_file,
 };
-use crate::git::{explain, git, non_interactive, remote_head, sync_clone};
+use crate::git::{explain, git, is_ancestor, non_interactive, remote_head, sync_clone};
 use crate::{Change, Provenance, Status, Step, release, unsupported};
 use anyhow::{Context, Result, bail, ensure};
 use std::path::{Path, PathBuf};
@@ -68,18 +67,7 @@ fn check_with_opts(
     }
     let _lock = lock(dir)?;
     let fetched = sync_clone(dir, &provenance.remote, &provenance.branch, allow_reclone)?;
-    let known = git(
-        Some(dir),
-        &[
-            "merge-base",
-            "--is-ancestor",
-            "--",
-            &provenance.commit,
-            &fetched,
-        ],
-    )
-    .is_ok();
-    if !known {
+    if !is_ancestor(dir, &provenance.commit, &fetched)? {
         return Ok(Status::Diverged {
             remote_commit: fetched,
         });
@@ -212,8 +200,9 @@ pub(crate) fn incremental_target(repo: &Path, executable: Option<&Path>) -> Resu
 }
 
 /// Apply an update according to [`UpdateConfig`]:
-/// - In `Source` mode with `repo_dir` set, builds inside `repo_dir` and keeps
-///   `<repo_dir>/target` across updates so Cargo compiles incrementally.
+/// - In `Source` mode with `repo_dir` set, builds in a worktree of it inside
+///   `<repo_dir>/target`, which stays across updates so Cargo compiles
+///   incrementally. The checkout itself isn't changed.
 /// - In `Source` mode with `repo_dir` unset, builds in a clean managed cache
 ///   clone and removes the temporary target directory afterwards.
 /// - In `Binary` mode, copies/downloads from `binary_path` and swaps it in.
@@ -240,6 +229,10 @@ pub fn update_if_changed(
     executable: &Path,
     progress: &mut dyn FnMut(Step),
 ) -> Result<Option<PathBuf>> {
+    ensure!(
+        !is_packaged(executable),
+        "Your package manager installed this veyveytool, so update it there"
+    );
     match config.mode {
         UpdateMode::Binary => {
             let source = config
@@ -268,50 +261,66 @@ pub fn update_if_changed(
         None => cache_dir()?,
     };
     let _lock = lock(&dir)?;
-    if incremental && dir.join(".git").is_dir() {
-        let status = git(Some(&dir), &["status", "--porcelain"])?;
-        ensure!(
-            status.trim().is_empty(),
-            "Configured repo folder {} has uncommitted changes; commit or stash them, or point to a dedicated update folder",
-            dir.display()
-        );
-    }
     let fetched = sync_clone(&dir, &provenance.remote, &provenance.branch, !incremental)?;
     // Only commits on the branch, newer than this build, are installed.
-    git(
-        Some(&dir),
-        &["merge-base", "--is-ancestor", "--", commit, &fetched],
-    )
-    .with_context(|| format!("{commit} is not on {}", provenance.branch))?;
-    git(
-        Some(&dir),
-        &[
-            "merge-base",
-            "--is-ancestor",
-            "--",
-            &provenance.commit,
-            commit,
-        ],
-    )
-    .with_context(|| format!("{commit} is not newer than this build"))?;
-    git(Some(&dir), &["checkout", "--quiet", "--detach", commit])?;
-    preflight(&dir, executable)?;
-    fetch_dependencies(&dir, progress)?;
+    ensure!(
+        is_ancestor(&dir, commit, &fetched)?,
+        "{commit} is not on {}",
+        provenance.branch
+    );
+    ensure!(
+        is_ancestor(&dir, &provenance.commit, commit)?,
+        "{commit} is not newer than this build"
+    );
+    let source = if incremental {
+        worktree(&dir, commit)?
+    } else {
+        git(Some(&dir), &["checkout", "--quiet", "--detach", commit])?;
+        dir.clone()
+    };
+    preflight(&source, executable)?;
+    fetch_dependencies(&source, progress)?;
     if incremental {
         let target_dir = incremental_target(&dir, Some(executable))?;
         ensure_writable_dir(&target_dir)?;
-        let built = build(&dir, &target_dir, progress)?;
+        let built = build(&source, &target_dir, progress)?;
         progress(Step::Installing);
         install(&built, executable)?;
     } else {
         // Managed cache mode: compile in a temporary folder removed afterwards.
-        let target = TempTarget::new(commit, dir.parent())?;
-        let built = build(&dir, &target.0, progress)?;
+        let target = TempTarget::new(dir.parent())?;
+        let built = build(&source, target.path(), progress)?;
         progress(Step::Installing);
         install(&built, executable)?;
         drop(target);
     }
     Ok(Some(executable.to_owned()))
+}
+
+/// Whether a package manager put the executable there.
+fn is_packaged(executable: &Path) -> bool {
+    let system = executable.starts_with("/usr") && !executable.starts_with("/usr/local");
+    system || executable.starts_with("/nix")
+}
+
+/// `commit` checked out for building inside the `target` folder of the user's
+/// own checkout, whose branch and changes stay as they are. It is kept, so the
+/// next build only compiles what changed.
+pub(crate) fn worktree(repo: &Path, commit: &str) -> Result<PathBuf> {
+    let source = repo.join("target").join("update-source");
+    if source.join(".git").is_file() {
+        let update = ["checkout", "--quiet", "--force", "--detach", commit];
+        git(Some(&source), &update)?;
+        return Ok(source);
+    }
+    ensure_writable_dir(&repo.join("target"))?;
+    git(Some(repo), &["worktree", "prune"])?;
+    let path = source.to_str().context("The folder's path is not UTF-8")?;
+    git(
+        Some(repo),
+        &["worktree", "add", "--quiet", "--detach", "--", path, commit],
+    )?;
+    Ok(source)
 }
 
 /// Whether to run cargo through mise: the checkout uses it, mise is
@@ -515,12 +524,7 @@ pub fn install(built: &Path, executable: &Path) -> Result<Option<PathBuf>> {
     );
     let folder = executable.parent().context("The binary has no folder")?;
     // Its own name, so two updates at once don't share it.
-    let staged = tempfile::Builder::new()
-        .prefix(DOWNLOAD.0)
-        .suffix(DOWNLOAD.1)
-        .tempfile_in(folder)
-        .with_context(|| format!("Can't write to {}", folder.display()))?
-        .into_temp_path();
+    let staged = download_file(folder)?;
     retry_io(|| std::fs::copy(built, &staged))
         .with_context(|| format!("Copy the new build to {}", staged.display()))?;
     sync_file(&staged).with_context(|| format!("Flush staged build {}", staged.display()))?;

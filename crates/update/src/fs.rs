@@ -19,6 +19,31 @@ pub(crate) fn quiet_command(program: impl AsRef<std::ffi::OsStr>) -> Command {
     command
 }
 
+/// The first options for curl: none of the user's own, which could follow
+/// redirects or write logs, and no way from `https://` to something weaker.
+pub(crate) fn curl_basics(url: &str) -> &'static [&'static str] {
+    if url.starts_with("https://") {
+        &["--disable", "--proto", "=https", "--proto-redir", "=https"]
+    } else {
+        &[
+            "--disable",
+            "--proto",
+            "=http,https",
+            "--proto-redir",
+            "=http,https",
+        ]
+    }
+}
+
+/// An empty file in `folder` to download to, removed when dropped.
+pub(crate) fn download_file(folder: &Path) -> Result<tempfile::TempPath> {
+    let (prefix, suffix) = crate::DOWNLOAD;
+    let mut builder = tempfile::Builder::new();
+    let file = builder.prefix(prefix).suffix(suffix).tempfile_in(folder);
+    let file = file.with_context(|| format!("Can't write to {}", folder.display()))?;
+    Ok(file.into_temp_path())
+}
+
 /// Retry a file operation that Windows may briefly refuse while another
 /// program (an antivirus scan of the fresh binary, a closing instance) holds
 /// the file.
@@ -119,14 +144,15 @@ pub(crate) fn probe_dir_writable(dir: &Path) -> Result<()> {
 ///
 /// On Windows, `data_local_dir()` (`%LOCALAPPDATA%`) is preferred over
 /// `data_dir()` (`%APPDATA%`, which may be roaming/redirected/protected), and
-/// falls back through cache/data/temp directories if an earlier location isn't
-/// writable by the current user.
+/// falls back through the cache and data directories if an earlier location
+/// isn't writable by the current user. `VEYVEYTOOL_UPDATE_DIR` goes before them;
+/// the clone gets a folder of its own in it, so nothing else there is touched.
 pub(crate) fn cache_dir_candidates() -> Vec<PathBuf> {
     let mut candidates = Vec::new();
     if let Some(custom) = std::env::var_os("VEYVEYTOOL_UPDATE_DIR")
         && !custom.is_empty()
     {
-        candidates.push(PathBuf::from(custom));
+        candidates.push(PathBuf::from(custom).join("veyveytool-update-source"));
     }
     for base in [dirs::data_local_dir(), dirs::cache_dir(), dirs::data_dir()]
         .into_iter()
@@ -134,7 +160,10 @@ pub(crate) fn cache_dir_candidates() -> Vec<PathBuf> {
     {
         candidates.push(base.join("veyveytool").join("update-source"));
     }
-    candidates.push(std::env::temp_dir().join("veyveytool-update-source"));
+    // Elsewhere it's shared by all users, who could prepare that folder.
+    if cfg!(windows) {
+        candidates.push(std::env::temp_dir().join("veyveytool-update-source"));
+    }
 
     // Keep only absolute, deduplicated paths so a restricted CWD (like
     // `C:\Windows\System32`) can never receive a relative clone.
@@ -155,7 +184,8 @@ pub(crate) fn cache_dir_candidates() -> Vec<PathBuf> {
 }
 
 /// Pick the first candidate whose parent is writable and whose clone folder is
-/// either absent, writable, removable, or replaceable by a writable sibling.
+/// either absent, writable, or replaceable by a writable sibling. Deletes
+/// nothing.
 pub(crate) fn choose_cache_dir_from(candidates: &[PathBuf]) -> Result<PathBuf> {
     let mut errors = Vec::new();
     for candidate in candidates {
@@ -176,11 +206,8 @@ pub(crate) fn choose_cache_dir_from(candidates: &[PathBuf]) -> Result<PathBuf> {
             return Ok(candidate.clone());
         }
         // Existing clone is not writable (for example, created during an earlier
-        // Administrator run on Windows): try clearing it, or use a fresh sibling
-        // inside the writable parent.
-        if remove_dir_force(candidate).is_ok() {
-            return Ok(candidate.clone());
-        }
+        // Administrator run on Windows): use a fresh sibling inside the writable
+        // parent.
         let sibling = parent.join(format!(
             "{}-user",
             candidate
@@ -192,7 +219,7 @@ pub(crate) fn choose_cache_dir_from(candidates: &[PathBuf]) -> Result<PathBuf> {
             return Ok(sibling);
         }
         errors.push(format!(
-            "{}: existing folder is not writable or removable",
+            "{}: existing folder is not writable",
             candidate.display()
         ));
     }
@@ -208,66 +235,83 @@ pub fn cache_dir() -> Result<PathBuf> {
     choose_cache_dir_from(&cache_dir_candidates())
 }
 
-/// A temporary build directory, removed when dropped (also on failure), so
-/// an update leaves nothing behind but the installed binary.
-pub(crate) struct TempTarget(pub(crate) PathBuf);
+/// Prefix of the build folders.
+const BUILD: &str = "vt-update-";
+
+/// Marks a build folder; whoever builds in it holds the lock on this file.
+const IN_USE: &str = ".in-use";
+
+/// A build folder only this user can enter, removed when dropped (also on
+/// failure), so an update leaves nothing behind but the installed binary.
+pub(crate) struct TempTarget {
+    /// `None` once removed.
+    in_use: Option<std::fs::File>,
+    folder: tempfile::TempDir,
+}
 
 impl TempTarget {
-    pub(crate) fn new(commit: &str, cache_parent: Option<&Path>) -> Result<Self> {
-        let mut roots = vec![std::env::temp_dir()];
-        if let Some(parent) = cache_parent {
-            roots.push(parent.join("build-tmp"));
-        }
-        if let Some(cache) = dirs::cache_dir() {
-            roots.push(cache.join("veyveytool").join("build-tmp"));
-        }
-        if let Some(local) = dirs::data_local_dir() {
-            roots.push(local.join("veyveytool").join("build-tmp"));
-        }
-        let mut temp = None;
+    /// Windows' temporary folder belongs to the user and has a short path,
+    /// which deep builds need. Elsewhere all users share it, so builds go to
+    /// the user's cache.
+    pub(crate) fn new(cache_parent: Option<&Path>) -> Result<Self> {
+        let temp = cfg!(windows).then(std::env::temp_dir);
+        let own = [
+            cache_parent.map(|parent| parent.join("build-tmp")),
+            dirs::cache_dir().map(|dir| dir.join("veyveytool").join("build-tmp")),
+            dirs::data_local_dir().map(|dir| dir.join("veyveytool").join("build-tmp")),
+        ];
+        Self::in_first(temp.into_iter().chain(own.into_iter().flatten()))
+    }
+
+    pub(crate) fn in_first(roots: impl Iterator<Item = PathBuf>) -> Result<Self> {
         let mut errors = Vec::new();
         for root in roots {
-            match ensure_writable_dir(&root) {
-                Ok(()) => {
-                    temp = Some(root);
-                    break;
-                }
+            match ensure_writable_dir(&root).and_then(|()| Self::create(&root)) {
+                Ok(target) => return Ok(target),
                 Err(err) => errors.push(format!("{}: {err:#}", root.display())),
             }
         }
-        let temp = temp.with_context(|| {
-            format!(
-                "Couldn't find a writable temporary build folder ({})",
-                errors.join("; ")
-            )
-        })?;
-        // Builds an earlier update left after a crash or power loss (only one
-        // update runs at a time: the caller holds the update lock).
-        if let Ok(entries) = std::fs::read_dir(&temp) {
-            for entry in entries.flatten() {
-                if entry
-                    .file_name()
-                    .to_string_lossy()
-                    .starts_with("vt-update-")
-                {
-                    let _ = remove_dir_force(&entry.path());
-                }
-            }
-        }
-        // Short, so deep build paths stay under Windows' path limits.
-        let short = commit.get(..8).unwrap_or(commit);
-        let mut path = temp.join(format!("vt-update-{short}"));
-        if path.exists() && remove_dir_force(&path).is_err() {
-            path = temp.join(format!("vt-update-{short}-{}", std::process::id()));
-        }
-        ensure_writable_dir(&path)
-            .with_context(|| format!("Create the build folder {}", path.display()))?;
-        Ok(Self(path))
+        bail!(
+            "Couldn't find a writable temporary build folder ({})",
+            errors.join("; ")
+        )
+    }
+
+    fn create(root: &Path) -> Result<Self> {
+        remove_abandoned(root);
+        let folder = tempfile::Builder::new().prefix(BUILD).tempdir_in(root)?;
+        let in_use = std::fs::File::create(folder.path().join(IN_USE))?;
+        in_use.lock().context("Lock the build folder")?;
+        Ok(Self {
+            in_use: Some(in_use),
+            folder,
+        })
+    }
+
+    pub(crate) fn path(&self) -> &Path {
+        self.folder.path()
     }
 }
 
 impl Drop for TempTarget {
     fn drop(&mut self) {
-        let _ = remove_dir_force(&self.0);
+        // Windows doesn't delete an open file.
+        self.in_use = None;
+        let _ = remove_dir_force(self.folder.path());
+    }
+}
+
+/// Removes the folders of builds that a crash or power loss ended: nobody
+/// holds their lock.
+fn remove_abandoned(root: &Path) {
+    let Ok(entries) = std::fs::read_dir(root) else {
+        return;
+    };
+    for entry in entries.flatten() {
+        let ours = entry.file_name().to_string_lossy().starts_with(BUILD);
+        let marker = std::fs::File::open(entry.path().join(IN_USE));
+        if ours && marker.is_ok_and(|marker| marker.try_lock().is_ok()) {
+            let _ = remove_dir_force(&entry.path());
+        }
     }
 }

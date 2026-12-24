@@ -10,7 +10,9 @@ branch and source checkout).
   the provenance's kind is `release`), `UpdateMode::Source` (with optional
   `repo_dir` to keep `target/` across incremental updates) or
   `UpdateMode::Binary` (`binary_path`: a local file, a folder containing
-  `veyveytool[.exe]`, or an HTTP(S) URL), plus `auto_update`.
+  `veyveytool[.exe]`, or an HTTP(S) URL), plus `auto_update`, which plain
+  `http://` addresses can't use. A file that can't be read is an error and is
+  kept as `update.toml.invalid` when new settings are saved.
 - Release mode reads the GitHub releases of the provenance's remote over HTTP
   (`curl`). It offers the newest one that has a binary for this platform
   (`veyveytool-<version>-linux-x86_64`, `veyveytool-<version>-windows-x86_64.exe`)
@@ -32,8 +34,11 @@ branch and source checkout).
   dependencies through the git CLI, so private dependencies use the same
   credentials and fail early with a clear reason), then
   `cargo build --release --locked` (through mise when available, falling back
-  to system cargo) into a temporary target folder (or `<repo_dir>/target`, or
-  a separate build folder when running out of `<repo_dir>/target/release`),
+  to system cargo) into a private temporary target folder. With `repo_dir` it
+  builds in a git worktree in `<repo_dir>/target/update-source`, so the
+  checkout's branch, changes and `origin` stay as they are, and into
+  `<repo_dir>/target` (or a separate folder there when running out of
+  `target/release`),
   and swaps the new binary in, keeping `<name>.old`. In Binary mode downloads
   or copies the configured binary and swaps it in. A failed build leaves the
   installed binary untouched. Progress arrives as `Step`s (fetching, fetching
@@ -43,7 +48,7 @@ branch and source checkout).
   `diagnostics_with_config`: probe directory permissions, git, cargo,
   remote/binary access and binary swap mechanics in temporary folders without
   installing, producing a credential-sanitized troubleshooting report.
-- `explain(stderr)` / `sanitize_remote`: plain reasons and fixes for git
+- `explain(stderr)` / `sanitize_remote` / `redact`: plain reasons and fixes for git
   failures on private repositories, and credential stripping.
 - `unsupported(provenance)` / `unsupported_for(provenance, config)`: why a
   build can't update itself under the active mode.

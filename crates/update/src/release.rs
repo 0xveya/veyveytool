@@ -5,7 +5,7 @@
 //! the GitHub CLI's login or git's stored credential for github.com. It is only
 //! sent to the API, on curl's standard input and never as an argument.
 use crate::build::install;
-use crate::fs::{probe_dir_writable, quiet_command};
+use crate::fs::{curl_basics, download_file, probe_dir_writable, quiet_command};
 use crate::git::non_interactive;
 use crate::{Provenance, Status, Step};
 use anyhow::{Context, Result, bail, ensure};
@@ -13,7 +13,7 @@ use serde_json::Value;
 use sha2::{Digest, Sha256};
 use std::io::Write;
 use std::ops::ControlFlow;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::process::{Child, Output, Stdio};
 use std::time::Duration;
 
@@ -261,6 +261,7 @@ fn request(
 ) -> Result<Response> {
     let mut command = quiet_command("curl");
     command
+        .args(curl_basics(url))
         .args(["-sS", "--connect-timeout", "15", "--config", "-"])
         .args(["--write-out", "\n%{http_code} %{redirect_url}", "--output"])
         .arg(sink.as_ref().map_or(Path::new("-"), |sink| sink.file));
@@ -329,7 +330,11 @@ impl<'a> Api<'a> {
 
     /// Asks without a token first: public repositories need none.
     fn get(&mut self, url: &str, accept: &str, mut sink: Option<Sink>) -> Result<Vec<u8>> {
-        ensure!(url.starts_with(self.base), "Unexpected address {url}");
+        let path = url.strip_prefix(self.base);
+        ensure!(
+            path.is_some_and(|path| path.starts_with('/')),
+            "Unexpected address {url}"
+        );
         let mut response = request(url, accept, self.token.as_deref(), sink.as_mut())?;
         if matches!(response.status, 401 | 403 | 404) && self.token.is_none() {
             self.token = (self.find_token)();
@@ -357,15 +362,25 @@ impl<'a> Api<'a> {
         }
     }
 
-    fn releases(&mut self) -> Result<Vec<Release>> {
-        let url = format!(
-            "{}/repos/{}/releases?per_page=30",
-            self.base, self.repository
-        );
-        let body = self.get(&url, "application/vnd.github+json", None)?;
-        let json: Value = serde_json::from_slice(&body).context("Read the list of releases")?;
-        let list = json.as_array().context("Read the list of releases")?;
-        Ok(list.iter().filter_map(Release::read).collect())
+    /// The newest releases, back to at least `since`, the installed one.
+    fn releases(&mut self, since: Option<Version>) -> Result<Vec<Release>> {
+        const PER_PAGE: usize = 100;
+        let mut releases = Vec::new();
+        for page in 1.. {
+            let url = format!(
+                "{}/repos/{}/releases?per_page={PER_PAGE}&page={page}",
+                self.base, self.repository
+            );
+            let body = self.get(&url, "application/vnd.github+json", None)?;
+            let json: Value = serde_json::from_slice(&body).context("Read the list of releases")?;
+            let list = json.as_array().context("Read the list of releases")?;
+            releases.extend(list.iter().filter_map(Release::read));
+            let complete = since.is_none_or(|since| releases.iter().any(|r| r.version <= since));
+            if complete || list.len() < PER_PAGE {
+                break;
+            }
+        }
+        Ok(releases)
     }
 
     /// Downloads the binary of `release` to `file` and checks it.
@@ -431,7 +446,7 @@ impl GitHub {
             token: None,
             find_token: if self.api == API { find_token } else { || None },
         };
-        let releases = api.releases()?;
+        let releases = api.releases(None)?;
         let newest = releases
             .iter()
             .filter(|release| release.downloads.is_some())
@@ -465,17 +480,9 @@ fn installed(provenance: &Provenance) -> Result<Version> {
 }
 
 pub(crate) fn check(provenance: &Provenance) -> Result<Status> {
-    let releases = Api::new(provenance)?.releases()?;
-    Ok(newer(releases, installed(provenance)?))
-}
-
-/// Removes the download however the update ends.
-struct Download(PathBuf);
-
-impl Drop for Download {
-    fn drop(&mut self) {
-        let _ = std::fs::remove_file(&self.0);
-    }
+    let installed = installed(provenance)?;
+    let releases = Api::new(provenance)?.releases(Some(installed))?;
+    Ok(newer(releases, installed))
 }
 
 pub(crate) fn update(
@@ -503,10 +510,6 @@ fn update_from(
     let folder = executable
         .parent()
         .context("Can't find the folder veyveytool is in")?;
-    let system = executable.starts_with("/usr") && !executable.starts_with("/usr/local");
-    if system || executable.starts_with("/nix") {
-        bail!("Your package manager installed this veyveytool, so update it there");
-    }
     probe_dir_writable(folder).with_context(|| {
         format!(
             "Can't replace {} because its folder isn't writable. Move veyveytool to a folder \
@@ -515,17 +518,17 @@ fn update_from(
         )
     })?;
     progress(Step::Fetching);
-    let download = Download(folder.join(format!(".vt-download-{}.tmp", std::process::id())));
-    let release = (api.releases()?.into_iter())
+    let download = download_file(folder)?;
+    let release = (api.releases(None)?.into_iter())
         .find(|release| release.tag == tag)
         .with_context(|| format!("There is no release {tag}"))?;
     ensure!(
         release.version > installed(provenance)?,
         "{tag} isn't newer than this build"
     );
-    api.download(&release, &download.0, &mut |_| ControlFlow::Continue(()))?;
+    api.download(&release, &download, &mut |_| ControlFlow::Continue(()))?;
     progress(Step::Installing);
-    install(&download.0, executable)?;
+    install(&download, executable)?;
     #[cfg(windows)]
     list_version(folder, &release.name());
     Ok(())
@@ -551,7 +554,7 @@ fn list_version(folder: &Path, version: &str) {
 /// Whether the releases can be read, for the self test.
 pub(crate) fn probe(provenance: &Provenance) -> Result<String> {
     let mut api = Api::new(provenance)?;
-    let releases = api.releases()?;
+    let releases = api.releases(None)?;
     let newest = releases.iter().max_by_key(|release| release.version);
     Ok(match newest {
         Some(release) => format!("{} (newest: {})", api.repository, release.name()),

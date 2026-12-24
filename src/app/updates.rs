@@ -90,7 +90,12 @@ impl Updates {
 impl Desktop {
     fn ensure_update_config(&mut self) {
         if !self.updates.config_loaded {
-            self.updates.config = veyveytool_update::load_config(&provenance());
+            let provenance = provenance();
+            self.updates.config =
+                veyveytool_update::load_config(&provenance).unwrap_or_else(|error| {
+                    self.set_status(format!("Update settings: {error:#}"), true);
+                    UpdateConfig::default_for(&provenance)
+                });
             self.updates.config_loaded = true;
         }
     }
@@ -289,6 +294,7 @@ impl Desktop {
                 this.updates.check_diagnostics = diag;
                 if background
                     && checked.auto_update
+                    && checked.no_auto_update().is_none()
                     && !this.persistence.quitting
                     && let Some(Ok(Status::Available { commit, .. })) = &this.updates.status
                 {

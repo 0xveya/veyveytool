@@ -19,6 +19,14 @@ since your build.
   back when something fails on the way.
 - Updating a single-file `veyveytool-0.5.x-…` keeps its backup under its full
   name.
+- Building an update from your own source folder leaves its branch, changes and
+  `origin` as they are, and works with changes you haven't committed.
+- Update settings that can't be read are kept in `update.toml.invalid` and
+  reported. They were replaced with the defaults.
+- The update report never shows logins or tokens from an address.
+- Updates aren't installed on their own from a plain `http://` address, and a
+  download that isn't a program for this system is refused.
+- The notes of an update include every release since yours, however many.
 
 ## 0.5.5 — 2026-12-24
 

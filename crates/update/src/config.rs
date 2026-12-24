@@ -1,10 +1,12 @@
 //! Persistent updater configuration (`update.toml`), shared by the GUI and CLI.
 use crate::Provenance;
 use anyhow::{Context, Result, bail};
+use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
 
 /// How updates are obtained and applied.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
 pub enum UpdateMode {
     /// Fetch a git checkout and build from source with Cargo.
     #[default]
@@ -60,6 +62,22 @@ pub struct UpdateConfig {
 }
 
 impl UpdateConfig {
+    /// What a build does until something else is saved.
+    pub fn default_for(provenance: &Provenance) -> Self {
+        Self {
+            mode: UpdateMode::default_for(provenance),
+            ..Self::default()
+        }
+    }
+
+    /// Why updates of this kind can't install themselves unasked: anyone on
+    /// the way could answer a plain `http://` address.
+    pub fn no_auto_update(&self) -> Option<&'static str> {
+        let plain = self.mode == UpdateMode::Binary
+            && (self.normalized_binary_path()).is_some_and(|path| path.starts_with("http://"));
+        plain.then_some("Automatic updates need an https:// address or a file")
+    }
+
     /// Configured repo folder with leading `~` expanded, or `None` when blank.
     pub fn normalized_repo_dir(&self) -> Option<PathBuf> {
         let raw = self.repo_dir.as_ref()?.to_string_lossy();
@@ -112,15 +130,22 @@ pub fn config_path() -> Option<PathBuf> {
     Some(dirs::config_dir()?.join("veyveytool").join("update.toml"))
 }
 
-/// Load the saved updater configuration, or the defaults for this build.
-pub fn load_config(provenance: &Provenance) -> UpdateConfig {
-    let defaults = UpdateConfig {
-        mode: UpdateMode::default_for(provenance),
-        ..UpdateConfig::default()
-    };
-    config_path()
-        .and_then(|path| load_config_from(&path, defaults.clone()).ok())
-        .unwrap_or(defaults)
+/// What `update.toml` holds. What it leaves out keeps this build's default.
+#[derive(Default, Serialize, Deserialize)]
+struct Stored {
+    mode: Option<UpdateMode>,
+    auto_update: Option<bool>,
+    repo_dir: Option<PathBuf>,
+    binary_path: Option<String>,
+}
+
+/// Load the saved updater configuration on top of the defaults for this build.
+pub fn load_config(provenance: &Provenance) -> Result<UpdateConfig> {
+    let defaults = UpdateConfig::default_for(provenance);
+    match config_path() {
+        Some(path) => load_config_from(&path, defaults),
+        None => Ok(defaults),
+    }
 }
 
 /// Save the updater configuration to [`config_path`].
@@ -129,13 +154,22 @@ pub fn save_config(config: &UpdateConfig) -> Result<()> {
     save_config_to(&path, config)
 }
 
+fn read(path: &Path) -> Result<Stored> {
+    let text = match std::fs::read_to_string(path) {
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(Stored::default()),
+        text => text.with_context(|| format!("Read {}", path.display()))?,
+    };
+    toml::from_str(&text).with_context(|| format!("Read {}", path.display()))
+}
+
 pub(crate) fn load_config_from(path: &Path, defaults: UpdateConfig) -> Result<UpdateConfig> {
-    if !path.is_file() {
-        return Ok(defaults);
-    }
-    let text = std::fs::read_to_string(path)
-        .with_context(|| format!("Read updater config {}", path.display()))?;
-    Ok(parse_config_toml(&text, defaults))
+    let stored = read(path)?;
+    Ok(UpdateConfig {
+        mode: stored.mode.unwrap_or(defaults.mode),
+        auto_update: stored.auto_update.unwrap_or(defaults.auto_update),
+        repo_dir: stored.repo_dir.or(defaults.repo_dir),
+        binary_path: stored.binary_path.or(defaults.binary_path),
+    })
 }
 
 pub(crate) fn save_config_to(path: &Path, config: &UpdateConfig) -> Result<()> {
@@ -143,105 +177,21 @@ pub(crate) fn save_config_to(path: &Path, config: &UpdateConfig) -> Result<()> {
         std::fs::create_dir_all(parent)
             .with_context(|| format!("Create config folder {}", parent.display()))?;
     }
-    let content = format_config_toml(config);
-    std::fs::write(path, content)
-        .with_context(|| format!("Write updater config {}", path.display()))?;
-    Ok(())
-}
-
-fn escape_toml(s: &str) -> String {
-    let mut out = String::with_capacity(s.len() + 2);
-    out.push('"');
-    for ch in s.chars() {
-        match ch {
-            '\\' => out.push_str("\\\\"),
-            '"' => out.push_str("\\\""),
-            '\n' => out.push_str("\\n"),
-            '\r' => out.push_str("\\r"),
-            '\t' => out.push_str("\\t"),
-            c => out.push(c),
-        }
+    if read(path).is_err() {
+        // Whoever wrote it by hand gets it back.
+        let kept = path.with_added_extension("invalid");
+        std::fs::rename(path, &kept).with_context(|| format!("Keep {}", kept.display()))?;
     }
-    out.push('"');
-    out
-}
-
-fn unescape_toml(raw: &str) -> String {
-    let s = raw.trim();
-    if let Some(inner) = s.strip_prefix('"').and_then(|s| s.strip_suffix('"')) {
-        let mut out = String::with_capacity(inner.len());
-        let mut chars = inner.chars();
-        while let Some(ch) = chars.next() {
-            if ch == '\\' {
-                match chars.next() {
-                    Some('\\') => out.push('\\'),
-                    Some('"') => out.push('"'),
-                    Some('n') => out.push('\n'),
-                    Some('r') => out.push('\r'),
-                    Some('t') => out.push('\t'),
-                    Some(other) => {
-                        out.push('\\');
-                        out.push(other);
-                    }
-                    None => out.push('\\'),
-                }
-            } else {
-                out.push(ch);
-            }
-        }
-        out
-    } else if let Some(inner) = s.strip_prefix('\'').and_then(|s| s.strip_suffix('\'')) {
-        inner.to_owned()
-    } else {
-        s.to_owned()
-    }
-}
-
-pub(crate) fn format_config_toml(config: &UpdateConfig) -> String {
-    let mut out = String::new();
-    out.push_str("# veyveytool updater settings\n");
-    out.push_str(&format!("mode = {}\n", escape_toml(config.mode.as_str())));
-    out.push_str(&format!("auto_update = {}\n", config.auto_update));
-    if let Some(dir) = &config.repo_dir {
-        let text = dir.to_string_lossy();
-        if !text.trim().is_empty() {
-            out.push_str(&format!("repo_dir = {}\n", escape_toml(text.trim())));
-        }
-    }
-    if let Some(bin) = &config.binary_path
-        && !bin.trim().is_empty()
-    {
-        out.push_str(&format!("binary_path = {}\n", escape_toml(bin.trim())));
-    }
-    out
-}
-
-/// What `text` sets, on top of `cfg`.
-pub(crate) fn parse_config_toml(text: &str, mut cfg: UpdateConfig) -> UpdateConfig {
-    for line in text.lines() {
-        let line = line.trim();
-        if line.is_empty() || line.starts_with('#') {
-            continue;
-        }
-        let Some((key, val)) = line.split_once('=') else {
-            continue;
-        };
-        let value = unescape_toml(val);
-        match key.trim() {
-            "auto_update" => cfg.auto_update = val.trim() == "true",
-            "mode" if !value.is_empty() => {
-                if let Ok(m) = UpdateMode::parse(&value) {
-                    cfg.mode = m;
-                }
-            }
-            "repo_dir" if !value.trim().is_empty() => {
-                cfg.repo_dir = Some(PathBuf::from(value.trim()));
-            }
-            "binary_path" if !value.trim().is_empty() => {
-                cfg.binary_path = Some(value.trim().to_owned());
-            }
-            _ => {}
-        }
-    }
-    cfg
+    let set = |text: &str| Some(text.trim().to_owned()).filter(|text| !text.is_empty());
+    let stored = Stored {
+        mode: Some(config.mode),
+        auto_update: Some(config.auto_update),
+        repo_dir: (config.repo_dir.as_ref())
+            .and_then(|dir| set(&dir.to_string_lossy()))
+            .map(PathBuf::from),
+        binary_path: config.binary_path.as_deref().and_then(set),
+    };
+    let text = toml::to_string(&stored)?;
+    std::fs::write(path, format!("# veyveytool updater settings\n{text}"))
+        .with_context(|| format!("Write updater config {}", path.display()))
 }

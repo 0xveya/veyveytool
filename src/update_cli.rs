@@ -75,7 +75,7 @@ impl ConfigEdit {
 }
 
 pub fn run(action: Action) -> Result<()> {
-    let mut config = veyveytool_update::load_config(&provenance());
+    let mut config = veyveytool_update::load_config(&provenance())?;
     if let Action::Config(edit) = action {
         if edit.apply(&mut config)? {
             veyveytool_update::save_config(&config)?;

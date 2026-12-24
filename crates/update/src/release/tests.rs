@@ -137,7 +137,9 @@ fn github(public: bool, files: impl FnOnce(&str) -> HashMap<String, Vec<u8>>) ->
             } else if !signed_in && !public {
                 ("404 Not Found", String::new(), Vec::new())
             } else if path.starts_with("/repos/") {
-                ("200 OK", String::new(), files["/releases"].clone())
+                let page = path.rsplit('&').next().unwrap();
+                let list = files.get(page).unwrap_or_else(|| &files["/releases"]);
+                ("200 OK", String::new(), list.clone())
             } else {
                 let to = format!("Location: {address}/stored{path}\r\n");
                 ("302 Found", to, Vec::new())
@@ -260,7 +262,7 @@ fn without_an_account_the_error_says_how_to_sign_in() {
         token: None,
         find_token: || None,
     };
-    let error = api.releases().err().unwrap().to_string();
+    let error = api.releases(None).err().unwrap().to_string();
     assert!(error.contains("gh auth login"), "{error}");
 }
 
@@ -312,4 +314,51 @@ fn the_table_of_downloads_is_no_change() {
     let body = include_str!("../../../../packaging/downloads.md").to_owned() + "\n### Fixed\n- A\n";
     assert_eq!(changes(&body), "### Fixed\n- A");
     assert_eq!(changes("### Fixed\n- A\n"), "### Fixed\n- A");
+}
+
+#[test]
+fn the_token_only_goes_to_the_api() {
+    let mut api = Api {
+        base: "https://api.example",
+        repository: "owner/tool",
+        token: Some("secret".into()),
+        find_token: || None,
+    };
+    for url in [
+        "https://api.example.evil/x",
+        "https://api.example@evil/x",
+        "http://api.example/x",
+    ] {
+        let error = api.get(url, "x", None).unwrap_err().to_string();
+        assert!(error.contains("Unexpected address"), "{url}: {error}");
+    }
+}
+
+#[test]
+fn an_old_version_gets_every_release_since() {
+    let (base, log) = github(true, |base| {
+        let page = |versions: std::ops::RangeInclusive<u32>| {
+            let list = versions
+                .rev()
+                .map(|n| release(&format!("0.5.{n}"), base, true));
+            Value::from(list.collect::<Vec<_>>())
+                .to_string()
+                .into_bytes()
+        };
+        HashMap::from([
+            ("page=1".into(), page(151..=250)),
+            ("page=2".into(), page(51..=150)),
+            ("page=3".into(), page(1..=50)),
+        ])
+    });
+    let mut api = Api {
+        base: &base,
+        repository: "owner/tool",
+        token: None,
+        find_token: || None,
+    };
+    assert_eq!(api.releases(Some((0, 5, 60))).unwrap().len(), 200);
+    assert_eq!(log.lock().unwrap().len(), 2);
+    assert_eq!(api.releases(Some((0, 4, 0))).unwrap().len(), 250);
+    assert_eq!(api.releases(None).unwrap().len(), 100);
 }
