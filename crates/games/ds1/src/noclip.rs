@@ -12,6 +12,8 @@ use {
 };
 
 const DATA: u64 = 0x3000;
+/// Where [`DATA`] says whether noclip still has something to give back.
+const OWED: u64 = 10;
 
 fn hooks() -> SysResult<[(Offset, u64, &'static [u8]); 5]> {
     Ok([
@@ -114,44 +116,73 @@ toggle_command!(NoClip {
     set(state): {
         mem::with_cave(|cave| {
             let active = sys::read::<u8>(Offset::NoClipUpdateCoords.get()?)? == 0xe9;
-            if active == state { return Ok(()); }
+            if active == state && (state || sys::read::<u8>(cave + DATA + OWED)? == 0) {
+                return Ok(());
+            }
             let hooks = hooks()?;
+            if !state {
+                return give_back(cave, &hooks);
+            }
             let code = code(cave)?;
-            if state {
-                let player = player::pointer()?;
-                sys::write(cave + DATA + 8u64, [u8::from(player::NoDeath.is()?), u8::from(player::NoDamage.is()?)])?;
-                sys::write(cave + DATA + 16u64, player.address)?;
-                sys::write(cave + DATA, 0u8)?;
-                if sys::read::<f32>(cave + DATA + 4u64)? <= 0.0 { sys::write(cave + DATA + 4u64, 0.2f32)?; }
+            take_flags(cave)?;
+            sys::write(cave + DATA, 0u8)?;
+            if sys::read::<f32>(cave + DATA + 4u64)? <= 0.0 { sys::write(cave + DATA + 4u64, 0.2f32)?; }
+            let installed = (|| {
                 player::NoDeath.set(true)?;
                 player::NoDamage.set(true)?;
-            }
-            for (index, ((hook, offset, original), bytes)) in hooks.iter().zip(code.iter()).enumerate() {
-                if let Err(error) = mem::set_hook(cave + *offset, hook.get()?, original, bytes, state) {
-                    if state {
-                        for (hook, offset, original) in hooks[..index].iter().rev() {
-                            mem::set_hook(cave + *offset, hook.get()?, original, &[], false)?;
-                        }
-                        restore_flags(cave)?;
-                    }
-                    return Err(error);
+                for ((hook, offset, original), bytes) in hooks.iter().zip(&code) {
+                    mem::set_hook(cave + *offset, hook.get()?, original, bytes, true)?;
                 }
-            }
-            if !state { restore_flags(cave)?; }
-            Ok(())
+                Ok(())
+            })();
+            installed.map_err(|error: anyhow::Error| {
+                match give_back(cave, &hooks) {
+                    Ok(()) => error,
+                    Err(undo) => anyhow::anyhow!("{error:#}. Not everything could be put back: {undo:#}"),
+                }
+            })
         })
     }
 });
 
+/// Take the hooks out and put the flags back. All of it is attempted, and
+/// stays owed until all of it worked.
+fn give_back(cave: Pointer, hooks: &[(Offset, u64, &[u8])]) -> anyhow::Result<()> {
+    let flags = restore_flags(cave);
+    hooks
+        .iter()
+        .rev()
+        .map(|(hook, offset, original)| {
+            mem::set_hook(cave + *offset, hook.get()?, original, &[], false)
+        })
+        .fold(flags, |all, one| all.and(one))?;
+    Ok(sys::write(cave + DATA + OWED, 0u8)?)
+}
+
+/// Remember the flags the player has without noclip, unless they are still
+/// owed from a time they couldn't be put back.
+fn take_flags(cave: Pointer) -> anyhow::Result<()> {
+    let player = player::pointer()?;
+    let owed = sys::read::<u8>(cave + DATA + OWED)? != 0;
+    if owed && sys::read::<u64>(cave + DATA + 16u64)? == player.address {
+        return Ok(());
+    }
+    let flags = [player::NoDeath.is()?, player::NoDamage.is()?];
+    sys::write(cave + DATA + 8u64, flags.map(u8::from))?;
+    sys::write(cave + DATA + 16u64, player.address)?;
+    Ok(sys::write(cave + DATA + OWED, 1u8)?)
+}
+
+/// Put back what [`take_flags`] remembered.
 fn restore_flags(cave: Pointer) -> anyhow::Result<()> {
     let flags = sys::read::<[u8; 2]>(cave + DATA + 8u64)?;
-    player::NoDeath.set(flags[0] != 0)?;
-    if player::pointer().is_ok_and(|player| {
-        sys::read::<u64>(cave + DATA + 16u64).is_ok_and(|saved| saved == player.address)
-    }) {
+    let death = player::NoDeath.set(flags[0] != 0);
+    // The other flag belongs to the player, who may be a new one by now.
+    let saved = sys::read::<u64>(cave + DATA + 16u64)?;
+    if player::pointer().is_ok_and(|player| saved == player.address) {
         player::NoDamage.set(flags[1] != 0)?;
     }
-    Ok(())
+    death
 }
 
 value_command!(NoClipSpeed, f32 {

@@ -45,10 +45,16 @@ fn rows(p: Pose) -> [[f32; 3]; 4] {
     .map(|v| mirror(v).to_array())
 }
 
+/// `error`, and what couldn't be put back after it.
+fn with_undo(error: anyhow::Error, undone: Result<()>) -> anyhow::Error {
+    match undone {
+        Ok(()) => error,
+        Err(undo) => anyhow::anyhow!("{error:#}. Not everything could be put back: {undo:#}"),
+    }
+}
+
 /// The player riding along with the camera.
 struct Carry {
-    /// What the game's noclip switches were before.
-    saved: u32,
     /// Player minus camera position when noclip started, in camera space.
     offset: Vec3,
     /// The last position written, in game space.
@@ -68,11 +74,13 @@ pub(super) struct Backend {
     pub input: Input,
     pub blocked: Option<Device>,
     pub markers: Vec<Marker>,
-    /// What the game had before the camera changed it, to give it back.
+    /// What the game had before the camera changed it. Kept until the game
+    /// has it back, so what failed is tried again.
     original_speed: Option<f32>,
     original_hud: Option<bool>,
     original_stealth: Option<u32>,
     original_model: Option<u32>,
+    original_noclip: Option<u32>,
     /// Where the player stood before the first move to the camera.
     player_home: Option<[f32; 3]>,
     noclip: Option<Carry>,
@@ -135,6 +143,7 @@ impl Backend {
             original_hud: None,
             original_stealth: None,
             original_model: None,
+            original_noclip: None,
             player_home: None,
             noclip: None,
             repause: None,
@@ -189,22 +198,31 @@ impl Backend {
             overlay.release();
         }
         let mut result = self.stop_noclip();
+        let mut paused = false;
         if let Some(api) = self.live()? {
             if let Some(pause) = &api.pause
                 && self.controls.paused
             {
-                result = result.and((pause.write)(false));
+                let resumed = (pause.write)(false);
+                paused = resumed.is_err();
+                result = result.and(resumed);
             }
-            if let Some(hidden) = self.original_hud.take() {
-                result = result.and((api.hud_hidden.write)(hidden));
+            if let Some(hidden) = self.original_hud {
+                let shown = (api.hud_hidden.write)(hidden);
+                if shown.is_ok() {
+                    self.original_hud = None;
+                }
+                result = result.and(shown);
             }
             result = result.and((api.free)(false));
         }
-        self.original_hud = None;
         self.controls.paused = false;
         let speed = self.restore_speed();
         let flags = self.restore_flags();
         self.controls = Controls {
+            paused,
+            stealth: self.controls.stealth,
+            model_hidden: self.controls.model_hidden,
             clock: self.controls.clock,
             sun: self.controls.sun,
             model_available: self.controls.model_available,
@@ -312,14 +330,14 @@ impl Backend {
             Some(api) => {
                 let hold = api.noclip.as_ref().context("This game can't noclip yet")?;
                 let position = (api.player)()?.0;
-                let saved = (hold.save)()?;
+                if self.original_noclip.is_none() {
+                    self.original_noclip = Some((hold.save)()?);
+                }
                 if let Err(error) = (hold.hide)() {
-                    let _ = (hold.load)(saved);
-                    return Err(error);
+                    return Err(with_undo(error, self.stop_noclip()));
                 }
                 self.player_home.get_or_insert(position);
                 Carry {
-                    saved,
                     offset: mirror(position.into()) - camera,
                     last: position,
                 }
@@ -327,7 +345,6 @@ impl Backend {
             None => {
                 self.player_home.get_or_insert([0.; 3]);
                 Carry {
-                    saved: 0,
                     offset: Vec3::ZERO,
                     last: [0.; 3],
                 }
@@ -342,13 +359,14 @@ impl Backend {
     /// Give the game its noclip switches back; the player stays put.
     fn stop_noclip(&mut self) -> Result<()> {
         self.controls.noclip = false;
-        let Some(carry) = self.noclip.take() else {
-            return Ok(());
-        };
-        match self.live()?.and_then(|a| a.noclip.as_ref()) {
-            Some(hold) => (hold.load)(carry.saved),
-            None => Ok(()),
+        self.noclip = None;
+        if let Some(saved) = self.original_noclip
+            && let Some(hold) = self.live()?.and_then(|a| a.noclip.as_ref())
+        {
+            (hold.load)(saved)?;
         }
+        self.original_noclip = None;
+        Ok(())
     }
 
     /// Keep the player at the camera, as it was when noclip started.
@@ -375,10 +393,7 @@ impl Backend {
                 }
                 Ok(())
             }
-            Err(error) => {
-                let _ = self.stop_noclip();
-                Err(error)
-            }
+            Err(error) => Err(with_undo(error, self.stop_noclip())),
         }
     }
 
@@ -402,15 +417,15 @@ impl Backend {
     fn restore_hide(&mut self, effect: Effect) -> Result<()> {
         let live = self.live()?.is_some();
         let (hide, saved) = self.hide_slot(effect);
-        let result = match (live, hide, saved.take()) {
-            (true, Some(hide), Some(saved)) => (hide.load)(saved),
-            _ => Ok(()),
-        };
+        if let (true, Some(hide), Some(saved)) = (live, hide, *saved) {
+            (hide.load)(saved)?;
+        }
+        *saved = None;
         match effect {
             Effect::HiddenModel => self.controls.model_hidden = false,
             _ => self.controls.stealth = false,
         }
-        result
+        Ok(())
     }
 
     pub fn refresh(&mut self) {
@@ -495,8 +510,7 @@ impl CameraBackend for Backend {
             };
             self.controls.hud = !(api.hud_hidden.read)()?;
             if let Err(error) = (api.free)(true) {
-                self.release_camera()?;
-                return Err(error);
+                return Err(with_undo(error, self.release_camera()));
             }
         }
         Ok(())
@@ -624,8 +638,7 @@ impl CameraBackend for Backend {
                 *saved = Some((hide.save)()?);
             }
             if let Err(error) = (hide.hide)() {
-                self.restore_hide(effect)?;
-                return Err(error);
+                return Err(with_undo(error, self.restore_hide(effect)));
             }
         }
         match effect {
@@ -664,6 +677,87 @@ impl CameraBackend for Backend {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::cell::Cell;
+
+    thread_local! {
+        /// The switches of a made-up game, and whether it takes writes.
+        static SWITCHES: Cell<u32> = const { Cell::new(0) };
+        static WRITABLE: Cell<bool> = const { Cell::new(true) };
+    }
+
+    fn write(switches: u32) -> Result<()> {
+        ensure!(WRITABLE.get(), "The game can't be written");
+        SWITCHES.set(switches);
+        Ok(())
+    }
+
+    static FAKE: CameraApi = CameraApi {
+        read: || Ok(api::Camera::default()),
+        write: |_, _| Ok(()),
+        free: |_| Ok(()),
+        restore: || Ok(()),
+        player: || Ok(([0.; 3], 0.)),
+        remote: api::Remote {
+            base: || Ok(0),
+            offsets: &[],
+            matrix: 0,
+            fov: 0,
+        },
+        hud_hidden: api::Control {
+            read: || Ok(SWITCHES.get() & 4 != 0),
+            write: |on| write(SWITCHES.get() & !4 | u32::from(on) << 2),
+        },
+        speed: api::Control {
+            read: || Ok(1.),
+            write: |_| Ok(()),
+        },
+        pause: None,
+        clock: None,
+        grade: None,
+        stealth: api::Hide {
+            available: || true,
+            save: || Ok(SWITCHES.get() & 2),
+            hide: || write(SWITCHES.get() | 2),
+            load: |saved| write(SWITCHES.get() & !2 | saved),
+        },
+        hide_model: None,
+        move_player: Some(|_| write(SWITCHES.get())),
+        noclip: Some(api::Hide {
+            available: || true,
+            save: || Ok(SWITCHES.get() & 1),
+            hide: || write(SWITCHES.get() | 1),
+            load: |saved| write(SWITCHES.get() & !1 | saved),
+        }),
+    };
+
+    #[test]
+    fn what_could_not_be_given_back_is_tried_again() {
+        let mut backend = Backend::new(Game::DarkSouls1, false);
+        backend.api = Some(&FAKE);
+        #[cfg(feature = "overlay")]
+        {
+            backend.overlay = None;
+        }
+        backend.set_noclip(true, Vec3::ZERO).unwrap();
+        backend.set_effect(Effect::Stealth, true).unwrap();
+        backend.toggle_hud().unwrap();
+        assert_eq!(SWITCHES.get(), 7);
+
+        WRITABLE.set(false);
+        let error = backend.carry(Vec3::ONE).unwrap_err().to_string();
+        assert!(error.contains("put back"), "{error}");
+        assert!(backend.restore().is_err());
+        assert!(backend.controls.stealth, "still hidden");
+        assert_eq!(SWITCHES.get(), 7);
+
+        // Starting again in between doesn't take the leftovers for the game's.
+        WRITABLE.set(true);
+        backend.set_noclip(true, Vec3::ZERO).unwrap();
+        backend.restore().unwrap();
+        assert_eq!(SWITCHES.get(), 0);
+        assert!(!backend.controls.stealth);
+    }
+
     #[test]
     fn simulated_light_follows_the_day() {
         assert_eq!(simulated_light(12.), None);

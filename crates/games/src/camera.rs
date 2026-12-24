@@ -70,7 +70,8 @@ pub struct CameraApi {
 }
 
 /// One way of hiding the player. `save` captures what the game had so `load`
-/// can put back exactly that, never collapsing separate flags into one.
+/// can put back exactly that, never collapsing separate flags into one. When
+/// one of several can't be put back, `load` still does the others.
 pub struct Hide {
     /// Whether this works on the attached game version.
     pub available: fn() -> bool,
@@ -104,8 +105,8 @@ macro_rules! stealth {
                 p::Silent.set(true)
             },
             load: |saved| {
-                p::Hidden.set(saved & 1 != 0)?;
-                p::Silent.set(saved & 2 != 0)
+                let first = p::Hidden.set(saved & 1 != 0);
+                p::Silent.set(saved & 2 != 0).and(first)
             },
         }
     }};
@@ -124,8 +125,8 @@ macro_rules! noclip {
                 p::NoGravity.set(true)
             },
             load: |saved| {
-                p::NoDeath.set(saved & 1 != 0)?;
-                p::NoGravity.set(saved & 2 != 0)
+                let first = p::NoDeath.set(saved & 1 != 0);
+                p::NoGravity.set(saved & 2 != 0).and(first)
             },
         }
     }};
