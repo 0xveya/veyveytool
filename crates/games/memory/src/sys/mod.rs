@@ -149,10 +149,12 @@ pub fn read_bytes(address: impl Address, buf: &mut [u8]) -> SysResult {
 /// valid `T` (no `bool`, no enums), so the read is sound whatever it returns.
 #[track_caller]
 pub fn read<T: AnyBitPattern>(address: impl Address) -> SysResult<T> {
-    let mut value = std::mem::MaybeUninit::<T>::zeroed();
-    // SAFETY: `zeroed` initialized every byte, padding included, so the slice is
-    // valid to write; after the read any bit pattern is a valid `T`.
+    let mut value = std::mem::MaybeUninit::<T>::uninit();
+    // SAFETY: `write_bytes` initializes every byte in place, padding included
+    // (moving a `zeroed` value here could lose the padding), so the slice is
+    // valid; after the read any bit pattern is a valid `T`.
     unsafe {
+        value.as_mut_ptr().write_bytes(0, 1);
         let bytes = std::slice::from_raw_parts_mut(value.as_mut_ptr().cast(), size_of::<T>());
         read_bytes(address, bytes)?;
         Ok(value.assume_init())
@@ -347,6 +349,26 @@ mod tests {
                 Err(sys_error::SysError::NotAttached)
             ));
             assert_eq!(read::<u32>(0x1000u64).unwrap(), 7);
+        });
+    }
+
+    #[test]
+    fn a_struct_with_padding_can_be_read() {
+        #[derive(Clone, Copy)]
+        #[repr(C)]
+        struct Padded {
+            small: u8,
+            large: u32,
+        }
+        // SAFETY: zero and any other bytes are values of both fields.
+        unsafe impl bytemuck::Zeroable for Padded {}
+        // SAFETY: as above.
+        unsafe impl AnyBitPattern for Padded {}
+        let mut game = FakeGame::new(GameVersion::EldenRing(EldenRingVersion::Version2_7_2));
+        game.put(0x1000u64, 7u64 << 32 | 3);
+        game.run(|| {
+            let read = read::<Padded>(0x1000u64).unwrap();
+            assert_eq!((read.small, read.large), (3, 7));
         });
     }
 

@@ -725,11 +725,13 @@ impl Arena {
         }
         let layout = Layout::array::<T>(len).expect("slice layout overflow");
         let dst = self.alloc_raw(layout).as_ptr().cast::<T>();
-        // SAFETY: `dst` is valid and aligned for `len` elements of `T`.
+        // SAFETY: `dst` is valid and aligned for `len` elements of `T`, and all
+        // of them are written before the slice over them exists.
         unsafe {
-            let slice = std::slice::from_raw_parts_mut(dst, len);
-            slice.fill(value);
-            slice
+            for index in 0..len {
+                dst.add(index).write(value);
+            }
+            std::slice::from_raw_parts_mut(dst, len)
         }
     }
 
