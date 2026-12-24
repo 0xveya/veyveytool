@@ -52,6 +52,24 @@ impl Palette {
             }
     }
 
+    /// The signs a search can start with here, with what each one finds.
+    pub(super) fn prefixes(&self) -> &'static [(&'static str, &'static str)] {
+        if self.history {
+            return &[];
+        }
+        if !self.only_items {
+            return &[("@", "Games"), ("#", "Library"), (">", "Commands")];
+        }
+        // Rows that are all for one game leave nothing to narrow.
+        let mut games = self.items.iter().map(|item| item.game);
+        let first = games.next().flatten();
+        if games.any(|game| game != first) {
+            &[("@", "Games")]
+        } else {
+            &[]
+        }
+    }
+
     /// Move the selection, around the ends if it's by one row.
     pub(super) fn step(&mut self, amount: isize) {
         let last = self.rows().saturating_sub(1);
@@ -398,6 +416,29 @@ mod tests {
             palette.chosen(2),
             Some(Chosen::Result(Action::History(0)))
         ));
+    }
+
+    #[test]
+    fn only_signs_that_find_something_are_shown() {
+        use super::Game;
+        let signs = |palette: &Palette| -> Vec<_> {
+            palette.prefixes().iter().map(|(sign, _)| *sign).collect()
+        };
+        let mut palette = palette(&["a", "b"], index());
+        assert_eq!(signs(&palette), ["@", "#", ">"]);
+        for sign in signs(&palette) {
+            assert!(!palette.index.search(sign).is_empty(), "{sign}");
+        }
+        palette.only_items = true;
+        assert!(signs(&palette).is_empty());
+        palette.items[0].game = Some(Game::EldenRing);
+        assert_eq!(signs(&palette), ["@"]);
+        palette.items[1].game = Some(Game::EldenRing);
+        assert!(signs(&palette).is_empty());
+        palette.items[1].game = Some(Game::DarkSouls3);
+        assert_eq!(signs(&palette), ["@"]);
+        (palette.history, palette.only_items) = (true, false);
+        assert!(signs(&palette).is_empty());
     }
 
     #[test]

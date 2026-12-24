@@ -4,6 +4,13 @@ What changed, newest first. veyveytool uses [ZeroVer](https://0ver.org):
 versions stay `0.MINOR.PATCH`. Settings → Updates lists the individual commits
 since your build.
 
+## 0.5.33 — 2026-12-24
+
+### Fixed
+- `Ctrl+K` shows again what a search can start with: `@` for games, `#` for
+  bosses, checkpoints and items, `>` for commands. Lists with several games
+  show the `@` too.
+
 ## 0.5.32 — 2026-12-24
 
 ### Fixed

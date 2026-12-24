@@ -101,6 +101,9 @@ impl Desktop {
             if let Some(chord) = config.keys(Command::EnterSearch).next() {
                 keys.push((chord.to_string(), "Search"));
             }
+        } else if let Some(palette) = &self.ui.palette {
+            let prefixes = palette.prefixes().iter();
+            keys.extend(prefixes.map(|(sign, name)| ((*sign).to_owned(), *name)));
         }
         keys
     }

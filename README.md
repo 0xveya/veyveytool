@@ -68,6 +68,8 @@ See [BUILDING.md](BUILDING.md).
 ## Usage
 
 Start your game, then veyveytool. Press `Ctrl+K` to search everything.
+Start with `@` for games, `#` for bosses, checkpoints and items, or `>` for
+commands. In a list with several games, `@ds3` or `@elden` shows only that one.
 
 | Key | Action |
 | --- | --- |
