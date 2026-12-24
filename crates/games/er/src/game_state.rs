@@ -253,11 +253,20 @@ mod tests {
     use {
         super::*,
         crate::offsets::chr_ins,
+        std::sync::{Mutex, MutexGuard, PoisonError},
         veyveytool_memory::{
             game_version::{EldenRingVersion, GameVersion},
             testing::{FakeGame, without_page},
         },
     };
+
+    /// The player and the target belong to the whole process, so the tests that
+    /// load and unload them take turns.
+    static TURN: Mutex<()> = Mutex::new(());
+
+    fn turn() -> MutexGuard<'static, ()> {
+        TURN.lock().unwrap_or_else(PoisonError::into_inner)
+    }
 
     const WORLD: u64 = 0x5000_0000;
     const PLAYER_INS: u64 = 0x5100_0000;
@@ -266,6 +275,7 @@ mod tests {
 
     #[test]
     fn no_damage_is_set_again_after_a_loading_screen() {
+        let _turn = turn();
         let version = GameVersion::EldenRing(EldenRingVersion::Version2_7_2);
         let ([world, flags], mut game) = FakeGame::new(version).run(|| {
             [
@@ -312,6 +322,7 @@ mod tests {
 
     #[test]
     fn a_target_is_gone_after_a_loading_screen() {
+        let _turn = turn();
         let version = GameVersion::EldenRing(EldenRingVersion::Version2_7_2);
         let ([saved, handle], mut game) = FakeGame::new(version).run(|| {
             [CaveAddr::SavedTargetPointer, CaveAddr::SavedHandle].map(|at| at.ptr().address)
