@@ -1,12 +1,16 @@
 //! The fuzzy map picker over the 3D viewport.
 use super::*;
 
+/// Rows listed at once; a query finds the others.
+const MAX_ROWS: usize = 200;
+
 #[derive(Default)]
 pub(super) struct MapPicker {
     pub(super) open: bool,
     /// The game whose maps are listed.
     title: Option<Title>,
-    input: Option<(Entity<InputState>, Subscription)>,
+    /// The search field and the window it was made in, which drives it.
+    input: Option<(gpui::WindowId, Entity<InputState>, Subscription)>,
     query: String,
     cursor: usize,
     focus_pending: bool,
@@ -65,8 +69,9 @@ impl Desktop {
         let input = self.map3d_picker_input(window, cx);
         let picker = &mut self.maps.map3d.picker;
         let filtered = fuzzy_filter_maps(maps, &picker.query);
-        picker.cursor = picker.cursor.min(filtered.len().saturating_sub(1));
         let count_text = count_label(&picker.query, filtered.len(), maps.len());
+        let rows = filtered.len().min(MAX_ROWS);
+        picker.cursor = picker.cursor.min(rows.saturating_sub(1));
 
         let mut list = column()
             .id("map3d-picker-list")
@@ -83,12 +88,11 @@ impl Desktop {
                     .child(muted("No matching maps").text_size(dp(12.))),
             );
         }
-        for (row, &index) in filtered.iter().take(200).enumerate() {
+        for (row, &index) in filtered.iter().take(rows).enumerate() {
             let info = &maps[index];
             list = list.child(self.map3d_picker_row(title, row, info, info.id == current_map, cx));
         }
 
-        let match_count = filtered.len();
         let picker_card = div()
             .id("map3d-picker-card")
             .absolute()
@@ -108,7 +112,7 @@ impl Desktop {
                     "escape" => this.close_map3d_picker(window, cx),
                     key @ ("down" | "up") => {
                         let picker = &mut this.maps.map3d.picker;
-                        picker.move_cursor(match_count, key == "down");
+                        picker.move_cursor(rows, key == "down");
                         cx.stop_propagation();
                         cx.notify();
                     }
@@ -190,14 +194,16 @@ impl Desktop {
             })
     }
 
-    /// The search input, created once, emptied and focused when the picker opens.
+    /// The search input, created once in a window, emptied and focused when the picker opens.
     fn map3d_picker_input(
         &mut self,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Entity<InputState> {
+        let id = window.window_handle().window_id();
         let picker = &mut self.maps.map3d.picker;
-        let (input, _) = picker.input.get_or_insert_with(|| {
+        picker.input.take_if(|(made_in, ..)| *made_in != id);
+        let (_, input, _) = picker.input.get_or_insert_with(|| {
             let input =
                 cx.new(|cx| InputState::new(window, cx).placeholder("Search maps by name or ID…"));
             let sub = cx.subscribe_in(
@@ -214,7 +220,7 @@ impl Desktop {
                     _ => {}
                 },
             );
-            (input, sub)
+            (id, input, sub)
         });
         let input = input.clone();
         if std::mem::take(&mut picker.focus_pending) {
