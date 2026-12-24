@@ -36,12 +36,12 @@ fn install_replaces_the_previous_backup() {
     let built = dir.path().join("built");
     std::fs::write(&exe, b"old").unwrap();
     std::fs::write(&built, b"new").unwrap();
-    install(&built, &exe).unwrap();
+    install(&built, &exe, &InstallLock::wait(&exe).unwrap()).unwrap();
     assert_eq!(std::fs::read(&exe).unwrap(), b"new");
     assert_eq!(std::fs::read(exe.with_extension("old")).unwrap(), b"old");
     // Again: the previous backup is replaced, no staging file is left.
     std::fs::write(&built, b"newer").unwrap();
-    install(&built, &exe).unwrap();
+    install(&built, &exe, &InstallLock::wait(&exe).unwrap()).unwrap();
     assert_eq!(std::fs::read(&exe).unwrap(), b"newer");
     assert_eq!(std::fs::read(exe.with_extension("old")).unwrap(), b"new");
     assert_eq!(std::fs::read_dir(dir.path()).unwrap().count(), 3);
@@ -157,12 +157,13 @@ fn install_swaps_and_keeps_a_backup() -> Result<()> {
     let built = temp.path().join("built");
     std::fs::write(&exe, b"old")?;
     std::fs::write(&built, b"new")?;
-    install(&built, &exe)?;
+    let lock = InstallLock::wait(&exe)?;
+    install(&built, &exe, &lock)?;
     assert_eq!(std::fs::read(&exe)?, b"new");
     assert_eq!(std::fs::read(exe.with_extension("old"))?, b"old");
     // Never "install" over a backup (what current_exe() names after another
     // instance updated the binary).
-    assert!(install(&built, &exe.with_extension("old")).is_err());
+    assert!(install(&built, &exe.with_extension("old"), &lock).is_err());
     assert_eq!(std::fs::read(exe.with_extension("old"))?, b"old");
     Ok(())
 }
@@ -476,6 +477,57 @@ fn only_a_program_is_one() -> Result<()> {
     Ok(())
 }
 
+/// Something that knows `--version` like veyveytool does.
+const PROGRAM: &str = env!("CARGO");
+
+#[test]
+fn a_binary_that_does_not_start_replaces_nothing() -> Result<()> {
+    let temp = tempfile::tempdir()?;
+    let exe = temp.path().join("installed");
+    std::fs::write(&exe, "old")?;
+    let source = temp.path().join("source");
+    let program = std::fs::read(PROGRAM)?;
+    // Another file, and a program that is still being copied.
+    for content in [b"new-binary-v2", &program[..program.len() / 50]] {
+        std::fs::write(&source, content)?;
+        let source = source.to_str().unwrap();
+        assert!(crate::binary::update_binary(source, &exe, &mut |_| {}).is_err());
+        assert_eq!(std::fs::read(&exe)?, b"old");
+        assert_eq!(std::fs::read_dir(temp.path())?.count(), 2);
+    }
+    Ok(())
+}
+
+#[test]
+fn a_new_build_takes_updates_from_where_it_came_from() -> Result<()> {
+    let temp = tempfile::tempdir()?;
+    let write = |file: &str, text: &str| std::fs::write(temp.path().join(file), text);
+    let package = "name = \"veyveytool\"\nversion = \"0.1.0\"\n";
+    write(
+        "Cargo.toml",
+        &format!("[package]\n{package}edition = \"2024\"\n[workspace]\n"),
+    )?;
+    write(
+        "Cargo.lock",
+        &format!("version = 4\n[[package]]\n{package}"),
+    )?;
+    std::fs::create_dir(temp.path().join("src"))?;
+    write(
+        "src/main.rs",
+        "fn main() { print!(\"{} {}\", env!(\"VEYVEYTOOL_UPDATE_REMOTE\"), env!(\"VEYVEYTOOL_UPDATE_BRANCH\")) }",
+    )?;
+    let provenance = Provenance {
+        remote: "https://example.com/upstream".into(),
+        branch: "stable".into(),
+        ..Default::default()
+    };
+    let target = temp.path().join("target");
+    let built = crate::build::build(temp.path(), &target, &provenance, &mut |_| {})?;
+    let output = std::process::Command::new(built).output()?;
+    assert_eq!(output.stdout, b"https://example.com/upstream stable");
+    Ok(())
+}
+
 #[test]
 fn binary_mode_checks_and_installs_from_file_or_folder() -> Result<()> {
     let temp = tempfile::tempdir()?;
@@ -487,7 +539,7 @@ fn binary_mode_checks_and_installs_from_file_or_folder() -> Result<()> {
     let exe = install_dir.join(crate::binary::binary_filename());
     let src_bin = drop_dir.join(crate::binary::binary_filename());
     std::fs::write(&exe, b"old-binary-v1")?;
-    std::fs::write(&src_bin, b"new-binary-v2")?;
+    std::fs::copy(PROGRAM, &src_bin)?;
 
     let cfg = UpdateConfig {
         mode: UpdateMode::Binary,
@@ -508,7 +560,7 @@ fn binary_mode_checks_and_installs_from_file_or_folder() -> Result<()> {
         steps.push(format!("{s:?}"));
     })?;
     assert_eq!(installed, exe);
-    assert_eq!(std::fs::read(&exe)?, b"new-binary-v2");
+    assert!(crate::binary::files_identical(&exe, &src_bin)?);
     assert_eq!(std::fs::read(exe.with_extension("old"))?, b"old-binary-v1");
 
     // Now identical -> UpToDate!

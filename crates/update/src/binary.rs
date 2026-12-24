@@ -2,13 +2,15 @@
 //! a folder containing `veyveytool[.exe]`, or a direct HTTP(S) download URL.
 use crate::build::install;
 use crate::config::is_url;
-use crate::fs::{curl_basics, download_file, probe_dir_writable, quiet_command};
+use crate::fs::{curl_basics, download_file, probe_dir_writable, quiet_command, retry_io};
 use crate::git::{redact, sanitize_remote};
+use crate::lock::{InstallLock, lock_folder};
 use crate::{Status, Step};
 use anyhow::{Context, Result, bail, ensure};
 use std::io::Read;
 use std::path::{Path, PathBuf};
 use std::process::Stdio;
+use std::time::{Duration, Instant};
 
 pub(crate) fn binary_filename() -> &'static str {
     if cfg!(windows) {
@@ -62,6 +64,40 @@ pub(crate) fn files_identical(a: &Path, b: &Path) -> Result<bool> {
             return Ok(false);
         }
     }
+}
+
+/// Makes sure that `file` is all of a veyveytool that starts here, before it
+/// replaces the one that does. `source` is where it came from.
+pub(crate) fn check_starts(file: &Path, source: &str) -> Result<()> {
+    const LONGEST: Duration = Duration::from_secs(20);
+    ensure!(is_program(file)?, "{source} is no program for this system");
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::set_permissions(file, std::fs::Permissions::from_mode(0o755))?;
+    }
+    let mut command = quiet_command(file);
+    command
+        .arg("--version")
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null());
+    let mut child =
+        retry_io(|| command.spawn()).with_context(|| format!("{source} doesn't start"))?;
+    let started = Instant::now();
+    let status = loop {
+        if let Some(status) = child.try_wait()? {
+            break status;
+        }
+        if started.elapsed() > LONGEST {
+            child.kill()?;
+            child.wait()?;
+            bail!("{source} doesn't tell its version");
+        }
+        std::thread::sleep(Duration::from_millis(20));
+    };
+    ensure!(status.success(), "{source} doesn't start ({status})");
+    Ok(())
 }
 
 /// Whether a file starts like a program of this system does, unlike an error
@@ -167,6 +203,7 @@ pub(crate) fn update_binary(
         })?;
     }
 
+    let lock = InstallLock::take(&lock_folder(), executable)?;
     if is_url(source) {
         progress(Step::Fetching);
         let parent = executable
@@ -195,18 +232,14 @@ pub(crate) fn update_binary(
             }
             Err(err) => return Err(err).context("Run curl"),
         }
-        ensure!(
-            is_program(&download)?,
-            "{} is no program for this system",
-            sanitize_remote(source)
-        );
         // A successful HTTP HEAD only confirms availability. Avoid swapping
         // and restarting again on every launch for an unchanged download.
         if files_identical(&download, executable)? {
             return Ok(None);
         }
+        check_starts(&download, &sanitize_remote(source))?;
         progress(Step::Installing);
-        install(&download, executable)?;
+        install(&download, executable, &lock)?;
         return Ok(Some(executable.to_owned()));
     }
 
@@ -222,8 +255,13 @@ pub(crate) fn update_binary(
             file.display()
         );
     }
+    // A copy, as the file may still be being written.
+    let folder = executable.parent().context("The binary has no folder")?;
+    let copy = download_file(folder)?;
+    std::fs::copy(&file, &copy).with_context(|| format!("Copy {}", file.display()))?;
+    check_starts(&copy, &file.display().to_string())?;
     progress(Step::Installing);
-    install(&file, executable)?;
+    install(&copy, executable, &lock)?;
     Ok(Some(executable.to_owned()))
 }
 

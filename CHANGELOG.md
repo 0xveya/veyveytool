@@ -4,6 +4,15 @@ What changed, newest first. veyveytool uses [ZeroVer](https://0ver.org):
 versions stay `0.MINOR.PATCH`. Settings → Updates lists the individual commits
 since your build.
 
+## 0.5.11 — 2026-12-24
+
+### Fixed
+- Updates and setup no longer get in each other's way when both run at once: the
+  second one says so and changes nothing.
+- Updating from a file or an address of your own checks that the new veyveytool
+  starts before it replaces yours.
+- Updating from source keeps looking for updates where your build came from.
+
 ## 0.5.10 — 2026-12-24
 
 ### Fixed

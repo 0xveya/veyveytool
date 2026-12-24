@@ -7,7 +7,7 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::sync::Mutex;
 use std::time::Duration;
-use veyveytool_update::{DOWNLOAD, GitHub};
+use veyveytool_update::{DOWNLOAD, GitHub, InstallLock, lock_folder};
 
 /// What the user chose before installing.
 #[derive(Clone, Copy, Debug, Default)]
@@ -34,6 +34,8 @@ pub enum Step {
 pub struct Setup {
     layout: Layout,
     github: GitHub,
+    /// Where what locks out other updates is.
+    locks: PathBuf,
     /// Where a running copy of setup went when it uninstalled itself.
     moved: Mutex<Option<PathBuf>>,
 }
@@ -43,6 +45,7 @@ impl Setup {
         Self {
             layout,
             github,
+            locks: lock_folder(),
             moved: Mutex::default(),
         }
     }
@@ -82,6 +85,9 @@ impl Setup {
     ) -> Result<String> {
         let executable = &self.layout.executable;
         let folder = self.layout.folder();
+        // Until the end, as another one could take this one's backup for its
+        // own, or its download for a leftover.
+        let lock = InstallLock::take(&self.locks, executable)?;
         let update = self.is_installed();
         if !choices.replace
             && let Some(file) = self.occupied()
@@ -119,7 +125,7 @@ impl Setup {
         }
         // It may have been opened while the download ran.
         ensure_closed(executable)?;
-        let previous = veyveytool_update::install(&download, executable)?;
+        let previous = veyveytool_update::install(&download, executable, &lock)?;
         if let Err(error) = system::register(&self.layout, &version, choices) {
             let undone = undo(executable, previous.as_deref());
             if !update {
@@ -143,6 +149,7 @@ impl Setup {
             bail!("Setup hasn't installed veyveytool for this user");
         }
         let layout = &self.layout;
+        let _lock = InstallLock::take(&self.locks, &layout.executable)?;
         ensure_closed(&layout.executable)?;
         remove(&layout.executable)?;
         self.remove_leftovers();

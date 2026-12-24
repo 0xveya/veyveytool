@@ -18,6 +18,7 @@ mod config;
 mod diagnostics;
 mod fs;
 mod git;
+mod lock;
 mod release;
 #[cfg(test)]
 mod tests;
@@ -30,6 +31,7 @@ pub use config::{UpdateConfig, UpdateMode, config_path, load_config, save_config
 pub use diagnostics::{diagnostics, diagnostics_with_config, self_test, self_test_with_config};
 pub use fs::cache_dir;
 pub use git::{explain, redact, remote_head, sanitize_remote};
+pub use lock::{InstallLock, lock_folder};
 pub use release::{Downloaded, GitHub};
 
 use std::path::PathBuf;

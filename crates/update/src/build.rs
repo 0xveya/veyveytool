@@ -2,10 +2,11 @@
 use crate::binary::{check_binary, update_binary};
 use crate::config::{UpdateConfig, UpdateMode};
 use crate::fs::{
-    TempTarget, cache_dir, download_file, ensure_writable_dir, install_lock, lock,
-    probe_dir_writable, quiet_command, retry_io, sync_file,
+    TempTarget, cache_dir, download_file, ensure_writable_dir, probe_dir_writable, quiet_command,
+    retry_io, sync_file,
 };
 use crate::git::{explain, git, is_ancestor, non_interactive, remote_head, sync_clone};
+use crate::lock::{self, InstallLock};
 use crate::{Change, Provenance, Status, Step, release, unsupported};
 use anyhow::{Context, Result, bail, ensure};
 use std::path::{Path, PathBuf};
@@ -65,7 +66,7 @@ fn check_with_opts(
             changelog: None,
         });
     }
-    let _lock = lock(dir)?;
+    let _lock = lock::checkout(dir)?;
     let fetched = sync_clone(dir, &provenance.remote, &provenance.branch, allow_reclone)?;
     if !is_ancestor(dir, &provenance.commit, &fetched)? {
         return Ok(Status::Diverged {
@@ -260,7 +261,7 @@ pub fn update_if_changed(
         Some(path) => path,
         None => cache_dir()?,
     };
-    let _lock = lock(&dir)?;
+    let _lock = lock::checkout(&dir)?;
     let fetched = sync_clone(&dir, &provenance.remote, &provenance.branch, !incremental)?;
     // Only commits on the branch, newer than this build, are installed.
     ensure!(
@@ -283,15 +284,15 @@ pub fn update_if_changed(
     if incremental {
         let target_dir = incremental_target(&dir, Some(executable))?;
         ensure_writable_dir(&target_dir)?;
-        let built = build(&source, &target_dir, progress)?;
+        let built = build(&source, &target_dir, provenance, progress)?;
         progress(Step::Installing);
-        install(&built, executable)?;
+        install(&built, executable, &InstallLock::wait(executable)?)?;
     } else {
         // Managed cache mode: compile in a temporary folder removed afterwards.
         let target = TempTarget::new(dir.parent())?;
-        let built = build(&source, target.path(), progress)?;
+        let built = build(&source, target.path(), provenance, progress)?;
         progress(Step::Installing);
-        install(&built, executable)?;
+        install(&built, executable, &InstallLock::wait(executable)?)?;
         drop(target);
     }
     Ok(Some(executable.to_owned()))
@@ -442,8 +443,18 @@ pub(crate) fn fetch_dependencies(dir: &Path, progress: &mut dyn FnMut(Step)) -> 
 }
 
 /// `cargo build --release --locked`, through mise when the checkout uses it.
-pub(crate) fn build(dir: &Path, target: &Path, progress: &mut dyn FnMut(Step)) -> Result<PathBuf> {
+pub(crate) fn build(
+    dir: &Path,
+    target: &Path,
+    provenance: &Provenance,
+    progress: &mut dyn FnMut(Step),
+) -> Result<PathBuf> {
     let mut command = cargo(dir);
+    // A checkout can have another `origin`, which the new build must not take
+    // its updates from.
+    command
+        .env("VEYVEYTOOL_UPDATE_REMOTE", &provenance.remote)
+        .env("VEYVEYTOOL_UPDATE_BRANCH", &provenance.branch);
     let target = std::path::absolute(target)?;
     // The output directory is ours, so a stray CARGO_TARGET_DIR can't make us
     // install an older artifact.
@@ -514,8 +525,9 @@ pub(crate) fn backup_of(executable: &Path) -> PathBuf {
 }
 
 /// Copies `built` next to `executable`, then swaps it in, keeping `<name>.old`,
-/// which it returns if there was a previous version.
-pub fn install(built: &Path, executable: &Path) -> Result<Option<PathBuf>> {
+/// which it returns if there was a previous version. The lock is that of this
+/// installation.
+pub fn install(built: &Path, executable: &Path, _: &InstallLock) -> Result<Option<PathBuf>> {
     let mut backup = backup_of(executable);
     ensure!(
         executable.extension().is_none_or(|e| e != "old"),
@@ -523,7 +535,6 @@ pub fn install(built: &Path, executable: &Path) -> Result<Option<PathBuf>> {
         executable.display()
     );
     let folder = executable.parent().context("The binary has no folder")?;
-    // Its own name, so two updates at once don't share it.
     let staged = download_file(folder)?;
     retry_io(|| std::fs::copy(built, &staged))
         .with_context(|| format!("Copy the new build to {}", staged.display()))?;
@@ -533,7 +544,6 @@ pub fn install(built: &Path, executable: &Path) -> Result<Option<PathBuf>> {
         use std::os::unix::fs::PermissionsExt;
         std::fs::set_permissions(&staged, std::fs::Permissions::from_mode(0o755))?;
     }
-    let _lock = install_lock()?;
     let replaces = executable.symlink_metadata().is_ok();
     if replaces {
         // A running executable can be renamed (Unix and Windows), not

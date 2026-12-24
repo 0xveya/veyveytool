@@ -40,10 +40,14 @@ branch and source checkout).
   `<repo_dir>/target` (or a separate folder there when running out of
   `target/release`),
   and swaps the new binary in, keeping `<name>.old`. In Binary mode downloads
-  or copies the configured binary and swaps it in. A failed build leaves the
-  installed binary untouched. Progress arrives as `Step`s (fetching, fetching
+  or copies the configured binary and swaps it in once it answers `--version`.
+  A failed build leaves the installed binary untouched. A new build takes its
+  updates from the same remote and branch. Progress arrives as `Step`s (fetching, fetching
   dependencies, build output lines with compiled/total crate counts from
   `Cargo.lock`, installing).
+- `InstallLock` lets one update or setup at a time work on an installation, and
+  one process at a time uses a checkout. The lock files are in veyveytool's cache
+  folder.
 - `self_test` / `self_test_with_config` and `diagnostics` /
   `diagnostics_with_config`: probe directory permissions, git, cargo,
   remote/binary access and binary swap mechanics in temporary folders without

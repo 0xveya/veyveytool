@@ -46,13 +46,14 @@ pub(crate) fn download_file(folder: &Path) -> Result<tempfile::TempPath> {
 
 /// Retry a file operation that Windows may briefly refuse while another
 /// program (an antivirus scan of the fresh binary, a closing instance) holds
-/// the file.
+/// the file, or Linux while a program that just started still has it open.
 pub(crate) fn retry_io<T>(mut op: impl FnMut() -> std::io::Result<T>) -> std::io::Result<T> {
     let mut wait = std::time::Duration::from_millis(100);
     for _ in 0..6 {
         match op() {
             Err(error)
                 if error.kind() == std::io::ErrorKind::PermissionDenied
+                    || error.kind() == std::io::ErrorKind::ExecutableFileBusy
                     || error.raw_os_error() == Some(32) =>
             {
                 std::thread::sleep(wait);
@@ -74,27 +75,6 @@ pub(crate) fn sync_file(path: &Path) -> std::io::Result<()> {
             .open(path)?
             .sync_all()
     })
-}
-
-/// Serializes use of the shared update clone across processes (fetch, checkout
-/// and build must see one commit).
-pub(crate) fn lock(dir: &Path) -> Result<std::fs::File> {
-    let parent = dir.parent().context("Update directory has no parent")?;
-    std::fs::create_dir_all(parent)?;
-    let file = std::fs::File::create(parent.join("update.lock"))?;
-    file.lock().context("Lock the update checkout")?;
-    Ok(file)
-}
-
-/// Lets one update or setup of this user at a time swap a binary.
-pub(crate) fn install_lock() -> Result<std::fs::File> {
-    let folder = dirs::cache_dir()
-        .unwrap_or_else(std::env::temp_dir)
-        .join("veyveytool");
-    std::fs::create_dir_all(&folder).with_context(|| format!("Create {}", folder.display()))?;
-    let file = std::fs::File::create(folder.join("install.lock"))?;
-    file.lock().context("Wait for another update to finish")?;
-    Ok(file)
 }
 
 /// Remove a directory tree even when Windows marks files inside it read-only

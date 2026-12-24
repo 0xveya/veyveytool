@@ -12,6 +12,12 @@ fn git(args: &[&str]) -> Option<String> {
         .filter(|s| !s.is_empty())
 }
 
+/// An environment variable that is set to something.
+fn given(name: &str) -> Option<String> {
+    println!("cargo:rerun-if-env-changed={name}");
+    std::env::var(name).ok().filter(|value| !value.is_empty())
+}
+
 fn main() {
     veyveytool_windows_resource::Program {
         description: "veyveytool",
@@ -21,16 +27,16 @@ fn main() {
     let commit = git(&["rev-parse", "HEAD"]).unwrap_or_default();
     // Uncommitted changes make the build differ from its commit.
     let dirty = git(&["status", "--porcelain", "--untracked-files=no"]).is_some();
-    // `VEYVEYTOOL_UPDATE_REMOTE` names the upstream when the checkout's origin
-    // isn't it (e.g. Cargo's git cache for `cargo install --git`).
-    println!("cargo:rerun-if-env-changed=VEYVEYTOOL_UPDATE_REMOTE");
-    let remote = std::env::var("VEYVEYTOOL_UPDATE_REMOTE")
-        .ok()
-        .filter(|r| !r.is_empty())
+    // These name the upstream when the checkout's origin isn't it (e.g. Cargo's
+    // git cache for `cargo install --git`, or a fork the updater builds in).
+    let remote = given("VEYVEYTOOL_UPDATE_REMOTE")
         .or_else(|| git(&["config", "--get", "remote.origin.url"]))
         .unwrap_or_default();
-    let branch = git(&["symbolic-ref", "--short", "refs/remotes/origin/HEAD"])
-        .and_then(|b| b.strip_prefix("origin/").map(str::to_owned))
+    let branch = given("VEYVEYTOOL_UPDATE_BRANCH")
+        .or_else(|| {
+            let head = git(&["symbolic-ref", "--short", "refs/remotes/origin/HEAD"])?;
+            head.strip_prefix("origin/").map(str::to_owned)
+        })
         .unwrap_or_else(|| "master".into());
     // `release` for published binaries (set by the release build); `source` otherwise.
     println!("cargo:rerun-if-env-changed=VEYVEYTOOL_INSTALL_KIND");

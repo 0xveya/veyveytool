@@ -6,7 +6,7 @@ use std::net::{TcpListener, TcpStream};
 use std::ops::ControlFlow;
 use std::path::Path;
 use std::sync::{Arc, Mutex};
-use veyveytool_update::GitHub;
+use veyveytool_update::{GitHub, InstallLock};
 
 /// What the stand-in for GitHub has released: a version, its binary and the
 /// checksum listed for it.
@@ -91,7 +91,11 @@ fn setup(home: &Path) -> (Setup, Release) {
     });
     let layout = layout(home);
     let github = GitHub::new("owner/tool").with_api(base);
-    (Setup::new(layout, github), release)
+    let setup = Setup {
+        locks: std::env::temp_dir().join("veyveytool-test-locks"),
+        ..Setup::new(layout, github)
+    };
+    (setup, release)
 }
 
 fn quietly(_: Step) -> ControlFlow<()> {
@@ -161,6 +165,27 @@ fn an_icon_the_user_picked_stays() {
     setup.install(Choices::default(), &mut quietly).unwrap();
     let icon = std::fs::read(&setup.layout().icon).unwrap();
     assert_eq!(icon, b"picked");
+}
+
+#[test]
+fn setup_waits_for_nobody_and_touches_nothing_meanwhile() {
+    let home = tempfile::tempdir().unwrap();
+    let (setup, _) = setup(home.path());
+    setup.install(Choices::default(), &mut quietly).unwrap();
+    let download = setup.layout().folder().join(".vt-download-abc123.tmp");
+    std::fs::write(&download, "another update's").unwrap();
+    let before = files(home.path());
+    let other = InstallLock::take(&setup.locks, &setup.layout().executable).unwrap();
+    for refused in [
+        setup.install(Choices::default(), &mut quietly).unwrap_err(),
+        setup.uninstall().unwrap_err(),
+    ] {
+        assert!(refused.to_string().contains("is running"), "{refused}");
+    }
+    assert_eq!(files(home.path()), before);
+    drop(other);
+    setup.uninstall().unwrap();
+    assert!(files(home.path()).is_empty());
 }
 
 #[test]

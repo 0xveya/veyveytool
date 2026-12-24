@@ -7,6 +7,7 @@
 use crate::build::install;
 use crate::fs::{curl_basics, download_file, probe_dir_writable, quiet_command};
 use crate::git::non_interactive;
+use crate::lock::{InstallLock, lock_folder};
 use crate::{Provenance, Status, Step};
 use anyhow::{Context, Result, bail, ensure};
 use serde_json::Value;
@@ -528,6 +529,7 @@ fn update_from(
         )
     })?;
     progress(Step::Fetching);
+    let lock = InstallLock::take(&lock_folder(), executable)?;
     let download = download_file(folder)?;
     let release = (api.releases(None)?.into_iter())
         .find(|release| release.tag == tag)
@@ -538,7 +540,7 @@ fn update_from(
     );
     api.download(&release, &download, &mut |_| ControlFlow::Continue(()))?;
     progress(Step::Installing);
-    install(&download, executable)?;
+    install(&download, executable, &lock)?;
     #[cfg(windows)]
     list_version(folder, &release.name());
     Ok(())
