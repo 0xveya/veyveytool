@@ -53,7 +53,8 @@ macro_rules! link_command {
 
 pub fn init() {
     GAME_STATE.init();
-    STATE_FLAGS.update();
+    // Unread flags count as off until the next update reads them.
+    let _ = STATE_FLAGS.update();
 }
 
 pub fn reset() {
@@ -63,7 +64,6 @@ pub fn reset() {
 }
 
 pub fn update() {
-    STATE_FLAGS.update();
     GAME_STATE.update();
     let _ = enemy::act_logger().update();
     TARGET.update();

@@ -34,7 +34,10 @@ impl GameState {
         self.loaded.store(is_loaded(), Ordering::Relaxed);
     }
     pub fn update(&self) {
-        let Ok(loaded) = loaded() else { return };
+        // A load restores what the flags say, once. Without them it has to wait.
+        let Ok(loaded) = loaded().and_then(|loaded| STATE_FLAGS.update().map(|()| loaded)) else {
+            return;
+        };
         if loaded {
             if !self.loaded.load(Ordering::Relaxed) {
                 self.loaded.store(true, Ordering::Relaxed);
@@ -69,12 +72,14 @@ pub struct StateFlags {
 }
 
 impl StateFlags {
-    pub fn update(&self) {
-        let mut buffer = self
+    /// Read the flags again. When that fails the last known ones stay.
+    pub fn update(&self) -> SysResult {
+        let flags = read::<[u8; 0x20]>(CaveAddr::StateHandlerFlags)?;
+        *self
             .buffer
             .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner);
-        *buffer = read::<[u8; 0x20]>(CaveAddr::StateHandlerFlags).unwrap_or_default();
+            .unwrap_or_else(std::sync::PoisonError::into_inner) = flags;
+        Ok(())
     }
 
     pub fn is_flag(&self, flag_offset: StateFlag) -> bool {

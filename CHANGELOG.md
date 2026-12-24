@@ -26,6 +26,8 @@ since your build.
   written for a moment. Noclip could leave No Death on or gravity off.
 - Camera: with constant speed the timeline shows keys where playback reaches
   them. Game speed keys stop at 5×, the fastest a shot plays.
+- Dark Souls II and Elden Ring: what you had on is turned on again after every
+  load. One unreadable moment could skip it.
 
 ## 0.5.12 — 2026-12-24
 

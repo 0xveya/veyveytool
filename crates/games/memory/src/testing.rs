@@ -184,6 +184,26 @@ pub fn reattach() {
     });
 }
 
+/// Runs `f` while the page of `address` can't be read or written.
+pub fn without_page<R>(address: u64, f: impl FnOnce() -> R) -> R {
+    let at = address - address % PAGE as u64;
+    let change = |page: Option<Box<[u8; PAGE]>>| {
+        with_installed(|fake| {
+            // As after a write, so nothing reads the page from a cache.
+            fake.writes += 1;
+            match page {
+                Some(page) => fake.pages.insert(at, page),
+                None => fake.pages.remove(&at),
+            }
+        })
+        .flatten()
+    };
+    let page = change(None);
+    let out = f();
+    change(page);
+    out
+}
+
 /// Moves this thread's fake clock forward; page-cache ages follow it.
 pub fn advance(by: Duration) {
     with_installed(|fake| fake.clock += by);

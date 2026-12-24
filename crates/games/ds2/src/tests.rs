@@ -28,7 +28,7 @@ use veyveytool_memory::{
     attached::is_32,
     game_version::{DarkSouls2Version, DarkSouls2Version::*, GameVersion},
     sys::{read, write, write_address},
-    testing::FakeGame,
+    testing::{FakeGame, without_page},
 };
 
 const VERSIONS: [DarkSouls2Version; 6] = [
@@ -292,6 +292,19 @@ fn no_death_waits_for_a_save_but_says_when_it_fails() {
         point(at(MANAGER) + manager::PLAYER_CTRL, 0x10);
         crate::reset();
         assert!(NoDeath.set(false).is_err());
+    });
+}
+
+#[test]
+fn a_load_waits_for_the_switches_it_restores() {
+    play(Scholar1_0_3, || {
+        NoDeath.set(true).unwrap();
+        crate::update();
+        let flags = CaveAddr::StateHandlerFlags.ptr().address;
+        without_page(flags, load);
+        assert!(!crate::is_player_loaded());
+        crate::update();
+        assert!(player().unwrap().is_no_death() && crate::is_player_loaded());
     });
 }
 
