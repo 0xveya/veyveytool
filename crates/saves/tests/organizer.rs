@@ -796,7 +796,13 @@ fn an_undo_that_fails_keeps_the_save() {
     fs::remove_file(&kept).unwrap();
     fs::create_dir(&kept).unwrap();
     let error = organizer.undo_load().unwrap_err();
-    assert!(format!("{error:#}").contains("put back"), "{error:#}");
+    // Windows doesn't even open a folder, so it fails before the save is moved.
+    let expected = if cfg!(windows) {
+        "couldn't read the save that was replaced"
+    } else {
+        "put back"
+    };
+    assert!(format!("{error:#}").contains(expected), "{error:#}");
     assert_eq!(fs::read_to_string(&setup.game_save).unwrap(), "progress");
 }
 
