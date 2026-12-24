@@ -22,6 +22,8 @@ since your build.
   the stutter fix say when the game refused them. They looked turned on.
 - Bosses: pinning an enemy or resetting a symbol name says when it couldn't be
   stored.
+- Windows: a damaged file of window positions is set aside and started fresh.
+  Positions weren't remembered until it was deleted by hand.
 - Two updates at once, or an update while setup runs, take turns.
 - Closing veyveytool during a Dark Souls Remastered warp doesn't wait for the
   loading screen.

@@ -131,10 +131,20 @@ impl Session {
 
 async fn open_checked(path: &Path) -> Result<SqlitePool> {
     let pool = connect(path).await?;
-    migrate(&pool, path, SESSION_MIGRATIONS).await?;
+    match check(&pool, path).await {
+        Ok(()) => Ok(pool),
+        Err(error) => {
+            // Windows doesn't move a file that is still open.
+            pool.close().await;
+            Err(error)
+        }
+    }
+}
+
+async fn check(pool: &SqlitePool, path: &Path) -> Result<()> {
+    migrate(pool, path, SESSION_MIGRATIONS).await?;
     // Not the cache, which is large; what can't be read there is made again.
-    look_for_damage(&pool, path, "PRAGMA quick_check(session_item)").await?;
-    Ok(pool)
+    look_for_damage(pool, path, "PRAGMA quick_check(session_item)").await
 }
 
 /// Moves a damaged database and its logs out of the way, and says where to.
