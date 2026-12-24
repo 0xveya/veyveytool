@@ -4,7 +4,7 @@ use {
     veyveytool_game::obj_ref::{
         ObjGuard, ObjRef, ObjUpdater, PlayerPointerType, TargetPointerType,
     },
-    veyveytool_memory::sys::{read_pointer, sys_error::SysResult},
+    veyveytool_memory::sys::{read_pointer, sys_error::SysResult, write_address},
 };
 
 pub struct PlayerUpdater;
@@ -57,4 +57,9 @@ impl ObjUpdater<ChrIns> for TargetUpdater {
             }
         }
     }
+}
+
+pub fn clear_target() {
+    let _ = write_address(CaveAddr::SavedTargetPointer, 0x0);
+    TARGET.clear();
 }

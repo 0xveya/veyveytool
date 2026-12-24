@@ -210,6 +210,21 @@ fn debug_flags_are_one_byte_each() {
 }
 
 #[test]
+fn a_target_is_gone_after_a_loading_screen() {
+    play(DarkSouls3Version::Version1_15_2, || {
+        load();
+        put_chr(ENEMY_CHR, "1240");
+        point(CaveAddr::SavedTargetPointer, ENEMY_CHR);
+        crate::update();
+        assert!(crate::obj_refs::target().is_ok());
+        set_player(0);
+        assert_eq!(read::<u64>(CaveAddr::SavedTargetPointer).unwrap(), 0);
+        set_player(PLAYER_CHR);
+        assert!(crate::obj_refs::target().is_err());
+    });
+}
+
+#[test]
 fn nothing_is_called_without_a_character() {
     play(DarkSouls3Version::Version1_15_2, || {
         let refused = |result: anyhow::Result<()>| {

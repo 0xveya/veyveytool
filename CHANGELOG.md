@@ -27,6 +27,7 @@ since your build.
   video file that is gone is reported.
 - Dark Souls II: resetting enemies in an area without any no longer reads past
   its empty list.
+- Dark Souls III: a target from before a loading screen isn't used after it.
 
 ## 0.5.27 — 2026-12-24
 

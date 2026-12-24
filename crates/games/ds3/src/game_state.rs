@@ -1,5 +1,9 @@
 use {
-    crate::{obj_refs::PLAYER, offsets::module_offsets::BasePointer, pointer_cache::pointer_cache},
+    crate::{
+        obj_refs::{self, PLAYER},
+        offsets::module_offsets::BasePointer,
+        pointer_cache::pointer_cache,
+    },
     std::sync::{
         LazyLock,
         atomic::{AtomicBool, Ordering},
@@ -38,6 +42,7 @@ impl GameState {
     fn on_unloaded(&self) {
         pointer_cache().clear_pointers();
         PLAYER.update();
+        obj_refs::clear_target();
     }
 }
 
