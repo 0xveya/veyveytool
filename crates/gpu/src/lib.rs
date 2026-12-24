@@ -99,6 +99,16 @@ pub struct Gpu {
     errors: DeviceErrors,
 }
 
+/// This computer has nothing to draw with, as opposed to a device that failed.
+#[derive(Debug)]
+struct NoAdapter;
+
+impl std::fmt::Display for NoAdapter {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("No GPU adapter")
+    }
+}
+
 impl Gpu {
     /// A GPU device, or an error when none is usable (then use the CPU renderer).
     pub fn new() -> Result<Self> {
@@ -108,7 +118,7 @@ impl Gpu {
             power_preference: wgpu::PowerPreference::HighPerformance,
             ..Default::default()
         }))
-        .context("No GPU adapter")?;
+        .context(NoAdapter)?;
         let info = adapter.get_info();
         // The overlay pass needs depth read back; GLES can't copy depth.
         anyhow::ensure!(

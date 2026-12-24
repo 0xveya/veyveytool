@@ -55,3 +55,6 @@ jobs:
           shared-key: ${{ matrix.name }}-${{ matrix.os }}
           cache-on-failure: true
       - run: mise run --jobs 1 ${{ matrix.tasks }}
+        env:
+          # Mesa draws in software here, so a skipped GPU test is a mistake.
+          VEYVEYTOOL_TEST_GPU: ${{ runner.os == 'Linux' && 'required' || '' }}

@@ -24,4 +24,5 @@ runs:
           libxkbcommon-dev \
           libxkbcommon-x11-dev \
           g++-mingw-w64-x86-64-posix \
+          mesa-vulkan-drivers \
           pkg-config

@@ -95,14 +95,23 @@ impl<T> DerefMut for Turn<T> {
     }
 }
 
-/// What `open` returns, or `None` with a note in the test's output when this
-/// machine has no usable GPU.
+/// What `open` returns, or `None` with a note in the test's output on a machine
+/// without a GPU. `VEYVEYTOOL_TEST_GPU=required` fails there too.
+///
+/// # Panics
+/// When there is a GPU and opening it fails.
 pub fn or_skip<T>(open: impl FnOnce() -> anyhow::Result<T>) -> Option<Turn<T>> {
     static TURN: Mutex<()> = Mutex::new(());
     let turn = TURN.lock().unwrap_or_else(|e| e.into_inner());
-    let device = open()
-        .inspect_err(|error| eprintln!("SKIPPED, no usable GPU: {error:#}"))
-        .ok()?;
+    let required = std::env::var_os("VEYVEYTOOL_TEST_GPU").is_some_and(|v| v == "required");
+    let device = match open() {
+        Ok(device) => device,
+        Err(error) if error.is::<crate::NoAdapter>() && !required => {
+            eprintln!("SKIPPED: {error:#}");
+            return None;
+        }
+        Err(error) => panic!("{error:#}"),
+    };
     Some(Turn {
         device,
         _turn: turn,

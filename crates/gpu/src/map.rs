@@ -4,6 +4,7 @@
 //! Every frame, CPU frustum culling + layer bitmask filtering packs only
 //! visible instances into one dynamic instance buffer and renders each unique
 //! mesh with a single instanced draw call.
+use super::NoAdapter;
 use super::errors::DeviceErrors;
 use super::readback::{copy_out, padded_row, unpad};
 use anyhow::{Context, Result};
@@ -173,7 +174,7 @@ impl MapGpu {
             power_preference: wgpu::PowerPreference::HighPerformance,
             ..Default::default()
         }))
-        .context("No GPU adapter for 3D map")?;
+        .context(NoAdapter)?;
         let info = adapter.get_info();
         let supports_wire = adapter
             .features()
