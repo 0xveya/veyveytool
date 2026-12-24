@@ -1,3 +1,6 @@
+//! Scanners over decompiled text, which is mostly short. AVX-512 reads a rest of
+//! any length with one masked load, so it is faster than a loop from 8 to 12
+//! bytes on (at 64 bytes 4 to 37 times); AVX2 needs a whole register of text.
 use super::*;
 
 /// Fast check whether `bytes` contains `b'('` or `b'{'`.
@@ -135,7 +138,10 @@ fn all_ident_tail_avx512(bytes: &[u8]) -> bool {
 pub fn find_matching_bracket(bytes: &[u8]) -> Option<usize> {
     #[cfg(target_arch = "x86_64")]
     {
-        if is_x86_feature_detected!("avx512bw") && is_x86_feature_detected!("avx512vl") {
+        if bytes.len() >= 8
+            && is_x86_feature_detected!("avx512bw")
+            && is_x86_feature_detected!("avx512vl")
+        {
             // SAFETY: both features were just detected.
             return unsafe { find_matching_bracket_avx512(bytes) };
         }
@@ -293,7 +299,10 @@ fn find_matching_bracket_avx2(bytes: &[u8]) -> Option<usize> {
 pub fn split_args_into<'a>(s: &'a str, out: &mut ArenaVec<'_, &'a str>) {
     #[cfg(target_arch = "x86_64")]
     {
-        if is_x86_feature_detected!("avx512bw") && is_x86_feature_detected!("avx512vl") {
+        if s.len() >= 8
+            && is_x86_feature_detected!("avx512bw")
+            && is_x86_feature_detected!("avx512vl")
+        {
             // SAFETY: both features were just detected.
             return unsafe { split_args_avx512(s, out) };
         }
@@ -467,7 +476,10 @@ fn split_args_avx2<'a>(s: &'a str, out: &mut ArenaVec<'_, &'a str>) {
 pub fn collect_nonzero_indices(flags: &[u8], out: &mut ArenaVec<'_, usize>) {
     #[cfg(target_arch = "x86_64")]
     {
-        if is_x86_feature_detected!("avx512bw") && is_x86_feature_detected!("avx512vl") {
+        if flags.len() >= 12
+            && is_x86_feature_detected!("avx512bw")
+            && is_x86_feature_detected!("avx512vl")
+        {
             // SAFETY: both features were just detected.
             return unsafe { collect_nonzero_avx512(flags, out) };
         }
