@@ -14,6 +14,7 @@ since your build.
 - Bosses & AI: a graph in its own window no longer closes the app when another
   boss is chosen in the main one.
 - Bosses & AI: the notes pane no longer shows a note of the game used before.
+- Bosses & AI: the list of all enemies scrolls smoothly in every game.
 
 ## 0.5.19 — 2026-12-24
 

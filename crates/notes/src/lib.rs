@@ -132,6 +132,11 @@ impl Note {
             )
     }
 
+    /// Whether the note shows up under this encounter of `game`.
+    pub fn is_for(&self, game: &str, chr: u32, key: &str) -> bool {
+        self.game == game && self.about_boss(chr) && self.in_encounter(key)
+    }
+
     /// The boss this note is mainly about, if any.
     pub fn boss(&self) -> Option<u32> {
         self.targets.iter().find_map(Target::chr)
@@ -361,7 +366,7 @@ impl NoteBook {
         let mut notes: Vec<_> = self
             .notes
             .iter()
-            .filter(|note| note.game == game && note.about_boss(chr) && note.in_encounter(key))
+            .filter(|note| note.is_for(game, chr, key))
             .collect();
         notes.sort_by_key(|note| std::cmp::Reverse(note.updated));
         notes

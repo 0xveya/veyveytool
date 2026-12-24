@@ -1,6 +1,8 @@
 //! The enemy list: pinned first, then bosses, then everyone else.
 use super::super::*;
+use gpui::component::{VirtualListScrollHandle, v_virtual_list};
 use std::collections::BTreeSet;
+use std::rc::Rc;
 use veyveytool_inspector::{Enemy, SearchMatch};
 
 /// A search result with the key its pin and notes use.
@@ -14,6 +16,33 @@ struct Group<'a> {
     label: &'static str,
     pinned: bool,
     rows: Vec<Row<'a>>,
+}
+
+/// A line of the list as it is drawn, which happens only for those in view.
+enum Line {
+    Group {
+        label: &'static str,
+        count: usize,
+    },
+    Enemy {
+        /// Which group it is in, as a pinned enemy's row looks different.
+        group: &'static str,
+        pinned: bool,
+        id: u32,
+        name: String,
+        key: String,
+        /// Another enemy has the same name.
+        shares_name: bool,
+    },
+}
+
+impl Line {
+    fn height(&self) -> Pixels {
+        dp(match self {
+            Self::Group { .. } => 26.,
+            Self::Enemy { .. } => 50.,
+        })
+    }
 }
 
 struct ListFilter<'a> {
@@ -55,6 +84,34 @@ fn group_enemies<'a>(
     groups
 }
 
+/// The groups with a heading each, leaving out empty ones.
+fn lines(groups: [Group<'_>; 3], enemies: &[Enemy]) -> Vec<Line> {
+    let mut named = HashMap::<&str, usize>::new();
+    for enemy in enemies {
+        for (at, name) in enemy.names.iter().enumerate() {
+            if !enemy.names[..at].contains(name) {
+                *named.entry(name).or_default() += 1;
+            }
+        }
+    }
+    let mut lines = Vec::new();
+    for group in groups.into_iter().filter(|group| !group.rows.is_empty()) {
+        lines.push(Line::Group {
+            label: group.label,
+            count: group.rows.len(),
+        });
+        lines.extend(group.rows.into_iter().map(|row| Line::Enemy {
+            group: group.label,
+            pinned: group.pinned,
+            id: row.enemy.id,
+            shares_name: named.get(row.name.as_str()).is_some_and(|count| *count > 1),
+            name: row.name,
+            key: row.key,
+        }));
+    }
+    lines
+}
+
 /// "c5320 · NPC 532000 · AI 532000, 532001".
 fn enemy_details(enemy: &Enemy) -> String {
     let mut text = enemy.model();
@@ -78,9 +135,8 @@ fn enemy_hint(enemy: &Enemy) -> String {
 
 fn group_header(label: &'static str, count: usize) -> Div {
     row()
-        .flex_shrink_0()
+        .size_full()
         .px_3()
-        .py_1()
         .bg(rgb(SURFACE))
         .border_b_1()
         .border_color(rgb(DIVIDER))
@@ -122,30 +178,33 @@ impl Desktop {
             |enemy| catalog.has_ai(enemy),
         );
         let shown: usize = groups.iter().map(|group| group.rows.len()).sum();
-        let mut list = column();
-        for group in groups.iter().filter(|group| !group.rows.is_empty()) {
-            list = list
-                .child(group_header(group.label, group.rows.len()))
-                .children(
-                    group
-                        .rows
-                        .iter()
-                        .map(|row| self.enemy_row(title, &catalog, group, row, cx)),
-                );
-        }
-        if shown == 0 {
-            list = list.child(
-                div()
-                    .p_3()
-                    .child(self.no_matches(context, Field::Filter, cx)),
-            );
-        }
         let scroll = self
             .ui
             .scrolls
             .entry(format!("inspector-enemies-{title:?}"))
             .or_default()
             .clone();
+        let list = if shown == 0 {
+            div()
+                .p_3()
+                .child(self.no_matches(context, Field::Filter, cx))
+                .into_any_element()
+        } else {
+            let lines = lines(groups, &catalog.enemies);
+            let sizes = lines.iter().map(|line| size(px(0.), line.height()));
+            v_virtual_list(
+                cx.entity(),
+                SharedString::from(format!("inspector-enemy-list-{title:?}")),
+                Rc::new(sizes.collect()),
+                move |this, range, _, cx| {
+                    (lines[range].iter())
+                        .map(|line| this.enemy_line(title, &catalog, line, cx))
+                        .collect()
+                },
+            )
+            .track_scroll(&VirtualListScrollHandle::from(scroll.clone()))
+            .into_any_element()
+        };
         column()
             .size_full()
             .child(self.installation_selector(title, cx))
@@ -175,15 +234,11 @@ impl Desktop {
             )
             .child(
                 div()
-                    .id(SharedString::from(format!(
-                        "inspector-enemy-list-{title:?}"
-                    )))
+                    .relative()
                     .flex_1()
                     .min_h_0()
-                    .overflow_y_scroll()
-                    .track_scroll(&scroll)
-                    .vertical_scrollbar(&scroll)
-                    .child(list),
+                    .child(list)
+                    .vertical_scrollbar(&scroll),
             )
             .into_any_element()
     }
@@ -219,35 +274,40 @@ impl Desktop {
             .into_any_element()
     }
 
-    fn enemy_row(
+    fn enemy_line(
         &self,
         title: Title,
         catalog: &Catalog,
-        group: &Group<'_>,
-        entry: &Row<'_>,
+        line: &Line,
         cx: &Context<Self>,
-    ) -> impl IntoElement + use<> {
-        let enemy = entry.enemy;
-        let id = enemy.id;
+    ) -> AnyElement {
+        let (group, pinned, id, name, key, shares_name) = match line {
+            Line::Group { label, count } => {
+                return group_header(label, *count).into_any_element();
+            }
+            Line::Enemy {
+                group,
+                pinned,
+                id,
+                name,
+                key,
+                shares_name,
+            } => (*group, *pinned, *id, name, key, *shares_name),
+        };
+        let Some(enemy) = catalog.encounter(id) else {
+            return div().into_any_element();
+        };
         let accent = self.ui.appearance.accent();
         let selected = self.inspector.enemies.selected.get(&title) == Some(&id);
-        let notes = self
-            .inspector
-            .notes
-            .book
-            .for_encounter(title.short(), enemy.chr, &entry.key)
-            .len();
-        let shares_name = catalog
-            .enemies
-            .iter()
-            .filter(|other| other.names.contains(&entry.name))
-            .count()
-            > 1;
+        let notes = (self.inspector.notes.book.notes.iter())
+            .filter(|note| note.is_for(title.short(), enemy.chr, key))
+            .count();
         div()
-            .id(SharedString::from(format!("enemy-{}-{id}", group.label)))
-            .flex_shrink_0()
+            .id(SharedString::from(format!("enemy-{group}-{id}")))
+            .size_full()
             .px_3()
             .py_1p5()
+            .overflow_hidden()
             .border_b_1()
             .border_color(rgb(DIVIDER))
             .when(selected, |s| {
@@ -267,12 +327,7 @@ impl Desktop {
                 row()
                     .gap_2()
                     .items_center()
-                    .child(
-                        label(entry.name.clone())
-                            .flex_1()
-                            .truncate()
-                            .text_size(dp(13.)),
-                    )
+                    .child(label(name.clone()).flex_1().truncate().text_size(dp(13.)))
                     .when(shares_name, |r| {
                         r.child(muted(enemy_hint(enemy)).text_size(dp(10.)))
                     })
@@ -282,30 +337,34 @@ impl Desktop {
                     .when(notes > 0, |r| {
                         r.child(muted(format!("{notes} ✎")).text_size(dp(11.)))
                     })
-                    .child(pin_button(title, group, entry, accent, cx)),
+                    .child(pin_button(
+                        title,
+                        format!("pin-enemy-{group}-{id}"),
+                        pinned,
+                        key.clone(),
+                        accent,
+                        cx,
+                    )),
             )
             .child(
                 muted(enemy_details(enemy))
                     .text_size(dp(10.))
                     .text_color(rgb(0x85818e)),
             )
+            .into_any_element()
     }
 }
 
 fn pin_button(
     title: Title,
-    group: &Group<'_>,
-    entry: &Row<'_>,
+    id: String,
+    pinned: bool,
+    key: String,
     accent: u32,
     cx: &Context<Desktop>,
 ) -> impl IntoElement + use<> {
-    let pinned = group.pinned;
-    let key = entry.key.clone();
     div()
-        .id(SharedString::from(format!(
-            "pin-enemy-{}-{}",
-            group.label, entry.enemy.id
-        )))
+        .id(SharedString::from(id))
         .px_1()
         .py_0p5()
         .rounded(dp(4.))
@@ -328,7 +387,7 @@ fn pin_button(
 
 #[cfg(test)]
 mod tests {
-    use super::{Enemy, ListFilter, SearchMatch, enemy_details, group_enemies};
+    use super::{Enemy, Line, ListFilter, SearchMatch, enemy_details, group_enemies, lines};
     use std::collections::BTreeSet;
 
     fn enemy(id: u32, boss: bool) -> Enemy {
@@ -394,6 +453,39 @@ mod tests {
         assert_eq!(
             grouped(&enemies, None, false, false),
             [empty, vec![2, 101], vec![1, 102]]
+        );
+    }
+
+    #[test]
+    fn only_enemies_with_a_namesake_are_told_apart() {
+        let mut enemies = [enemy(1, true), enemy(2, false), enemy(3, false)];
+        enemies[1].names = vec!["Knight".into(), "Knight".into()];
+        enemies[2].names = vec!["Enemy 1".into(), "Other".into()];
+        let hits = enemies
+            .iter()
+            .map(|enemy| SearchMatch {
+                enemy,
+                name: enemy.names[0].clone(),
+                rank: 0,
+            })
+            .collect();
+        let filter = ListFilter {
+            pinned: None,
+            bosses_only: false,
+            searching: false,
+        };
+        let shown: Vec<_> = lines(group_enemies(hits, &filter, |_| true), &enemies)
+            .iter()
+            .map(|line| match line {
+                Line::Group { label, count } => format!("{label} {count}"),
+                Line::Enemy {
+                    id, shares_name, ..
+                } => format!("{id} {shares_name}"),
+            })
+            .collect();
+        assert_eq!(
+            shown,
+            ["Bosses 1", "1 true", "Enemies 2", "2 false", "3 true"]
         );
     }
 
