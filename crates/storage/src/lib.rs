@@ -30,7 +30,7 @@ use std::{
     collections::HashMap,
     future::Future,
     path::{Path, PathBuf},
-    sync::{Mutex, OnceLock},
+    sync::{Mutex, OnceLock, PoisonError},
     time::Duration,
 };
 
@@ -39,6 +39,7 @@ mod cache;
 mod camera;
 pub use camera::CameraData;
 mod events;
+mod fights;
 mod items;
 mod labels;
 mod legacy;
@@ -49,6 +50,7 @@ mod session;
 pub use acts::ActName;
 pub use cache::{CacheKindStats, CacheStats, DEFAULT_CACHE_BUDGET_BYTES};
 pub use events::{EVENT_HISTORY_LIMIT, EventRow};
+pub use fights::{Attempt, FIGHTS_FILE, Fights, FoughtBoss, fights};
 pub use items::{
     BROWSER_LAYOUTS, Collection, Item, LAYOUT_PRESETS, List, ListKey, MAP_INSTANCES, PANE_LAYOUTS,
     RUNS, STATE, TALLIES, WORKSPACES, preset_key,

@@ -122,6 +122,7 @@ members = [
     "crates/viewport",
     "crates/textures",
     "crates/fight",
+    "crates/fights",
     "crates/params",
     "crates/morpheme",
     "crates/esd",

@@ -13,6 +13,20 @@ ship.
   It has its own migrations (`migrations/session/`); a damaged one is moved
   aside as `session.sqlite.broken-<time>` and started fresh instead of
   blocking the app. `detached-panes.toml` is imported once.
+- **Fights:** `fights.sqlite` next to it holds recorded boss fights
+  (`fights()`, `Fights`), opened the first time something needs it. It has its
+  own migrations (`migrations/fights/`) and follows the same rules as
+  `data.sqlite`.
+  - `attempt` has one row per fight. What happened in it is in one table per
+    kind of event (`mark`, `thing`, `animation`, `contact`, `act`, `changed`,
+    `missed`), numbered in order by `seq`. Results are worked out from those by
+    `veyveytool-fights`, never stored.
+  - Where everyone was is in `fights/<time>-<id>.move`, one file per attempt in
+    the format of `veyveytool-fights`. A missing file is fine: only what is
+    drawn from it is gone.
+  - `setting` keeps what recording remembers between starts.
+  - Deleting commits to the database first. Files that can't be removed yet
+    are listed in `unwanted_file` and removed the next time.
 - **Location:** `<data dir>/veyveytool/data.sqlite`, which is
   `~/.local/share/veyveytool` on Linux and `%APPDATA%\veyveytool` on Windows.
   Backups go in `backups/` next to it.
