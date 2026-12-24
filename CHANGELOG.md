@@ -11,6 +11,8 @@ since your build.
   of its own. The next load could write over it.
 - An import you stop adds no more games or profiles, and its progress stays where
   it was.
+- Detaching while the camera tool changes the game: when something can't be given
+  back, the tool stays, so that detaching again tries it again.
 
 ## 0.5.22 — 2026-12-24
 

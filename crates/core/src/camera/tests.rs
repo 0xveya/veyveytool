@@ -210,7 +210,8 @@ fn frame_worker_serializes_and_stops_before_detach() -> Result<()> {
             let mut snapshot = crate::service::Snapshot::default();
             worker.publish(&mut snapshot).await?;
             assert!(snapshot.camera.unwrap().enabled);
-            worker.stop().await?;
+            worker.release().await?;
+            worker.join()?;
             let guard = shared.lock().await;
             assert!(guard.stopped && guard.backend.blocked.is_none());
             Ok(())

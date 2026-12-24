@@ -598,13 +598,27 @@ impl Worker {
             })?;
         Ok(Self { session, thread })
     }
+
     pub async fn publish(&self, snapshot: &mut crate::service::Snapshot) -> Result<()> {
-        let mut state = self.session.lock().await;
-        snapshot.camera = Some(Arc::new(state.snapshot()));
-        let pending = std::mem::take(&mut state.pending);
-        let error = state.error.take();
-        let game = state.backend.game;
-        drop(state);
+        let error = {
+            let mut state = self.session.lock().await;
+            snapshot.camera = Some(Arc::new(state.snapshot()));
+            state.error.take()
+        };
+        self.save().await?;
+        if let Some(error) = error {
+            anyhow::bail!("{error}");
+        }
+        Ok(())
+    }
+
+    /// Write what changed to the storage. What can't be written waits for the
+    /// next time.
+    pub async fn save(&self) -> Result<()> {
+        let (pending, game) = {
+            let mut state = self.session.lock().await;
+            (std::mem::take(&mut state.pending), state.backend.game)
+        };
         for (i, save) in pending.iter().enumerate() {
             if let Err(error) = save.write(veyveytool_storage::global()?, game) {
                 self.session
@@ -615,29 +629,25 @@ impl Worker {
                 return Err(error);
             }
         }
-        if let Some(error) = error {
-            anyhow::bail!("{error}");
-        }
         Ok(())
     }
-    pub async fn stop(self) -> Result<()> {
+
+    /// Give the game everything back and end the frames. When it doesn't take
+    /// it, they go on and this can be called again.
+    pub async fn release(&self) -> Result<()> {
         let mut state = self.session.lock().await;
+        if state.backend.attached() {
+            state.backend.restore()?;
+        }
         state.stopped = true;
-        let restore = if state.backend.attached() {
-            state.backend.restore()
-        } else {
-            Ok(())
-        };
-        let pending = std::mem::take(&mut state.pending);
-        let game = state.backend.game;
-        drop(state);
+        Ok(())
+    }
+
+    /// Wait for the thread of a camera that was [released](Self::release).
+    pub fn join(self) -> Result<()> {
         self.thread
             .join()
-            .map_err(|_| anyhow::anyhow!("Camera worker failed"))?;
-        for save in pending {
-            save.write(veyveytool_storage::global()?, game)?;
-        }
-        restore
+            .map_err(|_| anyhow::anyhow!("Camera worker failed"))
     }
 }
 

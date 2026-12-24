@@ -45,6 +45,7 @@ veyveytool-overlay-host = { path = "../overlay-host", optional = true }
 
 [dev-dependencies]
 tempfile = "3"
+veyveytool-memory = { workspace = true, features = ["testing"] }
 
 [target.'cfg(target_os = "linux")'.dependencies]
 evdev = "0.13"

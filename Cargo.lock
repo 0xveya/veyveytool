@@ -8480,6 +8480,7 @@ dependencies = [
  "veyveytool-hotkeys",
  "veyveytool-ipc",
  "veyveytool-map-macros",
+ "veyveytool-memory",
  "veyveytool-overlay-host",
  "veyveytool-runs",
  "veyveytool-saves",

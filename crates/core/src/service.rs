@@ -402,10 +402,17 @@ impl State {
         Some(self.camera.as_ref()?.session.clone().lock_owned().await)
     }
 
+    /// Stop the camera once the game has everything back. Until then it stays,
+    /// so that stopping it can be tried again.
     async fn stop_camera(&mut self) -> Result<()> {
-        self.snapshot.camera = None;
-        if let Some(camera) = self.camera.take() {
-            camera.stop().await?;
+        if let Some(camera) = &self.camera {
+            let saved = camera.save().await;
+            camera.release().await?;
+            self.snapshot.camera = None;
+            if let Some(camera) = self.camera.take() {
+                camera.join()?;
+            }
+            saved?;
         }
         Ok(())
     }

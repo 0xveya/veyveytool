@@ -759,6 +759,35 @@ mod tests {
     }
 
     #[test]
+    fn a_camera_that_could_not_be_stopped_can_be_stopped_again() {
+        use veyveytool_memory::{
+            game_version::{DarkSouls1Version, GameVersion},
+            testing::FakeGame,
+        };
+        let mut session = Session::new(Game::DarkSouls1, CameraData::default(), false);
+        session.backend.api = Some(&FAKE);
+        #[cfg(feature = "overlay")]
+        {
+            session.backend.overlay = None;
+        }
+        let runtime = tokio::runtime::Runtime::new().unwrap();
+        let version = GameVersion::DarkSouls1(DarkSouls1Version::Version1_0_3_1);
+        FakeGame::new(version).run(|| {
+            runtime.block_on(async {
+                session.backend.set_effect(Effect::Stealth, true).unwrap();
+                let worker = Worker::spawn(session).unwrap();
+                WRITABLE.set(false);
+                assert!(worker.release().await.is_err());
+                assert_eq!(SWITCHES.get(), 2);
+                WRITABLE.set(true);
+                worker.release().await.unwrap();
+                assert_eq!(SWITCHES.get(), 0);
+                worker.join().unwrap();
+            });
+        });
+    }
+
+    #[test]
     fn simulated_light_follows_the_day() {
         assert_eq!(simulated_light(12.), None);
         let night = simulated_light(0.).unwrap();
