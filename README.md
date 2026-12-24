@@ -16,17 +16,33 @@ A GPUI desktop workspace for offline Souls practice, save management, map explor
 
 Keep games **offline** while attached. veyveytool ships no game files and reads installed copies on disk.
 
-## Install
-
-[Releases](https://github.com/0xveya/veyveytool/releases) has everything prebuilt. While the repository is private, setup and the updater need a GitHub login from `gh auth login` or git.
-
-- **Windows:** run `veyveytool-setup-windows-x86_64.exe`. It installs for your user, without administrator rights, and adds a Start menu entry. `veyveytool-<version>-windows-x86_64.exe` is the app itself in one file and also runs without installing.
-- **Linux:** `veyveytool-<version>-linux-x86_64` is the app in one file: make it executable and run it. `veyveytool-setup-linux-x86_64` installs it into `~/.local/bin` with a desktop entry and icon.
-- **Arch Linux:** download the release's `PKGBUILD` and run `makepkg -si`. [`packaging/arch`](packaging/arch/) also has one that builds the newest commit.
-
-Installed copies update in **Settings → Updates**, except packages, which pacman updates.
-
 ## Quick start
+
+Setup installs veyveytool for your user, with its icon and an entry in your menu, and offers to bring your saves over from other save organizers. Run it again to update or uninstall.
+
+### Windows
+
+**[⬇ Download setup for Windows](https://github.com/0xveya/veyveytool/releases/latest/download/veyveytool-setup-windows-x86_64.exe)** and open it. It isn't signed, so Windows may ask first: **More info → Run anyway**. Or in PowerShell:
+
+```powershell
+curl.exe -fLO https://github.com/0xveya/veyveytool/releases/latest/download/veyveytool-setup-windows-x86_64.exe; .\veyveytool-setup-windows-x86_64.exe
+```
+
+### Linux
+
+**[⬇ Download setup for Linux](https://github.com/0xveya/veyveytool/releases/latest/download/veyveytool-setup-linux-x86_64)**, or:
+
+```sh
+curl -fLO https://github.com/0xveya/veyveytool/releases/latest/download/veyveytool-setup-linux-x86_64 && chmod +x veyveytool-setup-linux-x86_64 && ./veyveytool-setup-linux-x86_64
+```
+
+### Arch Linux
+
+```sh
+mkdir -p veyveytool && cd veyveytool && curl -fLO https://github.com/0xveya/veyveytool/releases/latest/download/PKGBUILD && makepkg -si
+```
+
+[All releases](https://github.com/0xveya/veyveytool/releases) also have the app as one file that runs without installing. Installed copies update in **Settings → Updates**, except packages, which pacman updates.
 
 ### From source
 
@@ -38,7 +54,7 @@ mise run run -- open --game elden-ring --feature travel
 
 Add `--mock` (or `VEYVEYTOOL_MOCK=1`) to explore the attached UI without a running game. Run `mise run install:desktop` on Linux to install the desktop entry and icon.
 
-### Essential shortcuts
+## Essential shortcuts
 
 | Shortcut | Action |
 |---|---|

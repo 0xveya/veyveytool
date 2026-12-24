@@ -6,9 +6,4 @@
   each release: `makepkg -si` downloads the rest.
 - `veyveytool-git` builds the newest commit.
 
-While the repository is private, `makepkg` can't download from it. For
-`veyveytool-bin`, download the binary with `gh release download` and run
-`release.sh` from a checkout; `makepkg -si` in `FOLDER` then uses the files that
-are there. For `veyveytool-git`, let git sign in with `gh auth setup-git` first.
-
 Neither is in the AUR.

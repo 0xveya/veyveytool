@@ -9,6 +9,8 @@ since your build.
 ### Added
 - Setup looks for saves in other save organizers after installing, lists what it
   found and brings over what you tick.
+- Every release starts with a list of downloads, and the README has lines to copy
+  that install veyveytool on Windows, Linux and Arch Linux.
 - `veyveytool import` lists and imports the saves of other organizers from a
   terminal.
 

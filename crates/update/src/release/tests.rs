@@ -1,6 +1,6 @@
 use super::{
-    Api, Downloaded, GitHub, Release, asset_name, checksum, listed_checksum, newer, parse_version,
-    repository, update_from,
+    Api, Downloaded, GitHub, Release, asset_name, changes, checksum, listed_checksum, newer,
+    parse_version, repository, update_from,
 };
 use crate::{Provenance, Status, Step};
 use serde_json::{Value, json};
@@ -305,4 +305,11 @@ fn a_stand_in_for_github_never_gets_a_token() {
     let error = github.download_newest(&file, &mut ignore).unwrap_err();
     assert!(error.to_string().contains("isn't signed in"), "{error:#}");
     assert!(log.lock().unwrap().iter().all(|(_, token)| !token));
+}
+
+#[test]
+fn the_table_of_downloads_is_no_change() {
+    let body = include_str!("../../../../packaging/downloads.md").to_owned() + "\n### Fixed\n- A\n";
+    assert_eq!(changes(&body), "### Fixed\n- A");
+    assert_eq!(changes("### Fixed\n- A\n"), "### Fixed\n- A");
 }

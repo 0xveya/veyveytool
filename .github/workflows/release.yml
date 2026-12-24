@@ -38,8 +38,9 @@ jobs:
             index($0, heading) == 1 { found = 1; next }
             /^## / { found = 0 }
             found
-          ' CHANGELOG.md | sed '/./,$!d' > notes.md
-          [[ -s notes.md ]] || { echo "::error::CHANGELOG.md has no section for $VERSION"; exit 1; }
+          ' CHANGELOG.md | sed '/./,$!d' > changes.md
+          [[ -s changes.md ]] || { echo "::error::CHANGELOG.md has no section for $VERSION"; exit 1; }
+          { sed "s/@VERSION@/$VERSION/g" packaging/downloads.md; echo; cat changes.md; } > notes.md
           cat notes.md
       - uses: actions/upload-artifact@v7
         with:
@@ -100,7 +101,7 @@ jobs:
   publish:
     name: Publish
     needs: [version, build]
-    if: github.ref_type == 'tag'
+    if: github.event_name == 'push' && github.ref_type == 'tag'
     runs-on: ubuntu-latest
     permissions:
       contents: write

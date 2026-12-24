@@ -116,12 +116,18 @@ impl Release {
             tag: text("tag_name").to_owned(),
             version,
             date: text("published_at").chars().take(10).collect(),
-            notes: text("body").trim().to_owned(),
+            notes: changes(text("body")).to_owned(),
             downloads: None,
         };
         release.downloads = Assets::read(&json["assets"], &release.name());
         Some(release)
     }
+}
+
+/// What changed, without the downloads that stand above it on GitHub.
+fn changes(body: &str) -> &str {
+    let after = body.split_once("<!-- changelog -->");
+    after.map_or(body, |(_, changes)| changes).trim()
 }
 
 /// The newest release with a binary for this platform, and the notes of all
