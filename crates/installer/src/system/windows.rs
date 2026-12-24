@@ -2,7 +2,7 @@
 use crate::listing::{self, Value};
 use crate::setup::remove;
 use crate::{Choices, Layout};
-use anyhow::{Context, Result};
+use anyhow::{Context, Result, bail};
 use std::io::ErrorKind;
 use std::os::windows::io::AsRawHandle;
 use std::os::windows::process::CommandExt;
@@ -117,7 +117,10 @@ impl Registration {
             Ok((file.clone(), content))
         });
         let listed = |key: Key| -> windows_registry::Result<_> { Ok(key.values()?.collect()) };
-        let listing = CURRENT_USER.open(key(layout)).ok().map(listed);
+        let listing = match CURRENT_USER.open(key(layout)) {
+            Err(error) if is_missing(&error) => None,
+            key => Some(key.and_then(listed)),
+        };
         Ok(Self {
             files: files.collect::<Result<_>>()?,
             listing: listing
@@ -126,21 +129,25 @@ impl Registration {
         })
     }
 
+    /// Put all of it back. What can't be doesn't keep the rest from it.
     pub fn restore(self, layout: &Layout) -> Result<()> {
+        let mut failed = Vec::new();
         for (file, before) in self.files {
             // Also skips setup's own file, which can't be written as it runs.
             if content(&file).is_ok_and(|now| now == before) {
                 continue;
             }
-            match before {
+            let restored = match before {
                 Some(before) => std::fs::write(&file, before)
-                    .with_context(|| format!("Can't write {}", file.display()))?,
-                None => remove(&file)?,
-            }
+                    .with_context(|| format!("Can't write {}", file.display())),
+                None => remove(&file),
+            };
+            failed.extend(restored.err());
         }
         let restore = || -> windows_registry::Result<()> {
-            if CURRENT_USER.open(key(layout)).is_ok() {
-                CURRENT_USER.remove_tree(key(layout))?;
+            match CURRENT_USER.remove_tree(key(layout)) {
+                Err(error) if !is_missing(&error) => return Err(error),
+                _ => {}
             }
             let Some(listing) = self.listing else {
                 return Ok(());
@@ -151,8 +158,22 @@ impl Registration {
             }
             Ok(())
         };
-        restore().context("Can't write the list of installed apps")
+        failed.extend(
+            restore()
+                .context("Can't write the list of installed apps")
+                .err(),
+        );
+        if failed.is_empty() {
+            return Ok(());
+        }
+        let failed: Vec<_> = failed.iter().map(|error| format!("{error:#}")).collect();
+        bail!(failed.join(". "))
     }
+}
+
+/// Whether a key isn't there, rather than unreadable.
+fn is_missing(error: &windows::core::Error) -> bool {
+    error.code() == windows::Win32::Foundation::ERROR_FILE_NOT_FOUND.to_hresult()
 }
 
 /// What is in a file, or `None` without one.

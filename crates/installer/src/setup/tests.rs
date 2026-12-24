@@ -356,6 +356,29 @@ fn an_update_that_cannot_finish_leaves_the_old_version_listed() {
     setup.uninstall().unwrap();
 }
 
+#[cfg(windows)]
+#[test]
+fn what_cannot_be_put_back_keeps_nothing_else_from_it() {
+    let home = tempfile::tempdir().unwrap();
+    let (setup, _) = setup(home.path());
+    setup.install(Choices::default(), &mut quietly).unwrap();
+    let layout = setup.layout();
+    let (list, launcher) = (listed(&setup), std::fs::read(&layout.launcher).unwrap());
+    let before = crate::system::Registration::now(layout).unwrap();
+    crate::system::register(layout, "0.9.9", Choices::default()).unwrap();
+    std::fs::write(&layout.launcher, "changed").unwrap();
+    // A folder can't be written over.
+    std::fs::remove_file(&layout.icon).unwrap();
+    std::fs::create_dir(&layout.icon).unwrap();
+
+    let error = before.restore(layout).unwrap_err().to_string();
+    assert!(error.contains("veyveytool.ico"), "{error}");
+    assert_eq!(std::fs::read(&layout.launcher).unwrap(), launcher);
+    assert_eq!(listed(&setup), list);
+    std::fs::remove_dir(&layout.icon).unwrap();
+    setup.uninstall().unwrap();
+}
+
 #[test]
 fn a_failed_download_leaves_the_backup() {
     let home = tempfile::tempdir().unwrap();

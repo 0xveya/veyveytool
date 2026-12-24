@@ -33,6 +33,8 @@ since your build.
 - 3D view: an effect or animation never shows the picture of the one before it.
 - Damaged Elden Ring effects can't keep the 3D view busy forever.
 - 3D maps: a damaged map file is reported, where it could fill the memory.
+- Windows: when setup takes an update back, one file it can't restore no longer
+  keeps the shortcuts and the list of installed apps from it.
 
 ## 0.5.12 — 2026-12-24
 
