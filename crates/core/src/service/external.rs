@@ -1,7 +1,7 @@
 use super::*;
 
 impl State {
-    /// Agent commands: `@state`, `@progress`, `@facts`, `@warp <target>`, `@flag <id> [on|off]`
+    /// Agent commands: `@state`, `@progress`, `@hits on|off`, `@facts`, `@warp <target>`, `@flag <id> [on|off]`
     /// `@item <quantity> <name or id>` and `@overlay <action>` (`@camera` runs in
     /// `serialized`, which owns the camera lock).
     async fn agent(&mut self, command: &crate::ipc::Command) -> Result<String> {
@@ -19,6 +19,18 @@ impl State {
                     "position": self.snapshot.player,
                     "angle": self.snapshot.ds1_position.as_ref().map(|p| p.angle),
                     "ds2_transform": self.snapshot.ds2_transform,
+                    "hits": {
+                        "counting": match &self.snapshot.hits.counting {
+                            crate::hits::Counting::Off => "off",
+                            crate::hits::Counting::On => "on",
+                            crate::hits::Counting::Failed(error) => error,
+                        },
+                        "hits": self.snapshot.hits.hits,
+                        "runs": self.snapshot.hits.runs,
+                        "play_time_ms": self.snapshot.hits.play_time,
+                        "flags": self.snapshot.hits.flags.iter().rev().take(8)
+                            .map(|(_, flag)| flag).collect::<Vec<_>>(),
+                    },
                     "values": self.snapshot.values.iter().map(|(section, values)| {
                         let controls = catalog::controls(self.game, *section);
                         (section.label(), values.iter().zip(controls).filter_map(|(v, c)| {
@@ -59,6 +71,14 @@ impl State {
                         })
                         .collect::<Vec<_>>()
                 )
+            }
+            "@hits" => {
+                self.hits.wanted = command.value.as_deref() == Some("on");
+                self.poll_hits();
+                if let crate::hits::Counting::Failed(error) = &self.hits.feed.counting {
+                    anyhow::bail!("{error}");
+                }
+                serde_json::json!({ "counting": self.hits.wanted })
             }
             "@facts" => serde_json::to_value(self.facts()?)?,
             "@warp" => {

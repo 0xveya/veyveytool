@@ -203,6 +203,9 @@ impl EventLogger for Ds1EventLogger {
     fn toggle_hook(&self) -> anyhow::Result<()> {
         StartEventLogger.toggle()
     }
+    fn is_ours(&self) -> sys::sys_error::SysResult<bool> {
+        sys::jumps_to(Offset::SetEvent.get()?, log_address(LOG_HOOK)?)
+    }
 }
 
 const HOOK_TEMPLATE: &[u8] = &[

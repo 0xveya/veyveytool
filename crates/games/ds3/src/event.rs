@@ -29,7 +29,9 @@ impl_event_logger!(
     Ds3EventLogger,
     "darksouls3",
     CaveAddr::EventLogWriteIdx,
-    CaveAddr::EventLogBuffer
+    CaveAddr::EventLogBuffer,
+    Function::SetEventFlag,
+    CaveAddr::EventLogHook
 );
 
 const EVENT_LOG_HOOK_ORIGINAL: [u8; 5] = [0x40, 0x55, 0x57, 0x41, 0x54];

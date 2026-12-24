@@ -32,6 +32,13 @@ fn patch_bad_quit_message() -> SysResult {
     write::<[u8; 2]>(Patch::BadQuitMessage, [0x90; 2])
 }
 
+/// The character's play time in milliseconds.
+pub fn play_time() -> SysResult<u32> {
+    (ResolvedPtr::GameDataMan.get())
+        .add_offset(game_data_man::IGT)
+        .read::<u32>()
+}
+
 const NG_EVENT_IDS: [u32; 8] = [50, 51, 52, 53, 54, 55, 56, 57];
 value_command!(ClearCount, u32 {
     get: {
