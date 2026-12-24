@@ -298,7 +298,7 @@ impl Desktop {
             let mut memory = row()
                 .gap_1()
                 .flex_wrap()
-                .child(muted("AI memory (openers, phases, combos)").text_size(dp(11.)));
+                .child(muted("AI memory").text_size(dp(11.)));
             for index in &results.memory {
                 let value = self
                     .inspector
@@ -317,7 +317,9 @@ impl Desktop {
                         cx,
                     )
                     .xsmall()
-                    .tooltip(format!("AI memory #{index}"))
+                    .tooltip(format!(
+                        "AI memory #{index}: openers, phases and combos it keeps"
+                    ))
                     .context_menu(self.symbol_menu(
                         scope.clone(),
                         format!("#{index}"),
