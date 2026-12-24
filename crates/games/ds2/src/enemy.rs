@@ -158,7 +158,7 @@ pub fn install_disable_ai_hook() -> SysResult {
     )?;
     fun.patch_rel32("hook_loc_normal", code_loc, hook_loc.add(normal_jump), 4)?;
 
-    install_hook(&fun.bytes, code_loc, hook_loc, 5)
+    install_hook(&fun.bytes, code_loc, hook_loc, normal_jump as u64)
 }
 
 pub fn reset_enemy(obj_id: u16, bonfire_id: u32) -> anyhow::Result<()> {
