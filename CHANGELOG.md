@@ -4,6 +4,12 @@ What changed, newest first. veyveytool uses [ZeroVer](https://0ver.org):
 versions stay `0.MINOR.PATCH`. Settings → Updates lists the individual commits
 since your build.
 
+## 0.5.16 — 2026-12-24
+
+### Fixed
+- Camera: a path stops taking keyframes where it would become too long to load
+  again.
+
 ## 0.5.15 — 2026-12-24
 
 ### Fixed

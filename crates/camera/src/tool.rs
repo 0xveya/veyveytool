@@ -334,9 +334,9 @@ impl CameraTool {
                 };
                 let frame = path.record(frame, player)?;
                 match action {
-                    AddNode => path.add(frame),
-                    InsertBefore => path.insert_before(frame),
-                    InsertAfter => path.insert_after(frame),
+                    AddNode => path.add(frame)?,
+                    InsertBefore => path.insert_before(frame)?,
+                    InsertAfter => path.insert_after(frame)?,
                     _ => {
                         if path.replace(frame).is_none() {
                             return Ok(());

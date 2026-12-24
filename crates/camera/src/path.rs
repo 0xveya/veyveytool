@@ -9,6 +9,7 @@ pub const GAME_SPEED: [f32; 2] = [0.01, 5.];
 /// The last moment a keyframe can be at: a day. Far beyond it, a float can't
 /// tell one moment from the next.
 pub const MAX_TIME: f32 = 24. * 60. * 60.;
+const MAX_NODES: usize = 10_000;
 
 pub fn clamp_game_speed(speed: f32) -> f32 {
     speed.clamp(GAME_SPEED[0], GAME_SPEED[1])
@@ -143,7 +144,6 @@ impl CameraPath {
 
     /// Validate imported keyframe data and normalize orientations/selection.
     pub(crate) fn validate_and_normalize(&mut self) -> Result<()> {
-        const MAX_NODES: usize = 10_000;
         ensure!(
             self.nodes.len() <= MAX_NODES,
             "Camera path has too many keyframes (limit {MAX_NODES})"
@@ -254,35 +254,43 @@ impl CameraPath {
     }
 
     /// Append in path space, one second after the last node.
-    pub fn add(&mut self, frame: Frame) {
+    pub fn add(&mut self, frame: Frame) -> Result<()> {
         self.insert(self.nodes.len(), frame)
     }
-    pub fn insert_before(&mut self, frame: Frame) {
+    pub fn insert_before(&mut self, frame: Frame) -> Result<()> {
         self.insert(self.active.unwrap_or(0), frame)
     }
-    pub fn insert_after(&mut self, frame: Frame) {
+    pub fn insert_after(&mut self, frame: Frame) -> Result<()> {
         self.insert(self.active.map_or(0, |i| i + 1), frame)
     }
-    fn insert(&mut self, i: usize, frame: Frame) {
-        let time = if i == 0 {
-            for n in &mut self.nodes {
-                n.time += 1.;
-            }
-            0.
-        } else if i == self.nodes.len() {
-            self.duration() + 1.
+    fn insert(&mut self, i: usize, frame: Frame) -> Result<()> {
+        // What the path would refuse to load again.
+        ensure!(
+            self.nodes.len() < MAX_NODES,
+            "A path can't have more than {MAX_NODES} keyframes"
+        );
+        let previous = i.checked_sub(1).map(|i| self.nodes[i].time);
+        let between = previous
+            .zip(self.nodes.get(i))
+            .map(|(previous, next)| [previous, previous.midpoint(next.time), next.time])
+            .filter(|times| times.is_sorted_by(|a, b| a < b));
+        let time = if let Some([_, middle, _]) = between {
+            middle
         } else {
-            let prev = self.nodes[i - 1].time;
-            let next = self.nodes[i].time;
-            let middle = prev.midpoint(next);
-            if middle <= prev || middle >= next {
-                for n in &mut self.nodes[i..] {
-                    n.time += 1.;
-                }
-                next
-            } else {
-                middle
+            // No room: what comes after makes a second of it.
+            ensure!(
+                self.nodes.is_empty() || self.duration() + 1. <= MAX_TIME,
+                "A path can't be longer than a day"
+            );
+            let time = match self.nodes.get(i) {
+                _ if i == 0 => 0.,
+                Some(next) => next.time,
+                None => self.duration() + 1.,
+            };
+            for later in &mut self.nodes[i..] {
+                later.time += 1.;
             }
+            time
         };
         self.nodes.insert(
             i,
@@ -294,6 +302,7 @@ impl CameraPath {
         );
         self.active = Some(i);
         self.arc_times.take();
+        Ok(())
     }
     pub fn replace(&mut self, frame: Frame) -> Option<Frame> {
         self.arc_times.take();

@@ -133,12 +133,13 @@ mod tests {
             position: Vec3::X,
             ..Pose::default()
         };
-        path.add(Frame::default());
+        path.add(Frame::default()).unwrap();
         path.add(Frame {
             pose,
             time_of_day: Some(23.),
             game_speed: Some(0.5),
-        });
+        })
+        .unwrap();
         path.retime(7.)?;
         path.shape(0.1, 0.2)?;
         path.constant_speed = true;

@@ -190,8 +190,8 @@ fn frame_worker_serializes_and_stops_before_detach() -> Result<()> {
             let mut session = Session::new(Game::EldenRing, CameraData::default(), true);
             session.apply(Enable(true))?;
             let mut path = CameraPath::default();
-            path.add(Frame::default());
-            path.add(Frame::default());
+            path.add(Frame::default()).unwrap();
+            path.add(Frame::default()).unwrap();
             session.tool.add_path(path);
             session.apply(Edit(Action::PlayPause))?;
             let worker = Worker::spawn(session)?;

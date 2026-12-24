@@ -19,7 +19,7 @@ fn frame(x: f32) -> Frame {
 fn path(xs: &[f32]) -> CameraPath {
     let mut p = CameraPath::default();
     for &x in xs {
-        p.add(frame(x));
+        p.add(frame(x)).unwrap();
     }
     p
 }
@@ -186,10 +186,10 @@ fn timeline_edits_preserve_selection_and_strict_order() {
     let mut p = path(&[]);
     assert_eq!(p.sample(0.), None);
     assert!(!p.first());
-    p.insert_before(frame(1.));
+    p.insert_before(frame(1.)).unwrap();
     assert_eq!(p.sample(99.), Some(frame(1.).pose));
-    p.insert_before(frame(0.));
-    p.insert_after(frame(0.5));
+    p.insert_before(frame(0.)).unwrap();
+    p.insert_after(frame(0.5)).unwrap();
     assert_eq!(p.active(), Some(1));
     assert_eq!(p.node_time(1), Some(0.5));
     assert!(p.retime(1.).is_err() && p.retime(f32::NAN).is_err());
@@ -250,7 +250,7 @@ fn rotation_crosses_half_turn_without_flips() {
     for (angle, sign) in [(160_f32, 1.), (175., -1.), (-175., 1.), (-160., -1.)] {
         let mut f = frame(0.);
         f.pose.orientation = Quat::from_rotation_y(angle.to_radians()) * sign;
-        p.add(f);
+        p.add(f).unwrap();
     }
     p.constant_speed = true;
     let mut prev = p.sample(0.).unwrap().orientation;
@@ -269,13 +269,13 @@ fn clock_wraps_midnight_and_fov_is_smooth() {
         let mut f = frame(x);
         f.time_of_day = Some(h);
         f.pose.fov = 1. + x;
-        p.add(f);
+        p.add(f).unwrap();
     }
     let mid = p.frame(0.5).unwrap();
     near(mid.time_of_day.unwrap(), 0.);
     near(mid.pose.fov, 1.5);
     assert!(p.sample(0.1).unwrap().fov < 1.1);
-    p.add(frame(2.));
+    p.add(frame(2.)).unwrap();
     assert_eq!(p.frame(1.5).unwrap().time_of_day, None);
 }
 
@@ -293,10 +293,24 @@ fn constant_speed_rebuilds_after_geometry_changes() {
     }
     p.replace(frame(2.));
     near(p.node_time(1).unwrap(), 1.);
-    p.insert_before(frame(1.));
+    p.insert_before(frame(1.)).unwrap();
     assert!(p.sample(1.).unwrap().position.is_finite());
     p.delete();
     near(p.node_time(1).unwrap(), 1.);
+}
+
+#[test]
+fn a_path_stops_growing_at_a_day() {
+    let mut p = path(&[0., 1.]);
+    p.retime_at(1, path::MAX_TIME - 1.).unwrap();
+    p.add(frame(2.)).unwrap();
+    assert!(p.add(frame(3.)).is_err());
+    p.select(0);
+    assert!(p.insert_before(frame(3.)).is_err());
+    assert_eq!(p.nodes().len(), 3);
+    // Between two keys there's still room.
+    p.insert_after(frame(0.5)).unwrap();
+    near(p.duration(), path::MAX_TIME);
 }
 
 #[test]
@@ -339,7 +353,7 @@ fn player_relative_capture_playback_and_overlay_share_basis() {
         orientation: Quat::IDENTITY,
     };
     assert!(p.record(frame(0.), None).is_err());
-    p.add(p.record(frame(2.), Some(start)).unwrap());
+    p.add(p.record(frame(2.), Some(start)).unwrap()).unwrap();
     assert_eq!(p.sample_world(0., None), None);
     let world = p.sample_world(0., Some(end)).unwrap().pose;
     assert!(world.position.abs_diff_eq(Vec3::Y + Vec3::Z, 0.00001));
@@ -504,8 +518,8 @@ fn relative_playback_waits_for_player_and_resets_on_detach() {
     let mut tool = CameraTool::default();
     let mut b = MockBackend::default();
     let mut p = CameraPath::new("Follow", Mode::PlayerRelative);
-    p.add(frame(0.));
-    p.add(frame(2.));
+    p.add(frame(0.)).unwrap();
+    p.add(frame(2.)).unwrap();
     tool.add_path(p);
     tool.set_enabled(&mut b, true).unwrap();
     b.input = keys(F(7), PLAIN);
@@ -630,7 +644,8 @@ fn rich_path() -> CameraPath {
         },
         time_of_day: Some(18.5),
         game_speed: Some(0.35),
-    });
+    })
+    .unwrap();
     p.add(Frame {
         pose: Pose {
             position: Vec3::new(-2.0, 3.0, 1.25),
@@ -639,7 +654,8 @@ fn rich_path() -> CameraPath {
         },
         time_of_day: Some(21.0),
         game_speed: Some(1.0),
-    });
+    })
+    .unwrap();
     p.retime(3.5).unwrap();
     p.shape(0.4, 0.8).unwrap();
     p
@@ -863,7 +879,7 @@ fn fov_path(fovs: &[f32]) -> CameraPath {
         let mut f = frame(i as f32);
         f.pose.fov = fov;
         f.time_of_day = Some(6. + i as f32 * 6.);
-        p.add(f);
+        p.add(f).unwrap();
     }
     p
 }
