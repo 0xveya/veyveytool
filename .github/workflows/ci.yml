@@ -51,10 +51,11 @@ jobs:
       - name: Optimize dependencies less
         shell: bash
         run: printf '[profile.dev.package."*"]\nopt-level = 1\n' >> "$HOME/.cargo/config.toml"
-      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+      - uses: ./.github/actions/rust-cache
         with:
-          shared-key: ${{ matrix.name }}-${{ matrix.os }}
-          cache-on-failure: true
+          key: ${{ matrix.name }}-${{ matrix.os }}
+          # Only master's cache helps other branches, and all of them share 10 GB.
+          save: ${{ github.ref == 'refs/heads/master' || github.event_name == 'workflow_dispatch' }}
       - run: mise run --jobs 1 ${{ matrix.tasks }}
         env:
           # Mesa draws in software here, so a skipped GPU test is a mistake.

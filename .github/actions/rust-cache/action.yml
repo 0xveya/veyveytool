@@ -1,0 +1,22 @@
+name: Rust cache
+description: Restores built dependencies, GPUI among them
+inputs:
+  key:
+    description: Jobs with the same key share a cache
+    required: true
+  save:
+    description: Whether to save what this job built
+    required: true
+runs:
+  using: composite
+  steps:
+    # GPUI is built on our own fontdb. A checkout dates its files to now, and
+    # cargo then builds it and all of GPUI again. With a fixed date it doesn't,
+    # and the key below starts a new cache when those files change.
+    - shell: bash
+      run: find crates/system-fonts -exec touch -d 2020-01-01T00:00:00Z {} +
+    - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+      with:
+        shared-key: ${{ inputs.key }}-${{ hashFiles('crates/system-fonts/**') }}
+        cache-on-failure: true
+        save-if: ${{ inputs.save }}
