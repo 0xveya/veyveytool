@@ -237,6 +237,8 @@ pub(super) struct SettingsState {
 #[derive(Default)]
 pub(super) struct PracticeState {
     pub(super) pending: Option<u64>,
+    /// Attach to the game that the pending scan finds.
+    pub(super) attach_found: bool,
     pub(super) pending_control: Option<(FeatureContext, usize)>,
     pub(super) confirm_progression: Option<(FeatureContext, Library)>,
     pub(super) skin_picker: panes::skin::SkinPicker,

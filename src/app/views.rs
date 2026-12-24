@@ -6,6 +6,7 @@ mod settings;
 mod sidebar;
 mod workspace;
 
+pub(super) use home::processes_of;
 pub(super) use settings::SettingsPage;
 pub(super) use sidebar::Reorder;
 

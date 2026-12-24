@@ -132,7 +132,7 @@ impl Desktop {
                     if attached {
                         Action::Detach
                     } else {
-                        Action::Scan
+                        Action::AttachRunning
                     },
                     self.practice.pending.is_none(),
                     cx,

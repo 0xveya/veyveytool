@@ -109,6 +109,8 @@ enum Action {
     PaletteRun(usize),
     History(usize),
     Scan,
+    /// Attach to the game, after a choice when it runs more than once.
+    AttachRunning,
     Attach(u32),
     Detach,
     Control(FeatureContext, usize, bool),
@@ -434,6 +436,7 @@ impl Desktop {
             self.feedback.notification = Some(notice);
         }
         self.send_queued_skin();
+        self.attach_found(cx);
         // Older DS1 builds kept act names in the practice settings; fold them
         // into the shared act book once.
         if self.acts.loaded

@@ -478,7 +478,7 @@ fn home_hotkeys_summary(
 }
 
 /// The running processes that are `game`, which are the ones it can attach to.
-fn processes_of(processes: &[Process], game: Game) -> Vec<&Process> {
+pub(in crate::app) fn processes_of(processes: &[Process], game: Game) -> Vec<&Process> {
     processes.iter().filter(|p| p.game == game).collect()
 }
 

@@ -10,6 +10,8 @@ since your build.
 - Dark Souls Remastered skin colors are now worked out from the game's own face
   data, and the random ones cover the whole color wheel. Characters colored with
   an older version keep their saved original.
+- **Attach** in the header attaches right away when the game runs once. It asked
+  you to pick the only entry of a list.
 
 ### Fixed
 - Elden Ring: warping to a boss no longer crashes the game.

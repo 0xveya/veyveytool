@@ -91,6 +91,10 @@ impl Desktop {
                 }
             }
             Action::Scan => self.request(Request::Scan),
+            Action::AttachRunning => {
+                self.request(Request::Scan);
+                self.practice.attach_found = self.practice.pending.is_some();
+            }
             Action::Attach(pid) => self.attach_game(pid, cx),
             Action::Detach => self.request(Request::Detach),
             #[cfg(feature = "inspector")]
@@ -344,6 +348,20 @@ impl Desktop {
                 false
             }
             None => false,
+        }
+    }
+
+    /// Once the scan of the Attach button is done: there's nothing to choose
+    /// when the game runs once.
+    pub(super) fn attach_found(&mut self, cx: &mut Context<Self>) {
+        if self.practice.pending.is_some() || !std::mem::take(&mut self.practice.attach_found) {
+            return;
+        }
+        let game = self.context().game;
+        match views::processes_of(&self.snapshot.processes, game)[..] {
+            [process] => self.attach_game(process.pid, cx),
+            [] => self.set_status(format!("{game} isn't running"), true),
+            _ => {}
         }
     }
 
