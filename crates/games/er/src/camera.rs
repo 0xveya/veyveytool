@@ -245,7 +245,8 @@ pub fn set_clock(hour: u8, minute: u8, second: u8) -> Result<()> {
     Ok(())
 }
 
-/// Undo every patch this module made. Safe to call when nothing is active.
+/// Undo the free camera, the pause and the sun, but not the HUD,
+/// which may have been hidden before. Safe to call when nothing is active.
 pub fn restore() -> Result<()> {
     let mut first_error = None;
     let mut keep = |result: Result<()>| {

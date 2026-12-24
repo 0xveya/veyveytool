@@ -116,8 +116,8 @@ pub fn player() -> Result<([f32; 3], f32)> {
     Ok(crate::travel::coords()?)
 }
 
-/// Undo every patch this module made. Safe to call when nothing is active.
-/// Undo the free camera and the speed patch.
+/// Undo the free camera and the speed patch. Safe to call when nothing is
+/// active.
 pub fn restore() -> Result<()> {
     let camera = set_free_camera(false);
     set_game_speed(1.).and(camera)
