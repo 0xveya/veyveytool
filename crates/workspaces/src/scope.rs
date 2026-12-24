@@ -94,17 +94,6 @@ impl Scope {
         parts.extend(self.tags.iter().map(|t| format!("#{t}")));
         parts.join(" · ")
     }
-
-    /// Text searched by fuzzy pickers.
-    pub fn search_text(&self) -> String {
-        format!(
-            "{} {} {} {}",
-            self.games.join(" "),
-            self.run,
-            self.category,
-            self.tags.join(" ")
-        )
-    }
 }
 
 #[cfg(test)]

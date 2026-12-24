@@ -841,19 +841,6 @@ pub(crate) fn aes_decrypt_window_with(
     Ok(())
 }
 
-/// Decrypt the parts of AES `ranges` (relative to the entry) that fall in
-/// `data`, a window of the entry starting at `offset`. The window's edges
-/// must sit on block boundaries of any range they cut through.
-pub fn aes_decrypt_window(
-    data: &mut [u8],
-    offset: u64,
-    key: &[u8; 16],
-    ranges: &[(i64, i64)],
-) -> Result<()> {
-    let cipher = aes128_cipher(key);
-    aes_decrypt_window_with(data, offset, &cipher, ranges)
-}
-
 /// Just enough DER to read RSA public keys.
 struct Der<'a> {
     data: &'a [u8],

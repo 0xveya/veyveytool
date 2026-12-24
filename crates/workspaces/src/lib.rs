@@ -198,14 +198,6 @@ impl<S: PartialEq + Copy> Canvas<S> {
             .map_or(Self::DEFAULT_WIDTH, |c| c.width)
     }
 
-    pub fn set_width(&mut self, slot: S, width: f32) {
-        let width = width.clamp(240., 2400.);
-        match self.widths.iter_mut().find(|c| c.slot == slot) {
-            Some(column) => column.width = width,
-            None => self.widths.push(Column { slot, width }),
-        }
-    }
-
     pub fn set_zoom(&mut self, zoom: f32) {
         self.zoom = zoom.clamp(Self::MIN_ZOOM, Self::MAX_ZOOM);
     }
@@ -415,7 +407,10 @@ mod tests {
             enabled: true,
             ..Canvas::default()
         };
-        canvas.set_width(2, 300.);
+        canvas.widths.push(Column {
+            slot: 2,
+            width: 300.,
+        });
         let frames = canvas.frames_for(&[1, 2, 3]);
         let xs: Vec<f32> = frames.iter().map(|f| f.x).collect();
         assert_eq!(xs, [0., 544., 868.]);

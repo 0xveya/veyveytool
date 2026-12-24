@@ -305,30 +305,6 @@ impl CameraPath {
         self.arc_times.take();
         Some(old)
     }
-
-    /// Reorder the keyframes while preserving the timeline's time slots.
-    pub fn move_active(&mut self, to: usize) -> bool {
-        let Some(from) = self.active else {
-            return false;
-        };
-        if to >= self.nodes.len() {
-            return false;
-        }
-        let range = from.min(to)..=from.max(to);
-        let nodes = &mut self.nodes[range];
-        let times: Vec<_> = nodes.iter().map(|n| n.time).collect();
-        if from < to {
-            nodes.rotate_left(1);
-        } else {
-            nodes.rotate_right(1);
-        }
-        for (node, time) in nodes.iter_mut().zip(times) {
-            node.time = time;
-        }
-        self.active = Some(to);
-        self.arc_times.take();
-        true
-    }
     pub fn retime(&mut self, time: f32) -> Result<()> {
         let i = self.active.context("No active node")?;
         ensure!(
@@ -776,10 +752,6 @@ impl Playback {
         if self.state == State::Stopped {
             self.state = State::Paused;
         }
-    }
-    pub fn scrub(&mut self, path: &CameraPath, delta: f32) {
-        self.seek(path, self.time + delta);
-        self.pause();
     }
     pub fn advance(&mut self, path: &CameraPath, dt: f32) {
         if self.state != State::Playing {

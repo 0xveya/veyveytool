@@ -196,8 +196,6 @@ fn timeline_edits_preserve_selection_and_strict_order() {
     p.retime(0.75).unwrap();
     assert_eq!(p.sample(0.75), Some(frame(0.5).pose));
     assert_eq!(p.replace(frame(2.)), Some(frame(0.5)));
-    assert!(p.move_active(2));
-    assert!(p.move_active(0));
     assert_eq!(
         p.nodes().iter().map(|n| n.time).collect::<Vec<_>>(),
         [0., 0.75, 1.]
@@ -205,11 +203,13 @@ fn timeline_edits_preserve_selection_and_strict_order() {
     assert_eq!(
         p.delete(),
         Some(Node {
+            time: 0.75,
             frame: frame(2.),
             ..Node::default()
         })
     );
-    near(p.duration(), 0.25);
+    near(p.duration(), 1.);
+    p.first();
     assert!(p.next_node() && !p.next_node() && p.previous_node());
     p.last();
     p.delete();
@@ -306,7 +306,8 @@ fn playback_seek_pause_loop_and_finish() {
     state.pause();
     state.advance(&p, 1.);
     near(state.time(), 0.5);
-    state.scrub(&p, -2.);
+    state.seek(&p, state.time() - 2.);
+    state.pause();
     near(state.time(), 0.);
     state.play(&p);
     state.advance(&p, 4.);

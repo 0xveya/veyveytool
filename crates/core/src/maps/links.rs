@@ -237,36 +237,6 @@ pub fn catalog(games: &[GameEdition]) -> Vec<Target> {
     found
 }
 
-/// Places and items whose names fuzzily match `query`, for link pickers.
-pub fn suggest(games: &[GameEdition], query: &str, limit: usize) -> Vec<Target> {
-    let mut found = Vec::new();
-    for game in games {
-        if let Ok(pack) = library::pack(*game) {
-            for place in &pack.places {
-                if query.trim().is_empty() || contains_words(&place.name, query) {
-                    found.push(place_target(*game, pack, place));
-                }
-            }
-        }
-        let backend = game.backend();
-        if backend != Game::Bloodborne && !query.trim().is_empty() {
-            for (index, name) in items(backend).iter().enumerate() {
-                if contains_words(name, query) {
-                    found.push(Target::Item {
-                        game: backend,
-                        index,
-                        name: name.clone(),
-                    });
-                }
-            }
-        }
-    }
-    found.sort_by_key(|t| (t.name().len(), t.name().to_owned()));
-    found.dedup();
-    found.truncate(limit);
-    found
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -292,7 +262,6 @@ mod tests {
             found[2]
         );
         assert!(found[3].target.is_none());
-        assert!(!suggest(&games, "firelink", 5).is_empty());
     }
 
     #[test]

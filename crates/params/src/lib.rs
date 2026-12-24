@@ -393,10 +393,6 @@ impl GameParams {
             .filter(|id| *id > 0)
     }
 
-    pub fn npc_variation(&self, row: i32) -> Option<i32> {
-        self.npc(row).map(|npc| npc.variation)
-    }
-
     /// The behavior variation of a model's first NpcParam row (falls back
     /// to the model id, which most enemies use).
     pub fn behavior_variation(&self, chr: u32) -> i32 {
@@ -486,14 +482,6 @@ impl GameParams {
         (atk, hits)
     }
 
-    /// BulletParam row ids, for diagnostics.
-    pub fn bullet_ids(&self) -> Vec<i32> {
-        self.bullet
-            .as_ref()
-            .map(|b| b.ids().to_vec())
-            .unwrap_or_default()
-    }
-
     /// The [`Element`] an AtkParam_Npc row deals (Elden Ring: `atkPhys`,
     /// `atkMag`, `atkFire`, `atkThun` and `atkDark`); `None` when it deals no
     /// damage or the layout is unknown.
@@ -516,11 +504,6 @@ impl GameParams {
         } else {
             (at(0x50) > 0).then_some(Element::Physical)
         }
-    }
-
-    /// A raw AtkParam_Npc row, for diagnostics.
-    pub fn atk_row(&self, atk: i32) -> Option<&[u8]> {
-        self.atk.row(atk)
     }
 
     /// A BulletParam row's raw bytes, for diagnostics.

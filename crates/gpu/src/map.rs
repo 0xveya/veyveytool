@@ -218,12 +218,6 @@ impl MapGpu {
         })
     }
 
-    /// Hide all map geometry above this world height (a Blender-style section
-    /// cut for looking into interiors from above); `None` shows everything.
-    pub fn set_clip_above(&mut self, y: Option<f32>) {
-        self.clip.1 = y.filter(|y| y.is_finite()).unwrap_or(NO_CLIP);
-    }
-
     /// Hide geometry below `below` and/or above `above` (`None` disables either side).
     pub fn set_clip_range(&mut self, below: Option<f32>, above: Option<f32>) {
         let below = below.filter(|y| y.is_finite()).unwrap_or(-NO_CLIP);

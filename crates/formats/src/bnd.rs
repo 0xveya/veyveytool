@@ -1,7 +1,7 @@
 //! BND3 (DeS/DS1/DS2) and BND4 (DS2+/DS3/SDT/ER) binders, plus zero-copy lazy
 //! [`BinderView`] header scanning so callers can inspect/filter entries before
 //! copying or decompressing payloads.
-use crate::dcx::{self, MaybeArena};
+use crate::dcx;
 use crate::reader::{
     Reader, decode_utf16be, decode_utf16le, shift_jis, utf16le_ends_with_ascii_ci,
     utf16le_file_name_eq_ascii_ci,
@@ -142,19 +142,6 @@ impl<'a> BinderEntry<'a> {
             Ok(Cow::Owned(dcx::decompress(self.raw_data)?))
         } else {
             Ok(Cow::Borrowed(self.raw_data))
-        }
-    }
-
-    /// Returns the entry's bytes borrowed zero-copy if uncompressed, or decompressed into `arena`.
-    #[inline]
-    pub fn data_in<'b>(&self, arena: &'b Arena) -> Result<MaybeArena<'b>>
-    where
-        'a: 'b,
-    {
-        if self.is_compressed() {
-            dcx::decompress_in(self.raw_data, arena)
-        } else {
-            Ok(MaybeArena::Borrowed(self.raw_data))
         }
     }
 

@@ -398,11 +398,6 @@ fn read_type_table(data: &[u8], type_section: &Section) -> Result<TypeTable> {
     })
 }
 
-/// Types of a `TCM0` compendium (Elden Ring keeps them out of each `.hkx`).
-pub fn compendium_types(data: &[u8]) -> Result<Vec<Type>> {
-    Ok(Compendium::parse(data)?.table.types)
-}
-
 impl<'a> Tagfile<'a> {
     pub fn is(data: &[u8]) -> bool {
         data.len() > 8 && &data[4..8] == b"TAG0"
@@ -583,34 +578,6 @@ impl<'a> Tagfile<'a> {
         let b = self.bytes(pos, 4)?;
         Some(f32::from_le_bytes([b[0], b[1], b[2], b[3]]))
     }
-    pub fn floats_at(&self, pos: usize, n: usize) -> Option<Vec<f32>> {
-        let raw = self.bytes(pos, n.checked_mul(4)?)?;
-        Some(
-            raw.as_chunks::<4>()
-                .0
-                .iter()
-                .map(|c| f32::from_le_bytes(*c))
-                .collect(),
-        )
-    }
-
-    #[inline]
-    pub fn vec4_at(&self, pos: usize) -> Option<Vec4> {
-        let b = self.bytes(pos, 16)?;
-        Some(Vec4::new(
-            f32::from_le_bytes([b[0], b[1], b[2], b[3]]),
-            f32::from_le_bytes([b[4], b[5], b[6], b[7]]),
-            f32::from_le_bytes([b[8], b[9], b[10], b[11]]),
-            f32::from_le_bytes([b[12], b[13], b[14], b[15]]),
-        ))
-    }
-
-    #[inline]
-    pub fn transform_at(&self, pos: usize) -> Option<Transform> {
-        let b: &[u8; 48] = self.bytes(pos, 48)?.try_into().ok()?;
-        Some(Transform::from_bytes_le(b))
-    }
-
     pub fn transforms_at(&self, pos: usize, count: usize) -> Vec<Transform> {
         let Some(avail) = self.data.len().checked_sub(pos) else {
             return Vec::new();

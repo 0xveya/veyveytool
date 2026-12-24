@@ -215,44 +215,4 @@ impl Session {
             Ok(stats)
         })
     }
-
-    /// Remove cached blobs whose `source` file/directory no longer exists on disk.
-    pub fn cache_prune_missing(&self) -> Result<usize> {
-        let pool = self.pool.clone();
-        self.runtime.run(async move {
-            let rows: Vec<(String, String, String)> =
-                sqlx::query_as("SELECT kind, key, source FROM cache_blob")
-                    .fetch_all(&pool)
-                    .await?;
-            let mut removed = 0usize;
-            for (kind, key, source) in rows {
-                if !source.is_empty() && !Path::new(&source).exists() {
-                    sqlx::query("DELETE FROM cache_blob WHERE kind = ? AND key = ?")
-                        .bind(&kind)
-                        .bind(&key)
-                        .execute(&pool)
-                        .await?;
-                    removed += 1;
-                }
-            }
-            Ok(removed)
-        })
-    }
-
-    /// Clear all cached blobs (optionally filtered by `kind`).
-    pub fn cache_clear(&self, kind: Option<&str>) -> Result<()> {
-        let pool = self.pool.clone();
-        let kind = kind.map(str::to_owned);
-        self.runtime.run(async move {
-            if let Some(k) = kind {
-                sqlx::query("DELETE FROM cache_blob WHERE kind = ?")
-                    .bind(k)
-                    .execute(&pool)
-                    .await?;
-            } else {
-                sqlx::query("DELETE FROM cache_blob").execute(&pool).await?;
-            }
-            Ok(())
-        })
-    }
 }

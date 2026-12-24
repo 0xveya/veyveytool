@@ -179,14 +179,6 @@ mod keyboard {
     }
 }
 
-/// Create the virtual keyboard now (Linux), so the first real key press
-/// doesn't wait for the compositor. Other platforms need nothing.
-pub fn prepare_keyboard() -> Result<()> {
-    #[cfg(target_os = "linux")]
-    keyboard::device()?;
-    Ok(())
-}
-
 /// Press each step in order on the virtual keyboard (Linux) or with
 /// `SendInput` (Windows). Keys pressed down are always released again.
 pub fn send(presses: &[Press]) -> Result<()> {

@@ -377,7 +377,6 @@ mod encounter_tests {
         assert_eq!(morgott.battle_ids, [213001]);
         assert_eq!(margit.behavior_variation, Some(2130));
         assert_eq!(morgott.behavior_variation, Some(2135));
-        assert_eq!(params.npc_variation(21300534), Some(2135));
     }
 
     #[test]

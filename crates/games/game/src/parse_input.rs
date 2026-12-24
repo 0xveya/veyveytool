@@ -56,10 +56,6 @@ impl ParseRegistry {
         reg
     }
 
-    pub fn can_parse(&self, type_id: TypeId, s: &str) -> bool {
-        self.registry.get(&type_id).map(|f| f(s)).unwrap_or(false)
-    }
-
     fn register_all(&mut self) {
         self.register::<u8>();
         self.register::<u16>();

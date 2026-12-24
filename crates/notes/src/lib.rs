@@ -356,7 +356,7 @@ impl NoteBook {
         notes.into_iter()
     }
 
-    /// Notes scoped to one encounter. Legacy model-scoped notes remain available via `for_boss`.
+    /// Notes scoped to one encounter.
     pub fn for_encounter(&self, game: &str, chr: u32, key: &str) -> Vec<&Note> {
         let mut notes: Vec<_> = self
             .notes
@@ -364,17 +364,6 @@ impl NoteBook {
             .filter(|note| note.game == game && note.about_boss(chr) && note.in_encounter(key))
             .collect();
         notes.sort_by_key(|note| std::cmp::Reverse(note.updated));
-        notes
-    }
-
-    /// Notes of `game` touching boss `chr` in any way, newest first.
-    pub fn for_boss(&self, game: &str, chr: u32) -> Vec<&Note> {
-        let mut notes: Vec<&Note> = self
-            .notes
-            .iter()
-            .filter(|n| n.game == game && n.about_boss(chr))
-            .collect();
-        notes.sort_by_key(|n| std::cmp::Reverse(n.updated));
         notes
     }
 
@@ -782,7 +771,7 @@ mod tests {
             animation: 3004,
         };
         assert_eq!(book.about("dsr", &attack).count(), 1);
-        assert_eq!(book.for_boss("dsr", 2240).len(), 1);
+        assert!(book.notes[0].about_boss(2240) && !book.notes[0].about_boss(2250));
         assert_eq!(book.about("ds3", &attack).count(), 0);
     }
 

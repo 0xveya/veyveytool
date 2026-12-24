@@ -469,28 +469,4 @@ impl MapRegion {
         }
         out
     }
-
-    /// Bounding sphere `(center, radius)` in game space for fast pick culling.
-    pub fn bounding_sphere(&self) -> (Vec3, f32) {
-        match self.shape {
-            RegionShape::Point => (self.position, 0.8),
-            RegionShape::Sphere { radius } => (self.position, radius),
-            RegionShape::Cylinder { radius, height } => {
-                let tf = msb_transform(self.position, self.rotation_deg, Vec3::ONE);
-                let center = tf.transform_point3(Vec3::new(0.0, height * 0.5, 0.0));
-                (center, (radius * radius + (height * 0.5).powi(2)).sqrt())
-            }
-            RegionShape::Box {
-                width,
-                depth,
-                height,
-            } => {
-                let tf = msb_transform(self.position, self.rotation_deg, Vec3::ONE);
-                let center = tf.transform_point3(Vec3::new(0.0, height * 0.5, 0.0));
-                let r =
-                    ((width * 0.5).powi(2) + (depth * 0.5).powi(2) + (height * 0.5).powi(2)).sqrt();
-                (center, r)
-            }
-        }
-    }
 }

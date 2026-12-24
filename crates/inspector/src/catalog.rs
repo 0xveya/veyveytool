@@ -396,10 +396,6 @@ impl Catalog {
         self.search(query).first().map(|hit| hit.enemy)
     }
 
-    pub fn battle_script(&self, battle_id: u32) -> Option<&(String, String)> {
-        self.scripts.get(&battle_id)
-    }
-
     /// Load AI scripts and animations for one enemy.
     pub fn load(&self, chr: u32) -> Result<EnemyData> {
         let enemy = self

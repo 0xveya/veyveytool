@@ -233,13 +233,6 @@ impl<'a> Reader<'a> {
         let raw = self.cstr_bytes_at(at)?;
         Ok(shift_jis(raw))
     }
-
-    /// Zero-copy Shift-JIS/ASCII borrow when the string is pure ASCII.
-    #[inline]
-    pub fn sjis_cow_at(&self, at: usize) -> Result<Cow<'a, str>> {
-        let raw = self.cstr_bytes_at(at)?;
-        Ok(shift_jis_cow(raw))
-    }
 }
 
 /// Decodes Shift-JIS bytes with an ASCII fast path (borrows without allocating when ASCII).
@@ -438,7 +431,6 @@ mod tests {
         let mut buf = b"hello_world_1234567890_abcdef\0extra".to_vec();
         let r = Reader::new(&buf);
         assert_eq!(r.sjis_at(0).unwrap(), "hello_world_1234567890_abcdef");
-        assert!(matches!(r.sjis_cow_at(0).unwrap(), Cow::Borrowed(_)));
         // Shift-JIS "テスト"
         buf = vec![0x83, 0x65, 0x83, 0x58, 0x83, 0x67, 0x00];
         let r2 = Reader::new(&buf);

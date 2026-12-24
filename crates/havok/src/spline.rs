@@ -754,12 +754,6 @@ impl SplineAnimation {
         out
     }
 
-    /// Sample directly into `out` (indexed by `map`, or identity when `map` is empty),
-    /// with zero temporary heap allocations.
-    pub fn sample_into(&self, frame: f32, out: &mut [Transform], map: &[i16], reference: &[Bone]) {
-        self.sample_into_impl(frame, out, map, reference, false);
-    }
-
     pub(crate) fn sample_into_impl(
         &self,
         frame: f32,

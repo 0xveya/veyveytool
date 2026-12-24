@@ -115,11 +115,6 @@ fn migrator(migrations: &'static [(i64, &'static str, &'static str)]) -> Migrato
     }
 }
 
-/// The newest schema this build knows.
-pub fn schema_version() -> i64 {
-    MIGRATIONS.last().map_or(0, |m| m.0)
-}
-
 /// A runtime that shuts down in the background when dropped, so dropping the
 /// storage never blocks or panics inside async code.
 struct Runtime(Option<tokio::runtime::Runtime>);
