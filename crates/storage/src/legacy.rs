@@ -158,14 +158,12 @@ async fn import_one(pool: &SqlitePool, source: &str, path: &Path) -> Result<()> 
         }
         Parsed::Labels(book) => {
             for entry in &book.entries {
-                labels::put(&mut tx, entry, false).await?;
-                count += 1;
+                count += i64::from(labels::put(&mut tx, entry, false).await?);
             }
         }
         Parsed::Acts(names) => {
             for name in names {
-                acts::put(&mut tx, name, false).await?;
-                count += 1;
+                count += i64::from(acts::put(&mut tx, name, false).await?);
             }
         }
         Parsed::Items(rows) => {

@@ -87,19 +87,25 @@ impl Storage {
     }
 }
 
-pub(crate) async fn put(conn: &mut SqliteConnection, name: &ActName, replace: bool) -> Result<()> {
+/// Returns whether it was stored: one that is there is only `replace`d on request.
+pub(crate) async fn put(
+    conn: &mut SqliteConnection,
+    name: &ActName,
+    replace: bool,
+) -> Result<bool> {
     let sql = if replace {
         "INSERT INTO act_name (game, enemy, act, name) VALUES (?, ?, ?, ?)
          ON CONFLICT DO UPDATE SET name = excluded.name"
     } else {
         "INSERT INTO act_name (game, enemy, act, name) VALUES (?, ?, ?, ?) ON CONFLICT DO NOTHING"
     };
-    sqlx::query(sql)
+    let written = sqlx::query(sql)
         .bind(&name.game)
         .bind(&name.enemy)
         .bind(name.act)
         .bind(&name.name)
         .execute(&mut *conn)
-        .await?;
-    Ok(())
+        .await?
+        .rows_affected();
+    Ok(written > 0)
 }
