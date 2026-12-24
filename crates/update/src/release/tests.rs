@@ -362,3 +362,18 @@ fn an_old_version_gets_every_release_since() {
     assert_eq!(api.releases(Some((0, 4, 0))).unwrap().len(), 250);
     assert_eq!(api.releases(None).unwrap().len(), 100);
 }
+
+#[test]
+fn a_redirect_does_not_leave_encryption() {
+    let github = "https://api.github.com/x";
+    assert!(super::stays_encrypted(github, "https://objects.example/x").is_ok());
+    assert!(super::stays_encrypted("http://127.0.0.1:1/x", "http://127.0.0.1:2/x").is_ok());
+    for plain in [
+        "http://objects.example/x",
+        "ftp://x",
+        "file:///etc/passwd",
+        "",
+    ] {
+        assert!(super::stays_encrypted(github, plain).is_err(), "{plain}");
+    }
+}

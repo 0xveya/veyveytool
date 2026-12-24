@@ -2,8 +2,8 @@
 use crate::binary::{check_binary, update_binary};
 use crate::config::{UpdateConfig, UpdateMode};
 use crate::fs::{
-    TempTarget, cache_dir, download_file, ensure_writable_dir, lock, probe_dir_writable,
-    quiet_command, retry_io, sync_file,
+    TempTarget, cache_dir, download_file, ensure_writable_dir, install_lock, lock,
+    probe_dir_writable, quiet_command, retry_io, sync_file,
 };
 use crate::git::{explain, git, is_ancestor, non_interactive, remote_head, sync_clone};
 use crate::{Change, Provenance, Status, Step, release, unsupported};
@@ -533,6 +533,7 @@ pub fn install(built: &Path, executable: &Path) -> Result<Option<PathBuf>> {
         use std::os::unix::fs::PermissionsExt;
         std::fs::set_permissions(&staged, std::fs::Permissions::from_mode(0o755))?;
     }
+    let _lock = install_lock()?;
     let replaces = executable.symlink_metadata().is_ok();
     if replaces {
         // A running executable can be renamed (Unix and Windows), not

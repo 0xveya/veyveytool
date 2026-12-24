@@ -27,11 +27,9 @@ pub fn register(layout: &Layout, _version: &str, _choices: Choices) -> Result<()
     write(&layout.launcher, entry.as_bytes())
 }
 
-/// Removes what a failed first [`register`] left. Its last step is the entry,
-/// so whatever entry is there is not its.
-pub fn undo_register(layout: &Layout) {
-    let _ = remove(&layout.icon);
-}
+/// A failed [`register`] leaves nothing: its last step is the entry, and setup
+/// removes the icon.
+pub fn undo_register(_layout: &Layout) {}
 
 /// Writes all of the file or nothing.
 fn write(file: &Path, content: &[u8]) -> Result<()> {

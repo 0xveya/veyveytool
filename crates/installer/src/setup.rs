@@ -92,6 +92,7 @@ impl Setup {
             );
         }
         ensure_closed(executable)?;
+        let had_icon = is_there(&self.layout.icon);
         let unwritable = || format!("Can't write to {}", folder.display());
         std::fs::create_dir_all(folder).with_context(unwritable)?;
 
@@ -123,6 +124,9 @@ impl Setup {
             let undone = undo(executable, previous.as_deref());
             if !update {
                 system::undo_register(&self.layout);
+                if !had_icon {
+                    let _ = remove(&self.layout.icon);
+                }
             }
             return Err(match undone {
                 Ok(()) => error,

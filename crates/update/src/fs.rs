@@ -86,6 +86,17 @@ pub(crate) fn lock(dir: &Path) -> Result<std::fs::File> {
     Ok(file)
 }
 
+/// Lets one update or setup of this user at a time swap a binary.
+pub(crate) fn install_lock() -> Result<std::fs::File> {
+    let folder = dirs::cache_dir()
+        .unwrap_or_else(std::env::temp_dir)
+        .join("veyveytool");
+    std::fs::create_dir_all(&folder).with_context(|| format!("Create {}", folder.display()))?;
+    let file = std::fs::File::create(folder.join("install.lock"))?;
+    file.lock().context("Wait for another update to finish")?;
+    Ok(file)
+}
+
 /// Remove a directory tree even when Windows marks files inside it read-only
 /// (Git marks `.git/objects/pack/*.pack` and `*.idx` read-only on Windows,
 /// which makes `std::fs::remove_dir_all` fail with `Access is denied`).

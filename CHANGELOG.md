@@ -22,6 +22,7 @@ since your build.
   the stutter fix say when the game refused them. They looked turned on.
 - Bosses: pinning an enemy or resetting a symbol name says when it couldn't be
   stored.
+- Two updates at once, or an update while setup runs, take turns.
 - Elden Ring: warping to a boss no longer crashes the game.
 - Dark Souls II: veyveytool keeps working while a shop or another menu it opened
   is up. The game is also told again that a menu is open.

@@ -310,6 +310,15 @@ fn request(
     })
 }
 
+/// Refuses to follow a redirect `from` an encrypted address `to` a plain one.
+fn stays_encrypted(from: &str, to: &str) -> Result<()> {
+    ensure!(
+        to.starts_with("https://") || !from.starts_with("https://"),
+        "GitHub sent the download to an unencrypted address"
+    );
+    Ok(())
+}
+
 /// GitHub's API for one repository.
 struct Api<'a> {
     base: &'a str,
@@ -343,6 +352,7 @@ impl<'a> Api<'a> {
             }
         }
         if matches!(response.status, 301 | 302 | 307 | 308) {
+            stays_encrypted(url, &response.redirect)?;
             response = request(&response.redirect, accept, None, sink.as_mut())?;
         }
         match response.status {

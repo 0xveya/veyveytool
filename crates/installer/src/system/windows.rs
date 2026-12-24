@@ -88,11 +88,10 @@ pub fn unregister(layout: &Layout) -> Result<()> {
         .context("Can't remove veyveytool from the list of installed apps")
 }
 
-/// Removes what a failed first [`register`] left.
+/// Removes what a failed first [`register`] left, except the icon.
 pub fn undo_register(layout: &Layout) {
     let _ = unregister(layout);
     let _ = remove(&layout.launcher);
-    let _ = remove(&layout.icon);
     let this = std::env::current_exe();
     if let Some(setup) = &layout.setup
         && this.is_ok_and(|this| !is_same_file(&this, setup))
