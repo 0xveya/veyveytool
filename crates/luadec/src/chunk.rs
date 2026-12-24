@@ -78,6 +78,10 @@ fn parse_header<'a>(data: &'a [u8]) -> Result<(Reader<'a>, Layout)> {
         int == 4 && (size_t == 4 || size_t == 8),
         "unsupported int/size_t sizes"
     );
+    ensure!(
+        layout.op + layout.a + layout.b + layout.c == u32::BITS,
+        "the parts of an instruction don't fill it"
+    );
     ensure!(layout.number == 8, "only double lua_Number is supported");
     r.f64()?; // test number
     Ok((r, layout))
@@ -85,7 +89,7 @@ fn parse_header<'a>(data: &'a [u8]) -> Result<(Reader<'a>, Layout)> {
 
 pub fn parse(data: &[u8]) -> Result<Chunk> {
     let (mut r, layout) = parse_header(data)?;
-    let main = function(&mut r, &layout).context("main function")?;
+    let main = function(&mut r, &layout, 0).context("main function")?;
     Ok(Chunk { layout, main })
 }
 
@@ -181,7 +185,11 @@ fn capacity(r: &Reader, n: usize, min_size: usize) -> usize {
 /// Largest up-front reservation per list; longer lists grow as they parse.
 const MAX_RESERVE: usize = 4096;
 
-fn function(r: &mut Reader, layout: &Layout) -> Result<Function> {
+/// As deep as Lua's own compiler lets functions nest.
+const MAX_DEPTH: usize = 200;
+
+fn function(r: &mut Reader, layout: &Layout, depth: usize) -> Result<Function> {
+    ensure!(depth < MAX_DEPTH, "functions nested too deep");
     let source = string(r, layout)?.unwrap_or_default();
     let line = r.i32()?;
     let upvalue_count = r.u8()?;
@@ -218,7 +226,7 @@ fn function(r: &mut Reader, layout: &Layout) -> Result<Function> {
     // remaining bytes while their parents' reservations are still alive.
     let mut functions = Vec::new();
     for _ in 0..count(r)? {
-        functions.push(function(r, layout)?);
+        functions.push(function(r, layout, depth + 1)?);
     }
     let n = count(r)?;
     let raw_code = r.bytes(n.checked_mul(4).context("code table overflow")?)?;
@@ -260,4 +268,44 @@ fn function(r: &mut Reader, layout: &Layout) -> Result<Function> {
         functions,
         code,
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// `depth` functions in each other, without any code.
+    fn nested(sizes: [u8; 4], depth: usize) -> Vec<u8> {
+        let mut data = b"\x1bLua\x50\x01\x04\x04\x04".to_vec();
+        data.extend(sizes);
+        data.push(8);
+        data.extend(0f64.to_le_bytes());
+        for level in 1..=depth {
+            // No name, line, flags, lines, locals, upvalues and constants.
+            data.extend([0; 4 + 4 + 4 + 4 * 4]);
+            data.extend(u32::from(level < depth).to_le_bytes());
+        }
+        // The length of the code of each.
+        data.resize(data.len() + depth * 4, 0);
+        data
+    }
+
+    #[test]
+    fn functions_can_only_nest_so_deep() {
+        let mut function = &parse(&nested([6, 8, 9, 9], 200)).unwrap().main;
+        let mut depth = 1;
+        while let Some(inner) = function.functions.first() {
+            (function, depth) = (inner, depth + 1);
+        }
+        assert_eq!(depth, 200);
+        assert!(parse(&nested([6, 8, 9, 9], 100_000)).is_err());
+    }
+
+    #[test]
+    fn instructions_have_32_bits() {
+        assert!(parse(&nested([6, 9, 9, 8], 1)).is_ok());
+        for sizes in [[6, 8, 9, 255], [33, 0, 0, 0], [6, 8, 9, 8]] {
+            assert!(parse(&nested(sizes, 1)).is_err(), "{sizes:?}");
+        }
+    }
 }

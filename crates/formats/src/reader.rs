@@ -192,10 +192,9 @@ impl<'a> Reader<'a> {
     /// Fails if no 2-byte NUL terminator exists before the end of the buffer.
     #[inline]
     pub fn utf16_bytes_at(&self, at: usize) -> Result<&'a [u8]> {
-        if at + 2 > self.data.len() {
+        let Some(rest) = self.data.get(at..) else {
             return Err(err_oob(at, 2, self.data.len()));
-        }
-        let rest = &self.data[at..];
+        };
         let Some(byte_len) = find_utf16_nul(rest) else {
             return Err(err_oob(at + rest.len(), 2, self.data.len()));
         };
@@ -435,5 +434,14 @@ mod tests {
         buf = vec![0x83, 0x65, 0x83, 0x58, 0x83, 0x67, 0x00];
         let r2 = Reader::new(&buf);
         assert_eq!(r2.sjis_at(0).unwrap(), "テスト");
+    }
+
+    #[test]
+    fn text_past_the_end_is_an_error() {
+        let r = Reader::new(b"a\0b\0");
+        for at in [0, 4, 5, usize::MAX] {
+            assert!(r.utf16_bytes_at(at).is_err(), "{at}");
+            assert!(at == 0 || r.cstr_bytes_at(at).is_err(), "{at}");
+        }
     }
 }

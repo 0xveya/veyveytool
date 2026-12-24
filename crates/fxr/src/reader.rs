@@ -12,9 +12,10 @@ pub fn read(data: &[u8]) -> Result<Fxr> {
     let version = r.u16(6)?;
     ensure!(version == 5, "FXR version {version} (only Elden Ring's 5)");
     let id = r.i32(12)?;
-    let state_list = r.i32(16)? as usize;
-    let states = r.i32(24)? as usize;
-    let node_offset = r.i32(40)? as usize;
+    let header = |at: usize| usize::try_from(r.i32(at)?).context("a negative offset");
+    let state_list = header(16)?;
+    let states = header(24)?;
+    let node_offset = header(40)?;
     // Pointers are stored as memory addresses relative to where the game
     // loaded the file; the state list gives the base.
     let states_ptr = r.u64(state_list + 8)?;
@@ -393,6 +394,11 @@ mod tests {
         let whole = nodes(1, |_, _, _| {});
         for end in 0..whole.len() {
             assert!(read(&whole[..end]).is_err());
+        }
+        for (field, wrong) in [(16, -8i32), (24, -1), (40, i32::MIN)] {
+            let mut file = whole.clone();
+            put(&mut file, field, &wrong.to_le_bytes());
+            assert!(read(&file).is_err(), "{wrong} at {field}");
         }
     }
 }

@@ -394,6 +394,20 @@ fn read_type_table(data: &[u8], type_section: &Section) -> Result<TypeTable> {
                 _ => {}
             }
         }
+        let known = types.len();
+        let known = |ty: &Option<usize>| ty.is_none_or(|ty| ty < known);
+        ensure!(
+            types
+                .iter()
+                .all(|ty| { known(&ty.parent) && known(&ty.sub) && ty.size <= u32::MAX as u64 }),
+            "a type refers to one that isn't there"
+        );
+        ensure!(
+            fields
+                .iter()
+                .all(|field| known(&field.ty) && field.offset <= u32::MAX as usize),
+            "a field refers to a type that isn't there"
+        );
         Ok(TypeTable { types, fields })
     })
 }
@@ -458,12 +472,14 @@ impl<'a> Tagfile<'a> {
         );
         let (start, end) = item_section.context("tagfile without items")?;
         let chunks = data[start..end].as_chunks::<12>().0;
+        let known = types.table().types.len();
         let mut items = Vec::with_capacity(chunks.len());
         for chunk in chunks {
             let word = u32::from_le_bytes([chunk[0], chunk[1], chunk[2], chunk[3]]);
             let pos = u32::from_le_bytes([chunk[4], chunk[5], chunk[6], chunk[7]]) as usize;
             let count = u32::from_le_bytes([chunk[8], chunk[9], chunk[10], chunk[11]]) as usize;
             let ti = (word & 0xFF_FFFF) as usize;
+            ensure!(ti <= known, "an item of a type that isn't there");
             items.push(Item {
                 ty: ti.checked_sub(1),
                 pos: data_start + pos,
@@ -669,7 +685,8 @@ impl<'a> Tagfile<'a> {
             return Vec::new();
         };
         let size = self.size(ty);
-        (0..item.count)
+        let room = self.data.len().saturating_sub(item.pos);
+        (0..item.count.min(room / size.max(1)))
             .map(|i| Obj {
                 ty,
                 pos: item.pos + i * size,
@@ -779,6 +796,41 @@ mod tests {
             };
             assert_eq!(c_exact.packed().unwrap(), ref_val, "first={first:#x} exact");
             assert_eq!(c_exact.pos, ref_len, "first={first:#x} exact len");
+        }
+    }
+
+    fn tagged(tag: &[u8; 4], leaf: bool, content: &[u8]) -> Vec<u8> {
+        let length = (content.len() as u32 + 8) | u32::from(leaf) << 30;
+        [&length.to_be_bytes()[..], tag, content].concat()
+    }
+
+    /// Two types, the second with a field, and an item of `item`.
+    fn tagfile(parent: u8, field: u8, item: u32) -> Vec<u8> {
+        let types = [
+            tagged(b"TSTR", true, b"base\0thing\0"),
+            tagged(b"FSTR", true, b"value\0"),
+            tagged(b"TNAM", true, &[2, 0, 0, 1, 0]),
+            // Type 2 has a size of 4, aligned to 4, and one field at 0.
+            tagged(b"TBOD", true, &[2, parent, 40, 4, 4, 1, 0, 0, 0, field]),
+        ]
+        .concat();
+        let index = [item, 0, 1].map(u32::to_le_bytes).concat();
+        let parts = [
+            tagged(b"DATA", true, &7u32.to_le_bytes()),
+            tagged(b"TYPE", false, &types),
+            tagged(b"INDX", false, &tagged(b"ITEM", true, &index)),
+        ];
+        tagged(b"TAG0", false, &parts.concat())
+    }
+
+    #[test]
+    fn types_that_are_not_there_are_errors() {
+        let data = tagfile(1, 1, 2);
+        let file = Tagfile::parse(&data, None).unwrap();
+        let thing = file.first_object("base").unwrap();
+        assert_eq!(file.u32(thing, "value"), Some(7));
+        for (parent, field, item) in [(3, 1, 2), (1, 3, 2), (1, 1, 3), (1, 1, 0xFF_FFFF)] {
+            assert!(Tagfile::parse(&tagfile(parent, field, item), None).is_err());
         }
     }
 }

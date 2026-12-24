@@ -137,7 +137,7 @@ pub fn network(data: &[u8]) -> Result<Network> {
     let mut at = 0;
     let mut skeleton = None;
     let mut channels = Vec::new();
-    while at + 0x30 <= data.len() {
+    while data.get(at..).is_some_and(|rest| rest.len() >= 0x30) {
         if r.u32(at)? != 0x18 || !matches!(r.u32(at + 4)?, 6 | 0xA) {
             // Bundles are 4-aligned; skip filler (0xCD) between them.
             at += 4;
