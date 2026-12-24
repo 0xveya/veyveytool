@@ -1,0 +1,13 @@
+[package]
+name = "veyveytool-windows-resource"
+version = "0.1.0"
+edition = "2024"
+publish = false
+license = "GPL-3.0-or-later"
+description = "The icon and version of the Windows executables, for build scripts"
+
+[lints]
+workspace = true
+
+[dependencies]
+embed-resource = "3"

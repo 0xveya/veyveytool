@@ -56,3 +56,6 @@ pub fn remove_setup(_setup: &Path) -> Result<Option<PathBuf>> {
 }
 
 pub fn delete_after_exit(_file: &Path) {}
+
+/// The desktop decides whether the app's window comes to the front.
+pub fn hand_over(_app: &std::process::Child) {}

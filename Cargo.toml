@@ -1,6 +1,6 @@
 [package]
 name = "veyveytool"
-version = "0.5.9"
+version = "0.5.10"
 edition = "2024"
 publish = false
 license = "GPL-3.0-or-later"
@@ -79,6 +79,9 @@ image = { version = "0.25", default-features = false, optional = true }
 [target.'cfg(windows)'.dependencies]
 windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_System_Console"] }
 
+[build-dependencies]
+veyveytool-windows-resource = { path = "crates/windows-resource" }
+
 [workspace]
 members = [
     "crates/games",
@@ -95,6 +98,7 @@ members = [
     "crates/hotkeys",
     "crates/controller",
     "crates/camera",
+    "crates/windows-resource",
     "crates/workspaces",
     "crates/formats",
     "crates/unpacker",

@@ -1,5 +1,6 @@
 //! Records where this binary came from, for the in-app updater: the git commit
-//! it was built from, the remote it tracks and the source checkout.
+//! it was built from, the remote it tracks and the source checkout. On Windows
+//! it also gives the binary its icon and version.
 use std::process::Command;
 
 fn git(args: &[&str]) -> Option<String> {
@@ -12,6 +13,11 @@ fn git(args: &[&str]) -> Option<String> {
 }
 
 fn main() {
+    veyveytool_windows_resource::Program {
+        description: "veyveytool",
+        file: "veyveytool.exe",
+    }
+    .embed();
     let commit = git(&["rev-parse", "HEAD"]).unwrap_or_default();
     // Uncommitted changes make the build differ from its commit.
     let dirty = git(&["status", "--porcelain", "--untracked-files=no"]).is_some();

@@ -4,6 +4,14 @@ What changed, newest first. veyveytool uses [ZeroVer](https://0ver.org):
 versions stay `0.MINOR.PATCH`. Settings → Updates lists the individual commits
 since your build.
 
+## 0.5.10 — 2026-12-24
+
+### Fixed
+- Windows: veyveytool's windows have its icon, and its file shows a name and
+  version in Explorer.
+- Windows setup: **Open veyveytool** brings it to the front. It opened behind
+  other windows.
+
 ## 0.5.9 — 2026-12-24
 
 ### Changed

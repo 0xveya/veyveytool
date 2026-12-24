@@ -170,7 +170,8 @@ impl Setup {
         import::import(&self.layout.executable, ids, progress)
     }
 
-    /// Starts the installed app, which goes on when setup ends.
+    /// Starts the installed app, which goes on when setup ends. On Windows this
+    /// waits until its window can come to the front.
     pub fn open(&self) -> Result<()> {
         let mut command = Command::new(&self.layout.executable);
         command
@@ -179,9 +180,10 @@ impl Setup {
             .stderr(Stdio::null());
         #[cfg(unix)]
         std::os::unix::process::CommandExt::process_group(&mut command, 0);
-        command
+        let app = command
             .spawn()
             .with_context(|| format!("Can't start {}", self.layout.executable.display()))?;
+        system::hand_over(&app);
         Ok(())
     }
 

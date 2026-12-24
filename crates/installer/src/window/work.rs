@@ -142,13 +142,23 @@ impl SetupWindow {
     }
 
     pub fn open_app(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        match self.setup.open() {
-            Ok(()) => cx.quit(),
-            Err(error) => {
-                let message = format!("{error:#}").into();
-                let job = Job::Install;
-                self.show(Page::Failed { job, message }, window, cx);
-            }
+        if std::mem::replace(&mut self.opening, true) {
+            return;
         }
+        let setup = self.setup.clone();
+        let open = (cx.background_executor()).spawn(async move { setup.open() });
+        cx.spawn_in(window, async move |this, cx| {
+            let result = open.await;
+            this.update_in(cx, |this, window, cx| match result {
+                Ok(()) => cx.quit(),
+                Err(error) => {
+                    this.opening = false;
+                    let message = format!("{error:#}").into();
+                    let job = Job::Install;
+                    this.show(Page::Failed { job, message }, window, cx);
+                }
+            })
+        })
+        .detach_and_log_err(cx);
     }
 }

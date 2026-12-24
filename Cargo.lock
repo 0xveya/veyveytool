@@ -8368,7 +8368,7 @@ checksum = "0b928f33d975fc6ad9f86c8f283853ad26bdd5b10b7f1542aa2fa15e2289105a"
 
 [[package]]
 name = "veyveytool"
-version = "0.5.9"
+version = "0.5.10"
 dependencies = [
  "anyhow",
  "clap",
@@ -8396,6 +8396,7 @@ dependencies = [
  "veyveytool-thumbnails",
  "veyveytool-unpacker",
  "veyveytool-update",
+ "veyveytool-windows-resource",
  "windows-sys 0.61.2",
 ]
 
@@ -8718,7 +8719,6 @@ dependencies = [
  "async-channel",
  "clap",
  "dirs 6.0.0",
- "embed-resource",
  "gpui-kit",
  "serde",
  "serde_json",
@@ -8726,6 +8726,7 @@ dependencies = [
  "tempfile",
  "veyveytool-notices",
  "veyveytool-update",
+ "veyveytool-windows-resource",
  "windows 0.62.2",
  "windows-registry 0.6.1",
  "windows-sys 0.61.2",
@@ -9012,6 +9013,13 @@ dependencies = [
  "veyveytool-havok",
  "veyveytool-sfx",
  "veyveytool-textures",
+]
+
+[[package]]
+name = "veyveytool-windows-resource"
+version = "0.1.0"
+dependencies = [
+ "embed-resource",
 ]
 
 [[package]]

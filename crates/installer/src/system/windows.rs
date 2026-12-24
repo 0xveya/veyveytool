@@ -3,15 +3,19 @@ use crate::listing::{self, Value};
 use crate::setup::remove;
 use crate::{Choices, Layout};
 use anyhow::{Context, Result};
+use std::os::windows::io::AsRawHandle;
 use std::os::windows::process::CommandExt;
 use std::path::{Path, PathBuf};
-use std::process::Command;
+use std::process::{Child, Command};
 use veyveytool_update::UNINSTALL_KEY;
+use windows::Win32::Foundation::HANDLE;
 use windows::Win32::System::Com::{
     CLSCTX_INPROC_SERVER, COINIT_APARTMENTTHREADED, CoCreateInstance, CoInitializeEx,
     CoUninitialize, IPersistFile,
 };
+use windows::Win32::System::Threading::WaitForInputIdle;
 use windows::Win32::UI::Shell::{IShellLinkW, ShellLink};
+use windows::Win32::UI::WindowsAndMessaging::AllowSetForegroundWindow;
 use windows::core::{HSTRING, Interface};
 use windows_registry::CURRENT_USER;
 
@@ -145,6 +149,18 @@ pub fn delete_after_exit(file: &Path) {
         .creation_flags(CREATE_NO_WINDOW)
         .current_dir(std::env::temp_dir())
         .spawn();
+}
+
+/// Lets the window of `app` come to the front. Windows only allows that while
+/// setup is there itself, so this returns once the app is up. It opens behind
+/// other windows otherwise.
+pub fn hand_over(app: &Child) {
+    const LONGEST_MS: u32 = 5000;
+    // SAFETY: the handle is that of `app`, which outlives both calls.
+    unsafe {
+        let _ = AllowSetForegroundWindow(app.id());
+        WaitForInputIdle(HANDLE(app.as_raw_handle()), LONGEST_MS);
+    }
 }
 
 /// COM on this thread, for as long as it lives.
