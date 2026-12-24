@@ -13,8 +13,14 @@ use veyveytool_installer::{Choices, Setup, import::Offer};
 const FILL: Duration = Duration::from_millis(450);
 
 enum Outcome {
-    Installed { version: String, offers: Vec<Offer> },
+    Installed {
+        version: String,
+        /// What was found to import.
+        offers: Result<Vec<Offer>>,
+    },
+    Found(Vec<Offer>),
     Imported(String),
+    Opened,
     Uninstalled,
 }
 
@@ -30,12 +36,14 @@ impl Task {
     fn run(&self, job: Job, progress: &dyn Fn(Progress)) -> Result<Outcome> {
         match job {
             Job::Install => self.install(progress),
+            Job::Search => self.setup.offers().map(Outcome::Found),
             Job::Import => self
                 .setup
                 .import(&self.import, &mut |done, total| {
                     progress(Progress::Import { done, total });
                 })
                 .map(Outcome::Imported),
+            Job::Open => self.setup.open().map(|()| Outcome::Opened),
             Job::Uninstall => self.setup.uninstall().map(|()| Outcome::Uninstalled),
         }
     }
@@ -52,12 +60,9 @@ impl Task {
         })?;
         // Whoever updates was asked the first time.
         let offers = if update {
-            Vec::new()
+            Ok(Vec::new())
         } else {
-            self.setup.offers().unwrap_or_else(|error| {
-                eprintln!("{error:#}");
-                Vec::new()
-            })
+            self.setup.offers()
         };
         Ok(Outcome::Installed { version, offers })
     }
@@ -93,7 +98,7 @@ impl SetupWindow {
                 })?;
             }
             let result = work.await;
-            if result.is_ok() && job != Job::Uninstall {
+            if result.is_ok() && !matches!(job, Job::Open | Job::Uninstall) {
                 cx.background_executor().timer(FILL).await;
             }
             this.update_in(cx, |this, window, cx| {
@@ -117,20 +122,25 @@ impl SetupWindow {
         let page = match result {
             Ok(Outcome::Installed { version, offers }) => {
                 self.version = version;
-                if offers.is_empty() {
-                    self.installed(None)
-                } else {
-                    Page::Offers(offers.into_iter().map(|offer| (offer, true)).collect())
-                }
+                offers.map_or_else(
+                    |error| Page::failed(Job::Search, &error),
+                    |offers| self.offer(offers),
+                )
             }
+            Ok(Outcome::Found(offers)) => self.offer(offers),
             Ok(Outcome::Imported(said)) => self.installed(Some(said.into())),
+            Ok(Outcome::Opened) => return cx.quit(),
             Ok(Outcome::Uninstalled) => Page::Uninstalled,
-            Err(error) => Page::Failed {
-                job,
-                message: format!("{error:#}").into(),
-            },
+            Err(error) => Page::failed(job, &error),
         };
         self.show(page, window, cx);
+    }
+
+    fn offer(&self, offers: Vec<Offer>) -> Page {
+        if offers.is_empty() {
+            return self.installed(None);
+        }
+        Page::Offers(offers.into_iter().map(|offer| (offer, true)).collect())
     }
 
     pub fn import_ticked(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -139,26 +149,5 @@ impl SetupWindow {
             self.import = ticked.map(|(offer, _)| offer.id.clone()).collect();
             self.start(Job::Import, window, cx);
         }
-    }
-
-    pub fn open_app(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if std::mem::replace(&mut self.opening, true) {
-            return;
-        }
-        let setup = self.setup.clone();
-        let open = (cx.background_executor()).spawn(async move { setup.open() });
-        cx.spawn_in(window, async move |this, cx| {
-            let result = open.await;
-            this.update_in(cx, |this, window, cx| match result {
-                Ok(()) => cx.quit(),
-                Err(error) => {
-                    this.opening = false;
-                    let message = format!("{error:#}").into();
-                    let job = Job::Install;
-                    this.show(Page::Failed { job, message }, window, cx);
-                }
-            })
-        })
-        .detach_and_log_err(cx);
     }
 }

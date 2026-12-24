@@ -37,10 +37,11 @@ const REPLACE: Handler = |this, window, cx| {
     this.choices.replace = true;
     this.start(Job::Install, window, cx);
 };
+const SEARCH: Handler = |this, window, cx| this.start(Job::Search, window, cx);
 const IMPORT: Handler = |this, window, cx| this.start(Job::Import, window, cx);
 const UNINSTALL: Handler = |this, window, cx| this.start(Job::Uninstall, window, cx);
 const CLOSE: Handler = |_, _, cx| cx.quit();
-const OPEN: Handler = |this, window, cx| this.open_app(window, cx);
+const OPEN: Handler = |this, window, cx| this.start(Job::Open, window, cx);
 const SKIP_IMPORT: Handler = |this, window, cx| {
     let page = this.installed(None);
     this.show(page, window, cx);
@@ -67,7 +68,9 @@ impl SetupWindow {
             Page::Failed { job, .. } => {
                 let again = match job {
                     Job::Install => INSTALL,
+                    Job::Search => SEARCH,
                     Job::Import => IMPORT,
+                    Job::Open => OPEN,
                     Job::Uninstall => UNINSTALL,
                 };
                 Action::new("Try again", again)
@@ -88,7 +91,8 @@ impl SetupWindow {
             }),
             Page::Offers(_)
             | Page::Failed {
-                job: Job::Import, ..
+                job: Job::Search | Job::Import,
+                ..
             } => Action::new("Skip", SKIP_IMPORT).tip("The Saves tab still offers them"),
             Page::Installed { .. } | Page::Failed { .. } => Action::new("Close", CLOSE),
             Page::Start { .. } | Page::Working { .. } | Page::Uninstalled => return None,

@@ -6,8 +6,11 @@ use veyveytool_installer::{Step, import::Offer};
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Job {
     Install,
+    /// Looks for what can be imported.
+    Search,
     /// Takes over what other tools have.
     Import,
+    Open,
     Uninstall,
 }
 
@@ -48,6 +51,11 @@ pub enum Page {
 const DOWNLOAD: f32 = 0.95;
 
 impl Page {
+    pub fn failed(job: Job, error: &anyhow::Error) -> Self {
+        let message = format!("{error:#}").into();
+        Self::Failed { job, message }
+    }
+
     pub fn mood(&self) -> Mood {
         match self {
             Self::Start { .. } | Self::Offers(_) => Mood::Idle,
@@ -100,7 +108,9 @@ impl Page {
             Self::ConfirmUninstall => "Uninstall veyveytool?".into(),
             Self::Working { job, progress } => match (job, progress) {
                 (Job::Uninstall, _) => "Uninstalling".into(),
+                (Job::Search, _) => "Looking for settings".into(),
                 (Job::Import, _) => "Importing".into(),
+                (Job::Open, _) => "Opening veyveytool".into(),
                 (_, Some(Progress::Install(Step::Downloading { version, .. }))) => {
                     format!("Downloading {version}").into()
                 }
@@ -114,7 +124,9 @@ impl Page {
             Self::Uninstalled => "veyveytool is uninstalled".into(),
             Self::Failed { job, .. } => match job {
                 Job::Install => "Couldn't install veyveytool".into(),
+                Job::Search => "Couldn't look for settings".into(),
                 Job::Import => "Couldn't import everything".into(),
+                Job::Open => "Couldn't open veyveytool".into(),
                 Job::Uninstall => "Couldn't uninstall veyveytool".into(),
             },
         }

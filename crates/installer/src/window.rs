@@ -75,8 +75,6 @@ struct SetupWindow {
     scrolled: (Point<Pixels>, Instant),
     main_button: FocusHandle,
     cancel: Arc<AtomicBool>,
-    /// The app is being started.
-    opening: bool,
 }
 
 /// Opens the window and returns when it is closed.
@@ -165,7 +163,6 @@ impl SetupWindow {
             scrolled: (Point::default(), now),
             main_button,
             cancel: Arc::default(),
-            opening: false,
             page,
         }
     }
