@@ -35,6 +35,12 @@ pub enum SysError {
         timeout: std::time::Duration,
     },
     RemoteCallRunning,
+    /// Something else changed the code that was to be replaced.
+    CodeChanged {
+        address: u64,
+    },
+    /// The game never left the code that was to be replaced.
+    CodeRunning,
     NotAttached,
     /// The same thread already has what it asked for.
     InUse,
@@ -287,6 +293,15 @@ impl Display for SysError {
                 write!(f, "The game hasn't finished the last action yet")
             }
             Self::InUse => write!(f, "Already in use"),
+            Self::CodeChanged { address } => {
+                write!(
+                    f,
+                    "Another tool has changed the game's code at {address:#X}"
+                )
+            }
+            Self::CodeRunning => {
+                write!(f, "The game was too busy to change its code. Try again")
+            }
             Self::NotAttached => {
                 write!(f, "No attached process")
             }

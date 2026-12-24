@@ -1,11 +1,12 @@
 use {
     anyhow::{Context, bail, ensure},
-    pelite::pe64::{Pe, PeFile, imports::Import},
+    pelite::pe64::{Pe, PeFile},
     std::sync::Mutex,
     veyveytool_memory::{
         address::Pointer,
         attached,
         game_version::Game,
+        pe::PeParser,
         slice_ops::read_from_slice,
         sys::{
             self,
@@ -100,40 +101,25 @@ fn bootstrap_state(
     }
 }
 
-fn import(pe: PeFile<'_>, name: &[u8]) -> anyhow::Result<Pointer> {
-    for descriptor in pe.imports()? {
-        if !descriptor
-            .dll_name()?
-            .as_ref()
-            .eq_ignore_ascii_case(b"kernel32.dll")
-        {
-            continue;
-        }
-        for (index, entry) in descriptor.int()?.enumerate() {
-            if let Import::ByName { name: imported, .. } = entry?
-                && imported.as_ref() == name
-            {
-                return Ok(ptr(attached::module_base()
-                    + descriptor.image().FirstThunk as u64
-                    + index as u64 * 8));
-            }
-        }
-    }
-    bail!("missing kernel32 import {}", String::from_utf8_lossy(name))
+fn import(name: &str) -> anyhow::Result<Pointer> {
+    let slot = PeParser::new(attached::path()?)?
+        .import("kernel32.dll", name)?
+        .with_context(|| format!("missing kernel32 import {name}"))?;
+    Ok(ptr(attached::module_base() + u64::from(slot)))
 }
 
-fn spawn(start: Pointer, code: Vec<u8>, scratch: Pointer, pe: PeFile<'_>) -> anyhow::Result<()> {
+fn spawn(start: Pointer, code: Vec<u8>, scratch: Pointer) -> anyhow::Result<()> {
     #[cfg(unix)]
     sys::spawn_thread_join(
         scratch,
         start,
         code,
-        import(pe, b"CreateThread")?,
-        import(pe, b"CloseHandle")?,
+        import("CreateThread")?,
+        import("CloseHandle")?,
     )?;
     #[cfg(windows)]
     {
-        let _ = (scratch, pe);
+        let _ = scratch;
         sys::spawn_thread_join(start, code)?;
     }
     Ok(())
@@ -162,7 +148,7 @@ fn cave() -> anyhow::Result<Pointer> {
     if magic == MAGIC && allocation != 0 {
         return Ok(ptr(allocation));
     }
-    let virtual_alloc = sys::read::<u64>(import(pe, b"VirtualAlloc")?)?;
+    let virtual_alloc = sys::read::<u64>(import("VirtualAlloc")?)?;
     let gap = sys::read::<[u8; 0x300]>(bootstrap)?;
     match bootstrap_state(&gap, attached::module_base(), virtual_alloc, result.address) {
         BootstrapState::Occupied => bail!("DSR bootstrap gap is occupied"),
@@ -182,7 +168,7 @@ fn cave() -> anyhow::Result<Pointer> {
             virtual_alloc,
             result.address,
         );
-        spawn(bootstrap + CODE as u64, code, bootstrap + 0x180u64, pe)?;
+        spawn(bootstrap + CODE as u64, code, bootstrap + 0x180u64)?;
         let allocation = sys::read::<u64>(result)?;
         if allocation != 0 {
             sys::write(marker, MAGIC)?;
@@ -211,10 +197,8 @@ pub(crate) fn call_with(cave: Pointer, function: Pointer, args: &[Arg]) -> anyho
 
 pub fn load_overlay(bytes: &[u8]) -> anyhow::Result<()> {
     with_cave(|cave| {
-        let file = pelite::FileMap::open(&attached::path()?)?;
-        let pe = PeFile::from_bytes(&file)?;
-        let code = call::overlay_loader(import(pe, b"LoadLibraryW")?, cave + 0x100u64, bytes)?;
-        spawn(cave + 0x400u64, code, cave + 0x10u64, pe)
+        let code = call::overlay_loader(import("LoadLibraryW")?, cave + 0x100u64, bytes)?;
+        spawn(cave + 0x400u64, code, cave + 0x10u64)
     })
 }
 
@@ -223,13 +207,7 @@ pub(crate) fn run_code(cave: Pointer, code: &[u8]) -> anyhow::Result<()> {
         code.last() == Some(&0xc3) && code.len() <= 0x4f0,
         "Invalid DSR practice template"
     );
-    let file = pelite::FileMap::open(&attached::path()?)?;
-    spawn(
-        cave + 0x500u64,
-        code.to_vec(),
-        cave + 0x10u64,
-        PeFile::from_bytes(&file)?,
-    )
+    spawn(cave + 0x500u64, code.to_vec(), cave + 0x10u64)
 }
 
 pub(crate) fn read_cave() -> anyhow::Result<Pointer> {
