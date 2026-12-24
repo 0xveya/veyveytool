@@ -234,64 +234,50 @@ impl Interp<'_> {
             }
             return forks;
         }
-        // A single comparison against a roll narrows that roll's range.
-        if let Expr::Bin(op, a, b) = cond
-            && matches!(
-                op,
-                Bin::Lt | Bin::Le | Bin::Gt | Bin::Ge | Bin::Eq | Bin::Ne
-            )
-        {
-            let mut p = path.clone();
-            let va = self.eval(a, &mut p);
-            let vb = self.eval(b, &mut p);
-            let (var, c, op) = match (&va, &vb) {
-                (Val::Rand(v), x) => (Some(*v), x.num(), *op),
-                (x, Val::Rand(v)) => (Some(*v), x.num(), flip(*op)),
-                _ => (None, None, *op),
-            };
-            if let (Some(var), Some(c)) = (var, c) {
-                let roll = p.ranges[var];
-                let out = split(roll, op, c)
-                    .into_iter()
-                    .map(|part| {
-                        let mut p = p.clone();
-                        p.ranges[var] = (part.lo, part.hi, roll.2);
-                        (part.chance, (p, part.taken))
-                    })
-                    .collect();
-                return out;
+        // The second half only sees what the first one left of a roll.
+        if let Expr::Bin(op @ (Bin::And | Bin::Or), a, b) = cond {
+            let mut out = Vec::new();
+            for (chance, (path, taken)) in self.branch(a, path) {
+                if chance <= 0.0 {
+                    continue;
+                }
+                if taken == (*op == Bin::Or) {
+                    out.push((chance, (path, taken)));
+                    continue;
+                }
+                let second = self.branch(b, path).into_iter();
+                out.extend(second.map(|(then, fork)| (chance * then, fork)));
             }
+            return out;
         }
         let mut p = path;
-        let prob = self.prob(cond, &mut p);
-        let no = p.clone();
-        vec![(prob, (p, true)), (1.0 - prob, (no, false))]
-    }
-
-    /// Probability that `cond` holds (rolls assumed independent).
-    fn prob(&mut self, cond: &Expr, path: &mut Path) -> f64 {
-        match cond {
-            Expr::Not(e) => 1.0 - self.prob(e, path),
-            Expr::Bin(Bin::And, a, b) => self.prob(a, path) * self.prob(b, path),
-            Expr::Bin(Bin::Or, a, b) => {
-                let pa = self.prob(a, path);
-                let pb = self.prob(b, path);
-                pa + pb - pa * pb
-            }
-            Expr::Bin(op @ (Bin::Lt | Bin::Le | Bin::Gt | Bin::Ge | Bin::Eq | Bin::Ne), a, b) => {
-                let va = self.eval(a, path);
-                let vb = self.eval(b, path);
-                let roll = |v: usize, c: f64, op: Bin, path: &Path| chance(path.ranges[v], op, c);
-                match (&va, &vb) {
-                    (Val::Rand(v), x) if x.num().is_some() => roll(*v, x.num().unwrap(), *op, path),
-                    (x, Val::Rand(v)) if x.num().is_some() => {
-                        roll(*v, x.num().unwrap(), flip(*op), path)
-                    }
-                    _ => compare(*op, &va, &vb) as u8 as f64,
-                }
-            }
-            other => self.eval(other, path).truthy() as u8 as f64,
-        }
+        let Expr::Bin(op @ (Bin::Lt | Bin::Le | Bin::Gt | Bin::Ge | Bin::Eq | Bin::Ne), a, b) =
+            cond
+        else {
+            let taken = self.eval(cond, &mut p).truthy();
+            return vec![(1.0, (p, taken))];
+        };
+        let va = self.eval(a, &mut p);
+        let vb = self.eval(b, &mut p);
+        let (var, c, op) = match (&va, &vb) {
+            (Val::Rand(v), x) => (Some(*v), x.num(), *op),
+            (x, Val::Rand(v)) => (Some(*v), x.num(), flip(*op)),
+            _ => (None, None, *op),
+        };
+        let (Some(var), Some(c)) = (var, c) else {
+            let taken = compare(op, &va, &vb);
+            return vec![(1.0, (p, taken))];
+        };
+        // A comparison with a roll narrows what the roll can be.
+        let roll = p.ranges[var];
+        split(roll, op, c)
+            .into_iter()
+            .map(|part| {
+                let mut p = p.clone();
+                p.ranges[var] = (part.lo, part.hi, roll.2);
+                (part.chance, (p, part.taken))
+            })
+            .collect()
     }
 
     fn flag(&mut self, key: String, default: bool) -> bool {
@@ -832,6 +818,11 @@ mod tests {
             (&["roll == 5", "roll ~= 6"], 0.01),
             (&["roll == 5", "roll == 5"], 0.01),
             (&["not (roll > 10)", "roll ~= 1", "roll ~= 10"], 0.08),
+            (&["roll == 1 or roll == 2"], 0.02),
+            (&["roll > 10 and roll <= 20"], 0.1),
+            (&["roll <= 10 and roll > 20"], 0.),
+            (&["roll <= 10 or roll > 90 or roll == 50"], 0.21),
+            (&["not (roll <= 10 or roll > 20)", "roll <= 15"], 0.05),
         ] {
             let taken = all_hold(conditions);
             assert!((taken - chance).abs() < 1e-9, "{conditions:?}: {taken}");

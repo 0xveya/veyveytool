@@ -21,6 +21,8 @@ since your build.
   are long.
 - Setup on Windows no longer reads or changes a desktop shortcut you didn't ask
   for.
+- Fight trees: "and" and "or" between comparisons of the same roll give the right
+  chance. "1 or 2" of four counted as 44% instead of 50%.
 
 ## 0.5.22 — 2026-12-24
 
