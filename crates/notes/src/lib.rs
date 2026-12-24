@@ -379,6 +379,9 @@ impl NoteBook {
         for note in &notes {
             for media in &note.media {
                 if let Media::Image { path, .. } = media {
+                    if missing_image(path).is_some() {
+                        continue;
+                    }
                     let real = resolve_in(media_dirs, path);
                     if image_extension(&real).is_none() {
                         continue;
@@ -448,9 +451,9 @@ impl NoteBook {
                 if let Media::Image { path, .. } = media {
                     *path = match renamed.get(path) {
                         Some(local) => local.clone(),
-                        // Not in the bundle. Its path would name a file of
+                        // Not in the bundle. Its path could name a file of
                         // this computer, which the next export would embed.
-                        None => file_name(path).to_owned(),
+                        None => format!("{MISSING}{}", file_name(path)),
                     };
                 }
             }
@@ -482,6 +485,15 @@ fn file_name(path: &str) -> &str {
         Some("." | "..") | None => "",
         Some(name) => name,
     }
+}
+
+/// In front of the name of an image that an imported note came without.
+const MISSING: &str = "missing:";
+
+/// The name of an image that a note was imported without. No file here is it,
+/// even one of the same name.
+pub fn missing_image(path: &str) -> Option<&str> {
+    path.strip_prefix(MISSING)
 }
 
 const BUNDLE_FORMAT: &str = "veyveytool-notes";
@@ -865,6 +877,7 @@ mod tests {
         let media = tempfile::tempdir().unwrap();
         let secret = private.path().join("secret.png");
         std::fs::write(&secret, "private").unwrap();
+        std::fs::write(media.path().join("secret.png"), "private too").unwrap();
         let mut book = NoteBook::default();
         for path in [
             secret.to_str().unwrap(),
@@ -889,7 +902,8 @@ mod tests {
             let Media::Image { path, .. } = &note.media[0] else {
                 panic!("an image");
             };
-            assert!(["secret.png", ""].contains(&path.as_str()), "{path}");
+            let name = super::missing_image(path);
+            assert!([Some("secret.png"), Some("")].contains(&name), "{path}");
         }
         let shared = book.export(&[], &[media.path()]).unwrap();
         assert!(shared.files.is_empty());

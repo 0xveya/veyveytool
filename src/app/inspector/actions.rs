@@ -468,7 +468,9 @@ impl Desktop {
             }
             Some(Media::Image { path, .. }) => {
                 let real = crate::tools::resolve_media(&path);
-                if real.exists() {
+                if let Some(name) = veyveytool_notes::missing_image(&path) {
+                    self.set_status(format!("This note was imported without {name}"), true);
+                } else if real.exists() {
                     cx.open_url(&format!("file://{}", real.display()));
                 } else {
                     self.set_status(format!("Image missing: {}", real.display()), true);

@@ -300,7 +300,8 @@ fn note_image(path: &str) -> AnyElement {
             .rounded_md()
             .into_any_element()
     } else {
-        label(format!("Missing image: {path}"))
+        let name = veyveytool_notes::missing_image(path).unwrap_or(path);
+        label(format!("Missing image: {name}"))
             .text_size(dp(12.))
             .text_color(rgb(0xf85149))
             .into_any_element()

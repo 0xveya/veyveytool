@@ -17,6 +17,8 @@ since your build.
 - Open windows, map views and the open run are kept when only the database of
   your notes and workspaces can't be read.
 - Damaged game archives are reported instead of being read halfway.
+- A note imported without its image never shows or shares an image of yours that
+  has the same name.
 
 ## 0.5.10 — 2026-12-24
 
