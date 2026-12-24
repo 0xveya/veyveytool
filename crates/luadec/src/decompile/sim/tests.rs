@@ -1,6 +1,7 @@
 use crate::chunk::{Chunk, Constant, Function, Layout, Local};
-use crate::decompile::{Attack, Exit, FunctionView, all};
-use crate::op::{MAXSTACK, Op};
+use crate::decompile::{Attack, Exit, FunctionView, all, walk};
+use crate::op::{Decoder, MAXSTACK, Op};
+use veyveytool_formats::budget::Budget;
 
 const LAYOUT: Layout = Layout {
     size_t: 4,
@@ -95,6 +96,26 @@ fn text_that_doubles_ends_the_script() {
         })
         .is_err()
     );
+}
+
+/// A long string in every condition, which only conditions hold.
+#[test]
+fn conditions_count_as_text() {
+    let code = [abc(Op::Eq, 0, k(0), k(0)), jump(Op::Jmp, 0, 0)].repeat(20);
+    let main = function(vec![text(&"x".repeat(100))], code);
+    let limited = |limit| {
+        let (decoder, mut out) = (Decoder::new(&LAYOUT), Vec::new());
+        walk(
+            &main,
+            decoder,
+            &Budget::new(limit),
+            "main".into(),
+            0,
+            &mut out,
+        )
+    };
+    assert!(limited(5000).is_ok());
+    assert!(limited(2000).is_err());
 }
 
 fn source(main: Function) -> String {

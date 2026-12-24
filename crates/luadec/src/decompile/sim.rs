@@ -657,6 +657,9 @@ impl<'arena> Sim<'_, '_, 'arena> {
 
     /// End the block. Unread values left in registers are emitted in ascending register order.
     fn finish(&mut self, exit: Exit) -> Exit {
+        if let Exit::Branch { cond, .. } = &exit {
+            self.pay(cond.len());
+        }
         let mut pending = self.arena.vec::<usize>();
         for (r, slot) in self.regs.iter().enumerate() {
             if let Some(s) = slot

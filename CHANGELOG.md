@@ -17,6 +17,8 @@ since your build.
   can't be read at first. It stayed on.
 - Elden Ring: No Damage is set again after every loading screen. What a load
   resets in Elden Ring and Dark Souls II is also tried again when it fails.
+- AI scripts made to exhaust memory are also refused when only their conditions
+  are long.
 
 ## 0.5.22 — 2026-12-24
 
