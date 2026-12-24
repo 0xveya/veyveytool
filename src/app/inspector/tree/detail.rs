@@ -58,15 +58,8 @@ impl Desktop {
         if effects.iter().any(|effect| follows(&effect)) {
             detail = detail.child(card_title(heading).text_size(px(13.)).mt_1());
             for effect in effects.iter().filter(follows) {
-                let mut path = Vec::new();
-                detail = detail.child(self.combo_view(
-                    view,
-                    *effect,
-                    None,
-                    &mut path,
-                    format!("combo-{act}"),
-                    cx,
-                ));
+                let id = format!("combo-{act}-{effect}");
+                detail = detail.child(self.combo_view(view, *effect, &id, cx));
             }
         }
         detail = detail.child(card_title("Then").text_size(px(13.)).mt_1());
@@ -334,36 +327,22 @@ impl Desktop {
         out
     }
 
-    /// The follow-ups of one watched effect, by distance, with the
-    /// follow-ups' own follow-ups nested under them.
+    /// The follow-ups of one watched effect, by distance.
+    ///
+    /// Only the direct ones: following each of them further multiplies with
+    /// every step, up to 160,000 pictures for one of Morgott's acts.
     fn combo_view(
         &self,
         view: &TreeView<'_>,
         effect: i64,
-        within: Option<&[(usize, usize)]>,
-        path: &mut Vec<i64>,
-        id: String,
+        id: &str,
         cx: &Context<Self>,
     ) -> AnyElement {
         let tree = view.tree;
-        let depth = path.len();
-        let mut out = column().gap_1().when(depth > 0, |c| {
-            c.ml(px(10.)).pl_2().border_l_1().border_color(rgb(LINE))
-        });
-        if path.contains(&effect) || depth > 3 {
-            return out
-                .child(muted("(repeats)").text_size(px(10.5)))
-                .into_any_element();
-        }
-        path.push(effect);
-        // Nested chains only show the states their parent applies to.
-        let shown = tree.combos.iter().filter(|c| {
-            c.effect == effect && within.is_none_or(|w| c.places.iter().any(|p| w.contains(p)))
-        });
+        let mut out = column().gap_1();
+        let shown = tree.combos.iter().filter(|c| c.effect == effect);
         for (ci, combo) in shown.enumerate() {
-            if within.is_none()
-                && let Some(places) = tree.places_label(&combo.places)
-            {
+            if let Some(places) = tree.places_label(&combo.places) {
                 out = out.child(
                     div()
                         .text_size(px(10.5))
@@ -444,19 +423,8 @@ impl Desktop {
                                 .child(chips),
                         ),
                 );
-                for e in tree.next_effects(&range.outcomes) {
-                    out = out.child(self.combo_view(
-                        view,
-                        e,
-                        Some(&combo.places),
-                        path,
-                        format!("{id}-{ci}-{ri}-{e}"),
-                        cx,
-                    ));
-                }
             }
         }
-        path.pop();
         out.into_any_element()
     }
 }

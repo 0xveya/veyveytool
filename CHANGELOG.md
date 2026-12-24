@@ -4,6 +4,13 @@ What changed, newest first. veyveytool uses [ZeroVer](https://0ver.org):
 versions stay `0.MINOR.PATCH`. Settings → Updates lists the individual commits
 since your build.
 
+## 0.5.36 — 2026-12-24
+
+### Fixed
+- Bosses & AI: clicking an attack of Morgott, Malenia or another boss with many
+  combos no longer freezes veyveytool. The list shows the attacks that can
+  follow directly.
+
 ## 0.5.35 — 2026-12-24
 
 ### Fixed
