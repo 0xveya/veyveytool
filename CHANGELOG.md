@@ -9,6 +9,8 @@ since your build.
 ### Fixed
 - When a load can't be taken back, the copy of what you had stays under a name
   of its own. The next load could write over it.
+- An import you stop adds no more games or profiles, and its progress stays where
+  it was.
 
 ## 0.5.22 — 2026-12-24
 

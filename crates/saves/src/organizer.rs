@@ -695,13 +695,16 @@ impl Organizer {
         progress(done, total);
         for source in &*sources {
             let result = match &source.problem {
+                _ if stop.load(Ordering::Relaxed) => Err(stopped()),
                 Some(problem) => Err(anyhow::anyhow!(problem.clone())),
                 None => self.import_source(source, stop, |saves| progress(done + saves, total)),
             };
             done += source.saves();
+            if !stop.load(Ordering::Relaxed) {
+                progress(done, total);
+            }
             results.push(result);
         }
-        progress(total, total);
         let games = sources.iter().zip(&results);
         let opened = games
             .filter_map(|(source, result)| Some((source.selected, result.as_ref().ok()?.game)))
@@ -731,6 +734,10 @@ impl Organizer {
         };
         let mut result = Ok(());
         'profiles: for profile in &source.profiles {
+            if stop.load(Ordering::Relaxed) {
+                result = Err(stopped());
+                break;
+            }
             let name = match self.profile_called(game, &profile.name)? {
                 Some(profile) => self.library.profile(profile)?.name().to_owned(),
                 None => {
@@ -741,7 +748,7 @@ impl Organizer {
             let folder = folder.join(name);
             for file in &profile.files {
                 if stop.load(Ordering::Relaxed) {
-                    result = Err(anyhow::anyhow!("the import was stopped"));
+                    result = Err(stopped());
                     break 'profiles;
                 }
                 match import::copy(file, &folder) {
@@ -886,6 +893,10 @@ impl Organizer {
         }
         Ok(())
     }
+}
+
+fn stopped() -> anyhow::Error {
+    anyhow::anyhow!("the import was stopped")
 }
 
 fn same_name(a: &str, b: &str) -> bool {

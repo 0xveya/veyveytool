@@ -1000,6 +1000,34 @@ fn everything_is_imported_at_once() {
     assert_eq!(organizer.view().game_row().unwrap().name, "Dark Souls III");
 }
 
+#[test]
+fn an_import_that_is_stopped_adds_nothing_more() {
+    let setup = Setup::new();
+    setup.write("sso/er", &["Main/Margit", "Other/Godrick"]);
+    setup.write("sso/ds3", &["Main/Vordt"]);
+    let mut sources = [("er", "Elden Ring"), ("ds3", "Dark Souls III")].map(|(folder, game)| {
+        let path = setup.dir.path().join("sso").join(folder);
+        let mut source = import::folder(&path, &[]).unwrap().remove(0);
+        source.set_game(game);
+        source.save_file = Some(setup.dir.path().join("game").join(folder));
+        source
+    });
+    let mut organizer = Organizer::open(&setup.state()).unwrap();
+    let stop = AtomicBool::new(false);
+    let mut last = (0, 0);
+    let results = organizer
+        .import_sources(&mut sources, &stop, |done, total| {
+            last = (done, total);
+            stop.store(done == 1, std::sync::atomic::Ordering::Relaxed);
+        })
+        .unwrap();
+    assert!(results.iter().all(Result::is_err));
+    assert_eq!(last, (1, 3));
+    let view = organizer.view();
+    assert_eq!(view.games.len(), 1);
+    assert_eq!(view.profiles.len(), 1);
+}
+
 #[cfg(unix)]
 #[test]
 fn an_import_never_leaves_the_library() {
