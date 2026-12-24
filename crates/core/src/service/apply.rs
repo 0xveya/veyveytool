@@ -206,6 +206,8 @@ impl State {
         self.cancel_spawn();
         self.let_go_of_settings();
         self.stop_hits();
+        // Takes its hook out while the game is still attached.
+        self.damage = None;
         attached::detach();
         self.ds1.reset();
         self.snapshot.connection = None;

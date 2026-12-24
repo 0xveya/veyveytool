@@ -7,7 +7,7 @@ use {
         attached,
         slice_ops::{SliceError, write_to_slice},
         sys::{
-            ASM32, ASM64, Pid, read,
+            ASM32, ASM64, Access, Pid, read,
             sys_error::{AccessType, PtraceAction, SysError, SysResult, WriteType},
             write, write_bytes,
         },
@@ -210,6 +210,41 @@ pub fn spawn_thread_join(
         }
         thread::sleep(Duration::from_micros(200))
     }
+}
+
+/// Whether the game's code has `access` to all of `len` bytes at `address`.
+pub(super) fn allows(address: u64, len: u64, access: Access) -> SysResult<bool> {
+    let path = format!("/proc/{}/maps", pid()?);
+    let maps = std::fs::read_to_string(path)
+        .map_err(|e| SysError::io(AccessType::Read("memory map"), address, e))?;
+    Ok(covered(&maps, address, len, access))
+}
+
+/// Whether the lines of `/proc/PID/maps` cover the range with `access`. Only
+/// writable pages can be written from outside either.
+fn covered(maps: &str, address: u64, len: u64, access: Access) -> bool {
+    let needed = match access {
+        Access::Write => "rw",
+        Access::Execute => "rwx",
+    };
+    let (mut at, end) = (address, address + len);
+    for line in maps.lines() {
+        let mut fields = line.split_whitespace();
+        let (Some(range), Some(allowed)) = (fields.next(), fields.next()) else {
+            continue;
+        };
+        let Some((from, to)) = range.split_once('-') else {
+            continue;
+        };
+        let (Ok(from), Ok(to)) = (u64::from_str_radix(from, 16), u64::from_str_radix(to, 16))
+        else {
+            continue;
+        };
+        if (from..to).contains(&at) && needed.chars().all(|c| allowed.contains(c)) {
+            at = to;
+        }
+    }
+    at >= end
 }
 
 /// Register restore run before detaching. `Fn`, so a failed restore can be
@@ -735,6 +770,24 @@ mod tests {
         child.wait().unwrap();
         drop(traced);
         assert!(started.elapsed() < STALE_STOP_WAIT / 2);
+    }
+
+    #[test]
+    fn only_memory_with_the_access_all_through_is_allowed() {
+        let maps = "\
+140000000-140001000 r--p 00000000 00:00 0
+140001000-140003000 rwxp 00000000 00:00 0    game with spaces.exe
+140003000-140005000 rw-p 00000000 00:00 0
+140006000-140007000 rw-p 00000000 00:00 0
+";
+        let allows = |from: u64, to: u64, access| covered(maps, from, to - from, access);
+        assert!(allows(0x1_4000_1800, 0x1_4000_3000, Access::Execute));
+        // It goes on in memory that can't be run.
+        assert!(!allows(0x1_4000_1800, 0x1_4000_3001, Access::Execute));
+        assert!(allows(0x1_4000_1800, 0x1_4000_5000, Access::Write));
+        // It starts in memory that can't be written, or has a gap.
+        assert!(!allows(0x1_4000_0fff, 0x1_4000_2000, Access::Write));
+        assert!(!allows(0x1_4000_4000, 0x1_4000_6010, Access::Write));
     }
 
     #[test]

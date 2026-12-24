@@ -13,7 +13,7 @@ Use a combination of computer use and the `veyveytool agent` CLI. Don't rely on 
 - **Computer use / screenshots** for anything visual: layout, readability, what the user sees. Run the app with `--mock` and a sandboxed `XDG_CONFIG_HOME` so real settings are never touched. If the desktop is locked or clicks don't land, run a private headless compositor instead (e.g. `labwc` with `WLR_BACKENDS=headless`, `grim` for screenshots, a wlroots virtual pointer and `wtype` for input).
 - **`veyveytool agent`** when computer use doesn't work or the game ignores synthetic input, and to check game-side effects precisely. Every step prints one JSON object:
   - `status`, `state <game>`, `progress <game>`, `wait <game> attached|loaded [s]`
-  - `run <game> <command> [value]` (e.g. `run ds1 no-death on`), `warp <game> <target>`, `flag <game> <id> [on|off]`, `item <game> <name> [count]`, `places <game> --query Q`
+  - `run <game> <command> [value]` (e.g. `run ds1 no-death on`), `warp <game> <target>`, `flag <game> <id> [on|off]`, `item <game> <name> [count]`, `places <game> --query Q`, `damage er [s]` (every hit the game works out meanwhile)
   - input: `focus <game>`, `key <game> <key> [s] ...`, `pad <button> [s] ...` (virtual gamepad; works where the compositor drops virtual keyboards)
   - `batch FILE|-` runs several steps in one process (a new virtual gamepad needs ~4 s before the game sees it, so keep pad steps in one batch).
 - Typical loop: drive the UI with clicks, confirm the effect with `agent state`/`progress`, and take a screenshot of the result. Report what was verified live and what was only unit-tested.

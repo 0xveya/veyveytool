@@ -4,6 +4,14 @@ What changed, newest first. veyveytool uses [ZeroVer](https://0ver.org):
 versions stay `0.MINOR.PATCH`. Settings → Updates lists the individual commits
 since your build.
 
+## 0.7.0 — 2026-12-25
+
+### Added
+
+- Elden Ring 2.7.2: `veyveytool agent damage er` lists every hit during some
+  seconds, with the attack, who landed it and its full damage, even with No
+  Death on.
+
 ## 0.6.1 — 2026-12-25
 
 ### Fixed

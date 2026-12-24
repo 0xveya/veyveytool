@@ -9,6 +9,7 @@ use veyveytool_games::eldenring::flask;
 /// A worker that never attached to anything.
 fn detached(game: Game) -> State {
     State {
+        damage: None,
         camera: None,
         camera_unsaved: None,
         game,

@@ -10,6 +10,7 @@ pub mod catalog;
 pub mod config;
 pub mod connection;
 pub mod custom;
+mod damage;
 pub mod desktop_hotkeys;
 pub mod domain;
 pub mod ds1_hotkeys;

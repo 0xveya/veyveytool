@@ -300,6 +300,7 @@ pub fn start(game: Game) -> Result<(Client, watch::Receiver<Snapshot>)> {
             runtime.block_on(async move {
                 let mut state = State {
                     game,
+                    damage: None,
                     camera: None,
                     camera_unsaved: None,
                     ds1_destination: None,
@@ -399,6 +400,8 @@ pub fn start(game: Game) -> Result<(Client, watch::Receiver<Snapshot>)> {
                 if let Err(error) = state.stop_camera().await {
                     eprintln!("Restore camera: {error:#}");
                 }
+                // Takes its hook out while the game is still attached.
+                state.damage = None;
                 if state.snapshot.connection.is_some() {
                     state.let_go_of_settings();
                     state.stop_hits();
@@ -428,6 +431,8 @@ async fn closed(commands: &mpsc::Receiver<Request>) {
 }
 
 struct State {
+    /// Collects hits for an agent.
+    damage: Option<crate::damage::Collector>,
     camera: Option<crate::camera::Worker>,
     /// What the last camera couldn't save.
     camera_unsaved: Option<crate::camera::Unsaved>,
@@ -757,6 +762,7 @@ impl State {
             self.map_last_poll = None;
             self.snapshot.map = None;
             self.cancel_spawn();
+            self.damage = None;
             self.snapshot.connection = None;
             self.snapshot.ds1_ready = false;
             self.snapshot.pid = None;

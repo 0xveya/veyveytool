@@ -68,6 +68,11 @@ pub enum Step {
         game: Game,
         ticks: usize,
     },
+    /// Every hit the game works out during some seconds (Elden Ring).
+    Damage {
+        game: Game,
+        time: Duration,
+    },
     /// Map places, optionally filtered.
     Places {
         game: Game,
@@ -122,6 +127,8 @@ Batch steps, one per line (# starts a comment):
   facts <game>
   hits <game> on|off
   bench <game> [ticks]              time control and target reads (default 200 ticks)
+  damage <game> [seconds]           every hit the game works out meanwhile (er 2.7.2),
+                                    10 seconds unless given
   places <game> [--kind K] [--query Q] [--limit N]
   wait <game> attached|loaded [seconds]
   focus <game>
@@ -253,6 +260,14 @@ pub fn parse_words(words: &[String]) -> Result<Step> {
         "bench" => Step::Bench {
             game: game()?,
             ticks: words.get(2).map_or(Ok(200), |n| n.parse())?,
+        },
+        "damage" => Step::Damage {
+            game: game()?,
+            time: {
+                let seconds = words.get(2).map_or(Ok(10.), |s| s.parse::<f64>())?;
+                ensure!(seconds.is_finite(), "damage needs a number of seconds");
+                Duration::from_secs_f64(seconds.clamp(0., 300.))
+            },
         },
         "places" => {
             let game = game()?;
@@ -528,6 +543,12 @@ impl Session {
             }
             Step::Bench { game, ticks } => {
                 serde_json::from_str(&self.command(*game, "@bench", Some(ticks.to_string()))?)?
+            }
+            Step::Damage { game, time } => {
+                let start = format!("start {}", time.as_secs_f32());
+                self.command(*game, "@damage", Some(start))?;
+                std::thread::sleep(*time);
+                serde_json::from_str(&self.command(*game, "@damage", Some("stop".into()))?)?
             }
             Step::Places {
                 game,

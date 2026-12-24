@@ -2,6 +2,7 @@ mod ai;
 pub mod attach;
 pub mod camera;
 pub mod chr_ins;
+pub mod damage;
 pub mod emevd;
 pub mod encounter;
 pub mod event;
