@@ -88,7 +88,6 @@ impl Setup {
         // Until the end, as another one could take this one's backup for its
         // own, or its download for a leftover.
         let lock = InstallLock::take(&self.locks, executable)?;
-        let update = self.is_installed();
         if !choices.replace
             && let Some(file) = self.occupied()
         {
@@ -124,16 +123,18 @@ impl Setup {
         }
         // It may have been opened while the download ran.
         ensure_closed(executable)?;
+        let registered = system::Registration::now(&self.layout)?;
         let previous = veyveytool_update::install(&download, executable, &lock)?;
-        if let Err(error) = system::register(&self.layout, &version, choices) {
-            let undone = undo(executable, previous.as_deref());
-            if !update {
-                system::undo_register(&self.layout);
+        if let Err(mut error) = system::register(&self.layout, &version, choices) {
+            for undone in [
+                registered.restore(&self.layout),
+                undo(executable, previous.as_deref()),
+            ] {
+                if let Err(undoing) = undone {
+                    error = error.context(format!("{undoing:#}"));
+                }
             }
-            return Err(match undone {
-                Ok(()) => error,
-                Err(undoing) => error.context(undoing),
-            });
+            return Err(error);
         }
         self.remove_leftovers();
         Ok(version)

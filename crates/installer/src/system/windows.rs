@@ -3,6 +3,7 @@ use crate::listing::{self, Value};
 use crate::setup::remove;
 use crate::{Choices, Layout};
 use anyhow::{Context, Result};
+use std::io::ErrorKind;
 use std::os::windows::io::AsRawHandle;
 use std::os::windows::process::CommandExt;
 use std::path::{Path, PathBuf};
@@ -17,7 +18,7 @@ use windows::Win32::System::Threading::WaitForInputIdle;
 use windows::Win32::UI::Shell::{IShellLinkW, ShellLink};
 use windows::Win32::UI::WindowsAndMessaging::AllowSetForegroundWindow;
 use windows::core::{HSTRING, Interface};
-use windows_registry::CURRENT_USER;
+use windows_registry::{CURRENT_USER, Key};
 
 const ICON: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/veyveytool.ico"));
 
@@ -94,15 +95,74 @@ pub fn unregister(layout: &Layout) -> Result<()> {
         .context("Can't remove veyveytool from the list of installed apps")
 }
 
-/// Removes what a failed first [`register`] left.
-pub fn undo_register(layout: &Layout) {
-    let _ = unregister(layout);
-    let _ = remove(&layout.launcher);
-    let this = std::env::current_exe();
-    if let Some(setup) = &layout.setup
-        && this.is_ok_and(|this| !is_same_file(&this, setup))
-    {
-        let _ = remove(setup);
+/// What [`register`] changes, to put it back when that fails halfway.
+pub struct Registration {
+    /// The files and what was in them, if they were there.
+    files: Vec<(PathBuf, Option<Vec<u8>>)>,
+    /// The entry in the list of installed apps, if there was one.
+    listing: Option<Vec<(String, windows_registry::Value)>>,
+}
+
+impl Registration {
+    pub fn now(layout: &Layout) -> Result<Self> {
+        let files = [
+            layout.setup.as_ref(),
+            Some(&layout.icon),
+            layout.desktop_shortcut.as_ref(),
+            Some(&layout.launcher),
+        ];
+        let files = files.into_iter().flatten().map(|file| {
+            let content =
+                content(file).with_context(|| format!("Can't read {}", file.display()))?;
+            Ok((file.clone(), content))
+        });
+        let listed = |key: Key| -> windows_registry::Result<_> { Ok(key.values()?.collect()) };
+        let listing = CURRENT_USER.open(key(layout)).ok().map(listed);
+        Ok(Self {
+            files: files.collect::<Result<_>>()?,
+            listing: listing
+                .transpose()
+                .context("Can't read the list of installed apps")?,
+        })
+    }
+
+    pub fn restore(self, layout: &Layout) -> Result<()> {
+        for (file, before) in self.files {
+            // Also skips setup's own file, which can't be written as it runs.
+            if content(&file).is_ok_and(|now| now == before) {
+                continue;
+            }
+            match before {
+                Some(before) => std::fs::write(&file, before)
+                    .with_context(|| format!("Can't write {}", file.display()))?,
+                None => remove(&file)?,
+            }
+        }
+        let restore = || -> windows_registry::Result<()> {
+            if CURRENT_USER.open(key(layout)).is_ok() {
+                CURRENT_USER.remove_tree(key(layout))?;
+            }
+            let Some(listing) = self.listing else {
+                return Ok(());
+            };
+            let key = CURRENT_USER.create(key(layout))?;
+            for (name, value) in &listing {
+                key.set_value(name, value)?;
+            }
+            Ok(())
+        };
+        restore().context("Can't write the list of installed apps")
+    }
+}
+
+/// What is in a file, or `None` without one.
+fn content(file: &Path) -> std::io::Result<Option<Vec<u8>>> {
+    match std::fs::read(file) {
+        // Also when its folder is a file.
+        Err(error) if [ErrorKind::NotFound, ErrorKind::NotADirectory].contains(&error.kind()) => {
+            Ok(None)
+        }
+        read => read.map(Some),
     }
 }
 

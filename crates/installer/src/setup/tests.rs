@@ -148,7 +148,9 @@ fn installs_updates_and_removes_only_its_own_files() {
     assert_eq!(files(home.path()), installed);
 
     // Repairs a file that is gone, and one the app left while updating itself.
-    std::fs::remove_file(&setup.layout().launcher).unwrap();
+    if cfg!(windows) {
+        std::fs::remove_file(&setup.layout().launcher).unwrap();
+    }
     std::fs::remove_file(&executable).unwrap();
     std::fs::write(executable.with_extension("old"), "").unwrap();
     setup.install(Choices::default(), &mut quietly).unwrap();
@@ -178,13 +180,17 @@ fn an_icon_from_before_setup_stays_to_the_end() {
     let (setup, _) = setup(home.path());
     let icon = &setup.layout().icon;
     std::fs::create_dir_all(icon.parent().unwrap()).unwrap();
-    std::fs::write(icon, "someone else's").unwrap();
-    for _ in 0..2 {
-        setup.install(Choices::default(), &mut quietly).unwrap();
+    // `mise run install:desktop` puts the same one there.
+    let same = include_bytes!("../../../../assets/app-icon-256.png");
+    for theirs in [&b"someone else's"[..], same] {
+        std::fs::write(icon, theirs).unwrap();
+        for _ in 0..2 {
+            setup.install(Choices::default(), &mut quietly).unwrap();
+        }
+        setup.uninstall().unwrap();
+        assert_eq!(files(home.path()), ["veyveytool.png"]);
+        assert_eq!(std::fs::read(icon).unwrap(), theirs);
     }
-    setup.uninstall().unwrap();
-    assert_eq!(files(home.path()), ["veyveytool.png"]);
-    assert_eq!(std::fs::read(icon).unwrap(), b"someone else's");
 }
 
 #[test]
@@ -312,6 +318,42 @@ fn an_installation_that_cannot_finish_is_undone() {
     std::fs::write(executable, "own build").unwrap();
     assert!(setup.install(REPLACE, &mut quietly).is_err());
     assert_eq!(std::fs::read(executable).unwrap(), b"own build");
+}
+
+/// Every value of the entry in the list of installed apps.
+#[cfg(windows)]
+fn listed(setup: &Setup) -> Vec<String> {
+    let key = setup.layout().listing.as_deref().unwrap();
+    let key = windows_registry::CURRENT_USER.open(key).unwrap();
+    let values = key.values().unwrap();
+    values.map(|value| format!("{value:?}")).collect()
+}
+
+#[cfg(windows)]
+#[test]
+fn an_update_that_cannot_finish_leaves_the_old_version_listed() {
+    let home = tempfile::tempdir().unwrap();
+    let (setup, release) = setup(home.path());
+    let desktop = setup.layout().desktop_shortcut.as_ref().unwrap();
+    std::fs::create_dir_all(desktop.parent().unwrap()).unwrap();
+    setup.install(Choices::default(), &mut quietly).unwrap();
+    // A file in place of the menu's folder, which is written to last.
+    let menu = setup.layout().launcher.parent().unwrap();
+    std::fs::remove_dir_all(menu).unwrap();
+    std::fs::write(menu, "in the way").unwrap();
+    let before = (files(home.path()), listed(&setup));
+
+    publish(&release, "0.5.4", b"second");
+    let everything = Choices {
+        desktop_shortcut: true,
+        replace: false,
+    };
+    assert!(setup.install(everything, &mut quietly).is_err());
+    assert_eq!((files(home.path()), listed(&setup)), before);
+    let executable = &setup.layout().executable;
+    assert_eq!(std::fs::read(executable).unwrap(), b"first");
+    std::fs::remove_file(menu).unwrap();
+    setup.uninstall().unwrap();
 }
 
 #[test]

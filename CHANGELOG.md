@@ -32,6 +32,10 @@ since your build.
   other program.
 - An update from source can no longer undo another update that finished while it
   was still building.
+- Windows: when setup can't finish an update, the shortcuts and the list of
+  installed apps go back to the old version too.
+- Linux: uninstalling keeps an icon that was there before setup, also when it is
+  the same one.
 
 ## 0.5.11 — 2026-12-24
 
