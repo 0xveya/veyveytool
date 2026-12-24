@@ -27,17 +27,22 @@ pub(super) enum SaveTarget {
     StrategyNotes,
 }
 
-/// Everything loaded from `data.sqlite` at startup, each on its own so one
-/// unreadable store doesn't hide the others.
+/// What was stored, by database, as one opens without the other.
 pub(super) struct Stored {
     warnings: Vec<String>,
+    data: anyhow::Result<Data>,
+    session: anyhow::Result<SessionItems>,
+}
+
+/// Everything loaded from `data.sqlite` at startup, each on its own so one
+/// unreadable store doesn't hide the others.
+struct Data {
     acts: anyhow::Result<veyveytool_core::acts::ActBook>,
     custom: anyhow::Result<veyveytool_core::custom::Workspaces>,
     presets: anyhow::Result<veyveytool_core::presets::Presets>,
     layouts: anyhow::Result<veyveytool_core::workspace::SavedLayouts>,
     instances: anyhow::Result<veyveytool_core::maps::instances::Instances>,
     runs: anyhow::Result<veyveytool_runs::Runs>,
-    session: anyhow::Result<SessionItems>,
 }
 
 /// What `session.sqlite` holds: how things were left, not data.
@@ -72,37 +77,49 @@ impl SessionItems {
 /// Open storage (migrating and importing the first time) and load every
 /// store. Blocks; run it on a background thread at startup so it overlaps with
 /// window and GPU initialization.
-pub(super) fn load_stored() -> anyhow::Result<Stored> {
-    std::thread::scope(|scope| {
-        // Open session.sqlite in parallel with data.sqlite.
-        let session = scope.spawn(|| SessionItems::load(veyveytool_storage::session()?));
+pub(super) fn load_stored() -> Stored {
+    let mut stored = Stored::load(Data::load, || {
+        SessionItems::load(veyveytool_storage::session()?)
+    });
+    if let Ok(data) = veyveytool_storage::global() {
+        stored.warnings.extend(data.warnings().iter().cloned());
+    }
+    if let Ok(session) = veyveytool_storage::session() {
+        stored.warnings.extend(session.warnings().iter().cloned());
+    }
+    stored
+}
 
-        let storage = veyveytool_storage::global()?;
-        let mut warnings = storage.warnings().to_vec();
-        let acts = veyveytool_core::acts::ActBook::load();
-        let custom = veyveytool_core::custom::load();
-        let presets = veyveytool_core::presets::Presets::load();
-        let layouts = veyveytool_core::workspace::SavedLayouts::load();
-        let instances = veyveytool_core::maps::instances::Instances::load();
-
-        let runs = veyveytool_core::saves::load_runs();
-
-        let session = (session.join()).unwrap_or_else(|_| Err(anyhow::anyhow!("it panicked")));
-        if let Ok(session) = veyveytool_storage::session() {
-            warnings.extend(session.warnings().iter().cloned());
-        }
-
-        Ok(Stored {
-            warnings,
-            acts,
-            custom,
-            presets,
-            layouts,
-            instances,
-            runs,
-            session,
+impl Stored {
+    fn load(
+        data: impl FnOnce() -> anyhow::Result<Data>,
+        session: impl FnOnce() -> anyhow::Result<SessionItems> + Send,
+    ) -> Self {
+        std::thread::scope(|scope| {
+            let session = scope.spawn(session);
+            let data = data();
+            let session = (session.join()).unwrap_or_else(|_| Err(anyhow::anyhow!("it panicked")));
+            Self {
+                warnings: Vec::new(),
+                data,
+                session,
+            }
         })
-    })
+    }
+}
+
+impl Data {
+    fn load() -> anyhow::Result<Self> {
+        veyveytool_storage::global()?;
+        Ok(Self {
+            acts: veyveytool_core::acts::ActBook::load(),
+            custom: veyveytool_core::custom::load(),
+            presets: veyveytool_core::presets::Presets::load(),
+            layouts: veyveytool_core::workspace::SavedLayouts::load(),
+            instances: veyveytool_core::maps::instances::Instances::load(),
+            runs: veyveytool_core::saves::load_runs(),
+        })
+    }
 }
 
 /// How notes editors show Markdown, after Obsidian's views.
@@ -292,7 +309,7 @@ impl Desktop {
                 let items = SessionItems {
                     windows: self.window_config(),
                     cameras: self.camera_snapshot(),
-                    run: self.saves.run.clone(),
+                    run: (self.saves.run.clone()).or_else(|| self.persistence.unread_run.clone()),
                     imported: self.saves.sources.handled.clone(),
                 };
                 Box::new(move || {
@@ -389,16 +406,15 @@ impl Desktop {
 
     /// Storage opened (or failed to) at startup: take what's stored, show
     /// import and load problems, and bring back detached panes.
-    pub(super) fn storage_opened(
-        &mut self,
-        result: anyhow::Result<Stored>,
-        cx: &mut Context<Self>,
-    ) {
-        let mut problems = Vec::new();
-        let mut session = SessionItems::default();
-        match result {
+    pub(super) fn storage_opened(&mut self, stored: Stored, cx: &mut Context<Self>) {
+        let mut problems = stored.warnings;
+        let mut session = stored.session.unwrap_or_else(|error| {
+            problems.push(format!("Load {}: {error:#}", SaveTarget::Session.what()));
+            self.persistence.load_failed.insert(SaveTarget::Session);
+            SessionItems::default()
+        });
+        match stored.data {
             Ok(stored) => {
-                problems.extend(stored.warnings);
                 match stored.acts {
                     Ok(acts) => {
                         self.acts.book = acts;
@@ -429,10 +445,6 @@ impl Desktop {
                     Ok(instances) => self.maps.instances = instances,
                     Err(error) => failed(SaveTarget::MapInstances, error),
                 }
-                match stored.session {
-                    Ok(stored) => session = stored,
-                    Err(error) => failed(SaveTarget::Session, error),
-                }
                 match stored.runs {
                     Ok(runs) => {
                         self.saves.run = session.run.take().filter(|run| runs.get(run).is_some());
@@ -453,6 +465,8 @@ impl Desktop {
                 problems.push(format!("Open user data: {error:#}"));
             }
         }
+        // Still there when the runs weren't read, for the next start.
+        self.persistence.unread_run = session.run;
         self.restore_cameras(session.cameras);
         self.saves.sources.handled.extend(session.imported);
         self.persistence.stores_loaded = true;
@@ -621,6 +635,21 @@ mod tests {
             "Dodge **left** at `attack:3000` then `Act 1`."
         );
         assert_eq!(super::markdown_with_links("[[open", |_| None), "[[open");
+    }
+
+    #[test]
+    fn a_session_opens_without_the_other_database() {
+        let stored = super::Stored::load(
+            || anyhow::bail!("no such disk"),
+            || {
+                Ok(super::SessionItems {
+                    run: Some("any%".into()),
+                    ..Default::default()
+                })
+            },
+        );
+        assert!(stored.data.is_err());
+        assert_eq!(stored.session.unwrap().run.as_deref(), Some("any%"));
     }
 
     #[test]

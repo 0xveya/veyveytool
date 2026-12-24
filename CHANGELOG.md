@@ -14,6 +14,8 @@ since your build.
 - Updating from source keeps looking for updates where your build came from.
 - Setup leaves an icon alone that was there before it, and takes everything back
   when it can't finish, the desktop shortcut on Windows too.
+- Open windows, map views and the open run are kept when only the database of
+  your notes and workspaces can't be read.
 
 ## 0.5.10 — 2026-12-24
 

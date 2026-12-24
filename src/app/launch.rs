@@ -1,11 +1,10 @@
 //! Starting the app: what's read before the window opens, the window itself,
 //! and what runs behind it.
+use super::saver::Stored;
 use super::*;
 use std::sync::mpsc::{self, Receiver};
 use tokio::sync::watch;
 use veyveytool_core::ds1_practice::WindowGeometry;
-
-type Stored = anyhow::Result<saver::Stored>;
 
 /// Preferences the first frame needs.
 pub(super) struct Preferences {
@@ -220,16 +219,16 @@ impl Desktop {
     /// Take the stores at once if they finished loading while the window
     /// opened (zero blank frames); otherwise await them off the UI thread.
     fn open_storage(&mut self, stored: Receiver<Stored>, cx: &mut Context<Self>) {
-        if let Ok(result) = stored.try_recv() {
-            self.storage_opened(result, cx);
+        if let Ok(stored) = stored.try_recv() {
+            self.storage_opened(stored, cx);
             return;
         }
         cx.spawn(async move |this, cx| {
-            let result = cx
+            let stored = cx
                 .background_executor()
                 .spawn(async move { stored.recv().unwrap_or_else(|_| saver::load_stored()) })
                 .await;
-            let _ = this.update(cx, |this, cx| this.storage_opened(result, cx));
+            let _ = this.update(cx, |this, cx| this.storage_opened(stored, cx));
         })
         .detach();
     }
