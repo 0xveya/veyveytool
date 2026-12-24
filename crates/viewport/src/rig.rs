@@ -1,4 +1,5 @@
 use super::*;
+use veyveytool_arena::{Arena, CollectIn as _, filled, scratch_frame};
 
 pub struct Rig {
     pub flver: Flver,
@@ -303,7 +304,6 @@ impl Rig {
 
     /// Model-space matrices of the FLVER bones at `time` (bind pose without
     /// an animation). Root motion is not included.
-    #[veyveytool_arena::scratch(frame, arena = arena)]
     pub fn bones_at(&self, anim: Option<&Animation>, time: f32) -> Vec<Mat4> {
         // The bind pose is the model's own: some skeletons keep their
         // reference pose elsewhere (Dark Souls III's Ancient Wyvern).
@@ -311,26 +311,28 @@ impl Rig {
             // Computed once in `Rig::new` (same as `flver.bind_pose()`).
             return self.bind.clone();
         };
+        scratch_frame(|arena| self.animated(a, s, time, arena))
+    }
+
+    fn animated(&self, a: &Animation, s: &Skeleton, time: f32, arena: &Arena) -> Vec<Mat4> {
         let nb = s.bones.len();
-        let mut pose = veyveytool_arena::filled(arena, veyveytool_havok::Transform::IDENTITY, nb);
+        let mut pose = filled(arena, veyveytool_havok::Transform::IDENTITY, nb);
         a.pose_into(s, time, &mut pose);
-        let mut hk = veyveytool_arena::filled(arena, Mat4::IDENTITY, nb);
+        let mut hk = filled(arena, Mat4::IDENTITY, nb);
         s.world_into(&pose, &mut hk);
         // Bones the skeleton drives take its matrices; the rest follow their
         // FLVER parent with their own local transform.
-        #[scratch]
-        let fixed: Vec<Option<Mat4>> = self
+        let fixed = self
             .map
             .iter()
             .map(|m| m.and_then(|i| hk.get(i).copied()))
-            .collect();
-        #[scratch]
-        let parents: Vec<i16> = self
+            .collect_in(arena);
+        let parents = self
             .parents
             .iter()
             .enumerate()
             .map(|(i, p)| if fixed[i].is_some() { -1 } else { *p })
-            .collect();
+            .collect_in(arena);
         let mut world = world_matrices(&parents, |i| {
             fixed[i].unwrap_or_else(|| self.flver.bones[i].local())
         });

@@ -2,14 +2,13 @@
 //! parsers, per-frame code, and situational single-box paths do. Each figure
 //! is the fastest of many runs.
 use allocator_api2::alloc::{Allocator, Global};
-use allocator_api2::boxed::Box as ABox;
 use allocator_api2::vec::Vec;
 use hashbrown::HashMap;
 use rustc_hash::FxBuildHasher;
 use std::alloc::Layout;
 use std::hint::black_box;
 use std::time::{Duration, Instant};
-use veyveytool_arena::{Arena, ArenaConfig, scratch_small};
+use veyveytool_arena::{Arena, scratch_small};
 
 const ALLOCATIONS: usize = 20_000;
 
@@ -54,17 +53,13 @@ fn map<A: Allocator + Copy>(alloc: A) {
 fn zeroed<A: Allocator + Copy>(alloc: A) {
     for _ in 0..64 {
         let layout = Layout::array::<u32>(4096).unwrap();
-        black_box(alloc.allocate_zeroed(layout).unwrap());
+        let block = alloc.allocate_zeroed(layout).unwrap().cast::<u8>();
+        // A page the system hasn't handed out yet costs its fault here.
+        for page in (0..layout.size()).step_by(4096) {
+            // SAFETY: `page` is inside the block that was just allocated.
+            unsafe { block.add(page).write(black_box(1)) };
+        }
     }
-}
-
-/// Many short-lived boxed nodes (e.g. AST / graph nodes) dropped together.
-fn short_lived_boxes<A: Allocator + Copy>(alloc: A) {
-    let mut nodes = Vec::with_capacity_in(2_000, alloc);
-    for i in 0..2_000u64 {
-        nodes.push(ABox::new_in([i, i.wrapping_mul(3), i ^ 0x55, 0], alloc));
-    }
-    black_box(&nodes);
 }
 
 fn fastest(mut run: impl FnMut()) -> Duration {
@@ -122,33 +117,11 @@ fn main() {
         "{:<28}{:>10}{:>10}{:>10}",
         "µs", "arena", "bumpalo", "global"
     );
-    // The global allocator would leak what these two never free.
+    // The global allocator would leak what these never free.
     compare!("20000 small values", small);
-    let typed_ours = {
-        let mut arena = Arena::new();
-        fastest(|| {
-            for i in 0..ALLOCATIONS as u64 {
-                black_box(arena.alloc_copy(i));
-            }
-            arena.reset();
-        })
-    };
-    let typed_theirs = {
-        let mut bump = bumpalo::Bump::new();
-        fastest(|| {
-            for i in 0..ALLOCATIONS as u64 {
-                black_box(bump.alloc(i));
-            }
-            bump.reset();
-        })
-    };
-    row(
-        "20000 typed u64",
-        [Some(typed_ours), Some(typed_theirs), None],
-    );
     compare!("64 zeroed 16 KiB (reused)", zeroed);
     let fresh_ours = fastest(|| {
-        let arena = Arena::with_config(ArenaConfig::parser());
+        let arena = Arena::new();
         zeroed(&arena);
     });
     let fresh_theirs = fastest(|| {
@@ -162,7 +135,6 @@ fn main() {
     compare!("200 growing vectors", growing_vectors, global);
     compare!("20000 pushes", pushed_vector, global);
     compare!("map of 4000", map, global);
-    compare!("2000 short-lived boxes", short_lived_boxes, global);
     let enter = fastest(|| {
         for _ in 0..1000 {
             scratch_small(|arena| black_box(arena.alloc_slice_fill(1u8, 64)[0]));
@@ -181,8 +153,8 @@ fn main() {
     let escaping_arena = fastest(|| {
         for i in 0..1000u64 {
             let b: Box<[u64; 8]> = scratch_small(|arena| {
-                let tmp = arena.alloc_copy([i; 8]);
-                Box::new(*tmp)
+                let tmp = arena.alloc_slice_fill([i; 8], 1);
+                Box::new(tmp[0])
             });
             black_box(b);
         }

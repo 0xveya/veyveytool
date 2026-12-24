@@ -8,7 +8,8 @@ use std::borrow::Cow;
 use std::cell::RefCell;
 #[cfg(feature = "zstd")]
 use std::io::Read;
-use std::ops::Deref;
+use std::mem::MaybeUninit;
+use std::ops::{Deref, DerefMut};
 use veyveytool_arena::{Arena, ArenaVec};
 
 /// Byte slice that is either borrowed from the input or backed by a scratch [`Arena`].
@@ -124,17 +125,7 @@ pub fn decompress_into(data: &[u8], out: &mut Vec<u8>) -> Result<()> {
         out.extend_from_slice(data);
         return Ok(());
     }
-    let hdr = parse_header(data)?;
-    match &hdr.kind {
-        b"DFLT" => inflate_into(hdr.payload, hdr.uncompressed, out),
-        b"EDGE" => bail!("DCX EDGE (PS3) compression is not supported"),
-        b"KRAK" => kraken_into(hdr.payload, hdr.uncompressed, out),
-        b"ZSTD" => zstd_into(hdr.payload, hdr.uncompressed, out),
-        other => bail!(
-            "unknown DCX compression {:?}",
-            String::from_utf8_lossy(other)
-        ),
-    }
+    unpack(data, out)
 }
 
 /// Decompress a DCX/DCP file directly into a scratch [`Arena`] (or borrow `data` zero-copy
@@ -143,26 +134,66 @@ pub fn decompress_in<'a>(data: &'a [u8], arena: &'a Arena) -> Result<MaybeArena<
     if !is_compressed(data) {
         return Ok(MaybeArena::Borrowed(data));
     }
-    let hdr = parse_header(data)?;
     let mut out = ArenaVec::new_in(arena);
+    unpack(data, &mut out)?;
+    Ok(MaybeArena::Arena(out))
+}
+
+/// The bytes a file is unpacked to, on the heap or in an arena.
+trait Output: DerefMut<Target = [u8]> {
+    fn reserve(&mut self, more: usize);
+    fn resize(&mut self, len: usize);
+    fn truncate(&mut self, len: usize);
+    fn spare(&mut self) -> &mut [MaybeUninit<u8>];
+    /// # Safety
+    /// The first `written` bytes of [`spare`](Self::spare) must be initialized.
+    unsafe fn advance(&mut self, written: usize);
+}
+
+macro_rules! impl_output {
+    ($($t:ty),*) => {$(
+        impl Output for $t {
+            fn reserve(&mut self, more: usize) {
+                self.reserve(more);
+            }
+            fn resize(&mut self, len: usize) {
+                self.resize(len, 0);
+            }
+            fn truncate(&mut self, len: usize) {
+                self.truncate(len);
+            }
+            fn spare(&mut self) -> &mut [MaybeUninit<u8>] {
+                self.spare_capacity_mut()
+            }
+            unsafe fn advance(&mut self, written: usize) {
+                // SAFETY: the caller initialized these bytes of the capacity.
+                unsafe { self.set_len(self.len() + written) };
+            }
+        }
+    )*};
+}
+
+impl_output!(Vec<u8>, ArenaVec<'_, u8>);
+
+fn unpack(data: &[u8], out: &mut impl Output) -> Result<()> {
+    let hdr = parse_header(data)?;
     match &hdr.kind {
-        b"DFLT" => inflate_arena(hdr.payload, hdr.uncompressed, &mut out)?,
+        b"DFLT" => inflate(hdr.payload, hdr.uncompressed, out),
         b"EDGE" => bail!("DCX EDGE (PS3) compression is not supported"),
-        b"KRAK" => kraken_arena(hdr.payload, hdr.uncompressed, &mut out)?,
-        b"ZSTD" => zstd_arena(hdr.payload, hdr.uncompressed, &mut out)?,
+        b"KRAK" => kraken(hdr.payload, hdr.uncompressed, out),
+        b"ZSTD" => zstd(hdr.payload, hdr.uncompressed, out),
         other => bail!(
             "unknown DCX compression {:?}",
             String::from_utf8_lossy(other)
         ),
     }
-    Ok(MaybeArena::Arena(out))
 }
 
 thread_local! {
     static INFLATER: RefCell<flate2::Decompress> = RefCell::new(flate2::Decompress::new(true));
 }
 
-fn inflate_into(payload: &[u8], expected: usize, out: &mut Vec<u8>) -> Result<()> {
+fn inflate(payload: &[u8], expected: usize, out: &mut impl Output) -> Result<()> {
     let zlib_header = payload.first() == Some(&0x78);
     out.reserve(reserve(payload, expected));
     INFLATER.with(|cell| {
@@ -173,24 +204,20 @@ fn inflate_into(payload: &[u8], expected: usize, out: &mut Vec<u8>) -> Result<()
             if out.len() > expected {
                 bail!("DCX payload inflates past its declared {expected} bytes");
             }
-            if out.len() == out.capacity() {
+            if out.spare().is_empty() {
                 let grow = (expected.saturating_sub(out.len()) + 1).clamp(4096, 1 << 20);
                 out.reserve(grow);
             }
             let before_in = dec.total_in();
             let before_out = dec.total_out();
             let status = dec
-                .decompress_uninit(
-                    input,
-                    out.spare_capacity_mut(),
-                    flate2::FlushDecompress::None,
-                )
+                .decompress_uninit(input, out.spare(), flate2::FlushDecompress::None)
                 .context("inflate DCX payload")?;
             let read = (dec.total_in() - before_in) as usize;
             let written = (dec.total_out() - before_out) as usize;
             input = &input[read..];
             // SAFETY: `flate2::Decompress::decompress_uninit` initialized `written` bytes.
-            unsafe { out.set_len(out.len() + written) };
+            unsafe { out.advance(written) };
             if out.len() > expected {
                 bail!("DCX payload inflates past its declared {expected} bytes");
             }
@@ -200,55 +227,7 @@ fn inflate_into(payload: &[u8], expected: usize, out: &mut Vec<u8>) -> Result<()
                     if read == 0 && written == 0 && input.is_empty() {
                         break;
                     }
-                    if out.len() == out.capacity() {
-                        out.reserve(4096);
-                    }
-                }
-            }
-        }
-        Ok(())
-    })
-}
-
-fn inflate_arena(payload: &[u8], expected: usize, out: &mut ArenaVec<'_, u8>) -> Result<()> {
-    let zlib_header = payload.first() == Some(&0x78);
-    out.reserve(reserve(payload, expected));
-    INFLATER.with(|cell| {
-        let mut dec = cell.borrow_mut();
-        dec.reset(zlib_header);
-        let mut input = payload;
-        loop {
-            if out.len() > expected {
-                bail!("DCX payload inflates past its declared {expected} bytes");
-            }
-            if out.len() == out.capacity() {
-                let grow = (expected.saturating_sub(out.len()) + 1).clamp(4096, 1 << 20);
-                out.reserve(grow);
-            }
-            let before_in = dec.total_in();
-            let before_out = dec.total_out();
-            let status = dec
-                .decompress_uninit(
-                    input,
-                    out.spare_capacity_mut(),
-                    flate2::FlushDecompress::None,
-                )
-                .context("inflate DCX payload")?;
-            let read = (dec.total_in() - before_in) as usize;
-            let written = (dec.total_out() - before_out) as usize;
-            input = &input[read..];
-            // SAFETY: `flate2::Decompress::decompress_uninit` initialized `written` bytes.
-            unsafe { out.set_len(out.len() + written) };
-            if out.len() > expected {
-                bail!("DCX payload inflates past its declared {expected} bytes");
-            }
-            match status {
-                flate2::Status::StreamEnd => break,
-                flate2::Status::Ok | flate2::Status::BufError => {
-                    if read == 0 && written == 0 && input.is_empty() {
-                        break;
-                    }
-                    if out.len() == out.capacity() {
+                    if out.spare().is_empty() {
                         out.reserve(4096);
                     }
                 }
@@ -277,40 +256,28 @@ fn check_zstd_header(payload: &[u8], expected: usize) -> Result<()> {
 }
 
 #[cfg(feature = "zstd")]
-fn zstd_into(payload: &[u8], expected: usize, out: &mut Vec<u8>) -> Result<()> {
+fn zstd(payload: &[u8], expected: usize, out: &mut impl Output) -> Result<()> {
     check_zstd_header(payload, expected)?;
     out.reserve(reserve(payload, expected));
-    ruzstd::decoding::StreamingDecoder::new(payload)
-        .map_err(|e| anyhow::anyhow!("zstd: {e}"))?
-        .take(expected as u64 + 1)
-        .read_to_end(out)
-        .context("zstd DCX payload")?;
-    ensure!(
-        out.len() <= expected,
-        "DCX payload decompresses past its declared {expected} bytes"
-    );
-    Ok(())
-}
-
-#[cfg(feature = "zstd")]
-fn zstd_arena(payload: &[u8], expected: usize, out: &mut ArenaVec<'_, u8>) -> Result<()> {
-    check_zstd_header(payload, expected)?;
-    out.reserve(reserve(payload, expected));
-    let mut dec = ruzstd::decoding::StreamingDecoder::new(payload)
-        .map_err(|e| anyhow::anyhow!("zstd: {e}"))?
-        .take(expected as u64 + 1);
-    let mut chunk = [0u8; 64 * 1024];
+    let mut decoder = ruzstd::decoding::StreamingDecoder::new(payload)
+        .map_err(|e| anyhow::anyhow!("zstd: {e}"))?;
+    let mut filled = 0;
     loop {
-        let n = dec.read(&mut chunk).context("zstd DCX payload")?;
-        if n == 0 {
+        if filled == out.len() {
+            // One byte more than declared shows that there is too much.
+            out.resize((filled + (64 << 10)).min(expected.saturating_add(1)));
+        }
+        let read = (decoder.read(&mut out[filled..])).context("zstd DCX payload")?;
+        if read == 0 {
             break;
         }
-        out.extend_from_slice(&chunk[..n]);
+        filled += read;
         ensure!(
-            out.len() <= expected,
+            filled <= expected,
             "DCX payload decompresses past its declared {expected} bytes"
         );
     }
+    out.truncate(filled);
     Ok(())
 }
 
@@ -362,12 +329,7 @@ fn zstd_frame(payload: &[u8]) -> Result<(u64, Option<u64>)> {
 }
 
 #[cfg(not(feature = "zstd"))]
-fn zstd_into(_payload: &[u8], _expected: usize, _out: &mut Vec<u8>) -> Result<()> {
-    bail!("DCX ZSTD support was compiled out; rebuild with the `zstd` feature")
-}
-
-#[cfg(not(feature = "zstd"))]
-fn zstd_arena(_payload: &[u8], _expected: usize, _out: &mut ArenaVec<'_, u8>) -> Result<()> {
+fn zstd(_payload: &[u8], _expected: usize, _out: &mut impl Output) -> Result<()> {
     bail!("DCX ZSTD support was compiled out; rebuild with the `zstd` feature")
 }
 
@@ -377,22 +339,9 @@ thread_local! {
 }
 
 #[cfg(feature = "oodle")]
-fn kraken_into(payload: &[u8], expected: usize, out: &mut Vec<u8>) -> Result<()> {
-    out.resize(expected, 0);
-    let written = KRAKEN.with(|cell| {
-        cell.borrow_mut()
-            .read_from_slice(payload, out)
-            .map_err(|e| anyhow::anyhow!("Kraken decompression failed: {e:?}"))
-    })?;
-    out.truncate(written);
-    Ok(())
-}
-
-#[cfg(feature = "oodle")]
-fn kraken_arena(payload: &[u8], expected: usize, out: &mut ArenaVec<'_, u8>) -> Result<()> {
-    // Oodle needs the whole output slice up front; freshly mapped arena pages avoid page faults
-    // and reuse already-committed pages on subsequent files.
-    out.resize(expected, 0);
+fn kraken(payload: &[u8], expected: usize, out: &mut impl Output) -> Result<()> {
+    // Oodle needs the whole output up front.
+    out.resize(expected);
     let written = KRAKEN.with(|cell| {
         cell.borrow_mut()
             .read_from_slice(payload, out)
@@ -403,12 +352,7 @@ fn kraken_arena(payload: &[u8], expected: usize, out: &mut ArenaVec<'_, u8>) -> 
 }
 
 #[cfg(not(feature = "oodle"))]
-fn kraken_into(_payload: &[u8], _expected: usize, _out: &mut Vec<u8>) -> Result<()> {
-    bail!("DCX KRAK (Oodle) support was compiled out; rebuild with the `oodle` feature")
-}
-
-#[cfg(not(feature = "oodle"))]
-fn kraken_arena(_payload: &[u8], _expected: usize, _out: &mut ArenaVec<'_, u8>) -> Result<()> {
+fn kraken(_payload: &[u8], _expected: usize, _out: &mut impl Output) -> Result<()> {
     bail!("DCX KRAK (Oodle) support was compiled out; rebuild with the `oodle` feature")
 }
 
@@ -497,7 +441,27 @@ mod zstd_tests {
     fn oversized_window_is_refused_before_decoding() {
         // Window exponent 31: a 2 TiB window for a 100-byte file.
         let mut out = Vec::new();
-        let error = zstd_into(&[0x28, 0xB5, 0x2F, 0xFD, 0x00, 0xF8], 100, &mut out).unwrap_err();
+        let error = zstd(&[0x28, 0xB5, 0x2F, 0xFD, 0x00, 0xF8], 100, &mut out).unwrap_err();
         assert!(error.to_string().contains("window"), "{error}");
+    }
+
+    #[test]
+    fn unpacks_to_the_heap_and_to_an_arena() {
+        let raw = |text: &[u8], declared: u8| {
+            let block = (text.len() as u8) << 3 | 1;
+            let mut frame = vec![0x28, 0xB5, 0x2F, 0xFD, 0x20, declared, block, 0, 0];
+            frame.extend_from_slice(text);
+            frame
+        };
+        let mut heap = Vec::new();
+        zstd(&raw(b"hello", 5), 5, &mut heap).unwrap();
+        assert_eq!(heap, b"hello");
+        veyveytool_arena::scratch_small(|arena| {
+            let mut out = arena.vec();
+            zstd(&raw(b"hello", 5), 5, &mut out).unwrap();
+            assert_eq!(out.as_slice(), b"hello");
+        });
+        // More than the DCX declares.
+        assert!(zstd(&raw(b"hello", 3), 4, &mut Vec::new()).is_err());
     }
 }

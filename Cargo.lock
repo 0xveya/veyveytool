@@ -8391,16 +8391,6 @@ dependencies = [
  "libc",
  "memmap2",
  "rustc-hash 2.1.3",
- "veyveytool-arena-macros",
-]
-
-[[package]]
-name = "veyveytool-arena-macros"
-version = "0.1.0"
-dependencies = [
- "proc-macro2",
- "quote",
- "syn 2.0.119",
 ]
 
 [[package]]
@@ -8536,7 +8526,6 @@ dependencies = [
  "strum",
  "thiserror 2.0.21",
  "tokio",
- "veyveytool-arena",
  "veyveytool-game",
  "veyveytool-game-macros",
  "veyveytool-memory",

@@ -9,35 +9,28 @@ of the same profile spill into an overflow stack.
 | Profile | For | First chunk | Kept after a reset |
 |---|---|---|---|
 | `scratch_small` | small tables and files | 64 KiB from the heap | 1 MiB |
-| `scratch_parser`, `scratch` | game file formats | 1 MiB mapped | 16 MiB |
-| `scratch_streaming` | archives and decompression | 4 MiB mapped | 64 MiB of addresses, 16 MiB of memory |
+| `scratch_parser` | game file formats | 1 MiB mapped | 16 MiB |
+| `scratch_streaming` | archives and decompression | 4 MiB mapped | 64 MiB of addresses, on Unix 16 MiB of memory |
 | `scratch_frame` | work done every frame | 1 MiB mapped | everything |
 
-`ArenaConfig` makes others: chunk source (`Backing`), growth (`Growth`) and what
-a reset keeps (`ResetPolicy`).
-
-- `ArenaVec`, `ArenaString`, `ArenaBox`, `ArenaHashMap` and `ArenaHashSet` live
-  in an arena, and `alloc_*` makes single values and slices.
+- `ArenaVec`, `ArenaString`, `ArenaHashMap` and `ArenaHashSet` live in an arena,
+  and `alloc_*` makes slices and strings.
 - The latest allocation grows, shrinks and is freed in place, so one growing
   vector never copies itself within a chunk.
 - Zeroed memory is cleared only where it was written before: pages fresh from
   the OS are zero already.
 - Single-chunk `reset()` resets the cursor in place without touching `RefCell`
   or chunk metadata.
-- The `#[scratch]` attribute from
-  [`veyveytool-arena-macros`](../arena-macros/README.md) moves marked `let`
-  bindings into a pooled arena:
 
 ```rust
-#[veyveytool_arena::scratch(parser, arena = a)]
-fn parse_indices(raw: &[u8]) -> usize {
-    #[scratch]
-    let mut seen = HashSet::with_capacity(64);
-    let copy = a.alloc_slice_copy(raw);
-    for &b in copy {
-        seen.insert(b);
-    }
-    seen.len()
+use veyveytool_arena::scratch_parser;
+
+fn different(raw: &[u8]) -> usize {
+    scratch_parser(|arena| {
+        let mut seen = arena.set();
+        seen.extend(raw);
+        seen.len()
+    })
 }
 ```
 
@@ -45,14 +38,12 @@ fn parse_indices(raw: &[u8]) -> usize {
 
 Arenas are situational:
 
-- **Use an arena** for short-lived, phase-scoped work: parsers (`scratch_parser`),
-  streaming decompression (`scratch_streaming`), per-frame scratch buffers
-  (`scratch_frame`), and bulk temporary graphs/tables/boxes dropped together.
-- **Use plain `Box` / `Vec` / stack arrays** for long-lived or escaping values
-  that outlive the function, values freed individually out of LIFO order, or
-  pointer-dense structures where `Box<T>` (8 bytes) beats `ArenaBox<'a, T>`
-  (16 bytes, carrying `&Arena`). Allocating in a scratch arena only to copy a
-  single result into a heap `Box` or `Vec` is slower than allocating it directly.
+- **Use an arena** for work that ends: parsers (`scratch_parser`), decompression
+  (`scratch_streaming`), buffers of one frame (`scratch_frame`) and temporary
+  tables dropped together.
+- **Use `Box`, `Vec` or a stack array** for what outlives the function, for
+  values freed one by one in any order and for a single small buffer. Building
+  one result in an arena to copy it into a `Box` is slower than the `Box`.
 
 ## Speed
 
@@ -61,16 +52,17 @@ Arenas are situational:
 
 | Workload | arena | `bumpalo` | global |
 |---|---|---|---|
-| 20,000 small mixed-alignment values | 57.8 | 59.0 | — |
-| 20,000 typed `u64` (`alloc_copy` vs `alloc`) | 14.8 | 50.7 | — |
-| 64 zeroed 16 KiB blocks (reused) | 10.7 | 12.5 | — |
-| 64 zeroed 16 KiB blocks (fresh mmap) | 2.7 | 12.8 | — |
-| 200 growing vectors | 9.5 | 12.4 | 11.0 |
-| 20,000 pushes to one vector | 16.1 | 19.3 | 16.7 |
-| map of 4,000 entries | 62.0 | 62.1 | 62.6 |
-| 2,000 short-lived boxes (`ArenaBox` vs `Box`) | 6.3 | 6.4 | 41.3 |
-| 1,000 borrowed arenas (new ones for `bumpalo`) | 2.2 | 16.5 | — |
-| 1,000 single escaping `Box` (situational: `Box` wins) | 13.9 | — | 7.1 |
+| 20,000 small mixed-alignment values | 57.9 | 59.0 | — |
+| 64 zeroed 16 KiB blocks, pages in use | 12.0 | 12.4 | — |
+| 64 zeroed 16 KiB blocks, new arena | 410 | 12.4 | — |
+| 200 growing vectors | 9.6 | 12.6 | 11.1 |
+| 20,000 pushes to one vector | 16.3 | 22.2 | 17.0 |
+| map of 4,000 entries | 62.2 | 62.4 | 63.2 |
+| 1,000 borrowed arenas (new ones for `bumpalo`) | 2.2 | 16.2 | — |
+| 1,000 single `Box`es that are kept | 13.9 | — | 7.1 |
+
+A new arena pays for each page the first time it's touched, which is why the
+pools keep theirs. `bumpalo` gets the same memory back from the global allocator.
 
 ## Credits
 

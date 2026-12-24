@@ -108,7 +108,6 @@ members = [
     "crates/esd",
     "crates/thumbnails",
     "crates/arena",
-    "crates/arena-macros",
     "crates/ipc",
     "crates/update",
     "crates/installer",

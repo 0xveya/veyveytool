@@ -1,6 +1,15 @@
 use super::*;
 use std::fmt::Write as _;
 
+fn chunks_of(size: usize, reset: ResetPolicy) -> Profile {
+    Profile {
+        first: size,
+        largest: size,
+        reset,
+        ..Profile::SMALL
+    }
+}
+
 #[test]
 fn vectors_grow_reset_and_reuse_pages() {
     #[cfg(miri)]
@@ -8,7 +17,7 @@ fn vectors_grow_reset_and_reuse_pages() {
     #[cfg(not(miri))]
     let (push_count, fill_count) = (100_000u64, 500_000usize);
     let mut arena = if cfg!(miri) {
-        Arena::with_config(ArenaConfig::small())
+        Arena::with_profile(Profile::SMALL)
     } else {
         Arena::new()
     };
@@ -34,14 +43,14 @@ fn vectors_grow_reset_and_reuse_pages() {
 #[test]
 fn alignment_and_large_requests() {
     let arena = if cfg!(miri) {
-        Arena::with_config(ArenaConfig::small().fixed_chunk(4096))
+        Arena::with_profile(chunks_of(4096, ResetPolicy::KeepAll))
     } else {
         Arena::new()
     };
     let a: ArenaVec<u8> = (0..3u8).collect_in(&arena);
     let b: ArenaVec<u128> = (0..3u128).collect_in(&arena);
     assert_eq!(b.as_ptr() as usize % std::mem::align_of::<u128>(), 0);
-    let big_len = if cfg!(miri) { 8192 } else { 3 * CHUNK };
+    let big_len = if cfg!(miri) { 8192 } else { 3 << 20 };
     let big = filled(&arena, 1u8, big_len);
     assert_eq!(big.len(), big_len);
     assert_eq!(a.as_slice(), &[0, 1, 2]);
@@ -49,9 +58,9 @@ fn alignment_and_large_requests() {
 
 #[test]
 fn scratch_pools_and_nests() {
-    let outer = scratch(|a| {
+    let outer = scratch_parser(|a| {
         let v: ArenaVec<u32> = (0..1000).collect_in(a);
-        let inner = scratch(|b| {
+        let inner = scratch_parser(|b| {
             let w: ArenaVec<u32> = (0..10).collect_in(b);
             w.iter().sum::<u32>()
         });
@@ -77,24 +86,9 @@ fn scratch_is_panic_safe_and_returns_arena_to_pool() {
 }
 
 #[test]
-fn mark_and_rewind_reclaim_space() {
-    let mut arena = Arena::with_config(ArenaConfig::small());
-    let _ = arena.alloc_slice_fill(1u8, 128);
-    let m = arena.mark();
-    let _ = arena.alloc_slice_fill(2u8, 4096);
-    assert!(arena.used() >= 4096);
-    arena.rewind(m);
-    assert!(arena.used() < 512);
-}
-
-#[test]
 fn reset_policies_trim_or_release_excess_chunks() {
     if cfg!(miri) {
-        let mut arena = Arena::with_config(
-            ArenaConfig::small()
-                .fixed_chunk(4096)
-                .reset_policy(ResetPolicy::KeepUpTo(8192)),
-        );
+        let mut arena = Arena::with_profile(chunks_of(4096, ResetPolicy::KeepUpTo(8192)));
         {
             let _a = filled(&arena, 1u8, 3500);
             let _b = filled(&arena, 2u8, 3500);
@@ -106,11 +100,11 @@ fn reset_policies_trim_or_release_excess_chunks() {
         assert!(arena.mapped() <= 8192, "KeepUpTo trims trailing chunks");
         return;
     }
-    let mut arena = Arena::with_config(
-        ArenaConfig::parser()
-            .fixed_chunk(1 << 20)
-            .reset_policy(ResetPolicy::KeepUpTo(2 << 20)),
-    );
+    let mut arena = Arena::with_profile(Profile {
+        largest: 1 << 20,
+        reset: ResetPolicy::KeepUpTo(2 << 20),
+        ..Profile::PARSER
+    });
     {
         let _a = filled(&arena, 1u8, 900_000);
         let _b = filled(&arena, 2u8, 900_000);
@@ -121,7 +115,7 @@ fn reset_policies_trim_or_release_excess_chunks() {
     arena.reset();
     assert!(arena.mapped() <= 2 << 20, "KeepUpTo trims trailing chunks");
 
-    let mut streaming = Arena::with_config(ArenaConfig::streaming());
+    let mut streaming = Arena::with_profile(Profile::STREAMING);
     {
         let _big = filled(&streaming, 5u8, 20 << 20);
     }
@@ -133,9 +127,9 @@ fn reset_policies_trim_or_release_excess_chunks() {
 #[test]
 fn allocate_zeroed_handles_fresh_and_dirty_regions() {
     let mut arena = if cfg!(miri) {
-        Arena::with_config(ArenaConfig::small())
+        Arena::with_profile(Profile::SMALL)
     } else {
-        Arena::with_config(ArenaConfig::frame())
+        Arena::with_profile(Profile::FRAME)
     };
     {
         let dirty = arena.alloc_slice_fill(0xAAu8, 4096);
@@ -150,107 +144,29 @@ fn allocate_zeroed_handles_fresh_and_dirty_regions() {
 }
 
 #[test]
-fn arena_string_map_set_box_and_slices() {
+fn strings_maps_sets_and_slices() {
     scratch_small(|a| {
         let mut s = a.string_with_capacity(32);
         write!(&mut s, "boss_{}", 2240).unwrap();
-        assert_eq!(s, "boss_2240");
+        assert_eq!(s.as_str(), "boss_2240");
         let interned = a.alloc_str(&s);
         assert_eq!(interned, "boss_2240");
+        s.truncate(4);
+        s.push('é');
+        assert_eq!(s.into_str(), "bossé");
+        assert_eq!(a.alloc_str(""), "");
 
         let mut map = a.map_with_capacity(8);
         map.insert(interned, 99u32);
         assert_eq!(map.get("boss_2240"), Some(&99));
 
-        let mut set = a.set_with_capacity(8);
+        let mut set = a.set();
         set.insert(7u32);
         assert!(set.contains(&7));
 
-        let boxed = a.alloc_box(String::from("dropped cleanly"));
-        assert_eq!(&*boxed, "dropped cleanly");
-
-        let copied = a.alloc_slice_copy(&[10u32, 20, 30]);
-        assert_eq!(copied, &[10, 20, 30]);
+        let filled = a.alloc_slice_fill(true, 3);
+        assert_eq!(filled, [true; 3]);
     });
-}
-
-#[scratch]
-fn sum_of_squares(n: u64) -> u64 {
-    #[scratch]
-    let squares: Vec<u64> = (0..n).map(|i| i * i).collect();
-    #[scratch]
-    let mut extra = Vec::with_capacity(4);
-    extra.push(1u64);
-    #[scratch]
-    let zeros = vec![0u64; 16];
-    #[scratch]
-    let list = vec![10u64, 20, 30];
-    squares.iter().sum::<u64>() + extra[0] + zeros.iter().sum::<u64>() + list.iter().sum::<u64>()
-}
-
-#[test]
-fn attribute_moves_marked_bindings_onto_the_scratch_arena() {
-    assert_eq!(sum_of_squares(4), 1 + 4 + 9 + 1 + 60);
-}
-
-#[scratch(small, arena = a)]
-fn named_arena_and_containers(label: &str) -> usize {
-    #[scratch]
-    let mut map = HashMap::with_capacity(4);
-    map.insert(label, 1usize);
-    #[scratch]
-    let mut s = String::with_capacity(16);
-    s.push_str(label);
-    let extra = a.alloc_slice_copy(&[1usize, 2, 3]);
-    map[label] + s.len() + extra.len()
-}
-
-#[test]
-fn attribute_supports_profiles_named_arena_and_maps() {
-    assert_eq!(named_arena_and_containers("ds1"), 1 + 3 + 3);
-}
-
-#[scratch]
-fn turbofish_keeps_its_type() -> usize {
-    #[scratch]
-    let mut v = Vec::<u64>::new();
-    v.push(42);
-    #[scratch]
-    let w = Vec::<u16>::with_capacity(3);
-    #[scratch]
-    let c = (0..3).collect::<Vec<u64>>();
-    std::mem::size_of_val(&v[0]) + w.capacity().min(3) + std::mem::size_of_val(&c[0])
-}
-
-#[scratch]
-fn opaque(n: u32) -> impl Iterator<Item = u32> {
-    #[scratch]
-    let total: Vec<u32> = (0..n).collect();
-    let sum = total.iter().sum::<u32>();
-    std::iter::once(sum)
-}
-
-#[scratch]
-fn returns_borrowed(items: &[u32]) -> Option<&u32> {
-    #[scratch]
-    let idx: Vec<usize> = (0..items.len()).collect();
-    idx.first().map(|&i| &items[i])
-}
-
-#[scratch]
-fn shadowing_the_generated_name_is_harmless() -> usize {
-    let __veyveytool_scratch = 5usize;
-    #[scratch]
-    let v = vec![1u8; __veyveytool_scratch];
-    v.len()
-}
-
-#[test]
-fn macro_edge_cases() {
-    assert_eq!(turbofish_keeps_its_type(), 8 + 3 + 8);
-    assert_eq!(opaque(4).collect::<Vec<_>>(), [6]);
-    assert_eq!(returns_borrowed(&[7, 8]), Some(&7));
-    assert_eq!(shadowing_the_generated_name_is_harmless(), 5);
 }
 
 #[test]
@@ -289,7 +205,7 @@ fn uninit_slice_is_aligned_and_writable() {
 
 #[test]
 fn grow_zeroed_and_non_last_deallocate() {
-    let mut arena = Arena::with_config(ArenaConfig::small());
+    let mut arena = Arena::with_profile(Profile::SMALL);
     let first = arena.alloc_slice_fill(0xBBu8, 128);
     assert_eq!(first[0], 0xBB);
     let _ = first;
@@ -309,4 +225,14 @@ fn grow_zeroed_and_non_last_deallocate() {
         (&arena).deallocate(p1.cast(), layout_big);
         (&arena).deallocate(p2, layout_small);
     }
+}
+
+#[test]
+#[should_panic(expected = "is_char_boundary")]
+fn a_string_is_not_cut_inside_a_character() {
+    scratch_small(|a| {
+        let mut s = a.string_with_capacity(2);
+        s.push('é');
+        s.truncate(1);
+    });
 }

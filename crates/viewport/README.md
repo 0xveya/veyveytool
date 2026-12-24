@@ -26,9 +26,8 @@ draw order; `Renderer::draw_over_with` hands them to a GPU pass and draws them
 on the CPU only when it fails.
 
 Per-frame temporaries (Havok `pose_into`/`world_into` buffers, skin matrices,
-projected vertices, bone fix-up tables) live in `veyveytool-arena`
-`#[scratch(frame)]` arenas, keeping `Rig::bones_at` zero-allocation on steady
-frames.
+projected vertices, bone fix-up tables) live in a `scratch_frame` arena of
+`veyveytool-arena`, which keeps its memory from one frame to the next.
 
 Examples: `render_png <chrbnd> <anibnd> <anim> <out prefix> [div anibnd]`
 (`TEXBND`, `HIT`, `FRACS`, `MASKS` environment variables);

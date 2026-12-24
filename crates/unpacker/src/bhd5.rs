@@ -276,7 +276,7 @@ pub(crate) fn normalize_in<'a>(path: &str, arena: &'a Arena) -> ArenaString<'a> 
     let trimmed = path.trim();
     let bytes = trimmed.as_bytes();
     let needs_slash = !matches!(bytes.first(), Some(b'/' | b'\\'));
-    let mut out = ArenaString::with_capacity_in(trimmed.len() + usize::from(needs_slash), arena);
+    let mut out = arena.string_with_capacity(trimmed.len() + usize::from(needs_slash));
     if needs_slash {
         out.push('/');
     }

@@ -63,7 +63,6 @@ impl ChrIns {
         Ok(effects)
     }
 
-    #[veyveytool_arena::scratch(small)]
     fn any_effect(
         &mut self,
         mut matches: impl FnMut(ActiveEffect) -> bool,
@@ -71,14 +70,19 @@ impl ChrIns {
         let mut node = self
             .get_ptr(ResolvedChrPtr::SpecialEffect)
             .read_ptr(speffect_offsets::HEAD)?;
-        #[scratch]
-        let mut seen: Vec<u64> = Vec::with_capacity(64);
-        while !node.is_null() {
+        // A node to come back to in a loop, replaced after 1, 2, 4, … steps.
+        let mut mark = 0;
+        for step in 1u32.. {
+            if node.is_null() {
+                break;
+            }
             ensure!(
-                seen.len() < 1024 && !seen.contains(&node.address),
+                step <= 1024 && node.address != mark,
                 "Invalid special effect chain"
             );
-            seen.push(node.address);
+            if step.is_power_of_two() {
+                mark = node.address;
+            }
             let data = read::<[u8; 0x4c]>(node)?;
             if matches(ActiveEffect {
                 id: read_from_slice(&data, speffect_entry::ID as u64)?,

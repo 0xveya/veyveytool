@@ -5,7 +5,8 @@ use super::{
     Camera, EffectDraws, EffectPass, Overlay, Rig, is_cutout, light_dir, player_polar,
     player_position, shade, skin_into, visible,
 };
-use glam::{Mat4, Vec3, Vec4, Vec4Swizzles};
+use glam::{Mat4, Vec3, Vec4Swizzles};
+use veyveytool_arena::{Arena, CollectIn as _, scratch_frame};
 
 /// What one frame shows.
 #[derive(Clone, Copy)]
@@ -286,8 +287,11 @@ impl Painter<'_> {
     }
 
     /// The model's visible meshes; `skinned` is scratch kept between frames.
-    #[veyveytool_arena::scratch]
     fn model(&mut self, light: Vec3, skinned: &mut Vec<Vec3>) {
+        scratch_frame(|arena| self.model_in(light, skinned, arena));
+    }
+
+    fn model_in(&mut self, light: Vec3, skinned: &mut Vec<Vec3>, arena: &Arena) {
         let Scene {
             rig,
             bones,
@@ -296,21 +300,21 @@ impl Painter<'_> {
             ..
         } = *self.scene;
         let (t, vp) = (&mut self.target, self.vp);
-        #[scratch]
-        let skin: Vec<Mat4> = bones
+        let skin = bones
             .iter()
             .zip(&rig.inv_bind)
             .map(|(m, inv)| *m * *inv)
-            .collect();
+            .collect_in(arena);
         for (mesh_index, mesh) in rig.flver.meshes.iter().enumerate() {
             if !visible(mesh, overlay) {
                 continue;
             }
             skinned.clear();
             skin_into(mesh, &skin, root, skinned);
-            #[scratch]
-            let projected: Vec<Option<Vec4>> =
-                skinned.iter().map(|p| t.project4(&vp, *p)).collect();
+            let projected = skinned
+                .iter()
+                .map(|p| t.project4(&vp, *p))
+                .collect_in(arena);
             let cutout = is_cutout(&mesh.material, &mesh.mtd);
             let texture = rig
                 .textures

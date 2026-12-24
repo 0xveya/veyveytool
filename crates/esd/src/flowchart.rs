@@ -1,8 +1,8 @@
 //! State groups as flowcharts.
-use crate::expr::{ArenaUtf8, decompile_into};
+use crate::expr::decompile_into;
 use crate::{Command, Condition, Esd, State, command};
 use std::collections::BTreeMap;
-use veyveytool_arena::{Arena, ArenaVec, scratch_parser};
+use veyveytool_arena::{Arena, ArenaString, ArenaVec, scratch_parser};
 use veyveytool_luadec::{Block, Exit, FunctionView, Graph, Stmt};
 
 /// Every state group as a flowchart: one block per state (its entry, while
@@ -39,10 +39,10 @@ struct Flowchart<'e, 'a, 'f> {
     /// Ascending; a state's position is also the id of its block.
     state_ids: ArenaVec<'a, i64>,
     /// The checks from the state down to the condition being visited.
-    check: ArenaUtf8<'a>,
+    check: ArenaString<'a>,
     /// The commands those conditions run when they pass.
     passes: ArenaVec<'a, &'e Command>,
-    evaluator: ArenaUtf8<'a>,
+    evaluator: ArenaString<'a>,
     queue: ArenaVec<'a, usize>,
 }
 
@@ -53,9 +53,9 @@ impl<'e, 'a, 'f> Flowchart<'e, 'a, 'f> {
             is_animation,
             blocks: Vec::new(),
             state_ids: arena.vec(),
-            check: ArenaUtf8::with_capacity(256, arena),
+            check: arena.string_with_capacity(256),
             passes: arena.vec(),
-            evaluator: ArenaUtf8::with_capacity(128, arena),
+            evaluator: arena.string_with_capacity(128),
             queue: arena.vec(),
         }
     }

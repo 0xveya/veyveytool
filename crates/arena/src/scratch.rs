@@ -2,25 +2,6 @@ use super::*;
 use std::ptr;
 use std::thread::LocalKey;
 
-#[derive(Clone, Copy)]
-enum Profile {
-    Small,
-    Parser,
-    Streaming,
-    Frame,
-}
-
-impl Profile {
-    const fn config(self) -> ArenaConfig {
-        match self {
-            Self::Small => ArenaConfig::small(),
-            Self::Parser => ArenaConfig::parser(),
-            Self::Streaming => ArenaConfig::streaming(),
-            Self::Frame => ArenaConfig::frame(),
-        }
-    }
-}
-
 /// Per-profile thread-local pool.
 ///
 /// The common non-nested call swaps a single `Cell<*mut Arena>` pointer with no
@@ -49,7 +30,7 @@ impl Pool {
         if let Some(arena) = self.overflow.borrow_mut().pop() {
             return Box::into_raw(arena);
         }
-        Box::into_raw(Box::new(Arena::with_config(profile.config())))
+        Box::into_raw(Box::new(Arena::with_profile(profile)))
     }
 
     #[cold]
@@ -122,46 +103,34 @@ fn run_pooled<R>(
     }) {
         Ok(result) => result,
         Err(_) => {
-            let arena = Arena::with_config(profile.config());
+            let arena = Arena::with_profile(profile);
             f.take().expect("try_with did not run closure")(&arena)
         }
     }
 }
 
-/// Runs `f` with a pooled default (`parser`) arena for this thread and resets it
-/// afterwards (including on unwind). Nested calls get their own arena.
-#[inline]
-pub fn scratch<R>(f: impl FnOnce(&Arena) -> R) -> R {
-    run_pooled(&PARSER_POOL, Profile::Parser, f)
-}
-
-/// Runs `f` with a pooled small (64 KiB heap-backed) arena.
+/// Runs `f` with an empty arena for small tables and files, reset afterwards
+/// (also on unwind). Nested calls get their own arena.
 #[inline]
 pub fn scratch_small<R>(f: impl FnOnce(&Arena) -> R) -> R {
-    run_pooled(&SMALL_POOL, Profile::Small, f)
+    run_pooled(&SMALL_POOL, Profile::SMALL, f)
 }
 
-/// Runs `f` with a pooled parser (1 MiB geometric mmap) arena.
+/// Like [`scratch_small`], for parsing whole game files.
 #[inline]
 pub fn scratch_parser<R>(f: impl FnOnce(&Arena) -> R) -> R {
-    run_pooled(&PARSER_POOL, Profile::Parser, f)
+    run_pooled(&PARSER_POOL, Profile::PARSER, f)
 }
 
-/// Runs `f` with a pooled streaming (4 MiB geometric mmap, releases pages > 16 MiB) arena.
+/// Like [`scratch_small`], for archives and decompression. Gives the memory of
+/// big buffers back when it's done.
 #[inline]
 pub fn scratch_streaming<R>(f: impl FnOnce(&Arena) -> R) -> R {
-    run_pooled(&STREAMING_POOL, Profile::Streaming, f)
+    run_pooled(&STREAMING_POOL, Profile::STREAMING, f)
 }
 
-/// Runs `f` with a pooled frame (1 MiB geometric mmap, keeps pages warm) arena.
+/// Like [`scratch_small`], for what's done every frame. Keeps all its memory.
 #[inline]
 pub fn scratch_frame<R>(f: impl FnOnce(&Arena) -> R) -> R {
-    run_pooled(&FRAME_POOL, Profile::Frame, f)
-}
-
-/// Runs `f` with a fresh arena configured by `config`.
-#[inline]
-pub fn scratch_with<R>(config: ArenaConfig, f: impl FnOnce(&Arena) -> R) -> R {
-    let arena = Arena::with_config(config);
-    f(&arena)
+    run_pooled(&FRAME_POOL, Profile::FRAME, f)
 }

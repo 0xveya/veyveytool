@@ -7,14 +7,15 @@ use crate::Transform;
 use anyhow::{Context, Result, ensure};
 use glam::Vec4;
 use std::borrow::Cow;
-use veyveytool_arena::{AHashMap, Arena, ArenaHashMap, ArenaVec, FxBuildHasher};
+use std::collections::HashMap;
+use veyveytool_arena::{Arena, ArenaHashMap, ArenaVec, FxBuildHasher};
 
 pub struct Packfile<'a> {
     /// Data section bytes.
     data: &'a [u8],
     pub pointer: usize,
-    local: AHashMap<u32, u32, FxBuildHasher>,
-    global: AHashMap<u32, u32, FxBuildHasher>,
+    local: HashMap<u32, u32, FxBuildHasher>,
+    global: HashMap<u32, u32, FxBuildHasher>,
     pub objects: Vec<(String, usize)>,
 }
 
@@ -143,12 +144,12 @@ impl<'a> Packfile<'a> {
         let global_bytes = fixup_slice(s.section, s.global_off, s.virtual_off);
         let virtual_bytes = fixup_slice(s.section, s.virtual_off, s.exports_off);
 
-        let mut local = AHashMap::with_capacity_and_hasher(local_bytes.len() / 8, FxBuildHasher);
+        let mut local = HashMap::with_capacity_and_hasher(local_bytes.len() / 8, FxBuildHasher);
         scan_local_fixups(local_bytes, |src, dst| {
             local.insert(src, dst);
         });
 
-        let mut global = AHashMap::with_capacity_and_hasher(global_bytes.len() / 12, FxBuildHasher);
+        let mut global = HashMap::with_capacity_and_hasher(global_bytes.len() / 12, FxBuildHasher);
         scan_global_fixups(global_bytes, |src, dst| {
             global.insert(src, dst);
         });

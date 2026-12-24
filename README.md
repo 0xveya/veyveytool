@@ -106,7 +106,7 @@ Published binaries are built with `mise run build:release` (`--no-default-featur
 - **Live games & input:** [`games`](crates/games/) ([`ds1`](crates/games/ds1/), [`ds2`](crates/games/ds2/), [`ds3`](crates/games/ds3/), [`er`](crates/games/er/), [`bb`](crates/games/bb/), [`game`](crates/games/game/), [`memory`](crates/games/memory/), [`macros`](crates/games/macros/)), [`camera`](crates/camera/), [`hotkeys`](crates/hotkeys/), [`controller`](crates/controller/), [`overlay`](crates/overlay/), [`overlay-dll`](crates/overlay-dll/), [`overlay-host`](crates/overlay-host/)
 - **Saves & runs:** [`saves`](crates/saves/), [`runs`](crates/runs/)
 - **Inspection & formats:** [`inspector`](crates/inspector/), [`formats`](crates/formats/), [`unpacker`](crates/unpacker/), [`luadec`](crates/luadec/), [`esd`](crates/esd/), [`fight`](crates/fight/), [`tae`](crates/tae/), [`params`](crates/params/), [`flver`](crates/flver/), [`havok`](crates/havok/), [`morpheme`](crates/morpheme/), [`textures`](crates/textures/), [`fxr`](crates/fxr/), [`sfx`](crates/sfx/), [`viewport`](crates/viewport/), [`gpu`](crates/gpu/), [`thumbnails`](crates/thumbnails/), [`notes`](crates/notes/), [`labels`](crates/labels/), [`names`](crates/names/), [`map-macros`](crates/map-macros/)
-- **Performance:** [`arena`](crates/arena/), [`arena-macros`](crates/arena-macros/)
+- **Performance:** [`arena`](crates/arena/)
 
 ## Methodology
 

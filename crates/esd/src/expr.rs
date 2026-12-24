@@ -1,7 +1,6 @@
 //! Expression bytecode: a stack machine whose operations build a small tree,
 //! written out as text in one pass.
-use std::fmt::Write as _;
-use veyveytool_arena::{Arena, ArenaVec};
+use veyveytool_arena::{Arena, ArenaString, ArenaVec};
 use veyveytool_formats::reader::{decode_utf16le, find_utf16_nul};
 
 const SMALL_INTS: [&str; 128] = [
@@ -60,142 +59,51 @@ fn needs_wrap(flags: u8) -> bool {
         && !((flags & FLAG_STARTS_LPAREN != 0) && (flags & FLAG_ENDS_RPAREN != 0))
 }
 
+/// Text an expression is written to.
+pub(crate) trait Text: std::fmt::Write {
+    fn push(&mut self, c: char);
+    fn push_str(&mut self, s: &str);
+    fn text(&self) -> &str;
+    fn truncate(&mut self, len: usize);
+}
+
+macro_rules! impl_text {
+    ($($t:ty),*) => {$(
+        impl Text for $t {
+            #[inline]
+            fn push(&mut self, c: char) {
+                self.push(c);
+            }
+            #[inline]
+            fn push_str(&mut self, s: &str) {
+                self.push_str(s);
+            }
+            #[inline]
+            fn text(&self) -> &str {
+                self.as_str()
+            }
+            #[inline]
+            fn truncate(&mut self, len: usize) {
+                self.truncate(len);
+            }
+        }
+    )*};
+}
+
+impl_text!(String, ArenaString<'_>);
+
+/// Up to three decimals, without zeros at the end.
 #[inline]
-fn write_trim_string(out: &mut String, v: f64) {
+fn write_number(out: &mut impl Text, v: f64) {
     if v.fract() == 0.0 && v.abs() < 1e9 {
         let _ = write!(out, "{}", v as i64);
-    } else {
-        let start = out.len();
-        let _ = write!(out, "{v:.3}");
-        while out.len() > start && out.as_bytes()[out.len() - 1] == b'0' {
-            out.pop();
-        }
-        while out.len() > start && out.as_bytes()[out.len() - 1] == b'.' {
-            out.pop();
-        }
+        return;
     }
-}
-
-#[inline]
-fn write_trim_vec(out: &mut ArenaVec<'_, u8>, v: f64) {
-    if v.fract() == 0.0 && v.abs() < 1e9 {
-        let mut tmp = [0u8; 32];
-        let mut cursor = StackFmt {
-            buf: &mut tmp,
-            len: 0,
-        };
-        let _ = write!(cursor, "{}", v as i64);
-        out.extend_from_slice(&cursor.buf[..cursor.len]);
-    } else {
-        let mut tmp = [0u8; 64];
-        let mut cursor = StackFmt {
-            buf: &mut tmp,
-            len: 0,
-        };
-        let _ = write!(cursor, "{v:.3}");
-        let mut end = cursor.len;
-        while end > 0 && cursor.buf[end - 1] == b'0' {
-            end -= 1;
-        }
-        while end > 0 && cursor.buf[end - 1] == b'.' {
-            end -= 1;
-        }
-        out.extend_from_slice(&cursor.buf[..end]);
-    }
-}
-
-struct StackFmt<'a> {
-    buf: &'a mut [u8],
-    len: usize,
-}
-
-impl std::fmt::Write for StackFmt<'_> {
-    fn write_str(&mut self, s: &str) -> std::fmt::Result {
-        let bytes = s.as_bytes();
-        let take = bytes.len().min(self.buf.len() - self.len);
-        self.buf[self.len..self.len + take].copy_from_slice(&bytes[..take]);
-        self.len += take;
-        Ok(())
-    }
-}
-
-pub(crate) struct ArenaUtf8<'a>(ArenaVec<'a, u8>);
-
-impl<'a> ArenaUtf8<'a> {
-    #[inline]
-    pub(crate) fn with_capacity(cap: usize, arena: &'a Arena) -> Self {
-        Self(arena.vec_with_capacity(cap))
-    }
-    #[inline]
-    pub(crate) fn clear(&mut self) {
-        self.0.clear();
-    }
-    #[inline]
-    pub(crate) fn len(&self) -> usize {
-        self.0.len()
-    }
-    #[inline]
-    pub(crate) fn is_empty(&self) -> bool {
-        self.0.is_empty()
-    }
-    #[inline]
-    pub(crate) fn truncate(&mut self, len: usize) {
-        self.0.truncate(len);
-    }
-    #[inline]
-    pub(crate) fn push_str(&mut self, s: &str) {
-        self.0.extend_from_slice(s.as_bytes());
-    }
-    #[inline]
-    pub(crate) fn as_str(&self) -> &str {
-        // SAFETY: only valid UTF-8 strings and chars are appended and truncation happens on UTF-8 boundaries.
-        unsafe { std::str::from_utf8_unchecked(&self.0) }
-    }
-}
-
-impl std::fmt::Write for ArenaUtf8<'_> {
-    #[inline]
-    fn write_str(&mut self, s: &str) -> std::fmt::Result {
-        self.push_str(s);
-        Ok(())
-    }
-}
-
-pub(crate) trait StrSink: std::fmt::Write {
-    fn push_str_sink(&mut self, s: &str);
-    fn push_char_sink(&mut self, c: char);
-    fn write_trimmed_f64(&mut self, v: f64);
-}
-
-impl StrSink for String {
-    #[inline]
-    fn push_str_sink(&mut self, s: &str) {
-        self.push_str(s);
-    }
-    #[inline]
-    fn push_char_sink(&mut self, c: char) {
-        self.push(c);
-    }
-    #[inline]
-    fn write_trimmed_f64(&mut self, v: f64) {
-        write_trim_string(self, v);
-    }
-}
-
-impl StrSink for ArenaUtf8<'_> {
-    #[inline]
-    fn push_str_sink(&mut self, s: &str) {
-        self.push_str(s);
-    }
-    #[inline]
-    fn push_char_sink(&mut self, c: char) {
-        let mut buf = [0u8; 4];
-        self.push_str(c.encode_utf8(&mut buf));
-    }
-    #[inline]
-    fn write_trimmed_f64(&mut self, v: f64) {
-        write_trim_vec(&mut self.0, v);
-    }
+    let start = out.text().len();
+    let _ = write!(out, "{v:.3}");
+    let number = &out.text()[start..];
+    let kept = number.trim_end_matches('0').trim_end_matches('.').len();
+    out.truncate(start + kept);
 }
 
 /// The tree under construction. Operands name nodes by index.
@@ -370,59 +278,59 @@ impl<'c, 'a> Builder<'c, 'a> {
         );
     }
 
-    fn write<S: StrSink>(&self, id: u32, out: &mut S) {
+    fn write<S: Text>(&self, id: u32, out: &mut S) {
         match self.nodes[id as usize].kind {
-            ExprKind::Static(s) => out.push_str_sink(s),
+            ExprKind::Static(s) => out.push_str(s),
             ExprKind::Int(v) => {
                 let _ = write!(out, "{v}");
             }
-            ExprKind::Float(v) => out.write_trimmed_f64(v),
+            ExprKind::Float(v) => write_number(out, v),
             ExprKind::Str(raw) => {
-                out.push_char_sink('"');
-                out.push_str_sink(&decode_utf16le(raw));
-                out.push_char_sink('"');
+                out.push('"');
+                out.push_str(&decode_utf16le(raw));
+                out.push('"');
             }
             ExprKind::Call {
                 callee,
                 args_start,
                 args_len,
             } => {
-                out.push_char_sink('f');
+                out.push('f');
                 self.write(callee, out);
-                out.push_char_sink('(');
+                out.push('(');
                 let args = &self.call_args[args_start as usize..][..args_len as usize];
                 for (k, &arg) in args.iter().enumerate() {
                     if k > 0 {
-                        out.push_str_sink(", ");
+                        out.push_str(", ");
                     }
                     self.write(arg, out);
                 }
-                out.push_char_sink(')');
+                out.push(')');
             }
             ExprKind::Binary { op, lhs, rhs } => {
                 self.write_wrapped(lhs, out);
-                out.push_char_sink(' ');
-                out.push_str_sink(op);
-                out.push_char_sink(' ');
+                out.push(' ');
+                out.push_str(op);
+                out.push(' ');
                 self.write_wrapped(rhs, out);
             }
             ExprKind::Neg(v) => {
-                out.push_char_sink('-');
+                out.push('-');
                 self.write(v, out);
             }
             ExprKind::Not(v) => {
-                out.push_str_sink("!(");
+                out.push_str("!(");
                 self.write(v, out);
-                out.push_char_sink(')');
+                out.push(')');
             }
             ExprKind::Id(v) => {
-                out.push_str_sink("id(");
+                out.push_str("id(");
                 self.write(v, out);
-                out.push_char_sink(')');
+                out.push(')');
             }
             ExprKind::Store { reg, val } => {
-                out.push_str_sink(REGS[reg as usize]);
-                out.push_str_sink(" = ");
+                out.push_str(REGS[reg as usize]);
+                out.push_str(" = ");
                 self.write(val, out);
             }
             ExprKind::Unknown(b) => {
@@ -431,14 +339,14 @@ impl<'c, 'a> Builder<'c, 'a> {
         }
     }
 
-    fn write_wrapped<S: StrSink>(&self, id: u32, out: &mut S) {
+    fn write_wrapped<S: Text>(&self, id: u32, out: &mut S) {
         let wrap = needs_wrap(self.flags(id));
         if wrap {
-            out.push_char_sink('(');
+            out.push('(');
         }
         self.write(id, out);
         if wrap {
-            out.push_char_sink(')');
+            out.push(')');
         }
     }
 }
@@ -452,7 +360,7 @@ fn operand<const N: usize>(code: &[u8], i: &mut usize) -> Option<[u8; N]> {
 }
 
 /// Append `code` as text; values left on the stack are joined with `; `.
-pub(crate) fn decompile_into<S: StrSink>(arena: &Arena, code: &[u8], out: &mut S) {
+pub(crate) fn decompile_into<S: Text>(arena: &Arena, code: &[u8], out: &mut S) {
     if code.is_empty() {
         return;
     }
@@ -460,7 +368,7 @@ pub(crate) fn decompile_into<S: StrSink>(arena: &Arena, code: &[u8], out: &mut S
     builder.run(code);
     for (idx, &root) in builder.stack.iter().enumerate() {
         if idx > 0 {
-            out.push_str_sink("; ");
+            out.push_str("; ");
         }
         builder.write(root, out);
     }

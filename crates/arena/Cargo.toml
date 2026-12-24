@@ -4,7 +4,7 @@ version = "0.1.0"
 edition = "2024"
 publish = false
 license = "GPL-3.0-or-later"
-description = "Bump arenas with a profile for each kind of work, vectors, strings, maps and sets in them, per-thread scratch pools and the #[scratch] attribute"
+description = "Bump arenas with a profile for each kind of work, vectors, strings, maps and sets in them and per-thread scratch pools"
 
 [lints]
 workspace = true
@@ -14,7 +14,6 @@ allocator-api2 = "0.2"
 hashbrown = { version = "0.16", default-features = false, features = ["allocator-api2", "inline-more"] }
 memmap2 = "0.9"
 rustc-hash = "2"
-veyveytool-arena-macros = { path = "../arena-macros" }
 
 [target.'cfg(unix)'.dependencies]
 libc = "0.2"
