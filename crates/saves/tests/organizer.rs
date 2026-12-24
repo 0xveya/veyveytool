@@ -814,6 +814,33 @@ fn a_load_goes_where_another_app_set_the_save_file() {
 }
 
 #[test]
+fn a_load_is_reported_to_other_windows_only() {
+    let setup = Setup::new();
+    let mut organizer = setup.organizer();
+    let save = organizer.import(None, Map::new(), true).unwrap();
+    let mut other = Organizer::open(&setup.state()).unwrap();
+    let wake = |sender: mpsc::Sender<()>| move || sender.send(()).unwrap_or(());
+    let (send, own_events) = mpsc::channel();
+    organizer.watch(wake(send)).unwrap();
+    let (send, other_events) = mpsc::channel();
+    other.watch(wake(send)).unwrap();
+    // The names of the loads a window reports until it has been quiet a while.
+    let reported = |window: &mut Organizer, events: &mpsc::Receiver<()>| {
+        let mut loads = Vec::new();
+        while events.recv_timeout(Duration::from_secs(2)).is_ok() {
+            window.catch_up().unwrap();
+            loads.extend(window.take_changes().1);
+        }
+        loads
+    };
+    for _ in 0..2 {
+        organizer.load(save, true).unwrap();
+        assert_eq!(reported(&mut other, &other_events), ["DRAKS0005.sl2"]);
+        assert!(reported(&mut organizer, &own_events).is_empty());
+    }
+}
+
+#[test]
 fn a_demo_never_writes_a_real_save() {
     let setup = Setup::new();
     let mut organizer = setup.organizer();

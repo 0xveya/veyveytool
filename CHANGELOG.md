@@ -13,6 +13,9 @@ since your build.
   counted as certain.
 - Fight trees understand script lines with `table.field` in them.
 - The in-game overlay shows its picture again after the game briefly lost it.
+- Loading a save writes exactly the file veyveytool checked, also when bawa
+  changes the game's save file at that moment. When a load can't be taken back,
+  a copy of what you had always stays.
 
 ## 0.5.12 — 2026-12-24
 

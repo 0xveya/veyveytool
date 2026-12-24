@@ -35,6 +35,8 @@ pub struct Organizer {
     /// What [`catch_up`](Self::catch_up) found since `take_changes`.
     changed: bool,
     loaded: Option<String>,
+    /// The save this one loaded, which [`catch_up`](Self::catch_up) finds too.
+    told: Option<String>,
     /// The last split loaded via [`load_split`](Self::load_split), so adjacent
     /// splits sharing a save keep advancing instead of sticking on the first.
     last_split: Option<(String, EntryId, usize)>,
@@ -53,6 +55,9 @@ pub struct Imported {
 
 /// Where the game's save goes before another one is loaded over it.
 const BEFORE_LOAD: &str = ".veyveytool-before-load";
+
+/// Where bawa says what was loaded last, as its `format` module describes.
+const LOAD_RECORD: &str = ".last-load.json";
 
 /// Whether the state directory was written by bawa 0.1, which can't read it
 /// anymore once it's opened by a newer version or by [`Organizer::open`].
@@ -111,6 +116,7 @@ impl Organizer {
             confined: None,
             changed: false,
             loaded: None,
+            told: None,
             last_split: None,
         };
         organizer.read_all()?;
@@ -163,11 +169,14 @@ impl Organizer {
             .save_file_path()
             .context("choose the game's save file first")?
             .to_owned();
-        if let Some(folder) = &self.confined {
-            let real = |path: &Path| path.canonicalize().unwrap_or_else(|_| path.to_owned());
-            if !real(&file).starts_with(real(folder)) {
-                bail!("{} is a real save file", file.display());
-            }
+        let real = real_path(&file)?;
+        if let Some(folder) = &self.confined
+            && !real.starts_with(real_path(folder)?)
+        {
+            bail!("{} is a real save file", file.display());
+        }
+        if real.starts_with(real_path(&self.state_dir)?) {
+            bail!("{} is one of the organizer's saves", file.display());
         }
         Ok(file)
     }
@@ -204,11 +213,11 @@ impl Organizer {
             bail!("nothing was loaded yet");
         }
         let current = kept.with_added_extension("undone");
+        let source = fs::File::open(&kept).context("couldn't read the save that was replaced")?;
         self.keep(&file, &current)?;
-        with_writable(&file, || {
-            overwrite(&kept, &file).map_err(|error| put_back(error, &current, &file))
-        })?;
-        fs::rename(&current, &kept).context("couldn't keep the save that was undone")
+        let written = write_save(source, &file, Some(&current))?;
+        fs::rename(&current, &kept).context("couldn't keep the save that was undone")?;
+        written
     }
 
     /// Where an entry is on disk.
@@ -234,7 +243,10 @@ impl Organizer {
                 origin: LoadOrigin::Observed,
             } = change
             {
-                self.loaded = Some(save.name.to_string_lossy().into_owned());
+                let name = save.name.to_string_lossy().into_owned();
+                if self.told.take().as_ref() != Some(&name) {
+                    self.loaded = Some(name);
+                }
             }
         }
         self.library.track_changes(false);
@@ -296,7 +308,14 @@ impl Organizer {
     }
 
     /// Copy a save over the game's, which keeps being read-only if it was.
+    ///
+    /// bawa's own `load` reads again where the game's save is and can't be
+    /// told which file is meant. So the copy is made here, to the file that
+    /// was checked and kept, whatever another app sets meanwhile.
     pub fn load(&mut self, save: EntryId, mark_active: bool) -> Result<String> {
+        let game = self.game_of(save.profile())?;
+        let file = self.writable_save_file(game)?;
+        self.library.read_profile(save.profile())?;
         let name = self
             .library
             .entries(save.profile())?
@@ -305,37 +324,16 @@ impl Organizer {
             .name()
             .to_string_lossy()
             .into_owned();
-        let game = self.game_of(save.profile())?;
-        let file = self.writable_save_file(game)?;
+        let source = self.path(save).context("the save no longer exists")?;
+        let source = fs::File::open(source).with_context(|| format!("couldn't read {name}"))?;
         let kept = self.before_load(&file);
         // Until the save is loaded, what the last load replaced stays there.
         let replaced = file.exists().then(|| kept.with_added_extension("replaced"));
         if let Some(replaced) = &replaced {
             self.keep(&file, replaced)?;
         }
-        let loaded = with_writable(&file, || {
-            Ok(match self.library.load(save, mark_active) {
-                Ok(()) => None,
-                // Only the mark of the active save is missing.
-                Err(error @ Error::LoadNotRecorded { .. }) => Some(error),
-                Err(error) => {
-                    let halfway = matches!(&error, Error::Load { path, .. } if *path == file);
-                    return Err(match &replaced {
-                        Some(replaced) if halfway => put_back(error.into(), replaced, &file),
-                        _ => error.into(),
-                    });
-                }
-            })
-        });
-        let not_marked = match loaded {
-            Ok(not_marked) => not_marked,
-            Err(error) => {
-                if let Some(replaced) = &replaced {
-                    let _ = fs::remove_file(replaced);
-                }
-                return Err(error);
-            }
-        };
+        let written = write_save(source, &file, replaced.as_deref())?;
+        self.last_split = None;
         match &replaced {
             Some(replaced) => {
                 fs::rename(replaced, &kept).context("couldn't keep the save that was replaced")?;
@@ -347,18 +345,47 @@ impl Organizer {
         }
         // Up to 0.5.5 it was kept under the game's name.
         let _ = fs::remove_file(kept.with_file_name(self.library.game(game)?.name()));
-        // bawa reads the path again itself and has no way to say which one it
-        // may write, so all that is left is to say so if it changed meanwhile.
-        let written = self.library.game(game)?.save_file_path();
-        if written != Some(&*file) {
-            let written = written.unwrap_or(&file).display();
-            bail!("the game's save file was changed to {written} while loading, without a copy");
+        if self.tell_others(save).is_some() {
+            self.told = Some(name.clone());
         }
-        if let Some(error) = not_marked {
-            return Err(error.into());
+        written?;
+        if mark_active {
+            self.library
+                .set_active_save(save)
+                .with_context(|| format!("{name} was loaded, but not made the active save"))?;
         }
-        self.last_split = None;
         Ok(name)
+    }
+
+    /// Write bawa's load record, so bawa and other windows can say what was
+    /// loaded. Only a hint, which nothing depends on.
+    fn tell_others(&self, save: EntryId) -> Option<()> {
+        let record = self.state_dir.join(LOAD_RECORD);
+        let sequence = fs::read(&record)
+            .ok()
+            .and_then(|bytes| serde_json::from_slice::<Value>(&bytes).ok())
+            .and_then(|previous| previous.get("sequence")?.as_u64())
+            .map_or(1, |sequence| sequence.wrapping_add(1));
+        let game = self.library.game(self.game_of(save.profile()).ok()?).ok()?;
+        let profile = self.library.profile(save.profile()).ok()?;
+        let folder = self.state_dir.join(game.name()).join(profile.name());
+        let path = self.path(save)?;
+        let parts: Option<Vec<_>> = path
+            .strip_prefix(folder)
+            .ok()?
+            .iter()
+            .map(|part| part.to_str())
+            .collect();
+        let content = serde_json::json!({
+            "version": { "major": 1, "minor": 0 },
+            "sequence": sequence,
+            "game": game.name().to_str()?,
+            "profile": profile.name().to_str()?,
+            "save": parts?.join("/"),
+        });
+        let staged = record.with_added_extension("new");
+        fs::write(&staged, serde_json::to_vec_pretty(&content).ok()?).ok()?;
+        fs::rename(&staged, &record).ok()
     }
 
     pub fn load_active(&mut self) -> Result<(EntryId, String)> {
@@ -823,25 +850,59 @@ fn same_name(a: &str, b: &str) -> bool {
     a == b || cfg!(windows) && a.to_lowercase() == b.to_lowercase()
 }
 
-/// Write `from` into the file `to`, which stays the same file for the game.
-fn overwrite(from: &Path, to: &Path) -> Result<()> {
-    let copy = || {
-        let mut source = fs::File::open(from)?;
+/// Write `source` into the game's save `file`, which stays the same file for
+/// the game and as read-only as it was. `good` is a copy of what it holds.
+///
+/// Fails when `file` still, or again, holds what it did, or `good` was kept
+/// for the user; the outer result says so. The inner one fails when `file`
+/// was written but isn't read-only again.
+fn write_save(mut source: fs::File, file: &Path, good: Option<&Path>) -> Result<Result<()>> {
+    let locked = is_read_only(file) == Some(true);
+    let lock = |read_only| {
+        if locked {
+            set_read_only(file, read_only)
+        } else {
+            Ok(())
+        }
+    };
+    if let Err(error) = lock(false) {
+        if let Some(good) = good {
+            let _ = fs::remove_file(good);
+        }
+        return Err(error);
+    }
+    let written = overwrite(&mut source, file).map_err(|error| match good {
+        Some(good) => put_back(error, good, file),
+        None => {
+            let _ = fs::remove_file(file);
+            error
+        }
+    });
+    let locked = lock(true);
+    written.map(|()| locked)
+}
+
+fn overwrite(source: &mut fs::File, to: &Path) -> Result<()> {
+    let mut copy = || {
         let mut target = fs::OpenOptions::new()
             .write(true)
             .create(true)
             .truncate(true)
             .open(to)?;
-        std::io::copy(&mut source, &mut target)?;
+        std::io::copy(source, &mut target)?;
         target.sync_all()
     };
     copy().with_context(|| format!("couldn't write {}", to.display()))
 }
 
-/// Write `good` over the game's save again after `error` left it unfinished.
-/// If that fails too, `good` is moved to where no load writes.
+/// Write `good` over the game's save again after `error` left it unfinished,
+/// and remove it. If that fails too, it is moved to where no load writes.
 fn put_back(error: anyhow::Error, good: &Path, file: &Path) -> anyhow::Error {
-    if overwrite(good, file).is_ok() {
+    let restored = fs::File::open(good)
+        .map_err(anyhow::Error::from)
+        .and_then(|mut good| overwrite(&mut good, file));
+    if restored.is_ok() {
+        let _ = fs::remove_file(good);
         return error.context("the game's save was put back");
     }
     let rescued = (1..)
@@ -853,6 +914,27 @@ fn put_back(error: anyhow::Error, good: &Path, file: &Path) -> anyhow::Error {
         Err(_) => good,
     };
     error.context(format!("the game's save is kept in {}", safe.display()))
+}
+
+/// Where a write to `path` ends up, also when the file isn't there yet.
+fn real_path(path: &Path) -> Result<PathBuf> {
+    let mut path = path.to_owned();
+    // As many links as Linux follows.
+    for _ in 0..40 {
+        if let Ok(real) = path.canonicalize() {
+            return Ok(real);
+        }
+        // Writing to a link that leads nowhere makes what it points to.
+        if let Ok(target) = fs::read_link(&path) {
+            path = path.parent().unwrap_or(Path::new("/")).join(target);
+            continue;
+        }
+        let (Some(folder), Some(name)) = (path.parent(), path.file_name()) else {
+            break;
+        };
+        return Ok(real_path(folder)?.join(name));
+    }
+    bail!("can't tell where {} is", path.display())
 }
 
 /// FNV-1a, the same in every version.
@@ -867,21 +949,6 @@ fn set_writable(file: &Path) -> std::io::Result<()> {
         set_read_only(file, false).map_err(std::io::Error::other)?;
     }
     Ok(())
-}
-
-/// Do `write` to a game's save file, which is as read-only afterwards as it
-/// was before, also if that fails.
-fn with_writable<T>(file: &Path, write: impl FnOnce() -> Result<T>) -> Result<T> {
-    let locked = is_read_only(file) == Some(true);
-    if locked {
-        set_read_only(file, false)?;
-    }
-    let result = write();
-    // Loading also copies whether the save itself is read-only.
-    if is_read_only(file).is_some_and(|now| now != locked) {
-        set_read_only(file, locked)?;
-    }
-    result
 }
 
 fn is_read_only(file: &Path) -> Option<bool> {
@@ -1026,5 +1093,61 @@ mod tests {
             );
             assert!(!good.exists());
         }
+    }
+
+    #[test]
+    fn a_save_that_was_put_back_leaves_no_copy() {
+        let dir = tempfile::tempdir().unwrap();
+        let good = dir.path().join("save.sl2");
+        let file = dir.path().join("game.sl2");
+        fs::write(&good, "progress").unwrap();
+        fs::write(&file, "half of ano").unwrap();
+        let error = put_back(anyhow::anyhow!("disk full"), &good, &file);
+        assert!(error.to_string().contains("put back"));
+        assert_eq!(fs::read_to_string(&file).unwrap(), "progress");
+        assert!(!good.exists());
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn a_save_that_cannot_be_moved_either_stays_where_it_is_named() {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = tempfile::tempdir().unwrap();
+        let folder = dir.path().join("kept");
+        let file = dir.path().join("game");
+        fs::create_dir(&file).unwrap();
+        fs::create_dir(&folder).unwrap();
+        let good = folder.join("save.sl2");
+        fs::write(&good, "progress").unwrap();
+        fs::set_permissions(&folder, fs::Permissions::from_mode(0o555)).unwrap();
+        let source = fs::File::open(&good).unwrap();
+        let error = write_save(source, &file, Some(&good)).unwrap_err();
+        fs::set_permissions(&folder, fs::Permissions::from_mode(0o755)).unwrap();
+        // Root may move it anyway.
+        let kept = [good, folder.join("save.sl2.rescued-1")]
+            .into_iter()
+            .find(|path| path.exists())
+            .expect("it is kept");
+        assert!(error.to_string().contains(&*kept.to_string_lossy()));
+        assert_eq!(fs::read_to_string(&kept).unwrap(), "progress");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn files_that_are_not_there_yet_have_a_real_place() {
+        let dir = tempfile::tempdir().unwrap();
+        let dir = dir.path().canonicalize().unwrap();
+        fs::create_dir(dir.join("mock")).unwrap();
+        fs::create_dir(dir.join("real")).unwrap();
+        let real = |path: &str| real_path(&dir.join(path)).unwrap();
+        assert_eq!(real("mock/new.sl2"), dir.join("mock/new.sl2"));
+        assert_eq!(real("mock/../real/new.sl2"), dir.join("real/new.sl2"));
+        std::os::unix::fs::symlink("../real", dir.join("mock/link")).unwrap();
+        assert_eq!(real("mock/link/new.sl2"), dir.join("real/new.sl2"));
+        std::os::unix::fs::symlink("../real/new.sl2", dir.join("mock/file")).unwrap();
+        assert_eq!(real("mock/file"), dir.join("real/new.sl2"));
+        std::os::unix::fs::symlink("loop", dir.join("mock/loop")).unwrap();
+        assert!(real_path(&dir.join("mock/loop")).is_err());
+        assert!(real_path(&dir.join("mock/none/../..")).is_err());
     }
 }
