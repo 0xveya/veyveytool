@@ -1,5 +1,5 @@
 use super::{
-    Api, Downloaded, GitHub, Release, asset_name, changes, checksum, listed_checksum, newer,
+    Api, Downloaded, GitHub, Release, Sink, asset_name, changes, checksum, listed_checksum, newer,
     parse_version, repository, update_from,
 };
 use crate::{Provenance, Status, Step};
@@ -114,7 +114,8 @@ fn the_newest_release_with_a_binary_is_offered_with_all_notes_since() {
 type Log = Arc<Mutex<Vec<(String, bool)>>>;
 
 /// A GitHub that only answers with the right token unless it is `public`, and
-/// sends downloads elsewhere. Logs each path and whether the token came along.
+/// sends downloads elsewhere. With a file `/limited`, that is its answer to
+/// everyone without the token. Logs each path and whether the token came along.
 fn github(public: bool, files: impl FnOnce(&str) -> HashMap<String, Vec<u8>>) -> (String, Log) {
     let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
     let base = format!("http://{}", listener.local_addr().unwrap());
@@ -134,6 +135,8 @@ fn github(public: bool, files: impl FnOnce(&str) -> HashMap<String, Vec<u8>>) ->
             seen.lock().unwrap().push((path.clone(), signed_in));
             let (status, extra, body) = if let Some(stored) = path.strip_prefix("/stored") {
                 ("200 OK", String::new(), files[stored].clone())
+            } else if let (false, Some(answer)) = (signed_in, files.get("/limited")) {
+                ("403 rate limit exceeded", String::new(), answer.clone())
             } else if !signed_in && !public {
                 ("404 Not Found", String::new(), Vec::new())
             } else if path.starts_with("/repos/") {
@@ -264,6 +267,38 @@ fn without_an_account_the_error_says_how_to_sign_in() {
     };
     let error = api.releases(None).err().unwrap().to_string();
     assert!(error.contains("gh auth login"), "{error}");
+}
+
+#[test]
+fn too_many_requests_are_not_taken_for_a_private_repository() {
+    let (base, _) = github(true, |base| {
+        let answer = br#"{"message":"API rate limit exceeded for 192.0.2.1."}"#;
+        let mut files = one_release("")(base);
+        files.insert("/limited".into(), answer.to_vec());
+        files
+    });
+    let mut api = Api {
+        base: &base,
+        repository: "owner/tool",
+        token: None,
+        find_token: || None,
+    };
+    let error = api.releases(None).err().unwrap().to_string();
+    assert!(error.contains("Try again in an hour"), "{error}");
+
+    // The answer to a download is in the file.
+    let folder = tempfile::tempdir().unwrap();
+    let sink = Sink {
+        file: &folder.path().join("download"),
+        watch: &mut |_| ControlFlow::Continue(()),
+    };
+    let url = format!("{base}/binary/0.5.2");
+    let error = api.get(&url, "*/*", Some(sink)).unwrap_err().to_string();
+    assert!(error.contains("Try again in an hour"), "{error}");
+
+    // An account has a limit of its own.
+    api.find_token = || Some("secret".into());
+    assert_eq!(api.releases(None).unwrap().len(), 1);
 }
 
 fn ignore(_: Downloaded) -> ControlFlow<()> {

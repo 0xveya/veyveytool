@@ -4,6 +4,13 @@ What changed, newest first. veyveytool uses [ZeroVer](https://0ver.org):
 versions stay `0.MINOR.PATCH`. Settings → Updates lists the individual commits
 since your build.
 
+## 0.5.34 — 2026-12-24
+
+### Fixed
+- Setup and updates say so when GitHub's hourly limit for your internet
+  connection is used up. They used to claim the repository is private and ask
+  you to sign in.
+
 ## 0.5.33 — 2026-12-24
 
 ### Fixed

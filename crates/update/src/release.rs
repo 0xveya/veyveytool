@@ -14,7 +14,7 @@ use crate::{Provenance, Status, Step};
 use anyhow::{Context, Result, bail, ensure};
 use serde_json::Value;
 use sha2::{Digest, Sha256};
-use std::io::Write;
+use std::io::{Read, Write};
 use std::ops::ControlFlow;
 use std::path::Path;
 use std::process::{Child, Output, Stdio};
@@ -312,6 +312,16 @@ fn request(
     })
 }
 
+/// Whether GitHub refused because of too many requests. It uses the same
+/// status for what isn't allowed, so only the message tells them apart.
+fn is_limited(response: &Response, sink: Option<&Sink>) -> bool {
+    let mut message = response.body.clone();
+    if let Some(file) = sink.and_then(|sink| std::fs::File::open(sink.file).ok()) {
+        let _ = file.take(4096).read_to_end(&mut message);
+    }
+    response.status == 429 || String::from_utf8_lossy(&message).contains("rate limit")
+}
+
 /// Refuses to follow a redirect `from` an encrypted address `to` a plain one.
 fn stays_encrypted(from: &str, to: &str) -> Result<()> {
     ensure!(
@@ -347,7 +357,7 @@ impl<'a> Api<'a> {
             "Unexpected address {url}"
         );
         let mut response = request(url, accept, self.token.as_deref(), sink.as_mut())?;
-        if matches!(response.status, 401 | 403 | 404) && self.token.is_none() {
+        if matches!(response.status, 401 | 403 | 404 | 429) && self.token.is_none() {
             self.token = (self.find_token)();
             if self.token.is_some() {
                 response = request(url, accept, self.token.as_deref(), sink.as_mut())?;
@@ -356,6 +366,12 @@ impl<'a> Api<'a> {
         if matches!(response.status, 301 | 302 | 307 | 308) {
             stays_encrypted(url, &response.redirect)?;
             response = request(&response.redirect, accept, None, sink.as_mut())?;
+        }
+        if matches!(response.status, 403 | 429) && is_limited(&response, sink.as_ref()) {
+            bail!(
+                "GitHub takes only so many requests an hour from one internet connection, and \
+                 yours are used up. Try again in an hour"
+            );
         }
         match response.status {
             200 => Ok(response.body),
