@@ -4,6 +4,12 @@ What changed, newest first. veyveytool uses [ZeroVer](https://0ver.org):
 versions stay `0.MINOR.PATCH`. Settings → Updates lists the individual commits
 since your build.
 
+## 0.5.29 — 2026-12-24
+
+### Fixed
+- Dark Souls: a target's list of acts no longer has those of another enemy whose
+  number ends the same.
+
 ## 0.5.28 — 2026-12-24
 
 ### Fixed

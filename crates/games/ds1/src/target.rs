@@ -158,6 +158,14 @@ pub fn battle_id() -> anyhow::Result<u32> {
         .read()?)
 }
 
+/// The number of a battle goal's act function, like 3 for `Goal120000_Act03`.
+fn act_of(function: &str, battle: u32) -> Option<u32> {
+    let (goal, act) = function.split_once("_Act")?;
+    // Compared as a whole, or 20000 would have the acts of 120000.
+    let digits = goal.rsplit(|c: char| !c.is_ascii_digit()).next()?;
+    (digits.parse() == Ok(battle)).then(|| act.parse().ok())?
+}
+
 /// Sorted Lua Act labels for the captured target's battle goal.
 pub fn available_acts() -> anyhow::Result<Vec<u32>> {
     let id = battle_id()?;
@@ -169,7 +177,6 @@ pub fn available_acts() -> anyhow::Result<Vec<u32>> {
     let size = sys::read::<u8>(lua + 0xbu64)?;
     anyhow::ensure!(size <= 20, "invalid Lua global table size");
     let nodes = mem::non_null(sys::read_pointer(lua + 0x20u64))?;
-    let prefix = format!("{id}_Act");
     let mut acts = Vec::new();
     for index in 0..(1u64 << size) {
         let node = nodes + index * 40;
@@ -183,8 +190,7 @@ pub fn available_acts() -> anyhow::Result<Vec<u32>> {
         }
         let bytes = mem::read_bytes(string + 0x18u64, len as usize)?;
         if let Ok(name) = std::str::from_utf8(&bytes)
-            && let Some((_, label)) = name.split_once(&prefix)
-            && let Ok(act) = label.parse::<u32>()
+            && let Some(act) = act_of(name, id)
         {
             acts.push(act);
         }
@@ -196,7 +202,15 @@ pub fn available_acts() -> anyhow::Result<Vec<u32>> {
 
 #[cfg(test)]
 mod tests {
-    use super::immunities;
+    use super::{act_of, immunities};
+
+    #[test]
+    fn acts_belong_to_exactly_one_battle_goal() {
+        assert_eq!(act_of("Goal120000_Act03", 120000), Some(3));
+        assert_eq!(act_of("Nata2_224000_Act12", 224000), Some(12));
+        assert_eq!(act_of("Goal120000_Act03", 20000), None);
+        assert_eq!(act_of("Goal120000_ActRate", 120000), None);
+    }
 
     #[test]
     fn a_zero_in_the_effect_is_an_immunity() {
