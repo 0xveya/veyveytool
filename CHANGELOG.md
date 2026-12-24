@@ -12,6 +12,7 @@ since your build.
 - Dark Souls III: gestures are in the list of items.
 - Elden Ring: Infinite Poise, Torrent Anywhere and Map In Combat are never left
   half on when the game refuses a part of them.
+- A target's health can only be set to 0 to 100 percent.
 
 ## 0.5.30 — 2026-12-24
 

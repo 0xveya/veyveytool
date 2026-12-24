@@ -130,13 +130,8 @@ impl ChrIns {
     }
 
     pub fn set_hp_pct(&mut self, pct: f32) -> anyhow::Result<()> {
-        let max = self.get_max_hp()?;
-        ensure!(
-            max != 0,
-            "Could not set hp percentage: Tried to divide by zero"
-        );
-        let val = (pct * max as f32) / 100.0;
-        Ok(self.set_hp(val as i32)?)
+        let hp = veyveytool_game::health::from_percent(pct, self.get_max_hp()?)?;
+        Ok(self.set_hp(hp)?)
     }
 
     pub fn set_no_death(&mut self, state: bool) -> SysResult {
