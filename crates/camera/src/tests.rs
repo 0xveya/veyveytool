@@ -1161,3 +1161,14 @@ fn zoomed_in_lens_turns_slower() {
     let narrow = turn(0.2);
     assert!(narrow > 0. && narrow < wide / 3., "{narrow} vs {wide}");
 }
+
+#[test]
+fn deleting_the_first_key_keeps_the_others_apart() {
+    let mut p = path(&[0., 1., 2., 3.]);
+    p.retime_at(3, 100f32.next_up()).unwrap();
+    p.retime_at(2, 100.).unwrap();
+    p.retime_at(1, 2f32.powi(-18)).unwrap();
+    p.select(0);
+    p.delete().unwrap();
+    assert!(p.nodes().is_sorted_by(|a, b| a.time < b.time));
+}

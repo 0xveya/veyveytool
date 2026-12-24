@@ -77,6 +77,13 @@ impl PartialEq for CameraPath {
 /// Number of chords per segment in the cached distance lookup.
 const STEPS: usize = 64;
 
+/// Keyframe times moved together can round onto the same moment.
+fn keep_apart(times: &mut [f32]) {
+    for at in 1..times.len() {
+        times[at] = times[at].max(times[at - 1].next_up());
+    }
+}
+
 impl CameraPath {
     pub fn new(name: impl Into<String>, mode: Mode) -> Self {
         Self {
@@ -279,10 +286,7 @@ impl CameraPath {
         } else {
             // No room: what comes after makes a second of it.
             let mut later: Vec<f32> = self.nodes[i..].iter().map(|n| n.time + 1.).collect();
-            // Two keys close together can round onto the same moment.
-            for at in 1..later.len() {
-                later[at] = later[at].max(later[at - 1].next_up());
-            }
+            keep_apart(&mut later);
             let time = match self.nodes.get(i) {
                 _ if i == 0 => 0.,
                 Some(next) => next.time,
@@ -323,8 +327,10 @@ impl CameraPath {
             && let Some(first) = self.nodes.first()
         {
             let start = first.time;
-            for n in &mut self.nodes {
-                n.time -= start;
+            let mut times: Vec<f32> = self.nodes.iter().map(|n| n.time - start).collect();
+            keep_apart(&mut times);
+            for (node, time) in self.nodes.iter_mut().zip(times) {
+                node.time = time;
             }
         }
         self.active = self.nodes.len().checked_sub(1).map(|last| last.min(i));
