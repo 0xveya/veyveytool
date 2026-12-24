@@ -36,14 +36,6 @@ impl Default for State {
     }
 }
 
-impl State {
-    pub(super) fn typing(&self, window: &Window, cx: &App) -> bool {
-        self.path
-            .as_ref()
-            .is_some_and(|input| input.read(cx).focus_handle(cx).is_focused(window))
-    }
-}
-
 #[derive(Clone, Debug)]
 pub(in crate::app) enum FolderAction {
     Add,

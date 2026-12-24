@@ -197,16 +197,6 @@ impl InspectorState {
             source.file
         )
     }
-
-    /// Whether a note field has keyboard focus (plain-key shortcuts must not fire).
-    pub(in crate::app) fn typing(&self, window: &Window, cx: &App) -> bool {
-        self.labels
-            .edit
-            .as_ref()
-            .is_some_and(|(_, input)| input.read(cx).focus_handle(cx).is_focused(window))
-            || self.installations.typing(window, cx)
-            || self.notes.typing(window, cx)
-    }
 }
 
 #[cfg(test)]

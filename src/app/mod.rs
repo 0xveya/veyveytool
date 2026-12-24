@@ -879,30 +879,10 @@ impl Desktop {
         })
         .detach();
     }
-    /// Whether a text field or notes area has keyboard focus, so plain-key
+    /// Whether a text field has keyboard focus, any of them, so plain-key
     /// shortcuts such as "/" and the arrow keys must not fire.
-    fn typing(&self, window: &Window, cx: &App) -> bool {
-        self.ui
-            .inputs
-            .values()
-            .any(|entry| entry.state.read(cx).focus_handle(cx).is_focused(window))
-            || self
-                .workspaces
-                .notes
-                .values()
-                .chain(self.maps.notes.values())
-                .any(|entry| entry.state.read(cx).focus_handle(cx).is_focused(window))
-            || self.saves.typing(window, cx)
-            || self.updates.typing(window, cx)
-            || self.inspector_typing(window, cx)
-    }
-    #[cfg(feature = "inspector")]
-    fn inspector_typing(&self, window: &Window, cx: &App) -> bool {
-        self.inspector.typing(window, cx)
-    }
-    #[cfg(not(feature = "inspector"))]
-    fn inspector_typing(&self, _: &Window, _: &App) -> bool {
-        false
+    fn typing(window: &Window) -> bool {
+        (window.context_stack().iter()).any(|context| context.contains("Input"))
     }
     /// Apply an image file as a workspace icon or (for `APP_ICON`) as the
     /// app icon.

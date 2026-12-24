@@ -19,18 +19,6 @@ pub(in crate::app) struct State {
     pub(super) time_draft: String,
 }
 
-impl State {
-    pub(super) fn typing(&self, window: &Window, cx: &App) -> bool {
-        self.inputs
-            .values()
-            .any(|e| e.state.read(cx).focus_handle(cx).is_focused(window))
-            || self
-                .bodies
-                .values()
-                .any(|e| e.state.read(cx).focus_handle(cx).is_focused(window))
-    }
-}
-
 #[derive(Clone, Copy)]
 pub(super) enum Draft {
     Title(u64),

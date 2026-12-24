@@ -452,7 +452,7 @@ impl Desktop {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        if event.keystroke.modifiers != gpui::Modifiers::default() || self.typing(window, cx) {
+        if event.keystroke.modifiers != gpui::Modifiers::default() || Self::typing(window) {
             return;
         }
         let key = event.keystroke.key.as_str();

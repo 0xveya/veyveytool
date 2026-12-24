@@ -145,8 +145,10 @@ impl Desktop {
                 cx.stop_propagation();
                 cx.notify();
             }))
-            .on_key_down(cx.listener(move |this, e: &KeyDownEvent, _, cx| {
-                if this.view3d_key(&e.keystroke.key, e.keystroke.modifiers.control) {
+            .on_key_down(cx.listener(move |this, e: &KeyDownEvent, window, cx| {
+                if !Self::typing(window)
+                    && this.view3d_key(&e.keystroke.key, e.keystroke.modifiers.control)
+                {
                     cx.stop_propagation();
                     cx.notify();
                 }

@@ -233,13 +233,6 @@ impl Saves {
         &self.config
     }
 
-    pub(super) fn typing(&self, window: &Window, cx: &App) -> bool {
-        let note = self.note.as_ref().map(|note| &note.state);
-        let splits = self.run_list.editor.as_ref().map(|editor| &editor.state);
-        (note.into_iter().chain(splits))
-            .any(|state| state.read(cx).focus_handle(cx).is_focused(window))
-    }
-
     /// The entries a command is for.
     fn targets(&self) -> Vec<EntryId> {
         match (&self.run, &self.run_list.row) {

@@ -117,7 +117,7 @@ impl Desktop {
             }
             return false;
         }
-        if self.typing(window, cx) {
+        if Self::typing(window) {
             return self.typing_key(key, held.control, window, cx);
         }
         if self.saves.prompt.is_some() {

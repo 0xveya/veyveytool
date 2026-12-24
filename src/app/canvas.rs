@@ -541,7 +541,7 @@ impl Desktop {
         let Some(id) = self.active_canvas().filter(|_| is_main) else {
             return false;
         };
-        let typing = self.typing(window, cx);
+        let typing = Self::typing(window);
         let alt = Modifiers::ALT;
         let direction = match key {
             "left" => Some((-1., 0.)),

@@ -75,13 +75,6 @@ pub(super) struct Updates {
 }
 
 impl Updates {
-    pub(super) fn typing(&self, window: &Window, cx: &App) -> bool {
-        self.repo_input
-            .iter()
-            .chain(&self.binary_input)
-            .any(|input| input.read(cx).focus_handle(cx).is_focused(window))
-    }
-
     pub fn available(&self) -> bool {
         matches!(self.status, Some(Ok(Status::Available { .. }))) && self.installed.is_none()
     }

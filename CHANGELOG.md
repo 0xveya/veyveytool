@@ -13,6 +13,8 @@ since your build.
 - Attaching works even if one of the attach options can't be turned on.
   veyveytool stays attached and says which one it was.
 - veyveytool no longer takes settings out of gubtool's folder.
+- You can type any letter in the 3D map's search. Letters that are also
+  shortcuts used to be swallowed.
 
 ## 0.5.34 — 2026-12-24
 

@@ -100,8 +100,11 @@ impl Desktop {
                 cx.notify();
             }
         }))
-        .on_key_down(cx.listener(move |this, e: &KeyDownEvent, _, cx| {
-            this.map3d_handle_key_down(game, e, cx);
+        .on_key_down(cx.listener(move |this, e: &KeyDownEvent, window, cx| {
+            // The map picker's search is on top of the map.
+            if !Self::typing(window) {
+                this.map3d_handle_key_down(game, e, cx);
+            }
         }))
         .on_mouse_down(
             MouseButton::Left,
