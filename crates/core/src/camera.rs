@@ -231,6 +231,33 @@ impl Write {
     }
 }
 
+/// What changed since it was last written to the storage.
+pub(crate) struct Unsaved {
+    game: Game,
+    writes: Vec<Write>,
+}
+
+impl Unsaved {
+    /// What can't be written waits for the next time.
+    pub fn save(&mut self) -> Result<()> {
+        if self.writes.is_empty() {
+            return Ok(());
+        }
+        self.save_to(veyveytool_storage::global()?)
+    }
+
+    fn save_to(&mut self, db: &Storage) -> Result<()> {
+        let mut saved = 0;
+        let result = self.writes.iter().try_for_each(|write| {
+            write.write(db, self.game)?;
+            saved += 1;
+            Ok(())
+        });
+        self.writes.drain(..saved);
+        result
+    }
+}
+
 pub(crate) struct Session {
     tool: CameraTool,
     backend: Backend,
@@ -292,6 +319,13 @@ impl Session {
             self.pending.push(Write::Path(path.clone()));
         }
     }
+    fn take_unsaved(&mut self) -> Unsaved {
+        Unsaved {
+            game: self.backend.game,
+            writes: std::mem::take(&mut self.pending),
+        }
+    }
+
     fn path(&mut self) -> Result<&mut CameraPath> {
         self.tool.active_path_mut().context("Select a path")
     }
@@ -615,21 +649,11 @@ impl Worker {
     /// Write what changed to the storage. What can't be written waits for the
     /// next time.
     pub async fn save(&self) -> Result<()> {
-        let (pending, game) = {
-            let mut state = self.session.lock().await;
-            (std::mem::take(&mut state.pending), state.backend.game)
-        };
-        for (i, save) in pending.iter().enumerate() {
-            if let Err(error) = save.write(veyveytool_storage::global()?, game) {
-                self.session
-                    .lock()
-                    .await
-                    .pending
-                    .splice(..0, pending.into_iter().skip(i));
-                return Err(error);
-            }
-        }
-        Ok(())
+        let mut unsaved = self.session.lock().await.take_unsaved();
+        let result = unsaved.save();
+        let mut state = self.session.lock().await;
+        state.pending.splice(..0, unsaved.writes);
+        result
     }
 
     /// Give the game everything back and end the frames. When it doesn't take
@@ -644,10 +668,13 @@ impl Worker {
     }
 
     /// Wait for the thread of a camera that was [released](Self::release).
-    pub fn join(self) -> Result<()> {
-        self.thread
-            .join()
-            .map_err(|_| anyhow::anyhow!("Camera worker failed"))
+    /// Returns what still has to be saved, and whether the thread failed.
+    pub async fn end(self) -> (Unsaved, Result<()>) {
+        let ended = self.thread.join();
+        (
+            self.session.lock().await.take_unsaved(),
+            ended.map_err(|_| anyhow::anyhow!("Camera worker failed")),
+        )
     }
 }
 

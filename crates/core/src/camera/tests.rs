@@ -210,8 +210,17 @@ fn frame_worker_serializes_and_stops_before_detach() -> Result<()> {
             let mut snapshot = crate::service::Snapshot::default();
             worker.publish(&mut snapshot).await?;
             assert!(snapshot.camera.unwrap().enabled);
+            shared.lock().await.apply(Save("Late".into()))?;
             worker.release().await?;
-            worker.join()?;
+            // What changed until the end still gets saved.
+            let (mut unsaved, ended) = worker.end().await;
+            ended?;
+            let folder = tempfile::tempdir()?;
+            let db = Storage::open(folder.path(), None)?;
+            unsaved.save_to(&db)?;
+            assert!(unsaved.writes.is_empty());
+            let spots = db.camera(key(Game::EldenRing))?.poses;
+            assert!(spots.contains_key("Late"));
             let guard = shared.lock().await;
             assert!(guard.stopped && guard.backend.blocked.is_none());
             Ok(())

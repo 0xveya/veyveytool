@@ -266,6 +266,7 @@ pub fn start(game: Game) -> Result<(Client, watch::Receiver<Snapshot>)> {
                 let mut state = State {
                     game,
                     camera: None,
+                    camera_unsaved: None,
                     ds1_destination: None,
                     spawn_job: None,
                     flask: None,
@@ -341,7 +342,11 @@ pub fn start(game: Game) -> Result<(Client, watch::Receiver<Snapshot>)> {
                             }
                         }
                         _ = ds1_ticker.tick(), if state.snapshot.connection.is_some() && state.game == Game::DarkSouls1 => { state.poll(); }
-                        _ = settings_ticker.tick() => { state.reload_startup_spawn(); }
+                        _ = settings_ticker.tick() => {
+                            state.reload_startup_spawn();
+                            // It was reported when it failed first.
+                            let _ = state.save_camera();
+                        }
                     }
                     if let Some(camera) = &state.camera
                         && let Err(error) = camera.publish(&mut state.snapshot).await
@@ -381,6 +386,8 @@ async fn closed(commands: &mpsc::Receiver<Request>) {
 
 struct State {
     camera: Option<crate::camera::Worker>,
+    /// What the last camera couldn't save.
+    camera_unsaved: Option<crate::camera::Unsaved>,
     game: Game,
     snapshot: Snapshot,
     events: Option<events::Events>,
@@ -406,13 +413,32 @@ impl State {
     /// so that stopping it can be tried again.
     async fn stop_camera(&mut self) -> Result<()> {
         if let Some(camera) = &self.camera {
-            let saved = camera.save().await;
             camera.release().await?;
+        }
+        if let Some(camera) = self.camera.take() {
             self.snapshot.camera = None;
-            if let Some(camera) = self.camera.take() {
-                camera.join()?;
-            }
-            saved?;
+            // Only now does nothing change any more.
+            let (unsaved, ended) = camera.end().await;
+            self.camera_unsaved = Some(unsaved);
+            ended?;
+        }
+        self.save_camera()
+    }
+
+    /// Save what is left of the last camera. What can't be saved is kept.
+    fn save_camera(&mut self) -> Result<()> {
+        if let Some(unsaved) = &mut self.camera_unsaved {
+            unsaved.save()?;
+            self.camera_unsaved = None;
+        }
+        Ok(())
+    }
+
+    /// Start a camera, which reads what the last one saved.
+    fn start_camera(&mut self, preview: bool) -> Result<()> {
+        if self.camera.is_none() {
+            self.save_camera()?;
+            self.camera = Some(crate::camera::Worker::start(self.game, preview)?);
         }
         Ok(())
     }
@@ -436,7 +462,7 @@ impl State {
                 self.snapshot.connection.is_some(),
                 "Attach to the game first"
             );
-            self.camera = Some(crate::camera::Worker::start(self.game, false)?);
+            self.start_camera(false)?;
         }
         let mut guard = self.camera_guard().await;
         match request {
@@ -462,9 +488,7 @@ impl State {
                     self.snapshot.connection.is_some() != preview,
                     "Attach to the game first"
                 );
-                if self.camera.is_none() {
-                    self.camera = Some(crate::camera::Worker::start(self.game, preview)?);
-                }
+                self.start_camera(preview)?;
                 Ok(String::new())
             }
             other => self.apply(other).await,

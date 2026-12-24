@@ -782,7 +782,7 @@ mod tests {
                 WRITABLE.set(true);
                 worker.release().await.unwrap();
                 assert_eq!(SWITCHES.get(), 0);
-                worker.join().unwrap();
+                worker.end().await.1.unwrap();
             });
         });
     }
