@@ -15,6 +15,7 @@ since your build.
 - A target's health can only be set to 0 to 100 percent.
 - Elden Ring: Kill All But Target no longer stops at a character that is just
   appearing.
+- A game that can't be read says what to do about it.
 
 ## 0.5.30 — 2026-12-24
 

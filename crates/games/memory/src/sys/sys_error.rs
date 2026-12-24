@@ -162,10 +162,14 @@ impl Display for SysError {
                     write!(f, "Permission denied. Is another debugger attached?")
                 }
                 _ => {
-                    write!(
-                        f,
-                        "Permission denied. Consult the README for more information"
-                    )
+                    if cfg!(windows) {
+                        write!(f, "Permission denied. Run veyveytool as administrator")
+                    } else {
+                        write!(
+                            f,
+                            "Permission denied. Run veyveytool as the user who runs the game"
+                        )
+                    }
                 }
             };
         }
