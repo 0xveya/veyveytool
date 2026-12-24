@@ -1,0 +1,126 @@
+<!doctype html>
+<!-- The look of peepoRun (https://github.com/cometpuppy/peeporun),
+     MIT License, Copyright (c) 2026 Comet -->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>peepoRun</title>
+<style>
+  html, body {
+    margin: 0;
+    padding: 0;
+    background: transparent;
+    font-family: 'Consolas', 'Courier New', monospace;
+    color: #e4e4e4;
+  }
+  .panel {
+    display: inline-grid;
+    grid-template-columns: var(--columns);
+    row-gap: 2px;
+    column-gap: 0;
+    background: rgba(20, 20, 20, 0.72);
+    border: 2px solid var(--accent);
+    border-radius: 10px;
+    padding: 14px 20px;
+  }
+  .game, .category {
+    grid-column: 1 / -1;
+  }
+  .game {
+    color: var(--accent);
+    font-weight: bold;
+    font-size: 20px;
+  }
+  .category {
+    color: var(--accent);
+    font-style: italic;
+    font-size: 14px;
+    margin-bottom: 8px;
+  }
+  /* header/row/total wrapper divs don't render a box themselves - their
+     span children become direct grid items, so every row shares the same
+     column widths and a highlighted row's background fills the full
+     column instead of stopping right after its own text. */
+  .header, .row, .total {
+    display: contents;
+  }
+  .name, .hits, .pb {
+    line-height: 20px;
+  }
+  .name { padding: 2px 12px 2px 0; }
+  .hits, .pb { text-align: right; padding: 2px 4px; }
+  .header > * {
+    color: #9a9a9a;
+    font-weight: bold;
+    font-size: 13px;
+    border-bottom: 1px solid #444;
+    padding-bottom: 4px;
+  }
+  .row.clear > * { color: #5fd75f; }
+  .row.hit > * { color: #ff5f5f; }
+  .row.active-clear > * { background: #98c379; color: #1a1a1a; }
+  .row.active-hit > * { background: #e08a90; color: #1a1a1a; }
+  .row.active-clear > .name, .row.active-hit > .name { border-radius: 4px 0 0 4px; }
+  /* :last-child (rather than a fixed .pb selector) so the right-side
+     rounding/bleed lands on whichever column is actually last - .pb
+     normally, or .hits when PB is hidden. */
+  .row.active-clear > *:last-child, .row.active-hit > *:last-child { border-radius: 0 4px 4px 0; }
+  /* tiny background bleed past the row's own edges - box-shadow is
+     paint-only, so it doesn't shift the actual text position at all. */
+  .row.active-clear > .name { box-shadow: -4px 0 0 0 #98c379; }
+  .row.active-hit > .name { box-shadow: -4px 0 0 0 #e08a90; }
+  .row.active-clear > *:last-child { box-shadow: 4px 0 0 0 #98c379; }
+  .row.active-hit > *:last-child { box-shadow: 4px 0 0 0 #e08a90; }
+  .total > * {
+    color: var(--accent);
+    font-weight: bold;
+    border-top: 1px solid #444;
+    padding-top: 4px;
+  }
+  .panel[hidden] { display: none; }
+</style>
+</head>
+<body>
+<div class="panel" hidden></div>
+<script>
+"use strict";
+const panel = document.querySelector(".panel");
+
+function part(name, ...content) {
+  const part = document.createElement(name.startsWith("div") ? "div" : "span");
+  part.className = name.replace(/^div /, "");
+  part.append(...content);
+  return part;
+}
+
+function look({ isDone, hits }, isActive) {
+  if (isDone) return hits > 0 ? "hit" : "clear";
+  if (isActive) return hits > 0 ? "active-hit" : "active-clear";
+  return "";
+}
+
+veyveytool.listen(({ scene, style }) => {
+  const hasBest = style?.show_pb ?? true;
+  document.documentElement.style.setProperty("--accent", style?.accent_color || "#FFD400");
+  document.documentElement.style.setProperty("--columns", hasBest ? "auto auto auto" : "auto auto");
+  const line = (kind, name, hits, best) =>
+    part(
+      `div ${kind}`,
+      part("name", name),
+      part("hits", String(hits)),
+      ...(hasBest ? [part("pb", String(best))] : []),
+    );
+  panel.replaceChildren(
+    part("div game", scene.game || "(untitled)"),
+    part("div category", scene.run),
+    line("header", "Split", "Hits", "PB"),
+    ...scene.splits.map((split, index) =>
+      line(`row ${look(split, index === scene.at)}`, split.name, split.hits, split.best ?? 0),
+    ),
+    line("total", "Total", scene.hits, scene.bestHits ?? 0),
+  );
+  panel.hidden = !scene.splits.length;
+});
+</script>
+</body>
+</html>
