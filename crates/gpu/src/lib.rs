@@ -408,11 +408,7 @@ impl Gpu {
             }));
         }
         let buffer = self.kept[slot].clone().expect("just ensured");
-        if !bytes.is_empty() {
-            let mut padded = bytes.to_vec();
-            padded.resize(size as usize, 0);
-            self.queue.write_buffer(&buffer, 0, &padded);
-        }
+        self.write(&buffer, bytes);
         buffer
     }
 
@@ -427,12 +423,23 @@ impl Gpu {
             usage: usage | wgpu::BufferUsages::COPY_DST,
             mapped_at_creation: false,
         });
-        if !bytes.is_empty() {
-            let mut padded = bytes.to_vec();
-            padded.resize(bytes.len().div_ceil(4) * 4, 0);
-            self.queue.write_buffer(&buffer, 0, &padded);
-        }
+        self.write(&buffer, bytes);
         buffer
+    }
+
+    /// Fill `buffer` from its start. wgpu writes whole words, so the last few
+    /// bytes may need padding.
+    fn write(&self, buffer: &wgpu::Buffer, bytes: &[u8]) {
+        let (words, rest) = bytes.as_chunks::<4>();
+        if !words.is_empty() {
+            self.queue.write_buffer(buffer, 0, words.as_flattened());
+        }
+        if !rest.is_empty() {
+            let mut last = [0; 4];
+            last[..rest.len()].copy_from_slice(rest);
+            self.queue
+                .write_buffer(buffer, words.as_flattened().len() as u64, &last);
+        }
     }
 }
 
