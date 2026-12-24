@@ -33,6 +33,8 @@ struct SharedSplit {
     name: String,
     #[serde(default, skip_serializing_if = "String::is_empty")]
     group: String,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    game: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     flag: Option<u32>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -49,6 +51,7 @@ impl Run {
             .map(|split| SharedSplit {
                 name: split.name.clone(),
                 group: split.group.clone(),
+                game: split.game.clone(),
                 flag: split.flag,
                 links: (split.links.iter())
                     .filter(|link| SHARED_LINKS.contains(&link.kind.as_str()))
@@ -99,7 +102,7 @@ impl Run {
         let mut splits = Vec::with_capacity(shared.splits.len());
         for split in shared.splits {
             ensure!(
-                is_short(&split.name) && is_short(&split.group),
+                is_short(&split.name) && is_short(&split.group) && is_short(&split.game),
                 "A split's name is too long"
             );
             ensure!(
@@ -111,6 +114,7 @@ impl Run {
                 // One line each, as names are typed.
                 name: one_line(&split.name),
                 group: one_line(&split.group),
+                game: split.game,
                 flag: split.flag,
                 links: (split.links.into_iter())
                     .filter(|link| SHARED_LINKS.contains(&link.kind.as_str()))
