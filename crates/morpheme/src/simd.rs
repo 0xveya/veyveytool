@@ -6,13 +6,79 @@ use glam::{Quat, Vec3};
 use std::arch::x86_64::*;
 use veyveytool_havok::Transform;
 
+/// The x, y and z of four samples.
+#[inline]
+#[target_feature(enable = "sse2")]
+fn axes_sse2(samples: &[[u8; 6]; 4]) -> [__m128i; 3] {
+    let mut axes = [[0i32; 4]; 3];
+    for (k, &[x0, x1, y0, y1, z0, z1]) in samples.iter().enumerate() {
+        axes[0][k] = i32::from(u16::from_le_bytes([x0, x1]));
+        axes[1][k] = i32::from(u16::from_le_bytes([y0, y1]));
+        axes[2][k] = i32::from(u16::from_le_bytes([z0, z1]));
+    }
+    // SAFETY: both are three times four integers.
+    unsafe { std::mem::transmute(axes) }
+}
+
+/// The x, y and z of eight samples, sorted in registers.
+#[inline]
+#[target_feature(enable = "avx2")]
+fn axes_avx2(samples: &[[u8; 6]; 8]) -> [__m256i; 3] {
+    let at = samples.as_ptr().cast::<__m128i>();
+    // SAFETY: eight samples are three times 16 bytes.
+    let parts = unsafe {
+        [
+            _mm_loadu_si128(at),
+            _mm_loadu_si128(at.add(1)),
+            _mm_loadu_si128(at.add(2)),
+        ]
+    };
+    // Every third number starts at another place in each part.
+    const fn picks(axis: usize) -> [[i8; 16]; 3] {
+        let mut picks = [[-1; 16]; 3];
+        let mut lane = 0;
+        while lane < 8 {
+            let byte = (lane * 3 + axis) * 2;
+            picks[byte / 16][lane * 2] = (byte % 16) as i8;
+            picks[byte / 16][lane * 2 + 1] = (byte % 16 + 1) as i8;
+            lane += 1;
+        }
+        picks
+    }
+    const PICKS: [[[i8; 16]; 3]; 3] = [picks(0), picks(1), picks(2)];
+    macro_rules! axis {
+        ($axis:literal) => {{
+            // SAFETY: a pick is 16 bytes.
+            let (a, b, c) = unsafe {
+                (
+                    _mm_shuffle_epi8(parts[0], _mm_loadu_si128(PICKS[$axis][0].as_ptr().cast())),
+                    _mm_shuffle_epi8(parts[1], _mm_loadu_si128(PICKS[$axis][1].as_ptr().cast())),
+                    _mm_shuffle_epi8(parts[2], _mm_loadu_si128(PICKS[$axis][2].as_ptr().cast())),
+                )
+            };
+            _mm256_cvtepu16_epi32(_mm_or_si128(_mm_or_si128(a, b), c))
+        }};
+    }
+    [axis!(0), axis!(1), axis!(2)]
+}
+
+/// The x, y and z of sixteen samples.
+#[inline]
+#[target_feature(enable = "avx512f")]
+fn axes_avx512(samples: &[[u8; 6]; 16]) -> [__m512i; 3] {
+    let (low, high) = samples.split_at(8);
+    let low = axes_avx2(low.try_into().unwrap());
+    let high = axes_avx2(high.try_into().unwrap());
+    [0, 1, 2].map(|i| _mm512_inserti64x4::<1>(_mm512_castsi256_si512(low[i]), high[i]))
+}
+
 /// The same arithmetic for one register width.
 macro_rules! kernels {
     (
         $name:ident, $feature:literal, $lanes:literal, $floats:ty, $ints:ty,
         $load:ident, $load_ints:ident, $splat:ident, $splat_ints:ident,
         $add:ident, $sub:ident, $mul:ident, $div:ident,
-        $and:ident, $shift_right:ident, $to_floats:ident
+        $and:ident, $shift_right:ident, $to_floats:ident, $axes:ident
     ) => {
         pub(super) mod $name {
             use super::*;
@@ -26,13 +92,6 @@ macro_rules! kernels {
                 let lanes: &[f32; LANES] = values[at..].first_chunk().unwrap();
                 // SAFETY: `lanes` is as long as the register.
                 unsafe { $load(lanes.as_ptr()) }
-            }
-
-            #[inline]
-            #[target_feature(enable = $feature)]
-            fn floats(ints: &[i32; LANES]) -> $floats {
-                // SAFETY: `ints` is as long as the register.
-                $to_floats(unsafe { $load_ints(ints.as_ptr().cast()) })
             }
 
             #[inline]
@@ -97,15 +156,10 @@ macro_rules! kernels {
                 let mut at = start;
                 while at + LANES <= len {
                     let packed: &[[u8; 6]; LANES] = samples[at..].first_chunk().unwrap();
-                    let mut axes = [[0i32; LANES]; 3];
-                    for (k, &[x0, x1, y0, y1, z0, z1]) in packed.iter().enumerate() {
-                        axes[0][k] = i32::from(u16::from_le_bytes([x0, x1]));
-                        axes[1][k] = i32::from(u16::from_le_bytes([y0, y1]));
-                        axes[2][k] = i32::from(u16::from_le_bytes([z0, z1]));
-                    }
-                    let dx = $mul(floats(&axes[0]), load(ext[0], at));
-                    let dy = $mul(floats(&axes[1]), load(ext[1], at));
-                    let dz = $mul(floats(&axes[2]), load(ext[2], at));
+                    let [x, y, z] = $axes(packed);
+                    let dx = $mul($to_floats(x), load(ext[0], at));
+                    let dy = $mul($to_floats(y), load(ext[1], at));
+                    let dz = $mul($to_floats(z), load(ext[2], at));
                     let dx = $add(dx, load(min[0], at));
                     let dy = $add(dy, load(min[1], at));
                     let dz = $add(dz, load(min[2], at));
@@ -160,7 +214,8 @@ kernels!(
     _mm_div_ps,
     _mm_and_si128,
     _mm_srli_epi32,
-    _mm_cvtepi32_ps
+    _mm_cvtepi32_ps,
+    axes_sse2
 );
 kernels!(
     avx2,
@@ -178,7 +233,8 @@ kernels!(
     _mm256_div_ps,
     _mm256_and_si256,
     _mm256_srli_epi32,
-    _mm256_cvtepi32_ps
+    _mm256_cvtepi32_ps,
+    axes_avx2
 );
 kernels!(
     avx512,
@@ -196,5 +252,6 @@ kernels!(
     _mm512_div_ps,
     _mm512_and_si512,
     _mm512_srli_epi32,
-    _mm512_cvtepi32_ps
+    _mm512_cvtepi32_ps,
+    axes_avx512
 );
