@@ -194,7 +194,8 @@ impl Desktop {
             | Action::OpenShortcutSettings
             | Action::CopyHotkeyCommands
             | Action::ToggleHotkeyGame(_, _)
-            | Action::ToggleHotkeyFlash => {
+            | Action::ToggleHotkeyFlash
+            | Action::ToggleHotkeyOnScreen => {
                 if !self.global_hotkey_action(action, window, cx) {
                     return;
                 }

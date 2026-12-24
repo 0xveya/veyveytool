@@ -9,16 +9,20 @@ impl Desktop {
         cx.spawn(async move |this, cx| {
             while let Some(call) = calls.recv().await {
                 let done = this.update(cx, |this, cx| {
-                    let is_hits = call.command.name == veyveytool_core::hits::COMMAND;
+                    let name = call.command.name;
                     // The demo has no real saves.
-                    if (this.mock.is_some() && !is_hits) || !call.take() {
+                    let is_demo = this.mock.is_some() && name == veyveytool_core::saves::COMMAND;
+                    if is_demo || !call.take() {
                         return;
                     }
-                    if is_hits {
-                        let answer = this.quick_hit(call.game, call.value.as_deref(), cx);
+                    let value = call.value.as_deref();
+                    if name == veyveytool_core::hits::COMMAND {
+                        let answer = this.quick_hit(call.game, value, cx);
                         let _ = call.reply.try_send(answer);
+                    } else if name == veyveytool_core::fights::hotkey::COMMAND {
+                        this.quick_record(value, Some(call.reply), cx);
                     } else {
-                        this.quick_save(call.game, call.value.as_deref(), Some(call.reply), cx);
+                        this.quick_save(call.game, value, Some(call.reply), cx);
                     }
                 });
                 if done.is_err() {
@@ -43,6 +47,8 @@ impl Desktop {
         };
         if own.name == veyveytool_core::hits::COMMAND {
             let _ = self.quick_hit(game, value, cx);
+        } else if own.name == veyveytool_core::fights::hotkey::COMMAND {
+            self.quick_record(value, None, cx);
         } else {
             self.quick_save(game, value, None, cx);
         }
@@ -146,7 +152,7 @@ impl Desktop {
         });
         self.set_status(text.clone(), is_error);
         if self.saves.preferences.on_screen {
-            self.show_osd(text, is_error, cx);
+            self.show_osd("saves", text, is_error, cx);
         }
         cx.notify();
     }

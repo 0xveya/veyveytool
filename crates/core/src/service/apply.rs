@@ -112,12 +112,23 @@ impl State {
                     .await
                     .map_err(|error| format!("{error:#}"));
                 let _ = reply.send(result.clone());
-                result.map_err(anyhow::Error::msg)?;
                 // Agent queries ("@state") are not hotkeys and do not flash.
-                if !name.starts_with('@') {
-                    let sequence = self.snapshot.hotkey.as_ref().map_or(0, |(s, _)| s + 1);
-                    self.snapshot.hotkey = Some((sequence, name));
+                let failed = result.as_ref().err().cloned();
+                if !name.starts_with('@')
+                    && (failed.is_none() || name == crate::fights::hotkey::COMMAND)
+                {
+                    let sequence = self
+                        .snapshot
+                        .hotkey
+                        .as_ref()
+                        .map_or(0, |last| last.sequence + 1);
+                    self.snapshot.hotkey = Some(super::HotkeyRun {
+                        sequence,
+                        name,
+                        failed,
+                    });
                 }
+                result.map_err(anyhow::Error::msg)?;
             }
             Request::RepeatAct(act) => {
                 self.ensure_attached()?;

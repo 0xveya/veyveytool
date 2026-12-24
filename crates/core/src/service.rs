@@ -47,8 +47,8 @@ pub struct Snapshot {
     pub diagnostics: Vec<(&'static str, String)>,
     /// Whether boss fights are recorded, and how that goes.
     pub fights: crate::fights::Status,
-    /// The latest command run through a global hotkey: (sequence, name).
-    pub hotkey: Option<(u64, String)>,
+    /// The latest command run through a global hotkey.
+    pub hotkey: Option<HotkeyRun>,
     /// Where the player stands in native coordinates, when the game exposes it.
     pub player: Option<crate::maps::tracking::PlayerPosition>,
     /// Raw DS2 transform, kept for diagnostics of the position reader.
@@ -75,6 +75,17 @@ impl Notification {
         }
     }
 }
+/// A command that a global hotkey ran.
+#[derive(Clone, Debug)]
+pub struct HotkeyRun {
+    /// Tells two runs of the same command apart.
+    pub sequence: u64,
+    pub name: String,
+    /// Why it failed. Only kept for recording fights, whose hotkeys say on the
+    /// screen how it went.
+    pub failed: Option<String>,
+}
+
 impl Snapshot {
     fn notify(&mut self, message: String, error: bool) {
         if message.is_empty() {

@@ -80,6 +80,20 @@ impl Desktop {
                         this.action(Action::ToggleHotkeyFlash, window, cx)
                     })),
             );
+            let records = (self.hotkeys.config.entries.iter())
+                .any(|hotkey| hotkey.command == veyveytool_core::fights::hotkey::COMMAND);
+            if records {
+                let name = "Show over the game when recording changes";
+                section = section.setting(
+                    name,
+                    scale::switch("hotkey-on-screen")
+                        .accessibility_label(name)
+                        .checked(self.hotkeys.config.on_screen)
+                        .on_click(cx.listener(|this, _, window, cx| {
+                            this.action(Action::ToggleHotkeyOnScreen, window, cx)
+                        })),
+                );
+            }
         } else {
             section = section.child(muted("No hotkeys yet"));
         }

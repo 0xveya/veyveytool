@@ -1,6 +1,6 @@
 //! Recorded fights as JSON, for `veyveytool agent`.
-use super::{Action, State, Status, summary};
-use anyhow::{Context, Result, bail};
+use super::{State, Status, summary};
+use anyhow::{Context, Result};
 use serde_json::{Value, json};
 use veyveytool_fights::{
     Ticks,
@@ -8,19 +8,6 @@ use veyveytool_fights::{
     record::{Event, Mode, Timed},
 };
 use veyveytool_games::Game;
-
-/// What `record <game> …` is told to do. `None` only shows how it is going.
-pub(crate) fn parse(value: Option<&str>) -> Result<Option<Action>> {
-    Ok(match value {
-        None | Some("") => None,
-        Some("on") => Some(Action::Record(true)),
-        Some("off") => Some(Action::Record(false)),
-        Some("attempt") => Some(Action::Mode(Mode::Attempt)),
-        Some("practice") => Some(Action::Mode(Mode::Practice)),
-        Some("retry") => Some(Action::Retry),
-        Some(other) => bail!("record {other}: use on, off, attempt, practice or retry"),
-    })
-}
 
 fn mode(mode: Mode) -> &'static str {
     match mode {

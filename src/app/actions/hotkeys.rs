@@ -98,6 +98,10 @@ impl Desktop {
                 self.hotkeys.config.flash = !self.hotkeys.config.flash;
                 self.save_now(saver::SaveTarget::Hotkeys, cx);
             }
+            Action::ToggleHotkeyOnScreen => {
+                self.hotkeys.config.on_screen = !self.hotkeys.config.on_screen;
+                self.save_now(saver::SaveTarget::Hotkeys, cx);
+            }
             _ => {}
         }
         true

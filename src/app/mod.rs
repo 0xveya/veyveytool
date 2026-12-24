@@ -202,6 +202,7 @@ enum Action {
     CopyHotkeyCommands,
     ToggleHotkeyGame(usize, Game),
     ToggleHotkeyFlash,
+    ToggleHotkeyOnScreen,
     MoveWorkspace(u64, isize),
     PanePicker(u64),
     WorkspacePicker,
@@ -527,7 +528,7 @@ impl Desktop {
         {
             self.save_now(saver::SaveTarget::ActNames, cx);
         }
-        self.hotkey_flash();
+        self.hotkey_ran(cx);
         self.sync_map_watch();
         self.track_player();
         let game = self.context().game;
@@ -1013,13 +1014,18 @@ impl Desktop {
         self.save_now(saver::SaveTarget::Workspaces, cx);
         self.feedback.status = "Updated workspace icon".into();
     }
-    /// Briefly highlight the control a global hotkey just ran, if enabled.
-    fn hotkey_flash(&mut self) {
-        let Some((sequence, name)) = self.snapshot.hotkey.clone() else {
+    /// Show what a global hotkey just did: highlight its control, or say how
+    /// recording fights goes.
+    fn hotkey_ran(&mut self, cx: &mut Context<Self>) {
+        let Some(run) = self.snapshot.hotkey.clone() else {
             return;
         };
-        if self.hotkeys.seen.replace(sequence) == Some(sequence) {
+        if self.hotkeys.seen.replace(run.sequence) == Some(run.sequence) {
             return;
+        }
+        let name = run.name;
+        if name == veyveytool_core::fights::hotkey::COMMAND {
+            return self.announce_recording(run.failed, cx);
         }
         let Some(game) = self.snapshot.game else {
             return;

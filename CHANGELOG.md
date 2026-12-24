@@ -20,6 +20,9 @@ since your build.
   they took. Click one to see it from start to end: what the boss did, what hit
   you and what you landed. The status line of every page says what is being
   recorded.
+- Hotkeys that start and stop recording boss fights, and that switch between
+  attempts and practice. A line over the game says what they did. Add them in
+  Settings → Global hotkeys.
 
 ### Fixed
 

@@ -110,6 +110,9 @@ pub struct Hotkeys {
     /// Flash the matching control in the workspace when a hotkey runs.
     #[serde(default = "yes")]
     pub flash: bool,
+    /// Show over the game what a hotkey for recording fights did.
+    #[serde(default = "yes")]
+    pub on_screen: bool,
 }
 
 fn yes() -> bool {
@@ -121,6 +124,7 @@ impl Default for Hotkeys {
         Self {
             entries: Vec::new(),
             flash: true,
+            on_screen: true,
         }
     }
 }
@@ -130,7 +134,7 @@ pub fn games_with(name: &str) -> Vec<String> {
     crate::custom::GAMES
         .into_iter()
         .filter(|game| {
-            crate::own::get(name).is_some()
+            crate::own::get(name).is_some_and(|own| own.is_for(*game))
                 || veyveytool_games::commands(*game)
                     .get_command(name)
                     .is_some()
@@ -170,15 +174,20 @@ pub fn commands(game: Game) -> Vec<(String, Option<String>, String)> {
                 entry.command.to_string(),
             )
         })
-        .chain(crate::own::ALL.into_iter().flat_map(|own| {
-            (own.forms.iter()).map(|(value, description)| {
-                (
-                    own.name.to_owned(),
-                    Some((*value).to_owned()),
-                    (*description).to_owned(),
-                )
-            })
-        }))
+        .chain(
+            crate::own::ALL
+                .into_iter()
+                .filter(|own| own.is_for(game))
+                .flat_map(|own| {
+                    (own.forms.iter()).map(|(value, description)| {
+                        (
+                            own.name.to_owned(),
+                            Some((*value).to_owned()),
+                            (*description).to_owned(),
+                        )
+                    })
+                }),
+        )
         .collect();
     list.sort();
     list
@@ -340,6 +349,10 @@ mod tests {
         assert_eq!(hotkey.argument(), None);
         hotkey.command = crate::saves::COMMAND.into();
         assert!(!hotkey.takes_value());
+        hotkey.command = crate::fights::hotkey::COMMAND.into();
+        hotkey.value = Some("toggle".into());
+        assert!(!hotkey.takes_value());
+        assert_eq!(hotkey.label(), "Start or stop recording boss fights");
     }
 
     #[test]
@@ -363,7 +376,7 @@ mod tests {
                     pad: "R1+R2".into(),
                 },
             ],
-            flash: true,
+            ..Hotkeys::default()
         };
         let bindings = all.bindings(Path::new("/bin/v"));
         assert_eq!(bindings.len(), 1);

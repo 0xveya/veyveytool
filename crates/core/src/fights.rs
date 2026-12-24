@@ -5,6 +5,7 @@
 //! frame, and [`writer`] stores what that adds, so a slow disk never delays the
 //! reading.
 pub mod book;
+pub mod hotkey;
 pub(crate) mod report;
 pub mod sample;
 mod sampler;

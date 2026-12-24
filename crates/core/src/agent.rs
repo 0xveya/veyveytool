@@ -290,7 +290,7 @@ pub fn parse_words(words: &[String]) -> Result<Step> {
         },
         "record" => {
             let action = words.get(2).cloned();
-            crate::fights::report::parse(action.as_deref())?;
+            crate::fights::hotkey::parse(action.as_deref(), &Default::default())?;
             Step::Record {
                 game: game()?,
                 action,

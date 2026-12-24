@@ -1,7 +1,12 @@
 //! Switching recording on and off, how it goes, and deleting recordings.
 use super::*;
 use gpui::component::menu::{DropdownMenu as _, PopupMenuItem};
-use std::time::Duration;
+use std::{
+    sync::mpsc::{SyncSender, sync_channel},
+    time::Duration,
+};
+use veyveytool_core::route::game_id;
+use veyveytool_saves::Answer;
 
 /// How long the status line names a fight that was just saved.
 const NEWS: Duration = Duration::from_secs(8);
@@ -409,6 +414,75 @@ pub(in crate::app) fn keep_time(cx: &mut Context<Desktop>) {
         }
     })
     .detach();
+}
+
+impl Desktop {
+    /// Do what a hotkey for recording is for. The game's side does it, and
+    /// [`Self::announce_recording`] says how it went.
+    pub(in crate::app) fn quick_record(
+        &mut self,
+        value: Option<&str>,
+        reply: Option<SyncSender<Answer>>,
+        cx: &mut Context<Self>,
+    ) {
+        use veyveytool_core::fights::hotkey;
+        let attached =
+            self.snapshot.game == Some(hotkey::GAME) && self.snapshot.connection.is_some();
+        let failed = if self.mock.is_some() {
+            match hotkey::parse(value, &self.snapshot.fights) {
+                Ok(action) => {
+                    if let Some(action) = action {
+                        self.request(Request::Fights(action));
+                    }
+                    None
+                }
+                Err(error) => Some(format!("{error:#}")),
+            }
+        } else if attached {
+            let sent = self.client.send(Request::External {
+                command: veyveytool_core::ipc::Command {
+                    game: game_id(hotkey::GAME).into(),
+                    pid: None,
+                    name: hotkey::COMMAND.into(),
+                    value: value.map(ToOwned::to_owned),
+                },
+                reply: reply.clone().unwrap_or_else(|| sync_channel(1).0),
+                cancelled: Default::default(),
+                deadline: Instant::now() + Duration::from_secs(2),
+            });
+            match sent {
+                Ok(()) => return,
+                Err(error) => Some(format!("{error:#}")),
+            }
+        } else {
+            Some("Attach to Elden Ring to record fights".into())
+        };
+        if let Some(reply) = reply {
+            let _ = reply.try_send(match &failed {
+                Some(problem) => Err(problem.clone()),
+                None => Ok(hotkey::announcement(&self.snapshot.fights).0),
+            });
+        }
+        self.announce_recording(failed, cx);
+    }
+
+    /// Say how recording goes after a hotkey, also to someone who only sees the
+    /// game. `failed` is why the hotkey couldn't do anything.
+    pub(in crate::app) fn announce_recording(
+        &mut self,
+        failed: Option<String>,
+        cx: &mut Context<Self>,
+    ) {
+        let (text, is_error) = match failed {
+            Some(problem) => (problem, true),
+            None => veyveytool_core::fights::hotkey::announcement(&self.snapshot.fights),
+        };
+        self.set_status(text.clone(), is_error);
+        if self.hotkeys.config.on_screen {
+            self.show_osd("bars", text, is_error, cx);
+        }
+        cx.notify();
+    }
 }
 
 fn passed(since: Instant) -> String {
