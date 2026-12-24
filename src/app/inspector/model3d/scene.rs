@@ -59,10 +59,7 @@ impl Scene {
     fn key(&self, size: [usize; 2]) -> frames::Key {
         frames::Key {
             scene: self.generation,
-            animation: self
-                .animation
-                .as_ref()
-                .map_or(0, |a| Arc::as_ptr(a) as usize),
+            animation: frames::Played(self.animation.clone()),
             time: self.time,
             root: self.root,
             rest: self.rest,
@@ -103,7 +100,6 @@ impl Scene {
             frames.submit(frames::Request {
                 key: key.clone(),
                 model: self.model.clone(),
-                animation: self.animation.clone(),
                 requested: std::time::Instant::now(),
                 input: self.input.filter(|_| camera_moved),
             });

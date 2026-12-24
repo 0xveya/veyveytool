@@ -3,7 +3,7 @@ use super::readback::{copy_out, unpad_into};
 use anyhow::{Context, Result};
 use std::collections::HashMap;
 use std::ops::Range;
-use std::sync::Arc;
+use std::sync::{Arc, Weak};
 use veyveytool_viewport::{Blend, EffectDraws, Glow, Quad, SpriteTextures, Texture};
 
 /// Effects: glows ray-cast per pixel on a full-screen triangle, particles as
@@ -241,6 +241,16 @@ fn resize_to_sheet(source: &Texture, out: &mut [u8]) -> bool {
     true
 }
 
+/// The uploaded textures.
+struct Sheets {
+    /// What they were made of. Held weakly, so that its address can't be
+    /// another set's as long as this is here.
+    of: Weak<HashMap<i32, Texture>>,
+    /// By effect texture id.
+    layers: HashMap<i32, i32>,
+    group: wgpu::BindGroup,
+}
+
 /// The effect pipelines, made on the first frame with effects.
 pub(super) struct EffectPipelines {
     glow: wgpu::RenderPipeline,
@@ -249,8 +259,7 @@ pub(super) struct EffectPipelines {
     globals_layout: wgpu::BindGroupLayout,
     sheet_layout: wgpu::BindGroupLayout,
     sampler: wgpu::Sampler,
-    /// The uploaded textures: whose (by identity), layer by effect texture id.
-    sheets: Option<(usize, HashMap<i32, i32>, wgpu::BindGroup)>,
+    sheets: Option<Sheets>,
 }
 
 impl Gpu {
@@ -400,12 +409,16 @@ impl Gpu {
     /// The effect textures as one array (each layer resized to [`SHEET`]),
     /// uploaded once per texture set.
     fn sheets(&mut self, textures: &SpriteTextures) {
-        let key = Arc::as_ptr(&textures.0) as usize;
+        let of = Arc::downgrade(&textures.0);
         let max_layers = self.limits.max_texture_array_layers.min(512) as usize;
         let Some(fx) = self.effects.as_mut() else {
             return;
         };
-        if fx.sheets.as_ref().is_some_and(|(k, _, _)| *k == key) {
+        if fx
+            .sheets
+            .as_ref()
+            .is_some_and(|sheets| sheets.of.ptr_eq(&of))
+        {
             return;
         }
         let mut ids: Vec<i32> = textures.0.keys().copied().collect();
@@ -475,7 +488,11 @@ impl Gpu {
                 },
             ],
         });
-        fx.sheets = Some((key, layer_of, group));
+        fx.sheets = Some(Sheets {
+            of,
+            layers: layer_of,
+            group,
+        });
     }
 
     /// Composites `draws` over `color` (the frame [`Gpu::meshes`] just drew,
@@ -499,7 +516,7 @@ impl Gpu {
         }
         self.sheets(textures);
         let fx = self.effects.as_ref().context("effect pipelines")?;
-        let layer_of = &fx.sheets.as_ref().context("effect sheets")?.1;
+        let Sheets { layers, group, .. } = fx.sheets.as_ref().context("effect sheets")?;
         let globals = FxGlobals {
             vp: draws.vp.to_cols_array_2d(),
             inv: draws.vp.inverse().to_cols_array_2d(),
@@ -520,7 +537,7 @@ impl Gpu {
             }],
         });
         let glows: Vec<GlowInstance> = draws.glows.iter().map(GlowInstance::from).collect();
-        let sprites = SpriteBatch::new(&draws.quads, layer_of);
+        let sprites = SpriteBatch::new(&draws.quads, layers);
         let glow_buffer = self.storage(bytemuck::cast_slice(&glows), wgpu::BufferUsages::VERTEX);
         let sprite_buffer = self.storage(
             bytemuck::cast_slice(&sprites.vertices),
@@ -528,7 +545,6 @@ impl Gpu {
         );
         let targets = self.targets.as_ref().context("GPU targets")?;
         let fx = self.effects.as_ref().context("effect pipelines")?;
-        let sheets = &fx.sheets.as_ref().context("effect sheets")?.2;
         // BGRA rows on the CPU, BGRA texture: upload as is.
         self.queue.write_texture(
             targets.color.as_image_copy(),
@@ -572,7 +588,7 @@ impl Gpu {
                 multiview_mask: None,
             });
             pass.set_bind_group(0, &globals_group, &[]);
-            pass.set_bind_group(1, sheets, &[]);
+            pass.set_bind_group(1, group, &[]);
             if !glows.is_empty() {
                 pass.set_pipeline(&fx.glow);
                 pass.set_vertex_buffer(0, glow_buffer.slice(..));

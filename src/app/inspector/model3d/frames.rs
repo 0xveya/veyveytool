@@ -5,10 +5,23 @@ use veyveytool_inspector::model::{
     Animation, Camera, Mat4, Model, Overlay, Renderer, Vec3, root_motion,
 };
 
+/// The animation of a frame, compared by identity.
+#[derive(Clone)]
+pub(super) struct Played(pub Option<Arc<Animation>>);
+
+impl PartialEq for Played {
+    fn eq(&self, other: &Self) -> bool {
+        match (&self.0, &other.0) {
+            (Some(ours), Some(theirs)) => Arc::ptr_eq(ours, theirs),
+            (ours, theirs) => ours.is_none() && theirs.is_none(),
+        }
+    }
+}
+
 #[derive(Clone, PartialEq)]
 pub(super) struct Key {
     pub scene: u64,
-    pub animation: usize,
+    pub animation: Played,
     pub time: f32,
     pub root: Mat4,
     pub rest: Vec3,
@@ -22,7 +35,6 @@ pub(super) struct Key {
 pub(super) struct Request {
     pub key: Key,
     pub model: Arc<Model>,
-    pub animation: Option<Arc<Animation>>,
     pub requested: Instant,
     pub input: Option<Instant>,
 }
@@ -93,7 +105,7 @@ impl Default for Pipeline {
                         (key.size[0] as f32 * scale) as usize,
                         (key.size[1] as f32 * scale) as usize,
                     );
-                    let animation = request.animation.as_deref();
+                    let animation = key.animation.0.as_deref();
                     let bones = request.model.rig.bones_at(animation, key.time);
                     let root = key.root * root_motion(animation, key.time);
                     let camera = if key.follow {
