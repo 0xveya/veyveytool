@@ -123,8 +123,8 @@ impl Desktop {
         let field = Button::new(id)
             .track_focus(&focus)
             .accessibility_label(format!("Shortcut: {text}"))
-            .w(px(190.))
-            .h(px(30.))
+            .w(dp(190.))
+            .h(dp(30.))
             .px_2()
             .flex()
             .items_center()
@@ -134,7 +134,7 @@ impl Desktop {
             .border_color(rgb(if recording { accent } else { BORDER }))
             .bg(rgb(if recording { HOVER } else { BG }))
             .cursor_pointer()
-            .text_size(px(13.))
+            .text_size(dp(13.))
             .text_color(rgb(if current.is_empty() || recording {
                 MUTED
             } else {
@@ -145,7 +145,7 @@ impl Desktop {
             } else {
                 "monospace"
             })
-            .icon(icon(if pad { "gamepad" } else { "keyboard" }).size(px(14.)))
+            .icon(icon(if pad { "gamepad" } else { "keyboard" }).size(dp(14.)))
             .label(text)
             .tooltip(if pad {
                 "Click, then press the buttons on your controller: together for a chord (R1+R2), one after another for a sequence (R1, R1). Works while veyveytool is open. Backspace clears it, Esc cancels."
@@ -172,12 +172,12 @@ impl Desktop {
                 cx.notify();
             }));
         column()
-            .w(px(190.))
+            .w(dp(190.))
             .gap_1()
             .child(field)
             .children(error.map(|text| {
                 label(text)
-                    .text_size(px(11.))
+                    .text_size(dp(11.))
                     .text_color(Theme::global(cx).danger)
             }))
             .into_any_element()

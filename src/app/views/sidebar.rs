@@ -9,7 +9,7 @@ impl Desktop {
     pub(in crate::app) fn sidebar_width(&self, window: &Window) -> f32 {
         if self.ui.pins.is_rail() {
             56.
-        } else if window.viewport_size().width < px(900.) {
+        } else if window.viewport_size().width < dp(900.) {
             196.
         } else {
             216.
@@ -29,7 +29,7 @@ impl Desktop {
         if rail {
             return column()
                 .gap_1()
-                .child(div().mt_2().mb_1().mx_2().h(px(1.)).bg(rgb(BORDER)))
+                .child(div().mt_2().mb_1().mx_2().h(dp(1.)).bg(rgb(BORDER)))
                 .child(body)
                 .into_any_element();
         }
@@ -65,7 +65,7 @@ impl Desktop {
             .id(SharedString::from(format!("group-{group:?}")))
             .group("sidebar-group")
             .relative()
-            .h(px(28.))
+            .h(dp(28.))
             .mt_3()
             .pl_2()
             .pr_1()
@@ -79,13 +79,13 @@ impl Desktop {
             .when(count > 0, |s| {
                 s.child(
                     icon(if collapsed { "chevron" } else { "expand" })
-                        .size(px(14.))
+                        .size(dp(14.))
                         .text_color(rgb(MUTED)),
                 )
             })
-            .child(muted(group.label()).text_size(px(12.)))
+            .child(muted(group.label()).text_size(dp(12.)))
             .when(collapsed && count > 0, |s| {
-                s.child(muted(count.to_string()).text_size(px(11.)))
+                s.child(muted(count.to_string()).text_size(dp(11.)))
             })
             .child(div().flex_1())
             .when(group == SidebarGroup::Workspaces, |s| {
@@ -115,7 +115,7 @@ impl Desktop {
             .absolute()
             .top_0()
             // Clear of the button that adds a workspace.
-            .right(px(if is_workspaces { 26. } else { 4. }))
+            .right(dp(if is_workspaces { 26. } else { 4. }))
             .h_full()
             .gap_0p5()
             .pl_2()
@@ -213,8 +213,8 @@ impl Desktop {
             if let Some(run) = heading.filter(|_| !rail) {
                 rows.push(
                     muted(run.to_owned())
-                        .text_size(px(11.))
-                        .pl(px(36.))
+                        .text_size(dp(11.))
+                        .pl(dp(36.))
                         .pt_1()
                         .truncate()
                         .into_any_element(),

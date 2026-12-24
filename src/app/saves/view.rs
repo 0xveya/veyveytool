@@ -100,8 +100,8 @@ impl Desktop {
         }
         let room = self.saves.room.get();
         // The details go under the list where there's no room beside it.
-        let below = room.width <= px(DETAILS * 2.);
-        let details = (!below || room.height >= px(DETAILS * 1.5))
+        let below = room.width <= dp(DETAILS * 2.);
+        let details = (!below || room.height >= dp(DETAILS * 1.5))
             .then(|| self.save_details(&view, window, cx))
             .flatten();
         let tree = if self.open_run().is_some() {
@@ -121,7 +121,7 @@ impl Desktop {
                 div()
                     .absolute()
                     .right_3()
-                    .bottom(px(if marked_strip { 36. } else { 8. }))
+                    .bottom(dp(if marked_strip { 36. } else { 8. }))
                     .px_1()
                     .rounded_md()
                     .bg(rgb(SURFACE))
@@ -168,11 +168,11 @@ impl Desktop {
     ) -> AnyElement {
         let config = self.saves.config.clone();
         let in_workspace = self.workspaces.open.is_some();
-        let narrow = self.saves.room.get().width < px(760.);
+        let narrow = self.saves.room.get().width < dp(760.);
         let mut header = if in_workspace {
             row()
                 .flex_shrink_0()
-                .min_h(px(36.))
+                .min_h(dp(36.))
                 .px_3()
                 .py_1()
                 .gap_2()
@@ -181,7 +181,7 @@ impl Desktop {
                 .when(narrow, |header| header.flex_wrap())
         } else {
             page_header().when(narrow, |header| {
-                header.h_auto().min_h(px(52.)).py_2().flex_wrap()
+                header.h_auto().min_h(dp(52.)).py_2().flex_wrap()
             })
         };
         if !in_workspace && (!narrow || view.game.is_none()) {
@@ -439,7 +439,7 @@ impl Desktop {
                 self.button(id, label_text, Action::Saves(action), true, cx)
                     .ghost()
                     .small()
-                    .icon(icon(glyph).size(px(14.)))
+                    .icon(icon(glyph).size(dp(14.)))
                     .tooltip(tooltip)
             }
         };
@@ -502,7 +502,7 @@ impl Desktop {
         row()
             .gap_1()
             .when(show_input, |line| {
-                line.w(px(270.)).min_w(px(120.)).flex_shrink(1.)
+                line.w(dp(270.)).min_w(dp(120.)).flex_shrink(1.)
             })
             .child(
                 div()
@@ -514,7 +514,7 @@ impl Desktop {
                         gpui::component::tooltip::Tooltip::new(tip).build(window, cx)
                     })
                     .child(input.small().when(is_filtered, |input| {
-                        input.suffix(muted(matches.to_string()).text_size(px(12.)))
+                        input.suffix(muted(matches.to_string()).text_size(dp(12.)))
                     })),
             )
             .child(if is_filtered || has_text {
@@ -609,7 +609,7 @@ impl Desktop {
             label(text.clone())
                 .id(("saves-problem", index))
                 .truncate()
-                .text_size(px(12.))
+                .text_size(dp(12.))
                 .text_color(danger)
                 .tooltip(move |window, cx| {
                     gpui::component::tooltip::Tooltip::new(text.clone()).build(window, cx)
@@ -631,7 +631,7 @@ impl Desktop {
             .items_center()
             .justify_center()
             .gap_4()
-            .child(icon("saves").size(px(28.)).text_color(rgb(MUTED)))
+            .child(icon("saves").size(dp(28.)).text_color(rgb(MUTED)))
             .child(label("These saves are in bawa 0.1's format"))
             .child(
                 self.button(
@@ -652,7 +652,7 @@ impl Desktop {
 
     /// Games and organizers found on this computer, while there's no game yet.
     fn found_view(&self, cx: &Context<Self>) -> AnyElement {
-        let mut list = column().w(px(560.)).max_w_full().gap_6();
+        let mut list = column().w(dp(560.)).max_w_full().gap_6();
         if self.has_offers() {
             list = list.child(self.offers(cx));
         }

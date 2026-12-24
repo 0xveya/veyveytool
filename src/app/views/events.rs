@@ -124,7 +124,7 @@ impl Desktop {
                     .gap_2()
                     .items_center()
                     .when(recording, |row| {
-                        row.child(div().size(px(8.)).rounded_full().bg(rgb(0xf85149)))
+                        row.child(div().size(dp(8.)).rounded_full().bg(rgb(0xf85149)))
                     })
                     .child(muted(format!(
                         "{} · {} {}",
@@ -207,11 +207,11 @@ fn log_line(id: impl Into<ElementId>, at_ms: i64) -> Stateful<Div> {
     row()
         .id(id)
         .w_full()
-        .h(px(ROW_HEIGHT))
+        .h(dp(ROW_HEIGHT))
         .gap_4()
         .border_b_1()
         .border_color(rgb(DIVIDER))
-        .child(muted(clock(at_ms)).w(px(100.)))
+        .child(muted(clock(at_ms)).w(dp(100.)))
 }
 
 fn event_row(

@@ -124,7 +124,7 @@ impl Desktop {
                                 .aria_label(name.clone())
                                 .aria_description(detail.clone())
                                 .aria_selected(selected == Some(index))
-                                .h(px(48.))
+                                .h(dp(48.))
                                 .px_2()
                                 .flex()
                                 .flex_col()
@@ -200,7 +200,7 @@ impl Desktop {
             .gap_3()
             .child(
                 label(name)
-                    .text_size(px(16.))
+                    .text_size(dp(16.))
                     .font_weight(FontWeight::SEMIBOLD),
             )
             .child(muted(detail));
@@ -352,12 +352,11 @@ impl Desktop {
             );
             view = view.child(
                 row()
-                    .min_h(px(ROW_HEIGHT))
+                    .min_h(dp(ROW_HEIGHT))
                     .gap_2()
                     .child(label(text.clone()).flex_1())
                     .child(
-                        Switch::new("startup-spawn-item")
-                            .small()
+                        scale::switch("startup-spawn-item")
                             .accessibility_label(text)
                             .checked(checked)
                             .on_click(cx.listener(move |this, _, window, cx| {

@@ -444,7 +444,7 @@ impl Desktop {
     ) {
         match extra {
             Extra::Filter if self.saves.run.is_none() => {
-                let narrow = self.saves.room.get().width < px(760.);
+                let narrow = self.saves.room.get().width < dp(760.);
                 if narrow && self.saves.filter.is_empty() {
                     self.pick_filter(window, cx);
                 } else {

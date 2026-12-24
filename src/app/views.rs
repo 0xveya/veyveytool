@@ -103,7 +103,7 @@ impl Desktop {
             .small();
         let brand = if rail {
             row()
-                .h(px(HEADER_HEIGHT))
+                .h(dp(HEADER_HEIGHT))
                 .flex_shrink_0()
                 .justify_center()
                 .border_b_1()
@@ -111,7 +111,7 @@ impl Desktop {
                 .child(toggle)
         } else {
             row()
-                .h(px(HEADER_HEIGHT))
+                .h(dp(HEADER_HEIGHT))
                 .flex_shrink_0()
                 .pl_4()
                 .pr_2()
@@ -120,8 +120,8 @@ impl Desktop {
                 .border_color(rgb(BORDER))
                 .child(
                     img(self.ui.app_icon.clone())
-                        .size(px(22.))
-                        .rounded(px(6.))
+                        .size(dp(22.))
+                        .rounded(dp(6.))
                         .object_fit(ObjectFit::Cover),
                 )
                 .child(label("veyveytool").font_weight(FontWeight::SEMIBOLD))
@@ -129,7 +129,7 @@ impl Desktop {
                 .child(toggle)
         };
         let sidebar = column()
-            .w(px(self.sidebar_width(window)))
+            .w(dp(self.sidebar_width(window)))
             .h_full()
             .flex_shrink_0()
             .bg(rgb(SURFACE))
@@ -253,13 +253,13 @@ impl Desktop {
                             }))
                     },
                 )
-                .h(px(26.))
+                .h(dp(26.))
                 .flex_shrink_0()
                 .px_4()
                 .gap_2()
                 .border_t_1()
                 .border_color(rgb(BORDER))
-                .text_size(px(12.))
+                .text_size(dp(12.))
                 .text_color(if error {
                     Theme::global(cx).danger
                 } else {
@@ -303,8 +303,8 @@ fn glyph_label(glyph: &str) -> &'static str {
 fn workspace_icon(workspace: &veyveytool_core::custom::CustomWorkspace) -> AnyElement {
     match &workspace.image {
         Some(path) => img(std::path::PathBuf::from(path))
-            .size(px(18.))
-            .rounded(px(4.))
+            .size(dp(18.))
+            .rounded(dp(4.))
             .object_fit(ObjectFit::Cover)
             .into_any_element(),
         None => icon(workspace.glyph.as_deref().unwrap_or("dashboard")).into_any_element(),

@@ -469,7 +469,7 @@ impl Desktop {
         let line = row()
             .id(("run-row", index))
             .w_full()
-            .h(px(view::ROW))
+            .h(dp(view::ROW))
             .px_4()
             .gap_2()
             .cursor_pointer()
@@ -502,9 +502,9 @@ impl Desktop {
                 let has_save = matches!(rows.get(index + 1), Some(RunRow::Save { .. }));
                 line.child(
                     muted(number.map_or(String::new(), |at| (at + 1).to_string()))
-                        .w(px(24.))
+                        .w(dp(24.))
                         .flex_shrink_0()
-                        .text_size(px(12.)),
+                        .text_size(dp(12.)),
                 )
                 .child(
                     label(name.unwrap_or_else(|| "No split".into()))
@@ -533,10 +533,10 @@ impl Desktop {
                     label: path.clone().into(),
                     accent,
                 });
-                line.pl(px(48.))
+                line.pl(dp(48.))
                     .child(
                         icon("saves")
-                            .size(px(16.))
+                            .size(dp(16.))
                             .flex_shrink_0()
                             .text_color(rgb(if active { accent } else { MUTED })),
                     )
@@ -546,7 +546,7 @@ impl Desktop {
                     .child(div().flex_1())
                     .children(if other { Some(profile) } else { weapon }.map(|text| {
                         muted(text)
-                            .text_size(px(12.))
+                            .text_size(dp(12.))
                             .max_w(relative(0.45))
                             .truncate()
                     }))
@@ -645,7 +645,7 @@ impl Desktop {
                     column()
                         .gap_1()
                         .child(widgets::card_title(name.to_owned()).truncate())
-                        .child(muted(view::counted(saves, "save", "saves")).text_size(px(12.))),
+                        .child(muted(view::counted(saves, "save", "saves")).text_size(dp(12.))),
                 )
                 .child(row().gap_2().child(self.button(
                     "split-add",

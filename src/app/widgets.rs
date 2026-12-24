@@ -53,7 +53,7 @@ impl Desktop {
                             }),
                     );
                 }
-                menu.min_w(px(208.))
+                menu.min_w(dp(208.))
             })
             .into_any_element()
     }
@@ -112,7 +112,7 @@ impl Desktop {
 /// when switching between Home, Practice, Saves and Settings.
 pub(super) fn page_header() -> Div {
     row()
-        .h(px(HEADER_HEIGHT))
+        .h(dp(HEADER_HEIGHT))
         .flex_shrink_0()
         .px_4()
         .gap_3()
@@ -121,7 +121,7 @@ pub(super) fn page_header() -> Div {
 }
 pub(super) fn page_title(text: impl Into<SharedString>) -> Div {
     label(text)
-        .text_size(px(16.))
+        .text_size(dp(16.))
         .font_weight(FontWeight::SEMIBOLD)
         .flex_shrink_0()
 }
@@ -129,12 +129,12 @@ pub(super) fn page_title(text: impl Into<SharedString>) -> Div {
 pub(super) fn kbd(text: impl Into<SharedString>) -> Div {
     div()
         .flex_shrink_0()
-        .px(px(5.))
-        .py(px(1.))
-        .rounded(px(4.))
+        .px(dp(5.))
+        .py(dp(1.))
+        .rounded(dp(4.))
         .border_1()
         .border_color(rgb(BORDER))
-        .text_size(px(11.))
+        .text_size(dp(11.))
         .text_color(rgb(MUTED))
         .child(text.into())
 }
@@ -149,7 +149,7 @@ pub(super) fn card() -> Div {
 }
 pub(super) fn card_title(text: impl Into<SharedString>) -> Div {
     label(text)
-        .text_size(px(15.))
+        .text_size(dp(15.))
         .font_weight(FontWeight::SEMIBOLD)
 }
 
@@ -217,7 +217,7 @@ impl SettingsSection {
             .map(|(index, line)| {
                 column()
                     .justify_center()
-                    .min_h(px(46.))
+                    .min_h(dp(46.))
                     .px_4()
                     .py_2()
                     .when(index > 0, |line| {
@@ -236,7 +236,7 @@ impl SettingsSection {
     /// Only the heading, for sections in it.
     pub(super) fn heading(self) -> Div {
         let title = if self.minor {
-            muted(self.title).text_size(px(12.))
+            muted(self.title).text_size(dp(12.))
         } else {
             row()
                 .flex_1()
@@ -246,14 +246,14 @@ impl SettingsSection {
                     div()
                         .id(self.title)
                         .text_color(rgb(MUTED))
-                        .child(icon("repeat").size(px(14.)))
+                        .child(icon("repeat").size(dp(14.)))
                         .tooltip(move |window, cx| {
                             gpui::component::tooltip::Tooltip::new(about.clone()).build(window, cx)
                         })
                 }))
         };
         row()
-            .min_h(px(if self.minor { 18. } else { 30. }))
+            .min_h(dp(if self.minor { 18. } else { 30. }))
             .px_1()
             .gap_2()
             .child(title)
@@ -387,7 +387,7 @@ impl Picker {
 }
 impl RenderOnce for Picker {
     fn render(self, _: &mut Window, _: &mut App) -> impl IntoElement {
-        div().w_full().h(px(32.)).flex_shrink_0().child(
+        div().w_full().h(dp(32.)).flex_shrink_0().child(
             self.select
                 .disabled(self.disabled)
                 .cleanable(self.cleanable),

@@ -20,6 +20,7 @@ mod osd;
 mod panes;
 mod saver;
 mod saves;
+mod scale;
 mod scope;
 mod state;
 mod updates;
@@ -41,7 +42,7 @@ use veyveytool_core::config;
 use veyveytool_core::custom::WorkspaceGame as _;
 pub use veyveytool_core::domain::Tab;
 use veyveytool_core::{
-    appearance::Appearance,
+    appearance::{Appearance, Scale},
     catalog,
     domain::Section,
     game::{GAMES, Game},
@@ -55,6 +56,7 @@ use veyveytool_core::{
 
 use app_icon::{APP_ICON, default_app_icon, install_desktop_icon, load_app_icon, stored_app_icon};
 use palette::{Chosen, Palette, PickItem};
+use scale::dp;
 
 const BG: u32 = 0x09090b;
 const SURFACE: u32 = 0x111114;
@@ -282,7 +284,7 @@ fn set_theme(appearance: Appearance, cx: &mut App) {
 fn icon(name: &str) -> gpui::component::Icon {
     gpui::component::Icon::default()
         .path(format!("material/{name}"))
-        .size(px(18.))
+        .size(dp(18.))
 }
 fn column() -> Div {
     div().flex().flex_col().min_h_0().min_w_0()
@@ -294,7 +296,7 @@ fn label(text: impl Into<SharedString>) -> Div {
     div().min_w_0().child(text.into())
 }
 fn muted(text: impl Into<SharedString>) -> Div {
-    label(text).text_color(rgb(MUTED)).text_size(px(13.))
+    label(text).text_color(rgb(MUTED)).text_size(dp(13.))
 }
 fn section_icon(section: Section) -> &'static str {
     match section {
@@ -322,6 +324,7 @@ impl Desktop {
             pins,
             bindings,
             appearance,
+            scale,
             problems: status,
         } = preferences;
         let mut desktop = Self {
@@ -330,7 +333,7 @@ impl Desktop {
             snapshot: Snapshot::default(),
             camera: camera::Editor::default(),
             mock: None,
-            ui: state::UiState::new(pins, bindings, appearance, focus, main_window),
+            ui: state::UiState::new(pins, bindings, appearance, scale, focus, main_window),
             feedback: state::FeedbackState::default(),
             panes: state::PaneState::default(),
             workspaces: state::CustomWorkspaceState::default(),
@@ -563,7 +566,7 @@ impl Desktop {
             && self.updates.available())
         .then(|| {
             div()
-                .size(px(7.))
+                .size(dp(7.))
                 .rounded_full()
                 .bg(rgb(self.ui.appearance.accent()))
         });
@@ -613,7 +616,7 @@ impl Desktop {
                     .child(label(text))
                     .child(div().flex_1())
                     .children(update_dot)
-                    .children(hint.map(|hint| muted(hint).text_size(px(11.)))),
+                    .children(hint.map(|hint| muted(hint).text_size(dp(11.)))),
             )
             .on_click(
                 cx.listener(move |this, _, window, cx| this.action(action.clone(), window, cx)),
@@ -684,7 +687,7 @@ impl Desktop {
             .size_full()
             .bg(rgb(BG))
             .text_color(rgb(TEXT))
-            .text_size(px(14.))
+            .text_size(dp(14.))
             .font_family("Inter")
             .track_focus(&self.ui.focus)
             .on_modifiers_changed(cx.listener(|this, event: &ModifiersChangedEvent, _, cx| {

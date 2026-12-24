@@ -62,6 +62,8 @@ struct OpenPalette {
 #[derive(Clone, Copy, Debug, PartialEq)]
 enum KeyCommand {
     ZoomPane,
+    /// Make the interface larger or smaller; `None` puts it back.
+    Scale(Option<bool>),
     ToggleRail,
     OpenPalette(&'static str),
     ClosePalette,
@@ -110,6 +112,13 @@ fn command(pressed: Pressed, screen: &Screen) -> Option<KeyCommand> {
     match key {
         "space" if ctrl => return Some(KeyCommand::ZoomPane),
         "b" if ctrl => return Some(KeyCommand::ToggleRail),
+        "0" if ctrl => return Some(KeyCommand::Scale(None)),
+        "-" if ctrl => return Some(KeyCommand::Scale(Some(false))),
+        // Where + needs Shift, it comes as itself, with Shift, or as the key
+        // it's on.
+        "+" | "=" if modifiers.contains(Modifiers::CTRL) && !modifiers.contains(Modifiers::ALT) => {
+            return Some(KeyCommand::Scale(Some(true)));
+        }
         "k" if ctrl => {
             return Some(match screen.palette {
                 Some(_) => KeyCommand::ClosePalette,
@@ -322,6 +331,18 @@ impl Desktop {
             }
             KeyCommand::History { back } => {
                 self.step_history(back, window, cx);
+                return true;
+            }
+            KeyCommand::Scale(to) => {
+                let now = self.ui.scale;
+                let scale = match to {
+                    Some(true) => now.larger(),
+                    Some(false) => now.smaller(),
+                    None => Some(Default::default()),
+                };
+                if let Some(scale) = scale {
+                    self.set_scale(scale, cx);
+                }
                 return true;
             }
             KeyCommand::Cancel => return self.cancel(window, cx),
@@ -586,7 +607,11 @@ mod tests {
         let ctrl = |keys| press(keys, page, None);
         assert_eq!(ctrl("ctrl-2"), Some(KeyCommand::Feature(Section::Items)));
         assert_eq!(ctrl("ctrl-4"), None);
-        assert_eq!(ctrl("ctrl-0"), None);
+        assert_eq!(ctrl("ctrl-0"), Some(KeyCommand::Scale(None)));
+        assert_eq!(ctrl("ctrl-="), Some(KeyCommand::Scale(Some(true))));
+        assert_eq!(ctrl("ctrl-shift-+"), Some(KeyCommand::Scale(Some(true))));
+        assert_eq!(ctrl("ctrl--"), Some(KeyCommand::Scale(Some(false))));
+        assert_eq!(ctrl("-"), None);
         assert_eq!(ctrl("2"), None);
     }
 

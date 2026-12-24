@@ -86,11 +86,11 @@ fn group_header(label: &'static str, count: usize) -> Div {
         .border_color(rgb(DIVIDER))
         .child(
             muted(label)
-                .text_size(px(11.))
+                .text_size(dp(11.))
                 .font_weight(FontWeight::SEMIBOLD),
         )
         .child(div().flex_1())
-        .child(muted(format!("{count}")).text_size(px(10.)))
+        .child(muted(format!("{count}")).text_size(dp(10.)))
 }
 
 impl Desktop {
@@ -171,7 +171,7 @@ impl Desktop {
                         cx,
                     ))
                     .child(div().flex_1())
-                    .child(muted(format!("{shown}")).text_size(px(11.))),
+                    .child(muted(format!("{shown}")).text_size(dp(11.))),
             )
             .child(
                 div()
@@ -271,22 +271,22 @@ impl Desktop {
                         label(entry.name.clone())
                             .flex_1()
                             .truncate()
-                            .text_size(px(13.)),
+                            .text_size(dp(13.)),
                     )
                     .when(shares_name, |r| {
-                        r.child(muted(enemy_hint(enemy)).text_size(px(10.)))
+                        r.child(muted(enemy_hint(enemy)).text_size(dp(10.)))
                     })
                     .when(enemy.boss, |r| {
-                        r.child(muted("boss").text_size(px(11.)).text_color(rgb(0xe5534b)))
+                        r.child(muted("boss").text_size(dp(11.)).text_color(rgb(0xe5534b)))
                     })
                     .when(notes > 0, |r| {
-                        r.child(muted(format!("{notes} ✎")).text_size(px(11.)))
+                        r.child(muted(format!("{notes} ✎")).text_size(dp(11.)))
                     })
                     .child(pin_button(title, group, entry, accent, cx)),
             )
             .child(
                 muted(enemy_details(enemy))
-                    .text_size(px(10.))
+                    .text_size(dp(10.))
                     .text_color(rgb(0x85818e)),
             )
     }
@@ -308,7 +308,7 @@ fn pin_button(
         )))
         .px_1()
         .py_0p5()
-        .rounded(px(4.))
+        .rounded(dp(4.))
         .cursor_pointer()
         .hover(|s| s.bg(rgb(BORDER)))
         .tooltip(move |window, cx| {
@@ -321,7 +321,7 @@ fn pin_button(
         }))
         .child(
             icon("pin")
-                .size(px(12.))
+                .size(dp(12.))
                 .text_color(rgb(if pinned { accent } else { 0x6e6a78 })),
         )
 }

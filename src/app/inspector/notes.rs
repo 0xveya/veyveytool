@@ -233,14 +233,14 @@ impl Desktop {
                         desktop.update(cx, |this, cx| this.open_reference(id, &token, window, cx));
                     }
                 })
-                .h(px(150.))
+                .h(dp(150.))
         });
         column()
             .gap_1()
             .child(toggle)
             .children(editor)
             .when(mode == super::super::saver::NoteMode::Live, |s| {
-                s.child(div().h(px(1.)).my_1().bg(rgb(DIVIDER)))
+                s.child(div().h(dp(1.)).my_1().bg(rgb(DIVIDER)))
             })
             .children(preview)
             .into_any_element()
@@ -357,7 +357,7 @@ impl Desktop {
                         .cloned()
                         .unwrap_or(data.enemy.model()),
                 )
-                .text_size(px(13.))
+                .text_size(dp(13.))
                 .flex_1()
                 .truncate(),
             )
@@ -476,16 +476,16 @@ fn note_card(
         }))
         .child(
             label(note.title.clone())
-                .text_size(px(13.))
+                .text_size(dp(13.))
                 .font_weight(FontWeight::MEDIUM),
         )
-        .child(muted(note_summary(note)).text_size(px(11.)))
+        .child(muted(note_summary(note)).text_size(dp(11.)))
         .children(
             note.body
                 .lines()
                 .map(plain_markdown_line)
                 .find(|l| !l.is_empty())
-                .map(|l| muted(l).text_size(px(12.)).truncate()),
+                .map(|l| muted(l).text_size(dp(12.)).truncate()),
         )
 }
 

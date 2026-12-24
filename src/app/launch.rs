@@ -12,6 +12,7 @@ pub(super) struct Preferences {
     pub(super) pins: Sidebar,
     pub(super) bindings: Bindings,
     pub(super) appearance: Appearance,
+    pub(super) scale: Scale,
     /// Why some of them are the defaults, or nothing.
     pub(super) problems: String,
 }
@@ -31,10 +32,13 @@ impl Preferences {
             errors.push(format!("Load appearance: {error:#}"));
             Appearance::default()
         });
+        // The same file, so the message above covers it.
+        let scale = Scale::load().unwrap_or_default();
         Self {
             pins,
             bindings,
             appearance,
+            scale,
             problems: errors.join("; "),
         }
     }
@@ -63,7 +67,7 @@ pub fn run(
     let game = game.unwrap_or(Game::EldenRing);
     let (client, snapshots) = service::start(game)?;
     let preferences = Preferences::load();
-    let appearance = preferences.appearance;
+    let (appearance, size) = (preferences.appearance, preferences.scale);
     let geometry = (game == Game::DarkSouls1)
         .then(WindowGeometry::load)
         .transpose()?
@@ -85,6 +89,7 @@ pub fn run(
             gpui::init(cx);
             Theme::change(ThemeMode::Dark, None, cx);
             set_theme(appearance, cx);
+            scale::apply(size, cx);
             let result = gpui::open_window(window_options(&geometry, cx), cx, move |window, cx| {
                 cx.new(|cx| launch.desktop(window, cx))
             });

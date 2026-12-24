@@ -72,15 +72,15 @@ impl Desktop {
             .id("map3d-picker-list")
             .track_scroll(&picker.scroll)
             .overflow_y_scroll()
-            .max_h(px(360.))
-            .gap(px(2.))
+            .max_h(dp(360.))
+            .gap(dp(2.))
             .p_1();
         if filtered.is_empty() {
             list = list.child(
                 div()
                     .px_2()
                     .py_3()
-                    .child(muted("No matching maps").text_size(px(12.))),
+                    .child(muted("No matching maps").text_size(dp(12.))),
             );
         }
         for (row, &index) in filtered.iter().take(200).enumerate() {
@@ -94,7 +94,7 @@ impl Desktop {
             .absolute()
             .top_2()
             .left_2()
-            .w(px(360.))
+            .w(dp(360.))
             .rounded_lg()
             .bg(rgb(SURFACE))
             .border_1()
@@ -123,7 +123,7 @@ impl Desktop {
                     .border_b_1()
                     .border_color(rgb(BORDER))
                     .child(Input::new(&input).small().flex_1())
-                    .child(muted(count_text).text_size(px(11.))),
+                    .child(muted(count_text).text_size(dp(11.))),
             )
             .child(list);
 
@@ -159,8 +159,8 @@ impl Desktop {
             .items_center()
             .gap_2()
             .px_2()
-            .py(px(5.))
-            .rounded(px(4.))
+            .py(dp(5.))
+            .rounded(dp(4.))
             .cursor_pointer()
             .bg(if row == self.maps.map3d.picker.cursor {
                 rgba(0xffffff18)
@@ -173,20 +173,20 @@ impl Desktop {
                 this.map3d_action(Map3dAction::SelectMap(title, map_id.clone()), cx);
                 this.maps.map3d.focus_in(window, cx);
             }))
-            .child(div().size(px(6.)).rounded_full().bg(if is_current {
+            .child(div().size(dp(6.)).rounded_full().bg(if is_current {
                 rgb(accent)
             } else {
                 rgba(0x00000000)
             }))
             .child(
                 label(display_name)
-                    .text_size(px(12.5))
+                    .text_size(dp(12.5))
                     .flex_1()
                     .min_w_0()
                     .truncate(),
             )
             .when(info.name.is_some(), |el| {
-                el.child(muted(info.id.clone()).text_size(px(11.)))
+                el.child(muted(info.id.clone()).text_size(dp(11.)))
             })
     }
 

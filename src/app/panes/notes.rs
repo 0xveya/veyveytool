@@ -107,7 +107,7 @@ impl Desktop {
                 .child(div().flex_1().min_h_0().child(editor))
                 .child(
                     div()
-                        .h(px(1.))
+                        .h(dp(1.))
                         .mx_2()
                         .my_1()
                         .flex_shrink_0()
@@ -156,7 +156,7 @@ impl Desktop {
             .border_1()
             .border_dashed()
             .border_color(rgb(BORDER))
-            .child(icon("dashboard").size(px(28.)).text_color(rgb(MUTED)))
+            .child(icon("dashboard").size(dp(28.)).text_color(rgb(MUTED)))
             .child(label("This workspace is empty"))
             .child(
                 row()

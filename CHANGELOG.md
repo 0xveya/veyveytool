@@ -6,6 +6,10 @@ since your build.
 
 ## 0.5.8 — 2026-12-24
 
+### Added
+- Ctrl with + and - makes everything larger or smaller, Ctrl+0 puts it back.
+  Also in Settings → General → Size.
+
 ### Changed
 - Drag pins, workspaces and groups in the sidebar like panes: what you drag
   follows the pointer, the others make room, and Esc puts it back. Pinning,
@@ -15,6 +19,8 @@ since your build.
   one spot, and graces were on a grid.
 
 ### Fixed
+- When the tabs of a game don't all fit, "More" lists them. It was missing in
+  windows of medium width.
 - Ctrl+K: the highlighted result has room around its text.
 - 2D maps: every place is inside its area and none covers another.
 - Consecrated Snowfield, Scadu Altus and the Subterranean Shunning-Grounds are

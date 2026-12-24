@@ -25,7 +25,8 @@ impl Desktop {
         let content = if self.ui.editing_pins {
             self.pins_editor(cx)
         } else {
-            let room = f32::from(window.viewport_size().width) - self.sidebar_width(window) - 32.;
+            let room =
+                scale::units(window.viewport_size().width) - self.sidebar_width(window) - 32.;
             self.home_cards(room >= 820., cx)
         };
         let scroll = self.ui.scrolls.entry("home".into()).or_default().clone();
@@ -52,13 +53,13 @@ impl Desktop {
             .into_iter()
             .filter(|section| section.available(game))
             .map(|section| self.pin_row(section, cx));
-        card().gap_1().p_2().max_w(px(640.)).children(rows)
+        card().gap_1().p_2().max_w(dp(640.)).children(rows)
     }
 
     fn pin_row(&self, section: Section, cx: &Context<Self>) -> Div {
         let pinned = self.ui.pins.contains(section);
         row()
-            .h(px(44.))
+            .h(dp(44.))
             .gap_3()
             .px_2()
             .rounded_md()
@@ -88,8 +89,7 @@ impl Desktop {
                 .small(),
             )
             .child(
-                Switch::new(SharedString::from(format!("edit-{section:?}")))
-                    .small()
+                scale::switch(SharedString::from(format!("edit-{section:?}")))
                     .accessibility_label(format!("Pin {}", section.label()))
                     .checked(pinned)
                     .on_click(cx.listener(move |this, _, window, cx| {
@@ -116,7 +116,7 @@ impl Desktop {
                 column()
                     .when(!wide, |s| s.w_full())
                     .gap_4()
-                    .when(wide, |s| s.w(px(280.)).flex_shrink_0())
+                    .when(wide, |s| s.w(dp(280.)).flex_shrink_0())
                     .child(self.health_card(cx))
                     .child(self.tools_card(cx)),
             )
@@ -188,10 +188,10 @@ impl Desktop {
                 column()
                     .flex_1()
                     .min_w_0()
-                    .child(label(format!("v{}", env!("CARGO_PKG_VERSION"))).text_size(px(13.)))
+                    .child(label(format!("v{}", env!("CARGO_PKG_VERSION"))).text_size(dp(13.)))
                     .child(
                         label(update.detail)
-                            .text_size(px(12.))
+                            .text_size(dp(12.))
                             .text_color(if update.is_error {
                                 Theme::global(cx).danger
                             } else if update.highlight {
@@ -211,8 +211,8 @@ impl Desktop {
             .cursor_pointer()
             .hover(|s| s.bg(rgb(HOVER)))
             .on_click(open_settings(SettingsPage::Hotkeys))
-            .child(label("Hotkeys").text_size(px(13.)).flex_1())
-            .child(muted(hotkeys).text_size(px(12.)));
+            .child(label("Hotkeys").text_size(dp(13.)).flex_1())
+            .child(muted(hotkeys).text_size(dp(12.)));
         let errors_row = row()
             .id("home-health-errors")
             .gap_2()
@@ -227,10 +227,10 @@ impl Desktop {
                     cx,
                 );
             }))
-            .child(label("Session").text_size(px(13.)).flex_1())
+            .child(label("Session").text_size(dp(13.)).flex_1())
             .child(
                 label(error_label)
-                    .text_size(px(12.))
+                    .text_size(dp(12.))
                     .text_color(if errors > 0 {
                         Theme::global(cx).danger
                     } else {
@@ -263,10 +263,10 @@ impl Desktop {
                     .gap_1()
                     .child(
                         label(context.game.to_string())
-                            .text_size(px(22.))
+                            .text_size(dp(22.))
                             .font_weight(FontWeight::SEMIBOLD),
                     )
-                    .child(muted(connection_label).text_size(px(12.))),
+                    .child(muted(connection_label).text_size(dp(12.))),
             )
             .when(!attached, |r| {
                 r.child(self.button("choose-game", "Switch game", Action::GamePicker, idle, cx))

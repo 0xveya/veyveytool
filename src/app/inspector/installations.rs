@@ -378,7 +378,7 @@ impl Desktop {
                     )
                     .child(
                         muted(install.root.display().to_string())
-                            .text_size(px(11.))
+                            .text_size(dp(11.))
                             .truncate(),
                     ),
             );
@@ -387,14 +387,14 @@ impl Desktop {
             view = view.child(
                 label(error.clone())
                     .text_color(Theme::global(cx).danger)
-                    .text_size(px(12.)),
+                    .text_size(dp(12.)),
             );
         }
         if let Some(error) = &state.error {
             view = view.child(
                 label(error.clone())
                     .text_color(Theme::global(cx).danger)
-                    .text_size(px(12.)),
+                    .text_size(dp(12.)),
             );
         }
         if state.busy {

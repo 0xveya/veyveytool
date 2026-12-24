@@ -12,6 +12,7 @@ pub(super) struct UiState {
     pub(super) pins: Sidebar,
     pub(super) bindings: Bindings,
     pub(super) appearance: Appearance,
+    pub(super) scale: Scale,
     pub(super) editing_pins: bool,
     pub(super) palette: Option<Palette>,
     pub(super) inputs: HashMap<String, InputEntry>,
@@ -39,6 +40,7 @@ impl UiState {
         pins: Sidebar,
         bindings: Bindings,
         appearance: Appearance,
+        scale: Scale,
         focus: FocusHandle,
         main_window: AnyWindowHandle,
     ) -> Self {
@@ -46,6 +48,7 @@ impl UiState {
             pins,
             bindings,
             appearance,
+            scale,
             editing_pins: false,
             palette: None,
             inputs: HashMap::new(),

@@ -109,13 +109,13 @@ impl Desktop {
                     .absolute()
                     .bottom_2()
                     .left_2()
-                    .right(px(100.))
-                    .child(label(animation_label).text_size(px(12.)))
+                    .right(dp(100.))
+                    .child(label(animation_label).text_size(dp(12.)))
                     .children(
                         self.clip_status((title, chr), &clip)
-                            .map(|s| muted(s).text_size(px(10.))),
+                            .map(|s| muted(s).text_size(dp(10.))),
                     )
-                    .children(hit_label.map(|s| muted(s).text_size(px(10.)).text_color(rgb(NO)))),
+                    .children(hit_label.map(|s| muted(s).text_size(dp(10.)).text_color(rgb(NO)))),
             )
             .into_any_element()
     }
@@ -278,7 +278,7 @@ impl Desktop {
     fn fps_label(&self) -> Option<Div> {
         let v = &self.inspector.view3d;
         let size = v.bounds.borrow().size;
-        if f32::from(size.width) < 420. || f32::from(size.height) < 300. {
+        if size.width < dp(420.) || size.height < dp(300.) {
             return None;
         }
         let renderer = if frames::GPU_ACTIVE.load(std::sync::atomic::Ordering::Relaxed) {
@@ -291,10 +291,10 @@ impl Desktop {
                 "{:.0} FPS · {renderer}",
                 v.presentation.borrow().fps()
             ))
-            .text_size(px(10.))
+            .text_size(dp(10.))
             .absolute()
             .top_2()
-            .right(px(110.)),
+            .right(dp(110.)),
         )
     }
 

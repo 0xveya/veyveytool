@@ -50,15 +50,14 @@ impl Desktop {
             )
             .ghost()
             .xsmall()
-            .icon(icon("terminal").size(px(16.)))
+            .icon(icon("terminal").size(dp(16.)))
             .tab_stop(false)
             .accessibility_label(format!("Copy {text} CLI command"))
             .tooltip("Copy CLI command");
-        let switch = Switch::new(SharedString::from(format!(
+        let switch = scale::switch(SharedString::from(format!(
             "startup-spawn-{}",
             veyveytool_core::route::game_id(game)
         )))
-        .small()
         .accessibility_label(text.clone())
         .tooltip(hint.unwrap_or_else(|| "Spawns once when a new character first loads. Stays enabled across restarts until switched off. Choose the item in Practice → Items.".into()))
         .checked(entry.enabled)
@@ -68,8 +67,8 @@ impl Desktop {
             .group("control-row")
             .justify_center()
             .when(divided, |row| {
-                row.min_h(px(ROW_HEIGHT))
-                    .py(px(6.))
+                row.min_h(dp(ROW_HEIGHT))
+                    .py(dp(6.))
                     .border_b_1()
                     .border_color(rgb(DIVIDER))
             })
@@ -79,7 +78,7 @@ impl Desktop {
                     .child(
                         row()
                             .flex_1()
-                            .min_w(px(72.))
+                            .min_w(dp(72.))
                             .gap_2()
                             .child(label(text).truncate())
                             .child(
@@ -92,7 +91,7 @@ impl Desktop {
                     .child(switch),
             )
             .when(unavailable, |s| {
-                s.child(muted("Startup spawn unavailable").text_size(px(12.)))
+                s.child(muted("Startup spawn unavailable").text_size(dp(12.)))
             })
     }
 
@@ -112,20 +111,20 @@ impl Desktop {
                 .copied();
             view = view.child(
                 row()
-                    .min_h(px(ROW_HEIGHT))
+                    .min_h(dp(ROW_HEIGHT))
                     .flex_wrap()
                     .gap_x_3()
                     .gap_y_1()
                     .border_b_1()
                     .border_color(rgb(DIVIDER))
-                    .child(label(options.tool.label()).flex_1().min_w(px(64.)))
+                    .child(label(options.tool.label()).flex_1().min_w(dp(64.)))
                     .child(
                         row()
                             .flex_1()
-                            .min_w(px(176.))
-                            .max_w(px(340.))
+                            .min_w(dp(176.))
+                            .max_w(dp(340.))
                             .gap_1()
-                            .child(div().flex_1().min_w(px(96.)).child(self.select(
+                            .child(div().flex_1().min_w(dp(96.)).child(self.select(
                                 (context, Selection::Tool(group)),
                                 options.choices.into_iter().map(|c| c.1).collect(),
                                 selected,
@@ -151,7 +150,7 @@ impl Desktop {
         if veyveytool_core::startup_spawn::unsupported_reason(context.game).is_none()
             || self.snapshot.startup_spawn.get(context.game).enabled
         {
-            view = view.child(muted("Startup spawn").text_size(px(12.)).pt_3());
+            view = view.child(muted("Startup spawn").text_size(dp(12.)).pt_3());
             view = view.child(self.startup_spawn_row(context.game, true, cx));
         }
         if context.game == Game::DarkSouls1 {
@@ -202,10 +201,10 @@ impl Desktop {
         }
 
         row()
-            .min_h(px(ROW_HEIGHT))
+            .min_h(dp(ROW_HEIGHT))
             .flex_wrap()
             .gap_2()
-            .child(label("Flasks").flex_1().min_w(px(64.)))
+            .child(label("Flasks").flex_1().min_w(dp(64.)))
             .child(flasks)
     }
 
@@ -216,7 +215,7 @@ impl Desktop {
                 gpui::component::tooltip::Tooltip::new("Temporal AA can hide debug drawing. Change AA in the game's graphics settings if needed.").build(window, cx)
             }));
         }
-        view = view.child(muted("Practice preferences").text_size(px(12.)).pt_3());
+        view = view.child(muted("Practice preferences").text_size(dp(12.)).pt_3());
         for preference in Preference::ALL
             .into_iter()
             .chain(Meter::ALL.map(Preference::Meter))
@@ -266,14 +265,13 @@ impl Desktop {
         let action = Action::Ds1Practice(Practice::Toggle(preference));
 
         row()
-            .min_h(px(ROW_HEIGHT))
+            .min_h(dp(ROW_HEIGHT))
             .gap_2()
             .border_b_1()
             .border_color(rgb(DIVIDER))
             .child(label(preference.label()).flex_1())
             .child(
-                Switch::new(SharedString::from(format!("practice-{preference:?}")))
-                    .small()
+                scale::switch(SharedString::from(format!("practice-{preference:?}")))
                     .accessibility_label(preference.label())
                     .tooltip(match preference {
                         Preference::HealOverTime => {

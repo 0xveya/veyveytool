@@ -152,7 +152,7 @@ impl Desktop {
                         Action::Map(MapAction::Only(game, icon_name(*icon))),
                     ));
                 }
-                menu.min_w(px(220.))
+                menu.min_w(dp(220.))
             })
             .into_any_element()
     }
@@ -197,7 +197,7 @@ impl Desktop {
                         .checked(area.as_ref() == Some(id)),
                     );
                 }
-                menu.max_h(px(420.)).min_w(px(220.))
+                menu.max_h(dp(420.)).min_w(dp(220.))
             })
             .into_any_element()
     }
@@ -267,7 +267,7 @@ impl Desktop {
         Button::new("map-instance")
             .small()
             .ghost()
-            .icon(icon("dashboard").size(px(14.)))
+            .icon(icon("dashboard").size(dp(14.)))
             .label(active.map_or("Default".to_string(), |a| a.1))
             .tooltip("Map instance: marks, goals and notes for a run or category")
             .dropdown_caret(true)
@@ -306,7 +306,7 @@ impl Desktop {
                             Action::Map(MapAction::DeleteInstance(id)),
                         ));
                 }
-                menu.min_w(px(240.))
+                menu.min_w(dp(240.))
             })
             .into_any_element()
     }

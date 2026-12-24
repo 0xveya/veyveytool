@@ -34,30 +34,30 @@ fn key_row(keys: &'static str, desc: &'static str) -> Div {
         .gap_2()
         .items_center()
         .justify_between()
-        .py(px(2.))
+        .py(dp(2.))
         .child(
             div()
-                .px(px(5.))
-                .py(px(1.))
-                .rounded(px(3.))
+                .px(dp(5.))
+                .py(dp(1.))
+                .rounded(dp(3.))
                 .bg(rgba(0xffffff12))
                 .border_1()
                 .border_color(rgb(BORDER))
-                .text_size(px(11.))
+                .text_size(dp(11.))
                 .text_color(rgb(0xe8e4ec))
                 .whitespace_nowrap()
                 .child(keys),
         )
-        .child(muted(desc).text_size(px(11.5)).whitespace_nowrap())
+        .child(muted(desc).text_size(dp(11.5)).whitespace_nowrap())
 }
 
 fn key_column(title: &'static str, keys: &[(&'static str, &'static str)]) -> Div {
     column()
         .flex_1()
-        .gap(px(3.))
+        .gap(dp(3.))
         .child(
             label(title)
-                .text_size(px(11.5))
+                .text_size(dp(11.5))
                 .font_weight(FontWeight::SEMIBOLD)
                 .pb_1(),
         )
@@ -86,10 +86,10 @@ fn trigger_legend() -> Div {
     ] {
         legend = legend.child(
             row()
-                .gap(px(5.))
+                .gap(dp(5.))
                 .items_center()
-                .child(div().size(px(8.)).rounded_full().bg(rgb(kind.rgb_hex())))
-                .child(muted(kind.label()).text_size(px(11.))),
+                .child(div().size(dp(8.)).rounded_full().bg(rgb(kind.rgb_hex())))
+                .child(muted(kind.label()).text_size(dp(11.))),
         );
     }
     legend
@@ -104,8 +104,8 @@ impl Desktop {
         let card =
             div()
                 .id("map3d-help-card")
-                .w(px(560.))
-                .max_w(px(620.))
+                .w(dp(560.))
+                .max_w(dp(620.))
                 .p_3()
                 .rounded_lg()
                 .bg(rgb(SURFACE))

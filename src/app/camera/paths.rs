@@ -43,7 +43,7 @@ impl Desktop {
         let has_path = v.path.is_some();
         let mut header = row().gap_1();
         if !v.paths.is_empty() {
-            header = header.child(div().flex_1().min_w(px(120.)).child(self.select(
+            header = header.child(div().flex_1().min_w(dp(120.)).child(self.select(
                 (context, super::widgets::Selection::Camera(Choice::Path)),
                 v.paths.clone(),
                 selected,
@@ -257,9 +257,9 @@ impl Desktop {
                         row()
                             .w_full()
                             .gap_3()
-                            .child(label(format!("{}", i + 1)).w(px(18.)))
-                            .child(muted(format!("{time:.2} s")).w(px(56.)))
-                            .child(muted(format!("{:.0}°", pose.fov.to_degrees())).w(px(36.)))
+                            .child(label(format!("{}", i + 1)).w(dp(18.)))
+                            .child(muted(format!("{time:.2} s")).w(dp(56.)))
+                            .child(muted(format!("{:.0}°", pose.fov.to_degrees())).w(dp(36.)))
                             .child(
                                 muted(
                                     node.frame
@@ -267,7 +267,7 @@ impl Desktop {
                                         .map(super::clock_text)
                                         .unwrap_or_default(),
                                 )
-                                .w(px(44.)),
+                                .w(dp(44.)),
                             )
                             .when_some(node.frame.game_speed, |row, speed| {
                                 row.child(muted(format!("{speed:.2}×")))
@@ -303,8 +303,8 @@ impl Desktop {
                         cx: &mut Context<Self>| {
             row()
                 .gap_2()
-                .h(px(30.))
-                .child(muted(name.to_owned()).w(px(64.)))
+                .h(dp(30.))
+                .child(muted(name.to_owned()).w(dp(64.)))
                 .child(label(value.clone().unwrap_or_else(|| "–".into())).flex_1())
                 .child(
                     this.button(
@@ -340,7 +340,7 @@ impl Desktop {
                     .gap_2()
                     .child(label(format!("Key {}", i + 1)).font_weight(FontWeight::SEMIBOLD))
                     .child(div().flex_1())
-                    .child(div().w(px(88.)).child(self.photo_field(
+                    .child(div().w(dp(88.)).child(self.photo_field(
                         context,
                         Draft::Time,
                         "Seconds",
@@ -461,6 +461,6 @@ fn preview(markers: Vec<Marker>, accent: u32) -> impl IntoElement {
         },
     )
     .w_full()
-    .h(px(124.))
+    .h(dp(124.))
     .flex_shrink_0()
 }

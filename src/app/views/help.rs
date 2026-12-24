@@ -12,6 +12,7 @@ impl Desktop {
                     ("Search jump history", "Ctrl+Shift+K"),
                     ("Return from Settings", "Esc"),
                     ("Theme picker", "F12"),
+                    ("Larger / smaller / normal size", "Ctrl++ / Ctrl+- / Ctrl+0"),
                 ],
             ),
             (
@@ -51,11 +52,11 @@ impl Desktop {
     }
 
     pub(super) fn help_view(&self, window: &Window) -> AnyElement {
-        let wide = f32::from(window.viewport_size().width) >= 1000.;
+        let wide = scale::units(window.viewport_size().width) >= 1000.;
         let mut columns = div()
             .flex()
             .w_full()
-            .max_w(px(1800.))
+            .max_w(dp(1800.))
             .gap_4()
             .p_4()
             .when(!wide, |style| style.flex_col());
@@ -69,7 +70,7 @@ impl Desktop {
             for (description, shortcut) in shortcuts {
                 group = group.child(
                     row()
-                        .min_h(px(28.))
+                        .min_h(dp(28.))
                         .gap_4()
                         .child(label(description).flex_1())
                         .child(kbd(shortcut)),
@@ -89,9 +90,9 @@ impl Desktop {
     pub(super) fn diagnostics_view(&self) -> AnyElement {
         let line = |name: &str, value: String| {
             row()
-                .min_h(px(28.))
+                .min_h(dp(28.))
                 .gap_4()
-                .child(muted(name.to_owned()).w(px(140.)).flex_shrink_0())
+                .child(muted(name.to_owned()).w(dp(140.)).flex_shrink_0())
                 .child(label(value))
         };
         let mut process = column().gap_1().child(card_title("Process").pb_1());
@@ -126,7 +127,7 @@ impl Desktop {
         column()
             .flex_1()
             .min_h_0()
-            .max_w(px(720.))
+            .max_w(dp(720.))
             .gap_6()
             .p_1()
             .child(process)

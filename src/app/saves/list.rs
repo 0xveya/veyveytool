@@ -107,7 +107,7 @@ impl Desktop {
             .child(
                 row()
                     .flex_shrink_0()
-                    .h(px(28.))
+                    .h(dp(28.))
                     .px_4()
                     .gap_2()
                     .border_t_1()
@@ -115,7 +115,7 @@ impl Desktop {
                     .bg(rgb(SURFACE))
                     .child(
                         muted(format!("{marked_count} marked"))
-                            .text_size(px(12.))
+                            .text_size(dp(12.))
                             .flex_1(),
                     )
                     .child(
@@ -161,7 +161,7 @@ impl Desktop {
             accent,
         };
         let meta = node.meta.as_deref();
-        let show_summary = self.saves.room.get().width >= px(340.);
+        let show_summary = self.saves.room.get().width >= dp(340.);
         let summary = show_summary.then(|| meta.and_then(summary)).flatten();
         let has_note = meta.is_some_and(|meta| !meta.note.is_empty());
         let desktop = cx.entity();
@@ -171,16 +171,16 @@ impl Desktop {
                 .absolute()
                 .top_0()
                 .bottom_0()
-                .left(px(indent(level) + 7.))
-                .w(px(1.))
+                .left(dp(indent(level) + 7.))
+                .w(dp(1.))
                 .bg(rgb(DIVIDER))
         });
         row()
             .id(SharedString::from(format!("save-{id:?}")))
             .relative()
             .w_full()
-            .h(px(ROW))
-            .pl(px(indent(node.depth)))
+            .h(dp(ROW))
+            .pl(dp(indent(node.depth)))
             .pr_4()
             .gap_2()
             .cursor_pointer()
@@ -204,14 +204,14 @@ impl Desktop {
             .child(self.fold_button(id, is_folder.then_some(open), cx))
             .child(
                 icon(if is_folder { "folder" } else { "saves" })
-                    .size(px(16.))
+                    .size(dp(16.))
                     .flex_shrink_0()
                     .text_color(rgb(if active { accent } else { MUTED })),
             )
             .when(marked, |this| {
                 this.child(
                     icon("check")
-                        .size(px(13.))
+                        .size(dp(13.))
                         .flex_shrink_0()
                         .text_color(rgb(accent)),
                 )
@@ -222,7 +222,7 @@ impl Desktop {
             .when(active, |this| {
                 this.child(
                     div()
-                        .size(px(6.))
+                        .size(dp(6.))
                         .flex_shrink_0()
                         .rounded_full()
                         .bg(rgb(accent)),
@@ -230,11 +230,11 @@ impl Desktop {
             })
             .child(div().flex_1())
             .when(has_note, |this| {
-                this.child(icon("events").size(px(13.)).text_color(rgb(MUTED)))
+                this.child(icon("events").size(dp(13.)).text_color(rgb(MUTED)))
             })
             .children(summary.map(|summary| {
                 muted(summary)
-                    .text_size(px(12.))
+                    .text_size(dp(12.))
                     .max_w(relative(0.45))
                     .truncate()
             }))
@@ -291,12 +291,12 @@ impl Desktop {
     ) -> impl IntoElement + use<> {
         div()
             .id(SharedString::from(format!("save-fold-{id:?}")))
-            .size(px(16.))
+            .size(dp(16.))
             .flex_shrink_0()
             .when_some(open, |this, open| {
                 this.child(
                     icon(if open { "expand" } else { "chevron" })
-                        .size(px(16.))
+                        .size(dp(16.))
                         .text_color(rgb(MUTED)),
                 )
                 .on_click(cx.listener(move |this, _, window, cx| {

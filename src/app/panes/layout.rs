@@ -42,7 +42,7 @@ impl Desktop {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        let width = f32::from(window.viewport_size().width);
+        let width = scale::units(window.viewport_size().width);
         let layout = layout.map(|layout| {
             if width < 1000. {
                 layout.fit_width((width - 260.).max(200.), 200.)
@@ -158,7 +158,7 @@ impl Desktop {
                     .left(position.x)
                     .top(position.y)
                     .w(width)
-                    .h(px(36.))
+                    .h(dp(36.))
                     .px_3()
                     .gap_2()
                     .bg(rgb(SURFACE))
@@ -249,10 +249,10 @@ impl Desktop {
                     .items_center()
                     .justify_center()
                     .when(horizontal, |s| {
-                        s.h(px(PANE_GAP)).w_full().cursor_row_resize()
+                        s.h(dp(PANE_GAP)).w_full().cursor_row_resize()
                     })
                     .when(!horizontal, |s| {
-                        s.w(px(PANE_GAP)).h_full().cursor_col_resize()
+                        s.w(dp(PANE_GAP)).h_full().cursor_col_resize()
                     })
                     .flex_shrink_0()
                     .child(
@@ -260,8 +260,8 @@ impl Desktop {
                             .bg(rgb(BORDER))
                             .group_hover("pane-resize", |s| s.bg(rgb(self.ui.appearance.accent())))
                             .rounded_full()
-                            .when(horizontal, |s| s.w(px(32.)).h(px(2.)))
-                            .when(!horizontal, |s| s.h(px(32.)).w(px(2.))),
+                            .when(horizontal, |s| s.w(dp(32.)).h(dp(2.)))
+                            .when(!horizontal, |s| s.h(dp(32.)).w(dp(2.))),
                     )
                     .on_mouse_down(
                         MouseButton::Left,
@@ -287,7 +287,7 @@ impl Desktop {
                             .min_h_0()
                             .min_w_0()
                             .flex_basis(relative(ratio))
-                            .when(enemy_list, |d| d.min_h(px(260.)))
+                            .when(enemy_list, |d| d.min_h(dp(260.)))
                             .flex_shrink_0()
                             .overflow_hidden()
                             .child(a),

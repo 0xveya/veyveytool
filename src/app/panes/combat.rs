@@ -98,7 +98,7 @@ impl Desktop {
         target: &veyveytool_core::target::Target,
         cx: &Context<Self>,
     ) -> Div {
-        view = view.child(label(target.name.clone()).text_size(px(17.)));
+        view = view.child(label(target.name.clone()).text_size(dp(17.)));
         if context.game == Game::DarkSouls1 {
             view = view.child(row().flex_wrap().gap_1().children([0, 25, 50, 75, 100].map(
                 |percent| {
@@ -179,11 +179,11 @@ impl Desktop {
             for (name, value) in &target.defenses {
                 view = view.child(
                     row()
-                        .min_h(px(ROW_HEIGHT))
+                        .min_h(dp(ROW_HEIGHT))
                         .gap_2()
                         .border_b_1()
                         .border_color(rgb(DIVIDER))
-                        .child(muted(*name).w(px(84.)))
+                        .child(muted(*name).w(dp(84.)))
                         .child(label(format!("{:.0}%", value * 100.))),
                 );
             }
@@ -193,11 +193,11 @@ impl Desktop {
             for effect in &target.effects {
                 view = view.child(
                     row()
-                        .min_h(px(ROW_HEIGHT))
+                        .min_h(dp(ROW_HEIGHT))
                         .gap_2()
                         .border_b_1()
                         .border_color(rgb(DIVIDER))
-                        .child(label(effect.id.to_string()).w(px(84.)))
+                        .child(label(effect.id.to_string()).w(dp(84.)))
                         .child(muted(format_effect_time(effect.time_left))),
                 );
             }
@@ -379,11 +379,11 @@ impl Desktop {
                     .unwrap_or_default();
                 view = view.child(
                     row()
-                        .min_h(px(ROW_HEIGHT))
+                        .min_h(dp(ROW_HEIGHT))
                         .gap_2()
                         .border_b_1()
                         .border_color(rgb(DIVIDER))
-                        .child(muted("Last act").w(px(84.)))
+                        .child(muted("Last act").w(dp(84.)))
                         .child(
                             label(format!(
                                 "{}{name}",
@@ -409,11 +409,11 @@ impl Desktop {
         }
         view.child(
             row()
-                .min_h(px(ROW_HEIGHT))
+                .min_h(dp(ROW_HEIGHT))
                 .gap_2()
                 .border_b_1()
                 .border_color(rgb(DIVIDER))
-                .child(muted("Animation").w(px(84.)))
+                .child(muted("Animation").w(dp(84.)))
                 .child(label(target.animation.clone().unwrap_or("—".into())).truncate()),
         )
     }
@@ -494,7 +494,7 @@ impl Desktop {
                 row()
                     .gap_2()
                     .child(muted("Act names").flex_1())
-                    .child(muted(format!("{count} saved")).text_size(px(12.))),
+                    .child(muted(format!("{count} saved")).text_size(dp(12.))),
             )
             .child(
                 row()
@@ -556,11 +556,11 @@ impl Desktop {
         for (i, effect) in effects.iter().enumerate().filter(|_| attached) {
             view = view.child(
                 row()
-                    .min_h(px(ROW_HEIGHT))
+                    .min_h(dp(ROW_HEIGHT))
                     .gap_2()
                     .border_b_1()
                     .border_color(rgb(DIVIDER))
-                    .child(label(effect.id.to_string()).w(px(96.)))
+                    .child(label(effect.id.to_string()).w(dp(96.)))
                     .child(muted(format_effect_time(effect.time_left)).flex_1())
                     .child(
                         self.icon_button(

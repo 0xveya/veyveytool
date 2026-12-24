@@ -199,7 +199,7 @@ impl Desktop {
             }
             stats = stats.child(
                 row()
-                    .h(px(32.))
+                    .h(dp(32.))
                     .gap_2()
                     .child(marker(icon_kind, 16.))
                     .child(label(name).flex_1())
@@ -229,7 +229,7 @@ impl Desktop {
             section = section.child(
                 row()
                     .gap_2()
-                    .min_h(px(32.))
+                    .min_h(dp(32.))
                     .child(
                         column()
                             .flex_1()
@@ -444,18 +444,18 @@ impl Desktop {
             .gap_1()
             .child(
                 row()
-                    .h(px(ROW_HEIGHT))
+                    .h(dp(ROW_HEIGHT))
                     .gap_2()
                     .child(label("From the game").flex_1())
                     .child(muted(automatic)),
             )
             .child(
                 row()
-                    .h(px(ROW_HEIGHT))
+                    .h(dp(ROW_HEIGHT))
                     .gap_2()
                     .child(label(done_label(&place.kind)).flex_1())
                     .child(
-                        Switch::new(SharedString::from(format!("map-mark-{game:?}-{index}")))
+                        scale::switch(SharedString::from(format!("map-mark-{game:?}-{index}")))
                             .accessibility_label(format!("Mark {}", done_label(&place.kind)))
                             .checked(marked)
                             .on_click(cx.listener(move |this, _, window, cx| {
@@ -469,11 +469,11 @@ impl Desktop {
             )
             .child(
                 row()
-                    .h(px(ROW_HEIGHT))
+                    .h(dp(ROW_HEIGHT))
                     .gap_2()
                     .child(label("Goal").flex_1())
                     .child(
-                        Switch::new(SharedString::from(format!("map-goal-{game:?}-{index}")))
+                        scale::switch(SharedString::from(format!("map-goal-{game:?}-{index}")))
                             .accessibility_label("Goal")
                             .checked(goal)
                             .on_click(cx.listener(move |this, _, window, cx| {
@@ -500,7 +500,7 @@ impl Desktop {
         let in_3d = self.map_view(game).in_3d(game);
         Some(
             row()
-                .h(px(ROW_HEIGHT))
+                .h(dp(ROW_HEIGHT))
                 .gap_2()
                 .items_center()
                 .child(
@@ -618,7 +618,7 @@ impl Desktop {
                             cx,
                         )),
                 )
-                .child(self.note_editor(&state, cx).h(px(120.))),
+                .child(self.note_editor(&state, cx).h(dp(120.))),
         )
     }
 
@@ -694,7 +694,7 @@ impl Desktop {
                     row()
                         .w_full()
                         .gap_2()
-                        .child(icon("events").size(px(14.)))
+                        .child(icon("events").size(dp(14.)))
                         .child(label(text).truncate()),
                 ),
             );

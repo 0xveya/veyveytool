@@ -1,5 +1,4 @@
 use super::*;
-use gpui::component::switch::Switch;
 use veyveytool_update::Provenance;
 
 impl Desktop {
@@ -67,8 +66,7 @@ impl Desktop {
                     .items_center()
                     .child(label("Auto-update and restart").flex_1())
                     .child(
-                        Switch::new("updates-auto")
-                            .small()
+                        scale::switch("updates-auto")
                             .accessibility_label("Auto-update and restart")
                             .tooltip(no_auto_update.unwrap_or("Check now, at startup and hourly. Install updates in the background, save and restart. Only use sources you trust."))
                             .checked(state.config.auto_update && no_auto_update.is_none())
@@ -95,7 +93,7 @@ impl Desktop {
             view = view.child(
                 label(error.clone())
                     .text_color(Theme::global(cx).danger)
-                    .text_size(px(12.)),
+                    .text_size(dp(12.)),
             );
             if let Some(diag) = self.updates.install_diagnostics.clone() {
                 view = view.child(row().child(self.copy_diagnostics_button(
@@ -213,7 +211,7 @@ impl Desktop {
                     row()
                         .gap_2()
                         .items_center()
-                        .child(label("Repo folder").w(px(96.)).flex_shrink_0())
+                        .child(label("Repo folder").w(dp(96.)).flex_shrink_0())
                         .child(Input::new(&input).small().flex_1())
                         .child(
                             Button::new("updates-repo-browse")
@@ -264,7 +262,7 @@ impl Desktop {
                     row()
                         .gap_2()
                         .items_center()
-                        .child(label("Binary source").w(px(96.)).flex_shrink_0())
+                        .child(label("Binary source").w(dp(96.)).flex_shrink_0())
                         .child(Input::new(&input).small().flex_1())
                         .child(
                             Button::new("updates-binary-browse")
@@ -322,7 +320,7 @@ impl Desktop {
                 view = view.child(
                     label(format!("Couldn't check: {error}"))
                         .text_color(Theme::global(cx).danger)
-                        .text_size(px(12.)),
+                        .text_size(dp(12.)),
                 );
                 if let Some(diag) = state.check_diagnostics.clone() {
                     view = view.child(row().child(self.copy_diagnostics_button(
@@ -408,10 +406,10 @@ impl Desktop {
                 );
             }
             if !changes.is_empty() {
-                view = view.child(card_title("Commits").text_size(px(12.)).pt_1());
+                view = view.child(card_title("Commits").text_size(dp(12.)).pt_1());
             }
         } else if !changes.is_empty() {
-            view = view.child(card_title("What's new").text_size(px(12.)).pt_1());
+            view = view.child(card_title("What's new").text_size(dp(12.)).pt_1());
         }
         for Change {
             commit,
@@ -424,25 +422,25 @@ impl Desktop {
                     .gap_3()
                     .child(
                         muted(date.clone())
-                            .text_size(px(11.))
-                            .w(px(70.))
+                            .text_size(dp(11.))
+                            .w(dp(70.))
                             .flex_shrink_0(),
                     )
                     .child(
                         label(subject.clone())
-                            .text_size(px(12.))
+                            .text_size(dp(12.))
                             .truncate()
                             .flex_1(),
                     )
                     .child(
                         muted(short_commit(commit).to_owned())
-                            .text_size(px(11.))
+                            .text_size(dp(11.))
                             .flex_shrink_0(),
                     ),
             );
         }
         if changes.len() > 12 {
-            view = view.child(muted(format!("… {} more", changes.len() - 12)).text_size(px(11.)));
+            view = view.child(muted(format!("… {} more", changes.len() - 12)).text_size(dp(11.)));
         }
         if let Some(done) = &self.updates.installed {
             view = view.child(label(format!("Installed {done}")));
@@ -459,17 +457,17 @@ impl Desktop {
                     .items_start()
                     .child(
                         icon(if check.ok { "check" } else { "close" })
-                            .size(px(14.))
+                            .size(dp(14.))
                             .text_color(rgb(if check.ok {
                                 self.ui.appearance.accent()
                             } else {
                                 0xf85149
                             })),
                     )
-                    .child(label(check.name.clone()).text_size(px(12.)).flex_shrink_0())
+                    .child(label(check.name.clone()).text_size(dp(12.)).flex_shrink_0())
                     .child(
                         muted(check.detail.clone())
-                            .text_size(px(11.))
+                            .text_size(dp(11.))
                             .when(!check.ok, |m| m.text_color(Theme::global(cx).danger))
                             .flex_1(),
                     ),

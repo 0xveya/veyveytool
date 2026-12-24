@@ -130,7 +130,7 @@ impl Desktop {
         row()
             .id(SharedString::from(format!("header-{key}")))
             .group("pane-header")
-            .h(px(32.))
+            .h(dp(32.))
             .flex_shrink_0()
             .pl_2()
             .pr_1()
@@ -164,7 +164,7 @@ impl Desktop {
                     .child(self.pane_grip(frame, key, focused, cx))
                     .child(
                         label(frame.title.clone())
-                            .text_size(px(13.))
+                            .text_size(dp(13.))
                             .font_weight(FontWeight::MEDIUM)
                             .truncate(),
                     )
@@ -184,7 +184,7 @@ impl Desktop {
                             .ghost()
                             .xsmall()
                             .tab_stop(false)
-                            .icon(icon(glyph).size(px(16.)))
+                            .icon(icon(glyph).size(dp(16.)))
                             .tooltip(tip),
                     )
             }))
@@ -209,7 +209,7 @@ impl Desktop {
             .flex()
             .items_center()
             .when(draggable, |s| s.cursor_grab())
-            .child(icon("grip").size(px(16.)).text_color(rgb(if focused {
+            .child(icon("grip").size(dp(16.)).text_color(rgb(if focused {
                 self.ui.appearance.accent()
             } else {
                 MUTED
@@ -268,7 +268,7 @@ impl Desktop {
                     } else {
                         "fullscreen"
                     })
-                    .size(px(16.)),
+                    .size(dp(16.)),
                 )
                 .tooltip(tip),
             )

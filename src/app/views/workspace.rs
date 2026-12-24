@@ -7,8 +7,8 @@ impl Desktop {
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let context = self.context();
-        let compact =
-            window.viewport_size().width < px(900.) || window.viewport_size().height < px(600.);
+        let size = window.viewport_size();
+        let compact = size.width < dp(900.) || size.height < dp(600.);
         let attached = self.snapshot.connection.is_some();
         let connection = self.practice_connection(context, compact, cx);
         // Narrow windows give the tab strip the whole header and move the
@@ -18,7 +18,7 @@ impl Desktop {
         } else {
             (Some(connection), None)
         };
-        let header = self.practice_header(context, compact, header_connection, cx);
+        let header = self.practice_header(context, size.width < dp(1440.), header_connection, cx);
         let mut page = column()
             .flex_1()
             .min_h_0()
@@ -61,7 +61,7 @@ impl Desktop {
             .filter(|s| s.available(context.game))
         {
             if section == Section::AttachOptions {
-                tabs = tabs.child(div().w(px(1.)).h(px(18.)).mx_1().bg(rgb(BORDER)));
+                tabs = tabs.child(div().w(dp(1.)).h(dp(18.)).mx_1().bg(rgb(BORDER)));
             }
             tabs = tabs.child(
                 self.button(
@@ -109,7 +109,7 @@ impl Desktop {
                     .into_any_element()
             } else {
                 div()
-                    .w(px(if compact { 168. } else { 208. }))
+                    .w(dp(if compact { 168. } else { 208. }))
                     .flex_shrink_0()
                     .child(self.game_picker(cx))
                     .into_any_element()
@@ -119,10 +119,10 @@ impl Desktop {
                     .flex_shrink_0()
                     .gap_2()
                     .px_1()
-                    .child(div().size(px(8.)).rounded_full().bg(rgb(status_color)))
+                    .child(div().size(dp(8.)).rounded_full().bg(rgb(status_color)))
                     .child(muted(status))
                     .when(self.mock.is_some() && attached, |s| {
-                        s.child(muted("Mock").text_size(px(11.)))
+                        s.child(muted("Mock").text_size(dp(11.)))
                     }),
             )
             .child(
@@ -145,7 +145,8 @@ impl Desktop {
     fn practice_header(
         &self,
         context: FeatureContext,
-        compact: bool,
+        // Not all tabs may fit.
+        crowded: bool,
         header_connection: Option<Div>,
         cx: &Context<Self>,
     ) -> Div {
@@ -168,7 +169,7 @@ impl Desktop {
                             .child(tabs.pr_6()),
                     )
                     // Fade the trailing edge so clipped tabs read as scrollable.
-                    .child(div().absolute().top_0().right_0().h_full().w(px(28.)).bg(
+                    .child(div().absolute().top_0().right_0().h_full().w(dp(28.)).bg(
                         linear_gradient(
                             90.,
                             linear_color_stop(rgba(BG << 8), 0.),
@@ -176,7 +177,7 @@ impl Desktop {
                         ),
                     )),
             )
-            .when(compact, |header| {
+            .when(crowded, |header| {
                 use gpui::component::menu::DropdownMenu as _;
                 let desktop = cx.entity();
                 header.child(
@@ -213,9 +214,9 @@ impl Desktop {
         cx: &mut Context<Self>,
     ) -> Div {
         let search = div()
-            .w(px(SEARCH_WIDTH))
+            .w(dp(SEARCH_WIDTH))
             .flex_shrink_1()
-            .min_w(px(140.))
+            .min_w(dp(140.))
             .child(
                 self.input(
                     context,
@@ -344,7 +345,7 @@ impl Desktop {
             .gap_2()
             .child(muted("Save layout as"))
             .child(
-                div().w(px(220.)).child(
+                div().w(dp(220.)).child(
                     self.input(context, Field::PresetName, draft, "Layout name", window, cx)
                         .small(),
                 ),
@@ -418,7 +419,7 @@ impl Desktop {
             .gap_2()
             .child(self.custom_icon_menu(id, workspace, cx))
             .child(
-                div().w(px(260.)).child(
+                div().w(dp(260.)).child(
                     self.input(
                         self.context(),
                         Field::WorkspaceName(id),
@@ -445,7 +446,7 @@ impl Desktop {
                 .ghost()
                 .small()
                 .when(scope.multi_game(), |b| {
-                    b.icon(icon("dashboard").size(px(14.)))
+                    b.icon(icon("dashboard").size(dp(14.)))
                 })
                 .tooltip("Which run, category and tags this workspace belongs to"),
             )
@@ -610,7 +611,7 @@ impl Desktop {
                             Action::CanvasZoom(id, 0.),
                         ));
                 }
-                menu.min_w(px(260.))
+                menu.min_w(dp(260.))
             })
             .into_any_element()
     }
@@ -626,7 +627,7 @@ impl Desktop {
             .gap_2()
             .child(muted("Icon image"))
             .child(
-                div().w(px(420.)).child(
+                div().w(dp(420.)).child(
                     self.input(
                         self.context(),
                         Field::ImagePath(id),

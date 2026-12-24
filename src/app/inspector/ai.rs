@@ -107,7 +107,7 @@ impl Desktop {
                         |r| {
                             r.child(
                                 div()
-                                    .w(px(300.))
+                                    .w(dp(300.))
                                     .h_full()
                                     .flex_shrink_0()
                                     .border_l_1()
@@ -142,11 +142,11 @@ impl Desktop {
                         .cloned()
                         .unwrap_or_else(|| data.enemy.model()),
                 )
-                .text_size(px(13.)),
+                .text_size(dp(13.)),
             )
             .child(if data.scripts.len() == 1 {
                 label(script_label(&script.file))
-                    .text_size(px(12.))
+                    .text_size(dp(12.))
                     .into_any_element()
             } else {
                 let choices = data
@@ -162,7 +162,7 @@ impl Desktop {
                     cx,
                 )
             })
-            .child(muted(script.battle_id.to_string()).text_size(px(10.)))
+            .child(muted(script.battle_id.to_string()).text_size(dp(10.)))
             .child(div().flex_1())
             .children(self.ai_mode_chips(cx))
             .when(code, |header| header.child(self.code_mode_chips(cx)))

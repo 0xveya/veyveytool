@@ -106,7 +106,7 @@ impl Desktop {
                     .into_any_element(),
             ],
         };
-        let room = f32::from(window.viewport_size().width) - self.sidebar_width(window);
+        let room = scale::units(window.viewport_size().width) - self.sidebar_width(window);
         let beside = room > PAGE_WIDTH;
         let nav = SettingsPage::ALL.map(|other| {
             let updates = other == SettingsPage::Updates && self.updates.available();
@@ -127,7 +127,7 @@ impl Desktop {
                         .when(updates, |line| {
                             line.child(div().flex_1()).child(
                                 div()
-                                    .size(px(7.))
+                                    .size(dp(7.))
                                     .rounded_full()
                                     .bg(rgb(self.ui.appearance.accent())),
                             )
@@ -139,7 +139,7 @@ impl Desktop {
         });
         let nav = if beside {
             column()
-                .w(px(NAV_WIDTH))
+                .w(dp(NAV_WIDTH))
                 .flex_shrink_0()
                 .gap_1()
                 .p_3()
@@ -180,7 +180,7 @@ impl Desktop {
                                 column().items_center().px_6().py_6().child(
                                     column()
                                         .w_full()
-                                        .max_w(px(PAGE_WIDTH))
+                                        .max_w(dp(PAGE_WIDTH))
                                         .gap_8()
                                         .children(sections),
                                 ),
@@ -209,7 +209,7 @@ impl Desktop {
                             .gap_2()
                             .child(
                                 div()
-                                    .size(px(12.))
+                                    .size(dp(12.))
                                     .rounded_full()
                                     .bg(rgb(appearance.accent())),
                             )
@@ -222,14 +222,15 @@ impl Desktop {
         }
         let mut appearance = SettingsSection::new("Appearance")
             .setting("Accent color", themes)
+            .setting("Size", self.scale_setting(cx))
             .setting(
                 "App icon",
                 row()
                     .gap_3()
                     .child(
                         img(self.ui.app_icon.clone())
-                            .size(px(28.))
-                            .rounded(px(6.))
+                            .size(dp(28.))
+                            .rounded(dp(6.))
                             .object_fit(ObjectFit::Cover),
                     )
                     .child({
@@ -340,7 +341,7 @@ impl Desktop {
                     .gap_3()
                     .child(
                         div()
-                            .w(px(44.))
+                            .w(dp(44.))
                             .flex_shrink_0()
                             .child(muted(veyveytool_core::custom::game_label(game))),
                     )

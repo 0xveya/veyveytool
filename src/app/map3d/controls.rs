@@ -150,7 +150,7 @@ impl ViewMenu {
                 "Frame selected (F)",
                 Action::Map3d(Map3dAction::FrameSelected(self.game)),
             ));
-        menu.min_w(px(190.))
+        menu.min_w(dp(190.))
     }
 }
 
@@ -159,32 +159,32 @@ fn shading_sphere(mode: MapShading, active: bool) -> AnyElement {
     match mode {
         MapShading::Wireframe => div()
             .relative()
-            .size(px(14.))
+            .size(dp(14.))
             .rounded_full()
             .border_1()
             .border_color(rgb(if active { 0xffffff } else { 0xa8a4b2 }))
             .child(
                 div()
                     .absolute()
-                    .left(px(5.5))
-                    .top(px(0.))
-                    .w(px(1.))
-                    .h(px(12.))
+                    .left(dp(5.5))
+                    .top(dp(0.))
+                    .w(dp(1.))
+                    .h(dp(12.))
                     .bg(rgb(if active { 0xffffff } else { 0x8e8a98 })),
             )
             .child(
                 div()
                     .absolute()
-                    .left(px(0.))
-                    .top(px(5.5))
-                    .w(px(12.))
-                    .h(px(1.))
+                    .left(dp(0.))
+                    .top(dp(5.5))
+                    .w(dp(12.))
+                    .h(dp(1.))
                     .bg(rgb(if active { 0xffffff } else { 0x8e8a98 })),
             )
             .into_any_element(),
         MapShading::MatCap => div()
             .relative()
-            .size(px(14.))
+            .size(dp(14.))
             .rounded_full()
             .bg(rgb(0xa39c96))
             .border_1()
@@ -192,16 +192,16 @@ fn shading_sphere(mode: MapShading, active: bool) -> AnyElement {
             .child(
                 div()
                     .absolute()
-                    .left(px(2.5))
-                    .top(px(2.))
-                    .size(px(5.))
+                    .left(dp(2.5))
+                    .top(dp(2.))
+                    .size(dp(5.))
                     .rounded_full()
                     .bg(rgb(0xe8e2db)),
             )
             .into_any_element(),
         MapShading::Depth => div()
             .relative()
-            .size(px(14.))
+            .size(dp(14.))
             .rounded_full()
             .overflow_hidden()
             .bg(rgb(0x2d6878))
@@ -210,16 +210,16 @@ fn shading_sphere(mode: MapShading, active: bool) -> AnyElement {
             .child(
                 div()
                     .absolute()
-                    .left(px(0.))
-                    .top(px(0.))
-                    .w(px(7.))
-                    .h(px(14.))
+                    .left(dp(0.))
+                    .top(dp(0.))
+                    .w(dp(7.))
+                    .h(dp(14.))
                     .bg(rgb(0xe8c48e)),
             )
             .into_any_element(),
         MapShading::Textured => div()
             .relative()
-            .size(px(14.))
+            .size(dp(14.))
             .rounded_full()
             .overflow_hidden()
             .bg(rgb(0x4f6853))
@@ -228,19 +228,19 @@ fn shading_sphere(mode: MapShading, active: bool) -> AnyElement {
             .child(
                 div()
                     .absolute()
-                    .left(px(0.))
-                    .top(px(0.))
-                    .w(px(7.))
-                    .h(px(7.))
+                    .left(dp(0.))
+                    .top(dp(0.))
+                    .w(dp(7.))
+                    .h(dp(7.))
                     .bg(rgb(0x8fa876)),
             )
             .child(
                 div()
                     .absolute()
-                    .left(px(7.))
-                    .top(px(7.))
-                    .w(px(7.))
-                    .h(px(7.))
+                    .left(dp(7.))
+                    .top(dp(7.))
+                    .w(dp(7.))
+                    .h(dp(7.))
                     .bg(rgb(0x8fa876)),
             )
             .into_any_element(),
@@ -391,8 +391,8 @@ impl Desktop {
                 let active = shading == mode;
                 div()
                     .id(SharedString::from(format!("map3d-sphere-{mode:?}")))
-                    .p(px(3.))
-                    .rounded(px(4.))
+                    .p(dp(3.))
+                    .rounded(dp(4.))
                     .when(active, |d| d.bg(rgba((accent << 8) | 0x38)))
                     .hover(|d| d.bg(rgb(HOVER)))
                     .cursor_pointer()

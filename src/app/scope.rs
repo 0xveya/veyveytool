@@ -144,7 +144,7 @@ impl Desktop {
                      width: f32,
                      window: &mut Window,
                      cx: &mut Context<Self>| {
-            div().w(px(width)).child(
+            div().w(dp(width)).child(
                 this.input(context, field, value, placeholder, window, cx)
                     .small(),
             )

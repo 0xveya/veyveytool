@@ -252,13 +252,13 @@ impl Desktop {
         let rows: Vec<_> = (listed_keys(&self.saves.config).into_iter())
             .map(|(name, keys)| {
                 row()
-                    .h(px(26.))
+                    .h(dp(26.))
                     .gap_1()
-                    .child(label(name).text_size(px(13.)).flex_1().truncate())
+                    .child(label(name).text_size(dp(13.)).flex_1().truncate())
                     .children(keys.into_iter().map(kbd))
             })
             .collect();
-        let narrow = self.saves.room.get().width < px(640.);
+        let narrow = self.saves.room.get().width < dp(640.);
         let half = if narrow {
             rows.len()
         } else {
@@ -275,7 +275,7 @@ impl Desktop {
                 .flex()
                 .justify_center()
                 .items_start()
-                .when(!narrow, |back| back.pt(px(60.)))
+                .when(!narrow, |back| back.pt(dp(60.)))
                 .occlude()
                 .on_click(cx.listener(|this, _, _, cx| {
                     this.saves.help = false;
@@ -285,7 +285,7 @@ impl Desktop {
                     card()
                         .id("saves-keys-card")
                         .relative()
-                        .w(px(if narrow { 380. } else { 700. }))
+                        .w(dp(if narrow { 380. } else { 700. }))
                         .max_w_full()
                         .max_h(relative(0.9))
                         .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())

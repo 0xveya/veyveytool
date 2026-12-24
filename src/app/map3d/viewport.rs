@@ -119,11 +119,11 @@ impl Desktop {
                     .left_2()
                     .px_2()
                     .py_1()
-                    .rounded(px(4.))
+                    .rounded(dp(4.))
                     .bg(rgba(0x111114cc))
                     .border_1()
                     .border_color(rgb(BORDER))
-                    .child(muted(readout).text_size(px(11.))),
+                    .child(muted(readout).text_size(dp(11.))),
             )
             .children(self.map3d_render_error_overlay(render.error, render.has_image, cx))
             .children(self.map3d_region_hover_callout(&scene))

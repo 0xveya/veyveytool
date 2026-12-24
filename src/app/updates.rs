@@ -535,22 +535,22 @@ fn progress_view(step: &Step, mode: UpdateMode, accent: u32) -> AnyElement {
         list = list.child(
             row()
                 .gap_2()
-                .h(px(24.))
+                .h(dp(24.))
                 .child(if index > current {
-                    div().size(px(14.)).into_any_element()
+                    div().size(dp(14.)).into_any_element()
                 } else {
                     icon(glyph)
-                        .size(px(14.))
+                        .size(dp(14.))
                         .text_color(rgb(color))
                         .into_any_element()
                 })
                 .child(
                     label(name)
-                        .text_size(px(12.))
+                        .text_size(dp(12.))
                         .flex_1()
                         .when(index > current, |l| l.text_color(rgb(MUTED))),
                 )
-                .child(muted(detail).text_size(px(11.))),
+                .child(muted(detail).text_size(dp(11.))),
         );
     }
     if let Step::Building {
@@ -567,7 +567,7 @@ fn progress_view(step: &Step, mode: UpdateMode, accent: u32) -> AnyElement {
         list = list
             .child(
                 div()
-                    .h(px(4.))
+                    .h(dp(4.))
                     .w_full()
                     .rounded_full()
                     .bg(rgb(BORDER))
@@ -579,7 +579,7 @@ fn progress_view(step: &Step, mode: UpdateMode, accent: u32) -> AnyElement {
                             .bg(rgb(accent)),
                     ),
             )
-            .child(muted(line.trim().to_owned()).text_size(px(11.)).truncate());
+            .child(muted(line.trim().to_owned()).text_size(dp(11.)).truncate());
     }
     list.into_any_element()
 }
@@ -627,15 +627,15 @@ fn changelog_view(changelog: &str, limit: Option<usize>) -> (Div, usize) {
         let text = text.replace(['`'], "").replace("**", "");
         view = view.child(match kind {
             1 => label(text)
-                .text_size(px(13.))
+                .text_size(dp(13.))
                 .font_weight(FontWeight::MEDIUM)
                 .when(i > 0, |l| l.pt_2()),
-            2 => muted(text).text_size(px(11.)),
+            2 => muted(text).text_size(dp(11.)),
             _ => row()
                 .items_start()
                 .gap_2()
-                .child(muted("•").text_size(px(12.)))
-                .child(label(text).text_size(px(12.)).flex_1()),
+                .child(muted("•").text_size(dp(12.)))
+                .child(label(text).text_size(dp(12.)).flex_1()),
         });
     }
     (view, versions - keep.max(1).min(versions))

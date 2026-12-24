@@ -33,7 +33,7 @@ fn to_rgb(color: Hsla) -> Rgb {
 /// A named row whose controls move below the name when there is no room.
 fn setting(name: &'static str, controls: impl IntoElement) -> Div {
     row()
-        .min_h(px(ROW_HEIGHT))
+        .min_h(dp(ROW_HEIGHT))
         .flex_wrap()
         .justify_between()
         .gap_x_2()
@@ -154,8 +154,7 @@ impl Desktop {
                       enabled: bool,
                       action: Skin| {
             let action = skin(action);
-            Switch::new(id)
-                .small()
+            scale::switch(id)
                 .accessibility_label(name)
                 .tooltip(tip)
                 .checked(on)
@@ -242,8 +241,8 @@ impl Desktop {
                 .child(
                     // The edge keeps near-black colors visible.
                     div()
-                        .size(px(16.))
-                        .rounded(px(4.))
+                        .size(dp(16.))
+                        .rounded(dp(4.))
                         .border_1()
                         .border_color(rgb(BORDER_STRONG))
                         .bg(color(entry)),
@@ -269,7 +268,7 @@ impl Desktop {
 
         column()
             .gap_2()
-            .child(muted("Skin color").text_size(px(12.)).pt_3())
+            .child(muted("Skin color").text_size(dp(12.)).pt_3())
             .child(color_row)
             .child(reload_row)
             .child(random_row)

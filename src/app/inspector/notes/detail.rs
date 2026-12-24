@@ -132,7 +132,7 @@ impl Desktop {
                             .chip(format!("note-target-{i}"), text, action, false, cx)
                             .xsmall()
                             .into_any_element(),
-                        None => muted(text).text_size(px(11.)).px_1().into_any_element(),
+                        None => muted(text).text_size(dp(11.)).px_1().into_any_element(),
                     })
                     .child(
                         self.icon_button(
@@ -199,7 +199,7 @@ impl Desktop {
                         .gap_1()
                         .child(
                             muted(format!("[[image:{n}]] {caption}"))
-                                .text_size(px(11.))
+                                .text_size(dp(11.))
                                 .flex_1(),
                         )
                         .child(
@@ -218,8 +218,8 @@ impl Desktop {
                 .child(note_image(path)),
             Media::Video { source, start, .. } => row()
                 .gap_1()
-                .child(muted(format!("[[video:{n}]]")).text_size(px(11.)))
-                .child(label(source.clone()).text_size(px(11.)).truncate().flex_1())
+                .child(muted(format!("[[video:{n}]]")).text_size(dp(11.)))
+                .child(label(source.clone()).text_size(dp(11.)).truncate().flex_1())
                 .child(
                     self.button(
                         format!("media-play-{index}"),
@@ -277,7 +277,7 @@ impl Desktop {
         row()
             .gap_1()
             .child(div().flex_1().child(video))
-            .child(div().w(px(64.)).child(time))
+            .child(div().w(dp(64.)).child(time))
             .child(
                 self.button(
                     "note-add-video",
@@ -295,13 +295,13 @@ fn note_image(path: &str) -> AnyElement {
     let real = crate::tools::resolve_media(path);
     if real.exists() {
         img(real)
-            .max_h(px(180.))
+            .max_h(dp(180.))
             .max_w_full()
             .rounded_md()
             .into_any_element()
     } else {
         label(format!("Missing image: {path}"))
-            .text_size(px(12.))
+            .text_size(dp(12.))
             .text_color(rgb(0xf85149))
             .into_any_element()
     }

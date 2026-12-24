@@ -168,7 +168,7 @@ fn detail_header(detail: &SelectionDetail) -> Div {
     row()
         .gap_2()
         .items_center()
-        .child(div().size(px(12.)).rounded_full().bg(rgb(accent)))
+        .child(div().size(dp(12.)).rounded_full().bg(rgb(accent)))
         .child(
             column()
                 .min_w_0()
@@ -182,11 +182,11 @@ fn detail_header(detail: &SelectionDetail) -> Div {
         )
         .children(detail.region.as_ref().map(|region| {
             div()
-                .px(px(6.))
-                .py(px(2.))
-                .rounded(px(4.))
+                .px(dp(6.))
+                .py(dp(2.))
+                .rounded(dp(4.))
                 .bg(rgba((accent << 8) | 0x26))
-                .text_size(px(11.))
+                .text_size(dp(11.))
                 .text_color(rgb(accent))
                 .whitespace_nowrap()
                 .child(region.kind)
@@ -237,7 +237,7 @@ impl Desktop {
         };
         let fact_row = |name: &'static str, value: Div| {
             row()
-                .h(px(ROW_HEIGHT))
+                .h(dp(ROW_HEIGHT))
                 .gap_2()
                 .items_center()
                 .child(label(name).flex_1())
@@ -339,7 +339,7 @@ impl Desktop {
         column()
             .gap_1()
             .child(super::super::widgets::card_title("Location note"))
-            .child(self.note_editor(&state, cx).h(px(140.)))
+            .child(self.note_editor(&state, cx).h(dp(140.)))
     }
 
     /// An editor on the note at `target`, saving as it is typed. A new note

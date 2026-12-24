@@ -246,7 +246,7 @@ impl Desktop {
         cx: &mut Context<Self>,
     ) -> Div {
         let value = self.camera.drafts.get(&draft).cloned().unwrap_or_default();
-        div().flex_1().min_w(px(76.)).child(
+        div().flex_1().min_w(dp(76.)).child(
             self.input(
                 context,
                 Field::Camera(draft),
@@ -322,15 +322,15 @@ impl Desktop {
         };
         row()
             .gap_3()
-            .h(px(30.))
-            .child(muted(name).w(px(64.)))
+            .h(dp(30.))
+            .child(muted(name).w(dp(64.)))
             .child(
                 div()
                     .min_w_0()
                     .flex_1()
                     .child(Slider::new(state).accessibility_label(name)),
             )
-            .child(label(display).w(px(62.)).text_right())
+            .child(label(display).w(dp(62.)).text_right())
     }
 
     fn photo_controls(

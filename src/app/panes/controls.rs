@@ -159,7 +159,7 @@ impl Desktop {
             )
             .ghost()
             .xsmall()
-            .icon(icon("terminal").size(px(16.)))
+            .icon(icon("terminal").size(dp(16.)))
             // Hidden until hover, so keep it out of the Tab order;
             // the palette's > commands cover keyboard use.
             .tab_stop(false)
@@ -169,11 +169,11 @@ impl Desktop {
         // A zero-width anchor keeps the hidden button from taking
         // label space; the button floats just after the name.
         Some(
-            div().relative().w(px(0.)).h(px(0.)).flex_shrink_0().child(
+            div().relative().w(dp(0.)).h(dp(0.)).flex_shrink_0().child(
                 div()
                     .absolute()
-                    .left(px(-4.))
-                    .top(px(-10.))
+                    .left(dp(-4.))
+                    .top(dp(-10.))
                     .opacity(0.)
                     .group_hover("control-row", |s| s.opacity(1.))
                     .child(button),
@@ -201,8 +201,8 @@ impl Desktop {
             .group("control-row")
             .relative()
             .flex_shrink_0()
-            .min_h(px(ROW_HEIGHT))
-            .py(px(6.))
+            .min_h(dp(ROW_HEIGHT))
+            .py(dp(6.))
             .flex()
             .flex_col()
             .justify_center()
@@ -221,7 +221,7 @@ impl Desktop {
         // Every row reads the same way: name [copy] … control.
         let title = row()
             .flex_1()
-            .min_w(px(72.))
+            .min_w(dp(72.))
             .gap_2()
             .child(label(name.clone()).truncate())
             .children(copy);
@@ -229,8 +229,7 @@ impl Desktop {
             let action = Action::Control(context, index, false);
             return line.child(
                 row().gap_2().child(title).child(
-                    Switch::new(SharedString::from(format!("toggle-{index}")))
-                        .small()
+                    scale::switch(SharedString::from(format!("toggle-{index}")))
                         .accessibility_label(name)
                         .checked(value == "On")
                         .disabled(!ready)
@@ -296,7 +295,7 @@ impl Desktop {
         let step = |this: &Self, id: String, glyph: &'static str, amount: i32, what: &str| {
             this.button(id, "", Action::Increment(context, index, amount), ready, cx)
                 .small()
-                .icon(icon(glyph).size(px(14.)))
+                .icon(icon(glyph).size(dp(14.)))
                 .accessibility_label(format!("{what} {name}"))
         };
         // Enter applies; once there is a draft a check button appears
@@ -318,7 +317,7 @@ impl Desktop {
                         .xsmall()
                         .icon(
                             icon("check")
-                                .size(px(14.))
+                                .size(dp(14.))
                                 .text_color(rgb(self.ui.appearance.accent())),
                         )
                         .accessibility_label(format!("Apply {name}"))
@@ -329,14 +328,14 @@ impl Desktop {
             .ml_auto()
             .gap_1()
             .when(stat, |s| s.flex_shrink_0())
-            .when(!stat, |s| s.flex_1().min_w(px(120.)).max_w(px(340.)))
+            .when(!stat, |s| s.flex_1().min_w(dp(120.)).max_w(dp(340.)))
             .when(stat, |s| {
                 s.child(step(self, format!("dec-{index}"), "remove", -1, "Decrease"))
             })
             .child(
                 div()
-                    .when(stat, |s| s.w(px(72.)))
-                    .when(!stat, |s| s.flex_1().min_w(px(80.)))
+                    .when(stat, |s| s.w(dp(72.)))
+                    .when(!stat, |s| s.flex_1().min_w(dp(80.)))
                     .child(input),
             )
             .when(stat, |s| {

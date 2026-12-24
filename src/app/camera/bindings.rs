@@ -262,8 +262,8 @@ impl Desktop {
                         .w_full()
                         .gap_2()
                         .child(label(name).flex_1().truncate())
-                        .child(muted(key).w(px(102.)).text_right())
-                        .child(muted(pad).w(px(54.)).text_right()),
+                        .child(muted(key).w(dp(102.)).text_right())
+                        .child(muted(pad).w(dp(54.)).text_right()),
                 ),
             );
             if let Some(e) = active {

@@ -90,7 +90,7 @@ impl Desktop {
                 .items_center()
                 .px_2()
                 .py_1()
-                .rounded(px(4.))
+                .rounded(dp(4.))
                 .bg(rgba(0x111114dd))
                 .border_1()
                 .border_color(rgb(BORDER))
@@ -149,7 +149,7 @@ impl Desktop {
         row()
             .gap_1()
             .items_center()
-            .child(muted(text).text_size(px(11.)))
+            .child(muted(text).text_size(dp(11.)))
             .children(steps.map(|step| {
                 self.button(step.id, step.glyph, Action::Map3d(step.action), true, cx)
                     .xsmall()

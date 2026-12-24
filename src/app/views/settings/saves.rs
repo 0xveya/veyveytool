@@ -220,8 +220,7 @@ impl Desktop {
         action: Action,
         cx: &Context<Self>,
     ) -> Switch {
-        Switch::new(id)
-            .small()
+        scale::switch(id)
             .accessibility_label(name)
             .checked(on)
             .on_click(
@@ -273,7 +272,7 @@ impl Desktop {
             "Library",
             row()
                 .gap_2()
-                .child(muted(library_text).text_size(px(12.)).truncate())
+                .child(muted(library_text).text_size(dp(12.)).truncate())
                 .child(
                     self.icon_button(
                         "settings-library",
@@ -477,7 +476,7 @@ impl Desktop {
         let mut line = row().gap_1().child(label(name).flex_1().truncate());
         line = line.children(error.map(|text| {
             label(text)
-                .text_size(px(12.))
+                .text_size(dp(12.))
                 .text_color(Theme::global(cx).danger)
         }));
         if !config.is_default(bound) {
@@ -492,7 +491,7 @@ impl Desktop {
                         .id(id(&text))
                         .cursor_pointer()
                         .hover(|cross| cross.text_color(rgb(TEXT)))
-                        .child(icon("close").size(px(12.)))
+                        .child(icon("close").size(dp(12.)))
                         .tooltip(move |window, cx| {
                             let text = format!("Remove {text}");
                             gpui::component::tooltip::Tooltip::new(text).build(window, cx)
@@ -515,7 +514,7 @@ impl Desktop {
             Button::new(id("add"))
                 .small()
                 .ghost()
-                .icon(icon("add").size(px(16.)))
+                .icon(icon("add").size(dp(16.)))
                 .accessibility_label(format!("Add a key for {name}"))
                 .tooltip("Add a key")
                 .on_click(cx.listener(move |this, _, window, cx| {

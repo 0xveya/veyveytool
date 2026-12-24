@@ -142,7 +142,7 @@ impl Desktop {
             .child(
                 row()
                     .pb_1()
-                    .min_h(px(36.))
+                    .min_h(dp(36.))
                     .child(card_title("Other organizers").flex_1())
                     .when(ready.len() > 1, |line| {
                         line.child(self.import_all(&ready, cx))
@@ -406,7 +406,7 @@ pub(super) fn offer_row(
 ) -> Stateful<Div> {
     row()
         .id(id.into())
-        .min_h(px(ROW_HEIGHT))
+        .min_h(dp(ROW_HEIGHT))
         .gap_3()
         .child(
             column()
@@ -414,7 +414,7 @@ pub(super) fn offer_row(
                 .min_w_0()
                 .py_2()
                 .child(label(title.into()).truncate())
-                .child(detail.text_size(px(12.)).truncate()),
+                .child(detail.text_size(dp(12.)).truncate()),
         )
         .child(controls)
 }

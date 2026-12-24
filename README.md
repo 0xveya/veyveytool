@@ -66,6 +66,7 @@ Add `--mock` (or `VEYVEYTOOL_MOCK=1`) to explore the attached UI without a runni
 | `Ctrl+B` / `Ctrl+Space` | Collapse sidebar / maximize focused pane |
 | `Ctrl+Shift+O` | Pop out or dock the focused pane (or drag its header out) |
 | `Ctrl+O` / `Ctrl+I` | Jump back / forward in navigation history |
+| `Ctrl+` `+` / `-` / `0` | Larger, smaller or normal size |
 | `Ctrl+,` | Open Settings (`Esc` returns) |
 
 ## What's included

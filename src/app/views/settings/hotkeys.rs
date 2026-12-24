@@ -44,7 +44,7 @@ impl Desktop {
             } else {
                 format!("Detected: {}", desktop.label())
             };
-            section = section.action(muted(status).text_size(px(12.)));
+            section = section.action(muted(status).text_size(dp(12.)));
         }
         if some {
             section = section.action(
@@ -70,8 +70,7 @@ impl Desktop {
         if some {
             section = section.setting(
                 "Flash the control when a hotkey runs",
-                Switch::new("hotkey-flash")
-                    .small()
+                scale::switch("hotkey-flash")
                     .accessibility_label("Flash the control when a hotkey runs")
                     .checked(self.hotkeys.config.flash)
                     .on_click(cx.listener(|this, _, window, cx| {
@@ -113,7 +112,7 @@ impl Desktop {
                     .flex_wrap()
                     .when_some(hotkey.value.filter(|_| has_value), |s, value| {
                         s.child(
-                            div().w(px(84.)).child(
+                            div().w(dp(84.)).child(
                                 self.input(
                                     context,
                                     Field::HotkeyValue(index),
@@ -246,8 +245,7 @@ impl Desktop {
         let context = self.context();
         let mut content = SettingsSection::new("Dark Souls Remastered shortcuts").setting(
             "Run while the game is in front",
-            Switch::new("ds1-shortcut-enable")
-                .small()
+            scale::switch("ds1-shortcut-enable")
                 .accessibility_label("Run DS1 shortcuts while the game is in front")
                 .tooltip("Bindings run only while DSR is foreground and this workspace is attached")
                 .checked(self.snapshot.ds1_settings.global_hotkeys)
@@ -272,7 +270,7 @@ impl Desktop {
                 line = line
                     .child(
                         self.input(context, Field::Hotkey, value, "Ctrl+Alt+F1", window, cx)
-                            .w(px(200.)),
+                            .w(dp(200.)),
                     )
                     .child(self.button(
                         format!("confirm-hotkey-{edit_index}"),

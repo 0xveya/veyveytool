@@ -320,21 +320,21 @@ impl Desktop {
                                         } else {
                                             anim.name(flavor)
                                         })
-                                        .text_size(px(12.))
+                                        .text_size(dp(12.))
                                         .truncate(),
                                     )
                                     .children(used.map(|_| {
                                         muted(format!("· {}", anim.name(flavor)))
-                                            .text_size(px(10.))
+                                            .text_size(dp(10.))
                                             .flex_shrink_0()
                                     })),
                             )
                             .when(notes > 0, |r| {
-                                r.child(muted(format!("{notes} ✎")).text_size(px(11.)))
+                                r.child(muted(format!("{notes} ✎")).text_size(dp(11.)))
                             })
                             .child(
                                 muted(format!("{:.1}s", anim.active_length(flavor)))
-                                    .text_size(px(11.)),
+                                    .text_size(dp(11.)),
                             ),
                     )
                     .children(used.map(|acts| {
@@ -345,7 +345,7 @@ impl Desktop {
                                 .collect::<Vec<_>>()
                                 .join(", ")
                         ))
-                        .text_size(px(10.))
+                        .text_size(dp(10.))
                         .text_color(rgb(MUTED))
                     })),
             );
@@ -357,8 +357,8 @@ impl Desktop {
             .or_default()
             .clone();
         column()
-            .when(narrow, |d| d.w_full().h(px(100.)).border_b_1())
-            .when(!narrow, |d| d.w(px(190.)).h_full().border_r_1())
+            .when(narrow, |d| d.w_full().h(dp(100.)).border_b_1())
+            .when(!narrow, |d| d.w(dp(190.)).h_full().border_r_1())
             .flex_shrink_0()
             .border_color(rgb(DIVIDER))
             .child(
@@ -420,14 +420,14 @@ impl Desktop {
             .border_color(rgb(DIVIDER))
             .child(
                 card_title(anim.name(flavor))
-                    .text_size(px(12.))
+                    .text_size(dp(12.))
                     .text_color(rgb(MUTED))
                     .whitespace_nowrap()
                     .flex_shrink_0(),
             )
             .child(
                 muted(format!("frame {frame}/{total_frames} · {playhead:.2}s"))
-                    .text_size(px(12.))
+                    .text_size(dp(12.))
                     .whitespace_nowrap()
                     .flex_shrink_0(),
             )
@@ -519,14 +519,14 @@ impl Desktop {
             .entry(format!("inspector-timeline-{title:?}"))
             .or_default()
             .clone();
-        let narrow = f32::from(bounds.get().size.width) < 580.;
+        let narrow = bounds.get().size.width < dp(580.);
         let this = cx.entity().downgrade();
         let layout = row()
             .size_full()
             .when(narrow, |d| d.flex_col())
             .on_prepaint(move |current, _, cx| {
                 bounds.set(current);
-                if (f32::from(current.size.width) < 580.) != narrow {
+                if (current.size.width < dp(580.)) != narrow {
                     cx.defer(move |cx| {
                         let _ = this.update(cx, |_, cx| cx.notify());
                     });
@@ -609,7 +609,7 @@ impl Desktop {
                                 muted(used_text)
                                     .px_2()
                                     .pb_1()
-                                    .text_size(px(11.))
+                                    .text_size(dp(11.))
                                     .text_color(rgb(ATTACK)),
                             )
                             .child(table),
@@ -696,29 +696,29 @@ fn timeline_lanes(clip: &Clip<'_>) -> Div {
             .or_default()
             .push((event.start, end, label_text, active));
     }
-    let mut timeline = column().min_w(px(360.)).gap_1().p_2();
+    let mut timeline = column().min_w(dp(360.)).gap_1().p_2();
     let tick_frames = timeline_tick_frames(total_frames);
-    let mut ruler = div().relative().h(px(16.)).w_full();
+    let mut ruler = div().relative().h(dp(16.)).w_full();
     for f in (0..=total_frames).step_by(tick_frames as usize) {
         ruler = ruler.child(
             div()
                 .absolute()
                 .left(relative(f as f32 / 30. / length))
-                .text_size(px(9.))
+                .text_size(dp(9.))
                 .text_color(rgb(MUTED))
                 .child(format!("{f}")),
         );
     }
     timeline = timeline.child(
         row()
-            .child(div().w(px(110.)).flex_shrink_0())
-            .child(div().flex_1().min_w(px(220.)).child(ruler)),
+            .child(div().w(dp(110.)).flex_shrink_0())
+            .child(div().flex_1().min_w(dp(220.)).child(ruler)),
     );
     for (category, events) in &lanes {
         let color = category_color(*category);
         let mut lane = div()
             .relative()
-            .h(px(22.))
+            .h(dp(22.))
             .w_full()
             .bg(rgb(0x121216))
             .rounded_sm();
@@ -727,15 +727,15 @@ fn timeline_lanes(clip: &Clip<'_>) -> Div {
             lane = lane.child(
                 div()
                     .absolute()
-                    .top(px(2.))
-                    .h(px(18.))
+                    .top(dp(2.))
+                    .h(dp(18.))
                     .left(relative(start / length))
                     .w(relative(width))
                     .bg(rgba((color << 8) | if *active { 0xff } else { 0x90 }))
                     .rounded_sm()
                     .overflow_hidden()
                     .px_1()
-                    .text_size(px(9.5))
+                    .text_size(dp(9.5))
                     .whitespace_nowrap()
                     .text_color(rgb(0x0b0b0e))
                     .child(text.clone()),
@@ -746,7 +746,7 @@ fn timeline_lanes(clip: &Clip<'_>) -> Div {
                 .absolute()
                 .top_0()
                 .h_full()
-                .w(px(2.))
+                .w(dp(2.))
                 .left(relative(playhead / length))
                 .bg(rgb(TEXT)),
         );
@@ -755,13 +755,13 @@ fn timeline_lanes(clip: &Clip<'_>) -> Div {
                 .gap_2()
                 .child(
                     label(category.label())
-                        .w(px(110.))
+                        .w(dp(110.))
                         .flex_shrink_0()
                         .whitespace_nowrap()
-                        .text_size(px(11.))
+                        .text_size(dp(11.))
                         .text_color(rgb(color)),
                 )
-                .child(div().flex_1().min_w(px(220.)).child(lane)),
+                .child(div().flex_1().min_w(dp(220.)).child(lane)),
         );
     }
     timeline
@@ -787,19 +787,19 @@ fn timeline_event_table(anim: &veyveytool_inspector::Animation, flavor: Flavor) 
                 .gap_2()
                 .child(
                     muted(format!("f{}–{end}", (event.start * 30.).round()))
-                        .w(px(72.))
+                        .w(dp(72.))
                         .flex_shrink_0()
                         .whitespace_nowrap()
-                        .text_size(px(11.)),
+                        .text_size(dp(11.)),
                 )
                 .child(
                     div()
-                        .w(px(8.))
-                        .h(px(8.))
+                        .w(dp(8.))
+                        .h(dp(8.))
                         .rounded_full()
                         .bg(rgb(category_color(category))),
                 )
-                .child(label(text).text_size(px(11.))),
+                .child(label(text).text_size(dp(11.))),
         );
     }
     table

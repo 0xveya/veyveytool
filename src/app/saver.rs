@@ -13,6 +13,8 @@ pub(super) enum SaveTarget {
     Workspaces,
     /// Pins and groups.
     Sidebar,
+    /// The size of the interface.
+    Scale,
     Layouts,
     Presets,
     MapInstances,
@@ -170,6 +172,7 @@ impl SaveTarget {
         match self {
             Self::Workspaces => "workspaces",
             Self::Sidebar => "the sidebar",
+            Self::Scale => "the size",
             Self::Layouts => "pane layouts",
             Self::Presets => "saved layouts",
             Self::MapInstances => "map notes",
@@ -294,6 +297,10 @@ impl Desktop {
             SaveTarget::Sidebar => {
                 let sidebar = self.ui.pins.clone();
                 Box::new(move || sidebar.save().map(|()| Vec::new()))
+            }
+            SaveTarget::Scale => {
+                let scale = self.ui.scale;
+                Box::new(move || scale.save().map(|()| Vec::new()))
             }
             SaveTarget::Layouts => {
                 let layouts = self.panes.layouts.clone();
@@ -558,7 +565,7 @@ impl Desktop {
             div()
                 .id(SharedString::from(format!("save-state-{target:?}")))
                 .flex_shrink_0()
-                .text_size(px(11.))
+                .text_size(dp(11.))
                 .text_color(rgb(0xf85149))
                 .child("Not saved")
                 .tooltip(move |window, cx| {
@@ -594,7 +601,7 @@ impl Desktop {
             );
         }
         row()
-            .h(px(28.))
+            .h(dp(28.))
             .gap_1()
             .flex_shrink_0()
             .child(modes)

@@ -93,7 +93,7 @@ impl Desktop {
                     && layout.split(slot, drag.pane, horizontal, before)
                 {
                     if drag.narrow {
-                        layout = layout.fit_width(f32::from(drag.area.size.width), 200.);
+                        layout = layout.fit_width(scale::units(drag.area.size.width), 200.);
                     }
                     drag.to.clear();
                     pane_rects(&layout, drag.area, &mut drag.to);
@@ -168,7 +168,7 @@ impl Desktop {
             hitboxes,
             changed: std::time::Instant::now(),
             area,
-            narrow: window.viewport_size().width < px(1000.),
+            narrow: window.viewport_size().width < dp(1000.),
         });
     }
 

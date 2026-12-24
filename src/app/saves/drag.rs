@@ -46,7 +46,7 @@ impl Render for Dragged {
             .border_color(rgb(self.accent))
             .shadow_lg()
             .text_color(rgb(TEXT))
-            .text_size(px(13.))
+            .text_size(dp(13.))
             .child(self.label.clone())
     }
 }
@@ -162,11 +162,11 @@ impl Desktop {
         let Some(drop) = &self.saves.drop else {
             return;
         };
-        let y = f32::from(drop.pointer.y - offset - px(TOP)) / ROW;
+        let y = (drop.pointer.y - offset - dp(TOP)) / dp(ROW);
         let view = self.saves.view.clone();
         let at = match &dragged.what {
             What::Entries(entries) => {
-                let depth = view::depth_at(f32::from(drop.pointer.x));
+                let depth = view::depth_at(drop.pointer.x / dp(1.));
                 (self.saves.tree.drop_at(&view, entries, y, depth)).map(Target::Tree)
             }
             What::Split(key) => split_target(&self.run_rows(), key, y),
@@ -289,10 +289,10 @@ impl Desktop {
         Some(
             div()
                 .absolute()
-                .top(px(TOP + row as f32 * ROW - 1.) + offset)
-                .left(px(view::indent(depth)))
+                .top(dp(TOP + row as f32 * ROW - 1.) + offset)
+                .left(dp(view::indent(depth)))
                 .right_4()
-                .h(px(2.))
+                .h(dp(2.))
                 .rounded_full()
                 .bg(rgb(self.ui.appearance.accent())),
         )

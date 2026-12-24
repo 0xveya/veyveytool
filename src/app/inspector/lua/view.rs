@@ -49,10 +49,10 @@ impl CodeRows {
             .flex_row()
             .items_center()
             .w_full()
-            .h(px(CODE_LINE_HEIGHT))
+            .h(dp(CODE_LINE_HEIGHT))
             .font_family(self.font.clone())
             .text_size(self.font_size)
-            .line_height(px(CODE_LINE_HEIGHT))
+            .line_height(dp(CODE_LINE_HEIGHT))
             .when(selected, |d| d.bg(rgba((accent << 8) | 0x2a)))
             .hover(|d| d.bg(rgb(HOVER)))
             .on_mouse_down(MouseButton::Left, move |e, window, cx| {
@@ -194,7 +194,7 @@ impl Desktop {
             desktop: cx.entity(),
             font: cx.theme().mono_font_family.clone(),
             font_size: cx.theme().mono_font_size,
-            gutter: px(gutter_width(line_count)),
+            gutter: dp(gutter_width(line_count)),
             accent: self.ui.appearance.accent(),
             document: document.clone(),
         };

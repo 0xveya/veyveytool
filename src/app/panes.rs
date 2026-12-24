@@ -12,7 +12,7 @@ mod windows;
 
 use super::*;
 use frame::PaneFrame;
-use gpui::component::{ElementExt as _, switch::Switch};
+use gpui::component::ElementExt as _;
 use std::{cell::Cell, rc::Rc};
 use veyveytool_core::game::Command;
 use veyveytool_core::{

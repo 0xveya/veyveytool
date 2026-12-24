@@ -44,7 +44,7 @@ impl Desktop {
             .selected(selected)
             .when(selected, |b| b.bg(rgba((accent << 8) | 0x26)))
             .w_full()
-            .h(px(RESULT - 2.))
+            .h(dp(RESULT - 2.))
             .accessibility_label(title.clone())
             .child(
                 column()
@@ -55,7 +55,7 @@ impl Desktop {
                         div()
                             .w_full()
                             .truncate()
-                            .line_height(px(20.))
+                            .line_height(dp(20.))
                             .child(marked(title, in_title, accent)),
                     )
                     .when(!detail.is_empty(), |texts| {
@@ -64,8 +64,8 @@ impl Desktop {
                                 .w_full()
                                 .truncate()
                                 .text_color(rgb(MUTED))
-                                .text_size(px(13.))
-                                .line_height(px(17.))
+                                .text_size(dp(13.))
+                                .line_height(dp(17.))
                                 .child(marked(detail, in_detail, accent)),
                         )
                     }),
@@ -76,7 +76,7 @@ impl Desktop {
         Some(
             div()
                 .w_full()
-                .h(px(RESULT))
+                .h(dp(RESULT))
                 .px_2()
                 .child(button)
                 .into_any_element(),
@@ -131,13 +131,13 @@ impl Desktop {
             .window
             .and_then(|_| self.saves.pending_count())
             .map(|n| n.to_string());
-        let viewport_h = f32::from(window.viewport_size().height);
+        let viewport_h = scale::units(window.viewport_size().height);
         let max_rows = ((viewport_h * 0.72 - 104.).max(RESULT * 3.) / RESULT).floor() as usize;
         let visible_rows = count.clamp(1, max_rows.max(3));
         let results_h = if count == 0 {
-            px(56.)
+            dp(56.)
         } else {
-            px(visible_rows as f32 * RESULT + 16.)
+            dp(visible_rows as f32 * RESULT + 16.)
         };
         let input = self.input(
             self.context(),
@@ -187,7 +187,7 @@ impl Desktop {
                 .gap_2()
                 .mr_2()
                 .child(kbd(key))
-                .child(muted(name).text_size(px(12.)))
+                .child(muted(name).text_size(dp(12.)))
         });
         let weak = cx.entity().downgrade();
         Some(
@@ -198,7 +198,7 @@ impl Desktop {
                 .flex()
                 .items_start()
                 .justify_center()
-                .pt(px(70.))
+                .pt(dp(70.))
                 .on_mouse_down(
                     MouseButton::Left,
                     cx.listener(|this, _, window, cx| {
@@ -207,7 +207,7 @@ impl Desktop {
                 )
                 .child(
                     column()
-                        .w(px(620.))
+                        .w(dp(620.))
                         .max_w(relative(0.92))
                         .max_h(relative(0.84))
                         .bg(rgb(SURFACE))
@@ -228,7 +228,7 @@ impl Desktop {
                                 .child(icon("search"))
                                 .child(div().flex_1().child(input))
                                 .children(pending_count.map(kbd))
-                                .children(count_badge.map(|c| muted(c).text_size(px(11.)))),
+                                .children(count_badge.map(|c| muted(c).text_size(dp(11.)))),
                         )
                         .child(
                             div()
@@ -253,7 +253,7 @@ impl Desktop {
                                         .children(keys)
                                         .child(div().flex_1())
                                         .child(kbd("Esc"))
-                                        .child(muted("Close").text_size(px(12.))),
+                                        .child(muted("Close").text_size(dp(12.))),
                                 ),
                         ),
                 )

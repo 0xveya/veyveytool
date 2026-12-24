@@ -378,7 +378,7 @@ impl Desktop {
         for (i, text) in labels.iter().enumerate() {
             list = list.child(
                 row()
-                    .min_h(px(ROW_HEIGHT))
+                    .min_h(dp(ROW_HEIGHT))
                     .gap_2()
                     .px_1()
                     .border_b_1()

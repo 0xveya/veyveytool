@@ -302,7 +302,7 @@ impl Desktop {
                 .px_2()
                 .py_1()
                 .items_center()
-                .child(label(format!("Rename {}", key.raw)).text_size(px(12.)))
+                .child(label(format!("Rename {}", key.raw)).text_size(dp(12.)))
                 .child(div().flex_1().min_w_0().child(Input::new(input).small()))
                 .child(
                     self.chip(

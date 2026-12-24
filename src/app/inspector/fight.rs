@@ -178,7 +178,7 @@ impl Desktop {
         let mut row = row()
             .gap_1()
             .flex_wrap()
-            .child(muted("Assume").text_size(px(11.)));
+            .child(muted("Assume").text_size(dp(11.)));
         for raw in assumptions {
             let on = self
                 .inspector
@@ -231,7 +231,7 @@ impl Desktop {
                 row()
                     .gap_1()
                     .flex_wrap()
-                    .child(label("Player position").text_size(px(12.)))
+                    .child(label("Player position").text_size(dp(12.)))
                     .child(
                         self.chip(
                             "fight-closer",
@@ -244,7 +244,7 @@ impl Desktop {
                     )
                     .child(
                         label(format!("{stand:.1} m"))
-                            .text_size(px(12.))
+                            .text_size(dp(12.))
                             .font_weight(FontWeight::MEDIUM),
                     )
                     .child(
@@ -279,10 +279,10 @@ impl Desktop {
                         ![0.0, 90.0, 180.0, 270.0]
                             .iter()
                             .any(|a| (angle - a).abs() < 1.0),
-                        |r| r.child(muted(format!("{angle:.0}°")).text_size(px(11.))),
+                        |r| r.child(muted(format!("{angle:.0}°")).text_size(dp(11.))),
                     )
-                    .child(div().w(px(10.)))
-                    .child(label("Its HP").text_size(px(12.)))
+                    .child(div().w(dp(10.)))
+                    .child(label("Its HP").text_size(dp(12.)))
                     .children([1.0, 0.75, 0.5, 0.25].map(|v| {
                         self.chip(
                             format!("fight-hp-{}", (v * 100.0) as u32),
@@ -298,7 +298,7 @@ impl Desktop {
             let mut memory = row()
                 .gap_1()
                 .flex_wrap()
-                .child(muted("AI memory (openers, phases, combos)").text_size(px(11.)));
+                .child(muted("AI memory (openers, phases, combos)").text_size(dp(11.)));
             for index in &results.memory {
                 let value = self
                     .inspector
@@ -364,9 +364,9 @@ impl Desktop {
             .flex_1()
             .min_w_0()
             .when(show_chance, |r| {
-                r.child(muted(percent(outcome.chance)).text_size(px(11.)).w(px(30.)))
+                r.child(muted(percent(outcome.chance)).text_size(dp(11.)).w(dp(30.)))
             })
-            .child(label(format!("→ {text}")).text_size(px(12.)).flex_1())
+            .child(label(format!("→ {text}")).text_size(dp(12.)).flex_1())
             .when(!anims.is_empty(), |r| {
                 let r = r.child(
                     self.chip(
@@ -418,9 +418,9 @@ impl Desktop {
             )
             .child(
                 label(percent(chance))
-                    .text_size(px(12.))
+                    .text_size(dp(12.))
                     .text_color(rgb(self.ui.appearance.accent()))
-                    .w(px(34.)),
+                    .w(dp(34.)),
             );
         let show_chance = plan.len() > 1;
         let mut lines = plan
@@ -450,7 +450,7 @@ impl Desktop {
         } else if plan.is_empty() {
             first = first.child(
                 muted("→ act function not found")
-                    .text_size(px(12.))
+                    .text_size(dp(12.))
                     .flex_1(),
             );
         } else {
@@ -458,13 +458,13 @@ impl Desktop {
         }
         entry = entry.child(first.children(practice));
         for line in lines {
-            entry = entry.child(row().pl(px(24.)).child(line));
+            entry = entry.child(row().pl(dp(24.)).child(line));
         }
         if let Some(notes) = odds.map(|a| &a.notes).filter(|n| !n.is_empty()) {
             entry = entry.child(
                 row()
-                    .pl(px(24.))
-                    .child(muted(format!("cooldown {}", notes.join("; "))).text_size(px(11.))),
+                    .pl(dp(24.))
+                    .child(muted(format!("cooldown {}", notes.join("; "))).text_size(dp(11.))),
             );
         }
         if let Some((set, next)) = follow {
@@ -481,7 +481,7 @@ impl Desktop {
                 .collect::<Vec<_>>()
                 .join(" · ");
             entry = entry.child(
-                row().pl(px(24.)).child(
+                row().pl(dp(24.)).child(
                     muted(format!(
                         "then ({sets}) {}",
                         if next_text.is_empty() {
@@ -490,7 +490,7 @@ impl Desktop {
                             next_text
                         }
                     ))
-                    .text_size(px(11.))
+                    .text_size(dp(11.))
                     .text_color(rgb(YES)),
                 ),
             );
@@ -510,8 +510,8 @@ impl Desktop {
                     .map(u64::from),
                 false,
             )
-            .w(px(64.))
-            .h(px(48.))
+            .w(dp(64.))
+            .h(dp(48.))
             .flex_shrink_0(),
         );
         #[cfg(not(feature = "viewer3d"))]
@@ -533,10 +533,10 @@ impl Desktop {
         let mut acts = column().gap_1p5().p_2();
         if let Some(from) = redirected {
             acts = acts
-                .child(muted(format!("{from} → {}", list.script.get().file)).text_size(px(11.)));
+                .child(muted(format!("{from} → {}", list.script.get().file)).text_size(dp(11.)));
         }
         if results.odds.acts.is_empty() {
-            acts = acts.child(muted("No act here").text_size(px(12.)));
+            acts = acts.child(muted("No act here").text_size(dp(12.)));
         }
         for plan in &results.plans {
             acts = acts.child(self.fight_act_row(list, plan, cx));
@@ -545,8 +545,8 @@ impl Desktop {
             acts = acts.child(
                 row()
                     .gap_1()
-                    .child(muted("No act").text_size(px(12.)).px_2())
-                    .child(muted(percent(results.odds.none)).text_size(px(12.))),
+                    .child(muted("No act").text_size(dp(12.)).px_2())
+                    .child(muted(percent(results.odds.none)).text_size(dp(12.))),
             );
         }
         if !results.after.is_empty() {
@@ -569,8 +569,8 @@ impl Desktop {
                 column()
                     .gap_0p5()
                     .pt_2()
-                    .child(card_title("After each act").text_size(px(13.)))
-                    .child(muted(text).text_size(px(11.5))),
+                    .child(card_title("After each act").text_size(dp(13.)))
+                    .child(muted(text).text_size(dp(11.5))),
             );
         }
         acts
@@ -580,7 +580,7 @@ impl Desktop {
         let stand = self.inspector.player.distance;
         let mut bands = column()
             .gap_0p5()
-            .child(card_title("By distance").text_size(px(13.)));
+            .child(card_title("By distance").text_size(dp(13.)));
         for b in &results.bands {
             let here = band_contains(b.from, b.to, stand);
             let text = if b.acts.is_empty() {
@@ -601,15 +601,15 @@ impl Desktop {
                     .when(here, |r| r.bg(rgb(HOVER)))
                     .child(
                         muted(format_band_range(b.from, b.to))
-                            .text_size(px(11.))
-                            .w(px(76.)),
+                            .text_size(dp(11.))
+                            .w(dp(76.)),
                     )
-                    .child(label(text).text_size(px(11.))),
+                    .child(label(text).text_size(dp(11.))),
             );
         }
         if results.odds.incomplete {
             bands = bands.child(
-                muted("Some branches were cut off (loops or too many paths).").text_size(px(10.5)),
+                muted("Some branches were cut off (loops or too many paths).").text_size(dp(10.5)),
             );
         }
         bands

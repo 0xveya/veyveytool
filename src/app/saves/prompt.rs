@@ -490,7 +490,7 @@ impl Desktop {
         let mut bar = row()
             .flex_shrink_0()
             .flex_wrap()
-            .min_h(px(ROW_HEIGHT))
+            .min_h(dp(ROW_HEIGHT))
             .px_4()
             .py_2()
             .gap_3()
@@ -500,15 +500,15 @@ impl Desktop {
             .child(if is_text {
                 muted(question).flex_shrink_0()
             } else {
-                label(question).flex_1().min_w(px(140.))
+                label(question).flex_1().min_w(dp(140.))
             });
         if is_text {
             let text = self.saves.text.clone();
             let input = self.input(self.context(), Field::Saves, text, "", window, cx);
             let danger = Theme::global(cx).danger;
-            bar = bar.child(div().flex_1().min_w(px(120.)).child(
+            bar = bar.child(div().flex_1().min_w(dp(120.)).child(
                 input.small().when(search_miss, |input| {
-                    input.suffix(label("0 matches").text_size(px(12.)).text_color(danger))
+                    input.suffix(label("0 matches").text_size(dp(12.)).text_color(danger))
                 }),
             ));
         }

@@ -70,7 +70,7 @@ fn missing_details(meta: &Meta) -> Vec<(&'static str, SavesAction)> {
 fn fact(name: &str, value: &str) -> Div {
     row()
         .gap_3()
-        .text_size(px(13.))
+        .text_size(dp(13.))
         .child(muted(name.to_owned()).flex_shrink_0())
         .child(div().flex_1())
         .child(label(value.to_owned()).truncate())
@@ -80,7 +80,7 @@ fn fact(name: &str, value: &str) -> Div {
 fn character(taken: &Taken) -> Div {
     let mut stats = div().flex().flex_wrap().gap_x_4();
     for (name, value) in &taken.stats {
-        stats = stats.child(fact(name, value).w(px(136.)));
+        stats = stats.child(fact(name, value).w(dp(136.)));
     }
     let mut body = column().gap_1().child(card_title("Character"));
     if let Some(place) = &taken.place {
@@ -133,7 +133,7 @@ impl Desktop {
         let title = column()
             .gap_1()
             .child(card_title(shown_name(node, &self.saves.config)).truncate())
-            .children(state.map(|text| muted(text).text_size(px(12.))));
+            .children(state.map(|text| muted(text).text_size(dp(12.))));
         let meta = node.meta.clone().unwrap_or_default();
         let has_fields = !meta.fields().is_empty();
         let body = column()
@@ -229,7 +229,7 @@ impl Desktop {
             add_row = add_row.child(
                 Button::new("save-add-meta")
                     .label("Add")
-                    .icon(icon("add").size(px(14.)))
+                    .icon(icon("add").size(dp(14.)))
                     .ghost()
                     .small()
                     .dropdown_caret(true)
@@ -265,10 +265,10 @@ impl Desktop {
             .entry("save-details".into())
             .or_default()
             .clone();
-        let pane = if self.saves.room.get().width <= px(DETAILS * 2.) {
+        let pane = if self.saves.room.get().width <= dp(DETAILS * 2.) {
             div().w_full().h(relative(0.45)).border_t_1()
         } else {
-            div().w(px(DETAILS)).h_full().border_l_1()
+            div().w(dp(DETAILS)).h_full().border_l_1()
         };
         pane.relative()
             .flex_shrink_0()
@@ -295,7 +295,7 @@ impl Desktop {
         row()
             .gap_2()
             .child(card_title(title).flex_1())
-            .children((edited > 1).then(|| muted(format!("{edited} marked")).text_size(px(12.))))
+            .children((edited > 1).then(|| muted(format!("{edited} marked")).text_size(dp(12.))))
             .child(self.icon_button(
                 format!("save-add-{title}"),
                 "add",
@@ -353,9 +353,9 @@ impl Desktop {
         });
         row()
             .gap_2()
-            .h(px(26.))
-            .text_size(px(13.))
-            .child(muted(name.clone()).w(px(76.)).flex_shrink_0().truncate())
+            .h(dp(26.))
+            .text_size(dp(13.))
+            .child(muted(name.clone()).w(dp(76.)).flex_shrink_0().truncate())
             .child(
                 self.button(
                     format!("save-field-{key}"),
@@ -542,7 +542,7 @@ impl Desktop {
                             row()
                                 .w_full()
                                 .gap_2()
-                                .child(icon(link_glyph(link)).size(px(15.)).text_color(rgb(MUTED)))
+                                .child(icon(link_glyph(link)).size(dp(15.)).text_color(rgb(MUTED)))
                                 .child(label(link.name.clone()).truncate()),
                         ),
                     )
@@ -606,7 +606,7 @@ impl Desktop {
                     .tooltip("Insert a [[link]] to a place or item"),
                 ),
             )
-            .child(self.note_editor(&state, cx).h(px(130.)))
+            .child(self.note_editor(&state, cx).h(dp(130.)))
             .into_any_element()
     }
 }
