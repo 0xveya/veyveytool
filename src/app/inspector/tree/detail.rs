@@ -347,7 +347,7 @@ impl Desktop {
         &self,
         view: &TreeView<'_>,
         effect: i64,
-        within: Option<&[usize]>,
+        within: Option<&[(usize, usize)]>,
         path: &mut Vec<i64>,
         id: String,
         cx: &Context<Self>,
@@ -365,21 +365,17 @@ impl Desktop {
         path.push(effect);
         // Nested chains only show the states their parent applies to.
         let shown = tree.combos.iter().filter(|c| {
-            c.effect == effect && within.is_none_or(|w| c.states.iter().any(|s| w.contains(s)))
+            c.effect == effect && within.is_none_or(|w| c.places.iter().any(|p| w.contains(p)))
         });
         for (ci, combo) in shown.enumerate() {
-            if tree.states.len() > 1 && within.is_none() {
-                let states = combo
-                    .states
-                    .iter()
-                    .map(|i| tree.states[*i].label())
-                    .collect::<Vec<_>>()
-                    .join(" / ");
+            if within.is_none()
+                && let Some(places) = tree.places_label(&combo.places)
+            {
                 out = out.child(
                     div()
                         .text_size(px(10.5))
                         .text_color(rgb(ATTACK))
-                        .child(states),
+                        .child(places),
                 );
             }
             for (ri, range) in combo.ranges.iter().enumerate() {
@@ -442,7 +438,7 @@ impl Desktop {
                     out = out.child(self.combo_view(
                         view,
                         e,
-                        Some(&combo.states),
+                        Some(&combo.places),
                         path,
                         format!("{id}-{ci}-{ri}-{e}"),
                         cx,
@@ -473,13 +469,12 @@ mod tests {
     #[test]
     fn only_effects_with_follow_ups_chain_and_only_once() {
         let combo = |effect| Combo {
-            states: vec![0],
+            places: vec![(0, 0)],
             effect,
             ranges: vec![],
         };
         let tree = Tree {
             states: vec![],
-            opener: None,
             combos: vec![combo(10), combo(20)],
             assumptions: Default::default(),
             acts: Default::default(),

@@ -22,6 +22,13 @@ since your build.
   a certain part of the arena, no longer counts as a yes. Taurus Demon, Asylum
   Demon and Kalameet show their usual moves again instead of one special one.
   The question is listed under Assume, so you can answer it yourself.
+- Bosses & AI: the behavior tree goes on after the move a fight or a phase
+  opens with. Morgott, Margit, Friede, Pontiff Sulyvahn, Midir, Rennala and
+  about 80 other fights show moves that were missing. The opening move is
+  marked First.
+- Bosses & AI: moves a boss only has in a certain state, such as while you guard
+  or while it has a special effect, get a part of their own in the tree, with
+  that condition written in front.
 
 ## 0.5.34 — 2026-12-24
 

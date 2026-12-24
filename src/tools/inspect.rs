@@ -289,15 +289,15 @@ fn print_tree(file: &str, fight: &Fight) {
         started.elapsed().as_secs_f64(),
         if tree.incomplete { ", incomplete" } else { "" }
     );
-    if let Some(act) = tree.opener {
-        println!("Opens with Act {act:02}");
-    }
     for state in &tree.states {
         if tree.states.len() > 1 {
             println!("{}", state.label());
         }
         for phase in &state.phases {
             println!("{}", phase.label());
+            for first in &phase.first {
+                println!("  {}: {}", first.label(), first.describe());
+            }
             for side in &phase.sides {
                 println!("  {} ({})", side.label(), side.degrees());
                 for range in &side.ranges {
@@ -325,12 +325,8 @@ fn print_tree(file: &str, fight: &Fight) {
         println!(
             "  Combo after effect {} ({}):",
             combo.effect,
-            combo
-                .states
-                .iter()
-                .map(|i| tree.states[*i].label())
-                .collect::<Vec<_>>()
-                .join(" / ")
+            tree.places_label(&combo.places)
+                .unwrap_or_else(|| "always".into())
         );
         for range in &combo.ranges {
             let outcomes: Vec<String> = range.outcomes.iter().map(outcome_text).collect();

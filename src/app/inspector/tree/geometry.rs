@@ -93,13 +93,6 @@ impl Geometry {
             size: [0.; 2],
         };
         let mut y = 0.;
-        if let Some(act) = tree.opener {
-            let root = out.label(0., y, "Opener".into(), Level::Neutral);
-            let card = (210., y, tiles::SIZE, tiles::SIZE);
-            out.pick(card, act, 1.);
-            out.connect(root, card);
-            y += 136.;
-        }
         let shift = if tree.states.len() > 1 { 210. } else { 0. };
         for state in &tree.states {
             let root =
@@ -108,6 +101,20 @@ impl Geometry {
                 let hp = out.label(shift, y, phase.label(), Level::Phase);
                 if let Some(root) = root {
                     out.connect(root, hp);
+                }
+                for first in &phase.first {
+                    let label = out.label(shift + 210., y, first.label(), Level::Position);
+                    out.connect(hp, label);
+                    if let Some(act) = first.act {
+                        let card = (shift + 420., y, tiles::SIZE, tiles::SIZE);
+                        out.pick(card, act, 1.);
+                        out.connect(label, card);
+                        y += 148.;
+                        continue;
+                    }
+                    let does = out.label(shift + 420., y, first.describe(), Level::Distance);
+                    out.connect(label, does);
+                    y += 100.;
                 }
                 for side in &phase.sides {
                     let text = if side.degrees() == "all around" {
@@ -178,22 +185,26 @@ pub(super) fn tree_connectors(geometry: Arc<Geometry>, scale: f32) -> AnyElement
 #[cfg(test)]
 mod tests {
     use super::{Geometry, Tree};
-    use veyveytool_inspector::fight::{Phase, Range, Side, State};
+    use veyveytool_inspector::fight::{First, Phase, Range, Side, State};
 
     fn tree(ranges: Vec<Range>) -> Tree {
         Tree {
             states: vec![State {
-                when: None,
+                when: vec![],
                 phases: vec![Phase {
                     hp_from: 0.,
                     hp_to: 1.,
+                    first: vec![First {
+                        act: Some(9),
+                        steps: vec![],
+                        until: None,
+                    }],
                     sides: vec![Side {
                         spans: vec![(0., 360.)],
                         ranges,
                     }],
                 }],
             }],
-            opener: Some(9),
             combos: vec![],
             assumptions: Default::default(),
             acts: Default::default(),

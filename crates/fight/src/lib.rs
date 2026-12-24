@@ -17,7 +17,7 @@ pub mod expr;
 pub mod human;
 mod tree;
 
-pub use tree::{ActNode, Combo, ComboRange, Phase, Range, Side, State, Tree, Zone};
+pub use tree::{ActNode, Combo, ComboRange, First, Phase, Range, Side, State, Tree, Zone};
 
 use eval::{Interp, Program, Val};
 use serde::Serialize;
@@ -621,21 +621,48 @@ impl Fight {
             .unwrap_or_default()
     }
 
-    /// The next pick after `act` runs: AI memory it sets (`SetNumber`, in its
-    /// most likely outcome and the after-act function) carried into
+    /// What it likeliest does right where it would pick an act, without
+    /// picking one.
+    fn without_act(&self, sit: &Situation) -> Vec<Step> {
+        let paths = self.run_activate(sit).paths.into_iter();
+        let steps = paths
+            .filter(|path| path.battle.is_none() && path.inline_act.is_none())
+            .max_by(|a, b| a.weight.total_cmp(&b.weight))
+            .map(|path| path.steps)
+            .unwrap_or_default();
+        steps.into_iter().filter(|s| !s.is_bookkeeping()).collect()
+    }
+
+    /// What `Activate` itself does (memory writes, effect watches) on the
+    /// likeliest way to pick `act`.
+    fn picking(&self, act: u32, sit: &Situation) -> Vec<Step> {
+        let picks = |path: &eval::Path| match &path.battle {
+            Some(battle) => battle.weights.get(&act).is_some_and(|weight| *weight > 0.0),
+            None => false,
+        };
+        self.run_activate(sit)
+            .paths
+            .into_iter()
+            .filter(picks)
+            .max_by(|a, b| a.weight.total_cmp(&b.weight))
+            .map(|path| path.steps)
+            .unwrap_or_default()
+    }
+
+    /// The next pick after `act` runs: AI memory it sets (`SetNumber`, when
+    /// it is picked, in its most likely outcome and the after-act function)
+    /// carried into
     /// another `Activate` run where you stand.
     pub fn follow_up(&self, act: u32, sit: &Situation) -> (BTreeMap<i64, f64>, Odds) {
         let mut numbers = sit.numbers.clone();
         let mut set = BTreeMap::new();
+        let picked = self.picking(act, sit);
         let plans = [self.plan(act, sit), self.after_plan(sit)];
-        for plan in plans {
-            if let Some(o) = plan.first() {
-                for step in &o.steps {
-                    if let Step::SetFlag { index, value } = step {
-                        numbers.insert(*index, *value);
-                        set.insert(*index, *value);
-                    }
-                }
+        let steps = plans.iter().filter_map(|plan| plan.first());
+        for step in picked.iter().chain(steps.flat_map(|o| &o.steps)) {
+            if let Step::SetFlag { index, value } = step {
+                numbers.insert(*index, *value);
+                set.insert(*index, *value);
             }
         }
         let odds = self.odds(&Situation {

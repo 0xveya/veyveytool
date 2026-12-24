@@ -1,6 +1,6 @@
 //! Builds the [`Tree`]: runs the fight over situations and keeps what differs.
 use super::sweep::{ARC_STEP, Picks, Sweep, arcs, close, close_all, percent, same_ranges};
-use super::{ActNode, Combo, ComboRange, Phase, Range, Side, State, Tree};
+use super::{ActNode, Combo, ComboRange, First, Phase, Range, Side, State, Tree};
 use crate::{Fight, Odds, Outcome, Situation, Step};
 use std::collections::BTreeMap;
 
@@ -11,50 +11,38 @@ impl Fight {
     /// The fight as a tree for `base` (memory and flags as given; HP,
     /// angle and distance are swept).
     ///
-    /// When it would pick nothing but an opener, the tree is built for the
-    /// memory the opener leaves. When it picks nothing at all with the
-    /// default answers (phases kept as special effects on itself, like
-    /// Radagon's), each answer that makes it pick becomes a state.
+    /// An act it is certain to do once, as an opener or when a phase
+    /// begins, is told apart from what it does from then on. Each answer
+    /// that reveals acts it never picks otherwise becomes a state.
     pub fn tree(&self, base: &Situation) -> Tree {
-        let mut base = base.clone();
         let mut survey = Survey {
             fight: self,
             seen: BTreeMap::new(),
             incomplete: false,
         };
-        let mut phases = survey.phases(&base);
-        let mut opener = None;
-        if let Some((act, memory)) = survey.opener(&phases) {
-            opener = Some(act);
-            base.numbers.extend(memory);
-            phases = survey.phases(&base);
-        }
-        let (mut states, mut situations) = (Vec::new(), Vec::new());
-        if acts_in(&phases).len() <= 1 {
-            (states, situations) = survey.states(&base).into_iter().unzip();
-        }
-        if states.is_empty() || !acts_in(&phases).is_empty() {
-            states.push(State { when: None, phases });
-            situations.push(base.clone());
-        }
+        let usual = survey.state(Vec::new(), base);
+        let few = survey.seen.len() <= 1;
+        let others = survey.states(&usual, few);
+        let picks_something = |phase: &Phase| {
+            let mut ranges = phase.sides.iter().flat_map(|side| &side.ranges);
+            !phase.first.is_empty() || ranges.any(|range| !range.acts.is_empty())
+        };
+        let show = others.is_empty() || usual.0.phases.iter().any(picks_something);
+        let (states, situations): (Vec<State>, Vec<Vec<Situation>>) =
+            show.then_some(usual).into_iter().chain(others).unzip();
         let acts: BTreeMap<u32, ActNode> = survey
             .seen
-            .into_iter()
-            .map(|(act, sit)| (act, self.act_node(act, &sit)))
+            .iter()
+            .map(|(act, sit)| (*act, self.act_node(*act, sit)))
             .collect();
         Tree {
-            opener,
             combos: self.combos(&acts, &situations),
             assumptions: self.open_questions(&states, &situations),
-            states,
             acts,
-            after: self.after_plan(&base),
+            after: self.after_plan(base),
             incomplete: survey.incomplete,
+            states,
         }
-    }
-
-    fn picks_at_spots(&self, sit: &Situation) -> Vec<Picks> {
-        spots(sit).map(|s| picks(&self.odds(&s))).collect()
     }
 
     fn act_node(&self, act: u32, sit: &Situation) -> ActNode {
@@ -66,12 +54,8 @@ impl Fight {
             .find(|a| a.act == act)
             .map(|a| a.notes.clone())
             .unwrap_or_default();
-        let sets_memory = plan
-            .iter()
-            .chain(self.after_plan(sit).iter())
-            .any(|o| o.steps.iter().any(|s| matches!(s, Step::SetFlag { .. })));
-        let (sets, next) = if sets_memory {
-            let (sets, next) = self.follow_up(act, sit);
+        let (sets, next) = self.follow_up(act, sit);
+        let (sets, next) = if !sets.is_empty() {
             let rounded =
                 |o: &Odds| -> Picks { o.acts.iter().map(|a| (a.act, percent(a.chance))).collect() };
             // Only worth showing when the memory changes the pick.
@@ -94,9 +78,9 @@ impl Fight {
     }
 
     /// Combo follow-ups: every watched effect, chained, in every state.
-    fn combos(&self, acts: &BTreeMap<u32, ActNode>, situations: &[Situation]) -> Vec<Combo> {
+    fn combos(&self, acts: &BTreeMap<u32, ActNode>, situations: &[Vec<Situation>]) -> Vec<Combo> {
         let mut combos: Vec<Combo> = Vec::new();
-        for (state, sit) in situations.iter().enumerate() {
+        for (place, sit) in places(situations) {
             let mut queue: Vec<i64> = acts.values().flat_map(|n| n.observes.clone()).collect();
             let mut done: Vec<i64> = Vec::new();
             while let Some(effect) = queue.pop() {
@@ -120,9 +104,9 @@ impl Fight {
                     .iter_mut()
                     .find(|c| c.effect == effect && same_combo(&c.ranges, &ranges))
                 {
-                    Some(c) => c.states.push(state),
+                    Some(c) => c.places.push(place),
                     None => combos.push(Combo {
-                        states: vec![state],
+                        places: vec![place],
                         effect,
                         ranges,
                     }),
@@ -168,14 +152,18 @@ impl Fight {
 
     /// Questions whose other answer changes what it picks somewhere, for
     /// toggles: timers such as Radagon's flying attacks, special effects.
-    fn open_questions(&self, states: &[State], situations: &[Situation]) -> BTreeMap<String, bool> {
+    fn open_questions(
+        &self,
+        states: &[State],
+        situations: &[Vec<Situation>],
+    ) -> BTreeMap<String, bool> {
         let is_state = |query: &String| {
             states
                 .iter()
-                .any(|s| s.when.as_ref().is_some_and(|(key, _)| key == query))
+                .any(|s| s.when.iter().any(|(key, _)| key == query))
         };
         let mut out = BTreeMap::new();
-        for spot in situations.iter().flat_map(spots) {
+        for spot in places(situations).flat_map(|(_, sit)| spots(sit)) {
             let odds = self.odds(&spot);
             for (query, answer) in &odds.assumptions {
                 if out.contains_key(query) || is_state(query) {
@@ -203,27 +191,41 @@ struct Survey<'f> {
 /// Neighbouring HP steps that pick the same.
 struct HpBand {
     lowest: f32,
-    highest: f32,
+    /// At its highest step, with what earlier phases left behind.
+    sit: Situation,
+    first: Vec<First>,
     picks: Vec<Picks>,
 }
 
+/// Rounds an act may take until it remembers that it is done.
+const MAX_ROUNDS: usize = 3;
+/// Answers looked at together, and how many sets of them in all.
+const MAX_ANSWERS: usize = 3;
+const MAX_TRIED: usize = 200;
+const MAX_STATES: usize = 8;
+
+/// A state and the situation each of its phases was surveyed in.
+type Surveyed = (State, Vec<Situation>);
+
 impl Survey<'_> {
     /// HP phases, sides and distance ranges for `base`.
-    fn phases(&mut self, base: &Situation) -> Vec<Phase> {
-        let bands = self.hp_bands(base);
-        let cuts = self.hp_cuts(base, &bands);
-        bands
+    fn state(&mut self, when: Vec<(String, bool)>, base: &Situation) -> Surveyed {
+        let mut base = base.clone();
+        base.flags.extend(when.iter().cloned());
+        let bands = self.hp_bands(&base);
+        let cuts = self.hp_cuts(&bands);
+        let phases = bands
             .iter()
             .enumerate()
             .map(|(index, band)| Phase {
                 hp_from: cuts.get(index).copied().unwrap_or(0.0),
                 hp_to: if index == 0 { 1.0 } else { cuts[index - 1] },
-                sides: self.sides(&Situation {
-                    hp: band.highest,
-                    ..base.clone()
-                }),
+                first: band.first.clone(),
+                sides: self.sides(&band.sit),
             })
-            .collect()
+            .collect();
+        let situations = bands.into_iter().map(|band| band.sit).collect();
+        (State { when, phases }, situations)
     }
 
     fn picks_at_hp(&mut self, base: &Situation, hp: f32) -> Vec<Picks> {
@@ -240,33 +242,160 @@ impl Survey<'_> {
     /// From full HP down, in 5% steps.
     fn hp_bands(&mut self, base: &Situation) -> Vec<HpBand> {
         let mut bands: Vec<HpBand> = Vec::new();
+        let mut sit = base.clone();
         for i in (1..=20).rev() {
-            let hp = i as f32 * 0.05;
-            let picks = self.picks_at_hp(base, hp);
-            match bands.last_mut() {
-                Some(last) if close_all(&last.picks, &picks) => last.lowest = hp,
-                _ => bands.push(HpBand {
-                    lowest: hp,
-                    highest: hp,
-                    picks,
-                }),
+            sit.hp = i as f32 * 0.05;
+            let mut picks = self.picks_at_hp(&sit, sit.hp);
+            if let Some(last) = bands.last_mut()
+                && close_all(&last.picks, &picks)
+            {
+                last.lowest = sit.hp;
+                continue;
             }
+            let mut first = Vec::new();
+            if let Some((acts, after)) = self.once(&sit, &picks, bands.last()) {
+                sit = after;
+                first = acts;
+                picks = self.picks_at_hp(&sit, sit.hp);
+            }
+            bands.push(HpBand {
+                lowest: sit.hp,
+                sit: sit.clone(),
+                first,
+                picks,
+            });
         }
         bands
+    }
+
+    /// What it does once at `sit`, where it always picks the same act, and
+    /// the situation that leaves behind: the AI memory it writes or, when a
+    /// phase begins after `before`, a special effect on itself.
+    fn once(
+        &mut self,
+        sit: &Situation,
+        picks: &[Picks],
+        before: Option<&HpBand>,
+    ) -> Option<(Vec<First>, Situation)> {
+        let mut sit = sit.clone();
+        let mut first: Vec<First> = Vec::new();
+        let mut act = only_act(picks);
+        if act.is_none() {
+            // It may attack without picking an act for it.
+            let steps = self.fight.without_act(&sit);
+            if steps.is_empty() || !picks.iter().all(Vec::is_empty) {
+                return None;
+            }
+            let (until, after, next) = self.changes(None, &sit, before?)?;
+            first.push(First {
+                act: None,
+                steps,
+                until: Some(until),
+            });
+            sit = after;
+            act = only_act(&next);
+        }
+        // An opener and the acts it leads to, until they come around again.
+        // One effect may end what just began, not all that follows.
+        while let Some(current) = act
+            && first.iter().all(|done| done.act != Some(current))
+        {
+            let step = match self.remembers(current, &sit) {
+                Some((after, next)) => Some((None, after, next)),
+                None => before
+                    .filter(|_| first.iter().all(|done| done.until.is_none()))
+                    .and_then(|before| self.changes(Some(current), &sit, before))
+                    .map(|(until, after, next)| (Some(until), after, next)),
+            };
+            let Some((until, after, next)) = step else {
+                break;
+            };
+            self.seen.entry(current).or_insert_with(|| sit.clone());
+            first.push(First {
+                act: Some(current),
+                steps: Vec::new(),
+                until,
+            });
+            sit = after;
+            act = only_act(&next);
+        }
+        (!first.is_empty()).then_some((first, sit))
+    }
+
+    /// `sit` once `act` has written down that it is done.
+    fn remembers(&mut self, act: u32, sit: &Situation) -> Option<(Situation, Vec<Picks>)> {
+        let mut sit = sit.clone();
+        for _ in 0..MAX_ROUNDS {
+            let (memory, _) = self.fight.follow_up(act, &sit);
+            if memory
+                .iter()
+                .all(|(index, value)| sit.numbers.get(index) == Some(value))
+            {
+                return None;
+            }
+            sit.numbers.extend(memory);
+            let picks = self.picks_at_hp(&sit, sit.hp);
+            if only_act(&picks) != Some(act) && !picks.iter().all(Vec::is_empty) {
+                return Some((sit, picks));
+            }
+        }
+        None
+    }
+
+    /// The special effect on itself that ends `act`: the one after which it
+    /// picks from the most acts. The fight goes on, so some of them are from
+    /// `before`; else the effect belongs to another form of the boss.
+    fn changes(
+        &mut self,
+        act: Option<u32>,
+        sit: &Situation,
+        before: &HpBand,
+    ) -> Option<((String, bool), Situation, Vec<Picks>)> {
+        let mut best: Option<((String, bool), Situation, Vec<Picks>)> = None;
+        let known = acts_in(&before.picks);
+        for (question, answer) in self.questions(std::slice::from_ref(sit)) {
+            if answer || !question.starts_with("HasSpecialEffectId(TARGET_SELF") {
+                continue;
+            }
+            let mut after = sit.clone();
+            after.flags.insert(question.clone(), true);
+            let picks = self.picks_at_hp(&after, after.hp);
+            let acts = acts_in(&picks);
+            if !acts.iter().any(|act| known.contains(act)) {
+                continue;
+            }
+            let count = acts.len();
+            let most = best
+                .as_ref()
+                .map_or(0, |(_, _, picks)| acts_in(picks).len());
+            if count > most && (act.is_none() || only_act(&picks) != act) {
+                best = Some(((question, true), after, picks));
+            }
+        }
+        best
+    }
+
+    /// Every question asked at `situations`, with the answer taken.
+    fn questions(&self, situations: &[Situation]) -> BTreeMap<String, bool> {
+        let mut out = BTreeMap::new();
+        for spot in situations.iter().flat_map(spots) {
+            out.extend(self.fight.odds(&spot).assumptions);
+        }
+        out
     }
 
     /// The exact HP where each change happens, by bisection between the
     /// samples (scripts compare `GetHpRate() <= 0.7`: the change point
     /// belongs to the lower phase).
-    fn hp_cuts(&mut self, base: &Situation, bands: &[HpBand]) -> Vec<f32> {
+    fn hp_cuts(&mut self, bands: &[HpBand]) -> Vec<f32> {
         bands
             .windows(2)
             .map(|pair| {
                 let (upper, lower) = (&pair[0], &pair[1]);
-                let (mut lo, mut hi) = (lower.highest, upper.lowest);
+                let (mut lo, mut hi) = (lower.sit.hp, upper.lowest);
                 for _ in 0..12 {
                     let mid = (lo + hi) / 2.0;
-                    if close_all(&self.picks_at_hp(base, mid), &upper.picks) {
+                    if close_all(&self.picks_at_hp(&upper.sit, mid), &upper.picks) {
                         hi = mid;
                     } else {
                         lo = mid;
@@ -358,50 +487,126 @@ impl Survey<'_> {
             .unzip()
     }
 
-    /// The only act it picks, if that leaves AI memory behind, and what it
-    /// leaves.
-    fn opener(&self, phases: &[Phase]) -> Option<(u32, BTreeMap<i64, f64>)> {
-        let [act] = acts_in(phases)[..] else {
-            return None;
-        };
-        let (memory, _) = self.fight.follow_up(act, self.seen.get(&act)?);
-        (!memory.is_empty()).then_some((act, memory))
-    }
-
-    /// The answers to unknown queries that make it pick something it does
-    /// not pick otherwise.
-    fn states(&mut self, base: &Situation) -> Vec<(State, Situation)> {
-        let mut queries: Vec<(String, bool)> = Vec::new();
-        for spot in spots(base) {
-            for (query, answer) in self.fight.odds(&spot).assumptions {
-                if !queries.iter().any(|(known, _)| *known == query)
-                    && !base.flags.contains_key(&query)
-                {
-                    queries.push((query, answer));
+    /// The answers that reveal acts not seen yet, the most revealing first.
+    /// With `few` acts in the `usual` fight, any difference counts.
+    fn states(&mut self, usual: &Surveyed, few: bool) -> Vec<Surveyed> {
+        let (usual, situations) = usual;
+        let known = self.questions(situations);
+        let given = |question: &String| situations[0].flags.contains_key(question);
+        let mut level: Vec<Vec<(String, bool)>> = known
+            .iter()
+            .filter(|(question, _)| !given(question))
+            .map(|(question, answer)| vec![(question.clone(), !answer)])
+            .collect();
+        let mut shown = vec![self.picks_with(situations, &[]).0];
+        let (mut out, mut tried) = (Vec::new(), 0);
+        for _ in 0..MAX_ANSWERS {
+            let (mut found, mut deeper) = (Vec::new(), Vec::new());
+            for when in std::mem::take(&mut level) {
+                tried += 1;
+                if tried > MAX_TRIED {
+                    break;
                 }
+                let (picks, asked) = self.picks_with(situations, &when);
+                // Some questions only come up after another answer, and a
+                // different fight may answer all of them differently.
+                let differs = !acts_in(&picks).iter().all(|a| self.seen.contains_key(a));
+                for (question, answer) in asked {
+                    if (differs || !known.contains_key(&question))
+                        && !given(&question)
+                        && !when.iter().any(|(q, _)| *q == question)
+                    {
+                        let mut both = when.clone();
+                        both.push((question, !answer));
+                        deeper.push(both);
+                    }
+                }
+                found.push((when, picks));
             }
-        }
-        let usual = self.fight.picks_at_spots(base);
-        let mut out = Vec::new();
-        for (query, answer) in queries.into_iter().take(16) {
-            let on = !answer;
-            let mut sit = base.clone();
-            sit.flags.insert(query.clone(), on);
-            let picks = self.fight.picks_at_spots(&sit);
-            if picks.iter().all(Vec::is_empty) || close_all(&picks, &usual) {
-                continue;
+            while out.len() < MAX_STATES {
+                let new = |acts: &[u32], seen: &BTreeMap<u32, Situation>| {
+                    acts.iter().filter(|act| !seen.contains_key(act)).count()
+                };
+                let Some(best) = (0..found.len()).max_by_key(|&i| {
+                    let acts = acts_in(&found[i].1);
+                    (new(&acts, &self.seen), std::cmp::Reverse(i))
+                }) else {
+                    break;
+                };
+                let (when, picks) = found.remove(best);
+                let acts = acts_in(&picks);
+                let reveals = new(&acts, &self.seen) > 0;
+                let differs = few && out.is_empty() && !acts.is_empty();
+                if !reveals && !(differs && !shown.iter().any(|s| close_all(s, &picks))) {
+                    if few {
+                        continue;
+                    }
+                    break;
+                }
+                shown.push(picks);
+                out.push(self.other_state(when, usual, &situations[0]));
             }
-            let state = State {
-                when: Some((query, on)),
-                phases: self.phases(&sit),
-            };
-            out.push((state, sit));
-            if out.len() >= 8 {
-                break;
-            }
+            level = deeper;
         }
         out
     }
+
+    /// The state for the answers `when`, without the phases that `usual`
+    /// has as well.
+    fn other_state(
+        &mut self,
+        when: Vec<(String, bool)>,
+        usual: &State,
+        base: &Situation,
+    ) -> Surveyed {
+        let base = Situation {
+            hp: 1.0,
+            ..base.clone()
+        };
+        let (mut state, mut situations) = self.state(when, &base);
+        let is_usual = |phase: &Phase| usual.phases.iter().any(|other| same_phase(phase, other));
+        if !state.phases.iter().all(is_usual) {
+            let mut keep = state.phases.iter().map(|phase| !is_usual(phase));
+            situations.retain(|_| keep.next().unwrap_or(true));
+            state.phases.retain(|phase| !is_usual(phase));
+        }
+        (state, situations)
+    }
+
+    /// Its picks at every spot of `situations` with the answers `when`, and
+    /// the questions that came up.
+    fn picks_with(
+        &self,
+        situations: &[Situation],
+        when: &[(String, bool)],
+    ) -> (Vec<Picks>, BTreeMap<String, bool>) {
+        let (mut all, mut asked) = (Vec::new(), BTreeMap::new());
+        for mut spot in situations.iter().flat_map(spots) {
+            spot.flags.extend(when.iter().cloned());
+            let odds = self.fight.odds(&spot);
+            all.push(picks(&odds));
+            asked.extend(odds.assumptions);
+        }
+        (all, asked)
+    }
+}
+
+/// Every phase's situation and its place in [`Tree::states`].
+fn places(situations: &[Vec<Situation>]) -> impl Iterator<Item = ((usize, usize), &Situation)> {
+    situations.iter().enumerate().flat_map(|(state, phases)| {
+        let place = move |(phase, sit)| ((state, phase), sit);
+        phases.iter().enumerate().map(place)
+    })
+}
+
+fn same_phase(a: &Phase, b: &Phase) -> bool {
+    (a.hp_from, a.hp_to) == (b.hp_from, b.hp_to)
+        && a.first == b.first
+        && a.sides.len() == b.sides.len()
+        && a.sides
+            .iter()
+            .zip(&b.sides)
+            .all(|(x, y)| x.spans == y.spans && same_ranges(&x.ranges, &y.ranges))
 }
 
 fn picks(odds: &Odds) -> Picks {
@@ -424,16 +629,19 @@ fn spots(sit: &Situation) -> impl Iterator<Item = Situation> + '_ {
         })
 }
 
-fn acts_in(phases: &[Phase]) -> Vec<u32> {
-    let mut acts: Vec<u32> = phases
-        .iter()
-        .flat_map(|p| &p.sides)
-        .flat_map(|s| &s.ranges)
-        .flat_map(|r| r.acts.iter().map(|(a, _)| *a))
-        .collect();
+fn acts_in(picks: &[Picks]) -> Vec<u32> {
+    let mut acts: Vec<u32> = picks.iter().flatten().map(|(act, _)| *act).collect();
     acts.sort_unstable();
     acts.dedup();
     acts
+}
+
+/// The act it is certain to pick, wherever you are.
+fn only_act(picks: &[Picks]) -> Option<u32> {
+    match acts_in(picks)[..] {
+        [act] if picks.iter().all(|spot| !spot.is_empty()) => Some(act),
+        _ => None,
+    }
 }
 
 fn observed(outcomes: &[Outcome]) -> Vec<i64> {

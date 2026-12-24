@@ -8,7 +8,7 @@
 //! Built by running `Activate` over a grid of situations and merging the
 //! situations that pick the same acts, so every branch is a real difference
 //! in what the boss does.
-use crate::Outcome;
+use crate::{Outcome, Step};
 use serde::Serialize;
 use std::collections::BTreeMap;
 
@@ -17,11 +17,10 @@ mod sweep;
 
 #[derive(Clone, Debug, Serialize)]
 pub struct Tree {
-    /// Usually one state; several when what it does hinges on a state the
-    /// overview cannot know (a special effect on itself, …).
+    /// The usual fight, then what it does when a question nobody can answer
+    /// from the script (a special effect on itself, where you stand, …) has
+    /// another answer.
     pub states: Vec<State>,
-    /// An act it opens the fight with (picked first, then never again).
-    pub opener: Option<u32>,
     /// Interrupt follow-ups (combos) per state and watched effect.
     pub combos: Vec<Combo>,
     /// Questions with an assumed answer that would change what it picks:
@@ -88,6 +87,34 @@ impl Tree {
         out
     }
 
+    /// The states and phases of `places` in words, `None` when that is the
+    /// whole tree.
+    pub fn places_label(&self, places: &[(usize, usize)]) -> Option<String> {
+        let mut labels = Vec::new();
+        let mut everywhere = true;
+        for (index, state) in self.states.iter().enumerate() {
+            let phases: Vec<&Phase> = state
+                .phases
+                .iter()
+                .enumerate()
+                .filter(|(phase, _)| places.contains(&(index, *phase)))
+                .map(|(_, phase)| phase)
+                .collect();
+            let whole = phases.len() == state.phases.len();
+            everywhere &= whole;
+            if phases.is_empty() {
+                continue;
+            }
+            let hp: Vec<String> = phases.iter().map(|phase| phase.label()).collect();
+            labels.push(match (self.states.len() > 1, whole) {
+                (true, true) => state.label(),
+                (true, false) => format!("{} · {}", state.label(), hp.join(", ")),
+                (false, _) => hp.join(", "),
+            });
+        }
+        (!everywhere).then(|| labels.join(" / "))
+    }
+
     /// The act whose plan plays animation `anim` (the first, if several).
     pub fn act_for_animation(&self, anim: u32) -> Option<u32> {
         self.acts.iter().find_map(|(act, node)| {
@@ -102,24 +129,56 @@ impl Tree {
 
 #[derive(Clone, Debug, Serialize)]
 pub struct State {
-    /// The query (as in [`Situation::flags`]) and its answer, `None` for
-    /// "always".
-    pub when: Option<(String, bool)>,
+    /// The questions (as in [`Situation::flags`]) and their answers, none
+    /// for the usual fight.
+    pub when: Vec<(String, bool)>,
+    /// Without the phases that are just like in the usual fight.
     pub phases: Vec<Phase>,
+}
+
+/// A question answered, in words.
+fn answered((question, yes): &(String, bool)) -> String {
+    let text = crate::human::question(question);
+    if *yes { text } else { format!("not ({text})") }
 }
 
 impl State {
     pub fn label(&self) -> String {
-        match &self.when {
-            None => "Otherwise".into(),
-            Some((key, on)) => {
-                let text = crate::human::question(key);
-                if *on {
-                    format!("When {text}")
-                } else {
-                    format!("When not ({text})")
-                }
+        if self.when.is_empty() {
+            return "Usually".into();
+        }
+        let answers: Vec<String> = self.when.iter().map(answered).collect();
+        format!("When {}", answers.join(" and "))
+    }
+}
+
+/// What it does once, before the rest of a phase.
+#[derive(Clone, Debug, PartialEq, Serialize)]
+pub struct First {
+    pub act: Option<u32>,
+    /// What it does instead of picking an act.
+    pub steps: Vec<Step>,
+    /// The question whose answer has to change for it to go on, when the
+    /// act does not remember by itself that it is done.
+    pub until: Option<(String, bool)>,
+}
+
+impl First {
+    /// The act, or the steps that are none.
+    pub fn describe(&self) -> String {
+        match self.act {
+            Some(act) => format!("Act {act:02}"),
+            None => {
+                let steps: Vec<String> = self.steps.iter().map(Step::describe).collect();
+                steps.join(" → ")
             }
+        }
+    }
+
+    pub fn label(&self) -> String {
+        match &self.until {
+            None => "First".into(),
+            Some(until) => format!("First, until {}", answered(until)),
         }
     }
 }
@@ -130,6 +189,8 @@ pub struct Phase {
     /// lowest phase starts at 0).
     pub hp_from: f32,
     pub hp_to: f32,
+    /// The opener, or what it does when the phase begins.
+    pub first: Vec<First>,
     pub sides: Vec<Side>,
 }
 
@@ -167,8 +228,9 @@ pub struct ActNode {
 /// What follows when a watched effect appears, in one state, by distance.
 #[derive(Clone, Debug, Serialize)]
 pub struct Combo {
-    /// The [`Tree::states`] it applies to (identical tables are merged).
-    pub states: Vec<usize>,
+    /// The [`Tree::states`] and their phases it applies to (identical
+    /// tables are merged).
+    pub places: Vec<(usize, usize)>,
     pub effect: i64,
     pub ranges: Vec<ComboRange>,
 }

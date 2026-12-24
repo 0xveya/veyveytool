@@ -24,15 +24,15 @@ fn main() {
             file.file_name(),
             t.elapsed().as_secs_f64()
         );
-        if let Some(act) = tree.opener {
-            println!("Opens with Act {act:02}");
-        }
         for state in &tree.states {
             if tree.states.len() > 1 {
                 println!("{}", state.label());
             }
             for phase in &state.phases {
                 println!("{}", phase.label());
+                for first in &phase.first {
+                    println!("  {}: {}", first.label(), first.describe());
+                }
                 for side in &phase.sides {
                     println!("  {} ({})", side.label(), side.degrees());
                     for r in &side.ranges {

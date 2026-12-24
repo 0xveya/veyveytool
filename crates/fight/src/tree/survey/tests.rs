@@ -1,4 +1,4 @@
-use crate::{Fight, Situation, Step, Tree, human};
+use crate::{Fight, First, Situation, Step, Tree, human};
 use veyveytool_luadec::{Block, Exit, FunctionView, Graph, Stmt};
 
 /// A function of the given blocks: their statements and where they lead.
@@ -110,8 +110,8 @@ fn distance_splits_where_the_script_compares_it() {
         ]
     );
     assert_eq!(tree.act_for_animation(3001), Some(2));
-    assert!(tree.opener.is_none() && !tree.incomplete);
-    assert!(tree.states[0].when.is_none());
+    assert!(tree.states[0].phases[0].first.is_empty() && !tree.incomplete);
+    assert!(tree.states[0].when.is_empty());
 }
 
 #[test]
@@ -167,7 +167,8 @@ fn an_opener_is_picked_once_and_left_out_of_the_tree() {
         ),
         attack(2, 3001),
     ]);
-    assert_eq!(tree.opener, Some(1));
+    let first = &tree.states[0].phases[0].first;
+    assert_eq!(first[..], [once(1)]);
     assert_eq!(
         outline(&tree, 0),
         ["Whole fight | all around | Any distance | [2]"]
@@ -176,6 +177,251 @@ fn an_opener_is_picked_once_and_left_out_of_the_tree() {
     assert_eq!(tree.acts[&1].sets, [(5, 1.0)].into());
     assert_eq!(tree.acts[&1].next, [(2, 1.0)]);
     assert!(tree.acts[&2].next.is_empty());
+}
+
+/// An act it remembers it has done.
+fn once(act: u32) -> First {
+    First {
+        act: Some(act),
+        steps: Vec::new(),
+        until: None,
+    }
+}
+
+/// An `Activate` that tries `cases` in order: the first condition that
+/// holds sets its weights, the last line is for when none does.
+fn cases(cases: &[(&str, &str)], otherwise: &str) -> FunctionView {
+    let last = cases.len() * 2 + 1;
+    let mut blocks: Vec<(Vec<&str>, Exit)> = Vec::new();
+    for (index, (cond, weights)) in cases.iter().enumerate() {
+        let branch = Exit::Branch {
+            cond: (*cond).into(),
+            yes: index * 2 + 1,
+            no: index * 2 + 2,
+        };
+        blocks.push((Vec::new(), branch));
+        blocks.push((vec![weights], Exit::Goto(last)));
+    }
+    blocks.push((vec![otherwise], Exit::Goto(last)));
+    let pick = "Common_Battle_Activate(ai, goal, w, f, after, d)";
+    blocks.push((vec![pick], Exit::Return));
+    let blocks: Vec<(&[&str], Exit)> = blocks
+        .iter()
+        .map(|(stmts, exit)| (&stmts[..], exit.clone()))
+        .collect();
+    function("Boss_Activate", &blocks)
+}
+
+const HURT: &str =
+    "ai:GetHpRate(TARGET_SELF) <= 0.8 and not ai:HasSpecialEffectId(TARGET_SELF, 5020)";
+
+#[test]
+fn what_it_does_once_does_not_hide_the_rest_of_the_fight() {
+    // Like Morgott: walks up once, then has a move that starts a phase.
+    let tree = tree(&[
+        cases(
+            &[
+                (
+                    "ai:GetNumber(7) == 0",
+                    "w[4], x = 90000, ai:SetNumber(7, 1)",
+                ),
+                (HURT, "w[3], w[1] = 10000000, 10"),
+                ("ai:GetHpRate(TARGET_SELF) <= 0.8", "w[1], w[2] = 50, 50"),
+            ],
+            "w[1] = 100",
+        ),
+        attack(1, 3000),
+        attack(2, 3001),
+        attack(3, 3002),
+        attack(4, 3003),
+    ]);
+    assert_eq!(
+        outline(&tree, 0),
+        [
+            "HP > 80% | all around | Any distance | [1]",
+            "HP ≤ 80% | all around | Any distance | [1, 2]",
+        ]
+    );
+    let phases = &tree.states[0].phases;
+    assert_eq!(phases[0].first[..], [once(4)]);
+    let [first] = &phases[1].first[..] else {
+        panic!("{:?}", phases[1].first);
+    };
+    assert_eq!(first.act, Some(3));
+    assert_eq!(first.label(), "First, until it has special effect 5020");
+    assert_eq!(tree.acts.keys().copied().collect::<Vec<_>>(), [1, 2, 3, 4]);
+    assert_eq!(tree.states.len(), 1);
+}
+
+#[test]
+fn an_opener_may_take_several_rounds() {
+    let again = "w[1], x = 100, ai:SetNumber(5, ai:GetNumber(5) + 1)";
+    let tree = tree(&[
+        cases(&[("ai:GetNumber(5) <= 1", again)], "w[2], w[3] = 50, 50"),
+        attack(1, 3000),
+        attack(2, 3001),
+        attack(3, 3002),
+    ]);
+    assert_eq!(tree.states[0].phases[0].first[..], [once(1)]);
+    assert_eq!(
+        outline(&tree, 0),
+        ["Whole fight | all around | Any distance | [2, 3]"]
+    );
+}
+
+#[test]
+fn openers_that_come_around_again_are_listed_once() {
+    let tree = tree(&[
+        cases(
+            &[
+                ("ai:GetNumber(1) == 0", "w[1], x = 100, ai:SetNumber(1, 1)"),
+                ("ai:GetNumber(1) == 1", "w[2], x = 100, ai:SetNumber(1, 2)"),
+            ],
+            "w[3], x = 100, ai:SetNumber(1, 0)",
+        ),
+        attack(1, 3000),
+        attack(2, 3001),
+        attack(3, 3002),
+    ]);
+    assert_eq!(
+        tree.states[0].phases[0].first[..],
+        [once(1), once(2), once(3)]
+    );
+}
+
+#[test]
+fn a_phase_may_begin_with_an_attack_that_is_no_act() {
+    // Like Midir at half health, and Friede's effect for a new form.
+    let attack_only = "goal:AddSubGoal(GOAL_COMMON_ComboTunable, 20, 3014, TARGET_ENE_0)";
+    let effect = |id: u32| format!("ai:HasSpecialEffectId(TARGET_SELF, {id})");
+    let hurt = format!("ai:GetHpRate(TARGET_SELF) < 0.5 and not {}", effect(16581));
+    let form = format!("{} and not {}", effect(5407), effect(5020));
+    let mut activate = cases(
+        &[
+            (&hurt, attack_only),
+            (&form, "w[41] = 100"),
+            (&effect(5407), "w[42], w[43] = 50, 50"),
+            (&effect(16582), "w[44] = 100"),
+        ],
+        "w[1] = 100",
+    );
+    // The attack comes without a pick.
+    activate.graph.blocks[1].exit = Exit::Return;
+    let tree = tree(&[
+        activate,
+        attack(1, 3000),
+        attack(41, 3041),
+        attack(42, 3042),
+        attack(43, 3043),
+        attack(44, 3044),
+    ]);
+    let begins = |state: usize, phase: usize| -> Vec<String> {
+        let first = &tree.states[state].phases[phase].first;
+        let text = |f: &First| format!("{}: {}", f.label(), f.describe());
+        first.iter().map(text).collect()
+    };
+    assert_eq!(
+        begins(0, 1),
+        ["First, until it has special effect 16581: Combo attack 3014"]
+    );
+    // An effect that leads to another form is no end of what it does now.
+    let states: Vec<(String, Vec<String>)> = (1..tree.states.len())
+        .map(|state| (tree.states[state].label(), outline(&tree, state)))
+        .collect();
+    let line = |hp: &str, acts: &str| format!("{hp} | all around | Any distance | {acts}");
+    let both = |acts| vec![line("HP > 50%", acts), line("HP ≤ 50%", acts)];
+    let expected = [
+        ("16582", both("[44]")),
+        ("5407", both("[41]")),
+        ("5407 and it has special effect 5020", both("[42, 43]")),
+    ];
+    assert_eq!(states.len(), expected.len(), "{states:#?}");
+    for ((label, lines), (effect, acts)) in states.iter().zip(&expected) {
+        assert_eq!(*label, format!("When it has special effect {effect}"));
+        assert_eq!(lines, acts, "{label}");
+        assert!(begins(1, 0).is_empty());
+    }
+}
+
+#[test]
+fn an_act_it_always_picks_is_no_opener() {
+    let tree = tree(&[
+        activate("ai:GetNumber(9) == 5", "w[2] = 100", "w[1] = 100"),
+        act(1, &["ai:SetNumber(9, ai:GetNumber(9) + 0)"]),
+    ]);
+    assert!(tree.states[0].phases[0].first.is_empty());
+    assert_eq!(
+        outline(&tree, 0),
+        ["Whole fight | all around | Any distance | [1]"]
+    );
+}
+
+#[test]
+fn answers_that_reveal_moves_become_states_next_to_the_usual_fight() {
+    // Like the Taurus Demon's tower: two questions, the second only asked
+    // when the first is a yes.
+    let tower = "ai:IsInsideTargetRegion(TARGET_ENE_0, 12)";
+    let boss = "ai:IsInsideTargetRegion(TARGET_SELF, 13)";
+    let both = format!("{tower} and {boss}");
+    let tree = tree(&[
+        cases(
+            &[
+                (&both, "w[9] = 100"),
+                ("ai:IsTargetGuard(TARGET_ENE_0)", "w[1], w[3] = 50, 50"),
+                ("ai:IsFinishTimer(2) == false", "w[1], w[2] = 20, 80"),
+            ],
+            "w[1], w[2] = 50, 50",
+        ),
+        attack(1, 3000),
+        attack(2, 3001),
+        attack(3, 3002),
+        attack(9, 3008),
+    ]);
+    let labels: Vec<String> = tree.states.iter().map(|state| state.label()).collect();
+    assert_eq!(
+        labels,
+        [
+            "Usually",
+            "When you are guarding",
+            "When you are in region 12 and it is in region 13",
+        ]
+    );
+    for (state, acts) in [(0, "[1, 2]"), (1, "[1, 3]"), (2, "[9]")] {
+        let line = format!("Whole fight | all around | Any distance | {acts}");
+        assert_eq!(outline(&tree, state), [line]);
+    }
+    // It only shifts the odds: a toggle, not a tree of its own.
+    let toggles: Vec<&String> = tree.assumptions.keys().collect();
+    assert_eq!(toggles, ["IsFinishTimer(2)"]);
+}
+
+#[test]
+fn a_state_only_repeats_the_phases_that_differ() {
+    let tree = tree(&[
+        cases(
+            &[
+                (
+                    "ai:GetHpRate(TARGET_SELF) <= 0.5 and ai:IsTargetGuard(TARGET_ENE_0)",
+                    "w[3], w[2] = 50, 50",
+                ),
+                ("ai:GetHpRate(TARGET_SELF) <= 0.5", "w[2] = 100"),
+            ],
+            "w[1] = 100",
+        ),
+        attack(1, 3000),
+        attack(2, 3001),
+        attack(3, 3002),
+    ]);
+    assert_eq!(outline(&tree, 0).len(), 2);
+    assert_eq!(
+        outline(&tree, 1),
+        ["HP ≤ 50% | all around | Any distance | [2, 3]"]
+    );
+    assert_eq!(tree.places_label(&[(0, 0), (0, 1), (1, 0)]), None);
+    assert_eq!(
+        tree.places_label(&[(0, 1), (1, 0)]).as_deref(),
+        Some("Usually · HP ≤ 50% / When you are guarding")
+    );
 }
 
 #[test]
@@ -191,7 +437,7 @@ fn a_fight_that_waits_for_an_effect_gets_a_state_for_it() {
     assert_eq!(tree.states.len(), 1);
     assert_eq!(
         tree.states[0].when,
-        Some(("HasSpecialEffectId(TARGET_SELF, 500)".into(), true))
+        [("HasSpecialEffectId(TARGET_SELF, 500)".into(), true)]
     );
     assert_eq!(
         outline(&tree, 0),
@@ -206,10 +452,7 @@ fn assumed_timers_are_listed_for_toggling() {
         attack(1, 3000),
     ]);
     // With the timer still running it picks something else: a state.
-    assert_eq!(
-        tree.states[0].when,
-        Some(("IsFinishTimer(3)".into(), false))
-    );
+    assert_eq!(tree.states[1].when, [("IsFinishTimer(3)".into(), false)]);
     assert!(tree.assumptions.is_empty());
     let same = self::tree(&[
         activate("ai:IsFinishTimer(3)", "w[1], w[2] = 50, 50", "w[1] = 100"),
