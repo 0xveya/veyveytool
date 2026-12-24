@@ -35,6 +35,9 @@ use windows::Win32::UI::WindowsAndMessaging::{
 };
 use windows::core::w;
 
+#[cfg(test)]
+mod tests;
+
 /// The shared buffer. The app finds it through this export: module base (from
 /// the process's module list) + the export's RVA (from the DLL file).
 #[repr(C, align(64))]
