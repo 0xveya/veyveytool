@@ -15,8 +15,8 @@ pub fn shortcut(game: Game, pid: Option<u32>, name: &str, value: Option<String>)
     if !crate::ds1_hotkeys::foreground_game()? {
         return Ok(());
     }
-    if name == crate::saves::COMMAND {
-        return crate::saves::hotkey(Some(game), value.as_deref());
+    if let Some(own) = crate::own::get(name) {
+        return own.hotkey(Some(game), value.as_deref());
     }
     ensure!(
         crate::ipc::forward(crate::ipc::Command {
@@ -42,11 +42,9 @@ pub fn list(game: Game) {
             " (off only: no new-game signal yet)"
         }
     );
-    println!(
-        "{:<36} {:<16} Save organizer",
-        crate::saves::COMMAND,
-        crate::saves::ARGUMENT
-    );
+    for own in crate::own::ALL {
+        println!("{:<36} {:<16} {}", own.name, own.argument, own.label);
+    }
     let mut entries = commands(game).entries().iter().collect::<Vec<_>>();
     entries.sort_unstable_by_key(|entry| entry.name);
     for entry in entries {
@@ -105,9 +103,9 @@ pub fn run_any(games: &[Game], pid: Option<u32>, name: &str, value: Option<Strin
         }
         return Ok(());
     }
-    if name == crate::saves::COMMAND {
+    if let Some(own) = crate::own::get(name) {
         // With several games, prefer the foreground game and refuse ambiguous
-        // loads rather than guessing between two running games.
+        // ones rather than guessing between two running games.
         attached::refresh_processes();
         let running: Vec<Game> = attached::game_processes()
             .iter()
@@ -115,27 +113,27 @@ pub fn run_any(games: &[Game], pid: Option<u32>, name: &str, value: Option<Strin
             .map(|process| process.game_version.game())
             .collect();
         let foreground = if running.len() > 1 {
-            crate::saves::foreground_game()
+            crate::own::foreground_game()
         } else {
             None
         };
-        let game = match crate::saves::resolve_target_game(games, &running, foreground) {
-            crate::saves::TargetGame::Known(game) => Some(game),
-            crate::saves::TargetGame::OpenLibrary => None,
-            crate::saves::TargetGame::Ambiguous => {
+        let game = match crate::own::resolve_target_game(games, &running, foreground) {
+            crate::own::TargetGame::Known(game) => Some(game),
+            crate::own::TargetGame::OpenLibrary => None,
+            crate::own::TargetGame::Ambiguous => {
                 let text = "Multiple games are running; focus one first";
-                crate::saves::notify(text, true);
+                crate::own::notify(text, true);
                 eprintln!("{text}; nothing to do");
                 return Ok(());
             }
-            crate::saves::TargetGame::NoneRunning => {
+            crate::own::TargetGame::NoneRunning => {
                 let text = "None of the hotkey's games is running";
-                crate::saves::notify(text, true);
+                crate::own::notify(text, true);
                 eprintln!("{text}; nothing to do");
                 return Ok(());
             }
         };
-        return crate::saves::hotkey(game, value.as_deref());
+        return own.hotkey(game, value.as_deref());
     }
     let games: Vec<Game> = games
         .iter()
@@ -176,8 +174,8 @@ pub fn run(game: Game, pid: Option<u32>, name: &str, value: Option<String>) -> R
         // global hotkeys, which is also how to turn a stuck spawn off.
         return crate::startup_spawn::run_cli(game, value.as_deref());
     }
-    if name == crate::saves::COMMAND {
-        return crate::saves::hotkey(Some(game), value.as_deref());
+    if let Some(own) = crate::own::get(name) {
+        return own.hotkey(Some(game), value.as_deref());
     }
     ensure!(
         game != Game::DarkSouls1 || crate::ds1_practice::Settings::load()?.global_hotkeys,

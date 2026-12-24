@@ -62,7 +62,7 @@ impl Index {
         let mut add = |label: String, detail: String, destination, scope| {
             entries.push(Entry::new(label, detail, destination, scope))
         };
-        for tab in [Tab::Home, Tab::Practice, Tab::Saves, Tab::Settings] {
+        for tab in Tab::ALL {
             add(
                 tab.label().into(),
                 "Workspace".into(),
@@ -123,6 +123,7 @@ impl Index {
             "Appearance",
             "Game folders",
             "Global hotkeys",
+            "Hits",
             "Navigation",
             "Practice",
             "Saves",
@@ -148,13 +149,15 @@ impl Index {
                 '>',
             );
         }
-        for (value, _) in crate::saves::hotkeys() {
-            add(
-                format!("{} {value} (copy CLI)", crate::saves::COMMAND),
-                "CLI hotkey template".into(),
-                Destination::Copy(cli(game, crate::saves::COMMAND, Some(value))),
-                '>',
-            );
+        for own in crate::own::ALL {
+            for (value, _) in own.forms {
+                add(
+                    format!("{} {value} (copy CLI)", own.name),
+                    "CLI hotkey template".into(),
+                    Destination::Copy(cli(game, own.name, Some(value))),
+                    '>',
+                );
+            }
         }
         for entry in crate::game::commands(game).entries() {
             if action::argument(entry.command).is_some() {

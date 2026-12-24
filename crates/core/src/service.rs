@@ -213,7 +213,7 @@ struct Worker {
     sender: Option<mpsc::Sender<Request>>,
     thread: Option<std::thread::JoinHandle<()>>,
     ipc: Option<crate::ipc::Server>,
-    saves: crate::saves::Inbox,
+    own: crate::own::Inbox,
 }
 impl Drop for Worker {
     fn drop(&mut self) {
@@ -238,9 +238,10 @@ impl Client {
             .context("The game worker is busy or has stopped")
     }
 
-    /// Save commands from hotkeys, for a window that does them from now on.
-    pub fn saves_calls(&self) -> mpsc::UnboundedReceiver<crate::saves::Call> {
-        self.worker.saves.open()
+    /// The app's own commands from hotkeys, for a window that does them from
+    /// now on.
+    pub fn own_calls(&self) -> mpsc::UnboundedReceiver<crate::own::Call> {
+        self.worker.own.open()
     }
 }
 
@@ -278,8 +279,8 @@ pub fn start(game: Game) -> Result<(Client, watch::Receiver<Snapshot>)> {
         .build()?;
     let (sender, mut commands) = mpsc::channel(32);
     let (updates, receiver) = watch::channel(Snapshot::default());
-    let saves = crate::saves::Inbox::default();
-    let ipc = crate::ipc::Server::start(sender.clone(), receiver.clone(), saves.clone())?;
+    let own = crate::own::Inbox::default();
+    let ipc = crate::ipc::Server::start(sender.clone(), receiver.clone(), own.clone())?;
     let thread = std::thread::Builder::new()
         .name("veyveytool-game".into())
         .spawn(move || {
@@ -398,7 +399,7 @@ pub fn start(game: Game) -> Result<(Client, watch::Receiver<Snapshot>)> {
                 sender: Some(sender),
                 thread: Some(thread),
                 ipc: Some(ipc),
-                saves,
+                own,
             }),
         },
         receiver,

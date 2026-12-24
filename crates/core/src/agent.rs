@@ -451,6 +451,18 @@ impl Session {
                 let done = crate::saves::run(Some(*game), value.as_deref())?;
                 json!({ "ran": name, "value": value, "done": done })
             }
+            Step::Run { game, name, value } if name == crate::hits::COMMAND => {
+                let command = crate::ipc::Command {
+                    game: crate::route::game_id(*game).into(),
+                    pid: None,
+                    name: name.clone(),
+                    value: value.clone(),
+                };
+                let done = crate::ipc::forward_own(command)?
+                    .context("Open veyveytool to count hits")?
+                    .map_err(anyhow::Error::msg)?;
+                json!({ "ran": name, "value": value, "done": done })
+            }
             Step::Run { game, name, value } => {
                 self.command(*game, name, value.clone())?;
                 json!({ "ran": name, "value": value })

@@ -93,7 +93,7 @@ impl Desktop {
         }
         if view.game.is_none() {
             return page
-                .children(self.prompt_bar(window, cx))
+                .children(self.prompt_bar(false, window, cx))
                 .child(self.found_view(cx))
                 .children(self.saves_keys_view(cx))
                 .into_any_element();
@@ -105,7 +105,7 @@ impl Desktop {
             .then(|| self.save_details(&view, window, cx))
             .flatten();
         let asked = (self.asked_at(details.is_some()) == Some(Place::Bar))
-            .then(|| self.prompt_bar(window, cx))
+            .then(|| self.prompt_bar(false, window, cx))
             .flatten();
         let tree = if self.open_run().is_some() {
             self.run_view(&view, window, cx)

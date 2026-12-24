@@ -11,6 +11,7 @@ mod canvas;
 mod capture;
 mod choices;
 mod error_log;
+mod hits;
 #[cfg(feature = "inspector")]
 mod inspector;
 mod map;
@@ -210,6 +211,7 @@ enum Action {
     SaveScope,
     CancelScope,
     Saves(saves::SavesAction),
+    Hits(hits::HitsAction),
     CanvasMode(u64, bool),
     CanvasZoom(u64, f32),
     #[cfg(feature = "inspector")]
@@ -268,6 +270,7 @@ pub(super) struct Desktop {
     updates: updates::Updates,
     maps: map::MapState,
     saves: saves::Saves,
+    hits: hits::Hits,
     #[cfg(feature = "inspector")]
     inspector: inspector::InspectorState,
 }
@@ -397,6 +400,7 @@ impl Desktop {
             updates: Default::default(),
             maps: Default::default(),
             saves: Default::default(),
+            hits: Default::default(),
             #[cfg(feature = "inspector")]
             inspector: Default::default(),
         };
@@ -512,6 +516,7 @@ impl Desktop {
         if let Some(mock) = &self.mock {
             mock.apply(&mut self.snapshot, game);
         }
+        self.follow_hits(cx);
         if ds1_hotkeys_changed {
             self.restart_hotkey_listener(cx);
         }

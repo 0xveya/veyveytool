@@ -25,10 +25,12 @@ pub enum Collection {
     MapState,
     /// One run with its splits per item, keyed by its `key`.
     Run,
+    /// What was counted in a run, keyed by the run's `key`.
+    Tally,
 }
 
 impl Collection {
-    pub const ALL: [Self; 8] = [
+    pub const ALL: [Self; 9] = [
         Self::Workspace,
         Self::WorkspaceState,
         Self::LayoutPreset,
@@ -37,6 +39,7 @@ impl Collection {
         Self::MapInstance,
         Self::MapState,
         Self::Run,
+        Self::Tally,
     ];
 
     pub fn name(self) -> &'static str {
@@ -49,6 +52,7 @@ impl Collection {
             Self::MapInstance => "map-instance",
             Self::MapState => "map-state",
             Self::Run => "run",
+            Self::Tally => "hit-tally",
         }
     }
 }
@@ -332,6 +336,11 @@ pub const PANE_LAYOUTS: List = List {
 };
 pub const RUNS: List = List {
     entries: Collection::Run,
+    state: None,
+    key: ListKey::Key,
+};
+pub const TALLIES: List = List {
+    entries: Collection::Tally,
     state: None,
     key: ListKey::Key,
 };

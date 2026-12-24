@@ -22,6 +22,8 @@ pub(super) enum SaveTarget {
     MapInstances,
     /// The runs saves are for.
     Runs,
+    /// The hits counted in the runs.
+    Tallies,
     /// Detached windows and canvas views in session.sqlite.
     Session,
     ActNames,
@@ -47,6 +49,7 @@ struct Data {
     layouts: anyhow::Result<veyveytool_core::workspace::SavedLayouts>,
     instances: anyhow::Result<veyveytool_core::maps::instances::Instances>,
     runs: anyhow::Result<veyveytool_runs::Runs>,
+    tallies: anyhow::Result<std::collections::BTreeMap<String, veyveytool_hits::Tally>>,
 }
 
 /// What `session.sqlite` holds: how things were left, not data.
@@ -58,6 +61,8 @@ struct SessionItems {
     run: Option<String>,
     /// Other organizers' saves that were imported or dismissed.
     imported: std::collections::BTreeSet<String>,
+    /// The run whose hits are counted, by game.
+    hit_runs: std::collections::BTreeMap<String, String>,
 }
 
 impl SessionItems {
@@ -67,6 +72,7 @@ impl SessionItems {
             cameras: session.load("canvas-cameras")?.unwrap_or_default(),
             run: session.load("saves-run")?,
             imported: session.load("saves-imported")?.unwrap_or_default(),
+            hit_runs: session.load("hit-runs")?.unwrap_or_default(),
         })
     }
 
@@ -74,7 +80,8 @@ impl SessionItems {
         session.set("detached-panes", &self.windows)?;
         session.set("canvas-cameras", &self.cameras)?;
         session.set("saves-run", &self.run)?;
-        session.set("saves-imported", &self.imported)
+        session.set("saves-imported", &self.imported)?;
+        session.set("hit-runs", &self.hit_runs)
     }
 }
 
@@ -122,6 +129,7 @@ impl Data {
             layouts: veyveytool_core::workspace::SavedLayouts::load(),
             instances: veyveytool_core::maps::instances::Instances::load(),
             runs: veyveytool_core::saves::load_runs(),
+            tallies: veyveytool_core::hits::load_tallies(),
         })
     }
 }
@@ -177,6 +185,7 @@ impl SaveTarget {
             Self::Presets => "saved layouts",
             Self::MapInstances => "map notes",
             Self::Runs => "runs",
+            Self::Tallies => "hits",
             Self::Session => "window positions",
             Self::ActNames => "act names",
             Self::Hotkeys => "hotkeys",
@@ -321,6 +330,7 @@ impl Desktop {
                     cameras: self.camera_snapshot(),
                     run: (self.saves.run.clone()).or_else(|| self.persistence.unread_run.clone()),
                     imported: self.saves.sources.handled.clone(),
+                    hit_runs: self.hits.runs.clone(),
                 };
                 Box::new(move || {
                     items.save(veyveytool_storage::session()?)?;
@@ -334,6 +344,10 @@ impl Desktop {
             SaveTarget::Runs => {
                 let runs = self.saves.runs.clone();
                 Box::new(move || veyveytool_core::saves::save_runs(&runs).map(|()| Vec::new()))
+            }
+            SaveTarget::Tallies => {
+                let tallies = self.hits.board.tallies().clone();
+                Box::new(move || veyveytool_core::hits::save_tallies(tallies).map(|()| Vec::new()))
             }
             SaveTarget::Workspaces => {
                 let workspaces = self.workspaces.store.clone();
@@ -467,6 +481,10 @@ impl Desktop {
                     }
                     Err(error) => failed(SaveTarget::Runs, error),
                 }
+                match stored.tallies {
+                    Ok(tallies) => self.hits.board = veyveytool_hits::Board::new(tallies),
+                    Err(error) => failed(SaveTarget::Tallies, error),
+                }
             }
             Err(error) => {
                 self.acts.failed = true;
@@ -476,12 +494,14 @@ impl Desktop {
                     SaveTarget::Layouts,
                     SaveTarget::MapInstances,
                     SaveTarget::Runs,
+                    SaveTarget::Tallies,
                 ]);
                 problems.push(format!("Open user data: {error:#}"));
             }
         }
         // Still there when the runs weren't read, for the next start.
         self.persistence.unread_run = session.run;
+        self.hits.runs = session.hit_runs;
         self.restore_cameras(session.cameras);
         self.saves.sources.handled.extend(session.imported);
         self.persistence.stores_loaded = true;
@@ -677,6 +697,7 @@ mod tests {
                 run,
                 cameras: [(3, [1.5, -2.0])].into(),
                 imported: ["organizer".to_owned()].into(),
+                hit_runs: [("dark-souls-3".to_owned(), "any%".to_owned())].into(),
                 ..Default::default()
             };
             items.save(&session).unwrap();
@@ -684,6 +705,7 @@ mod tests {
             assert_eq!(read.run, items.run);
             assert_eq!(read.cameras, items.cameras);
             assert_eq!(read.imported, items.imported);
+            assert_eq!(read.hit_runs, items.hit_runs);
         }
     }
 }

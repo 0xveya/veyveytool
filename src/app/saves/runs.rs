@@ -150,8 +150,17 @@ impl Desktop {
         }
     }
 
+    /// The game that runs are made for now.
+    fn new_runs_game(&self) -> Option<Game> {
+        if self.saves.for_hits {
+            Some(self.context().game)
+        } else {
+            self.saves_game()
+        }
+    }
+
     pub(super) fn add_runs(&mut self, runs: Vec<Run>, cx: &mut Context<Self>) {
-        let game = self.saves_game().map_or("", game_id);
+        let game = self.new_runs_game().map_or("", game_id);
         let (all, mut first) = (runs.len(), None);
         let mut here = 0;
         for mut run in runs {
@@ -171,12 +180,14 @@ impl Desktop {
             let runs = counted(all, "run", "runs");
             self.set_status(format!("Imported {runs}, {here} of this game"), false);
         }
-        if first.is_some() {
-            self.show_run(first, cx);
+        match first {
+            Some(first) if self.saves.for_hits => self.count_run(&first, cx),
+            Some(first) => self.show_run(Some(first), cx),
+            None => {}
         }
     }
 
-    pub(super) fn import_splits(&mut self, cx: &mut Context<Self>) {
+    pub(in crate::app) fn import_splits(&mut self, cx: &mut Context<Self>) {
         self.choose_path(PathFor::Splits, cx);
     }
 
@@ -189,7 +200,7 @@ impl Desktop {
             }
             // The file of a hit counter has every game's.
             Ok(mut runs) => {
-                let game = self.saves_game().map(game_id);
+                let game = self.new_runs_game().map(game_id);
                 runs.sort_by_key(|run| {
                     let named = veyveytool_saves::games::in_title(&run.name);
                     named.and_then(|known| known.game) != game || game.is_none()
@@ -243,6 +254,7 @@ impl Desktop {
         }
         self.saves.runs.entries.retain(|run| run.key != key);
         self.save_now(saver::SaveTarget::Runs, cx);
+        self.forget_run(key, cx);
         if self.saves.run.as_deref() == Some(key) {
             self.saves.run_list.editing = false;
             self.saves.run_list.editor = None;
@@ -280,6 +292,7 @@ impl Desktop {
         self.take_splits(cx);
         self.saves.run_list.editor = None;
         self.saves.run_list.editing = false;
+        self.hits.editing = false;
     }
 
     fn take_splits(&mut self, cx: &mut Context<Self>) {
@@ -290,9 +303,11 @@ impl Desktop {
         let Some(run) = self.saves.runs.get_mut(&key) else {
             return;
         };
-        let before = run.splits.clone();
+        let before = run.clone();
         run.edit(&text);
-        if run.splits != before {
+        if *run != before {
+            self.hits.board.edited(&before, run);
+            self.save_now(saver::SaveTarget::Tallies, cx);
             self.run_changed(&key, cx);
         }
     }
@@ -409,7 +424,11 @@ impl Desktop {
         cx: &mut Context<Self>,
     ) -> AnyElement {
         if self.saves.run_list.editing {
-            return self.splits_editor(window, cx);
+            let done = Action::Saves(SavesAction::EditSplits(false));
+            return match self.open_run().cloned() {
+                Some(run) => self.splits_editor(&run, done, window, cx),
+                None => column().flex_1().into_any_element(),
+            };
         }
         let rows: Rc<[RunRow]> = self.run_rows().into();
         if rows.is_empty() {
@@ -571,10 +590,14 @@ impl Desktop {
         .into_any_element()
     }
 
-    fn splits_editor(&mut self, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
-        let Some(run) = self.open_run().cloned() else {
-            return column().flex_1().into_any_element();
-        };
+    /// The splits of a run as text.
+    pub(in crate::app) fn splits_editor(
+        &mut self,
+        run: &Run,
+        done: Action,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
         if (self.saves.run_list.editor.as_ref()).is_none_or(|editor| editor.run != run.key) {
             let state = cx.new(|cx| {
                 let mut state = TextareaState::new(window, cx).placeholder("One split per line");
@@ -612,16 +635,9 @@ impl Desktop {
                     .child(gpui::component::input::Textarea::new(&editor.state).h_full()),
             )
             .child(
-                row().child(div().flex_1()).child(
-                    self.button(
-                        "saves-splits-done",
-                        "Done",
-                        Action::Saves(SavesAction::EditSplits(false)),
-                        true,
-                        cx,
-                    )
-                    .primary(),
-                ),
+                row()
+                    .child(div().flex_1())
+                    .child(self.button("splits-done", "Done", done, true, cx).primary()),
             )
             .into_any_element()
     }

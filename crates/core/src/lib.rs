@@ -24,6 +24,7 @@ pub mod library;
 pub mod maps;
 #[cfg(feature = "overlay")]
 pub mod overlay;
+pub mod own;
 pub mod presets;
 pub mod route;
 pub mod saves;

@@ -213,6 +213,10 @@ impl Desktop {
                 let body = self.saves_view(window, cx);
                 self.pane_frame(plain("Saves"), body, cx)
             }
+            (None, Scope::Custom(_)) if slot == Slot::Hits => {
+                let body = self.hits_view(window, cx);
+                self.pane_frame(plain("Hits"), body, cx)
+            }
             (None, _) => {
                 let body = column()
                     .p_3()

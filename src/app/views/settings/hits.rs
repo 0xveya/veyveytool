@@ -1,0 +1,126 @@
+//! The Hits page: what is counted without a key, and the keys for the rest.
+use super::*;
+use crate::app::{capture::Capture, hits::HitsAction};
+use veyveytool_core::{hits::Preferences, own::Own};
+
+/// A switch among the preferences.
+type Part = fn(&mut Preferences) -> &mut bool;
+
+impl Desktop {
+    pub(super) fn hits_settings(
+        &mut self,
+        scroll: &ScrollHandle,
+        cx: &mut Context<Self>,
+    ) -> Vec<AnyElement> {
+        let hotkeys = self.own_hotkeys(&veyveytool_core::own::HITS, cx);
+        let on_screen = "Show what a hotkey did over the game";
+        let hotkeys = hotkeys.setting(
+            on_screen,
+            self.hit_switch(on_screen, |to| &mut to.on_screen, cx),
+        );
+        vec![
+            (self.counting_settings(cx).view())
+                .id("settings-hits")
+                .on_prepaint(self.settings_anchor("Hits", scroll.clone(), cx))
+                .into_any_element(),
+            hotkeys.view().into_any_element(),
+        ]
+    }
+
+    fn hit_switch(
+        &self,
+        name: &'static str,
+        part: Part,
+        cx: &Context<Self>,
+    ) -> impl IntoElement + use<> {
+        let mut to = self.hits.preferences;
+        let is_on = *part(&mut to);
+        *part(&mut to) = !is_on;
+        let action = Action::Hits(HitsAction::Preferences(to));
+        self.setting_switch(name, name, is_on, action, cx)
+    }
+
+    fn counting_settings(&self, cx: &Context<Self>) -> SettingsSection {
+        let now = self.hits.preferences;
+        let apart = "Hits this close together are one";
+        let choices = [0, 1, 2, 3, 5].map(|seconds: u64| {
+            let mut to = now;
+            to.apart_ms = seconds * 1000;
+            let label = match seconds {
+                0 => "Off",
+                1 => "1 second",
+                2 => "2 seconds",
+                3 => "3 seconds",
+                _ => "5 seconds",
+            };
+            (label, to == now, Action::Hits(HitsAction::Preferences(to)))
+        });
+        let mut section = SettingsSection::new("Counting");
+        let switches: [(_, Part); 3] = [
+            ("Count hits", |to| &mut to.hits),
+            ("Split when a boss dies", |to| &mut to.splits),
+            ("New game starts an attempt", |to| &mut to.new_game),
+        ];
+        for (name, part) in switches {
+            section = section.setting(name, self.hit_switch(name, part, cx));
+        }
+        section.setting(
+            apart,
+            self.setting_choice("hits-apart", apart, choices.into(), cx),
+        )
+    }
+
+    /// Keys and buttons for a command of our own, which work while the game has
+    /// the focus.
+    pub(super) fn own_hotkeys(
+        &mut self,
+        own: &'static Own,
+        cx: &mut Context<Self>,
+    ) -> SettingsSection {
+        use veyveytool_core::desktop_hotkeys::Desktop as System;
+        let mut section = SettingsSection::new("Global hotkeys").action(
+            self.icon_button(
+                "settings-all-hotkeys",
+                "open",
+                "All global hotkeys",
+                Action::SettingsPage(SettingsPage::Hotkeys),
+                true,
+                cx,
+            )
+            .small(),
+        );
+        let entries = &self.hotkeys.config.entries;
+        let has_combos = (entries.iter()).any(|hotkey| !hotkey.combo.trim().is_empty());
+        if self.hotkeys.desktop_kind == System::Other && has_combos {
+            section = section.action(
+                self.icon_button(
+                    "settings-copy-hotkeys",
+                    "copy",
+                    "Copy the commands for your desktop's shortcut settings",
+                    Action::CopyHotkeyCommands,
+                    true,
+                    cx,
+                )
+                .small(),
+            );
+        }
+        for (form, name) in own.forms {
+            let set =
+                (self.own_hotkey_index(own.name, form)).map(|at| &self.hotkeys.config.entries[at]);
+            let (combo, pad) = set.map_or_else(Default::default, |hotkey| {
+                (hotkey.combo.clone(), hotkey.pad.clone())
+            });
+            let field = |this: &mut Self, what: &str, text: &str, pad: bool| {
+                let id = format!("{}-hotkey-{form}-{what}", own.name);
+                this.capture_field(id, text, Capture::Own(own.name, form, pad), cx)
+            };
+            let controls = row()
+                .gap_2()
+                .flex_wrap()
+                .child(field(self, "keys", &combo, false))
+                .child(field(self, "pad", &pad, true));
+            section = section.setting(*name, controls);
+        }
+        section
+    }
+}
