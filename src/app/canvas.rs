@@ -532,7 +532,9 @@ impl Desktop {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> bool {
-        let Some(id) = self.active_canvas() else {
+        // A pane's own window doesn't show the canvas.
+        let is_main = window.window_handle().window_id() == self.ui.main_window.window_id();
+        let Some(id) = self.active_canvas().filter(|_| is_main) else {
             return false;
         };
         let typing = self.typing(window, cx);
