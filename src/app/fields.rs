@@ -280,11 +280,12 @@ impl Desktop {
                 palette.matched = if palette.only_items {
                     Vec::new()
                 } else if palette.history {
+                    let mut matches = search::label_filter(&palette.query);
                     self.workspace
                         .history
                         .iter()
                         .enumerate()
-                        .filter(|(_, l)| search::fuzzy_matches(&l.label(), &palette.query))
+                        .filter(|(_, l)| matches(&l.label()))
                         .map(|(i, _)| i)
                         .rev()
                         .collect()

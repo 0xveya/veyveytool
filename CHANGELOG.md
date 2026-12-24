@@ -11,6 +11,7 @@ since your build.
   with a message when the game closes or never loads. veyveytool stopped
   responding, and what it had changed in the game stayed changed.
 - Closing veyveytool during a warp doesn't wait for the loading screen.
+- Searching the places of a map is about three times as fast.
 
 ## 0.5.6 — 2026-12-24
 

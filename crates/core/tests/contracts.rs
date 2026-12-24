@@ -114,14 +114,10 @@ fn navigation_preserves_feature_drafts_and_library_selection() {
     assert!(workspace.history[0].label().contains(
         &veyveytool_core::catalog::controls(player.game, player.section)[16].to_string()
     ));
-    assert!(veyveytool_core::search::fuzzy_matches(
-        "Health · Elden Ring",
-        "elden hlth"
-    ));
-    assert!(!veyveytool_core::search::fuzzy_matches(
-        "Travel · Elden Ring",
-        "health"
-    ));
+    let filter = veyveytool_core::search::label_filter;
+    assert!(filter("elden hlth")("Health · Elden Ring"));
+    assert!(filter("hp")("Health · Elden Ring"));
+    assert!(!filter("health")("Travel · Elden Ring"));
     assert!(workspace.step(false));
     assert_eq!(workspace.feature().selected, Some(2));
     assert_eq!(workspace.feature().library, Library::Bosses);

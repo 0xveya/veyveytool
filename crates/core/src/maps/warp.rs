@@ -242,12 +242,13 @@ pub fn find(game: GameEdition, query: &str) -> Result<WarpTarget> {
     }
     let lower = query.to_lowercase();
     let mut candidates: Vec<(String, WarpTarget)> = Vec::new();
+    let mut matches = crate::search::label_filter(query);
     for exact in [true, false] {
-        let hit = |name: &str| {
+        let mut hit = |name: &str| {
             if exact {
                 name.to_lowercase() == lower
             } else {
-                crate::search::fuzzy_matches(name, query)
+                matches(name)
             }
         };
         for place in &pack.places {

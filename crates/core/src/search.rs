@@ -233,10 +233,10 @@ pub fn cli(game: Game, name: &str, value: Option<&str>) -> String {
     }
     command
 }
-/// Match labels using the shared fuzzy matcher (`hp` expands to `health`).
-pub fn fuzzy_matches(label: &str, query: &str) -> bool {
-    let expanded = expand_aliases(query);
-    veyveytool_fuzzy::matches(label, &expanded)
+/// Tells which labels match `query`, with the shared fuzzy matcher (`hp`
+/// expands to `health`).
+pub fn label_filter(query: &str) -> impl FnMut(&str) -> bool + use<> {
+    veyveytool_fuzzy::filter(&expand_aliases(query))
 }
 
 fn expand_aliases(query: &str) -> String {

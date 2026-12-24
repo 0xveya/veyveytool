@@ -97,17 +97,14 @@ fn score_atoms(
     Some(score)
 }
 
-/// Whether `haystack` matches every whitespace-separated atom of `query`
-/// (case-insensitive, using the same `nucleo` matcher as [`Finder`]).
-pub fn matches(haystack: &str, query: &str) -> bool {
+/// Tells which texts match every whitespace-separated atom of `query`
+/// (case-insensitive, using the same `nucleo` matcher as [`Finder`]). Reading
+/// the query costs more than a match, so make one for a whole list.
+pub fn filter(query: &str) -> impl FnMut(&str) -> bool + use<> {
     let pattern = Pattern::parse(query, CaseMatching::Ignore, Normalization::Smart);
-    if pattern.atoms.is_empty() {
-        return true;
-    }
     let mut matcher = Matcher::new(Config::DEFAULT.match_paths());
-    let hay = text(haystack);
     let empty = Utf32String::default();
-    score_atoms(&mut matcher, &pattern, &hay, &empty).is_some()
+    move |haystack| score_atoms(&mut matcher, &pattern, &text(haystack), &empty).is_some()
 }
 
 /// Score `(id, title, detail)` rows against `query` (case-insensitive),
@@ -210,10 +207,10 @@ mod tests {
     }
 
     #[test]
-    fn one_shot_matches_and_score_rows_use_the_same_matcher() {
-        assert!(matches("Health · Elden Ring", "elden hlth"));
-        assert!(matches("Firelink Shrine", "FIRELINK"));
-        assert!(!matches("Travel · Elden Ring", "health"));
+    fn a_filter_and_score_rows_use_the_same_matcher() {
+        assert!(filter("elden hlth")("Health · Elden Ring"));
+        assert!(filter("FIRELINK")("Firelink Shrine"));
+        assert!(!filter("health")("Travel · Elden Ring"));
         let scored = score_rows(
             [(0, "Kindled bonfire", "Quelaag"), (1, "Quelaag", "boss")],
             "quelaag",

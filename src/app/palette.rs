@@ -126,7 +126,7 @@ impl Palette {
                 .to_lowercase();
                 games
                     .iter()
-                    .all(|wanted| wanted.is_empty() || search::fuzzy_matches(&names, wanted))
+                    .all(|wanted| wanted.is_empty() || search::label_filter(wanted)(&names))
             })
             .collect();
         let items = &self.items;

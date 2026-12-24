@@ -554,11 +554,12 @@ impl Session {
 fn places(game: Game, kind: Option<&str>, query: Option<&str>, limit: usize) -> Result<Value> {
     let edition: GameEdition = game.into();
     let pack = maps::library::pack(edition)?;
+    let mut matches = query.map(crate::search::label_filter);
     let found: Vec<Value> = pack
         .places
         .iter()
         .filter(|p| kind.is_none_or(|k| p.kind.eq_ignore_ascii_case(k)))
-        .filter(|p| query.is_none_or(|q| crate::search::fuzzy_matches(&p.name, q)))
+        .filter(|p| matches.as_mut().is_none_or(|matches| matches(&p.name)))
         .take(limit.min(1000))
         .map(|p| {
             json!({

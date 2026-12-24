@@ -71,6 +71,7 @@ impl Desktop {
             .find(|f| f.context.game == game && f.context.section == Section::Map)
             .map(|f| f.filter.trim().to_owned())
             .unwrap_or_default();
+        let mut matches = search::label_filter(&query);
         geometry
             .pack
             .places
@@ -84,7 +85,7 @@ impl Desktop {
                 if view.area.as_ref().is_some_and(|a| *a != place.area_id) {
                     return false;
                 }
-                if !query.is_empty() && !search::fuzzy_matches(&place.name, &query) {
+                if !query.is_empty() && !matches(&place.name) {
                     return false;
                 }
                 match view.marks {
