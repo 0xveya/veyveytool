@@ -9,9 +9,9 @@ mov rdx, QWORD PTR [rsp+0x70]
 mov edx, DWORD PTR [rdx+0x18]
 xor r8d, r8d
 movabs rax, OFFSET fn_set_event
-sub rsp, 0x20
+sub rsp, 0x28
 call rax
-add rsp, 0x20
+add rsp, 0x28
 pop rax
 pop r9
 pop r8

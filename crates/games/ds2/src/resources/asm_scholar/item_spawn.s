@@ -16,9 +16,9 @@ lea rdx, [rbx+0x4] # current_quantity
 lea r8, [rbx+0x10] # stack_count
 mov r9d, DWORD PTR [rbx+0x18] # item_id
 movabs rax, OFFSET fn_current_item_quantity_check
-sub rsp, 0x30
+sub rsp, 0x28
 call rax
-add rsp, 0x30
+add rsp, 0x28
 movzx eax, WORD PTR [rbx+0x20] # quantity
 add eax, DWORD PTR [rbx+0x4] # current_quantity
 cmp eax, DWORD PTR [rbx+0x8] # max_quantity

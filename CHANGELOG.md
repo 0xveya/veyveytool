@@ -4,6 +4,14 @@ What changed, newest first. veyveytool uses [ZeroVer](https://0ver.org):
 versions stay `0.MINOR.PATCH`. Settings → Updates lists the individual commits
 since your build.
 
+## 0.5.17 — 2026-12-24
+
+### Fixed
+- Elden Ring: No Map Acquired Popups, Reduced Targeting View and the flask
+  upgrades call the game the way it expects. They could have crashed it.
+- Dark Souls II: Scholar of the First Sin: the same for spawning stacks of items
+  and for skipping the Ivory King's gauntlet.
+
 ## 0.5.16 — 2026-12-24
 
 ### Fixed
