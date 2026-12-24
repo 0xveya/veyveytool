@@ -1,7 +1,6 @@
 use anyhow::{Context, Result};
 use serde::{Serialize, de::DeserializeOwned};
-use std::{fs, io::Write, path::PathBuf};
-use tempfile::NamedTempFile;
+use std::{fs, path::PathBuf};
 
 /// The veyveytool configuration directory, for settings and icon images.
 /// `VEYVEYTOOL_CONFIG_DIR` overrides the platform default (useful for
@@ -61,13 +60,5 @@ pub fn load_or_backup<T: Default + DeserializeOwned>(file: &str) -> (T, Option<S
 
 pub fn save<T: Serialize>(file: &str, value: &T) -> Result<()> {
     let path = path(file)?;
-    let dir = path.parent().context("Missing configuration directory")?;
-    fs::create_dir_all(dir)?;
-    let mut temporary = NamedTempFile::new_in(dir)?;
-    temporary.write_all(toml::to_string_pretty(value)?.as_bytes())?;
-    temporary.as_file().sync_all()?;
-    temporary
-        .persist(&path)
-        .with_context(|| format!("Write {}", path.display()))?;
-    Ok(())
+    veyveytool_hotkeys::atomic_write(&path, &toml::to_string_pretty(value)?)
 }

@@ -20,7 +20,7 @@ use std::{
 
 const NIRI_BEGIN: &str = "// veyveytool hotkeys begin\n";
 const NIRI_END: &str = "// veyveytool hotkeys end\n";
-const HYPR_LINE: &str = "source = ~/.config/hypr/veyveytool.conf # managed by veyveytool";
+const HYPR_MARK: &str = "# managed by veyveytool";
 const GNOME_PREFIX: &str =
     "/org/gnome/settings-daemon/plugins/media-keys/custom-keybindings/veyveytool";
 
@@ -382,11 +382,18 @@ fn quote(value: &str) -> String {
     format!("\"{}\"", value.replace('\\', "\\\\").replace('"', "\\\""))
 }
 
-fn atomic_write(path: &Path, content: &str) -> Result<()> {
+/// Put `content` in the file at `path`, whole or not at all. A link, as people
+/// keep to their dotfiles, stays one, and so do the file's permissions.
+pub fn atomic_write(path: &Path, content: &str) -> Result<()> {
+    let real = path.canonicalize();
+    let path = real.as_deref().unwrap_or(path);
     let parent = path.parent().context("Missing parent directory")?;
     fs::create_dir_all(parent)?;
     let mut file = tempfile::NamedTempFile::new_in(parent)?;
     file.write_all(content.as_bytes())?;
+    if let Ok(old) = path.metadata() {
+        file.as_file().set_permissions(old.permissions())?;
+    }
     file.as_file().sync_all()?;
     file.persist(path)
         .with_context(|| format!("Write {}", path.display()))?;
@@ -506,6 +513,18 @@ fn apply_niri(bindings: &[Binding], state: &Path, remove: bool) -> Result<String
     })
 }
 
+fn hyprland_binds(bindings: &[Binding]) -> Result<String> {
+    let mut binds = String::from("# Managed by veyveytool: global hotkeys\n");
+    for hotkey in bindings {
+        binds.push_str(&format!(
+            "bind = {}, exec, {}\n",
+            render_combo(&hotkey.combo, Desktop::Hyprland)?,
+            hotkey.shell_line()
+        ));
+    }
+    Ok(binds)
+}
+
 fn apply_hyprland(bindings: &[Binding], remove: bool, state: &Path) -> Result<String> {
     let dir = dirs::config_dir()
         .context("Missing configuration directory")?
@@ -515,7 +534,7 @@ fn apply_hyprland(bindings: &[Binding], remove: bool, state: &Path) -> Result<St
     let original = fs::read_to_string(&main).with_context(|| format!("Read {}", main.display()))?;
     let base: String = original
         .lines()
-        .filter(|line| line.trim() != HYPR_LINE)
+        .filter(|line| !line.trim_end().ends_with(HYPR_MARK))
         .map(|line| format!("{line}\n"))
         .collect();
     if remove {
@@ -523,17 +542,11 @@ fn apply_hyprland(bindings: &[Binding], remove: bool, state: &Path) -> Result<St
         atomic_write(&main, &base)?;
         let _ = fs::remove_file(&managed);
     } else {
-        let mut binds = String::from("# Managed by veyveytool: global hotkeys\n");
-        for hotkey in bindings.iter() {
-            binds.push_str(&format!(
-                "bind = {}, exec, {}\n",
-                render_combo(&hotkey.combo, Desktop::Hyprland)?,
-                hotkey.shell_line()
-            ));
-        }
-        atomic_write(&managed, &binds)?;
+        atomic_write(&managed, &hyprland_binds(bindings)?)?;
         backup_once(state, &main, &original)?;
-        atomic_write(&main, &format!("{base}{HYPR_LINE}\n"))?;
+        let managed = managed.to_str().context("Path is not UTF-8")?;
+        let source = format!("source = {} {HYPR_MARK}", managed.replace('#', "##"));
+        atomic_write(&main, &format!("{base}{source}\n"))?;
     }
     let _ = Command::new("hyprctl").arg("reload").status();
     Ok(if remove {
@@ -855,6 +868,23 @@ mod tests {
         assert!(entry.ends_with("\nX-KDE-Shortcuts=Ctrl+F1\n"));
         binding.label = "Warp\nHidden=true".into();
         assert!(kde_launcher(&binding).is_err());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_linked_config_stays_linked_and_readable() {
+        use std::os::unix::fs::{PermissionsExt, symlink};
+        let dir = tempfile::tempdir().unwrap();
+        let (dotfiles, link) = (dir.path().join("dotfiles"), dir.path().join("hypr.conf"));
+        fs::create_dir(&dotfiles).unwrap();
+        let real = dotfiles.join("hypr.conf");
+        fs::write(&real, "old").unwrap();
+        fs::set_permissions(&real, fs::Permissions::from_mode(0o644)).unwrap();
+        symlink(&real, &link).unwrap();
+        atomic_write(&link, "new").unwrap();
+        assert!(link.symlink_metadata().unwrap().is_symlink());
+        assert_eq!(fs::read_to_string(&real).unwrap(), "new");
+        assert_eq!(real.metadata().unwrap().permissions().mode() & 0o777, 0o644);
     }
 
     #[test]

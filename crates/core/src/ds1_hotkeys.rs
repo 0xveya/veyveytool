@@ -19,6 +19,7 @@ const INCLUDE_BEGIN: &str = "// veyveytool DS1 begin\n";
 const INCLUDE_END: &str = "// veyveytool DS1 end\n";
 
 /// Canonical, bounded combinations accepted by the shortcut editor.
+use veyveytool_hotkeys::atomic_write;
 pub use veyveytool_hotkeys::combination;
 
 pub fn set(
@@ -93,17 +94,6 @@ fn paths() -> Result<(PathBuf, PathBuf)> {
         .map(PathBuf::from)
         .unwrap_or_else(|| root.join("niri/config.kdl"));
     Ok((config, root.join("veyveytool/darksouls1-niri.kdl")))
-}
-
-fn atomic_write(path: &Path, content: &str) -> Result<()> {
-    let parent = path.parent().context("Missing configuration parent")?;
-    fs::create_dir_all(parent)?;
-    let mut file = tempfile::NamedTempFile::new_in(parent)?;
-    file.write_all(content.as_bytes())?;
-    file.as_file().sync_all()?;
-    file.persist(path)
-        .with_context(|| format!("Write {}", path.display()))?;
-    Ok(())
 }
 
 pub fn export(settings: &Settings) -> Result<PathBuf> {

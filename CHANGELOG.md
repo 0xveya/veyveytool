@@ -4,6 +4,13 @@ What changed, newest first. veyveytool uses [ZeroVer](https://0ver.org):
 versions stay `0.MINOR.PATCH`. Settings → Updates lists the individual commits
 since your build.
 
+## 0.5.15 — 2026-12-24
+
+### Fixed
+- Turning on hotkeys for niri or Hyprland keeps a config that's linked to your
+  dotfiles linked, and as readable as it was. veyveytool's own settings too.
+- Hyprland: hotkeys load when the config folder isn't `~/.config`.
+
 ## 0.5.14 — 2026-12-24
 
 ### Fixed
