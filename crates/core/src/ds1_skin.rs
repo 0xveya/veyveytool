@@ -183,7 +183,9 @@ impl Action {
     }
 }
 
-/// Original coefficients in hex, by [`key`]. Before version 0.5.11, by name only.
+/// Original coefficients in hex, by [`key`]. Before version 0.5.11 by name only,
+/// which doesn't tell whose of two characters with that name it is. The first
+/// one that asks gets it.
 type Originals = BTreeMap<String, String>;
 
 fn key(character: &Character) -> String {
