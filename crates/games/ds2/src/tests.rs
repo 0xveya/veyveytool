@@ -28,7 +28,7 @@ use veyveytool_memory::{
     attached::is_32,
     game_version::{DarkSouls2Version, DarkSouls2Version::*, GameVersion},
     sys::{read, write, write_address},
-    testing::{FakeGame, without_page},
+    testing::{FakeGame, hook_code, without_page},
 };
 
 const VERSIONS: [DarkSouls2Version; 6] = [
@@ -228,6 +228,35 @@ fn every_code_change_can_be_undone() {
                 toggle.toggle().unwrap();
                 assert!(!toggle.is().unwrap(), "{version}: {toggle}");
                 assert_eq!(code(), original, "{version}: {toggle}");
+            }
+        });
+    }
+}
+
+#[test]
+fn hooks_give_back_the_instructions_they_run() {
+    for version in VERSIONS {
+        play(version, || {
+            let hooks: [(&dyn ToggleCommand, Pointer, [usize; 2]); 6] = [
+                (
+                    &target::SaveTargetHook,
+                    Hook::LockedTargetPointer.ptr(),
+                    [6, 7],
+                ),
+                (&player::NoDamage, Hook::PlayerNoDamage.ptr(), [6, 6]),
+                (&player::InfinitePoise, Hook::InfinitePoise.ptr(), [7, 6]),
+                (&utility::SkipCredits, Hook::CreditsSkip.ptr(), [6, 7]),
+                (&StartEventLogger, Hook::EventLog.ptr(), [5, 5]),
+                (&DisableLoyceKnights, Hook::SetSharedFlag.ptr(), [7, 8]),
+            ];
+            for (toggle, site, [vanilla, scholar]) in hooks {
+                let len = if is_32() { vanilla } else { scholar };
+                toggle.set(false).unwrap();
+                let original = read::<[u8; 8]>(site).unwrap();
+                toggle.set(true).unwrap();
+                let code = hook_code(site).unwrap();
+                let runs = |code: &[u8]| code.windows(len).any(|run| run == &original[..len]);
+                assert!(runs(&code), "{version}: {toggle}");
             }
         });
     }

@@ -19,7 +19,7 @@ use veyveytool_memory::{
     address::{Address, Pointer},
     game_version::{DarkSouls3Version, DarkSouls3Version::*, GameVersion},
     sys::{read, write},
-    testing::FakeGame,
+    testing::{FakeGame, hook_code},
 };
 
 /// One of every layout: characters changed with 1.12 and 1.13, and the DLCs
@@ -162,6 +162,20 @@ fn every_code_change_can_be_undone() {
                 assert!(!toggle.is().unwrap(), "{version}: {toggle}");
                 assert_eq!(code(), original, "{version}: {toggle}");
             }
+        });
+    }
+}
+
+#[test]
+fn the_target_hook_gives_back_the_instruction_it_runs() {
+    for version in VERSIONS {
+        play(version, || {
+            let site = Hook::LockedTargetPointer;
+            SaveTargetHook.set(false).unwrap();
+            let original = read::<[u8; 7]>(site).unwrap();
+            SaveTargetHook.set(true).unwrap();
+            let code = hook_code(site).unwrap();
+            assert!(code.windows(7).any(|run| run == original), "{version}");
         });
     }
 }

@@ -14,7 +14,7 @@ use {
     },
 };
 
-const TARGET_HOOK_BYTES_ORIGINAL: [u8; 7] = [0x48, 0x8b, 0x8f, 0, 0, 0, 0];
+const TARGET_HOOK_BYTES_ORIGINAL: [u8; 7] = [0x48, 0x8b, 0x80, 0, 0, 0, 0];
 toggle_command!(SaveTargetHook {
     is: {
         read::<u8>(Hook::LockedTargetPointer)

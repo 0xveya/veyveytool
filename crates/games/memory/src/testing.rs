@@ -32,6 +32,15 @@ use {
     },
 };
 
+/// The code a hook jumps to, from the site its jump was written to.
+pub fn hook_code(site: impl crate::address::Address) -> SysResult<[u8; 0x100]> {
+    let site = site.u64_address();
+    let [jump, rel @ ..] = crate::sys::read::<[u8; 5]>(site)?;
+    assert_eq!(jump, 0xe9, "no hook at {site:#x}");
+    let code = (site + 5).wrapping_add_signed(i32::from_le_bytes(rel).into());
+    crate::sys::read(code)
+}
+
 /// Sparse game memory, mapped a page at a time. Reads of unmapped pages fail
 /// like reads of unmapped memory in a real process.
 pub struct FakeGame {

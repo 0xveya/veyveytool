@@ -4,6 +4,13 @@ What changed, newest first. veyveytool uses [ZeroVer](https://0ver.org):
 versions stay `0.MINOR.PATCH`. Settings → Updates lists the individual commits
 since your build.
 
+## 0.5.19 — 2026-12-24
+
+### Fixed
+- Dark Souls III: turning off what remembers the locked on enemy puts the
+  game's own code back. It wrote a wrong instruction, which could crash the next
+  lock on.
+
 ## 0.5.18 — 2026-12-24
 
 ### Changed
