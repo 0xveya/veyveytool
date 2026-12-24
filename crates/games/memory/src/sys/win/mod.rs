@@ -1,3 +1,6 @@
+mod pause;
+pub(super) use pause::Paused;
+
 use {
     crate::{
         address::Address,

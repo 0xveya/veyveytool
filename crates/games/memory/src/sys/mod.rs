@@ -1,13 +1,17 @@
+mod allocate;
 pub mod call;
 pub mod import_macro;
 mod late;
 pub mod pid;
+mod swap;
 pub mod sys_error;
 
 use veyveytool_memory::asm::AsmFunction;
 pub use {
+    allocate::allocate,
     late::{ensure_no_late_call, may_have_run},
     pid::*,
+    swap::{Swap, jumps_to, swap_code},
 };
 
 #[cfg(unix)]

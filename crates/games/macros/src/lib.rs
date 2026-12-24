@@ -360,6 +360,31 @@ pub fn asm_folder(input: TokenStream) -> TokenStream {
     assemble_folder(&args.path, args.x86).unwrap_or_else(|e| e.to_compile_error().into())
 }
 
+/// Whether a place in the code counts from itself, and its size in bytes.
+fn field(
+    kind: object::RelocationKind,
+    bits: u8,
+    flags: object::RelocationFlags,
+) -> Option<(bool, u8)> {
+    use object::{RelocationFlags, RelocationKind};
+    /// How MinGW's assembler marks a value within an address, as in
+    /// `[rax + offset]`, with one byte or four. `object` doesn't know them.
+    const BYTE: u16 = 15;
+    const SIGNED_32: u16 = 17;
+    let relative = match kind {
+        RelocationKind::Absolute => false,
+        RelocationKind::Relative | RelocationKind::PltRelative => true,
+        _ => {
+            return match flags {
+                RelocationFlags::Coff { typ: BYTE } => Some((false, 1)),
+                RelocationFlags::Coff { typ: SIGNED_32 } => Some((false, 4)),
+                _ => None,
+            };
+        }
+    };
+    matches!(bits, 8 | 32 | 64).then_some((relative, bits / 8))
+}
+
 /// Appended to every template so its length excludes section padding.
 const END_LABEL: &str = "__veyveytool_template_end";
 
@@ -441,7 +466,27 @@ fn assemble_folder(path: &LitStr, x86: bool) -> Result<TokenStream> {
                     .and_then(|s| s.name().map(str::to_owned))
                     .map_err(|e| error(e.to_string()))?;
                 let offset = u32::try_from(offset).map_err(|e| error(e.to_string()))?;
-                relocations.push(quote! { (#symbol, #offset) });
+                let (relative, size) =
+                    field(relocation.kind(), relocation.size(), relocation.flags())
+                        .ok_or_else(|| error(format!("{name}: can't fill in {symbol}")))?;
+                let mut addend = relocation.addend();
+                if relocation.has_implicit_addend() {
+                    let at = offset as usize;
+                    addend = addend.wrapping_add(match size {
+                        1 => i8::from_le_bytes([code[at]]).into(),
+                        4 => i32::from_le_bytes(code[at..at + 4].try_into().unwrap()).into(),
+                        _ => i64::from_le_bytes(code[at..at + 8].try_into().unwrap()),
+                    });
+                }
+                relocations.push(quote! {
+                    ::veyveytool_memory::asm::Relocation {
+                        symbol: #symbol,
+                        offset: #offset,
+                        size: #size,
+                        relative: #relative,
+                        addend: #addend,
+                    }
+                });
             }
         }
         let file_path = source.to_string_lossy().into_owned();
@@ -544,4 +589,25 @@ fn struct_table(ty: &Path, path: &LitStr, base: Option<&Expr>) -> Result<TokenSt
         [#(#rows),*]
     }}
     .into())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::field;
+    use object::{RelocationFlags, RelocationKind};
+
+    #[test]
+    fn places_mingw_marks_in_its_own_way_are_known() {
+        let coff = |typ| RelocationFlags::Coff { typ };
+        // `call`, `movabs` and `[rax + offset]`, as MinGW writes them.
+        let call = field(RelocationKind::Relative, 32, coff(4));
+        let address = field(RelocationKind::Absolute, 64, coff(1));
+        let offset = field(RelocationKind::Unknown, 0, coff(17));
+        assert_eq!(call, Some((true, 4)));
+        assert_eq!(address, Some((false, 8)));
+        assert_eq!(offset, Some((false, 4)));
+        let byte = field(RelocationKind::Unknown, 0, coff(15));
+        assert_eq!(byte, Some((false, 1)));
+        assert_eq!(field(RelocationKind::Unknown, 0, coff(18)), None);
+    }
 }

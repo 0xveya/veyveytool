@@ -25,7 +25,8 @@ Low-level access to a running game, shared by every game crate.
 - **Assembled code (`asm`)**: templates built by `asm_folder!` (see
   [`veyveytool-game-macros`](../macros/README.md)) with `patch` helpers that
   fill in absolute addresses and `rel32` jumps before the code is written into a
-  code cave.
+  code cave. `link` fills in every name a routine uses at once, and
+  `sys::allocate` gets memory for routines that need more room than a cave has.
 - **Camera layout (`camera`)**: the render camera shape every FromSoftware game
   since Dark Souls shares (rows R, U, F and position C as four `f32x4`, then
   vertical FoV, aspect, near and far) and helpers to NOP the game's own camera

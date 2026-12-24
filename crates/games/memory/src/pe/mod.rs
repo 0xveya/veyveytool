@@ -79,4 +79,43 @@ impl PeParser {
         };
         Ok(headers)
     }
+
+    /// Where the module keeps the address of `function` from `dll`, counted
+    /// from its base.
+    pub fn import(&self, dll: &str, function: &str) -> Result<Option<u32>, ParsePeError> {
+        macro_rules! find {
+            ($pe:expr, $width:literal, $number:ty) => {{
+                for descriptor in $pe.imports()? {
+                    let name = descriptor.dll_name()?;
+                    if !name.as_ref().eq_ignore_ascii_case(dll.as_bytes()) {
+                        continue;
+                    }
+                    let image = descriptor.image();
+                    let names = match image.OriginalFirstThunk {
+                        0 => image.FirstThunk,
+                        names => names,
+                    };
+                    // pelite's own reader wants the list aligned, which the one
+                    // in Dark Souls III isn't.
+                    let names = $pe.slice_bytes(names)?.as_chunks::<$width>().0;
+                    let names = names.iter().map(|name| <$number>::from_le_bytes(*name));
+                    for (index, name) in names.take_while(|name| *name != 0).enumerate() {
+                        let by_number = 1 << (<$number>::BITS - 1);
+                        // Two bytes in front of the name are a hint where to
+                        // look it up.
+                        if name & by_number == 0
+                            && $pe.derva_c_str(name as u32 + 2)?.as_ref() == function.as_bytes()
+                        {
+                            return Ok(Some(image.FirstThunk + index as u32 * $width));
+                        }
+                    }
+                }
+            }};
+        }
+        match self.pe_file()? {
+            PeFile::Pe32(pe) => find!(pe, 4, u32),
+            PeFile::Pe64(pe) => find!(pe, 8, u64),
+        }
+        Ok(None)
+    }
 }

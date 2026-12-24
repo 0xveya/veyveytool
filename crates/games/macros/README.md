@@ -12,6 +12,8 @@ assembly file is a compile error, not a runtime surprise.
 - **`asm_folder!("dir")`**: assembles every `.s` file in a folder with `gcc` at
   compile time and embeds the bytes. `OFFSET name` operands become relocations
   that the game crate patches with real addresses before writing the code.
+  Jumps, calls and rip-relative operands can use names as well; `link` fills
+  those in.
 - **`#[code_cave]`, `#[base_address]`**: slot layouts inside a game's code cave
   (one base for x86 and x64 where needed) and module base pointers.
 
