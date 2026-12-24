@@ -9,6 +9,9 @@ since your build.
 ### Fixed
 - Camera: a path stops taking keyframes where it would become too long to load
   again.
+- Camera: at constant speed the last keyframe can go to any time after the
+  holds; the moves share what's left. It used to stop at a time that showed
+  nowhere.
 
 ## 0.5.15 — 2026-12-24
 

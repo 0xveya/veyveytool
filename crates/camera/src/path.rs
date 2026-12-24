@@ -336,18 +336,18 @@ impl CameraPath {
             time > after && time < before,
             "Keyframe times must increase"
         );
-        // The end of a hold takes what comes after it along, so only the hold
-        // gets longer or shorter.
-        let shift = (self.by_distance() && i + 1 < self.nodes.len())
-            .then(|| time - self.arc_times()[i * STEPS]);
-        let end = shift.map_or(time, |shift| self.duration() + shift);
-        ensure!(end <= MAX_TIME, "A path can't be longer than a day");
-        if let Some(shift) = shift {
-            for node in &mut self.nodes[i..] {
-                node.time += shift;
-            }
-        } else {
-            self.nodes[i].time = time;
+        let times = self.retimed(i, time);
+        ensure!(
+            times.last().is_some_and(|&end| end <= MAX_TIME),
+            "A path can't be longer than a day"
+        );
+        // A small step can get lost between two long times.
+        ensure!(
+            times.is_sorted_by(|a, b| a < b),
+            "Keyframe times must increase"
+        );
+        for (node, time) in self.nodes.iter_mut().zip(times) {
+            node.time = time;
         }
         self.arc_times.take();
         Ok(())
@@ -362,6 +362,37 @@ impl CameraPath {
         node.ease = ease;
         self.arc_times.take();
         Ok(())
+    }
+
+    /// Every keyframe's own time once keyframe `i` is reached at `time`.
+    fn retimed(&self, i: usize, time: f32) -> Vec<f32> {
+        let mut times: Vec<f32> = self.nodes.iter().map(|node| node.time).collect();
+        if !self.by_distance() {
+            times[i] = time;
+        } else if self.holds(i) {
+            // The end of a hold takes what comes after it along, so only the
+            // hold gets longer or shorter.
+            let shift = time - self.arc_times()[i * STEPS];
+            for later in &mut times[i..] {
+                *later += shift;
+            }
+        } else {
+            // The end of the last move: the moves share the new time, the
+            // holds between them stay as they are.
+            let held = self.held();
+            let scale = (time - held) / (self.duration() - held);
+            for j in 1..times.len() {
+                let length = self.nodes[j].time - self.nodes[j - 1].time;
+                times[j] = times[j - 1]
+                    + if self.holds(j) {
+                        length
+                    } else {
+                        length * scale
+                    };
+            }
+            times[i] = time;
+        }
+        times
     }
 
     /// Retime keyframe `i` without changing the selection.
@@ -604,18 +635,39 @@ impl CameraPath {
         self.constant_speed && !self.arc_times().is_empty()
     }
 
+    /// Whether the camera stays in one place on its way to keyframe `i`.
+    fn holds(&self, i: usize) -> bool {
+        self.nodes[i - 1].frame.pose.position == self.nodes[i].frame.pose.position
+    }
+
+    /// How long the camera stays in one place in all.
+    fn held(&self) -> f32 {
+        (1..self.nodes.len())
+            .filter(|&i| self.holds(i))
+            .map(|i| self.nodes[i].time - self.nodes[i - 1].time)
+            .sum()
+    }
+
     /// The times keyframe `i` can be moved between; `None` if it has none of
     /// its own. At constant speed only the last one does, and the end of a
     /// hold, where the camera stays in one place.
     pub fn time_range(&self, i: usize) -> Option<(f32, f32)> {
-        let previous = self.nodes.get(i.checked_sub(1)?)?;
-        let node = self.nodes.get(i)?;
-        let next = self.nodes.get(i + 1);
-        if self.by_distance() && next.is_some() {
-            let holds = previous.frame.pose.position == node.frame.pose.position;
-            return holds.then(|| (self.arc_times()[(i - 1) * STEPS], f32::INFINITY));
+        if i == 0 || i >= self.nodes.len() {
+            return None;
         }
-        Some((previous.time, next.map_or(f32::INFINITY, |next| next.time)))
+        let next = self.nodes.get(i + 1);
+        if !self.by_distance() {
+            let before = next.map_or(f32::INFINITY, |next| next.time);
+            return Some((self.nodes[i - 1].time, before));
+        }
+        let after = if self.holds(i) {
+            self.arc_times()[(i - 1) * STEPS]
+        } else if next.is_none() {
+            self.held()
+        } else {
+            return None;
+        };
+        Some((after, f32::INFINITY))
     }
 
     /// Segment index, raw fraction within it, and whether distance-based

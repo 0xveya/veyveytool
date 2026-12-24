@@ -300,6 +300,43 @@ fn constant_speed_rebuilds_after_geometry_changes() {
 }
 
 #[test]
+fn the_last_key_ends_a_constant_speed_path_anywhere_after_its_holds() {
+    // The first move is short, so key 2 shows far earlier than its own time.
+    let mut p = path(&[0., 1., 10.]);
+    p.retime_at(2, 10.).unwrap();
+    p.retime_at(1, 9.).unwrap();
+    p.constant_speed = true;
+    near(p.node_time(1).unwrap(), 1.);
+    p.retime_at(2, 5.).unwrap();
+    near(p.node_time(1).unwrap(), 0.5);
+    near(p.duration(), 5.);
+    assert!(p.retime_at(2, 0.).is_err());
+
+    // A hold keeps its second while the moves share the rest.
+    let mut p = path(&[0., 1., 1., 2.]);
+    p.constant_speed = true;
+    p.retime_at(3, 5.).unwrap();
+    let shown = [0, 1, 2, 3].map(|i| p.node_time(i).unwrap());
+    for (shown, wanted) in shown.into_iter().zip([0., 2., 3., 5.]) {
+        near(shown, wanted);
+    }
+    assert!(p.retime_at(3, 1.).is_err());
+}
+
+#[test]
+fn a_hold_too_short_to_tell_changes_nothing() {
+    let mut p = path(&[0., 1., 1., 2.]);
+    p.retime_at(3, 80_002.).unwrap();
+    p.retime_at(2, 80_001.).unwrap();
+    p.retime_at(1, 80_000.).unwrap();
+    p.constant_speed = true;
+    let before = p.nodes().to_vec();
+    let start = p.node_time(1).unwrap();
+    assert!(p.retime_at(2, start.next_up()).is_err());
+    assert_eq!(p.nodes(), before);
+}
+
+#[test]
 fn a_path_stops_growing_at_a_day() {
     let mut p = path(&[0., 1.]);
     p.retime_at(1, path::MAX_TIME - 1.).unwrap();
