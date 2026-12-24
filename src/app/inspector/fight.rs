@@ -172,7 +172,7 @@ impl Desktop {
         &self,
         title: Title,
         id: &str,
-        assumptions: &[String],
+        assumptions: &std::collections::BTreeMap<String, bool>,
         scope: &veyveytool_labels::Scope,
         cx: &Context<Self>,
     ) -> Div {
@@ -180,18 +180,9 @@ impl Desktop {
             .gap_1()
             .flex_wrap()
             .child(muted("Assume").text_size(dp(11.)));
-        for raw in assumptions {
-            let on = self.inspector.encounters[title]
-                .player
-                .flags
-                .get(raw)
-                .copied()
-                .unwrap_or(raw.starts_with("IsFinishTimer"));
-            let text = human::query(&veyveytool_inspector::fight::expr::expr(&format!(
-                "ai:{raw}"
-            )))
-            .filter(|t| !t.is_empty())
-            .unwrap_or_else(|| raw.clone());
+        for (raw, on) in assumptions {
+            let on = *on;
+            let text = human::question(raw);
             row = row.child(
                 self.chip(
                     format!("{id}-{raw}"),

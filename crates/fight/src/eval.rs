@@ -6,7 +6,7 @@
 //! queries (special effects, interrupts) use the situation's flags.
 use crate::expr::{self, Bin, Expr, Stmt};
 use crate::{Situation, Step};
-use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::collections::{BTreeMap, HashMap};
 use veyveytool_luadec::{Exit, Graph};
 
 #[derive(Clone, Debug, PartialEq)]
@@ -19,6 +19,9 @@ pub enum Val {
     Func(String),
     /// A random roll (index into the path's ranges).
     Rand(usize),
+    /// What a query returned that the overview cannot know, and the number
+    /// it counts as: an attack timer that has run out, no event request.
+    Usually(String, f64),
     Unknown(String),
 }
 
@@ -27,9 +30,29 @@ impl Val {
         match self {
             Val::Num(n) => Some(*n),
             Val::Bool(b) => Some(*b as u8 as f64),
+            Val::Usually(_, n) => Some(*n),
             _ => None,
         }
     }
+
+    /// The query behind a value the overview cannot know.
+    fn query(&self) -> Option<&str> {
+        match self {
+            Val::Usually(text, _) => Some(text),
+            Val::Unknown(text) if text.contains('(') => Some(text),
+            _ => None,
+        }
+    }
+
+    fn text(&self) -> String {
+        match self {
+            Val::Nil => "nil".into(),
+            Val::Rand(_) => "roll".into(),
+            Val::Usually(text, _) | Val::Unknown(text) => text.clone(),
+            other => key(other),
+        }
+    }
+
     fn truthy(&self) -> bool {
         !matches!(self, Val::Nil | Val::Bool(false))
     }
@@ -43,6 +66,27 @@ fn key(v: &Val) -> String {
         Val::Func(f) => f.clone(),
         other => format!("{other:?}"),
     }
+}
+
+/// Queries the script takes a yes or no from. The rest return a number.
+fn is_question(name: &str) -> bool {
+    let asks = |prefix: &str| {
+        name.strip_prefix(prefix)
+            .is_some_and(|rest| rest.starts_with(|c: char| c.is_ascii_uppercase()))
+    };
+    ["Is", "Has", "Check", "Can", "Did"].into_iter().any(asks)
+        || matches!(name, "SpaceCheck" | "GetSpecialEffectActivateInterruptId")
+}
+
+/// The answer in an ordinary moment of the fight: timers have run out and
+/// there is room to move. Everything else is the exception.
+fn usually(name: &str) -> bool {
+    name == "IsFinishTimer"
+        || name == "SpaceCheck"
+        || name == "CheckDoesExistPath"
+        || name == "IsRideLargeSpaceFlag"
+        || name.starts_with("IsExistMesh")
+        || name.starts_with("IsOnNearMesh")
 }
 
 /// `Common_Battle_Activate`'s arguments: act weights, act functions, the
@@ -77,13 +121,14 @@ pub struct Path {
 
 pub struct Run {
     pub paths: Vec<Path>,
-    pub assumptions: BTreeSet<String>,
+    /// The questions it could not know the answer to, and the one it took.
+    pub assumptions: BTreeMap<String, bool>,
     pub incomplete: bool,
 }
 
 pub struct Interp<'a> {
     sit: &'a Situation,
-    assumptions: BTreeSet<String>,
+    assumptions: BTreeMap<String, bool>,
     /// How many more paths the current branch may fork into.
     room: usize,
     /// Whether a branch had no room, and only its likeliest outcome is in.
@@ -118,7 +163,7 @@ impl<'a> Interp<'a> {
     pub fn new(sit: &'a Situation) -> Self {
         Self {
             sit,
-            assumptions: BTreeSet::new(),
+            assumptions: BTreeMap::new(),
             room: 0,
             cut: false,
         }
@@ -279,7 +324,7 @@ impl<'a> Interp<'a> {
             _ => (None, None, *op),
         };
         let (Some(var), Some(c)) = (var, c) else {
-            let taken = compare(op, &va, &vb);
+            let taken = self.compare(op, &va, &vb);
             return vec![(1.0, (p, taken))];
         };
         // A comparison with a roll narrows what the roll can be.
@@ -304,8 +349,20 @@ impl<'a> Interp<'a> {
 
     fn flag(&mut self, key: String, default: bool) -> bool {
         let value = self.sit.flags.get(&key).copied().unwrap_or(default);
-        self.assumptions.insert(key);
+        self.assumptions.insert(key, value);
         value
+    }
+
+    /// Whether `a op b` holds. Comparing what a query returned that nobody
+    /// knows is a question of its own.
+    fn compare(&mut self, op: Bin, a: &Val, b: &Val) -> bool {
+        let usual = compare(op, a, b);
+        let (a, b, op) = match (a.query(), b.query()) {
+            (Some(_), _) => (a, b, op),
+            (None, Some(_)) => (b, a, flip(op)),
+            (None, None) => return usual,
+        };
+        self.flag(format!("{} {} {}", a.text(), op.text(), b.text()), usual)
     }
 
     pub fn eval(&mut self, e: &Expr, path: &mut Path) -> Val {
@@ -365,7 +422,8 @@ impl<'a> Interp<'a> {
                             Val::Rand(i) => Val::Num((path.ranges[*i].0 + path.ranges[*i].1) / 2.0),
                             v => v.clone(),
                         };
-                        Val::Bool(compare(*op, &fix(&va, path), &fix(&vb, path)))
+                        let (va, vb) = (fix(&va, path), fix(&vb, path));
+                        Val::Bool(self.compare(*op, &va, &vb))
                     }
                     Bin::Concat => Val::Str(format!("{}{}", key(&va), key(&vb))),
                     arith => match (va.num(), vb.num()) {
@@ -377,7 +435,7 @@ impl<'a> Interp<'a> {
                             Bin::Mod => x.rem_euclid(y),
                             _ => x.powf(y),
                         }),
-                        _ => Val::Unknown(e.text()),
+                        _ => Val::Unknown(format!("{} {} {}", va.text(), op.text(), vb.text())),
                     },
                 }
             }
@@ -418,14 +476,14 @@ impl<'a> Interp<'a> {
             "IsInsideTarget" | "IsInsideTargetEx" | "IsInsideTargetCustom" => {
                 // (target, dir, angle[, dist]) or (self, target, dir, angle, …, dist)
                 let start = if name == "IsInsideTarget" { 0 } else { 1 };
-                if !args.get(start).is_some_and(is_player) {
-                    return Val::Unknown(call_text());
-                }
-                let Some(Expr::Name(dir)) = args.get(start + 1) else {
-                    return Val::Unknown(call_text());
+                let center = match args.get(start + 1) {
+                    Some(Expr::Name(dir)) if args.get(start).is_some_and(is_player) => {
+                        dir_center(dir)
+                    }
+                    _ => None,
                 };
-                let Some(center) = dir_center(dir) else {
-                    return Val::Unknown(call_text());
+                let Some(center) = center else {
+                    return Val::Bool(self.flag(call_text(), false));
                 };
                 let width = self.num_arg(args, start + 2, path).unwrap_or(90.0) as f32;
                 let dist = match name {
@@ -463,27 +521,20 @@ impl<'a> Interp<'a> {
                 }
                 Val::Nil
             }
-            "IsFinishTimer" => Val::Bool(self.flag(call_text(), true)),
             "AddObserveSpecialEffectAttribute" if args.first().is_some_and(is_self) => {
                 if let Some(n) = self.num_arg(args, 1, path) {
                     path.steps.push(Step::Observe(n as i64));
                 }
                 Val::Nil
             }
-            "IsTargetGuard" => Val::Bool(sit.guarding),
-            "GetEventRequest" | "GetExcelParam" | "GetTimer" => Val::Num(0.0),
+            "GetExcelParam" => Val::Num(0.0),
+            "GetEventRequest" | "GetTimer" | "GetIdTimer" | "GetRemainingAttackCoolTime" => {
+                Val::Usually(call_text(), 0.0)
+            }
+            // Seconds: long enough ago for any script.
+            "GetAttackPassedTime" => Val::Usually(call_text(), 9999.0),
             "GetMapHitRadius" => Val::Num(0.6),
-            "IsRiding" => Val::Bool(false),
-            "HasSpecialEffectId"
-            | "HasSpecialEffectAttribute"
-            | "IsInterupt"
-            | "IsBothHandMode"
-            | "IsActiveGoal"
-            | "IsTargetOutOfRangeInterruptSlot"
-            | "IsOptimalAttackRangeH"
-            | "CheckDoesExistPath"
-            | "IsVisibleTarget"
-            | "IsSearchTarget" => Val::Bool(self.flag(call_text(), false)),
+            name if is_question(name) => Val::Bool(self.flag(call_text(), usually(name))),
             "AddSubGoal" | "AddTopGoal" | "AddFrontGoal" => {
                 let goal = match args.first() {
                     Some(Expr::Name(g)) => g.clone(),
@@ -621,6 +672,12 @@ impl<'a> Interp<'a> {
                 Val::Bool(diff <= width / 2.0 && (min < 0.0 || d >= min) && (max < 0.0 || d <= max))
             }
             "Common_Clear_Param" | "Init_Pseudo_Global" => Val::Nil,
+            "SpaceCheck" => {
+                // (ai, goal, angle, distance)
+                let rest: Vec<String> = args.iter().skip(2).map(Expr::text).collect();
+                let key = format!("SpaceCheck({})", rest.join(", "));
+                Val::Bool(self.flag(key, usually("SpaceCheck")))
+            }
             _ => {
                 if name.contains("_Act") || name.ends_with("Act") {
                     path.steps.push(Step::Call(name.clone()));

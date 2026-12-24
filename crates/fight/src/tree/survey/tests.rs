@@ -1,4 +1,4 @@
-use crate::{Fight, Situation, Step, Tree};
+use crate::{Fight, Situation, Step, Tree, human};
 use veyveytool_luadec::{Block, Exit, FunctionView, Graph, Stmt};
 
 /// A function of the given blocks: their statements and where they lead.
@@ -212,11 +212,89 @@ fn assumed_timers_are_listed_for_toggling() {
     );
     assert!(tree.assumptions.is_empty());
     let same = self::tree(&[
-        activate("ai:IsFinishTimer(3)", "w[1] = 50", "w[1] = 100"),
+        activate("ai:IsFinishTimer(3)", "w[1], w[2] = 50, 50", "w[1] = 100"),
         attack(1, 3000),
+        attack(2, 3001),
     ]);
     assert_eq!(same.states.len(), 1);
-    assert_eq!(same.assumptions, ["IsFinishTimer(3)"]);
+    assert_eq!(
+        same.assumptions,
+        [("IsFinishTimer(3)".to_owned(), true)].into()
+    );
+}
+
+#[test]
+fn a_question_nobody_can_answer_is_not_quietly_a_yes() {
+    // However the script asks, the usual moves are the ones for "no", and
+    // the question is there to answer differently.
+    for (cond, yes, no) in [
+        ("ai:IsInsideTargetRegion(TARGET_ENE_0, 1012743)", 90, 10),
+        (
+            "ai:IsInsideTargetRegion(TARGET_ENE_0, 1012743) == true",
+            90,
+            10,
+        ),
+        (
+            "ai:IsInsideTargetRegion(TARGET_ENE_0, 1012743) == false",
+            10,
+            90,
+        ),
+        ("not ai:IsInsideTargetRegion(TARGET_ENE_0, 1012743)", 10, 90),
+    ] {
+        let line = |second: u32| format!("w[1], w[2] = {}, {second}", 100 - second);
+        let fight = Fight::new(&[
+            activate(cond, &line(yes), &line(no)),
+            attack(1, 3000),
+            attack(2, 3001),
+        ]);
+        let chance = |sit: &Situation| fight.odds(sit).acts[0].act;
+        let usual = Situation::default();
+        assert_eq!(chance(&usual), 1, "{cond}");
+        let question = "IsInsideTargetRegion(TARGET_ENE_0, 1012743)";
+        assert_eq!(
+            fight.tree(&usual).assumptions,
+            [(question.to_owned(), false)].into(),
+            "{cond}"
+        );
+        let there = Situation {
+            flags: [(question.to_owned(), true)].into(),
+            ..usual
+        };
+        assert_eq!(chance(&there), 2, "{cond}");
+    }
+}
+
+#[test]
+fn there_is_room_and_no_event_unless_told_otherwise() {
+    for (cond, question, text) in [
+        (
+            "SpaceCheck(ai, goal, 180, 3)",
+            "SpaceCheck(180, 3)",
+            "there is room for 3 m at 180°",
+        ),
+        (
+            "ai:GetEventRequest() ~= 10",
+            "GetEventRequest() ~= 10",
+            "an event request is not 10",
+        ),
+        (
+            "20 <= ai:GetAttackPassedTime(3017)",
+            "GetAttackPassedTime(3017) >= 20",
+            "the time since attack 3017 ≥ 20",
+        ),
+    ] {
+        let tree = tree(&[
+            activate(cond, "w[1], w[2] = 90, 10", "w[1], w[2] = 10, 90"),
+            attack(1, 3000),
+            attack(2, 3001),
+        ]);
+        assert_eq!(
+            tree.states[0].phases[0].sides[0].ranges[0].acts[0].0, 1,
+            "{cond}"
+        );
+        assert_eq!(tree.assumptions, [(question.to_owned(), true)].into());
+        assert_eq!(human::question(question), text);
+    }
 }
 
 #[test]

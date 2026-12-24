@@ -24,9 +24,9 @@ pub struct Tree {
     pub opener: Option<u32>,
     /// Interrupt follow-ups (combos) per state and watched effect.
     pub combos: Vec<Combo>,
-    /// Queries answered with a default (timers, special effects): toggle
-    /// them in [`Situation::flags`].
-    pub assumptions: Vec<String>,
+    /// Questions with an assumed answer that would change what it picks:
+    /// change them in [`Situation::flags`].
+    pub assumptions: BTreeMap<String, bool>,
     /// What each act does, and what it leads to.
     pub acts: BTreeMap<u32, ActNode>,
     /// What it does after every act (spacing, steps).
@@ -113,13 +113,11 @@ impl State {
         match &self.when {
             None => "Otherwise".into(),
             Some((key, on)) => {
-                let text = crate::human::query(&crate::expr::expr(&format!("ai:{key}")))
-                    .filter(|t| !t.is_empty())
-                    .unwrap_or_else(|| key.clone());
+                let text = crate::human::question(key);
                 if *on {
                     format!("When {text}")
                 } else {
-                    format!("When not: {text}")
+                    format!("When not ({text})")
                 }
             }
         }

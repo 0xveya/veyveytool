@@ -18,6 +18,10 @@ since your build.
 - Pressing a button no longer makes all the others flicker, and pressing
   several quickly runs each of them.
 - Switching the map to 3D opens the place you selected.
+- Bosses & AI: a question the charts can't answer, such as whether you stand in
+  a certain part of the arena, no longer counts as a yes. Taurus Demon, Asylum
+  Demon and Kalameet show their usual moves again instead of one special one.
+  The question is listed under Assume, so you can answer it yourself.
 
 ## 0.5.34 — 2026-12-24
 

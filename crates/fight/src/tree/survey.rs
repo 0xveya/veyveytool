@@ -45,7 +45,7 @@ impl Fight {
         Tree {
             opener,
             combos: self.combos(&acts, &situations),
-            assumptions: self.timers(&states, &situations),
+            assumptions: self.open_questions(&states, &situations),
             states,
             acts,
             after: self.after_plan(&base),
@@ -166,19 +166,25 @@ impl Fight {
             .collect()
     }
 
-    /// Timers the overview assumed an answer for (such as Radagon's flying
-    /// attacks), for toggles.
-    fn timers(&self, states: &[State], situations: &[Situation]) -> Vec<String> {
+    /// Questions whose other answer changes what it picks somewhere, for
+    /// toggles: timers such as Radagon's flying attacks, special effects.
+    fn open_questions(&self, states: &[State], situations: &[Situation]) -> BTreeMap<String, bool> {
         let is_state = |query: &String| {
             states
                 .iter()
                 .any(|s| s.when.as_ref().is_some_and(|(key, _)| key == query))
         };
-        let mut out: Vec<String> = Vec::new();
+        let mut out = BTreeMap::new();
         for spot in situations.iter().flat_map(spots) {
-            for query in self.odds(&spot).assumptions {
-                if is_timer(&query) && !out.contains(&query) && !is_state(&query) {
-                    out.push(query);
+            let odds = self.odds(&spot);
+            for (query, answer) in &odds.assumptions {
+                if out.contains_key(query) || is_state(query) {
+                    continue;
+                }
+                let mut other = spot.clone();
+                other.flags.insert(query.clone(), !answer);
+                if picks(&self.odds(&other)) != picks(&odds) {
+                    out.insert(query.clone(), *answer);
                 }
             }
         }
@@ -365,18 +371,20 @@ impl Survey<'_> {
     /// The answers to unknown queries that make it pick something it does
     /// not pick otherwise.
     fn states(&mut self, base: &Situation) -> Vec<(State, Situation)> {
-        let mut queries: Vec<String> = Vec::new();
+        let mut queries: Vec<(String, bool)> = Vec::new();
         for spot in spots(base) {
-            for query in self.fight.odds(&spot).assumptions {
-                if !queries.contains(&query) && !base.flags.contains_key(&query) {
-                    queries.push(query);
+            for (query, answer) in self.fight.odds(&spot).assumptions {
+                if !queries.iter().any(|(known, _)| *known == query)
+                    && !base.flags.contains_key(&query)
+                {
+                    queries.push((query, answer));
                 }
             }
         }
         let usual = self.fight.picks_at_spots(base);
         let mut out = Vec::new();
-        for query in queries.into_iter().take(16) {
-            let on = !is_timer(&query);
+        for (query, answer) in queries.into_iter().take(16) {
+            let on = !answer;
             let mut sit = base.clone();
             sit.flags.insert(query.clone(), on);
             let picks = self.fight.picks_at_spots(&sit);
@@ -394,10 +402,6 @@ impl Survey<'_> {
         }
         out
     }
-}
-
-fn is_timer(query: &str) -> bool {
-    query.starts_with("IsFinishTimer")
 }
 
 fn picks(odds: &Odds) -> Picks {

@@ -481,7 +481,7 @@ mod tests {
             states: vec![],
             opener: None,
             combos: vec![combo(10), combo(20)],
-            assumptions: vec![],
+            assumptions: Default::default(),
             acts: Default::default(),
             after: vec![],
             incomplete: false,

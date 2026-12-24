@@ -34,11 +34,10 @@ pub struct Situation {
     /// Boss HP, 0–1.
     pub hp: f32,
     pub player_hp: f32,
-    pub guarding: bool,
     /// AI memory (`GetNumber`) at the start of the pick.
     pub numbers: BTreeMap<i64, f64>,
-    /// Answers for queries the overview cannot know (special effects,
-    /// interrupts, timers), keyed by the call text.
+    /// Answers to questions the overview cannot know (special effects,
+    /// places, timers), keyed as in [`Odds::assumptions`].
     pub flags: BTreeMap<String, bool>,
 }
 
@@ -49,7 +48,6 @@ impl Default for Situation {
             angle: 0.0,
             hp: 1.0,
             player_hp: 1.0,
-            guarding: false,
             numbers: BTreeMap::new(),
             flags: BTreeMap::new(),
         }
@@ -213,8 +211,10 @@ pub struct Odds {
     pub acts: Vec<ActOdds>,
     /// Chance that no act is picked (the AI waits or falls through).
     pub none: f64,
-    /// Queries answered with a default (toggle them in [`Situation::flags`]).
-    pub assumptions: Vec<String>,
+    /// Questions nobody can answer from the script alone, and the answer
+    /// taken (change it in [`Situation::flags`]). [`human::question`] puts
+    /// one in words.
+    pub assumptions: BTreeMap<String, bool>,
     pub incomplete: bool,
 }
 
@@ -447,7 +447,7 @@ impl Fight {
         Odds {
             acts,
             none: none / total,
-            assumptions: run.assumptions.into_iter().collect(),
+            assumptions: run.assumptions,
             incomplete: run.incomplete,
         }
     }

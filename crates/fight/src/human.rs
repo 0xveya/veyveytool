@@ -38,6 +38,14 @@ fn target(e: Option<&Expr>) -> &'static str {
     }
 }
 
+/// Whether an effect, a region or a wall has to do with `it` or with `you`.
+fn target_is(e: Option<&Expr>) -> String {
+    match target(e) {
+        "you" => "you are".into(),
+        other => format!("{other} is"),
+    }
+}
+
 fn dir(e: Option<&Expr>) -> String {
     match e {
         Some(Expr::Name(n)) => match n.as_str() {
@@ -61,6 +69,16 @@ fn n(e: Option<&Expr>) -> String {
         Some(Expr::Num(x)) => expr::num(*x),
         Some(other) => other.text(),
         None => "?".into(),
+    }
+}
+
+/// A question from [`crate::Odds::assumptions`] in words.
+pub fn question(key: &str) -> String {
+    let text = condition(&expr::expr(&format!("ai:{key}")), &Bindings::new());
+    if text.is_empty() {
+        key.to_owned()
+    } else {
+        text
     }
 }
 
@@ -120,6 +138,37 @@ pub fn query(e: &Expr) -> Option<String> {
         "GetEventRequest" => "an event request".into(),
         "GetMapHitRadius" => "its body radius".into(),
         "IsRiding" => "you are on Torrent".into(),
+        "IsInsideTargetRegion" => {
+            format!("{} in region {}", target_is(a.first()), n(a.get(1)))
+        }
+        "IsInsideMsbRegion" => format!(
+            "{} in region {}, {} m to the {}",
+            target_is(a.first()),
+            n(a.last()),
+            n(a.get(2)),
+            dir(a.get(1))
+        ),
+        "IsInsideObserve" => format!("someone is in its watch area #{}", n(a.first())),
+        "IsEventFlag" => format!("event flag {} is on", n(a.first())),
+        "SpaceCheck" => format!("there is room for {} m at {}°", n(a.get(1)), n(a.first())),
+        "IsExistMeshOnLine" | "IsOnNearMeshByPos" => format!(
+            "there is floor for {} m to its {}",
+            n(a.get(2)),
+            dir(a.get(1))
+        ),
+        "IsRideLargeSpaceFlag" => format!("{} in the open", target_is(a.first())),
+        "GetTeamOrder" => "its part in the group".into(),
+        "GetPartsDmg" => match a.first() {
+            Some(Expr::Name(part)) => format!(
+                "the damage to its {}",
+                part.trim_start_matches("PARTS_IDX_").to_lowercase()
+            ),
+            other => format!("the damage to its part {}", n(other)),
+        },
+        "GetRemainingAttackCoolTime" => format!("the cooldown of attack {}", n(a.first())),
+        "GetAttackPassedTime" => format!("the time since attack {}", n(a.first())),
+        "GetSpecialEffectActivateInterruptType" => "the effect that started".into(),
+        "GetSpecialEffectActivateInterruptId" => format!("effect {} started", n(a.first())),
         "GetNpcThinkParamID" => "its AI variant".into(),
         "IsVisibleTarget" => "it can see you".into(),
         "CheckDoesExistPath" => "it has a path to you".into(),
@@ -284,6 +333,14 @@ fn flip(op: Bin) -> Bin {
 
 fn term(e: &Expr, b: &Bindings) -> String {
     let e = resolve(e, b);
+    match e {
+        Expr::Name(name) if name == "ROLE_TYPE_Torimaki" => return "to surround you".into(),
+        Expr::Name(name) if name == "ROLE_TYPE_Kankyaku" => return "to look on".into(),
+        Expr::Name(name) if name.starts_with("PARTS_DMG_") => {
+            return name.trim_start_matches("PARTS_DMG_").to_lowercase();
+        }
+        _ => {}
+    }
     query(e).unwrap_or_else(|| e.text())
 }
 

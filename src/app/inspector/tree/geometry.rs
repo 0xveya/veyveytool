@@ -195,7 +195,7 @@ mod tests {
             }],
             opener: Some(9),
             combos: vec![],
-            assumptions: vec![],
+            assumptions: Default::default(),
             acts: Default::default(),
             after: vec![],
             incomplete: false,
