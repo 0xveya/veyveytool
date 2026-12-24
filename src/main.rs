@@ -304,8 +304,15 @@ fn main() -> anyhow::Result<()> {
                 Some(Command::Open(open)) => open,
                 _ => cli.open,
             };
+            #[cfg(feature = "inspector")]
+            let enemy = open.enemy.clone();
+            #[cfg(not(feature = "inspector"))]
+            let enemy: Option<String> = None;
+            let feature = open
+                .feature
+                .or_else(|| enemy.is_some().then_some(Section::Inspector));
             let tab = open.tab.unwrap_or_else(|| {
-                if open.game.is_some() || open.feature.is_some() {
+                if open.game.is_some() || feature.is_some() {
                     Tab::Practice
                 } else {
                     Tab::Home
@@ -313,18 +320,14 @@ fn main() -> anyhow::Result<()> {
             });
             let game = open.game.map(Into::into);
             let selected_game = game.unwrap_or(veyveytool_core::game::Game::EldenRing);
-            if let Some(feature) = open.feature {
+            if let Some(feature) = feature {
                 anyhow::ensure!(
                     feature.available(selected_game),
                     "{} is unavailable for {selected_game}",
                     feature.label()
                 );
             }
-            #[cfg(feature = "inspector")]
-            let enemy = open.enemy.clone();
-            #[cfg(not(feature = "inspector"))]
-            let enemy: Option<String> = None;
-            Ok(app::run(tab, game, open.feature, open.mock, enemy)?)
+            Ok(app::run(tab, game, feature, open.mock, enemy)?)
         }
     }
 }

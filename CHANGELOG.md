@@ -20,6 +20,8 @@ since your build.
 - Map: the 3D maps of Elden Ring take about half the GPU memory, so they also
   open next to the running game on a 6 GB card. When memory still runs out, the
   map says so and offers to try again instead of staying empty.
+- `veyveytool open --enemy` opens Bosses & AI on that enemy. It opened another
+  tab.
 - Saves: after cancelling a file dialog, the Games window comes back right away
   and no longer after some later window.
 - Settings → Updates: **Browse** for a binary lets you pick a file. It opened a
