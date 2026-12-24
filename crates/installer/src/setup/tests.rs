@@ -24,7 +24,11 @@ fn answer(stream: &mut TcpStream, base: &str, release: &Release) -> std::io::Res
         .take_while(|line| line.as_ref().is_ok_and(|line| !line.is_empty()))
         .for_each(drop);
     let (version, binary, sum) = release.lock().unwrap().clone();
-    let name = format!("veyveytool-{version}-linux-x86_64");
+    let name = if cfg!(windows) {
+        format!("veyveytool-{version}-windows-x86_64.exe")
+    } else {
+        format!("veyveytool-{version}-linux-x86_64")
+    };
     let body = match request.split(' ').nth(1).unwrap() {
         "/binary" => binary,
         "/sums" => format!("{sum}  {name}\n").into_bytes(),
@@ -46,6 +50,32 @@ fn answer(stream: &mut TcpStream, base: &str, release: &Release) -> std::io::Res
     stream.write_all(&body)
 }
 
+/// The made-up home folder's files. Windows' list of installed apps is a
+/// registry key of its own.
+fn layout(home: &Path) -> Layout {
+    if cfg!(windows) {
+        let key = home.file_name().unwrap().to_string_lossy();
+        Layout {
+            listing: Some(format!(r"Software\veyveytool-tests\{key}")),
+            ..Layout::windows(&home.join("local"), &home.join("roaming"), None)
+        }
+    } else {
+        Layout::linux(home, &home.join("data"))
+    }
+}
+
+/// What an installation consists of, as [`files`] lists it.
+const INSTALLED: &[&str] = if cfg!(windows) {
+    &[
+        "veyveytool-setup.exe",
+        "veyveytool.exe",
+        "veyveytool.ico",
+        "veyveytool.lnk",
+    ]
+} else {
+    &["veyveytool", "veyveytool.desktop", "veyveytool.png"]
+};
+
 /// Setup for a made-up home folder and a stand-in for GitHub.
 fn setup(home: &Path) -> (Setup, Release) {
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
@@ -59,7 +89,7 @@ fn setup(home: &Path) -> (Setup, Release) {
             let _ = answer(&mut stream.unwrap(), &address, &published);
         }
     });
-    let layout = Layout::linux(home, &home.join("data"));
+    let layout = layout(home);
     let github = GitHub::new("owner/tool").with_api(base);
     (Setup::new(layout, github), release)
 }
@@ -86,7 +116,7 @@ fn files(folder: &Path) -> Vec<String> {
 fn installs_updates_and_removes_only_its_own_files() {
     let home = tempfile::tempdir().unwrap();
     let (setup, release) = setup(home.path());
-    let other = home.path().join(".local/bin/other");
+    let other = setup.layout().folder().join("other");
     std::fs::create_dir_all(other.parent().unwrap()).unwrap();
     std::fs::write(&other, "someone else's").unwrap();
 
@@ -100,12 +130,7 @@ fn installs_updates_and_removes_only_its_own_files() {
     assert!(setup.is_installed());
     let version = String::from("0.5.3");
     assert_eq!(steps.last(), Some(&Step::Installing { version }));
-    let installed = [
-        "other",
-        "veyveytool",
-        "veyveytool.desktop",
-        "veyveytool.png",
-    ];
+    let installed = [&["other"], INSTALLED].concat();
     assert_eq!(files(home.path()), installed);
 
     let executable = setup.layout().executable.clone();
@@ -126,6 +151,7 @@ fn installs_updates_and_removes_only_its_own_files() {
     assert!(setup.uninstall().is_err());
 }
 
+#[cfg(not(windows))]
 #[test]
 fn an_icon_the_user_picked_stays() {
     let home = tempfile::tempdir().unwrap();
@@ -157,6 +183,7 @@ fn a_damaged_or_cancelled_download_changes_nothing() {
     assert_eq!(files(home.path()), before);
     let binary = std::fs::read(&setup.layout().executable).unwrap();
     assert_eq!(binary, b"first");
+    setup.uninstall().unwrap();
 }
 
 #[test]
@@ -164,11 +191,17 @@ fn a_running_app_is_left_alone() {
     let home = tempfile::tempdir().unwrap();
     let (setup, release) = setup(home.path());
     // A shell, as `sleep` can be a program that looks at its own name.
-    publish(&release, "0.5.3", &std::fs::read("/bin/sh").unwrap());
+    let (shell, wait) = if cfg!(windows) {
+        (r"C:\Windows\System32\cmd.exe", ["/c", "pause"])
+    } else {
+        ("/bin/sh", ["-c", "read line"])
+    };
+    publish(&release, "0.5.3", &std::fs::read(shell).unwrap());
     setup.install(Choices::default(), &mut quietly).unwrap();
     let mut app = std::process::Command::new(&setup.layout().executable)
-        .args(["-c", "read line"])
+        .args(wait)
         .stdin(std::process::Stdio::piped())
+        .stdout(std::process::Stdio::null())
         .spawn()
         .unwrap();
 
@@ -185,23 +218,69 @@ fn a_running_app_is_left_alone() {
 }
 
 #[test]
-fn a_binary_from_elsewhere_is_not_replaced() {
+fn a_binary_from_elsewhere_is_only_replaced_when_told() {
     let home = tempfile::tempdir().unwrap();
     let (setup, _) = setup(home.path());
     let executable = setup.layout().executable.clone();
+    assert_eq!(setup.occupied(), None);
     std::fs::create_dir_all(executable.parent().unwrap()).unwrap();
     std::fs::write(&executable, "own build").unwrap();
+    assert_eq!(setup.occupied(), Some(executable.as_path()));
     let error = setup.install(Choices::default(), &mut quietly).unwrap_err();
     assert!(error.to_string().contains("already there"), "{error}");
     assert!(setup.uninstall().is_err());
     assert_eq!(std::fs::read(&executable).unwrap(), b"own build");
+
+    setup.install(REPLACE, &mut quietly).unwrap();
+    assert_eq!(setup.occupied(), None);
+    assert_eq!(files(home.path()), INSTALLED);
+    assert_eq!(std::fs::read(&executable).unwrap(), b"first");
+    setup.uninstall().unwrap();
+}
+
+const REPLACE: Choices = Choices {
+    desktop_shortcut: false,
+    replace: true,
+};
+
+#[test]
+fn an_installation_that_cannot_finish_is_undone() {
+    let home = tempfile::tempdir().unwrap();
+    let (setup, _) = setup(home.path());
+    // A file where the folder of the menu entry belongs.
+    let menu = setup.layout().launcher.parent().unwrap();
+    std::fs::create_dir_all(menu.parent().unwrap()).unwrap();
+    std::fs::write(menu, "in the way").unwrap();
+    let blocker = files(home.path());
+    assert!(setup.install(Choices::default(), &mut quietly).is_err());
+    assert_eq!(files(home.path()), blocker);
+    assert!(!setup.is_installed());
+
+    let executable = &setup.layout().executable;
+    std::fs::write(executable, "own build").unwrap();
+    assert!(setup.install(REPLACE, &mut quietly).is_err());
+    assert_eq!(std::fs::read(executable).unwrap(), b"own build");
+}
+
+#[test]
+fn a_failed_download_leaves_the_backup() {
+    let home = tempfile::tempdir().unwrap();
+    let (setup, _) = setup(home.path());
+    setup.install(Choices::default(), &mut quietly).unwrap();
+    let backup = setup.layout().executable.with_extension("old");
+    std::fs::write(&backup, "previous").unwrap();
+    let cancel = &mut |_| ControlFlow::Break(());
+    assert!(setup.install(Choices::default(), cancel).is_err());
+    assert_eq!(std::fs::read(&backup).unwrap(), b"previous");
+    setup.uninstall().unwrap();
 }
 
 #[test]
 fn a_folder_that_cannot_be_written_is_named() {
     let home = tempfile::tempdir().unwrap();
     let (setup, _) = setup(home.path());
-    std::fs::write(home.path().join(".local"), "a file").unwrap();
+    let folder = if cfg!(windows) { "local" } else { ".local" };
+    std::fs::write(home.path().join(folder), "a file").unwrap();
     let error = setup.install(Choices::default(), &mut quietly).unwrap_err();
     assert!(error.to_string().contains("Can't write to"), "{error}");
 }

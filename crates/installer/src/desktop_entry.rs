@@ -1,5 +1,6 @@
 //! The desktop entry setup writes on Linux.
 #![cfg_attr(windows, allow(dead_code))]
+use anyhow::{Result, ensure};
 use std::path::Path;
 
 /// Marks the entry, and with it the whole installation, as made by setup.
@@ -9,17 +10,23 @@ const ENTRY: &str = include_str!("../../../assets/veyveytool.desktop");
 
 /// `~/.local/bin` isn't on every desktop's `PATH`, so the entry names the
 /// executable in full.
-pub fn text(executable: &Path) -> String {
+pub fn text(executable: &Path) -> Result<String> {
+    let path = executable.to_string_lossy();
+    // An entry has no way to write them.
+    ensure!(
+        !path.contains(char::is_control),
+        "A menu entry can't start {path:?}"
+    );
     let mut entry = String::new();
     for line in ENTRY.lines() {
         if line.starts_with("Exec=") {
-            entry.push_str(&format!("Exec={}\n", quote(&executable.to_string_lossy())));
+            entry.push_str(&format!("Exec={}\n", quote(&path)));
         } else {
             entry.push_str(line);
             entry.push('\n');
         }
     }
-    entry + MARK + "\n"
+    Ok(entry + MARK + "\n")
 }
 
 pub fn is_ours(entry: &str) -> bool {
@@ -53,12 +60,13 @@ mod tests {
 
     #[test]
     fn the_entry_starts_the_installed_binary() {
-        let entry = text(Path::new("/home/me/.local/bin/veyveytool"));
+        let entry = text(Path::new("/home/me/.local/bin/veyveytool")).unwrap();
         assert!(entry.starts_with("[Desktop Entry]\n"));
         assert!(entry.contains("\nExec=/home/me/.local/bin/veyveytool\n"));
         assert_eq!(entry.matches("Exec=").count(), 1);
         assert!(is_ours(&entry));
         assert!(!is_ours(super::ENTRY));
+        assert!(text(Path::new("/home/a\nExec=b/veyveytool")).is_err());
     }
 
     #[test]

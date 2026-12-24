@@ -1,4 +1,5 @@
 //! Source update checking, Cargo/mise builds, changelog parsing, and atomic binary swap.
+use crate::DOWNLOAD;
 use crate::binary::{check_binary, update_binary};
 use crate::config::{UpdateConfig, UpdateMode};
 use crate::fs::{
@@ -492,19 +493,34 @@ pub(crate) fn build(dir: &Path, target: &Path, progress: &mut dyn FnMut(Step)) -
     Ok(built)
 }
 
-/// Copies `built` next to `executable`, then swaps it in, keeping `<name>.old`.
-pub fn install(built: &Path, executable: &Path) -> Result<()> {
-    let backup = executable.with_extension("old");
+/// Where `executable`'s previous version goes: its name, without `.exe`, and
+/// `.old`. Names like `veyveytool-0.5.3-linux-x86_64` keep all their dots.
+pub(crate) fn backup_of(executable: &Path) -> PathBuf {
+    let whole = if executable.extension().is_some_and(|e| e == "exe") {
+        executable.with_extension("")
+    } else {
+        executable.to_owned()
+    };
+    whole.with_added_extension("old")
+}
+
+/// Copies `built` next to `executable`, then swaps it in, keeping `<name>.old`,
+/// which it returns if there was a previous version.
+pub fn install(built: &Path, executable: &Path) -> Result<Option<PathBuf>> {
+    let mut backup = backup_of(executable);
     ensure!(
-        executable
-            .extension()
-            .is_none_or(|e| e != "old" && e != "new")
-            && backup != executable,
-        "{} is a backup or staging file (another instance updated it?); restart veyveytool first",
+        executable.extension().is_none_or(|e| e != "old"),
+        "{} is a backup (another instance updated it?); restart veyveytool first",
         executable.display()
     );
-    let staged = executable.with_extension("new");
-    let _ = std::fs::remove_file(&staged);
+    let folder = executable.parent().context("The binary has no folder")?;
+    // Its own name, so two updates at once don't share it.
+    let staged = tempfile::Builder::new()
+        .prefix(DOWNLOAD.0)
+        .suffix(DOWNLOAD.1)
+        .tempfile_in(folder)
+        .with_context(|| format!("Can't write to {}", folder.display()))?
+        .into_temp_path();
     retry_io(|| std::fs::copy(built, &staged))
         .with_context(|| format!("Copy the new build to {}", staged.display()))?;
     sync_file(&staged).with_context(|| format!("Flush staged build {}", staged.display()))?;
@@ -513,8 +529,8 @@ pub fn install(built: &Path, executable: &Path) -> Result<()> {
         use std::os::unix::fs::PermissionsExt;
         std::fs::set_permissions(&staged, std::fs::Permissions::from_mode(0o755))?;
     }
-    let mut backup = backup;
-    if executable.exists() {
+    let replaces = executable.symlink_metadata().is_ok();
+    if replaces {
         // A running executable can be renamed (Unix and Windows), not
         // overwritten on Windows. An older backup that is still running
         // (Windows won't delete it) gets left alone under its name.
@@ -522,16 +538,19 @@ pub fn install(built: &Path, executable: &Path) -> Result<()> {
             let stamp = std::time::SystemTime::now()
                 .duration_since(std::time::UNIX_EPOCH)
                 .map_or(0, |d| d.as_secs());
-            backup = executable.with_extension(format!("old-{stamp}"));
+            backup.set_extension(format!("old-{stamp}"));
         }
         retry_io(|| std::fs::rename(executable, &backup))
             .with_context(|| format!("Move the current binary to {}", backup.display()))?;
     }
     if let Err(error) = retry_io(|| std::fs::rename(&staged, executable)) {
+        let failed = format!("Install {}", executable.display());
         // Put the old one back so the install keeps working.
-        let _ = std::fs::rename(&backup, executable);
-        let _ = std::fs::remove_file(&staged);
-        return Err(error).with_context(|| format!("Install {}", executable.display()));
+        if replaces && std::fs::rename(&backup, executable).is_err() {
+            let kept = format!("{failed}. The previous version is now {}", backup.display());
+            return Err(error).context(kept);
+        }
+        return Err(error).context(failed);
     }
-    Ok(())
+    Ok(replaces.then_some(backup))
 }

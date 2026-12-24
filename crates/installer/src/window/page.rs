@@ -22,6 +22,10 @@ pub enum Page {
     Start {
         installed: bool,
     },
+    /// A veyveytool from elsewhere is in the way.
+    ConfirmReplace {
+        file: SharedString,
+    },
     ConfirmUninstall,
     Working {
         job: Job,
@@ -47,7 +51,7 @@ impl Page {
     pub fn mood(&self) -> Mood {
         match self {
             Self::Start { .. } | Self::Offers(_) => Mood::Idle,
-            Self::ConfirmUninstall => Mood::Worried,
+            Self::ConfirmReplace { .. } | Self::ConfirmUninstall => Mood::Worried,
             Self::Working { .. } => Mood::Hopping,
             Self::Installed { .. } => Mood::Cheering,
             Self::Uninstalled => Mood::Asleep,
@@ -62,7 +66,7 @@ impl Page {
     /// How large the mascot's stage is. It makes room for what may be long.
     pub fn stage(&self) -> f32 {
         match self {
-            Self::Offers(_) | Self::Failed { .. } => 0.62,
+            Self::ConfirmReplace { .. } | Self::Offers(_) | Self::Failed { .. } => 0.62,
             Self::Installed {
                 imported: Some(_), ..
             } => 0.85,
@@ -92,6 +96,7 @@ impl Page {
     pub fn title(&self) -> SharedString {
         match self {
             Self::Start { .. } => "veyveytool".into(),
+            Self::ConfirmReplace { .. } => "Replace the other veyveytool?".into(),
             Self::ConfirmUninstall => "Uninstall veyveytool?".into(),
             Self::Working { job, progress } => match (job, progress) {
                 (Job::Uninstall, _) => "Uninstalling".into(),

@@ -44,7 +44,21 @@ fn install_replaces_the_previous_backup() {
     install(&built, &exe).unwrap();
     assert_eq!(std::fs::read(&exe).unwrap(), b"newer");
     assert_eq!(std::fs::read(exe.with_extension("old")).unwrap(), b"new");
-    assert!(!exe.with_extension("new").exists());
+    assert_eq!(std::fs::read_dir(dir.path()).unwrap().count(), 3);
+}
+
+#[test]
+fn a_backup_keeps_every_dot_of_the_name() {
+    let name = |of: &str| {
+        let backup = crate::build::backup_of(Path::new(of));
+        backup.to_str().unwrap().to_owned()
+    };
+    assert_eq!(name("veyveytool"), "veyveytool.old");
+    assert_eq!(name("veyveytool.exe"), "veyveytool.old");
+    assert_eq!(
+        name("veyveytool-0.5.3-linux-x86_64"),
+        "veyveytool-0.5.3-linux-x86_64.old"
+    );
 }
 
 fn run_git(dir: &Path, args: &[&str]) {

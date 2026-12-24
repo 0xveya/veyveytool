@@ -69,6 +69,10 @@ struct SetupWindow {
     /// How visible the drifting confetti is.
     drift: Spring,
     icon: Arc<Image>,
+    /// Where the list of offers is scrolled to.
+    scroll: ScrollHandle,
+    /// Where that was in the last frame, and since when.
+    scrolled: (Point<Pixels>, Instant),
     main_button: FocusHandle,
     cancel: Arc<AtomicBool>,
 }
@@ -155,6 +159,8 @@ impl SetupWindow {
                 ImageFormat::Png,
                 include_bytes!("../../../assets/app-icon-256.png").to_vec(),
             )),
+            scroll: ScrollHandle::new(),
+            scrolled: (Point::default(), now),
             main_button,
             cancel: Arc::default(),
             page,
@@ -198,6 +204,9 @@ impl SetupWindow {
             let before = std::mem::replace(&mut self.title.text, text);
             (self.title.before, self.title.since) = (before, now);
         }
+        if self.scroll.offset() != self.scrolled.0 {
+            self.scrolled = (self.scroll.offset(), now);
+        }
         let mood = self.page.mood();
         let calm = matches!(self.page, Page::Uninstalled | Page::Failed { .. });
         let working = self.page.is_working();
@@ -229,6 +238,16 @@ impl SetupWindow {
             self.leaving = None;
         }
         window.request_animation_frame();
+    }
+
+    /// How visible the scrollbar is: from the start of the list and while it
+    /// moves, then it fades.
+    fn scrollbar(&self, cx: &App) -> f32 {
+        if cx.reduce_motion() {
+            return 1.;
+        }
+        let since = self.scrolled.1.max(self.page_since);
+        1. - ease(since.elapsed().as_secs_f32(), 1.2, 0.5)
     }
 
     /// How far a part that came `since` has appeared, later the further down

@@ -4,6 +4,22 @@ What changed, newest first. veyveytool uses [ZeroVer](https://0ver.org):
 versions stay `0.MINOR.PATCH`. Settings → Updates lists the individual commits
 since your build.
 
+## 0.5.6 — 2026-12-24
+
+### Added
+- Setup offers to replace a veyveytool that came from somewhere else. It only
+  said to move it away.
+
+### Changed
+- Setup: the list of what to bring over shows a scrollbar while it moves and
+  fades where there is more.
+
+### Fixed
+- Setup keeps the previous version until the new one is installed, and puts it
+  back when something fails on the way.
+- Updating a single-file `veyveytool-0.5.x-…` keeps its backup under its full
+  name.
+
 ## 0.5.5 — 2026-12-24
 
 ### Added

@@ -24,13 +24,12 @@ pub fn layout() -> Result<Layout> {
     Ok(Layout::windows(&local, &roaming, desktop.as_deref()))
 }
 
-pub fn is_installed(_layout: &Layout) -> bool {
-    CURRENT_USER.open(UNINSTALL_KEY).is_ok()
+pub fn is_installed(layout: &Layout) -> bool {
+    CURRENT_USER.open(key(layout)).is_ok()
 }
 
-/// The folder is only setup's own, so whatever is in it may be replaced.
-pub fn check_vacant(_layout: &Layout) -> Result<()> {
-    Ok(())
+fn key(layout: &Layout) -> &str {
+    layout.listing.as_deref().unwrap_or(UNINSTALL_KEY)
 }
 
 pub fn register(layout: &Layout, version: &str, choices: Choices) -> Result<()> {
@@ -59,11 +58,11 @@ pub fn register(layout: &Layout, version: &str, choices: Choices) -> Result<()> 
         let shortcut = Value::Text(shortcut.display().to_string());
         values.push((listing::DESKTOP_SHORTCUT, shortcut));
     }
-    list(&values).context("Can't add veyveytool to the list of installed apps")
+    list(key(layout), &values).context("Can't add veyveytool to the list of installed apps")
 }
 
-fn list(values: &[(&str, Value)]) -> windows_registry::Result<()> {
-    let key = CURRENT_USER.create(UNINSTALL_KEY)?;
+fn list(key: &str, values: &[(&str, Value)]) -> windows_registry::Result<()> {
+    let key = CURRENT_USER.create(key)?;
     for (name, value) in values {
         match value {
             Value::Text(text) => key.set_string(name, text)?,
@@ -76,14 +75,30 @@ fn list(values: &[(&str, Value)]) -> windows_registry::Result<()> {
 pub fn unregister(layout: &Layout) -> Result<()> {
     remove(&layout.launcher)?;
     let on_desktop = CURRENT_USER
-        .open(UNINSTALL_KEY)
+        .open(key(layout))
         .and_then(|key| key.get_string(listing::DESKTOP_SHORTCUT));
-    if let Ok(shortcut) = on_desktop {
-        remove(Path::new(&shortcut))?;
+    // The desktop can be elsewhere by now, but the shortcut kept its name.
+    if let Ok(shortcut) = on_desktop.as_deref().map(Path::new)
+        && shortcut.file_name() == layout.launcher.file_name()
+    {
+        remove(shortcut)?;
     }
     CURRENT_USER
-        .remove_tree(UNINSTALL_KEY)
+        .remove_tree(key(layout))
         .context("Can't remove veyveytool from the list of installed apps")
+}
+
+/// Removes what a failed first [`register`] left.
+pub fn undo_register(layout: &Layout) {
+    let _ = unregister(layout);
+    let _ = remove(&layout.launcher);
+    let _ = remove(&layout.icon);
+    let this = std::env::current_exe();
+    if let Some(setup) = &layout.setup
+        && this.is_ok_and(|this| !is_same_file(&this, setup))
+    {
+        let _ = remove(setup);
+    }
 }
 
 /// Keeps this program for uninstalling, unless it already is that copy.
@@ -112,7 +127,9 @@ pub fn remove_setup(setup: &Path) -> Result<Option<PathBuf>> {
         return Ok(None);
     }
     let name = format!("veyveytool-setup-{}.exe", std::process::id());
-    let moved = std::env::temp_dir().join(name);
+    // Beside setup's folder, as a program can't be moved to another drive.
+    let beside = setup.parent().and_then(Path::parent);
+    let moved = beside.context("Setup has no folder")?.join(name);
     std::fs::rename(setup, &moved)
         .with_context(|| format!("Can't move {} away", setup.display()))?;
     Ok(Some(moved))

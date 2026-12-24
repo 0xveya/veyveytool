@@ -26,7 +26,17 @@ impl Action {
     }
 }
 
-const INSTALL: Handler = |this, window, cx| this.start(Job::Install, window, cx);
+const INSTALL: Handler = |this, window, cx| match this.setup.occupied() {
+    Some(file) if !this.choices.replace => {
+        let file = file.display().to_string().into();
+        this.show(Page::ConfirmReplace { file }, window, cx);
+    }
+    _ => this.start(Job::Install, window, cx),
+};
+const REPLACE: Handler = |this, window, cx| {
+    this.choices.replace = true;
+    this.start(Job::Install, window, cx);
+};
 const IMPORT: Handler = |this, window, cx| this.start(Job::Import, window, cx);
 const UNINSTALL: Handler = |this, window, cx| this.start(Job::Uninstall, window, cx);
 const CLOSE: Handler = |_, _, cx| cx.quit();
@@ -43,6 +53,7 @@ impl SetupWindow {
         Some(match page {
             Page::Start { installed: false } => Action::new("Install", INSTALL).tip(folder()),
             Page::Start { installed: true } => Action::new("Update", INSTALL).tip(folder()),
+            Page::ConfirmReplace { .. } => Action::new("Replace", REPLACE).tip(folder()),
             Page::ConfirmUninstall => {
                 Action::new("Uninstall", UNINSTALL).tip("Settings and saves stay")
             }
@@ -68,6 +79,9 @@ impl SetupWindow {
         Some(match page {
             Page::Start { installed: true } => Action::new("Uninstall", |this, window, cx| {
                 this.show(Page::ConfirmUninstall, window, cx);
+            }),
+            Page::ConfirmReplace { .. } => Action::new("Cancel", |this, window, cx| {
+                this.show(Page::Start { installed: false }, window, cx);
             }),
             Page::ConfirmUninstall => Action::new("Cancel", |this, window, cx| {
                 this.show(Page::Start { installed: true }, window, cx);
@@ -144,12 +158,13 @@ impl SetupWindow {
                         }),
                     )
                 });
-                let list = div().id("offers").size_full().overflow_y_scroll();
-                let list = list.flex().flex_col().gap(px(2.)).children(rows);
-                Some(list.into_any_element())
+                let rows = rows.map(|row| div().flex_none().child(row));
+                Some(widgets::scrolling(&self.scroll, self.scrollbar(cx), rows).into_any_element())
             }
             Page::Installed { imported, .. } => imported.clone().map(line),
-            Page::Failed { message, .. } => Some(line(message.clone())),
+            Page::Failed { message: text, .. } | Page::ConfirmReplace { file: text } => {
+                Some(line(text.clone()))
+            }
             Page::Start { .. } | Page::ConfirmUninstall | Page::Uninstalled => None,
         }
     }

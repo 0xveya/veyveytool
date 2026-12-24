@@ -1,5 +1,4 @@
 use crate::import::{self, Offer};
-use crate::layout::DOWNLOAD;
 use crate::{Layout, REPOSITORY, system};
 use anyhow::{Context, Result, bail};
 use std::io::ErrorKind;
@@ -8,13 +7,15 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::sync::Mutex;
 use std::time::Duration;
-use veyveytool_update::GitHub;
+use veyveytool_update::{DOWNLOAD, GitHub};
 
 /// What the user chose before installing.
 #[derive(Clone, Copy, Debug, Default)]
 pub struct Choices {
     /// Also put a shortcut on the desktop, where the layout has one.
     pub desktop_shortcut: bool,
+    /// Replace a veyveytool that came from somewhere else.
+    pub replace: bool,
 }
 
 /// Progress of [`Setup::install`].
@@ -65,6 +66,13 @@ impl Setup {
         system::is_installed(&self.layout)
     }
 
+    /// A veyveytool in the way that didn't come from setup.
+    pub fn occupied(&self) -> Option<&Path> {
+        let taken = [&self.layout.executable, &self.layout.launcher];
+        let taken = taken.into_iter().find(|file| is_there(file))?;
+        (!self.is_installed()).then_some(taken)
+    }
+
     /// Installs the newest release, or replaces what is installed with it, and
     /// returns its version. A failed or cancelled download changes nothing.
     pub fn install(
@@ -75,13 +83,17 @@ impl Setup {
         let executable = &self.layout.executable;
         let folder = self.layout.folder();
         let update = self.is_installed();
-        if !update {
-            system::check_vacant(&self.layout)?;
+        if !choices.replace
+            && let Some(file) = self.occupied()
+        {
+            bail!(
+                "{} is already there, but not from this setup",
+                file.display()
+            );
         }
         ensure_closed(executable)?;
         let unwritable = || format!("Can't write to {}", folder.display());
         std::fs::create_dir_all(folder).with_context(unwritable)?;
-        self.remove_leftovers();
 
         let download = tempfile::Builder::new()
             .prefix(DOWNLOAD.0)
@@ -106,12 +118,16 @@ impl Setup {
         }
         // It may have been opened while the download ran.
         ensure_closed(executable)?;
-        veyveytool_update::install(&download, executable)?;
+        let previous = veyveytool_update::install(&download, executable)?;
         if let Err(error) = system::register(&self.layout, &version, choices) {
+            let undone = undo(executable, previous.as_deref());
             if !update {
-                let _ = std::fs::remove_file(executable);
+                system::undo_register(&self.layout);
             }
-            return Err(error);
+            return Err(match undone {
+                Ok(()) => error,
+                Err(undoing) => error.context(undoing),
+            });
         }
         self.remove_leftovers();
         Ok(version)
@@ -180,6 +196,22 @@ impl Setup {
     }
 }
 
+/// Puts back what was there before the installation.
+fn undo(executable: &Path, previous: Option<&Path>) -> Result<()> {
+    match previous {
+        Some(previous) => std::fs::rename(previous, executable).with_context(|| {
+            let previous = previous.display();
+            format!("The earlier veyveytool is now {previous}")
+        }),
+        None => remove(executable),
+    }
+}
+
+/// Also true for a link that leads nowhere.
+fn is_there(file: &Path) -> bool {
+    file.symlink_metadata().is_ok()
+}
+
 /// Deletes a file, which may be gone already.
 pub(crate) fn remove(file: &Path) -> Result<()> {
     match std::fs::remove_file(file) {
@@ -214,5 +246,5 @@ fn ensure_closed(executable: &Path) -> Result<()> {
     bail!("veyveytool is running. Close it, then try again");
 }
 
-#[cfg(all(test, target_os = "linux"))]
+#[cfg(test)]
 mod tests;

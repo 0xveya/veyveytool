@@ -11,10 +11,11 @@ current user without administrator rights and removes it again.
   `HKCU\Software\Microsoft\Windows\CurrentVersion\Uninstall\veyveytool`.
 - **Linux**: installs `veyveytool` in `~/.local/bin` and writes the desktop
   entry (`X-Veyveytool-Setup=true`) and icon under `$XDG_DATA_HOME`. Refuses to
-  overwrite an existing installation that setup did not create.
+  overwrite an existing installation that setup did not create, unless told to
+  replace it. A failed installation puts back what was there.
 - **Window and CLI**: opens an animated GPUI setup window by default (respecting
   reduced motion) with install, update/repair, uninstall and launch steps. Pass
-  `--silent` for unattended runs (`--open`, `--desktop-shortcut`, `--uninstall`);
+  `--silent` for unattended runs (`--open`, `--desktop-shortcut`, `--replace`, `--uninstall`);
   hidden `--api` and `--repository` flags override GitHub for tests.
 - **Import**: after a first installation, setup lists what the app found with
   `veyveytool import --json` (saves of other organizers) and has it import what

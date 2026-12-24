@@ -34,6 +34,10 @@ pub use release::{Downloaded, GitHub};
 
 use std::path::PathBuf;
 
+/// Prefix and suffix of the files downloads and new binaries go to before they
+/// replace the installed one.
+pub const DOWNLOAD: (&str, &str) = (".vt-download-", ".tmp");
+
 /// Where setup lists the app among Windows' installed apps, in the registry of
 /// the current user.
 pub const UNINSTALL_KEY: &str = r"Software\Microsoft\Windows\CurrentVersion\Uninstall\veyveytool";

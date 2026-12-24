@@ -115,6 +115,56 @@ pub fn checkbox(
         )
 }
 
+/// A list that scrolls. It fades at an edge that hides more; the bar beside it
+/// is as visible as `shown`.
+pub fn scrolling(
+    scroll: &ScrollHandle,
+    shown: f32,
+    rows: impl IntoIterator<Item = impl IntoElement>,
+) -> impl IntoElement {
+    const FADE: f32 = 26.;
+    let hidden = f32::from(scroll.max_offset().y);
+    let above = f32::from(-scroll.offset().y).clamp(0., hidden.max(0.));
+    let height = f32::from(scroll.bounds().size.height);
+    let fade = |angle: f32, hidden: f32| {
+        let strength = (hidden / FADE).clamp(0., 1.);
+        let edge = div().absolute().left_0().right(px(8.)).h(px(FADE));
+        edge.bg(linear_gradient(
+            angle,
+            linear_color_stop(rgb(BG).opacity(strength), 0.),
+            linear_color_stop(rgb(BG).opacity(0.), 1.),
+        ))
+    };
+    let list = div()
+        .id("offers")
+        .size_full()
+        .pr(px(10.))
+        .overflow_y_scroll()
+        .track_scroll(scroll)
+        .flex()
+        .flex_col()
+        .gap(px(2.))
+        .children(rows);
+    let frame = div().relative().size_full().child(list);
+    frame.when(hidden > 0. && height > 0., |frame| {
+        let bar = height * height / (height + hidden);
+        frame
+            .child(fade(180., above).top_0())
+            .child(fade(0., hidden - above).bottom_0())
+            .child(
+                div()
+                    .absolute()
+                    .right_0()
+                    .top(px((height - bar) * above / hidden))
+                    .w(px(4.))
+                    .h(px(bar))
+                    .rounded_full()
+                    .bg(rgb(BORDER_STRONG))
+                    .opacity(shown),
+            )
+    })
+}
+
 fn tick() -> impl IntoElement {
     canvas(
         |_, _, _| (),

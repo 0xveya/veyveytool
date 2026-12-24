@@ -27,6 +27,9 @@ struct Cli {
     /// Add a desktop shortcut (Windows).
     #[arg(long, conflicts_with = "uninstall")]
     desktop_shortcut: bool,
+    /// Replace a veyveytool that came from somewhere else.
+    #[arg(long, requires = "silent", conflicts_with = "uninstall")]
+    replace: bool,
     /// Stand-in for GitHub's API, for tests.
     #[arg(long, hide = true)]
     api: Option<String>,
@@ -48,6 +51,7 @@ impl Cli {
     fn choices(&self) -> Choices {
         Choices {
             desktop_shortcut: self.desktop_shortcut,
+            replace: self.replace,
         }
     }
 

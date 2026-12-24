@@ -1,5 +1,6 @@
 //! Which files belong to an installation.
 use std::path::{Path, PathBuf};
+use veyveytool_update::DOWNLOAD;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Layout {
@@ -11,6 +12,8 @@ pub struct Layout {
     pub desktop_shortcut: Option<PathBuf>,
     /// A copy of setup that the list of installed apps uninstalls with.
     pub setup: Option<PathBuf>,
+    /// The registry key of the list of installed apps, below the current user.
+    pub listing: Option<String>,
 }
 
 impl Layout {
@@ -26,6 +29,7 @@ impl Layout {
                 .join("veyveytool.lnk"),
             desktop_shortcut: desktop.map(|desktop| desktop.join("veyveytool.lnk")),
             setup: Some(folder.join("veyveytool-setup.exe")),
+            listing: Some(veyveytool_update::UNINSTALL_KEY.into()),
         }
     }
 
@@ -37,6 +41,7 @@ impl Layout {
             launcher: data.join("applications/veyveytool.desktop"),
             desktop_shortcut: None,
             setup: None,
+            listing: None,
         }
     }
 
@@ -57,9 +62,6 @@ impl Layout {
             .collect()
     }
 }
-
-/// Prefix and suffix of the files downloads go to.
-pub(crate) const DOWNLOAD: (&str, &str) = (".vt-download-", ".tmp");
 
 fn is_leftover(name: &str) -> bool {
     if matches!(name, "veyveytool.old" | "veyveytool.new") {
