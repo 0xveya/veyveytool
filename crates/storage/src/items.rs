@@ -411,12 +411,13 @@ impl Storage {
     }
 
     /// Store `value` (which serializes to `{ entries = [...], .. }`) as a
-    /// list, writing only what changed. Fails, after saving everything else,
-    /// when another process stored a new entry's key first.
+    /// list, writing only what changed. Fails, after saving the other entries,
+    /// when another process stored a new entry's key first; what goes with the
+    /// list isn't saved then, since it can point to that entry.
     pub fn save_list<T: serde::Serialize>(&self, list: &List, value: &T) -> Result<()> {
         let (items, state) = list.split(serde_json::to_value(value)?)?;
         let skipped = self.save_items(list.entries, &items)?;
-        if let (Some(collection), Some(state)) = (list.state, state) {
+        if let (Some(collection), Some(state), true) = (list.state, state, skipped.is_empty()) {
             self.save_items(collection, &[state])?;
         }
         anyhow::ensure!(

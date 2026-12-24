@@ -13,6 +13,8 @@ since your build.
   and for skipping the Ivory King's gauntlet.
 - Elden Ring and Dark Souls III: an FPS cap of 0 and negative speeds are refused
   instead of written into the game.
+- Two windows: when both add a map instance or workspace at once, the later one
+  no longer changes which one the other has open.
 
 ## 0.5.16 — 2026-12-24
 

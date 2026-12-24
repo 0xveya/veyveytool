@@ -899,3 +899,18 @@ fn pinned_entities_round_trip_per_game() {
         .unwrap();
     assert!(storage.pinned_entities("elden-ring").unwrap().is_empty());
 }
+
+#[test]
+fn a_list_that_lost_an_entry_to_another_window_keeps_their_state() {
+    let dir = tempfile::tempdir().unwrap();
+    let open = || Storage::open(dir.path(), None).unwrap();
+    let (mine, theirs) = (open(), open());
+    let list =
+        |name: &str| serde_json::json!({ "entries": [{ "id": 1, "name": name }], "active": name });
+    let load = |storage: &Storage| storage.load_list::<serde_json::Value>(&MAP_INSTANCES);
+    load(&mine).unwrap();
+    load(&theirs).unwrap();
+    theirs.save_list(&MAP_INSTANCES, &list("theirs")).unwrap();
+    assert!(mine.save_list(&MAP_INSTANCES, &list("mine")).is_err());
+    assert_eq!(load(&open()).unwrap(), list("theirs"));
+}
