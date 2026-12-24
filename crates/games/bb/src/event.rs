@@ -8,15 +8,12 @@ use {
         pointer_cache::ResolvedPtr,
         resources::{ASM, bosses::Boss},
     },
-    veyveytool_game::{command::ToggleCommand, impl_event_logger, toggle_command},
+    veyveytool_game::{command::ToggleCommand, event_flags, impl_event_logger, toggle_command},
     veyveytool_memory::asm::DWORD,
     veyveytool_memory::{
-        address::{ChainReadExt, POINTER, Pointer},
-        read_pointer_from_slice,
-        slice_ops::read_from_slice,
+        address::POINTER,
         sys::{
-            install_hook_and_patch_return_offset, is_bit_set, read, read_pointer,
-            sys_error::SysResult, write, write_bytes,
+            install_hook_and_patch_return_offset, read, sys_error::SysResult, write, write_bytes,
         },
     },
 };
@@ -31,109 +28,7 @@ pub fn set_event_flag(event_id: u32, state: bool) -> anyhow::Result<()> {
 }
 
 pub fn get_event_flag(event_id: u32) -> SysResult<bool> {
-    let lookup = lookup_event_flag(event_id)?;
-    if let Some((ptr, offset)) = lookup {
-        let mask = 1u8 << ((!offset) & 7);
-        is_bit_set(ptr, mask)
-    } else {
-        Ok(false)
-    }
-}
-
-struct SprjEventFlagMan {
-    stride: u32,
-    row_stride: u32,
-    storage: Pointer,
-    root: Pointer,
-}
-
-impl SprjEventFlagMan {
-    pub fn get() -> SysResult<Self> {
-        let buffer = ResolvedPtr::SprjEventFlagMan.get().read::<[u8; 0x40]>()?;
-        let s = Self {
-            stride: read_from_slice::<u32>(&buffer, 0x1c)?,
-            row_stride: read_from_slice::<u32>(&buffer, 0x20)?,
-            storage: read_pointer_from_slice!(buffer, 0x28),
-            root: read_pointer_from_slice!(buffer, 0x38),
-        };
-        Ok(s)
-    }
-}
-
-struct EventLookupNode {
-    left_child: Pointer,
-    right_child: Pointer,
-    is_leaf: bool,
-    block_idx: u32,
-    storage_type: i32,
-    storage_idx: u32,
-    storage_pointer: Pointer,
-}
-
-impl EventLookupNode {
-    pub fn read_at(ptr: Pointer) -> SysResult<Self> {
-        let buffer = read::<[u8; 0x40]>(ptr)?;
-        let s = Self {
-            left_child: read_pointer_from_slice!(buffer, 0x0),
-            right_child: read_pointer_from_slice!(buffer, 0x10),
-            is_leaf: read_from_slice::<u8>(&buffer, 0x19)? != 0,
-            block_idx: read_from_slice::<u32>(&buffer, 0x20)?,
-            storage_type: read_from_slice::<i32>(&buffer, 0x28)?,
-            storage_idx: read_from_slice::<u32>(&buffer, 0x30)?,
-            storage_pointer: read_pointer_from_slice!(buffer, 0x30),
-        };
-        Ok(s)
-    }
-}
-
-fn lookup_event_flag(event_id: u32) -> SysResult<Option<(Pointer, u32)>> {
-    let manager = SprjEventFlagMan::get()?;
-
-    if manager.stride == 0 {
-        return Ok(None);
-    }
-
-    let index = event_id / manager.stride;
-
-    let mut current_node_ptr = read_pointer(manager.root + 8)?;
-    let mut candidate: Option<EventLookupNode> = None;
-
-    loop {
-        let node = EventLookupNode::read_at(current_node_ptr)?;
-
-        if node.is_leaf {
-            break;
-        }
-
-        if node.block_idx < index {
-            current_node_ptr = node.right_child
-        } else {
-            current_node_ptr = node.left_child;
-            candidate = Some(node)
-        }
-    }
-
-    let Some(resolved_node) = candidate else {
-        return Ok(None);
-    };
-
-    if resolved_node.block_idx > index {
-        return Ok(None);
-    }
-
-    let storage = match resolved_node.storage_type {
-        1 => manager.storage + (manager.row_stride * resolved_node.storage_idx) as i32,
-        2 => resolved_node.storage_pointer,
-        _ => return Ok(None),
-    };
-
-    if storage.is_null() {
-        return Ok(None);
-    }
-
-    let event_offset = event_id - index * manager.stride;
-
-    Ok(Some((storage + (event_offset as i32 >> 3), event_offset)))
+    event_flags::is_on(ResolvedPtr::SprjEventFlagMan.get()?.address, event_id)
 }
 
 impl_event_logger!(

@@ -15,25 +15,18 @@ use {
     },
     anyhow::ensure,
     std::fmt::Display,
-    veyveytool_game::{command::ToggleCommand, impl_event_logger, toggle_command, unit_command},
+    veyveytool_game::{
+        command::ToggleCommand, event_flags, impl_event_logger, toggle_command, unit_command,
+    },
     veyveytool_memory::asm::DWORD,
     veyveytool_memory::{
-        address::{Address, ChainReadExt, POINTER},
-        slice_ops::*,
-        sys::{
-            call::Arg, install_hook, is_bit_set, read, set_bit, sys_error::SysResult, write,
-            write_bytes,
-        },
+        address::{Address, POINTER},
+        sys::{call::Arg, install_hook, read, sys_error::SysResult, write, write_bytes},
     },
 };
 
 pub fn get_event(event_id: u32) -> SysResult<bool> {
-    if let Some((data_ptr, block_offset)) = event_flag_lookup(event_id)? {
-        let mask = 1 << (7 - (block_offset & 7));
-        is_bit_set(data_ptr + (block_offset >> 3) as u64, mask)
-    } else {
-        Ok(false)
-    }
+    event_flags::is_on(ResolvedPtr::VirtualMemFlag.get()?.address, event_id)
 }
 
 pub fn set_event(event_id: u32, state: bool) -> anyhow::Result<()> {
@@ -46,92 +39,6 @@ pub fn set_event(event_id: u32, state: bool) -> anyhow::Result<()> {
     ];
 
     run_game_function(Function::SetEvent, &args)
-}
-
-struct VirtMemInfo {
-    block_size: u32,
-    stride: u32,
-    mem_base: u64,
-    lookup_tree_root: u64,
-}
-
-impl VirtMemInfo {
-    pub fn read() -> SysResult<Self> {
-        let bytes = ResolvedPtr::VirtualMemFlag.get().read::<[u8; 0x40]>()?;
-        Ok(Self {
-            block_size: read_from_slice::<u32>(&bytes, 0x1c)?,
-            stride: read_from_slice::<u32>(&bytes, 0x20)?,
-            mem_base: read_from_slice::<u64>(&bytes, 0x28)?,
-            lookup_tree_root: read_from_slice::<u64>(&bytes, 0x38)?,
-        })
-    }
-}
-
-#[derive(Clone, Copy)]
-struct Node {
-    left_child: u64,
-    right_child: u64,
-    is_leaf: bool,
-    block_idx: u32,
-    block_type: u32,
-    data_idx: u32,
-}
-
-impl Node {
-    fn read_at(address: u64) -> SysResult<Self> {
-        let bytes = read::<[u8; 0x34]>(address)?;
-        Ok(Self {
-            left_child: read_from_slice::<u64>(&bytes, 0x0)?,
-            right_child: read_from_slice::<u64>(&bytes, 0x10)?,
-            is_leaf: read_from_slice::<u8>(&bytes, 0x19)? != 0x0,
-            block_idx: read_from_slice::<u32>(&bytes, 0x20)?,
-            block_type: read_from_slice::<u32>(&bytes, 0x28)?,
-            data_idx: read_from_slice::<u32>(&bytes, 0x30)?,
-        })
-    }
-}
-
-fn event_flag_lookup(event_id: u32) -> SysResult<Option<(u64, u32)>> {
-    let virt_mem_info = VirtMemInfo::read()?;
-
-    if virt_mem_info.block_size == 0 {
-        return Ok(None);
-    }
-    let block_idx = event_id / virt_mem_info.block_size;
-    let block_offset = event_id % virt_mem_info.block_size;
-
-    let mut last_valid_node: Option<Node> = None;
-    let mut current_node_ptr = read::<u64>(virt_mem_info.lookup_tree_root + 0x8)?;
-
-    loop {
-        let current_node = Node::read_at(current_node_ptr)?;
-
-        if current_node.is_leaf {
-            break;
-        }
-
-        if current_node.block_idx < block_idx {
-            current_node_ptr = current_node.right_child;
-        } else {
-            last_valid_node = Some(current_node);
-            current_node_ptr = current_node.left_child;
-        };
-    }
-    if let Some(node) = last_valid_node
-        && node.block_idx <= block_idx
-    {
-        let data_ptr = match node.block_type {
-            1 => node.data_idx as u64 * virt_mem_info.stride as u64 + virt_mem_info.mem_base,
-            2 => node.data_idx as u64,
-            _ => return Ok(None),
-        };
-
-        if data_ptr == 0x0 {
-            return Ok(None);
-        }
-        return Ok(Some((data_ptr, block_offset)));
-    }
-    Ok(None)
 }
 
 pub fn execute_talk_command(
@@ -333,13 +240,4 @@ fn general_area_check(area_id: u32) -> anyhow::Result<()> {
         "Must be in general area"
     );
     Ok(())
-}
-
-fn _set_event_direct(event_id: u32, state: bool) -> SysResult {
-    if let Some((data_ptr, block_offset)) = event_flag_lookup(event_id)? {
-        let mask = 1 << (7 - (block_offset & 7));
-        set_bit(data_ptr + (block_offset >> 3) as u64, mask, state)
-    } else {
-        Ok(())
-    }
 }

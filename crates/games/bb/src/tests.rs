@@ -346,6 +346,23 @@ fn flags_in_no_block_are_off() {
 }
 
 #[test]
+fn a_flag_tree_in_the_middle_of_a_change_is_an_error() {
+    // The first node is its own child, on both sides.
+    let mut circle = game();
+    put_flags(&mut circle, [(5, 1, 0); 3]);
+    let first = FLAGS + 0x100;
+    circle.put(first, first).put(first + 0x10, first);
+    play(circle, || {
+        assert!(get_event_flag(5901).is_err() && get_event_flag(9001).is_err());
+    });
+    // Block numbers far outside any memory don't wrap around into it.
+    let mut far = game();
+    put_flags(&mut far, [(5, 1, u32::MAX as u64); 3]);
+    far.put(FLAGS + 0x20, u32::MAX);
+    play(far, || assert!(get_event_flag(5901).is_err()));
+}
+
+#[test]
 fn an_empty_flag_manager_has_no_flags() {
     let mut empty = game();
     put_flags(&mut empty, [(5, 1, 0); 3]);

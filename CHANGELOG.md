@@ -28,6 +28,8 @@ since your build.
   them. Game speed keys stop at 5×, the fastest a shot plays.
 - Dark Souls II and Elden Ring: what you had on is turned on again after every
   load. One unreadable moment could skip it.
+- Elden Ring and Bloodborne: reading event flags while the game loads can no
+  longer hang.
 
 ## 0.5.12 — 2026-12-24
 
