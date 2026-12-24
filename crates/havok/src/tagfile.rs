@@ -7,6 +7,11 @@ use anyhow::{Context, Result, bail, ensure};
 use glam::Vec4;
 use std::borrow::Cow;
 use veyveytool_arena::{ArenaVec, scratch_small};
+use veyveytool_formats::budget::Budget;
+
+/// What all types and fields with their names may take, as many can share one
+/// name. The largest compendium has a small part of that.
+const MAX_TYPES: usize = 64 << 20;
 
 #[derive(Clone, Debug, Default)]
 pub struct Type {
@@ -286,6 +291,7 @@ fn scan_cstrs<'a>(slice: &'a [u8], out: &mut ArenaVec<'_, Cow<'a, str>>) {
 
 fn read_type_table(data: &[u8], type_section: &Section) -> Result<TypeTable> {
     scratch_small(|arena| {
+        let budget = Budget::new(MAX_TYPES);
         let mut types: Vec<Type> = Vec::new();
         let mut fields: Vec<Field> = Vec::new();
         let mut type_strings: ArenaVec<Cow<'_, str>> = arena.vec();
@@ -306,13 +312,13 @@ fn read_type_table(data: &[u8], type_section: &Section) -> Result<TypeTable> {
                 }
                 b"TNAM" | b"TNA1" => {
                     let count = c.packed()? as usize;
-                    types = Vec::with_capacity(count.min(sub.end - sub.start));
+                    let room = budget.left() / size_of::<Type>();
+                    types = Vec::with_capacity(count.min(sub.end - sub.start).min(room));
                     for _ in 0..count {
                         let name_idx = c.packed()? as usize;
-                        let name = type_strings
-                            .get(name_idx)
-                            .map(|s| s.as_ref().to_owned())
-                            .unwrap_or_default();
+                        let name = type_strings.get(name_idx).map_or("", |name| name);
+                        budget.take(size_of::<Type>() + name.len())?;
+                        let name = name.to_owned();
                         let mut templates = c.packed()?;
                         if templates >= 0x40 {
                             templates &= 0x3F;
@@ -366,10 +372,9 @@ fn read_type_table(data: &[u8], type_section: &Section) -> Result<TypeTable> {
                             fields.reserve(count);
                             for _ in 0..count {
                                 let name_idx = c.packed()? as usize;
-                                let name = field_strings
-                                    .get(name_idx)
-                                    .map(|s| s.as_ref().to_owned())
-                                    .unwrap_or_default();
+                                let name = field_strings.get(name_idx).map_or("", |name| name);
+                                budget.take(size_of::<Field>() + name.len())?;
+                                let name = name.to_owned();
                                 c.packed()?; // field flags
                                 let offset = c.packed()? as usize;
                                 let fty = index(c.packed()?);
@@ -513,21 +518,6 @@ impl<'a> Tagfile<'a> {
         &table.fields[start..start + ty.fields_len as usize]
     }
 
-    pub fn format(&self, t: usize) -> u64 {
-        let types = &self.type_table().types;
-        let mut t = t;
-        for _ in 0..64 {
-            if types[t].flags & HAS_FORMAT != 0 {
-                return types[t].format;
-            }
-            match self.parent(t) {
-                Some(p) => t = p,
-                None => return 0,
-            }
-        }
-        0
-    }
-
     pub fn size(&self, t: usize) -> usize {
         let types = &self.type_table().types;
         let mut t = t;
@@ -584,11 +574,6 @@ impl<'a> Tagfile<'a> {
     pub fn u32_at(&self, pos: usize) -> Option<u32> {
         let b = self.bytes(pos, 4)?;
         Some(u32::from_le_bytes([b[0], b[1], b[2], b[3]]))
-    }
-    #[inline]
-    pub fn i16_at(&self, pos: usize) -> Option<i16> {
-        let b = self.bytes(pos, 2)?;
-        Some(i16::from_le_bytes([b[0], b[1]]))
     }
     #[inline]
     pub fn f32_at(&self, pos: usize) -> Option<f32> {
@@ -660,10 +645,6 @@ impl<'a> Tagfile<'a> {
     pub fn f32(&self, obj: Obj, name: &str) -> Option<f32> {
         self.f32_at(self.field(obj, name)?.1)
     }
-    /// A field's raw position (structs such as `hkVector4` read in place).
-    pub fn at(&self, obj: Obj, name: &str) -> Option<usize> {
-        Some(self.field(obj, name)?.1)
-    }
 
     #[inline]
     fn item_ref(&self, pos: usize) -> Option<Item> {
@@ -679,19 +660,13 @@ impl<'a> Tagfile<'a> {
         self.item_ref(self.field(obj, name)?.1)
     }
 
-    /// Elements of an array item as objects.
-    pub fn elements(&self, item: Item) -> Vec<Obj> {
-        let Some(ty) = item.ty else {
-            return Vec::new();
-        };
-        let size = self.size(ty);
-        let room = self.data.len().saturating_sub(item.pos);
-        (0..item.count.min(room / size.max(1)))
-            .map(|i| Obj {
-                ty,
-                pos: item.pos + i * size,
-            })
-            .collect()
+    /// How many elements of `size` bytes fit between `pos` and the end.
+    pub fn room(&self, pos: usize, size: usize) -> usize {
+        self.data
+            .len()
+            .saturating_sub(pos)
+            .checked_div(size)
+            .unwrap_or(0)
     }
 
     pub fn ptr(&self, obj: Obj, name: &str) -> Option<Obj> {
@@ -724,18 +699,6 @@ impl<'a> Tagfile<'a> {
             }
         }
         None
-    }
-
-    /// Objects whose type (or an ancestor) is `name`.
-    pub fn objects(&self, name: &str) -> Vec<Obj> {
-        let mut out = Vec::new();
-        for item in &self.items {
-            let Some(ty) = item.ty else { continue };
-            if self.is_a(ty, name) {
-                out.extend(self.elements(*item));
-            }
-        }
-        out
     }
 }
 
@@ -771,6 +734,36 @@ mod tests {
             _ => bail!("bad"),
         };
         Ok((val, pos))
+    }
+
+    fn write_section(tag: &[u8; 4], leaf: bool, content: &[u8]) -> Vec<u8> {
+        let word = (content.len() as u32 + 8) | u32::from(leaf) << 30;
+        [&word.to_be_bytes()[..], tag, content].concat()
+    }
+
+    /// A compendium of `types` types that all have the name `name`.
+    fn compendium(name: &str, types: u16) -> Vec<u8> {
+        let count = (types | 0x8000).to_be_bytes();
+        let names = [&count[..], &vec![0; types as usize * 2]].concat();
+        let table = [
+            write_section(b"TST1", true, name.as_bytes()),
+            write_section(b"TNA1", true, &names),
+        ];
+        write_section(
+            b"TCM0",
+            false,
+            &write_section(b"TYPE", false, &table.concat()),
+        )
+    }
+
+    #[test]
+    fn types_that_share_a_name_have_a_limit() {
+        let few = Compendium::parse(&compendium("hkaBone", 3)).unwrap();
+        assert!(few.table.types.iter().all(|ty| ty.name == "hkaBone"));
+        assert_eq!(few.table.types.len(), 3);
+        let long = "x".repeat(100_000);
+        let error = Compendium::parse(&compendium(&long, 10_000)).unwrap_err();
+        assert!(error.to_string().contains("too often"), "{error:#}");
     }
 
     #[test]

@@ -15,6 +15,8 @@ since your build.
   control even when the game can't be written for a moment.
 - Dark Souls II: the character can move again after a menu veyveytool opened,
   also when the first try fails.
+- A damaged skeleton or animation file is reported, where a small one could fill
+  the memory.
 
 ## 0.5.13 — 2026-12-24
 

@@ -6,26 +6,17 @@
 use crate::Transform;
 use anyhow::{Context, Result, ensure};
 use glam::Vec4;
-use std::borrow::Cow;
-use std::collections::HashMap;
-use veyveytool_arena::{Arena, ArenaHashMap, ArenaVec, FxBuildHasher};
+use veyveytool_arena::{Arena, ArenaHashMap, ArenaVec};
 
-pub struct Packfile<'a> {
-    /// Data section bytes.
-    data: &'a [u8],
-    pub pointer: usize,
-    local: HashMap<u32, u32, FxBuildHasher>,
-    global: HashMap<u32, u32, FxBuildHasher>,
-    pub objects: Vec<(String, usize)>,
-}
+/// Longer than any class name.
+const MAX_CLASS: usize = 256;
 
-/// Zero-copy scratch-arena packfile view used internally by `havok::parse`.
-pub(crate) struct PackfileView<'a, 'arena> {
+pub(crate) struct Packfile<'a, 'arena> {
     data: &'a [u8],
     pub(crate) pointer: usize,
     local: ArenaHashMap<'arena, u32, u32>,
     global: ArenaHashMap<'arena, u32, u32>,
-    objects: ArenaVec<'arena, (Cow<'a, str>, u32)>,
+    objects: ArenaVec<'arena, (&'a [u8], u32)>,
 }
 
 #[inline(always)]
@@ -110,19 +101,16 @@ fn scan_global_fixups(bytes: &[u8], mut insert: impl FnMut(u32, u32)) {
 }
 
 #[inline]
-fn scan_virtual_fixups<'a>(
-    bytes: &[u8],
-    classes: &'a [u8],
-    mut emit: impl FnMut(Cow<'a, str>, u32),
-) {
+fn scan_virtual_fixups<'a>(bytes: &[u8], classes: &'a [u8], mut emit: impl FnMut(&'a [u8], u32)) {
     for chunk in bytes.as_chunks::<12>().0 {
         let src = u32::from_le_bytes([chunk[0], chunk[1], chunk[2], chunk[3]]);
         if src != u32::MAX {
             let name_at = u32::from_le_bytes([chunk[8], chunk[9], chunk[10], chunk[11]]) as usize;
             let start = name_at.min(classes.len());
-            let rest = &classes[start..];
+            // Many objects may name one class, so a long name isn't searched to its end.
+            let rest = &classes[start..classes.len().min(start + MAX_CLASS)];
             let len = memchr::memchr(0, rest).unwrap_or(rest.len());
-            emit(String::from_utf8_lossy(&rest[..len]), src);
+            emit(&rest[..len], src);
         }
     }
 }
@@ -134,140 +122,12 @@ fn fixup_slice(section: &[u8], start: usize, end: usize) -> &[u8] {
     &section[s..e]
 }
 
-impl<'a> Packfile<'a> {
-    pub fn is(data: &[u8]) -> bool {
+impl<'a, 'arena> Packfile<'a, 'arena> {
+    pub(crate) fn is(data: &[u8]) -> bool {
         data.len() > 0x40 && data[..4] == [0x57, 0xE0, 0xE0, 0x57]
     }
 
-    pub fn parse(file: &'a [u8]) -> Result<Self> {
-        let s = parse_sections(file)?;
-        let local_bytes = fixup_slice(s.section, s.local_off, s.global_off);
-        let global_bytes = fixup_slice(s.section, s.global_off, s.virtual_off);
-        let virtual_bytes = fixup_slice(s.section, s.virtual_off, s.exports_off);
-
-        let mut local = HashMap::with_capacity_and_hasher(local_bytes.len() / 8, FxBuildHasher);
-        scan_local_fixups(local_bytes, |src, dst| {
-            local.insert(src, dst);
-        });
-
-        let mut global = HashMap::with_capacity_and_hasher(global_bytes.len() / 12, FxBuildHasher);
-        scan_global_fixups(global_bytes, |src, dst| {
-            global.insert(src, dst);
-        });
-
-        let mut objects = Vec::with_capacity(virtual_bytes.len() / 12);
-        scan_virtual_fixups(virtual_bytes, s.classes, |name, src| {
-            objects.push((name.into_owned(), src as usize));
-        });
-
-        Ok(Self {
-            data: s.data,
-            pointer: s.pointer,
-            local,
-            global,
-            objects,
-        })
-    }
-
-    pub fn find(&self, class: &str) -> Option<usize> {
-        self.objects
-            .iter()
-            .find(|(n, _)| n == class)
-            .map(|(_, p)| *p)
-    }
-
-    #[inline]
-    pub fn u32(&self, p: usize) -> Option<u32> {
-        u32_at(self.data, p)
-    }
-    #[inline]
-    pub fn i16(&self, p: usize) -> Option<i16> {
-        let b = self.data.get(p..p.checked_add(2)?)?;
-        Some(i16::from_le_bytes([b[0], b[1]]))
-    }
-    #[inline]
-    pub fn f32(&self, p: usize) -> Option<f32> {
-        let b = self.data.get(p..p.checked_add(4)?)?;
-        Some(f32::from_le_bytes([b[0], b[1], b[2], b[3]]))
-    }
-    pub fn floats(&self, p: usize, n: usize) -> Option<Vec<f32>> {
-        let raw = self.data.get(p..p.checked_add(n.checked_mul(4)?)?)?;
-        Some(
-            raw.as_chunks::<4>()
-                .0
-                .iter()
-                .map(|c| f32::from_le_bytes(*c))
-                .collect(),
-        )
-    }
-    #[inline]
-    pub fn vec4(&self, p: usize) -> Option<Vec4> {
-        let b = self.data.get(p..p.checked_add(16)?)?;
-        Some(Vec4::new(
-            f32::from_le_bytes([b[0], b[1], b[2], b[3]]),
-            f32::from_le_bytes([b[4], b[5], b[6], b[7]]),
-            f32::from_le_bytes([b[8], b[9], b[10], b[11]]),
-            f32::from_le_bytes([b[12], b[13], b[14], b[15]]),
-        ))
-    }
-    #[inline]
-    pub fn transform(&self, p: usize) -> Option<Transform> {
-        let b: &[u8; 48] = self.data.get(p..p.checked_add(48)?)?.try_into().ok()?;
-        Some(Transform::from_bytes_le(b))
-    }
-    pub fn transforms(&self, p: usize, count: usize) -> Vec<Transform> {
-        let Some(avail) = self.data.len().checked_sub(p) else {
-            return Vec::new();
-        };
-        let n = count.min(avail / 48);
-        self.data[p..p + n * 48]
-            .as_chunks::<48>()
-            .0
-            .iter()
-            .map(Transform::from_bytes_le)
-            .collect()
-    }
-    #[inline]
-    pub fn bytes(&self, p: usize, n: usize) -> Option<&'a [u8]> {
-        self.data.get(p..p.checked_add(n)?)
-    }
-
-    /// Size of an `hkArray` (pointer, size, capacity).
-    #[inline]
-    pub fn array_len(&self) -> usize {
-        self.pointer + 8
-    }
-
-    /// `(data start, count)` of the `hkArray` at `p`.
-    #[inline]
-    pub fn array(&self, p: usize) -> Option<(usize, usize)> {
-        // Nothing is smaller than a byte.
-        let count = (self.u32(p + self.pointer)? as usize).min(self.data.len());
-        if count == 0 {
-            return Some((0, 0));
-        }
-        let key = u32::try_from(p).ok()?;
-        Some((*self.local.get(&key)? as usize, count))
-    }
-
-    /// Target of a pointer to another object.
-    #[inline]
-    pub fn object_ptr(&self, p: usize) -> Option<usize> {
-        let key = u32::try_from(p).ok()?;
-        self.global.get(&key).map(|&v| v as usize)
-    }
-
-    pub fn cstring(&self, p: usize) -> Option<String> {
-        let key = u32::try_from(p).ok()?;
-        let at = *self.local.get(&key)? as usize;
-        let rest = self.data.get(at..)?;
-        let end = memchr::memchr(0, rest)?;
-        Some(String::from_utf8_lossy(&rest[..end]).into_owned())
-    }
-}
-
-impl<'a, 'arena> PackfileView<'a, 'arena> {
-    pub(crate) fn parse_in(file: &'a [u8], arena: &'arena Arena) -> Result<Self> {
+    pub(crate) fn parse(file: &'a [u8], arena: &'arena Arena) -> Result<Self> {
         let s = parse_sections(file)?;
         let local_bytes = fixup_slice(s.section, s.local_off, s.global_off);
         let global_bytes = fixup_slice(s.section, s.global_off, s.virtual_off);
@@ -301,7 +161,7 @@ impl<'a, 'arena> PackfileView<'a, 'arena> {
     pub(crate) fn find(&self, class: &str) -> Option<usize> {
         self.objects
             .iter()
-            .find(|(n, _)| n.as_ref() == class)
+            .find(|(n, _)| *n == class.as_bytes())
             .map(|(_, p)| *p as usize)
     }
 
@@ -383,6 +243,10 @@ impl<'a, 'arena> PackfileView<'a, 'arena> {
         }
         out
     }
+    /// How many elements of `size` bytes fit between `p` and the end.
+    pub(crate) fn room(&self, p: usize, size: usize) -> usize {
+        self.data.len().saturating_sub(p) / size.max(1)
+    }
     #[inline]
     pub(crate) fn bytes(&self, p: usize, n: usize) -> Option<&'a [u8]> {
         self.data.get(p..p.checked_add(n)?)
@@ -425,10 +289,13 @@ mod tests {
         file[..4].copy_from_slice(&[0x57, 0xE0, 0xE0, 0x57]);
         file[0x0C] = 0x0B;
         file[0x11] = 1;
-        assert!(Packfile::parse(&file).is_ok());
+        let parses = |file: &[u8]| {
+            veyveytool_arena::scratch_small(|arena| Packfile::parse(file, arena).is_ok())
+        };
+        assert!(parses(&file));
         for padding in [-1i16, -0x41, i16::MIN, i16::MAX] {
             file[0x3E..0x40].copy_from_slice(&padding.to_le_bytes());
-            assert!(Packfile::parse(&file).is_err());
+            assert!(!parses(&file));
         }
     }
 }

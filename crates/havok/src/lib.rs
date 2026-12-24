@@ -7,17 +7,18 @@
 //! Animations are spline-compressed or interleaved tracks bound to skeleton
 //! bones, plus optional root motion (`hkaDefaultAnimatedReferenceFrame`).
 #![allow(clippy::needless_range_loop, clippy::chunks_exact_to_as_chunks)]
-pub mod packfile;
+mod packfile;
 mod spline;
-pub mod tagfile;
+mod tagfile;
 
 use anyhow::{Context, Result, bail};
 pub use glam::{Mat4, Quat, Vec3, Vec4};
-use packfile::{Packfile, PackfileView};
+use packfile::Packfile;
 pub use spline::SplineAnimation;
 pub use tagfile::Compendium;
 use tagfile::{Obj, Tagfile};
 use veyveytool_arena::{scratch_frame, scratch_small};
+use veyveytool_formats::budget::Budget;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Transform {
@@ -337,7 +338,7 @@ pub fn parse_with_compendium(data: &[u8], compendium: Option<&Compendium>) -> Re
     if Tagfile::is(data) {
         from_tagfile(&Tagfile::parse_with_compendium(data, compendium)?)
     } else if Packfile::is(data) {
-        scratch_small(|arena| from_packfile(&PackfileView::parse_in(data, arena)?, arena))
+        scratch_small(|arena| from_packfile(&Packfile::parse(data, arena)?, arena))
     } else {
         bail!("not a Havok file")
     }
@@ -348,7 +349,7 @@ pub fn parse(data: &[u8], compendium: Option<&[u8]>) -> Result<Hkx> {
     if Tagfile::is(data) {
         from_tagfile(&Tagfile::parse(data, compendium)?)
     } else if Packfile::is(data) {
-        scratch_small(|arena| from_packfile(&PackfileView::parse_in(data, arena)?, arena))
+        scratch_small(|arena| from_packfile(&Packfile::parse(data, arena)?, arena))
     } else {
         bail!("not a Havok file")
     }
@@ -358,6 +359,9 @@ pub fn parse(data: &[u8], compendium: Option<&[u8]>) -> Result<Hkx> {
 pub fn needs_compendium(data: &[u8]) -> bool {
     Tagfile::is(data) && tagfile::has_tcrf_section(data)
 }
+
+/// What the names of all bones may take, as many can share one.
+const MAX_NAMES: usize = 16 << 20;
 
 fn from_tagfile(t: &Tagfile) -> Result<Hkx> {
     let mut out = Hkx::default();
@@ -375,12 +379,15 @@ fn from_tagfile(t: &Tagfile) -> Result<Hkx> {
         {
             let bone_size = t.size(bone_ty);
             let name_off = t.field_offset(bone_ty, "name").map(|(_, off)| off);
-            let mut list = Vec::with_capacity(item.count);
-            for i in 0..item.count {
+            let names = Budget::new(MAX_NAMES);
+            let count = item.count.min(t.room(item.pos, bone_size));
+            let mut list = Vec::with_capacity(count);
+            for i in 0..count {
                 let bone_pos = item.pos + i * bone_size;
                 let name = name_off
                     .and_then(|off| t.string_at(bone_pos + off))
                     .unwrap_or_default();
+                names.take(name.len())?;
                 list.push(Bone {
                     name,
                     parent: parents.get(i).copied().unwrap_or(-1) as i32,
@@ -461,7 +468,7 @@ fn t_bytes<'a>(t: &Tagfile<'a>, pos: usize, n: usize) -> Result<&'a [u8]> {
     t.bytes(pos, n).context("array out of range")
 }
 
-fn from_packfile<'a>(p: &PackfileView<'_, 'a>, arena: &'a veyveytool_arena::Arena) -> Result<Hkx> {
+fn from_packfile<'a>(p: &Packfile<'_, 'a>, arena: &'a veyveytool_arena::Arena) -> Result<Hkx> {
     let mut out = Hkx::default();
     let ptr = p.pointer;
     let arr = p.array_len();
@@ -475,10 +482,14 @@ fn from_packfile<'a>(p: &PackfileView<'_, 'a>, arena: &'a veyveytool_arena::Aren
         let (ba, bn) = p.array(bones_at).unwrap_or((0, 0));
         let (ta, tn) = p.array(pose_at).unwrap_or((0, 0));
         let bone_size = if ptr == 8 { 16 } else { 8 };
+        let names = Budget::new(MAX_NAMES);
+        let bn = bn.min(p.room(ba, bone_size));
         let mut bones = Vec::with_capacity(bn);
         for i in 0..bn {
+            let name = p.cstring(ba + i * bone_size).unwrap_or_default();
+            names.take(name.len())?;
             bones.push(Bone {
-                name: p.cstring(ba + i * bone_size).unwrap_or_default(),
+                name,
                 parent: if i < pn {
                     p.i16(pa + i * 2).unwrap_or(-1) as i32
                 } else {

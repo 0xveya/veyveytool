@@ -14,3 +14,4 @@ anyhow = "1"
 glam = "0.33"
 memchr = "2"
 veyveytool-arena = { path = "../arena" }
+veyveytool-formats = { path = "../formats", default-features = false }
