@@ -93,22 +93,7 @@ impl ItemSpawnRequest {
     pub fn clamp_values(&mut self) {
         self.quantity = self.quantity.clamp(1, self.item.stack_size as i64);
 
-        let new_upgrade = match self.item.category {
-            ItemCategory::Weapons
-                if self.upgrade > 25 && matches!(self.item.gem_mount_type, Some(1) | Some(2)) =>
-            {
-                Some(25)
-            }
-            ItemCategory::Weapons if self.upgrade > 10 && self.item.upgrade_type == Some(1) => {
-                Some(10)
-            }
-            ItemCategory::SpiritAshes if self.upgrade > 10 => Some(10),
-            ItemCategory::Weapons | ItemCategory::SpiritAshes => None,
-            _ => Some(0),
-        };
-        if let Some(v) = new_upgrade {
-            self.upgrade = v
-        }
+        self.upgrade = self.upgrade.clamp(0, self.item.max_upgrade());
 
         if !self.aow.supports_item(self.item) {
             self.aow = AOW[0];
@@ -123,10 +108,7 @@ impl ItemSpawnRequest {
     }
 
     pub fn can_upgrade(&self) -> bool {
-        matches!(
-            self.item.category,
-            ItemCategory::Weapons | ItemCategory::SpiritAshes
-        )
+        self.item.max_upgrade() > 0
     }
 
     pub fn can_aow(&self) -> bool {
@@ -201,6 +183,14 @@ pub fn mass_spawn(category: ItemCategory, quantity: i64, upgrade: i64) -> anyhow
 }
 
 impl Item {
+    fn max_upgrade(&self) -> i64 {
+        match (self.category, self.upgrade_type) {
+            // Smithing Stones, then Somber ones.
+            (ItemCategory::Weapons, Some(0)) => 25,
+            (ItemCategory::Weapons, Some(1)) | (ItemCategory::SpiritAshes, _) => 10,
+            _ => 0,
+        }
+    }
     pub fn valid_aows(&self) -> Vec<Aow> {
         AOW.iter()
             .copied()
@@ -231,5 +221,32 @@ impl Aow {
             .copied()
             .filter(|affinity| self.supports_affinity(*affinity))
             .collect()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_weapon_stops_at_the_last_upgrade_it_has() {
+        for (name, highest) in [
+            ("Uchigatana", 25),
+            ("Clawmark Seal", 25),
+            ("Moonveil", 10),
+            ("Meteorite Staff", 0),
+        ] {
+            let item = *WEAPONS.iter().find(|item| item.name == name).unwrap();
+            let mut request = ItemSpawnRequest::new(item).with_upgrade(99);
+            request.clamp_values();
+            assert_eq!(request.upgrade, highest, "{name}");
+            assert_eq!(request.can_upgrade(), highest > 0, "{name}");
+            request.upgrade = -1;
+            request.clamp_values();
+            assert_eq!(request.upgrade, 0, "{name}");
+        }
+        let mut ashes = ItemSpawnRequest::new(SPIRIT_ASHES[0]).with_upgrade(99);
+        ashes.clamp_values();
+        assert_eq!(ashes.upgrade, 10);
     }
 }

@@ -17,6 +17,8 @@ since your build.
 - Dark Souls: turning on a debug drawing calls the game the way it expects.
 - Dark Souls: two kinds of enemies showed their bleed and toxic immunity the
   wrong way round.
+- Elden Ring: 30 weapons that can't take an Ash of War, such as the crossbows
+  and seals, stop at their last upgrade like the others.
 
 ## 0.5.18 — 2026-12-24
 
