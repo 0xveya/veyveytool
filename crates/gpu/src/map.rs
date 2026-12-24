@@ -4,6 +4,7 @@
 //! Every frame, CPU frustum culling + layer bitmask filtering packs only
 //! visible instances into one dynamic instance buffer and renders each unique
 //! mesh with a single instanced draw call.
+use super::errors::DeviceErrors;
 use super::readback::{copy_out, padded_row, unpad};
 use anyhow::{Context, Result};
 use std::sync::Arc;
@@ -161,6 +162,7 @@ pub struct MapGpu {
     visible: Visible,
     /// World heights shown.
     clip: (f32, f32),
+    errors: DeviceErrors,
 }
 
 impl MapGpu {
@@ -190,6 +192,7 @@ impl MapGpu {
         }))
         .context("Open GPU device for 3D map")?;
 
+        let errors = DeviceErrors::of(&device);
         let pipelines = MapPipelines::new(&device);
         let blank_tex = Texture {
             name: String::new(),
@@ -210,6 +213,7 @@ impl MapGpu {
             adapter: format!("{} ({:?})", info.name, info.backend),
             visible: Visible::default(),
             clip: (-NO_CLIP, NO_CLIP),
+            errors,
         })
     }
 
@@ -283,6 +287,8 @@ impl MapGpu {
     }
 
     /// Render the currently uploaded map scene into a tightly packed BGRA8 buffer.
+    /// After an error, such as too little GPU memory for the scene, open a new
+    /// `MapGpu`.
     pub fn render(&mut self, view: &MapView) -> Result<(Vec<u8>, MapRenderStats)> {
         let t0 = std::time::Instant::now();
         let view = MapView {
@@ -422,6 +428,7 @@ impl MapGpu {
             let _ = tx.send(res);
         });
         let _ = self.device.poll(wgpu::PollType::wait_indefinitely());
+        self.errors.check()?;
         rx.recv()
             .context("GPU readback channel closed")?
             .context("Map GPU color buffer")?;

@@ -487,7 +487,7 @@ impl Gpu {
         draws: &EffectDraws,
         textures: &SpriteTextures,
     ) -> Result<()> {
-        self.take_error()?;
+        self.errors.check()?;
         let targets = self.targets.as_ref().context("No mesh pass to draw over")?;
         let (width, height) = (targets.width, targets.height);
         anyhow::ensure!(

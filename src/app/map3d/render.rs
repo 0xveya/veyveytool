@@ -142,6 +142,10 @@ fn run_worker(shared: &Shared) {
     let mut gpu = SceneGpu::default();
     while let Some(req) = shared.next_request() {
         let result = gpu.draw(&req);
+        if result.is_err() {
+            // The scene may be half uploaded. This also frees its memory.
+            gpu = SceneGpu::default();
+        }
         let mut st = shared.lock();
         st.busy = false;
         match result {

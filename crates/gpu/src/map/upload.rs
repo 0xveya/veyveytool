@@ -6,6 +6,10 @@ use std::collections::HashMap;
 use std::sync::Arc;
 use veyveytool_viewport::Texture;
 
+/// Uploads go through a copy in memory that can be the GPU's own, so a big map
+/// is sent in parts of this many bytes.
+const UPLOAD_CHUNK: usize = 32 << 20;
+
 /// A mip level: width, height, RGBA.
 type Level<'a> = (u32, u32, Cow<'a, [u8]>);
 
@@ -19,6 +23,9 @@ impl MapGpu {
         grid_lines: &[LineVertex],
         region_lines: &[LineVertex],
     ) {
+        // Two big maps at once may not fit in GPU memory.
+        self.scene = None;
+        let _ = self.device.poll(wgpu::PollType::wait_indefinitely());
         let packed = PackedMeshes::new(meshes);
         let mut uploaded: HashMap<*const Texture, wgpu::BindGroup> = HashMap::new();
         let textures = meshes
@@ -61,29 +68,29 @@ impl MapGpu {
         })
     }
 
+    /// A buffer with `bytes`, whole 4-byte words of them and at least one.
     fn create_buffer_init(
         &self,
         label: &str,
         bytes: &[u8],
         usage: wgpu::BufferUsages,
     ) -> wgpu::Buffer {
-        let size = (bytes.len().max(16)).div_ceil(4) * 4;
-        let buf = self.device.create_buffer(&wgpu::BufferDescriptor {
+        let buffer = self.device.create_buffer(&wgpu::BufferDescriptor {
             label: Some(label),
-            size: size as u64,
+            size: bytes.len() as u64,
             usage: usage | wgpu::BufferUsages::COPY_DST,
             mapped_at_creation: false,
         });
-        if !bytes.is_empty() {
-            if bytes.len() == size {
-                self.queue.write_buffer(&buf, 0, bytes);
-            } else {
-                let mut padded = bytes.to_vec();
-                padded.resize(size, 0);
-                self.queue.write_buffer(&buf, 0, &padded);
+        for (i, chunk) in bytes.chunks(UPLOAD_CHUNK).enumerate() {
+            let at = (i * UPLOAD_CHUNK) as u64;
+            self.queue.write_buffer(&buffer, at, chunk);
+            if chunk.len() == UPLOAD_CHUNK {
+                // Frees the copy this chunk was uploaded from.
+                self.queue.submit([]);
+                let _ = self.device.poll(wgpu::PollType::wait_indefinitely());
             }
         }
-        buf
+        buffer
     }
 }
 

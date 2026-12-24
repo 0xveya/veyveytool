@@ -32,9 +32,10 @@ pub(super) struct PackedMeshes {
 impl PackedMeshes {
     /// The buffers are never empty, as a GPU buffer can't be.
     pub fn new(meshes: &[MapMeshInput]) -> Self {
-        let total_verts: usize = meshes.iter().map(|m| m.positions.len()).sum();
+        const UNUSED: u32 = u32::MAX;
         let total_indices: usize = meshes.iter().map(|m| m.triangles.len() * 3).sum();
-        let mut vertices = Vec::with_capacity(total_verts.max(1));
+        let mut vertices = Vec::new();
+        let mut packed_as = Vec::new();
         let mut indices = Vec::with_capacity(total_indices.max(3));
         let mut ranges = Vec::with_capacity(meshes.len());
         for mesh in meshes {
@@ -44,11 +45,22 @@ impl PackedMeshes {
                 base_vertex: vertices.len() as i32,
                 has_texture: mesh.texture.is_some(),
             });
-            vertices.extend(mesh.positions.iter().enumerate().map(|(i, &pos)| {
-                let uv = mesh.uvs.get(i).copied().unwrap_or([0.0, 0.0]);
-                MapVertex { pos, uv }
+            // Models keep the vertices of every detail level; only those the
+            // triangles use are worth GPU memory.
+            let base = vertices.len();
+            packed_as.clear();
+            packed_as.resize(mesh.positions.len(), UNUSED);
+            indices.extend(mesh.triangles.as_flattened().iter().map(|&vertex| {
+                let i = vertex as usize;
+                if packed_as[i] == UNUSED {
+                    packed_as[i] = (vertices.len() - base) as u32;
+                    vertices.push(MapVertex {
+                        pos: mesh.positions[i],
+                        uv: mesh.uvs.get(i).copied().unwrap_or_default(),
+                    });
+                }
+                packed_as[i]
             }));
-            indices.extend_from_slice(mesh.triangles.as_flattened());
         }
         if vertices.is_empty() {
             vertices.push(MapVertex {
@@ -87,7 +99,7 @@ mod tests {
         let packed = PackedMeshes::new(&[
             mesh(&[[0, 1, 2], [2, 1, 0]], &[[0.5, 0.25]], None),
             mesh(&[], &[], None),
-            mesh(&[[2, 0, 1]], &[], Some(&texture)),
+            mesh(&[[2, 0, 2]], &[], Some(&texture)),
         ]);
         let places: Vec<_> = packed
             .ranges
@@ -96,15 +108,16 @@ mod tests {
             .collect();
         assert_eq!(
             places,
-            [(0..6, 0, false), (6..6, 3, false), (6..9, 6, true)]
+            [(0..6, 0, false), (6..6, 3, false), (6..9, 3, true)]
         );
         // Indices stay relative to the mesh's base vertex.
-        assert_eq!(packed.indices, [0, 1, 2, 2, 1, 0, 2, 0, 1]);
+        assert_eq!(packed.indices, [0, 1, 2, 2, 1, 0, 0, 1, 0]);
+        // Only the vertices in use are kept, in the order they are first used.
+        let x: Vec<_> = packed.vertices.iter().map(|v| v.pos[0]).collect();
+        assert_eq!(x, [1.0, 2.0, 3.0, 3.0, 1.0]);
         // Missing texture coordinates are zero, not another mesh's.
-        assert_eq!(packed.vertices.len(), 9);
         assert_eq!(packed.vertices[0].uv, [0.5, 0.25]);
         assert_eq!(packed.vertices[1].uv, [0.0, 0.0]);
-        assert_eq!(packed.vertices[8].pos, [3.0, 0.0, 0.0]);
     }
 
     #[test]

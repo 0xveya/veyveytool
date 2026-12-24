@@ -27,6 +27,8 @@ mod batch;
 use batch::{Batch, Globals, Material, UNIFORM_ALIGN};
 mod effects;
 use effects::EffectPipelines;
+mod errors;
+use errors::DeviceErrors;
 mod pipeline;
 use pipeline::MeshPipeline;
 mod readback;
@@ -94,8 +96,7 @@ pub struct Gpu {
     adapter: String,
     limits: wgpu::Limits,
     effects: Option<EffectPipelines>,
-    /// Validation or allocation errors wgpu reported (instead of panicking).
-    errors: Arc<std::sync::Mutex<Option<String>>>,
+    errors: DeviceErrors,
 }
 
 impl Gpu {
@@ -126,6 +127,7 @@ impl Gpu {
             ..Default::default()
         }))
         .context("Open the GPU device")?;
+        let errors = DeviceErrors::of(&device);
         let mut gpu = Self {
             blank: None,
             mesh: MeshPipeline::new(&device),
@@ -137,7 +139,7 @@ impl Gpu {
             effects: None,
             adapter: format!("{} ({:?})", info.name, info.backend),
             limits,
-            errors: Default::default(),
+            errors,
         };
         // A 1x1 texture for untextured meshes (the layout needs a binding).
         let white = Texture {
@@ -146,22 +148,8 @@ impl Gpu {
             height: 1,
             rgba: vec![255; 4],
         };
-        let errors = gpu.errors.clone();
-        gpu.device
-            .on_uncaptured_error(Arc::new(move |error: wgpu::Error| {
-                let mut slot = errors.lock().unwrap_or_else(|e| e.into_inner());
-                slot.get_or_insert_with(|| error.to_string());
-            }));
         gpu.blank = Some(gpu.bind_texture(&white));
         Ok(gpu)
-    }
-
-    /// The first error wgpu reported since the last call, as an `Err`.
-    fn take_error(&self) -> Result<()> {
-        match self.errors.lock().unwrap_or_else(|e| e.into_inner()).take() {
-            Some(error) => anyhow::bail!("GPU error: {error}"),
-            None => Ok(()),
-        }
     }
 
     /// The adapter in use, e.g. "NVIDIA GeForce RTX 2060 (Vulkan)".
@@ -289,7 +277,7 @@ impl Gpu {
         height: u32,
     ) -> Result<(Vec<u8>, Vec<f32>)> {
         check_frame(width, height, &self.limits)?;
-        self.take_error()?;
+        self.errors.check()?;
         let batch = Batch::new(scene);
         let uniforms = self.uniforms(&batch, &Globals::new(scene.camera, width, height));
         let textures: Vec<wgpu::BindGroup> = batch
@@ -406,7 +394,7 @@ impl Gpu {
                 timeout: Some(std::time::Duration::from_secs(5)),
             })
             .context("Wait for the GPU")?;
-        self.take_error()
+        self.errors.check()
     }
 
     /// A kept buffer (slot 0 vertices, 1 indices) grown when too small, filled with `bytes`.
