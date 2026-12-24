@@ -1,6 +1,7 @@
 use super::sim::{Blocks, Sim, Slot};
 use super::*;
 use crate::op::MAXSTACK;
+use anyhow::ensure;
 
 #[inline]
 pub(super) fn is_ident(s: &str) -> bool {
@@ -264,7 +265,11 @@ impl<'a, 'arena> Ctx<'a, 'arena> {
         false
     }
 
-    pub(super) fn graph(&self, arena: &'arena Arena) -> (Graph, HashMap<usize, String>) {
+    pub(super) fn graph(
+        &self,
+        text: &Budget,
+        arena: &'arena Arena,
+    ) -> Result<(Graph, HashMap<usize, String>)> {
         let n = self.ins.len();
         let is_leader = arena.alloc_slice_zeroed::<u8>(n);
         if n > 0 {
@@ -324,10 +329,12 @@ impl<'a, 'arena> Ctx<'a, 'arena> {
                 blocks: Blocks(&starts),
                 names: &mut names,
                 values: &mut values,
+                text,
                 arena,
             };
             let exit = sim.run(start, end);
             let mut stmts = sim.stmts;
+            ensure!(text.left() > 0, "the script unfolds into too much text");
             if let Exit::Return = exit
                 && stmts.last().is_some_and(|s| s.text == "return")
                 && end == n
@@ -351,6 +358,6 @@ impl<'a, 'arena> Ctx<'a, 'arena> {
                 exit: Exit::Return,
             });
         }
-        (Graph { blocks }, names)
+        Ok((Graph { blocks }, names))
     }
 }

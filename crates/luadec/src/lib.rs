@@ -17,5 +17,5 @@ pub use decompile::{Attack, Block, Edge, Exit, FunctionView, Graph, Stmt};
 /// Parse and decompile a whole chunk: every function, depth first.
 pub fn decompile_chunk(data: &[u8]) -> anyhow::Result<Vec<FunctionView>> {
     let chunk = chunk::parse(data)?;
-    Ok(decompile::all(&chunk))
+    decompile::all(&chunk)
 }

@@ -4,6 +4,12 @@ What changed, newest first. veyveytool uses [ZeroVer](https://0ver.org):
 versions stay `0.MINOR.PATCH`. Settings → Updates lists the individual commits
 since your build.
 
+## 0.5.13 — 2026-12-24
+
+### Fixed
+- A damaged enemy script is reported, where a few bytes of it could fill the
+  memory.
+
 ## 0.5.12 — 2026-12-24
 
 ### Fixed

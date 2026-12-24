@@ -3,9 +3,16 @@
 use crate::chunk::{Chunk, Constant, Function};
 use crate::op::{Decoder, Op};
 use crate::simd::{self, CompactIns};
+use anyhow::Result;
 use serde::Serialize;
 use std::collections::HashMap;
 use veyveytool_arena::{Arena, ArenaHashMap, ArenaVec};
+use veyveytool_formats::budget::Budget;
+
+/// The text one chunk may turn into. A register that is added to itself doubles
+/// its expression, so a few instructions could write gigabytes. The scripts of
+/// the games stay far below this.
+const MAX_TEXT: usize = 128 << 20;
 
 /// An attack the AI can queue: the animation it plays and the goal used.
 #[derive(Clone, Debug, PartialEq, Eq, Hash, Serialize)]
@@ -134,18 +141,33 @@ impl<T: Copy + Default> SmallSucc<T> {
 }
 
 /// Decompile every function in `chunk`, depth first, main chunk first.
-pub fn all(chunk: &Chunk) -> Vec<FunctionView> {
+pub fn all(chunk: &Chunk) -> Result<Vec<FunctionView>> {
     let decoder = Decoder::new(&chunk.layout);
     let mut out = Vec::new();
-    walk(&chunk.main, decoder, "main chunk".into(), 0, &mut out);
-    out
+    let text = Budget::new(MAX_TEXT);
+    walk(
+        &chunk.main,
+        decoder,
+        &text,
+        "main chunk".into(),
+        0,
+        &mut out,
+    )?;
+    Ok(out)
 }
 
-fn walk(f: &Function, decoder: Decoder, name: String, depth: usize, out: &mut Vec<FunctionView>) {
+fn walk(
+    f: &Function,
+    decoder: Decoder,
+    text: &Budget,
+    name: String,
+    depth: usize,
+    out: &mut Vec<FunctionView>,
+) -> Result<()> {
     let (graph, names) = veyveytool_arena::scratch_parser(|arena| {
         let ctx = Ctx::new(f, decoder, arena);
-        ctx.graph(arena)
-    });
+        ctx.graph(text, arena)
+    })?;
     let mut attacks = Vec::new();
     veyveytool_arena::scratch_small(|arena| {
         let mut seen = arena.set::<(&str, u32)>();
@@ -172,8 +194,9 @@ fn walk(f: &Function, decoder: Decoder, name: String, depth: usize, out: &mut Ve
             .get(&i)
             .cloned()
             .unwrap_or_else(|| format!("function@{}", child.line));
-        walk(child, decoder, name, depth + 1, out);
+        walk(child, decoder, text, name, depth + 1, out)?;
     }
+    Ok(())
 }
 
 fn params(f: &Function) -> Vec<String> {

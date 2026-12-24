@@ -67,6 +67,34 @@ fn views(main: Function) -> Vec<FunctionView> {
         layout: LAYOUT,
         main,
     })
+    .expect("not too much text")
+}
+
+#[test]
+fn text_that_doubles_ends_the_script() {
+    let doubled = |times| {
+        let mut code = vec![bx(Op::GetGlobal, 0, 0)];
+        code.extend([abc(Op::Add, 0, 0, 0)].repeat(times));
+        code.push(abc(Op::Return, 0, 2, 0));
+        all(&Chunk {
+            layout: LAYOUT,
+            main: function(vec![text("x")], code),
+        })
+    };
+    let source = doubled(2).unwrap()[0].source();
+    assert_eq!(source, "return x + x + (x + x)\n");
+    assert!(doubled(60).is_err());
+
+    // Fields of a table that hold the table itself.
+    let mut code = vec![abc(Op::NewTable, 0, 0, 0)];
+    code.extend([abc(Op::SetTable, 0, k(0), 0)].repeat(60));
+    assert!(
+        all(&Chunk {
+            layout: LAYOUT,
+            main: function(vec![text("x")], code),
+        })
+        .is_err()
+    );
 }
 
 fn source(main: Function) -> String {

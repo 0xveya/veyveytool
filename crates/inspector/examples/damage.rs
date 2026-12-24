@@ -118,7 +118,10 @@ fn read(kind: Kind, data: &[u8], with: Option<&[u8]>) -> bool {
         Kind::Events => veyveytool_tae::parse(data).is_ok(),
         Kind::Lua => {
             let names = veyveytool_luadec::chunk::main_string_constants(data).is_ok();
-            veyveytool_luadec::decompile_chunk(data).is_ok() && names
+            veyveytool_luadec::decompile_chunk(data).is_ok_and(|functions| {
+                let text: usize = functions.iter().map(|f| f.source().len()).sum();
+                text > 0 && names
+            })
         }
         Kind::Havok => veyveytool_havok::parse(data, with).is_ok(),
         Kind::Model => {

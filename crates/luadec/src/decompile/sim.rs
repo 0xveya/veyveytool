@@ -8,6 +8,7 @@ use crate::simd::CompactIns;
 use std::collections::HashMap;
 use std::fmt::Write as _;
 use veyveytool_arena::{Arena, ArenaHashMap, ArenaVec};
+use veyveytool_formats::budget::Budget;
 
 const ATOM: u8 = 12;
 const POW: u8 = 10;
@@ -62,6 +63,8 @@ pub(super) struct Sim<'a, 'b, 'arena> {
     pub(super) names: &'b mut HashMap<usize, String>,
     /// Locals assigned a number literal, for resolving `AttID`-style args.
     pub(super) values: &'b mut ArenaHashMap<'arena, String, f64>,
+    /// The text the chunk may still write.
+    pub(super) text: &'b Budget,
     pub(super) arena: &'arena Arena,
 }
 
@@ -89,13 +92,34 @@ impl<'arena> Sim<'_, '_, 'arena> {
         self.regs.get_mut(reg).and_then(Option::take)
     }
 
+    /// Whether `amount` more bytes of text may be written. When they may not,
+    /// nothing is left for the rest either.
+    #[inline]
+    fn pay(&self, amount: usize) -> bool {
+        let paid = self.text.take(amount).is_ok();
+        if !paid {
+            _ = self.text.take(self.text.left());
+        }
+        paid
+    }
+
     #[inline]
     fn emit(&mut self, text: String) {
+        self.pay(text.len());
         let attacks = attacks_of_in(&text, self.values, self.arena);
         self.stmts.push(Stmt { text, attacks });
     }
 
     fn render(&self, val: &Val) -> (String, u8) {
+        let size = match val {
+            Val::Expr(text, _) => text.len(),
+            Val::Method(obj, name) => obj.len() + name.len(),
+            Val::Table(fields) => fields.iter().map(|field| field.len() + 2).sum(),
+            Val::Closure(_) => 0,
+        };
+        if !self.pay(size) {
+            return (String::new(), ATOM);
+        }
         match val {
             Val::Expr(text, prec) => (text.clone(), *prec),
             Val::Method(obj, name) => (format!("{obj}.{name}"), ATOM),
@@ -273,10 +297,11 @@ impl<'arena> Sim<'_, '_, 'arena> {
         out
     }
 
-    /// Run the instructions `start..end` and say how the block ends.
+    /// Run the instructions `start..end` and say how the block ends. Stops
+    /// early when no text is left.
     pub(super) fn run(&mut self, start: usize, end: usize) -> Exit {
         let mut pc = start;
-        while pc < end {
+        while pc < end && self.text.left() > 0 {
             let ins = self.ctx.ins[pc];
             let (a, b, c) = operands(&ins);
             let bx = ins.bx as usize;
@@ -438,6 +463,7 @@ impl<'arena> Sim<'_, '_, 'arena> {
             None
         };
         let v = self.rk(c, pc).0;
+        self.pay(key.len() + v.len());
         if self.ctx.local_at(a, pc).is_none()
             && let Some(fields) = self.pending_table(a)
         {
