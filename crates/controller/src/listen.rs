@@ -6,7 +6,6 @@ use std::{
         atomic::{AtomicBool, Ordering},
         mpsc::Sender,
     },
-    thread::JoinHandle,
     time::Instant,
 };
 
@@ -27,7 +26,6 @@ pub enum Signal<Id> {
 /// the stop flag within [`POLL`] (or exits as soon as nobody receives).
 pub struct Listener {
     stop: Arc<AtomicBool>,
-    _thread: JoinHandle<()>,
     epoch: Instant,
 }
 
@@ -57,7 +55,8 @@ pub fn listen<Id: Clone + Send + 'static>(
     let mut recognizer = Recognizer::new(bindings, timing)?;
     let stop = Arc::new(AtomicBool::new(false));
     let epoch = Instant::now();
-    let thread = std::thread::Builder::new()
+    let failed = send.clone();
+    let started = std::thread::Builder::new()
         .name("veyveytool-controller".into())
         .spawn({
             let stop = stop.clone();
@@ -122,13 +121,11 @@ pub fn listen<Id: Clone + Send + 'static>(
                     }
                 }
             }
-        })
-        .expect("spawn the controller thread");
-    Ok(Listener {
-        stop,
-        _thread: thread,
-        epoch,
-    })
+        });
+    if let Err(error) = started {
+        let _ = failed.send(Signal::Failed(format!("Read controllers: {error}")));
+    }
+    Ok(Listener { stop, epoch })
 }
 
 /// Steam Input's virtual pads use Valve's vendor id; veyveytool's own
