@@ -141,7 +141,8 @@ impl Organizer {
     pub fn view(&self) -> View {
         let mut view = View::of(&self.library, self.state_dir.clone());
         view.can_undo_load = (view.game)
-            .and_then(|game| self.before_load(game).ok())
+            .and_then(|game| self.library.game(game).ok()?.save_file_path())
+            .map(|file| self.before_load(file))
             .is_some_and(|kept| kept.exists());
         view
     }
@@ -169,9 +170,15 @@ impl Organizer {
         Ok(file)
     }
 
-    fn before_load(&self, game: GameId) -> Result<PathBuf> {
-        let folder = self.state_dir.join(BEFORE_LOAD);
-        Ok(folder.join(self.library.game(game)?.name()))
+    /// Where `file` is kept when a save is loaded over it. The name is made
+    /// from its path, so it never goes back over another file.
+    fn before_load(&self, file: &Path) -> PathBuf {
+        let mut name = file.file_name().unwrap_or_default().to_owned();
+        name.push(format!(
+            "-{:016x}",
+            fnv(file.as_os_str().as_encoded_bytes())
+        ));
+        self.state_dir.join(BEFORE_LOAD).join(name)
     }
 
     /// Keep a copy of the game's save, whole or not at all.
@@ -190,13 +197,15 @@ impl Organizer {
     pub fn undo_load(&mut self) -> Result<()> {
         let game = self.game()?;
         let file = self.writable_save_file(game)?;
-        let kept = self.before_load(game)?;
+        let kept = self.before_load(&file);
         if !kept.exists() {
             bail!("nothing was loaded yet");
         }
         let current = kept.with_added_extension("undone");
         self.keep(&file, &current)?;
-        with_writable(&file, || overwrite(&kept, &file))?;
+        with_writable(&file, || {
+            overwrite(&kept, &file).map_err(|error| put_back(error, &current, &file))
+        })?;
         fs::rename(&current, &kept).context("couldn't keep the save that was undone")
     }
 
@@ -296,7 +305,7 @@ impl Organizer {
             .into_owned();
         let game = self.game_of(save.profile())?;
         let file = self.writable_save_file(game)?;
-        let kept = self.before_load(game)?;
+        let kept = self.before_load(&file);
         let had_save = file.exists();
         if had_save {
             self.keep(&file, &kept)?;
@@ -307,15 +316,16 @@ impl Organizer {
                 && had_save
             {
                 // It was being overwritten and may be cut short.
-                return match overwrite(&kept, &file) {
-                    Ok(()) => Err(anyhow::Error::from(result.unwrap_err())
-                        .context("the game's save was put back")),
-                    Err(_) => Err(anyhow::Error::from(result.unwrap_err())
-                        .context(format!("the game's save is kept in {}", kept.display()))),
-                };
+                return Err(put_back(result.unwrap_err().into(), &kept, &file));
             }
             Ok(result?)
         })?;
+        if !had_save {
+            // What was kept is from an earlier load, not what this one replaced.
+            let _ = fs::remove_file(&kept);
+        }
+        // Up to 0.5.5 it was kept under the game's name.
+        let _ = fs::remove_file(kept.with_file_name(self.library.game(game)?.name()));
         self.last_split = None;
         Ok(name)
     }
@@ -796,6 +806,30 @@ fn overwrite(from: &Path, to: &Path) -> Result<()> {
     copy().with_context(|| format!("couldn't write {}", to.display()))
 }
 
+/// Write `good` over the game's save again after `error` left it unfinished.
+/// If that fails too, `good` is moved to where no load writes.
+fn put_back(error: anyhow::Error, good: &Path, file: &Path) -> anyhow::Error {
+    if overwrite(good, file).is_ok() {
+        return error.context("the game's save was put back");
+    }
+    let rescued = (1..)
+        .map(|number| good.with_added_extension(format!("rescued-{number}")))
+        .find(|path| !path.exists())
+        .expect("some number is free");
+    let safe = match fs::rename(good, &rescued) {
+        Ok(()) => &rescued,
+        Err(_) => good,
+    };
+    error.context(format!("the game's save is kept in {}", safe.display()))
+}
+
+/// FNV-1a, the same in every version.
+fn fnv(bytes: &[u8]) -> u64 {
+    bytes.iter().fold(0xcbf2_9ce4_8422_2325, |hash, byte| {
+        (hash ^ u64::from(*byte)).wrapping_mul(0x0100_0000_01b3)
+    })
+}
+
 fn set_writable(file: &Path) -> std::io::Result<()> {
     if is_read_only(file) == Some(true) {
         set_read_only(file, false).map_err(std::io::Error::other)?;
@@ -935,5 +969,30 @@ pub(crate) fn describe_problem(problem: &Problem) -> String {
             format!("{file} can't be locked; don't use bawa at the same time")
         }
         _ => format!("{file} can't be used"),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_save_that_cannot_be_put_back_is_moved_out_of_the_way() {
+        let dir = tempfile::tempdir().unwrap();
+        let good = dir.path().join("save.sl2");
+        // A folder where the file goes can't be written.
+        let file = dir.path().join("game");
+        fs::create_dir(&file).unwrap();
+        for number in 1..3 {
+            fs::write(&good, format!("progress {number}")).unwrap();
+            let error = put_back(anyhow::anyhow!("disk full"), &good, &file);
+            let rescued = dir.path().join(format!("save.sl2.rescued-{number}"));
+            assert!(error.to_string().contains(&*rescued.to_string_lossy()));
+            assert_eq!(
+                fs::read_to_string(rescued).unwrap(),
+                format!("progress {number}")
+            );
+            assert!(!good.exists());
+        }
     }
 }

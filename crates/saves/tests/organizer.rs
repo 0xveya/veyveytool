@@ -717,6 +717,56 @@ fn the_save_a_load_replaced_can_be_put_back() {
 }
 
 #[test]
+fn undoing_a_load_only_touches_the_file_it_replaced() {
+    let setup = Setup::new();
+    let mut organizer = setup.organizer();
+    let save = organizer.import(None, Map::new(), true).unwrap();
+    fs::write(&setup.game_save, "progress").unwrap();
+    organizer.load(save, true).unwrap();
+    let game = organizer.view().game.unwrap();
+
+    // Another save file of the same game isn't given the first one's copy.
+    let other = setup.dir.path().join("game/other.sl2");
+    fs::write(&other, "other").unwrap();
+    organizer.set_save_file(game, &other).unwrap();
+    assert!(!organizer.view().can_undo_load);
+    assert!(organizer.undo_load().is_err());
+    assert_eq!(fs::read_to_string(&other).unwrap(), "other");
+
+    // The first one still has its own, also under another name of the game.
+    organizer.set_save_file(game, &setup.game_save).unwrap();
+    organizer.rename_game(game, "Renamed").unwrap();
+    organizer.undo_load().unwrap();
+    assert_eq!(fs::read_to_string(&setup.game_save).unwrap(), "progress");
+
+    // A load that replaced nothing has nothing to undo.
+    fs::remove_file(&setup.game_save).unwrap();
+    organizer.load(save, true).unwrap();
+    assert!(!organizer.view().can_undo_load);
+}
+
+#[test]
+fn an_undo_that_fails_keeps_the_save() {
+    let setup = Setup::new();
+    let mut organizer = setup.organizer();
+    let save = organizer.import(None, Map::new(), true).unwrap();
+    organizer.load(save, true).unwrap();
+    fs::write(&setup.game_save, "progress").unwrap();
+    // A folder in place of the copy can't be read.
+    let kept = fs::read_dir(setup.state().join(".veyveytool-before-load"))
+        .unwrap()
+        .next()
+        .unwrap()
+        .unwrap()
+        .path();
+    fs::remove_file(&kept).unwrap();
+    fs::create_dir(&kept).unwrap();
+    let error = organizer.undo_load().unwrap_err();
+    assert!(format!("{error:#}").contains("put back"), "{error:#}");
+    assert_eq!(fs::read_to_string(&setup.game_save).unwrap(), "progress");
+}
+
+#[test]
 fn a_demo_never_writes_a_real_save() {
     let setup = Setup::new();
     let mut organizer = setup.organizer();

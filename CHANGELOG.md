@@ -23,9 +23,14 @@ since your build.
   `origin` as they are, and works with changes you haven't committed.
 - Update settings that can't be read are kept in `update.toml.invalid` and
   reported. They were replaced with the defaults.
+- Undoing the load of a save only puts back the file that load replaced. After
+  choosing another save file for a game it could overwrite that one.
+- When putting back a save fails, the good copy is kept and its place is shown.
 - The update report never shows logins or tokens from an address.
 - Updates aren't installed on their own from a plain `http://` address, and a
   download that isn't a program for this system is refused.
+- Images that an imported note doesn't bring along no longer point to files on
+  your computer, which sharing the note would have included.
 - The notes of an update include every release since yours, however many.
 
 ## 0.5.5 — 2026-12-24
